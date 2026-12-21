@@ -387,6 +387,47 @@ def test_a_download_upgrade_racing_a_failed_lookup_is_requeued(db, monkeypatch):
     assert _payload(db, new_job)['download'] is True
 
 
+def test_a_download_upgrade_taken_by_the_run_is_not_queued_again_when_it_fails(db, monkeypatch):
+    _adapter(monkeypatch, {PAGE: ONE})
+    item = _set(db)
+    [job] = _queue(db, [item], download=False)
+    real_put = models3d.put_lookup
+
+    def put(conn, *args, **kwargs):
+        model_fetch.queue(conn, [item], download=True, via='app')          # arrives before the run re-reads its payload
+        return real_put(conn, *args, **kwargs)
+
+    def broken(*args, **kwargs):
+        raise ValueError('The model file is too large')
+
+    monkeypatch.setattr(model_fetch.models3d, 'put_lookup', put)
+    monkeypatch.setattr(model_fetch, '_download_all', broken)
+    status, step = _run(db, job)
+    assert (status['state'], step['error_code']) == ('failed', 'source_error')
+    assert [row['id'] for row in _omr_jobs(db, item)] == [job]
+
+
+def test_a_late_upgrade_for_a_set_that_cannot_be_queued_keeps_the_result(db, monkeypatch):
+    _adapter(monkeypatch, {PAGE: CHANGED})
+    item = _set(db)
+    [job] = _queue(db, [item], download=False)
+    real_close = model_fetch._close_download
+
+    def gone(*args, **kwargs):
+        raise ValueError('Choose an existing set')
+
+    def close(conn, current_job, *args, **kwargs):
+        with transaction(db):
+            model_fetch.queue(db, [item], download=True, via='app')
+        monkeypatch.setattr(model_fetch, 'queue', gone)
+        return real_close(conn, current_job, *args, **kwargs)
+
+    monkeypatch.setattr(model_fetch, '_close_download', close)
+    status, step = _run(db, job)
+    assert (status['state'], step['error_code']) == ('failed', 'invalid_reply')
+    assert _payload(db, job)['download_closed'] is True
+
+
 def test_a_download_upgrade_racing_a_skipped_run_is_requeued(db, monkeypatch):
     fake = _adapter(monkeypatch, {})
     item = _set(db, number=None)

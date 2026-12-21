@@ -13,6 +13,7 @@ import logging
 import os
 from pathlib import Path
 import time
+from contextlib import suppress
 from urllib.parse import urlsplit
 
 from ..ldraw3d import CONVERTER_VERSION
@@ -174,7 +175,8 @@ def _close_download(db, job, *, requeue=False):
                 payload['download'] = False
                 payload['download_closed'] = True
                 db.execute('UPDATE main.job SET payload=?, updated_at=? WHERE id=?', (json.dumps(payload), now(), job_id))
-                queue(db, [job['item_id']], download=True, batch=payload.get('batch'), via=job.get('via') or 'app', actor=job.get('actor'))
+                with suppress(ValueError):                # the set was merged or removed meanwhile: nothing left to download
+                    queue(db, [job['item_id']], download=True, batch=payload.get('batch'), via=job.get('via') or 'app', actor=job.get('actor'))
             elif not payload.get('download') and not payload.get('download_closed'):
                 payload['download_closed'] = True
                 db.execute('UPDATE main.job SET payload=?, updated_at=? WHERE id=?', (json.dumps(payload), now(), job_id))
@@ -188,6 +190,7 @@ def _run(db, job, source, number):
     notes = list(NOTES.get(answer['answer'], ()))
     payload = _close_download(db, job)
     if payload.get('download'):
+        job['payload'] = json.dumps(payload)              # this run takes the download: a failure below must not queue it again
         tried, missing = _download_all(db, source, job['item_id'], batch=payload.get('batch'))
         if missing:
             notes.append(f'{missing} of {tried} model files were not available on the OMR')

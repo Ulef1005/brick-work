@@ -1306,7 +1306,7 @@ dialog.bm-share-dialog::backdrop {
   min-width: 0;
 }
 
-#bw-collection[data-type]:not(#_):not(#_) .bm-acts > .bm-open-3d {
+#bw-collection[data-type]:not(#_):not(#_) .bm-acts > .bm-open-row {
   margin: 0;
 }
 
@@ -1359,8 +1359,8 @@ dialog.bm-share-dialog::backdrop {
   #bw-collection[data-type]:not(#_):not(#_) .bc-detail-hero.bm-hero.bm-split .bm-hero-model > .bm-group > * { order: 5; width: 100%; }
   #bw-collection[data-type]:not(#_):not(#_) .bc-detail-hero.bm-hero.bm-split .bm-models > .bm-picker,
   #bw-collection[data-type]:not(#_):not(#_) .bc-detail-hero.bm-hero.bm-split .bm-hero-model > .bm-group > .bm-flags { order: 6; max-width: 100%; }
-  #bw-collection[data-type]:not(#_):not(#_) .bc-detail-hero.bm-hero.bm-split .bm-hero-model > .bm-group > .bm-credit { order: 7; }
-  #bw-collection[data-type]:not(#_):not(#_) .bc-detail-hero.bm-hero.bm-split .bm-acts > .bm-open-3d { order: 8; width: 100%; margin-top: 12px; }
+  #bw-collection[data-type]:not(#_):not(#_) .bc-detail-hero.bm-hero.bm-split .bm-hero-model > .bm-group > .bm-credit { order: 8; }
+  #bw-collection[data-type]:not(#_):not(#_) .bc-detail-hero.bm-hero.bm-split .bm-acts > .bm-open-row { order: 7; width: 100%; margin-top: 12px; }
   #bw-collection[data-type]:not(#_):not(#_) .bc-detail-hero.bm-hero.bm-split .bm-boxes > .bm-block .bm-group { order: 9; }
   #bw-collection[data-type]:not(#_):not(#_) .bc-detail-hero.bm-hero.bm-split .bm-boxes > .bm-block.bw-fold .bm-group { margin-bottom: 14px; }
   #bw-collection[data-type]:not(#_):not(#_) .bc-detail-hero.bm-hero.bm-split > .bm-hero-right > .bm-build { order: 10; }
@@ -1423,7 +1423,7 @@ dialog.bm-share-dialog::backdrop {
     grid-row: 1 / span 25;
   }
 
-  #bw-collection[data-type]:not(#_):not(#_) .bc-detail-hero.bm-hero.bm-split :is(.bm-hero-model > :not(.bm-stage, .bm-share), .bm-hero-model > .bm-group > *, .bm-acts > *, .bm-models > *, .bm-boxes > .bm-block > .bm-block-title, .bm-boxes > .bm-block .bm-group, .bm-hero-right > .bm-build) {
+  #bw-collection[data-type]:not(#_):not(#_) .bc-detail-hero.bm-hero.bm-split :is(.bm-hero-model > :not(.bm-stage, .bm-share), .bm-hero-model > .bm-group > *, .bm-acts > *, .bm-models > :not(.bm-picker), .bm-boxes > .bm-block > .bm-block-title, .bm-boxes > .bm-block .bm-group, .bm-hero-right > .bm-build) {
     grid-column: 2;
     margin-top: var(--bw-space-3, 12px);
   }
@@ -1431,7 +1431,7 @@ dialog.bm-share-dialog::backdrop {
   #bw-collection[data-type]:not(#_):not(#_) .bc-detail-hero.bm-hero.bm-split .bm-hero-model > :is(.bm-stage, .bm-share) { grid-column: 2; }
   #bw-collection[data-type]:not(#_):not(#_) .bc-detail-hero.bm-hero.bm-split .bm-hero-model > .bm-share { margin-top: 20px; }
   #bw-collection[data-type]:not(#_):not(#_) .bc-detail-hero.bm-hero.bm-split .bm-hero-head > * { order: 0; }
-  #bw-collection[data-type]:not(#_):not(#_) .bc-detail-hero.bm-hero.bm-split .bm-hero-right .bm-acts > .bm-open-3d { margin-top: 24px; }
+  #bw-collection[data-type]:not(#_):not(#_) .bc-detail-hero.bm-hero.bm-split .bm-hero-right .bm-acts > .bm-open-row { margin-top: 12px; }
   /* Main's spacing under the hero, as in its own layout: a copy's boxes 14 px below it and 10 px apart, others' 32 px and 28 px. */
   #bw-collection[data-b-copy]:not(#_):not(#_) .bc-detail-hero.bm-hero.bm-split .bc-detail-aside { margin-top: 14px; }
   #bw-collection[data-b-copy]:not(#_):not(#_) .bc-detail-hero.bm-hero.bm-split .bc-detail-main { margin-top: 10px; }

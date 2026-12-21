@@ -41,7 +41,7 @@ let child=null,socket=null;
     const asideBoxes=aside?[...aside.children].filter(shown):[];
     const theme=getComputedStyle(document.body).backgroundColor;
     const models=right.querySelector('.bm-models'),pair=models?{others:box(models.querySelector(':scope > .bm-others')),picker:models.querySelector(':scope > .bm-picker')?box(models.querySelector(':scope > .bm-picker')):null}:null;
-    const marks={back:'.bc-detail-back',stage:'.bm-stage',title:'.bm-block-title',controls:'[data-bm-controls]',setup:'.bm-setup3d',picker:'.bm-picker',credit:'.bm-hero-model .bm-group > .bm-credit',
+    const marks={back:'.bc-detail-back',stage:'.bm-stage',title:'.bm-block-title',controls:'.bm-open-row',setup:'.bm-setup3d',picker:'.bm-picker',credit:'.bm-hero-model .bm-group > .bm-credit',
       open3d:'.bm-open-3d',rows:'.bm-boxes-right .bm-group[data-bm-group="model"]',build:'.bm-build',others:'.bm-others',text:'.bc-hero-text',copy:'.bc-copy-head',answer:'.bc-wish-answer',
       aside:'.bc-detail-aside',main:'.bc-detail-main'};
     const picture=hero.querySelector('.bm-stage > .bc-hero-picture:not([hidden])');

@@ -209,8 +209,8 @@ def test_at_1440_the_copy_page_stands_in_two_columns(monkeypatch):
         right_blocks = [b['name'] for b in page['right']['blocks']]
         assert right_blocks[:3] == ['bm-hero-model', 'model3d', 'other-models'], (theme, right_blocks)
         assert [b['name'] for b in page['right']['boxes']] == ['info', 'part-list', 'links', 'prices', 'value', 'sell'], theme
-    # The phone order of main stays, the In the 3D model header ('title') above the controls (main at 526960d8, measured at 390 with this fixture).
-    assert phone['light']['order'] == ['back', 'stage', 'title', 'controls', 'setup', 'picker', 'credit', 'open3d', 'rows', 'others', 'text', 'copy',
+    # The phone order is frame 160's: the model, the picker, the one actions row (Play build, Open 3D view), the credit, the rows, then the text.
+    assert phone['light']['order'] == ['back', 'stage', 'title', 'setup', 'picker', 'controls', 'open3d', 'credit', 'rows', 'others', 'text', 'copy',
                                        'aside', 'main'], phone['light']['order']
     assert phone['light']['scroll'] <= 390
 
@@ -228,8 +228,8 @@ def test_at_1440_a_set_without_a_copy_stands_in_two_columns(monkeypatch):
     _assert_build_under_the_model(shown)
     _assert_models_side_by_side(shown)
     assert 'consists' in [b['name'] for b in shown['light']['left']['boxes']], shown['light']['left']['boxes']
-    # The phone order of main (#1581) stays: the model, its controls, the select, the credit, the rows, Can I build it?, Other models, then the text.
-    assert phone['light']['order'] == ['back', 'stage', 'controls', 'picker', 'credit', 'open3d', 'rows', 'build', 'others', 'text', 'aside', 'main'], phone['light']['order']
+    # The phone order is frame 160's: the model, the picker, the one actions row (Play build, Open 3D view), the credit, the rows, then the text.
+    assert phone['light']['order'] == ['back', 'stage', 'picker', 'controls', 'open3d', 'credit', 'rows', 'build', 'others', 'text', 'aside', 'main'], phone['light']['order']
     assert phone['light']['scroll'] <= 390
 
 
@@ -254,12 +254,13 @@ def test_between_761_and_1023_the_set_page_keeps_the_grid_of_main(monkeypatch):
             # As on main, the back link and the model start on one line, left at the content edge.
             assert abs(at['back']['y'] - stage['y']) <= 1 and abs(at['back']['x'] - aside['x']) <= 1, (name, theme, at['back'], stage)
             # Every right-hand element of the model stands in the right column, the boxes below everything else.
-            for mark in ('controls', 'credit', 'open3d', 'others'):
+            for mark in ('controls', 'credit', 'others'):
                 assert at[mark] and abs(at[mark]['x'] - stage['x']) <= 1, (name, theme, mark, at[mark])
+            assert at['open3d'] and at['open3d']['x'] >= stage['x'] - 1, (name, theme, 'open3d', at['open3d'])
             assert aside['y'] >= max(b['bottom'] for b in at.values() if b and b is not aside and b['x'] >= stage['x'] - 1), (name, theme, aside)
             if name == '6085-1':
-                # Main's 12 px between the parts of the right column (stage, controls, Model select, credit).
-                for upper, lower in (('stage', 'controls'), ('controls', 'picker'), ('picker', 'credit')):
+                # 12 px between the parts of the right column in frame 160's order (stage, Model select, Play build and Open 3D view, credit).
+                for upper, lower in (('stage', 'picker'), ('picker', 'controls'), ('controls', 'credit')):
                     assert abs(at[lower]['y'] - at[upper]['bottom'] - 12) <= 1, (name, theme, upper, lower, at[upper], at[lower])
 
 
@@ -296,8 +297,8 @@ def test_at_1440_the_wish_page_stands_in_two_columns(monkeypatch):
     _assert_two_columns(shown, box_gap=24, aside=2, frame=165)                   # the wish's own box and Prices
     # No Can I build it? here: the wished set has a copy in this world, and the box shows only for a set without one (model_views).
     assert [b['name'] for b in shown['light']['left']['boxes']][-2:] == ['bc-wish-answer', 'consists'], shown['light']['left']['boxes']
-    # The phone order of main stays: the model, its controls, the credit, the rows, then the text, the wish's answer, its box and the parts.
-    assert phone['light']['order'] == ['back', 'stage', 'controls', 'credit', 'open3d', 'rows', 'text', 'answer', 'aside', 'main'], phone['light']['order']
+    # The phone order is frame 160's: the model, the picker, the one actions row (Play build, Open 3D view), the credit, the rows, then the text.
+    assert phone['light']['order'] == ['back', 'stage', 'controls', 'open3d', 'credit', 'rows', 'text', 'answer', 'aside', 'main'], phone['light']['order']
     assert phone['light']['scroll'] <= 390
 
 

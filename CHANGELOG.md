@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+**The database schema changes, from 4.9 to 4.12.** Before you upgrade, copy `brickwork.db`: export the database (**Manage → Tools & Admin → Maintenance → Backup and database check → Export database**), or stop Brick Work and copy the file. The upgrade runs at the first read/write start and is one way: version 1.2.2 cannot open the upgraded file. To go back, restore the copy and run it with the 1.2.2 image. [Upgrade](https://brick-work.app/docs/how-to/upgrade/) shows the steps.
+
 - **Brick Owl: wishlist lots that are not sets are counted** (#1512). The sync preview's info line counts every wishlist lot that is not a set, Gear and books included, as read and not pulled, instead of leaving out everything but parts and minifigures.
 - **A cancelled 3D model conversion says so** (#1633). A set whose conversion was cancelled in Jobs no longer says it is still being converted: it says the conversion was cancelled and offers **Convert again**, which queues it and returns the page to the converting state.
 - **A cancelled 3D model batch stays cancelled** (#1499). Conversions and 28-day model checks cancelled in Jobs are no longer queued again when the app starts.

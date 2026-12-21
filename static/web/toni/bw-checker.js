@@ -101,7 +101,10 @@
         const need = missNeed(state, step), gap = missGap(state, step);
         if (gap !== null && (payload.action === 'found_one' || need !== null)) {
           const newGap = payload.action === 'found_one' ? Math.max(0, gap - 1) : need - payload.found;
-          r.missing = Math.max(0, (r.missing || 0) + (newGap - gap)); s.gap[step] = newGap;   // #1682: move missing by the change in stored gap
+          const oldMissing = r.missing || 0;
+          let newMissing = Math.max(0, oldMissing + (newGap - gap));
+          if (r.quantity !== null) newMissing = Math.min(newMissing, r.quantity);
+          r.missing = newMissing; s.gap[step] = gap + (newMissing - oldMissing);   // #1682: move missing by the change in stored gap
           found = r.quantity === null ? null : r.quantity - r.missing;
         } else {
           found = payload.action === 'found_one' ? r.quantity - (r.missing || 0) + 1 : payload.found;
@@ -301,7 +304,8 @@
       if(r.kind==='spare')identity.append(el('span','Spare · optional'));
       n.append(identity,el('span',sec?(sec.missing||0)+' of '+sec.q+' missing':(r.missing||0)+' missing of '+(r.quantity??'Unknown'),'mono'));
       const b=button(recovery?'Found 1':'Review',recovery?'found_one':'select',sec?tok:r.token);
-      b.disabled=recovery && (!((sec?sec.missing:r.missing)>0) || r.quantity===null);n.append(b);return n;
+      const mg=missGap(state,sec?tok:r.token);
+      b.disabled=recovery && (mg!==null ? !(mg>0) : (!((sec?sec.missing:r.missing)>0) || r.quantity===null));n.append(b);return n;
     }
     const btn=(label,action,token,cls)=>{const b=el('button',label,cls);b.type='button';b.dataset.action=action;if(token)b.dataset.token=token;return b;};
     // a name block, a tile, a missing card and a found row of the frame (R3-02): the part's own colour fills the name block, white or ink, whichever reads
@@ -490,7 +494,7 @@
       minus.setAttribute('aria-label','Found count, '+count+', decrease');plus.setAttribute('aria-label','Found count, '+count+', increase');
       minus.disabled=count===null;plus.disabled=count===null;found.disabled=count===null;/* the buttons stay as drawn at the ends; action() keeps the count inside 0 and the quantity */stepper.append(minus,found,plus);card.append(stepper);
       const miss=btn('Missing','missing',stepTok,'btn sec chk-missing');miss.disabled=count===null;card.append(miss);
-      if(r.kind==='part'&&count!==null) {   // #1575: a part line only; closed until opened (button or D key)
+      if(r.kind==='part'&&r.quantity!==null&&count!==null) {   // #1575: a part line only; closed until opened (button or D key)
         const toggle=btn('Some are damaged','toggle_damaged',null,'btn sec chk-dmg-toggle');toggle.setAttribute('aria-expanded',String(damagedOpen));card.append(toggle);
         if(damagedOpen) {
           const have=stepFound(r,stepTok),group=el('div',undefined,'d-open'),dstep=el('div',undefined,'step'),bl=el('b'),br=el('b');group.setAttribute('role','group');group.setAttribute('aria-label','Damaged');
@@ -528,7 +532,7 @@
       clearTimeout(savedTimer);
       if(error){status.className='check-waiting';status.textContent='Not saved · waiting for network · '+error.message;retry.hidden=false;return;}
       confirmed=merge(confirmed,result);
-      if(!pending){state=clone(confirmed);localStorage.setItem(stateKey,JSON.stringify(state));root.dataset.direction='none';render();status.className='';status.textContent=completed?.action==='undo'?'✓ Undone':'✓ Saved';const when=root.querySelector('[data-chk-saved]');if(when)when.textContent=state.session&&!state.session.finished?'Saved just now · resume any time':'';retry.hidden=true;saveUndo.hidden=false;savedTimer=setTimeout(()=>{status.textContent='';saveUndo.hidden=true;},5000);}
+      if(!pending){state=clone(confirmed);localStorage.setItem(stateKey,JSON.stringify(state));root.dataset.direction='none';if(completed?.action==='select')current=null;render();status.className='';status.textContent=completed?.action==='undo'?'✓ Undone':'✓ Saved';const when=root.querySelector('[data-chk-saved]');if(when)when.textContent=state.session&&!state.session.finished?'Saved just now · resume any time':'';retry.hidden=true;saveUndo.hidden=false;savedTimer=setTimeout(()=>{status.textContent='';saveUndo.hidden=true;},5000);}
     }
     try {
       queue=new Queue(localStorage,storageKey,send,saved);
@@ -542,7 +546,7 @@
       if(name==='missing_view'){mode='missing';render();return;}
       if(name==='image_retry'){render();return;}
       if(name==='decrease'||name==='increase'){count=Math.max(0,Math.min(stepNeed(stepRow(current),current),count+(name==='increase'?1:-1)));render();return;}
-      if(name==='toggle_damaged'){if(mode==='part'&&stepRow(current)?.kind==='part'){damagedOpen=!damagedOpen;render();}return;}
+      if(name==='toggle_damaged'){const line=stepRow(current);if(mode==='part'&&line?.kind==='part'&&line.quantity!==null){damagedOpen=!damagedOpen;render();}return;}
       if(name==='leave_skipped'){mode='missing';render();return;}
       if(name==='back'&&mode==='finish'){mode='missing';render();return;}
       if(name==='back')mode='part';
@@ -553,7 +557,7 @@
       if(name==='set_count'){const line=stepRows(state).find(r=>r.token===token);if(!line)return;const need=missNeed(state,token);if(need!==null){const sg=missGap(state,token),gap=sg!==null?sg:(line.missing||0);payload.found=need-Math.max(0,Math.min(need,gap+Number(delta)));}else{if(line.quantity===null)return;payload.found=line.quantity-Math.max(0,Math.min(line.quantity,Math.min(line.quantity,line.missing||0)+Number(delta)));}}   // #1682: missing-only counts within need
       if(name==='answer')payload.found=count;
       if(name==='set_damaged'){
-        const line=stepRow(token);if(!line||line.kind!=='part')return;
+        const line=stepRow(token);if(!line||line.kind!=='part'||line.quantity===null)return;
         const have=stepFound(line,token),next=Math.max(0,Math.min(have,stepDamaged(line,token)+Number(delta)));
         if(next===stepDamaged(line,token))return;
         payload.token=token;payload.damaged=next;

@@ -602,7 +602,7 @@ def mark_row(db, table, key, row, fields):
         if field == 'checked':
             if type(value) is not bool:
                 raise errors.ValidationFailed('Choose whether the part is checked')
-        elif type(value) is not int or value < 0 or value > (100000 if row['quantity'] is None else row['quantity']):
+        elif type(value) is not int or value < 0 or value > (9223372036854775807 if row['quantity'] is None else row['quantity']):
             raise errors.ValidationFailed('Choose a count within the required quantity')
     values = {k: int(v) if k == 'checked' else v for k, v in fields.items()}
     if table == 'copy_figure':
@@ -793,6 +793,15 @@ def write(db, copy_id, payload, figure=None):
                         if r['kind'] == 'spare' and s['spares'] != 'yes':
                             raise ValueError('Choose a part from this copy')
                         s['order'].append(token)
+                        if s.get('scope') == 'missing':
+                            if sectioned and token in s['sections']:
+                                step_need = s['sections'][token]['missing']
+                                s.setdefault('need', {})[token] = step_need
+                                s.setdefault('before', {})[token] = s['sections'][token]['q'] - step_need
+                            else:
+                                step_need = r['missing'] or 0
+                                s.setdefault('need', {})[token] = step_need
+                                s.setdefault('gap', {})[token] = step_need
                     s['cursor'] = s['order'].index(token)
                 elif action == 'skip':
                     s['answers'][token] = 'skipped'
@@ -838,6 +847,9 @@ def write(db, copy_id, payload, figure=None):
                                 raise ValueError('Choose a count within the missing quantity')
                             new_gap = step_need - counted
                         missing = max(0, (r['missing'] or 0) + (new_gap - old_gap))
+                        if r['quantity'] is not None:
+                            missing = min(missing, r['quantity'])
+                        new_gap = old_gap + (missing - (r['missing'] or 0))
                         found = (r['quantity'] - missing) if r['quantity'] is not None else None
                     elif s.get('scope') == 'missing' and action != 'found_one' and token in need_map and token in before_map:
                         # #1682: in a missing-only walk, found counts within the step's missing pieces only.

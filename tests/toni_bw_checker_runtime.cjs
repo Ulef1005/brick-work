@@ -284,7 +284,7 @@ class Element {
 
 // 4.8a: the default "No" skips the spare pass, a copy without spares never sees the
 // step, and the figure stepper reuses the same machinery without touching the set.
-function boot(initial, dataset) {
+function boot(initial, dataset, onPayload) {
  const root=new Element();root.id='bw-checker';root.dataset={checkStage:dataset.landing==='true'?'start':'running',...dataset};
  const stateEl=new Element('script');stateEl.dataset.checkState='';stateEl.textContent=JSON.stringify(initial);root.append(stateEl);
  for(const key of ['copyStatus','checkBody','stage','history','progress','legend','chkBig','chkCellsLabel','chkTag']){const n=new Element();n.dataset[key]='';root.append(n);}
@@ -297,7 +297,7 @@ function boot(initial, dataset) {
  const handlers={},data=new Map(),sent=[];let server=plain(initial),receipt=0;
  const browser={window:{addEventListener(){}},document:{addEventListener:(k,fn)=>handlers[k]=fn,createElement:t=>new Element(t),querySelector:s=>s==='#bw-checker'?root:null,querySelectorAll:()=>[]},
   localStorage:{getItem:k=>data.get(k)||null,setItem:(k,v)=>data.set(k,v)},crypto:{randomUUID:()=>String(++receipt)},setTimeout:()=>0,clearTimeout(){},
-  fetch:async(url,options)=>{const payload=JSON.parse(options.body);sent.push({url,payload});apply(server,payload);server.session.undo.push(receipt);return {ok:true,json:async()=>({state:{partial:true,copy:plain(server.copy),session:plain(server.session),rows:[]}})};}};
+  fetch:async(url,options)=>{const payload=JSON.parse(options.body);sent.push({url,payload});apply(server,payload);onPayload?.(server,payload);server.session.undo.push(receipt);return {ok:true,json:async()=>({state:{partial:true,copy:plain(server.copy),session:plain(server.session),rows:[]}})};}};
  vm.runInNewContext((fs.readFileSync('static/web/toni/formatting.js','utf8')+fs.readFileSync(require('node:path').join(__dirname,'../static/web/toni/bw-checker.js'),'utf8')),browser);handlers.DOMContentLoaded();
  const stage=root.querySelector('[data-stage]');
  const click=action=>{const target=root.querySelectorAll('[data-action]').find(b=>b.dataset.action===action&&!b.disabled);assert(target,'Action '+action+' exists');root.handlers.click({target});};
@@ -664,6 +664,7 @@ for(const figureMode of [false,true]) {
   assert.equal(driftedScreen.sent[0].payload.found,0);
   assert.equal(driftedScreen.server().rows[0].missing,3);
   assert.equal(driftedScreen.server().session.gap['p:1'],1);
+  assert.equal(driftedHistory.querySelectorAll('SPAN').find(n=>n.className==='chk-found-n').text.replace(/\s+/g,' ').trim(),'0 found');
   // Unknown quantity in missing-only mode still steps within known need.
   const unknown={
     copy:{id:'copy',completeness_source:'derived'},
@@ -680,5 +681,74 @@ for(const figureMode of [false,true]) {
   assert.equal(unkScreen.sent[0].payload.found,1);
   assert.equal(unkScreen.server().rows[0].missing,0);
   assert.equal(unkScreen.server().session.gap['p:1'],0);
+  // Selecting a line outside a missing-only walk uses the need/gap returned by the server.
+  const outside={
+    copy:{id:'copy',completeness_source:'derived'},
+    rows:[
+      {token:'p:1',kind:'part',quantity:4,missing:1,name:'Plate',item_no:'3020',color_name:'Tan'},
+      {token:'p:2',kind:'part',quantity:4,missing:1,name:'Brick',item_no:'3001',color_name:'Red'}
+    ],
+    session:{id:'m-sel',scope:'missing',members:['p:1'],need:{'p:1':1},gap:{'p:1':1},order:['p:1'],cursor:0,answers:{},misses:[],undo:[],spares:'no',sort:'inventory'}
+  };
+  const selScreen=boot(outside,opts,(srv,p)=>{if(p.action==='select'&&p.token==='p:2'){srv.session.need['p:2']=1;srv.session.gap['p:2']=1;}});
+  const selBtn=new Element('button');selBtn.dataset={action:'select',token:'p:2'};
+  selScreen.root.handlers.click({target:selBtn});await selScreen.settle();
+  assert.equal(selScreen.stage.children[0].children[0].children[2].children[0].children[1].textContent,'1');
+  assert(selScreen.stage.text.includes('Found ×0'));
+  selScreen.click('increase');
+  assert(selScreen.stage.text.includes('Found ×1'));
+  selScreen.click('answer');await selScreen.settle();
+  assert.equal(selScreen.sent[1].payload.found,1);
+  assert.equal(selScreen.server().rows[1].missing,0);
+  assert.equal(selScreen.server().session.gap['p:2'],0);
+  // Clamp: missing cannot exceed quantity; gap stores only the applied change.
+  const clampedMiss={
+    rows:[{token:'p:1',kind:'part',quantity:4,missing:4}],
+    session:{id:'mc',scope:'missing',need:{'p:1':1},gap:{'p:1':0},order:['p:1'],cursor:1,answers:{'p:1':'answered'},misses:['p:1'],undo:[],spares:'no',sort:'inventory'}
+  };
+  apply(clampedMiss,{action:'set_count',token:'p:1',found:0});
+  assert.equal(clampedMiss.rows[0].missing,4);assert.equal(clampedMiss.session.gap['p:1'],0);
+  const partialClamp={
+    rows:[{token:'p:1',kind:'part',quantity:4,missing:3}],
+    session:{id:'mc2',scope:'missing',need:{'p:1':2},gap:{'p:1':0},order:['p:1'],cursor:1,answers:{'p:1':'answered'},misses:['p:1'],undo:[],spares:'no',sort:'inventory'}
+  };
+  apply(partialClamp,{action:'set_count',token:'p:1',found:0});
+  assert.equal(partialClamp.rows[0].missing,4);assert.equal(partialClamp.session.gap['p:1'],1);
+  const clampState={
+    copy:{id:'copy',completeness_source:'derived'},
+    rows:[{token:'p:1',kind:'part',quantity:4,missing:4,name:'Plate',item_no:'3020',color_name:'Tan'}],
+    session:{id:'mc-ui',scope:'missing',need:{'p:1':1},gap:{'p:1':0},order:['p:1'],cursor:1,answers:{'p:1':'answered'},misses:['p:1'],undo:[],spares:'no',sort:'inventory'}
+  };
+  const clampScreen=boot(clampState,opts);
+  const clampLess=clampScreen.root.querySelector('[data-history]').querySelectorAll('[data-action]').filter(b=>b.dataset.action==='set_count')[0];
+  assert.equal(clampLess.disabled,false);
+  clampScreen.root.handlers.click({target:clampLess});await clampScreen.settle();
+  assert.equal(clampScreen.sent[0].payload.found,0);
+  assert.equal(clampScreen.server().rows[0].missing,4);
+  assert.equal(clampScreen.server().session.gap['p:1'],0);
+  // Found 1 button uses stored gap in missing-only mode, including unknown-quantity lines.
+  for(const [quantity,missing,gap,disabled] of [[4,2,0,true],[4,0,1,false],[null,1,0,true],[null,1,1,false]]){
+    const s={
+      copy:{id:'copy',completeness_source:'derived'},
+      rows:[{token:'p:1',kind:'part',quantity,missing,name:'Plate',item_no:'3020',color_name:'Tan'}],
+      session:{id:'mf-btn',scope:'missing',need:{'p:1':1},gap:{'p:1':gap},order:['p:1'],cursor:1,answers:{'p:1':'answered'},misses:['p:1'],undo:[],spares:'no',sort:'inventory'}
+    };
+    const btnScreen=boot(s,opts);
+    const f1=btnScreen.stage.querySelectorAll('[data-action]').find(b=>b.dataset.action==='found_one');
+    assert(f1,'Found 1 button rendered');
+    assert.equal(f1.disabled,disabled);
+  }
+  // Unknown-quantity card in missing-only mode shows Need and Found while keeping the damaged control hidden.
+  const unkCard={
+    copy:{id:'copy',completeness_source:'derived'},
+    rows:[{token:'p:1',kind:'part',quantity:null,missing:1,name:'Plate',item_no:'3020',color_name:'Tan'}],
+    session:{id:'m-unk-card',scope:'missing',need:{'p:1':1},gap:{'p:1':1},order:['p:1'],cursor:0,answers:{},misses:[],undo:[],spares:'no',sort:'inventory'}
+  };
+  const unkCardScreen=boot(unkCard,opts);
+  assert.equal(unkCardScreen.stage.children[0].children[0].children[2].children[0].children[1].textContent,'1');
+  assert(unkCardScreen.stage.text.includes('Found ×0'));
+  assert.equal(unkCardScreen.stage.querySelectorAll('[data-action]').filter(b=>b.dataset.action==='toggle_damaged').length,0);
+  unkCardScreen.key('d');
+  assert(!unkCardScreen.stage.text.includes('Damaged pieces are there'));
   console.log('Brick Work missing-only need and found stepper passed');
 })().catch(error=>{console.error(error);process.exitCode=1;});

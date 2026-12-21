@@ -73,6 +73,10 @@
     const s = state.session;
     return s?.scope === 'missing' && s.need && Object.hasOwn(s.need, tok) && s.need[tok] != null ? s.need[tok] : null;
   }
+  function missGap(state, tok) {
+    const s = state.session;
+    return s?.scope === 'missing' && !s.sections?.[tok] && s.gap && Object.hasOwn(s.gap, tok) && s.gap[tok] != null ? s.gap[tok] : null;
+  }
   function stepNeedOf(state, r, tok) {
     const n = missNeed(state, tok);
     if (n !== null) return n;
@@ -94,9 +98,9 @@
         if ((sec.damaged || 0) > found) sec.damaged = Math.max(0, found);
       } else {
         let found;
-        const need = missNeed(state, step);
-        if (s.scope === 'missing' && s.gap && Object.hasOwn(s.gap, step) && (payload.action === 'found_one' || need !== null)) {
-          const gap = s.gap[step], newGap = payload.action === 'found_one' ? Math.max(0, gap - 1) : need - payload.found;
+        const need = missNeed(state, step), gap = missGap(state, step);
+        if (gap !== null && (payload.action === 'found_one' || need !== null)) {
+          const newGap = payload.action === 'found_one' ? Math.max(0, gap - 1) : need - payload.found;
           r.missing = Math.max(0, (r.missing || 0) + (newGap - gap)); s.gap[step] = newGap;   // #1682: move missing by the change in stored gap
           found = r.quantity === null ? null : r.quantity - r.missing;
         } else {
@@ -177,7 +181,7 @@
     if(/^[1-9]$/.test(k)&&quantity!==null)return {count:Math.min(Number(k),quantity)};
     return null;
   }
-  window.BrickChecker = {nowrapTail,progress, summary, cells, apply, merge, Queue, keyCommand, spareOrder, stepNeed: stepNeedOf};
+  window.BrickChecker = {nowrapTail,progress, summary, cells, apply, merge, Queue, keyCommand, spareOrder, stepNeed: stepNeedOf, missGap};
   function lists(root) {
     const search=root.querySelector('[data-search]') || root.querySelector('[data-check-search]'), filter=root.querySelector('[data-filter]'), sort=root.querySelector('[data-sort]') || root.querySelector('[data-check-sort]');
     const direction=root.querySelector('[data-check-order]');
@@ -317,10 +321,11 @@
       n.append(el('div',gap+' missing','chk-mn3'));
       // The stepper counts what was found (#649, Ulf: it says "found"): need 1 with 1 missing reads "0 found"; + is one more found (one fewer
       // missing), − one fewer found, from 0 to the need. The line above keeps "n missing". `delta` stays a change of the missing count.
-      const found=need===null?null:Math.max(0,need-gap);
+      const sg=missGap(state,r.token),stepGap=sg!==null?sg:gap;
+      const found=need===null?null:Math.max(0,need-stepGap);
       const less=el('button','−'),more=el('button','+'),mid=el('span',found===null?'?':String(found),'chk-found-n');mid.append(el('small',' found','chk-found-word'));   // the space keeps "3 found" one phrase for copy and screen readers
       for(const [b,delta,label] of [[less,1,'One fewer found'],[more,-1,'One more found']]){b.type='button';b.dataset.action='set_count';b.dataset.token=r.token;b.dataset.delta=String(delta);b.setAttribute('aria-label',label+', '+r.color_name+' '+r.item_no);}
-      less.disabled=need===null||gap>=need;more.disabled=need===null||gap<=0;
+      less.disabled=need===null||stepGap>=need;more.disabled=need===null||stepGap<=0;
       const bl=el('b'),br=el('b');bl.append(less);br.append(more);step.append(bl,mid,br);
       card.append(pic(r,'chk-sm96'),n,step);return card;
     }
@@ -461,7 +466,7 @@
       history.hidden=false;
       const stepTok=s.order[s.cursor],r=stepRow(stepTok);if(!r){stage.append(el('p','This inventory changed. Reload to continue.'));return;}
       const sec=s.sections?.[stepTok];
-      if(current!==stepTok){const mn=missNeed(state,stepTok),gap=(sec?sec.missing:r.missing)||0;count=mn!==null?Math.max(0,mn-gap):stepNeed(r,stepTok);current=stepTok;damagedOpen=false;}   // #1601: key step UI state by step token; #1682: missing-only starts at need - gap
+      if(current!==stepTok){const mn=missNeed(state,stepTok),mg=missGap(state,stepTok),gap=mg!==null?mg:(sec?sec.missing:r.missing)||0;count=mn!==null?Math.max(0,mn-gap):stepNeed(r,stepTok);current=stepTok;damagedOpen=false;}   // #1601: key step UI state by step token; #1682: missing-only starts at need - gap
       const dmg=stepDamaged(r,stepTok);
       const missingRun=s.scope==='missing'&&r.kind!=='spare';
       root.dataset.chkMode='part';
@@ -545,7 +550,7 @@
       const payload={action:name,token:token||current,operation:crypto.randomUUID(),session:state.session.id};
       if(name==='missing'){payload.action='answer';payload.found=0;}
       // set_count starts from the missing count as shown (at most the need), so a line with more missing than it needs still moves one step (#649)
-      if(name==='set_count'){const line=stepRows(state).find(r=>r.token===token);if(!line||line.quantity===null)return;const need=missNeed(state,token);if(need!==null){const gap=line.missing||0;payload.found=need-Math.max(0,Math.min(need,gap+Number(delta)));}else{payload.found=line.quantity-Math.max(0,Math.min(line.quantity,Math.min(line.quantity,line.missing||0)+Number(delta)));}}   // #1682: missing-only counts within need
+      if(name==='set_count'){const line=stepRows(state).find(r=>r.token===token);if(!line)return;const need=missNeed(state,token);if(need!==null){const sg=missGap(state,token),gap=sg!==null?sg:(line.missing||0);payload.found=need-Math.max(0,Math.min(need,gap+Number(delta)));}else{if(line.quantity===null)return;payload.found=line.quantity-Math.max(0,Math.min(line.quantity,Math.min(line.quantity,line.missing||0)+Number(delta)));}}   // #1682: missing-only counts within need
       if(name==='answer')payload.found=count;
       if(name==='set_damaged'){
         const line=stepRow(token);if(!line||line.kind!=='part')return;

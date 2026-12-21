@@ -1162,3 +1162,53 @@ def test_missing_only_plain_found_one_lowers_missing_and_gap(coll, copy):
     mutate(db, copy, 'found_one', token=part['token'])
     assert db.execute('SELECT missing FROM copy_part WHERE id=?', (part['id'],)).fetchone()[0] == 0
     assert checker.session(db, copy)['gap'] == {part['token']: 0}
+
+
+def test_missing_only_figure_found_one_and_answer_found_zero(coll, copy):
+    # #1682: figure steps follow the same gap rule as plain part lines.
+    db = coll.db
+    state = start(db, copy)
+    figure = next(r for r in state['rows'] if r['kind'] == 'figure')
+    assert figure['quantity'] == 2
+    mark_missing(db, copy, figure['token'], 1)
+    mutate(db, copy, 'restart', scope='missing')
+    s = checker.session(db, copy)
+    assert s['need'] == {figure['token']: 1} and s['gap'] == {figure['token']: 1}
+    mutate(db, copy, 'found_one', token=figure['token'])
+    assert db.execute('SELECT missing FROM copy_figure WHERE id=?', (figure['id'],)).fetchone()[0] == 0
+    assert checker.session(db, copy)['gap'] == {figure['token']: 0}
+    mark_missing(db, copy, figure['token'], 1)
+    mutate(db, copy, 'restart', scope='missing')
+    mutate(db, copy, 'answer', token=figure['token'], found=0)
+    assert db.execute('SELECT missing FROM copy_figure WHERE id=?', (figure['id'],)).fetchone()[0] == 1
+    assert checker.session(db, copy)['gap'] == {figure['token']: 1}
+
+
+def test_missing_only_figure_with_unknown_quantity_starts_and_answers_found_zero(coll, copy, monkeypatch):
+    # #1682: a figure line with quantity None starts and answers via its stored gap without crashing.
+    db = coll.db
+    state = start(db, copy)
+    figure = next(r for r in state['rows'] if r['kind'] == 'figure')
+    mark_missing(db, copy, figure['token'], 1)
+    real_rows = checker.rows
+    monkeypatch.setattr(checker, 'rows', lambda *args, **kw: [dict(r, quantity=None) if r['token'] == figure['token'] else r for r in real_rows(*args, **kw)])
+    mutate(db, copy, 'restart', scope='missing')
+    s = checker.session(db, copy)
+    assert s['need'] == {figure['token']: 1} and s['gap'] == {figure['token']: 1} and 'before' not in s
+    mutate(db, copy, 'answer', token=figure['token'], found=0)
+    assert db.execute('SELECT missing FROM copy_figure WHERE id=?', (figure['id'],)).fetchone()[0] == 1
+    assert checker.session(db, copy)['gap'] == {figure['token']: 1}
+
+
+def test_mark_row_bounds_when_quantity_is_none():
+    # #1682: unknown-quantity rows cap counts at 100000 with the same validation error.
+    from contextlib import closing
+    with closing(sqlite3.connect(':memory:')) as mem:
+        mem.execute('CREATE TABLE copy_part(id INTEGER PRIMARY KEY, copy_id TEXT, quantity INTEGER, missing INTEGER)')
+        mem.execute("INSERT INTO copy_part(id, copy_id, quantity, missing) VALUES(1, 'c1', NULL, 0)")
+        row = {'id': 1, 'copy_id': 'c1', 'quantity': None, 'missing': 0}
+        for bad in (2 ** 63, 100001):
+            with pytest.raises(errors.ValidationFailed, match='Choose a count within the required quantity'):
+                checker.mark_row(mem, 'copy_part', {'id': 1, 'copy_id': 'c1'}, row, {'missing': bad})
+        checker.mark_row(mem, 'copy_part', {'id': 1, 'copy_id': 'c1'}, row, {'missing': 100000})
+        assert mem.execute('SELECT missing FROM copy_part WHERE id=1').fetchone()[0] == 100000

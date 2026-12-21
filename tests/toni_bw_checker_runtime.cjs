@@ -3,7 +3,7 @@ const fs=require('node:fs');
 const vm=require('node:vm');
 const context={window:{},document:{addEventListener(){}}};
 vm.runInNewContext((fs.readFileSync('static/web/toni/formatting.js','utf8')+fs.readFileSync(require('node:path').join(__dirname,'../static/web/toni/bw-checker.js'),'utf8')),context);
-const {progress,summary,cells,apply,merge,Queue,keyCommand,stepNeed}=context.window.BrickChecker;
+const {progress,summary,cells,apply,merge,Queue,keyCommand,stepNeed,missGap}=context.window.BrickChecker;
 const make=()=>({rows:[{token:'p:1',kind:'part',quantity:4,missing:0},{token:'p:2',kind:'part',quantity:2,missing:0},{token:'m:1',kind:'figure',quantity:1,missing:0},{token:'p:3',kind:'spare',quantity:1,missing:1,color_name:'Red',item_no:'b'},{token:'p:4',kind:'spare',quantity:3,missing:0,color_name:'Blue',item_no:'a'}],session:{id:'session',order:['p:1','p:2','m:1'],cursor:0,answers:{},misses:[],undo:[],spares:null,sort:'inventory'}});
 const plain=x=>JSON.parse(JSON.stringify(x));
 const state=make();
@@ -611,8 +611,17 @@ for(const figureMode of [false,true]) {
   const s3=missingState();s3.rows[0].missing=3;
   apply(s3,{action:'answer',token:'p:1',found:1});
   assert.equal(s3.rows[0].missing,2);assert.equal(s3.session.gap['p:1'],0);
+  assert.equal(missGap(s1,'p:1'),1);
+  const figState={
+    rows:[{token:'m:1',kind:'figure',quantity:2,missing:1}],
+    session:{id:'mf1',scope:'missing',need:{'m:1':1},gap:{'m:1':1},order:['m:1'],cursor:0,answers:{},misses:['m:1'],undo:[],spares:'no',sort:'inventory'}
+  };
+  apply(figState,{action:'found_one',token:'m:1'});
+  assert.equal(figState.rows[0].missing,0);assert.equal(figState.session.gap['m:1'],0);
+  assert.deepEqual(plain(figState.session.misses),[]);
   const allState={rows:[{token:'p:1',kind:'part',quantity:4,missing:1}],session:{id:'a1',scope:'all',order:['p:1'],cursor:0,answers:{},misses:[],undo:[],spares:null,sort:'inventory'}};
   assert.equal(stepNeed(allState,allState.rows[0],'p:1'),4);
+  assert.equal(missGap(allState,'p:1'),null);
 }
 (async()=>{
   const missingState=()=>({
@@ -641,5 +650,35 @@ for(const figureMode of [false,true]) {
   histScreen.root.handlers.click({target:steps()[1]});await histScreen.settle();
   assert.equal(histScreen.sent[0].payload.found,1);
   assert.equal(histScreen.server().rows[0].missing,0);
+  // Found 1 then an external rise in row missing: card shows 1 found from stored gap and "less" raises missing by 1.
+  const drifted=missingState();
+  apply(drifted,{action:'found_one',token:'p:1'});
+  assert.equal(drifted.rows[0].missing,0);assert.equal(drifted.session.gap['p:1'],0);
+  drifted.rows[0].missing=2;
+  const driftedScreen=boot(drifted,opts);
+  const driftedHistory=driftedScreen.root.querySelector('[data-history]');
+  const driftedSteps=()=>driftedHistory.querySelectorAll('[data-action]').filter(b=>b.dataset.action==='set_count');
+  assert.equal(driftedHistory.querySelectorAll('SPAN').find(n=>n.className==='chk-found-n').text.replace(/\s+/g,' ').trim(),'1 found');
+  assert.deepEqual(driftedSteps().map(b=>b.disabled),[false,true]);
+  driftedScreen.root.handlers.click({target:driftedSteps()[0]});await driftedScreen.settle();
+  assert.equal(driftedScreen.sent[0].payload.found,0);
+  assert.equal(driftedScreen.server().rows[0].missing,3);
+  assert.equal(driftedScreen.server().session.gap['p:1'],1);
+  // Unknown quantity in missing-only mode still steps within known need.
+  const unknown={
+    copy:{id:'copy',completeness_source:'derived'},
+    rows:[{token:'p:1',kind:'part',quantity:null,missing:1,name:'Plate',item_no:'3020',color_name:'Tan'}],
+    session:{id:'m2',scope:'missing',need:{'p:1':1},gap:{'p:1':1},order:['p:1'],cursor:1,answers:{'p:1':'answered'},misses:['p:1'],undo:[],spares:'no',sort:'inventory'}
+  };
+  const unkScreen=boot(unknown,opts);
+  const unkHistory=unkScreen.root.querySelector('[data-history]');
+  const unkMore=unkHistory.querySelectorAll('[data-action]').filter(b=>b.dataset.action==='set_count')[1];
+  assert.equal(unkMore.disabled,false);
+  unkScreen.root.handlers.click({target:unkMore});await unkScreen.settle();
+  assert.equal(unkScreen.sent.length,1);
+  assert.equal(unkScreen.sent[0].payload.action,'set_count');
+  assert.equal(unkScreen.sent[0].payload.found,1);
+  assert.equal(unkScreen.server().rows[0].missing,0);
+  assert.equal(unkScreen.server().session.gap['p:1'],0);
   console.log('Brick Work missing-only need and found stepper passed');
 })().catch(error=>{console.error(error);process.exitCode=1;});

@@ -602,7 +602,7 @@ def mark_row(db, table, key, row, fields):
         if field == 'checked':
             if type(value) is not bool:
                 raise errors.ValidationFailed('Choose whether the part is checked')
-        elif type(value) is not int or value < 0 or (row['quantity'] is not None and value > row['quantity']):
+        elif type(value) is not int or value < 0 or value > (100000 if row['quantity'] is None else row['quantity']):
             raise errors.ValidationFailed('Choose a count within the required quantity')
     values = {k: int(v) if k == 'checked' else v for k, v in fields.items()}
     if table == 'copy_figure':
@@ -770,8 +770,7 @@ def write(db, copy_id, payload, figure=None):
                         before[t] = sections[t]['q'] - need[t]
                     else:
                         need[t] = r['missing'] or 0
-                        if t.startswith('p:'):
-                            gap[t] = need[t]
+                        gap[t] = need[t]
             s = dict(id=uuid.uuid4().hex, order=[r['token'] for r in ordered], cursor=0, answers=answers, misses=[], undo=[], finished=False, sort=order_mode,
                      spares=spares, scope=kept_scope, members=members, model=model_id, sections=sections)
             if kept_scope == 'missing':
@@ -827,7 +826,7 @@ def write(db, copy_id, payload, figure=None):
                     before_map = s.get('before') or {}
                     gap_map = s.get('gap') or {}
                     new_gap = None
-                    if s.get('scope') == 'missing' and not section and token.startswith('p:') and token in gap_map and (action == 'found_one' or token in need_map):
+                    if s.get('scope') == 'missing' and not section and token in gap_map and (action == 'found_one' or token in need_map):
                         # #1682: plain missing-only step moves the line by the change in its stored gap.
                         old_gap = gap_map[token]
                         if action == 'found_one':
@@ -878,10 +877,10 @@ def write(db, copy_id, payload, figure=None):
                         mark_row(db, 'copy_part', dict(id=r['id'], copy_id=copy_id), r, fields)
                         if missing < (r['missing'] or 0):
                             workbench._give_back_surplus(db, tracker, r['id'])
-                        if new_gap is not None:
-                            s['gap'][token] = new_gap
                     else:
                         mark_row(db, 'copy_figure', dict(id=r['id'], copy_id=copy_id), r, dict(missing=missing))
+                    if new_gap is not None:
+                        s['gap'][token] = new_gap
                     s['answers'][token] = 'answered'
                     if not figure:
                         unlabel(db, copy_id)

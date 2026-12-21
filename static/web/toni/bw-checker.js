@@ -470,7 +470,7 @@
       history.hidden=false;
       const stepTok=s.order[s.cursor],r=stepRow(stepTok);if(!r){stage.append(el('p','This inventory changed. Reload to continue.'));return;}
       const sec=s.sections?.[stepTok];
-      if(current!==stepTok){const mn=missNeed(state,stepTok),mg=missGap(state,stepTok),gap=mg!==null?mg:(sec?sec.missing:r.missing)||0;count=mn!==null?Math.max(0,mn-gap):stepNeed(r,stepTok);current=stepTok;damagedOpen=false;}   // #1601: key step UI state by step token; #1682: missing-only starts at need - gap
+      if(current!==stepTok){count=stepNeed(r,stepTok);current=stepTok;damagedOpen=false;}   // #1601: key step UI state by step token; #1688: missing-only starts at Need, as the full check starts at the quantity
       const dmg=stepDamaged(r,stepTok);
       const missingRun=s.scope==='missing'&&r.kind!=='spare';
       root.dataset.chkMode='part';

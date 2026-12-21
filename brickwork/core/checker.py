@@ -664,6 +664,8 @@ def write(db, copy_id, payload, figure=None):
             finally:
                 _REQUEST.reset(marker)
             return saved_view(db, copy_id, tokens, figure)
+        from . import workbench
+        tracker = workbench.Tracker(db)
         old = snapshot(db, copy_id, tokens, figure)
         old_row = _session_row(db, copy_id, figure)
         started_at = old_row['started_at'] if old_row else None
@@ -806,6 +808,8 @@ def write(db, copy_id, payload, figure=None):
                         if line_damaged != (r['damaged'] or 0):
                             fields['damaged'] = line_damaged
                         mark_row(db, 'copy_part', dict(id=r['id'], copy_id=copy_id), r, fields)
+                        if line_missing < (r['missing'] or 0):
+                            workbench._give_back_surplus(db, tracker, r['id'])
                         section['missing'] = missing
                         if 'damaged' in section or section_damaged_after != section_damaged_before:
                             section['damaged'] = section_damaged_after
@@ -814,6 +818,8 @@ def write(db, copy_id, payload, figure=None):
                         if (r['damaged'] or 0) > found:
                             fields['damaged'] = found
                         mark_row(db, 'copy_part', dict(id=r['id'], copy_id=copy_id), r, fields)
+                        if missing < (r['missing'] or 0):
+                            workbench._give_back_surplus(db, tracker, r['id'])
                     else:
                         mark_row(db, 'copy_figure', dict(id=r['id'], copy_id=copy_id), r, dict(missing=missing))
                     s['answers'][token] = 'answered'
@@ -883,6 +889,10 @@ def write(db, copy_id, payload, figure=None):
         s['undo'].append(event_id)                                   # the session names the receipt that undoes this step
         _put_session(db, copy_id, figure, s, started_at)
         new = snapshot(db, copy_id, tokens, figure)
+        changed = tracker.entries()
+        if changed:
+            old['tables'] = [dict(table=t, rows=b) for t, b, a in changed]
+            new['tables'] = [dict(table=t, rows=a) for t, b, a in changed]
         via, actor = origin()
         stored = db.execute('''INSERT INTO main.event(at,via,actor,entity_kind,entity_id,field,old_value,new_value,operation_key)
                                VALUES(?,?,?,?,?,?,?,?,?)''', (now(), via, actor, 'part_check', entity, 'save', value_text(old),
@@ -925,10 +935,12 @@ def mark_pulled(db, copy_id, edits, source='rebrickable'):
 
 
 def _mark(db, copy_id, edits, source):
+    from . import workbench
     with transaction(db):
         current = copy(db, copy_id)
         tokens = [token for token, _ in edits]
         old = snapshot(db, copy_id, tokens)
+        tracker = workbench.Tracker(db)
         for token, fields in edits:
             kind, _, identifier = token.partition(':')
             table = {'p': 'copy_part', 'f': 'copy_figure'}[kind]
@@ -938,6 +950,8 @@ def _mark(db, copy_id, edits, source):
             if table == 'copy_figure' and set(fields) - {'missing'}:
                 raise errors.ValidationFailed('A whole figure has a missing count only')
             mark_row(db, table, dict(id=row['id'], copy_id=copy_id), row, fields)
+            if table == 'copy_part' and 'missing' in fields and fields['missing'] < (row['missing'] or 0):
+                workbench._give_back_surplus(db, tracker, row['id'])
         if source is None:
             unlabel(db, copy_id)
         elif source != KEEP and current['completeness'] != 'sealed' and current['completeness_source'] != 'manual' and not checked(db, copy_id):   # a copy Brick Work checked keeps no label
@@ -946,6 +960,10 @@ def _mark(db, copy_id, edits, source):
         new = snapshot(db, copy_id, tokens)
         if not edits and new == old:
             return None
+        changed = tracker.entries()
+        if changed:
+            old['tables'] = [dict(table=t, rows=b) for t, b, a in changed]
+            new['tables'] = [dict(table=t, rows=a) for t, b, a in changed]
         return _record(db, copy_id, old, new)
 
 
@@ -1078,6 +1096,8 @@ def _undo_save(db, event, via, actor):
     """Undo one answer: refused when what it touched changed since; restores the old state and the old session."""
     copy_id, figure = _figure_of(event['entity_id'])
     previous, following = json.loads(event['old_value']), json.loads(event['new_value'])
+    before = previous.pop('tables', None)
+    after = following.pop('tables', None)
     following.pop('operation', None)
     for state in (previous, following):
         if 'copy' in state:
@@ -1087,7 +1107,12 @@ def _undo_save(db, event, via, actor):
         current['flags'] = {name: _flag_on(db, copy_id, status_flag(db, name)) for name in following['flags']}
     if current != following:
         raise ValueError('This answer changed elsewhere. Reload before undoing.')
+    pairs = list(zip(before, after)) if before else None
+    if pairs:
+        collection._refuse_if_changed(db, pairs)
     _restore(db, copy_id, previous, figure)
+    if pairs:
+        collection._put_back(db, pairs, now())
     request = _REQUEST.get()
     note = dict(undoes=event['id'], **({'operation': request[0], 'tokens': request[1]} if request else {}))
     return undoing.mark_undone(db, event, 'part_check:' + event['entity_id'], note, via=via, actor=actor)

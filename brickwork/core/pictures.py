@@ -232,7 +232,8 @@ def fetch(db, job, source, *, http=None, image_http=None, root=None):
         except (NoPicture, base.SourceError) as error:
             failed.append((color_id, error))
     if failed:
-        code, message = _failure(failed[0][1])
+        failures = [_failure(error) for _, error in failed]
+        code, message = next((f for f in failures if f[0] != 'not_found'), failures[0])
         raise StepFailed(code, message if len(todo) == 1 else f'{len(failed)} of {len(todo)} colours have no picture: {message}')
     return stored
 
@@ -331,7 +332,21 @@ def state(db):
                     missing=totals[kind]['missing'], unidentified=totals[kind]['unidentified'],
                     sources={s: len(sources[kind].get(s, ())) for s in SOURCES})
                for kind, label in KIND_LABELS.items()]
-    return dict(summary=summary, unidentified=sum(t['unidentified'] for t in totals.values()))
+    left_out = sum(not e['unidentified'] and e['missing'] and e['gave_up'] for e in _per_item(db).values())
+    return dict(summary=summary, unidentified=sum(t['unidentified'] for t in totals.values()), left_out=left_out)
+
+
+def _left_out(db):
+    """Items whose latest finished `pictures` result ended failed with error_code 'not_found'.
+    A job counts when its `pictures` step is `done` or `failed` and the job is `done` or has a non-NULL `error_code` (a waiting
+    job whose `pictures` step finished and that carries an `error_code` from another step counts too; a cancelled job, failed
+    with NULL `error_code`, never hides an earlier result). The newest finish by step `updated_at` (ties by job id) decides."""
+    return {int(r[0]) for r in db.execute("""SELECT j.item_id FROM main.job j JOIN main.job_step s ON s.job_id=j.id
+        WHERE j.kind=? AND s.name='pictures' AND s.state='failed' AND s.error_code='not_found'
+        AND j.id=(SELECT j2.id FROM main.job j2 JOIN main.job_step s2 ON s2.job_id=j2.id
+                  WHERE j2.item_id=j.item_id AND j2.kind=j.kind AND s2.name='pictures'
+                  AND s2.state IN ('done', 'failed') AND (j2.state='done' OR j2.error_code IS NOT NULL)
+                  ORDER BY s2.updated_at DESC, j2.id DESC LIMIT 1)""", (pipeline.KIND,))}
 
 
 def _per_item(db, item_ids=None):
@@ -339,9 +354,10 @@ def _per_item(db, item_ids=None):
     stored = defaultdict(set)
     for r in db.execute('SELECT item_id, color_id FROM main.picture'):
         stored[r['item_id']].add(r['color_id'])
+    gave_up = _left_out(db)
     per_item = {}
     for item_id, color_id, kind, unidentified in _held(db, item_ids):
-        entry = per_item.setdefault(item_id, dict(kind=kind, unidentified=bool(unidentified), missing=False))
+        entry = per_item.setdefault(item_id, dict(kind=kind, unidentified=bool(unidentified), missing=False, gave_up=item_id in gave_up))
         have = stored.get(item_id, set())
         entry['missing'] |= not (None in have or color_id in have)
     return per_item
@@ -349,13 +365,15 @@ def _per_item(db, item_ids=None):
 
 def selection(db, scope, kinds):
     """The items a refresh would queue: one entry per item (not per colour) of the chosen kinds, `missing` those with a colour that has
-    no picture, `all` every held item. Unidentified items are left out (no source can name them) and counted separately."""
+    no picture, `all` every held item. Unidentified items are left out (no source can name them) and counted separately. With scope
+    `missing`, items whose last `pictures` job failed with `not_found` are also left out and counted in `left_out`."""
     kinds = sorted(set(kinds))
     if scope not in ('missing', 'all') or not kinds or set(kinds) - set(KIND_LABELS):
         raise ValueError('Choose a scope and item kinds')
     per_item = {i: e for i, e in _per_item(db).items() if e['kind'] in kinds}
-    ids = [i for i, e in per_item.items() if not e['unidentified'] and (scope == 'all' or e['missing'])]
-    return dict(item_ids=ids, unidentified=sum(e['unidentified'] for e in per_item.values()))
+    ids = [i for i, e in per_item.items() if not e['unidentified'] and (scope == 'all' or (e['missing'] and not e['gave_up']))]
+    left_out = sum(not e['unidentified'] and e['missing'] and e['gave_up'] for e in per_item.values()) if scope == 'missing' else 0
+    return dict(item_ids=ids, unidentified=sum(e['unidentified'] for e in per_item.values()), left_out=left_out)
 
 
 def matrix(db):
@@ -368,7 +386,7 @@ def matrix(db):
         for scope in ('missing', 'all'):
             if entry['unidentified']:
                 result[entry['kind']][scope]['unresolved'] += 1
-            elif scope == 'all' or entry['missing']:
+            elif scope == 'all' or (entry['missing'] and not entry['gave_up']):
                 result[entry['kind']][scope]['count'] += 1
     return result
 

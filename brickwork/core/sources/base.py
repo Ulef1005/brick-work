@@ -402,7 +402,8 @@ class Source:
                 error = WaitingForBudget(None, until, throttled=exhausted.retry_seconds is not None)
             except (ColourCodeError, NotFoundAtSource, InvalidReply) as failure:
                 self.db.execute('ROLLBACK TO normalized')
-                error = failure
+                # A 5xx reply is a server fault, never a not-found at the source.
+                error = SourceError(redact(failure)) if isinstance(failure, NotFoundAtSource) and isinstance(status, int) and status >= 500 else failure
             except SourceError as failure:
                 self.db.execute('ROLLBACK TO normalized')
                 error = (KeyRejected if isinstance(failure, KeyRejected) else SourceError)(redact(failure))

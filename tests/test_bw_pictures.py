@@ -116,6 +116,37 @@ def test_the_api_asks_sets_and_figures_for_their_own_record_and_a_part_without_c
     assert stored(coll, world.keep) == [(None, 'rebrickable_api', 'photo')]
 
 
+def test_a_no_matches_reply_for_a_part_colour_ends_the_job_not_found(coll, world, monkeypatch):
+    keyed(monkeypatch, 'rebrickable')
+    api = Router({'/parts/3001/colors/4/': {'detail': 'No PartColorStats matches the given query.'}})
+    with pytest.raises(StepFailed) as caught:
+        pictures.fetch(coll.db, job_of(world.brick), 'rebrickable_api', http=api, image_http=Pictures())
+    assert caught.value.code == 'not_found'
+    assert stored(coll, world.brick) == []
+
+
+def test_a_multi_colour_fetch_with_a_source_error_is_a_source_error_not_not_found(coll, world, monkeypatch):
+    keyed(monkeypatch, 'rebrickable')
+    coll.setting('source_priority', json.dumps({'pictures': {'part': ['rebrickable_api']}}))
+    api = Router({'/parts/3023/colors/4/': {'detail': 'No PartColorStats matches the given query.'},
+                  '/parts/3023/colors/15/': (500, {'detail': 'Server error.'})})
+    job, step = run(coll, world.plate, http=api, image_http=Pictures())
+    assert (job['state'], step['state'], step['error_code']) == ('failed', 'failed', 'source_error')
+    assert set(api.urls) == {'https://rebrickable.com/api/v3/lego/parts/3023/colors/4/',
+                             'https://rebrickable.com/api/v3/lego/parts/3023/colors/15/'}
+    assert stored(coll, world.plate) == []
+
+
+def test_a_multi_colour_fetch_where_every_colour_is_not_found_ends_not_found(coll, world, monkeypatch):
+    keyed(monkeypatch, 'rebrickable')
+    coll.setting('source_priority', json.dumps({'pictures': {'part': ['rebrickable_api']}}))
+    api = Router({'/parts/3023/colors/4/': {'detail': 'No PartColorStats matches the given query.'},
+                  '/parts/3023/colors/15/': {'detail': 'No PartColorStats matches the given query.'}})
+    job, step = run(coll, world.plate, http=api, image_http=Pictures())
+    assert (job['state'], step['state'], step['error_code']) == ('failed', 'failed', 'not_found')
+    assert stored(coll, world.plate) == []
+
+
 def test_what_a_source_cannot_name_is_a_finding_for_the_next_source(coll, world, monkeypatch):
     # no dump url for 3001 in red; a local BrickLink-born part has no Rebrickable number; no key for the API
     for item, source, message in ((world.brick, 'rebrickable_dump', 'no picture for this colour'), (world.mystery, 'bricklink', 'no number'),
@@ -128,7 +159,8 @@ def test_what_a_source_cannot_name_is_a_finding_for_the_next_source(coll, world,
     coll.add_stock('part', coll.item('parts', '3001'), colour=2, quantity=1)
     coll.sql("UPDATE copy_part SET retired_at='a' WHERE item_id=?", (coll.item('parts', '3001'),))
     with pytest.raises(StepFailed) as colour:                                          # an unknown colour has no Rebrickable number either
-        pictures.fetch(coll.db, job_of(coll.item('parts', '3001')), 'rebrickable_api', http=Router({}), image_http=Pictures())
+        pictures.fetch(coll.db, job_of(coll.item('parts', '3001')), 'rebrickable_api',
+                       http=Router({'/parts/3001/colors/4/': {'detail': 'No PartColorStats matches the given query.'}}), image_http=Pictures())
     assert colour.value.code == 'not_found'
 
 
@@ -257,6 +289,101 @@ def test_queue_makes_one_job_per_item_and_skips_what_is_pictured_busy_or_unident
     assert again == [] and same == count                                          # the open jobs are not doubled
     everything, _ = pictures.queue(coll.db, 'all', ['set'])
     assert json.loads(pl.status(everything[0])['payload'])['refresh'] is True and world.keep in {pl.status(j)['item_id'] for j in everything}
+
+
+def test_a_missing_run_leaves_out_an_item_whose_last_picture_job_found_nothing_at_the_source(coll, world):
+    before = pictures.selection(coll.db, 'missing', ['part'])['item_ids']
+    assert world.brick in before
+    other = next((i for i in before if i != world.brick), None)
+    jobs, count = pictures.queue(coll.db, 'missing', ['part'])
+    assert count == len(jobs) == len(before)
+    pl = Pipeline(coll.db)
+    job_id = next(j for j in jobs if pl.status(j)['item_id'] == world.brick)
+    coll.sql("UPDATE main.job_step SET state='failed', error_code='not_found' WHERE job_id=? AND name='pictures'", (job_id,))
+    coll.sql("UPDATE main.job SET state='failed', error_code='not_found' WHERE id=?", (job_id,))
+    assert not coll.db.execute(f"SELECT 1 FROM main.job WHERE item_id=? AND state IN {pipeline.LIVE_STATES}", (world.brick,)).fetchone()
+    missing = pictures.selection(coll.db, 'missing', ['part'])
+    assert world.brick not in missing['item_ids'] and missing['left_out'] == 1
+    assert world.brick in pictures.selection(coll.db, 'all', ['part'])['item_ids']
+    assert pictures.state(coll.db)['left_out'] == 1
+    coll.sql("UPDATE main.job_step SET state='failed', error_code='source_error' WHERE job_id=? AND name='pictures'", (job_id,))
+    coll.sql("UPDATE main.job SET state='failed', error_code='source_error' WHERE id=?", (job_id,))
+    retried = pictures.selection(coll.db, 'missing', ['part'])
+    assert world.brick in retried['item_ids'] and retried['left_out'] == 0
+    if other is not None:
+        coll.sql('DELETE FROM main.job_step WHERE job_id IN (SELECT id FROM main.job WHERE item_id=?)', (other,))
+        coll.sql('DELETE FROM main.job WHERE item_id=?', (other,))
+        assert not coll.db.execute('SELECT 1 FROM main.job WHERE item_id=?', (other,)).fetchone()
+        assert other in pictures.selection(coll.db, 'missing', ['part'])['item_ids']
+
+
+def test_a_not_found_reply_run_through_the_pipeline_leaves_the_item_out_of_a_missing_run(coll, world, monkeypatch):
+    keyed(monkeypatch, 'rebrickable')
+    coll.setting('source_priority', json.dumps({'pictures': {'part': ['rebrickable_api']}}))
+    api = Router({'/parts/3001/colors/4/': {'detail': 'No PartColorStats matches the given query.'}})
+    assert world.brick in pictures.selection(coll.db, 'missing', ['part'])['item_ids']
+    job, step = run(coll, world.brick, http=api, image_http=Pictures())
+    assert api.urls == ['https://rebrickable.com/api/v3/lego/parts/3001/colors/4/']
+    assert (job['state'], job['error_code']) == ('failed', 'not_found')
+    assert (step['state'], step['error_code']) == ('failed', 'not_found')
+    assert stored(coll, world.brick) == []
+    missing = pictures.selection(coll.db, 'missing', ['part'])
+    assert world.brick not in missing['item_ids'] and missing['left_out'] == 1
+    assert pictures.state(coll.db)['left_out'] == 1
+
+
+def test_a_later_cancelled_picture_job_does_not_hide_an_earlier_not_found(coll, world):
+    job1 = queue(coll, world.brick)
+    coll.sql("UPDATE main.job_step SET state='failed', error_code='not_found' WHERE job_id=? AND name='pictures'", (job1,))
+    coll.sql("UPDATE main.job SET state='failed', error_code='not_found' WHERE id=?", (job1,))
+    job2 = queue(coll, world.brick, batch='pictures-test')
+    assert job2 > job1
+    queued = pictures.selection(coll.db, 'missing', ['part'])
+    assert world.brick not in queued['item_ids'] and queued['left_out'] == 1
+    assert pipeline.cancel_batch(coll.db, 'pictures-test') == 1
+    missing = pictures.selection(coll.db, 'missing', ['part'])
+    assert world.brick not in missing['item_ids'] and missing['left_out'] == 1
+
+
+def test_a_later_finished_source_error_clears_an_earlier_not_found(coll, world):
+    job1 = queue(coll, world.brick)
+    coll.sql("UPDATE main.job_step SET state='failed', error_code='not_found' WHERE job_id=? AND name='pictures'", (job1,))
+    coll.sql("UPDATE main.job SET state='failed', error_code='not_found' WHERE id=?", (job1,))
+    job2 = queue(coll, world.brick)
+    assert job2 > job1
+    coll.sql("UPDATE main.job_step SET state='failed', error_code='source_error' WHERE job_id=? AND name='pictures'", (job2,))
+    coll.sql("UPDATE main.job SET state='failed', error_code='source_error' WHERE id=?", (job2,))
+    retried = pictures.selection(coll.db, 'missing', ['part'])
+    assert world.brick in retried['item_ids'] and retried['left_out'] == 0
+
+
+def test_a_retried_older_job_that_finishes_later_with_a_source_error_clears_a_newer_jobs_not_found(coll, world):
+    job1 = queue(coll, world.brick)
+    coll.sql("UPDATE main.job_step SET state='failed', error_code='source_error', updated_at='2026-12-01T10:00:00.000Z' WHERE job_id=? AND name='pictures'", (job1,))
+    coll.sql("UPDATE main.job SET state='failed', error_code='source_error', updated_at='2026-12-01T10:00:00.000Z' WHERE id=?", (job1,))
+    job2 = queue(coll, world.brick)
+    assert job2 > job1
+    coll.sql("UPDATE main.job_step SET state='failed', error_code='not_found', updated_at='2026-12-01T11:00:00.000Z' WHERE job_id=? AND name='pictures'", (job2,))
+    coll.sql("UPDATE main.job SET state='failed', error_code='not_found', updated_at='2026-12-01T11:00:00.000Z' WHERE id=?", (job2,))
+    missing = pictures.selection(coll.db, 'missing', ['part'])
+    assert world.brick not in missing['item_ids'] and missing['left_out'] == 1
+    Pipeline(coll.db).queue_retry(job1)
+    coll.sql("UPDATE main.job_step SET state='failed', error_code='source_error', updated_at='2026-12-01T12:00:00.000Z' WHERE job_id=? AND name='pictures'", (job1,))
+    coll.sql("UPDATE main.job SET state='failed', error_code='source_error', updated_at='2026-12-01T12:00:00.000Z' WHERE id=?", (job1,))
+    retried = pictures.selection(coll.db, 'missing', ['part'])
+    assert world.brick in retried['item_ids'] and retried['left_out'] == 0
+
+
+def test_the_matrix_missing_count_leaves_out_an_item_whose_last_picture_job_was_not_found(coll, world):
+    before_ids = pictures.selection(coll.db, 'missing', ['part'])['item_ids']
+    before_count = pictures.matrix(coll.db)['part']['missing']['count']
+    assert world.brick in before_ids and before_count == len(before_ids)
+    job_id = queue(coll, world.brick)
+    coll.sql("UPDATE main.job_step SET state='failed', error_code='not_found' WHERE job_id=? AND name='pictures'", (job_id,))
+    coll.sql("UPDATE main.job SET state='failed', error_code='not_found' WHERE id=?", (job_id,))
+    after_ids = pictures.selection(coll.db, 'missing', ['part'])['item_ids']
+    after_count = pictures.matrix(coll.db)['part']['missing']['count']
+    assert world.brick not in after_ids and after_count == len(after_ids) == before_count - 1
 
 
 def test_a_confirmation_with_a_stale_count_is_refused_and_nothing_is_queued(coll, world):

@@ -590,22 +590,27 @@ for(const figureMode of [false,true]) {
   console.log('Brick Work damaged control in the missing-only run passed');
 })().catch(error=>{console.error(error);process.exitCode=1;});
 
-// #1682: in a missing-only session with need/before maps, Need and Found count the missing pieces; scope all keeps whole-line counts.
+// #1682: in a missing-only session with need/gap maps, Need and Found count the missing pieces; scope all keeps whole-line counts.
 {
   const missingState=()=>({
     rows:[{token:'p:1',kind:'part',quantity:4,missing:1}],
-    session:{id:'m1',scope:'missing',need:{'p:1':1},order:['p:1'],cursor:0,answers:{},misses:[],undo:[],spares:'no',sort:'inventory'}
+    session:{id:'m1',scope:'missing',need:{'p:1':1},gap:{'p:1':1},order:['p:1'],cursor:0,answers:{},misses:[],undo:[],spares:'no',sort:'inventory'}
   });
   const s1=missingState();
   assert.equal(stepNeed(s1,s1.rows[0],'p:1'),1);
   apply(s1,{action:'answer',token:'p:1',found:1});
-  assert.equal(s1.rows[0].missing,0);
+  assert.equal(s1.rows[0].missing,0);assert.equal(s1.session.gap['p:1'],0);
+  apply(s1,{action:'answer',token:'p:1',found:0});
+  assert.equal(s1.rows[0].missing,1);assert.equal(s1.session.gap['p:1'],1);
   const s0=missingState();
   apply(s0,{action:'answer',token:'p:1',found:0});
-  assert.equal(s0.rows[0].missing,1);
+  assert.equal(s0.rows[0].missing,1);assert.equal(s0.session.gap['p:1'],1);
+  const s2=missingState();
+  apply(s2,{action:'answer',token:'p:1',found:1});apply(s2,{action:'answer',token:'p:1',found:1});
+  assert.equal(s2.rows[0].missing,0);assert.equal(s2.session.gap['p:1'],0);
   const s3=missingState();s3.rows[0].missing=3;
   apply(s3,{action:'answer',token:'p:1',found:1});
-  assert.equal(s3.rows[0].missing,2);
+  assert.equal(s3.rows[0].missing,2);assert.equal(s3.session.gap['p:1'],0);
   const allState={rows:[{token:'p:1',kind:'part',quantity:4,missing:1}],session:{id:'a1',scope:'all',order:['p:1'],cursor:0,answers:{},misses:[],undo:[],spares:null,sort:'inventory'}};
   assert.equal(stepNeed(allState,allState.rows[0],'p:1'),4);
 }
@@ -613,7 +618,7 @@ for(const figureMode of [false,true]) {
   const missingState=()=>({
     copy:{id:'copy',completeness_source:'derived'},
     rows:[{token:'p:1',kind:'part',quantity:4,missing:1,name:'Plate',item_no:'3020',color_name:'Tan'}],
-    session:{id:'m1',scope:'missing',need:{'p:1':1},order:['p:1'],cursor:0,answers:{},misses:[],undo:[],spares:'no',sort:'inventory'}
+    session:{id:'m1',scope:'missing',need:{'p:1':1},gap:{'p:1':1},order:['p:1'],cursor:0,answers:{},misses:[],undo:[],spares:'no',sort:'inventory'}
   });
   const opts={endpoint:'/check/copy',imageUrl:'/images/0',unresolvedUrl:'/unresolved'};
   const screen=boot(missingState(),opts);

@@ -94,8 +94,10 @@
         if ((sec.damaged || 0) > found) sec.damaged = Math.max(0, found);
       } else {
         let found;
-        if (payload.action !== 'found_one' && missNeed(state, step) !== null) {
-          r.missing = Math.max(0, (r.missing || 0) - payload.found);   // #1682: plain-line missing-only lowers current missing
+        const need = missNeed(state, step);
+        if (s.scope === 'missing' && s.gap && Object.hasOwn(s.gap, step) && (payload.action === 'found_one' || need !== null)) {
+          const gap = s.gap[step], newGap = payload.action === 'found_one' ? Math.max(0, gap - 1) : need - payload.found;
+          r.missing = Math.max(0, (r.missing || 0) + (newGap - gap)); s.gap[step] = newGap;   // #1682: move missing by the change in stored gap
           found = r.quantity === null ? null : r.quantity - r.missing;
         } else {
           found = payload.action === 'found_one' ? r.quantity - (r.missing || 0) + 1 : payload.found;

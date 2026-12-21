@@ -1109,3 +1109,56 @@ def test_missing_only_legacy_session_without_need_or_before_uses_whole_line_coun
     db.commit()
     mutate(db, copy, 'answer', token=part['token'], found=1)
     assert db.execute('SELECT missing FROM copy_part WHERE id=?', (part['id'],)).fetchone()[0] == 3
+
+
+def test_missing_only_plain_found_then_set_count_back_to_zero_restores_missing(coll, copy):
+    # #1682: answering found 1 then setting the count back to 0 restores the line's missing count via gap.
+    db = coll.db
+    state = start(db, copy)
+    part = next(r for r in state['rows'] if r['kind'] == 'part' and r['quantity'] == 4)
+    mark_missing(db, copy, part['token'], 1)
+    mutate(db, copy, 'restart', scope='missing')
+    mutate(db, copy, 'answer', token=part['token'], found=1)
+    assert db.execute('SELECT missing FROM copy_part WHERE id=?', (part['id'],)).fetchone()[0] == 0
+    assert checker.session(db, copy)['gap'] == {part['token']: 0}
+    mutate(db, copy, 'set_count', token=part['token'], found=0)
+    assert db.execute('SELECT missing FROM copy_part WHERE id=?', (part['id'],)).fetchone()[0] == 1
+    assert checker.session(db, copy)['gap'] == {part['token']: 1}
+
+
+def test_missing_only_plain_missing_button_on_unanswered_step_changes_nothing(coll, copy):
+    # #1682: Missing (found 0) on an unanswered plain step keeps missing and gap at 1.
+    db = coll.db
+    state = start(db, copy)
+    part = next(r for r in state['rows'] if r['kind'] == 'part' and r['quantity'] == 4)
+    mark_missing(db, copy, part['token'], 1)
+    mutate(db, copy, 'restart', scope='missing')
+    mutate(db, copy, 'answer', token=part['token'], found=0)
+    assert db.execute('SELECT missing FROM copy_part WHERE id=?', (part['id'],)).fetchone()[0] == 1
+    assert checker.session(db, copy)['gap'] == {part['token']: 1}
+
+
+def test_missing_only_plain_answering_same_count_twice_is_idempotent(coll, copy):
+    # #1682: answering found 1 twice keeps missing at 0 and gap at 0.
+    db = coll.db
+    state = start(db, copy)
+    part = next(r for r in state['rows'] if r['kind'] == 'part' and r['quantity'] == 4)
+    mark_missing(db, copy, part['token'], 1)
+    mutate(db, copy, 'restart', scope='missing')
+    mutate(db, copy, 'answer', token=part['token'], found=1)
+    assert db.execute('SELECT missing FROM copy_part WHERE id=?', (part['id'],)).fetchone()[0] == 0
+    mutate(db, copy, 'answer', token=part['token'], found=1)
+    assert db.execute('SELECT missing FROM copy_part WHERE id=?', (part['id'],)).fetchone()[0] == 0
+    assert checker.session(db, copy)['gap'] == {part['token']: 0}
+
+
+def test_missing_only_plain_found_one_lowers_missing_and_gap(coll, copy):
+    # #1682: found_one on a plain missing-only step lowers both missing and gap by one.
+    db = coll.db
+    state = start(db, copy)
+    part = next(r for r in state['rows'] if r['kind'] == 'part' and r['quantity'] == 4)
+    mark_missing(db, copy, part['token'], 1)
+    mutate(db, copy, 'restart', scope='missing')
+    mutate(db, copy, 'found_one', token=part['token'])
+    assert db.execute('SELECT missing FROM copy_part WHERE id=?', (part['id'],)).fetchone()[0] == 0
+    assert checker.session(db, copy)['gap'] == {part['token']: 0}

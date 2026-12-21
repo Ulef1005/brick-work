@@ -375,6 +375,8 @@ def _model(row):
         result['need'] = body['need']                                # #1682: missing-only step targets
     if 'before' in body:
         result['before'] = body['before']                            # #1682: pieces already found before the missing-only run
+    if 'gap' in body:
+        result['gap'] = body['gap']                                  # #1682: missing each plain step contributes now
     return result
 
 
@@ -405,6 +407,8 @@ def _put_session(db, copy_id, figure, s, started_at=None):
         body['need'] = s['need']                                     # #1682: missing-only step targets
     if s.get('before') is not None:
         body['before'] = s['before']                                 # #1682: pieces already found before the missing-only run
+    if s.get('gap') is not None:
+        body['gap'] = s['gap']                                       # #1682: missing each plain step contributes now
     body = json.dumps(body, separators=(',', ':'))
     db.execute('''INSERT INTO main.part_check(copy_id,copy_figure_id,session_id,order_mode,spares,session_json,finished,started_at,updated_at)
                   VALUES(?,?,?,?,?,?,?,?,?)''', (copy_id, figure, s['id'], _legacy_order_mode(s['sort']), s['spares'], body, int(bool(s['finished'])), started_at or stamp, stamp))
@@ -757,8 +761,8 @@ def write(db, copy_id, payload, figure=None):
                 valid = {r['token'] for r in ordered_all} if sections is not None else {t for t, r in by_token.items() if r['kind'] != 'spare'}
                 answers = {t: a for t, a in (s or {}).get('answers', {}).items() if t not in walked and t in valid}
                 spares, kept_scope, members = 'no', 'missing', [r['token'] for r in ordered]
-                # #1682: record each walked step's missing count; section steps also keep pieces found before.
-                need, before = {}, {}
+                # #1682: record each walked step's missing count; plain steps keep their gap, section steps found before.
+                need, before, gap = {}, {}, {}
                 for r in ordered:
                     t = r['token']
                     if sections is not None and t in sections:
@@ -766,10 +770,13 @@ def write(db, copy_id, payload, figure=None):
                         before[t] = sections[t]['q'] - need[t]
                     else:
                         need[t] = r['missing'] or 0
+                        if t.startswith('p:'):
+                            gap[t] = need[t]
             s = dict(id=uuid.uuid4().hex, order=[r['token'] for r in ordered], cursor=0, answers=answers, misses=[], undo=[], finished=False, sort=order_mode,
                      spares=spares, scope=kept_scope, members=members, model=model_id, sections=sections)
             if kept_scope == 'missing':
                 s['need'] = need
+                s['gap'] = gap
                 if before:
                     s['before'] = before
             started_at = None
@@ -818,13 +825,20 @@ def write(db, copy_id, payload, figure=None):
                     before = section['missing'] if section else (r['missing'] or 0)
                     need_map = s.get('need') or {}
                     before_map = s.get('before') or {}
-                    if s.get('scope') == 'missing' and action != 'found_one' and not section and token.startswith('p:') and token in need_map:
-                        # #1682: plain missing-only step lowers the row's current missing by the pieces found now.
-                        step_need = need_map[token]
-                        counted = payload.get('found')
-                        if isinstance(counted, bool) or not isinstance(counted, int) or not 0 <= counted <= step_need:
-                            raise ValueError('Choose a count within the missing quantity')
-                        missing = max(0, (r['missing'] or 0) - counted)
+                    gap_map = s.get('gap') or {}
+                    new_gap = None
+                    if s.get('scope') == 'missing' and not section and token.startswith('p:') and token in gap_map and (action == 'found_one' or token in need_map):
+                        # #1682: plain missing-only step moves the line by the change in its stored gap.
+                        old_gap = gap_map[token]
+                        if action == 'found_one':
+                            new_gap = max(0, old_gap - 1)
+                        else:
+                            step_need = need_map[token]
+                            counted = payload.get('found')
+                            if isinstance(counted, bool) or not isinstance(counted, int) or not 0 <= counted <= step_need:
+                                raise ValueError('Choose a count within the missing quantity')
+                            new_gap = step_need - counted
+                        missing = max(0, (r['missing'] or 0) + (new_gap - old_gap))
                         found = (r['quantity'] - missing) if r['quantity'] is not None else None
                     elif s.get('scope') == 'missing' and action != 'found_one' and token in need_map and token in before_map:
                         # #1682: in a missing-only walk, found counts within the step's missing pieces only.
@@ -864,6 +878,8 @@ def write(db, copy_id, payload, figure=None):
                         mark_row(db, 'copy_part', dict(id=r['id'], copy_id=copy_id), r, fields)
                         if missing < (r['missing'] or 0):
                             workbench._give_back_surplus(db, tracker, r['id'])
+                        if new_gap is not None:
+                            s['gap'][token] = new_gap
                     else:
                         mark_row(db, 'copy_figure', dict(id=r['id'], copy_id=copy_id), r, dict(missing=missing))
                     s['answers'][token] = 'answered'

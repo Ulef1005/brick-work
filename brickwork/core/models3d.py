@@ -437,9 +437,13 @@ def sidecar(db, model_id):
         return None
     path = _models_dir(db) / f'{model_id}.bw.json'
     try:
-        return json.loads(path.read_text(encoding='utf-8'))
+        data = json.loads(path.read_text(encoding='utf-8'))
     except (OSError, ValueError):                       # missing or cut off: as a model without a sidecar
         return None
+    # wrong shape (not an object, or inst/parts present and not a list): as a model without a sidecar
+    if not isinstance(data, dict) or any(key in data and not isinstance(data[key], list) for key in ('inst', 'parts')):
+        return None
+    return data
 
 
 def inventory_lines(db, item_id):

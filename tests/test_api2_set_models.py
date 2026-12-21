@@ -298,3 +298,25 @@ def test_instance_requires_read_token(v2, coll, pair, world, monkeypatch):
     path = f"/sets/by-number/1000-1/models/{model['id']}/instances/0"
     assert call(v2, path, token=stored_token(pair, ['read'])).status_code == 200
     assert call(v2, path, token=None).status_code == 401
+
+
+def test_1652_model_routes_redact_secrets(v2, coll, world, monkeypatch):
+    monkeypatch.setenv('BW_TEST_API_TOKEN', 'author-secret-1652')
+    add_model(
+        coll.db,
+        world.keep,
+        state='ready',
+        position=0,
+        title='Title author-secret-1652',
+        flags=['submodels', 'complete'],
+        author='author-secret-1652',
+        licence='CC-BY-4.0',
+        omr_url='https://library.ldraw.org/omr/download/first.mpd',
+        triangles=42,
+        converted_at=datetime(2026, 12, 1, 10, 20, 30, tzinfo=timezone.utc),
+    )
+    coll.db.commit()
+    response = call(v2, '/sets/by-number/1000-1/models')
+    assert response.status_code == 200
+    assert 'author-secret-1652' not in response.get_data(as_text=True)
+    assert data(response)['models'][0]['author'] == '[set]'

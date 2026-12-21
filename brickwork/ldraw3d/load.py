@@ -850,10 +850,6 @@ def _walk_tree(
             if node_world is None:
                 node_world = rowmajor(mw)
             mat = node_world @ sub_ref.M
-            if _sheared(mat):
-                if warnings is not None:
-                    warnings.append(f"{sub_ref.name}: sheared matrix on type-1 line, skipping")
-                continue
             col = colour_to_int(_resolve_colour_from(node, sub_ref.code))
             mirrored = bool((m4_det3(mat) < 0) != (inverted != sub_ref.inverted))
             raw_loose.append((sub_ref.name, col, node.loose_steps[k], mat, mirrored, len(raw_loose)))
@@ -867,10 +863,6 @@ def _walk_tree(
                     idx = chain.index(child.name, 1)
                     cycle = " > ".join(chain[idx:] + [child.name])
                     raise ValueError(f"sub-model cycle: {cycle}")
-                if _sheared(rowmajor(mc)):
-                    if warnings is not None:
-                        warnings.append(f"{child.name}: sheared matrix on type-1 line, skipping")
-                    continue
                 child_chain = chain + [child.name]
                 sub_path = " > ".join(child_chain)
                 if sub_path not in sub_idx:

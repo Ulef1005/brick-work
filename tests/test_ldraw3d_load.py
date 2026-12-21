@@ -6,6 +6,7 @@ from pathlib import Path
 import shutil
 import time
 
+import numpy as np
 import pytest
 
 import brickwork.ldraw3d.load as load_mod
@@ -734,6 +735,42 @@ def test_a_shear_composed_from_a_scaled_submodel_is_skipped(tmp_path: Path) -> N
     identity_model = load(identity_ldr, FIXTURE_LDRAW)
     assert len(identity_model.inst) == 1
     assert identity_model.warnings == []
+
+
+def test_a_sheared_loose_primitive_is_kept_with_its_full_matrix(tmp_path: Path) -> None:
+    ldr = tmp_path / "sheared_loose.ldr"
+    ldr.write_text("1 4 0 0 0 1 0.5 0 0 1 0 0 0 1 bwt-quad.dat\n", encoding="utf-8")
+    model = load(ldr, FIXTURE_LDRAW)
+    assert len(model.loose) == 1
+    assert model.warnings == []
+    expected = root_matrix() @ np.array(
+        [
+            [1.0, 0.5, 0.0, 0.0],
+            [0.0, 1.0, 0.0, 0.0],
+            [0.0, 0.0, 1.0, 0.0],
+            [0.0, 0.0, 0.0, 1.0],
+        ],
+        dtype=np.float64,
+    )
+    assert np.allclose(model.loose[0][3], expected)
+
+
+def test_a_loose_primitive_in_a_scaled_submodel_is_kept(tmp_path: Path) -> None:
+    mpd = tmp_path / "scaled_sub_loose.mpd"
+    mpd.write_text(
+        "\n".join(
+            [
+                "0 FILE main.ldr",
+                "1 16 0 0 0 2 0 0 0 1 0 0 0 1 sub.ldr",
+                "0 FILE sub.ldr",
+                "1 4 0 0 0 0.7071 0 0.7071 0 1 0 -0.7071 0 0.7071 bwt-quad.dat",
+            ]
+        ),
+        encoding="utf-8",
+    )
+    model = load(mpd, FIXTURE_LDRAW)
+    assert len(model.loose) == 1
+    assert not any("sheared matrix" in w for w in model.warnings)
 
 
 def test_a_skipped_sheared_reference_keeps_its_step_boundary(tmp_path: Path) -> None:

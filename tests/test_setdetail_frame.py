@@ -217,6 +217,44 @@ def test_at_1440_the_copy_page_stands_in_two_columns(monkeypatch):
     for theme in ('light', 'dark'):
         assert phone[theme]['order'] == expected_order, (theme, phone[theme]['order'])
         assert phone[theme]['scroll'] <= 390, (theme, phone[theme]['scroll'])
+        _assert_action_pair(shown[theme]['buttons'], ('1440', theme), '14px')
+        _assert_action_pair(phone[theme]['buttons'], ('390', theme), '9px')
+        assert abs(phone[theme]['at']['controls']['y'] - phone[theme]['at']['picker']['bottom'] - 10) <= 1, (theme, phone[theme]['at']['picker'], phone[theme]['at']['controls'])
+        assert shown[theme]['mediaRow'] and abs(shown[theme]['at']['controls']['y'] - shown[theme]['mediaRow']['bottom'] - 10) <= 1, (theme, shown[theme]['mediaRow'], shown[theme]['at']['controls'])
+
+
+def _assert_action_pair(buttons, label, padding_x):
+    """Frame 160: Play build and Open 3D view draw as one pair (44 px tall, border 0, matching padding and 600 14 px font)."""
+    play, open3d = buttons['play'], buttons['open3d']
+    assert play and open3d, (label, buttons)
+    assert abs(play['h'] - open3d['h']) <= 1 and abs(play['h'] - 44) <= 1, (label, play, open3d)
+    for key in ('borderTopWidth', 'borderRightWidth', 'borderBottomWidth', 'borderLeftWidth'):
+        assert play[key] == open3d[key] == '0px', (label, key, play[key], open3d[key])
+    for key in ('paddingTop', 'paddingBottom'):
+        assert play[key] == open3d[key] == '0px', (label, key, play[key], open3d[key])
+    for key in ('paddingLeft', 'paddingRight'):
+        assert play[key] == open3d[key] == padding_x, (label, key, play[key], open3d[key])
+    assert play['fontSize'] == open3d['fontSize'] == '14px', (label, play['fontSize'], open3d['fontSize'])
+    assert play['fontWeight'] == open3d['fontWeight'] == '600', (label, play['fontWeight'], open3d['fontWeight'])
+
+
+def test_action_and_build_buttons_render_frame_160_icons(monkeypatch):
+    """#1581 polish (frame 160): Play build, Open 3D view, wanted-list export and Share picture carry the frame's inline SVGs and label spans."""
+    _buildable(monkeypatch)
+    with _world_with_models(monkeypatch, '6085-1') as base:
+        page = fetch(base, '/collection/item/set/6085-1')
+    play = page.select_one('button.bm-play-build[data-bm-play]')
+    assert play and [p['d'] for p in play.select('svg.ic path')] == ['M7 5l12 7-12 7z']
+    assert play.select_one('span[data-bm-play-label]').get_text(strip=True) == 'Play build'
+    open3d = page.select_one('p.bm-open-3d > a.bm-ext-btn')
+    assert open3d and [p['d'] for p in open3d.select('svg.ic path')] == ['M12 3l8 4.5v9L12 21l-8-4.5v-9z', 'M4 7.5l8 4.5 8-4.5M12 12v9']
+    export = page.select_one('.bm-build > a.bm-ext-btn')
+    assert export and [p['d'] for p in export.select('svg.ic path')] == ['M12 4v12M7 11l5 5 5-5M4 20h16']
+    share = page.select_one('.bm-build > button.bm-share-btn[data-bm-build-share]')
+    assert share and [p['d'] for p in share.select('svg.ic path')] == ['M12 4v12M7 11l5 5 5-5M4 20h16']
+    assert share.select_one('svg.ic')['stroke-width'] == '1.6'
+    assert share.select_one('span[data-bm-label]').get_text(strip=True) == 'Share picture'
+    assert 'M12 3v12M7 8l5-5 5 5M5 21h14' not in str(page)
 
 
 @rendered.group

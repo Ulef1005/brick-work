@@ -706,9 +706,9 @@ def missbar(missing, total):
 
 
 # ---- N4 Order missing parts ------------------------------------------------------------------------------------------
-GAPS = [('7213-1', 'Off-Road Fire Truck & Fireboat', 'Fire · 2010', 'set-7213-1.png', 'Copy 2', 12, 375, '12 parts missing', '', False),
+GAPS = [('7213-1', 'Off-Road Fire Truck & Fireboat', 'Fire · 2010', 'set-7213-1.png', 'Copy 2', 12, 375, '12 parts missing', 'gain +€7.39', False),
         ('10210-1', 'Imperial Flagship', 'Pirates II · 2010', 'set-10210-1.png', 'Copy 1', 33, 1623, '33 parts missing · 1 figure missing', '', True),
-        ('7938-1', 'Passenger Train', 'Trains · 2010', 'set-7938-1.png', 'Copy 1', 14, 657, '14 parts missing', '', False)]
+        ('7938-1', 'Passenger Train', 'Trains · 2010', 'set-7938-1.png', 'Copy 1', 14, 657, '14 parts missing', 'gain +€4.24', False)]
 ORDER = [('Bricks', [('Brick 1 × 4', 'Dark Bluish Gray', '3010', 'used', '7213-1 ×2', 2, ('BrickLink', '€0.07 · 12 Oct'), ('Pick a Brick', '301040'), 0),
                      ('Brick 1 × 8', 'Red', '3008', 'used', '10210-1 ×1', 1, ('BrickLink', '€0.19 · 12 Oct'), ('Pick a Brick', 'no element id'), 0)]),
          ('Slopes and curves', [('Slope 45° 2 × 2', 'White', '87619', 'used', '7938-1 ×4', 4, ('BrickLink', 'no sales'), ('Pick a Brick', '4121966'), 1)])]

@@ -18,7 +18,7 @@
 {% if model3d.stuck and model3d.stuck.url %}<a class="bm-section-row" href="{{ model3d.stuck.url }}"><span class="bm-section-row-t">Build until stuck</span><span class="bm-section-row-s">{{ model3d.stuck.sentence }}</span>{{ toni_icon('chevron-right') }}</a>{% endif %}
 {%- endmacro %}
 {% macro sections_row(model3d) -%}
-{% if model3d.sections and model3d.full_url %}<a class="bm-section-row" href="{{ model3d.full_url }}"><span class="bm-section-row-t">Sections</span>{% if model3d.sections.sentence %}<span class="bm-section-row-s">{{ model3d.sections.sentence }}</span>{% endif %}{{ toni_icon('chevron-right') }}</a>{% endif %}
+{% if model3d.sections and model3d.full_url %}<a class="bm-section-row bm-sections-row" href="{{ model3d.full_url }}"><span class="bm-section-row-t">Sections</span>{% if model3d.sections.sentence %}<span class="bm-section-row-s">{{ model3d.sections.sentence }}</span>{% endif %}{{ toni_icon('chevron-right') }}</a>{% endif %}
 {%- endmacro %}
 
 {#- #1607: from 1024 px the copy page stands in two columns (frame 164). model_hero_left is the left column's share of the model:

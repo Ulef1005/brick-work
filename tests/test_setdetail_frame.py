@@ -210,10 +210,13 @@ def test_at_1440_the_copy_page_stands_in_two_columns(monkeypatch):
         assert right_blocks[:3] == ['bm-hero-model', 'model3d', 'other-models'], (theme, right_blocks)
         assert [b['name'] for b in page['right']['boxes']] == ['info', 'part-list', 'links', 'prices', 'value', 'sell'], theme
     # The phone order is frame 160's: the model, the picker, the one actions row (Play build, Open 3D view), the credit, the rows, then the text.
-    rows = [*(['stuck'] if phone['light']['at']['stuck'] else []), 'sections']
-    assert phone['light']['order'] == ['back', 'stage', 'title', 'setup', 'picker', 'controls', 'open3d', 'credit', *rows, 'others', 'text', 'copy',
-                                       'aside', 'main'], phone['light']['order']
-    assert phone['light']['scroll'] <= 390
+    # The frames-setdetail fixture with add_model has Sections and no stuck row.
+    expected_rows = ['sections']
+    expected_order = ['back', 'stage', 'title', 'setup', 'picker', 'controls', 'open3d', 'credit', *expected_rows, 'others', 'text', 'copy',
+                      'aside', 'main']
+    for theme in ('light', 'dark'):
+        assert phone[theme]['order'] == expected_order, (theme, phone[theme]['order'])
+        assert phone[theme]['scroll'] <= 390, (theme, phone[theme]['scroll'])
 
 
 @rendered.group
@@ -250,8 +253,10 @@ def test_at_1440_a_set_without_a_copy_stands_in_two_columns(monkeypatch):
     _assert_models_side_by_side(shown)
     assert 'consists' in [b['name'] for b in shown['light']['left']['boxes']], shown['light']['left']['boxes']
     # At 390 px, Sections (#1581 fix 5) sits right after Can I build it?, before Other models.
-    assert phone['light']['order'] == ['back', 'stage', 'picker', 'controls', 'open3d', 'credit', 'build', 'sections', 'others', 'text', 'aside', 'main'], phone['light']['order']
-    assert phone['light']['scroll'] <= 390
+    expected_phone = ['back', 'stage', 'picker', 'controls', 'open3d', 'credit', 'build', 'sections', 'others', 'text', 'aside', 'main']
+    for theme in ('light', 'dark'):
+        assert phone[theme]['order'] == expected_phone, (theme, phone[theme]['order'])
+        assert phone[theme]['scroll'] <= 390, (theme, phone[theme]['scroll'])
     # At 900 px and 1440 px, the Sections row stays in the model group with its unchanged column alignment and relative order.
     for theme, view in mid.items():
         right900 = [m for m in view['order'] if m in ('credit', 'rows', 'stuck', 'sections', 'build', 'others')]
@@ -271,6 +276,58 @@ def test_at_1440_a_set_without_a_copy_stands_in_two_columns(monkeypatch):
         assert abs(at['rows']['y'] - at['build']['bottom'] - 24) <= 1, (theme, at['rows'], at['build'])
         assert abs(at['sections']['y'] - at['rows']['y']) <= 1 and abs(at['sections']['bottom'] - at['rows']['bottom']) <= 1, (theme, at['sections'], at['rows'])
         assert abs(at['others']['y'] - at['rows']['bottom'] - 24) <= 1, (theme, at['others'], at['rows'])
+
+
+@rendered.group
+def test_at_390_stuck_without_sections_stays_above_build(monkeypatch):
+    """#1581 fix 5 (F1): with only Build until stuck (no Sections), stuck keeps order 9 above Can I build it? (order 10) and drops its bottom divider."""
+    _buildable(monkeypatch)
+    _stuck(monkeypatch)
+    monkeypatch.setattr(
+        model_views.models3d,
+        'sections',
+        lambda *_args, **_kwargs: {'model_id': 'm1', 'copy_id': None, 'sections': [], 'section_of': {}},
+    )
+    with _world_with_models(monkeypatch, '6085-1') as base:
+        phone = _wide(base, '/collection/item/set/6085-1', 390)
+    expected_phone = ['back', 'stage', 'picker', 'controls', 'open3d', 'credit', 'stuck', 'build', 'others', 'text', 'aside', 'main']
+    for theme in ('light', 'dark'):
+        assert phone[theme]['order'] == expected_phone, (theme, phone[theme]['order'])
+        assert phone[theme]['order'].index('stuck') < phone[theme]['order'].index('build'), (theme, phone[theme]['order'])
+        assert phone[theme]['rowAboveBuildBorderBottom'] == '0px', (theme, phone[theme]['rowAboveBuildBorderBottom'])
+        assert phone[theme]['scroll'] <= 390, (theme, phone[theme]['scroll'])
+
+
+@rendered.group
+def test_at_390_stuck_and_sections_split_around_build_without_double_divider(monkeypatch):
+    """#1581 fix 5 (F2): with both rows and Can I build it? at 390 px, stuck sits above build with no border-bottom and Sections sits below."""
+    _buildable(monkeypatch)
+    _stuck(monkeypatch)
+    monkeypatch.setattr(
+        model_views.models3d,
+        'sections',
+        lambda *_args, **_kwargs: {
+            'model_id': 'm1',
+            'copy_id': None,
+            'sections': [
+                {
+                    'id': 's1',
+                    'name': 'Section 1',
+                    'state': 'complete',
+                    'parts': 10,
+                    'missing': 0,
+                }
+            ],
+            'section_of': {},
+        },
+    )
+    with _world_with_models(monkeypatch, '6085-1') as base:
+        phone = _wide(base, '/collection/item/set/6085-1', 390)
+    expected_phone = ['back', 'stage', 'picker', 'controls', 'open3d', 'credit', 'stuck', 'build', 'sections', 'others', 'text', 'aside', 'main']
+    for theme in ('light', 'dark'):
+        assert phone[theme]['order'] == expected_phone, (theme, phone[theme]['order'])
+        assert phone[theme]['rowAboveBuildBorderBottom'] == '0px', (theme, phone[theme]['rowAboveBuildBorderBottom'])
+        assert phone[theme]['scroll'] <= 390, (theme, phone[theme]['scroll'])
 
 
 @rendered.group
@@ -359,8 +416,10 @@ def test_at_1440_the_wish_page_stands_in_two_columns(monkeypatch):
     # No Can I build it? here: the wished set has a copy in this world, and the box shows only for a set without one (model_views).
     assert [b['name'] for b in shown['light']['left']['boxes']][-2:] == ['bc-wish-answer', 'consists'], shown['light']['left']['boxes']
     # The phone order is frame 160's: the model, the picker, the one actions row (Play build, Open 3D view), the credit, the rows, then the text.
-    assert phone['light']['order'] == ['back', 'stage', 'controls', 'open3d', 'credit', 'sections', 'text', 'answer', 'aside', 'main'], phone['light']['order']
-    assert phone['light']['scroll'] <= 390
+    expected_phone = ['back', 'stage', 'controls', 'open3d', 'credit', 'sections', 'text', 'answer', 'aside', 'main']
+    for theme in ('light', 'dark'):
+        assert phone[theme]['order'] == expected_phone, (theme, phone[theme]['order'])
+        assert phone[theme]['scroll'] <= 390, (theme, phone[theme]['scroll'])
 
 
 def _buildable(monkeypatch):
@@ -368,6 +427,33 @@ def _buildable(monkeypatch):
     monkeypatch.setattr(model_views.models3d, 'buildable', lambda db, model_id: {
         'percent': 82, 'parts_available': 517, 'parts_total': 631, 'missing_parts': 114, 'missing_lines': 13,
         'export_url': '/workbench/build-scout/x/export'})
+
+
+def _stuck(monkeypatch):
+    """Ensure the ready 3D model carries a Build until stuck row for layout tests."""
+    orig_render = jinja2.Template.render
+    entry = {'url': '/collection/item/set/6085-1/stuck', 'sentence': 'Stuck at step 3'}
+
+    def with_stuck(self, *args, **kwargs):
+        ctx = args[0] if args and isinstance(args[0], dict) else kwargs
+        model = ctx.get('model3d')
+        if isinstance(model, dict) and model.get('state') == 'ready' and not model.get('stuck'):
+            model = {**model, 'stuck': entry}
+            if args and isinstance(args[0], dict):
+                args = ({**ctx, 'model3d': model}, *args[1:])
+            else:
+                kwargs = {**kwargs, 'model3d': model}
+        elif isinstance(ctx.get('detail'), dict):
+            dm = ctx['detail'].get('model3d')
+            if isinstance(dm, dict) and dm.get('state') == 'ready' and not dm.get('stuck'):
+                detail = {**ctx['detail'], 'model3d': {**dm, 'stuck': entry}}
+                if args and isinstance(args[0], dict):
+                    args = ({**ctx, 'detail': detail}, *args[1:])
+                else:
+                    kwargs = {**kwargs, 'detail': detail}
+        return orig_render(self, *args, **kwargs)
+
+    monkeypatch.setattr(jinja2.Template, 'render', with_stuck)
 
 
 def _assert_build_under_the_model(shown):

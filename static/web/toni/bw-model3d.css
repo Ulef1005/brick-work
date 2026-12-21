@@ -557,6 +557,11 @@ dialog.bm-share-dialog::backdrop {
   display: none;
 }
 
+/* The Sections row goes with the 3D model: hidden while a photo is shown. */
+.bm-hero-right:has(.bm-stage[data-bm-media="photo"]) > a.bm-section-row {
+  display: none;
+}
+
 #bw-collection[data-bm-state="failed"] [data-bm-show-line],
 #bw-collection[data-bm-state="empty"] [data-bm-show-line] {
   display: none;
@@ -1433,6 +1438,7 @@ dialog.bm-share-dialog::backdrop {
     margin-top: var(--bw-space-3, 12px);
   }
 
+  #bw-collection[data-type]:not(#_):not(#_) .bc-detail-hero.bm-hero.bm-split .bm-models > .bm-picker { grid-column: 2; }
   #bw-collection[data-type]:not(#_):not(#_) .bc-detail-hero.bm-hero.bm-split .bm-hero-model > :is(.bm-stage, .bm-share) { grid-column: 2; }
   #bw-collection[data-type]:not(#_):not(#_) .bc-detail-hero.bm-hero.bm-split .bm-hero-model > .bm-share { margin-top: 20px; }
   #bw-collection[data-type]:not(#_):not(#_) .bc-detail-hero.bm-hero.bm-split .bm-hero-head > * { order: 0; }

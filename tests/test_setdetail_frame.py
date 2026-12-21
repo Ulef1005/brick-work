@@ -258,6 +258,7 @@ def test_between_761_and_1023_the_set_page_keeps_the_grid_of_main(monkeypatch):
                 assert at[mark] and abs(at[mark]['x'] - stage['x']) <= 1, (name, theme, mark, at[mark])
             assert at['open3d'] and at['open3d']['x'] >= stage['x'] - 1, (name, theme, 'open3d', at['open3d'])
             assert aside['y'] >= max(b['bottom'] for b in at.values() if b and b is not aside and b['x'] >= stage['x'] - 1), (name, theme, aside)
+            assert at['picker'] and abs(at['picker']['x'] - stage['x']) <= 1, (name, theme, 'picker', at['picker'], stage)
             if name == '6085-1':
                 # 12 px between the parts of the right column in frame 160's order (stage, Model select, Play build and Open 3D view, credit).
                 for upper, lower in (('stage', 'picker'), ('picker', 'controls'), ('controls', 'credit')):
@@ -290,7 +291,7 @@ def test_photo_thumb_picks_the_photo_into_the_stage(monkeypatch):
     assert shown['thumb_checked'] is True, shown
     assert shown['stage_src'] == expected_src and shown['stage_visible'] is True, (expected_src, shown)
     assert shown['lightbox_open'] is False, shown
-    assert shown['after_3d']['stage_visible'] is True and shown['after_3d']['photo_hidden'] is True, shown
+    assert shown['after_3d']['model_visible'] is True and shown['after_3d']['photo_hidden'] is True, shown
     if has_picture:
         assert shown['after_picture']['stage_visible'] is True and shown['after_picture']['picture_visible'] is True, shown
 

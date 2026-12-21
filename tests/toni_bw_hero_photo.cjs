@@ -25,6 +25,14 @@ let child=null,socket=null;
   try{ready=(await call('Runtime.evaluate',{returnByValue:true,expression:`document.readyState==='complete'&&innerWidth===${w}&&Boolean(document.querySelector('.bm-strip [data-bm-entry="photo"]'))&&(!document.querySelector('.bm-strip [data-bm-entry="3d"]')||Boolean(document.querySelector('[data-bm-controls]:not([hidden])')))`})).result.value;}catch{ready=false;}
  }
  assert.ok(ready,'the set page did not load with a photo thumb in .bm-strip');
+ const waitFor=async selector=>{
+  let ok=false;
+  for(let i=0;i<100&&!ok;i++){
+   ok=(await call('Runtime.evaluate',{returnByValue:true,expression:`document.querySelector(${JSON.stringify(selector)})?.getAttribute('aria-checked')==='true'`})).result.value;
+   if(!ok)await delay(40);
+  }
+  assert.ok(ok,'aria-checked did not become true: '+selector);
+ };
  const click=async selector=>{
   const pos=(await call('Runtime.evaluate',{returnByValue:true,expression:`(()=>{
    const el=document.querySelector(${JSON.stringify(selector)});
@@ -38,7 +46,7 @@ let child=null,socket=null;
   assert.ok(pos,'missing element: '+selector);
   await call('Input.dispatchMouseEvent',{type:'mousePressed',x:pos.x,y:pos.y,button:'left',clickCount:1});
   await call('Input.dispatchMouseEvent',{type:'mouseReleased',x:pos.x,y:pos.y,button:'left',clickCount:1});
-  await delay(150);
+  await waitFor(selector);
  };
  const read=async selector=>(await call('Runtime.evaluate',{returnByValue:true,expression:`(()=>{
   const stage=document.querySelector('.bm-stage');
@@ -46,7 +54,9 @@ let child=null,socket=null;
   const pane=stage?.querySelector('[data-bm-pane="photo"]');
   const photoImg=pane?.querySelector('img');
   const pic=stage?.querySelector('.bc-hero-picture');
+  const canvas=stage?.querySelector('canvas');
   const stage_visible=stage?[...stage.querySelectorAll('*')].some(el=>!el.hidden&&!el.closest('[hidden]')&&el.getBoundingClientRect().height>0):false;
+  const model_visible=Boolean(canvas&&canvas.getBoundingClientRect().height>0&&!canvas.closest('[hidden]'));
   const photo_hidden=!pane||pane.hidden;
   const photo_visible=Boolean(pane&&!pane.hidden&&photoImg&&photoImg.getBoundingClientRect().height>0);
   const picture_visible=Boolean(pic&&!pic.hidden&&pic.getBoundingClientRect().height>0);
@@ -55,6 +65,7 @@ let child=null,socket=null;
    thumb_checked:entry?.getAttribute('aria-checked')==='true',
    stage_src:photoImg?photoImg.getAttribute('src'):null,
    stage_visible,
+   model_visible,
    photo_visible,
    photo_hidden,
    lightbox_open:Boolean(document.querySelector('dialog[open]')),
@@ -79,7 +90,7 @@ let child=null,socket=null;
   stage_src:photo.stage_src,
   stage_visible:photo.photo_visible,
   lightbox_open:photo.lightbox_open,
-  after_3d:{stage_visible:threeD.stage_visible,photo_hidden:threeD.photo_hidden},
+  after_3d:{model_visible:threeD.model_visible,photo_hidden:threeD.photo_hidden},
   after_picture:pic?{stage_visible:pic.stage_visible,picture_visible:pic.picture_visible}:{stage_visible:null,picture_visible:null},
   sections_after_photo:photo.sections_visible,
   sections_after_3d:threeD.sections_visible,

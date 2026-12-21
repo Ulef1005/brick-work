@@ -282,6 +282,49 @@ def test_hub_check_models_without_sets_says_so(client, coll, monkeypatch):
     assert coll.db.execute('SELECT count(*) FROM main.job').fetchone()[0] == 0
 
 
+def _tap_check_models(client):
+    response = client.post('/manage/hub', data={'csrf_token': csrf(client), 'action': 'check_models'}, follow_redirects=True)
+    assert response.status_code == 200
+    return response.get_data(as_text=True)
+
+
+def test_hub_check_models_with_a_live_lookup_says_so(client, coll, monkeypatch):
+    monkeypatch.setattr(omr_source, 'ADAPTER', object())
+    coll.add_copy('1000-1')
+    _tap_check_models(client)
+    assert coll.db.execute('SELECT count(*) FROM main.job').fetchone()[0] == 1
+    text = _tap_check_models(client)
+    assert '3D models are still being looked up.' in text
+    assert 'All sets are checked. No new 3D models to download.' not in text
+    assert coll.db.execute('SELECT count(*) FROM main.job').fetchone()[0] == 1
+
+
+def test_hub_check_models_with_a_live_download_says_so(client, coll, monkeypatch):
+    monkeypatch.setattr(omr_source, 'ADAPTER', object())
+    coll.add_copy('1000-1')
+    with transaction(coll.db):
+        add_model(coll.db, coll.item('sets', '1000-1'), state='found')
+    _tap_check_models(client)
+    assert coll.db.execute('SELECT count(*) FROM main.job').fetchone()[0] == 1
+    text = _tap_check_models(client)
+    assert '3D models are still being looked up.' in text
+    assert 'All sets are checked. No new 3D models to download.' not in text
+    assert coll.db.execute('SELECT count(*) FROM main.job').fetchone()[0] == 1
+
+
+def test_hub_check_models_after_the_lookup_finished_says_all_checked(client, coll, monkeypatch):
+    monkeypatch.setattr(omr_source, 'ADAPTER', object())
+    coll.add_copy('1000-1')
+    _tap_check_models(client)
+    with transaction(coll.db):
+        coll.db.execute("UPDATE main.job SET state='done'")
+        _none_row_at(coll.db, coll.item('sets', '1000-1'), datetime.now(timezone.utc))
+    text = _tap_check_models(client)
+    assert 'All sets are checked. No new 3D models to download.' in text
+    assert '3D models are still being looked up.' not in text
+    assert coll.db.execute('SELECT count(*) FROM main.job').fetchone()[0] == 1
+
+
 def test_hub_check_models_read_only_returns_403(app4, client, coll, monkeypatch):
     monkeypatch.setattr(omr_source, 'ADAPTER', object())
     coll.add_copy('1000-1')

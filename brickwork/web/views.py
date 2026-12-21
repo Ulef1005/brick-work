@@ -321,10 +321,11 @@ def bw_admin_write(page):
             if not jobs and omr_source.adapter() is None:
                 flash('No 3D model source is set up, so nothing was queued', 'warning')
             elif not jobs:
-                from ..core import models3d
+                from ..core import model_fetch
                 with _database(read_only=True, require_catalogue=False) as db:
-                    has_sets = bool(models3d.collection_sets(db))
-                flash('All sets are checked. No new 3D models to download.' if has_sets else 'There are no sets to look for 3D models.', 'info')
+                    reason = model_fetch.idle_reason(db)
+                flash({'no_sets': 'There are no sets to look for 3D models.', 'live': '3D models are still being looked up.',
+                       'checked': 'All sets are checked. No new 3D models to download.'}[reason], 'info')
             else:
                 flash(f'Checking 3D models for {len(jobs)} sets', 'info')
                 bw_start_worker()

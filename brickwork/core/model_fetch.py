@@ -57,11 +57,8 @@ def queue(db, item_ids, *, download, batch=None, via, actor=None):
         row = db.execute('SELECT kind, merged_into FROM main.item WHERE id=?', (item_id,)).fetchone()
         if row is None or row['kind'] != 'set' or row['merged_into'] is not None:
             raise ValueError('Choose an existing set')
-        live_rows = db.execute(f"""SELECT j.id, j.payload FROM main.job j WHERE j.kind=? AND j.item_id=? AND j.state IN {LIVE_STATES}
-            AND EXISTS (SELECT 1 FROM main.job_step s WHERE s.job_id=j.id AND s.name=?) ORDER BY j.id""",
-                               (KIND, item_id, STEP)).fetchall()
         matched = False
-        for live in live_rows:
+        for live in _live_jobs(db, item_id):
             payload = _payload(live['payload'])
             if download and not payload.get('download'):
                 if payload.get('download_closed'):
@@ -79,6 +76,33 @@ def queue(db, item_ids, *, download, batch=None, via, actor=None):
     return jobs
 
 
+def _live_jobs(db, item_id):
+    """The live `omr` jobs of one set, oldest first."""
+    return db.execute(f"""SELECT j.id, j.payload FROM main.job j WHERE j.kind=? AND j.item_id=? AND j.state IN {LIVE_STATES}
+        AND EXISTS (SELECT 1 FROM main.job_step s WHERE s.job_id=j.id AND s.name=?) ORDER BY j.id""",
+                      (KIND, item_id, STEP)).fetchall()
+
+
+def _check_ids(db, download):
+    """The sets `check_sets` asks `queue` for: the unchecked ones and, with `download`, the collection sets with a `found` model."""
+    ids = models3d.unchecked_sets(db)
+    if download:
+        found = {row[0] for row in db.execute("SELECT DISTINCT item_id FROM set_model WHERE state='found'")}
+        found.intersection_update(models3d.collection_sets(db))
+        ids = sorted(set(ids) | found)
+    return ids
+
+
+def idle_reason(db):
+    """Why a check with downloads queued nothing: `no_sets` (the collection has none), `live` (a set it would queue still has a live
+    `omr` job) or `checked`."""
+    if not models3d.collection_sets(db):
+        return 'no_sets'
+    if any(_live_jobs(db, item_id) for item_id in _check_ids(db, True)):
+        return 'live'
+    return 'checked'
+
+
 def check_sets(db, *, via, actor=None, download=False):
     """One batch of lookups and downloads: `omr` jobs for every collection set without a model row or with only a `none` row.
 
@@ -86,12 +110,7 @@ def check_sets(db, *, via, actor=None, download=False):
     An empty list of jobs means nothing was queued (no collection set to check, or no 3D model source set up)."""
     with transaction(db):
         batch = pipeline.new_batch('models-check')
-        ids = models3d.unchecked_sets(db)
-        if download:
-            found = {row[0] for row in db.execute("SELECT DISTINCT item_id FROM set_model WHERE state='found'")}
-            found.intersection_update(models3d.collection_sets(db))
-            ids = sorted(set(ids) | found)
-        jobs = queue(db, ids, download=download, batch=batch, via=via, actor=actor)
+        jobs = queue(db, _check_ids(db, download), download=download, batch=batch, via=via, actor=actor)
     return batch, jobs
 
 

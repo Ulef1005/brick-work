@@ -367,3 +367,57 @@ def test_undo_of_a_save_refuses_when_a_deleted_stand_in_was_replaced_by_a_same_k
     assert new_id != old_id
     with pytest.raises(ValueError):
         undoing.undo_event(db, save_event_id)
+
+
+def test_give_back_with_a_source_id_that_points_to_no_row_falls_back_to_used_loose_stock(coll, world):
+    """Giving back a stand-in whose source_stock_id matches no stock row falls back to used loose stock."""
+    db = coll.db
+    line_id = _brick_line(coll, world, missing=2)
+    source_id = coll.add_stock('part', world.brick, colour=world.white, quantity=3, condition='new')
+    workbench.take_substitute(db, world.copy_a, line_id, source_id, 2)
+    assert db.execute('SELECT quantity FROM main.stock WHERE id=?', (source_id,)).fetchone()[0] == 1
+    # source_stock_id references stock(id); turn foreign key checks off around the UPDATE and restore them afterwards.
+    db.execute('PRAGMA foreign_keys=OFF')
+    try:
+        coll.sql(
+            'UPDATE main.copy_part_substitute SET source_stock_id=? WHERE copy_part_id=?',
+            ('no-such-stock-1649', line_id),
+        )
+    finally:
+        db.execute('PRAGMA foreign_keys=ON')
+    loose_sql = (
+        "SELECT COALESCE(SUM(quantity), 0) FROM main.stock "
+        "WHERE kind='part' AND item_id=? AND color_id=? AND condition='used' AND archived_at IS NULL"
+    )
+    used_before = db.execute(loose_sql, (world.brick, world.white)).fetchone()[0]
+    workbench.give_back_substitute(db, world.copy_a, line_id, world.brick, world.white, 2)
+    assert db.execute(loose_sql, (world.brick, world.white)).fetchone()[0] == used_before + 2
+    assert db.execute('SELECT quantity FROM main.stock WHERE id=?', (source_id,)).fetchone()[0] == 1
+    assert line_id not in stand_ins.for_copy(db, world.copy_a)
+    assert stand_ins.count(db, world.copy_a) == 0
+
+
+def test_an_archived_source_with_stock_left_is_not_revived_and_the_give_back_goes_to_loose_stock(coll, world):
+    """Giving back when the archived source still has stock leaves it archived and adds used loose stock."""
+    db = coll.db
+    line_id = _brick_line(coll, world, missing=2)
+    storage_id = _storage_id(coll)
+    source_id = coll.add_stock('part', world.brick, colour=world.white, quantity=3, condition='new')
+    coll.sql('UPDATE main.stock SET storage_id=? WHERE id=?', (storage_id, source_id))
+    workbench.take_substitute(db, world.copy_a, line_id, source_id, 2)
+    assert db.execute('SELECT quantity FROM main.stock WHERE id=?', (source_id,)).fetchone()[0] == 1
+    coll.sql('UPDATE main.stock SET archived_at=? WHERE id=?', (workbench.stamp(), source_id))
+    loose_sql = (
+        "SELECT COALESCE(SUM(quantity), 0) FROM main.stock "
+        "WHERE kind='part' AND item_id=? AND color_id=? AND condition='used' AND archived_at IS NULL"
+    )
+    used_before = db.execute(loose_sql, (world.brick, world.white)).fetchone()[0]
+    workbench.give_back_substitute(db, world.copy_a, line_id, world.brick, world.white, 2)
+    source_row = db.execute('SELECT archived_at, quantity FROM main.stock WHERE id=?', (source_id,)).fetchone()
+    assert source_row['archived_at'] is not None and source_row['quantity'] == 1
+    assert db.execute(
+        'SELECT COUNT(*) FROM main.stock WHERE id=? AND archived_at IS NULL',
+        (source_id,),
+    ).fetchone()[0] == 0
+    assert db.execute(loose_sql, (world.brick, world.white)).fetchone()[0] == used_before + 2
+    assert line_id not in stand_ins.for_copy(db, world.copy_a)

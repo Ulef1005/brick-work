@@ -168,6 +168,9 @@ def test_stock_is_added_straight_into_an_empty_lot_and_undone_by_archiving(v2, w
     assert added.json['data'] == {'ids': [stock_id]} and added.json['event_id']
     assert call(v2, f'/stock/{stock_id}').json['data']['lot_id'] == lot
     assert call(v2, f'/lots/{lot}').json['data']['lot']['entries'] == 1
+    again = write(v2, '/stock', body={'item': {'id': world.figure}, 'quantity': 1, 'condition': 'used', 'lot_id': lot})
+    assert again.json['data']['ids'] != [stock_id]   # minifigure lines never merge
+    assert write(v2, f"/events/{again.json['event_id']}/undo").status_code == 200
     assert write(v2, f"/events/{added.json['event_id']}/undo").status_code == 200
     assert row(pair, 'SELECT archived_at FROM main.stock WHERE id=?', (stock_id,))['archived_at']
 

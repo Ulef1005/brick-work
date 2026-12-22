@@ -259,7 +259,9 @@ def test_edit_tick_preserves_picture_and_receipt_is_outside_tabs(coll, copy, cli
         assert 'bc-pl-tick' in children[2].get('class', [])
     receipt = page.select_one('[data-bc-pl-receipt]')
     assert receipt.find_parent(attrs={'data-bc-tab-inventory': True}) is None
-    assert receipt.parent == page.select_one('[data-bc-tab-inventory]').parent
+    assert receipt.find_parent(class_='bw-fold-body') is None
+    box = receipt.find_parent('section', attrs={'data-module': 'consists'})
+    assert box is not None and box is page.select_one('[data-bc-tab-inventory]').find_parent('section', attrs={'data-module': 'consists'})
 
 
 @pytest.mark.parametrize('action', [checker.found_one, checker.found_all])

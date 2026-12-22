@@ -8279,6 +8279,7 @@ paths:
                                 - item_id
                                 - color_id
                                 - count
+                                - pieces
                                 properties:
                                   item_id:
                                     type: integer
@@ -8288,6 +8289,10 @@ paths:
                                     - 'null'
                                   count:
                                     type: integer
+                                    description: 'Items: a minifigure once, a split part once. have and missing count the same way.'
+                                  pieces:
+                                    type: integer
+                                    description: Model instances.
                                   have:
                                     type: integer
                                   missing:

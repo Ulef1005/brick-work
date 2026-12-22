@@ -73,7 +73,7 @@ export function shareCardLines(lines) {
  * Return the overflow summary label when `more > 0`, otherwise `null`.
  */
 export function shareCardMoreText(more) {
-  return more > 0 ? `and ${more} more lines` : null;
+  return more > 0 ? `and ${more} more line${more === 1 ? '' : 's'}` : null;
 }
 
 /**

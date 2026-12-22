@@ -41,10 +41,10 @@ def test_steps_counts_add_up(ties_env, monkeypatch):
     _setup_figures(ties_env, monkeypatch)
     inst = _inst(ties_env)
     result = models3d.steps(db, model_id)
-    total = sum(p['count'] for s in result['steps'] for p in s['parts']) + sum(s['untied'] for s in result['steps'])
+    total = sum(p['pieces'] for s in result['steps'] for p in s['parts']) + sum(s['untied'] for s in result['steps'])
     assert total == len(inst)
     whole = models3d.steps(db, model_id, sub='whole')
-    assert sum(p['count'] for s in whole['steps'] for p in s['parts']) + sum(s['untied'] for s in whole['steps']) == len(inst)
+    assert sum(p['pieces'] for s in whole['steps'] for p in s['parts']) + sum(s['untied'] for s in whole['steps']) == len(inst)
     assert [s['step'] for s in result['steps']] == sorted({row[2] for row in inst})
 
 
@@ -89,7 +89,7 @@ def test_steps_without_copy_has_no_have_missing_storage(ties_env, monkeypatch):
     assert result['first_stuck_step'] is None
     for s in result['steps']:
         for p in s['parts']:
-            assert set(p) == {'item_id', 'color_id', 'count'}
+            assert set(p) == {'item_id', 'color_id', 'count', 'pieces'}
 
 
 def test_steps_sub_semantics(ties_env, monkeypatch):
@@ -97,7 +97,7 @@ def test_steps_sub_semantics(ties_env, monkeypatch):
     _setup_figures(ties_env, monkeypatch)
     sc = models3d.sidecar(db, model_id)
     inst, subs = sc['inst'], sc['subs']
-    count = lambda result: sum(p['count'] for s in result['steps'] for p in s['parts']) + sum(s['untied'] for s in result['steps'])
+    count = lambda result: sum(p['pieces'] for s in result['steps'] for p in s['parts']) + sum(s['untied'] for s in result['steps'])
     for k in range(1, len(subs)):
         wanted = {i for i, path in enumerate(subs) if path == subs[k] or path.startswith(subs[k] + ' > ')}
         kept = [row for row in inst if row[3] in wanted]
@@ -195,10 +195,10 @@ def test_layers_model_without_steps_is_cut_by_height(ties_env):
     assert layers == [0, 1, 2, 3]
     assert layers == sorted(layers)
     for s in result['steps']:
-        layer_count = sum(p['count'] for p in s['parts']) + s['untied']
+        layer_count = sum(p['pieces'] for p in s['parts']) + s['untied']
         expected = sum(1 for row in inst if (row[5] - 0) // 24 == s['step'])
         assert layer_count == expected
-    total = sum(sum(p['count'] for p in s['parts']) + s['untied'] for s in result['steps'])
+    total = sum(sum(p['pieces'] for p in s['parts']) + s['untied'] for s in result['steps'])
     assert total == len(inst)
 
 
@@ -221,7 +221,7 @@ def test_converter_two_sidecar_without_heights_is_one_step(ties_env):
     result = models3d.steps(db, model_id)
     assert result['kind'] == 'steps'
     assert [s['step'] for s in result['steps']] == [0]
-    total = sum(p['count'] for s in result['steps'] for p in s['parts']) + sum(s['untied'] for s in result['steps'])
+    total = sum(p['pieces'] for s in result['steps'] for p in s['parts']) + sum(s['untied'] for s in result['steps'])
     assert total == len(inst)
 
 
@@ -254,11 +254,11 @@ def _assert_step_positions(result, expected_positions):
     for s in result['steps']:
         positions = s['positions']
         assert positions == sorted(positions)
-        assert len(positions) == sum(p['count'] for p in s['parts']) + s['untied']
+        assert len(positions) == sum(p['pieces'] for p in s['parts']) + s['untied']
         all_positions.extend(positions)
     assert len(all_positions) == len(set(all_positions))
     assert sorted(all_positions) == sorted(expected_positions)
-    total = sum(p['count'] for s in result['steps'] for p in s['parts']) + sum(s['untied'] for s in result['steps'])
+    total = sum(p['pieces'] for s in result['steps'] for p in s['parts']) + sum(s['untied'] for s in result['steps'])
     assert len(all_positions) == total
 
 

@@ -562,9 +562,7 @@ def choices(db):
         ordinals[c['item_id']] += 1
         _describe(c, decorated[c['item_id']], ordinals[c['item_id']], c['id'] in flagged)
         stored = sessions.get(c['id'])
-        wanted_tokens = required.get(c['id'], set())
-        if stored and stored.get('sections'):                  # a section session counts its section tokens and the figure lines
-            wanted_tokens = {t for t in stored['sections'] if base_token(t) in wanted_tokens} | {t for t in wanted_tokens if t.startswith('f:')}
+        wanted_tokens = _required(stored, [dict(token=t, kind='part' if t.startswith('p:') else 'figure', missing=0) for t in required.get(c['id'], ())])
         completed = sum((stored or {}).get('answers', {}).get(t) == 'answered' for t in wanted_tokens)   # skipped tokens stay to check
         lines, parts = counts.get(c['id'], (0, 0))
         result.append(dict(copy=c, entries=lines + figures.get(c['id'], 0), parts=parts or 0, session=stored, completed=completed, total=len(wanted_tokens)))

@@ -27,5 +27,5 @@ then
     exit 1
 fi
 
-# Execute the WSGI server
-exec gunicorn --bind "${BW_HOST}:${BW_PORT}" "wsgi:application" --worker-class "gevent" --workers 1 --timeout 120 --limit-request-line 8190 --no-control-socket "$@"
+# Execute the WSGI server. The timeout is long because a catalogue build holds the only worker for minutes on a slow machine (#1742).
+exec gunicorn --bind "${BW_HOST}:${BW_PORT}" "wsgi:application" --worker-class "gevent" --workers 1 --timeout 600 --limit-request-line 8190 --no-control-socket "$@"

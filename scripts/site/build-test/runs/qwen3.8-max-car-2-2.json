@@ -1,0 +1,93 @@
+{
+  "schema": 1,
+  "run_id": "qwen3.8-max-car-2-2",
+  "model_name": "Qwen 3.8 Max",
+  "provider": "qwen",
+  "model_id": "qwen3.8-max",
+  "effort": "high",
+  "harness_version": "v2-oneshot",
+  "scorer_commit": "c28beca",
+  "run_date": "2026-12-16",
+  "build_id": "car-2",
+  "pieces_total": 26,
+  "fully_right": {
+    "4": 4,
+    "8": 4,
+    "20": 5
+  },
+  "place_any_colour": {
+    "4": 4,
+    "8": 4,
+    "20": 5
+  },
+  "joints_right": 3,
+  "joints_total": 71,
+  "steps_total": 4,
+  "steps_before_first_mistake": 0,
+  "steps_fully_right": 0,
+  "first_mistake_step": 1,
+  "cells": "XXXXXXXXFFXXXXXFFXXXXXXXXX",
+  "verdict": "XXXXXFFXXXFFXXXXXXXXXXXXXX",
+  "left_out": [
+    2,
+    3,
+    4,
+    6,
+    7,
+    10,
+    11,
+    13,
+    14,
+    17,
+    18,
+    19,
+    20,
+    21
+  ],
+  "duration_s": null,
+  "cost": {
+    "kind": "usd",
+    "usd": 0.073097
+  },
+  "price_basis": "batch",
+  "attempt": 1,
+  "tokens_in": 4121,
+  "tokens_out": 19814,
+  "status": "ok",
+  "picture": "qwen3.8-max-car-2-2-front.webp",
+  "cost_list_usd": 0.127126,
+  "piece_marks": "XXXXXFFXXXFFXXXXXXXXXXXXXX",
+  "left_out_pieces": [
+    0,
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    10,
+    11,
+    12,
+    13,
+    14,
+    17,
+    18,
+    19,
+    20,
+    21,
+    22,
+    23,
+    24,
+    25
+  ],
+  "display_fit": {
+    "turn": 180,
+    "shift": [
+      51.346,
+      0.0,
+      -1.846
+    ]
+  },
+  "model_3d": "qwen3.8-max-car-2-2.glb"
+}

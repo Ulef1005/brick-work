@@ -1,0 +1,78 @@
+{
+  "schema": 1,
+  "run_id": "opus-5-5-car-2-3",
+  "model_name": "Opus 5.5",
+  "provider": "Anthropic",
+  "model_id": "opus-5-5",
+  "effort": "high",
+  "harness_version": "v2-oneshot",
+  "scorer_commit": "c28beca",
+  "run_date": "2026-12-16",
+  "build_id": "car-2",
+  "pieces_total": 26,
+  "fully_right": {
+    "4": 10,
+    "8": 12,
+    "20": 17
+  },
+  "place_any_colour": {
+    "4": 10,
+    "8": 12,
+    "20": 17
+  },
+  "joints_right": 18,
+  "joints_total": 71,
+  "steps_total": 4,
+  "steps_before_first_mistake": 0,
+  "steps_fully_right": 0,
+  "first_mistake_step": 1,
+  "cells": "FXFFFXFFFFFXXXXXXXXXFXXXXX",
+  "verdict": "FXXFFFFFXXFFXFXXXXXXFXXXXX",
+  "left_out": [
+    13,
+    14,
+    15,
+    18,
+    23
+  ],
+  "duration_s": null,
+  "cost": {
+    "kind": "usd",
+    "usd": 0.047726
+  },
+  "price_basis": "batch",
+  "attempt": 1,
+  "tokens_in": 5193,
+  "tokens_out": 3734,
+  "status": "ok",
+  "picture": "opus-5-5-car-2-3-front.webp",
+  "cost_list_usd": 0.095452,
+  "piece_marks": "FXXFFFFFXXFFXFXXXXXXFXXXXX",
+  "left_out_pieces": [
+    1,
+    5,
+    11,
+    12,
+    13,
+    14,
+    15,
+    16,
+    17,
+    18,
+    19,
+    21,
+    22,
+    23,
+    24,
+    25
+  ],
+  "display_fit": {
+    "turn": 0,
+    "shift": [
+      2.3,
+      0.0,
+      1.538
+    ]
+  },
+  "model_3d": "opus-5-5-car-2-3.glb"
+}

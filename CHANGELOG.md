@@ -6,13 +6,10 @@
 
 <<<<<<< HEAD
 - **The API can start an empty lot** (#1669). `POST /api/v2/lots` with `stock_ids: []` now makes a lot with no lines, where it answered `422` before. Add lines to it with `POST /api/v2/stock` and its `lot_id` (MCP: `add_stock`).
-=======
-<<<<<<< HEAD
 - **Add: choose a lot for loose items** (#1666). With Where on Loose, part and minifigure rows in the review have a lot picker. The lot you chose last is suggested.
 - **Add: loose parts no longer say "copy"** (#1667). A part you hold offers Add to what you have or Skip, Add in another colour adds a row, and matching rows add to the row above. Sets and wishes are unchanged.
 - **Missing parts name the lot** (#1668). A missing line says which lot holds the loose pieces, and Take starts with the first place shown.
 =======
->>>>>>> origin/main
 - **The Sealed tag keeps its own width in the Sets ledger** (#1711).
 >>>>>>> origin/main
 - **Set lists show a picture from the 3D model** (#1706). The Sets page's Drawers tiles and Ledger rows now show the picture rendered from a set's 3D model, with the model's credit, when the set has no photo of your own and no catalogue picture.

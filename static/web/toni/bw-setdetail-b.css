@@ -452,7 +452,7 @@
 @media(max-width:1023.98px){#bw-collection[data-b-copy] [data-bc-missing-rows] .bc-missing-card .bc-loose-stock {text-align:left}}
 
 /* #1397: narrow missing-part lists stack the controls under the part block so the name keeps its width at 1024 px and up. */
-@container (max-width:699.98px) {
+@container (max-width:679.98px) {
   #bw-collection[data-b-copy] [data-bc-missing-rows] .bc-missing-card {grid-template-columns:60px auto minmax(0,1fr)}
   #bw-collection[data-b-copy] [data-bc-missing-rows] .bc-missing-card>.bc-pl-acts {grid-column:1 / -1;grid-row:3;margin:8px 0 0}
   #bw-collection[data-b-copy] [data-bc-missing-rows] .bc-missing-card .bc-loose-stock {text-align:left;width:auto;min-width:0}

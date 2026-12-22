@@ -454,6 +454,26 @@ def test_done_batch_with_nothing_new_shows_no_new_models_found(client, coll, mon
     assert soup.select_one('[data-models-retry]') is None
 
 
+@pytest.mark.parametrize('state', ['cancelled', 'failed'])
+def test_cancelled_or_failed_batch_hides_no_new_models_found(client, coll, monkeypatch, state):
+    monkeypatch.setattr(omr_source, 'ADAPTER', object())
+    coll.add_copy('1000-1')
+    batch = pipeline.new_batch('models-check')
+    with transaction(coll.db):
+        job_id = pipeline.Pipeline(coll.db).queue_steps(coll.item('sets', '1000-1'), ['omr'], via='app', batch=batch)
+        if state == 'failed':
+            coll.db.execute("UPDATE main.job SET state='failed' WHERE id=?", (job_id,))
+    if state == 'cancelled':
+        response = client.post('/manage/jobs', data={'csrf_token': csrf(client), 'action': 'cancel_batch', 'batch': batch}, follow_redirects=True)
+        assert response.status_code == 200
+    soup, text = _jobs_soup(client)
+    counts = soup.select_one(f'[data-batch="{batch}"] [data-batch-counts]').get_text()
+    assert f'1 {state}' in counts
+    assert 'to go' not in counts
+    assert soup.select_one('[data-batch-models]') is None
+    assert 'No new models found.' not in text
+
+
 def test_one_tap_queues_lookups_with_download(client, coll, monkeypatch):
     monkeypatch.setattr(omr_source, 'ADAPTER', object())
     coll.add_copy('1000-1')

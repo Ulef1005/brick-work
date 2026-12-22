@@ -103,13 +103,15 @@ To restore it:
 3. Copy the backup file to `brickwork.db`.
 4. Start Brick Work.
 
+This file holds no catalogue. You do not need an older `catalogue.db` for it: keep the one you have, even if it was rebuilt since. This also applies when you go back to 1.2.2.
+
 Changes made after the backup are not in it. With Docker, the next start trims the restored file again. Without Docker, run `brickwork trim-prices` before you start the app.
 
 ## Restore
 
 Brick Work has no restore button, API call or command.
 
-From 1.3.0 on, put `brickwork.db` and `catalogue.db` back together, from the same copy, with Brick Work stopped. Move any `-wal` and `-shm` files of the newer databases out of `data/` first, then put back the `-wal` files you copied, if there were any. [Go back](upgrade.md#go-back) has the full steps.
+From 1.3.0 on, put `brickwork.db` and `catalogue.db` back together, from the same copy, with Brick Work stopped. Move any `-wal` and `-shm` files of the newer databases out of `data/` first, then put back the `-wal` files you copied, if there were any. The [backup made before the trim](#the-backup-before-price-data-is-trimmed) is the exception and needs no catalogue copy. [Go back](upgrade.md#go-back) has the full steps.
 
 An upgrade that changes the schema is one-way. 0.7.0 upgrades a 0.6.0 collection (schema 4.0) to 4.1 when it first opens it read/write. 0.6.0 cannot open a 4.1 file. To go back to 0.6.0, stop Brick Work, put the database snapshot you exported before the upgrade back as `brickwork.db`, and start version 0.6.0 of Brick Work. With Docker, check out its tag and run `docker compose build` first (0.9.0 and older build from source; from 1.0.0 on, `docker compose pull`). Otherwise the newer image starts and upgrades the file again. Changes made after the upgrade are not in that snapshot. If 0.6.0 refuses the file with a message about migrating, the file is still 4.1: do not run `migrate4` on it. 0.9.0 likewise moves a 4.1 file to 4.2, and 0.8.x cannot open it. The steps of every version are in [Upgrade Brick Work](upgrade.md).
 

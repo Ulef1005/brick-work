@@ -61,7 +61,7 @@ You can interrupt the trim: the next run continues. A read-only instance changes
 
 As an example, on a 1.3 GB database the first start took about 80 seconds. The database shrank to about 60 MB, and the backup was 1.3 GB.
 
-**The backup.** Before anything is deleted, Brick Work writes `brickwork.db.before-price-trim-<time>` beside the database. It is as large as the database. Brick Work never deletes a finished backup. Delete it yourself after you have checked the collection ([more about this file](back-up-and-restore.md#the-backup-before-price-data-is-trimmed)).
+**The backup.** Before anything is deleted, Brick Work writes `brickwork.db.before-price-trim-<time>` beside the database. It is as large as the database. Brick Work never deletes a finished backup. Delete it yourself after you have checked the collection ([more about this file](back-up-and-restore.md#the-backup-before-price-data-is-trimmed)). The removed single sales and older replies cannot be fetched from BrickLink again; they are then only in the backup file and are gone when you delete it.
 
 **Free disk space.** The trim needs space twice, each time plus 64 MB:
 
@@ -72,7 +72,7 @@ As an example, on a 1.3 GB database the first start took about 80 seconds. The d
 
 Without Docker, "the next start" means the next time you run `brickwork trim-prices`.
 
-**Still copy `brickwork.db` yourself before you upgrade.** With Docker, the trim makes its backup before the schema upgrade, so you can also use that file to go back to 1.2.2. But a backup is made only when there is something to trim. With no stored price replies to trim, no backup file exists, and the app still upgrades the database. If the backup could not be made at that start, the app upgrades the database anyway. A later backup then has the newer schema, which 1.2.2 cannot open.
+**Still copy `brickwork.db` yourself before you upgrade.** With Docker, the trim makes its backup before the schema upgrade, so you can also use that file to go back to 1.2.2. It holds no catalogue; for that file, keep the `catalogue.db` you have. But a backup is made only when there is something to trim. With no stored price replies to trim, no backup file exists, and the app still upgrades the database. If the backup could not be made at that start, the app upgrades the database anyway. A later backup then has the newer schema, which 1.2.2 cannot open.
 
 On a large database, stop Brick Work and copy the file instead of using **Export database**. The export needs about three times the database size in memory.
 
@@ -117,7 +117,7 @@ It needs about 800 MB of disk. That is the unpacked LDraw parts library (550 to 
 
 ## Go back
 
-Stop Brick Work, put the backed-up `brickwork.db` and `secret.key` (if you have one) back, and after 1.3.0 the backed-up `catalogue.db` too. Move any `-wal` and `-shm` files beside the newer databases out of `data/`, so they are not read with the old ones; then put back the `-wal` files you copied, if there were any. Restore the two databases from the same copy: from 1.3.0 on, treat them as a pair, because an older `catalogue.db` beside a newer collection is refused. Then check out the older version's tag, and refresh the image before you start it. For 0.9.0 and older, run `docker compose build`: their `compose.yaml` builds from source. From 1.0.0 on, run `docker compose pull`. Then run `docker compose up -d`. Without that step, Docker starts the newer image again, and it upgrades the restored file once more. Changes made after the upgrade are not in the backup. [Back up and restore](back-up-and-restore.md#restore) has the details.
+Stop Brick Work, put the backed-up `brickwork.db` and `secret.key` (if you have one) back, and after 1.3.0 the backed-up `catalogue.db` too. Move any `-wal` and `-shm` files beside the newer databases out of `data/`, so they are not read with the old ones; then put back the `-wal` files you copied, if there were any. Restore the two databases from the same copy: from 1.3.0 on, treat them as a pair, because an older `catalogue.db` beside a newer collection is refused. The [backup made before the trim](back-up-and-restore.md#the-backup-before-price-data-is-trimmed) is the exception: it works with the `catalogue.db` you have. Then check out the older version's tag, and refresh the image before you start it. For 0.9.0 and older, run `docker compose build`: their `compose.yaml` builds from source. From 1.0.0 on, run `docker compose pull`. Then run `docker compose up -d`. Without that step, Docker starts the newer image again, and it upgrades the restored file once more. Changes made after the upgrade are not in the backup. [Back up and restore](back-up-and-restore.md#restore) has the details.
 
 **After going back from 1.3.0**, what the 3D set-up downloaded stays in `data/`: `catalogue.db.prev`, `catalogue-src/ldraw`, the models and `catalogue-job.json`. 1.2.2 runs with them there. You can leave them for a later upgrade.
 

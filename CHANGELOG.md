@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-## Brick Work 1.3.0 (schema 4.12) · 2026-12-22
+## Brick Work 1.3.0 (schema 4.12) · 2026-12-23
 
 **Your sets in 3D.** When a set has a model in the LDraw Official Model Repository, Brick Work downloads it and shows it on the set page. Switch on **Missing** to see in colour which pieces your copy lacks, step through the building instructions, see how far you get before a part runs out, and share a picture of what is missing.
 
@@ -12,7 +12,7 @@
 
 **Known issue:** a manual catalogue **Rebuild** drops the part lists, theme and picture of entries Rebrickable has retired, also ones you own. 1.2.2 does the same. Before you rebuild, stop Brick Work and copy `brickwork.db` and `catalogue.db`, with any `-wal` files beside them. To go back, stop it and put both copies back together; changes made after the copy are lost. Putting only the old catalogue file back does not work. (#1745)
 
-- **Smaller database: BrickLink price replies are trimmed** (#1757). The list of single sales (`price_detail`) in stored price replies is removed, and so are older replies to the same price query. Prices and price history do not change. Before that, Brick Work writes a backup, `brickwork.db.before-price-trim-<time>`, beside the database. The backup needs as much free space as the database, and Brick Work never deletes it. On a large database the start can take minutes. Without Docker, run `brickwork trim-prices` yourself while Brick Work is stopped. In a test on a 1.3 GB database the first start took about 80 seconds, and the database shrank to about 60 MB.
+- **Smaller database: BrickLink price replies are trimmed** (#1757). The list of single sales (`price_detail`) in stored price replies is removed, and so are older replies to the same price query. Prices and price history do not change. The removed single sales and older replies cannot be fetched from BrickLink again; they are then only in the backup file and are gone when you delete it. Before that, Brick Work writes a backup, `brickwork.db.before-price-trim-<time>`, beside the database. The backup needs as much free space as the database, and Brick Work never deletes it. On a large database the start can take minutes. Without Docker, run `brickwork trim-prices` yourself while Brick Work is stopped. In a test on a 1.3 GB database the first start took about 80 seconds, and the database shrank to about 60 MB.
 - **Set page: missing part rows no longer overlap in a narrow column** (#1397). In a narrow column, as at 1024 px, **Found 1**, the loose-stock note and **Take** sit below the part name, long part numbers wrap, and on a phone **Instructions present** stays inside the page.
 - **Set page: the parts progress bar is full width again** (#1397). At 1024 px and wider the bar and figures sit below the box header instead of beside it, and the three copy switches are grouped at the left; on a phone **Share picture** stays on one line.
 - **Retry, Unresolved and parts library fixes** (#1748). **Retry** on a model download gives it the full number of server wait requests again. On Unresolved, **This one** and a typed number replace each other, and saving from the leave dialog no longer leaves an old **Saved … Undo** notice for the next visit. A broken newest release in the LDraw list is now reported instead of an older library being downloaded.

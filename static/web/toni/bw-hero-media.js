@@ -60,6 +60,7 @@
 
     let current = entries.findIndex((e) => e.getAttribute('aria-checked') === 'true');
     if (current < 0) current = 0;
+    let modelReady = false;
 
     function choose(i, focus) {
       const entry = entries[i];
@@ -74,7 +75,7 @@
       const media = kind === '3d' ? '3d' : kind === 'photo' ? 'photo' : 'picture';
       const index = entry.dataset.bmIndex;
       stage.dataset.bmMedia = media;
-      if (picture) picture.hidden = media !== 'picture';
+      if (picture) picture.hidden = media === 'photo' || (media === '3d' && modelReady);
       for (const pane of panes) {
         const show = media === 'photo' && pane.dataset.bmIndex === index;
         pane.hidden = !show;
@@ -117,6 +118,7 @@
 
     // The picture shows while the model loads; once the model is ready the chosen entry decides.
     stage.addEventListener('bm-model-ready', () => {
+      modelReady = true;
       const entry = entries[current];
       if (picture && entry && entry.dataset.bmEntry === '3d') picture.hidden = true;
     });

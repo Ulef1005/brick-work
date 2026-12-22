@@ -118,6 +118,8 @@ for (const [boxName, aspect] of Object.entries(BOXES)) {
   check(zoomedPosition(position, target, 2, 1, 20), 10, 'double');
   check(zoomedPosition(position, target, 0.1, 2, 20), 2, 'clamp min');
   check(zoomedPosition(position, target, 10, 2, 8), 8, 'clamp max');
+  check(zoomedPosition(position, target, 0.8, 8, 20), 5, 'zoom in below min stays');
+  check(zoomedPosition(position, target, 1.25, 1, 4), 5, 'zoom out above max stays');
   const same = zoomedPosition(target, target, 0.5, 2, 8);
   assert.deepEqual(same, target, 'equal position and target unchanged');
   assert.notEqual(same, target, 'equal position and target returns a copy');

@@ -317,11 +317,18 @@ export async function capturePicture({ width, height, look = 'whole', card = nul
   }
   if (look === 'missing' && activeCapture.stateSettled) {
     let timer = null;
+    let timedOut = false;
+    const deadline = new Promise(resolve => {
+      timer = setTimeout(() => { timedOut = true; resolve(); }, SHARE_FETCH_TIMEOUT_MS);
+    });
     try {
-      await Promise.race([
-        Promise.resolve(activeCapture.stateSettled()).catch(() => {}),
-        new Promise(resolve => { timer = setTimeout(resolve, SHARE_FETCH_TIMEOUT_MS); }),
-      ]);
+      let last = null;
+      while (!timedOut && activeCapture?.stateSettled) {
+        const current = activeCapture.stateSettled();
+        if (current === last) break;
+        last = current;
+        await Promise.race([Promise.resolve(current).catch(() => {}), deadline]);
+      }
     } finally {
       clearTimeout(timer);
     }
@@ -824,8 +831,8 @@ function start(stage) {
       playing,
       ended,
       filmLook,
-      partFocus: viewMode === 'line' && Boolean(partLineKey) && activeLineKey === partLineKey,
-      viewMode,
+      partFocus: !captureLook && viewMode === 'line' && Boolean(partLineKey) && activeLineKey === partLineKey,
+      viewMode: captureLook && viewMode === 'line' ? (gapSet ? 'missing' : 'default') : viewMode,
       colour: missingColour.colour,
     });
     if (look.rest === 'ghost' && look.missing !== 'line' && look.missing !== 'focus') {
@@ -847,7 +854,7 @@ function start(stage) {
     if (standInFor(pos)) return 'solid';
     // damaged pieces: only in the gap view, never in a 'whole' picture, and in line view only the tapped line stays marked (the rest follows the rest rules)
     if (gapSet && damagedSet.size > 0 && captureLook !== 'whole'
-        && !(viewMode === 'line' && activeLineInstances.size > 0 && !activeLineInstances.has(pos))
+        && !(!captureLook && viewMode === 'line' && activeLineInstances.size > 0 && !activeLineInstances.has(pos))
         && damagedPieceLook({ missing: gapSet.has(pos), damaged: damagedSet.has(pos) }).role === 'damaged') return 'damaged';
     const activeGaps = gapSet || missingSet;
     const isMissing = activeGaps.has(pos);
@@ -858,9 +865,9 @@ function start(stage) {
     }
     const role = pieceRole(isMissing ? look.missing : look.rest, {
       stateReady: Boolean(gapSet) || stateStatus === 'ready',
-      inLine: activeLineInstances.has(pos),
+      inLine: !captureLook && activeLineInstances.has(pos),
     });
-    if (role === 'focus' && viewMode === 'line' && isMissing && missingColour.colour !== 'part') {
+    if (role === 'focus' && !captureLook && viewMode === 'line' && isMissing && missingColour.colour !== 'part') {
       return 'marked';
     }
     return role;
@@ -2841,7 +2848,7 @@ function start(stage) {
       }
       syncUI();
       Object.assign(viewer, { stage, canvas, renderer, scene, camera, target, batches, instMap });
-      activeCapture = { stage, renderStill, stateSettled: () => statePromise };
+      activeCapture = { stage, renderStill, stateSettled: () => { if (refreshTimer) { clearTimeout(refreshTimer); refreshTimer = 0; return refreshState(); } return statePromise; } };
 
       if (!fullView) {
         canvas.addEventListener('pointerdown', onPointerDown);

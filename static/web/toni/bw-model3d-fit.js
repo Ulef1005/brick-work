@@ -102,7 +102,9 @@ export function zoomedPosition(position, target, factor, minDistance, maxDistanc
   const offset = sub(position, target);
   const dist = Math.hypot(...offset);
   if (!(dist > 0)) return [...position];
-  const next = Math.min(Math.max(dist * factor, minDistance), maxDistance);
+  const clamped = Math.min(Math.max(dist * factor, minDistance), maxDistance);
+  const next = factor < 1 ? Math.min(clamped, dist) : (factor > 1 ? Math.max(clamped, dist) : clamped);
+  if (next === dist) return [...position];
   return along(target, offset, next / dist);
 }
 

@@ -68,6 +68,15 @@ _CAPTURE_MISSING_JS = f"""(async () => {{
   return await _blobToB64(blob);
 }})()"""
 
+
+def _capture_js(look):
+    return f"""(async () => {{
+  {_IMPORT_VIEWER_JS}
+  {_BLOB_TO_B64_JS}
+  const blob = await m.capturePicture({{width: 600, height: 600, look: {json.dumps(look)}, card: null}});
+  return await _blobToB64(blob);
+}})()"""
+
 _COUNT_APART_JS = fr"""(async () => {{
   {_IMPORT_VIEWER_JS}
   const scene = m.viewer.scene;
@@ -356,6 +365,7 @@ def test_apart_hides_edges_and_loose_geometry(app4, pair, coll, world, tmp_path,
     v = results[0]['values']
     before, apart, restored = v['before'], v['apart'], v['restored']
     assert before['edgeCount'] > 0, before
+    assert before['looseMeshes'] > 0, before
     assert apart['edgeCount'] == 0, apart
     assert apart['looseMeshes'] == 0, apart
     assert restored == before, f'before={before} restored={restored}'
@@ -434,8 +444,15 @@ def test_capture_ignores_live_view_state(app4, pair, coll, world, tmp_path, monk
     rendered.need_node()
     chrome = rendered.chrome()
     _setup_model(pair, tmp_path, world, monkeypatch)
+    _brick_line(coll, world, missing=2)
     _stub_sections(monkeypatch)
     shots = _shots_dir(tmp_path)
+    live_a_path = shots / 'live-0-off.png'
+    live_b_path = shots / 'live-1-sec.png'
+    live_c_path = shots / 'live-2-apart.png'
+    live_d_path = shots / 'live-3-after-sec-apart.png'
+    live_e_path = shots / 'live-4-see.png'
+    live_f_path = shots / 'live-5-after-see.png'
     client = logged_in(app4)
     with _Proxy(client) as proxy:
         url = f'{proxy.url}/collection/item/{world.keep}/3d?tab=model&copy={world.copy_a}'
@@ -446,30 +463,214 @@ def test_capture_ignores_live_view_state(app4, pair, coll, world, tmp_path, monk
                 {'eval': _CAPTURE_MISSING_JS, 'as': 'base'},
                 {'eval': """(() => {
                     const top = document.querySelector('[data-bm-camera="top"]');
-                    const see = document.querySelector('[data-bm-see-through]');
-                    const sec = document.querySelector('[data-bm-sections-switch]');
-                    const slider = document.querySelector('input[data-bm-apart]');
-                    if (!top || !see || !sec || !slider) throw new Error('missing live view controls');
+                    if (!top) throw new Error('missing top camera button');
                     top.click();
-                    see.click();
+                })()"""},
+                {'sleep': 400},
+                {'shot': 'canvas[data-bw-model3d]', 'out': str(live_a_path)},
+                {'eval': """(() => {
+                    const sec = document.querySelector('[data-bm-sections-switch]');
+                    if (!sec) throw new Error('missing sections switch');
                     sec.click();
+                })()"""},
+                {'sleep': 500},
+                {'shot': 'canvas[data-bw-model3d]', 'out': str(live_b_path)},
+                {'eval': """(() => {
+                    const slider = document.querySelector('input[data-bm-apart]');
+                    if (!slider) throw new Error('missing apart slider');
                     slider.value = '1';
                     slider.dispatchEvent(new Event('input', {bubbles: true}));
                 })()"""},
-                {'sleep': 1200},
+                {'sleep': 500},
+                {'shot': 'canvas[data-bw-model3d]', 'out': str(live_c_path)},
                 {'eval': _CAPTURE_MISSING_JS, 'as': 'again'},
+                {'sleep': 500},
+                {'shot': 'canvas[data-bw-model3d]', 'out': str(live_d_path)},
+                {'eval': """(() => {
+                    const see = document.querySelector('[data-bm-see-through]');
+                    if (!see) throw new Error('missing see-through button');
+                    see.click();
+                })()"""},
+                {'sleep': 500},
+                {'shot': 'canvas[data-bw-model3d]', 'out': str(live_e_path)},
+                {'eval': _CAPTURE_MISSING_JS, 'as': 'again2'},
+                {'sleep': 500},
+                {'shot': 'canvas[data-bw-model3d]', 'out': str(live_f_path)},
                 {'eval': _LIVE_VIEW_STATE_JS, 'as': 'state'},
             ],
         }], tmp_path)
     v = results[0]['values']
     again_bytes = base64.b64decode(v['again'])
     (shots / 'capture-after-view-change.png').write_bytes(again_bytes)
-    diff = _diff_fraction(_decode_png(v['base']), Image.open(io.BytesIO(again_bytes)).convert('RGB'))
+    again2_bytes = base64.b64decode(v['again2'])
+    (shots / 'capture-after-see-through.png').write_bytes(again2_bytes)
+    base_img = _decode_png(v['base'])
+    diff = _diff_fraction(base_img, Image.open(io.BytesIO(again_bytes)).convert('RGB'))
     assert diff < 0.005, f'capturePicture changed with live view state: diff={diff:.5f}'
+    diff2 = _diff_fraction(base_img, Image.open(io.BytesIO(again2_bytes)).convert('RGB'))
+    assert diff2 < 0.005, f'capturePicture changed with see-through on: diff={diff2:.5f}'
+    live_a = Image.open(live_a_path).convert('RGB')
+    live_b = Image.open(live_b_path).convert('RGB')
+    live_c = Image.open(live_c_path).convert('RGB')
+    live_d = Image.open(live_d_path).convert('RGB')
+    live_e = Image.open(live_e_path).convert('RGB')
+    live_f = Image.open(live_f_path).convert('RGB')
+    sec_diff = _diff_fraction(live_a, live_b)
+    apart_diff = _diff_fraction(live_b, live_c)
+    restore_diff = _diff_fraction(live_c, live_d)
+    see_diff = _diff_fraction(live_d, live_e)
+    restore2_diff = _diff_fraction(live_e, live_f)
+    assert sec_diff > 0.001, f'sections click did not change live canvas: diff={sec_diff:.5f}'
+    assert apart_diff > 0.001, f'apart slider did not change live canvas: diff={apart_diff:.5f}'
+    assert restore_diff < 0.001, f'live canvas changed after capture restore (sections/apart): diff={restore_diff:.5f}'
+    assert see_diff > 0.001, f'see-through click did not change live canvas: diff={see_diff:.5f}'
+    assert restore2_diff < 0.001, f'live canvas changed after capture restore (see-through): diff={restore2_diff:.5f}'
     st = v['state']
     assert st['slider'] == '1', st
     assert st['seeThroughPressed'] == 'true', st
     assert st['dy'] > 0.9 * st['distance'], st
+
+
+def test_capture_ignores_tapped_line_on_gap_page(app4, pair, coll, world, tmp_path, monkeypatch):
+    rendered.need_node()
+    chrome = rendered.chrome()
+    _setup_model(pair, tmp_path, world, monkeypatch)
+    monkeypatch.setattr(
+        'brickwork.core.collection.detail',
+        lambda db, item_id, copy_id=None: {
+            'item_id': item_id,
+            'item_type': 'S',
+            'wish': False,
+            'item_no': '1000-1',
+            'name': 'Gap Capture Set',
+            'selected': {'entity': 'copy', 'id': copy_id, 'completeness': None} if copy_id else None,
+            'consists': [
+                {'item_id': world.brick, 'color_id': world.red, 'name': 'Brick 2x4', 'item_no': '3001', 'missing': 1, 'damaged': 0, 'quantity': 1, 'spare': False, 'minifig_no': None},
+                {'item_id': 102, 'color_id': world.red, 'name': 'Brick 2x3', 'item_no': '3002', 'missing': 0, 'damaged': 7, 'quantity': 7, 'spare': False, 'minifig_no': None},
+            ],
+        },
+    )
+    mapping = [(102, world.red)] * 8
+    mapping[0] = (world.brick, world.red)
+    monkeypatch.setattr(models3d, 'placements', lambda db, model_id: list(mapping))
+    monkeypatch.setattr(models3d, 'unplaced_lines', lambda db, model_id: [])
+    shots = _shots_dir(tmp_path)
+    live_before_path = shots / 'tapped-line-live-before.png'
+    live_tapped_path = shots / 'tapped-line-live-tapped.png'
+    live_after_path = shots / 'tapped-line-live-after.png'
+    btn_sel = '[data-bm-gap-line][data-bm-kind="missing"]'
+    client = logged_in(app4)
+    with _Proxy(client) as proxy:
+        url = f'{proxy.url}/collection/item/{world.keep}/3d?tab=missing&copy={world.copy_a}'
+        results = _run_jobs(chrome, [{
+            'url': url,
+            'steps': [
+                {'waitFor': _VIEWER_READY_JS},
+                {'waitFor': f"Boolean(document.querySelector({json.dumps(btn_sel)}))"},
+                {'sleep': 300},
+                {'shot': 'canvas[data-bw-model3d]', 'out': str(live_before_path)},
+                {'eval': _capture_js('missing'), 'as': 'baseMissing'},
+                {'eval': _capture_js('whole'), 'as': 'baseWhole'},
+                {'eval': f"(() => {{ const b = document.querySelector({json.dumps(btn_sel)}); if (!b) throw new Error('missing gap line button'); b.click(); }})()"},
+                {'sleep': 400},
+                {'shot': 'canvas[data-bw-model3d]', 'out': str(live_tapped_path)},
+                {'eval': _capture_js('missing'), 'as': 'tappedMissing'},
+                {'eval': _capture_js('whole'), 'as': 'tappedWhole'},
+                {'sleep': 400},
+                {'shot': 'canvas[data-bw-model3d]', 'out': str(live_after_path)},
+                {'eval': f"document.querySelector({json.dumps(btn_sel)}).getAttribute('aria-pressed')", 'as': 'pressed'},
+            ],
+        }], tmp_path)
+    res = results[0]
+    v = res['values']
+    assert not res['errors'], f"page errors: {res['errors']}"
+    base_missing_bytes = base64.b64decode(v['baseMissing'])
+    tapped_missing_bytes = base64.b64decode(v['tappedMissing'])
+    (shots / 'tapped-line-base.png').write_bytes(base_missing_bytes)
+    (shots / 'tapped-line-capture.png').write_bytes(tapped_missing_bytes)
+    missing_diff = _diff_fraction(
+        Image.open(io.BytesIO(base_missing_bytes)).convert('RGB'),
+        Image.open(io.BytesIO(tapped_missing_bytes)).convert('RGB'),
+    )
+    whole_diff = _diff_fraction(_decode_png(v['baseWhole']), _decode_png(v['tappedWhole']))
+    live_before = Image.open(live_before_path).convert('RGB')
+    live_tapped = Image.open(live_tapped_path).convert('RGB')
+    live_after = Image.open(live_after_path).convert('RGB')
+    tap_live_diff = _diff_fraction(live_before, live_tapped)
+    after_live_diff = _diff_fraction(live_tapped, live_after)
+    assert v['pressed'] == 'true', v
+    assert tap_live_diff > 0.005, f'tapping missing line did not change live canvas: diff={tap_live_diff:.5f}'
+    assert after_live_diff < 0.001, f'capturing changed live canvas after line tap: diff={after_live_diff:.5f}'
+    assert missing_diff < 0.005, f'missing capture changed with tapped line: diff={missing_diff:.5f}'
+    assert whole_diff < 0.005, f'whole capture changed with tapped line: diff={whole_diff:.5f}'
+
+
+def test_capture_awaits_refresh_started_while_waiting(app4, pair, coll, world, tmp_path, monkeypatch):
+    rendered.need_node()
+    chrome = rendered.chrome()
+    _setup_model(pair, tmp_path, world, monkeypatch)
+    _brick_line(coll, world, missing=2)
+    hold_preload = """(() => {
+      const orig = window.fetch.bind(window);
+      const held = [];
+      window.__bwHeld = held;
+      window.__bwRelease = i => {
+        const fn = held[i];
+        if (!fn) throw new Error(`no held copy-state fetch at index ${i}`);
+        held[i] = null;
+        fn();
+      };
+      window.fetch = function(input, init) {
+        const url = typeof input === 'string' ? input : (input && input.url ? input.url : String(input));
+        if (url.includes('/models/copy-state/')) {
+          return new Promise((resolve, reject) => {
+            held.push(() => orig(input, init).then(resolve, reject));
+          });
+        }
+        return orig(input, init);
+      };
+    })()"""
+    start_capture_js = f"""(async () => {{
+  {_IMPORT_VIEWER_JS}
+  {_BLOB_TO_B64_JS}
+  window.__bwCapPromise = m.capturePicture({{width: 600, height: 600, look: 'missing', card: null}})
+    .then(blob => _blobToB64(blob))
+    .then(
+      img => ({{ok: true, img}}),
+      err => ({{ok: false, error: String(err && err.message ? err.message : err)}}),
+    );
+}})()"""
+    trigger_refresh_js = """(() => {
+      const el = document.getElementById('bw-collection');
+      if (!el) throw new Error('bw-collection element not found');
+      el.setAttribute('data-record', 'bw-test-refresh');
+    })()"""
+    client = logged_in(app4)
+    with _Proxy(client) as proxy:
+        url = f'{proxy.url}/collection/item/{world.keep}?copy={world.copy_a}'
+        results = _run_jobs(chrome, [{
+            'url': url,
+            'preload': hold_preload,
+            'waitViewer': False,
+            'steps': [
+                {'waitFor': _CANVAS_AND_SHARE_JS, 'timeoutMs': 90000},
+                {'waitFor': _VIEWER_READY_JS, 'timeoutMs': 90000},
+                {'waitFor': 'window.__bwHeld.length >= 1', 'timeoutMs': 15000},
+                {'eval': start_capture_js},
+                {'eval': trigger_refresh_js},
+                {'waitFor': 'window.__bwHeld.length >= 2', 'timeoutMs': 15000},
+                {'eval': 'window.__bwRelease(0)'},
+                {'sleep': 500},
+                {'eval': 'window.__bwRelease(1)'},
+                {'eval': 'window.__bwCapPromise', 'as': 'first'},
+                {'sleep': 300},
+                {'eval': _CAPTURE_MISSING_JS, 'as': 'settled'},
+            ],
+        }], tmp_path)
+    v = results[0]['values']
+    assert v['first']['ok'], f"capture failed before second refresh settled: {v['first']}"
+    diff = _diff_fraction(_decode_png(v['first']['img']), _decode_png(v['settled']))
+    assert diff < 0.005, f'capture did not match settled state after superseded refresh: diff={diff:.5f}'
 
 
 def test_saving_failed_label_recovers(app4, pair, coll, world, tmp_path, monkeypatch):

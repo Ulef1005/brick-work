@@ -3,17 +3,19 @@ from datetime import datetime
 import json
 from pathlib import Path
 import re
+import sqlite3
 from urllib.parse import quote
 
-from flask import abort, flash, get_flashed_messages, jsonify, redirect, request, send_file, url_for
+from flask import abort, current_app, flash, get_flashed_messages, jsonify, redirect, request, send_file, url_for
 from flask_login import login_required
 from werkzeug.routing import BuildError
 
 from ..api import read_only
-from ..core import endcard, model_instance, models3d, omr_source, workbench
+from ..core import endcard, model_convert, model_instance, models3d, omr_source, pipeline, share_card, workbench
 from ..core.errors import StaleMatch
 from ..core.media import media_root
 from ..core.model_instance import _detail_attr, _shown_copy
+from ..core.transaction import transaction
 from ..store4 import ldraw
 from . import catalogue_jobs, models_setup
 from .admin_ops import open_collection, store4_paths
@@ -169,6 +171,50 @@ def bw_model_buildable_state(item_id):
     if state is None:
         abort(404)
     response = jsonify(state)
+    response.headers['Cache-Control'] = 'no-store'
+    return response
+
+
+@web_page.get('/models/copies/<copy_id>/share-card')
+@login_required
+def bw_copy_share_card(copy_id):
+    """The copy's share card for the Share picture button (#1675): the API v2 card on the web session."""
+    from ..api2.serializers import clean
+    from ..core.secrets import secret_values
+
+    with _db() as db:
+        copy_row = db.execute('SELECT archived_at FROM copy WHERE id = ?', (copy_id,)).fetchone()
+        if copy_row is None or copy_row[0] is not None:
+            abort(404)
+        card = share_card.for_copy(db, copy_id)
+
+    if card is None:
+        abort(404)
+    response = jsonify(clean(dict(data=card), secret_values()))
+    response.headers['Cache-Control'] = 'no-store'
+    return response
+
+
+@web_page.get('/models/sets/<no>/share-card')
+@login_required
+def bw_set_share_card(no):
+    """The set's buildability share card for Share picture on the set page (#1675): the API v2 card on the web session."""
+    from ..api2.items import DEFAULT_PROVIDER, resolve, snapshot
+    from ..api2.serializers import clean
+    from ..core import errors
+    from ..core.secrets import secret_values
+
+    with _db() as db:
+        with snapshot(db):
+            try:
+                set_item = resolve(db, DEFAULT_PROVIDER, 'set', no, None).get_json()['data']
+            except errors.NotFound:
+                abort(404)
+            card = share_card.for_buildable(db, set_item['id'])
+
+    if card is None:
+        abort(404)
+    response = jsonify(clean(dict(data=card), secret_values()))
     response.headers['Cache-Control'] = 'no-store'
     return response
 
@@ -384,9 +430,9 @@ def _missing_parts_data(db, model_id, detail):
 
 
 def _build_gap_data(db, model_id, item_id, buildable, *, detail=None):
-    from ..core import build_scout, collection
+    from ..core import collection
 
-    gaps, figure_gaps = build_scout.set_gaps(db, item_id)
+    gaps, figure_gaps = models3d.stock_gaps(db, model_id) or ({}, {})      # an alternate's own part list (#1584), else the set's
     placements_map, unplaced_causes = _placements_and_causes(db, model_id)
     if detail is None:
         try:
@@ -567,6 +613,39 @@ def _stuck_summary(steps_result):
     }
 
 
+def model_fold_key(stuck, steps_total=None):
+    """The folded key of In the 3D model (#1577, frames 158 and 168): "step S of N" for the last step a copy can build,
+    "stuck at step 1" when step 1 already lacks parts, "all N steps" when nothing is missing, else `None`."""
+    if stuck:
+        return 'stuck at step 1' if stuck.get('last') is None else f"step {stuck['last']:,} of {stuck['total']:,}"
+    if steps_total and steps_total > 1:
+        return f'all {steps_total:,} steps'
+    return None
+
+
+@web_page.app_template_global()
+def consists_fold_key(progress):
+    """The folded key of Consists of (#1577, frames 158 and 168): "P parts · M missing", or "P parts" when nothing is missing.
+    Damaged pieces count as found (#1575, D-01 to D-04), so a damaged-only gap reads "P parts". `None` while the parts are not
+    checked (derived, not approved: nothing vouches for a count)."""
+    if not progress or not _detail_attr(progress, 'known'):
+        return None
+    total = _detail_attr(progress, 'total')
+    missing = _detail_attr(progress, 'missing_pieces') or 0      # `missing` is the gap of missing and damaged together
+    if not total:
+        return None
+    count = f"{total:,} {'part' if total == 1 else 'parts'}"
+    if missing:
+        return f"{count} · {missing:,} missing"
+    return count if _all_checked(progress) else None      # a partial check vouches for no whole count
+
+
+def _all_checked(progress):
+    """The page's own "all checked" (#1577): every line of the copy checked."""
+    lines = _detail_attr(progress, 'lines')
+    return bool(_detail_attr(progress, 'known') and lines and _detail_attr(progress, 'checked_lines') == lines)
+
+
 BUILDER_APP_FIRST_YEAR = 2020           # product's call, 15.12.; the hand check of about ten sets follows the build (#1366)
 BUILDER_APP_URL = 'https://www.lego.com/en-us/builder-app'
 
@@ -577,6 +656,68 @@ def _builder_app_hint(detail):
     number = re.fullmatch(r'([0-9]+)(?:-[0-9]+)?', _detail_attr(detail, 'item_no') or '')
     year = _detail_attr(detail, 'year')
     return bool(number) and isinstance(year, int) and not isinstance(year, bool) and year >= BUILDER_APP_FIRST_YEAR
+
+
+def _cancelled_converts(db):
+    """The set_model ids whose latest convert was cancelled in Jobs (one query); empty when the jobs table cannot be read."""
+    try:
+        return pipeline.cancelled_last(db, model_convert.STEP, model_convert._MODEL_SQL)
+    except sqlite3.OperationalError:
+        return set()
+
+
+def _convert_again_url(item_id):
+    if _is_read_only():
+        return None
+    try:
+        return url_for('web.bw_model_convert_again', item_id=item_id)
+    except (BuildError, RuntimeError):
+        return None
+
+
+def _start_worker():
+    """Kick the background worker. The job is committed already: a failure here only delays it to the next start, so it never fails the request."""
+    try:
+        from .views import bw_start_worker
+        bw_start_worker()
+    except Exception:      # noqa: BLE001 - the queued job stays queued; the worker picks it up when it next runs
+        current_app.logger.exception('Convert again: the worker did not start')
+
+
+@web_page.post('/collection/item/<int:item_id>/3d/convert-again')
+@login_required
+def bw_model_convert_again(item_id):
+    """Queue a new convert job for the set's pending models whose last convert was cancelled in Jobs (#1633)."""
+    if item_id > 2**63 - 1:
+        abort(404)
+    if _is_read_only():
+        abort(403)
+    _guard()
+    copy = request.form.get('copy') or None
+    queued, failed = 0, False
+    pending, cancelled = [], set()      # a failed first read leaves them empty for the checks below
+    try:
+        with open_collection() as db:
+            pending = [row['id'] for row in models3d.for_item(db, item_id) if row['state'] == 'pending']
+            cancelled = set(pending) & pipeline.cancelled_last(db, model_convert.STEP, model_convert._MODEL_SQL)      # a read failure is the error below
+            batch = pipeline.new_batch('models')
+            with transaction(db):
+                for model_id in pending:
+                    if model_id in cancelled and model_convert.queue(db, model_id, batch=batch) is not None:
+                        queued += 1
+        # Nothing to queue is not a failure when nothing was cancelled: a second click, or a resend after the first answer was lost,
+        # finds the job already queued and the page is simply pending again. A cancelled model that did not queue is.
+        failed = queued < len(cancelled)      # every cancelled model must be queued again, else the page offers it again with the error
+    except (ValueError, sqlite3.Error):
+        queued, failed = 0, True      # the transaction rolled back whatever was counted
+    if queued or (pending and not failed):
+        _start_worker()      # a repeated click kicks the worker too, in case the first answer was lost before it started
+    extra = {}
+    if copy:
+        extra['copy'] = copy
+    if failed:
+        extra['convert_failed'] = 1
+    return redirect(url_for('web.bw_collection_item', item_id=item_id, **extra))
 
 
 def set_page_model(detail, args):
@@ -596,8 +737,18 @@ def set_page_model(detail, args):
         rows = models3d.for_item(db, item_id)
         ready_rows = [row for row in rows if row['state'] == 'ready']
         if not ready_rows:
-            if any(row['state'] == 'pending' for row in rows):
-                return {'state': 'pending', 'url': None, 'setup3d': setup3d_state(store4_paths())}
+            pending_ids = [row['id'] for row in rows if row['state'] == 'pending']
+            if pending_ids:
+                queue_failed = (args.get('convert_failed') == '1') if args else False
+                if set(pending_ids) & _cancelled_converts(db):      # any cancelled model offers Convert again; the others stay queued
+                    return {
+                        'state': 'cancelled',
+                        'url': None,
+                        'retry_url': _convert_again_url(item_id),
+                        'copy': copy,
+                        'queue_failed': queue_failed,
+                    }
+                return {'state': 'pending', 'url': None, 'setup3d': setup3d_state(store4_paths()), 'queue_failed': queue_failed}
             if any(row['state'] == 'none' for row in rows):
                 return {'state': 'none', 'url': None, 'builder_app': _builder_app_hint(detail)}
             return None
@@ -621,20 +772,26 @@ def set_page_model(detail, args):
         build = None
         secs = None
         stuck = None
+        steps_total = None
         if url is not None:
             secs = models3d.sections(db, chosen['id'], copy_id=shown)
             progress_now = _detail_attr(detail, 'progress')
             if shown and progress_now and _detail_attr(progress_now, 'missing'):      # a copy with nothing missing is never stuck: skip the steps read
                 stuck = _stuck_summary(models3d.steps(db, chosen['id'], copy_id=shown))
-            live = db.execute('SELECT 1 FROM copy WHERE item_id = ? AND archived_at IS NULL LIMIT 1', (item_id,)).fetchone()
-            b = None if live is not None else models3d.buildable(db, chosen['id'])
-            if b is not None:
-                build = {
-                    'percent': b['percent'],
-                    'missing_lines': b['missing_lines'],
-                    'export_url': b['export_url'],
-                    'state_url': url_for('web.bw_model_buildable_state', item_id=item_id, model=chosen['id']),
-                }
+            elif shown and progress_now and _all_checked(progress_now):      # all checked, nothing missing: the folded key counts the steps ("all N steps", frame 168)
+                steps_total = len((models3d.steps(db, chosen['id'], copy_id=shown) or {}).get('steps') or [])
+        live = db.execute('SELECT 1 FROM copy WHERE item_id = ? AND archived_at IS NULL LIMIT 1', (item_id,)).fetchone()
+        b = None if live is not None else models3d.buildable(db, chosen['id'])
+        if b is not None:
+            build = {
+                'percent': b['percent'],
+                'missing_lines': b['missing_lines'],
+                'parts_available': b['parts_available'],
+                'parts_total': b['parts_total'],
+                'missing_parts': b['missing_parts'],
+                'export_url': b['export_url'],
+                'state_url': url_for('web.bw_model_buildable_state', item_id=item_id, model=chosen['id']),
+            }
 
     credit = _credit_fields(chosen, _detail_attr(detail, 'item_no'))
     progress = _detail_attr(detail, 'progress')
@@ -663,6 +820,7 @@ def set_page_model(detail, args):
             'sentence': stuck['sentence'],
             'url': _full_view_url(item_id, chosen['id'], copy, tab='steps', step=stuck['last'] or 1),
         } if stuck is not None and shown else None,
+        'fold_key': model_fold_key(stuck, steps_total) if shown else None,
         'card': {
             'name': _detail_attr(detail, 'name') or _detail_attr(detail, 'item_no'),
             'count': endcard.count_text(progress, figure_progress, consists, completeness),
@@ -1309,6 +1467,8 @@ def _parse_plain_int(raw):
         return None
     stripped = str(raw).strip()
     if not _PLAIN_INT_RE.match(stripped):
+        return None
+    if len(stripped) > len(str(_SQLITE_MAX)):  # int() raises ValueError past 4300 digits
         return None
     return int(stripped)
 

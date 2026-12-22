@@ -49,6 +49,8 @@ class Rebrickable(Source):
                     raise KeyRejected('Rebrickable API unsuccessful')
                 if re.search(r'not found', detail, re.IGNORECASE):
                     raise NotFoundAtSource('Rebrickable has no such record')
+                if re.search(r'^No \w+ matches the given query', detail, re.IGNORECASE):
+                    raise NotFoundAtSource('Rebrickable has no such record')
                 raise SourceError('Rebrickable API unsuccessful')
             return normalize(reply) if normalize else reply
         params = params or {}

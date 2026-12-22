@@ -254,8 +254,23 @@ def test_a_stand_in_no_longer_needed_has_a_give_back_control(app4, pair, coll, w
     line_id = _brick_line(coll, world, missing=2)
     stock = coll.add_stock('part', world.brick, colour=world.white, quantity=2, condition='used')
     workbench.take_substitute(coll.db, world.copy_a, line_id, stock, 1)
-    checker.save_missing(coll.db, world.copy_a, [{'id': line_id, 'missing': 0}])
+    coll.db.execute('UPDATE main.copy_part SET missing=0 WHERE id=?', (line_id,))                   # a surplus left as it was before #1649 (save_missing gives it back)
     coll.db.commit()
     body = logged_in(app4).get(f'/collection/item/{world.keep}/3d?tab=missing&copy={world.copy_a}').get_data(as_text=True)
     assert 'Stand-ins no longer needed' in body
     assert 'Give back 1' in body
+
+
+def test_huge_digit_strings_are_refused_not_a_500(app4, pair, coll, world, tmp_path, monkeypatch):
+    _setup_model(pair, tmp_path, world, monkeypatch)
+    line_id = _brick_line(coll, world, missing=2)
+    stock = coll.add_stock('part', world.brick, colour=world.white, quantity=2, condition='used')
+    client = logged_in(app4)
+    token = _csrf(client, world, line_id=line_id)
+    base = {'csrf_token': token, 'copy': world.copy_a, 'part': line_id, 'stock': stock, 'amount': 1}
+    for change in ({'amount': '9' * 5000}, {'part': '9' * 5000}):
+        resp = client.post(f'/collection/item/{world.keep}/3d/stand-in/take', data={**base, **change})
+        assert resp.status_code == 400
+    back = {'csrf_token': token, 'copy': world.copy_a, 'part': line_id, 'item': world.brick, 'color': world.white, 'amount': 1}
+    resp = client.post(f'/collection/item/{world.keep}/3d/stand-in/give-back', data={**back, 'item': '9' * 5000})
+    assert resp.status_code == 400

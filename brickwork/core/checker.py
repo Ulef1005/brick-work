@@ -15,6 +15,7 @@ from collections import defaultdict
 from contextvars import ContextVar
 import json
 import re
+import sqlite3
 import uuid
 
 from ..store4 import copies as store_copies
@@ -150,12 +151,28 @@ def copy(db, copy_id):
 
 def checked_flag(db, create=False):
     """The id of the status flag "Set is checked" (live), or None; with `create` it is made as a system flag and the creation is audited."""
-    row = db.execute("SELECT id FROM main.flag WHERE archived_at IS NULL AND kind='status' AND name=? ORDER BY id LIMIT 1", (CHECKED_FLAG,)).fetchone()
-    if row:
-        return row[0]
+    return status_flag(db, CHECKED_FLAG, create)
+
+
+SWITCH_FLAGS = (CHECKED_FLAG, 'Box present', 'Instructions present')      # #1607: the copy page's row of three switches
+
+
+def status_flag(db, name, create=False):
+    """The id of the live status flag `name`, or None; with `create` it is made as a system flag and the creation is audited.
+    The other names in `SWITCH_FLAGS` match case-insensitively (`collection.system_flag_rows`) and raise if more than one live flag matches."""
+    if name in SWITCH_FLAGS and name != CHECKED_FLAG:
+        found = collection.system_flag_rows(db, name)
+        if len(found) > 1:
+            raise ValueError(f'Two status flags are called {name} · keep one')
+        if found:
+            return found[0][0]
+    else:
+        row = db.execute("SELECT id FROM main.flag WHERE archived_at IS NULL AND kind='status' AND name=? ORDER BY id LIMIT 1", (name,)).fetchone()
+        if row:
+            return row[0]
     if not create:
         return None
-    flag = dict(id=uuid.uuid4().hex, name=CHECKED_FLAG, kind='status', shown_on_grid=1, system=1, created_at=now())
+    flag = dict(id=uuid.uuid4().hex, name=name, kind='status', shown_on_grid=1, system=1, created_at=now())
     db.execute('INSERT INTO main.flag(id,name,kind,shown_on_grid,system,created_at) VALUES(:id,:name,:kind,:shown_on_grid,:system,:created_at)', flag)
     audit(db, 'flag:' + flag['id'], 'record', None, flag)
     return flag['id']
@@ -351,9 +368,16 @@ def _model(row):
         sort = row['order_mode']
     if sort not in ORDERS:
         sort = 'inventory'
-    return dict(id=row['session_id'], order=body['order'], cursor=body['cursor'], answers=body['answers'], misses=body['misses'], undo=body['undo'],
-                finished=bool(row['finished']), sort=sort, spares=row['spares'],
-                scope=body.get('scope'), members=body.get('members'), model=body.get('model'), sections=body.get('sections'))
+    result = dict(id=row['session_id'], order=body['order'], cursor=body['cursor'], answers=body['answers'], misses=body['misses'], undo=body['undo'],
+                  finished=bool(row['finished']), sort=sort, spares=row['spares'],
+                  scope=body.get('scope'), members=body.get('members'), model=body.get('model'), sections=body.get('sections'))
+    if 'need' in body:
+        result['need'] = body['need']                                # #1682: missing-only step targets
+    if 'before' in body:
+        result['before'] = body['before']                            # #1682: pieces already found before the missing-only run
+    if 'gap' in body:
+        result['gap'] = body['gap']                                  # #1682: missing each plain step contributes now
+    return result
 
 
 def session(db, copy_id, figure=None):
@@ -379,6 +403,12 @@ def _put_session(db, copy_id, figure, s, started_at=None):
         body['sections'] = s['sections']
     if s.get('scope'):
         body['scope'] = s['scope']                                   # #222/#214: `missing` (the parts the last check left missing) or `skipped`; absent is the whole set
+    if s.get('need') is not None:
+        body['need'] = s['need']                                     # #1682: missing-only step targets
+    if s.get('before') is not None:
+        body['before'] = s['before']                                 # #1682: pieces already found before the missing-only run
+    if s.get('gap') is not None:
+        body['gap'] = s['gap']                                       # #1682: missing each plain step contributes now
     body = json.dumps(body, separators=(',', ':'))
     db.execute('''INSERT INTO main.part_check(copy_id,copy_figure_id,session_id,order_mode,spares,session_json,finished,started_at,updated_at)
                   VALUES(?,?,?,?,?,?,?,?,?)''', (copy_id, figure, s['id'], _legacy_order_mode(s['sort']), s['spares'], body, int(bool(s['finished'])), started_at or stamp, stamp))
@@ -419,6 +449,13 @@ def snapshot(db, copy_id, tokens=(), figure=None):
 
 
 def _restore(db, copy_id, value, figure=None):
+    for name, on in (value.get('flags') or {}).items():      # #1607: a Box or Instructions switch
+        if name in SWITCH_FLAGS:
+            flag = status_flag(db, name, create=bool(on))
+            if flag:
+                db.execute('DELETE FROM main.copy_flag WHERE copy_id=? AND flag_id=?', (copy_id, flag))
+                if on:
+                    db.execute('INSERT INTO main.copy_flag(copy_id,flag_id) VALUES(?,?)', (copy_id, flag))
     if 'checked_flag' in value:
         flag = checked_flag(db, create=bool(value['checked_flag']))
         if flag:
@@ -565,7 +602,7 @@ def mark_row(db, table, key, row, fields):
         if field == 'checked':
             if type(value) is not bool:
                 raise errors.ValidationFailed('Choose whether the part is checked')
-        elif type(value) is not int or not 0 <= value <= row['quantity']:
+        elif type(value) is not int or value < 0 or value > (9223372036854775807 if row['quantity'] is None else row['quantity']):
             raise errors.ValidationFailed('Choose a count within the required quantity')
     values = {k: int(v) if k == 'checked' else v for k, v in fields.items()}
     if table == 'copy_figure':
@@ -641,6 +678,8 @@ def write(db, copy_id, payload, figure=None):
             finally:
                 _REQUEST.reset(marker)
             return saved_view(db, copy_id, tokens, figure)
+        from . import workbench
+        tracker = workbench.Tracker(db)
         old = snapshot(db, copy_id, tokens, figure)
         old_row = _session_row(db, copy_id, figure)
         started_at = old_row['started_at'] if old_row else None
@@ -711,6 +750,7 @@ def write(db, copy_id, payload, figure=None):
                             sections[t]['damaged'] = take
                             remaining -= take
                 ordered = [dict(token=t, kind='part', missing=v['missing']) for t, v in sections.items()] + [r for r in ordered if r['kind'] == 'figure']
+            need, before = None, None
             if scope == 'missing':
                 # #222: walk only the parts the last check left missing; every other part keeps its answer from the earlier session.
                 ordered_all = ordered
@@ -721,8 +761,23 @@ def write(db, copy_id, payload, figure=None):
                 valid = {r['token'] for r in ordered_all} if sections is not None else {t for t, r in by_token.items() if r['kind'] != 'spare'}
                 answers = {t: a for t, a in (s or {}).get('answers', {}).items() if t not in walked and t in valid}
                 spares, kept_scope, members = 'no', 'missing', [r['token'] for r in ordered]
+                # #1682: record each walked step's missing count; plain steps keep their gap, section steps found before.
+                need, before, gap = {}, {}, {}
+                for r in ordered:
+                    t = r['token']
+                    if sections is not None and t in sections:
+                        need[t] = sections[t]['missing']
+                        before[t] = sections[t]['q'] - need[t]
+                    else:
+                        need[t] = r['missing'] or 0
+                        gap[t] = need[t]
             s = dict(id=uuid.uuid4().hex, order=[r['token'] for r in ordered], cursor=0, answers=answers, misses=[], undo=[], finished=False, sort=order_mode,
                      spares=spares, scope=kept_scope, members=members, model=model_id, sections=sections)
+            if kept_scope == 'missing':
+                s['need'] = need
+                s['gap'] = gap
+                if before:
+                    s['before'] = before
             started_at = None
         else:
             if not s or payload.get('session') != s['id']:
@@ -738,6 +793,15 @@ def write(db, copy_id, payload, figure=None):
                         if r['kind'] == 'spare' and s['spares'] != 'yes':
                             raise ValueError('Choose a part from this copy')
                         s['order'].append(token)
+                        if s.get('scope') == 'missing':
+                            if sectioned and token in s['sections']:
+                                step_need = s['sections'][token]['missing']
+                                s.setdefault('need', {})[token] = step_need
+                                s.setdefault('before', {})[token] = s['sections'][token]['q'] - step_need
+                            else:
+                                step_need = r['missing'] or 0
+                                s.setdefault('need', {})[token] = step_need
+                                s.setdefault('gap', {})[token] = step_need
                     s['cursor'] = s['order'].index(token)
                 elif action == 'skip':
                     s['answers'][token] = 'skipped'
@@ -767,10 +831,40 @@ def write(db, copy_id, payload, figure=None):
                     section = s['sections'].get(token) if sectioned else None
                     quantity = section['q'] if section else r['quantity']
                     before = section['missing'] if section else (r['missing'] or 0)
-                    found = quantity - before + 1 if action == 'found_one' else payload.get('found')
-                    if isinstance(found, bool) or not isinstance(found, int) or not 0 <= found <= quantity:
-                        raise ValueError('Choose a count within the required quantity')
-                    missing = quantity - found
+                    need_map = s.get('need') or {}
+                    before_map = s.get('before') or {}
+                    gap_map = s.get('gap') or {}
+                    new_gap = None
+                    if s.get('scope') == 'missing' and not section and token in gap_map and (action == 'found_one' or token in need_map):
+                        # #1682: plain missing-only step moves the line by the change in its stored gap.
+                        old_gap = gap_map[token]
+                        if action == 'found_one':
+                            new_gap = max(0, old_gap - 1)
+                        else:
+                            step_need = need_map[token]
+                            counted = payload.get('found')
+                            if isinstance(counted, bool) or not isinstance(counted, int) or not 0 <= counted <= step_need:
+                                raise ValueError('Choose a count within the missing quantity')
+                            new_gap = step_need - counted
+                        missing = max(0, (r['missing'] or 0) + (new_gap - old_gap))
+                        if r['quantity'] is not None:
+                            missing = min(missing, r['quantity'])
+                        new_gap = old_gap + (missing - (r['missing'] or 0))
+                        found = (r['quantity'] - missing) if r['quantity'] is not None else None
+                    elif s.get('scope') == 'missing' and action != 'found_one' and token in need_map and token in before_map:
+                        # #1682: in a missing-only walk, found counts within the step's missing pieces only.
+                        step_need = need_map.get(token)
+                        step_before = before_map.get(token)
+                        counted = payload.get('found')
+                        if isinstance(counted, bool) or not isinstance(counted, int) or not 0 <= counted <= step_need:
+                            raise ValueError('Choose a count within the missing quantity')
+                        found = step_before + counted
+                        missing = quantity - found
+                    else:
+                        found = quantity - before + 1 if action == 'found_one' else payload.get('found')
+                        if isinstance(found, bool) or not isinstance(found, int) or not 0 <= found <= quantity:
+                            raise ValueError('Choose a count within the required quantity')
+                        missing = quantity - found
                     if section:
                         # The line moves by this section's change, so a change made meanwhile (Found 1, Take, an API mark) is kept.
                         line_missing = max(0, min(r['quantity'], (r['missing'] or 0) + missing - before))
@@ -783,16 +877,22 @@ def write(db, copy_id, payload, figure=None):
                         if line_damaged != (r['damaged'] or 0):
                             fields['damaged'] = line_damaged
                         mark_row(db, 'copy_part', dict(id=r['id'], copy_id=copy_id), r, fields)
+                        if line_missing < (r['missing'] or 0):
+                            workbench._give_back_surplus(db, tracker, r['id'])
                         section['missing'] = missing
                         if 'damaged' in section or section_damaged_after != section_damaged_before:
                             section['damaged'] = section_damaged_after
                     elif token.startswith('p:'):
                         fields = dict(checked=True, missing=missing)
-                        if (r['damaged'] or 0) > found:
+                        if found is not None and (r['damaged'] or 0) > found:
                             fields['damaged'] = found
                         mark_row(db, 'copy_part', dict(id=r['id'], copy_id=copy_id), r, fields)
+                        if missing < (r['missing'] or 0):
+                            workbench._give_back_surplus(db, tracker, r['id'])
                     else:
                         mark_row(db, 'copy_figure', dict(id=r['id'], copy_id=copy_id), r, dict(missing=missing))
+                    if new_gap is not None:
+                        s['gap'][token] = new_gap
                     s['answers'][token] = 'answered'
                     if not figure:
                         unlabel(db, copy_id)
@@ -860,6 +960,10 @@ def write(db, copy_id, payload, figure=None):
         s['undo'].append(event_id)                                   # the session names the receipt that undoes this step
         _put_session(db, copy_id, figure, s, started_at)
         new = snapshot(db, copy_id, tokens, figure)
+        changed = tracker.entries()
+        if changed:
+            old['tables'] = [dict(table=t, rows=b) for t, b, a in changed]
+            new['tables'] = [dict(table=t, rows=a) for t, b, a in changed]
         via, actor = origin()
         stored = db.execute('''INSERT INTO main.event(at,via,actor,entity_kind,entity_id,field,old_value,new_value,operation_key)
                                VALUES(?,?,?,?,?,?,?,?,?)''', (now(), via, actor, 'part_check', entity, 'save', value_text(old),
@@ -902,10 +1006,12 @@ def mark_pulled(db, copy_id, edits, source='rebrickable'):
 
 
 def _mark(db, copy_id, edits, source):
+    from . import workbench
     with transaction(db):
         current = copy(db, copy_id)
         tokens = [token for token, _ in edits]
         old = snapshot(db, copy_id, tokens)
+        tracker = workbench.Tracker(db)
         for token, fields in edits:
             kind, _, identifier = token.partition(':')
             table = {'p': 'copy_part', 'f': 'copy_figure'}[kind]
@@ -915,6 +1021,8 @@ def _mark(db, copy_id, edits, source):
             if table == 'copy_figure' and set(fields) - {'missing'}:
                 raise errors.ValidationFailed('A whole figure has a missing count only')
             mark_row(db, table, dict(id=row['id'], copy_id=copy_id), row, fields)
+            if table == 'copy_part' and 'missing' in fields and fields['missing'] < (row['missing'] or 0):
+                workbench._give_back_surplus(db, tracker, row['id'])
         if source is None:
             unlabel(db, copy_id)
         elif source != KEEP and current['completeness'] != 'sealed' and current['completeness_source'] != 'manual' and not checked(db, copy_id):   # a copy Brick Work checked keeps no label
@@ -923,6 +1031,10 @@ def _mark(db, copy_id, edits, source):
         new = snapshot(db, copy_id, tokens)
         if not edits and new == old:
             return None
+        changed = tracker.entries()
+        if changed:
+            old['tables'] = [dict(table=t, rows=b) for t, b, a in changed]
+            new['tables'] = [dict(table=t, rows=a) for t, b, a in changed]
         return _record(db, copy_id, old, new)
 
 
@@ -993,17 +1105,36 @@ def found_all(db, copy_id, token):
 def set_checked(db, copy_id, wanted):
     """Set or clear the status flag "Set is checked" on a live copy (made when it does not exist yet and is wanted) and let the derived
     completeness follow. One receipt, also when nothing changes. Returns the event id."""
+    return set_switch(db, copy_id, CHECKED_FLAG, wanted)
+
+
+def set_switch(db, copy_id, name, wanted):
+    """Set or clear one of the copy page's switch flags (`SWITCH_FLAGS`, #1607) on a live copy, the flag made when it does not exist yet
+    and is wanted; the derived completeness follows. One receipt, also when nothing changes. Returns the event id."""
+    if name not in SWITCH_FLAGS:
+        raise errors.ValidationFailed('Not a switch of the copy page')
     with transaction(db):
         copy(db, copy_id)
-        flag = checked_flag(db, create=bool(wanted))
-        old = snapshot(db, copy_id)
-        unlabel(db, copy_id)
+        flag = status_flag(db, name, create=bool(wanted))
+
+        def state():
+            value = snapshot(db, copy_id)
+            if name != CHECKED_FLAG:      # Box and Instructions are no check: the receipt keeps their own flag, so Undo brings it back
+                value['flags'] = {name: _flag_on(db, copy_id, flag)}
+            return value
+        old = state()
+        if name == CHECKED_FLAG:
+            unlabel(db, copy_id)
         if flag:
             db.execute('DELETE FROM main.copy_flag WHERE copy_id=? AND flag_id=?', (copy_id, flag))
             if wanted:
                 db.execute('INSERT INTO main.copy_flag(copy_id,flag_id) VALUES(?,?)', (copy_id, flag))
         recompute(db, copy_id)
-        return _record(db, copy_id, old, snapshot(db, copy_id))
+        return _record(db, copy_id, old, state())
+
+
+def _flag_on(db, copy_id, flag):
+    return bool(flag) and db.execute('SELECT 1 FROM main.copy_flag WHERE copy_id=? AND flag_id=?', (copy_id, flag)).fetchone() is not None
 
 
 def mark_stock_parts(db, stock_id, edits):
@@ -1036,13 +1167,26 @@ def _undo_save(db, event, via, actor):
     """Undo one answer: refused when what it touched changed since; restores the old state and the old session."""
     copy_id, figure = _figure_of(event['entity_id'])
     previous, following = json.loads(event['old_value']), json.loads(event['new_value'])
+    before = previous.pop('tables', None)
+    after = following.pop('tables', None)
     following.pop('operation', None)
     for state in (previous, following):
         if 'copy' in state:
             state['copy'].setdefault('checked_by', None)          # a receipt from before schema 4.7
-    if snapshot(db, copy_id, _tokens(following), figure) != following:
+    current = snapshot(db, copy_id, _tokens(following), figure)
+    if 'flags' in following:      # #1607: a Box or Instructions switch keeps its own flag
+        current['flags'] = {name: _flag_on(db, copy_id, status_flag(db, name)) for name in following['flags']}
+    if current != following:
         raise ValueError('This answer changed elsewhere. Reload before undoing.')
+    pairs = list(zip(before, after)) if before else None
+    if pairs:
+        collection._refuse_if_changed(db, pairs)
     _restore(db, copy_id, previous, figure)
+    if pairs:
+        try:
+            collection._put_back(db, pairs, now())
+        except sqlite3.IntegrityError:          # a deleted stand-in replaced by a same-key row since the save (#1649 finding 2)
+            raise ValueError(collection.UNDO_CHANGED) from None
     request = _REQUEST.get()
     note = dict(undoes=event['id'], **({'operation': request[0], 'tokens': request[1]} if request else {}))
     return undoing.mark_undone(db, event, 'part_check:' + event['entity_id'], note, via=via, actor=actor)

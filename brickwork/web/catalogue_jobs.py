@@ -71,7 +71,7 @@ def read(paths):
         return None
     if state.get('state') == 'running' and not _alive(state):
         tails = {'ldraw': 'Run Download LDraw parts library again.',
-                 'setup3d': 'Nothing was half written. Run Set up 3D models again.'}
+                 'setup3d': 'The steps that finished are kept. Run Set up 3D models again to continue.'}
         tail = tails.get(state['kind'], 'Nothing was half written: the old catalogue is still in place.')
         state = dict(state, state='interrupted', error=f'Brick Work stopped while this was running. {tail}')
     state['label'] = KINDS[state['kind']]
@@ -278,7 +278,7 @@ def _setup3d(paths, state, operation_key):
         elif label == 'Queueing the 3D models':
             with closing(connect(paths.collection, paths.catalogue)) as db:
                 _, jobs = model_fetch.queue_missing(db, via='app')
-                converted = model_convert.queue_stale(db)
+                converted = model_convert.queue_stale(db, include_cancelled=True)
             out['models'] = dict(queued=len(jobs), converted=converted)
         _step(paths, state, i + 1)
         i += 1

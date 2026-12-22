@@ -52,11 +52,25 @@ def _check_response_url(resp) -> None:
         raise LdrawError('Disallowed LDraw response URL')
 
 
+class _LdrawOnlyRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        if not isinstance(newurl, str) or not newurl.startswith(ALLOWED_URL_PREFIX):
+            raise LdrawError('Disallowed LDraw redirect')
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
+_OPENER = urllib.request.build_opener(_LdrawOnlyRedirect)
+
+
+def _urlopen(req, timeout=None):
+    return _OPENER.open(req, timeout=timeout)
+
+
 def fetch_text(url: str) -> str:
     """Fetch a small UTF-8/text response from an LDraw URL."""
     req = urllib.request.Request(url, headers={'User-Agent': USER_AGENT})
     try:
-        with urllib.request.urlopen(req, timeout=REQUEST_TIMEOUT) as resp:
+        with _urlopen(req, timeout=REQUEST_TIMEOUT) as resp:
             _check_response_url(resp)
             chunks = []
             total = 0
@@ -83,7 +97,7 @@ def fetch_file(url: str, target: Path | str, *, limit: int) -> None:
     target_path = Path(target)
     req = urllib.request.Request(url, headers={'User-Agent': USER_AGENT})
     try:
-        with urllib.request.urlopen(req, timeout=REQUEST_TIMEOUT) as resp:
+        with _urlopen(req, timeout=REQUEST_TIMEOUT) as resp:
             _check_response_url(resp)
             with open(target_path, 'wb') as out:
                 total = 0

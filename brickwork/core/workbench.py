@@ -714,12 +714,22 @@ def alternatives(db, copy_part_id):
 
 
 def _remove_stand_in(db, tracker, row, amount):
-    """Give back `amount` of one stand-in row into loose stock."""
+    """Give back `amount` of one stand-in row to its source stock row, or loose stock as a fallback."""
     tracker.touch('copy_part_substitute', row['id'])
     if amount == row['quantity']:
         db.execute('DELETE FROM main.copy_part_substitute WHERE id=?', (row['id'],))
     else:
         db.execute('UPDATE main.copy_part_substitute SET quantity=quantity-? WHERE id=?', (amount, row['id']))
+    source_id = row['source_stock_id']
+    source = db.execute('SELECT * FROM main.stock WHERE id=?', (source_id,)).fetchone() if source_id is not None else None
+    if source is not None and (source['archived_at'] is None or (source['quantity'] == 0 and stock_module.live_row_with_key(db, source) is None)):
+        tracker.touch('stock', source['id'])
+        if source['archived_at'] is None:
+            db.execute('UPDATE main.stock SET quantity=quantity+?, updated_at=? WHERE id=?', (amount, stamp(), source['id']))
+        else:
+            db.execute('UPDATE main.stock SET archived_at=NULL, quantity=quantity+?, updated_at=? WHERE id=?', (amount, stamp(), source['id']))
+        after = dict(db.execute('SELECT * FROM main.stock WHERE id=?', (source['id'],)).fetchone())
+        return dict(id=source['id'], created=False, quantity=amount, before=dict(source), after=after, parts=None)
     change = stock_module.add_loose(db, item_id=row['item_id'], color_id=row['color_id'], quantity=amount, condition='used', record=False)
     _note_added(tracker, change)
     return change
@@ -755,8 +765,8 @@ def take_substitute(db, copy_id, copy_part_id, stock_id, amount):
             tracker.touch('copy_part_substitute', existing['id'])
             db.execute('UPDATE main.copy_part_substitute SET quantity=quantity+? WHERE id=?', (amount, existing['id']))
         else:
-            created_id = db.execute('INSERT INTO main.copy_part_substitute(copy_part_id,item_id,color_id,quantity) VALUES(?,?,?,?)',
-                                    (copy_part_id, source['item_id'], source['color_id'], amount)).lastrowid
+            created_id = db.execute('INSERT INTO main.copy_part_substitute(copy_part_id,item_id,color_id,quantity,source_stock_id) VALUES(?,?,?,?,?)',
+                                    (copy_part_id, source['item_id'], source['color_id'], amount, source['id'])).lastrowid
             tracker.created('copy_part_substitute', created_id)
         moved = dict(kind='part', stock_id=source['id'], copy_id=copy_id, copy_part_id=line['id'], copy_figure_id=None, stock_part_id=None,
                      item_id=source['item_id'], color_id=source['color_id'], quantity=amount, source_snapshot=snapshot)

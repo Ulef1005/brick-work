@@ -6,6 +6,7 @@ from pathlib import Path
 import shutil
 import time
 
+import numpy as np
 import pytest
 
 import brickwork.ldraw3d.load as load_mod
@@ -546,3 +547,263 @@ def test_rotstep_end_closes_step_like_step(tmp_path: Path) -> None:
     expected = _two_part_step_numbers(tmp_path / "step.ldr", "0 STEP")
     assert expected == [0, 1]
     assert _two_part_step_numbers(tmp_path / "rotstep_end.ldr", "0 ROTSTEP END") == expected
+
+
+def test_invertnext_before_a_part_mirrors_that_instance_only(tmp_path: Path) -> None:
+    ldr = tmp_path / "invertnext_part.ldr"
+    ldr.write_text(
+        "\n".join(
+            [
+                "0 BFC INVERTNEXT",
+                "1 4 0 0 0 1 0 0 0 1 0 0 0 1 bwt-box.dat",
+                "1 4 0 -30 0 1 0 0 0 1 0 0 0 1 bwt-box.dat",
+                "0 BFC INVERTNEXT",
+                "1 1 0 0 60 -1 0 0 0 1 0 0 0 1 bwt-wedge.dat",
+            ]
+        ),
+        encoding="utf-8",
+    )
+    model = load(ldr, FIXTURE_LDRAW)
+    assert [row[6] for row in model.inst] == [True, False, False]
+
+
+def test_invertnext_before_a_submodel_inverts_its_parts(tmp_path: Path) -> None:
+    mpd = tmp_path / "invertnext_sub.mpd"
+    mpd.write_text(
+        "\n".join(
+            [
+                "0 FILE main.ldr",
+                "0 BFC INVERTNEXT",
+                "1 2 0 0 0 1 0 0 0 1 0 0 0 1 sub.ldr",
+                "1 2 0 -30 0 1 0 0 0 1 0 0 0 1 sub.ldr",
+                "0 FILE sub.ldr",
+                "1 16 0 0 0 1 0 0 0 1 0 0 0 1 bwt-box.dat",
+            ]
+        ),
+        encoding="utf-8",
+    )
+    model = load(mpd, FIXTURE_LDRAW)
+    assert [row[6] for row in model.inst] == [True, False]
+
+
+def test_invertnext_double_inversion_cancels(tmp_path: Path) -> None:
+    mpd = tmp_path / "invertnext_double.mpd"
+    mpd.write_text(
+        "\n".join(
+            [
+                "0 FILE main.ldr",
+                "0 BFC INVERTNEXT",
+                "1 2 0 0 0 1 0 0 0 1 0 0 0 1 sub.ldr",
+                "0 FILE sub.ldr",
+                "0 BFC INVERTNEXT",
+                "1 16 0 0 0 1 0 0 0 1 0 0 0 1 bwt-box.dat",
+            ]
+        ),
+        encoding="utf-8",
+    )
+    model = load(mpd, FIXTURE_LDRAW)
+    assert len(model.inst) == 1
+    assert model.inst[0][6] is False
+
+
+def test_invertnext_reaches_nested_submodels(tmp_path: Path) -> None:
+    mpd = tmp_path / "invertnext_nested.mpd"
+    mpd.write_text(
+        "\n".join(
+            [
+                "0 FILE main.ldr",
+                "0 BFC INVERTNEXT",
+                "1 2 0 0 0 1 0 0 0 1 0 0 0 1 sub.ldr",
+                "0 FILE sub.ldr",
+                "1 16 0 0 0 1 0 0 0 1 0 0 0 1 sub2.ldr",
+                "0 FILE sub2.ldr",
+                "1 16 0 0 0 1 0 0 0 1 0 0 0 1 bwt-box.dat",
+            ]
+        ),
+        encoding="utf-8",
+    )
+    model = load(mpd, FIXTURE_LDRAW)
+    assert len(model.inst) == 1
+    assert model.inst[0][6] is True
+
+
+def test_invertnext_with_mirror_matrix_cancels(tmp_path: Path) -> None:
+    mpd = tmp_path / "invertnext_mirror.mpd"
+    mpd.write_text(
+        "\n".join(
+            [
+                "0 FILE main.ldr",
+                "0 BFC INVERTNEXT",
+                "1 2 0 0 0 -1 0 0 0 1 0 0 0 1 sub.ldr",
+                "0 FILE sub.ldr",
+                "1 16 0 0 0 1 0 0 0 1 0 0 0 1 bwt-box.dat",
+            ]
+        ),
+        encoding="utf-8",
+    )
+    model = load(mpd, FIXTURE_LDRAW)
+    assert len(model.inst) == 1
+    assert model.inst[0][6] is False
+
+
+def test_a_sheared_matrix_is_rejected_with_a_warning(tmp_path: Path) -> None:
+    ldr = tmp_path / "sheared.ldr"
+    ldr.write_text(
+        "\n".join(
+            [
+                "1 4 0 0 0 1 0.5 0 0 1 0 0 0 1 bwt-box.dat",
+                "1 4 0 -30 0 0.707 0 0.707 0 1 0 -0.707 0 0.708 bwt-box.dat",
+                "1 4 0 -60 0 2 0 0 0 1 0 0 0 3 bwt-box.dat",
+                "1 4 0 -90 0 0.65 0.76 0.11 0.54 -0.56 0.62 0.53 -0.34 -0.77 bwt-box.dat",
+            ]
+        ),
+        encoding="utf-8",
+    )
+    model = load(ldr, FIXTURE_LDRAW)
+    assert len(model.inst) == 3
+    assert sum("sheared matrix" in w for w in model.warnings) == 1
+
+
+def test_loose_primitives_take_their_own_step(tmp_path: Path) -> None:
+    ldr = tmp_path / "loose_steps.ldr"
+    ldr.write_text(
+        "\n".join(
+            [
+                "1 4 0 0 0 1 0 0 0 1 0 0 0 1 bwt-box.dat",
+                "1 16 0 -10 0 1 0 0 0 1 0 0 0 1 bwt-quad.dat",
+                "0 STEP",
+                "1 1 0 -20 0 1 0 0 0 1 0 0 0 1 bwt-quad.dat",
+                "0 STEP",
+                "1 4 0 -30 0 1 0 0 0 1 0 0 0 1 bwt-box.dat",
+                "1 2 0 -40 0 1 0 0 0 1 0 0 0 1 bwt-quad.dat",
+            ]
+        ),
+        encoding="utf-8",
+    )
+    model = load(ldr, FIXTURE_LDRAW)
+    assert [row[2] for row in model.loose] == [0, 1, 2]
+    assert [row[2] for row in model.inst] == [0, 2]
+    assert model.max_step == 2
+
+
+def test_a_model_of_loose_primitives_only_loads_with_steps(tmp_path: Path) -> None:
+    ldr = tmp_path / "loose_only.ldr"
+    ldr.write_text(
+        "\n".join(
+            [
+                "1 4 0 0 0 1 0 0 0 1 0 0 0 1 bwt-quad.dat",
+                "0 STEP",
+                "1 1 0 -20 0 1 0 0 0 1 0 0 0 1 bwt-quad.dat",
+            ]
+        ),
+        encoding="utf-8",
+    )
+    model = load(ldr, FIXTURE_LDRAW)
+    assert model.inst == []
+    assert [row[2] for row in model.loose] == [0, 1]
+    assert model.max_step == 1
+
+
+def test_a_shear_composed_from_a_scaled_submodel_is_skipped(tmp_path: Path) -> None:
+    mpd = tmp_path / "composed_shear.mpd"
+    mpd.write_text(
+        "\n".join(
+            [
+                "0 FILE main.ldr",
+                "1 16 0 0 0 2 0 0 0 1 0 0 0 1 sub.ldr",
+                "0 FILE sub.ldr",
+                "1 4 0 0 0 0.7071 0 0.7071 0 1 0 -0.7071 0 0.7071 bwt-box.dat",
+                "1 2 0 -30 0 1 0 0 0 1 0 0 0 1 bwt-box.dat",
+            ]
+        ),
+        encoding="utf-8",
+    )
+    model = load(mpd, FIXTURE_LDRAW)
+    assert len(model.inst) == 1
+    assert model.inst[0][1] == 2
+    assert any("sheared matrix on type-1 line, skipping" in w for w in model.warnings)
+
+    identity_ldr = tmp_path / "rotated_only.ldr"
+    identity_ldr.write_text(
+        "\n".join(
+            [
+                "1 4 0 0 0 0.7071 0 0.7071 0 1 0 -0.7071 0 0.7071 bwt-box.dat",
+            ]
+        ),
+        encoding="utf-8",
+    )
+    identity_model = load(identity_ldr, FIXTURE_LDRAW)
+    assert len(identity_model.inst) == 1
+    assert identity_model.warnings == []
+
+
+def test_a_sheared_loose_primitive_is_kept_with_its_full_matrix(tmp_path: Path) -> None:
+    ldr = tmp_path / "sheared_loose.ldr"
+    ldr.write_text("1 4 0 0 0 1 0.5 0 0 1 0 0 0 1 bwt-quad.dat\n", encoding="utf-8")
+    model = load(ldr, FIXTURE_LDRAW)
+    assert len(model.loose) == 1
+    assert model.warnings == []
+    expected = root_matrix() @ np.array(
+        [
+            [1.0, 0.5, 0.0, 0.0],
+            [0.0, 1.0, 0.0, 0.0],
+            [0.0, 0.0, 1.0, 0.0],
+            [0.0, 0.0, 0.0, 1.0],
+        ],
+        dtype=np.float64,
+    )
+    assert np.allclose(model.loose[0][3], expected)
+
+
+def test_a_loose_primitive_in_a_scaled_submodel_is_kept(tmp_path: Path) -> None:
+    mpd = tmp_path / "scaled_sub_loose.mpd"
+    mpd.write_text(
+        "\n".join(
+            [
+                "0 FILE main.ldr",
+                "1 16 0 0 0 2 0 0 0 1 0 0 0 1 sub.ldr",
+                "0 FILE sub.ldr",
+                "1 4 0 0 0 0.7071 0 0.7071 0 1 0 -0.7071 0 0.7071 bwt-quad.dat",
+            ]
+        ),
+        encoding="utf-8",
+    )
+    model = load(mpd, FIXTURE_LDRAW)
+    assert len(model.loose) == 1
+    assert not any("sheared matrix" in w for w in model.warnings)
+
+
+def test_a_skipped_sheared_reference_keeps_its_step_boundary(tmp_path: Path) -> None:
+    ldr = tmp_path / "sheared_step.ldr"
+    ldr.write_text(
+        "\n".join(
+            [
+                "1 4 0 0 0 1 0 0 0 1 0 0 0 1 bwt-box.dat",
+                "0 STEP",
+                "1 4 0 -30 0 1 0.5 0 0 1 0 0 0 1 bwt-box.dat",
+                "1 4 0 -60 0 1 0 0 0 1 0 0 0 1 bwt-box.dat",
+            ]
+        ),
+        encoding="utf-8",
+    )
+    model = load(ldr, FIXTURE_LDRAW)
+    assert len(model.inst) == 2
+    assert [row[2] for row in model.inst] == [0, 1]
+
+
+def test_a_missing_part_keeps_its_step_boundary(tmp_path: Path) -> None:
+    ldr = tmp_path / "missing_step.ldr"
+    ldr.write_text(
+        "\n".join(
+            [
+                "1 4 0 0 0 1 0 0 0 1 0 0 0 1 bwt-box.dat",
+                "0 STEP",
+                "1 4 0 -30 0 1 0 0 0 1 0 0 0 1 nosuchpart.dat",
+                "1 4 0 -60 0 1 0 0 0 1 0 0 0 1 bwt-box.dat",
+            ]
+        ),
+        encoding="utf-8",
+    )
+    model = load(ldr, FIXTURE_LDRAW)
+    assert len(model.inst) == 2
+    assert [row[2] for row in model.inst] == [0, 1]

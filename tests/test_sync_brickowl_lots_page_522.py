@@ -130,8 +130,8 @@ def test_what_syncs_says_pulled_only_for_to_brick_owl_and_both_ways(client, remo
     assert 'Pulled only' in rows['to'][0] and 'Pulled only' in rows['both'][0]
 
 
-@pytest.mark.parametrize('extra, line', [([('7', '3001-55', 2)], '1 wishlist lot of parts and minifigures is not pulled yet.'),
-                                         ([('7', '3001-55', 2), ('8', '3002-55', 1)], '2 wishlist lots of parts and minifigures are not pulled yet.')])
+@pytest.mark.parametrize('extra, line', [([('7', '3001-55', 2)], '1 wishlist lot that is not a set is not pulled yet.'),
+                                         ([('7', '3001-55', 2), ('8', '3002-55', 1)], '2 wishlist lots that are not sets are not pulled yet.')])
 def test_wishlist_lots_show_one_info_line_and_no_rows(client, remote, pair, extra, line):
     remote.wishlist_extra = [part_lot(i, b, q) for i, b, q in extra]
     run_id = to_preview(client, token(client))

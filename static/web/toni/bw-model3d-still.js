@@ -43,3 +43,35 @@ export async function postStill({ blob, url, token, fetchFn = globalThis.fetch }
     return false;
   }
 }
+
+/**
+ * Create a once-per-page hero still scheduler that retries after a hidden tab becomes visible.
+ */
+export function createStillScheduler({ getPlan, isVisible, isDisposed, capture, post, defer }) {
+  let tried = false;
+  let queued = false;
+
+  const go = async () => {
+    queued = false;
+    if (tried || isDisposed() || !isVisible()) return; // hidden: tried stays false, the next schedule() tries again
+    tried = true;
+    const blob = await capture();
+    if (isDisposed()) return;
+    await post(blob);
+  };
+
+  function schedule() {
+    if (tried || queued) return;
+    const plan = getPlan();
+    if (!plan.run) return;
+    queued = true;
+    defer(plan.wait, go);
+  }
+
+  return {
+    schedule,
+    get tried() {
+      return tried;
+    },
+  };
+}

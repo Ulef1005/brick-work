@@ -389,7 +389,7 @@ def _stub_setup3d(monkeypatch, calls, *, missing=(), reconcile_due=False):
     monkeypatch.setattr(catalogue_jobs, '_reconcile', record('Reconciling the collection', dict(changes={})))
     monkeypatch.setattr(catalogue_jobs, '_ldraw', record(STEP, dict(release=RELEASE, downloaded=True)))
     monkeypatch.setattr(catalogue_jobs.model_fetch, 'queue_missing', record('Queueing the 3D models', (None, [])))
-    monkeypatch.setattr(catalogue_jobs.model_convert, 'queue_stale', lambda *_: 0)
+    monkeypatch.setattr(catalogue_jobs.model_convert, 'queue_stale', lambda *_, **__: 0)
 
 
 def test_setup3d_runs_only_the_missing_steps_in_order(paths, monkeypatch):
@@ -565,7 +565,7 @@ def test_sets_are_queued_once_with_download_and_a_set_known_to_have_no_model_is_
     _library(monkeypatch)
     monkeypatch.setattr(models_setup, 'missing', lambda *_: ['library'])
     monkeypatch.setattr(catalogue_jobs, 'connect', open_db)
-    monkeypatch.setattr(model_convert, 'queue_stale', lambda *_: 0)
+    monkeypatch.setattr(model_convert, 'queue_stale', lambda *_, **__: 0)
     monkeypatch.setattr(omr_source, 'adapter', lambda: object())
     monkeypatch.setattr(model_fetch.models3d, 'collection_sets', lambda *_: {1, 2, 3})
     monkeypatch.setattr(model_fetch, 'Pipeline', FakePipeline)
@@ -595,7 +595,8 @@ def test_a_model_that_waited_for_the_library_is_converted(paths, monkeypatch):
 
     stale_calls = []
 
-    def fake_queue_stale(db):
+    def fake_queue_stale(db, *, include_cancelled=False):
+        assert include_cancelled
         stale_calls.append(ldraw_library.current(paths))
         return 1
 
@@ -623,7 +624,7 @@ def test_no_collection_file_means_nothing_is_queued_and_no_error(paths, monkeypa
     monkeypatch.setattr(catalogue_jobs, 'connect', open_db)
     monkeypatch.setattr(model_fetch.models3d, 'collection_sets', lambda *_: set())
     monkeypatch.setattr(model_fetch, 'queue', lambda *args, **kwargs: (queued.append((args, kwargs)), [])[1])
-    monkeypatch.setattr(catalogue_jobs.model_convert, 'queue_stale', lambda *_: (converted.append(True), 0)[1])
+    monkeypatch.setattr(catalogue_jobs.model_convert, 'queue_stale', lambda *_, **__: (converted.append(True), 0)[1])
 
     state = catalogue_jobs.start(paths, 'setup3d', background=False)
     assert state['state'] == 'done' and state['error'] is None
@@ -650,3 +651,11 @@ def test_with_nothing_missing_a_run_still_queues_the_models(paths, monkeypatch):
     assert state['state'] == 'done', state['error']
     assert state['plan'][-1] == 'Queueing the 3D models'
     assert 'Downloading the Rebrickable files' not in state['plan']
+
+
+def test_an_interrupted_setup3d_job_says_finished_steps_are_kept(paths):
+    catalogue_jobs._write(paths, dict(kind='setup3d', state='running', pid=2 ** 22 + 12345, started_at='2026-12-07T08:00:00Z',
+                                      finished_at=None, plan=[STEP, 'Queueing the 3D models'], step=1, folder=None, error=None, result=None))
+    state = catalogue_jobs.read(paths)
+    assert state['state'] == 'interrupted'
+    assert state['error'] == 'Brick Work stopped while this was running. The steps that finished are kept. Run Set up 3D models again to continue.'

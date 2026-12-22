@@ -9,6 +9,7 @@ The Unresolved screen lists items, each with why it is there:
 - `status`: an `item_provider_status` of `to_check` (no candidate, migration, kind differs). A kind difference is resolved by
   `move_item_kind`; the others by `settle_status` (the user looked: it stays unmatched) or by a link or merge.
 - `unidentified`: an item with no number from any provider that something references. Resolved by `add_link` (a typed BrickLink number) or a merge.
+- `colour`: a loose part held in a colour the catalogue does not know for it, or in [Unknown]. Resolved by `change_stock_colour`.
 
 An item that nothing references and that has no candidate is not listed (a catalogue item with a `to_check` guess nobody owns, an undone
 Add's leftover). Every decision is one transaction and one event with a receipt, and has an Undo (`core/undo`)."""
@@ -29,7 +30,8 @@ from .transaction import transaction
 CONFIRMED = identity.CONFIRMED
 REFERENCED = ' OR '.join(f'EXISTS(SELECT 1 FROM main.{table} WHERE item_id=i.id)'
                          for table in ('copy', 'copy_figure', 'copy_part', 'stock', 'stock_part', 'wish'))
-REASONS = ('merge', 'link', 'status', 'unidentified')
+REASONS = ('merge', 'link', 'status', 'unidentified', 'colour')
+UNKNOWN_COLOUR = 2
 
 
 def is_guess(db, letter, number):
@@ -68,11 +70,11 @@ def _candidates(db, item):
 
 
 def _scan(db):
-    """`{item id: dict(item, reasons, candidates, links, statuses)}` for every item that needs a decision, without names or pictures."""
+    """`{item id: dict(item, reasons, candidates, links, statuses, stock_rows)}` for every item that needs a decision, without names or pictures."""
     table = {}
 
     def entry(row):
-        return table.setdefault(row['id'], dict(item=row, reasons=[], candidates=[], links=[], statuses=[]))
+        return table.setdefault(row['id'], dict(item=row, reasons=[], candidates=[], links=[], statuses=[], stock_rows=[]))
 
     local = db.execute('''SELECT i.* FROM main.item i WHERE i.origin='local' AND i.merged_into IS NULL ORDER BY i.id''').fetchall()
     for item in local:
@@ -100,6 +102,16 @@ def _scan(db):
     for item in db.execute(f'''SELECT i.* FROM main.item i WHERE i.origin='local' AND i.born_key IS NULL AND i.merged_into IS NULL AND NOT {items.identified_sql('i')} AND ({REFERENCED}) ORDER BY i.id'''):
         e = entry(item)
         e['reasons'].append('unidentified')
+    unknown_pair = ('' if not has_catalogue(db) else
+                    " OR (i.origin!='local' AND NOT EXISTS(SELECT 1 FROM catalogue.inventory_part ip JOIN catalogue.inventory inv ON inv.id=ip.inventory_id"
+                    " WHERE inv.retired_at IS NULL AND ip.item_id=s.item_id AND ip.color_id=s.color_id))")
+    for stock in db.execute(f'''SELECT s.* FROM main.stock s JOIN main.item i ON i.id=s.item_id
+                                WHERE s.archived_at IS NULL AND s.color_id IS NOT NULL AND s.kind!='minifigure' AND i.merged_into IS NULL
+                                AND (s.color_id=?{unknown_pair}) ORDER BY s.id''', (UNKNOWN_COLOUR,)):
+        e = entry(db.execute('SELECT * FROM main.item WHERE id=?', (stock['item_id'],)).fetchone())
+        e['stock_rows'].append(dict(stock))
+        if 'colour' not in e['reasons']:
+            e['reasons'].append('colour')
     return table
 
 
@@ -172,6 +184,25 @@ def colours_by_item(db, item_ids):
     return found
 
 
+def colours_for_parts(db, item_ids):
+    """`{item id: [dict(color_id, name, rgb, ink, lines)]}`: the colours the catalogue knows each part in, most common first (excluding [Unknown])."""
+    if not item_ids or not has_catalogue(db):
+        return {}
+    rows = db.execute('''SELECT ip.item_id, ip.color_id, count(*) AS lines
+                         FROM catalogue.inventory_part ip
+                         JOIN catalogue.inventory inv ON inv.id=ip.inventory_id
+                         WHERE inv.retired_at IS NULL AND ip.color_id!=? AND ip.item_id IN (SELECT value FROM json_each(?))
+                         GROUP BY ip.item_id, ip.color_id
+                         ORDER BY ip.item_id, lines DESC, ip.color_id ASC''',
+                      (UNKNOWN_COLOUR, json.dumps(sorted(item_ids)))).fetchall()
+    known = _colours(db, {r['color_id'] for r in rows})
+    found = {}
+    for r in rows:
+        if r['color_id'] in known:
+            found.setdefault(r['item_id'], []).append(dict(known[r['color_id']], color_id=r['color_id'], lines=r['lines']))
+    return found
+
+
 def _candidate_cards(db, entry, decorated):
     # The single place that builds the candidate cards of one Unresolved row: use it, do not write a copy.
     cards = []
@@ -200,12 +231,14 @@ def unresolved(db, root=None):
     the status reasons `no_candidate`, `kind_differs`, `migration`), `candidates` (with name, number, picture and `uses`: what the user's copies
     hold of that candidate), `links` (the `to_check` links to confirm or reject), `statuses`, `references` (collection rows that name the item)
     and `uses`. With a media `root`, a BrickLink guess in `links` says whether its picture is cached (`picture.state`: ready, none or missing; nothing is
-    fetched here). A part carries `colours`: the colours the collection holds it in."""
+    fetched here). A part carries `colours`: the colours the collection holds it in; an item with the `colour` reason carries `stock_rows`."""
     # New branches go into the helpers, not back into this body.
     scan = _scan(db)
     if not scan:
         return []
     chips = colours_by_item(db, [i for i, e in scan.items() if e['item']['kind'] == 'part'])
+    suggestions = colours_for_parts(db, [i for i, e in scan.items() if e['stock_rows']])
+    stock_colours = _colours(db, {r['color_id'] for e in scan.values() for r in e['stock_rows']})
     link_colours = _colours(db, {l['color_id'] for e in scan.values() for l in e['links']})
     wanted = list(scan) + [c['item_id'] for e in scan.values() for c in e['candidates']]
     decorated = {r['item_id']: r for r in collection.decorate(db, [dict(item_id=i) for i in dict.fromkeys(wanted)])}
@@ -215,12 +248,33 @@ def unresolved(db, root=None):
         row = decorated[item_id]
         candidates = _candidate_cards(db, e, decorated)
         statuses = [dict(s, to=_evidence(s).get('to')) for s in e['statuses']]
+        stock_rows = [dict(id=r['id'], quantity=r['quantity'], condition=r['condition'],
+                           colour=stock_colours.get(r['color_id']) or dict(name='[Unknown]', rgb=None, ink=None),
+                           color_id=r['color_id'],
+                           suggestions=[s for s in suggestions.get(item_id, ()) if s['color_id'] != r['color_id']])
+                      for r in sorted(e['stock_rows'], key=lambda r: r['id'])]
         result.append(dict(item_id=item_id, kind=e['item']['kind'], name=row.get('name'), number_text=row.get('number_text'), item_no=row.get('number_text') or '',
                            image=row.get('image'), local=e['item']['origin'] == 'local', reasons=e['reasons'], candidates=candidates, links=[_guess(db, l, link_colours, root) for l in e['links']], statuses=statuses, colours=chips.get(item_id, []),
-                           references=references.get(item_id, 0), uses=uses(db, item_id),
+                           stock_rows=stock_rows, references=references.get(item_id, 0), uses=uses(db, item_id),
                            facets=list(dict.fromkeys([r for r in e['reasons'] if r != 'status'] + [x['reason'] for x in statuses]))))
     result.sort(key=lambda r: (r['kind'], (r['name'] or '').lower(), r['item_id']))
     return result
+
+
+def colour_choices(db):
+    """Colours a loose part may be moved to: `[dict(color_id, name)]` from `main.color` and live `catalogue.color` (main wins on a name),
+    excluding [No Color/Any Color] and [Unknown], ordered by name then id."""
+    sql = 'SELECT id, name FROM main.color WHERE id NOT IN (1, ?)'
+    params = (UNKNOWN_COLOUR,)
+    if has_catalogue(db):
+        sql = (f'SELECT id, name FROM ({sql} UNION ALL '
+               'SELECT c.id, c.name FROM catalogue.color c WHERE c.retired_at IS NULL AND c.id NOT IN (1, ?) '
+               'AND NOT EXISTS (SELECT 1 FROM main.color m WHERE m.id=c.id)) '
+               'ORDER BY name COLLATE NOCASE, id')
+        params = (UNKNOWN_COLOUR, UNKNOWN_COLOUR)
+    else:
+        sql += ' ORDER BY name COLLATE NOCASE, id'
+    return [dict(color_id=r['id'], name=r['name']) for r in db.execute(sql, params)]
 
 
 def uses(db, item_id):
@@ -465,6 +519,48 @@ def settle_status(db, item_id, provider, reason):
     return _in(db, action)
 
 
+def change_stock_colour(db, stock_id, color_id):
+    """Move a loose stock row to another colour, merging into a live twin row when one exists (one transaction, one event, undoable)."""
+    color_id = int(color_id)
+
+    def action(db, *, via, actor, operation_key):
+        log = RowLog(db)
+        rows = log.select('stock', 'id=?', (stock_id,))
+        if not rows or rows[0]['archived_at'] is not None or rows[0]['color_id'] is None:
+            raise errors.Conflict('This row is no longer in the list')
+        row = rows[0]
+        if color_id in (1, UNKNOWN_COLOUR):
+            raise errors.ValidationFailed('Choose a known colour')
+        if not any(r['id'] == stock_id for e in _scan(db).values() for r in e['stock_rows']):
+            raise errors.Conflict('This row is no longer in the list')
+        if row['color_id'] == color_id:
+            raise errors.Conflict('That row is in that colour already')
+        if not _colours(db, [color_id]):
+            raise errors.ValidationFailed('Unknown colour')
+        if not db.execute('SELECT 1 FROM main.color WHERE id=?', (color_id,)).fetchone():
+            identity.project_color(db, color_id)
+        twins = log.select('stock', "item_id=? AND color_key=coalesce(?,0) AND condition_key=coalesce(?,'') AND lot_key=coalesce(?,'') AND storage_key=coalesce(?,'') AND archived_at IS NULL AND kind!='minifigure' AND id!=?",
+                           (row['item_id'], color_id, row['condition'], row['lot_id'], row['storage_id'], stock_id))
+        stamp = now()
+        merged_into = None
+        if twins:
+            target = twins[0]
+            merged_into = target['id']
+            null_sum = lambda a, b: None if a is None and b is None else (a or 0) + (b or 0)
+            log.update('stock', target, quantity=target['quantity'] + row['quantity'],
+                       missing=null_sum(target['missing'], row['missing']),
+                       damaged=null_sum(target['damaged'], row['damaged']),
+                       updated_at=stamp)
+            log.update('stock', row, color_id=color_id, archived_at=stamp, updated_at=stamp)
+        else:
+            log.update('stock', row, color_id=color_id, updated_at=stamp)
+        event_id = _logged(db, 'item', row['item_id'], 'colour', str(row['color_id']),
+                           dict(stock=stock_id, colour=color_id, merged_into=merged_into),
+                           log, via=via, actor=actor, operation_key=operation_key)
+        return dict(event_id=event_id, item_id=row['item_id'], merged_into=merged_into)
+    return _in(db, action)
+
+
 def _in(db, action):
     via, actor = origin()
     with transaction(db):
@@ -496,7 +592,10 @@ def _undo_logged(db, event, via, actor):
     if changed is not None:
         raise errors.UndoBlocked(f'{changed["t"]} changed since this decision · undo the later change first')
     db.execute('PRAGMA defer_foreign_keys=ON')
-    log.restore()
+    try:
+        log.restore()
+    except sqlite3.IntegrityError:
+        raise errors.UndoBlocked('A matching row was added after this change. Undo that one first.') from None
     undo = moves._event(db, via, actor, OPERATION_KEY.get(), event['entity_kind'], event['entity_id'], event['field'] + '_undo', None, dict(undoes=event['id']))
     undoing.link_undone(db, event['id'], undo)
     return dict(event_id=undo)
@@ -505,8 +604,38 @@ def _undo_logged(db, event, via, actor):
 undoing.register('item', 'merge', _undo_merge)
 undoing.register('item', moves.KIND_FIELD, _undo_kind_move)
 undoing.register('item', variant.FIELD, _undo_change_variant)
-for _entity, _field in (('item_link', 'confirm'), ('item_link', 'reject'), ('item_link', 'choose'), ('item_link', 'reject_all'), ('item_link', 'add'), ('item_link', 'prefer'), ('item_provider_status', 'settle')):
+for _entity, _field in (('item_link', 'confirm'), ('item_link', 'reject'), ('item_link', 'choose'), ('item_link', 'reject_all'), ('item_link', 'add'), ('item_link', 'prefer'), ('item_provider_status', 'settle'), ('item', 'colour')):
     undoing.register(_entity, _field, _undo_logged)
+
+
+def undo_save(db, event_id, *, via='app', actor=None):
+    """Revert every identity decision saved in the same batch as `event_id` (one transaction; a single change outside a batch, or an event of
+    another kind, delegates to `undo_event`). The keyed batch result also carries `undo_event_id` (the first undo event id, or None)."""
+    event = db.execute('SELECT * FROM event WHERE id=?', (event_id,)).fetchone()
+    if event is None:
+        raise errors.NotFound(f'No event {event_id}')
+    if event['entity_kind'] not in ('item', 'item_link', 'item_provider_status'):
+        return undoing.undo_event(db, event_id, via=via, actor=actor)
+    key = event['operation_key']
+    if key is None:
+        return undoing.undo_event(db, event_id, via=via, actor=actor)
+    with transaction(db):
+        rows = db.execute(
+            "SELECT id FROM event WHERE operation_key=? AND entity_kind IN ('item','item_link','item_provider_status') ORDER BY id DESC",
+            (key,),
+        ).fetchall()
+        undone_ids = []
+        undo_ids = []
+        for row in rows:
+            eid = row['id']
+            result = undoing.undo_event(db, eid, via=via, actor=actor)
+            if not result.get('already_undone'):
+                undone_ids.append(eid)
+            if result.get('undo_event_id') is not None:
+                undo_ids.append(result['undo_event_id'])
+    return dict(undone_event_id=event_id, undone_event_ids=undone_ids,
+                already_undone=not undone_ids, undo_event_ids=undo_ids,
+                undo_event_id=(undo_ids[0] if undo_ids else None))
 
 
 # ---------- reads for the item page (design 3.2, 3.6, 3.8; M.10 batch B) ----------

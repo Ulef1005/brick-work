@@ -2,9 +2,12 @@
 from datetime import datetime, timezone
 from types import SimpleNamespace
 
+import pytest
+
+from brickwork.api2 import models as models_api
 from brickwork.core import collection, models3d
 from brickwork.store4 import ldraw
-from tests.api2 import call, stored_token, v2, validate  # noqa: F401
+from tests.api2 import call, stored_token, v2, validate, write  # noqa: F401
 from tests.api2 import app4, coll, pair, world  # noqa: F401
 from tests.model3d_helpers import add_model
 from tests.test_model3d_full_view import _SYNTHETIC_SIDECAR, _seed_item
@@ -298,3 +301,100 @@ def test_instance_requires_read_token(v2, coll, pair, world, monkeypatch):
     path = f"/sets/by-number/1000-1/models/{model['id']}/instances/0"
     assert call(v2, path, token=stored_token(pair, ['read'])).status_code == 200
     assert call(v2, path, token=None).status_code == 401
+
+
+SECRET = 'author-secret-1652'
+
+
+@pytest.mark.parametrize(
+    'case',
+    ['models', 'share_card', 'match', 'buildable', 'sections', 'steps', 'places', 'instances', 'parts_list'],
+    ids=['models', 'share-card', 'match', 'buildable', 'sections', 'steps', 'places', 'instances', 'parts-list'],
+)
+def test_1652_model_routes_redact_secrets(v2, coll, world, monkeypatch, case):
+    monkeypatch.setenv('BW_TEST_API_TOKEN', SECRET)
+    model = add_model(
+        coll.db,
+        world.keep,
+        state='ready',
+        position=0,
+        title=f'Title {SECRET}',
+        flags=['submodels', 'complete'],
+        author=SECRET,
+        licence='CC-BY-4.0',
+        omr_url='https://library.ldraw.org/omr/download/first.mpd',
+        triangles=42,
+        converted_at=datetime(2026, 12, 1, 10, 20, 30, tzinfo=timezone.utc),
+    )
+    coll.db.commit()
+    base = f"/sets/by-number/1000-1/models/{model['id']}"
+
+    if case == 'models':
+        response = call(v2, '/sets/by-number/1000-1/models')
+    elif case == 'share_card':
+        monkeypatch.setattr(models_api.share_card, 'for_buildable', lambda db, item_id: {'title': SECRET})
+        response = call(v2, '/sets/by-number/1000-1/share-card')
+    elif case == 'match':
+        monkeypatch.setattr(models3d, 'match_report', lambda db, model_id: {'note': SECRET})
+        response = call(v2, f'{base}/match')
+    elif case == 'buildable':
+        monkeypatch.setattr(models3d, 'buildable', lambda db, model_id: {'note': SECRET})
+        response = call(v2, f'{base}/buildable')
+    elif case == 'sections':
+        monkeypatch.setattr(models3d, 'sections', lambda db, model_id, copy_id=None: {'note': SECRET})
+        response = call(v2, f'{base}/sections')
+    elif case == 'steps':
+        monkeypatch.setattr(models3d, 'steps', lambda db, model_id, copy_id=None, sub=None: {'note': SECRET})
+        response = call(v2, f'{base}/steps')
+    elif case == 'places':
+        part_id, color_id = _part_and_color(coll.db, world.keep)
+        part_no = coll.db.execute('SELECT born_key FROM catalogue.item WHERE id=?', (part_id,)).fetchone()[0]
+        real_resolve = models_api.items.resolve
+
+        def _resolve(db, provider, kind, number, color=None):
+            if kind == 'part':
+                return SimpleNamespace(
+                    get_json=lambda: {
+                        'data': {
+                            'id': part_id,
+                            'color': {'id': color_id, 'name': 'Red'},
+                        }
+                    }
+                )
+            return real_resolve(db, provider, kind, number, color)
+
+        monkeypatch.setattr(models_api.items, 'resolve', _resolve)
+        monkeypatch.setattr(models3d, 'sidecar', lambda db, model_id: _SYNTHETIC_SIDECAR)
+        monkeypatch.setattr(
+            models3d,
+            'part_places',
+            lambda db, model_id, item_id, c_id: {'positions': [[SECRET]], 'first_step': SECRET, 'count': 1},
+        )
+        response = call(v2, f'{base}/places?part={part_no}&color={color_id}')
+    elif case == 'instances':
+        monkeypatch.setattr(
+            models_api.model_instance,
+            'instance',
+            lambda db, coll_mod, set_id, model_id, pos, copy_id=None: {
+                'tied': False,
+                'item_id': None,
+                'colour_id': None,
+                'ldraw_id': SECRET,
+                'colour_code': 4,
+                'printed': False,
+                'cause': SECRET,
+                'quantity': 1,
+                'instances': [1],
+                'missing': None,
+                'have': None,
+            },
+        )
+        response = call(v2, f'{base}/instances/1')
+    elif case == 'parts_list':
+        monkeypatch.setattr(models_api.model_parts, 'read', lambda db, payload, name: {'note': SECRET})
+        response = write(v2, '/models/parts-list?name=x.ldr', data='0 x\n', content_type='text/plain')
+
+    assert response.status_code == 200, response.get_data(as_text=True)
+    text = response.get_data(as_text=True)
+    assert SECRET not in text
+    assert '[set]' in text

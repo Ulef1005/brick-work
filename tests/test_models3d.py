@@ -82,7 +82,7 @@ def test_rule1_upgrade_from_49_adds_set_model_and_indexes(tmp_path):
         raw.commit()
 
     with closing(connect(path, tmp_path / 'catalogue.db')) as db:
-        assert db.execute("SELECT value FROM meta WHERE key='schema_version'").fetchone()[0] == '4.11'
+        assert db.execute("SELECT value FROM meta WHERE key='schema_version'").fetchone()[0] == '4.12'
         assert db.execute("SELECT name FROM sqlite_master WHERE type='table' AND name='set_model'").fetchone() is not None
         indexes = {r[0] for r in db.execute("SELECT name FROM sqlite_master WHERE type='index' AND tbl_name='set_model'").fetchall()}
         assert {'set_model_omr', 'set_model_none', 'set_model_item'} <= indexes

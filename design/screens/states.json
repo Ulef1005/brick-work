@@ -104,7 +104,7 @@
    "world": "demo",
    "path": "/collection/item/set/7286-1?copy=56325b99-16bc-549b-bb98-f7be2ab38829",
    "built": true,
-   "approved": true
+   "approved": false
   },
   {
    "screen": "10-Set-detail",
@@ -126,7 +126,7 @@
    "script": "window.BrickSetBoxes.open('value');",
    "max": 2600,
    "built": true,
-   "approved": true
+   "approved": false
   },
   {
    "screen": "10-Set-detail",
@@ -137,7 +137,7 @@
    "script": "window.BrickSetBoxes.open('value');",
    "max": 2600,
    "built": true,
-   "approved": true
+   "approved": false
   },
   {
    "screen": "10-Set-detail",
@@ -159,7 +159,7 @@
    "script": "window.BrickSetBoxes.open('value');",
    "max": 2600,
    "built": true,
-   "approved": true
+   "approved": false
   },
   {
    "screen": "10-Set-detail",
@@ -180,7 +180,7 @@
    "path": "/collection/item/set/7286-1?copy=56325b99-16bc-549b-bb98-f7be2ab38829",
    "script": "document.querySelector(\".bc-info-edit\").click();await new Promise(r=>setTimeout(r,300));",
    "built": true,
-   "approved": true
+   "approved": false
   },
   {
    "screen": "12-Minifigure-detail",
@@ -189,7 +189,7 @@
    "world": "demo",
    "path": "/collection/item/minifigure/fig-001714",
    "built": true,
-   "approved": true
+   "approved": false
   },
   {
    "screen": "13-Part-detail",
@@ -348,7 +348,7 @@
    "world": "showcase",
    "path": "/collection/item/set/99102-1",
    "built": true,
-   "approved": true
+   "approved": false
   },
   {
    "screen": "19-Item-lists",
@@ -368,7 +368,7 @@
    "path": "/collection/P",
    "script": "[...document.querySelectorAll('button')].find(b=>b.textContent.trim().startsWith('In sets')).click();await new Promise(r=>setTimeout(r,300));[...document.querySelectorAll('button')].find(b=>b.textContent.trim().startsWith('Damaged')).click();await new Promise(r=>setTimeout(r,300));",
    "built": true,
-   "approved": true
+   "approved": false
   },
   {
    "screen": "19-Item-lists",
@@ -405,7 +405,7 @@
    "path": "/collection/item/set/99102-1?copy=941e4ebc-0ac0-5258-809e-b586f2e6254c",
    "script": "document.querySelector(\"[data-bc-focus=current_value]\").click();await new Promise(r=>setTimeout(r,300));",
    "built": true,
-   "approved": true
+   "approved": false
   },
   {
    "screen": "20-Add-into-a-lot",
@@ -663,7 +663,7 @@
    "path": "/workbench/part-to-inventory",
    "script": "const wait=async(f,n=100)=>{for(let i=0;i<n&&!f();i++)await new Promise(r=>setTimeout(r,50));};\nconst canvas=document.createElement('canvas');canvas.width=64;canvas.height=64;const g=canvas.getContext('2d');g.fillStyle='#8a8d8f';g.fillRect(0,0,64,64);g.fillStyle='#d4d6d8';g.fillRect(8,24,48,16);\nconst blob=await new Promise(r=>canvas.toBlob(r,'image/png'));\nconst input=document.querySelector('[data-file]');const transfer=new DataTransfer();transfer.items.add(new File([blob],'piece.png',{type:'image/png'}));input.files=transfer.files;input.dispatchEvent(new Event('change',{bubbles:true}));\nawait wait(()=>document.querySelector('.scan-colours button'));\n[...document.querySelectorAll('.scan-colours button')].find(b=>b.textContent.startsWith('Light Bluish Gray')).click();\nawait wait(()=>document.querySelector('[data-sticker]'));\nconst box=document.querySelector('[data-sticker]');box.click();\nawait new Promise(r=>setTimeout(r,300));",
    "built": true,
-   "approved": true,
+   "approved": false,
    "max": 3000
   },
   {
@@ -792,7 +792,7 @@
    "path": "/workbench/check-parts/79f5df76-b75b-5fd5-bf6c-d3f4506e1406",
    "script": "document.querySelector('[data-resume]').click();await new Promise(r=>setTimeout(r,300));window.fetch=()=>Promise.resolve(new Response(JSON.stringify({error:'The answer could not be saved. Retry.'}),{status:500,headers:{'Content-Type':'application/json'}}));document.querySelector('[data-action=answer]').click();await new Promise(r=>setTimeout(r,300));await Promise.all([...document.images].map(i=>i.complete?(i.decode?i.decode().catch(()=>0):0):new Promise(r=>{i.onload=i.onerror=r;})));await new Promise(r=>setTimeout(r,300));",
    "built": true,
-   "approved": true
+   "approved": false
   },
   {
    "screen": "36-Check-this-copy",
@@ -802,7 +802,7 @@
    "path": "/workbench/check-parts/60b6e39e-1532-5baf-a0df-08566d2328a2",
    "javascript": false,
    "built": true,
-   "approved": true
+   "approved": false
   },
   {
    "screen": "37-Orders-at-macbook-and-ipad-size",
@@ -876,7 +876,7 @@
    "world": "demo",
    "path": "/planning/complete-sets",
    "built": true,
-   "approved": true
+   "approved": false
   },
   {
    "screen": "43-Complete-sets",
@@ -906,7 +906,7 @@
    "world": "edge-order",
    "path": "/planning/order-missing-parts?step=review&prefer=1",
    "built": true,
-   "approved": true
+   "approved": false
   },
   {
    "screen": "43-Complete-sets",
@@ -925,7 +925,7 @@
    "path": "/planning/complete-sets",
    "script": "document.querySelectorAll('[data-bp-selected]').forEach((b,i)=>{if(i<2)b.click()});await new Promise(r=>setTimeout(r,300));",
    "built": true,
-   "approved": true
+   "approved": false
   },
   {
    "screen": "44-Complete-sets",
@@ -935,7 +935,7 @@
    "path": "/planning/complete-sets",
    "script": "document.querySelector(\"summary\").click();await new Promise(r=>setTimeout(r,300));",
    "built": true,
-   "approved": true
+   "approved": false
   },
   {
    "screen": "44-Complete-sets",
@@ -993,7 +993,7 @@
    "world": "demo",
    "path": "/manage/add",
    "built": true,
-   "approved": true
+   "approved": false
   },
   {
    "screen": "48-Tools-and-admin",
@@ -1002,7 +1002,7 @@
    "world": "demo",
    "path": "/manage/tools",
    "built": true,
-   "approved": true
+   "approved": false
   },
   {
    "screen": "49-Statistics",
@@ -1173,7 +1173,7 @@
    "world": "edge",
    "path": "/planning/complete-sets?tab=figures",
    "built": true,
-   "approved": true
+   "approved": false
   },
   {
    "screen": "43-Complete-sets",
@@ -1200,7 +1200,7 @@
    "world": "edge",
    "path": "/planning/complete-sets?tab=figures&recommendation=Price+missing",
    "built": true,
-   "approved": true
+   "approved": false
   },
   {
    "screen": "12-Minifigure-detail",
@@ -1227,7 +1227,7 @@
    "world": "edge",
    "path": "/collection/item/minifigure/syn55-forestman",
    "built": true,
-   "approved": true
+   "approved": false
   },
   {
    "screen": "34-Storage",
@@ -1293,7 +1293,7 @@
    "world": "demo",
    "path": "/collection/item/set/7286-1?copy=56325b99-16bc-549b-bb98-f7be2ab38829",
    "built": true,
-   "approved": true,
+   "approved": false,
    "script": "window.BrickSetBoxes.open('prices');document.querySelector('[data-module=prices]').scrollIntoView();",
    "max": 2600
   },
@@ -1402,7 +1402,7 @@
    "world": "demo",
    "path": "/collection/item/minifigure/fig-001714",
    "built": true,
-   "approved": true
+   "approved": false
   },
   {
    "screen": "48-Tools-and-admin",

@@ -19,8 +19,8 @@ import zlib
 
 from brickwork.version import __version__
 from brickwork.store4.cli import BuildBusy, Paths, download_lock
+from brickwork.store4.errors import Store4Error
 
-LATEST_URL = 'https://library.ldraw.org/update/latest'
 PTRELEASES_URL = 'https://library.ldraw.org/ptreleases/tab'
 ALLOWED_URL_PREFIX = 'https://library.ldraw.org/'
 
@@ -42,7 +42,7 @@ _TYPE_MASK = 0o170000
 logger = logging.getLogger(__name__)
 
 
-class LdrawError(Exception):
+class LdrawError(Store4Error):
     """Raised when fetching, validating, or unpacking the LDraw library fails."""
 
 
@@ -88,8 +88,12 @@ def fetch_text(url: str) -> str:
             return b''.join(chunks).decode(charset)
     except LdrawError:
         raise
+    except urllib.error.HTTPError as exc:
+        address = url.removeprefix('https://')
+        raise LdrawError(f'Failed to fetch {address} (HTTP {exc.code})') from None
     except (OSError, urllib.error.URLError, http.client.HTTPException, ValueError, LookupError) as exc:
-        raise LdrawError(f'Failed to fetch {url} ({type(exc).__name__})') from None
+        address = url.removeprefix('https://')
+        raise LdrawError(f'Failed to fetch {address} ({type(exc).__name__})') from None
 
 
 def fetch_file(url: str, target: Path | str, *, limit: int) -> None:
@@ -111,6 +115,9 @@ def fetch_file(url: str, target: Path | str, *, limit: int) -> None:
                     out.write(chunk)
     except LdrawError:
         raise
+    except urllib.error.HTTPError as exc:
+        address = url.removeprefix('https://').split('?', 1)[0]
+        raise LdrawError(f'Failed to download LDraw archive from {address} (HTTP {exc.code})') from None
     except (OSError, urllib.error.URLError, http.client.HTTPException, ValueError) as exc:
         raise LdrawError(f'Failed to download LDraw archive ({type(exc).__name__})') from None
 
@@ -155,16 +162,27 @@ def _parse_complete_row(tab_text: str, release: str) -> dict:
 
 def latest(fetch_text=fetch_text) -> dict:
     """Return metadata for the latest COMPLETE LDraw release."""
-    raw_latest = fetch_text(LATEST_URL)
-    try:
-        payload = json.loads(raw_latest)
-    except (TypeError, ValueError):
-        raise LdrawError('Invalid latest release JSON') from None
-    if not isinstance(payload, dict) or not isinstance(payload.get('data'), dict):
-        raise LdrawError('Invalid latest release payload')
-    release = _validate_release(payload['data'].get('name'))
     tab_text = fetch_text(PTRELEASES_URL)
-    return _parse_complete_row(tab_text, release)
+    candidates = []
+    last_error: LdrawError | None = None
+    for line in tab_text.splitlines():
+        if not line.strip():
+            continue
+        parts = line.split('\t')
+        if len(parts) < 4 or parts[0].strip() != 'COMPLETE':
+            continue
+        if parts[3].strip().upper() != 'ZIP':
+            continue
+        try:
+            release = _validate_release(parts[1].strip())
+            candidates.append(_parse_complete_row(line, release))
+        except LdrawError as exc:
+            last_error = exc
+    if not candidates:
+        if last_error is not None:
+            raise last_error
+        raise LdrawError('No COMPLETE release in the LDraw release list')
+    return max(candidates, key=lambda row: row['release'])
 
 
 def _parse_manifest_data(release_dir: Path) -> dict | None:

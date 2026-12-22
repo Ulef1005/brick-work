@@ -614,6 +614,11 @@ def _resolve_placements(db, model_id):
     row = get(db, model_id)
     if row is None or row['state'] != 'ready':
         return None, {}
+    try:                                                # before the read: a file replaced meanwhile gives a key that does not match again
+        info = (_models_dir(db) / f'{model_id}.bw.json').stat()
+        sidecar_id = [info.st_mtime_ns, info.st_size]
+    except OSError:
+        sidecar_id = None
     sc = sidecar(db, model_id)
     if sc is None:
         return None, {}
@@ -625,7 +630,7 @@ def _resolve_placements(db, model_id):
     cache_path = _models_dir(db) / f'{model_id}.place.json'
     key = None
     if inv['key'] is not None:
-        key = [TIES_VERSION, row['converted_at'], inv['key'], ldraw.cache_stamp(db)]
+        key = [TIES_VERSION, row['converted_at'], inv['key'], ldraw.cache_stamp(db), sidecar_id]
         cached = _read_place_cache(cache_path, key, len(inst))
         if cached is not None:
             return cached
@@ -709,7 +714,8 @@ def part_places(db, model_id, item_id, color_id=None):
             if entry is not None and len(entry) == 3 and entry[0] == item_id
             and entry[1] is None and isinstance(entry[2], int) and not isinstance(entry[2], bool)
         ]
-    first_step = min(inst[pos][2] for pos in positions) if positions else None
+    _kind, numbers = _step_numbers(inst)
+    first_step = min(numbers[pos] for pos in positions) if positions and numbers is not None else None
     return {'positions': positions, 'first_step': first_step, 'count': len(positions)}
 
 
@@ -1271,6 +1277,8 @@ def _alternate_stock_gaps(db, model_id):
             used_parts[(entry[0], entry[1])] += 1
         elif kind == 'figure':
             figure_numbers[entry[0]].add(entry[2])
+    if not used_parts and not figure_numbers:
+        return None     # nothing tied: there is nothing to compare, and no need must not read as "I can build all of this"
     pile = build_scout.pile_of(build_scout.stock_rows(db))
     gaps = {}
     available = 0
@@ -1615,6 +1623,9 @@ def _step_numbers(inst):
     return 'steps', None
 
 
+step_numbers = _step_numbers     # for the web view, which opens a part's step
+
+
 def _first_stuck_step(numbers, stuck_positions):
     """The lowest step (`_step_numbers`) of the stuck positions; `None` when nothing is stuck or the model has no step numbers. 0 is a step."""
     if numbers is None or not stuck_positions:
@@ -1624,6 +1635,8 @@ def _first_stuck_step(numbers, stuck_positions):
 
 def steps(db, model_id, copy_id=None, sub=None, with_positions=False, *, state=None):
     """Return the build steps of a `ready` model (parts per step, and with a copy what is missing), or `None`.
+
+    A part line's `count`, `missing` and `have` are set-list items (a minifigure or a split part counts once; a line with only second halves in a step has `count` 0), `pieces` is its model instances in the step.
 
     A model without step markers is cut into layers of `LAYER_HEIGHT` by height (layer 0 is the bottom) with kind `'layers'`; a converter-2 sidecar without heights stays one step 0 with kind `'steps'` and a `null` first stuck step (#1563). When `with_positions` is true, each step entry also includes a sorted `positions` list of the kept instance indices in that step. A `state` dict (as `buildable` or `copy_state` returns) stands in for the copy lookup, so the loose-parts state of a set without a copy gets the same missing counts and first stuck step.
     """
@@ -1668,23 +1681,29 @@ def steps(db, model_id, copy_id=None, sub=None, with_positions=False, *, state=N
     for step in sorted(by_step):
         positions = by_step[step]
         step_subs = sorted({inst[pos][3] for pos in positions} - {0})
-        counts = {}
-        missing_counts = defaultdict(int)
+        pieces = {}
+        items = defaultdict(set)            # per line: a figure's number, or a whole part's position
+        missing_items = defaultdict(set)
         untied_count = 0
         for pos in positions:
             key = _part_key(placed[pos])
             if key is None:
                 untied_count += 1
                 continue
-            counts[key] = counts.get(key, 0) + 1
+            pieces[key] = pieces.get(key, 0) + 1
+            entry_kind = _entry_kind(placed[pos])
+            if entry_kind == 'with':
+                continue
+            item = placed[pos][2] if entry_kind == 'figure' else pos
+            items[key].add(item)
             if pos in missing_set:
-                missing_counts[key] += 1
+                missing_items[key].add(item)
         parts_list = []
-        for (item_id, color_id), count in counts.items():
-            part = {'item_id': item_id, 'color_id': color_id, 'count': count}
+        for key, piece_total in pieces.items():
+            part = {'item_id': key[0], 'color_id': key[1], 'count': len(items[key]), 'pieces': piece_total}
             if state is not None:
-                part['missing'] = missing_counts[(item_id, color_id)]
-                part['have'] = count - part['missing']
+                part['missing'] = len(missing_items[key])
+                part['have'] = part['count'] - part['missing']
             parts_list.append(part)
         entry = {'step': step, 'subs': step_subs, 'parts': parts_list, 'untied': untied_count}
         if with_positions:
@@ -1740,6 +1759,16 @@ def _current_still_path(row, models_dir):
     if not path.is_file():
         return None
     try:
+        still_time = path.stat().st_mtime_ns
+    except OSError:
+        return None
+    for suffix in ('.bw.json', '.glb'):                 # files installed after the still was taken, even if the row was not updated
+        try:
+            if (models_dir / f"{row['id']}{suffix}").stat().st_mtime_ns > still_time:
+                return None
+        except OSError:
+            pass
+    try:
         with Image.open(path) as img:
             if img.format != 'PNG' or img.info.get(_STILL_KEY) != digits:
                 return None
@@ -1792,14 +1821,18 @@ def stills(db, item_ids):
     return result
 
 
-def store_still(db, model_id, body):
-    """Validate and store a 1024x1024 still PNG for a `ready` model, returning the path written."""
+def store_still(db, model_id, body, version=None):
+    """Validate and store a 1024x1024 still PNG for a `ready` model, returning the path written.
+
+    `version` is the `converted_digits` of the conversion the still was rendered from; another one than the row's is refused (409)."""
     row = get(db, model_id)
     if row is None or row['state'] != 'ready':
         raise StillRefused(404, f'set_model {model_id} is not ready')
     digits = converted_digits(row)
     if not digits:
         raise StillRefused(404, f'set_model {model_id} has no conversion timestamp')
+    if version is not None and version != digits:
+        raise StillRefused(409, f'set_model {model_id} was converted again since the still was rendered')
     if not isinstance(body, (bytes, bytearray, memoryview)):
         raise StillRefused(400, 'still body must be bytes')
     if len(body) > _STILL_MAX_BYTES:

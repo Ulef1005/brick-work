@@ -94,7 +94,7 @@ def bw_model_still_save(model_id):
     body = request.get_data(cache=False)
     try:
         with _db() as db:
-            models3d.store_still(db, model_id, body)
+            models3d.store_still(db, model_id, body, version=request.args.get('v'))
     except models3d.StillRefused as err:
         abort(err.status, err.message)
     return ('', 204)
@@ -611,7 +611,7 @@ def _stuck_summary(steps_result):
         return None
 
     def pieces(entry):
-        return sum(part.get('count') or 0 for part in entry.get('parts') or ()) + (entry.get('untied') or 0)
+        return sum(part.get('pieces', part.get('count')) or 0 for part in entry.get('parts') or ()) + (entry.get('untied') or 0)
 
     number = stuck_idx + 1
     last = number - 1 or None
@@ -776,7 +776,7 @@ def set_page_model(detail, args):
         main_row = models3d.main(db, item_id)
         if main_row is not None and main_row['id'] == chosen['id'] and url is not None and not _is_read_only():
             try:
-                candidate = url_for('web.bw_model_still_save', model_id=chosen['id'])
+                candidate = url_for('web.bw_model_still_save', model_id=chosen['id'], v=models3d.converted_digits(chosen))
             except (BuildError, RuntimeError):
                 candidate = None
             if candidate is not None and models3d.still_path(db, chosen['id']) is None:
@@ -921,8 +921,8 @@ def _part_opening_step(part_places_res, part_copy_state, steps_result, sc):
             if found is not None:
                 return found
     first_step = part_places_res['first_step']
-    inst = sc.get('inst') or []
-    target_set = {pos for pos in positions if 0 <= pos < len(inst) and isinstance(inst[pos], (list, tuple)) and len(inst[pos]) > 2 and inst[pos][2] == first_step}
+    _kind, numbers = models3d.step_numbers(sc.get('inst') or [])     # `first_step` is a layer in a model without step markers
+    target_set = set() if numbers is None else {pos for pos in positions if 0 <= pos < len(numbers) and numbers[pos] == first_step}
     found = _first_matching_step(step_list, target_set)
     return found if found is not None else 1
 
@@ -954,7 +954,9 @@ def _build_steps_view_data(
             key = (part.get('item_id'), part.get('color_id'))
             info = part_info_map.get(key, {})
             count = part['count']
-            piece_count += count
+            piece_count += part.get('pieces', count)
+            if not count:
+                continue        # only second halves of split parts in this step: their pieces count, the part has its row elsewhere
             row = _gap_row({
                 **info,
                 'item_id': key[0],
@@ -1038,7 +1040,7 @@ def _build_steps_view_data(
         stuck_lacking = [line for line in step_entries[stuck_idx]['lines'] if not line['untied'] and (line.get('missing') or 0) > 0]
         if not stuck_lacking:
             stuck_idx = None        # the stuck step of the whole model has nothing missing in the part shown (a sub-model view)
-    stuck = _stuck_summary(steps_result) if has_copy else None      # the helper's numbers win over the view's own (a sub-model view filters the steps)
+    stuck = _stuck_summary(steps_result) if has_copy and choice == 'whole' else None      # a sub-model's steps are a filtered list: its step numbers are not the model's
     for idx, entry in enumerate(step_entries):
         callout = None
         if has_copy and entry['missing_any'] and idx == first_missing_idx:
@@ -1058,7 +1060,7 @@ def _build_steps_view_data(
                 'lacks_head': f"STEP {stuck_entry['number']} LACKS · {len(stuck_lacking)} {'LINE' if len(stuck_lacking) == 1 else 'LINES'}",
                 'lacking': stuck_lacking,
             }
-        if stock_idx is not None and idx == stock_idx:
+        if stock_idx is not None and idx == stock_idx and choice == 'whole':      # its sentence names step numbers
             callout = {
                 'kind': 'stock_stuck',
                 'title': f"First missing part, here at step {entry['number']}.",
@@ -1080,7 +1082,7 @@ def _build_steps_view_data(
     show_all_url = url_for('web.bw_model_full_view', item_id=item_id, tab='steps', **link_args, step=step_num) if part_param is not None else None
 
     stuck_data = None
-    if stuck is not None and stuck_idx is not None and choice == 'whole':        # a sub-model's steps are a filtered list: its step 1 is not the model's
+    if stuck is not None and stuck_idx is not None:
         stuck_data = {
             **stuck,
             'lacking': stuck_lacking,
@@ -1117,6 +1119,8 @@ def bw_model_full_view(item_id):
     """The full 3D view of a set's model (#1101 slice 5)."""
     from ..core import collection
 
+    if item_id > 2**63 - 1:
+        abort(404)
     copy = request.args.get('copy') or None
     build = request.args.get('build')
     build_on = build == 'stock' and not copy
@@ -1233,8 +1237,9 @@ def bw_model_full_view(item_id):
         missing_count = buildable['missing_parts']
     else:
         state_url = url_for('web.bw_model_copy_state', copy_id=shown_copy, model=chosen['id']) if shown_copy else None
-        show_missing = bool(state_url) and bool(progress and progress.get('missing')) and completeness != 'complete'
-        missing_count = progress['missing'] if show_missing else None
+        missing_pieces = (progress.get('missing') or 0) - (progress.get('damaged_pieces') or 0) if progress else None      # `missing` counts damaged pieces too (#1575)
+        show_missing = bool(state_url) and bool(missing_pieces) and completeness != 'complete'
+        missing_count = missing_pieces if show_missing else None
     url = _display_url(chosen)
     shown_positions = models3d.sub_mask(sc, choice)
     shown = json.dumps(shown_positions) if shown_positions is not None else None
@@ -1424,7 +1429,7 @@ def _stand_in_flash(amount, colour, verb):
 @login_required
 def bw_model_stand_in(item_id, action):
     """The Missing parts tab's writes: take a loose part as a stand-in, or give a stand-in back (#1560 slice 2)."""
-    if action not in ('take', 'give-back'):
+    if action not in ('take', 'give-back') or item_id > 2**63 - 1:
         abort(404)
     _guard()
     copy = request.form.get('copy') or ''

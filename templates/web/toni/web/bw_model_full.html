@@ -172,7 +172,7 @@
       {% endfor %}
     </ul>
     {% endif %}
-    {% if copy and missing_lines_any %}<button type="button" class="bm-share-btn" data-bm-share data-share-card="{{ url_for('web.bw_copy_share_card', copy_id=copy) }}" data-logo-url="{{ bw_static('brickwork/lockup-horizontal-dark.svg') }}">Share picture</button>{% endif %}
+    {% if shown_copy and missing_lines_any %}<button type="button" class="bm-share-btn" data-bm-share data-share-card="{{ url_for('web.bw_copy_share_card', copy_id=shown_copy) }}" data-logo-url="{{ bw_static('brickwork/lockup-horizontal-dark.svg') }}">Share picture</button>{% endif %}
     {% if unplaced %}
     <h2 class="bm-gap-head">{{ 'Missing' if catalogue_hint else 'Not in the model' }}: {{ unplaced|length }} {{ 'line' if unplaced|length == 1 else 'lines' }}</h2>
     <ul class="bm-gap-list">
@@ -187,7 +187,7 @@
     <div class="bm-model-actions">
       <button type="button" class="bm-play-build" data-bm-play hidden>Play build</button>
       {% if show_missing %}<button type="button" class="bm-missing-switch" data-bm-missing-switch aria-pressed="false" hidden><span class="bm-switch-dot" aria-hidden="true"></span><span data-bm-missing-label>Missing {{ missing_count }}</span></button>{% endif %}
-      {% if copy and show_missing %}<button type="button" class="bm-share-btn" data-bm-share data-share-card="{{ url_for('web.bw_copy_share_card', copy_id=copy) }}" data-logo-url="{{ bw_static('brickwork/lockup-horizontal-dark.svg') }}">Share picture</button>{% endif %}
+      {% if shown_copy and show_missing %}<button type="button" class="bm-share-btn" data-bm-share data-share-card="{{ url_for('web.bw_copy_share_card', copy_id=shown_copy) }}" data-logo-url="{{ bw_static('brickwork/lockup-horizontal-dark.svg') }}">Share picture</button>{% endif %}
     </div>
     {% if show_missing %}{{ missing_colour_choice('part', hidden=true, rest='pale') }}{% endif %}
     {% if counts.pieces or counts.steps or counts.subs %}

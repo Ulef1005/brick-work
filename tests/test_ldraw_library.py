@@ -11,6 +11,7 @@ import json
 import logging
 from pathlib import Path
 import shutil
+import urllib.error
 import urllib.request
 import urllib.response
 import zipfile
@@ -21,7 +22,6 @@ from brickwork.core.sources.base import USER_AGENT
 from brickwork.store4 import ldraw_library
 from brickwork.store4.cli import BuildBusy, Paths, download_lock
 from brickwork.store4.ldraw_library import (
-    LATEST_URL,
     LdrawError,
     PTRELEASES_URL,
     current,
@@ -49,12 +49,9 @@ def _build_zip_bytes(entries: dict[str, bytes], symlinks: dict[str, str] | None 
 def _make_fakes(release: str, zip_bytes: bytes, *, url: str | None = None):
     archive_url = url or f'https://library.ldraw.org/library/updates/complete-{release}.zip'
     md5 = hashlib.md5(zip_bytes).hexdigest()
-    latest_json = json.dumps({'data': {'name': release}})
     tab = f'COMPLETE\t{release}\t2026-11-29\tZIP\t{archive_url}\t{len(zip_bytes)}\t{md5}\n'
 
     def fake_fetch_text(req_url: str) -> str:
-        if req_url == LATEST_URL:
-            return latest_json
         if req_url == PTRELEASES_URL:
             return tab
         raise AssertionError(f'Unexpected URL: {req_url}')
@@ -69,12 +66,9 @@ def _make_fakes(release: str, zip_bytes: bytes, *, url: str | None = None):
 
 
 def test_latest_reads_saved_answers():
-    latest_json = (FIXTURES_DIR / 'latest.json').read_text(encoding='utf-8')
     ptreleases = (FIXTURES_DIR / 'ptreleases.tab').read_text(encoding='utf-8')
 
     def fake_fetch_text(url: str) -> str:
-        if url == LATEST_URL:
-            return latest_json
         if url == PTRELEASES_URL:
             return ptreleases
         raise AssertionError(f'Unexpected URL: {url}')
@@ -90,10 +84,16 @@ def test_latest_reads_saved_answers():
 
 @pytest.mark.parametrize('bad_release', ['2026-1', '26-11', '../2026-11', '2026-11/x', ''])
 def test_latest_rejects_bad_release(bad_release):
+    tab = (
+        f'COMPLETE\t{bad_release}\t2026-11-29\tZIP\t'
+        f'https://library.ldraw.org/library/updates/complete.zip\t10\t'
+        + 'a' * 32
+        + '\n'
+    )
+
     def fake_fetch_text(url: str) -> str:
-        if url == LATEST_URL:
-            return json.dumps({'data': {'name': bad_release}})
-        return ''
+        assert url == PTRELEASES_URL
+        return tab
 
     with pytest.raises(LdrawError):
         latest(fetch_text=fake_fetch_text)
@@ -102,8 +102,7 @@ def test_latest_rejects_bad_release(bad_release):
 def test_latest_rejects_foreign_url_and_bad_rows():
     def run_with_tab(tab_text: str):
         def fake_fetch_text(url: str) -> str:
-            if url == LATEST_URL:
-                return json.dumps({'data': {'name': '2026-11'}})
+            assert url == PTRELEASES_URL
             return tab_text
 
         with pytest.raises(LdrawError):
@@ -168,8 +167,7 @@ def test_wrong_md5_or_size_leaves_no_folder_and_keeps_existing(tmp_path, mismatc
     claimed_md5 = bad_md5 if mismatch == 'md5' else real_md5
 
     def fake_fetch_text(url: str) -> str:
-        if url == LATEST_URL:
-            return json.dumps({'data': {'name': '2026-11'}})
+        assert url == PTRELEASES_URL
         return (
             f'COMPLETE\t2026-11\t2026-11-29\tZIP\t'
             f'https://library.ldraw.org/library/updates/complete.zip\t{claimed_size}\t{claimed_md5}\n'
@@ -518,11 +516,7 @@ def test_latest_chooses_zip_among_complete_rows_and_rejects_missing_zip():
         f'COMPLETE\t2026-11\t2026-11-29\tEXE\thttps://library.ldraw.org/c.exe\t10\t{md5_a}\n'
         f'COMPLETE\t2026-11\t2026-11-29\tZIP\thttps://library.ldraw.org/c.zip\t123\t{md5_b}\n'
     )
-    info = latest(
-        fetch_text=lambda url: (
-            json.dumps({'data': {'name': '2026-11'}}) if url == LATEST_URL else tab_with_multiple
-        )
-    )
+    info = latest(fetch_text=lambda url: tab_with_multiple)
     assert info == {
         'release': '2026-11',
         'url': 'https://library.ldraw.org/c.zip',
@@ -532,22 +526,96 @@ def test_latest_chooses_zip_among_complete_rows_and_rejects_missing_zip():
 
     tab_no_zip = f'COMPLETE\t2026-11\t2026-11-29\tEXE\thttps://library.ldraw.org/c.exe\t10\t{md5_a}\n'
     with pytest.raises(LdrawError):
-        latest(
-            fetch_text=lambda url: (
-                json.dumps({'data': {'name': '2026-11'}}) if url == LATEST_URL else tab_no_zip
-            )
-        )
+        latest(fetch_text=lambda url: tab_no_zip)
+
+
+@pytest.mark.parametrize(
+    'order',
+    [
+        ('2026-09', '2026-11', '2026-10'),
+        ('2026-11', '2026-10', '2026-09'),
+        ('2026-09', '2026-10', '2026-11'),
+    ],
+)
+def test_latest_picks_newest_complete_row_regardless_of_order(order):
+    md5 = 'a' * 32
+    tab = ''.join(
+        f'COMPLETE\t{rel}\t2026-11-29\tZIP\thttps://library.ldraw.org/{rel}.zip\t123\t{md5}\n'
+        for rel in order
+    )
+    tab += f'UPDATE\t2026-12\t2026-12-01\tZIP\thttps://library.ldraw.org/u.zip\t10\t{md5}\n'
+    tab += f'BASE\t0.27\t2026-11-09\tZIP\thttps://library.ldraw.org/b.zip\t10\t{md5}\n'
+    info = latest(fetch_text=lambda url: tab)
+    assert info == {
+        'release': '2026-11',
+        'url': 'https://library.ldraw.org/2026-11.zip',
+        'bytes': 123,
+        'md5': md5,
+    }
+
+
+@pytest.mark.parametrize(
+    'tab',
+    [
+        '',
+        f'BASE\t0.27\t2026-11-09\tZIP\thttps://library.ldraw.org/b.zip\t10\t{"a" * 32}\n'
+        f'UPDATE\t2026-11\t2026-11-29\tZIP\thttps://library.ldraw.org/u.zip\t10\t{"a" * 32}\n',
+    ],
+)
+def test_latest_raises_when_no_complete_row(tab):
+    with pytest.raises(LdrawError, match='COMPLETE'):
+        latest(fetch_text=lambda url: tab)
 
 
 @pytest.mark.parametrize('bad_size', ['1000000000000', '9' * 5000])
 def test_latest_rejects_oversized_digit_string(bad_size):
     tab = f'COMPLETE\t2026-11\t2026-11-29\tZIP\thttps://library.ldraw.org/c.zip\t{bad_size}\t' + 'a' * 32
     with pytest.raises(LdrawError):
-        latest(
-            fetch_text=lambda url: (
-                json.dumps({'data': {'name': '2026-11'}}) if url == LATEST_URL else tab
-            )
-        )
+        latest(fetch_text=lambda url: tab)
+
+
+@pytest.mark.parametrize('valid_first', [False, True])
+def test_latest_skips_invalid_older_rows(valid_first):
+    md5 = 'a' * 32
+    valid = f'COMPLETE\t2026-11\t2026-11-29\tZIP\thttps://library.ldraw.org/2026-11.zip\t123\t{md5}\n'
+    invalid = (
+        f'COMPLETE\t2026-1\t2026-10-01\tZIP\thttps://library.ldraw.org/bad-rel.zip\t10\t{md5}\n'
+        f'COMPLETE\t2026-10\t2026-10-01\tZIP\thttps://library.ldraw.org/bad-md5.zip\t10\tnot-md5\n'
+        f'COMPLETE\t2026-09\t2026-09-01\tZIP\thttps://evil.example.com/c.zip\t10\t{md5}\n'
+    )
+    tab = (valid + invalid) if valid_first else (invalid + valid)
+    assert latest(fetch_text=lambda url: tab) == {
+        'release': '2026-11',
+        'url': 'https://library.ldraw.org/2026-11.zip',
+        'bytes': 123,
+        'md5': md5,
+    }
+
+
+def test_latest_only_invalid_rows_raises_last_error():
+    md5 = 'a' * 32
+    tab = (
+        f'COMPLETE\t2026-1\t2026-10-01\tZIP\thttps://library.ldraw.org/bad-rel.zip\t10\t{md5}\n'
+        f'COMPLETE\t2026-10\t2026-10-01\tZIP\thttps://library.ldraw.org/bad-md5.zip\t10\tnot-md5\n'
+        f'COMPLETE\t2026-09\t2026-09-01\tZIP\thttps://evil.example.com/c.zip\t10\t{md5}\n'
+    )
+    with pytest.raises(LdrawError, match='Disallowed LDraw download URL'):
+        latest(fetch_text=lambda url: tab)
+
+
+def test_latest_ignores_newer_non_zip_complete_row():
+    md5_a = 'a' * 32
+    md5_b = 'b' * 32
+    tab = (
+        f'COMPLETE\t2026-12\t2026-12-01\tEXE\thttps://library.ldraw.org/c.exe\t10\t{md5_a}\n'
+        f'COMPLETE\t2026-11\t2026-11-29\tZIP\thttps://library.ldraw.org/c.zip\t123\t{md5_b}\n'
+    )
+    assert latest(fetch_text=lambda url: tab) == {
+        'release': '2026-11',
+        'url': 'https://library.ldraw.org/c.zip',
+        'bytes': 123,
+        'md5': md5_b,
+    }
 
 
 def test_download_wraps_unexpected_errors_and_preserves_interrupt(tmp_path):
@@ -715,18 +783,18 @@ def test_fetch_text_limits_and_redirect_checks(tmp_path, monkeypatch):
     monkeypatch.setattr(
         ldraw_library,
         '_urlopen',
-        lambda req, timeout=None: FakeResponse(b'x' * (ldraw_library.MAX_TEXT_BYTES + 1), LATEST_URL),
+        lambda req, timeout=None: FakeResponse(b'x' * (ldraw_library.MAX_TEXT_BYTES + 1), PTRELEASES_URL),
     )
     with pytest.raises(LdrawError):
-        fetch_text(LATEST_URL)
+        fetch_text(PTRELEASES_URL)
 
     monkeypatch.setattr(
         ldraw_library,
         '_urlopen',
-        lambda req, timeout=None: FakeResponse(b'hello', LATEST_URL, charset='no-such-charset'),
+        lambda req, timeout=None: FakeResponse(b'hello', PTRELEASES_URL, charset='no-such-charset'),
     )
     with pytest.raises(LdrawError):
-        fetch_text(LATEST_URL)
+        fetch_text(PTRELEASES_URL)
 
     monkeypatch.setattr(
         ldraw_library,
@@ -734,7 +802,7 @@ def test_fetch_text_limits_and_redirect_checks(tmp_path, monkeypatch):
         lambda req, timeout=None: (_ for _ in ()).throw(http.client.HTTPException('conn reset')),
     )
     with pytest.raises(LdrawError):
-        fetch_text(LATEST_URL)
+        fetch_text(PTRELEASES_URL)
 
     monkeypatch.setattr(
         ldraw_library,
@@ -742,11 +810,45 @@ def test_fetch_text_limits_and_redirect_checks(tmp_path, monkeypatch):
         lambda req, timeout=None: FakeResponse(b'', 'https://evil.example.com/p', fail_read=True),
     )
     with pytest.raises(LdrawError):
-        fetch_text(LATEST_URL)
+        fetch_text(PTRELEASES_URL)
 
     target = tmp_path / 'out.zip.part'
     with pytest.raises(LdrawError):
         fetch_file('https://library.ldraw.org/complete.zip', target, limit=100)
+    assert not target.exists()
+
+
+def test_fetch_text_http_error_names_address_and_status(monkeypatch):
+    def fail(req, timeout=None):
+        raise urllib.error.HTTPError(PTRELEASES_URL, 404, 'Not Found', email.message.Message(), None)
+
+    monkeypatch.setattr(ldraw_library, '_urlopen', fail)
+    with pytest.raises(LdrawError) as exc_info:
+        fetch_text(PTRELEASES_URL)
+    message = str(exc_info.value)
+    assert 'library.ldraw.org/ptreleases/tab' in message
+    assert 'HTTP 404' in message
+    assert 'https://' not in message
+
+
+@pytest.mark.parametrize('status', [404, 503])
+def test_fetch_file_http_error_names_address_and_status_without_query(tmp_path, monkeypatch, status):
+    url = 'https://library.ldraw.org/library/updates/complete.zip?token=secret&v=1'
+
+    def fail(req, timeout=None):
+        raise urllib.error.HTTPError(url, status, 'Error', email.message.Message(), None)
+
+    monkeypatch.setattr(ldraw_library, '_urlopen', fail)
+    target = tmp_path / 'out.zip.part'
+    with pytest.raises(LdrawError) as exc_info:
+        fetch_file(url, target, limit=100)
+    message = str(exc_info.value)
+    assert 'library.ldraw.org/library/updates/complete.zip' in message
+    assert f'HTTP {status}' in message
+    assert 'https://' not in message
+    assert '?' not in message
+    assert 'token' not in message
+    assert 'secret' not in message
     assert not target.exists()
 
 
@@ -788,8 +890,8 @@ def test_redirect_off_host_refused_before_follow_1652(tmp_path, monkeypatch):
     monkeypatch.setattr(urllib.request.HTTPSHandler, 'https_open', fake_https_open)
 
     with pytest.raises(LdrawError):
-        fetch_text(LATEST_URL)
-    assert seen == [LATEST_URL]
+        fetch_text(PTRELEASES_URL)
+    assert seen == [PTRELEASES_URL]
 
     seen.clear()
     archive_url = 'https://library.ldraw.org/library/updates/complete.zip'
@@ -805,7 +907,7 @@ def test_redirect_same_host_is_followed_1652(monkeypatch):
     def fake_https_open(self, req):
         seen.append(req.full_url)
         headers = email.message.Message()
-        if req.full_url == LATEST_URL:
+        if req.full_url == PTRELEASES_URL:
             headers['Location'] = moved_url
             resp = urllib.response.addinfourl(io.BytesIO(b'x'), headers, req.full_url, 302)
             resp.msg = 'Found'
@@ -818,5 +920,5 @@ def test_redirect_same_host_is_followed_1652(monkeypatch):
 
     monkeypatch.setattr(urllib.request.HTTPSHandler, 'https_open', fake_https_open)
 
-    assert fetch_text(LATEST_URL) == 'hello'
-    assert seen == [LATEST_URL, moved_url]
+    assert fetch_text(PTRELEASES_URL) == 'hello'
+    assert seen == [PTRELEASES_URL, moved_url]

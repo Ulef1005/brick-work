@@ -25,6 +25,8 @@ The export leaves out:
 - **Media.** Pictures, thumbnails, your own photos, instruction PDFs, identification thumbnails and 3D models are files, not database rows. See below.
 - **The catalogue.** Rebrickable's catalogue is the separate file `catalogue.db` beside the database. It can be built again from Rebrickable's download, so it is not part of the export. Keep `data/catalogue-src/` (the downloaded files, so a rebuild works offline) and `data/mappings/` (your own mapping files, if you have any) with the media.
 
+An exported database beside a newer or older `catalogue.db` can be refused, because the two do not belong together. So before an upgrade or a **Rebuild**, stop Brick Work and copy `brickwork.db` and `catalogue.db` together, with any `-wal` files beside them.
+
 An export from the Tools page is recorded in the event log. On a read-only instance (`BW_READ_ONLY`) the export still works and records nothing.
 
 ### Through the API
@@ -99,7 +101,6 @@ An upgrade that changes the schema is one-way. 0.7.0 upgrades a 0.6.0 collection
 
 ## Derived instruction previews
 
-Instruction thumbnails beside PDFs use the suffix `.thumb.png`. Exclude `data/instructions/*.thumb.png` from the Borg backup unit, accounting for its archive path prefix.
-Keep the database. Original PDFs follow the separate backup proposal in ADR 0032; this exclusion applies only to derived previews.
+Instruction thumbnails beside PDFs use the suffix `.thumb.png`. They are made from the PDFs, so a backup can leave out `data/instructions/*.thumb.png`. Keep the database and the original PDFs.
 After restoring, start the app or worker. Startup queues missing previews, and jobs recreate them from the original PDFs.
 A missing original PDF produces No image while preserving its file record. Restore the original PDF when needed.

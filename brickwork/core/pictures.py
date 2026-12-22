@@ -203,7 +203,7 @@ def _todo(db, job, item_id, payload, tracked):
     """The colours `fetch` still serves: a refresh fetches each colour once per job (after a budget wait it resumes with the colours not
     yet refreshed), else those with no picture. Single place, use it rather than writing a copy."""
     refreshed = {r[0] for r in db.execute("SELECT operation FROM main.job_call WHERE job_id=? AND step='pictures'", (job['id'],))} if tracked else set()
-    vain = _asked_in_vain(db, item_id) if payload.get('auto') else set()   # #1671: a job nobody asked for by hand
+    vain = _asked_in_vain(db, item_id, job['id']) if payload.get('auto') else set()   # #1671: a job nobody asked for by hand
     return [c for c in colours_of(db, item_id)
             if (f'picture:{c or 0}' not in refreshed if payload.get('refresh') else (c or 0) not in vain and not served(db, item_id, c))]
 
@@ -233,10 +233,10 @@ def fetch(db, job, source, *, http=None, image_http=None, root=None):
             raise StepWait(wait.retry_at, 'waiting for budget') from None
         except (NoPicture, base.SourceError) as error:
             failed.append((color_id, error))
-            if tracked and _failure(error)[0] == 'not_found':
-                with transaction(db):   # #1671: which colours were asked for in vain, beside the ones stored
+            if tracked:
+                with transaction(db):   # #1671: what the last source said about each colour it could not serve
                     db.execute("INSERT OR REPLACE INTO main.job_call(job_id, step, operation, result) VALUES(?, 'pictures', ?, ?)",
-                               (job['id'], f'not_found:{color_id or 0}', json.dumps({'source': source})))
+                               (job['id'], f'miss:{color_id or 0}', json.dumps({'source': source, 'code': _failure(error)[0]})))
     if failed:
         failures = [_failure(error) for _, error in failed]
         code, message = next((f for f in failures if f[0] != 'not_found'), failures[0])
@@ -363,13 +363,16 @@ def _left_out(db):
 RETRY_NOT_FOUND_DAYS = 30
 
 
-def _asked_in_vain(db, item_id):
-    """The colours of the item (0 for none) that a `pictures` job did not find at the source within the last RETRY_NOT_FOUND_DAYS."""
+def _asked_in_vain(db, item_id, current=None):
+    """The colours of the item (0 for none) whose latest finished result within the last RETRY_NOT_FOUND_DAYS was not found at the
+    source. Finished as for `_not_found_jobs`; `current` (the running job) never counts, so its next source is still asked."""
     limit = datetime.now(timezone.utc) - timedelta(days=RETRY_NOT_FOUND_DAYS)
-    rows = db.execute("""SELECT c.operation, s.updated_at FROM main.job j JOIN main.job_step s ON s.job_id=j.id AND s.name='pictures'
-        JOIN main.job_call c ON c.job_id=j.id AND c.step=s.name
-        WHERE j.item_id=? AND j.kind=? AND c.operation LIKE 'not_found:%'""", (item_id, pipeline.KIND))
-    return {int(op.split(':')[1]) for op, when in rows if datetime.fromisoformat(when.replace('Z', '+00:00')) > limit}
+    rows = db.execute("""SELECT c.operation, c.result, s.updated_at FROM main.job j
+        JOIN main.job_step s ON s.job_id=j.id AND s.name='pictures' JOIN main.job_call c ON c.job_id=j.id AND c.step=s.name
+        WHERE j.item_id=? AND j.kind=? AND j.id IS NOT ? AND c.operation LIKE 'miss:%' AND s.state IN ('done', 'failed')
+        AND (j.state='done' OR j.error_code IS NOT NULL) ORDER BY s.updated_at, j.id""", (item_id, pipeline.KIND, current))
+    latest = {int(op.split(':')[1]): (json.loads(result)['code'], when) for op, result, when in rows}
+    return {c for c, (code, when) in latest.items() if code == 'not_found' and datetime.fromisoformat(when.replace('Z', '+00:00')) > limit}
 
 
 def recently_not_found(db, item_ids):

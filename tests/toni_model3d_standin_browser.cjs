@@ -164,6 +164,82 @@ async function runJob(page, job) {
   }
   await navigate(page, job.url);
   await waitForViewer(page, job.url, timeoutMs);
+  if (job.preClick) {
+    const preClicked = await page.evaluate(`(() => {
+      const el = document.querySelector(${JSON.stringify(job.preClick)});
+      if (!el) return {ok: false};
+      el.click();
+      return {ok: true};
+    })()`);
+    if (!preClicked || !preClicked.ok) throw new Error('preClick target not found: ' + job.preClick);
+    await delay(800);
+  }
+  if (job.saveOut) {
+    const playBtn = '[data-bm-play]';
+    const saveBtn = '[data-bm-save="wide"]';
+    const started = await page.evaluate(`(() => {
+      const el = document.querySelector(${JSON.stringify(playBtn)});
+      if (!el) return {ok: false};
+      el.click();
+      return {ok: true};
+    })()`);
+    if (!started || !started.ok) throw new Error('play button not found: ' + playBtn);
+    const saveTimeoutMs = job.saveTimeoutMs || 60000;
+    const deadline = Date.now() + saveTimeoutMs;
+    let ready = false;
+    while (Date.now() < deadline) {
+      ready = await page.evaluate(`(() => {
+        const el = document.querySelector(${JSON.stringify(saveBtn)});
+        if (!el || el.disabled || el.hidden || el.getAttribute('aria-disabled') === 'true' || el.closest('[hidden]')) return false;
+        const st = getComputedStyle(el);
+        const r = el.getBoundingClientRect();
+        return st.display !== 'none' && st.visibility !== 'hidden' && Number(st.opacity) !== 0 && r.width > 0 && r.height > 0;
+      })()`);
+      if (ready) break;
+      await delay(250);
+    }
+    if (!ready) throw new Error('timed out after ' + saveTimeoutMs + ' ms waiting for ' + saveBtn + ' on ' + job.url);
+    await page.evaluate(`(() => {
+      for (const name of ['canShare', 'share']) {
+        Object.defineProperty(navigator, name, {value: undefined, configurable: true, writable: true});
+      }
+      window.__bwSavedBlob = null;
+      const origCreate = URL.__bwOrigCreateObjectURL || URL.createObjectURL.bind(URL);
+      URL.__bwOrigCreateObjectURL = origCreate;
+      URL.createObjectURL = function(blob) {
+        if (blob instanceof Blob && (!blob.type || blob.type.startsWith('image/'))) {
+          window.__bwSavedBlob = blob;
+        }
+        return origCreate(blob);
+      };
+      const el = document.querySelector(${JSON.stringify(saveBtn)});
+      if (!el) throw new Error('save button not found: ' + ${JSON.stringify(saveBtn)});
+      el.click();
+    })()`);
+    const blobDeadline = Date.now() + 30000;
+    let savedBase64 = null;
+    while (Date.now() < blobDeadline) {
+      savedBase64 = await page.evaluate(`(() => {
+        const blob = window.__bwSavedBlob;
+        if (!blob) return null;
+        return new Promise((resolve, reject) => {
+          const reader = new FileReader();
+          reader.onload = () => {
+            const s = String(reader.result || '');
+            const i = s.indexOf(',');
+            resolve(i >= 0 ? s.slice(i + 1) : s);
+          };
+          reader.onerror = () => reject(reader.error || new Error('FileReader failed'));
+          reader.readAsDataURL(blob);
+        });
+      })()`);
+      if (savedBase64) break;
+      await delay(200);
+    }
+    if (!savedBase64) throw new Error('timed out waiting for saved picture blob from ' + saveBtn);
+    fs.mkdirSync(path.dirname(job.saveOut), {recursive: true});
+    fs.writeFileSync(job.saveOut, Buffer.from(savedBase64, 'base64'));
+  }
   if (job.out) {
     await shotElement(page, CANVAS_SELECTOR, job.out);
   }

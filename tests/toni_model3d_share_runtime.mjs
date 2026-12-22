@@ -60,6 +60,8 @@ for (const entry of [...lines, ...countLines]) {
 
 assert.equal(shareCardMoreText(0), null);
 assert.equal(shareCardMoreText(-1), null);
+assert.equal(shareCardMoreText(1), 'and 1 more line');
+assert.equal(shareCardMoreText(2), 'and 2 more lines');
 assert.equal(shareCardMoreText(3), 'and 3 more lines');
 
 for (const [width, height, lineCount] of [[1080, 1080, 6], [1080, 1350, 14]]) {

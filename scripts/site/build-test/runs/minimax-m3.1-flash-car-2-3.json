@@ -1,0 +1,93 @@
+{
+  "schema": 1,
+  "run_id": "minimax-m3.1-flash-car-2-3",
+  "model_name": "MiniMax M3.1 Flash",
+  "provider": "minimax",
+  "model_id": "minimax-m3.1-flash",
+  "effort": "high",
+  "harness_version": "v2-oneshot",
+  "scorer_commit": "c28beca",
+  "run_date": "2026-12-16",
+  "build_id": "car-2",
+  "pieces_total": 26,
+  "fully_right": {
+    "4": 4,
+    "8": 4,
+    "20": 6
+  },
+  "place_any_colour": {
+    "4": 4,
+    "8": 4,
+    "20": 6
+  },
+  "joints_right": 3,
+  "joints_total": 71,
+  "steps_total": 4,
+  "steps_before_first_mistake": 0,
+  "steps_fully_right": 0,
+  "first_mistake_step": 1,
+  "cells": "XFXFXXXXXXFXXXXXXXXXXXFXXX",
+  "verdict": "XFXFXFXXXXXXXXXXXXXXXXFXXX",
+  "left_out": [
+    4,
+    6,
+    7,
+    8,
+    9,
+    11,
+    13,
+    14,
+    17,
+    18,
+    19,
+    21,
+    23,
+    25
+  ],
+  "duration_s": 242.4,
+  "cost": {
+    "kind": "usd",
+    "usd": 0.010497705
+  },
+  "price_basis": "list",
+  "attempt": 1,
+  "tokens_in": 4891,
+  "tokens_out": 34864,
+  "status": "ok",
+  "picture": "minimax-m3.1-flash-car-2-3-front.webp",
+  "cost_list_usd": 0.010826,
+  "piece_marks": "XFXFXFXXXXXXXXXXXXXXXXFXXX",
+  "left_out_pieces": [
+    0,
+    2,
+    4,
+    5,
+    6,
+    7,
+    8,
+    9,
+    11,
+    12,
+    13,
+    14,
+    15,
+    16,
+    17,
+    18,
+    19,
+    20,
+    21,
+    23,
+    24,
+    25
+  ],
+  "display_fit": {
+    "turn": 0,
+    "shift": [
+      0.0,
+      0.0,
+      0.0
+    ]
+  },
+  "model_3d": "minimax-m3.1-flash-car-2-3.glb"
+}

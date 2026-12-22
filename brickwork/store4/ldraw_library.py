@@ -34,6 +34,7 @@ CHUNK_SIZE = 64 * 1024
 USER_AGENT = f'BrickWork/{__version__} (+self-hosted)'   # as brickwork/core/sources/base.py; store4 does not import core
 
 _RELEASE_RE = re.compile(r'^[0-9]{4}-[0-9]{2}$')
+_RELEASE_PREFIX_RE = re.compile(r'([0-9]{4})-([0-9]{1,2})(?![0-9])')
 _MD5_RE = re.compile(r'^[0-9a-fA-F]{32}$')
 _DRIVE_PREFIX_RE = re.compile(r'^[A-Za-z]:')
 _SYMLINK_MODE = 0o120000
@@ -161,28 +162,47 @@ def _parse_complete_row(tab_text: str, release: str) -> dict:
 
 
 def latest(fetch_text=fetch_text) -> dict:
-    """Return metadata for the latest COMPLETE LDraw release."""
+    """Return metadata for the latest COMPLETE LDraw release.
+
+    Raises if an invalid COMPLETE ZIP row is newer than the newest valid
+    candidate (or cannot be ordered before it) instead of falling back.
+    """
     tab_text = fetch_text(PTRELEASES_URL)
     candidates = []
-    last_error: LdrawError | None = None
+    failures: list[tuple[str, LdrawError]] = []
     for line in tab_text.splitlines():
         if not line.strip():
             continue
         parts = line.split('\t')
-        if len(parts) < 4 or parts[0].strip() != 'COMPLETE':
+        if parts[0].strip() != 'COMPLETE':
+            continue
+        if len(parts) < 4:   # cut off before the format column: it may be the newest release
+            failures.append((parts[1].strip() if len(parts) > 1 else '', LdrawError('Invalid LDraw release row')))
             continue
         if parts[3].strip().upper() != 'ZIP':
             continue
+        release_id = parts[1].strip()
         try:
-            release = _validate_release(parts[1].strip())
+            release = _validate_release(release_id)
             candidates.append(_parse_complete_row(line, release))
         except LdrawError as exc:
-            last_error = exc
+            failures.append((release_id, exc))
     if not candidates:
-        if last_error is not None:
-            raise last_error
+        if failures:
+            raise failures[-1][1]
         raise LdrawError('No COMPLETE release in the LDraw release list')
-    return max(candidates, key=lambda row: row['release'])
+    newest = max(candidates, key=lambda row: row['release'])
+    newest_release = newest['release']
+    newest_ym = (int(newest_release[:4]), int(newest_release[5:7]))
+    for release_id, exc in failures:
+        if _RELEASE_RE.fullmatch(release_id):
+            if release_id > newest_release:
+                raise exc
+        else:
+            match = _RELEASE_PREFIX_RE.match(release_id)
+            if match is None or (int(match.group(1)), int(match.group(2))) >= newest_ym:
+                raise exc
+    return newest
 
 
 def _parse_manifest_data(release_dir: Path) -> dict | None:

@@ -1,0 +1,40 @@
+{
+ "schema": 1,
+ "sample": true,
+ "run_id": "model-delta-house-1-1",
+ "model_name": "Model Delta",
+ "provider": "Maker A",
+ "model_id": "model-delta",
+ "effort": "high",
+ "harness_version": "v2-oneshot",
+ "scorer_commit": "2ac94d9",
+ "run_date": "2027-01-20",
+ "build_id": "house-1",
+ "pieces_total": 161,
+ "fully_right": {
+  "4": 82,
+  "8": 85,
+  "20": 88
+ },
+ "place_any_colour": {
+  "4": 124,
+  "8": 127,
+  "20": 130
+ },
+ "joints_right": 164,
+ "joints_total": 406,
+ "steps_total": 15,
+ "steps_before_first_mistake": 0,
+ "steps_fully_right": 10,
+ "first_mistake_step": 1,
+ "cells": "XFFXCCXFXFFFFXXFFCFFFCFCXFFFFCCFCXCXFCFFFCCFCFFFXFXCXFFCFFFXFCCCFFXXXXFFXFFFFFCXFFXCFFXCXXXCCFFCFCCXCXCCFXCXCFCFFXXCXFFFFCFFFFCFCFFCFXFXCFFCFFCCFFFFXCFXFFFXXFFFF",
+ "duration_s": 55,
+ "cost": {
+  "kind": "usd",
+  "usd": 0.14
+ },
+ "tokens_in": 40000,
+ "tokens_out": 6000,
+ "status": "ok",
+ "picture": "model-delta-house-1-1-front.webp"
+}

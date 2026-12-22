@@ -1,0 +1,13 @@
+{
+ "schema": 1,
+ "run_id": "model-failed-house-1-1",
+ "model_name": "Model Failed",
+ "provider": "Sample Provider",
+ "build_id": "house-1",
+ "pieces_total": 161,
+ "status": "failed",
+ "cost": {"kind": "free"},
+ "fully_right": {},
+ "place_any_colour": {},
+ "run_date": "2026-12-10"
+}

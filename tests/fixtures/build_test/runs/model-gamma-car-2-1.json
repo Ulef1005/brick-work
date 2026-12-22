@@ -1,0 +1,40 @@
+{
+ "schema": 1,
+ "sample": true,
+ "run_id": "model-gamma-car-2-1",
+ "model_name": "Model Gamma",
+ "provider": "Maker C",
+ "model_id": "model-gamma",
+ "effort": "high",
+ "harness_version": "v2-oneshot",
+ "scorer_commit": "2ac94d9",
+ "run_date": "2027-01-20",
+ "build_id": "car-2",
+ "pieces_total": 26,
+ "fully_right": {
+  "4": 23,
+  "8": 26,
+  "20": 26
+ },
+ "place_any_colour": {
+  "4": 26,
+  "8": 26,
+  "20": 26
+ },
+ "joints_right": 46,
+ "joints_total": 136,
+ "steps_total": 4,
+ "steps_before_first_mistake": 0,
+ "steps_fully_right": 3,
+ "first_mistake_step": 1,
+ "cells": "FFFFCFFFFCFFFFFFFFFCFFFFFF",
+ "duration_s": 170,
+ "cost": {
+  "kind": "free",
+  "usd": null
+ },
+ "tokens_in": 40000,
+ "tokens_out": 6000,
+ "status": "ok",
+ "picture": "model-gamma-car-2-1-front.webp"
+}

@@ -1,0 +1,58 @@
+{
+  "schema": 1,
+  "run_id": "opus-5-6-car-2-3",
+  "model_name": "Opus 5.6",
+  "provider": "Anthropic",
+  "model_id": "opus-5-6",
+  "effort": "high",
+  "harness_version": "v2-oneshot",
+  "scorer_commit": "c28beca",
+  "run_date": "2026-12-22",
+  "build_id": "car-2",
+  "pieces_total": 26,
+  "fully_right": {
+    "4": 25,
+    "8": 25,
+    "20": 26
+  },
+  "place_any_colour": {
+    "4": 25,
+    "8": 25,
+    "20": 26
+  },
+  "joints_right": 58,
+  "joints_total": 71,
+  "steps_total": 4,
+  "steps_before_first_mistake": 0,
+  "steps_fully_right": 3,
+  "first_mistake_step": 1,
+  "cells": "FFFXFFFFFFFFFFFFFFFFFFFFFF",
+  "verdict": "FFFFXFFFFFFFFFFFFFFFFFFFFF",
+  "left_out": [],
+  "duration_s": 129,
+  "cost": {
+    "kind": "subscription",
+    "usd": null
+  },
+  "price_basis": "list",
+  "attempt": 1,
+  "tokens_in": 5813,
+  "tokens_out": 14025,
+  "status": "ok",
+  "piece_marks": "FFFFXFFFFFFFFFFFFFFFFFFFFF",
+  "left_out_pieces": [
+    3
+  ],
+  "display_fit": {
+    "turn": 0,
+    "shift": [
+      -0.008,
+      0.0,
+      0.0
+    ]
+  },
+  "cost_list_usd": 0.303752,
+  "via": "subscription",
+  "picture": "opus-5-6-car-2-3-front.webp",
+  "model_3d": "opus-5-6-car-2-3.glb"
+}

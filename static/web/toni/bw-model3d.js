@@ -11,7 +11,7 @@ import { BAND_PADDING, SHARE_CARD_WIDTH, shareCardFormats, shareCardFileName, sh
 import { canShareFile, shareOrDownload, describeShareFailure } from './bw-model3d-save.js';
 import { stillPlan, postStill, createStillScheduler, STILL_IDLE_FALLBACK_MS } from './bw-model3d-still.js';
 import { clampIndex, stripStates, holdSets, stepFromKey, holdRole, highlightPositions } from './bw-model3d-stepper.js';
-import { FULL_VIEW_MARGIN, fitCameraToBox } from './bw-model3d-fit.js';
+import { FULL_VIEW_MARGIN, fitCameraToBox, zoomedPosition, stillCamera } from './bw-model3d-fit.js';
 
 export const DEFAULT_CAMERA = { fov: 30, azimuth: 0.75, elevation: 0.42 };
 // No Front or Side: model files do not agree on which way they face (#1101).
@@ -314,6 +314,24 @@ export async function capturePicture({ width, height, look = 'whole', card = nul
   }
   if (!activeCapture || !viewer.renderer || !viewer.scene || !viewer.camera) {
     throw new Error('Model viewer is not ready');
+  }
+  if (look === 'missing' && activeCapture.stateSettled) {
+    let timer = null;
+    let timedOut = false;
+    const deadline = new Promise(resolve => {
+      timer = setTimeout(() => { timedOut = true; resolve(); }, SHARE_FETCH_TIMEOUT_MS);
+    });
+    try {
+      let last = null;
+      while (!timedOut && activeCapture?.stateSettled) {
+        const current = activeCapture.stateSettled();
+        if (current === last) break;
+        last = current;
+        await Promise.race([Promise.resolve(current).catch(() => {}), deadline]);
+      }
+    } finally {
+      clearTimeout(timer);
+    }
   }
   const logoImg = card?.logoUrl ? await loadLogo(card.logoUrl) : null;
   if (!activeCapture || !viewer.renderer || !viewer.scene || !viewer.camera) {
@@ -662,6 +680,7 @@ async function onShareClick(btn) {
     if (!data) throw new Error('Invalid share card payload');
     const cards = [];
     step = 'image';
+    activeCapture?.retryFailedState();   // once per click, not once per card
     for (const format of shareCardFormats()) {
       const blob = await drawShareCardBlob(format, data, btn.dataset.setImage || null, btn.dataset.logoUrl || null);
       cards.push({ format, blob });
@@ -697,6 +716,7 @@ function start(stage) {
   let sectionsOn = false;
   const apartRange = fullView ? document.querySelector('[data-bm-apart]') : null;
   let apartT = 0;
+  let apartMoved = false;
   let apartGroups = [];
   let apartLabels = new Map();
   if (apartRange) apartRange.value = '0';
@@ -744,6 +764,7 @@ function start(stage) {
   let renderer = null, canvas = null, scene = null, camera = null, target = null, centre = null, radius = 1, fitBounds = null, fittedView = null;
   let outlineMeshes = [], outlineThrough = [], outlineGpu = null;
   let stateStatus = (!gapSet && stateUrl) ? 'loading' : 'none', viewMode = gapSet ? 'missing' : 'default';
+  let statePromise = Promise.resolve();
   let activeLineKey = '', activeLineInstances = new Set(), activeLineInfo = null;
   let buildOn = false;
   let partLineKey = '', partFetchSeq = 0;
@@ -811,8 +832,8 @@ function start(stage) {
       playing,
       ended,
       filmLook,
-      partFocus: viewMode === 'line' && Boolean(partLineKey) && activeLineKey === partLineKey,
-      viewMode,
+      partFocus: !captureLook && viewMode === 'line' && Boolean(partLineKey) && activeLineKey === partLineKey,
+      viewMode: captureLook && viewMode === 'line' ? (gapSet ? 'missing' : 'default') : viewMode,
       colour: missingColour.colour,
     });
     if (look.rest === 'ghost' && look.missing !== 'line' && look.missing !== 'focus') {
@@ -834,7 +855,7 @@ function start(stage) {
     if (standInFor(pos)) return 'solid';
     // damaged pieces: only in the gap view, never in a 'whole' picture, and in line view only the tapped line stays marked (the rest follows the rest rules)
     if (gapSet && damagedSet.size > 0 && captureLook !== 'whole'
-        && !(viewMode === 'line' && activeLineInstances.size > 0 && !activeLineInstances.has(pos))
+        && !(!captureLook && viewMode === 'line' && activeLineInstances.size > 0 && !activeLineInstances.has(pos))
         && damagedPieceLook({ missing: gapSet.has(pos), damaged: damagedSet.has(pos) }).role === 'damaged') return 'damaged';
     const activeGaps = gapSet || missingSet;
     const isMissing = activeGaps.has(pos);
@@ -845,9 +866,9 @@ function start(stage) {
     }
     const role = pieceRole(isMissing ? look.missing : look.rest, {
       stateReady: Boolean(gapSet) || stateStatus === 'ready',
-      inLine: activeLineInstances.has(pos),
+      inLine: !captureLook && activeLineInstances.has(pos),
     });
-    if (role === 'focus' && viewMode === 'line' && isMissing && missingColour.colour !== 'part') {
+    if (role === 'focus' && !captureLook && viewMode === 'line' && isMissing && missingColour.colour !== 'part') {
       return 'marked';
     }
     return role;
@@ -1206,12 +1227,13 @@ function start(stage) {
     }
     // Lines and loose triangles wait until the current step's instances have landed.
     const landedStep = (!isPlaying || reducedMotion || filmDropFrac >= 1) ? filmStep : filmStep - 1;
+    const hideExtras = Boolean(sub) || apartMoved;
     for (const el of edgeLines) {
-      const count = sub ? 0 : (isPlaying && el.stepEnd ? stepLimit(el.stepEnd, landedStep, el.origCount) : el.origCount);
-      el.geometry.setDrawRange(isPlaying || sub ? 0 : el.origStart, count);
+      const count = hideExtras ? 0 : (isPlaying && el.stepEnd ? stepLimit(el.stepEnd, landedStep, el.origCount) : el.origCount);
+      el.geometry.setDrawRange(isPlaying || hideExtras ? 0 : el.origStart, count);
     }
     for (const lm of looseMeshes) {
-      if (sub) {
+      if (hideExtras) {
         lm.mesh.visible = false;
         lm.mesh.geometry.setDrawRange(0, 0);
         continue;
@@ -1460,9 +1482,7 @@ function start(stage) {
       await shareOrDownload({ blob, filename, nav: navigator, doc: document, urlApi: URL });
     } catch (err) {
       console.warn('bw-model3d:', err);
-      const label = btn.textContent;
-      btn.textContent = 'Saving failed';
-      setTimeout(() => { btn.textContent = label; }, 4000);
+      showTemporaryError(btn);
     } finally {
       saving = false;
       for (const b of saveButtons) b.disabled = false;
@@ -1470,9 +1490,14 @@ function start(stage) {
   }
 
   function refreshState() {
-    if (!stateUrl || gapSet || disposed) return Promise.resolve();
+    if (!stateUrl || gapSet || disposed) {
+      statePromise = Promise.resolve();
+      return statePromise;
+    }
     const seq = ++fetchSeq;
-    return fetch(stateUrl, { cache: 'no-store' })
+    const controller = new AbortController();
+    const abortTimer = setTimeout(() => controller.abort(), window.__bwStateTimeoutMs || SHARE_FETCH_TIMEOUT_MS);
+    statePromise = fetch(stateUrl, { cache: 'no-store', signal: controller.signal })
       .then(res => {
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
         return res.json();
@@ -1518,7 +1543,9 @@ function start(stage) {
         syncUI();
         applyBatchVisuals();
         if (shown) requestDraw();
-      });
+      })
+      .finally(() => clearTimeout(abortTimer));
+    return statePromise;
   }
 
   function scheduleRefresh() {
@@ -1771,6 +1798,9 @@ function start(stage) {
   }
   function renderStill(width, height, look, card, logoImg, standIns = true) {
     if (disposed || !shown) throw new Error('Model viewer is not ready');
+    if (look === 'missing' && !gapSet && (stateStatus === 'loading' || stateStatus === 'failed')) {
+      throw new Error(`Model state is ${stateStatus}`);
+    }
     const out = document.createElement('canvas');
     out.width = width;
     out.height = height;
@@ -1779,24 +1809,61 @@ function start(stage) {
     const stripLayout = card ? measureEndCardStrip(ctx, width, card, logoImg) : null;
     const renderHeight = stripLayout ? Math.max(1, height - stripLayout.height) : height;
     const savedAzimuth = azimuth;
+    const savedElevation = elevation;
+    const savedSeeThroughOn = seeThroughOn;
+    const savedSectionsOn = sectionsOn;
+    const savedApartMoved = apartMoved;
+    const savedShownMatrices = new Map();
+    for (const rec of batchRecords) {
+      if (rec.kind === 'instanced') savedShownMatrices.set(rec, rec.shownMatrices);
+    }
     const savedAspect = camera.aspect;
     const savedSize = renderer.getSize(new THREE.Vector2());
     const savedPixelRatio = renderer.getPixelRatio();
     const savedClearColor = renderer.getClearColor(new THREE.Color());
     const savedClearAlpha = renderer.getClearAlpha();
-    // The full view's box fit moves the target off the centre: the picture keeps the centred framing, and the live camera comes back after.
-    const savedFull = fullView ? { position: camera.position.clone(), target: target.clone(), near: camera.near, far: camera.far, maxDistance: controls?.maxDistance } : null;
+    const savedCamera = {
+      position: camera.position.clone(),
+      quaternion: camera.quaternion.clone(),
+      target: target.clone(),
+      near: camera.near,
+      far: camera.far,
+      maxDistance: controls?.maxDistance,
+    };
     try {
       captureLook = look;
       captureStandIns = standIns;
       azimuth = DEFAULT_CAMERA.azimuth;
+      elevation = DEFAULT_CAMERA.elevation;
+      seeThroughOn = false;
+      sectionsOn = false;
+      apartMoved = false;
+      for (const rec of batchRecords) {
+        if (rec.kind === 'instanced') rec.shownMatrices = rec.matrices;
+      }
       applyBatchVisuals();
       renderer.setPixelRatio(1);
       renderer.setSize(width, renderHeight, false);
       renderer.setClearColor(stageClearColor(), 1);
       camera.aspect = width / renderHeight;
-      if (savedFull) target.copy(centre);
+      if (fullView) target.copy(centre);
       updateCamera(width);
+      if (fitBounds) {
+        const fit = stillCamera(
+          fitBounds,
+          { position: camera.position.toArray(), target: target.toArray() },
+          camera.aspect,
+          { fov: camera.fov, azimuth, elevation, margin: FULL_VIEW_MARGIN },
+        );
+        if (fit) {
+          target.set(...fit.target);
+          camera.position.set(...fit.position);
+          if (fit.distance * 4 > camera.far) camera.far = fit.distance * 4;
+          camera.lookAt(target);
+          camera.updateProjectionMatrix();
+          camera.updateMatrixWorld();
+        }
+      }
       renderer.render(scene, camera);
       renderOutline(1, width);
       ctx.fillStyle = '#ffffff';
@@ -1807,16 +1874,20 @@ function start(stage) {
       captureLook = null;
       captureStandIns = true;
       azimuth = savedAzimuth;
+      elevation = savedElevation;
+      seeThroughOn = savedSeeThroughOn;
+      sectionsOn = savedSectionsOn;
+      apartMoved = savedApartMoved;
+      for (const [rec, matrices] of savedShownMatrices) rec.shownMatrices = matrices;
       camera.aspect = savedAspect;
-      if (savedFull) {
-        target.copy(savedFull.target);
-        camera.position.copy(savedFull.position);
-        camera.near = savedFull.near;
-        camera.far = savedFull.far;
-        if (controls && savedFull.maxDistance !== undefined) controls.maxDistance = savedFull.maxDistance;
-        camera.lookAt(target);
-        camera.updateProjectionMatrix();
-      }
+      target.copy(savedCamera.target);
+      camera.position.copy(savedCamera.position);
+      camera.quaternion.copy(savedCamera.quaternion);
+      camera.near = savedCamera.near;
+      camera.far = savedCamera.far;
+      if (controls && savedCamera.maxDistance !== undefined) controls.maxDistance = savedCamera.maxDistance;
+      camera.updateProjectionMatrix();
+      camera.updateMatrixWorld();
       renderer.setPixelRatio(savedPixelRatio);
       renderer.setSize(savedSize.x, savedSize.y, false);
       renderer.setClearColor(savedClearColor, savedClearAlpha);
@@ -1929,8 +2000,10 @@ function start(stage) {
   function zoomBy(direction) {
     if (disposed || !shown || !fullView || !controls) return;
     fittedView = null;
-    if (direction === 'in') controls.dollyIn(1.25);
-    else controls.dollyOut(1.25);
+    const factor = direction === 'in' ? 1 / 1.25 : 1.25;
+    const minDistance = Math.max(controls.minDistance || 0, radius * 0.1);
+    const next = zoomedPosition(camera.position.toArray(), controls.target.toArray(), factor, minDistance, controls.maxDistance);
+    camera.position.set(...next);
     controls.update();
     requestDraw();
   }
@@ -2506,7 +2579,8 @@ function start(stage) {
       offsetByPos.set(apartGroups[k].pos, o);
       if (o[0] !== 0 || o[1] !== 0 || o[2] !== 0) anyNonZero = true;
     }
-    if (apartT === 0 || !anyNonZero) {
+    apartMoved = !(apartT === 0 || !anyNonZero);
+    if (!apartMoved) {
       for (const rec of batchRecords) {
         if (rec.kind !== 'instanced') continue;
         rec.shownMatrices = rec.matrices;
@@ -2778,7 +2852,7 @@ function start(stage) {
       }
       syncUI();
       Object.assign(viewer, { stage, canvas, renderer, scene, camera, target, batches, instMap });
-      activeCapture = { stage, renderStill };
+      activeCapture = { stage, renderStill, stateSettled: () => { if (refreshTimer) { clearTimeout(refreshTimer); refreshTimer = 0; return refreshState(); } return statePromise; }, retryFailedState: () => { if (stateStatus === 'failed') { clearTimeout(refreshTimer); refreshTimer = 0; refreshState(); } } };
 
       if (!fullView) {
         canvas.addEventListener('pointerdown', onPointerDown);

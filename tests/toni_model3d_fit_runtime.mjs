@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 
 import * as THREE from '../static/brickwork/vendor/three-0.181.2/build/three.module.min.js';
-import { FULL_VIEW_MARGIN, fitCameraToBox, projectedMargins } from '../static/web/toni/bw-model3d-fit.js';
+import { FULL_VIEW_MARGIN, fitCameraToBox, projectedMargins, stillCamera, zoomedPosition } from '../static/web/toni/bw-model3d-fit.js';
 
 // The full view's camera (#1580). Product's numbers: the projected box sits inside the canvas with at least 4 % margin on every side;
 // left and right margins differ by at most 10 % of the width, top and bottom by at most 10 % of the height.
@@ -102,6 +102,48 @@ for (const [boxName, aspect] of Object.entries(BOXES)) {
   assert.ok(Number.isFinite(near) && Number.isFinite(far) && near > 0 && far > near, 'positive, finite near and far');
   const narrow = fitCameraToBox(CASTLE, 0.2, { fov: FOV, ...ANGLED, margin: MARGIN });
   assertFramed(threeMargins(CASTLE, narrow, 0.2), 'castle, 0.2 aspect');
+}
+
+// Zooming along the camera-target line (#1699): halves/doubles, clamps at both ends, keeps the direction, copies at zero distance.
+{
+  const target = [1, 2, 3];
+  const position = [4, 6, 3];   // offset [3, 4, 0], distance 5, direction [0.6, 0.8, 0]
+  const check = (got, dist, label) => {
+    const off = got.map((v, i) => v - target[i]);
+    const len = Math.hypot(...off);
+    assert.ok(Math.abs(len - dist) < 1e-12, `${label}: distance ${len} != ${dist}`);
+    assert.ok(Math.abs(off[0] / len - 0.6) < 1e-12 && Math.abs(off[1] / len - 0.8) < 1e-12 && Math.abs(off[2] / len) < 1e-12, `${label}: direction`);
+  };
+  check(zoomedPosition(position, target, 0.5, 1, 20), 2.5, 'half');
+  check(zoomedPosition(position, target, 2, 1, 20), 10, 'double');
+  check(zoomedPosition(position, target, 0.1, 2, 20), 2, 'clamp min');
+  check(zoomedPosition(position, target, 10, 2, 8), 8, 'clamp max');
+  check(zoomedPosition(position, target, 0.8, 8, 20), 5, 'zoom in below min stays');
+  check(zoomedPosition(position, target, 1.25, 1, 4), 5, 'zoom out above max stays');
+  const same = zoomedPosition(target, target, 0.5, 2, 8);
+  assert.deepEqual(same, target, 'equal position and target unchanged');
+  assert.notEqual(same, target, 'equal position and target returns a copy');
+}
+
+// Square still capture (#1699): a wide box cropped by a too-near camera is refitted; a far enough camera is kept (null).
+{
+  const wide = { min: [-10, -1, -2], max: [10, 1, 2] };
+  const opts = { fov: FOV, ...ANGLED, margin: MARGIN };
+  const tooNear = { position: [0, 0, 20], target: [0, 0, 0] };
+  const nearMargins = projectedMargins(wide, tooNear, 1, FOV);
+  assert.ok(Math.min(nearMargins.left, nearMargins.right, nearMargins.top, nearMargins.bottom) < MARGIN, 'test camera starts too near');
+  const refit = stillCamera(wide, tooNear, 1, opts);
+  assert.ok(refit !== null, 'too-near camera is refitted');
+  const m = projectedMargins(wide, refit, 1, FOV);
+  for (const side of ['left', 'right', 'top', 'bottom']) {
+    assert.ok(m[side] >= MARGIN - 1e-6, `refit ${side} margin ${m[side].toFixed(6)} < ${MARGIN}`);
+  }
+  const mThree = threeMargins(wide, refit, 1);
+  for (const side of ['left', 'right', 'top', 'bottom']) {
+    assert.ok(mThree[side] >= MARGIN - 1e-6, `refit three ${side} margin ${mThree[side].toFixed(6)} < ${MARGIN}`);
+  }
+  const farEnough = { position: [0, 0, 200], target: [0, 0, 0] };
+  assert.equal(stillCamera(wide, farEnough, 1, opts), null, 'far enough camera is kept');
 }
 
 console.log('model3d fit runtime ok');

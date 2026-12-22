@@ -112,6 +112,7 @@
    "state": "value-loss",
    "world": "edge-value",
    "path": "/collection/item/set/99121-1?copy=9d6269ab-614d-549e-90ce-ca84e84afded",
+   "script": "window.BrickSetBoxes.open('value');",
    "max": 2600,
    "built": true,
    "approved": true
@@ -122,6 +123,7 @@
    "state": "value-no-price",
    "world": "edge-value",
    "path": "/collection/item/set/99104-1?copy=02a8e1f2-1a00-591a-93b8-9647f7f03d14",
+   "script": "window.BrickSetBoxes.open('value');",
    "max": 2600,
    "built": true,
    "approved": true
@@ -132,6 +134,7 @@
    "state": "value-no-quote",
    "world": "edge-value",
    "path": "/collection/item/set/99112-1?copy=2e46e1e6-3019-5315-aa7d-c596a5d6a280",
+   "script": "window.BrickSetBoxes.open('value');",
    "max": 2600,
    "built": true,
    "approved": true
@@ -142,6 +145,7 @@
    "state": "value-override",
    "world": "edge-value",
    "path": "/collection/item/set/99101-1?copy=0133c51c-12df-57b3-97c1-93ce94e8691d",
+   "script": "window.BrickSetBoxes.open('value');",
    "max": 2600,
    "built": true,
    "approved": true
@@ -152,6 +156,7 @@
    "state": "value-stale",
    "world": "edge-value",
    "path": "/collection/item/set/99103-1?copy=f1d1b5b5-8a1f-5819-96d4-8e6d5e444b60",
+   "script": "window.BrickSetBoxes.open('value');",
    "max": 2600,
    "built": true,
    "approved": true
@@ -162,6 +167,7 @@
    "state": "value-other-currency",
    "world": "edge-value",
    "path": "/collection/item/set/99105-1?copy=d0e368ec-42c1-5320-a57b-2b1572e6b6ef",
+   "script": "window.BrickSetBoxes.open('value');",
    "max": 2600,
    "built": true,
    "approved": true
@@ -1288,7 +1294,7 @@
    "path": "/collection/item/set/7286-1?copy=56325b99-16bc-549b-bb98-f7be2ab38829",
    "built": true,
    "approved": true,
-   "script": "document.querySelector('[data-module=prices]').scrollIntoView();",
+   "script": "window.BrickSetBoxes.open('prices');document.querySelector('[data-module=prices]').scrollIntoView();",
    "max": 2600
   },
   {

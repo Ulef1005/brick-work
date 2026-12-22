@@ -1,0 +1,65 @@
+{
+ "schema": 1,
+ "sample": true,
+ "builds": [
+  {
+   "build_id": "house-1",
+   "name": "House 1",
+   "pieces": 161,
+   "steps": 15,
+   "designer": "Paul",
+   "designer_url": null,
+   "moc_url": "https://www.backoftheboxbuilds.com/book-6000-page-2-3/",
+   "source": "LEGO Idea Book 6000, pages 2-3",
+   "licence": "permission:backoftheboxbuilds",
+   "licence_checked": "2026-12-16",
+   "scored_run_id": "model-alpha-house-1-1",
+   "random_baseline": 1.9,
+   "picture": "house-1-front.webp",
+   "pictures": {
+    "model": "house-1-model.webp",
+    "scored": "house-1-scored.webp"
+   },
+   "parts": [
+    {
+     "count": 6,
+     "name": "Brick 2 x 4",
+     "colour": "red",
+     "picture": "p-3001-red.webp"
+    },
+    {
+     "count": 4,
+     "name": "Brick 1 x 2",
+     "colour": "white",
+     "picture": "p-3004-white.webp"
+    }
+   ]
+  },
+  {
+   "build_id": "car-2",
+   "name": "Car 2",
+   "pieces": 26,
+   "steps": 4,
+   "designer": "Paul",
+   "designer_url": null,
+   "moc_url": "https://www.backoftheboxbuilds.com/book-6000-page-2-3/",
+   "source": "LEGO Idea Book 6000, pages 2-3",
+   "licence": "permission:backoftheboxbuilds",
+   "licence_checked": "2026-12-16",
+   "random_baseline": 1.65,
+   "picture": "car-2-front.webp",
+   "pictures": {
+    "model": "car-2-model.webp",
+    "scored": "car-2-scored.webp"
+   },
+   "parts": [
+    {
+     "count": 2,
+     "name": "Plate 2 x 8",
+     "colour": "blue",
+     "picture": "p-3034-blue.webp"
+    }
+   ]
+  }
+ ]
+}

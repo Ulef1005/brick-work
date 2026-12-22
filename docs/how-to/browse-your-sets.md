@@ -51,7 +51,7 @@ When the set page has two or more pictures, a row of small previews sits under t
 
 The row is one stop for the Tab key. Use the left and right arrow keys to choose the next or previous picture; Home and End go to the first and the last. When there are more previews than fit, the row scrolls sideways, and on a computer an arrow button at each end moves it. A photo that cannot be loaded says so in its place, and its preview stays. Only the photos of the copy you chose are shown. A set with a ready 3D model that shows in the page gets the row too, with 3D first; it opens on the model. Choosing the set picture or a photo stops the model, and choosing 3D shows it again without loading the file a second time. A model too large to show in the page, which has **View in 3D** instead, gets the row when it has two or more pictures. Its **View in 3D** link stays whichever picture is chosen.
 
-A set with no photo of your own and no catalogue picture can show a picture rendered from its 3D model, in the lists and on its page. Brick Work makes it when you open the set's page and the model is shown, not on a read-only instance. Point at the picture to see the model's credit.
+A set with no photo of your own and no catalogue picture can get a picture rendered from its 3D model. Its page shows that picture when the model cannot be loaded; the set lists do not show it yet. Brick Work makes it when you open the set's page and the model is shown, not on a read-only instance. Point at the picture to see the model's credit.
 
 ## 3D model
 

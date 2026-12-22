@@ -4,6 +4,7 @@ from pathlib import Path
 import re
 import shutil
 import subprocess
+import uuid
 
 from flask import Flask
 from jinja2 import FileSystemLoader
@@ -168,11 +169,69 @@ def test_an_own_photo_of_a_copy_keeps_the_still_away(app4, coll, world, tmp_path
     coll.db.commit()
     assert not record()['image']      # an own photo is not the row's `image`
     assert record()['still'] is None
-    # The set page follows the same rule.
-    detail = model_views.attach_stills(coll.db, [collection.detail(coll.db, world.keep)])[0]
-    assert not detail.get('still')
+    # The set page's detail row keeps the still: its template prefers the shown copy's photos.
+    detail = model_views.attach_stills(coll.db, [collection.detail(coll.db, world.keep)], skip_photographed=False)[0]
+    assert detail['still']
 
     coll.sql('UPDATE photo SET archived_at = ? WHERE item_id = ?', ('2099-01-01T00:00:00.000000Z', world.keep))
+    assert record()['still']
+
+
+def _two_live_copies(coll, item_id):
+    """Two live copy ids of the set; the second is cloned from the first when the world has only one."""
+    query = 'SELECT id FROM copy WHERE item_id = ? AND archived_at IS NULL ORDER BY id'
+    ids = [r[0] for r in coll.db.execute(query, (item_id,)).fetchall()]
+    if len(ids) < 2:
+        cursor = coll.db.execute('SELECT * FROM copy WHERE id = ?', (ids[0],))
+        values = dict(zip([c[0] for c in cursor.description], cursor.fetchone()))
+        values['id'] = uuid.uuid4().hex
+        columns = ', '.join(values)
+        marks = ', '.join('?' for _ in values)
+        coll.db.execute(f'INSERT INTO copy ({columns}) VALUES ({marks})', tuple(values.values()))
+        coll.db.commit()
+        ids.append(values['id'])
+    return ids[0], ids[1]
+
+
+def test_a_photo_of_one_copy_does_not_take_the_still_from_another_copys_page(app4, coll, world, tmp_path, monkeypatch):
+    model = add_model(coll.db, world.keep, state='ready', author='Ada', tmp_path=tmp_path)
+    models3d.store_still(coll.db, model['id'], _make_png())
+    coll.db.commit()
+    copy_a, copy_b = _two_live_copies(coll, world.keep)
+    collection.photo(coll.db, media_root(coll.db), 'copy', copy_a, _make_png(), 'The box')
+    coll.db.commit()
+    web = logged_in(app4)
+
+    assert next(r for r in _page_records(web) if r['item_id'] == world.keep)['still'] is None
+
+    attach = model_views.attach_stills
+    seen = []
+
+    def attach_and_keep(db, rows, **kwargs):
+        attach(db, rows, **kwargs)
+        seen.extend(rows)
+        return rows
+
+    monkeypatch.setattr(model_views, 'attach_stills', attach_and_keep)
+    assert web.get(f'/collection/item/{world.keep}?copy={copy_b}').status_code == 200
+    assert [row['item_id'] for row in seen] == [world.keep]
+    assert seen[0]['still']
+
+
+def test_a_photo_of_an_archived_copy_does_not_keep_the_still_away(app4, coll, world, tmp_path):
+    model = add_model(coll.db, world.keep, state='ready', author='Ada', tmp_path=tmp_path)
+    models3d.store_still(coll.db, model['id'], _make_png())
+    coll.db.commit()
+    copy_a, _ = _two_live_copies(coll, world.keep)
+    collection.photo(coll.db, media_root(coll.db), 'copy', copy_a, _make_png(), 'The box')
+    coll.db.commit()
+    web = logged_in(app4)
+
+    def record():
+        return next(r for r in _page_records(web) if r['item_id'] == world.keep)
+
+    assert record()['still'] is None
+    coll.sql('UPDATE copy SET archived_at = ? WHERE id = ?', ('2099-01-01T00:00:00.000000Z', copy_a))
     assert record()['still']
 
 

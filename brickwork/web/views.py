@@ -1895,7 +1895,7 @@ def bw_collection_item(item_id):
             from ..core import selling
             detail['sell'] = selling.module(db, detail.get('selected')) if sold_here else None
             from .model_views import attach_stills
-            attach_stills(db, [detail])
+            attach_stills(db, [detail], skip_photographed=False)
     except ValueError as exc:
         abort(404, str(exc))
     return bw_collection_detail_response(detail, choices, collection.TYPES.get(letter, 'Collection'), colour)

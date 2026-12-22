@@ -473,18 +473,22 @@ def _build_gap_data(db, model_id, item_id, buildable, *, detail=None):
 
 
 def _items_with_own_photo(db, item_ids):
-    """The ids among `item_ids` that have an own photo which is not archived (one query)."""
+    """The ids among `item_ids` that have an own photo which is not archived and whose copy or stock row, if any, is not archived (one query)."""
     found = db.execute(
-        'SELECT DISTINCT item_id FROM main.photo WHERE archived_at IS NULL AND item_id IN (SELECT value FROM json_each(?))',
+        'SELECT DISTINCT p.item_id FROM main.photo p LEFT JOIN main.copy c ON c.id = p.copy_id LEFT JOIN main.stock s ON s.id = p.stock_id '
+        'WHERE p.archived_at IS NULL AND c.archived_at IS NULL AND s.archived_at IS NULL AND p.item_id IN (SELECT value FROM json_each(?))',
         (json.dumps(list(item_ids)),),
     )
     return {row[0] for row in found}
 
 
-def attach_stills(db, rows):
-    """Set `row['still']` for each set row (item_type 'S') that has neither an own photo nor a catalogue picture (`image`, the catalogue's only); one `models3d.stills` call for the page."""
+def attach_stills(db, rows, *, skip_photographed=True):
+    """Set `row['still']` for each set row (item_type 'S') without a catalogue picture (`image`, the catalogue's only); one `models3d.stills` call for the page.
+
+    `skip_photographed` is for list rows, which also get no still when the set has an own photo. The detail row passes False: its page shows
+    one copy and its template prefers that copy's photos."""
     bare = [row for row in rows if row.get('item_type') == 'S' and not row.get('image') and not row.get('still')]
-    if bare:
+    if bare and skip_photographed:
         photographed = _items_with_own_photo(db, [row['item_id'] for row in bare])
         bare = [row for row in bare if row['item_id'] not in photographed]
     if bare:

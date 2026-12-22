@@ -181,7 +181,7 @@ def test_sections_view_set_page_row_with_and_without_sections(setpage_env, monke
     )
     with_sections = render(_set_detail(201))
     row_match = re.search(
-        rf'<a class="bm-section-row" href="/collection/item/201/model/{row["id"]}/full">(.*?)</a>',
+        rf'<a class="bm-section-row bm-sections-row" href="/collection/item/201/model/{row["id"]}/full">(.*?)</a>',
         with_sections,
         re.DOTALL,
     )

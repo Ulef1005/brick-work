@@ -92,6 +92,14 @@ The assistant sees what its token can read: your sets, parts, prices, storage lo
 
 A resource is a read-only document an assistant can open by its address, for example `brickwork://summary` or `brickwork://items/bricklink/part/3001`.
 
+### Models in 3D and stand-ins
+
+- Reading a set's models: `get_set_models`, `get_model_match`, `get_model_instance`, `get_part_places`, `get_model_steps`, `get_model_sections` and `get_model_buildable`.
+- Reading for a copy: `get_copy_model_state` and `get_copy_other_models`.
+- Writing: `check_set_models` queues the lookup of models.
+- A model file of your own: `read_model_parts_list` returns its parts list and stores nothing; it needs write tools.
+- Stand-ins: `get_part_alternatives` (read), `take_stand_in` and `give_back_stand_in` (write).
+
 ### Instruction links
 
 `get_instruction_links` (read) takes `provider`, `kind` and `no` of a set (a booklet names its set) and an optional `region`. It returns the set's instructions page on LEGO for that region (the retail country setting by default) and its Rebrickable set page, as plain `https` links. Nothing is fetched. The user downloads the PDF there and attaches it with the Upload a PDF operation ([ADR 0035](https://github.com/Ulef1005/brick-work/blob/main/docs/adr/0035-instructions-link-out.md)).

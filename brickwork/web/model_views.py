@@ -11,7 +11,7 @@ from flask_login import login_required
 from werkzeug.routing import BuildError
 
 from ..api import read_only
-from ..core import endcard, model_convert, model_instance, models3d, omr_source, pipeline, workbench
+from ..core import endcard, model_convert, model_instance, models3d, omr_source, pipeline, share_card, workbench
 from ..core.errors import StaleMatch
 from ..core.media import media_root
 from ..core.model_instance import _detail_attr, _shown_copy
@@ -171,6 +171,50 @@ def bw_model_buildable_state(item_id):
     if state is None:
         abort(404)
     response = jsonify(state)
+    response.headers['Cache-Control'] = 'no-store'
+    return response
+
+
+@web_page.get('/models/copies/<copy_id>/share-card')
+@login_required
+def bw_copy_share_card(copy_id):
+    """The copy's share card for the Share picture button (#1675): the API v2 card on the web session."""
+    from ..api2.serializers import clean
+    from ..core.secrets import secret_values
+
+    with _db() as db:
+        copy_row = db.execute('SELECT archived_at FROM copy WHERE id = ?', (copy_id,)).fetchone()
+        if copy_row is None or copy_row[0] is not None:
+            abort(404)
+        card = share_card.for_copy(db, copy_id)
+
+    if card is None:
+        abort(404)
+    response = jsonify(clean(dict(data=card), secret_values()))
+    response.headers['Cache-Control'] = 'no-store'
+    return response
+
+
+@web_page.get('/models/sets/<no>/share-card')
+@login_required
+def bw_set_share_card(no):
+    """The set's buildability share card for Share picture on the set page (#1675): the API v2 card on the web session."""
+    from ..api2.items import DEFAULT_PROVIDER, resolve, snapshot
+    from ..api2.serializers import clean
+    from ..core import errors
+    from ..core.secrets import secret_values
+
+    with _db() as db:
+        with snapshot(db):
+            try:
+                set_item = resolve(db, DEFAULT_PROVIDER, 'set', no, None).get_json()['data']
+            except errors.NotFound:
+                abort(404)
+            card = share_card.for_buildable(db, set_item['id'])
+
+    if card is None:
+        abort(404)
+    response = jsonify(clean(dict(data=card), secret_values()))
     response.headers['Cache-Control'] = 'no-store'
     return response
 
@@ -736,18 +780,18 @@ def set_page_model(detail, args):
                 stuck = _stuck_summary(models3d.steps(db, chosen['id'], copy_id=shown))
             elif shown and progress_now and _all_checked(progress_now):      # all checked, nothing missing: the folded key counts the steps ("all N steps", frame 168)
                 steps_total = len((models3d.steps(db, chosen['id'], copy_id=shown) or {}).get('steps') or [])
-            live = db.execute('SELECT 1 FROM copy WHERE item_id = ? AND archived_at IS NULL LIMIT 1', (item_id,)).fetchone()
-            b = None if live is not None else models3d.buildable(db, chosen['id'])
-            if b is not None:
-                build = {
-                    'percent': b['percent'],
-                    'missing_lines': b['missing_lines'],
-                    'parts_available': b['parts_available'],
-                    'parts_total': b['parts_total'],
-                    'missing_parts': b['missing_parts'],
-                    'export_url': b['export_url'],
-                    'state_url': url_for('web.bw_model_buildable_state', item_id=item_id, model=chosen['id']),
-                }
+        live = db.execute('SELECT 1 FROM copy WHERE item_id = ? AND archived_at IS NULL LIMIT 1', (item_id,)).fetchone()
+        b = None if live is not None else models3d.buildable(db, chosen['id'])
+        if b is not None:
+            build = {
+                'percent': b['percent'],
+                'missing_lines': b['missing_lines'],
+                'parts_available': b['parts_available'],
+                'parts_total': b['parts_total'],
+                'missing_parts': b['missing_parts'],
+                'export_url': b['export_url'],
+                'state_url': url_for('web.bw_model_buildable_state', item_id=item_id, model=chosen['id']),
+            }
 
     credit = _credit_fields(chosen, _detail_attr(detail, 'item_no'))
     progress = _detail_attr(detail, 'progress')
@@ -1423,6 +1467,8 @@ def _parse_plain_int(raw):
         return None
     stripped = str(raw).strip()
     if not _PLAIN_INT_RE.match(stripped):
+        return None
+    if len(stripped) > len(str(_SQLITE_MAX)):  # int() raises ValueError past 4300 digits
         return None
     return int(stripped)
 

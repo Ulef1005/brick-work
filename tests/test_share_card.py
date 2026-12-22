@@ -7,10 +7,13 @@ from flask import Flask
 import pytest
 
 from brickwork import api2
-from brickwork.core import build_scout, share_card
+from brickwork.api2.serializers import clean
+from brickwork.app import setup_app
+from brickwork.core import build_scout, secrets, share_card
 from brickwork.web.views import web_page
-from tests.app4 import app4, coll, pair  # noqa: F401
+from tests.app4 import STAMP, app4, client, coll, pair  # noqa: F401
 from tests.model3d_helpers import add_model
+from tests.web_fixtures import ROOT, apps  # noqa: F401
 
 
 @pytest.fixture
@@ -226,6 +229,40 @@ def test_an_unknown_copy_has_no_card_and_the_api_says_not_found(coll, api2_clien
     assert api2_client.get('/api/v2/copies/no-such-copy/share-card').status_code == 404
 
 
+def test_the_web_route_answers_the_card_without_authorization_header(coll, client, app4):
+    copy_id = coll.add_copy('1000-2', condition='used', completeness='incomplete')
+    coll.mark(copy_id, '3001', '4', missing=1)
+
+    resp = client.get(f'/models/copies/{copy_id}/share-card')
+    assert 'Authorization' not in resp.request.headers
+    assert resp.status_code == 200
+    assert resp.headers.get('Cache-Control') == 'no-store'
+    with app4.test_request_context():
+        expected = share_card.for_copy(coll.db, copy_id)
+    assert resp.get_json() == {'data': expected}
+
+
+def test_an_archived_or_unknown_copy_is_not_found_on_the_web_route(coll, client):
+    archived_id = coll.add_copy('1000-2', condition='used', completeness='incomplete')
+    coll.sql('UPDATE copy SET archived_at=? WHERE id=?', (STAMP, archived_id))
+
+    assert client.get(f'/models/copies/{archived_id}/share-card').status_code == 404
+    assert client.get('/models/copies/no-such-copy/share-card').status_code == 404
+
+
+def test_share_card_web_route_requires_login_like_buildable(apps):
+    anon = apps().test_client()
+    share_resp = anon.get('/models/copies/1/share-card')
+    build_resp = anon.get('/models/buildable/1')
+
+    assert share_resp.status_code == build_resp.status_code
+    if share_resp.status_code == 302:
+        assert '/login' in share_resp.headers.get('Location', '')
+        assert '/login' in build_resp.headers.get('Location', '')
+    else:
+        assert share_resp.status_code == 401
+
+
 def test_buildable_partial_cover_lists_gaps_and_percent(coll, pair, app4):
     _setup_set_parts(coll, pair, '1000-2', [('3001', 3), ('3023', 2), ('sc-part-3', 2)])
     build_scout._SCOUTS.clear()
@@ -334,3 +371,91 @@ def test_a_set_build_scout_cannot_compare_is_not_found_on_the_api(coll, pair, ap
     build_scout._SCOUTS.clear()
     resp = api2_client.get('/api/v2/sets/by-number/1000-2/share-card')
     assert resp.status_code == 404
+
+
+def test_the_set_web_route_answers_the_card_without_authorization_header(coll, client, app4):
+    build_scout._SCOUTS.clear()
+    resp = client.get('/models/sets/1000-2/share-card')
+    assert resp.status_code == 200
+    assert resp.headers['Cache-Control'] == 'no-store'
+    build_scout._SCOUTS.clear()
+    with app4.test_request_context():
+        expected = share_card.for_buildable(coll.db, coll.item('sets', '1000-2'))
+    assert resp.get_json() == {'data': expected}
+
+
+def test_an_unknown_set_number_is_not_found_on_the_web_route(client):
+    assert client.get('/models/sets/no-such-set/share-card').status_code == 404
+
+
+def test_share_card_set_web_route_requires_login_like_buildable(apps):
+    anon = apps().test_client()
+    share_resp = anon.get('/models/sets/1000-2/share-card')
+    build_resp = anon.get('/models/buildable/1')
+
+    assert share_resp.status_code == build_resp.status_code
+    if share_resp.status_code == 302:
+        assert '/login' in share_resp.headers.get('Location', '')
+    else:
+        assert share_resp.status_code == 401
+
+
+def test_share_card_web_routes_are_open_when_login_is_disabled(coll, app4, monkeypatch):
+    copy_id = coll.add_copy('1000-2', condition='used', completeness='incomplete')
+    coll.mark(copy_id, '3001', '4', missing=1)
+
+    monkeypatch.setenv('BW_AUTHENTICATION_PASSWORD', '')
+    monkeypatch.setenv('BW_ALLOW_NO_LOGIN', '1')
+    open_app = Flask('app4-tests', template_folder=str(ROOT / 'templates'), static_folder=str(ROOT / 'static'))
+    setup_app(open_app)
+    open_app.config.update(TESTING=True, SECRET_KEY='synthetic-session')
+    assert open_app.config['LOGIN_DISABLED'] is True
+    anon = open_app.test_client()
+
+    copy_resp = anon.get(f'/models/copies/{copy_id}/share-card')
+    assert copy_resp.status_code == 200
+    assert copy_resp.headers.get('Cache-Control') == 'no-store'
+    with app4.test_request_context():
+        expected = share_card.for_copy(coll.db, copy_id)
+    assert copy_resp.get_json() == {'data': expected}
+
+    build_scout._SCOUTS.clear()
+    set_resp = anon.get('/models/sets/1000-2/share-card')
+    assert set_resp.status_code == 200
+    assert set_resp.headers.get('Cache-Control') == 'no-store'
+    build_scout._SCOUTS.clear()
+    with app4.test_request_context():
+        expected_set = share_card.for_buildable(coll.db, coll.item('sets', '1000-2'))
+    assert set_resp.get_json() == {'data': expected_set}
+
+
+def test_the_web_routes_redact_a_configured_secret(coll, client, app4, monkeypatch):
+    secret = 'SecretTitleValue123'
+    card = {
+        'title': f'Set {secret}',
+        'number': '1000-2',
+        'line': '3 parts',
+        'lines': [],
+        'more': 0,
+        'credit': None,
+        'app': 'Brick Work',
+    }
+    copy_id = coll.add_copy('1000-2', condition='used', completeness='incomplete')
+    coll.mark(copy_id, '3001', '4', missing=1)
+    build_scout._SCOUTS.clear()
+
+    monkeypatch.setattr(share_card, 'for_copy', lambda *_a, **_kw: dict(card))
+    monkeypatch.setattr(share_card, 'for_buildable', lambda *_a, **_kw: dict(card))
+    monkeypatch.setattr(secrets, 'secret_values', lambda: [secret])
+
+    redacted = clean(secret, [secret])
+    assert redacted != secret
+    expected = clean(card, [secret])
+
+    for path in (f'/models/copies/{copy_id}/share-card', '/models/sets/1000-2/share-card'):
+        resp = client.get(path)
+        assert resp.status_code == 200
+        body = resp.get_data(as_text=True)
+        assert secret not in body
+        assert redacted in body
+        assert resp.get_json() == {'data': expected}

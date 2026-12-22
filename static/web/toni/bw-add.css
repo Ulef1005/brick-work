@@ -63,6 +63,7 @@
 #bw-add .bw-add-table .bw-add-item{flex-wrap:wrap;row-gap:4px}
 #bw-add .bw-add-table .bw-add-item>p{flex:1 1 100%;min-width:0;margin:0 0 0 68px;overflow-wrap:anywhere}
 #bw-add .bw-add-table .identity strong{overflow-wrap:anywhere}
+#bw-add [data-review-chips]:empty{display:none}
 @media(max-width:1279px){
  #bw-add .bw-add-table thead{display:none}
  #bw-add .bw-add-table table,#bw-add .bw-add-table tbody,#bw-add .bw-add-table tr,#bw-add .bw-add-table td{display:block;width:100%;box-sizing:border-box}

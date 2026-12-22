@@ -2,8 +2,10 @@
 from flask import jsonify, request
 
 from ..core import collection, errors, model_instance, model_parts, models3d, share_card
+from ..core.secrets import secret_values
 from . import database, items, route
 from .read import bodies, integer_id, text_id
+from .serializers import clean
 
 
 def _model_id(text):
@@ -61,11 +63,11 @@ def get_sets_by_number_by_no_models(no):
         none_row = next((row for row in rows if row['state'] == 'none'), None)
         checked = str(none_row['fetched_at'])[:10] if none_row and none_row['fetched_at'] else None
         models = [_model_entry(row, _still_url(db, row)) for row in rows if row['state'] != 'none']
-        return jsonify(data=_json_safe({
+        return jsonify(data=clean(_json_safe({
             'models': models,
             'checked': checked,
             'no_model': none_row is not None,
-        }))
+        }), secret_values()))
 
 
 @route('/sets/by-number/<no>/share-card')
@@ -77,7 +79,7 @@ def get_sets_by_number_by_no_share_card(no):
         card = share_card.for_buildable(db, set_item['id'])
         if card is None:
             raise errors.NotFound('No such share card')
-        return jsonify(data=_json_safe(card))
+        return jsonify(data=clean(_json_safe(card), secret_values()))
 
 
 @route('/sets/by-number/<no>/models/<id>/match')
@@ -94,7 +96,7 @@ def get_sets_by_number_by_no_models_by_id_match(no, id):
         report = models3d.match_report(db, model_id)
         if report is None:
             raise errors.NotFound('No such model')
-        return jsonify(data=_json_safe(report))
+        return jsonify(data=clean(_json_safe(report), secret_values()))
 
 
 @route('/sets/by-number/<no>/models/<id>/buildable')
@@ -110,7 +112,7 @@ def get_sets_by_number_by_no_models_by_id_buildable(no, id):
         state = models3d.buildable(db, model_id)
         if state is None:
             raise errors.NotFound('No such model')
-        return jsonify(data=_json_safe(state))
+        return jsonify(data=clean(_json_safe(state), secret_values()))
 
 
 @route('/sets/by-number/<no>/models/<id>/sections')
@@ -136,7 +138,7 @@ def get_sets_by_number_by_no_models_by_id_sections(no, id):
         result = models3d.sections(db, model_id, copy_id=copy_id)
         if result is None:
             raise errors.NotFound('No such model')
-        return jsonify(data=_json_safe(result))
+        return jsonify(data=clean(_json_safe(result), secret_values()))
 
 
 @route('/sets/by-number/<no>/models/<id>/steps')
@@ -166,7 +168,7 @@ def get_sets_by_number_by_no_models_by_id_steps(no, id):
         result = models3d.steps(db, model_id, copy_id=copy_id, sub=sub)
         if result is None:
             raise errors.NotFound('No such model')
-        return jsonify(data=_json_safe(result))
+        return jsonify(data=clean(_json_safe(result), secret_values()))
 
 
 @route('/sets/by-number/<no>/models/<id>/places')
@@ -216,13 +218,13 @@ def get_sets_by_number_by_no_models_by_id_places(no, id):
             color_id = None
             color_name = None
         result = models3d.part_places(db, model_id, found['id'], color_id)
-        return jsonify(data=_json_safe({
+        return jsonify(data=clean(_json_safe({
             'part_number': part,
             'color_name': color_name,
             'positions': result['positions'],
             'first_step': result['first_step'],
             'count': result['count'],
-        }))
+        }), secret_values()))
 
 
 @route('/sets/by-number/<no>/models/<id>/instances/<n>')
@@ -265,7 +267,7 @@ def get_sets_by_number_by_no_models_by_id_instances_by_n(no, id, n):
             'missing': info['missing'] if copy_id is not None else None,
             'have': info['have'] if copy_id is not None else None,
         }
-        return jsonify(data=_json_safe(body))
+        return jsonify(data=clean(_json_safe(body), secret_values()))
 
 
 @route('/models/parts-list', 'POST')
@@ -282,4 +284,4 @@ def post_models_parts_list():
             raise ValueError('Model file must be valid UTF-8 text') from None
     db = database()
     with items.snapshot(db):
-        return jsonify(data=model_parts.read(db, payload, name))
+        return jsonify(data=clean(model_parts.read(db, payload, name), secret_values()))

@@ -555,3 +555,9 @@ def test_the_initialize_answer_names_the_app_version(app4, v2):
                                  'params': {'protocolVersion': '2025-06-18', 'capabilities': {}, 'clientInfo': {'name': 'synthetic', 'version': '1'}}})
         assert init.status_code == 200, init.text
         assert init.json()['result']['serverInfo'] == {'name': 'brickwork', 'version': __version__}
+
+
+def test_1652_clients_reject_lone_surrogate_text(app4):
+    expected = (422, {'code': 'validation_failed', 'status': 422, 'detail': 'The text is not valid UTF-8 (a lone surrogate).'})
+    assert InProcessClient(app4, BOOTSTRAP).request('POST', '/items', text='a\ud800b') == expected
+    assert HTTPClient('http://127.0.0.1:9/api/v2', 'x').request('POST', '/items', text='a\ud800b') == expected

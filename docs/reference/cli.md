@@ -232,7 +232,26 @@ brickwork catalogue status
 brickwork catalogue import bricklink --from DIRECTORY
 ```
 
-`status` prints the catalogue's builds, the activations in the collection, the last reconcile, and the newest Rebrickable download. `import bricklink` builds a new catalogue with the BrickLink item lists found in `DIRECTORY`, activates it, and reconciles the collection with it. The Rebrickable download and build are `python -m brickwork.store4 --data DIR catalogue download` and `catalogue import`; a catalogue copied in by hand needs `catalogue reconcile` once. **Tools & Admin → Maintenance → Catalogue** does the download, the build, the rebuild and the reconcile from the browser, and **Maintenance → BrickLink item lists** loads the BrickLink lists ([Settings and maintenance](../how-to/settings-and-maintenance.md#catalogue)). The app also reconciles a catalogue that is not reconciled yet when it starts, and `brickwork worker` does the same.
+`status` prints the catalogue's builds, the activations in the collection, the last reconcile, and the newest Rebrickable download. `import bricklink` builds a new catalogue with the BrickLink item lists found in `DIRECTORY`, activates it, and reconciles the collection with it. The Rebrickable download and build are `python -m brickwork.store4 --data DIR catalogue download` and `catalogue import`. The download includes `part_mappings.csv.gz` and `color_mappings.csv.gz`, which give the LDraw part and colour numbers; a catalogue copied in by hand needs `catalogue reconcile` once. **Tools & Admin → Maintenance → Catalogue** does the download, the build, the rebuild and the reconcile from the browser, and **Maintenance → BrickLink item lists** loads the BrickLink lists ([Settings and maintenance](../how-to/settings-and-maintenance.md#catalogue)). The app also reconciles a catalogue that is not reconciled yet when it starts, and `brickwork worker` does the same.
+
+## ldraw3d
+
+Converts one LDraw model to the files the 3D viewer reads. The app runs the same converter in the background ([The pipeline for 3D models](../brickwork/3d-pipeline.md)); you do not need it in normal use. It is a module of its own, not a `brickwork` command.
+
+```text
+python -m brickwork.ldraw3d MODEL LIBRARY OUT_DIR NAME [--library-release R] [--credit-json JSON]
+```
+
+| Argument | What it is |
+| --- | --- |
+| `MODEL` | The `.ldr` or `.mpd` model file. |
+| `LIBRARY` | The LDraw parts library folder, the one that holds `LDConfig.ldr`. |
+| `OUT_DIR` | An existing folder for `NAME.glb`, `NAME.glb.gz` and `NAME.bw.json`. |
+| `NAME` | The base name of the three files. |
+| `--library-release` | The library release, copied into the credit. |
+| `--credit-json` | The credit as a JSON object, or `@file` for a file that holds one. |
+
+On success it prints statistics as JSON and exits with `0`. A usage error or a failed conversion prints the reason on standard error and exits with `1`.
 
 ## sources
 

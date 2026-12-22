@@ -88,6 +88,8 @@ PORTED |= {'web.bw_storage_labels'}
 # #1101 slice 1: the 3D model file of a set, served to the set page's viewer (brickwork/web/model_views.py)
 PORTED |= {'web.bw_model_file', 'web.bw_model_copy_state'}   # + slice 4: the selected copy's state in that model
 PORTED |= {'web.bw_model_buildable_state'}   # #1486: a set's state against all loose stock, for Can I build it?
+PORTED |= {'web.bw_copy_share_card'}   # #1675: a copy's share card for the Share picture button (model_views.py)
+PORTED |= {'web.bw_set_share_card'}   # #1675: a set's buildability share card for the Share picture button (model_views.py)
 PORTED |= {'web.bw_model_full_view'}   # #1101 slice 5: the full 3D view of a set's model
 PORTED |= {'web.bw_model_part'}   # #1109: the part a tap on a 3D instance names
 PORTED |= {'web.bw_model_still_save', 'web.bw_model_still'}   # #1488 slice 1: a set model's still picture (POST it, GET it)

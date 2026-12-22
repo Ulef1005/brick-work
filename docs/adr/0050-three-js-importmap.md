@@ -33,3 +33,7 @@ The importmap is emitted by the Jinja macro `model3d_assets()` and is loaded ONL
 
 - [0047-3d-set-models-omr-python-glb.md](0047-3d-set-models-omr-python-glb.md)
 - [0049-set-model-table-and-files.md](0049-set-model-table-and-files.md)
+
+## Amendment of 2026-12-21 (#1655)
+
+The vendored files include `examples/jsm/environments/RoomEnvironment.js`, used to light the model.

@@ -13,7 +13,7 @@ Use Set Inspector (was Check Set Parts) to go through one [copy](../concepts/col
 
 1. Open **Workbench → Set Inspector**. The list shows copies **In progress**, **Not checked** and **Checked**; it opens on **Not checked**. Change that under the filter, or sort by **Largest first**, **Number** or **Name**.
 2. Choose a copy.
-3. Under **Order**, pick **Inventory order**, **By colour**, **Largest first** or **Category group**. Then select **Start**.
+3. Under **Order**, pick **Inventory order**, **By colour**, **Largest first** or **Category group**, or **By section** for a set whose 3D model has sections. Then select **Start**.
 4. For each part line, set the number you found with **−** and **+**, then select **Found ×N** (N is your count) to save it. The difference is recorded as missing. The name of the part is filled with the part's own colour, so you can match it against the pile.
    - **Missing** records the whole line as missing.
    - **Skip for later** leaves the line unanswered.
@@ -84,6 +84,8 @@ On a figure's step, **Check figure parts** opens a check of that figure's own pa
 - [Find sets your loose stock can finish](match-stock-to-sets.md) to fill gaps from parts you already own.
 
 **Category group** follows the fixed category-group order, with **Other** last, and largest parts first within each group. It is always available, independently of **Group parts by**. Parts without a recorded category go in **Other**.
+
+**By section** follows the sections of the set's 3D model and asks each section's own count of a part. Parts the model does not use come after the sections, under **Not in the model**. The finished list shows one row per section.
 
 Your ticks stay when you switch to Minifigures or Instructions & Box and back to Parts.
 The edit controls show on Parts; the receipt and Undo stay visible on every tab.

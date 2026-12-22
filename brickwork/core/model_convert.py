@@ -11,6 +11,7 @@ import sys
 import tempfile
 
 from ..ldraw3d import CONVERTER_VERSION
+from ..ldraw3d.write import install_outputs
 from ..store4 import ldraw_library
 from ..store4.cli import Paths
 from ..store4.connect import now
@@ -214,10 +215,8 @@ def _run_converter(db, model_id, source_path, library_dir, models_dir, release, 
         staged = [temp_dir / f'{stem}{suffix}' for suffix in OUTPUT_SUFFIXES]
         if not all(path.is_file() and not path.is_symlink() for path in staged):
             raise ValueError(FAILED_MESSAGE)
-        for src, suffix in zip(staged, OUTPUT_SUFFIXES):
-            dst = models_dir / f'{stem}{suffix}'
-            os.replace(src, dst)
-            placed.append(dst)
+        install_outputs(models_dir, stem, staged)
+        placed = [models_dir / f'{stem}{suffix}' for suffix in OUTPUT_SUFFIXES]
         with transaction(db):
             models3d.set_ready(
                 db,
@@ -273,14 +272,7 @@ def _mark_failed(db, model_id, release):
                     converter_version=CONVERTER_VERSION,
                     library_version=release,
                 )
-        elif row['state'] == 'ready':
-            with transaction(db):
-                models3d.set_ready_versions(
-                    db,
-                    model_id,
-                    converter_version=CONVERTER_VERSION,
-                    library_version=release,
-                )
+        # a ready row keeps its old versions so the next start tries again
     except Exception:
         logger.warning('Failed to record conversion failure for model %s', model_id, exc_info=True)
 

@@ -37,7 +37,7 @@ def test_the_list_holds_what_needs_a_decision_and_nothing_else(coll, world):
     assert found[local]['reasons'] == ['merge'] and [c['item_id'] for c in found[local]['candidates']] == [world.brick]
     assert found[local]['candidates'][0]['how'] == 'to_check' and found[local]['links'] == []
     assert identity_admin.count_unresolved(db) == len(found) == admin.count_unresolved(db) == 2
-    assert identity_admin.reason_counts(db) == {'merge': 1, 'link': 0, 'status': 0, 'unidentified': 1}
+    assert identity_admin.reason_counts(db) == {'merge': 1, 'link': 0, 'status': 0, 'unidentified': 1, 'colour': 0}
 
 
 def test_a_rule_4_tie_without_a_migration_guess_still_names_the_catalogue_item(coll, world):

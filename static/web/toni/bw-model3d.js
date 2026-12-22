@@ -9,7 +9,7 @@ import { APART_LABEL_T, apartOffsets, placeLabels } from './bw-model3d-apart.js'
 import { outlineWidths, outlinePiece } from './bw-model3d-outline.js';
 import { BAND_PADDING, SHARE_CARD_WIDTH, shareCardFormats, shareCardFileName, shareCardLines, shareCardMoreText, shareCardLayout } from './bw-model3d-share.js';
 import { canShareFile, shareOrDownload, describeShareFailure } from './bw-model3d-save.js';
-import { stillPlan, postStill, STILL_IDLE_FALLBACK_MS } from './bw-model3d-still.js';
+import { stillPlan, postStill, createStillScheduler, STILL_IDLE_FALLBACK_MS } from './bw-model3d-still.js';
 import { clampIndex, stripStates, holdSets, stepFromKey, holdRole, highlightPositions } from './bw-model3d-stepper.js';
 import { FULL_VIEW_MARGIN, fitCameraToBox } from './bw-model3d-fit.js';
 
@@ -329,14 +329,28 @@ let shareDialog = null;
 let shareDialogUrls = [];
 
 function showTemporaryError(btn, text = 'Saving failed') {
+  let label = btn.querySelector('[data-bm-label]');
+  if (!label) {
+    label = document.createElement('span');
+    label.setAttribute('data-bm-label', '');
+    let origText = '';
+    for (const node of Array.from(btn.childNodes)) {
+      if (node.nodeType === 3) {
+        origText += node.nodeValue ?? '';
+        btn.removeChild(node);
+      }
+    }
+    label.textContent = origText.trim();
+    btn.appendChild(label);
+  }
   if (btn.dataset.bmOrigLabel === undefined) {
-    btn.dataset.bmOrigLabel = btn.textContent;
+    btn.dataset.bmOrigLabel = label.textContent;
   }
   const orig = btn.dataset.bmOrigLabel;
-  btn.textContent = text;
+  label.textContent = text;
   clearTimeout(Number(btn.dataset.bmFailTimer || 0));
   btn.dataset.bmFailTimer = String(setTimeout(() => {
-    btn.textContent = orig;
+    label.textContent = orig;
     delete btn.dataset.bmOrigLabel;
     delete btn.dataset.bmFailTimer;
   }, SHARE_FAIL_RESET_MS));
@@ -426,8 +440,8 @@ async function drawShareCardBlob(format, data, setImage, dataLogo) {
     const setImg = await loadLogo(setImage);
     pictured = drawContainedImage(ctx, setImg, layout.model.x, layout.model.y, layout.model.w, layout.model.h);
   }
-  if (!pictured && captureErr) {
-    // the live picture failed and the set picture could not stand in: name the step instead of sharing an empty card
+  if (!pictured) {
+    // no live picture and no set picture: name the step instead of sharing an empty card
     const failure = new Error('Picture capture failed');
     failure.shareStep = 'picture';
     throw failure;
@@ -702,7 +716,7 @@ function start(stage) {
   const canFullscreen = Boolean(fullView && fullscreenEl.requestFullscreen && (document.fullscreenEnabled ?? true));
   const saveButtons = Array.from(document.querySelectorAll('[data-bm-save]'));
   const motionQuery = window.matchMedia ? window.matchMedia('(prefers-reduced-motion: reduce)') : null;
-  let disposed = false, shown = false, stillTried = false, rafId = 0, pauseTimer = 0, lastTs = 0, needsDraw = false;
+  let disposed = false, shown = false, rafId = 0, pauseTimer = 0, lastTs = 0, needsDraw = false;
   let holdBuilt = null, holdFocus = null;   // Sets of positions while a steps hold is set, else null
   let holdHighlight = null;
   let dragging = false, activePointerId = null, lastX = 0, pauseUntil = 0;
@@ -1691,6 +1705,12 @@ function start(stage) {
     outlineMeshes = [];
     outlineThrough = [];
   }
+  function stageClearColor() {
+    const styles = typeof getComputedStyle === 'function' ? getComputedStyle(stage) : null;
+    const raw = (styles?.getPropertyValue('--bw-tile') || '').trim()
+      || (styles?.getPropertyValue('--tw-tile') || '').trim();
+    return new THREE.Color(raw || '#ffffff');
+  }
   function renderStill(width, height, look, card, logoImg) {
     if (disposed || !shown) throw new Error('Model viewer is not ready');
     const out = document.createElement('canvas');
@@ -1714,7 +1734,7 @@ function start(stage) {
       applyBatchVisuals();
       renderer.setPixelRatio(1);
       renderer.setSize(width, renderHeight, false);
-      renderer.setClearColor(0xffffff, 1);
+      renderer.setClearColor(stageClearColor(), 1);
       camera.aspect = width / renderHeight;
       if (savedFull) target.copy(centre);
       updateCamera(width);
@@ -1791,25 +1811,26 @@ function start(stage) {
     }
   }
   function requestDraw() { needsDraw = true; syncLoop(); }
-  function scheduleStill() {
-    const plan = stillPlan({
+  const stillScheduler = createStillScheduler({
+    getPlan: () => stillPlan({
       stillUrl: stage.dataset.stillUrl,
       firstFrameDrawn: shown,
       idleSupported: typeof window.requestIdleCallback === 'function',
       disposed,
-    });
-    if (!plan.run || stillTried) return;
-    stillTried = true;
-    const go = async () => {
-      if (disposed || !tabVisible) return;
-      const blob = await capturePicture({ width: 1024, height: 1024, look: 'whole', card: null }).catch(() => null);
-      if (disposed) return;
-      await postStill({ blob, url: stage.dataset.stillUrl, token: stage.dataset.stillToken, fetchFn: (u, o) => fetch(u, o) });
-    };
-    if (plan.wait === 'idle') window.requestIdleCallback(go);
-    else setTimeout(go, STILL_IDLE_FALLBACK_MS);
+    }),
+    isVisible: () => tabVisible,
+    isDisposed: () => disposed,
+    capture: () => capturePicture({ width: 1024, height: 1024, look: 'whole', card: null }).catch(() => null),
+    post: blob => postStill({ blob, url: stage.dataset.stillUrl, token: stage.dataset.stillToken, fetchFn: (u, o) => fetch(u, o) }),
+    defer: (wait, fn) => {
+      if (wait === 'idle') window.requestIdleCallback(fn);
+      else setTimeout(fn, STILL_IDLE_FALLBACK_MS);
+    },
+  });
+  function scheduleStill() {
+    stillScheduler.schedule();
   }
-  function onVisibility() { tabVisible = document.visibilityState !== 'hidden'; syncLoop(); }
+  function onVisibility() { tabVisible = document.visibilityState !== 'hidden'; syncLoop(); if (tabVisible) scheduleStill(); }
   function onMotionChange(e) {
     reducedMotion = e.matches;
     if (playing) {
@@ -2230,7 +2251,7 @@ function start(stage) {
     renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
     renderer.setSize(w, h, false);
-    renderer.setClearColor(0xffffff, 1);
+    renderer.setClearColor(stageClearColor(), 1);
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = THREE.NeutralToneMapping;
     renderer.toneMappingExposure = 1;
@@ -2287,6 +2308,7 @@ function start(stage) {
     buildOn = on;
     ended = false;
     buildSwitch.setAttribute('aria-pressed', on ? 'true' : 'false');
+    buildSwitch.setAttribute('aria-checked', on ? 'true' : 'false');
     if (buildNote) buildNote.hidden = !on;
     for (const shareBtn of document.querySelectorAll('[data-bm-build-share]')) shareBtn.hidden = !on;
     stateUrl = on ? buildSwitch.dataset.buildStateUrl || '' : stage.dataset.stateUrl || '';

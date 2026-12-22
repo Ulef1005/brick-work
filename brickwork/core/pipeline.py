@@ -256,16 +256,19 @@ class Pipeline:
                 raise ValueError('import job is running')
             if step is not None and step not in {s['name'] for s in snapshot['steps']}:
                 raise ValueError('unknown import step')
-            stamp, by_hand = now(), False
+            stamp, by_hand, omr_requeued = now(), False, False
             for saved in snapshot['steps']:
                 if saved['state'] != 'failed' or step is not None and saved['name'] != step:
                     continue
                 self.db.execute('''UPDATE main.job_step SET state='queued', source_index=0, error=NULL, error_code=NULL, retry_at=NULL,
                                    updated_at=? WHERE job_id=? AND name=?''', (stamp, job, saved['name']))
                 by_hand = by_hand or saved['name'] == 'pictures'
+                omr_requeued = omr_requeued or saved['name'] == 'omr'
             self.db.execute("UPDATE main.job SET state='queued', error=NULL, error_code=NULL, retry_at=NULL, updated_at=? WHERE id=?", (stamp, job))
             if by_hand:   # pictures retried by hand are asked for again, however lately they were not found (#1671)
                 self.db.execute("UPDATE main.job SET payload=json_remove(payload, '$.auto') WHERE id=?", (job,))
+            if omr_requeued:   # an OMR step retried by hand gets a fresh count of Retry-After waits (#1748)
+                self.db.execute("UPDATE main.job SET payload=json_remove(payload, '$.waits') WHERE id=?", (job,))
         return job
 
     def retry(self, job, step=None):

@@ -78,3 +78,69 @@ try {{
     # The first Clear in the page is cleared (row order follows the row ids): the other block keeps its state.
     cleared = body.get('data-states').split('|')[0]
     assert body.get('data-states-after') in {f'{first_tag}Clear', f'{second_tag}Clear'} - {cleared}
+
+
+def test_choose_and_link_replace_each_other(coll, client, world, tmp_path):
+    """Choosing a guess and linking a BrickLink number replace each other in Chrome (issue #1748)."""
+    chrome = rendered.chrome()
+    coll.link(world.brick, '3001x', kind='P', status='to_check')
+    response = client.get('/manage/unresolved')
+    assert response.status_code == 200
+    html, count = re.subn(r'<script\b[^>]*\bsrc=["\'][^"\']*bw-identity\.js[^"\']*["\'][^>]*>\s*</script>', '', response.get_data(as_text=True), flags=re.I)
+    assert count == 1, f'expected one bw-identity.js script tag, found {count}'
+    assert '</body>' in html
+    script = f"""(() => {{
+try {{
+ const row = [...document.querySelectorAll('[data-bu-row]')].find(r => r.dataset.itemId === {json.dumps(str(world.brick))});
+ if (!row) throw new Error('missing row for item');
+ const chooseBtn = row.querySelector('form.bu-guess button[value="choose"]');
+ if (!chooseBtn || chooseBtn.disabled) throw new Error('missing choose button');
+ const guess = chooseBtn.closest('.bu-guess');
+ const linkForm = row.querySelector('.bu-link-form');
+ if (!linkForm) throw new Error('missing link form');
+ const numberInput = linkForm.querySelector('input[name="number"]');
+ const linkBtn = linkForm.querySelector('button[value="link"]');
+ if (!numberInput || !linkBtn) throw new Error('missing link controls');
+ const bar = () => document.querySelector('[data-bu-bar-count]')?.textContent || '';
+ const states = () => [...row.querySelectorAll('[data-bu-state]')].map(el => el.textContent).join('|');
+ chooseBtn.click();
+ document.body.dataset.barFirst = bar();
+ document.body.dataset.chosenFirst = String(guess.classList.contains('p-chosen'));
+ document.body.dataset.statesFirst = states();
+ const details = linkForm.closest('details');
+ if (details) details.open = true;
+ numberInput.value = '4711';
+ linkBtn.click();
+ document.body.dataset.barLink = bar();
+ document.body.dataset.chosenAfterLink = String(guess.classList.contains('p-chosen'));
+ document.body.dataset.pressedAfterLink = chooseBtn.getAttribute('aria-pressed') || '';
+ document.body.dataset.linkChosen = String(linkBtn.classList.contains('p-chosen-btn'));
+ document.body.dataset.statesLink = states();
+ chooseBtn.click();
+ document.body.dataset.barSecond = bar();
+ document.body.dataset.chosenSecond = String(guess.classList.contains('p-chosen'));
+ document.body.dataset.pressedSecond = chooseBtn.getAttribute('aria-pressed') || '';
+ document.body.dataset.linkChosenSecond = String(linkBtn.classList.contains('p-chosen-btn'));
+ document.body.dataset.statesSecond = states();
+}} catch (error) {{
+ document.body.dataset.error = String(error);
+}}
+}})();"""
+    page = tmp_path / 'unresolved-choose-link.html'
+    page.write_text(html.replace('</body>', f'<script>{JS.read_text(encoding="utf-8")}</script>\n<script>{script}</script>\n</body>', 1), encoding='utf-8')
+    body = BeautifulSoup(rendered.dump_dom(chrome, page.as_uri()), 'html.parser').body
+    assert body is not None
+    assert not body.get('data-error'), body.get('data-error')
+    assert body.get('data-bar-first') == '1 change to save'
+    assert body.get('data-chosen-first') == 'true'
+    assert body.get('data-states-first') == 'To save · this one, 3001xClear'
+    assert body.get('data-bar-link') == '1 change to save'
+    assert body.get('data-chosen-after-link') == 'false'
+    assert body.get('data-pressed-after-link') == 'false'
+    assert body.get('data-link-chosen') == 'true'
+    assert body.get('data-states-link') == 'To save · link 4711Clear'
+    assert body.get('data-bar-second') == '1 change to save'
+    assert body.get('data-chosen-second') == 'true'
+    assert body.get('data-pressed-second') == 'true'
+    assert body.get('data-link-chosen-second') == 'false'
+    assert body.get('data-states-second') == 'To save · this one, 3001xClear'

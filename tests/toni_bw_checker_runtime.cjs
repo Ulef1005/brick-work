@@ -509,6 +509,9 @@ for(const figureMode of [false,true]) {
   assert.deepEqual([screen.sent[1].payload.token,screen.sent[1].payload.found],['p:X@1',1]);
   screen.click('back');await screen.settle();
   assert(screen.stage.text.includes('Recorded · 1 missing'));
+  // #1700: a by-section missing-only step counts the section's missing pieces, not the part line's.
+  const run=sectioned();run.rows[0].quantity=6;run.rows[0].missing=1;Object.assign(run.session,{scope:'missing',members:['p:X@1'],order:['p:X@1'],spares:'no'});run.session.sections['p:X@1']={q:1,missing:1,damaged:0};
+  assert(boot(run,{endpoint:'/check/copy',imageUrl:'/images/0',unresolvedUrl:'/unresolved'}).stage.text.includes('Missing since the last check: 1 of 1'));
   console.log('Brick Work by-section apply and step card passed');
 })().catch(error=>{console.error(error);process.exitCode=1;});
 

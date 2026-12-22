@@ -52,7 +52,9 @@
   const find = selector => module.querySelector(selector) || root.querySelector('[data-bc-copy-head] ' + selector) || root.querySelector('[data-bc-copy-switches] ' + selector);
   const progress = find('[data-bc-pl-progress]'), mode = find('[data-bc-pl-mode]'), bar = find('[data-bc-pl-bar]'),
     sum = find('[data-bc-pl-sum]'), save = find('[data-bc-pl-save]'), warn = find('[data-bc-pl-warn]'), warnText = find('[data-bc-pl-warn-text]'),
-    edit = find('[data-bc-pl-edit]'), cancel = find('[data-bc-pl-cancel]'), checked = find('[data-bc-pl-checked]'), switchNote = find('[data-bc-pl-switch-note]');
+    edit = find('[data-bc-pl-edit]'), cancel = find('[data-bc-pl-cancel]');
+  // The hero's switches and their note are looked up at call time: "Update price" replaces them, and the note sits outside every scope of find.
+  const switchNote = () => find('[data-bc-pl-switch-note]') || root.querySelector('[data-bc-pl-switch-note]');
   const rowEls = [...module.querySelectorAll('[data-bc-pl-row]')];
   const sectionEls = [...module.querySelectorAll('[data-bc-part-section]')];
   const model = createModel(rowEls.map(el => ({
@@ -90,10 +92,8 @@
     const inModule = node => typeof module.contains !== 'function' || module.contains(node);   // #507: the copy head sits outside the tabbed module
     const parts = !module.dataset.inventory || module.dataset.inventory === 'parts';
     if (progress) progress.hidden = editing || (!parts && inModule(progress));
-    for (const selector of ['[data-bc-pl-switch-note]']) {
-      const node = find(selector);
-      if (node) node.hidden = !parts && inModule(node);
-    }
+    const note = switchNote();
+    if (note) note.hidden = !parts && inModule(note);
     if (mode) mode.hidden = !editing || (!parts && inModule(mode));   // in the copy head the editing bar and Cancel stay on every tab
     const actions = root.querySelector('[data-bc-copy-head] .bc-check-actions');   // #507: the set copy's buttons sit outside the progress section; they hide with it while editing
     if (actions) actions.hidden = editing;
@@ -140,7 +140,7 @@
   const remember = result => store(s => s.setItem(receiptKey, JSON.stringify({...result, screen: screenOf(location)})));
 
   // #1646: while a request is in flight every control whose handler ignores taps is disabled; setBusy(false) gives each back the state it had before.
-  const actions = () => [...new Set([save, cancel, checked, ...rowEls.flatMap(el => [el.querySelector('[data-bc-pl-box]'), ...el.querySelectorAll('[data-bc-pl-step]')]), ...root.querySelectorAll('[data-bc-switch]')].filter(Boolean))];
+  const actions = () => [...new Set([save, cancel, find('[data-bc-pl-checked]'), ...rowEls.flatMap(el => [el.querySelector('[data-bc-pl-box]'), ...el.querySelectorAll('[data-bc-pl-step]')]), ...root.querySelectorAll('[data-bc-switch]')].filter(Boolean))];
   let heldStates = new Map();
   const setBusy = on => {
     busy = on;
@@ -183,35 +183,22 @@
     if (editing && model.dirty()) store(s => s.setItem(draftKey, JSON.stringify({counts: model.counts()})));
   };
   module.bcPartEditVisibility();
-  checked?.addEventListener('click', async () => {
-    if (busy) return;
-    const wanted = checked.getAttribute('aria-checked') !== 'true';
+  root.addEventListener('click', async event => {
+    const button = event.target.closest('[data-bc-pl-checked], [data-bc-switch]');
+    if (!button || busy || button.disabled) return;
+    const flag = button.dataset.bcSwitch, wanted = button.getAttribute('aria-checked') !== 'true', note = switchNote();
     setBusy(true);
-    if (switchNote) switchNote.textContent = '';
+    if (note) note.textContent = '';
     try {
-      const result = await post('set-checked', {copy_id: checked.dataset.copy, wanted});
+      const result = await post(flag ? 'set-switch' : 'set-checked', {copy_id: button.dataset.copy, ...(flag ? {flag} : {}), wanted});
       module.bcPartEditKeepDraft();
       remember(result);
       location.reload();
     } catch (error) {
-      if (switchNote) switchNote.textContent = error.message;
+      const current = switchNote();
+      if (current) current.textContent = error.message;
       setBusy(false);
     }
   });
-  root.querySelectorAll('[data-bc-switch]').forEach(button => button.addEventListener('click', async () => {
-    if (busy) return;
-    const wanted = button.getAttribute('aria-checked') !== 'true';
-    setBusy(true);
-    if (switchNote) switchNote.textContent = '';
-    try {
-      const result = await post('set-switch', {copy_id: button.dataset.copy, flag: button.dataset.bcSwitch, wanted});
-      module.bcPartEditKeepDraft();
-      remember(result);
-      location.reload();
-    } catch (error) {
-      if (switchNote) switchNote.textContent = error.message;
-      setBusy(false);
-    }
-  }));
   paint();
 })();

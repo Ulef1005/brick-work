@@ -70,12 +70,19 @@ def read(paths):
     if not isinstance(state, dict) or state.get('kind') not in KINDS:
         return None
     if state.get('state') == 'running' and not _alive(state):
+        kind, step = state['kind'], state.get('step') or 0
+        swap = {'first': 2, 'redownload': 2, 'rebuild': 1, 'lists': 1}
         tails = {'ldraw': 'Run Download LDraw parts library again.',
                  'setup3d': 'The steps that finished are kept. Run Set up 3D models again to continue.'}
-        if state['kind'] in ('first', 'redownload') and state.get('ldraw_step') and state.get('step') == len(STEPS[state['kind']]):
-            tail = 'The catalogue is updated. Run Download LDraw parts library to get the parts library.'
+        if kind in swap and step >= swap[kind]:
+            if step < len(STEPS[kind]):
+                tail = 'The catalogue is updated. The reconcile did not finish. Run Reconcile to finish it.'
+            elif kind in ('first', 'redownload') and state.get('ldraw_step'):
+                tail = 'The catalogue is updated. Run Download LDraw parts library to get the parts library.'
+            else:
+                tail = 'The catalogue is updated.'
         else:
-            tail = tails.get(state['kind'], 'Nothing was half written: the old catalogue is still in place.')
+            tail = tails.get(kind, 'Nothing was half written: the old catalogue is still in place.')
         state = dict(state, state='interrupted', error=f'Brick Work stopped while this was running. {tail}')
     state['label'] = KINDS[state['kind']]
     if state['kind'] == 'setup3d':
@@ -185,7 +192,7 @@ def _run(paths, state, directory, operation_key=None, app=None):
         elif kind == 'ldraw':
             result['ldraw'] = _ldraw(paths)                   # only the library: no catalogue, no collection, no reconcile
         elif kind == 'rebuild':
-            out = cli.do_rebuild(paths)
+            out = cli.do_rebuild(paths, on_built=lambda: _step(paths, state, 1))
             result['build'] = _build(out['build'])
             result['moved_aside'] = Path(out['moved_aside']).name if out.get('moved_aside') else None
             result['reconcile'] = cli.summary(out['reconcile']) if out.get('reconcile') else None
@@ -205,13 +212,13 @@ def _run(paths, state, directory, operation_key=None, app=None):
         state.update(state='failed', error=_words(exc, paths))
     state['finished_at'] = _now()
     _write(paths, state)
-    if kind == 'setup3d' and state['state'] == 'done' and app is not None:
+    if kind == 'setup3d' and app is not None:
         _wake_drainer(app)
     return read(paths)
 
 
 def _wake_drainer(app):
-    """Start the background drainer after setup3d queues its jobs; best effort."""
+    """Start the background drainer after setup3d finishes (done or failed: jobs may already be committed); best effort."""
     try:
         from .views import bw_start_worker
         with app.app_context():

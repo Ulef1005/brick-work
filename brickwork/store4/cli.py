@@ -227,7 +227,7 @@ def do_import_bricklink(paths, directory, *, now=None):
     return dict(bricklink=imported, activation=activated, reconcile=reconciled)
 
 
-def do_rebuild(paths, src=None, *, mappings_dir=MAPPINGS_DIR, now=None):
+def do_rebuild(paths, src=None, *, mappings_dir=MAPPINGS_DIR, now=None, on_built=None):
     """Build from the newest download seeded only from the collection. An existing catalogue file is moved aside, never deleted."""
     source = pick_source(paths, src)
     aside = None
@@ -242,6 +242,8 @@ def do_rebuild(paths, src=None, *, mappings_dir=MAPPINGS_DIR, now=None):
             if aside and not paths.catalogue.exists():
                 os.replace(aside, paths.catalogue)         # the build failed: the file is back where it was
             raise
+    if on_built is not None:
+        on_built()
     lists = newest_lists(paths)                            # the old file's lists are gone with it: reload them from disk (design 6.2)
     imported = import_bricklink(paths.catalogue, lists, collection=paths.collection_if_any(), app_version=app_version(), now=now) if lists else None
     activated, reconciled = activate_and_reconcile(paths)

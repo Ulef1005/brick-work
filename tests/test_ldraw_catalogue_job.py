@@ -355,13 +355,61 @@ def test_an_interrupted_library_step_says_the_catalogue_is_updated(paths, kind):
                                       finished_at=None, step=len(catalogue_jobs.STEPS[kind]) - 1, ldraw_step=True, folder=None, error=None, result=None))
     state = catalogue_jobs.read(paths)
     assert state['state'] == 'interrupted'
+    assert state['error'] == 'Brick Work stopped while this was running. The catalogue is updated. The reconcile did not finish. Run Reconcile to finish it.'
+
+    catalogue_jobs._write(paths, dict(kind=kind, state='running', pid=2 ** 22 + 12345, started_at='2026-12-07T08:00:00Z',
+                                      finished_at=None, step=len(catalogue_jobs.STEPS[kind]) - 2, ldraw_step=True, folder=None, error=None, result=None))
+    state = catalogue_jobs.read(paths)
+    assert state['state'] == 'interrupted'
     assert state['error'] == 'Brick Work stopped while this was running. Nothing was half written: the old catalogue is still in place.'
 
     catalogue_jobs._write(paths, dict(kind=kind, state='running', pid=2 ** 22 + 12345, started_at='2026-12-07T08:00:00Z',
                                       finished_at=None, step=len(catalogue_jobs.STEPS[kind]), folder=None, error=None, result=None))
     state = catalogue_jobs.read(paths)
     assert state['state'] == 'interrupted'
+    assert state['error'] == 'Brick Work stopped while this was running. The catalogue is updated.'
+
+
+@pytest.mark.parametrize('kind, swap', [('first', 2), ('redownload', 2), ('rebuild', 1), ('lists', 1)])
+def test_an_interrupted_catalogue_job_reports_whether_the_swap_finished(paths, kind, swap):
+    catalogue_jobs._write(paths, dict(kind=kind, state='running', pid=2 ** 22 + 12345, started_at='2026-12-07T08:00:00Z',
+                                      finished_at=None, step=swap - 1, folder=None, error=None, result=None))
+    state = catalogue_jobs.read(paths)
+    assert state['state'] == 'interrupted'
     assert state['error'] == 'Brick Work stopped while this was running. Nothing was half written: the old catalogue is still in place.'
+
+    catalogue_jobs._write(paths, dict(kind=kind, state='running', pid=2 ** 22 + 12345, started_at='2026-12-07T08:00:00Z',
+                                      finished_at=None, step=swap, folder=None, error=None, result=None))
+    state = catalogue_jobs.read(paths)
+    assert state['state'] == 'interrupted'
+    assert state['error'] == 'Brick Work stopped while this was running. The catalogue is updated. The reconcile did not finish. Run Reconcile to finish it.'
+
+    catalogue_jobs._write(paths, dict(kind=kind, state='running', pid=2 ** 22 + 12345, started_at='2026-12-07T08:00:00Z',
+                                      finished_at=None, step=len(catalogue_jobs.STEPS[kind]), folder=None, error=None, result=None))
+    state = catalogue_jobs.read(paths)
+    assert state['state'] == 'interrupted'
+    assert state['error'] == 'Brick Work stopped while this was running. The catalogue is updated.'
+
+
+def test_rebuild_records_step_before_reconcile(paths, monkeypatch):
+    steps = []
+
+    def fake_build(*_, **__):
+        steps.append(('build', catalogue_jobs.read(paths)['step']))
+        return dict(counts=dict(items=3, live_items=3, colours=2))
+
+    def fake_activate_and_reconcile(p, operation_key=None):
+        steps.append(('reconcile', catalogue_jobs.read(p)['step']))
+        return {}, dict(changes={})
+
+    monkeypatch.setattr(cli, 'newest_download', lambda *_: (paths.downloads, {}))
+    monkeypatch.setattr(cli, 'pick_source', lambda *_: paths.downloads)
+    monkeypatch.setattr(cli, 'build', fake_build)
+    monkeypatch.setattr(cli, 'app_version', lambda: 'test')
+    monkeypatch.setattr(cli, 'activate_and_reconcile', fake_activate_and_reconcile)
+    state = catalogue_jobs.start(paths, 'rebuild', background=False)
+    assert state['state'] == 'done', state['error']
+    assert steps == [('build', 0), ('reconcile', 1)]
 
 
 # Issue #1447: models_setup.missing and models_setup.show.
@@ -717,6 +765,35 @@ def test_setup3d_background_wakes_the_drainer_after_queueing(paths, monkeypatch)
         if thread.name == 'catalogue-job':
             thread.join(timeout=5)
     assert catalogue_jobs.read(paths)['state'] == 'done'
+    assert len(seen) == 1
+    assert seen[0][0] is app
+    assert seen[0][1] == ['Queueing the 3D models']
+
+
+def test_setup3d_background_wakes_the_drainer_after_failure(paths, monkeypatch):
+    calls = []
+    seen = []
+    _stub_setup3d(monkeypatch, calls)
+
+    def broken_stale(*_, **__):
+        raise Store4Error('convert queue failed')
+
+    monkeypatch.setattr(catalogue_jobs.model_convert, 'queue_stale', broken_stale)
+    app = flask.Flask(__name__)
+
+    def start_worker():
+        seen.append((flask.current_app._get_current_object(), list(calls)))
+        return True
+
+    monkeypatch.setattr(views, 'bw_start_worker', start_worker, raising=True)
+    with app.app_context():
+        catalogue_jobs.start(paths, 'setup3d', background=True)
+    for thread in threading.enumerate():
+        if thread.name == 'catalogue-job':
+            thread.join(timeout=5)
+    state = catalogue_jobs.read(paths)
+    assert state['state'] == 'failed'
+    assert 'convert queue failed' in state['error']
     assert len(seen) == 1
     assert seen[0][0] is app
     assert seen[0][1] == ['Queueing the 3D models']

@@ -26,23 +26,24 @@ toggle.click();await nap(500);
 shown('[data-action=set_damaged][data-delta="1"]').click();await nap(1500);
 shown('[data-action=answer]').click();await nap(2000);
 const row=document.querySelector('.chk-found-row');if(!row)throw new Error('no found row');
-if(!row.textContent.includes('1 damaged'))throw new Error('no damaged label: '+row.textContent);
+if(!row.querySelector('.chk-fs').textContent.endsWith(' · 1 damaged'))throw new Error('no damaged label: '+row.textContent);
 for(const e of document.querySelectorAll('.chk-fn'))e.textContent='Flag Triangular 5 x 8 with Crowned Eagle Shield Black and Yellow Pattern on Both Sides of Cloth';
 await nap(300);
 const page=document.documentElement;
+const long=document.querySelector('.chk-fn');if(long.scrollWidth>long.clientWidth+1)throw new Error('name cut off: '+long.scrollWidth+' vs '+long.clientWidth);
 if(page.scrollWidth>page.clientWidth)throw new Error('sideways scroll: '+page.scrollWidth+' vs '+page.clientWidth);
 """
 
 
 @rendered.group
-@pytest.mark.parametrize('width', [320, 390])
+@pytest.mark.parametrize('width', [320, 390, 844])
 def test_a_long_name_wraps_and_the_found_row_names_the_damaged_pieces(tmp_path, width):
     chrome = rendered.chrome()
     with screen_gate.world('demo') as base:
-        choices = urlopen(base + '/workbench/check-parts').read().decode()
+        choices = urlopen(base + '/workbench/check-parts', timeout=60).read().decode()
         url = base + re.search(r'/workbench/check-parts/[0-9a-f-]{36}', choices).group(0)
         job = {'url': url, 'width': width, 'theme': 'light', 'wait': '#bw-checker'}
         jobs = {'jobs': [dict(job, out=str(tmp_path / 'start.png'), script=START), dict(job, out=str(tmp_path / 'found.png'), script=MEASURE)]}
         (tmp_path / 'jobs.json').write_text(json.dumps(jobs))
-        result = subprocess.run(['node', str(ROOT / 'scripts' / 'capture_screens.cjs'), chrome, str(tmp_path / 'jobs.json')], capture_output=True, text=True)
+        result = subprocess.run(['node', str(ROOT / 'scripts' / 'capture_screens.cjs'), chrome, str(tmp_path / 'jobs.json')], capture_output=True, text=True, timeout=600)
     assert result.returncode == 0, result.stdout + result.stderr

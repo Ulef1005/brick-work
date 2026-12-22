@@ -788,9 +788,10 @@ function start(stage) {
     return look;
   }
 
-  // the stand-in of a position: a real stand-in, or a previewed missing piece while the missing view is shown, not during the film or in a saved picture; the preview lives until its toggle is pressed again (#1560)
+  // the stand-in of a position: a real stand-in (not in a 'whole' picture), or a previewed missing piece while the missing view is shown, not during the film or in a saved picture; the preview lives until its toggle is pressed again (#1560)
   function standInFor(pos) {
-    return effectiveStandIn(standInMap, viewMode === 'missing' && !playing && !ended && !captureLook && missingSet.has(pos) ? previewMap : null, pos);
+    if (captureLook === 'whole') return null;
+    return effectiveStandIn(standInMap, viewMode === 'missing' && !playing && !ended && !captureLook && (gapSet || missingSet).has(pos) ? previewMap : null, pos);
   }
   function classifyInstance(pos, look = currentLook()) {
     if (holdFocus) {
@@ -988,19 +989,22 @@ function start(stage) {
         }
         if (!tintSolid && rec.tintMesh) rec.tintMesh.visible = false;
         if (standIdx.length) {
-          const sm = ensureCloneMesh(rec, 'stood', m => m, 0);
-          const standColors = rec.colors ? rec.colors.slice() : [];
-          let hasStandColor = Boolean(rec.colors) || Boolean(sm.instanceColor);
+          const sm = ensureCloneMesh(rec, 'stood', m => { const w = m.clone(); w.color?.set(0xffffff); return w; }, 0);
+          // setColorAt copies the components, so one Color per stand-in colour (and one for the part) is shared by every slot
+          const baseColor = Array.isArray(rec.origMaterial) ? rec.origMaterial[0]?.color : rec.origMaterial?.color;
+          const partColour = baseColor ? new THREE.Color().copy(baseColor) : new THREE.Color(0xffffff);
+          const byStand = new Map();
+          const standColors = new Array(rec.origCount);
           for (const i of standIdx) {
             const c = standInLook({ rest: missingColour.rest, rgb: standInFor(rec.inst[i]).rgb }).colour;
             if (c !== 'part') {
-              standColors[i] = new THREE.Color(c);
-              hasStandColor = true;
-            } else if (!standColors[i]) {
-              standColors[i] = new THREE.Color(0xffffff);
+              if (!byStand.has(c)) byStand.set(c, new THREE.Color(c));
+              standColors[i] = byStand.get(c);
+            } else {
+              standColors[i] = partColour;
             }
           }
-          writeInstances(sm, rec.shownMatrices, standColors, standIdx, hasStandColor, prevLimit, rec.localUp, filmDropY);
+          writeInstances(sm, rec.shownMatrices, standColors, standIdx, true, prevLimit, rec.localUp, filmDropY);
           sm.castShadow = true;
           sm.receiveShadow = true;
           sm.visible = true;
@@ -2216,8 +2220,7 @@ function start(stage) {
       disposeMaterialVariant(rec.seeMaterial);
       disposeMaterialVariant(rec.focusMaterial);
       disposeMaterialVariant(rec.tintMaterial);
-      // the stood mesh of a batch shares the model's own materials; only the single-mesh path made clones
-      if (rec.stoodMaterial && !rec.stoodMesh) disposeMaterialVariant(rec.stoodMaterial);
+      disposeMaterialVariant(rec.stoodMaterial);
     }
     for (const mat of markedMaterials.values()) disposeMaterialVariant(mat);
     markedMaterials.clear();

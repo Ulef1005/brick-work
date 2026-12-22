@@ -6,6 +6,7 @@ network. The page is rendered from its template with plain Jinja."""
 import ast
 from contextlib import closing
 from datetime import date
+import email.message
 import hashlib
 import io
 import json
@@ -13,6 +14,7 @@ import os
 from pathlib import Path
 import sqlite3
 import time
+import urllib.error
 import zipfile
 
 import jinja2
@@ -52,8 +54,6 @@ def _library(monkeypatch, release=RELEASE):
     md5 = hashlib.md5(data).hexdigest()
 
     def fetch_text(url):
-        if url == ldraw_library.LATEST_URL:
-            return json.dumps({'data': {'name': release}})
         return f'COMPLETE\t{release}\t2026-11-30\tZIP\thttps://library.ldraw.org/library/updates/complete.zip\t{len(data)}\t{md5}\n'
 
     def fetch_file(url, target, *, limit):
@@ -133,6 +133,22 @@ def test_redownload_with_a_failing_library_step_succeeds_and_names_the_failure(p
     assert state['result']['build'] == {'items': 3, 'live_items': 3, 'colours': 2}
     words = state['result']['ldraw']['error']
     assert words and str(paths.data) not in words
+
+
+def test_redownload_with_a_404_on_the_release_list_names_the_address_and_status(paths, monkeypatch):
+    _fake_catalogue(monkeypatch, [])
+
+    def not_found(req, timeout=None):
+        raise urllib.error.HTTPError(req.full_url, 404, 'Not Found', email.message.Message(), None)
+
+    monkeypatch.setattr(catalogue_jobs, 'LDRAW_TEXT', None)
+    monkeypatch.setattr(ldraw_library, '_urlopen', not_found)
+    state = catalogue_jobs.start(paths, 'redownload', background=False)
+    assert state['state'] == 'done' and state['error'] is None
+    words = state['result']['ldraw']['error']
+    assert 'library.ldraw.org/ptreleases/tab' in words
+    assert '404' in words
+    assert str(paths.data) not in words
 
 
 @pytest.mark.parametrize('failure', ['busy', 'unexpected'])

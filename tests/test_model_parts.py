@@ -3,7 +3,6 @@
 from contextlib import closing
 import hashlib
 import io
-import json
 from pathlib import Path
 import shutil
 import sqlite3
@@ -90,8 +89,6 @@ def _library(tmp_path, release=RELEASE):
     md5 = hashlib.md5(data).hexdigest()
 
     def fetch_text(url):
-        if url == ldraw_library.LATEST_URL:
-            return json.dumps({'data': {'name': release}})
         return (
             f'COMPLETE\t{release}\t2026-11-30\tZIP\t'
             f'https://library.ldraw.org/library/updates/complete.zip\t{len(data)}\t{md5}\n'

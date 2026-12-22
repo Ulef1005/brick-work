@@ -34,11 +34,12 @@ def test_entrypoint_refuses_an_unwritable_data_folder(tmp_path):
     assert 'chown -R' in result.stderr
 
 
-def entrypoint_with_stubs(tmp_path, setup_exit):
+def entrypoint_with_stubs(tmp_path, setup_exit, trim_exit=0):
     entry = tmp_path / 'entrypoint.sh'
     entry.write_text((ROOT / 'entrypoint.sh').read_text().replace('/app/data', str(tmp_path / 'data')))
     for name, body in {
-        'brickwork': f'printf "brickwork\\n" >> "$CALLS"\nprintf "%s\\n" "$@" >> "$CALLS"\nexit {setup_exit}\n',
+        'brickwork': f'printf "brickwork\\n" >> "$CALLS"\nprintf "%s\\n" "$@" >> "$CALLS"\n'
+                     f'if [ "$1" = trim-prices ]; then exit {trim_exit}; fi\nexit {setup_exit}\n',
         'gunicorn': 'printf "gunicorn\\n" >> "$CALLS"\nprintf "%s\\n" "$@" >> "$CALLS"\n',
     }.items():
         stub = tmp_path / name
@@ -57,10 +58,19 @@ def test_entrypoint_sets_up_before_gunicorn_without_control_socket(tmp_path):
     assert result.returncode == 0, result.stderr
     assert calls == [
         'brickwork', 'setup', '--if-missing',
+        'brickwork', 'trim-prices',
         'gunicorn', '--bind', '127.0.0.1:4321', 'wsgi:application',
         '--worker-class', 'gevent', '--workers', '1', '--timeout', '600',
         '--limit-request-line', '8190', '--no-control-socket', '--log-level', 'debug', '--access-logformat', 'user argument',
     ]
+
+
+def test_entrypoint_starts_gunicorn_when_the_price_trim_fails(tmp_path):
+    result, calls = entrypoint_with_stubs(tmp_path, 0, trim_exit=1)
+    assert result.returncode == 0
+    assert result.stderr == ('Brick Work could not finish trimming stored price replies; '
+                             'the app starts anyway and tries again at the next start.\n')
+    assert calls[:6] == ['brickwork', 'setup', '--if-missing', 'brickwork', 'trim-prices', 'gunicorn']
 
 
 def test_entrypoint_stops_when_setup_fails(tmp_path):

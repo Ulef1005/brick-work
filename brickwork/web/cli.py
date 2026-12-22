@@ -45,6 +45,7 @@ def build_parser():
         help='skip setup when the collection path already exists')
     parser(commands, 'check', 'brickwork_check')
     parser(commands, 'worker', 'jobs_worker')
+    parser(commands, 'trim-prices', 'trim_prices', help='make stored BrickLink price replies smaller, after a backup (stop the app first)')
     # The 3.3 -> 4.0 migration is store4's; this is the name the design gives it (`brickwork migrate4`, data-model-design 8.2).
     migrate4 = parser(commands, 'migrate4', 'migrate4')
     migrate4.add_argument('--in', dest='src', required=True, help='the 3.3 collection file (read-only; stop the 3.3 app or give a copy)')
@@ -206,6 +207,28 @@ def main(argv=None):
             print(f'MCP error: {error}', file=sys.stderr)
             return 1
         return 0
+    if operation == 'trim_prices':
+        from ..core.connect import catalogue_path
+        from ..store4 import price_trim
+        try:
+            with application_context(operation):
+                from ..api import read_only
+                if read_only():
+                    result = dict(status='read_only', message='Read only instance: nothing was changed.', backup=None, backup_bytes=None)
+                else:
+                    path = admin_ops.brickwork_path()
+                    result = price_trim.run(path, catalogue_path(path))
+            if as_json:
+                print(json.dumps(result, indent=2))
+            else:
+                print(result['message'])
+                if result['backup']:
+                    print(f"Backup: {result['backup']} ({result['backup_bytes']} bytes)")
+                    print('Brick Work never deletes this backup: delete it yourself after you have checked your collection.')
+            return 0
+        except Exception as error:
+            print('Trim error: ' + _safe_error(error), file=sys.stderr)
+            return 1
     if operation == 'collection_export':
         from contextlib import closing
         from ..core import collection_export

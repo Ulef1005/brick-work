@@ -37,8 +37,12 @@ Redirects are refused.
    A process killed mid-request has spent that call, and the restarted step sends it again. So one call per such killed request is counted
    twice, on the provider's side too. Restart between jobs, or once the day's budget is used up, to lose none.
 4. Keep the reply in `source_record` under the pipeline job (unique over source, kind, key, and digest, so the same reply twice is one
-   record).
+   record). A BrickLink price reply is stored without `data.price_detail`, the list of single sales, which nothing reads.
 5. Normalise in one savepoint.
+
+A new successful price reply also replaces the older successful ones of the same price query (kind and key). This starts once the old
+replies are trimmed (`brickwork trim-prices`, `store4/price_trim.py`); until then they stay. All other replies are kept as they came, redacted
+([ADR 0052](https://github.com/Ulef1005/brick-work/blob/main/docs/adr/0052-price-replies-are-trimmed.md)).
 
 A savepoint that fails rolls its writes back and keeps the reply with
 `status='failed'`. A provider's own rate pause (HTTP 429 or "throttled"; Brickset's "API limit exceeded") is written as

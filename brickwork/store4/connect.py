@@ -308,7 +308,8 @@ def connect(path='brickwork.db', catalogue='catalogue.db', *, read_only=False):
     check_environment()
     path, catalogue = Path(path), Path(catalogue)
     if not read_only and not path.exists():
-        _create(path, 'brickwork.sql', [('schema_version', SCHEMA_VERSION), ('install_id', str(uuid.uuid4()))], exclusive=False)
+        _create(path, 'brickwork.sql', [('schema_version', SCHEMA_VERSION), ('install_id', str(uuid.uuid4())),
+                                        ('price_trim', 'done')], exclusive=False)      # #1757: a new file has no old price replies to trim
     if not read_only and catalogue.exists():             # #938: the binding of an old file is judged before any read-write open touches it
         _check_binding_unchanged(path, catalogue)
     db = _open(path, read_only)

@@ -23,6 +23,7 @@ import time
 from urllib.error import HTTPError
 from urllib.request import build_opener, HTTPRedirectHandler
 
+from ...store4 import price_trim
 from ...store4.audit import value_text  # noqa: F401 (re-exported for the sources that write events)
 from ...store4.connect import now as store_now  # noqa: F401
 from ...version import __version__
@@ -381,12 +382,16 @@ class Source:
         text = redact(raw if isinstance(raw, str) else json.dumps(raw))
         status = getattr(raw, 'status', None)
         error = result = None
+        price = price_trim.is_price(self.source, kind)
+        kept = price_trim.strip_detail(text) if price else text              # #1757: the digest stays that of the reply as received
         with transaction(self.db):
-            record = self.db.execute('''INSERT INTO source_record(source, kind, key, payload, digest, bytes, job_id, fetched_at, status)
+            replace = price and price_trim.may_delete(self.db)               # while the trim of old data is pending nothing stored is touched
+            record = self.db.execute(f'''INSERT INTO source_record(source, kind, key, payload, digest, bytes, job_id, fetched_at, status)
                                         VALUES(?, ?, ?, ?, ?, ?, ?, ?, 'received')
                                         ON CONFLICT(source, kind, key, digest) DO UPDATE SET job_id=excluded.job_id,
+                                        {'payload=excluded.payload, bytes=excluded.bytes,' if replace else ''}
                                         fetched_at=excluded.fetched_at, status='received' RETURNING id''',
-                                     (self.source, kind, str(key), text, hashlib.sha256(text.encode()).hexdigest(), len(text.encode()), job_id,
+                                     (self.source, kind, str(key), kept, hashlib.sha256(text.encode()).hexdigest(), len(kept.encode()), job_id,
                                       store_now())).fetchone()[0]
             self.db.execute('SAVEPOINT normalized')
             try:
@@ -413,6 +418,9 @@ class Source:
             finally:
                 self.db.execute('RELEASE normalized')
             self.db.execute('UPDATE source_record SET status=? WHERE id=?', ('failed' if error else 'success', record))
+            if replace and not error:
+                self.db.execute("DELETE FROM source_record WHERE source=? AND kind=? AND key=? AND status='success' AND id!=?",
+                                (self.source, kind, str(key), record))
         if error:
             raise error
         return result

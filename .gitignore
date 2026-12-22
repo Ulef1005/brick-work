@@ -4,6 +4,7 @@
 !tests/fixtures/released/*.db
 *.db-shm
 *.db-wal
+*.db.before-price-trim-*
 
 # Python specifics
 __pycache__/

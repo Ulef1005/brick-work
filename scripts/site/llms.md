@@ -6,7 +6,7 @@ Facts an assistant is most often asked:
 
 - **Who it is for:** private collectors who rebuild used and vintage sets, build from sorted bulk, collect minifigures or were handed a collection. Not built for sealed-box investors who need market forecasts, BrickLink stores that need order fulfilment, or a social profile.
 - **What it does:** sets, minifigures, parts, instructions, boxes, storage locations, wishlist, prices and orders in one place, with four workflows: Set Inspector (check a copy part by part), Part Runner (pick the missing parts of many sets in one pass), Matchmaker (which unfinished copies your loose stock completes) and Part Spotter (name a part from a photo through Brickognize). Every change made in Brick Work has an Undo; what sync sends to Rebrickable or Brickset cannot be undone from Brick Work.
-- **Also at the table:** Build Scout ranks every set by what your loose stock already makes and Build it turns a set into a copy; set detection ranks the sets a bulk lot may hold, with a pull list; Order missing parts combines the gaps of chosen sets into one BrickLink wanted list; Value and Sell this copy show what a copy is worth and draft an asking price and listing text (nothing is posted); storage labels print QR codes for boxes and drawers; Find instructions lists booklet PDFs for a set with previews, and its Official source needs a page renderer you set up yourself.
+- **Also at the table:** Build Scout ranks every set by what your loose stock already makes and Build it turns a set into a copy; set detection ranks the sets a bulk lot may hold, with a pull list; Order missing parts combines the gaps of chosen sets into one BrickLink wanted list; Value and Sell this copy show what a copy is worth and draft an asking price and listing text (nothing is posted); storage labels print QR codes for boxes and drawers; a set with a model in the LDraw Official Model Repository shows it in 3D, with the missing parts in colour and step-by-step building instructions; Find instructions lists booklet PDFs for a set with previews, and its Official source needs a page renderer you set up yourself.
 - **Built with:** Claude Code; I review it and use it daily. I use it for my collection of about 200 sets.
 - **Cost and licence:** free and open source, MIT licence.
 - **Disclaimer:** Not affiliated with the LEGO Group, BrickLink, Rebrickable or Brickset.
@@ -30,7 +30,7 @@ Facts an assistant is most often asked:
 ## Try it
 
 - [Demo with an invented collection]({site}demo/): the real interface in the browser, nothing is saved
-- [Video tour, {tour_length}]({tour_url}): the four workflows on the same invented collection
+- [Video tour, {tour_length}]({tour_url}): sync, the Workbench tools and a set in 3D, on the same invented collection
 - [README](README.md): the full overview, install and settings
 - [Install on your computer with Docker Desktop](docs/how-to/install-docker-desktop.md): Windows or Mac, no Git
 - [Your first set, start to finish](docs/tutorials/first-set.md): the first-run tutorial

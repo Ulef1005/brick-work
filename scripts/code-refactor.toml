@@ -224,6 +224,7 @@ files = [
     "brickwork/store4/merge.py", "brickwork/store4/jobs.py", "brickwork/store4/connect.py", "brickwork/store4/part_list_read.py",
     "brickwork/store4/rowlog.py", "brickwork/store4/audit.py", "brickwork/store4/errors.py", "brickwork/store4/keys.py",
     "brickwork/store4/sizekey.py", "brickwork/store4/csv_safe.py", "brickwork/store4/builder.py", "brickwork/store4/layers.py",
+    "brickwork/store4/price_trim.py",
 ]
 
 # --- web (about 153k tokens in two chunks) ---------------------------------------------------------

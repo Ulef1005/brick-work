@@ -16,7 +16,7 @@ You need a set with a 3D model ([3D model in Browse your sets](../how-to/browse-
 1. Open **Collection → Sets** and choose your copy. The model shows the whole set, as if nothing were missing.
 2. Switch on **Missing**. The switch carries the count, for example **Missing 4**.
 3. The rest of the model turns pale and the missing pieces show in their colour.
-4. If a missing piece is hard to see, choose **Orange**, **Blue** or **Pink** under **Missing shown in**.
+4. If a missing piece is hard to see, choose **Part colour** beside **Missing shown in**, then **Orange**, **Blue** or **Pink**.
 
 <!-- pictures: tut-3d-missing (pending, scripts/site_shots.py) -->
 
@@ -39,7 +39,7 @@ When the real part comes, **Give back 1** under **Stand-ins** returns the stand-
 ## 4. Share what is still missing
 
 1. Choose **Share picture**.
-2. Choose a square or a portrait picture.
+2. A window shows a square and a portrait picture. Choose **Share square** or **Share portrait**. Where your device cannot share files, the buttons read **Save square** and **Save portrait**.
 
 The picture shows the set and the missing parts, without the copy's name, its storage place, a price or a note. Post it in a forum or send it to a seller who may have the parts.
 

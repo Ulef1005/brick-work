@@ -25,17 +25,21 @@ You need Brick Work with the catalogue loaded and a copy of a set that has a 3D 
 2. The model shows step 1: what is built so far is pale, the pieces of this step are in their colour.
 3. The list beside the model names the parts of the step, how many you need and how many your copy has.
 
-<!-- pictures: tut-3d-steps (pending, scripts/site_shots.py) -->
-
 ## 3. Build along
 
 1. Put the parts of the step together, then choose **Next**. On a computer the right arrow key does the same.
 2. Use **Back** to go one step back. To jump, type a number under **Step** and choose **Go**.
 
+The picture shows step 24 of the castle: the parts of the step (1), **Next** (2) and **Build until stuck** (3), which comes next.
+
+<!-- pictures: tut-3d-steps (pending, scripts/site_shots.py) -->
+
 ## 4. See how far your parts go
 
-1. Choose **Build until stuck**. The view jumps to the last step you can build with the parts your copy has.
-2. The box above the list gives the step where your copy stops, in a sentence such as *Step N of M, X of the model's P pieces.* or *Step 1 already lacks parts.* It also lists the parts your copy lacks, each with *· N missing*.
+1. Read the line under **Build until stuck**. It names the last step you can build with the parts your copy has, for example *Step 37 of 43, 517 of the model's 746 pieces.*
+2. Choose **Build until stuck** to jump to that step. A box says *You can build up to here.* and lists the parts the next step lacks, each with *· N missing*.
+
+If the first step cannot be built, the page says *Step 1 already lacks parts.* and lists them.
 
 That part is the one to find or order. [Finish a half-built set](finish-a-half-built-set.md) shows how to put it on a wishlist and receive it.
 

@@ -108,7 +108,7 @@ def test_fixture_converts_to_five_batches_one_mirrored_rule_1(converted: SimpleN
     st = converted.stats
     assert isinstance(st, Stats)
     assert (st.instances, st.batches, st.max_step) == (8, 5, 3)
-    assert st.converter_version == CONVERTER_VERSION == 4
+    assert st.converter_version == CONVERTER_VERSION == 5
     assert isinstance(st.warnings, list)
     assert sorted(os.listdir(converted.out)) == [".fixture.lock", "fixture.bw.json", "fixture.glb", "fixture.glb.gz"]
     bw = converted.bw

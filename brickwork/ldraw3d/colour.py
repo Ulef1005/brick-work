@@ -324,7 +324,7 @@ class Library:
         """Look up a colour by code, resolving 0x2RRGGBB direct colours on demand."""
         key = str(code)
         mat = self.mats.get(key)
-        if mat is None and key.lower().startswith("0x2"):
+        if mat is None and re.fullmatch(r"0[xX]2[0-9a-fA-F]{6}", key):
             c = key[3:]
             mat = self.parse_directive(f" Direct_Color_{c} CODE -1 VALUE #{c} EDGE #{c}")
             self.mats[key] = mat

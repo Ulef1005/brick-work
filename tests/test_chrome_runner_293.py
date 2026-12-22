@@ -18,10 +18,8 @@ ROOT = Path(__file__).resolve().parents[1]
 NOISE = 'CVDisplayLinkCreateWithCGDisplay failed. CVReturn: -6670'
 
 FAKE_NODE = r"""#!/usr/bin/env node
-const fs=require('node:fs'),http=require('node:http');
-const mode=process.env.FAKE_MODE, count=process.env.FAKE_COUNT;
-fs.appendFileSync(count,'x');
-const attempt=fs.readFileSync(count,'utf8').length;
+const http=require('node:http');
+const mode=process.env.FAKE_MODE, attempt=Number(process.env.FAKE_ATTEMPT);
 process.stderr.write('[0101/000000.000000:ERROR:ui/display/mac/cv_display_link_mac.mm:188] %s\n');
 if(mode==='silent'){process.stderr.write('something went wrong in attempt '+attempt+'\n');setInterval(()=>{},1000);}
 else if(mode==='line-then-stall'&&attempt===1){process.stderr.write('DevTools listening on ws://127.0.0.1:1/devtools/browser/dead\n');setInterval(()=>{},1000);}   // port 1: nothing answers
@@ -31,7 +29,12 @@ else{
 }
 """ % NOISE
 
+# The driver counts the launcher's own spawn calls: a fake killed under load before it could write anything is still a start.
 DRIVER = """
+const cp=require('node:child_process'),spawn=cp.spawn;
+let starts=0;
+cp.spawn=(command,args,options)=>spawn(command,args,{...options,env:{...process.env,FAKE_ATTEMPT:String(++starts)}});
+process.on('exit',()=>process.stdout.write('starts '+starts));
 const {launch}=require(%r);
 (async()=>{
  const b=await launch(process.argv[2]);
@@ -41,28 +44,29 @@ const {launch}=require(%r);
 """
 
 
-def run_launcher(tmp_path, monkeypatch, mode):
+def run_launcher(tmp_path, mode, start_ms):
+    """The driver's result and how often it launched the fake. `start_ms` is long wherever a start has to succeed."""
     node = rendered.need_node()
     fake = tmp_path / 'fake-chrome'
     fake.write_text(FAKE_NODE.replace('#!/usr/bin/env node', f'#!{node}'))
     fake.chmod(fake.stat().st_mode | stat.S_IXUSR)
     driver = tmp_path / 'driver.cjs'
     driver.write_text(DRIVER % str(ROOT / 'scripts' / 'chrome_launch.cjs'))
-    count = tmp_path / 'count'
-    env = dict(os.environ, FAKE_MODE=mode, FAKE_COUNT=str(count), BW_CHROME_START_MS='800', BW_CHROME_ATTEMPTS='3')
+    env = dict(os.environ, FAKE_MODE=mode, BW_CHROME_START_MS=str(start_ms), BW_CHROME_ATTEMPTS='3')
     result = subprocess.run([node, str(driver), str(fake)], capture_output=True, text=True, timeout=60, env=env)
-    return result, len(count.read_text()) if count.exists() else 0
+    result.stdout, _, starts = result.stdout.rpartition('starts ')
+    return result, int(starts)
 
 
 def test_a_printed_devtools_line_counts_as_started_without_the_port_file(tmp_path, monkeypatch):
-    result, starts = run_launcher(tmp_path, monkeypatch, 'ok')
+    result, starts = run_launcher(tmp_path, 'ok', 30000)
     assert result.returncode == 0, result.stderr
     assert starts == 1                                           # started once: the Linux path is one launch, as before
     assert json.loads(result.stdout)['port'].isdigit()
 
 
 def test_a_start_that_prints_the_line_and_then_stalls_is_launched_again(tmp_path, monkeypatch):
-    result, starts = run_launcher(tmp_path, monkeypatch, 'line-then-stall')
+    result, starts = run_launcher(tmp_path, 'line-then-stall', 10000)
     assert result.returncode == 0, result.stderr
     assert starts == 2                                           # the stalled process was killed, a second one started
     profile = json.loads(result.stdout)['profile']
@@ -70,7 +74,7 @@ def test_a_start_that_prints_the_line_and_then_stalls_is_launched_again(tmp_path
 
 
 def test_a_start_that_never_prints_fails_after_all_attempts_with_the_last_stderr_lines(tmp_path, monkeypatch):
-    result, starts = run_launcher(tmp_path, monkeypatch, 'silent')
+    result, starts = run_launcher(tmp_path, 'silent', 3000)
     assert result.returncode == 1
     assert starts == 3
     assert 'Chrome did not start after 3 attempts' in result.stderr
@@ -123,7 +127,7 @@ def test_dump_dom_runs_a_failed_launch_again(tmp_path, monkeypatch):
 
 def test_dump_dom_kills_a_stalled_launch_at_the_timeout_and_runs_it_again(tmp_path, monkeypatch):
     fake = fake_dump(tmp_path, monkeypatch, 'stall')
-    assert chrome_tool.dump_dom(fake, 'file:///x.html', timeout=1) == '<html>dom</html>\n'
+    assert chrome_tool.dump_dom(fake, 'file:///x.html', timeout=5) == '<html>dom</html>\n'
     assert starts(tmp_path) == 3
 
 

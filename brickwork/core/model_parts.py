@@ -1,16 +1,26 @@
 """Read an uploaded LDraw model into a resolved parts list (#1494, #1496)."""
 
+import json
+import logging
 from pathlib import Path
+import subprocess
+import sys
 import tempfile
 
 from . import io_file
-from ..ldraw3d.parts import parts_list
+from .instruction_thumbnails import CHILD_ENV
 from ..store4 import ldraw, ldraw_library
 from ..store4.cli import Paths
+
+logger = logging.getLogger(__name__)
 
 MAX_MODEL_BYTES = 5 * 1024 * 1024
 MAX_WARNINGS = 100   # a 5 MB file of bad lines would otherwise answer with millions of warnings
 ALLOWED_EXTENSIONS = ('.ldr', '.mpd', '.io')
+CHILD_MEMORY = 1536 * 1024 * 1024   # address space of the parsing child
+CHILD_CPU = 60                      # CPU seconds of the parsing child
+CHILD_TIMEOUT = 90                  # wall seconds the parent waits for it
+TOO_LARGE_MESSAGE = 'The model file is too large to read'
 
 
 def read(db, text, name) -> dict:
@@ -51,7 +61,7 @@ def read(db, text, name) -> dict:
     with tempfile.TemporaryDirectory() as tmp_dir:
         model_path = Path(tmp_dir) / ('upload' + filename[filename.rfind('.'):].lower())   # a fixed name: the upload's own can be too long for the file system
         model_path.write_bytes(encoded)
-        raw_lines, warnings = parts_list(model_path, library_dir)
+        raw_lines, warnings = _parse_in_child(model_path, library_dir)
 
     resolver = ldraw.Resolver(db)
     lines = []
@@ -75,6 +85,41 @@ def read(db, text, name) -> dict:
             'status': status,
         })
 
-    if len(warnings) > MAX_WARNINGS:
-        warnings = warnings[:MAX_WARNINGS] + [f'{len(warnings) - MAX_WARNINGS} more warnings not shown']
     return {'lines': lines, 'warnings': warnings, 'counts': counts}
+
+
+def _parse_in_child(model_path, library_dir):
+    """`ldraw3d.parts.parts_list` in a bounded child process: `(lines, warnings)`, the warnings already capped."""
+    try:
+        proc = subprocess.run(
+            [
+                sys.executable,
+                '-m',
+                'brickwork.core.model_parts_child',
+                str(model_path),
+                str(Path(library_dir).resolve()),
+                str(CHILD_MEMORY),
+                str(CHILD_CPU),
+            ],
+            cwd=str(Path(__file__).resolve().parents[2]),
+            timeout=CHILD_TIMEOUT,
+            env=CHILD_ENV,
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            check=False,
+        )
+    except subprocess.TimeoutExpired:
+        raise ValueError(TOO_LARGE_MESSAGE) from None
+    except OSError as error:
+        logger.warning('The model parts child could not be started: %s', error)
+        raise ValueError(TOO_LARGE_MESSAGE) from None
+    if proc.returncode == 0:
+        data = json.loads(proc.stdout)
+        return data['lines'], data['warnings']
+    detail = proc.stderr.decode('utf-8', errors='replace')
+    if proc.returncode == 2:                             # the parser refused the model
+        raise ValueError(detail)
+    if proc.returncode == 3 or proc.returncode < 0:      # out of memory, or killed by a signal
+        raise ValueError(TOO_LARGE_MESSAGE)
+    logger.warning('The model parts child failed with exit code %s: %s', proc.returncode, detail)
+    raise RuntimeError('The model parts child failed')

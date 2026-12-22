@@ -96,6 +96,7 @@ WORLDS = WORLDS + ('frames-import',)   # the Import page's six frames (74, 75, 8
 WORLDS = WORLDS + ('frames-brickset',)   # screen b25 (/workbench/sync/brickset): brickwork/demo/frames_brickset.py
 WORLDS = WORLDS + ('showcase-labels',)   # screen 34's address-warning state: the showcase with a fixed loopback labels_address (build_store), so the QR and the address are not the random gate port
 WORLDS = WORLDS + ('demo-wish-parts',)   # screen 46 [wish-detail-parts] (#1317): the demo world plus a wish for an owned set and grouped part lists
+WORLDS = WORLDS + ('real-demo',)   # the 'real' world built as the exported demo builds it (brickwork/demo/export.py): 6085-1 is a copy with four missing pieces and a ready 3D model; the 3D tutorial pictures of scripts/site_shots.py
 
 def build_store(name: str, store: Path) -> None:
     """Build the invented collection of world `name` at `store` (and its catalogue beside it), with its staged checks. The one place a gate world's data
@@ -105,8 +106,9 @@ def build_store(name: str, store: Path) -> None:
     layers['frames-brickowl'] = frames_brickowl.layer   # frame 72's catalogue holds 31109-1 Pirate Ship
     layers['frames-import'] = frames.layer
     layers['demo-wish-parts'] = None
+    layers['real-demo'] = lambda: real.layer(demo=True)
     dataset.build(store, layer=layers[name]() if layers[name] else None)
-    checks.stage(store, real.CHECKS if name == 'real' else showcase.CHECKS if name not in ('demo', 'demo-wish-parts', 'frames', 'frames-no-storage', 'frames-pulled', 'frames-matcher', 'frames-instructions', 'frames-empty', 'frames-storage', 'frames-lot', 'frames-order', 'frames-orders', 'frames-setdetail', 'frames-source', 'frames-brickowl', 'frames-rebrickable', 'frames-import', 'frames-brickset') else None)
+    checks.stage(store, real.CHECKS if name in ('real', 'real-demo') else showcase.CHECKS if name not in ('demo', 'demo-wish-parts', 'frames', 'frames-no-storage', 'frames-pulled', 'frames-matcher', 'frames-instructions', 'frames-empty', 'frames-storage', 'frames-lot', 'frames-order', 'frames-orders', 'frames-setdetail', 'frames-source', 'frames-brickowl', 'frames-rebrickable', 'frames-import', 'frames-brickset') else None)
     if name == 'showcase-labels':   # the labels_address row is written the way brickwork/demo/gate_edge.py does (its edge(): INSERT OR REPLACE INTO setting)
         import sqlite3
         from contextlib import closing
@@ -181,7 +183,7 @@ def edge_seams(name: str):
 def world(name: str, warm_up: list[str] = ()):
     """Serve the invented world `name` on 127.0.0.1 ('demo', the gate's; 'showcase', the richer layer of the exported demo and the site's pictures; 'extras',
     the showcase plus what the other worlds lack, brickwork/demo/gate_extras.py, #268; 'edge', 'edge-read-only' and 'edge-empty', the extras plus the data and seams of
-    brickwork/demo/gate_edge.py, #268; 'real', the real-sets demo world of brickwork/demo/real.py, #332); yields its base URL. The `warm_up` paths are requested once before the clock is frozen,
+    brickwork/demo/gate_edge.py, #268; 'real', the real-sets demo world of brickwork/demo/real.py, #332; 'real-demo', the same world as the exported demo builds it, with the copy of 6085-1 and its 3D model); yields its base URL. The `warm_up` paths are requested once before the clock is frozen,
     so that every module a page imports lazily has been imported by then."""
     from brickwork.core import secrets
     saved = {k: os.environ.get(k) for k in ('BW_DB_PATH', 'BW_EMBEDDED_WORKER', 'BW_ALLOW_NO_LOGIN', 'BW_AUTHENTICATION_PASSWORD', *secrets.CREDENTIAL_NAMES)}

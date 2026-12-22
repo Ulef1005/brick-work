@@ -58,7 +58,7 @@ def test_entrypoint_sets_up_before_gunicorn_without_control_socket(tmp_path):
     assert calls == [
         'brickwork', 'setup', '--if-missing',
         'gunicorn', '--bind', '127.0.0.1:4321', 'wsgi:application',
-        '--worker-class', 'gevent', '--workers', '1', '--timeout', '120',
+        '--worker-class', 'gevent', '--workers', '1', '--timeout', '600',
         '--limit-request-line', '8190', '--no-control-socket', '--log-level', 'debug', '--access-logformat', 'user argument',
     ]
 

@@ -1,4 +1,10 @@
 """Route tests for POST /manage/catalogue with action 'setup3d'."""
+import time
+from contextlib import closing
+
+from brickwork.core import model_fetch, omr_source
+from brickwork.core.connect import connect
+from brickwork.store4 import reconcile_job
 from brickwork.store4.cli import Paths
 from brickwork.web import catalogue_jobs, models_setup
 from tests.app4 import app4, client, coll, csrf, pair, world  # noqa: F401
@@ -77,3 +83,26 @@ def test_setup3d_runs_again_after_a_stopped_job_even_with_nothing_missing(app4, 
     assert r.status_code == 302 and calls == ['setup3d']
     monkeypatch.setattr(models_setup, 'can_fetch', lambda: False)
     assert client.post('/manage/catalogue', data={'csrf_token': token, 'action': 'setup3d'}).status_code == 409
+
+
+def test_the_queued_model_jobs_run_without_a_restart(app4, client, pair, world, monkeypatch):
+    """#1738: the catalogue job only queued them, so they waited for the next start of the app."""
+    monkeypatch.setattr(models_setup, 'show', lambda paths: True)
+    monkeypatch.setattr(models_setup, 'missing', lambda *_: [])
+    monkeypatch.setattr(reconcile_job, 'reconcile_due', lambda db: False)
+    monkeypatch.setattr(omr_source, 'adapter', lambda: object())
+    monkeypatch.setattr(model_fetch, '_run', lambda *_: ('done', 'looked up', None, None))     # no network
+    with closing(connect(pair)) as db:
+        item_id = db.execute("SELECT id FROM item WHERE kind='set' AND merged_into IS NULL ORDER BY id").fetchone()[0]
+    monkeypatch.setattr(model_fetch.models3d, 'collection_sets', lambda *_: {item_id})
+    monkeypatch.setenv('BW_EMBEDDED_WORKER', '1')
+    r = client.post('/manage/catalogue', data={'csrf_token': csrf(client), 'action': 'setup3d'})
+    assert r.status_code == 302
+    states = []
+    for _ in range(200):
+        with closing(connect(pair, read_only=True)) as db:
+            states = [row[0] for row in db.execute("SELECT state FROM job WHERE payload LIKE '%omr%'")]
+        if states and set(states) == {'done'} and not app4.extensions.get('bw_import_worker_active'):
+            break
+        time.sleep(0.05)
+    assert states and set(states) == {'done'}, states

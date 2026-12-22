@@ -1,4 +1,5 @@
 """#1493 (slice 1 of #1406): the group header status of a set copy's "Consists of" never says Complete over a gap. Invented data, no network."""
+import pytest
 from bs4 import BeautifulSoup
 
 from tests.app4 import STAMP, app4, client, coll, pair, read  # noqa: F401  (fixtures)
@@ -83,3 +84,15 @@ def test_complete_group_still_says_complete(coll, client):
     status = group_status(item_page(client, keep, copy=cid))
     assert status.get_text(strip=True) == 'Complete'
     assert 'complete' in status['class']
+
+
+@pytest.mark.parametrize(('gap', 'label'), [({'missing': 1}, '1 missing'), ({'damaged': 1}, '1 damaged')])
+def test_group_with_only_one_kind_of_gap_names_that_kind(coll, client, gap, label):
+    keep = coll.item('sets', '1000-1')
+    cid = coll.add_copy('1000-1')
+    clear_lines(coll, cid)
+    (line,) = parts(coll, 1)
+    add_line(coll, cid, line, coll.colour('4'), 2, **gap)
+    status = group_status(item_page(client, keep, copy=cid))
+    assert status.get_text(strip=True) == label
+    assert 'incomplete' in status['class']

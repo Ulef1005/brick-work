@@ -614,6 +614,11 @@ def _resolve_placements(db, model_id):
     row = get(db, model_id)
     if row is None or row['state'] != 'ready':
         return None, {}
+    try:                                                # before the read: a file replaced meanwhile gives a key that does not match again
+        info = (_models_dir(db) / f'{model_id}.bw.json').stat()
+        sidecar_id = [info.st_mtime_ns, info.st_size]
+    except OSError:
+        sidecar_id = None
     sc = sidecar(db, model_id)
     if sc is None:
         return None, {}
@@ -625,7 +630,7 @@ def _resolve_placements(db, model_id):
     cache_path = _models_dir(db) / f'{model_id}.place.json'
     key = None
     if inv['key'] is not None:
-        key = [TIES_VERSION, row['converted_at'], inv['key'], ldraw.cache_stamp(db)]
+        key = [TIES_VERSION, row['converted_at'], inv['key'], ldraw.cache_stamp(db), sidecar_id]
         cached = _read_place_cache(cache_path, key, len(inst))
         if cached is not None:
             return cached
@@ -1753,6 +1758,16 @@ def _current_still_path(row, models_dir):
     path = _still_file_path(models_dir, row['id'])
     if not path.is_file():
         return None
+    try:
+        still_time = path.stat().st_mtime_ns
+    except OSError:
+        return None
+    for suffix in ('.bw.json', '.glb'):                 # files installed after the still was taken, even if the row was not updated
+        try:
+            if (models_dir / f"{row['id']}{suffix}").stat().st_mtime_ns > still_time:
+                return None
+        except OSError:
+            pass
     try:
         with Image.open(path) as img:
             if img.format != 'PNG' or img.info.get(_STILL_KEY) != digits:

@@ -17,6 +17,8 @@ MAX_NODES = 5_000_000
 MAX_DEPTH = 64
 # Largest allowed |cos| of the angle between two columns of a type-1 matrix's 3x3: rotations rounded to 2 decimals reach 0.015, a shear of 0.02 or more is over it.
 SHEAR_TOLERANCE = 2e-2
+# Largest allowed magnitude of a number on a type-1 to type-4 line, in LDraw units: far beyond any model, well inside float32.
+MAX_COORDINATE = 1e7
 
 
 def _sheared(m: np.ndarray) -> bool:
@@ -237,10 +239,11 @@ class Sub:
 class Parsed:
     """Parsed metadata, sub-objects, faces, and edge lines for one LDraw file."""
 
-    __slots__ = ("type", "subs", "name", "fcodes", "fnv", "fv", "lcodes", "lv")
+    __slots__ = ("type", "has_org", "subs", "name", "fcodes", "fnv", "fv", "lcodes", "lv")
 
     def __init__(self, file_name: Optional[str]) -> None:
         self.type = "Model"
+        self.has_org = False
         self.subs: list[Sub] = []
         self.name = file_name
         self.fcodes: list[str] = []
@@ -326,6 +329,12 @@ def _parse_geom_line(
                 f"{display_name}:{line_no}: malformed type-{line_type} line (non-finite number), skipping"
             )
         return None
+    if any(abs(x) > MAX_COORDINATE for x in coords):
+        if warnings is not None:
+            warnings.append(
+                f"{display_name}:{line_no}: malformed type-{line_type} line (number out of range), skipping"
+            )
+        return None
     return toks[1], coords
 
 
@@ -389,6 +398,7 @@ def parse_text(
             meta = toks[1] if len(toks) > 1 else ""
             rest = toks[2] if len(toks) > 2 else ""
             if meta == "!LDRAW_ORG":
+                parsed.has_org = True
                 if rest:
                     parsed.type = re.split(r"[ \t]+", rest)[0]
             elif meta == "FILE":
@@ -474,6 +484,13 @@ def parse_text(
                 if warnings is not None:
                     warnings.append(
                         f"{display_name}:{line_no}: zero-determinant matrix on type-1 line, skipping"
+                    )
+                continue
+            # After the determinant check, so an overflowing matrix is still reported as such.
+            if any(abs(x) > MAX_COORDINATE for x in v):
+                if warnings is not None:
+                    warnings.append(
+                        f"{display_name}:{line_no}: malformed type-1 line (number out of range), skipping"
                     )
                 continue
             raw_name = toks[14].strip()
@@ -610,6 +627,9 @@ class Loader:
             line_offset=line_offset,
             loc_name=loc_name,
         )
+        # A headerless block of plain geometry is a part; left as a model it would not be drawn.
+        if parsed.fcodes and not parsed.subs and not parsed.has_org:
+            parsed.type = "Part"
         self.cache[norm] = parsed
 
     def get(self, name: str) -> Optional[Parsed]:
@@ -690,6 +710,7 @@ def build_tree(loader: Loader, main_parsed: Parsed) -> Node:
     """Build the hierarchy of non-primitive groups in subobject order."""
     nodes = 0
     root_key = normalize_sub_name(main_parsed.name) if main_parsed.name else None
+    warned_geometry: set[Parsed] = set()
 
     def build(
         parsed: Parsed,
@@ -720,6 +741,10 @@ def build_tree(loader: Loader, main_parsed: Parsed) -> Node:
             node.M = np.eye(4, dtype=np.float64)
         node.L = gt_local(node.M)
         node.is_model = is_model_type(parsed.type)
+        if node.is_model and (parsed.fcodes or parsed.lcodes) and parsed not in warned_geometry:
+            warned_geometry.add(parsed)
+            display = fname if sub is not None else parsed.name
+            loader.warnings.append(f"{display}: faces or lines written directly in a model are not drawn")
         pending_step = False
         for sub_ref in parsed.subs:
             child_key = normalize_sub_name(sub_ref.name)

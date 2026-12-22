@@ -30,9 +30,9 @@ You need a set with a 3D model ([3D model in Browse your sets](../how-to/browse-
 
 If your loose stock has the part in another colour, it can stand in until the real part arrives.
 
-1. On a missing line, choose **Use a stand-in**. The line shows the alternatives in loose stock ("Alternatives in loose stock · N colours").
+1. On a missing line, choose **Use a stand-in**. The line shows the alternatives in loose stock (*Alternatives in loose stock · N colours*).
 2. Choose **Preview** beside one to see where it would go.
-3. Choose **Take 1**. The line shows a **Stand-ins** heading with the piece count and "N taken from loose stock".
+3. Choose **Take 1**. The line shows a **Stand-ins** heading with the piece count and *N taken from loose stock*.
 
 When the real part comes, **Give back 1** under **Stand-ins** returns the stand-in to loose stock.
 

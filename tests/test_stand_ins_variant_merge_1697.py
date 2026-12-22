@@ -1,6 +1,8 @@
 """Tests for GitHub #1697 stand-in handling in variant changes (s4) and kind moves (s6)."""
 import pytest
 
+from brickwork.core import items
+from brickwork.core.transaction import transaction
 from brickwork.store4 import merge as moves
 from brickwork.store4 import variant
 from brickwork.store4.errors import MergeRefused
@@ -57,3 +59,26 @@ def test_1697_kind_move_refuses_a_copy_with_stand_ins_with_the_stand_in_message(
     finally:
         if db.in_transaction:
             db.rollback()
+
+
+def test_1697_change_variant_refuses_a_stand_in_for_both_variants_on_one_line_and_colour(coll, world):
+    db = coll.db
+    a = world.plate
+    b = coll.item('parts', '970c22')
+    assert db.execute('SELECT 1 FROM main.item WHERE id=?', (b,)).fetchone() is None
+    set_item = coll.local('set', 'Stand-in variant test set', born_key='t1697-s4b')
+    coll.sql(
+        "INSERT INTO copy(id,item_id,inventory_source,created_at,updated_at) VALUES('copy-1697-s4b',?,'none',?,?)",
+        (set_item, STAMP, STAMP),
+    )
+    line_id = coll.sql(
+        'INSERT INTO copy_part(copy_id,item_id,color_id,quantity) VALUES(?,?,?,1)',
+        ('copy-1697-s4b', a, world.red),
+    ).lastrowid
+    _add_stand_in(coll, line_id, a, world.white)
+    with transaction(coll.db):
+        items.ensure(coll.db, b)
+    _add_stand_in(coll, line_id, b, world.white)
+    with pytest.raises(MergeRefused, match='has a stand-in for both items in one colour on one line'):
+        variant.change_variant(db, a, b)
+    assert db.execute('SELECT item_id FROM main.copy_part WHERE id=?', (line_id,)).fetchone()[0] == a

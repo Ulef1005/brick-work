@@ -5,9 +5,10 @@ from pathlib import Path
 def test_task_entries_follow_unreleased_title_newest_first():
     lines = (Path(__file__).parents[1] / 'CHANGELOG.md').read_text().splitlines()
     headings = [line for line in lines if line.startswith('#')]
-    assert headings[:15] == [
+    assert headings[:16] == [
         '# Changelog',
         '## Unreleased',
+        '## Brick Work 1.3.0 (schema 4.12) · 2026-12-23',
         '## Brick Work 1.2.2 (schema 4.9) · 2026-12-04',
         '## Brick Work 1.2.1 (schema 4.9) · 2026-12-02',
         '## Brick Work 1.2.0 (schema 4.7) · 2026-11-23',

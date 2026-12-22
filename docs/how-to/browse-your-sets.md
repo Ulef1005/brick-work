@@ -55,6 +55,8 @@ A set with no photo of your own and no catalogue picture can show a picture rend
 
 ## 3D model
 
+*Since 1.3.0.*
+
 A set can have a 3D model from the LDraw Official Model Repository. The model takes the place of the set picture and turns by itself. Drag sideways to turn it; it stops while you touch it. The set picture, if there is one, shows while the model loads. If the model cannot load, the picture stays and the 3D preview goes.
 
 The set page shows the credit under the model: the author, the licence, the repository page, the conversion date and LDraw.org for the parts.
@@ -107,6 +109,8 @@ To get the parts list of a model you built yourself, see [Your own model file](i
 
 ## Share a picture of what is missing
 
+*Since 1.3.0.*
+
 **Share picture** makes an image of a set and what is missing, to send or save. It shows in two places:
 
 - On the page of a set copy with missing parts, and in its full 3D view.
@@ -115,6 +119,8 @@ To get the parts list of a model you built yourself, see [Your own model file](i
 The window says *The picture shows the set and what is missing. No copy name, storage place, price or note is on it.* Choose **Share square** or **Share portrait**. Where the device cannot share files, the buttons read **Save square** and **Save portrait** and download the image.
 
 ## Alternate models
+
+*Since 1.3.0.*
 
 Some sets can be built into other models from the same parts. Brick Work lists only official models from the LDraw Official Model Repository. The set page lists them under **Other models of this set**, after the 3D model or the copy's buttons. The list holds alternate models only, never the model you are looking at. On the page of a copy the list is folded, and its header says how many there are, such as **2 models**. The first two models show, and a line such as **+ 1 more model** opens the rest. A set without alternate models has no list.
 

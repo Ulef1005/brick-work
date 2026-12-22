@@ -105,6 +105,9 @@ def main(jsonl_path, out=DEFAULT_OUT, models_folder=DEFAULT_MODELS):
 
     part_rows = [[part_num, 'LD', ld_id, 'True', 'True'] for part_num, ld_id in sorted(part_pairs)]
     color_rows = [color_entries[k] for k in sorted(color_entries)]
+    empty = [name for name, rows in (('part mappings', part_rows), ('colour mappings', color_rows)) if not rows]
+    if empty:
+        raise SystemExit(f"no {' or '.join(empty)} found in {jsonl_path}; refusing to overwrite {out}")
     out.mkdir(parents=True, exist_ok=True)
     write_csv(out / 'part_mappings.csv', PART_HEADER, part_rows)
     write_csv(out / 'color_mappings.csv', COLOR_HEADER, color_rows)

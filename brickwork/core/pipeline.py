@@ -256,16 +256,19 @@ class Pipeline:
                 raise ValueError('import job is running')
             if step is not None and step not in {s['name'] for s in snapshot['steps']}:
                 raise ValueError('unknown import step')
-            stamp, by_hand = now(), False
+            stamp, by_hand, omr_requeued = now(), False, False
             for saved in snapshot['steps']:
                 if saved['state'] != 'failed' or step is not None and saved['name'] != step:
                     continue
                 self.db.execute('''UPDATE main.job_step SET state='queued', source_index=0, error=NULL, error_code=NULL, retry_at=NULL,
                                    updated_at=? WHERE job_id=? AND name=?''', (stamp, job, saved['name']))
                 by_hand = by_hand or saved['name'] == 'pictures'
+                omr_requeued = omr_requeued or saved['name'] == 'omr'
             self.db.execute("UPDATE main.job SET state='queued', error=NULL, error_code=NULL, retry_at=NULL, updated_at=? WHERE id=?", (stamp, job))
             if by_hand:   # pictures retried by hand are asked for again, however lately they were not found (#1671)
                 self.db.execute("UPDATE main.job SET payload=json_remove(payload, '$.auto') WHERE id=?", (job,))
+            if omr_requeued:   # an OMR step retried by hand gets a fresh count of Retry-After waits (#1748)
+                self.db.execute("UPDATE main.job SET payload=json_remove(payload, '$.waits') WHERE id=?", (job,))
         return job
 
     def retry(self, job, step=None):
@@ -355,10 +358,13 @@ class Pipeline:
             self._put(job['id'], name, 'done', error=message, count=1)
             return
         if name == 'omr':                                               # #1099: the OMR lookup and the model download
-            from .model_fetch import run as fetch_models
+            from .model_fetch import ASKED_TO_WAIT, run as fetch_models
             self._put(job['id'], name, 'running')
             state, message, code, retry_at = fetch_models(self.db, job)
-            self._put(job['id'], name, state, error=message, code=code, retry_at=retry_at, count=1)
+            with transaction(self.db):                                  # a Retry-After wait is not a try
+                self._put(job['id'], name, state, error=message, code=code, retry_at=retry_at, count=1)
+                if (state, message) == ('waiting_for_budget', ASKED_TO_WAIT) and job.get('try_counted'):
+                    self.db.execute('UPDATE main.job SET attempts=attempts-1 WHERE id=? AND attempts>0', (job['id'],))
             return
         if name == 'convert':                                           # #1168: convert one downloaded set model to GLB
             from .model_convert import run_step as convert_model

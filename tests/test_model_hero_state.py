@@ -8,6 +8,7 @@ import sqlite3
 from flask import Flask
 from jinja2 import ChoiceLoader, DictLoader, Environment, FileSystemLoader
 
+from brickwork.core import models3d
 from brickwork.web import model_views
 from brickwork.web.views import web_page
 
@@ -46,6 +47,9 @@ class _FakeModels3d:
 
     def still_path(self, db, model_id):
         return None
+
+    def converted_digits(self, row):
+        return models3d.converted_digits(row)
 
 
 def _make_db():

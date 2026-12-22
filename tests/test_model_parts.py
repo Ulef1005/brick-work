@@ -3,7 +3,6 @@
 from contextlib import closing
 import hashlib
 import io
-import json
 from pathlib import Path
 import shutil
 import sqlite3
@@ -90,8 +89,6 @@ def _library(tmp_path, release=RELEASE):
     md5 = hashlib.md5(data).hexdigest()
 
     def fetch_text(url):
-        if url == ldraw_library.LATEST_URL:
-            return json.dumps({'data': {'name': release}})
         return (
             f'COMPLETE\t{release}\t2026-11-30\tZIP\t'
             f'https://library.ldraw.org/library/updates/complete.zip\t{len(data)}\t{md5}\n'
@@ -204,10 +201,10 @@ def test_invalid_inputs_refused_with_value_error(world):
 def test_missing_library_raises_before_reading_or_parsing(world, monkeypatch):
     monkeypatch.setattr(ldraw_library, 'current', lambda _paths: None)
 
-    def fail_parts_list(*_args, **_kwargs):
-        raise AssertionError('parts_list should not be called')
+    def fail_parse(*_args, **_kwargs):
+        raise AssertionError('the parsing child should not be started')
 
-    monkeypatch.setattr(model_parts, 'parts_list', fail_parts_list)
+    monkeypatch.setattr(model_parts, '_parse_in_child', fail_parse)
     with pytest.raises(ValueError) as exc_info:
         model_parts.read(world.db, b'\xff\x00\xfe', 'fixture.io')
     assert str(exc_info.value) == 'The LDraw parts library is not downloaded'

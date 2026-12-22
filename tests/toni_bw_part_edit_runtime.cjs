@@ -59,6 +59,8 @@ function build({response, draft = null, checkedOn = false} = {}) {
   return {context, root, module, named, rows, sections, calls, store, reloads, globalUndo, globalMessage, sw, box, instructions, tag: i => sections[i].nodes['[data-bc-pl-ticked]']};
 }
 const plain = value => JSON.parse(JSON.stringify(value));   // results of the sandbox have another Object prototype
+// The copy switches are delegated: a click reaches root with a target whose closest() is the button.
+const press = (page, button) => page.root.fire('click', {target: {closest: s => s === '[data-bc-pl-checked], [data-bc-switch]' ? button : null}});
 const ok = {ok: true, json: async () => ({message: 'Saved · 2 parts marked missing', event_id: 41})};
 
 // The model: a tick starts at 1, a part already missing opens ticked at its count, the stepper stops at what the set needs.
@@ -151,24 +153,24 @@ const ok = {ok: true, json: async () => ({message: 'Saved · 2 parts marked miss
 
   // Set is checked outside edit mode: saved at once with its own request and receipt, then the page reloads.
   t = build({response: {ok: true, json: async () => ({message: 'Set is checked · on', event_id: 9})}});
-  await t.sw.fire('click');
+  await press(t, t.sw);
   assert.equal(t.calls.length, 1); assert.equal(t.calls[0].url, '/collection/save/set-checked'); assert.deepEqual(plain(t.calls[0].body), {copy_id: 'copy-1', wanted: true, csrf_token: 'token'});
   assert.deepEqual(JSON.parse(t.store['bw-collection-receipt']), {message: 'Set is checked · on', event_id: 9, screen: '/collection/item/7?copy=copy-1'});
   assert.equal(t.reloads.length, 1); assert.equal(t.store['bw-part-edit-draft:copy-1'], undefined);
   t = build({checkedOn: true, response: {ok: true, json: async () => ({message: 'Set is checked · off', event_id: 10})}});
-  await t.sw.fire('click'); assert.equal(t.calls[0].body.wanted, false);
+  await press(t, t.sw); assert.equal(t.calls[0].body.wanted, false);
   // Box present switch outside edit mode: posts set-switch with the flag, stores the receipt, and reloads.
   t = build({response: {ok: true, json: async () => ({message: 'Box present · on', event_id: 11})}});
-  await t.box.fire('click');
+  await press(t, t.box);
   assert.equal(t.calls.length, 1); assert.equal(t.calls[0].url, '/collection/save/set-switch');
   assert.deepEqual(plain(t.calls[0].body), {copy_id: 'copy-1', flag: 'Box present', wanted: true, csrf_token: 'token'});
   assert.deepEqual(JSON.parse(t.store['bw-collection-receipt']), {message: 'Box present · on', event_id: 11, screen: '/collection/item/7?copy=copy-1'});
   assert.equal(t.reloads.length, 1);
   t = build({response: {ok: false, json: async () => ({message: 'Nope'})}});
-  await t.box.fire('click'); assert.equal(t.named['switch-note'].textContent, 'Nope'); assert.equal(t.box.getAttribute('aria-checked'), 'false'); assert.equal(t.box.disabled, false); assert.equal(t.reloads.length, 0);
+  await press(t, t.box); assert.equal(t.named['switch-note'].textContent, 'Nope'); assert.equal(t.box.getAttribute('aria-checked'), 'false'); assert.equal(t.box.disabled, false); assert.equal(t.reloads.length, 0);
   // Instructions present switch outside edit mode: posts set-switch with the flag, stores the receipt, and reloads.
   t = build({response: {ok: true, json: async () => ({message: 'Instructions present · on', event_id: 12})}});
-  await t.instructions.fire('click');
+  await press(t, t.instructions);
   assert.equal(t.calls.length, 1); assert.equal(t.calls[0].url, '/collection/save/set-switch');
   assert.deepEqual(plain(t.calls[0].body), {copy_id: 'copy-1', flag: 'Instructions present', wanted: true, csrf_token: 'token'});
   assert.deepEqual(JSON.parse(t.store['bw-collection-receipt']), {message: 'Instructions present · on', event_id: 12, screen: '/collection/item/7?copy=copy-1'});
@@ -176,7 +178,7 @@ const ok = {ok: true, json: async () => ({message: 'Saved · 2 parts marked miss
   // While a switch save is in flight, all three switches are disabled; after an error, all three are enabled again.
   let resolveSwitch;
   t = build({response: {ok: false, json: () => new Promise(resolve => { resolveSwitch = resolve; })}});
-  const pendingSwitch = t.box.fire('click');
+  const pendingSwitch = press(t, t.box);
   for (let i = 0; i < 20 && !resolveSwitch; i++) await Promise.resolve();
   assert.equal(t.sw.disabled, true); assert.equal(t.box.disabled, true); assert.equal(t.instructions.disabled, true);
   resolveSwitch({message: 'Nope'});
@@ -187,7 +189,7 @@ const ok = {ok: true, json: async () => ({message: 'Saved · 2 parts marked miss
   // In edit mode the unsaved ticks go into a draft for that reload; the switch itself never sends them.
   t = build({response: {ok: true, json: async () => ({message: 'Set is checked · on', event_id: 9})}});
   t.named.edit.fire('click'); t.rows[1].box.fire('click'); t.rows[1].plus.fire('click'); t.rows[0].box.fire('click');
-  await t.sw.fire('click');
+  await press(t, t.sw);
   assert.equal(t.calls.length, 1); assert.equal(t.calls[0].url, '/collection/save/set-checked'); assert.equal(t.reloads.length, 1);
   assert.deepEqual(JSON.parse(t.store['bw-part-edit-draft:copy-1']), {counts: {11: 0, 12: 2}});
   // After the reload the draft puts the ticks back in edit mode (and is used up); an impossible count is capped, an unknown line ignored.
@@ -197,7 +199,7 @@ const ok = {ok: true, json: async () => ({message: 'Saved · 2 parts marked miss
   assert.equal(t.named.sum.textContent, '2 parts · 3 pieces marked missing'); assert.equal(t.named.save.disabled, false); assert.equal(t.store['bw-part-edit-draft:copy-1'], undefined);
   // A refused switch says why and stays as it was.
   t = build({response: {ok: false, json: async () => ({message: 'Nope'})}});
-  await t.sw.fire('click'); assert.equal(t.named['switch-note'].textContent, 'Nope'); assert.equal(t.sw.getAttribute('aria-checked'), 'false'); assert.equal(t.sw.disabled, false); assert.equal(t.reloads.length, 0);
+  await press(t, t.sw); assert.equal(t.named['switch-note'].textContent, 'Nope'); assert.equal(t.sw.getAttribute('aria-checked'), 'false'); assert.equal(t.sw.disabled, false); assert.equal(t.reloads.length, 0);
   // Rendering another inventory hides all editing chrome without dropping the draft.
   t = build(); t.named.edit.fire('click'); t.rows[1].box.fire('click');
   for (const inventory of ['figures', 'extras', 'parts']) {
@@ -231,7 +233,7 @@ const ok = {ok: true, json: async () => ({message: 'Saved · 2 parts marked miss
   assert.equal(t.rows[1].box.getAttribute('aria-checked'), 'true');
   assert.equal(t.named.save.textContent, 'Retry'); assert.equal(t.named.warn.hidden, false);
   assert.equal(t.reloads.length, 0); assert.equal(t.store['bw-collection-receipt'], undefined);
-  await t.sw.fire('click');
+  await press(t, t.sw);
   assert.match(t.named['switch-note'].textContent, /unreadable/);
   assert.equal(t.sw.disabled, false); assert.equal(t.reloads.length, 0);
   assert.equal(t.store['bw-collection-receipt'], undefined);
@@ -279,7 +281,7 @@ const ok = {ok: true, json: async () => ({message: 'Saved · 2 parts marked miss
     for (let i = 0; i < 20 && !resolveSave; i++) await Promise.resolve();
     assert.equal(t.named.save.disabled, true);
     assert.equal(t.box.disabled, true); assert.equal(t.instructions.disabled, true); assert.equal(t.sw.disabled, true);
-    t.box.fire('click');
+    press(t, t.box);
     assert.equal(t.calls.length, 1);
     resolveSave(ok);
     await pendingSave;
@@ -292,7 +294,7 @@ const ok = {ok: true, json: async () => ({message: 'Saved · 2 parts marked miss
     for (let i = 0; i < 20 && !resolveSave; i++) await Promise.resolve();
     assert.equal(t.named.save.disabled, true);
     assert.equal(t.box.disabled, true); assert.equal(t.instructions.disabled, true); assert.equal(t.sw.disabled, true);
-    t.box.fire('click');
+    press(t, t.box);
     assert.equal(t.calls.length, 1);
     resolveSave({ok: false, json: async () => ({message: 'Nope'})});
     await pendingSaveErr;
@@ -302,7 +304,7 @@ const ok = {ok: true, json: async () => ({message: 'Saved · 2 parts marked miss
     let resolveBox;
     t = build({response: () => new Promise(resolve => { resolveBox = resolve; })});
     t.named.edit.fire('click'); t.rows[1].box.fire('click');
-    const pendingBox = t.box.fire('click');
+    const pendingBox = press(t, t.box);
     for (let i = 0; i < 20 && !resolveBox; i++) await Promise.resolve();
     assert.equal(t.named.save.disabled, true);
     assert.equal(t.box.disabled, true); assert.equal(t.instructions.disabled, true); assert.equal(t.sw.disabled, true);
@@ -322,7 +324,7 @@ const ok = {ok: true, json: async () => ({message: 'Saved · 2 parts marked miss
     t.named.edit.fire('click'); t.rows[1].box.fire('click');
     const controls = [t.named.save, t.named.cancel, t.sw, t.box, t.instructions, t.rows[0].box, t.rows[0].minus, t.rows[0].plus, t.rows[1].box, t.rows[1].minus, t.rows[1].plus];
     const before = controls.map(c => c.disabled);
-    const pendingChecked = t.sw.fire('click');
+    const pendingChecked = press(t, t.sw);
     for (let i = 0; i < 20 && !resolveChecked; i++) await Promise.resolve();
     assert.deepEqual(controls.map(c => c.disabled), controls.map(() => true));
     t.named.save.fire('click');
@@ -350,13 +352,42 @@ const ok = {ok: true, json: async () => ({message: 'Saved · 2 parts marked miss
     t = build({response: {ok: false, json: async () => ({message: 'Nope'})}});
     t.named.edit.fire('click');
     t.instructions.disabled = true;
-    await t.box.fire('click');
+    await press(t, t.box);
     assert.equal(t.named.save.disabled, true); assert.equal(t.instructions.disabled, true); assert.equal(t.box.disabled, false);
+    await press(t, t.instructions); assert.equal(t.calls.length, 1);                                   // a disabled switch does nothing
     t = build({response: {ok: false, json: async () => ({message: 'Nope'})}});
     t.named.edit.fire('click'); t.rows[1].box.fire('click');
     t.sw.disabled = true;
     await t.named.save.fire('click');
     assert.equal(t.sw.disabled, true); assert.equal(t.named.save.disabled, false); assert.equal(t.named.save.textContent, 'Retry');
+  }
+  // #1700: "Update price" replaces the hero's switches; the new nodes post, reload and take the busy lock.
+  {
+    const replace = page => {
+      const sw = new Node({copy: 'copy-1'}), box = new Node({copy: 'copy-1', bcSwitch: 'Box present'});
+      page.root.nodes['[data-bc-copy-switches] [data-bc-pl-checked]'] = sw; page.root.groups['[data-bc-switch]'] = [box];
+      return {sw, box};
+    };
+    for (const [key, action] of [['sw', 'set-checked'], ['box', 'set-switch']]) {
+      let resolveNew;
+      t = build({response: () => new Promise(resolve => { resolveNew = resolve; })});
+      const fresh = replace(t), pending = press(t, fresh[key]);
+      for (let i = 0; i < 20 && !resolveNew; i++) await Promise.resolve();
+      assert.equal(fresh.sw.disabled, true); assert.equal(fresh.box.disabled, true);
+      resolveNew(ok);
+      await pending;
+      assert.equal(t.calls.length, 1); assert.equal(t.calls[0].url, '/collection/save/' + action); assert.equal(t.reloads.length, 1);
+    }
+  }
+  // #1700: the note sits in the hero, outside the switches: a failed save is written into it, a dropped connection too.
+  for (const [response, text] of [[{ok: false, json: async () => ({message: 'Nope'})}, 'Nope'], [new TypeError('Failed to fetch'), 'The connection dropped']]) {
+    for (const key of ['sw', 'box']) {
+      t = build({response});
+      delete t.root.nodes['[data-bc-copy-switches] [data-bc-pl-switch-note]'];
+      const note = new Node(); t.root.nodes['[data-bc-pl-switch-note]'] = note;
+      await press(t, t[key]);
+      assert.equal(note.textContent, text); assert.equal(t[key].disabled, false); assert.equal(t.reloads.length, 0);
+    }
   }
   console.log('part edit runtime ok');
 })().catch(error => { console.error(error); process.exit(1); });

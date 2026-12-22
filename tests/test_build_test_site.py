@@ -1607,6 +1607,32 @@ def test_the_answer_limit_sentence_names_the_longest_subscription_answer():
     assert f'{limit}.</li>' in page(*runs, via_run('P', 2))     # one count is missing: no claim
 
 
+def test_the_token_count_of_a_subscription_run_is_checked():
+    builds = {'b': SYNTH[0]}
+    build_test_site.check_run({**run('M', 'b', 'free'), 'via': 'subscription', 'tokens_out': 57121}, 'f.json', builds)
+    for bad in (-5000, 1.5, '9', True):
+        with pytest.raises(ValueError, match='f.json: tokens_out'):
+            build_test_site.check_run({**run('M', 'b', 'free'), 'via': 'subscription', 'tokens_out': bad}, 'f.json', builds)
+
+
+def test_an_ai_model_cannot_mix_subscription_and_other_runs(tmp_path):
+    runs = [via_run('M', 5, 'b'), count_run('M', 'c', 1, 5)]
+    with pytest.raises(ValueError, match='M has runs through a subscription and runs without "via"'):
+        build_test_site.load_full(write_data(tmp_path, runs))
+
+
+def test_the_one_date_sentence_is_only_used_when_it_is_true():
+    runs = [count_run('M', 'b', 1, 5, run_date='2026-12-16'), count_run('N', 'b', 1, 4, run_date='2026-12-22')]
+    assert '<li>A lasting ranking. Each AI model was tested on one date, and AI models change.</li>' in page(*runs)
+    text = page(*runs, count_run('M', 'b', 2, 3, run_date='2026-12-22'))
+    assert '<li>A lasting ranking. The runs are from 16 and 22 December 2026, and AI models change.</li>' in text
+    assert 'tested on one date' not in text
+
+
+def test_the_page_says_the_builds_are_public():
+    assert 'The builds are on a public website, so an AI model may have seen them before the test.</p>' in page(count_run('M', 'b', 1, 5))
+
+
 def test_a_score_over_one_build_is_not_called_an_average():
     assert build_test_site.average_text(SYNTH[:1]) == ''
     assert build_test_site.average_text(TWO_BUILDS) == ' on average over the two builds'

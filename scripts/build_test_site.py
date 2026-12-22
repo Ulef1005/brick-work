@@ -319,6 +319,8 @@ def check_run(run, file, builds_by_id):
         raise ValueError(f'{file}: price_basis {run["price_basis"]!r} must be "batch", "live" or "list"')
     if 'via' in run and run['via'] != 'subscription':
         raise ValueError(f'{file}: via {run["via"]!r} must be "subscription"')
+    if 'via' in run and run.get('tokens_out') is not None and (type(run['tokens_out']) is not int or run['tokens_out'] < 0):
+        raise ValueError(f'{file}: tokens_out {run["tokens_out"]!r} must be a whole number, 0 or more')
     cells = run.get('cells')
     if cells is not None and (not isinstance(cells, str) or len(cells) != total or not re.fullmatch(r'[FCX]*', cells)):
         raise ValueError(f'{file}: cells must be a string of F, C or X, one per piece (pieces_total {total}), got {cells!r}')
@@ -431,6 +433,9 @@ def load_full(folder):
         print(f'build test: not shown, no scored run on every build: {", ".join(partial)}', file=sys.stderr)
         runs = [run for run in runs if run['model_name'] not in partial]
         model_builds = {name: covered for name, covered in model_builds.items() if name not in partial}
+    for name in via_models(runs):   # the page names the AI model, not the run, and compares it with the ones that ran through the API
+        if any(run['model_name'] == name and 'via' not in run for run in runs):
+            raise ValueError(f'{folder}: {name} has runs through a subscription and runs without "via"; all its runs must be the same')
     dropped = sorted(partial, key=lambda name: (name.casefold(), name))
     if any(r.get('cost_list_usd') is not None for r in runs):   # one price basis for all: a list cost on some runs only would mix bases
         for r in runs:
@@ -909,6 +914,8 @@ def body_html(builds, runs, sample, up, dropped=()):
     chart = cost_chart(rows_all)
     chart_note = '<p class="small">One dot per AI model. The higher, the better it builds. The further left, the cheaper it is.</p>' if chart else ''
     not_shown_text = not_shown_html(rows_all) + dropped_html(dropped, builds)
+    one_date = all(len({r['run_date'] for r in runs if r['model_name'] == row['model']}) == 1 for row in rows_all)
+    tested = 'Each AI model was tested on one date' if one_date else f'The runs are from {e(run_date)}'
     batch = batch_state(runs)
     batch_note = ''
     batch_fair = ''
@@ -983,7 +990,7 @@ def body_html(builds, runs, sample, up, dropped=()):
 <div class="card"><h2>What the test does not show</h2><ul class="bt-list">
 <li>Whether an AI model can design something new. It only follows instructions.</li>
 <li>How it does on large builds. Ours have {e(sizes)} pieces.</li>
-<li>A lasting ranking. Each AI model was tested on one date, and AI models change.</li></ul></div>
+<li>A lasting ranking. {tested}, and AI models change.</li></ul></div>
 <div class="card"><h2>How we keep it fair</h2><ul class="bt-list">
 <li>The best of {n_runs} runs of each build counts. Each AI model's page shows every run.</li>
 <li>The same pieces, pictures and rules for every AI model.</li>

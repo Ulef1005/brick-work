@@ -458,7 +458,7 @@ The find tool follows the item convention: provider, kind and key, resolved thro
 | Operation | What it does | Scope | Piece | v1 |
 |---|---|---|---|---|
 | `GET /lots` | Part lots. | read | M.11b | same |
-| `POST /lots` | Create a lot from existing stock lines. | write | M.11c | same |
+| `POST /lots` | Create an empty lot or one from existing stock lines. | write | M.11c | same |
 | `DELETE /lots/{id}` | Archive the lot. | write | M.11c | same |
 | `GET /lots/{id}` | Lot with its stock. | read | M.11b | same |
 | `PATCH /lots/{id}` | Edit name, note, storage, purchase fields. | write | M.11c | same |

@@ -3,13 +3,14 @@
 No test reaches the network: Brickognize's transport is replaced (`base.transport`). Invented data."""
 import io
 import json
+from uuid import uuid4
 
 from PIL import Image
 import pytest
 
-from brickwork.core import identify, part_inventory
+from brickwork.core import collection, identify, part_inventory
 from brickwork.core.sources import base
-from tests.app4 import app4, client, coll, csrf, pair, read, world  # noqa: F401 (fixtures)
+from tests.app4 import STAMP, app4, client, coll, csrf, pair, read, world  # noqa: F401 (fixtures)
 
 
 def photo():
@@ -59,6 +60,60 @@ def test_part_inventory_takes_parts_and_figures_only_and_add_takes_sets_too(worl
     predictions = [dict(item_type='S', item_no='1000-1', score=.9), dict(item_type='P', item_no='3001', score=.5)]
     assert [r['item_id'] for r in part_inventory.candidates(db, predictions)[0]] == [world.brick]
     assert [r['item_id'] for r in identify.candidates(db, predictions, kinds=('part', 'minifigure', 'set'))[0]] == [world.keep, world.brick]
+
+
+# ---------- reference pictures ----------
+
+def picture(coll, item, colour=None, fetched=STAMP):
+    """One row in `picture`; returns its id."""
+    return coll.sql("INSERT INTO picture(item_id,color_id,source,kind,local_path,fetched_at) VALUES(?,?,'rebrickable','photo',?,?)",
+                    (item, colour, f'data/images/{uuid4().hex}.jpg', fetched)).lastrowid
+
+
+def choice(db, number):
+    return identify.candidates(db, [dict(item_type='P', item_no=number, score=.9)])[0][0]
+
+
+def test_a_part_with_only_colour_pictures_shows_the_colour_held_most_else_the_best_ranked(world, coll):
+    held, loose = coll.local('part', 'Held', born_key='pic1'), coll.local('part', 'Not held', born_key='pic2')
+    coll.add_stock('part', held, colour=world.red, quantity=1)
+    coll.add_stock('part', held, colour=world.white, quantity=3)
+    white = picture(coll, held, world.white, '2026-10-01T00:00:00.000Z')
+    red = picture(coll, held, world.red, '2026-10-02T00:00:00.000Z')                 # newer, so better ranked, but held less
+    older = picture(coll, loose, world.red, '2026-10-01T00:00:00.000Z')
+    newer = picture(coll, loose, world.white, '2026-10-02T00:00:00.000Z')
+    row = choice(coll.db, 'pic1')
+    assert row['image'] == white and row['images'] == {world.red: red, world.white: white}
+    row = choice(coll.db, 'pic2')
+    assert row['image'] == newer and row['images'] == {world.red: older, world.white: newer}
+    assert collection.decorate(coll.db, [dict(item_id=held)])[0]['image'] is None
+
+
+def test_a_colourless_picture_stays_the_image(world, coll):
+    item = coll.local('part', 'Pictured', born_key='pic3')
+    plain = picture(coll, item, None, '2026-10-01T00:00:00.000Z')
+    red = picture(coll, item, world.red, '2026-10-02T00:00:00.000Z')
+    row = choice(coll.db, 'pic3')
+    assert row['image'] == plain and row['images'] == {world.red: red}
+
+
+def test_a_part_with_no_picture_has_none(world, coll):
+    coll.local('part', 'Bare', born_key='pic4')
+    row = choice(coll.db, 'pic4')
+    assert row['image'] is None and row['images'] == {}
+
+
+def test_detect_sends_the_colour_pictures_and_the_saved_record_leaves_them_out(world, coll, client, read, brickognize):
+    token = csrf(client)
+    red = picture(coll, world.brick, world.red)
+    brickognize['items'] = [guess('part', '3001', .91)]
+    detected = detect(client, token).json
+    assert detected['candidates'][0]['images'] == {str(world.red): red}
+    saved = client.post('/workbench/part-to-inventory/save', json=dict(csrf_token=token, pieces=[dict(token=detected['token'], chosen=dict(item_id=world.brick, color_id=world.red, quantity=1))], keep_photos=False))
+    assert saved.status_code == 200, saved.json
+    with read() as db:
+        stored = json.loads(db.execute('SELECT candidates FROM identification').fetchone()[0])
+    assert stored[0]['item_id'] == world.brick and 'images' not in stored[0]
 
 
 # ---------- the detect route ----------
@@ -199,7 +254,8 @@ def test_photo_mode_says_when_nothing_is_identified(world, client, brickognize):
 
 def test_a_stored_result_is_archived_restored_and_undone(world, coll, tmp_path):
     db = coll.db
-    stored = identify.store(db, tmp_path, photo(), [dict(item_id=world.brick, item_type='P', item_no='3001', score=.9)])
+    stored = identify.store(db, tmp_path, photo(), [dict(item_id=world.brick, item_type='P', item_no='3001', score=.9, images={1: 2})])
+    assert 'images' not in stored['candidates'][0]      # the per-colour pictures are for the screen, not the history
     assert stored['has_thumb'] and (tmp_path / 'data/identifications' / (stored['id'] + '.jpg')).is_file()
     assert json.loads(db.execute('SELECT candidates FROM identification WHERE id=?', (stored['id'],)).fetchone()[0])[0]['name']
     identify.archive(db, stored['id'])

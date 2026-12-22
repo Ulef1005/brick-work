@@ -100,11 +100,12 @@ def _file_piece(db, root, filed, validated, *, condition, lot_id, stamp, keep_ph
         if not db.execute('SELECT 1 FROM main.stock_flag WHERE stock_id=? AND flag_id=?', (change['id'], flag)).fetchone():
             db.execute('INSERT INTO main.stock_flag(stock_id,flag_id) VALUES(?,?)', (change['id'], flag))
             filed['stock_flags'].append([change['id'], flag])
+    recorded = json.dumps([{k: v for k, v in c.items() if k != 'images'} for c in piece['candidates']])      # the per-colour pictures are for the screen only
     if prior:                                   # archived by an earlier Undo: bring it back instead of colliding on the key
         db.execute('UPDATE main.identification SET archived_at=NULL,created_at=?,has_thumb=?,candidates=? WHERE id=?',
-                   (stamp, int(keep_photos), json.dumps(piece['candidates']), identifier))
+                   (stamp, int(keep_photos), recorded, identifier))
     else:
-        db.execute('INSERT INTO main.identification(id,created_at,has_thumb,candidates) VALUES(?,?,?,?)', (identifier, stamp, int(keep_photos), json.dumps(piece['candidates'])))
+        db.execute('INSERT INTO main.identification(id,created_at,has_thumb,candidates) VALUES(?,?,?,?)', (identifier, stamp, int(keep_photos), recorded))
     audit(db, 'identification:' + identifier, 'created', None, dict(db.execute('SELECT * FROM main.identification WHERE id=?', (identifier,)).fetchone()))
     db.execute("INSERT INTO main.identification_action(identification_id,kind,at,item_id,color_id,quantity,stock_id) VALUES(?,'inventory',?,?,?,?,?)",
                (identifier, stamp, identity['item_id'], colour, amount, change['id']))

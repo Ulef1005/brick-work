@@ -132,6 +132,17 @@ def _best_pictures(db, ids, kind_of, order):
     return best
 
 
+def colour_pictures(db, rows):
+    """`{item id: {colour id or None: (rank, position, picture id)}}` for decorated rows (they carry `item_id` and `kind`), in a fixed number of queries."""
+    if not rows:
+        return {}
+    best = _best_pictures(db, _in(r['item_id'] for r in rows), {r['item_id']: r['kind'] for r in rows}, _priority(db, 'pictures', None))
+    result = {}
+    for (item_id, colour_id), found in best.items():
+        result.setdefault(item_id, {})[colour_id] = found
+    return result
+
+
 def _shown_colour(colour_rows, shown, colour_id):
     """(name, rgb, ink) of one colour id, worked out once per id in `shown`."""
     if colour_id not in shown:

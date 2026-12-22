@@ -292,6 +292,8 @@
   #bw-collection[data-b-copy][data-type=S] .bc-detail-hero h1 {grid-column:2;grid-row:2}
   #bw-collection[data-b-copy][data-type=S] .bc-hero-status {grid-column:2;grid-row:3}
   #bw-collection[data-b-copy][data-type=S] .bc-phone-links {grid-column:1 / -1;grid-row:4;margin-top:12px}
+  #bw-collection[data-b-copy][data-type=S] .bc-detail-hero>.bm-share {grid-column:1 / -1;grid-row:5;justify-self:start;white-space:nowrap}
+  #bw-collection[data-b-copy][data-type=S] .bc-detail-hero>.bm-share .bm-share-btn {white-space:nowrap}
   #bw-collection[data-b-copy][data-type=S] .bc-hero-picture {width:110px;height:84px;padding:4px}
   #bw-collection[data-b-copy][data-type=S] .bc-detail-hero h1 {font:600 22px/1.15 var(--tw-font);margin:3px 0 10px}
   #bw-collection[data-b-copy] .bc-desktop-links {display:none}
@@ -353,7 +355,7 @@
 #bw-collection[data-b-copy] [data-module="status"].bw-fold .bc-progress-heading h3 {font:inherit}
 #bw-collection[data-b-copy] [data-module="model3d"].bw-fold>.bm-block-title {font:inherit;color:var(--tw-text)}
 #bw-collection[data-b-copy] [data-module="other-models"].bw-fold>.bm-others-title {font:inherit;color:var(--tw-text)}
-#bw-collection[data-b-copy] [data-module="status"].bw-fold>.bw-fold-body {display:block;padding:2px 0 6px}
+#bw-collection[data-b-copy] [data-module="status"].bw-fold>.bw-fold-body {display:block;padding:2px 0 6px;grid-column:1 / -1}
 #bw-collection[data-b-copy] [data-module="consists"].bw-fold .bc-inventory-heading {justify-content:space-between;gap:10px;position:static;width:auto;height:auto;overflow:visible;clip-path:none}   /* the 768 px rule that hides the plain heading must not clip the fold header */
 #bw-collection[data-type]:not(#_):not(#_) .bm-block:has(> .bw-fold-body > .bm-group[hidden]) {display:none}   /* the folded 3D block hides with its group, as the plain one does (bw-model3d.css) */
 #bw-collection[data-b-copy] [data-module="consists"].bw-fold .bc-inventory-heading h2 {display:block;flex:1;min-width:0;margin:0;font:inherit;color:var(--tw-text)}
@@ -412,9 +414,12 @@
 @media (min-width: 1024px) {
   #bw-collection[data-type]:not(#_):not(#_) .bc-detail-hero .bc-copy-switches[data-bc-copy-switches] {
     align-items: center;
+    column-gap: 22px;
+    row-gap: 10px;
   }
 
   #bw-collection[data-type]:not(#_):not(#_) .bc-detail-hero .bc-copy-switches[data-bc-copy-switches] > :is(.bc-copy-switch, .bc-pl-flag) {
+    flex: 0 0 auto;
     flex-direction: row;
     flex-wrap: nowrap;
     gap: var(--bw-space-2, 8px);

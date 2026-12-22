@@ -1,0 +1,73 @@
+{
+  "schema": 1,
+  "run_id": "opus-5-6-house-1-2",
+  "model_name": "Opus 5.6",
+  "provider": "Anthropic",
+  "model_id": "opus-5-6",
+  "effort": "high",
+  "harness_version": "v2-oneshot",
+  "scorer_commit": "c28beca",
+  "run_date": "2026-12-22",
+  "build_id": "house-1",
+  "pieces_total": 161,
+  "fully_right": {
+    "4": 145,
+    "8": 161,
+    "20": 161
+  },
+  "place_any_colour": {
+    "4": 145,
+    "8": 161,
+    "20": 161
+  },
+  "joints_right": 357,
+  "joints_total": 406,
+  "steps_total": 15,
+  "steps_before_first_mistake": 5,
+  "steps_fully_right": 12,
+  "first_mistake_step": 6,
+  "cells": "FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFXXXXFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFXFFXXFXFXFFXFFXFFFFFFXFFXFFXFFXFFX",
+  "verdict": "FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFXXFFXXFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFXFFXFFXFFXFXXFFXFFFFFFXFFXFFXFFXFFX",
+  "left_out": [],
+  "duration_s": 251,
+  "cost": {
+    "kind": "subscription",
+    "usd": null
+  },
+  "price_basis": "list",
+  "attempt": 1,
+  "tokens_in": 28948,
+  "tokens_out": 29858,
+  "status": "ok",
+  "piece_marks": "FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFXXFFXXFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFXFFXFFXFFXFXXFFXFFFFFFXFFXFFXFFXFFX",
+  "left_out_pieces": [
+    60,
+    61,
+    62,
+    63,
+    127,
+    130,
+    131,
+    133,
+    135,
+    138,
+    141,
+    148,
+    151,
+    154,
+    157,
+    160
+  ],
+  "display_fit": {
+    "turn": 0,
+    "shift": [
+      0.047,
+      0.0,
+      -0.003
+    ]
+  },
+  "cost_list_usd": 0.712952,
+  "via": "subscription",
+  "picture": "opus-5-6-house-1-2-front.webp",
+  "model_3d": "opus-5-6-house-1-2.glb"
+}

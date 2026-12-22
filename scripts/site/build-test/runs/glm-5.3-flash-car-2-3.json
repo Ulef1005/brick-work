@@ -1,0 +1,88 @@
+{
+  "schema": 1,
+  "run_id": "glm-5.3-flash-car-2-3",
+  "model_name": "GLM 5.3 Flash",
+  "provider": "z-ai",
+  "model_id": "glm-5.3-flash",
+  "effort": "high",
+  "harness_version": "v2-oneshot",
+  "scorer_commit": "c28beca",
+  "run_date": "2026-12-16",
+  "build_id": "car-2",
+  "pieces_total": 26,
+  "fully_right": {
+    "4": 5,
+    "8": 5,
+    "20": 8
+  },
+  "place_any_colour": {
+    "4": 5,
+    "8": 5,
+    "20": 8
+  },
+  "joints_right": 3,
+  "joints_total": 71,
+  "steps_total": 4,
+  "steps_before_first_mistake": 0,
+  "steps_fully_right": 0,
+  "first_mistake_step": 1,
+  "cells": "XXXXXXXXXXXXXXXXXXXXFFFFFX",
+  "verdict": "XXXXXXXXXXXXXXXXXXXFFFFFX",
+  "left_out": [
+    2,
+    4,
+    5,
+    6,
+    7,
+    8,
+    9,
+    10,
+    12,
+    25
+  ],
+  "duration_s": 453.5,
+  "cost": {
+    "kind": "usd",
+    "usd": 0.009041296
+  },
+  "price_basis": "list",
+  "attempt": 1,
+  "tokens_in": 4716,
+  "tokens_out": 48061,
+  "status": "ok",
+  "picture": "glm-5.3-flash-car-2-3-front.webp",
+  "cost_list_usd": 0.009041,
+  "piece_marks": "XXXXXXXXXXXXXXXXXXXFFFFFX",
+  "left_out_pieces": [
+    0,
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8,
+    9,
+    10,
+    11,
+    12,
+    13,
+    14,
+    15,
+    16,
+    17,
+    18,
+    19,
+    25
+  ],
+  "display_fit": {
+    "turn": 0,
+    "shift": [
+      -12.358,
+      0.0,
+      -1.404
+    ]
+  },
+  "model_3d": "glm-5.3-flash-car-2-3.glb"
+}

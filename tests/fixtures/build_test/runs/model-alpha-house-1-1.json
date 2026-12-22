@@ -1,0 +1,41 @@
+{
+ "schema": 1,
+ "sample": true,
+ "run_id": "model-alpha-house-1-1",
+ "model_name": "Model Alpha",
+ "provider": "Maker A",
+ "model_id": "model-alpha",
+ "effort": "high",
+ "harness_version": "v2-oneshot",
+ "scorer_commit": "2ac94d9",
+ "run_date": "2027-01-20",
+ "build_id": "house-1",
+ "pieces_total": 161,
+ "fully_right": {
+  "4": 147,
+  "8": 150,
+  "20": 153
+ },
+ "place_any_colour": {
+  "4": 152,
+  "8": 155,
+  "20": 158
+ },
+ "joints_right": 294,
+ "joints_total": 406,
+ "steps_total": 15,
+ "steps_before_first_mistake": 1,
+ "steps_fully_right": 13,
+ "first_mistake_step": 2,
+ "cells": "FFFFFFFFFFFFFFFFXFFFFFFFFFFFFFFFFFFFFXFFFFFFFFFCFFFXFFFFFFFFFFFXFFFFFFFFFFXFFFFFFFFFFFFFFFFFFCFFFFFFFFFFFFFCFFXFFFFFXFFFFFFFFFFFFFFFFXFFFFFFFFFXFFFFCFFFFFFFFFFCF",
+ "duration_s": 440,
+ "cost": {
+  "kind": "usd",
+  "usd": 0.3
+ },
+ "tokens_in": 40000,
+ "tokens_out": 6000,
+ "price_basis": "batch",
+ "status": "ok",
+ "picture": "model-alpha-house-1-1-front.webp"
+}

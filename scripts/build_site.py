@@ -30,8 +30,22 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 SITE = ROOT / 'scripts/site'
 # The top bar: (label, path from the site root).
-NAV = (('Install', 'install/'), ('Demo', 'demo/'), ('Use cases', 'use-cases/'), ('Workflows', 'workflows/'), ('Docs', 'docs/'),
-       ('Changelog', 'changelog/'), ('About', 'about/'))
+NAV_BASE = (('Install', 'install/'), ('Demo', 'demo/'), ('Use cases', 'use-cases/'), ('Build test', 'build-test/'), ('Workflows', 'workflows/'),
+            ('Docs', 'docs/'), ('Changelog', 'changelog/'), ('About', 'about/'))
+BUILD_TEST = ('Build test', 'build-test/')
+
+
+def has_build_test():
+    """The one check the Build test page hangs on: its data is in scripts/site/build-test/. Without it the page is not built and nothing links to it."""
+    from scripts import site_nav
+    return site_nav.has_build_test(SITE)
+
+
+def nav_items():
+    return tuple(item for item in NAV_BASE if item != BUILD_TEST or has_build_test())
+
+
+NAV = nav_items()
 # The pages that moved into the docs (doc-standard-v1 B1b): the old URL keeps a stub page that points at the new one.
 MOVED = (('api', 'API reference', 'docs/developer/api-v2-reference/'), ('mcp', 'MCP server', 'docs/brickwork/mcp/'))
 USER_DOCS = ('how-to', 'concepts', 'reference', 'tutorials', 'developer')   # the Zensical sections under /docs/
@@ -119,11 +133,11 @@ TOUR_URL, TOUR_LENGTH = 'https://www.youtube.com/watch?v=6XWaivuiJ8M', '0:59'
 THEME_LIGHT, THEME_DARK = '#F8F8F6', '#1F2322'
 
 
-def seo_head(title, description, path, canonical=True):
+def seo_head(title, description, path, canonical=True, image=None):
     """Canonical, Open Graph and Twitter tags for a page at `path` (a folder from the site root, '' for the home page). The apex or the Pages address
     comes from the build's SITE_BASE; a social preview picture is added when scripts/site/social-preview.png exists."""
     url = origin() + site_base() + path
-    image = f'{origin()}{site_base()}assets/social-preview.png' if (SITE / 'social-preview.png').exists() else None
+    image = image or (f'{origin()}{site_base()}assets/social-preview.png' if (SITE / 'social-preview.png').exists() else None)
     tags = [('og:type', 'website'), ('og:site_name', 'Brick Work'), ('og:title', title), ('og:description', description), ('og:url', url)]
     if image:
         tags.append(('og:image', image))
@@ -132,21 +146,23 @@ def seo_head(title, description, path, canonical=True):
     return (f'<link rel="canonical" href="{url}">' if canonical else '') + meta
 
 
-def page(title, body, depth, *, current, head='', main='doc', absolute=False, path=None, description=None):
+def page(title, body, depth, *, current, head='', main='doc', absolute=False, path=None, description=None, image=None):
     up = site_base() if absolute else '../' * depth
     repo = repository()
     description = description or DEFAULT_DESCRIPTION
     shown = title + ' · Brick Work' if title != 'Brick Work' else HOME_TITLE
     full_title = html.escape(shown)
     if path is not None:
-        head = seo_head(shown, description, path) + head
+        head = seo_head(shown, description, path, image=image) + head
     head = f'<link rel="alternate" type="application/atom+xml" title="Brick Work releases" href="{up}changelog/feed.xml">' + head   # every page offers the releases feed
-    nav = ''.join(f'<a href="{up}{href}"{" aria-current=\"page\"" if name == current else ""}>{name}</a>' for name, href in NAV)
+    nav = ''.join(f'<a href="{up}{href}"{" aria-current=\"page\"" if name == current else ""}>{name}</a>' for name, href in nav_items())
     menu = nav + f'<a href="https://github.com/{repo}">GitHub</a>'
     col = lambda heading, links: (f'<div><b>{heading}</b><ul>' + ''.join(f'<li><a href="{href}">{label}</a></li>' for label, href in links)
                                   + '</ul></div>')
     footer_cols = ''.join((
-        col('Product', (('Install', f'{up}install/'), ('Demo', f'{up}demo/'), ('Use cases', f'{up}use-cases/'), ('Questions', f'{up}questions/'), ('Workflows', f'{up}workflows/'))),
+        col('Product', (('Install', f'{up}install/'), ('Demo', f'{up}demo/'), ('Use cases', f'{up}use-cases/'))
+            + ((('Build test', f'{up}build-test/'),) if has_build_test() else ())
+            + (('Questions', f'{up}questions/'), ('Workflows', f'{up}workflows/'))),
         col('Learn', (('Docs', f'{up}docs/'), ('Changelog', f'{up}changelog/'), ('API', f'{up}docs/developer/api-v2-reference/'),
                       ('MCP', f'{up}docs/brickwork/mcp/'), ('For AI assistants', f'{up}llms.txt'))),
         col('Project', (('About', f'{up}about/'), ('GitHub', f'https://github.com/{repo}'), ('Show and tell', f'https://github.com/{repo}/discussions'),
@@ -376,7 +392,7 @@ def json_ld():
 
 
 # The folders whose pages sit one level down (coming-from/<tool>/, questions/<slug>/, workflows/<slug>/) and go into the sitemap.
-SECOND_LEVEL = ('coming-from', 'questions', 'workflows')
+SECOND_LEVEL = ('coming-from', 'questions', 'workflows', 'build-test')
 
 # Build-time gates for the Sync page's copy (#815): off = shipped-now text, on = the "IF #NNN MERGES" text.
 SYNC_SHIPPED = {'brickowl': True,             # #522 (Brick Owl sync)
@@ -455,19 +471,26 @@ def lastmod(path):
         return latest_release()[2]
     if path in ('demo/', 'docs/'):
         return None
-    name = path.strip('/').replace('/', '-') if path else 'landing'
-    sources = [SITE / f'{name}.md', SITE / f'{name}.html', SITE / 'pages' / f'{name}.html', page_source(path)]
-    source = next((f for f in sources if f and f.exists()), None)
-    if source is None:
-        return None
+    if path.startswith('build-test/'):   # the main page, the model pages and the gallery share the data's date
+        folder = SITE / 'build-test'
+        if not (folder / 'builds.json').exists():
+            return None
+        watch = [folder / 'builds.json', *sorted((folder / 'runs').glob('*.json'))]
+    else:
+        name = path.strip('/').replace('/', '-') if path else 'landing'
+        sources = [SITE / f'{name}.md', SITE / f'{name}.html', SITE / 'pages' / f'{name}.html', page_source(path)]
+        source = next((f for f in sources if f and f.exists()), None)
+        if source is None:
+            return None
+        watch = [source]
     try:
         if subprocess.run(['git', 'rev-parse', '--is-shallow-repository'], cwd=ROOT, capture_output=True, text=True, check=True).stdout.strip() != 'false':
             return None
-        day = subprocess.run(['git', 'log', '-1', '--format=%cs', '--', str(source)], cwd=ROOT, capture_output=True, text=True, check=True).stdout.strip()
+        day = subprocess.run(['git', 'log', '-1', '--format=%cs', '--', *(str(f) for f in watch)], cwd=ROOT, capture_output=True, text=True, check=True).stdout.strip()
     except (OSError, subprocess.CalledProcessError):
         return None
     if not day:   # only a file not yet committed (an untracked draft) has no git date
-        return date.fromtimestamp(source.stat().st_mtime).isoformat()
+        return date.fromtimestamp(max(f.stat().st_mtime for f in watch)).isoformat()
     return day
 
 
@@ -595,13 +618,21 @@ def atom_feed():
             f'<updated>{latest}T00:00:00Z</updated><author><name>Ulf Weihbold</name></author>{"".join(entries)}</feed>\n')
 
 
-def llms_txt():
+def llms_txt(data=None):
     """/llms.txt (llmstxt.org) from scripts/site/llms.md: the facts an AI assistant is most often asked, with the release's version
     filled in and every repository link turned into the raw Markdown file on GitHub, which an assistant reads best."""
     from brickwork.version import __version__
     text = apply_gates((SITE / 'llms.md').read_text()).replace('{version}', __version__).replace('{repository}', repository()).replace('{site}', origin() + site_base()).replace('{tour_url}', TOUR_URL).replace('{tour_length}', TOUR_LENGTH)
     raw = f'https://raw.githubusercontent.com/{repository()}/main/'
-    return re.sub(r'\]\((?!https?://|#)([^)\s]+)\)', lambda m: f']({raw}{m[1]})', text)
+    text = re.sub(r'\]\((?!https?://|#)([^)\s]+)\)', lambda m: f']({raw}{m[1]})', text)
+    return text + build_test_llms_section(data)
+
+
+def build_test_llms_section(data=None):
+    """The "Build test" section for llms.txt and llms-full.txt, or '' when there is no data."""
+    from scripts import build_test_site
+    section = build_test_site.llms_section(data) if data is not None else (build_test_site.llms_section(SITE / 'build-test') if has_build_test() else '')
+    return section.replace('{site}', origin() + site_base())
 
 
 LLMS_FULL_LINKED_ONLY = ('docs/brickwork/api-v2.md',   # about 95 KB: llms-full.txt names it instead of inlining it
@@ -609,7 +640,7 @@ LLMS_FULL_LINKED_ONLY = ('docs/brickwork/api-v2.md',   # about 95 KB: llms-full.
                           'docs/reference/cli.md')   # a reference table an assistant reads on demand: the file stays under 152 KB
 
 
-def llms_full():
+def llms_full(data=None):
     """/llms-full.txt (llmstxt.org): llms.txt's facts followed by the full text of every Markdown page it links in its Try-it, Docs and API sections
     (not the Optional ones), so an assistant needs one fetch. A page's front matter is dropped and its relative links become raw GitHub links."""
     raw = f'https://raw.githubusercontent.com/{repository()}/main/'
@@ -618,7 +649,7 @@ def llms_full():
     for link in re.findall(r'\]\((?!https?://|#|\{site\}|\{tour_url\})([^)\s]+)\)', source.split('\n## Optional')[0]):
         if link.endswith('.md') and link not in paths:
             paths.append(link)
-    parts = [llms_txt().split('\n## Try it')[0].rstrip() + '\n']
+    parts = [llms_txt(data).split('\n## Try it')[0].rstrip() + '\n' + build_test_llms_section(data)]
     for path in [p for p in paths if p not in LLMS_FULL_LINKED_ONLY]:
         text = (ROOT / path).read_text()
         text = re.sub(r'\A---\n.*?\n---\n', '', text, flags=re.S).strip()
@@ -750,6 +781,9 @@ def build(out):
     (out / '404.html').write_text(page('Page not found', render(missing), 0, current=None, absolute=True))
 
     build_pages(out)
+    if has_build_test():
+        from scripts import build_test_site
+        build_test_site.build_test(out, SITE / 'build-test')
 
     for folder, title, target in MOVED:
         (out / folder / 'index.html').write_text(stub(title, target))

@@ -17,7 +17,8 @@ You need Brick Work with the catalogue loaded and a copy of a set that has a 3D 
 2. The set page shows the model in place of the set picture, turning by itself. Drag sideways to turn it yourself.
 3. Choose **Open 3D view**.
 
-<!-- pictures: tut-3d-set-page (pending, scripts/site_shots.py) -->
+<picture data-bw-screens><source media="(max-width: 600px)" srcset="../img/tutorials/tut-3d-set-page-phone-390-light.png"><img src="../img/tutorials/tut-3d-set-page-desktop-1024-light.png#only-light" alt="The set page of Black Monarch's Castle: the turning 3D model (1) and the button Open 3D view (2)."></picture>
+<picture data-bw-screens><source media="(max-width: 600px)" srcset="../img/tutorials/tut-3d-set-page-phone-390-dark.png"><img src="../img/tutorials/tut-3d-set-page-desktop-1024-dark.png#only-dark" alt="The set page of Black Monarch's Castle: the turning 3D model (1) and the button Open 3D view (2)."></picture>
 
 ## 2. Go to the first step
 
@@ -32,7 +33,8 @@ You need Brick Work with the catalogue loaded and a copy of a set that has a 3D 
 
 The picture shows step 24 of the castle: the parts of the step (1), **Next** (2) and **Build until stuck** (3), which comes next.
 
-<!-- pictures: tut-3d-steps (pending, scripts/site_shots.py) -->
+<picture data-bw-screens><source media="(max-width: 600px)" srcset="../img/tutorials/tut-3d-steps-phone-390-light.png"><img src="../img/tutorials/tut-3d-steps-desktop-1024-light.png#only-light" alt="Building instructions at step 24 of 43: the parts of the step (1), Next (2) and Build until stuck (3)."></picture>
+<picture data-bw-screens><source media="(max-width: 600px)" srcset="../img/tutorials/tut-3d-steps-phone-390-dark.png"><img src="../img/tutorials/tut-3d-steps-desktop-1024-dark.png#only-dark" alt="Building instructions at step 24 of 43: the parts of the step (1), Next (2) and Build until stuck (3)."></picture>
 
 ## 4. See how far your parts go
 

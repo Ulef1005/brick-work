@@ -18,7 +18,8 @@ You need a set with a 3D model ([3D model in Browse your sets](../how-to/browse-
 3. The rest of the model turns pale and the missing pieces show in their colour.
 4. If a missing piece is hard to see, choose **Part colour** beside **Missing shown in**, then **Orange**, **Blue** or **Pink**.
 
-<!-- pictures: tut-3d-missing (pending, scripts/site_shots.py) -->
+<picture data-bw-screens><source media="(max-width: 600px)" srcset="../img/tutorials/tut-3d-missing-phone-390-light.png"><img src="../img/tutorials/tut-3d-missing-desktop-1024-light.png#only-light" alt="Missing 4 is on (1): the castle is pale, the missing pieces keep their colour, and Missing shown in (2) offers other colours."></picture>
+<picture data-bw-screens><source media="(max-width: 600px)" srcset="../img/tutorials/tut-3d-missing-phone-390-dark.png"><img src="../img/tutorials/tut-3d-missing-desktop-1024-dark.png#only-dark" alt="Missing 4 is on (1): the castle is pale, the missing pieces keep their colour, and Missing shown in (2) offers other colours."></picture>
 
 ## 2. Go through the missing parts
 
@@ -43,7 +44,8 @@ When the real part comes, **Give back 1** under **Stand-ins** returns the stand-
 
 The picture shows the set and the missing parts, without the copy's name, its storage place, a price or a note. Post it in a forum or send it to a seller who may have the parts.
 
-<!-- pictures: tut-3d-share (pending, scripts/site_shots.py) -->
+<picture data-bw-screens><source media="(max-width: 600px)" srcset="../img/tutorials/tut-3d-share-phone-390-light.png"><img src="../img/tutorials/tut-3d-share-desktop-1024-light.png#only-light" alt="The Share picture window with the square picture (1) and the portrait picture (2), each listing the four missing parts."></picture>
+<picture data-bw-screens><source media="(max-width: 600px)" srcset="../img/tutorials/tut-3d-share-phone-390-dark.png"><img src="../img/tutorials/tut-3d-share-desktop-1024-dark.png#only-dark" alt="The Share picture window with the square picture (1) and the portrait picture (2), each listing the four missing parts."></picture>
 
 ## What next
 

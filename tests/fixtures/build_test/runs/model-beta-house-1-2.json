@@ -1,0 +1,40 @@
+{
+ "schema": 1,
+ "sample": true,
+ "run_id": "model-beta-house-1-2",
+ "model_name": "Model Beta",
+ "provider": "Maker B",
+ "model_id": "model-beta",
+ "effort": "high",
+ "harness_version": "v2-oneshot",
+ "scorer_commit": "2ac94d9",
+ "run_date": "2027-01-20",
+ "build_id": "house-1",
+ "pieces_total": 161,
+ "fully_right": {
+  "4": 138,
+  "8": 141,
+  "20": 144
+ },
+ "place_any_colour": {
+  "4": 150,
+  "8": 153,
+  "20": 156
+ },
+ "joints_right": 276,
+ "joints_total": 406,
+ "steps_total": 15,
+ "steps_before_first_mistake": 1,
+ "steps_fully_right": 14,
+ "first_mistake_step": 2,
+ "cells": "FFFFFFFFFFFFFFCFFCFFFFFCXFFFFCXFFFFFFFFFFFFCFFFFFFFFFFFFFFFFFFFFFFXFXFXFFFXXFFFFFFFFFFFCFFFCFFFFFFFXFXFFFCFFFFFFCFFFFCCFFFFXFFFFFFFFXFFFFFFFFFFFFFFFFFFFFFCFFFFFF",
+ "duration_s": 533,
+ "cost": {
+  "kind": "subscription",
+  "usd": null
+ },
+ "tokens_in": 40000,
+ "tokens_out": 6000,
+ "status": "ok",
+ "picture": "model-beta-house-1-2-front.webp"
+}

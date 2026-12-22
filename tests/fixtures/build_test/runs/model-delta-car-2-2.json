@@ -1,0 +1,40 @@
+{
+ "schema": 1,
+ "sample": true,
+ "run_id": "model-delta-car-2-2",
+ "model_name": "Model Delta",
+ "provider": "Maker A",
+ "model_id": "model-delta",
+ "effort": "high",
+ "harness_version": "v2-oneshot",
+ "scorer_commit": "2ac94d9",
+ "run_date": "2027-01-20",
+ "build_id": "car-2",
+ "pieces_total": 26,
+ "fully_right": {
+  "4": 7,
+  "8": 10,
+  "20": 13
+ },
+ "place_any_colour": {
+  "4": 15,
+  "8": 18,
+  "20": 21
+ },
+ "joints_right": 14,
+ "joints_total": 136,
+ "steps_total": 4,
+ "steps_before_first_mistake": 0,
+ "steps_fully_right": 0,
+ "first_mistake_step": 1,
+ "cells": "FXXXXXFFXFXCCFCCFCCXCFCXXX",
+ "duration_s": 140,
+ "cost": {
+  "kind": "usd",
+  "usd": 0.27
+ },
+ "tokens_in": 40000,
+ "tokens_out": 6000,
+ "status": "ok",
+ "picture": "model-delta-car-2-2-front.webp"
+}

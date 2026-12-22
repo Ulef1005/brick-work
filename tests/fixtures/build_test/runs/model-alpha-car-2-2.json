@@ -1,0 +1,41 @@
+{
+ "schema": 1,
+ "sample": true,
+ "run_id": "model-alpha-car-2-2",
+ "model_name": "Model Alpha",
+ "provider": "Maker A",
+ "model_id": "model-alpha",
+ "effort": "high",
+ "harness_version": "v2-oneshot",
+ "scorer_commit": "2ac94d9",
+ "run_date": "2027-01-20",
+ "build_id": "car-2",
+ "pieces_total": 26,
+ "fully_right": {
+  "4": 24,
+  "8": 26,
+  "20": 26
+ },
+ "place_any_colour": {
+  "4": 25,
+  "8": 26,
+  "20": 26
+ },
+ "joints_right": 48,
+ "joints_total": 136,
+ "steps_total": 4,
+ "steps_before_first_mistake": 1,
+ "steps_fully_right": 3,
+ "first_mistake_step": 2,
+ "cells": "FFFFFFFFFFFXFFFFFCFFFFFFFF",
+ "duration_s": 600,
+ "cost": {
+  "kind": "usd",
+  "usd": 0.27
+ },
+ "tokens_in": 40000,
+ "tokens_out": 6000,
+ "price_basis": "batch",
+ "status": "ok",
+ "picture": "model-alpha-car-2-2-front.webp"
+}

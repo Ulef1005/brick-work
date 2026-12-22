@@ -4,7 +4,7 @@
 
 Renders the app on two invented worlds: the site's pictures on the 'real' world (seven real sets with Rebrickable's pictures around an invented
 collection, brickwork/demo/real.py, #332), the README's and the older tutorial shots' on the 'showcase' world (the screen gate's world plus the richer demo
-layer, brickwork/demo/showcase.py), the tutorial shots that follow the reader's screen on the real world too (WORLD_OF). Both use the pinned Chrome for Testing, at 1440 (desktop) and 390 (phone, drawn at twice the pixels), light and dark, with the clock fixed. Each picture is
+layer, brickwork/demo/showcase.py), the tutorial shots that follow the reader's screen on the real world too (WORLD_OF; the 3D model's on 'real-demo', the real world as the exported demo builds it). Both use the pinned Chrome for Testing, at 1440 (desktop) and 390 (phone, drawn at twice the pixels), light and dark, with the clock fixed. Each picture is
 written under the file name the page already uses (`<stem>-light.png`, `<stem>-dark.png`), clipped to a sensible height and optimised.
 These are not gate baselines. A site picture fails its capture when the page shows a missing-picture tile (`no_tiles`): the site never shows a placeholder.
 Run it from the app's venv (it imports the app).
@@ -281,6 +281,73 @@ BULK_PICKED = '/workbench/part-picker?copy=' + '&copy='.join(REAL(n) for n in ('
 CHOOSE_REAL_SETS = ("document.querySelector('[data-none]').click(); for (const n of ['31120-1', '7938-1', '7213-1']) { "
                     "const box = document.querySelector('[data-number=' + JSON.stringify(n) + '] input'); if (!box) throw new Error('Part Runner does not list ' + n); box.click(); } "
                     "await new Promise(r => setTimeout(r, 300));")
+
+# The 3D model's pictures (world 'real-demo'): the set page of the copy of 6085-1 (it redirects to the item page) and the full 3D view it links to.
+CASTLE_PATH = '/collection/item/set/6085-1?copy=' + REAL('6085-1')
+
+
+def castle_3d(query=''):
+    """The full 3D view of the copy of 6085-1: its address holds ids known only once the world is built, so it is read from the set page's link."""
+    def find(base):
+        page = urllib.request.urlopen(base + CASTLE_PATH).read().decode()
+        found = re.search(r'class="bm-ext-btn" href="([^"]+)"', page)
+        if not found:
+            raise SystemExit(f'castle_3d: no link to the 3D view on {base + CASTLE_PATH}')
+        return html.unescape(found.group(1)) + query
+    return find
+
+
+TWO_FRAMES = "await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));\n"
+
+
+def model_ready(*conditions):
+    """JS for a job's `script` and `after`: wait (up to 60 s, software WebGL is slow) until the viewer has drawn the model (its canvas is there, shown, has a
+    size and a live WebGL context) and every JS expression of `conditions` holds, so that no picture shows the loading state, the fallback or an empty canvas."""
+    checks = ', '.join('[%s, () => (%s)]' % (json.dumps(condition), condition) for condition in conditions)
+    return """{
+const extra = [%s];
+const notReady = () => {
+  const canvas = document.querySelector('.bm-stage[data-model-url] canvas[data-bw-model3d]');
+  if (!canvas) return 'no canvas in the stage';
+  if (canvas.hidden) return 'the canvas is hidden';
+  const box = canvas.getBoundingClientRect();
+  if (!box.width || !box.height) return 'the canvas has no size';
+  const gl = canvas.getContext('webgl2');
+  if (!gl || gl.isContextLost()) return 'the WebGL context is lost';
+  for (const [name, holds] of extra) { try { if (!holds()) return 'not true: ' + name; } catch (error) { return name + ': ' + error.message; } }
+  return '';
+};
+const until = performance.now() + 60000;
+while (notReady() && performance.now() < until) await new Promise(r => setTimeout(r, 100));
+if (notReady()) throw new Error('model_ready: ' + notReady());
+}
+""" % checks
+
+
+# The share dialog opens only after it has drawn its two pictures.
+SHARE_DIALOG = """{
+const drawn = () => { const images = [...document.querySelectorAll('dialog.bm-share-dialog[open] .bm-share-dialog-figure img')]; return images.length === 2 && images.every(i => i.complete && i.naturalWidth > 0); };
+const until = performance.now() + 60000;
+while (!drawn() && performance.now() < until) await new Promise(r => setTimeout(r, 100));
+if (!drawn()) throw new Error('share dialog: not open with its two pictures');
+}
+"""
+MISSING_KNOWN = model_ready("document.querySelector('#bw-collection').dataset.bmState === 'ready'",
+                            "document.querySelector('[data-bm-missing-switch]').textContent.includes('Missing 4')")
+MISSING_SHOWN = model_ready("document.querySelector('[data-bm-missing-switch]').getAttribute('aria-pressed') === 'true'",
+                            "!document.querySelector('[data-bm-colour-choice]').hidden")
+# In the full 3D view the switch stays hidden until both the model and the missing pieces are ready (syncUI in bw-model3d.js);
+# wait for it before opening Share so both figures show the missing pieces instead of drawing 'solid'.
+MISSING_READY_FULL = model_ready("!document.querySelector('[data-bm-missing-switch]').hidden",
+                                 "document.querySelector('[data-bm-missing-switch]').textContent.includes('Missing 4')")
+STEP_24 = model_ready("document.querySelector('.bm-stage[data-model-url]').dataset.bmStepCurrent === '23'",
+                      "document.querySelector('[data-bm-step-panel]:not([hidden])').dataset.bmStepIndex === '23'")
+# The stage's CSS height is a share of the viewport, which is about to grow to the whole page: keep the height it has now.
+PIN_STAGE = "{ const stage = document.querySelector('.bm-stage[data-model-url]'); stage.style.height = stage.getBoundingClientRect().height + 'px'; }\n"
+# Elements around the model that the crop's padding would cut through or show at the edge; visibility keeps the layout still.
+HIDE_AROUND_MODEL = "document.querySelectorAll('.bm-section-row, .bc-hero-text, .bc-detail-back').forEach(e => { e.style.visibility = 'hidden'; });\n"
+MODEL_CROP = ['.bm-stage', '[data-bm-missing-switch]', '.bm-open-3d a', '.bm-credit']
+
 LAYOUT_SCALE = {'desktop': 2, 'phone': 2}
 assert 'Old Mill' in ADD_SEARCH
 TUTORIAL_SHOTS = {
@@ -349,13 +416,32 @@ TUTORIAL_SHOTS = {
         'desktop': (1024, ['.oo-rows', '.oo-lines'], [('.oo-box', 1), ('.oo-srcs', 2)], ORDER_DESKTOP)}),
     'order-missing-review': (ORDER_REVIEW, None, {
         'phone': (390, ['details.bw-sec'], [('.oo-srcs', 1)], ORDER_WINDOW)}),
+    # The 3D model needs the copy of 6085-1, which only the 'real-demo' world has. The viewer loads and draws after the page has loaded, and draws again
+    # when the viewport grows, so each shot waits for it before and after.
+    '3d-set-page': (CASTLE_PATH, MISSING_KNOWN, {
+        layout: (width, MODEL_CROP, [('.bm-stage', 1), ('.bm-open-3d a', 2)], HIDE_AROUND_MODEL + MISSING_KNOWN + TWO_FRAMES)
+        for layout, width in (('desktop', 1024), ('phone', 390))}),
+    '3d-missing': (CASTLE_PATH, MISSING_KNOWN + "document.querySelector('[data-bm-missing-switch]').click();\n" + MISSING_SHOWN, {
+        layout: (width, MODEL_CROP + ['[data-bm-colour-choice]'], [('[data-bm-missing-switch]', 1), ('[data-bm-colour-choice] .c-head', 2)],
+                 HIDE_AROUND_MODEL + MISSING_SHOWN + TWO_FRAMES)
+        for layout, width in (('desktop', 1024), ('phone', 390))}),
+    '3d-steps': (castle_3d('&tab=steps&step=24'), STEP_24 + PIN_STAGE, {
+        layout: (width, ['.bm-full-tabs', '.bm-full-layout'],
+                 [('[data-bm-step-panel]:not([hidden]) .bm-gap-list', 1), ('[data-bm-step-next]', 2), ('[data-bm-step-panel]:not([hidden]) [data-bm-build-until-stuck]', 3, 'right')],
+                 STEP_24 + TWO_FRAMES)
+        for layout, width in (('desktop', 1024), ('phone', 390))}),
+    '3d-share': (castle_3d(), MISSING_READY_FULL + "document.querySelector('[data-bm-share]').click();\n" + SHARE_DIALOG, {
+        layout: (width, ['dialog.bm-share-dialog'], [('.bm-share-dialog-figure:nth-of-type(1) img', 1), ('.bm-share-dialog-figure:nth-of-type(2) img', 2)],
+                 # overflow: the call-out discs reach over the dialog's edge on a phone
+                 SHARE_DIALOG + TWO_FRAMES + isolate('dialog.bm-share-dialog') + "document.querySelector('dialog.bm-share-dialog').style.overflow = 'visible';\n")
+        for layout, width in (('desktop', 1024), ('phone', 390))}),
 }
 EXTRAS, WORLD_OF = {}, {}
 for _name, (_path, _script, _layouts) in TUTORIAL_SHOTS.items():
     for _layout, (_width, _crop, _marks, _prepare) in _layouts.items():
         _stem = f'tut-{_name}-{_layout}-{_width}'
         PICTURES[_stem] = (_path[_layout] if isinstance(_path, dict) else _path, _width, 3000, _script, (TUTORIALS,))
-        WORLD_OF[_stem] = 'real'
+        WORLD_OF[_stem] = 'real-demo' if _name.startswith('3d-') else 'real'
         EXTRAS[_stem] = {'scale': LAYOUT_SCALE[_layout], 'crop': _crop, 'crop_pad': 28, 'after': _prepare + no_placeholders(*_crop) + callouts(*_marks)}
 
 # The README's feature pictures: the same real-sets world and crops as the tutorials' shots, without call-outs (the README has captions instead).

@@ -1,7 +1,7 @@
 const assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm');
 class Element {
  constructor(tag='div'){this.tagName=tag.toUpperCase();this.children=[];this.events={};this.dataset={};this.style={};this.value='';this.hidden=false;this.disabled=false;this.checked=false;this.textContent='';this.classList={add(){},remove(){},toggle(){}};}
- append(...n){this.children.push(...n.map(c=>typeof c==='string'?{textContent:c,children:[]}:c));}replaceChildren(...n){this.children=n;}setAttribute(k,v){this[k]=v;}addEventListener(k,v){this.events[k]=v;}async fire(k,e={}){return this.events[k]?.(e);}click(){if(!this.disabled)return this.fire('click');}focus(){}showModal(){this.open=true;}close(){this.open=false;this.fire('close');}querySelector(s){if(s==='[data-confirm]')return this.children.find(n=>n.dataset?.confirm!==undefined);return null;}
+ append(...n){this.children.push(...n.map(c=>typeof c==='string'?{textContent:c,children:[]}:c));}replaceChildren(...n){this.children=n;}setAttribute(k,v){this[k]=v;}addEventListener(k,v){this.events[k]=v;}async fire(k,e={}){return this.events[k]?.(e);}click(){if(!this.disabled)return this.fire('click');}focus(){}showModal(){this.open=true;}getContext(){return{drawImage(){}};}toBlob(done){done({});}close(){this.open=false;this.fire('close');}querySelector(s){if(s==='[data-confirm]')return this.children.find(n=>n.dataset?.confirm!==undefined);return null;}
 }
 const text=n=>[n.textContent||'',...(n.children||[]).map(text)].join(' ');
 const keys=['unresolved','message','notice','camera','camera-label','camera-list','drop','video','capture','file','slot','review','queue','queue-count','toolbar','queue-actions','search','chips','count','total','results','results-count','results-total','results-list','start-review','empty-queue','batch','batch-title','batch-error','left-out','batch-rows','lot-fields','lot-existing','lot','lot-label','lot-list','new-lot','new-fields','lot-name','storage','storage-label','storage-list','note','keep','save','cancel','undo'];
@@ -18,7 +18,7 @@ function setup(navigator){
  const window={events:{},addEventListener(k,v){this.events[k]=v;}};
  class FormData {constructor(){this.values={};}append(k,v){this.values[k]=v;}}
  const env={calls:[],fail:false,errorMessage:'Offline · retry',detectFails:false};
- const context={document,window,navigator,FormData,AbortController,URL:{createObjectURL:()=> 'blob:photo',revokeObjectURL(){}},fetch:async(url,options)=>{env.calls.push({url,options});if(url.endsWith('/detect')){if(env.gate)await env.gate;if(env.detectFails)return{ok:false,json:async()=>({error:'Brickognize found no match for this piece.'})};return{ok:true,json:async()=>({token:'signed',unresolved:[],candidates:[{item_type:'P',item_no:'bl-part',name:'Part',score:.91,image:7},{item_type:'P',item_no:'alternative',name:'Other',score:.8}]})};}if(url.endsWith('/save')&&env.saveGate)await env.saveGate;if(url.endsWith('/undo')&&env.undoGate)await env.undoGate;if(env.fail)return{ok:false,json:async()=>({error:env.errorMessage})};return{ok:true,json:async()=>({event:42,message:url.endsWith('/undo')?'Undone':'Receipts saved. Batch added.',lot:url.endsWith('/save')?{id:'new1',name:'Pile B',created_date:'2026-10-16'}:undefined})};}};
+ const context={document,window,navigator,FormData,AbortController,URL:{createObjectURL:()=> 'blob:photo',revokeObjectURL(){}},fetch:async(url,options)=>{env.calls.push({url,options});if(url.endsWith('/detect')){if(env.gate)await env.gate;if(env.networkFails)throw TypeError('Failed to fetch');if(env.detectFails)return{ok:false,json:async()=>({error:'Brickognize found no match for this piece.'})};return{ok:true,json:async()=>({token:'signed',unresolved:[],candidates:env.candidates||[{item_type:'P',item_no:'bl-part',name:'Part',score:.91,image:7},{item_type:'P',item_no:'alternative',name:'Other',score:.8}]})};}if(url.endsWith('/save')&&env.saveGate)await env.saveGate;if(url.endsWith('/undo')&&env.undoGate)await env.undoGate;if(env.fail)return{ok:false,json:async()=>({error:env.errorMessage})};return{ok:true,json:async()=>({event:42,message:url.endsWith('/undo')?'Undone':'Receipts saved. Batch added.',lot:url.endsWith('/save')?{id:'new1',name:'Pile B',created_date:'2026-10-16'}:undefined})};}};
  vm.runInNewContext((fs.readFileSync('static/web/toni/formatting.js','utf8')+fs.readFileSync('static/web/toni/bw-inventory.js','utf8')),context);
  return {nodes,groups,document,env,window,root};
 }
@@ -223,4 +223,27 @@ async function lateCameraCheckFlow(){
  const second=setup(quiet);await tick();free();await tick();await tick();
  assert.equal(second.nodes.message.textContent,'No camera · add a saved photo');
 }
-(async()=>{await hardeningFlow();await cameraRestoreFlow();await flow();await cameraFlow();await cameraErrorFlow();await overlappingStartFlow();await lateCameraCheckFlow();console.log('Part Spotter runtime passed');})().catch(e=>{console.error(e);process.exitCode=1;});
+async function pictureAndCaptureFlow(){
+ const navigator={mediaDevices:{enumerateDevices:async()=>[{kind:'videoinput',deviceId:'a',label:'Rear camera'}],getUserMedia:async()=>({active:true,getTracks:()=>[{stop(){}}]}),addEventListener(){}}};
+ const {nodes,document,env}=setup(navigator);await tick();
+ env.candidates=[{item_type:'P',item_no:'bl-part',name:'Part',score:.91,image:7,images:{11:12}},{item_type:'P',item_no:'alternative',name:'Other',score:.8,image:null,images:{}}];
+ await nodes.capture.click();await tick();assert.equal(nodes.capture.textContent,'Take picture');
+ await nodes.capture.click();assert.equal(nodes.message.textContent,'The camera is starting · try again');assert.equal(nodes.notice.dataset.kind,'error');
+ nodes.video.videoWidth=640;nodes.video.videoHeight=480;
+ let release;env.gate=new Promise(r=>{release=r;});
+ await nodes.capture.click();assert.equal(nodes.message.textContent,'Photo 1 added to the queue · identifying…');
+ release();await tick();env.gate=null;
+ assert.equal(nodes.message.textContent,'Photo 1 added to the queue · choose a colour, then confirm');
+ const referenceTile=()=>nodes.review.children[1].children[0].children[1];
+ assert.equal(referenceTile().children[0].src,'/manage/images/7?w=640');
+ const block=nodes.review.children.find(n=>n.children[0]?.children?.[0]?.textContent==='Colour · you choose');await block.children[1].children[0].click();
+ assert.equal(referenceTile().children[0].src,'/manage/images/12?w=640');
+ assert.equal(nodes.queue.children[0].children[0].children[0].children[0].src,'/manage/images/12?w=640');
+ document.activeElement=new Element('body');document.events.keydown({key:'2'});assert.match(text(referenceTile()),/No picture/);
+ document.events.keydown({code:'Space',preventDefault(){}});await tick();
+ assert.equal(nodes.message.textContent,'Photo 2 added to the queue · choose a colour, then confirm');
+ nodes.file.files=[{}];await nodes.file.fire('change');await tick();assert.doesNotMatch(nodes.message.textContent,/Photo/);
+ env.networkFails=true;await nodes.file.fire('change');await tick();
+ assert.equal(nodes.message.textContent,'Could not identify this photo · try again');assert.match(text(nodes.review),/Could not identify this photo/);
+}
+(async()=>{await pictureAndCaptureFlow();await hardeningFlow();await cameraRestoreFlow();await flow();await cameraFlow();await cameraErrorFlow();await overlappingStartFlow();await lateCameraCheckFlow();console.log('Part Spotter runtime passed');})().catch(e=>{console.error(e);process.exitCode=1;});

@@ -88,7 +88,8 @@ def candidates(db, predictions, *, kinds=('part', 'minifigure')):
 
     A choice is the item decorated for a screen (`collection.decorate`) with `score` and what you already hold of it (`owned_summary`). A
     prediction of another kind than `kinds` is left out; one that names no item, several items, or an item still to check is listed in
-    `unresolved` with its reason."""
+    `unresolved` with its reason. `images` maps each colour with a picture to it; a choice with no colourless picture takes as `image` the one of
+    the colour you hold most, else the best-ranked one."""
     from . import collection, ownership
     result, unresolved, named, looked = [], [], [], {}
     for prediction in predictions[:9]:
@@ -112,6 +113,13 @@ def candidates(db, predictions, *, kinds=('part', 'minifigure')):
     for row in result:
         info = owned.get(row['item_id'])
         row['owned_summary'] = dict(info, text=ownership.text(info)) if info else dict(total=0, colours=[], needed_by=[], needed_count=0, text=ownership.text(None))
+    pictured = collection.colour_pictures(db, result)
+    for row in result:
+        coloured = {c: found for c, found in pictured.get(row['item_id'], {}).items() if c is not None}
+        row['images'] = {c: found[2] for c, found in coloured.items()}
+        if row['image'] is None and coloured:
+            held = next((c['color_id'] for c in row['owned_summary']['colours'] if c['color_id'] in row['images']), None)
+            row['image'] = row['images'][held] if held is not None else min(coloured.values())[2]
     return result, unresolved
 
 

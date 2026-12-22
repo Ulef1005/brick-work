@@ -440,7 +440,7 @@ def test_build_until_stuck_link_sentence_and_step_numbers(ties_env, app4, monkey
     _force_stuck(monkeypatch, stuck_idx)
     last = stuck_idx                      # the stuck entry is step stuck_idx + 1; the last complete step is stuck_idx
     pieces = [
-        sum(p['count'] for p in e['parts']) + e['untied']
+        sum(p['pieces'] for p in e['parts']) + e['untied']
         for e in models3d.steps(db, model_id, copy_id='c1')['steps']
     ]
 

@@ -1060,7 +1060,7 @@ def _build_steps_view_data(
                 'lacks_head': f"STEP {stuck_entry['number']} LACKS · {len(stuck_lacking)} {'LINE' if len(stuck_lacking) == 1 else 'LINES'}",
                 'lacking': stuck_lacking,
             }
-        if stock_idx is not None and idx == stock_idx:
+        if stock_idx is not None and idx == stock_idx and choice == 'whole':      # its sentence names step numbers
             callout = {
                 'kind': 'stock_stuck',
                 'title': f"First missing part, here at step {entry['number']}.",

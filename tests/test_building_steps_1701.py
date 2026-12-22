@@ -202,3 +202,18 @@ def test_before_stuck_callout_only_for_the_whole_model(app4, choice, expected):
         )
     kinds = [step['callout']['kind'] for step in view['steps'] if step['callout']]
     assert ('before_stuck' in kinds) is expected
+
+
+@pytest.mark.parametrize(('choice', 'expected'), [('whole', True), (1, False)])
+def test_stock_stuck_callout_only_for_the_whole_model(app4, choice, expected):
+    steps = [
+        {'step': 0, 'parts': [{'item_id': 100, 'color_id': 1, 'count': 1, 'pieces': 1, 'missing': 0, 'have': 1}], 'untied': 0},
+        {'step': 1, 'parts': [{'item_id': 100, 'color_id': 1, 'count': 1, 'pieces': 1, 'missing': 1, 'have': 0}], 'untied': 0},
+    ]
+    with app4.test_request_context('/'):
+        view = model_views._build_steps_view_data(
+            {'steps': steps}, {},
+            has_copy=False, stock=True, raw_step=None, item_id=10, link_args={}, form_hidden=[], choice=choice,
+        )
+    kinds = [step['callout']['kind'] for step in view['steps'] if step['callout']]
+    assert ('stock_stuck' in kinds) is expected

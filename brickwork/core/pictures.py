@@ -18,6 +18,7 @@ the item with that colour or none. `picture_known` answers what the Add review a
 The bulk refresh (Settings, Tools & Admin) is `state`, `selection` and `queue`: one `pictures` job per held item that lacks a picture
 (scope `missing`) or every held item (scope `all`)."""
 from collections import defaultdict
+from datetime import datetime, timedelta, timezone
 import json
 
 from ..store4 import keys as store_keys, lookup
@@ -231,6 +232,10 @@ def fetch(db, job, source, *, http=None, image_http=None, root=None):
             raise StepWait(wait.retry_at, 'waiting for budget') from None
         except (NoPicture, base.SourceError) as error:
             failed.append((color_id, error))
+            if tracked and _failure(error)[0] == 'not_found':
+                with transaction(db):   # #1671: which colours were asked for in vain, beside the ones stored
+                    db.execute("INSERT OR REPLACE INTO main.job_call(job_id, step, operation, result) VALUES(?, 'pictures', ?, ?)",
+                               (job['id'], f'not_found:{color_id or 0}', json.dumps({'source': source})))
     if failed:
         failures = [_failure(error) for _, error in failed]
         code, message = next((f for f in failures if f[0] != 'not_found'), failures[0])
@@ -336,17 +341,38 @@ def state(db):
     return dict(summary=summary, unidentified=sum(t['unidentified'] for t in totals.values()), left_out=left_out)
 
 
-def _left_out(db):
-    """Items whose latest finished `pictures` result ended failed with error_code 'not_found'.
+def _not_found_jobs(db):
+    """The latest finished `pictures` result of each item, where it ended failed with error_code 'not_found': (item id, job id, when).
     A job counts when its `pictures` step is `done` or `failed` and the job is `done` or has a non-NULL `error_code` (a waiting
     job whose `pictures` step finished and that carries an `error_code` from another step counts too; a cancelled job, failed
     with NULL `error_code`, never hides an earlier result). The newest finish by step `updated_at` (ties by job id) decides."""
-    return {int(r[0]) for r in db.execute("""SELECT j.item_id FROM main.job j JOIN main.job_step s ON s.job_id=j.id
+    return db.execute("""SELECT j.item_id, j.id, s.updated_at FROM main.job j JOIN main.job_step s ON s.job_id=j.id
         WHERE j.kind=? AND s.name='pictures' AND s.state='failed' AND s.error_code='not_found'
         AND j.id=(SELECT j2.id FROM main.job j2 JOIN main.job_step s2 ON s2.job_id=j2.id
                   WHERE j2.item_id=j.item_id AND j2.kind=j.kind AND s2.name='pictures'
                   AND s2.state IN ('done', 'failed') AND (j2.state='done' OR j2.error_code IS NOT NULL)
-                  ORDER BY s2.updated_at DESC, j2.id DESC LIMIT 1)""", (pipeline.KIND,))}
+                  ORDER BY s2.updated_at DESC, j2.id DESC LIMIT 1)""", (pipeline.KIND,)).fetchall()
+
+
+def _left_out(db):
+    """Items whose latest finished `pictures` result ended failed with error_code 'not_found'."""
+    return {int(r[0]) for r in _not_found_jobs(db)}
+
+
+RETRY_NOT_FOUND_DAYS = 30
+
+
+def recently_not_found(db, item_ids):
+    """#1671: the items among `item_ids` whose picture was not found within the last RETRY_NOT_FOUND_DAYS, so the automatic paths do
+    not ask again. A colour without a picture that the failed job did not try (first held since) is asked for all the same."""
+    ids, limit, out = set(item_ids), datetime.now(timezone.utc) - timedelta(days=RETRY_NOT_FOUND_DAYS), set()
+    for item_id, job_id, when in _not_found_jobs(db):
+        if item_id not in ids or datetime.fromisoformat(when.replace('Z', '+00:00')) < limit:
+            continue
+        tried = {r[0] for r in db.execute("SELECT operation FROM main.job_call WHERE job_id=? AND step='pictures' AND operation LIKE 'not_found:%'", (job_id,))}
+        if not tried or all(f'not_found:{c or 0}' in tried for c in colours_of(db, item_id) if not served(db, item_id, c)):
+            out.add(item_id)
+    return out
 
 
 def _per_item(db, item_ids=None):
@@ -443,7 +469,7 @@ def _queue_missing(db, item_ids, *, via=None, actor=None):
         via, actor = origin()
     pipe = pipeline.Pipeline(db)
     with transaction(db):
-        busy = _busy(db, ('queued', 'waiting_for_budget'))
+        busy = _busy(db, ('queued', 'waiting_for_budget')) | recently_not_found(db, ids)
         chosen = sorted(i for i, e in _per_item(db, ids).items() if not e['unidentified'] and e['missing'] and i not in busy)
         batch = pipeline.new_batch('pictures') if chosen else None
         return [pipe.queue_steps(i, ['pictures'], via=via, actor=actor, batch=batch) for i in chosen]

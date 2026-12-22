@@ -609,3 +609,34 @@ def test_preview_never_calls_the_rebrickable_api(coll, world, monkeypatch):
     net, api = Pictures(), Router({})
     assert pictures.preview(coll.db, world.keep, http=api, image_http=net) is None
     assert net.asked == [] and not getattr(api, 'asked', [])
+
+
+def test_a_picture_not_found_lately_is_not_queued_again_until_30_days_have_passed(coll, world, monkeypatch):
+    """#1671: Add, Found and new copies leave it alone; a colour never asked for and Replace all do not."""
+    keyed(monkeypatch, 'rebrickable')
+    coll.setting('source_priority', json.dumps({'pictures': {'part': ['rebrickable_api']}}))
+    api = Router({'/parts/3023/colors/4/': {'detail': 'No PartColorStats matches the given query.'},
+                  '/parts/3023/colors/15/': {'detail': 'No PartColorStats matches the given query.'}})
+    job, step = run(coll, world.plate, http=api, image_http=Pictures())
+    assert step['error_code'] == 'not_found'
+
+    def automatic_steps():
+        coll.db.execute('BEGIN IMMEDIATE')
+        made = Pipeline(coll.db).queue_steps(world.plate, via='app')
+        names = [s['name'] for s in Pipeline(coll.db).status(made)['steps']]
+        coll.db.rollback()
+        return names
+
+    assert pictures.queue_missing(coll.db, [world.plate]) == []
+    assert 'pictures' not in automatic_steps()
+    assert world.plate in pictures.selection(coll.db, 'all', ['part'])['item_ids']
+
+    coll.add_stock('part', world.plate, colour=2, quantity=1)   # a colour the failed job never asked for
+    assert len(pictures.queue_missing(coll.db, [world.plate])) == 1
+    coll.sql("UPDATE main.job SET state='failed' WHERE item_id=? AND state='queued'", (world.plate,))   # cancelled
+    coll.sql("INSERT INTO main.job_call(job_id, step, operation, result) VALUES(?, 'pictures', 'not_found:2', '{}')", (job['id'],))
+    assert pictures.queue_missing(coll.db, [world.plate]) == []
+
+    coll.sql("UPDATE main.job_step SET updated_at=strftime('%Y-%m-%dT%H:%M:%SZ', 'now', '-31 days') WHERE job_id=?", (job['id'],))
+    assert 'pictures' in automatic_steps()
+    assert len(pictures.queue_missing(coll.db, [world.plate])) == 1

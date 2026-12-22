@@ -218,7 +218,12 @@ class Pipeline:
             raise ValueError('invalid import origin')
         items.ensure(self.db, item_id)
         kind = self.db.execute('SELECT kind FROM main.item WHERE id=?', (item_id,)).fetchone()['kind']
-        steps = list(steps) if steps is not None else order_for(self.db, kind)
+        if steps is None:   # the automatic paths (Add, imports): a picture not found lately is not asked for again (#1671)
+            from .pictures import recently_not_found
+            steps = order_for(self.db, kind)
+            if recently_not_found(self.db, [item_id]):
+                steps = [s for s in steps if s != 'pictures'] or steps
+        steps = list(steps)
         if not steps or any(s not in STEPS + OPTIONAL_STEPS for s in steps) or len(set(steps)) != len(steps):
             raise ValueError('invalid refresh steps')
         stamp, actor = now(), actor if via == 'api' else None

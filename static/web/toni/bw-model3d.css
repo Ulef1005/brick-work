@@ -1109,7 +1109,7 @@ dialog.bm-share-dialog::backdrop {
   padding: 10px 12px;
   border: 1px solid var(--bw-divider, var(--tw-divider, currentColor));
   border-radius: var(--bw-r-1, var(--tw-r-1, 3px));
-  background: var(--bw-tile, var(--tw-tile, #fff));
+  background: var(--bw-surface, var(--tw-surface, #fff));   /* #1730: the tile token stays light in dark, so the panel takes the theme surface */
   color: var(--bw-text, var(--tw-text, inherit));
 }
 

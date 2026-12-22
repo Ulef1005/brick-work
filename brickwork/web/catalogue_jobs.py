@@ -70,9 +70,25 @@ def read(paths):
     if not isinstance(state, dict) or state.get('kind') not in KINDS:
         return None
     if state.get('state') == 'running' and not _alive(state):
+        kind, step = state['kind'], state.get('step') or 0
+        swap = {'first': 2, 'redownload': 2, 'rebuild': 1, 'lists': 1}
         tails = {'ldraw': 'Run Download LDraw parts library again.',
-                 'setup3d': 'The steps that finished are kept. Run Set up 3D models again to continue.'}
-        tail = tails.get(state['kind'], 'Nothing was half written: the old catalogue is still in place.')
+                 'setup3d': 'The steps that finished are kept. Run Set up 3D models again to continue.',
+                 'rebuild': 'Run Rebuild again. A catalogue file that was moved aside is kept as catalogue.db.damaged-*.'}
+        if kind in swap and step >= swap[kind]:
+            if step < len(STEPS[kind]):
+                if kind == 'rebuild' and state.get('lists_pending'):
+                    tail = 'The catalogue is updated, but the BrickLink item lists were not reloaded. Run Load BrickLink item lists.'
+                else:
+                    tail = 'The catalogue is updated. The reconcile did not finish. Run Reconcile to finish it.'
+                    if kind in ('first', 'redownload') and state.get('ldraw_step'):
+                        tail += ' Then run Download LDraw parts library to get the parts library.'
+            elif kind in ('first', 'redownload') and state.get('ldraw_step'):
+                tail = 'The catalogue is updated. Run Download LDraw parts library to get the parts library.'
+            else:
+                tail = 'The catalogue is updated.'
+        else:
+            tail = tails.get(kind, 'Nothing was half written: the old catalogue is still in place.')
         state = dict(state, state='interrupted', error=f'Brick Work stopped while this was running. {tail}')
     state['label'] = KINDS[state['kind']]
     if state['kind'] == 'setup3d':
@@ -102,11 +118,10 @@ def _admission(paths):
         lock.close()                                          # closing releases the flock
 
 
-def start(paths, kind, *, folder=None, background=True, operation_key=None, on_done=None):
+def start(paths, kind, *, folder=None, background=True, operation_key=None):
     """Start a job. Raises `Busy` while another one runs, `Store4Error` when its inputs are missing. With `background=False` it runs
     here and returns the final state (tests); otherwise it returns the first state at once. `operation_key` (an API write's own) is carried
-    by the events the activation and the reconcile write.
-    `on_done()` runs in the job's thread once a background job has finished, however it ended."""
+    by the events the activation and the reconcile write."""
     if kind not in KINDS:
         raise Store4Error(f'unknown catalogue job {kind!r}')
     with _admission(paths):
@@ -152,13 +167,9 @@ def start(paths, kind, *, folder=None, background=True, operation_key=None, on_d
         _write(paths, state)
     if not background:
         return _run(paths, state, directory, operation_key)
-
-    def run():
-        _run(paths, state, directory, operation_key)
-        if on_done:
-            on_done()
-
-    threading.Thread(target=run, daemon=True, name='catalogue-job').start()
+    from flask import current_app, has_app_context
+    app = current_app._get_current_object() if has_app_context() else None
+    threading.Thread(target=_run, args=(paths, state, directory, operation_key, app), daemon=True, name='catalogue-job').start()
     return read(paths)
 
 
@@ -167,7 +178,7 @@ def _step(paths, state, index):
     _write(paths, state)
 
 
-def _run(paths, state, directory, operation_key=None):
+def _run(paths, state, directory, operation_key=None, app=None):
     kind = state['kind']
     try:
         result = {}
@@ -187,7 +198,15 @@ def _run(paths, state, directory, operation_key=None):
         elif kind == 'ldraw':
             result['ldraw'] = _ldraw(paths)                   # only the library: no catalogue, no collection, no reconcile
         elif kind == 'rebuild':
-            out = cli.do_rebuild(paths)
+            def on_built():
+                state['lists_pending'] = cli.newest_lists(paths) is not None
+                _step(paths, state, 1)
+
+            def on_lists():
+                state['lists_pending'] = False
+                _write(paths, state)
+
+            out = cli.do_rebuild(paths, on_built=on_built, on_lists=on_lists)
             result['build'] = _build(out['build'])
             result['moved_aside'] = Path(out['moved_aside']).name if out.get('moved_aside') else None
             result['reconcile'] = cli.summary(out['reconcile']) if out.get('reconcile') else None
@@ -207,7 +226,19 @@ def _run(paths, state, directory, operation_key=None):
         state.update(state='failed', error=_words(exc, paths))
     state['finished_at'] = _now()
     _write(paths, state)
+    if kind == 'setup3d' and app is not None:
+        _wake_drainer(app)
     return read(paths)
+
+
+def _wake_drainer(app):
+    """Start the background drainer after setup3d finishes (done or failed: jobs may already be committed); best effort."""
+    try:
+        from .views import bw_start_worker
+        with app.app_context():
+            bw_start_worker()
+    except Exception as exc:
+        logger.warning('The background worker was not started (%s)', type(exc).__name__, exc_info=True)
 
 
 def _words(exc, paths):

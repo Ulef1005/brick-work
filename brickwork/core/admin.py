@@ -840,6 +840,28 @@ def store_instruction_file(root, label, content, *, limit=20 * 1024 * 1024):
     return relative.as_posix(), created
 
 
+def sweep_instruction_parts(root):
+    """Remove `.part` files older than an hour left in `data/instructions` by a killed write."""
+    import stat
+    import time
+    cutoff = time.time() - 3600
+    folder = Path(root) / 'data/instructions'
+    try:
+        entries = list(folder.glob('*.part'))
+    except OSError:
+        return 0
+    removed = 0
+    for path in entries:
+        try:
+            info = path.stat(follow_symlinks=False)
+            if stat.S_ISREG(info.st_mode) and info.st_mtime < cutoff:
+                path.unlink(missing_ok=True)
+                removed += 1
+        except OSError:
+            pass
+    return removed
+
+
 def discard_instruction_file(db, root, relative, created):
     """Remove a file this call wrote, unless a row references it (another attach of the same bytes may have recorded it meanwhile)."""
     if created and not db.execute('SELECT 1 FROM main.instruction_file WHERE path=?', (relative,)).fetchone():

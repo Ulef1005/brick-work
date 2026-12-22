@@ -504,14 +504,8 @@ def catalogue_write(page, action):
         retry = bool(last and last.get('kind') == 'setup3d' and last.get('state') in ('failed', 'interrupted'))   # a stopped setup can be run again
         if not (models_setup.show(paths) or (retry and models_setup.can_fetch())):
             abort(409, 'Nothing to set up, or model fetching is switched off')
-    app = current_app._get_current_object()
-
-    def drain():                                             # set-up only queues the model jobs: nothing else starts the worker (#1738)
-        with app.app_context():
-            bw_start_worker()
-
     try:
-        catalogue_jobs.start(admin_ops.store4_paths(), kind, folder=request.form.get('folder') or None, on_done=drain if kind == 'setup3d' else None)
+        catalogue_jobs.start(admin_ops.store4_paths(), kind, folder=request.form.get('folder') or None)
     except Store4Error as exc:
         flash(catalogue_jobs.KINDS[kind] + ' · ' + str(exc), 'error')
     return redirect(url_for('web.bw_admin', page=page))

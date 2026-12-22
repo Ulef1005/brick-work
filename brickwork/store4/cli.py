@@ -11,6 +11,7 @@ from datetime import date as Date, datetime, timezone
 import fcntl
 import hashlib
 import json
+import logging
 import os
 from pathlib import Path
 import sqlite3
@@ -36,6 +37,7 @@ USER_AGENT = {'User-Agent': 'brick-work-mappings'}
 ONE_A_DAY = 'Rebrickable asks for at most one download a day.'
 MANIFEST = 'manifest.json'
 SHOWN = ('items', 'sets', 'parts', 'minifigs', 'colours', 'inventories', 'lines', 'links_upgraded', 'same_number', 'kinds_corrected')
+logger = logging.getLogger(__name__)
 
 
 class DownloadError(Store4Error):
@@ -227,7 +229,7 @@ def do_import_bricklink(paths, directory, *, now=None):
     return dict(bricklink=imported, activation=activated, reconcile=reconciled)
 
 
-def do_rebuild(paths, src=None, *, mappings_dir=MAPPINGS_DIR, now=None):
+def do_rebuild(paths, src=None, *, mappings_dir=MAPPINGS_DIR, now=None, on_built=None, on_lists=None):
     """Build from the newest download seeded only from the collection. An existing catalogue file is moved aside, never deleted."""
     source = pick_source(paths, src)
     aside = None
@@ -242,8 +244,18 @@ def do_rebuild(paths, src=None, *, mappings_dir=MAPPINGS_DIR, now=None):
             if aside and not paths.catalogue.exists():
                 os.replace(aside, paths.catalogue)         # the build failed: the file is back where it was
             raise
+    if on_built is not None:
+        try:
+            on_built()
+        except Exception as exc:
+            logger.warning('The on_built callback failed (%s)', type(exc).__name__, exc_info=True)
     lists = newest_lists(paths)                            # the old file's lists are gone with it: reload them from disk (design 6.2)
     imported = import_bricklink(paths.catalogue, lists, collection=paths.collection_if_any(), app_version=app_version(), now=now) if lists else None
+    if lists and on_lists is not None:
+        try:
+            on_lists()
+        except Exception as exc:
+            logger.warning('The on_lists callback failed (%s)', type(exc).__name__, exc_info=True)
     activated, reconciled = activate_and_reconcile(paths)
     return dict(source=str(source), moved_aside=str(aside) if aside else None, build=built, bricklink=imported,
                 bricklink_dir=str(lists) if lists else None, activation=activated, reconcile=reconciled)

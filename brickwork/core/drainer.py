@@ -10,8 +10,9 @@ from datetime import datetime, timezone
 
 from ..store4 import jobs, reconcile_job
 from . import add, model_convert, models3d, pictures, pipeline, source_ops, instructions, instruction_thumbnails
-from .admin import begin_operation, end_operation
+from .admin import begin_operation, end_operation, sweep_instruction_parts
 from .connect import connect
+from .media import media_root
 from .sources.base import audit_origin
 from .sync import run_job
 
@@ -59,6 +60,10 @@ def queue_startup_work(path):
             model_convert.queue_stale(db)                              # the caller asks `pending` afterwards, which sees these jobs
         except Exception:
             logger.warning('Could not queue 3D model conversions at start-up', exc_info=True)
+        try:
+            sweep_instruction_parts(media_root(db))
+        except Exception:
+            logger.warning('Could not sweep stale instruction .part files at start-up', exc_info=True)
         return reconcile_job.queue_if_due(db, via='app')
 
 

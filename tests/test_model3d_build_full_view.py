@@ -311,3 +311,32 @@ def test_switch_hidden_for_copy(ties_env, app4, pair):
     assert resp.status_code == 200
     assert 'data-bm-build-switch' not in body
 
+
+def test_switch_hidden_for_a_live_copy_without_copy_argument(ties_env, app4, pair):
+    set_id, model_id = ties_env['set_id'], ties_env['model_id']
+    ties_env['coll'].add_stock('part', ties_env['box_id'], colour=ties_env['c4'], quantity=1)
+    with closing(connect(pair)) as copy_db:
+        build_scout.build_set(copy_db, set_id)
+
+    client = logged_in(app4)
+    resp = client.get(f'/collection/item/{set_id}/3d')
+    assert resp.status_code == 200
+    assert 'data-bm-build-switch' not in resp.get_data(as_text=True)
+
+    resp_model = client.get(f'/collection/item/{set_id}/3d?tab=model&model={model_id}')
+    assert resp_model.status_code == 200
+    assert 'data-bm-build-switch' not in resp_model.get_data(as_text=True)
+
+
+def test_switch_shown_for_a_set_without_a_copy(ties_env, app4):
+    set_id = ties_env['set_id']
+    resp = logged_in(app4).get(f'/collection/item/{set_id}/3d')
+    body = resp.get_data(as_text=True)
+
+    assert resp.status_code == 200
+    switch = re.search(r'<a[^>]*data-bm-build-switch[^>]*>', body)
+    assert switch is not None
+    href = re.search(r'href="([^"]+)"', switch.group(0))
+    assert href is not None
+    assert 'build=stock' in html.unescape(href.group(1))
+

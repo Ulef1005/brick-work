@@ -278,9 +278,22 @@ class Pipeline:
                 return None
             stamp = now()
             _own(self.db, job, stamp)
-            self.db.execute("UPDATE main.job SET state='running', attempts=attempts+1, retry_at=NULL, updated_at=? WHERE id=?", (stamp, job))
+            counted = self._counts_a_try(snapshot)
+            self.db.execute("UPDATE main.job SET state='running', attempts=attempts+?, retry_at=NULL, updated_at=? WHERE id=?",
+                            (int(counted), stamp, job))
             _CLAIMED_JOBS.add(_claim_key(self.path, job))
-            return self.status(job)
+            return {**self.status(job), 'try_counted': counted}         # the convert step acts on this decision (#1497)
+
+    def _counts_a_try(self, snapshot):
+        # #1497: a run whose next step is `convert` while the parts library is missing only waits, so the claim does not count it;
+        # decided before the count, so a run cut short keeps no try either. The step squares a library that came or went since.
+        pending = [s['name'] for s in snapshot['steps'] if not _settled(s)]
+        if not pending:                                                 # a convert run cut off before `_finish`: not a try, and the
+            return not any(s['name'] == 'convert' for s in snapshot['steps'])   # step counts one if it runs after all; others count as before
+        if pending[0] != 'convert':
+            return True
+        from .model_convert import waits_for_library
+        return not waits_for_library(self.db)
 
     def _put(self, job, step, state, *, source=None, error=None, code=None, retry_at=None, count=0, total=1):
         with transaction(self.db):
@@ -341,8 +354,12 @@ class Pipeline:
         if name == 'convert':                                           # #1168: convert one downloaded set model to GLB
             from .model_convert import run_step as convert_model
             self._put(job['id'], name, 'running')
+            from .model_convert import MISSING_LIBRARY_MESSAGE
             state, message, code, retry_at = convert_model(self.db, job)
-            self._put(job['id'], name, state, error=message, code=code, retry_at=retry_at, count=1)
+            with transaction(self.db):                                  # the library went since the claim counted: the wait is not a try
+                self._put(job['id'], name, state, error=message, code=code, retry_at=retry_at, count=1)
+                if (state, message, code) == ('waiting_for_budget', MISSING_LIBRARY_MESSAGE, None) and job.get('try_counted'):
+                    self.db.execute('UPDATE main.job SET attempts=attempts-1 WHERE id=? AND attempts>0', (job['id'],))
             return
         self._put(job['id'], name, 'running', source=sources[saved['source_index']] if saved['source_index'] < len(sources) else None)
         if name in LOCAL:
@@ -597,6 +614,16 @@ def batches(db, limit=20):
 
 
 CANCELLED = 'Cancelled'
+
+
+def cancelled_last(db, step, key="item_id"):
+    """The keys (`key` is an SQL expression over `job`: the item, or a payload field) whose latest `step` was cancelled in Jobs.
+    Latest is the step changed last (its `updated_at`; in the same millisecond one not cancelled, then the higher job id): a Retry
+    of an older job, or a new job queued by hand, wins over a cancel. A start does not queue these keys again (#1499)."""
+    return {r[0] for r in db.execute(f'''SELECT k FROM (SELECT {key} k, s.state, s.error, row_number() OVER (PARTITION BY {key}
+        ORDER BY s.updated_at DESC, s.state='failed' AND s.error IS ? ASC, j.id DESC) n FROM main.job j JOIN main.job_step s
+        ON s.job_id=j.id AND s.name=? WHERE j.kind=? AND {key} IS NOT NULL) WHERE n=1 AND state='failed' AND error=?''',
+                                    (CANCELLED, step, KIND, CANCELLED))}
 
 
 def cancel_batch(db, batch, *, via='app', actor=None):

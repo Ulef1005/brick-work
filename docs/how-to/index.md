@@ -13,8 +13,6 @@ One task per page, for someone who already knows the app.
 - [Find where a part is used](pictures-and-prices.md#part-detail-find-sets-and-minifigures-containing-a-part)
 
 - [Check a set's parts](check-set-parts.md)
-- [See missing parts in 3D](see-missing-parts-in-3d.md)
-- [Build a set step by step in 3D](build-step-by-step-in-3d.md)
 - [Export or print the missing parts](export-missing-parts.md)
 - [Pick parts for several sets](pick-parts.md)
 - [Find sets your loose stock can finish](match-stock-to-sets.md)
@@ -32,7 +30,6 @@ One task per page, for someone who already knows the app.
 - [Receive a parts order](receive-an-order.md)
 - [Manage wishlists](manage-wishlists.md)
 - [Browse your sets](browse-your-sets.md)
-- [View a set in 3D](view-a-set-in-3d.md)
 - [Know where things are](storage.md)
 - [Pictures, prices and where they come from](pictures-and-prices.md)
 - [Make an insurance report](insurance-report.md)

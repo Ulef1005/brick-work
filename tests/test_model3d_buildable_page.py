@@ -59,9 +59,11 @@ def _route(app4, item_id, query):
 def test_no_copies_gives_build(app4, ties_env):
     db, set_id, model_id = ties_env['db'], ties_env['set_id'], ties_env['model_id']
     build = _page(app4, set_id)['build']
-    assert set(build) == {'percent', 'missing_lines', 'export_url', 'state_url'}
+    assert set(build) == {'percent', 'missing_lines', 'parts_available', 'parts_total', 'missing_parts', 'export_url', 'state_url'}
     assert f'/models/buildable/{set_id}?model={model_id}' in build['state_url']
-    assert build['percent'] == models3d.buildable(db, model_id)['percent']
+    real = models3d.buildable(db, model_id)
+    for key in ('percent', 'missing_lines', 'parts_available', 'parts_total', 'missing_parts'):     # #1581 slice 3: the count line
+        assert build[key] == real[key]
 
 
 def test_live_copy_gives_no_build(app4, ties_env):

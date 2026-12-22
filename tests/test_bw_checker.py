@@ -460,6 +460,18 @@ def test_saved_time_is_optional_on_the_start_card(coll, copy, client, monkeypatc
         assert (f'Saved {expected}' in text) if expected else ('Saved' not in text)
 
 
+def test_the_start_form_shows_by_section_only_with_section_model(coll, copy, client, monkeypatch):
+    state = checker.view(coll.db, copy)
+    monkeypatch.setattr(checker, 'view', lambda *args, **kw: dict(state, section_model=None))
+    without = page(client, f'/workbench/check-parts/{copy}')
+    assert [i['value'] for i in without.select('input[name=order]')] == ['inventory', 'colour', 'largest', 'group']
+    assert without.select_one('input[name=model]') is None
+    monkeypatch.setattr(checker, 'view', lambda *args, **kw: dict(state, section_model={'id': 42}))
+    with_model = page(client, f'/workbench/check-parts/{copy}')
+    assert [i['value'] for i in with_model.select('input[name=order]')] == ['inventory', 'colour', 'largest', 'group', 'section']
+    assert with_model.select_one('input[name=model]')['value'] == '42'
+
+
 def test_there_is_a_message_when_no_copies_are_left(coll, copy, client):
     coll.sql("UPDATE copy SET archived_at='2026-10-16T00:00:00.000Z'")
     soup = page(client, '/workbench/check-parts')
@@ -497,8 +509,9 @@ def test_a_missing_only_run_walks_the_missing_parts_and_keeps_every_other_answer
     assert s['order'] == [part['token']] and s['scope'] == 'missing' and s['spares'] == 'no' and s['misses'] == []
     assert s['answers'][other['token']] == 'answered' and part['token'] not in s['answers']        # the others keep theirs
     assert checker.view(db, copy)['session']['order'] == [part['token']]                          # nothing joins a chosen walk
-    saved = mutate(db, copy, 'answer', token=part['token'], found=3)
+    saved = mutate(db, copy, 'answer', token=part['token'], found=2)
     assert saved['progress'] == dict(found=0, missing=1, skipped=0, remaining=0)                  # counts are the walked parts only
+    assert db.execute('SELECT missing FROM copy_part WHERE id=?', (part['id'],)).fetchone()[0] == 1   # #1682: 3 missing minus 2 found
     done = mutate(db, copy, 'finish', checked=False)
     assert done['session']['finished'] and done['session']['scope'] == 'missing'
     # a plain start after it is a whole-set check again
@@ -555,11 +568,12 @@ def test_a_missing_only_run_stays_one_through_a_skipped_walk_and_counts_its_memb
     for r in parts:
         mark_missing(db, copy, r['token'], 1)
     mutate(db, copy, 'restart', scope='missing')
-    mutate(db, copy, 'answer', token=parts[0]['token'], found=parts[0]['quantity'] - 1)
+    mutate(db, copy, 'answer', token=parts[0]['token'], found=0)
     mutate(db, copy, 'skip', token=parts[1]['token'])
     saved = mutate(db, copy, 'recheck')
     assert saved['session']['scope'] == 'missing' and saved['session']['order'] == [parts[1]['token']]
     assert saved['progress'] == dict(found=0, missing=1, skipped=1, remaining=0)                  # both walked parts still count
+    assert db.execute('SELECT missing FROM copy_part WHERE id=?', (parts[0]['id'],)).fetchone()[0] == 1   # #1682: found 0 leaves missing at 1
     assert checker.view(db, copy)['session']['members'] == [parts[0]['token'], parts[1]['token']]
 
 
@@ -877,3 +891,370 @@ def test_a_found_token_that_is_not_plain_digits_is_refused_as_a_validation_error
 def test_a_found_token_of_five_thousand_digits_is_a_validation_error_1208(coll, copy):
     with pytest.raises(errors.ValidationFailed):
         checker.found_one(coll.db, copy, 'p:' + '9' * 5000)
+
+
+def test_a_damaged_answer_counts_within_the_parts_found_and_leaves_missing_alone(coll, copy):
+    db = coll.db
+    state = start(db, copy)
+    part = next(r for r in state['rows'] if r['kind'] == 'part' and r['quantity'] == 4)
+    mutate(db, copy, 'answer', token=part['token'], found=3)
+    checked_before = db.execute('SELECT checked FROM copy_part WHERE id=?', (part['id'],)).fetchone()[0]
+    mutate(db, copy, 'set_damaged', token=part['token'], damaged=1)
+    row = db.execute('SELECT damaged, missing, checked FROM copy_part WHERE id=?', (part['id'],)).fetchone()
+    assert tuple(row) == (1, 1, checked_before)
+
+
+def test_a_damaged_count_above_the_parts_found_is_refused(coll, copy):
+    db = coll.db
+    state = start(db, copy)
+    part = next(r for r in state['rows'] if r['kind'] == 'part' and r['quantity'] == 4)
+    figure = next(r for r in state['rows'] if r['kind'] == 'figure')
+    mutate(db, copy, 'answer', token=part['token'], found=3)
+    for damaged in (4, -1, True, 'one'):
+        with pytest.raises(ValueError, match='within the parts found'):
+            mutate(db, copy, 'set_damaged', token=part['token'], damaged=damaged)
+    for token in (figure['token'], 'p:9999'):
+        with pytest.raises(ValueError, match='Choose a part from this copy'):
+            mutate(db, copy, 'set_damaged', token=token, damaged=1)
+
+
+def test_undo_of_a_damaged_answer_restores_damaged_in_one_receipt(coll, copy):
+    db = coll.db
+    state = start(db, copy)
+    part = next(r for r in state['rows'] if r['kind'] == 'part' and r['quantity'] == 4)
+    events_before = db.execute("SELECT count(*) FROM event WHERE entity_kind='part_check'").fetchone()[0]
+    mutate(db, copy, 'set_damaged', token=part['token'], damaged=1)
+    assert db.execute('SELECT damaged FROM copy_part WHERE id=?', (part['id'],)).fetchone()[0] == 1
+    assert db.execute("SELECT count(*) FROM event WHERE entity_kind='part_check'").fetchone()[0] == events_before + 1
+    mutate(db, copy, 'undo')
+    assert db.execute('SELECT damaged FROM copy_part WHERE id=?', (part['id'],)).fetchone()[0] == 0
+
+
+def test_lowering_found_below_the_damaged_count_clamps_damaged_and_undo_restores_both(coll, copy):
+    db = coll.db
+    state = start(db, copy)
+    part = next(r for r in state['rows'] if r['kind'] == 'part' and r['quantity'] == 4)
+    mutate(db, copy, 'answer', token=part['token'], found=4)
+    mutate(db, copy, 'set_damaged', token=part['token'], damaged=3)
+    events_before = db.execute("SELECT count(*) FROM event WHERE entity_kind='part_check'").fetchone()[0]
+    mutate(db, copy, 'answer', token=part['token'], found=2)
+    assert tuple(db.execute('SELECT damaged, missing FROM copy_part WHERE id=?', (part['id'],)).fetchone()) == (2, 2)
+    assert db.execute("SELECT count(*) FROM event WHERE entity_kind='part_check'").fetchone()[0] == events_before + 1
+    mutate(db, copy, 'undo')
+    assert tuple(db.execute('SELECT damaged, missing FROM copy_part WHERE id=?', (part['id'],)).fetchone()) == (3, 0)
+
+
+def test_a_repeated_damaged_operation_changes_nothing(coll, copy):
+    db = coll.db
+    state = start(db, copy)
+    part = next(r for r in state['rows'] if r['kind'] == 'part' and r['quantity'] == 4)
+    payload = dict(action='set_damaged', token=part['token'], damaged=1, operation='retry-damaged', session=state['session']['id'])
+    checker.write(db, copy, payload)
+    again = checker.write(db, copy, payload)
+    assert next(r for r in again['rows'] if r['token'] == part['token'])['damaged'] == 1
+    assert db.execute('SELECT damaged FROM copy_part WHERE id=?', (part['id'],)).fetchone()[0] == 1
+    assert db.execute("SELECT count(*) FROM event WHERE entity_kind='part_check' AND json_extract(new_value,'$.operation')='retry-damaged'").fetchone()[0] == 1
+
+
+def test_the_set_page_count_reads_one_damaged(coll, copy):
+    db = coll.db
+    state = start(db, copy)
+    part = next(r for r in state['rows'] if r['kind'] == 'part' and r['quantity'] == 4)
+    mutate(db, copy, 'answer', token=part['token'], found=3)
+    mutate(db, copy, 'set_damaged', token=part['token'], damaged=1)
+    assert db.execute('SELECT sum(damaged) FROM copy_part WHERE copy_id=?', (copy,)).fetchone()[0] == 1
+    row = next(r for r in checker.view(db, copy)['rows'] if r['token'] == part['token'])
+    assert (row['damaged'], row['missing']) == (1, 1)
+
+
+def test_a_damaged_answer_refuses_a_spare_line(coll, copy):
+    db = coll.db
+    state = start(db, copy)
+    spare = next(r for r in state['rows'] if r['kind'] == 'spare')
+    mutate(db, copy, 'spares', include=True)
+    with pytest.raises(ValueError, match='Choose a part'):
+        mutate(db, copy, 'set_damaged', token=spare['token'], damaged=0)
+
+
+def test_non_section_set_damaged_regression_on_line_and_figure_tokens(coll, copy):
+    db = coll.db
+    state = start(db, copy)
+    part = next(r for r in state['rows'] if r['kind'] == 'part' and r['quantity'] == 4)
+    figure = next(r for r in state['rows'] if r['kind'] == 'figure')
+    mutate(db, copy, 'answer', token=part['token'], found=3)
+    mutate(db, copy, 'set_damaged', token=part['token'], damaged=1)
+    row = db.execute('SELECT damaged, missing FROM copy_part WHERE id=?', (part['id'],)).fetchone()
+    assert tuple(row) == (1, 1)
+    with pytest.raises(ValueError, match='Choose a part from this copy'):
+        mutate(db, copy, 'set_damaged', token=figure['token'], damaged=1)
+
+
+def test_missing_only_plain_asks_for_the_missing_count_and_completes_the_line(coll, copy):
+    # #1682: Need is the missing count only; pieces found before stay found.
+    db = coll.db
+    state = start(db, copy)
+    answer_all(db, copy, state)
+    part = next(r for r in state['rows'] if r['kind'] == 'part' and r['quantity'] == 4)
+    other = next(r for r in state['rows'] if r['kind'] == 'part' and r['quantity'] == 2)
+    mark_missing(db, copy, part['token'], 1)
+    mutate(db, copy, 'restart', scope='missing')
+    s = checker.session(db, copy)
+    assert s['need'] == {part['token']: 1} and 'before' not in s
+    assert checker.view(db, copy)['session']['need'] == {part['token']: 1}
+    assert 'before' not in checker.view(db, copy)['session']
+    saved = mutate(db, copy, 'answer', token=part['token'], found=1)
+    row = next(r for r in saved['rows'] if r['token'] == part['token'])
+    assert row['missing'] == 0 and saved['progress'] == dict(found=1, missing=0, skipped=0, remaining=0)
+    assert saved['session']['answers'][other['token']] == 'answered'
+    assert saved['session']['misses'] == []
+
+
+def test_missing_only_sectioned_asks_for_the_section_missing_count(coll, copy, monkeypatch):
+    # #1682: a section step records its own missing count and found-before count.
+    from brickwork.core import models3d
+    db = coll.db
+    state = start(db, copy)
+    part = next(r for r in state['rows'] if r['kind'] == 'part' and r['quantity'] == 4)
+    other = next(r for r in state['rows'] if r['kind'] == 'part' and r['quantity'] == 2)
+    item_id = db.execute('SELECT item_id FROM copy WHERE id=?', (copy,)).fetchone()[0]
+    section_data = [
+        {'section': {'sub': 1, 'name': 'Base'}, 'lines': {(part['item_id'], part['color_id']): 2}},
+        {'section': {'sub': 2, 'name': 'Top'}, 'lines': {(part['item_id'], part['color_id']): 2}},
+    ]
+    monkeypatch.setattr(models3d, 'get', lambda _db, mid: {'id': 42, 'item_id': item_id, 'state': 'ready'} if mid == 42 else None)
+    monkeypatch.setattr(models3d, 'main', lambda _db, iid: {'id': 42, 'item_id': item_id, 'state': 'ready'} if iid == item_id else None)
+    monkeypatch.setattr(models3d, 'section_counts', lambda _db, mid: section_data if mid == 42 else [])
+    mutate(db, copy, 'restart', order='section', model=42)
+    mutate(db, copy, 'answer', token=other['token'] + '@n', found=2)
+    mark_missing(db, copy, part['token'], 3)
+    mutate(db, copy, 'restart', order='section', model=42, scope='missing')
+    sec1, sec2 = part['token'] + '@1', part['token'] + '@2'
+    s = checker.session(db, copy)
+    assert s['need'] == {sec1: 2, sec2: 1} and s['before'] == {sec1: 0, sec2: 1}
+    assert s['answers'][other['token'] + '@n'] == 'answered'
+    with pytest.raises(ValueError, match='missing quantity'):
+        mutate(db, copy, 'answer', token=sec2, found=2)
+    saved = mutate(db, copy, 'answer', token=sec2, found=1)
+    assert saved['session']['sections'][sec2]['missing'] == 0
+    assert saved['session']['sections'][sec1]['missing'] == 2
+    assert db.execute('SELECT missing FROM copy_part WHERE id=?', (part['id'],)).fetchone()[0] == 2
+
+
+def test_scope_all_has_no_need_or_before_and_keeps_whole_line_counts(coll, copy):
+    # #1682: whole-set checks do not gain need/before and answer against the full quantity.
+    db = coll.db
+    state = start(db, copy)
+    part = next(r for r in state['rows'] if r['kind'] == 'part' and r['quantity'] == 4)
+    mark_missing(db, copy, part['token'], 1)
+    assert 'need' not in state['session'] and 'before' not in state['session']
+    body = json.loads(db.execute('SELECT session_json FROM part_check WHERE copy_id=?', (copy,)).fetchone()[0])
+    assert 'need' not in body and 'before' not in body
+    saved = mutate(db, copy, 'answer', token=part['token'], found=1)
+    assert 'need' not in saved['session'] and 'before' not in saved['session']
+    assert next(r for r in saved['rows'] if r['token'] == part['token'])['missing'] == part['quantity'] - 1
+
+
+def test_missing_only_answer_above_need_is_refused(coll, copy):
+    # #1682: counts above the missing count (or non-int/negative/bool) are refused.
+    db = coll.db
+    state = start(db, copy)
+    part = next(r for r in state['rows'] if r['kind'] == 'part' and r['quantity'] == 4)
+    mark_missing(db, copy, part['token'], 1)
+    mutate(db, copy, 'restart', scope='missing')
+    for bad in (2, -1, True, 'one'):
+        with pytest.raises(ValueError, match='missing quantity'):
+            mutate(db, copy, 'answer', token=part['token'], found=bad)
+    assert db.execute('SELECT missing FROM copy_part WHERE id=?', (part['id'],)).fetchone()[0] == 1
+
+
+def test_missing_only_plain_reads_current_missing_when_it_rises_during_the_run(coll, copy):
+    # #1682: F1: a plain-line answer subtracts from the row's current missing, not a frozen start value.
+    db = coll.db
+    state = start(db, copy)
+    part = next(r for r in state['rows'] if r['kind'] == 'part' and r['quantity'] == 4)
+    mark_missing(db, copy, part['token'], 1)
+    mutate(db, copy, 'restart', scope='missing')
+    checker.save_missing(db, copy, [{'id': part['id'], 'missing': 3}])
+    mutate(db, copy, 'answer', token=part['token'], found=1)
+    assert db.execute('SELECT missing FROM copy_part WHERE id=?', (part['id'],)).fetchone()[0] == 2
+
+
+def test_missing_only_with_unknown_quantity_starts_and_answers_found_zero(coll, copy, monkeypatch):
+    # #1682: F2: a missing-only walk on a line with quantity None must not crash on start or answer.
+    db = coll.db
+    state = start(db, copy)
+    part = next(r for r in state['rows'] if r['kind'] == 'part' and r['quantity'] == 4)
+    mark_missing(db, copy, part['token'], 1)
+    real_rows = checker.rows
+    monkeypatch.setattr(checker, 'rows', lambda *args, **kw: [dict(r, quantity=None) if r['token'] == part['token'] else r for r in real_rows(*args, **kw)])
+    mutate(db, copy, 'restart', scope='missing')
+    s = checker.session(db, copy)
+    assert s['need'] == {part['token']: 1} and 'before' not in s
+    mutate(db, copy, 'answer', token=part['token'], found=0)
+    assert db.execute('SELECT missing FROM copy_part WHERE id=?', (part['id'],)).fetchone()[0] == 1
+
+
+def test_missing_only_legacy_session_without_need_or_before_uses_whole_line_counts(coll, copy):
+    # #1682: F3: a session stored before need/before existed keeps whole-line absolute counts.
+    db = coll.db
+    state = start(db, copy)
+    part = next(r for r in state['rows'] if r['kind'] == 'part' and r['quantity'] == 4)
+    mark_missing(db, copy, part['token'], 1)
+    mutate(db, copy, 'restart', scope='missing')
+    raw = db.execute('SELECT session_json FROM part_check WHERE copy_id=?', (copy,)).fetchone()[0]
+    body = json.loads(raw)
+    body.pop('need', None)
+    body.pop('before', None)
+    db.execute('UPDATE part_check SET session_json=? WHERE copy_id=?', (json.dumps(body, separators=(',', ':')), copy))
+    db.commit()
+    mutate(db, copy, 'answer', token=part['token'], found=1)
+    assert db.execute('SELECT missing FROM copy_part WHERE id=?', (part['id'],)).fetchone()[0] == 3
+
+
+def test_missing_only_plain_found_then_set_count_back_to_zero_restores_missing(coll, copy):
+    # #1682: answering found 1 then setting the count back to 0 restores the line's missing count via gap.
+    db = coll.db
+    state = start(db, copy)
+    part = next(r for r in state['rows'] if r['kind'] == 'part' and r['quantity'] == 4)
+    mark_missing(db, copy, part['token'], 1)
+    mutate(db, copy, 'restart', scope='missing')
+    mutate(db, copy, 'answer', token=part['token'], found=1)
+    assert db.execute('SELECT missing FROM copy_part WHERE id=?', (part['id'],)).fetchone()[0] == 0
+    assert checker.session(db, copy)['gap'] == {part['token']: 0}
+    mutate(db, copy, 'set_count', token=part['token'], found=0)
+    assert db.execute('SELECT missing FROM copy_part WHERE id=?', (part['id'],)).fetchone()[0] == 1
+    assert checker.session(db, copy)['gap'] == {part['token']: 1}
+
+
+def test_missing_only_plain_missing_button_on_unanswered_step_changes_nothing(coll, copy):
+    # #1682: Missing (found 0) on an unanswered plain step keeps missing and gap at 1.
+    db = coll.db
+    state = start(db, copy)
+    part = next(r for r in state['rows'] if r['kind'] == 'part' and r['quantity'] == 4)
+    mark_missing(db, copy, part['token'], 1)
+    mutate(db, copy, 'restart', scope='missing')
+    mutate(db, copy, 'answer', token=part['token'], found=0)
+    assert db.execute('SELECT missing FROM copy_part WHERE id=?', (part['id'],)).fetchone()[0] == 1
+    assert checker.session(db, copy)['gap'] == {part['token']: 1}
+
+
+def test_missing_only_plain_answering_same_count_twice_is_idempotent(coll, copy):
+    # #1682: answering found 1 twice keeps missing at 0 and gap at 0.
+    db = coll.db
+    state = start(db, copy)
+    part = next(r for r in state['rows'] if r['kind'] == 'part' and r['quantity'] == 4)
+    mark_missing(db, copy, part['token'], 1)
+    mutate(db, copy, 'restart', scope='missing')
+    mutate(db, copy, 'answer', token=part['token'], found=1)
+    assert db.execute('SELECT missing FROM copy_part WHERE id=?', (part['id'],)).fetchone()[0] == 0
+    mutate(db, copy, 'answer', token=part['token'], found=1)
+    assert db.execute('SELECT missing FROM copy_part WHERE id=?', (part['id'],)).fetchone()[0] == 0
+    assert checker.session(db, copy)['gap'] == {part['token']: 0}
+
+
+def test_missing_only_plain_found_one_lowers_missing_and_gap(coll, copy):
+    # #1682: found_one on a plain missing-only step lowers both missing and gap by one.
+    db = coll.db
+    state = start(db, copy)
+    part = next(r for r in state['rows'] if r['kind'] == 'part' and r['quantity'] == 4)
+    mark_missing(db, copy, part['token'], 1)
+    mutate(db, copy, 'restart', scope='missing')
+    mutate(db, copy, 'found_one', token=part['token'])
+    assert db.execute('SELECT missing FROM copy_part WHERE id=?', (part['id'],)).fetchone()[0] == 0
+    assert checker.session(db, copy)['gap'] == {part['token']: 0}
+
+
+def test_missing_only_figure_found_one_and_answer_found_zero(coll, copy):
+    # #1682: figure steps follow the same gap rule as plain part lines.
+    db = coll.db
+    state = start(db, copy)
+    figure = next(r for r in state['rows'] if r['kind'] == 'figure')
+    assert figure['quantity'] == 2
+    mark_missing(db, copy, figure['token'], 1)
+    mutate(db, copy, 'restart', scope='missing')
+    s = checker.session(db, copy)
+    assert s['need'] == {figure['token']: 1} and s['gap'] == {figure['token']: 1}
+    mutate(db, copy, 'found_one', token=figure['token'])
+    assert db.execute('SELECT missing FROM copy_figure WHERE id=?', (figure['id'],)).fetchone()[0] == 0
+    assert checker.session(db, copy)['gap'] == {figure['token']: 0}
+    mark_missing(db, copy, figure['token'], 1)
+    mutate(db, copy, 'restart', scope='missing')
+    mutate(db, copy, 'answer', token=figure['token'], found=0)
+    assert db.execute('SELECT missing FROM copy_figure WHERE id=?', (figure['id'],)).fetchone()[0] == 1
+    assert checker.session(db, copy)['gap'] == {figure['token']: 1}
+
+
+def test_missing_only_figure_answer_found_one_clears_missing(coll, copy):
+    db = coll.db
+    state = start(db, copy)
+    figure = next(r for r in state['rows'] if r['kind'] == 'figure')
+    assert figure['quantity'] == 2
+    mark_missing(db, copy, figure['token'], 1)
+    mutate(db, copy, 'restart', scope='missing')
+    mutate(db, copy, 'answer', token=figure['token'], found=1)
+    assert db.execute('SELECT missing FROM copy_figure WHERE id=?', (figure['id'],)).fetchone()[0] == 0
+    assert checker.session(db, copy)['gap'] == {figure['token']: 0}
+
+
+def test_missing_only_figure_with_unknown_quantity_starts_and_answers_found_zero(coll, copy, monkeypatch):
+    # #1682: a figure line with quantity None starts and answers via its stored gap without crashing.
+    db = coll.db
+    state = start(db, copy)
+    figure = next(r for r in state['rows'] if r['kind'] == 'figure')
+    mark_missing(db, copy, figure['token'], 1)
+    real_rows = checker.rows
+    monkeypatch.setattr(checker, 'rows', lambda *args, **kw: [dict(r, quantity=None) if r['token'] == figure['token'] else r for r in real_rows(*args, **kw)])
+    mutate(db, copy, 'restart', scope='missing')
+    s = checker.session(db, copy)
+    assert s['need'] == {figure['token']: 1} and s['gap'] == {figure['token']: 1} and 'before' not in s
+    mutate(db, copy, 'answer', token=figure['token'], found=0)
+    assert db.execute('SELECT missing FROM copy_figure WHERE id=?', (figure['id'],)).fetchone()[0] == 1
+    assert checker.session(db, copy)['gap'] == {figure['token']: 1}
+
+
+def test_mark_row_bounds_when_quantity_is_none():
+    # #1682: unknown-quantity rows cap counts at SQLite's max integer with the same validation error.
+    from contextlib import closing
+    with closing(sqlite3.connect(':memory:')) as mem:
+        mem.execute('CREATE TABLE copy_part(id INTEGER PRIMARY KEY, copy_id TEXT, quantity INTEGER, missing INTEGER)')
+        mem.execute("INSERT INTO copy_part(id, copy_id, quantity, missing) VALUES(1, 'c1', NULL, 0)")
+        row = {'id': 1, 'copy_id': 'c1', 'quantity': None, 'missing': 0}
+        with pytest.raises(errors.ValidationFailed, match='Choose a count within the required quantity'):
+            checker.mark_row(mem, 'copy_part', {'id': 1, 'copy_id': 'c1'}, row, {'missing': 2 ** 63})
+        checker.mark_row(mem, 'copy_part', {'id': 1, 'copy_id': 'c1'}, row, {'missing': 2 ** 63 - 1})
+        assert mem.execute('SELECT missing FROM copy_part WHERE id=1').fetchone()[0] == 2 ** 63 - 1
+
+
+def test_missing_only_select_records_need_and_gap_for_added_line(coll, copy):
+    db = coll.db
+    state = start(db, copy)
+    part = next(r for r in state['rows'] if r['kind'] == 'part' and r['quantity'] == 4)
+    other = next(r for r in state['rows'] if r['kind'] == 'part' and r['quantity'] == 2)
+    mark_missing(db, copy, part['token'], 1)
+    mutate(db, copy, 'restart', scope='missing')
+    assert other['token'] not in checker.session(db, copy)['order']
+    mark_missing(db, copy, other['token'], 1)
+    selected = mutate(db, copy, 'select', token=other['token'])
+    s = selected['session']
+    assert s['need'][other['token']] == 1 and s['gap'][other['token']] == 1
+    mutate(db, copy, 'answer', token=other['token'], found=1)
+    assert db.execute('SELECT missing FROM copy_part WHERE id=?', (other['id'],)).fetchone()[0] == 0
+    assert checker.session(db, copy)['gap'][other['token']] == 0
+
+
+def test_missing_only_plain_clamps_missing_to_quantity_and_stores_applied_gap(coll, copy):
+    db = coll.db
+    state = start(db, copy)
+    part = next(r for r in state['rows'] if r['kind'] == 'part' and r['quantity'] == 4)
+    mark_missing(db, copy, part['token'], 1)
+    mutate(db, copy, 'restart', scope='missing')
+    mutate(db, copy, 'answer', token=part['token'], found=1)
+    assert checker.session(db, copy)['gap'] == {part['token']: 0}
+    mark_missing(db, copy, part['token'], 4)
+    mutate(db, copy, 'set_count', token=part['token'], found=0)
+    assert db.execute('SELECT missing FROM copy_part WHERE id=?', (part['id'],)).fetchone()[0] == 4
+    assert checker.session(db, copy)['gap'] == {part['token']: 0}
+    mark_missing(db, copy, part['token'], 0)
+    mutate(db, copy, 'found_one', token=part['token'])
+    assert db.execute('SELECT missing FROM copy_part WHERE id=?', (part['id'],)).fetchone()[0] == 0
+    assert checker.session(db, copy)['gap'] == {part['token']: 0}

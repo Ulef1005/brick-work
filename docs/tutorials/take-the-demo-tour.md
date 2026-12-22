@@ -1,6 +1,6 @@
 ---
 audience: user
-verified: 1.2
+verified: 1.3
 ---
 
 # Take the demo tour
@@ -29,7 +29,7 @@ The building instructions and **Share picture** need an install: [See what a cop
 
 ## 4. Find what your loose parts build
 
-1. Open [Build Scout](https://brick-work.app/demo/workbench/build-scout/) and press **Scan**. It ranks the sets by how much of each your loose parts cover, such as **498 of 598**.
+1. Open [Build Scout](https://brick-work.app/demo/workbench/build-scout/) and press **Start scan**. It ranks the sets by how many of each set's pieces your loose parts cover, such as 504 of 598 for New York City.
 2. Select a set. The panel lists the parts you still need, and a price for the lines that have one.
 
 ## 5. Find the sets in a bulk lot

@@ -1,6 +1,6 @@
 ---
 audience: user
-verified: 1.0
+verified: 1.3
 ---
 
 # Brick Work
@@ -16,11 +16,11 @@ Installation is in the [README](https://github.com/Ulef1005/brick-work#install).
 
 ## Where Brick Work stands
 
-Release 1.2 (schema 4.7) builds on 1.1: the new design on every screen, a Wishlist that says whether to buy now, and copies checked by a Rebrickable pull. Release 1.0 was the first after its maintainer set up a real collection from scratch through **Get started** on a test install and ran every workflow on it (milestone B).
+Release 1.3 (schema 4.12) shows your sets in 3D: the model on the set page, the missing parts in colour and the building instructions step by step. Release 1.2 (schema 4.7) builds on 1.1: the new design on every screen, a Wishlist that says whether to buy now, and copies checked by a Rebrickable pull. Release 1.0 was the first after its maintainer set up a real collection from scratch through **Get started** on a test install and ran every workflow on it (milestone B).
 
 The schema is stable and upgrades from 0.5.x are tested. You install by pulling the published multi-arch image from GHCR, with build provenance and an SBOM you can verify. Its maintainer uses Brick Work daily for a collection of about 200 set copies. Read the [CHANGELOG](https://github.com/Ulef1005/brick-work/blob/main/CHANGELOG.md) before upgrading.
 
-- **New in 1.3.0:** your sets in 3D, from the models of the LDraw Official Model Repository. The set page shows a turning model, with the copy's missing and damaged parts on request. Building instructions go step by step, and **Build until stuck** shows how far your parts go. `Can I build it?` checks a set you do not own against your loose parts. Loose parts can stand in for missing ones, and a share picture shows what a copy lacks. The [demo](https://brick-work.app/demo/) runs on eight real sets, two of them in 3D. See [View a set in 3D](how-to/view-a-set-in-3d.md).
+- **New in 1.3:** your sets in 3D, from the LDraw Official Model Repository: a turning model on the set page, the missing parts in colour and the building instructions step by step. Loose parts can stand in for missing ones; see [3D model](how-to/browse-your-sets.md#3d-model).
 - **New in 1.2:** the new design on every screen, in light and dark, with four groups in the top bar. Sets sit under their storage with one bar for each copy. The Set Inspector counts what you found. The Wishlist answers whether you can buy a set now at the price you accept. Storage tiles say what is open: missing, damaged, complete or to check. Touch fields are larger on a phone. Find instructions links out to the official page. The [demo](https://brick-work.app/demo/) now runs on seven real sets.
 - **New in 1.1:** set detection, stickers and the pull list for a bulk lot. Build Scout and **Build it**. Order missing parts with a BrickLink or Pick a Brick source per line. Change variant, part groups, Sell this copy, Value and gain, and the insurance report. Found in on part detail, complete-or-part-out figures for minifigures, and storage labels with QR codes. Find instructions with booklet previews (the Official source needs a page renderer you set up). User docs with eleven tutorials.
 - **Shipped:** the Collection (sets, minifigures, parts, gear, books and catalogs). The Workbench (Sync, Set Inspector, Part Spotter, Lot Sorter, Part Runner, Matchmaker, Build Scout, Orders, Storage). Planning (Wishlist, Prices, Complete sets, Order missing parts) and Manage screens. **Get started**, a guided first run. An installable web app with its own look on phone and desktop. A versioned REST API with scoped tokens and Undo, an admin CLI and an MCP server. Orders from your BrickLink account, a confirmation e-mail or the order XML. Optional BrickLink item lists. A read-only importer for an older tracker database. Collection sync of owned and wanted sets with Rebrickable and Brickset.
@@ -42,13 +42,14 @@ Not built for sealed-box investors who need market forecasts, BrickLink stores t
 
 ## Your data and what Brick Work contacts
 
-Brick Work is self-hosted, with your data in one folder you back up. There is no account and no telemetry. Everything that needs no source key works offline once the catalogue is loaded. Collection reads, part checks, manual prices, storage changes and order imports from e-mail or XML need no key.
+Brick Work is self-hosted, with your data in one folder you back up. There is no account and no telemetry. Once the catalogue is loaded, your data and most of what needs no source key works offline; downloading pictures, identifying a photo, and fetching 3D models or the LDraw parts library need a connection. Collection reads, part checks, manual prices, storage changes and order imports from e-mail or XML need no key.
 
 Brick Work contacts nothing until you ask:
 
 - **Download the catalogue** fetches Rebrickable's public files and needs no key.
 - Pictures of the items you add come from BrickLink and Rebrickable as plain downloads, with no key.
 - With your own keys it calls BrickLink, Rebrickable and Brickset for inventories, pictures and prices.
+- With `BW_OMR_FETCH=1` (the released image sets it; it is off in a source or venv run), adding a set makes Brick Work look for its 3D model in the LDraw Official Model Repository and download it, with no key; **Set up 3D models** fetches the LDraw parts library from library.ldraw.org.
 - Photo identification sends the photo you choose to Brickognize.
 - There is no telemetry and no account with this project.
 

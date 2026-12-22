@@ -239,7 +239,7 @@ def bw_admin_write(page):
         if page == 'unresolved':
             if not bw_collection_editable():
                 abort(403, 'Changes are switched off on this instance')
-            fields = ('item', 'target', 'number', 'link', 'kind', 'provider', 'reason', 'event', 'colour', 'merge')
+            fields = ('item', 'target', 'number', 'link', 'kind', 'provider', 'reason', 'event', 'colour', 'merge', 'stock')
             try:
                 result = admin_ops.tools_write('identity', action=request.form.get('action', ''),
                                                **{k: request.form.get(k) or None for k in fields})
@@ -317,11 +317,12 @@ def bw_admin_write(page):
             if not bw_collection_editable():
                 abort(403, 'Changes are switched off on this instance')
             from ..core import omr_source
-            batch, jobs = admin_ops.tools_write('models_check')
+            batch, jobs, reason = admin_ops.tools_write('models_check')
             if not jobs and omr_source.adapter() is None:
                 flash('No 3D model source is set up, so nothing was queued', 'warning')
             elif not jobs:
-                flash('Every set has a 3D model check already, or the collection has no sets: nothing was queued', 'info')
+                flash({'no_sets': 'There are no sets to look for 3D models.', 'live': '3D models are still being looked up.',
+                       'checked': 'All sets are checked. No new 3D models to download.'}[reason], 'info')
             else:
                 flash(f'Checking 3D models for {len(jobs)} sets', 'info')
                 bw_start_worker()
@@ -2389,6 +2390,13 @@ def bw_collection_write(action):
                 if type(wanted) is not bool: raise ValueError('Choose on or off')
                 event=checker.set_checked(db,data['copy_id'],wanted)
                 message='Set is checked · '+('on' if wanted else 'off')
+            elif action=='set-switch':                                         # #1607: Box present and Instructions present, the same one-tap switch
+                from ..core import checker
+                wanted=data.get('wanted');name=data.get('flag')
+                if type(wanted) is not bool: raise ValueError('Choose on or off')
+                if name not in checker.SWITCH_FLAGS: raise ValueError('Not a switch of the copy page')
+                event=checker.set_switch(db,data['copy_id'],name,wanted)
+                message=name+' · '+('on' if wanted else 'off')
             elif action=='undo':
                 event=int(data['event_id'])
                 collection.undo(db,event)

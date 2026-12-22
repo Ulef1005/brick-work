@@ -857,24 +857,26 @@ def _transform_mesh_verts(
 def meshes(
     model: Model,
     library_dir: Optional[str | Path] = None,
-) -> dict[tuple[str, int, bool], Mesh]:
-    """Build welded part-local meshes keyed by ``(part, colour, mirrored)``.
+) -> dict[tuple[str, int, bool, bool], Mesh]:
+    """Build welded part-local meshes keyed by ``(part, colour, mirrored, inverted)``.
 
     Each ``Mesh.groups`` maps an integer LDraw material colour code (with ``16``
     resolved to the instance colour and sub-part explicit colours preserved) to
     a ``MeshGroup`` containing ``positions`` (``float32 (N, 3)``), ``normals``
     (``float32 (N, 3)`` unit vectors), and ``indices`` (``uint32 (M, 3)``).
     Mirrored meshes have triangle winding swapped so faces point outward after
-    applying the instance matrix.
+    applying the instance matrix; ``inverted`` marks an INVERTNEXT on the
+    reference, whose batch gets negated normals.
     """
     cache = _GeometryCache(library_dir, loader=model.loader)
     collected: dict[str, list[tuple[str, np.ndarray, bool, MeshData]]] = {}
-    out: dict[tuple[str, int, bool], Mesh] = {}
+    out: dict[tuple[str, int, bool, bool], Mesh] = {}
     eye4 = np.eye(4, dtype=np.float64)
     try:
-        for part_idx, colour, _step, _sub, _place, _matrix, mirrored in model.inst:
+        for part_idx, colour, _step, _sub, _place, matrix, mirrored in model.inst:
             part_name = model.parts[part_idx]
-            key = (part_name, colour, mirrored)
+            inverted = mirrored != bool(m4_det3(matrix) < 0)
+            key = (part_name, colour, mirrored, inverted)
             if key in out:
                 continue
             pieces = collected.get(part_name)
@@ -891,13 +893,17 @@ def meshes(
                 else:
                     pos_t = pos_w
                     nor_t = (-nor_w) if rel_inverted else nor_w
+                if inverted:
+                    nor_t = -nor_t
                 flip = mirrored != ((m4_det3(rel) < 0) != rel_inverted)
                 for raw_code, raw_idx in fgroups:
                     mat_col = _resolve_face_colour(raw_code, inherited_code, colour)
                     idx = raw_idx.copy()
-                    if flip:
+                    if flip and not inverted:
                         idx = idx.reshape(-1, 3)[:, [0, 2, 1]].reshape(-1)
                     pos_c, nor_c, idx_c = _compact_group(pos_t, nor_t, idx)
+                    if flip and inverted:
+                        idx_c = idx_c[:, [0, 2, 1]]
                     by_mat.setdefault(mat_col, []).append((pos_c, nor_c, idx_c))
             if by_mat:
                 out[key] = Mesh(
@@ -948,6 +954,8 @@ def edges(
 ) -> dict[int, list[tuple[int, np.ndarray]]]:
     """Collect deduplicated world-space edge segments grouped by edge colour.
 
+    Edges of loose primitives are included alongside part instances.
+
     Returns ``{edge_colour_code: [(step, segments), ...]}`` where:
     - ``edge_colour_code`` is the resolved LDraw integer edge colour code (edge
       colour ``24`` resolves to the edge of the instance/inherited colour via
@@ -980,10 +988,18 @@ def edges(
                     edge_col = _resolve_edge_colour(cache, raw_code, inherited_code, colour)
                     segs = _apply_matrix(world_mat, src)
                     raw_by_col.setdefault(edge_col, []).append((step, segs))
+        for prim_name, colour, step, matrix, _mirrored in model.loose:
+            lgroups = cache.line_groups(prim_name)
+            for raw_code, src in lgroups:
+                edge_col = _resolve_edge_colour(cache, raw_code, "16", colour)
+                segs = _apply_matrix(matrix, src)
+                raw_by_col.setdefault(edge_col, []).append((step, segs))
     finally:
         _merge_warnings(model, cache)
     out: dict[int, list[tuple[int, np.ndarray]]] = {}
     for edge_col, chunks in raw_by_col.items():
+        if model.loose:
+            chunks.sort(key=lambda c: c[0])
         world = np.concatenate([segs for _, segs in chunks], axis=0)
         steps_arr = np.concatenate(
             [np.full(len(segs), step, dtype=np.int64) for step, segs in chunks]

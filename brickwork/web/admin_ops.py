@@ -400,7 +400,8 @@ def tools_read(page, group=None):
         if page == 'jobs':
             return _jobs_page(db)
         if page == 'unresolved':
-            return dict(items=admin.unresolved(db, _media_root()))
+            from ..core import identity_admin
+            return dict(items=admin.unresolved(db, _media_root()), colours=identity_admin.colour_choices(db))
         if page == 'history':
             return admin.history(db)
         if page == 'instructions':
@@ -468,7 +469,7 @@ def _hub_page(db):
     return dict(stale=len({r['item_id'] for r in admin.stale_prices(db)}), jobs=admin.count_jobs(db), unresolved=admin.count_unresolved(db),
                 instructions=db.execute('SELECT count(*) FROM instruction_file WHERE archived_at IS NULL').fetchone()[0],
                 missing=sum(row['missing'] for row in state['summary']), pictures={**state, 'matrix': pictures.matrix(db)},
-                models_missing=len(models3d.unchecked_sets(db)), models_setup3d=_models_setup3d(), price_key=bricklink_list_switch(db)['key'])
+                models_missing=len(models3d.sets_without_model(db)), models_split=models3d.missing_split(db), models_setup3d=_models_setup3d(), price_key=bricklink_list_switch(db)['key'])
 
 
 def catalogue_build_rows(db):
@@ -507,7 +508,7 @@ def catalogue_card(db):
     return card
 
 
-def identity_write(db, *, action, item=None, target=None, number=None, link=None, kind=None, provider=None, reason=None, event=None, colour=None, merge=None):
+def identity_write(db, *, action, item=None, target=None, number=None, link=None, kind=None, provider=None, reason=None, event=None, colour=None, merge=None, stock=None):
     """One decision of the Unresolved screen (`core/identity_admin`); returns the result, which carries the event id for Undo."""
     from ..core import errors, identity_admin as identity, undo
     if action == 'undo':
@@ -536,6 +537,12 @@ def identity_write(db, *, action, item=None, target=None, number=None, link=None
         return identity.settle_status(db, int(item), provider, reason)
     if action == 'move_kind':
         return identity.move_item_kind(db, int(item), kind)
+    if action == 'change_colour':
+        if colour is None:
+            raise errors.ValidationFailed('Choose a colour')
+        if stock is None:
+            raise errors.Conflict('This row is no longer in the list')
+        return identity.change_stock_colour(db, stock, colour)
     raise errors.ValidationFailed('Unknown action')
 
 
@@ -562,7 +569,7 @@ def _tools_write(operation, **args):
             return queue(db, **args)
         if operation == 'models_check':
             from ..core import model_fetch
-            return model_fetch.check_sets(db, via='app')
+            return model_fetch.check_sets(db, via='app', download=True, with_reason=True)
         if operation == 'models_download':
             from ..core import model_fetch
             return model_fetch.download_found(db, args['batch'], via='app')

@@ -248,7 +248,7 @@ CREATE VIRTUAL TABLE item_fts USING fts5(item_id UNINDEXED, kind UNINDEXED, name
 -- =====================================================================
 
 CREATE TABLE meta(key TEXT PRIMARY KEY NOT NULL, value TEXT NOT NULL) STRICT;
--- keys: schema_version='4.11' (4.0 before #131, 4.1 before #167/#155, 4.2 before #31, 4.3 before #25, 4.5 before the instruction thumbnails, 4.6 before copy.checked_by (#489), 4.7 before added_via and synced_from (#551), 4.8 before copy.rating and wish.priority (#690), 4.9 before set_model (#1099), 4.10 before the stand-ins table (#1508); connect() upgrades an older file in place); install_id; catalogue_id (bound at the first build; connect()
+-- keys: schema_version='4.12' (4.0 before #131, 4.1 before #167/#155, 4.2 before #31, 4.3 before #25, 4.5 before the instruction thumbnails, 4.6 before copy.checked_by (#489), 4.7 before added_via and synced_from (#551), 4.8 before copy.rating and wish.priority (#690), 4.9 before set_model (#1099), 4.10 before the stand-ins table (#1508), 4.11 before copy_part_substitute.source_stock_id (#1649); connect() upgrades an older file in place); install_id; catalogue_id (bound at the first build; connect()
 -- refuses a catalogue whose catalogue_id differs); catalogue_item_high_water and
 -- catalogue_color_high_water (copied at every activation: a rebuild from scratch mints above
 -- them); migrated_from (3.3 file name, sha256, migration report digest) after the migration.
@@ -1199,6 +1199,9 @@ CREATE TABLE copy_part_substitute(
  UNIQUE(copy_part_id, item_id, color_id)) STRICT;
 CREATE INDEX copy_part_substitute_item ON copy_part_substitute(item_id, color_id);
 CREATE INDEX copy_part_substitute_color ON copy_part_substitute(color_id);
+-- The stand-in's source stock row, schema 4.12 (#1649): NULL for a row taken before this step. The same ALTER and index the 4.11 to 4.12 upgrade runs (brickwork/store4/connect.py UPGRADES).
+ALTER TABLE copy_part_substitute ADD COLUMN source_stock_id TEXT REFERENCES stock(id);
+CREATE INDEX copy_part_substitute_source ON copy_part_substitute(source_stock_id);
 CREATE TRIGGER copy_part_substitute_item_guard_insert BEFORE INSERT ON copy_part_substitute WHEN new.item_id IS NOT NULL AND ((SELECT merged_into FROM item WHERE id=new.item_id) IS NOT NULL OR (SELECT kind FROM item WHERE id=new.item_id) IS NOT 'part')
  BEGIN SELECT RAISE(ABORT,'copy_part_substitute.item_id: unmerged item of the right kind needed'); END;
 CREATE TRIGGER copy_part_substitute_item_guard_update BEFORE UPDATE OF item_id ON copy_part_substitute WHEN new.item_id IS NOT NULL AND ((SELECT merged_into FROM item WHERE id=new.item_id) IS NOT NULL OR (SELECT kind FROM item WHERE id=new.item_id) IS NOT 'part')

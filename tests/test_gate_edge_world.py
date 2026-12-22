@@ -91,10 +91,15 @@ def digest(name):
 # the fingerprint the digests are the ones above, so the new table is the only difference in each of the three worlds.
 # Refreshed for schema 4.11 (#1547): the stand-ins table moved to its own step; compared table by table with main, only the schema version row in
 # `meta` differs in each of the three worlds.
+# Refreshed for #1575 (16.12.): a check answer that lowers a line's found count below its stored damaged count now lowers damaged too; the showcase
+# and extras worlds hold such a line, so compared table by table with main, only `copy_part` (the damaged column) and `event` (its receipt) differ in
+# those two worlds, the demo world and catalogue.db not at all.
+# Refreshed for schema 4.12 (#1649): the 4.12 step adds `source_stock_id` to copy_part_substitute and its index; compared table by table with main,
+# only the schema version row in `meta` differs in each of the three worlds (the worlds hold no stand-ins).
 BEFORE = {
-    'demo': '03d1250b7c055714239b91464f97625846db049de7891eab817148c47a8ba29d',
-    'showcase': 'dd12d1ab9014c9670d071db823ff223483f02aa796e528158d1f5c7c952ee82d',
-    'extras': '10a4ffd36bacc93e11ffe2c792dd8324505951f3327399069bd73efef710fa97',
+    'demo': 'cd1e6280f511cf396cea721f39153d052475f73b59c667b4f34b5e5a0f2939ee',
+    'showcase': '1a0fc4b4edd5bf8931d82fe0521fbc2c0ce1e8a7a4ac830a4b3a594042bdd4f0',
+    'extras': '438ae9d058066769079a76554413bc0000e1932d8493525816090d6b8e105ecb',
 }
 
 

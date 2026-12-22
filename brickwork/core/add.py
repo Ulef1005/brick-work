@@ -956,11 +956,15 @@ def _merge_key(row):
             row.get('condition') or None, row.get('lot_id') or None, row.get('storage_id') or None)
 
 
+MAX_CLONES_PER_SOURCE = 100
+MAX_CLONES = 500
+
+
 def _pair_edits(proposal, edits):
-    """Pair each edit with its proposal row in the order of `edits`: edits with `clone_of` clone a known part row (at most 100 each)."""
-    if not isinstance(edits, list):
+    """Pair each edit with its receipt identity and proposal row in the order of `edits`: edits with `clone_of` clone a known part row."""
+    if not isinstance(edits, list) or len(edits) > len(proposal) + MAX_CLONES:
         raise ValueError('Review the items before adding')
-    pairs, next_index, clones = [], 0, {}
+    pairs, next_index, clones, total_clones = [], 0, {}, 0
     for edit in edits:
         if not isinstance(edit, dict):
             raise ValueError('Review the items before adding')
@@ -972,13 +976,16 @@ def _pair_edits(proposal, edits):
             if original.get('kind') != 'part' or original.get('unknown') or original.get('from_set'):
                 raise ValueError('Review the items before adding')
             clones[source] = clones.get(source, 0) + 1
-            if clones[source] > 100:
+            total_clones += 1
+            if clones[source] > MAX_CLONES_PER_SOURCE or total_clones > MAX_CLONES:
                 raise ValueError('Review the items before adding')
-            pairs.append((original, edit))
+            # The client only appends new clones at the end of a source's clone group, so this is stable across retries.
+            receipt_index = len(proposal) + source * (MAX_CLONES_PER_SOURCE + 1) + clones[source]
+            pairs.append((receipt_index, original, edit))
         else:
             if next_index >= len(proposal):
                 raise ValueError('Review the items before adding')
-            pairs.append((proposal[next_index], edit))
+            pairs.append((next_index, proposal[next_index], edit))
             next_index += 1
     if next_index != len(proposal):
         raise ValueError('Review the items before adding')
@@ -991,16 +998,23 @@ def validate_edits(db, proposal, edits, *, batch=None):
     pairs = _pair_edits(proposal, edits)
     result, wishes, owned, merged, merging_items = [], set(), set(), set(), set()
     saved = {r['index']: r for r in receipts(db, batch)} if batch else {}
-    for index, (original, edit) in enumerate(pairs):
-        if index in saved:
-            after = (saved[index].get('stock') or {}).get('after')
-            if after and saved[index].get('where') != 'wishlist' and after.get('kind') not in ('set', 'minifigure'):
+    for index, (receipt_index, original, edit) in enumerate(pairs):
+        if receipt_index in saved:
+            after = (saved[receipt_index].get('stock') or {}).get('after')
+            if after and saved[receipt_index].get('where') != 'wishlist' and after.get('kind') not in ('set', 'minifigure'):
                 merged.add(_merge_key(after))
                 merging_items.add((after['item_id'], after['color_id']))
-            result.append(original)
+            row = dict(original)
+            row.pop('_receipt_index', None)
+            if receipt_index != index:
+                row['_receipt_index'] = receipt_index
+            result.append(row)
             continue
         row = _edited_row(db, original, edit)
         row.pop('_merge_ok', None)
+        row.pop('_receipt_index', None)
+        if receipt_index != index:
+            row['_receipt_index'] = receipt_index
         if row.get('unknown'):
             result.append(row)
             continue
@@ -1172,13 +1186,14 @@ def confirm(db, rows, *, batch, via=None, actor=None, photo=None, keep_photo=Fal
             for index, row in enumerate(rows):
                 if row['decision'] == 'skip':
                     continue
+                receipt_index = row.get('_receipt_index', index)
                 with transaction(db):
-                    saved = next((r for r in receipts(db, batch) if r['index'] == index), None)
+                    saved = next((r for r in receipts(db, batch) if r['index'] == receipt_index), None)
                     if saved:
                         result.append(saved)
                         continue
                     try:
-                        result.append(_confirm_row(db, pipeline, row, batch, index, via, actor, photo if keep_photo else None, find_instructions))
+                        result.append(_confirm_row(db, pipeline, row, batch, receipt_index, via, actor, photo if keep_photo else None, find_instructions))
                     except Store4Error as error:
                         raise errors.ValidationFailed(str(error)) from None
         finally:

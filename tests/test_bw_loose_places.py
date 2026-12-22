@@ -17,6 +17,16 @@ def loose(world, coll, quantity, **fields):
     return coll.add_stock('part', world.brick, colour=world.red, quantity=quantity, **fields)
 
 
+def loser_and_winner(world, coll, loser, winner):
+    """Two tied rows of 2, the winner created second and given the larger id, so neither id nor insertion order picks it."""
+    ids = []
+    for fields, fixed in ((loser, '0' * 32), (winner, 'f' * 32)):
+        made = loose(world, coll, 2, **fields)
+        coll.sql('UPDATE stock SET id=? WHERE id=?', (fixed, made))
+        ids.append(fixed)
+    return ids
+
+
 def brick_line(world, coll, copy):
     item = coll.db.execute('SELECT item_id FROM copy WHERE id=?', (copy,)).fetchone()[0]
     lines = collection.detail(coll.db, item, copy_id=copy)['consists']
@@ -67,8 +77,7 @@ def test_no_lot_gives_no_places(world, coll):
 def test_tie_takes_the_lot_before_no_lot(world, coll):
     copy = missing_copy(world, coll)
     lot = coll.lot('Alpha')
-    no_lot = loose(world, coll, 2)
-    in_lot = loose(world, coll, 2, lot=lot)
+    no_lot, in_lot = loser_and_winner(world, coll, {}, dict(lot=lot))
     assert brick_line(world, coll, copy)['loose_places'] == [place(2, lot, 'Alpha'), place(2, None, None)]
     w.take_for_gap(coll.db, copy, world.brick, world.red, 1)
     assert (quantity(coll, in_lot), quantity(coll, no_lot)) == (1, 2)
@@ -77,8 +86,7 @@ def test_tie_takes_the_lot_before_no_lot(world, coll):
 def test_tie_takes_the_first_lot_name(world, coll):
     copy = missing_copy(world, coll)
     beta, alpha = coll.lot('Beta'), coll.lot('Alpha')
-    in_beta = loose(world, coll, 2, lot=beta)
-    in_alpha = loose(world, coll, 2, lot=alpha)
+    in_beta, in_alpha = loser_and_winner(world, coll, dict(lot=beta), dict(lot=alpha))
     assert brick_line(world, coll, copy)['loose_places'] == [place(2, alpha, 'Alpha'), place(2, beta, 'Beta')]
     w.take_for_gap(coll.db, copy, world.brick, world.red, 1)
     assert (quantity(coll, in_alpha), quantity(coll, in_beta)) == (1, 2)
@@ -86,8 +94,7 @@ def test_tie_takes_the_first_lot_name(world, coll):
 
 def test_tie_takes_a_stored_row_before_an_unstored_one(world, coll):
     copy = missing_copy(world, coll)
-    unstored = loose(world, coll, 2)
-    stored = loose(world, coll, 2, storage=world.shelf)
+    unstored, stored = loser_and_winner(world, coll, {}, dict(storage=world.shelf))
     w.take_for_gap(coll.db, copy, world.brick, world.red, 1)
     assert (quantity(coll, stored), quantity(coll, unstored)) == (1, 2)
 

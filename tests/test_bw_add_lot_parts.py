@@ -1,4 +1,6 @@
 """Add lot selection, merging duplicate rules and clone_of (issues #1666, #1667)."""
+import sqlite3
+
 import pytest
 
 from brickwork.core import add
@@ -162,6 +164,43 @@ def test_clone_of_rejects_set_and_bad_indexes_and_writes_nothing(world, client, 
     assert counts(read) == before
 
 
+def test_retry_with_clone_inserted_before_saved_rows_adds_each_row_once(world, client, csrf, coll, read):
+    lot_a, lot_b, lot_c = coll.lot('Row A'), coll.lot('Row B'), coll.lot('Row C')
+    proposal = review(client, csrf, '3001 x2\n3001 x3\n3001 x4', type='part', where='loose').json
+    a, b, c = [{**item, 'color_id': world.white, 'condition': 'used', 'lot_id': lot, 'decision': 'another'}
+               for item, lot in zip(proposal['items'], (lot_a, lot_b, lot_c))]
+    clone = {'clone_of': 0, 'where': 'loose', 'color_id': world.red, 'quantity': 7, 'condition': 'used', 'lot_id': lot_a,
+             'decision': 'another'}
+
+    def state():
+        with read() as db:
+            stock = sorted((r['lot_id'], r['color_id'], r['quantity']) for r in db.execute(
+                'SELECT lot_id, color_id, quantity FROM stock WHERE archived_at IS NULL AND lot_id IN (?, ?, ?)', (lot_a, lot_b, lot_c)))
+            saved = db.execute("SELECT count(*) FROM event WHERE entity_kind='add' AND field='receipt'").fetchone()[0]
+        return stock, saved
+
+    coll.db.execute(f"CREATE TRIGGER fail_row_c BEFORE INSERT ON stock WHEN NEW.lot_id={lot_c!r} BEGIN SELECT RAISE(ABORT, 'row C fails'); END")
+    coll.db.commit()
+    try:
+        failed = confirm_items(client, csrf, proposal, [a, b, c])
+    except sqlite3.IntegrityError:                  # the test client may pass the error on instead of answering with it
+        pass
+    else:
+        assert failed.status_code >= 400
+    assert state() == (sorted([(lot_a, world.white, 2), (lot_b, world.white, 3)]), 2)
+    coll.db.execute('DROP TRIGGER fail_row_c')
+    coll.db.commit()
+
+    retry = [a, clone, b, c]
+    expected = sorted([(lot_a, world.white, 2), (lot_a, world.red, 7), (lot_b, world.white, 3), (lot_c, world.white, 4)])
+    first = confirm_items(client, csrf, proposal, retry)
+    assert first.status_code == 200
+    assert state() == (expected, 4)
+    again = confirm_items(client, csrf, proposal, retry)
+    assert again.status_code == 200
+    assert state() == (expected, 4)
+
+
 def test_resume_saved_merging_row_allows_follower_without_decision(world, client, csrf, coll, read):
     lot_id = coll.lot('Resume box')
     proposal = review(client, csrf, '3001 x2', type='part', where='loose').json
@@ -173,8 +212,26 @@ def test_resume_saved_merging_row_allows_follower_without_decision(world, client
     first = add.confirm(coll.db, rows[:1], batch='resume-test', via='app', actor='test')
     resumed = add.validate_edits(coll.db, proposal['items'], edits, batch='resume-test')
     done = add.confirm(coll.db, resumed, batch='resume-test', via='app', actor='test')
-    assert [r['index'] for r in done] == [0, 1]
+    assert [r['index'] for r in done] == [0, 2]
     assert done[0]['event_id'] == first[0]['event_id']
     assert done[1]['stock']['id'] == first[0]['stock']['id']
     with read() as db:
         assert db.execute('SELECT quantity FROM stock WHERE id=?', (first[0]['stock']['id'],)).fetchone()[0] == 5
+
+
+def test_clone_cap_limits_total_clones_across_sources(world, client, csrf, coll, read):
+    lot_id = coll.lot('Cap tray')
+    proposal = review(client, csrf, '\n'.join(['3001 x1'] * 6), type='part', where='loose').json
+    originals = [{**item, 'color_id': world.white, 'condition': 'used', 'lot_id': lot_id, 'decision': 'another' if i == 0 else ''}
+                 for i, item in enumerate(proposal['items'])]
+    clones_500 = [{'clone_of': i % 6, 'color_id': world.white, 'condition': 'used', 'quantity': 1, 'where': 'loose',
+                   'lot_id': lot_id, 'decision': ''} for i in range(500)]
+    accepted = add.validate_edits(coll.db, proposal['items'], originals + clones_500)
+    assert len(accepted) == 506
+
+    before = counts(read)
+    clones_501 = clones_500 + [{'clone_of': 5, 'color_id': world.white, 'condition': 'used', 'quantity': 1,
+                                'where': 'loose', 'lot_id': lot_id, 'decision': ''}]
+    with pytest.raises(ValueError, match='^Review the items before adding$'):
+        add.validate_edits(coll.db, proposal['items'], originals + clones_501)
+    assert counts(read) == before

@@ -110,6 +110,9 @@ def _parse_in_child(model_path, library_dir):
         )
     except subprocess.TimeoutExpired:
         raise ValueError(TOO_LARGE_MESSAGE) from None
+    except OSError as error:
+        logger.warning('The model parts child could not be started: %s', error)
+        raise ValueError(TOO_LARGE_MESSAGE) from None
     if proc.returncode == 0:
         data = json.loads(proc.stdout)
         return data['lines'], data['warnings']

@@ -72,6 +72,15 @@ def test_a_killed_parsing_child_is_too_large(world, monkeypatch):
         model_parts.read(world.db, _nested(1), 'box.mpd')
 
 
+def test_a_parsing_child_that_cannot_start_is_too_large(world, monkeypatch):
+    def refuse(*_args, **_kwargs):
+        raise OSError('Cannot allocate memory')
+
+    monkeypatch.setattr(model_parts.subprocess, 'run', refuse)
+    with pytest.raises(ValueError, match=model_parts.TOO_LARGE_MESSAGE):
+        model_parts.read(world.db, _nested(1), 'box.mpd')
+
+
 def test_125000_pieces_still_parse(world, monkeypatch):
     monkeypatch.setattr(model_parts, 'CHILD_TIMEOUT', 900)
     result = model_parts.read(world.db, _nested(500, 250), 'large.mpd')
@@ -180,6 +189,19 @@ def test_retry_after_waits_do_not_use_up_the_network_tries(db, monkeypatch):
     status, step = _run(db, job)
     assert (status['state'], status['attempts']) == ('waiting_for_budget', 1)
     assert step['error'].startswith('The OMR did not answer')
+
+
+def test_retry_after_waits_are_capped(db, monkeypatch):
+    monkeypatch.setattr(model_fetch, 'MAX_WAITS', 3)
+    _adapter(monkeypatch, {PAGE: [RetryAfter('1')] * (model_fetch.MAX_WAITS + 1)})
+    item = _set(db)
+    [job] = _queue(db, [item])
+    for _ in range(model_fetch.MAX_WAITS):
+        status, step = _run(db, job)
+        assert (status['state'], step['error'], status['attempts']) == ('waiting_for_budget', model_fetch.ASKED_TO_WAIT, 0)
+        _due(db, job)
+    status, step = _run(db, job)
+    assert (status['state'], step['error'], step['error_code']) == ('failed', 'The OMR did not answer', 'source_error')
 
 
 # ---- 7: staging folders left by a killed conversion ----

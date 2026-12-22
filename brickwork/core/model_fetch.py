@@ -33,6 +33,7 @@ FILE_LIMIT = 20 * 1024 * 1024                   # one model file
 MAX_PAUSE = timedelta(hours=1)                  # a Retry-After is capped
 NETWORK_PAUSE = timedelta(minutes=10)           # the wait after a network error
 MAX_ATTEMPTS = 3                                # a network error waits while the job has had fewer attempts, then fails
+MAX_WAITS = 20                                  # Retry-After waits before the job fails
 MODELS_DIR = 'data/models'                      # under the media root; `set_model.source_path` is `data/models/<id>.mpd`
 NO_SOURCE = 'skipped: no 3D model source is set up'
 NO_NUMBER = 'skipped: no set number'
@@ -175,7 +176,9 @@ def run(db, job):
     try:
         return _run(db, job, source, number)
     except RetryAfter as wait:
-        return 'waiting_for_budget', ASKED_TO_WAIT, 'budget', _pause_until(getattr(wait, 'value', None))
+        if _count_wait(db, job) <= MAX_WAITS:
+            return 'waiting_for_budget', ASKED_TO_WAIT, 'budget', _pause_until(getattr(wait, 'value', None))
+        result = 'failed', 'The OMR did not answer', 'source_error', None
     except omr.OmrError as error:
         result = 'failed', _clip(f'The OMR page could not be read: {error}'), 'invalid_reply', None
     except NETWORK_ERRORS:
@@ -208,6 +211,22 @@ def _is_save_error(error):
         return True
     code = getattr(error, 'sqlite_errorcode', None)
     return isinstance(error, sqlite3.OperationalError) and code is not None and code & 0xff in _SAVE_ERROR_CODES
+
+
+def _count_wait(db, job):
+    """Count one Retry-After wait on `job`'s payload, re-reading the current payload first; returns the new count."""
+    job_id = job.get('id')
+    payload = _payload(job['payload'])
+    if job_id is None:
+        return (payload.get('waits') or 0) + 1
+    with transaction(db):
+        current = db.execute('SELECT payload FROM main.job WHERE id=?', (job_id,)).fetchone()
+        payload = _payload(current['payload'] if current is not None else job['payload'])
+        waits = (payload.get('waits') or 0) + 1
+        if current is not None:
+            payload['waits'] = waits
+            db.execute('UPDATE main.job SET payload=?, updated_at=? WHERE id=?', (json.dumps(payload), now(), job_id))
+    return waits
 
 
 def _close_download(db, job, *, requeue=False):

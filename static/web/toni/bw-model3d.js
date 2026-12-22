@@ -1478,9 +1478,7 @@ function start(stage) {
     saving = true;
     for (const b of saveButtons) b.disabled = true;
     try {
-      const look = filmLook || 'whole';
-      if (look === 'missing') activeCapture?.retryFailedState();
-      const blob = await capturePicture({ width: size.width, height: size.height, look, card });
+      const blob = await capturePicture({ width: size.width, height: size.height, look: filmLook || 'whole', card });
       await shareOrDownload({ blob, filename, nav: navigator, doc: document, urlApi: URL });
     } catch (err) {
       console.warn('bw-model3d:', err);
@@ -2854,7 +2852,7 @@ function start(stage) {
       }
       syncUI();
       Object.assign(viewer, { stage, canvas, renderer, scene, camera, target, batches, instMap });
-      activeCapture = { stage, renderStill, stateSettled: () => { if (refreshTimer) { clearTimeout(refreshTimer); refreshTimer = 0; return refreshState(); } return statePromise; }, retryFailedState: () => { if (stateStatus === 'failed') refreshState(); } };
+      activeCapture = { stage, renderStill, stateSettled: () => { if (refreshTimer) { clearTimeout(refreshTimer); refreshTimer = 0; return refreshState(); } return statePromise; }, retryFailedState: () => { if (stateStatus === 'failed') { clearTimeout(refreshTimer); refreshTimer = 0; refreshState(); } } };
 
       if (!fullView) {
         canvas.addEventListener('pointerdown', onPointerDown);

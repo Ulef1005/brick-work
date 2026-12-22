@@ -22,7 +22,7 @@ from datetime import datetime, timedelta, timezone
 import json
 
 from ..store4 import keys as store_keys, lookup
-from ..store4.connect import has_catalogue
+from ..store4.connect import has_catalogue, now
 from . import errors, items, pipeline
 from .media import media_root
 from .pipeline import StepDone, StepFailed, StepWait
@@ -236,7 +236,7 @@ def fetch(db, job, source, *, http=None, image_http=None, root=None):
             if tracked:
                 with transaction(db):   # #1671: what the last source said about each colour it could not serve
                     db.execute("INSERT OR REPLACE INTO main.job_call(job_id, step, operation, result) VALUES(?, 'pictures', ?, ?)",
-                               (job['id'], f'miss:{color_id or 0}', json.dumps({'source': source, 'code': _failure(error)[0], 'at': datetime.now(timezone.utc).isoformat()})))
+                               (job['id'], f'miss:{color_id or 0}', json.dumps({'source': source, 'code': _failure(error)[0], 'at': now()})))
     if failed:
         failures = [_failure(error) for _, error in failed]
         code, message = next((f for f in failures if f[0] != 'not_found'), failures[0])
@@ -372,7 +372,7 @@ def _asked_in_vain(db, item_id, current=None):
         WHERE j.item_id=? AND j.kind=? AND j.id IS NOT ? AND c.operation LIKE 'miss:%' AND s.state IN ('done', 'failed')
         AND (j.state='done' OR j.error_code IS NOT NULL) ORDER BY json_extract(c.result, '$.at'), j.id""", (item_id, pipeline.KIND, current))
     latest = {int(op.split(':')[1]): json.loads(result) for op, result in rows}
-    return {c for c, miss in latest.items() if miss['code'] == 'not_found' and datetime.fromisoformat(miss['at']) > limit}
+    return {c for c, miss in latest.items() if miss['code'] == 'not_found' and datetime.fromisoformat(miss['at'].replace('Z', '+00:00')) > limit}
 
 
 def recently_not_found(db, item_ids):

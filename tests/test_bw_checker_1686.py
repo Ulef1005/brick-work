@@ -42,6 +42,7 @@ def test_1686_clamp_keeps_the_requested_gap(coll, copy):
     mutate(db, copy, 'set_count', token=part['token'], found=0)
     assert checker.session(db, copy)['gap'] == {part['token']: 1}
     assert missing_of(db, part['id']) == 4                      # only the written count is clamped
+    assert checker.session(db, copy)['answers'][part['token']] == 'answered'
 
     mutate(db, copy, 'set_count', token=part['token'], found=1)
     assert missing_of(db, part['id']) == 3

@@ -58,3 +58,4 @@ One file per decision that binds future work: the API contract, the data model, 
 | [0049](0049-set-model-table-and-files.md) | Set 3D models: `set_model` table, files under `data/models/`, five states, one module `models3d.py` | accepted | 2026-12-06 |
 | [0050](0050-three-js-importmap.md) | Three.js for the 3D viewer, loaded through an importmap | accepted | 2026-12-07 |
 | [0051](0051-stand-ins-on-a-copys-line.md) | Stand-ins on a copy's line: `copy_part_substitute` table, coverage, Take/give-back, export/import | accepted | 2026-12-14 |
+| [0052](0052-price-replies-are-trimmed.md) | BrickLink price replies are stored without the single sales, only the newest successful one per price query | accepted | 2026-12-22 |

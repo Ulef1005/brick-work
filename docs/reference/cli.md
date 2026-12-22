@@ -304,6 +304,20 @@ Fetches BrickLink's new and used prices for one set you hold or want. It runs th
 brickwork prices refresh SET_NUM
 ```
 
+## trim-prices
+
+*Since 1.3.0.*
+
+Trims the stored BrickLink price replies once. It removes the list of single sales (`data.price_detail`) and every successful reply that a newer one of the same price query replaces. Prices and price history do not change. The container entrypoint runs it before the server starts. Without Docker, stop the app before you run it.
+
+```text
+brickwork trim-prices [--json]
+```
+
+Before it deletes anything, it writes a backup named `brickwork.db.before-price-trim-<time>` beside the database. It never deletes a finished backup. Then it trims the replies and runs `VACUUM`, which makes the file smaller. If there is too little space for `VACUUM`, the replies are trimmed and the next run tries that step again. An interrupted run is continued by the next one. When the trim is already done, the command changes nothing. A read-only instance changes nothing either.
+
+The exit status is 0, or 1 when the trim is refused, for example when there is too little space for the backup. The disk space it needs is in [Upgrade Brick Work](../how-to/upgrade.md#130-smaller-price-data).
+
 ## settings
 
 *Since 0.5.0.*

@@ -27,5 +27,12 @@ then
     exit 1
 fi
 
+# Trim old stored price replies once, before the server opens the collection (#1757). A failure never stops the start.
+# SQLite may read SQLITE_TMPDIR only when it loads, so it is set here: VACUUM's temporary file belongs on the data volume.
+if ! SQLITE_TMPDIR=/app/data brickwork trim-prices
+then
+    echo "Brick Work could not finish trimming stored price replies; the app starts anyway and tries again at the next start." >&2
+fi
+
 # Execute the WSGI server. The timeout is long because a catalogue build holds the only worker for minutes on a slow machine (#1742).
 exec gunicorn --bind "${BW_HOST}:${BW_PORT}" "wsgi:application" --worker-class "gevent" --workers 1 --timeout 600 --limit-request-line 8190 --no-control-socket "$@"

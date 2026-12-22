@@ -140,6 +140,16 @@ def test_latest_raises_for_unparsable_newer_or_unordered_row(bad_release):
         latest(fetch_text=lambda url: tab)
 
 
+def test_latest_raises_for_cut_off_newer_row():
+    md5 = 'a' * 32
+    tab = (
+        f'COMPLETE\t2026-11\t2026-11-29\tZIP\thttps://library.ldraw.org/2026-11.zip\t123\t{md5}\n'
+        'COMPLETE\t2026-12\t2026-12-01'
+    )
+    with pytest.raises(LdrawError, match='Invalid LDraw release row'):
+        latest(fetch_text=lambda url: tab)
+
+
 def test_latest_ignores_invalid_duplicate_of_valid_release():
     md5 = 'a' * 32
     tab = (

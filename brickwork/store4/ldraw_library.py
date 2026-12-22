@@ -174,7 +174,10 @@ def latest(fetch_text=fetch_text) -> dict:
         if not line.strip():
             continue
         parts = line.split('\t')
-        if len(parts) < 4 or parts[0].strip() != 'COMPLETE':
+        if parts[0].strip() != 'COMPLETE':
+            continue
+        if len(parts) < 4:   # cut off before the format column: it may be the newest release
+            failures.append((parts[1].strip() if len(parts) > 1 else '', LdrawError('Invalid LDraw release row')))
             continue
         if parts[3].strip().upper() != 'ZIP':
             continue

@@ -97,7 +97,7 @@ def write_pages(folder, out):
         group_size = len(single) if row in single else len(main)
         of_text = f'{group_size}{bt.SINGLE_SUFFIX}' if row in single else f'{group_size} AI models'
         text = f'{position} of {of_text}. Best of {len(mine)} runs, {bt.date_text(max(r["run_date"] for r in mine)).replace(" ", "\u00a0", 1)}.'
-        html_text = page_html(f'{row["model"]} put {bt.pct(row["best"])} of the pieces fully right', row['best'], text, sample,
+        html_text = page_html(f'{row["model"]} put {bt.pct(row["best"])} of the pieces fully right{bt.average_text(builds)}', row['best'], text, sample,
                               cards_for(builds, runs, row['model'], folder))
         path = out / f'share-{row["slug"]}.html'
         path.write_text(html_text)
@@ -105,7 +105,7 @@ def write_pages(folder, out):
     per_build = [len(bt.runs_of(runs, r['model'], b['build_id'])) for r in ranked for b in builds]
     n_runs = bt.range_text(per_build)
     label, names, pcts = bt.best_parts(bt.rank(ranked))
-    text = f'{len(ranked)} AI models, {len(builds)} builds, {n_runs} runs of each build. {label}: {names} with {pcts} fully right.'
+    text = f'{len(ranked)} AI models, {len(builds)} builds, {n_runs} runs of each build. {label}: {names} with {pcts} fully right{bt.average_text(builds)}.'
     top = bt.rank(ranked)[0]['model']
     html_text = page_html('Can AI build from instructions?', None, text, sample, cards_for(builds, runs, top, folder, name_model=True))
     path = out / 'share-build-test.html'

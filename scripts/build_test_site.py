@@ -93,7 +93,7 @@ def any_logo(runs):
     return any(provider_logo(run.get('provider')) for run in runs or [])
 
 
-SHARE_FORMAT = 'share-4: headline over all models'   # change it whenever the share pictures' text or figures change
+SHARE_FORMAT = 'share-5: the score is an average over the builds'   # change it whenever the share pictures' text or figures change
 
 
 def data_digest(folder):
@@ -317,6 +317,8 @@ def check_run(run, file, builds_by_id):
         raise ValueError(f'{file}: run_date {date!r} must be an ISO date (YYYY-MM-DD)') from None
     if 'price_basis' in run and run['price_basis'] not in ('batch', 'live', 'list'):
         raise ValueError(f'{file}: price_basis {run["price_basis"]!r} must be "batch", "live" or "list"')
+    if 'via' in run and run['via'] != 'subscription':
+        raise ValueError(f'{file}: via {run["via"]!r} must be "subscription"')
     cells = run.get('cells')
     if cells is not None and (not isinstance(cells, str) or len(cells) != total or not re.fullmatch(r'[FCX]*', cells)):
         raise ValueError(f'{file}: cells must be a string of F, C or X, one per piece (pieces_total {total}), got {cells!r}')
@@ -620,6 +622,58 @@ def date_text(iso):
     return f'{day} {MONTHS[month - 1]} {year}'
 
 
+def dates_text(isos):
+    """The distinct dates, oldest first; a month and year (or a year) that all share is written once."""
+    days = sorted(set(isos))
+    full = [date_text(iso) for iso in days]
+    if len({iso[:7] for iso in days}) == 1:
+        shared = full[0].split(' ', 1)[1]
+    elif len({iso[:4] for iso in days}) == 1:
+        shared = days[0][:4]
+    else:
+        return join_list(full)
+    return f'{join_list(text.removesuffix(" " + shared) for text in full)} {shared}'
+
+
+def via_models(runs):
+    """The AI models with a run through a subscription, in the order of their first such run in `runs`."""
+    return unique(run['model_name'] for run in runs if run.get('via') == 'subscription')
+
+
+def in_rank_order(runs, ranked):
+    """The runs sorted by the place of their AI model in the ranked rows."""
+    order = [row['model'] for row in ranked]
+    return sorted(runs, key=lambda run: order.index(run['model_name']))
+
+
+def via_sentence(names):
+    """Which AI models ran through a subscription, or '' for none. The names are used as given: HTML callers escape them."""
+    return f'{join_list(names)} ran through a Claude subscription, not through the API like the other AI models.' if names else ''
+
+
+SEEN_NOTE = 'The builds are on a public website, so an AI model may have seen them before the test.'
+
+
+def average_text(builds):
+    """What a score over several builds is: each build's share counts the same, so it is not a share of all the pieces."""
+    return '' if len(builds) == 1 else f' on average over the {NUMBER_WORDS.get(len(builds), len(builds))} builds'
+
+
+def best_runs_text(row, builds):
+    """'156 of 161 pieces on House 1 and 25 of 26 on Car 2': the counts behind a row's score."""
+    parts = [(run_count(row['best_runs'][b['build_id']]), b) for b in builds if b['build_id'] in row['best_runs']]
+    return join_list(f'{n} of {b["pieces"]}{" pieces" if i == 0 else ""} on {b["name"]}' for i, (n, b) in enumerate(parts))
+
+
+def via_limit_text(runs):
+    """That the answer limit did not apply to the subscription runs, with their longest answer (rounded up) when every run has its count."""
+    tokens = [run.get('tokens_out') for run in runs if run.get('via') == 'subscription']
+    text = 'our limit of 100,000 tokens per answer did not apply there'
+    if tokens and all(is_number(n) for n in tokens):
+        text += f'; none of these runs passed {math.ceil(max(tokens) / 1000) * 1000:,}'
+    return text + '.'
+
+
 def cost_text(cost):
     return e(cost) if isinstance(cost, str) else f'${cost:.2f}'
 
@@ -801,7 +855,7 @@ def body_html(builds, runs, sample, up, dropped=()):
     pair_counts = [per_pair.get((r['model'], b['build_id']), 0) for r in rows_all for b in builds]
     min_runs, max_runs = min(pair_counts), max(pair_counts)
     n_runs = str(min_runs) if min_runs == max_runs else f'{min_runs} to {max_runs}'
-    run_date = date_text(max(run['run_date'] for run in runs))
+    run_date = dates_text(run['run_date'] for run in runs)
     first = builds[0]
 
     all_table, ranked, all_single = table(builds, runs, None, up)
@@ -820,6 +874,13 @@ def body_html(builds, runs, sample, up, dropped=()):
                     f'Tied: the best runs are the same. The next rank is {first_tie["next_rank"]}.</p>')
     overall = rank(ranked + all_single)     # the headline compares every shown model, both groups together
     top, bottom = overall[0], overall[-1]
+    best_note = ' '.join(f'Best runs of {e(row["model"])}: {e(best_runs_text(row, builds))}.' for row in overall if row['rank'] == 1)
+    via_names = [e(name) for name in via_models(in_rank_order(runs, overall))]
+    via_note = via_fair = ''
+    if via_names:
+        via_note = f'<p class="small">{via_sentence(via_names)}</p>'
+        via_fair = (f'<li>{via_sentence(via_names)} {"It" if len(via_names) == 1 else "They"} got the same pieces, pictures and rules, and no tools. '
+                    'Claude Code adds a short text of its own to each run, and ' + via_limit_text(runs) + '</li>')
 
     single_note = f'<p class="small">{SINGLE_NOTE}</p>' if single_names else ''
     shown_models = pick_models(ranked + all_single)
@@ -876,13 +937,15 @@ def body_html(builds, runs, sample, up, dropped=()):
 
 <div class="sec alt" id="results"><div class="inner">
 <div class="head"><span class="label">Results</span>
-<h2>The best AI model gets {pct(top["best"])} of the pieces right, the last one {pct(bottom["best"])}</h2></div>
+<h2>The best AI model gets {pct(top["best"])} of the pieces right{average_text(builds)}, the last one {pct(bottom["best"])}</h2>
+<p class="small">{best_note} {SEEN_NOTE}</p></div>
 <div class="bt-wrap"><nav class="bt-tabs" aria-label="Builds">{tabs}</nav><div class="bt-views">{views}</div></div>
 <div class="bt-notes">
 <p class="small">Random guessing: {rnd * 100:.1f}% of the pieces fully right when each step's pieces are put at random places. It has no rank.</p>
 {tie_note}
 {single_note}
 <p class="small">The best run of each AI model counts, build by build, every build counting the same. AI models had {n_runs} runs of each build; more runs give more chances. Each AI model's page shows all its runs. Within one stud: the place may be off by up to one stud; it does not count for the rank.</p>
+{via_note}
 </div>
 </div></div>
 
@@ -920,11 +983,11 @@ def body_html(builds, runs, sample, up, dropped=()):
 <div class="card"><h2>What the test does not show</h2><ul class="bt-list">
 <li>Whether an AI model can design something new. It only follows instructions.</li>
 <li>How it does on large builds. Ours have {e(sizes)} pieces.</li>
-<li>A lasting ranking. The test ran once, on one date, and AI models change.</li></ul></div>
+<li>A lasting ranking. Each AI model was tested on one date, and AI models change.</li></ul></div>
 <div class="card"><h2>How we keep it fair</h2><ul class="bt-list">
 <li>The best of {n_runs} runs of each build counts. Each AI model's page shows every run.</li>
-<li>The same pieces, pictures and limits for every AI model.</li>
-{batch_fair}</ul></div>
+<li>The same pieces, pictures and rules for every AI model.</li>
+{batch_fair}{via_fair}</ul></div>
 </div></div></div>
 
 {job_behind(builds, up, runs)}
@@ -960,10 +1023,12 @@ def llms_section(folder):
     builds, runs = load(folder)
     main, single = grouped_rank(builds, runs)
     counts = [len(runs_of(runs, r['model'], b['build_id'])) for r in main + single for b in builds]
-    label, names, percent = best_parts(rank(main + single))
+    overall = rank(main + single)
+    label, names, percent = best_parts(overall)
+    via = via_sentence(via_models(in_rank_order(runs, overall)))
     return (f'\n## Build test\n\n{len(main) + len(single)} AI models built {join_list(b["name"] for b in builds)} from the instructions, '
             f'{range_text(counts)} runs of each build, the best run counting, one answer each, scored by the share of pieces fully right (shape, colour, place and turn). '
-            f'{label}: {names} with {percent}. Random guessing: {random_line(builds) * 100:.1f}%. '
+            f'{label}: {names} with {percent}{average_text(builds)}. {SEEN_NOTE} {via + " " if via else ""}Random guessing: {random_line(builds) * 100:.1f}%. '
             'Brick Work does not build models; the test shows whether AI could. Page: {site}build-test/\n')
 
 
@@ -1170,6 +1235,7 @@ def model_body(builds, runs, sample, up, model):
     run_shares = [share(r) for r in mine]
     best_runs = row['best_runs']
     badge = '<span class="pill plain">Sample data</span>' if sample else ''
+    via_note = f'<p class="small">{via_sentence([e(model)])}</p>' if via_models(mine) else ''
     base = f'{up}build-test/'
     sections = ''
     has_3d = False
@@ -1237,8 +1303,10 @@ def model_body(builds, runs, sample, up, model):
     return f'''<div class="site">
 <div class="sec"><div class="inner">
 <div class="pagehead"><span class="label"><a href="{up}">Home</a> / <a href="{base}">Build test</a> / {e(model)}</span>
-<h1 class="display page">{logo(row["provider"], "../", big=True)}{e(model)} put {pct(row["best"])} of the pieces fully right</h1>
-<p class="lede">{rank_text[0].upper() + rank_text[1:]} of {of_n_models}. {mean_text}. Run on {e(date_text(max(r["run_date"] for r in mine)))}.</p>
+<h1 class="display page">{logo(row["provider"], "../", big=True)}{e(model)} put {pct(row["best"])} of the pieces fully right{average_text(builds)}</h1>
+<p class="lede">{rank_text[0].upper() + rank_text[1:]} of {of_n_models}. {mean_text}. Run on {e(dates_text(r["run_date"] for r in mine))}.</p>
+<p class="small">{SEEN_NOTE}</p>
+{via_note}
 {f'<p>{badge}</p>' if badge else ''}</div>
 </div></div>
 {sections}
@@ -1349,7 +1417,7 @@ def build_test(out, folder):
         (target / row['slug']).mkdir()
         text = build_site.page(f'{row["model"]} in the build test', model_body(builds, runs, sample, '../../', row['model']), 2,
                                current='Build test', main='marketing', path=f'build-test/{row["slug"]}/',
-                               description=f'{row["model"]} put {pct(row["best"])} of the pieces fully right in the build test. See every run, build by build.',
+                               description=f'{row["model"]} put {pct(row["best"])} of the pieces fully right{average_text(builds)} in the build test. See every run, build by build.',
                                image=shares.get(f'share-{row["slug"]}.png'))
         (target / row['slug'] / 'index.html').write_text(text)
     n_runs = max(len(runs_of(runs, r['model'], b['build_id'])) for r in ranked for b in builds)

@@ -806,7 +806,7 @@ def test_a_model_page_for_every_model_with_a_matching_headline(tmp_path):
     for row_ in ranked:
         text = (target / row_['slug'] / 'index.html').read_text()
         percent = f'{row_["best"] * 100:.0f}%'
-        assert f'{row_["model"]} put {percent} of the pieces fully right</h1>' in text
+        assert f'{row_["model"]} put {percent} of the pieces fully right{build_test_site.average_text(builds)}</h1>' in text
         assert f'<td class="mono bt-main">{percent}</td>' in main
         assert f'href="../{row_["slug"]}/"' not in main and f'href="../build-test/{row_["slug"]}/"' in main
         assert f'Home</a> / <a href="../../build-test/">Build test</a> / {row_["model"]}' in text
@@ -1071,7 +1071,7 @@ def test_share_page_of_a_model_has_the_headline_rank_and_both_captions(tmp_path)
     build_test_share.write_pages(FIXTURES, tmp_path)
     top = ranked[0]
     text = (tmp_path / f'share-{top["slug"]}.html').read_text()
-    assert f'{top["model"]} put {top["best"] * 100:.0f}% of the pieces fully right' in text
+    assert f'{top["model"]} put {top["best"] * 100:.0f}% of the pieces fully right{build_test_site.average_text(builds)}' in text
     position = ('Joint ' if top['tied'] else '') + build_test_site.ordinal(top['rank'])
     assert f'{position} of {len(ranked)} AI models. Best of ' in text and ' runs, ' in text
     first = builds[0]
@@ -1089,7 +1089,7 @@ def test_the_main_share_page(tmp_path):
     assert 'Can AI build from instructions?' in text
     assert f'{len(ranked)} AI models, {len(builds)} builds, ' in text
     label, names, percent = build_test_site.best_parts(ranked)
-    assert f'{label}: {names} with {percent} fully right.' in text
+    assert f'{label}: {names} with {percent} fully right{build_test_site.average_text(builds)}.' in text
     best = build_test_site.best_run(runs, ranked[0]['model'], builds[0]['build_id'])
     assert f'{ranked[0]["model"]}, best run: {build_test_site.run_count(best)} of {builds[0]["pieces"]}' in text
 
@@ -1341,13 +1341,14 @@ def test_the_headline_compares_all_shown_models_over_both_groups(tmp_path):
     runs += [count_run('B', b, k, f) for b in ('b', 'c') for k, f in ((1, 4), (2, 2))]
     runs += [count_run('S', b, 1, 8) for b in ('b', 'c')] + [count_run('T', b, 1, 1) for b in ('b', 'c')]
     text = build_test_site.body_html(TWO_BUILDS, runs, False, '../')
-    assert 'The best AI model gets 80% of the pieces right, the last one 10%' in text
+    assert 'The best AI model gets 80% of the pieces right on average over the two builds, the last one 10%</h2>' in text
+    assert f'<p class="small">Best runs of S: 8 of 10 pieces on {TWO_BUILDS[0]["name"]} and 8 of 10 on {TWO_BUILDS[1]["name"]}. {build_test_site.SEEN_NOTE}</p>' in text
     data = write_data(tmp_path, runs)
-    assert 'Best: S with 80%' in build_test_site.llms_section(data)
+    assert f'Best: S with 80% on average over the two builds. {build_test_site.SEEN_NOTE} ' in build_test_site.llms_section(data)
     assert '4 AI models built' in build_test_site.llms_section(data) and '1 to 2 runs of each build' in build_test_site.llms_section(data)
     from scripts import build_test_share
     build_test_share.write_pages(data, tmp_path / 'share')
-    assert 'Best: S with 80% fully right.' in (tmp_path / 'share' / 'share-build-test.html').read_text()
+    assert 'Best: S with 80% fully right on average over the two builds.' in (tmp_path / 'share' / 'share-build-test.html').read_text()
     tied = [count_run('A', b, k, f) for b in ('b', 'c') for k, f in ((1, 8), (2, 3))] + [count_run('S', b, 1, 8) for b in ('b', 'c')]
     assert 'Joint best: A and S with 80% and 80%' in build_test_site.llms_section(write_data(tmp_path / 'tie', tied))
 
@@ -1475,7 +1476,7 @@ def test_the_share_pages_rank_by_group(tmp_path):
     single = (out / 'share-s.html').read_text()
     assert '2 among the AI models with one run of each build.' in single and '1st of 2 among' in single
     assert '4 AI models, 2 builds, 1 to 2 runs of each build.' in (out / 'share-build-test.html').read_text()
-    assert build_test_site.SHARE_FORMAT == 'share-4: headline over all models'
+    assert build_test_site.SHARE_FORMAT == 'share-5: the score is an average over the builds'
 
 
 def test_the_cost_kind_rules_come_before_the_list_cost():
@@ -1563,6 +1564,100 @@ def test_the_cost_chart_labels_do_not_overlap():
     assert all(p is None or (p['box'][1] >= 0 and p['box'][3] <= 316) for p in edge)   # labels stay inside the plot area
     alone = build_test_site.place_labels([(100, 100, 'Solo')], 640)
     assert alone[0]['anchor'] == 'start' and alone[0]['y'] == 104
+
+
+# ---------------------------------------------------------------- runs through a subscription, several run dates
+
+VIA = ' ran through a Claude subscription, not through the API like the other AI models.'
+VIA_FAIR = (' got the same pieces, pictures and rules, and no tools. Claude Code adds a short text of its own to each run, '
+            'and our limit of 100,000 tokens per answer did not apply there.</li>')
+
+
+def via_run(model, fully, build='b', **changes):
+    return count_run(model, build, 1, fully, via='subscription', **changes)
+
+
+def test_via_must_be_subscription_or_absent():
+    builds = {'b': SYNTH[0]}
+    build_test_site.check_run(run('M', 'b', 'free'), 'f.json', builds)
+    build_test_site.check_run({**run('M', 'b', 'free'), 'via': 'subscription'}, 'f.json', builds)
+    for bad in ('api', '', None, True, ['subscription']):
+        with pytest.raises(ValueError, match='f.json: via'):
+            build_test_site.check_run({**run('M', 'b', 'free'), 'via': bad}, 'f.json', builds)
+
+
+def test_the_main_page_says_which_models_ran_through_a_subscription():
+    one = page(via_run('M', 5), count_run('N', 'b', 1, 4))
+    assert f'<p class="small">M{VIA}</p>' in one
+    assert f'<li>M{VIA} It{VIA_FAIR}' in one
+    two = page(via_run('Low', 3), count_run('N', 'b', 1, 5), via_run('High', 9))     # rank order, not run order
+    assert f'<p class="small">High and Low{VIA}</p>' in two
+    assert f'<li>High and Low{VIA} They{VIA_FAIR}' in two
+    none = page(count_run('M', 'b', 1, 5), count_run('N', 'b', 1, 4))
+    assert 'subscription, not through' not in none and 'Claude Code' not in none
+    for text in (one, none):
+        assert '<li>The same pieces, pictures and rules for every AI model.</li>' in text
+        assert '<li>A lasting ranking. Each AI model was tested on one date, and AI models change.</li>' in text
+
+
+def test_the_answer_limit_sentence_names_the_longest_subscription_answer():
+    limit = 'our limit of 100,000 tokens per answer did not apply there'
+    runs = [via_run('M', 5, tokens_out=57121), via_run('N', 4, tokens_out=300), count_run('O', 'b', 1, 3, tokens_out=99000)]
+    assert f'{limit}; none of these runs passed 58,000.</li>' in page(*runs)
+    assert f'{limit}.</li>' in page(*runs, via_run('P', 2))     # one count is missing: no claim
+
+
+def test_a_score_over_one_build_is_not_called_an_average():
+    assert build_test_site.average_text(SYNTH[:1]) == ''
+    assert build_test_site.average_text(TWO_BUILDS) == ' on average over the two builds'
+
+
+def test_only_the_subscription_models_page_has_the_sentence():
+    runs = [via_run('M', 5), count_run('N', 'b', 1, 4)]
+    text = model_page(SYNTH, *runs, model='M')
+    assert f'<p class="small">M{VIA}</p>' in text
+    assert text.index('class="lede"') < text.index(VIA) < text.index('class="sec alt"')
+    assert VIA not in model_page(SYNTH, *runs, model='N')
+    assert VIA not in model_page(SYNTH, count_run('M', 'b', 1, 5))
+
+
+def test_llms_says_which_models_ran_through_a_subscription(tmp_path):
+    runs = [via_run('M', 5, b) for b in ('b', 'c')] + [count_run('N', b, 1, 4) for b in ('b', 'c')]
+    text = build_test_site.llms_section(write_data(tmp_path, runs))
+    assert f'Best: M with 50% on average over the two builds. {build_test_site.SEEN_NOTE} M{VIA} Random guessing: ' in text
+    plain = [count_run(n, b, 1, 5) for n in 'MN' for b in ('b', 'c')]
+    assert 'subscription' not in build_test_site.llms_section(write_data(tmp_path / 'plain', plain))
+
+
+def test_a_name_in_the_subscription_sentence_is_escaped_in_html_only(tmp_path):
+    runs = [via_run('A&B', 5, b) for b in ('b', 'c')] + [count_run('N', b, 1, 4) for b in ('b', 'c')]
+    data = write_data(tmp_path, runs)
+    build_test(tmp_path / 'out', data)
+    target = tmp_path / 'out' / 'build-test'
+    for file in (target / 'index.html', target / 'a-b' / 'index.html'):
+        text = file.read_text()
+        assert f'<p class="small">A&amp;B{VIA}</p>' in text and f'A&B{VIA}' not in text
+    llms = build_test_site.llms_section(data)
+    assert f'A&B{VIA}' in llms and '&amp;' not in llms
+
+
+@pytest.mark.parametrize('isos, shown', [
+    (['2026-12-16', '2026-12-16'], '16 December 2026'),
+    (['2026-12-22', '2026-12-16'], '16 and 22 December 2026'),
+    (['2026-12-22', '2026-12-16', '2026-12-18'], '16, 18 and 22 December 2026'),
+    (['2026-12-02', '2026-11-30'], '30 November and 2 December 2026'),
+    (['2027-01-02', '2026-12-30'], '30 December 2026 and 2 January 2027'),
+])
+def test_dates_text(isos, shown):
+    assert build_test_site.dates_text(isos) == shown
+
+
+def test_the_pages_show_every_run_date():
+    runs = [count_run('M', 'b', 1, 5, run_date='2026-12-22'), count_run('N', 'b', 1, 4, run_date='2026-12-16')]
+    assert 'Run on 16 and 22 December 2026' in page(*runs)
+    assert 'Run on 22 December 2026.' in model_page(SYNTH, *runs)
+    both = [*runs, count_run('M', 'b', 2, 3, run_date='2026-11-30')]
+    assert 'Run on 30 November and 22 December 2026.' in model_page(SYNTH, *both)
 
 
 # --- Turn in 3D (#1603, slice 3D) -------------------------------------------------------------

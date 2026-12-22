@@ -601,6 +601,7 @@ CREATE TABLE job_owner(job_id INTEGER PRIMARY KEY NOT NULL REFERENCES job(id), p
  boot_id TEXT, start_ticks INTEGER -- 4.2 (#167): the kernel boot id and the owner's process start ticks since boot; NULL on a claim made before 4.2
 ) STRICT;
 
+-- Since 1.3.0, BrickLink price replies are the exception to decision 9 (ADR 0052): they are stored without data.price_detail, newest only.
 CREATE TABLE source_record(                          -- raw API replies (decision 9: API responses stay raw)
  id INTEGER PRIMARY KEY,
  source TEXT NOT NULL REFERENCES source(id), kind TEXT NOT NULL, key TEXT NOT NULL,

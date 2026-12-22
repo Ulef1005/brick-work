@@ -1,4 +1,5 @@
 """Standalone application initialization."""
+from contextlib import closing
 import logging
 import random
 import time
@@ -79,6 +80,7 @@ def setup_app(app: Flask) -> None:
     from .api.transport import read_only
     from .core.connect import connect as open_collection, upgrade as upgrade_collection
     from .core.pipeline import database_path
+    from .store4 import price_trim
     # The 4.0 fetchers read credentials through the app's key store: the environment first, then `source_key` (M.8a).
     core_keys.install(database_path)
     # A collection that is not a 4.0 file stops the start with the fix named. Read-only and without the catalogue, so a first
@@ -91,7 +93,9 @@ def setup_app(app: Flask) -> None:
     if startup_path.is_file():
         if not locked:
             upgrade_collection(startup_path)
-        open_collection(startup_path, read_only=True, require_catalogue=False).close()
+        with closing(open_collection(startup_path, read_only=True, require_catalogue=False)) as db:
+            if not locked and not price_trim.may_delete(db):
+                app.logger.warning('Trimming stored price replies is pending: stop the app and run `brickwork trim-prices`.')
 
     @app.before_request
     def before_request():

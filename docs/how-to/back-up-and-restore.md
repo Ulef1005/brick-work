@@ -84,6 +84,25 @@ The same check is available elsewhere:
 
 Only the check in the app keeps its result on the **Database** page. On a read-only instance **Run integrity check** is switched off; use `brickwork check` instead.
 
+## The backup before price data is trimmed
+
+*Since 1.3.0.*
+
+Brick Work 1.3.0 trims old BrickLink price replies once ([what it does](upgrade.md#130-smaller-price-data)). Before it deletes anything, it writes a full copy of the database beside it, named `brickwork.db.before-price-trim-<time>`. The copy is as large as the database was.
+
+Unlike an export, this full copy holds your stored source keys, in encrypted form. Do not share it. A key that you remove in the app later is still in this file.
+
+Brick Work never deletes a finished backup. You may delete it once the trim has finished and you have [checked the database](#check-the-database) and looked through your collection.
+
+To restore it:
+
+1. Stop Brick Work.
+2. Move `brickwork.db`, `brickwork.db-wal` and `brickwork.db-shm` out of the folder, as far as they exist.
+3. Copy the backup file to `brickwork.db`.
+4. Start Brick Work.
+
+Changes made after the backup are not in it. With Docker, the next start trims the restored file again. Without Docker, run `brickwork trim-prices` before you start the app.
+
 ## Restore
 
 Brick Work has no restore button, API call or command.

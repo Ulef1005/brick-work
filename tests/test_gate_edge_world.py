@@ -98,10 +98,11 @@ def digest(name):
 # only the schema version row in `meta` differs in each of the three worlds (the worlds hold no stand-ins).
 # Refreshed for #1671: an automatically queued picture job carries `auto` in its payload; compared row by row with main, that flag on the
 # 7 such jobs of the showcase and extras worlds is the only difference.
+# Refreshed for #1757: every new collection gets the `meta` row `price_trim` = `done`; that row is the only difference from main in each world.
 BEFORE = {
-    'demo': 'cd1e6280f511cf396cea721f39153d052475f73b59c667b4f34b5e5a0f2939ee',
-    'showcase': '3c8bcb1cb78576deadceec4c1479666cb4e9bbdaa44a13463468eebb44d20f19',
-    'extras': '5cd86479315824a9bf0f14474859380bd1b05061eb1a412df095f42092186acf',
+    'demo': '7fa96034bb6040bcaba927393bae95f885b84e31788e835d4f20ed983358dd87',
+    'showcase': '2e212529b80214acf687a71d2f105f350048b422534614e198bde1d2b2a4726d',
+    'extras': '96bf3e68aa108c802a2863adea3e73b554a9771cec5368d5132170dff82a53e1',
 }
 
 

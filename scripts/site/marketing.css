@@ -333,6 +333,11 @@ a.drawer{color:inherit}
 .bt-rows{display:flex;flex-direction:column;gap:28px}
 .bt-build{display:flex;flex-direction:column;gap:12px}
 .bt-row{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:12px}
+.bt-rows,.bt-build,.bt-row{min-width:0;max-width:100%}
+.bt-row:focus-visible{outline:var(--tw-focus-width,2px) solid var(--tw-focus-color,currentColor);outline-offset:2px}
+.bt-row figcaption{flex:1}
+.bt-row span.mono{margin-bottom:8px}
+.bt-row .bt-plain{padding:12px 6px}
 .bt-fig figcaption{display:flex;flex-direction:column;gap:2px;font-size:14px;line-height:20px}
 .bt-fig figcaption a{color:var(--tw-text);text-decoration:underline;text-underline-offset:2px;font-weight:600}
 .bt-plain{justify-content:center;min-height:96px;font-size:14px;line-height:20px}
@@ -363,7 +368,8 @@ a.drawer{color:inherit}
 .bt-gleft a{color:var(--tw-text);text-decoration:underline;text-underline-offset:2px}
 .bt-nopic{display:flex;align-items:center;justify-content:center;min-height:96px;border:1px dashed var(--tw-text-muted);border-radius:var(--tw-r-2)}
 @media (max-width:640px){
-  .bt-row{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .bt-row{grid-template-columns:none;grid-auto-flow:column;grid-auto-columns:150px;overflow-x:auto;scroll-snap-type:x mandatory;padding:4px;scroll-padding:0 4px}   /* one strip per build; the padding keeps the cells' focus rings uncut */
+  .bt-row>*{scroll-snap-align:start}
   .bt-cards{grid-template-columns:repeat(2,minmax(0,1fr))}
   .bt-grow{grid-template-columns:repeat(var(--b),minmax(0,1fr))}
   .bt-gleft{grid-column:1/-1}
@@ -383,10 +389,12 @@ html.tw-dark img.bt-logo.mono{filter:invert(1)}
 .site .bt-table tr.bt-group th{text-align:left;font-weight:600;padding-top:18px}
 .site .bt-table th[scope=row] a{white-space:nowrap}
 
-/* "Turn in 3D": the button on a build card and the dialog of the AI model pages (#1603, design round 4: V-01, V-02, L-02) */
-.bt-run .bt-3d-open{margin-top:auto;align-items:center;justify-content:center;gap:8px;width:100%;min-height:40px;padding:0 12px;font-size:14px;cursor:pointer}
-html:not(.js) .bt-run .bt-3d-open{display:none}
-.js .bt-run .bt-3d-open{display:inline-flex}
+/* "Turn in 3D": the button on a build card and in a picture row's cell, and the dialog of the main page and the AI model pages (#1603, design round 4: V-01, V-02, L-02) */
+.bt-run .bt-3d-open,.bt-row .bt-3d-open{margin-top:auto;align-items:center;justify-content:center;gap:8px;width:100%;min-height:40px;padding:0 12px;font-size:14px;cursor:pointer}
+html:not(.js) .bt-run .bt-3d-open,html:not(.js) .bt-row .bt-3d-open{display:none}
+.js .bt-run .bt-3d-open,.js .bt-row .bt-3d-open{display:inline-flex}
+/* a row's cell is narrow (130px at least): the label stays on one line */
+.bt-row .bt-3d-open{white-space:nowrap;gap:4px;padding:0 4px}
 .bt-3d{padding:0;border:1px solid var(--tw-divider);border-radius:var(--tw-r-2);background:var(--tw-bg);color:var(--tw-text);width:min(1120px,calc(100vw - 32px));max-width:none;height:min(780px,calc(100dvh - 32px));max-height:none;overflow:hidden}
 .bt-3d[open]{display:flex;flex-direction:column}
 .bt-3d::backdrop{background:var(--tw-scrim,rgba(17,18,20,.5))}

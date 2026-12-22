@@ -857,14 +857,18 @@ def synth_runs(count):
     return [{**run(f'M{i}', 'b', 'free'), 'fully_right': {'4': i, '8': i, '20': i}, 'picture': f'm{i}.webp'} for i in range(count)]
 
 
-def test_the_picture_rows_show_at_most_six_models_best_first_when_one_maker():
+def rows_part(text):
+    """The picture rows and their notes: from the rows to the button row."""
+    start = text.index('<div class="bt-rows">')
+    return text[start:text.index('<div class="btns">', start)]
+
+
+def test_the_picture_rows_show_every_model():
     many = build_test_site.body_html(SYNTH, synth_runs(9), False, '../')
-    assert many.count('class="bt-fig bt-ai"') == 6
-    assert 'href="m8/">M8</a>' in many and 'href="m3/">M3</a>' in many and 'href="m2/">M2</a>' not in many     # one maker: filled in rank order
-    assert 'Here is what 6 of them built.' in many
+    assert many.count('class="bt-fig bt-ai"') == 9
+    assert re.findall(r'<a href="(m\d)/">', rows_part(many)) == [f'm{i}' for i in range(8, -1, -1)]
+    assert 'Here is what' not in many
     assert 'The best run of each AI model. The number is the count of pieces that are fully right.' in many
-    few = build_test_site.body_html(SYNTH, synth_runs(4), False, '../')
-    assert few.count('class="bt-fig bt-ai"') == 4 and 'Here is what' not in few
     plain = build_test_site.body_html(SYNTH, [{k: v for k, v in r.items() if k != 'picture'} for r in synth_runs(2)], False, '../')
     assert 'class="card bt-plain bt-ai"' in plain
 
@@ -879,28 +883,12 @@ def test_the_picture_rows_show_the_best_run():
     assert 'src="img/low.webp"' in tie and 'src="img/high.webp"' not in tie     # the lower run number wins a tie
 
 
-def maker_rows(spec):
-    """Standings-like rows from (model, provider, best) triples."""
-    return [{'model': m, 'provider': p, 'best': b} for m, p, b in spec]
-
-
-def test_pick_models_takes_the_best_of_each_maker_from_both_groups():
-    rows = maker_rows([('A1', 'Anthropic', .9), ('A2', 'anthropic', .85), ('O1', 'openai', .8), ('G1', 'google', .95), ('O2', 'openai', .7),
-                       ('D1', 'deepseek', .6), ('Q1', 'qwen', .5), ('M1', 'meta', .4), ('X1', 'nvidia', .3)])
-    picked = [r['model'] for r in build_test_site.pick_models(rows)]
-    assert picked == ['G1', 'A1', 'O1', 'D1', 'Q1', 'M1']      # makers by best share; A2 and O2 are not their maker's best
-    few = maker_rows([('A1', 'Anthropic', .9), ('A2', 'anthropic', .8), ('O1', 'openai', .85), ('O2', 'openai', .7), ('G1', 'google', .1),
-                      ('G2', 'google', .05), ('G3', 'google', .01)])
-    assert [r['model'] for r in build_test_site.pick_models(few)] == ['A1', 'O1', 'G1', 'A2', 'O2', 'G2']   # filled in rank order
-    assert [r['model'] for r in build_test_site.pick_models(few, limit=2)] == ['A1', 'O1']
-
-
-def test_the_picture_rows_draw_from_both_groups():
-    runs = [{**r, 'provider': {'A': 'x', 'B': 'x', 'S': 'y', 'T': 'z'}[r['model_name']], 'picture': f'{r["model_name"].lower()}.webp'}
-            for r in grouped_runs()]
-    text = build_test_site.body_html(TWO_BUILDS, runs, False, '../')
-    assert 'href="a/">' in text and 'href="s/">' in text and 'href="t/">' in text     # the best of makers x, y and z
-    assert 'href="b/">' in text      # filled up: fewer makers than six
+def test_the_picture_rows_hold_both_groups_in_one_rank_order():
+    main = [count_run(name, 'b', k, f) for name, best in (('A', 9), ('B', 7), ('C', 5), ('D', 3)) for k, f in ((1, best), (2, 1))]
+    single = [count_run(name, 'b', 1, f) for name, f in (('S', 8), ('T', 6), ('U', 4), ('V', 2))]
+    assert build_test_site.single_models(SYNTH, main + single) == {'S', 'T', 'U', 'V'}
+    rows = rows_part(page(*main, *single))
+    assert re.findall(r'<a href="([a-z])/">', rows) == ['a', 's', 'b', 't', 'c', 'u', 'd', 'v']
 
 
 def test_the_gallery_says_best_of_n_runs():
@@ -1513,12 +1501,6 @@ def test_load_refuses_a_list_cost_on_some_usd_runs_only(tmp_path):
     load(data)
 
 
-def test_pick_models_keys_the_maker_by_its_normalised_provider():
-    rows = maker_rows([('K1', 'Moonshot AI', .9), ('K2', 'moonshotai', .8), ('M1', 'mistral', .7), ('M2', 'MistralAI ', .6),
-                       ('Z1', ' Z-AI', .5), ('Z2', 'z-ai', .4), ('A1', 'anthropic', .3)])
-    assert [r['model'] for r in build_test_site.pick_models(rows, limit=4)] == ['K1', 'M1', 'Z1', 'A1']
-
-
 @pytest.mark.parametrize('provider', [KeyError, None, '', '  ', 5])
 def test_load_checks_the_provider(tmp_path, provider):
     data = copy_fixtures(tmp_path)
@@ -1721,19 +1703,26 @@ def test_without_model_3d_there_is_no_button_no_line_no_files(tmp_path):
     assert not (out / 'build-test' / '3d').exists()
     for text in pages_text(out).values():
         assert 'Turn in 3D' not in text and 'bt-3d' not in text and 'data-3d' not in text
-        assert 'Turn any build in 3D' not in text
+        assert 'in 3D where it placed bricks' not in text
+
+
+L01 = "Every run is on the AI model's page, in 3D where it placed bricks."
 
 
 def test_the_button_and_the_l01_line_only_come_with_model_3d(tmp_path):
     out = tmp_path / 'out'
-    build_test(out, data_with_models(tmp_path))
+    data = data_with_models(tmp_path)
+    build_test(out, data)
+    _, runs = load(data)
+    with_model = next(r for r in runs if r['run_id'] == 'model-alpha-house-1-1')
+    is_best = build_test_site.best_run(runs, with_model['model_name'], 'house-1')['run_id'] == with_model['run_id']
     pages = {p.parent.name: t for p, t in pages_text(out).items()}
-    with_button = [name for name, text in pages.items() if 'Turn in 3D' in text]
-    assert with_button == ['model-alpha']
+    with_button = sorted(name for name, text in pages.items() if 'Turn in 3D' in text)
+    assert with_button == (['build-test', 'model-alpha'] if is_best else ['model-alpha'])
     assert pages['model-alpha'].count('data-3d-id="model-alpha-house-1-1"') == 1
     assert pages['model-alpha'].count('Turn in 3D') == 1
-    assert 'Turn any build in 3D on its AI model\'s page.' in pages['build-test']
-    assert all('Turn any build in 3D' not in text for name, text in pages.items() if name != 'build-test')
+    assert L01 in pages['build-test']
+    assert all(L01 not in text for name, text in pages.items() if name != 'build-test')
 
 
 def test_the_instructions_card_gets_its_own_button(tmp_path):
@@ -2016,3 +2005,99 @@ def test_display_fit_in_the_viewer_equals_the_scorers_formula(turn):
         got = [x, q[1] + t['position'][1], z]
         assert got == pytest.approx(want_glb, abs=1e-9), (turn, p)
     assert turn_rad == pytest.approx(t['rotationY'])
+
+
+# --- the main page: every model, the 3D buttons in the rows, the order of the page --------------------------
+
+WITH_INST = [{**SYNTH[0], 'model_3d': 'i.glb'}]
+DIALOG = '<dialog class="bt-3d"'
+OPENER = "createElement('script')"
+
+
+def buttons(text):
+    return [attrs for tag, attrs in Images(text).tags if tag == 'button' and 'data-3d' in attrs]
+
+
+def model_run(number, fully, model='M', **changes):
+    return count_run(model, 'b', number, fully, model_3d=f'{model}-{number}.glb', **changes)
+
+
+def test_the_run_button_on_the_main_page_is_the_best_runs():
+    best = model_run(2, 8, piece_marks='FFFFFFFFXX', display_fit={'turn': 90, 'shift': [1, 2, 3]}, picture='m.webp')
+    text = build_test_site.body_html(WITH_INST, [model_run(1, 3), best], False, '../')
+    found = buttons(rows_part(text))
+    assert [a['data-3d-id'] for a in found] == ['b', 'M-b-2']
+    attrs = found[1]
+    assert attrs['data-3d'] == '3d/M-2.glb' and attrs['data-3d-inst'] == '3d/i.glb'
+    assert attrs['data-3d-marks'] == 'FFFFFFFFXX'
+    assert json.loads(attrs['data-3d-fit']) == {'turn': 90, 'shift': [1, 2, 3]}
+    assert attrs['data-3d-eyebrow'] == 'Car' and attrs['data-3d-title'] == 'Run 2: 8 of 10 fully right'
+    assert attrs['data-3d-caption'] == 'Built by M from the instructions, run 2. Brick Work does not build models.'
+    assert rows_part(text).count('</button></figcaption></figure>') == 2     # the button is the caption's last child
+
+
+def test_the_instructions_button_on_the_main_page():
+    found = buttons(build_test_site.body_html(WITH_INST, [count_run('M', 'b', 1, 5)], False, '../'))
+    assert len(found) == 1
+    assert 'data-3d-only' in found[0] and found[0]['data-3d'] == '3d/i.glb' and found[0]['data-3d-id'] == 'b'
+
+
+def test_the_3d_paths_of_the_main_page_and_of_a_model_page():
+    main = build_test_site.body_html(WITH_INST, [model_run(1, 5)], False, '../')
+    assert "import('./3d/build-test-3d.js')" in main and "'three': './3d/three/build/three.module.min.js'" in main
+    assert "'three/addons/': './3d/three/examples/jsm/'" in main and '../3d/' not in main
+    other = model_page(WITH_INST, model_run(1, 5))
+    assert "import('../3d/build-test-3d.js')" in other and 'data-3d="../3d/M-1.glb"' in other
+    assert not re.search(r'(?<!\.)\./3d/', other)
+
+
+def test_the_dialog_is_on_the_main_page_once_and_only_with_a_shown_button():
+    text = build_test_site.body_html(WITH_INST, [model_run(1, 5), model_run(1, 4, 'N')], False, '../')
+    assert text.count(DIALOG) == 1 and text.count(OPENER) == 1
+    without = page(count_run('M', 'b', 1, 5))
+    assert DIALOG not in without and OPENER not in without
+    hidden = page(count_run('M', 'b', 1, 8), model_run(2, 3))     # only a run that is not the best one has a model
+    assert DIALOG not in hidden and OPENER not in hidden and 'data-3d' not in hidden
+    assert L01 in hidden
+
+
+def test_show_mistakes_on_the_main_page_depends_on_the_best_runs():
+    worse = page(model_run(1, 8), model_run(2, 3, piece_marks='FFFXXXXXXX'))
+    assert DIALOG in worse and 'Show mistakes' not in worse
+    assert 'Show mistakes' in page(model_run(1, 8, piece_marks='FFFFFFFFXX'), model_run(2, 3))
+
+
+def test_a_run_that_placed_no_bricks():
+    nothing = count_run('Z', 'b', 1, 0)
+    alone = rows_part(page(nothing, model_run(1, 5, 'N')))
+    assert '>Z</a><span class="mono">0 of 10</span></div>' in alone
+    assert [a['data-3d-id'] for a in buttons(alone)] == ['N-b-1']
+    better = buttons(rows_part(page(nothing, model_run(2, 4, 'Z'))))
+    assert [(a['data-3d-id'], a['data-3d-title']) for a in better] == [('Z-b-2', 'Run 2: 4 of 10 fully right')]
+
+
+def test_the_lede():
+    end = ' from the instructions. This is our own unscientific test, not an official eval.</p>'
+    runs = [count_run(name, b, 1, 5) for name in 'MN' for b in ('b', 'c')]
+    assert f'<p class="lede">2 AI models tried to build the same two models{end}' in build_test_site.body_html(TWO_BUILDS, runs, False, '../')
+    assert f'<p class="lede">1 AI models tried to build the same model{end}' in page(count_run('M', 'b', 1, 5))
+    ten = [{**SYNTH[0], 'build_id': f'b{i}', 'name': f'B{i}'} for i in range(10)]
+    text = build_test_site.body_html(ten, [count_run('M', b['build_id'], 1, 5) for b in ten], False, '../')
+    assert f'the same 10 models{end}' in text
+
+
+def test_the_order_of_the_main_page():
+    text = build_test_site.body_html(SYNTH, [count_run('M', 'b', 1, 5)], True, '../')
+    rows = text.index('<div class="bt-rows">')
+    head = text[:rows]
+    assert 'Each AI model got a box of bricks' not in head and 'bt-counts' not in head and 'Sample data' in head
+    explanation = text.index('Each AI model got a box of bricks')
+    assert text.index('id="results"') < text.index('id="how"') < explanation < text.index('class="small bt-counts"')
+    assert text.index('class="small bt-counts"') < text.index('How we score it')
+    assert text.count('Sample data') == 1
+    assert rows < text.index('<div class="btns">') < text.index('id="results"')
+
+
+def test_each_picture_row_is_a_named_focusable_group():
+    text = build_test_site.body_html([{**SYNTH[0], 'name': 'A&B'}], [count_run('M', 'b', 1, 5)], False, '../')
+    assert '<div class="bt-row" tabindex="0" role="group" aria-label="A&amp;B">' in text

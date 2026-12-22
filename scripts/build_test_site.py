@@ -3,7 +3,7 @@
     build_test(out, folder)   writes out/build-test/index.html and copies the pictures
 
 Per-model pages, the gallery and the share picture are later slices. The page works without JavaScript: the build tabs are links to
-sections that `:target` shows; only the "Turn in 3D" dialog of the AI model pages needs it. Every value from the data goes through html.escape.
+sections that `:target` shows; only the "Turn in 3D" dialog of the main page and the AI model pages needs it. Every value from the data goes through html.escape.
 """
 import datetime
 import hashlib
@@ -73,11 +73,6 @@ def provider_logo(provider):
 
 
 MONO_LOGOS = {'anthropic', 'moonshotai', 'openai'}   # drawn in currentColor, which is black inside an img: inverted in dark mode
-
-
-def maker_key(provider):
-    """One key per AI maker: the logo stem (so 'Moonshot AI' and 'moonshotai' are one), else the provider trimmed and lower-cased."""
-    return provider_logo(provider) or str(provider).strip().lower()
 
 
 def logo(provider, up, big=False):
@@ -888,12 +883,13 @@ def body_html(builds, runs, sample, up, dropped=()):
                     'Claude Code adds a short text of its own to each run, and ' + via_limit_text(runs) + '</li>')
 
     single_note = f'<p class="small">{SINGLE_NOTE}</p>' if single_names else ''
-    shown_models = pick_models(ranked + all_single)
-    rows_html = picture_rows(builds, runs, shown_models) + ('<p class="small">The best run of each AI model. The number is the count of pieces '
-                                                            'that are fully right.</p>')
+    rows_html = picture_rows(builds, runs, overall) + ('<p class="small">The best run of each AI model. The number is the count of pieces '
+                                                       'that are fully right.</p>')
     if has_model_3d(builds, runs):
-        rows_html += "<p class=\"small\">Turn any build in 3D on its AI model's page.</p>"
-    lede_more = f' Here is what {len(shown_models)} of them built.' if len(shown_models) < n_models else ''
+        rows_html += "<p class=\"small\">Every run is on the AI model's page, in 3D where it placed bricks.</p>"
+    best_shown = [r for b in builds for row in overall if (r := best_run(runs, row['model'], b['build_id'])) is not None]
+    dialog = dialog_3d_html(has_marks_3d(best_shown)) + open_3d('') if has_model_3d(builds, best_shown) else ''
+    same = f'{NUMBER_WORDS[n_builds] if n_builds < 10 else n_builds} models' if n_builds > 1 else 'model'
     scored_caption = ''
     has_scored_picture = bool((first.get('pictures') or {}).get('scored'))
     scored_run = next((r for r in runs if has_scored_picture and first.get('scored_run_id') and r.get('run_id') == first['scored_run_id']
@@ -936,10 +932,10 @@ def body_html(builds, runs, sample, up, dropped=()):
 <div class="sec"><div class="inner">
 <div class="pagehead"><span class="label"><a href="{up}">Home</a> / Build test</span>
 <h1 class="display page">Can AI build from instructions?</h1>
-<p class="lede">{n_models} AI models each got a box of bricks, a picture of the finished model and the instructions. Each answered once, with every piece. We counted how many pieces ended up in exactly the right place.{lede_more}</p>
-<div class="btns"><a class="btn primary" href="all/">All builds</a><a class="btn" href="#how">How it works</a><a class="btn" href="{REPO_URL}">Code on GitHub</a></div>
-<p class="small bt-counts"><span class="mono">{n_models}</span> AI models · <span class="mono">{n_builds}</span> builds · <span class="mono">{n_runs}</span> runs of each build · Run on {e(run_date)} {badge}</p></div>
+<p class="lede">{n_models} AI models tried to build the same {same} from the instructions. This is our own unscientific test, not an official eval.</p>
+{f'<p>{badge}</p>' if badge else ''}</div>
 {rows_html}
+<div class="btns"><a class="btn primary" href="all/">All builds</a><a class="btn" href="#how">How it works</a><a class="btn" href="{REPO_URL}">Code on GitHub</a></div>
 </div></div>
 
 <div class="sec alt" id="results"><div class="inner">
@@ -966,7 +962,9 @@ def body_html(builds, runs, sample, up, dropped=()):
 
 <div class="sec alt" id="how"><div class="inner">
 <div class="head"><span class="label">How the test works</span><h2>One box, the whole booklet, one answer</h2>
-<p class="lede">Every AI model gets the same pieces, the same pictures and the same rules.</p></div>
+<p class="lede">Every AI model gets the same pieces, the same pictures and the same rules.</p>
+<p>Each AI model got a box of bricks, a picture of the finished model and the instructions. Each answered once per run, with every piece. We counted how many pieces ended up in exactly the right place.</p>
+<p class="small bt-counts"><span class="mono">{n_models}</span> AI models · <span class="mono">{n_builds}</span> builds · <span class="mono">{n_runs}</span> runs of each build · Run on {e(run_date)}</p></div>
 <div class="grid g2 bt-steps">
 <div class="card"><span class="n mono">1</span><h3>It gets the box</h3><p class="small">The AI model sees exactly the pieces the build needs: how many, which colour, which size.</p><div class="bt-parts">{parts_grid}</div></div>
 <div class="card"><span class="n mono">2</span><h3>It sees the whole build</h3><p class="small">A picture of the finished model and every step of the instructions, all at once.</p>{model_img}</div>
@@ -998,6 +996,7 @@ def body_html(builds, runs, sample, up, dropped=()):
 </div></div></div>
 
 {job_behind(builds, up, runs)}
+{dialog}
 </div>'''
 
 
@@ -1039,31 +1038,12 @@ def llms_section(folder):
             'Brick Work does not build models; the test shows whether AI could. Page: {site}build-test/\n')
 
 
-def pick_models(ranked, limit=6):
-    """At most `limit` AI models for the picture rows, from both groups together ranked by best only: the best model of each AI maker
-    (one maker by its normalised provider name), the makers' best first; with fewer makers than `limit` the next best models fill up, in rank order."""
-    ordered = sorted(ranked, key=lambda row: -row['best'])
-    picked, makers = [], set()
-    for row in ordered:
-        maker = maker_key(row['provider'])
-        if maker not in makers:
-            makers.add(maker)
-            picked.append(row)
-    picked = picked[:limit]
-    for row in ordered:
-        if len(picked) >= limit:
-            break
-        if row not in picked:
-            picked.append(row)
-    return picked
-
-
 def picture_rows(builds, runs, models):
-    """One row per build: the instructions, then the best run's picture of each chosen AI model, and a caption box."""
+    """One row per build: the instructions, then the best run's picture of each AI model, and a caption box."""
     out = ''
     for b in builds:
         cells = (f'<figure class="bt-fig bt-ref">{img(b["picture"], b["name"] + ": the instructions")}'
-                 f'<figcaption><b>The instructions</b><span class="mono">{e(b["pieces"])} pieces</span></figcaption></figure>')
+                 f'<figcaption><b>The instructions</b><span class="mono">{e(b["pieces"])} pieces</span>{instructions_button(b, "")}</figcaption></figure>')
         for row in models:
             mine = runs_of(runs, row['model'], b['build_id'])
             first_run = best_run(runs, row['model'], b['build_id'])
@@ -1071,23 +1051,25 @@ def picture_rows(builds, runs, models):
                 continue
             name = f'<a href="{e(row["slug"])}/">{logo(row["provider"], "")}{e(row["model"])}</a>'
             count = f'<span class="mono">{run_count(first_run)} of {e(b["pieces"])}</span>'
+            number = mine.index(first_run) + 1
+            button = run_button(b, first_run, row['model'], number, '')
             if first_run.get('picture'):
-                alt = f'{row["model"]}, {b["name"]}, run {mine.index(first_run) + 1}: what it built'
+                alt = f'{row["model"]}, {b["name"]}, run {number}: what it built'
                 cells += (f'<figure class="bt-fig bt-ai">{img(first_run["picture"], alt)}'
-                          f'<figcaption>{name}{count}</figcaption></figure>')
+                          f'<figcaption>{name}{count}{button}</figcaption></figure>')
             else:
-                cells += f'<div class="card bt-plain bt-ai">{name}{count}</div>'
-        out += (f'<div class="bt-build"><div class="bt-row">{cells}</div>'
+                cells += f'<div class="card bt-plain bt-ai">{name}{count}{button}</div>'
+        out += (f'<div class="bt-build"><div class="bt-row" tabindex="0" role="group" aria-label="{e(b["name"])}">{cells}</div>'
                 f'<div class="note-box bt-capt">{e(b["name"])}, files by {e(b["designer"])}. {e(b["pieces"])} pieces in {e(b["steps"])} steps.</div></div>')
     return f'<div class="bt-rows">{out}</div>'
 
 
-# ---------------------------------------------------------------- 3D (the "Turn in 3D" dialog of the AI model pages)
+# ---------------------------------------------------------------- 3D (the "Turn in 3D" dialog of the main page and the AI model pages)
 
 CUBE_ICON = ('<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" '
              'aria-hidden="true"><path d="M12 3 20 7.5v9L12 21l-8-4.5v-9z"/><path d="M4 7.5 12 12l8-4.5M12 12v9"/></svg>')
 NOT_AFFILIATED = 'Brick Work is an independent project and is not affiliated with the LEGO Group. LEGO® is a trademark of the LEGO Group.'
-# Placed once per AI model page; the viewer script is not on the page: the first click loads it (3d/build-test-3d.js).
+# Placed once on the main page and per AI model page (open_3d sets the path); the viewer script is not on the page: the first click loads it (3d/build-test-3d.js).
 OPEN_3D = """<script>
 (function () {
   var loaded, mapped;
@@ -1129,8 +1111,13 @@ OPEN_3D = """<script>
 </script>"""
 
 
-def model_3d_url(name):
-    return '../3d/' + quote(name)
+def open_3d(prefix):
+    """The opener script for a page whose path to build-test/ is `prefix` ('' on the main page); a module specifier needs './', not a bare path."""
+    return OPEN_3D.replace('../3d/', (prefix or './') + '3d/')
+
+
+def model_3d_url(name, prefix):
+    return prefix + '3d/' + quote(name)
 
 
 def instructions_caption(build):
@@ -1138,15 +1125,16 @@ def instructions_caption(build):
     return f'The instructions model: {build["name"]}, from {source}. Files by {build["designer"]}, with the permission of Back of the Box Builds.'
 
 
-def turn_button(key, name, eyebrow, title, caption, inst=None, only=False, run=None):
-    """The "Turn in 3D" button of one card. `inst` is (file name, title, caption) of the instructions model, to be shown from a run's dialog;
-    `only` marks the instructions card itself. `run` is the run's data: its marks, left-out pieces and display fit go to the dialog."""
-    attrs = (f'data-3d-id="{e(key)}" data-3d="{e(model_3d_url(name))}" data-3d-eyebrow="{e(eyebrow)}" data-3d-title="{e(title)}" '
+def turn_button(key, name, eyebrow, title, caption, prefix, inst=None, only=False, run=None):
+    """The "Turn in 3D" button of one card. `prefix` is the page's path to build-test/. `inst` is (file name, title, caption) of the instructions
+    model, to be shown from a run's dialog; `only` marks the instructions card itself. `run` is the run's data: its marks, left-out pieces and
+    display fit go to the dialog."""
+    attrs = (f'data-3d-id="{e(key)}" data-3d="{e(model_3d_url(name, prefix))}" data-3d-eyebrow="{e(eyebrow)}" data-3d-title="{e(title)}" '
              f'data-3d-caption="{e(caption)}"')
     if only:
         attrs += ' data-3d-only'
     if inst is not None:
-        attrs += f' data-3d-inst="{e(model_3d_url(inst[0]))}" data-3d-inst-title="{e(inst[1])}" data-3d-inst-caption="{e(inst[2])}"'
+        attrs += f' data-3d-inst="{e(model_3d_url(inst[0], prefix))}" data-3d-inst-title="{e(inst[1])}" data-3d-inst-caption="{e(inst[2])}"'
     if run is not None:
         if run.get('piece_marks'):
             attrs += f' data-3d-marks="{e(run["piece_marks"])}"'
@@ -1155,6 +1143,22 @@ def turn_button(key, name, eyebrow, title, caption, inst=None, only=False, run=N
         if run.get('display_fit') is not None:
             attrs += f' data-3d-fit="{e(json.dumps(run["display_fit"], separators=(",", ":")))}"'
     return f'<button type="button" class="btn bt-3d-open js-only" {attrs}>{CUBE_ICON}<span>Turn in 3D</span></button>'
+
+
+def instructions_button(build, prefix):
+    """The button of a build's instructions model, or '' without model_3d."""
+    if not build.get('model_3d'):
+        return ''
+    return turn_button(build['build_id'], build['model_3d'], build['name'], 'The instructions', instructions_caption(build), prefix, only=True)
+
+
+def run_button(build, run, model, number, prefix):
+    """The button of run `number` of an AI model on a build, or '' without model_3d."""
+    if not run.get('model_3d'):
+        return ''
+    inst = (build['model_3d'], 'The instructions', instructions_caption(build)) if build.get('model_3d') else None
+    return turn_button(run['run_id'], run['model_3d'], build['name'], f'Run {number}: {run_count(run)} of {build["pieces"]} fully right',
+                       f'Built by {model} from the instructions, run {number}. Brick Work does not build models.', prefix, inst, run=run)
 
 
 MISTAKES_SWITCH = ('<label class="bt-3d-switch" id="bt-3d-mswitch" hidden><input type="checkbox" role="switch" id="bt-3d-mistakes" checked><i></i>'
@@ -1251,10 +1255,8 @@ def model_body(builds, runs, sample, up, model):
         if not mine_b:
             continue
         counts = join_list(str(run_count(r)) for r in mine_b)
-        inst_button = ''
-        if b.get('model_3d'):
-            inst_button = turn_button(b['build_id'], b['model_3d'], b['name'], 'The instructions', instructions_caption(b), only=True)
-            has_3d = True
+        inst_button = instructions_button(b, '../')
+        has_3d = has_3d or bool(inst_button)
         cards = (f'<div class="card bt-run">{img(b["picture"], b["name"] + ": the instructions", "../img/")}'
                  f'<b>The instructions</b><span class="small mono">{e(b["pieces"])} pieces, {e(b["steps"])} steps</span>{inst_button}</div>')
         for number, r in enumerate(mine_b, 1):
@@ -1264,12 +1266,8 @@ def model_body(builds, runs, sample, up, model):
             else:
                 mistake = 'No mistake'
             strip = cell_strip(r['cells']) if r.get('cells') else ''
-            button = ''
-            if r.get('model_3d'):
-                inst = (b['model_3d'], 'The instructions', instructions_caption(b)) if b.get('model_3d') else None
-                button = turn_button(r['run_id'], r['model_3d'], b['name'], f'Run {number}: {run_count(r)} of {b["pieces"]} fully right',
-                                     f'Built by {model} from the instructions, run {number}. Brick Work does not build models.', inst, run=r)
-                has_3d = True
+            button = run_button(b, r, model, number, '../')
+            has_3d = has_3d or bool(button)
             cards +=(f'<div class="card bt-run">{picture}<b>Run {number}: <span class="mono">{run_count(r)} of {e(b["pieces"])}</span></b>'
                       f'<span class="small">{mistake}</span>{strip}{button}</div>')
         sections += (f'<div class="sec{" alt" if sections == "" else ""}" id="{e(b["build_id"])}"><div class="inner">'
@@ -1330,7 +1328,7 @@ def model_body(builds, runs, sample, up, model):
 <nav class="bt-pn" aria-label="Neighbouring ranks">{previous}{following}<a class="link" href="../#results">All {n_total} results</a></nav>
 </div></div>
 {job_behind(builds, up, runs)}
-{dialog_3d_html(has_marks_3d(mine)) + OPEN_3D if has_3d else ''}
+{dialog_3d_html(has_marks_3d(mine)) + open_3d('../') if has_3d else ''}
 </div>'''
 
 

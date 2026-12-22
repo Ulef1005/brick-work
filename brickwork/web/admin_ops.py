@@ -510,9 +510,9 @@ def catalogue_card(db):
 
 def identity_write(db, *, action, item=None, target=None, number=None, link=None, kind=None, provider=None, reason=None, event=None, colour=None, merge=None, stock=None):
     """One decision of the Unresolved screen (`core/identity_admin`); returns the result, which carries the event id for Undo."""
-    from ..core import errors, identity_admin as identity, undo
+    from ..core import errors, identity_admin as identity
     if action == 'undo':
-        return undo.undo_event(db, int(event))
+        return identity.undo_save(db, int(event))
     if action == 'merge':
         item = int(item)
         survivor = int(target) if target else identity.find_target(db, item, number)
@@ -544,6 +544,36 @@ def identity_write(db, *, action, item=None, target=None, number=None, link=None
             raise errors.Conflict('This row is no longer in the list')
         return identity.change_stock_colour(db, stock, colour)
     raise errors.ValidationFailed('Unknown action')
+
+
+def identity_batch(db, changes):
+    """Save up to 200 decisions of the Unresolved screen under one operation key; refused items are reported and do not roll back the others."""
+    from ..core import admin, errors
+    if not isinstance(changes, list) or not changes or len(changes) > 200 or any(not isinstance(c, dict) for c in changes):
+        raise errors.ValidationFailed('Nothing was saved. Check the values and try again.')
+    allowed = ('action', 'item', 'target', 'number', 'link', 'kind', 'provider', 'reason', 'event', 'colour', 'merge', 'stock')
+    cleaned = [{k: c[k] for k in allowed if k in c} for c in changes]
+    for change in cleaned:
+        if not change.get('action') or change.get('action') == 'undo':
+            raise errors.ValidationFailed('Unknown action')
+    for change in cleaned:
+        for field in ('number', 'link'):
+            if isinstance(change.get(field), (int, float)) and not isinstance(change[field], bool):
+                change[field] = str(change[field])
+    saved, refused = [], []
+    with admin.operation():
+        for i, change in enumerate(cleaned):
+            try:
+                result = identity_write(db, **change)
+            except errors.BrickWorkError as exc:
+                refused.append(dict(index=i, reason=str(exc)))
+            except Exception:
+                # A failing change must not hide the results of the others, so every failure is caught per change here and logged with its traceback.
+                logging.getLogger(__name__).exception('identity batch change %s failed', i)
+                refused.append(dict(index=i, reason='This change could not be saved.'))
+            else:
+                saved.append(dict(index=i, event_id=result.get('event_id') if isinstance(result, dict) else None))
+    return dict(saved=saved, refused=refused, event_id=saved[0]['event_id'] if saved else None)
 
 
 def tools_write(operation, **args):
@@ -582,6 +612,8 @@ def _tools_write(operation, **args):
             return admin.run_check(db)
         if operation == 'identity':
             return identity_write(db, **args)
+        if operation == 'identity_batch':
+            return identity_batch(db, **args)
         if operation == 'refresh':
             return admin.queue_refresh(db, admin.stale_prices(db))
         if operation == 'source':

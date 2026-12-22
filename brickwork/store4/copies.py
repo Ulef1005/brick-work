@@ -493,6 +493,95 @@ def _apply_lines(db, copy_id, plan, figure_ids):
     return line_ops
 
 
+# ---------- stand-ins a switch gives back, and their undo (ADR 0051; #1697) ----------
+
+def _stock_row(db, stock_id):
+    row = db.execute('SELECT * FROM main.stock WHERE id=?', (stock_id,)).fetchone()
+    return None if row is None else dict(row)
+
+
+def _give_back_stand_ins(db, plan):
+    """A retired line gives back all its stand-ins, a line whose missing count was capped those above its new count.
+    Returns the receipt's `stand_ins` entry."""
+    from .stock import remove_stand_in
+    columns = [r[1] for r in db.execute('PRAGMA main.table_info(copy_part_substitute)')]
+    ops = []
+    for line in plan['lines']:
+        if line['op'] == 'retire':
+            keep = 0
+        elif line['op'] == 'update' and line['after']['missing'] < line['before']['missing']:
+            keep = line['after']['missing']
+        else:
+            continue
+        rows = [dict(r) for r in db.execute('SELECT * FROM main.copy_part_substitute WHERE copy_part_id=? ORDER BY id DESC',
+                                            (line['after']['id'],))]
+        left = sum(r['quantity'] for r in rows) - keep
+        for row in rows:
+            if left <= 0:
+                break
+            amount = min(row['quantity'], left)
+            if amount == row['quantity']:
+                op, after = 'delete', None
+            else:
+                op, after = 'update', {**row, 'quantity': row['quantity'] - amount}
+            change = remove_stand_in(db, row, amount)
+            stock_before = None if change['created'] else change['before']
+            stock_after = change['after']
+            ops.append([op, _row(row, columns), None if after is None else _row(after, columns), stock_before, stock_after])
+            left -= amount
+    return {'columns': columns, 'ops': ops}
+
+
+def _without_stamp(row):
+    return {c: v for c, v in row.items() if c != 'updated_at'}
+
+
+def _check_stand_ins(db, record):
+    """Refuse the undo when a stand-in row or a stock row the switch gave back to has changed since; writes nothing."""
+    from .stock import dependents
+    stock_after = {}
+    created = set()
+    for op, before, after, stock_before, stock in record['ops']:
+        stock_after[stock['id']] = stock                       # several stand-ins may share a stock row: the last state counts
+        if stock_before is None:
+            created.add(stock['id'])
+        old = dict(zip(record['columns'], before))
+        row = db.execute('SELECT * FROM main.copy_part_substitute WHERE id=?', (old['id'],)).fetchone()
+        if op == 'delete':
+            changed = row is not None
+        else:
+            changed = row is None or any(row[c] != v for c, v in zip(record['columns'], after) if c != 'updated_at' and c in row.keys())
+        if changed:
+            raise SwitchUndoRefused(f'copy_part_substitute row {old["id"]} changed after the switch')
+    for stock_id, after in stock_after.items():
+        row = _stock_row(db, stock_id)
+        if row is None or any(row[c] != v for c, v in _without_stamp(after).items() if c in row):
+            raise SwitchUndoRefused(f'stock row {stock_id} changed after the switch')
+        if stock_id in created and dependents(db, stock_id):
+            raise SwitchUndoRefused(f'stock row {stock_id} was used after the switch (a Take, a give or an allocation)')
+
+
+def _restore_stand_ins(db, record):
+    """Put the stock rows back, then the stand-in rows under their old ids; the last operation is undone first."""
+    columns = record['columns']
+    present = {r[1] for r in db.execute('PRAGMA main.table_info(copy_part_substitute)')}
+    for op, before, _, stock_before, stock_after in reversed(record['ops']):
+        if stock_before is None:                               # the loose row the switch created
+            # archived, not deleted, so photos and flags keep a valid reference (as core.stock.undo_added does)
+            stamp = now()
+            db.execute('UPDATE main.stock SET archived_at=?, updated_at=? WHERE id=?', (stamp, stamp, stock_after['id']))
+        else:
+            changed = [c for c in stock_before if stock_before[c] != stock_after[c]]
+            if changed:
+                db.execute(f'UPDATE main.stock SET {", ".join(f"{c}=?" for c in changed)} WHERE id=?',
+                           (*(stock_before[c] for c in changed), stock_after['id']))
+        old = {c: v for c, v in zip(columns, before) if c in present}
+        if op == 'delete':
+            db.execute(f'INSERT INTO main.copy_part_substitute({", ".join(old)}) VALUES({", ".join("?" * len(old))})', tuple(old.values()))
+        else:
+            db.execute('UPDATE main.copy_part_substitute SET quantity=? WHERE id=?', (old['quantity'], old['id']))
+
+
 def _same_list(copy, target):
     return (copy['inventory_source'], copy['inventory_version'], copy['fetched_inventory_id'], copy['inventory_digest']) == \
            (target.source, target.version, target.fetched_inventory_id, target.digest) and copy['inventory_pending'] is None
@@ -608,6 +697,8 @@ def switch_part_list_in(db, copy_id, choice, *, via, actor=None, trigger=None, u
 
     `switch_part_list` inside the caller's open write transaction (it opens none and commits nothing).
 
+    Stand-ins of a retired line, and those above a capped line's new missing count, go back to their source stock (ADR 0051).
+
     New branches go into its helpers, not back into the body."""
     need_transaction(db, 'switch_part_list_in', 'switch_part_list()')
     if has_catalogue(db):
@@ -626,6 +717,7 @@ def switch_part_list_in(db, copy_id, choice, *, via, actor=None, trigger=None, u
     _project(db, target)
     figure_ids, figure_ops = _apply_figures(db, copy_id, plan)
     line_ops = _apply_lines(db, copy_id, plan, figure_ids)
+    given_back = _give_back_stand_ins(db, plan)
     # A pull's label covered the old list only: the new list's lines are not checked (#489; Argon review, 23.11.). Undo puts it back.
     db.execute('''UPDATE main.copy SET inventory_source=?, inventory_version=?, fetched_inventory_id=?, inventory_digest=?,
                   materialised_at=?, inventory_pending=NULL, pending_job_id=NULL, checked_by=NULL, updated_at=? WHERE id=?''',
@@ -636,6 +728,7 @@ def switch_part_list_in(db, copy_id, choice, *, via, actor=None, trigger=None, u
                         'after': _row(_copy_row(db, copy_id), COPY_COLUMNS)},
                'figures': {'columns': FIGURE_COLUMNS, 'ops': figure_ops},
                'parts': {'columns': LINE_COLUMNS, 'ops': line_ops},
+               'stand_ins': given_back,
                'not_carried_over': plan['not_carried_over']}
     if remember:
         receipt['preference'] = remember_part_list_preference_in(db, copy['item_id'], wanted_preference, via=via, actor=actor)
@@ -680,6 +773,9 @@ def undo_switch_in(db, event_id, *, via, actor=None):
     Refused (`SwitchUndoRefused`) when the event is not a switch, was undone already, or any row it touched differs from the
     receipt's after-state (any other change since: a Take, a check mark, a later switch not yet undone).
 
+    Stand-ins the switch gave back return under their old ids and their stock rows are restored; a changed one refuses the undo.
+    A loose row the switch created is archived; the undo is refused when a Take, a give or an allocation has used it since.
+
     `undo_switch` inside the caller's open write transaction (it opens none and commits nothing)."""
     need_transaction(db, 'undo_switch_in', 'undo_switch()')
     event, receipt = merge._load_undoable(db, event_id, 'copy', FIELD, 'a part list switch', SwitchUndoRefused)
@@ -698,6 +794,8 @@ def undo_switch_in(db, event_id, *, via, actor=None):
             row = db.execute(f'SELECT {", ".join(columns)} FROM main.{table} WHERE id=?', (after[0],)).fetchone()
             if row is None or without_stamp(columns, list(row)) != without_stamp(columns, after):
                 raise SwitchUndoRefused(f'{table} row {after[0]} changed after the switch')
+    given_back = receipt.get('stand_ins', {'columns': [], 'ops': []})      # a receipt from before #1697 has none
+    _check_stand_ins(db, given_back)
     for op, before, after in receipt['figures']['ops']:
         if op == 'insert':
             db.execute('UPDATE main.copy_figure SET retired_at=?, updated_at=? WHERE id=?', (stamp, stamp, after[0]))
@@ -708,6 +806,7 @@ def undo_switch_in(db, event_id, *, via, actor=None):
             db.execute('UPDATE main.copy_part SET retired_at=? WHERE id=?', (stamp, after[0]))
         else:
             _put_line(db, dict(zip(receipt['parts']['columns'], before)))
+    _restore_stand_ins(db, given_back)
     old = dict(zip(c_cols, receipt['copy']['before']))
     db.execute('''UPDATE main.copy SET inventory_source=?, inventory_version=?, fetched_inventory_id=?, inventory_digest=?,
                   materialised_at=?, inventory_pending=?, pending_job_id=?, completeness=?, updated_at=? WHERE id=?''',

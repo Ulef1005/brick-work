@@ -1,6 +1,8 @@
 """Read helpers for copy part stand-ins (substitute pieces covering missing parts)."""
 from collections import defaultdict
 
+from ..store4.stock import remove_stand_in
+
 
 def covered(missing, stand_ins):
     """How many missing pieces of one line its stand-ins cover."""

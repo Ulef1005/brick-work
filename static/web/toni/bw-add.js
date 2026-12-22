@@ -100,14 +100,47 @@
   options.forEach(([key, name]) => {const option=el('option',name);option.value=key;select.append(option);});select.value=current == null ? '' : String(current);
   select.addEventListener('change',() => update(select.value));return select;
  };
+ const lots=JSON.parse(root.dataset.lots || '[]');
+ let lastLot=null, focusOn=null;   // the lot last chosen lives as long as the page (the Add batch)
+ const hasLot=row=>row.where==='loose' && ['part','minifigure'].includes(row.kind);
+ const merging=row=>row.where!=='wishlist' && !['set','minifigure'].includes(row.kind) && row.from_set==null;   // #1667: these add to the row already there
+ const colourless=row=>row.kind==='part' && row.color_id==null && !row.offers && !row.unknown;
+ const flagRows=()=>{
+  const seen=new Set(), merged=new Set();
+  rows.forEach(r=>{
+   if(hasLot(r) && r.lot_id===undefined) r.lot_id=lots.find(l=>l.id===lastLot)?.id ?? null;
+   if(r.wished_by_list && r.where==='wishlist')r.wished=(r.wished_by_list[r.list_id || 'default'] || []).includes(r.color_id ?? null);else if(r.wished_colors)r.wished=r.wished_colors.includes(r.color_id ?? null);
+   r.follower=false;r.batchDuplicate=false;
+   if(!merging(r)){const key=JSON.stringify([r.item_id ?? r.number,r.color_id ?? null,r.where==='wishlist' ? r.list_id || 'default' : null]);r.batchDuplicate=seen.has(key);seen.add(key);return;}
+   if(r.decision!=='skip' && !colourless(r)){
+    const key=JSON.stringify([r.item_id ?? r.number,r.color_id ?? null,r.condition,hasLot(r) ? r.lot_id : null,r.storage_id ?? null]);
+    r.follower=merged.has(key);merged.add(key);
+   }
+   if(!r.offers && r.decision && r.decision!=='skip' && !(r.decision==='another' && !r.follower && (r.owned || r.wished)))r.decision='';
+  });
+ };
+ const redraw=(row,field)=>{focusOn=[row,field];renderReview();};
  const confirmCount = () => {
   // An item already owned or wished needs Add another copy or Skip: the server refuses it otherwise, so Add waits for the choice.
-  const open=rows.filter(r => !r.decision && !r.offers && (r.owned || r.wished || r.batchDuplicate)).length;
+  const open=rows.filter(r => !r.decision && !r.offers && !r.follower && (r.owned || r.wished || r.batchDuplicate)).length;
   const going=rows.filter(r => r.decision !== 'skip' && !(r.offers && !r.decision)), n=going.length, places=new Set(going.map(r => r.where));
   const place=places.size===1 ? {owned:' to the collection',loose:' to loose stock',wishlist:' to the wishlist'}[[...places][0]] || '' : '';
   $('confirm').textContent=open ? `${open} ${open === 1 ? 'needs' : 'need'} a choice` : `Add ${words(n)}${place}`;$('confirm').disabled=n===0 || open>0;
  };
  let colourRow=null, colourOpener=null;
+ const checkColour=async row=>{
+  const colour=row.color_id;
+  try{const known=await api(`/picture-known?item_id=${row.item_id}&color_id=${colour}&list_id=${encodeURIComponent(row.list_id || 'default')}`);if(row.color_id!==colour)return;row.no_picture=known.no_picture;row.owned=known.owned ?? row.owned;row.wished=known.wished ?? row.wished;}catch(_){}
+ };
+ const addColour=source=>{
+  const origin=source.clone_of ?? rows.filter(r=>r.clone_of===undefined).indexOf(source);
+  const clone={clone_of:origin,color_id:null,quantity:1,completeness:'',decision:'',owned:0,wished:false,no_picture:false};
+  ['item_id','kind','number','label','name','type_name','where','condition','list_id','list_name','storage_id'].forEach(k=>{if(source[k]!==undefined)clone[k]=source[k];});
+  let at=rows.indexOf(source)+1;while(rows[at]?.clone_of===origin)at++;
+  rows.splice(at,0,clone);
+  if($('review-filter').value==='duplicates')$('review-filter').value='';
+  redraw(clone,'colour');
+ };
  const renderColours=()=>{
   const query=$('colour-search').value.toLowerCase(), filter=$('colour-filter').value;
   const selected=colours.filter(c=>`${c.name || 'Unknown colour'} ${c.color_id}`.toLowerCase().includes(query) && (!filter || /^[0-9a-f]{6}$/i.test(c.rgb || ''))).sort((a,b)=>$('colour-sort').value==='id'?a.color_id-b.color_id:String(a.name).localeCompare(String(b.name)));
@@ -116,7 +149,7 @@
   if(filter)chip($('colour-chips'),'With colour data',()=>{$('colour-filter').value='';renderColours();});
   selected.forEach(c=>{const chosen=String(colourRow?.color_id)===String(c.color_id);const button=el('button',`${c.name || 'Unknown colour · '+c.color_id}${chosen?' · ✓':''}`,'bw-add-colour-choice');button.type='button';button.setAttribute('aria-pressed',String(chosen));
    button.style.background=/^[0-9a-f]{6}$/i.test(c.rgb || '')?'#'+c.rgb:'var(--tw-surface-2)';button.style.color=ink(c.rgb);
-   button.addEventListener('click',async()=>{const target=colourRow;target.color_id=c.color_id;target.no_picture=false;$('colour-dialog').close();try{const known=await api(`/picture-known?item_id=${target.item_id}&color_id=${c.color_id}`);target.no_picture=known.no_picture;}catch(_){}renderReview();$('review-panel').querySelector('h2').focus();});$('colour-list').append(button);
+   button.addEventListener('click',async()=>{const target=colourRow;target.color_id=c.color_id;target.no_picture=false;$('colour-dialog').close();await checkColour(target);renderReview();$('review-panel').querySelector('h2').focus();});$('colour-list').append(button);
   });
  };
  ['colour-search','colour-filter','colour-sort'].forEach(name=>$(name).addEventListener(name==='colour-search'?'input':'change',renderColours));
@@ -133,7 +166,7 @@ const chips=(row,offers)=>{
  };
  const renderReview = () => {
   $('review-rows').replaceChildren();
-  const seen=new Set(); rows.forEach(r=>{const key=JSON.stringify([r.item_id ?? r.number,r.color_id ?? null,r.where==='wishlist' ? r.list_id || 'default' : null]);r.batchDuplicate=seen.has(key);seen.add(key);if(r.wished_by_list && r.where==='wishlist')r.wished=(r.wished_by_list[r.list_id || 'default'] || []).includes(r.color_id ?? null);else if(r.wished_colors)r.wished=r.wished_colors.includes(r.color_id ?? null);});
+  flagRows();let focusTarget=null;
   const query=$('review-search').value, type=$('review-filter').value;
   const visible=filterRows(rows,query,type,$('review-sort').value);
   $('review-count').textContent=`${visible.length} results · ${words(rows.length)} to review`;
@@ -143,10 +176,11 @@ const chips=(row,offers)=>{
   if(type) chip($('review-chips'),type,() => {$('review-filter').value='';renderReview();});
   visible.forEach(row => {
    const tr=el('tr'),labels=['Item','Type','Quantity','Where','Condition','Completeness','Choice'];const cell=content => {const td=el('td');td.dataset.label=labels[tr.children.length] || '';if(typeof content==='string') td.textContent=content;else td.append(content);tr.append(td);return td;};
+   const keep=(field,node)=>{if(focusOn?.[0]===row && focusOn[1]===field)focusTarget=node;return node;};
    const id=identity(row);let picker=null;askPicture(row);
    if(row.kind==='part') {
     const button=el('button',row.color_id == null ? 'Choose a colour' : 'Change colour');button.type='button';button.className='bw-add-colour';
-    button.addEventListener('click',()=>{colourRow=row;colourOpener=button;renderColours();$('colour-dialog').showModal();$('colour-search').focus();});id.append(button);
+    button.addEventListener('click',()=>{colourRow=row;colourOpener=button;renderColours();$('colour-dialog').showModal();$('colour-search').focus();});id.append(keep('colour',button));
    }
    if(row.kind==='part' && row.no_picture)picker=el('p','No picture known for this colour','notice bw-add-no-picture');
    if(row.kind==='set' && row.where==='owned' && row.part_list){
@@ -164,23 +198,35 @@ const chips=(row,offers)=>{
    if(row.where==='wishlist'){
     const lists=JSON.parse(root.dataset.wishlists || '[]');
     const opts=lists.map(l=>[l.id,l.name]);if(row.list_id?.startsWith('new-bl:'))opts.push([row.list_id,row.list_name+' · create on confirm']);
-    destination.append(choose(opts,row.list_id || 'default',`Wishlist for ${row.label || row.number}`,v=>{row.list_id=v;row.decision='';renderReview();}));
+    destination.append(choose(opts,row.list_id || 'default',`Wishlist for ${row.label || row.number}`,v=>{row.list_id=v;row.decision='';renderReview();if(row.clone_of!==undefined && row.color_id!=null)checkColour(row).then(renderReview);}));
     (row.import_notes || []).forEach(note=>id.append(el('p',note,'secondary mono')));
     if(row.note)id.append(el('p',row.note,'secondary'));
    }
-   cell(choose(row.where==='wishlist'?[['used','Used'],['new','New'],['any','Any']]:row.where==='loose'?[['used','Used'],['new','New'],['damaged','Damaged']]:[['used','Used'],['new','New']],row.condition,`Condition for ${row.label || row.number}`,v=>{row.condition=v;}));
+   if(hasLot(row)){
+    const lot=choose([['','No lot'],...lots.map(l=>[l.id,l.name])],row.lot_id,`Lot for ${row.label || row.number}`,v=>{row.lot_id=lastLot=lots.find(l=>String(l.id)===v)?.id ?? null;redraw(row,'lot');});
+    lot.className='bw-add-lot';destination.append(keep('lot',lot));
+   }
+   cell(keep('condition',choose(row.where==='wishlist'?[['used','Used'],['new','New'],['any','Any']]:row.where==='loose'?[['used','Used'],['new','New'],['damaged','Damaged']]:[['used','Used'],['new','New']],row.condition,`Condition for ${row.label || row.number}`,v=>{row.condition=v;redraw(row,'condition');})));
    if(row.kind==='set' && row.where==='owned')cell(choose([['','Unknown · from checks'],['sealed','Sealed'],['complete','Complete'],['incomplete','Incomplete']],row.completeness,`Completeness for ${row.label || row.number}`,v=>{row.completeness=v;}));else cell('').className='bw-add-na';
    const offers=row.offers;
    const again=row.owned || row.wished || row.batchDuplicate;   // "another" stays offered: a changed colour can be held already (the server checks)
-   const choice=offers ? cell(chips(row,offers)) : cell(choose(again ? [['','Choose: another or skip'],['another',row.where==='wishlist' ? 'Add to the wished quantity' : 'Add another copy'],['skip','Skip']] : [['','Add'],['another',row.where==='wishlist' ? 'Add to the wished quantity' : 'Add another copy'],['skip','Skip']],row.decision,`Choice for ${row.label || row.number}`,v=>{row.decision=v;confirmCount();}));
+   const another=row.where==='wishlist' ? 'Add to the wished quantity' : 'Add another copy';
+   const options=merging(row) ? (!row.follower && (row.owned || row.wished) ? [['','Choose: add or skip'],['another',row.owned ? `Add to what you have · ${row.owned} held` : 'Add'],['skip','Skip']] : [['','Add'],['skip','Skip']])
+    : [['',again ? 'Choose: another or skip' : 'Add'],['another',another],['skip','Skip']];
+   const choice=offers ? cell(chips(row,offers)) : cell(keep('choice',choose(options,row.decision,`Choice for ${row.label || row.number}`,v=>{row.decision=v;if(merging(row))redraw(row,'choice');else confirmCount();})));
    if(offers)choice.prepend(el('p',offers.help,'notice'));
+   if(row.follower)choice.prepend(el('p','Adds to the row above','secondary'));
+   if(row.kind==='part' && !row.unknown && !offers && row.from_set==null){
+    const more=el('button','Add in another colour','bw-add-another');more.type='button';more.setAttribute('aria-label',`Add in another colour for ${row.label || row.number}`);
+    more.addEventListener('click',()=>addColour(row));choice.append(more);
+   }
    if(row.owned || row.wished || row.batchDuplicate)choice.prepend(el('p',`${row.owned ? `Already owned · ${row.owned}` : ''}${row.owned && row.wished ? ' · ' : ''}${row.wished ? 'Already on Wishlist' : ''}${row.batchDuplicate ? ' · Repeated in this list' : ''}`,'notice'));
    $('review-rows').append(tr);
    if(picker){const sub=el('tr',undefined,'bw-add-sub'),td=el('td');td.colSpan=7;td.append(picker);sub.append(td);$('review-rows').append(sub);tr.classList.add('has-sub');}
-  }); confirmCount();
+  }); confirmCount();focusOn=null;focusTarget?.focus();
  };
  const showReview = selected => {
-  rows=selected.map(r=>({...r})); const seen=new Set();rows.forEach(r=>{const key=JSON.stringify([r.item_id ?? r.number,r.color_id ?? null,r.where==='wishlist' ? r.list_id || 'default' : null]);r.batchDuplicate=seen.has(key);seen.add(key);});
+  rows=selected.map(r=>({...r}));
   $('intake').hidden=true;$('candidates').hidden=true;$('review-panel').hidden=false;step('review'); renderReview();$('review-panel').querySelector('h2').tabIndex=-1;$('review-panel').querySelector('h2').focus();
  };
  const renderCandidates=()=>{
@@ -232,7 +278,9 @@ const chips=(row,offers)=>{
  channel.on('import_progress',data=>{if(progress.has(data.job_id)){progress.set(data.job_id,data);updateOverall();}});
  const poll=async()=>{await Promise.all(monitors.map(async m=>{try{const result=await api(`/jobs/${m.jobId}`);result.events.forEach(e=>dispatch('import_progress',e));}catch{message('Progress could not be loaded · Jobs keeps the imports');}}));};
  $('confirm').addEventListener('click',()=>guarded($('confirm'),async()=>{
-  const result=await api('/confirm',{token,items:rows,candidate,keep_photo:$('keep').checked,find_instructions:!!$('find-instructions')?.checked});batch=result.batch;
+  if(rows.some(r=>colourless(r) && r.decision!=='skip'))throw Error('Choose a colour');
+  const items=rows.map(({follower,lot_id,...r})=>r.where==='loose' && lot_id!==undefined ? {...r,lot_id} : r);
+  const result=await api('/confirm',{token,items,candidate,keep_photo:$('keep').checked,find_instructions:!!$('find-instructions')?.checked});batch=result.batch;
   $('review-panel').hidden=true;$('intake').hidden=true;$('jobs').hidden=false;step('added');$('job-list').replaceChildren();$('undo').disabled=false;$('undo').hidden=false;
   const instructionLine=$('instruction-result');
   if(instructionLine){instructionLine.hidden=!$('find-instructions')?.checked;if(!instructionLine.hidden){

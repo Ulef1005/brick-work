@@ -437,3 +437,10 @@
     text-align: center;
   }
 }
+
+/* #1668: lot names in loose stock text wrap inside cards and next to the Take button, and links stay in muted mono. */
+#bw-collection[data-b-copy] .bc-loose-stock {min-width:0;max-width:100%;white-space:normal;overflow-wrap:anywhere}
+#bw-collection[data-b-copy] .bc-loose-stock a {color:inherit;font:inherit;text-decoration:underline;white-space:normal;overflow-wrap:anywhere;min-height:0}
+/* #1668: in a missing card the line adds no width of its own (it wraps to the buttons' width, at least 320px), so it cannot squeeze the part tile. */
+@media(min-width:1024px){#bw-collection[data-b-copy] [data-bc-missing-rows] .bc-missing-card .bc-loose-stock {width:0;min-width:max(100%,320px)}}
+@media(max-width:1023.98px){#bw-collection[data-b-copy] [data-bc-missing-rows] .bc-missing-card .bc-loose-stock {text-align:left}}

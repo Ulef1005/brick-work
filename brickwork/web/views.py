@@ -239,6 +239,14 @@ def bw_admin_write(page):
         if page == 'unresolved':
             if not bw_collection_editable():
                 abort(403, 'Changes are switched off on this instance')
+            if request.form.get('action') == 'save_batch':      # #1660: the pending choices of the page, saved in one request; JSON answer
+                try:
+                    from json import loads as load_json      # not `json`: a later import in this function makes that name local
+                    changes = load_json(request.form.get('changes') or '[]')
+                    return jsonify(admin_ops.tools_write('identity_batch', changes=changes))
+                except (errors.BrickWorkError, ValueError, TypeError) as exc:
+                    message = str(exc) if isinstance(exc, errors.BrickWorkError) else 'Nothing was saved. Check the values and try again.'
+                    return jsonify(error=message, saved=[], refused=[]), 400
             fields = ('item', 'target', 'number', 'link', 'kind', 'provider', 'reason', 'event', 'colour', 'merge', 'stock')
             try:
                 result = admin_ops.tools_write('identity', action=request.form.get('action', ''),

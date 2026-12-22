@@ -538,9 +538,13 @@ def _without_stamp(row):
 
 def _check_stand_ins(db, record):
     """Refuse the undo when a stand-in row or a stock row the switch gave back to has changed since; writes nothing."""
+    from .stock import dependents
     stock_after = {}
-    for op, before, after, _, stock in record['ops']:
+    created = set()
+    for op, before, after, stock_before, stock in record['ops']:
         stock_after[stock['id']] = stock                       # several stand-ins may share a stock row: the last state counts
+        if stock_before is None:
+            created.add(stock['id'])
         old = dict(zip(record['columns'], before))
         row = db.execute('SELECT * FROM main.copy_part_substitute WHERE id=?', (old['id'],)).fetchone()
         if op == 'delete':
@@ -553,6 +557,8 @@ def _check_stand_ins(db, record):
         row = _stock_row(db, stock_id)
         if row is None or any(row[c] != v for c, v in _without_stamp(after).items() if c in row):
             raise SwitchUndoRefused(f'stock row {stock_id} changed after the switch')
+        if stock_id in created and dependents(db, stock_id):
+            raise SwitchUndoRefused(f'stock row {stock_id} was used after the switch (a Take, a give or an allocation)')
 
 
 def _restore_stand_ins(db, record):
@@ -561,7 +567,9 @@ def _restore_stand_ins(db, record):
     present = {r[1] for r in db.execute('PRAGMA main.table_info(copy_part_substitute)')}
     for op, before, _, stock_before, stock_after in reversed(record['ops']):
         if stock_before is None:                               # the loose row the switch created
-            db.execute('DELETE FROM main.stock WHERE id=?', (stock_after['id'],))
+            # archived, not deleted, so photos and flags keep a valid reference (as core.stock.undo_added does)
+            stamp = now()
+            db.execute('UPDATE main.stock SET archived_at=?, updated_at=? WHERE id=?', (stamp, stamp, stock_after['id']))
         else:
             changed = [c for c in stock_before if stock_before[c] != stock_after[c]]
             if changed:
@@ -766,6 +774,7 @@ def undo_switch_in(db, event_id, *, via, actor=None):
     receipt's after-state (any other change since: a Take, a check mark, a later switch not yet undone).
 
     Stand-ins the switch gave back return under their old ids and their stock rows are restored; a changed one refuses the undo.
+    A loose row the switch created is archived; the undo is refused when a Take, a give or an allocation has used it since.
 
     `undo_switch` inside the caller's open write transaction (it opens none and commits nothing)."""
     need_transaction(db, 'undo_switch_in', 'undo_switch()')

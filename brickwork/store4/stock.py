@@ -34,6 +34,12 @@ def live_row_with_key(db, row, exclude_id=None):
                       (exclude_id, row['item_id'], row['color_id'], row['condition'], row['lot_id'], row['storage_id'])).fetchone()
 
 
+def dependents(db, stock_id):
+    """Something made after the row was added that points at it or at its part lines: a Take or Give (into it, or out of it), an allocation."""
+    return db.execute('''SELECT 1 FROM main.stock_transfer WHERE stock_id=:s OR stock_part_id IN (SELECT id FROM main.stock_part WHERE stock_id=:s)
+                          UNION ALL SELECT 1 FROM main.allocation WHERE stock_id=:s LIMIT 1''', {'s': stock_id}).fetchone() is not None
+
+
 def add_loose(db, *, item_id, color_id=None, quantity, condition, lot_id=None, storage_id=None, note=None, via=None, actor=None, record=True,
               write_audit=None):
     """Add `quantity` of an item to loose stock: onto the live row with the same merge key, else a new row. A part needs a colour
@@ -83,7 +89,6 @@ def add_loose(db, *, item_id, color_id=None, quantity, condition, lot_id=None, s
 # single place for the stand-in give-back: the workbench and the part-list switch both use it
 def remove_stand_in(db, row, amount, touch=None, note=None):
     """Give back `amount` of one stand-in row to its source stock row, or loose stock as a fallback."""
-    from .connect import now
     if touch is not None:
         touch('copy_part_substitute', row['id'])
     if amount == row['quantity']:

@@ -7,18 +7,12 @@ import json
 
 from ..store4 import stock as store4_stock
 from ..store4.connect import as_current, now
-from ..store4.stock import CONDITIONS, MERGE_FIELDS, _figure_list, part_digest, live_row_with_key
+from ..store4.stock import CONDITIONS, MERGE_FIELDS, _figure_list, dependents, part_digest, live_row_with_key
 from .admin import OPERATION_KEY, audit, origin
 
 
 def merge_key(row):
     return tuple(row[field] for field in MERGE_FIELDS)
-
-
-def dependents(db, stock_id):
-    """Something made after the row was added that points at it or at its part lines: a Take or Give (into it, or out of it), an allocation."""
-    return db.execute('''SELECT 1 FROM main.stock_transfer WHERE stock_id=:s OR stock_part_id IN (SELECT id FROM main.stock_part WHERE stock_id=:s)
-                          UNION ALL SELECT 1 FROM main.allocation WHERE stock_id=:s LIMIT 1''', {'s': stock_id}).fetchone() is not None
 
 
 def add_loose(db, *, item_id, color_id=None, quantity, condition, lot_id=None, storage_id=None, note=None, via=None, actor=None, record=True):

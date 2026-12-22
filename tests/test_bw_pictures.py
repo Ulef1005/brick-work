@@ -631,16 +631,18 @@ def test_a_picture_not_found_lately_is_not_queued_again_until_30_days_have_passe
     assert 'pictures' not in automatic_steps()
     assert world.plate in pictures.selection(coll.db, 'all', ['part'])['item_ids']
 
+    first_asked = [r[0] for r in coll.db.execute("SELECT operation FROM main.job_call WHERE job_id=?", (job['id'],))]
     coll.add_stock('part', world.plate, colour=2, quantity=1)   # a colour the failed job never asked for
     queued = pictures.queue_missing(coll.db, [world.plate])
     assert len(queued) == 1
     api = Router({'/parts/3023/colors/': {'detail': 'No PartColorStats matches the given query.'}})
     Pipeline(coll.db, handlers=step_handlers(http=api, image_http=Pictures())).run(queued[0])
     asked = [r[0] for r in coll.db.execute("SELECT operation FROM main.job_call WHERE job_id=?", (queued[0],))]
-    assert len(asked) == 1 and asked[0] not in ('miss:4', 'miss:15')   # only the new colour
+    new = next(c for c in pictures.colours_of(coll.db, world.plate) if f'miss:{c}' not in first_asked)
+    assert asked == [f'miss:{new}']   # only the new colour
     assert pictures.queue_missing(coll.db, [world.plate]) == []
 
-    coll.sql("UPDATE main.job_step SET updated_at=strftime('%Y-%m-%dT%H:%M:%SZ', 'now', '-31 days') WHERE job_id IN (SELECT id FROM main.job WHERE item_id=?)", (world.plate,))
+    coll.sql("UPDATE main.job_call SET result=json_set(result, '$.at', strftime('%Y-%m-%dT%H:%M:%S+00:00', 'now', '-31 days')) WHERE operation LIKE 'miss:%'")
     assert 'pictures' in automatic_steps()
     assert len(pictures.queue_missing(coll.db, [world.plate])) == 1
 
@@ -656,7 +658,7 @@ def test_an_automatic_job_asks_the_next_source_and_a_later_source_error_lifts_th
     assert step['error_code'] == 'not_found' and api.requests   # the API was asked after the dump had nothing
     assert pictures.queue_missing(coll.db, [world.plate]) == []
     second = queue(coll, world.plate)   # by hand: the source now fails instead
-    coll.sql("INSERT INTO main.job_call(job_id, step, operation, result) VALUES(?, 'pictures', 'miss:4', ?)", (second, json.dumps({'code': 'source_error'})))
+    coll.sql("INSERT INTO main.job_call(job_id, step, operation, result) VALUES(?, 'pictures', 'miss:4', ?)", (second, json.dumps({'code': 'source_error', 'at': '2999-01-01T00:00:00+00:00'})))
     coll.sql("UPDATE main.job_step SET state='failed', error_code='source_error' WHERE job_id=?", (second,))
     coll.sql("UPDATE main.job SET state='failed', error_code='source_error' WHERE id=?", (second,))
     assert len(pictures.queue_missing(coll.db, [world.plate])) == 1

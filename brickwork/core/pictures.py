@@ -236,7 +236,7 @@ def fetch(db, job, source, *, http=None, image_http=None, root=None):
             if tracked:
                 with transaction(db):   # #1671: what the last source said about each colour it could not serve
                     db.execute("INSERT OR REPLACE INTO main.job_call(job_id, step, operation, result) VALUES(?, 'pictures', ?, ?)",
-                               (job['id'], f'miss:{color_id or 0}', json.dumps({'source': source, 'code': _failure(error)[0]})))
+                               (job['id'], f'miss:{color_id or 0}', json.dumps({'source': source, 'code': _failure(error)[0], 'at': datetime.now(timezone.utc).isoformat()})))
     if failed:
         failures = [_failure(error) for _, error in failed]
         code, message = next((f for f in failures if f[0] != 'not_found'), failures[0])
@@ -367,12 +367,12 @@ def _asked_in_vain(db, item_id, current=None):
     """The colours of the item (0 for none) whose latest finished result within the last RETRY_NOT_FOUND_DAYS was not found at the
     source. Finished as for `_not_found_jobs`; `current` (the running job) never counts, so its next source is still asked."""
     limit = datetime.now(timezone.utc) - timedelta(days=RETRY_NOT_FOUND_DAYS)
-    rows = db.execute("""SELECT c.operation, c.result, s.updated_at FROM main.job j
+    rows = db.execute("""SELECT c.operation, c.result FROM main.job j
         JOIN main.job_step s ON s.job_id=j.id AND s.name='pictures' JOIN main.job_call c ON c.job_id=j.id AND c.step=s.name
         WHERE j.item_id=? AND j.kind=? AND j.id IS NOT ? AND c.operation LIKE 'miss:%' AND s.state IN ('done', 'failed')
-        AND (j.state='done' OR j.error_code IS NOT NULL) ORDER BY s.updated_at, j.id""", (item_id, pipeline.KIND, current))
-    latest = {int(op.split(':')[1]): (json.loads(result)['code'], when) for op, result, when in rows}
-    return {c for c, (code, when) in latest.items() if code == 'not_found' and datetime.fromisoformat(when.replace('Z', '+00:00')) > limit}
+        AND (j.state='done' OR j.error_code IS NOT NULL) ORDER BY json_extract(c.result, '$.at'), j.id""", (item_id, pipeline.KIND, current))
+    latest = {int(op.split(':')[1]): json.loads(result) for op, result in rows}
+    return {c for c, miss in latest.items() if miss['code'] == 'not_found' and datetime.fromisoformat(miss['at']) > limit}
 
 
 def recently_not_found(db, item_ids):

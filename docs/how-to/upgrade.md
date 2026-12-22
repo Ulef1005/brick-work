@@ -31,7 +31,7 @@ The backup is also the way back. An upgrade that changes the schema is one-way.
 | 1.1.1 | 1.2.0 | 4.6 to 4.7 | In place, at the first read/write start. It is one way: an older version refuses a 4.7 file, so back up first. | Restore the backup. 1.1.1 and older cannot open a 4.7 file. |
 | 1.2.0 | 1.2.1 | 4.7 to 4.9 | In place, at the first read/write start, one step per version (4.8: where a row came from; 4.9: rating and priority). It is one way: an older version refuses a 4.8 or 4.9 file, so back up first. | Restore the backup. 1.2.0 and older cannot open a 4.8 or 4.9 file. |
 | 1.2.1 | 1.2.2 | none (stays 4.9) | Nothing. | Start the older version on the same file. |
-| 1.2.2 | 1.3.0 | 4.9 to 4.12 | In place, when the app or a command first opens the file for writing, one step per version. 4.10 adds 3D models of sets. 4.11 adds stand-ins. 4.12 adds the stock row a stand-in was taken from. It is one way, so copy `brickwork.db` and `catalogue.db` first. | Restore both copies and start 1.2.2 on them. 1.2.2 cannot open a 4.10, 4.11 or 4.12 file. |
+| 1.2.2 | 1.3.0 | 4.9 to 4.12 | In place, when the app or a command first opens the file for writing, one step per version. 4.10 adds 3D models of sets. 4.11 adds stand-ins. 4.12 adds the stock row a stand-in was taken from. Brick Work also [trims stored price data](#130-smaller-price-data). It is one way, so copy `brickwork.db` and `catalogue.db` first. | Restore both copies and start 1.2.2 on them. 1.2.2 cannot open a 4.10, 4.11 or 4.12 file. |
 
 **Moving to 1.3.0** (from 1.2.2 or any older version). Before you start the new version, stop Brick Work and copy `brickwork.db` and `catalogue.db` together, with any `-wal` files beside them. Copy `secret.key` (if you have one) and the media folders too. **Export database** does not hold the catalogue, so it is not enough here. No older version can open the upgraded file. To go back, restore both database copies and run them with the image of the version you came from, as in [Go back](#go-back).
 
@@ -58,6 +58,8 @@ The old data is trimmed once:
 - **Without Docker**, stop the app, run [`brickwork trim-prices`](../reference/cli.md#trim-prices), and start the app. Until you do, the old replies stay and a warning is logged at each start.
 
 You can interrupt the trim: the next run continues. A read-only instance changes nothing.
+
+As an example, on a 1.3 GB database the first start took about 80 seconds. The database shrank to about 60 MB, and the backup was 1.3 GB.
 
 **The backup.** Before anything is deleted, Brick Work writes `brickwork.db.before-price-trim-<time>` beside the database. It is as large as the database. Brick Work never deletes a finished backup. Delete it yourself after you have checked the collection ([more about this file](back-up-and-restore.md#the-backup-before-price-data-is-trimmed)).
 

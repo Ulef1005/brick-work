@@ -1229,8 +1229,10 @@ dialog.bm-share-dialog::backdrop {
   color: var(--bw-text-2, var(--tw-text-2, inherit));
 }
 
-.bm-rest-choice label {
+/* #1730: `:not(#_)` outranks the set page's `#bw-collection label` and `input` rules, which stacked each radio above its label. */
+.bm-rest-choice label:not(#_) {
   display: inline-flex;
+  flex-direction: row;
   align-items: center;
   gap: 6px;
   min-height: 36px;
@@ -1238,7 +1240,8 @@ dialog.bm-share-dialog::backdrop {
   cursor: pointer;
 }
 
-.bm-rest-choice input[type="radio"] {
+.bm-rest-choice input[type="radio"]:not(#_) {
+  min-height: 0;
   margin: 0;
   accent-color: currentColor;
 }

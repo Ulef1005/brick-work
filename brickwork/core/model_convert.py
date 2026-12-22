@@ -11,6 +11,7 @@ import sys
 import tempfile
 
 from ..ldraw3d import CONVERTER_VERSION
+from ..ldraw3d.write import install_outputs
 from ..store4 import ldraw_library
 from ..store4.cli import Paths
 from ..store4.connect import now
@@ -59,33 +60,35 @@ def queue(db, model_id, *, batch=None, via='app', actor=None):
     return job
 
 
-def queue_stale(db):
-    """Queue `convert` jobs in one transaction for pending, missing-file, or outdated `set_model` rows; return the count."""
-    db_file = Path(db.execute('PRAGMA database_list').fetchone()[2]).resolve()
-    library = ldraw_library.current(Paths(db_file.parent))
+_MODEL_SQL = "(CASE WHEN json_valid(payload) THEN json_extract(payload, '$.model') END)"
+
+
+def queue_stale(db, *, include_cancelled=False):
+    """Queue `convert` jobs in one transaction for pending, missing-file, or outdated `set_model` rows; return the count.
+    A row whose last conversion was cancelled in Jobs is left alone (the start's call, #1499) unless `include_cancelled` (Set up 3D models)."""
+    library = _library(db)
     release = library['release'] if library is not None else None
     root = Path(media_root(db))
-    rows = db.execute(
-        "SELECT id, state, glb_path, source_path, converter_version, library_version "
-        "FROM set_model WHERE state IN ('pending', 'ready', 'failed') ORDER BY id"
-    ).fetchall()
-    stale_ids = []
-    for model_id, state, glb_path, source_path, converter_version, library_version in rows:
-        if state == 'pending':
-            stale_ids.append(model_id)
-        elif state == 'ready' and (not glb_path or not (root / glb_path).is_file()):
-            stale_ids.append(model_id)
-        elif state == 'failed' and not source_path:     # a failed row with no file (a 404 on download) has nothing to convert
-            continue
-        elif release is not None and not _versions_current(converter_version, library_version, release):
-            stale_ids.append(model_id)
-    if not stale_ids:
-        return 0
     queued = 0
     batch = pipeline.new_batch('models')
-    with transaction(db):
-        for model_id in stale_ids:
-            if queue(db, model_id, batch=batch) is not None:
+    with transaction(db):                               # the rows, the cancels and the queueing read one snapshot: a Cancel meanwhile waits
+        rows = db.execute(
+            "SELECT id, state, glb_path, source_path, converter_version, library_version "
+            "FROM set_model WHERE state IN ('pending', 'ready', 'failed') ORDER BY id"
+        ).fetchall()
+        cancelled = set() if include_cancelled else pipeline.cancelled_last(db, STEP, _MODEL_SQL)
+        for model_id, state, glb_path, source_path, converter_version, library_version in rows:
+            if model_id in cancelled:
+                continue
+            if state == 'pending':
+                stale = True
+            elif state == 'ready' and (not glb_path or not (root / glb_path).is_file()):
+                stale = True
+            elif state == 'failed' and not source_path:     # a failed row with no file (a 404 on download) has nothing to convert
+                stale = False
+            else:
+                stale = release is not None and not _versions_current(converter_version, library_version, release)
+            if stale and queue(db, model_id, batch=batch) is not None:
                 queued += 1
     return queued
 
@@ -116,10 +119,13 @@ def run_step(db, job):
         if row['state'] not in ('pending', 'failed', 'ready') or not row['source_path']:
             raise ValueError(f'set_model {model_id} cannot be converted from state {row["state"]!r}')
 
-        db_file = Path(db.execute('PRAGMA database_list').fetchone()[2]).resolve()
-        library = ldraw_library.current(Paths(db_file.parent))
+        library = _library(db)
         if library is None:
             return 'waiting_for_budget', MISSING_LIBRARY_MESSAGE, None, _library_retry_at()
+        if job.get('try_counted') is False and job.get('id') is not None:     # the library came after the claim: this run is a try
+            with transaction(db):
+                db.execute('UPDATE main.job SET attempts=attempts+1 WHERE id=?', (job['id'],))
+            job = {**job, 'attempts': (job.get('attempts') or 0) + 1}
 
         release = library['release']
         library_dir = Path(library['dir']).resolve()
@@ -162,6 +168,17 @@ def run_step(db, job):
         return 'failed', _first_line(error) or FAILED_MESSAGE, 'invalid_reply', None
 
 
+def _library(db):
+    """The current LDraw parts library next to the database, or None; reads only."""
+    db_file = Path(db.execute('PRAGMA database_list').fetchone()[2]).resolve()
+    return ldraw_library.current(Paths(db_file.parent))
+
+
+def waits_for_library(db):
+    """A `convert` step run now would only wait for the parts library: `Pipeline._claim` does not count it as a try (#1497)."""
+    return _library(db) is None
+
+
 def _run_converter(db, model_id, source_path, library_dir, models_dir, release, *, was_ready=None):
     if was_ready is None:
         row = models3d.get(db, model_id)
@@ -198,10 +215,8 @@ def _run_converter(db, model_id, source_path, library_dir, models_dir, release, 
         staged = [temp_dir / f'{stem}{suffix}' for suffix in OUTPUT_SUFFIXES]
         if not all(path.is_file() and not path.is_symlink() for path in staged):
             raise ValueError(FAILED_MESSAGE)
-        for src, suffix in zip(staged, OUTPUT_SUFFIXES):
-            dst = models_dir / f'{stem}{suffix}'
-            os.replace(src, dst)
-            placed.append(dst)
+        install_outputs(models_dir, stem, staged)
+        placed = [models_dir / f'{stem}{suffix}' for suffix in OUTPUT_SUFFIXES]
         with transaction(db):
             models3d.set_ready(
                 db,
@@ -257,14 +272,7 @@ def _mark_failed(db, model_id, release):
                     converter_version=CONVERTER_VERSION,
                     library_version=release,
                 )
-        elif row['state'] == 'ready':
-            with transaction(db):
-                models3d.set_ready_versions(
-                    db,
-                    model_id,
-                    converter_version=CONVERTER_VERSION,
-                    library_version=release,
-                )
+        # a ready row keeps its old versions so the next start tries again
     except Exception:
         logger.warning('Failed to record conversion failure for model %s', model_id, exc_info=True)
 

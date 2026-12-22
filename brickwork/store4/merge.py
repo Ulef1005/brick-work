@@ -483,12 +483,12 @@ def _plan_copies_to_stock(db, log, item_id, new_kind):
     seen = {}
     for copy in copies:
         cid = copy['id']
+        if db.execute('SELECT 1 FROM main.copy_part_substitute s JOIN main.copy_part p ON p.id=s.copy_part_id WHERE p.copy_id=? AND p.retired_at IS NULL LIMIT 1', (cid,)).fetchone():
+            raise MergeRefused(f'copy {cid} has stand-ins on its lines · take them back first')
         for table, column in (('copy_part', 'copy_id'), ('copy_figure', 'copy_id'), ('part_check', 'copy_id'), ('allocation', 'copy_id'),
                               ('stock_transfer', 'copy_id'), ('identification_action', 'copy_id')):
             if _children(db, table, column, cid):
                 raise MergeRefused(f'copy {cid} has {table.replace("_", " ")} rows · a copy with lines cannot become loose stock')
-        if db.execute('SELECT 1 FROM main.copy_part_substitute s JOIN main.copy_part p ON p.id=s.copy_part_id WHERE p.copy_id=? AND p.retired_at IS NULL LIMIT 1', (cid,)).fetchone():
-            raise MergeRefused(f'copy {cid} has stand-ins on its lines · take them back first')
         if copy['pending_job_id'] is not None or copy['inventory_pending'] is not None:
             raise MergeRefused(f'copy {cid} waits for a part list · cancel that first')
         held = _held_by_copy_only(copy)

@@ -52,3 +52,5 @@ Step 1, **Find and select**, runs top to bottom:
 - the **Review** button
 
 On a wide screen **What** and **Where** share one row; on a phone they stack.
+
+In the review step, when **Where** is **Loose**, a part or minifigure row has a lot picker under it: **No lot** unless you choose an open lot. The lot you chose last is suggested for the next rows until you leave the page. After adding, **Undo** takes the addition back. **Add in another colour** on a part row copies the row below, with no colour chosen yet. A loose part you already hold offers **Add to what you have · N held** (N is the number you hold) or **Skip**. A second row with the same part, colour, condition, lot and storage says **Adds to the row above** and is added together with it.

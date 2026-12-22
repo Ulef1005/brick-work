@@ -132,6 +132,9 @@
 #bw-collection[data-b-copy] .bc-sell .bc-sell-amount {font:600 13.5px var(--tw-mono),ui-monospace,monospace;font-variant-numeric:tabular-nums;white-space:nowrap}
 #bw-collection[data-b-copy] .bc-sell .bc-sell-dis {border:0;margin:0;padding:0}
 #bw-collection[data-b-copy] .bc-sell .bc-sell-dis>summary {list-style:none;cursor:pointer}
+/* #1576: the chevron (remaining.css, align-self:center) was centred on the summary's 44 px tap height, about 7 px below the label's line: it sits on
+   the first line instead, centred in its 1.4em line box; the tap height and the turn when open stay. */
+#bw-collection[data-b-copy] .bc-sell .bc-sell-dis>summary::before {align-self:flex-start;margin-top:calc((1.4em - 16px) / 2)}
 #bw-collection[data-b-copy] .bc-sell .bc-sell-lines {padding:6px 0;border-bottom:1px solid var(--tw-divider);display:flex;flex-direction:column;gap:4px}
 #bw-collection[data-b-copy] .bc-sell .bc-sell-line {display:flex;align-items:baseline;gap:6px;font:400 12px/1.35 var(--tw-font)}
 #bw-collection[data-b-copy] .bc-sell .bc-sell-chip {display:inline-flex;align-items:center;height:18px;padding:0 5px;border-radius:3px;font:500 11px var(--tw-font);white-space:nowrap;box-shadow:inset 0 0 0 1px rgba(26,30,30,.25);flex:none}
@@ -177,6 +180,10 @@
 #bw-collection[data-b-copy] [data-module="prices"] .bc-price-footer .bc-estimate small {font:400 11.5px var(--tw-mono),ui-monospace,monospace;color:var(--tw-text-muted)}
 #bw-collection[data-b-copy] [data-module="prices"] .bc-price-records {margin:0;border:0;padding:0}
 #bw-collection[data-b-copy] [data-module="prices"] .bc-price-records>summary {font:400 13px var(--tw-font);color:var(--tw-text-2);cursor:pointer;padding:2px 0}
+/* #1576, the same chevron in Prices: it was centred on the 44 px tap height, about 11 px below "Price records · N". A set line height (the
+   summary's was normal, which no rule can measure) and the chevron at the top, centred in that line; the tap height and the turn stay. */
+#bw-collection[data-b-copy] [data-module="prices"] .bc-price-records>summary {line-height:1.4}
+#bw-collection[data-b-copy] [data-module="prices"] .bc-price-records>summary::before {align-self:flex-start;margin-top:calc((1.4em - 16px) / 2)}
 
 #bw-collection[data-b-copy] .bc-part-list .bc-part-source {display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:0;font:600 14px/1.35 var(--tw-font);color:var(--tw-text)}
 #bw-collection[data-b-copy] .bc-part-list>p.secondary {margin:0;font:400 12.5px var(--tw-mono),ui-monospace,monospace;color:var(--tw-text-2)}
@@ -233,7 +240,9 @@
 #bw-collection[data-b-copy] [data-bc-missing-rows] .bc-missing-card .bc-loose-stock {order:0;grid-column:1 / -1;text-align:right;margin:0;font:400 12px var(--tw-mono);font-variant-numeric:tabular-nums;color:var(--tw-text-2)}
 #bw-collection[data-b-copy] [data-bc-missing-rows] .bc-missing-card .bc-found button {order:1;min-height:0;height:auto;padding:0;border:0;border-radius:0;box-shadow:none;background:none;font:600 12.5px var(--tw-font);color:var(--tw-text-2);white-space:nowrap;cursor:pointer}
 #bw-collection[data-b-copy] [data-bc-missing-rows] .bc-missing-card .bc-take-go {order:2;display:inline-flex;align-items:center;justify-content:center;height:34px;min-height:0;padding:0 14px;border:0;border-radius:var(--tw-r-1);background:transparent;color:var(--tw-text);box-shadow:inset 0 0 0 1.5px var(--tw-text);font:600 14px var(--tw-font);white-space:nowrap;cursor:pointer}
-#bw-collection[data-b-copy] [data-bc-missing-rows] .bc-missing-card:not(:has(.bc-found button)) .bc-take-go {grid-column:3}
+#bw-collection[data-b-copy] [data-bc-missing-rows] .bc-missing-card:not(:has(.bc-found [data-bc-found-all])) .bc-take-go {grid-column:3}
+#bw-collection[data-b-copy] [data-bc-missing-rows] .bc-missing-card:not(:has(.bc-take-go)) .bc-found [data-bc-found-all],
+#bw-collection[data-b-copy] [data-bc-missing-rows] .bc-missing-card:not(:has(.bc-take-go)):not(:has(.bc-found [data-bc-found-all])) .bc-found button {grid-column:3}
 #bw-collection[data-b-copy] [data-bc-missing-rows] .bc-missing-card :is([data-bc-found-message],[data-bc-take-message]) {order:3;grid-column:1 / -1;text-align:right;margin:0;font:400 12px var(--tw-font);color:var(--tw-text-2)}
 #bw-collection[data-b-copy] [data-bc-missing-rows] .bc-missing-card :is([data-bc-found-message],[data-bc-take-message]):empty {display:none}
 #bw-collection[data-b-copy] .bc-missing-more {align-self:flex-start;margin:12px 0 0;min-height:0;height:auto;padding:0;border:0;border-radius:0;background:none;box-shadow:none;font:600 13px var(--tw-font);color:var(--tw-accent-text);cursor:pointer}
@@ -309,3 +318,129 @@
 #bw-collection[data-b-copy] .bc-source .bc-status {white-space:normal;height:auto;min-height:22px;padding-top:2px;padding-bottom:2px}
 #bw-collection[data-b-copy] .bc-source-line {min-width:0;overflow-wrap:anywhere}
 #bw-collection[data-b-copy] .bc-source-line ~ .bc-source-line {flex-basis:100%}
+
+/* #1577 (frames 157 to 159): the six aside boxes fold. The header is the toggle: chevron, title in the label face, the key figure in the text face at the right.
+   Tokens only, so the dark theme and both widths follow; the 48 px header and the figures are frame 158's. */
+/* #1608, #1607 slice 1: toni.css centres every button (justify-content:center); a header with no key figure (Value without a gain,
+   In the 3D model, Consists of) stood centred, so both toggle rules start at the left (justify-content:flex-start). */
+#bw-collection[data-b-copy] .bc-detail-aside>.bc-module.bw-fold {padding:0 14px;gap:0}
+#bw-collection[data-b-copy] .bc-detail-aside>.bc-module.bw-fold>.actions:first-child {gap:10px}
+#bw-collection[data-b-copy] .bc-detail-aside>.bc-module.bw-fold>.actions:first-child>h2 {flex:1;min-width:0}
+#bw-collection[data-b-copy] .bc-detail-aside>.bc-module.bw-fold .bw-fold-toggle {display:flex;align-items:center;justify-content:flex-start;gap:8px;width:100%;min-height:48px;height:auto;margin:0;padding:0;border:0;border-radius:0;box-shadow:none;background:none;color:var(--tw-text);font:600 12px/16px var(--tw-font-label);letter-spacing:.14em;text-transform:uppercase;text-align:left;cursor:pointer}
+#bw-collection[data-b-copy] .bc-detail-aside>.bc-module.bw-fold .bw-fold-toggle svg {order:-1;flex:none;width:18px;height:18px;color:inherit;transition:transform .15s}
+#bw-collection[data-b-copy] .bc-detail-aside>.bc-module.bw-fold .bw-fold-toggle[aria-expanded=false] svg {transform:rotate(-90deg)}
+#bw-collection[data-b-copy] .bc-detail-aside>.bc-module.bw-fold .bw-fold-key {margin-left:auto;padding-left:6px;font:500 14px var(--tw-font);letter-spacing:0;text-transform:none;font-variant-numeric:tabular-nums;color:var(--tw-text-2);white-space:nowrap}
+#bw-collection[data-b-copy] .bc-detail-aside>.bc-module.bw-fold .bw-fold-toggle[aria-expanded=true] .bw-fold-key {display:none}
+#bw-collection[data-b-copy] .bw-fold-body {display:flex;flex-direction:column;gap:10px;padding:2px 0 14px}
+#bw-collection[data-b-copy] .bw-fold-body[hidden] {display:none}
+#bw-collection[data-b-copy] .bc-part-list .bw-fold-body>p.secondary {margin:0;font:400 12.5px var(--tw-mono),ui-monospace,monospace;color:var(--tw-text-2)}
+#bw-collection[data-b-copy] [data-module="prices"].bw-fold>[data-bc-fetch-status] {margin:0 0 10px}
+@media(prefers-reduced-motion:reduce) {
+  #bw-collection[data-b-copy] .bc-detail-aside>.bc-module.bw-fold .bw-fold-toggle svg {transition:none}
+}
+
+/* #1577 slice 3: status, the 3D model, Consists of and Other models fold too. They sit outside .bc-detail-aside, so these rules need no aside parent;
+   the header is the same 48 px toggle as the aside boxes'. */
+#bw-collection[data-b-copy] .bw-fold .bw-fold-toggle {display:flex;align-items:center;justify-content:flex-start;gap:8px;width:100%;min-height:48px;height:auto;margin:0;padding:0;border:0;border-radius:0;box-shadow:none;background:none;color:var(--tw-text);font:600 12px/16px var(--tw-font-label);letter-spacing:.14em;text-transform:uppercase;text-align:left;cursor:pointer}
+#bw-collection[data-b-copy] .bw-fold .bw-fold-toggle svg {order:-1;flex:none;width:18px;height:18px;color:inherit;transition:transform .15s}
+#bw-collection[data-b-copy] .bw-fold .bw-fold-toggle[aria-expanded=false] svg {transform:rotate(-90deg)}
+#bw-collection[data-b-copy] .bw-fold .bw-fold-key {margin-left:auto;padding-left:6px;font:500 14px var(--tw-font);letter-spacing:0;text-transform:none;font-variant-numeric:tabular-nums;color:var(--tw-text-2);white-space:nowrap}
+/* #1640: a key figure shows only while its box is folded. */
+#bw-collection[data-b-copy] .bw-fold .bw-fold-toggle[aria-expanded=true] .bw-fold-key {display:none}
+#bw-collection[data-b-copy] [data-module="status"].bw-fold .bc-progress-heading h3,
+#bw-collection[data-b-copy] [data-module="model3d"].bw-fold>.bm-block-title,
+#bw-collection[data-b-copy] [data-module="other-models"].bw-fold>.bm-others-title {margin:0}
+#bw-collection[data-b-copy] [data-module="status"].bw-fold .bc-progress-heading h3 {font:inherit}
+#bw-collection[data-b-copy] [data-module="model3d"].bw-fold>.bm-block-title {font:inherit;color:var(--tw-text)}
+#bw-collection[data-b-copy] [data-module="other-models"].bw-fold>.bm-others-title {font:inherit;color:var(--tw-text)}
+#bw-collection[data-b-copy] [data-module="status"].bw-fold>.bw-fold-body {display:block;padding:2px 0 6px}
+#bw-collection[data-b-copy] [data-module="consists"].bw-fold .bc-inventory-heading {justify-content:space-between;gap:10px;position:static;width:auto;height:auto;overflow:visible;clip-path:none}   /* the 768 px rule that hides the plain heading must not clip the fold header */
+#bw-collection[data-type]:not(#_):not(#_) .bm-block:has(> .bw-fold-body > .bm-group[hidden]) {display:none}   /* the folded 3D block hides with its group, as the plain one does (bw-model3d.css) */
+#bw-collection[data-b-copy] [data-module="consists"].bw-fold .bc-inventory-heading h2 {display:block;flex:1;min-width:0;margin:0;font:inherit;color:var(--tw-text)}
+#bw-collection[data-b-copy] [data-module="consists"].bw-fold>.bw-fold-body {display:block;padding:0 0 14px}
+@media(prefers-reduced-motion:reduce) {
+  #bw-collection[data-b-copy] .bw-fold .bw-fold-toggle svg {transition:none}
+}
+
+/* Set-is-checked switch row (#1607 run 2, part 2): three equal items, rule line and note full width below. */
+#bw-collection[data-type]:not(#_):not(#_) .bc-detail-hero .bc-copy-switches[data-bc-copy-switches] {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: var(--bw-space-3, 12px);
+  width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+}
+
+#bw-collection[data-type]:not(#_):not(#_) .bc-detail-hero .bc-copy-switches[data-bc-copy-switches] > :is(.bc-copy-switch, .bc-pl-flag) {
+  display: flex;
+  align-items: center;
+  flex: 1 1 0;
+  min-width: 0;
+  box-sizing: border-box;
+}
+
+#bw-collection[data-type]:not(#_):not(#_) .bc-detail-hero .bc-copy-switches[data-bc-copy-switches] > .bc-copy-switch > span,
+#bw-collection[data-type]:not(#_):not(#_) .bc-detail-hero .bc-copy-switches[data-bc-copy-switches] > .bc-pl-flag {
+  min-width: 0;
+  font-family: var(--tw-font, inherit);
+  font-size: 15px;
+  line-height: 20px;
+  white-space: normal;
+  overflow-wrap: break-word;
+}
+
+#bw-collection[data-type]:not(#_):not(#_) .bc-detail-hero .bc-copy-switches[data-bc-copy-switches] > .bc-copy-switch > .bc-switch {
+  flex: none;
+}
+
+#bw-collection[data-type]:not(#_):not(#_) .bc-detail-hero .bc-hero-status > :is(small[data-bc-pl-rule], .bc-pl-switch-note[data-bc-pl-switch-note]) {
+  flex: 0 0 100%;
+  width: 100%;
+  min-width: 0;
+  margin: 0;
+  white-space: normal;
+}
+
+#bw-collection[data-type]:not(#_):not(#_) .bc-detail-hero .bc-hero-status > small[data-bc-pl-rule] {
+  font-size: 13px;
+  line-height: 18px;
+  color: var(--bw-text-2, var(--tw-text-2, inherit));
+}
+
+@media (min-width: 1024px) {
+  #bw-collection[data-type]:not(#_):not(#_) .bc-detail-hero .bc-copy-switches[data-bc-copy-switches] {
+    align-items: center;
+  }
+
+  #bw-collection[data-type]:not(#_):not(#_) .bc-detail-hero .bc-copy-switches[data-bc-copy-switches] > :is(.bc-copy-switch, .bc-pl-flag) {
+    flex-direction: row;
+    flex-wrap: nowrap;
+    gap: var(--bw-space-2, 8px);
+  }
+}
+
+/* Below 1024 px: switch above label (or flag name above Yes/No), centred across one row. */
+@media (max-width: 1023.98px) {
+  #bw-collection[data-type]:not(#_):not(#_) .bc-detail-hero .bc-copy-switches[data-bc-copy-switches] > .bc-copy-switch {
+    flex-direction: column;
+    justify-content: flex-end;
+    gap: 6px;
+    text-align: center;
+  }
+
+  #bw-collection[data-type]:not(#_):not(#_) .bc-detail-hero .bc-copy-switches[data-bc-copy-switches] > .bc-pl-flag {
+    flex-direction: column;
+    justify-content: flex-start;
+    gap: 4px;
+    text-align: center;
+  }
+}
+
+/* #1668: lot names in loose stock text wrap inside cards and next to the Take button, and links stay in muted mono. */
+#bw-collection[data-b-copy] .bc-loose-stock {min-width:0;max-width:100%;white-space:normal;overflow-wrap:anywhere}
+#bw-collection[data-b-copy] .bc-loose-stock a {color:inherit;font:inherit;text-decoration:underline;white-space:normal;overflow-wrap:anywhere;min-height:0}
+/* #1668: in a missing card the line adds no width of its own (it wraps to the buttons' width, at least 320px), so it cannot squeeze the part tile. */
+@media(min-width:1024px){#bw-collection[data-b-copy] [data-bc-missing-rows] .bc-missing-card .bc-loose-stock {width:0;min-width:max(100%,320px)}}
+@media(max-width:1023.98px){#bw-collection[data-b-copy] [data-bc-missing-rows] .bc-missing-card .bc-loose-stock {text-align:left}}

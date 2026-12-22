@@ -12,11 +12,12 @@ SORTS = [('gain', 'Gain from completing'), ('cost', 'Cost to complete'), ('parts
 
 
 def _field(row, key):
-    return 'Needs evidence' if key == 'recommendation' and row['needs_evidence'] else str(row.get({'storage': 'storage_id'}.get(key, key)) or '')
+    return 'Price missing' if key == 'recommendation' and row['needs_evidence'] else str(row.get({'storage': 'storage_id'}.get(key, key)) or '')
 
 
 def _shown(rows, params):
     q = params['q'].casefold()
+    params['recommendation'] = {'Needs evidence': 'Price missing'}.get(params['recommendation'], params['recommendation'])  # old URL value
     return [r for r in rows if q in (r['number_text'] + ' ' + (r['name'] or '')).casefold()
             and all(not params[k] or _field(r, k) == params[k] for k in ('where', 'recommendation', 'theme', 'storage'))]
 
@@ -36,7 +37,7 @@ def listing(rows, args, currency='EUR'):
     if params['sort'] not in dict(SORTS):
         params['sort'] = 'gain'
     options = dict(where=[('loose', 'Loose'), ('sets', 'In a set')],
-                   recommendation=[(v, v) for v in ('Complete it', 'Part out', 'Keep as is', 'Needs evidence')],
+                   recommendation=[(v, v) for v in ('Complete it', 'Part out', 'Keep as is', 'Price missing')],
                    theme=[(v, v) for v in sorted({r['theme'] for r in rows if r['theme']})],
                    storage=sorted({(r['storage_id'], r['storage_name'] or r['storage_id']) for r in rows if r['storage_id']}))
     shown = _shown(rows, params)

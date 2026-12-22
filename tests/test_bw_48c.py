@@ -116,7 +116,9 @@ def test_card_renders_stepper_only_when_editable_and_stock_exists(world, coll, c
     assert json.loads(box['data-identity']) == dict(copy_id=card, item_id=world.brick, color_id=world.red)
     assert box.select_one('[data-bc-take-value]').get_text() == '3'
     assert box.select_one('[data-bc-take-go]').get_text() == 'Take 3'
-    assert box.select_one('.bc-loose-stock').get_text() == '3 in loose stock', 'what this card can take, not all the stock'
+    assert box.select_one('.bc-loose-stock').get_text() == '3 in loose stock · lot Bag', 'what this card can take, not all the stock'
+    links = box.select_one('.bc-loose-stock').select('a')
+    assert len(links) == 1 and links[0].get_text() == 'Bag' and links[0].get('href')
     assert len(box.select('[data-bc-step]')) == 2 and box.select('svg')
     assert not any(c in box.get_text() for c in '-−–—')
     assert len(box.find_parent(class_='bc-missing-card').select('.bc-loose-stock')) == 1
@@ -147,7 +149,7 @@ def test_page_agrees_after_take(world, coll, client, card):
     soup = page(client, world, card)
     box = soup.select_one('[data-bc-take]')
     assert box['data-max'] == '1'
-    assert soup.select_one('[aria-label="Copy progress"] h3').get_text() == '1 part missing, 1 in loose stock'
+    assert soup.select_one('[aria-label="Copy progress"] h3').get_text().split('\n')[0].strip() == '1 part missing, 1 in loose stock'   # the fold key (5/6) follows the title
     client.post('/collection/save/take', json=dict(csrf_token=token, copy_id=card, item_id=world.brick, color_id=world.red, quantity=1))
     soup = page(client, world, card)
     assert not soup.select_one('[data-bc-take]') and not soup.select_one('.bc-missing-card')

@@ -325,8 +325,10 @@ def _line_lists(lines):
 
 def _stand_in_list(part):
     """`(stand_ins, unmatched)` of a part line: its `substitutes` as given, or empty and counted as one unmatched line when it is not a list.
-    A missing key is an empty list (old exports have none)."""
-    subs = part.get('substitutes') or []
+    A missing key or None is an empty list (old exports have none)."""
+    subs = part.get('substitutes')
+    if subs is None:
+        return [], 0
     if not isinstance(subs, (list, tuple)):
         return [], 1
     return subs, 0
@@ -900,6 +902,8 @@ def _write_stand_ins(db, copy_id, mark, subs, find_item, find_color):
             continue
         held = after
         if row is None:
+            # #1697 core#1: the part must exist in this store before a stand-in names it
+            items.ensure(db, item_id)
             db.execute('INSERT INTO main.copy_part_substitute(copy_part_id, item_id, color_id, quantity) VALUES(?, ?, ?, ?)',
                        (line_id, item_id, color_id, quantity))
         elif row['quantity'] != quantity:

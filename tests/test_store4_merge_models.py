@@ -163,7 +163,7 @@ def test_an_upgraded_database_has_the_triggers_of_a_fresh_one(tmp_path):
         db.execute("INSERT INTO meta(key, value) VALUES('schema_version', '4.9')")
         db.commit()
     assert triggers(old) != triggers(fresh)
-    assert upgrade(old) == '4.11'
+    assert upgrade(old) == '4.12'
     assert triggers(old) == triggers(fresh)
 
 

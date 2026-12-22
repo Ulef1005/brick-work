@@ -82,6 +82,12 @@ def system_flags(flags):
     return found
 
 
+def system_flag_rows(db, name):
+    """The live status flags `[(id, name)]` matching system flag `name` (by `_same_system_name`), ordered by id."""
+    rows = db.execute("SELECT id, name FROM main.flag WHERE archived_at IS NULL AND kind='status' AND lower(name)=lower(?) ORDER BY id", (name,)).fetchall()
+    return [(r[0], r[1]) for r in rows if _same_system_name(name, r[1])]
+
+
 def priorities(db):
     """The whole `source_priority` setting (metadata, market price and picture orders), read once by a screen."""
     row = db.execute("SELECT value FROM setting WHERE key='source_priority'").fetchone()
@@ -124,6 +130,17 @@ def _best_pictures(db, ids, kind_of, order):
         if key not in best or candidate < best[key]:
             best[key] = candidate
     return best
+
+
+def colour_pictures(db, rows):
+    """`{item id: {colour id or None: (rank, position, picture id)}}` for decorated rows (they carry `item_id` and `kind`), in a fixed number of queries."""
+    if not rows:
+        return {}
+    best = _best_pictures(db, _in(r['item_id'] for r in rows), {r['item_id']: r['kind'] for r in rows}, _priority(db, 'pictures', None))
+    result = {}
+    for (item_id, colour_id), found in best.items():
+        result.setdefault(item_id, {})[colour_id] = found
+    return result
 
 
 def _shown_colour(colour_rows, shown, colour_id):
@@ -994,21 +1011,35 @@ def _own_matches(db, found, item_id, kind, colour, selected, loose_figure):
     return [r for r in found if r['key'] == (item_id, colour)]
 
 
-def _set_can_take(consists, mine, loose_figure):
-    """Sets `can_take` on every line of `consists`: what its matches could fill, each source's stock spent only once."""
+def _set_can_take(consists, mine, loose_figure, sources):
+    """Sets `can_take` on every line of `consists`: what its matches could fill, each source's stock spent only once, in `workbench.take_order`.
+
+    `sources` is `{stock id: workbench.NAMED_STOCK row}` of the matches. A line that could take a piece from a lot also gets `loose_places`,
+    one `dict(count, lot_id, lot_name)` per lot (and one for the pieces in no lot), in the order Take would draw from them."""
+    from . import workbench
     budget, by_gap = {}, defaultdict(list)
     for match in mine:
         by_gap[match['target'], str(match['target_id'])].append(match)
         budget[match['source_id']] = match['have']
     for entry in consists:
         target = 'stock-part' if loose_figure else 'figure' if entry.get('minifig_no') else 'part'
-        need, take = entry['deficit'], 0
-        for match in by_gap.get((target, str(entry['id'])), []):
+        need, take, places = entry['deficit'], 0, {}
+        candidates = list(by_gap.get((target, str(entry['id'])), []))
+        while need and candidates:
+            match = min(candidates, key=lambda m: workbench.take_order(sources[m['source_id']], budget[m['source_id']], need))
+            candidates.remove(match)
             amount = min(need, match['suggested'], budget[match['source_id']])
+            if not amount:
+                continue
             take += amount
             need -= amount
             budget[match['source_id']] -= amount
+            source = sources[match['source_id']]
+            place = places.setdefault(source['live_lot_id'], dict(count=0, lot_id=source['live_lot_id'], lot_name=source['lot_name']))
+            place['count'] += amount
         entry['can_take'] = take
+        if any(lot_id is not None for lot_id in places):
+            entry['loose_places'] = list(places.values())
 
 
 def _figure_matching(found, mine, all_gaps, all_instances):
@@ -1065,7 +1096,9 @@ def _matching(db, item_id, kind, colour, selected, all_instances, consists):
         left, _ = workbench.completion_context(db, all_gaps)
         mine = sorted(mine, key=lambda r: (not r['completes'], sum(left[r['copy_id']].values()) if r['copy_id'] in left else 0))
     mine = [dict(r, display_note=matching_note(r['source_note'])) for r in mine]
-    _set_can_take(consists, mine, loose_figure)
+    source_ids = {r['source_id'] for r in mine}
+    sources = {r['id']: dict(r) for r in db.execute(workbench.NAMED_STOCK + ' WHERE s.id IN (SELECT value FROM json_each(?))', (_in(source_ids),))}
+    _set_can_take(consists, mine, loose_figure, sources)
     out['matches'] = mine
     if kind == 'minifigure':
         out.update(_figure_matching(found, mine, all_gaps, all_instances))
@@ -1591,8 +1624,7 @@ def _system_flags_made(db, wanted):
             name = entry[len(SYSTEM_PREFIX):]
             if name not in SYSTEM_FLAGS:
                 raise ValueError('Unknown flag')
-            rows = db.execute("SELECT id, name FROM main.flag WHERE archived_at IS NULL AND kind='status' AND lower(name)=lower(?)", (name,)).fetchall()
-            rows = [r for r in rows if _same_system_name(name, r[1])]
+            rows = system_flag_rows(db, name)
             if len(rows) > 1:                                 # the workbench ignores an ambiguous name too: another flag would not help
                 raise ValueError(f'Two status flags are called {name} · keep one')
             if rows:
@@ -1670,7 +1702,9 @@ def _link_owner(table, old, new):
 
 
 def _refuse_if_changed(db, pairs):
-    """Refuse an Undo when a row of the receipt is no longer what the request left, or a wishlist it created holds wishes."""
+    """Refuse an Undo when a row of the receipt is no longer what the request left, a wishlist it created holds wishes, or a lot it
+    created holds live lines added afterwards (the stock rows of this receipt, which Undo puts back, do not count)."""
+    own_stock = _in(r['id'] for old, new in pairs if new['table'] == 'stock' for r in new['rows'])
     for old, new in pairs:
         table = new['table']
         if table not in RECEIPT_TABLES:
@@ -1684,6 +1718,8 @@ def _refuse_if_changed(db, pairs):
             raise ValueError(UNDO_CHANGED)
         if table == 'wishlist' and not old['rows'] and db.execute('SELECT 1 FROM main.wish WHERE wishlist_id=? AND archived_at IS NULL', (new['rows'][0]['id'],)).fetchone():
             raise ValueError('Wishlist changed · undo its wishes first')
+        if table == 'lot' and not old['rows'] and db.execute('SELECT 1 FROM main.stock WHERE lot_id=? AND archived_at IS NULL AND id NOT IN (SELECT value FROM json_each(?))', (new['rows'][0]['id'], own_stock)).fetchone():
+            raise ValueError('Lot changed · undo its lines first')
 
 
 def _refuse_missing_wishlists(db, pairs):
@@ -1896,25 +1932,28 @@ def apply_photo_edits(db, captions, removals):
     return made
 
 
-def new_lot(db, ids, data):
-    """Assign existing loose stock to a new lot, without changing its quantities; rows that then share a merge key merge."""
-    if not isinstance(ids, list) or not ids or len(ids) > 2000 or len(set(ids)) != len(ids):
+def new_lot(db, ids, data, *, allow_empty=False):
+    """Assign existing loose stock to a new lot (or, with `allow_empty`, make an empty lot), without changing its quantities; rows that then share a merge key merge."""
+    if not isinstance(ids, list) or (not ids and not allow_empty) or len(ids) > 2000 or len(set(ids)) != len(ids):
         raise ValueError('Select loose stock for this lot')
     name = str(data.get('name', '')).strip()
     if not name or len(name) > 200:
         raise ValueError('Name the lot')
     storage = data.get('storage_id') or None
     with transaction(db):
-        old = snapshot(db, 'stock', ids)
+        old = snapshot(db, 'stock', ids) if ids else []
         if len(old) != len(ids) or any(r['archived_at'] for r in old):
             raise ValueError('Stock is unavailable')
         _need_live(db, 'storage', storage, 'storage')
         identifier = uuid4().hex
         stamp = stamp_now()
         db.execute('INSERT INTO main.lot(id,name,note,storage_id,created_at,updated_at) VALUES(?,?,?,?,?,?)', (identifier, name, data.get('note') or None, storage, stamp, stamp))
-        edits = {'lot_id': identifier}
-        everything = _edit_stock(db, old, ids, edits, stamp)
-        return receipt(db, [('lot', [], snapshot(db, 'lot', [identifier])), ('stock', everything, snapshot(db, 'stock', [r['id'] for r in everything]))], 'save')
+        changes = [('lot', [], snapshot(db, 'lot', [identifier]))]
+        if ids:
+            edits = {'lot_id': identifier}
+            everything = _edit_stock(db, old, ids, edits, stamp)
+            changes.append(('stock', everything, snapshot(db, 'stock', [r['id'] for r in everything])))
+        return receipt(db, changes, 'save')
 
 
 def restore(db, table, identifier):

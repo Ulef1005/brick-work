@@ -50,7 +50,7 @@ def test_the_tool_surface_is_generated_from_the_v2_contract():
     marked = {op['x-mcp-tool']: (method.upper(), path) for path, methods in CONTRACT['paths'].items()
               for method, op in methods.items() if isinstance(op, dict) and 'x-mcp-tool' in op}
     assert {n: (m, p) for n, (m, p, _) in DEFINITIONS.items()} == marked
-    assert len(READS) + len(WRITES) == 99
+    assert len(READS) + len(WRITES) == 100
     for name, (method, path, op) in DEFINITIONS.items():
         assert op['security'] == [{'bearerAuth': ['read' if method == 'GET' else 'write']}], name   # admin work is never a tool
         assert op['summary'], name
@@ -299,6 +299,7 @@ def write_arguments(w, pair, v2):
         'set_part_missing': {'id': w.copy_a, 'part_id': brick, 'missing': 0, 'damaged': 1},
         'set_figure_missing': {'id': w.copy_a, 'provider': 'rebrickable', 'kind': 'minifigure', 'no': 'fig-000004', 'missing': 1},
         'add_stock': {'item': {'kind': 'part', 'key': '3001'}, 'color': RED, 'quantity': 1},
+        'create_lot': {'name': 'New lot', 'stock_ids': []},
         'update_stock': {'id': w.stock_brick, 'fields': {'note': 'Synthetic note'}},
         'give_from_stock': {'id': w.stock_brick, 'copy_id': w.copy_a, 'target': 'part', 'target_id': brick, 'quantity': 1},
         'record_price': {'kind': 'set', 'no': '1000-1', 'condition': 'used', 'guide': 'manual', 'price': '12', 'currency': 'EUR'},
@@ -555,3 +556,9 @@ def test_the_initialize_answer_names_the_app_version(app4, v2):
                                  'params': {'protocolVersion': '2025-06-18', 'capabilities': {}, 'clientInfo': {'name': 'synthetic', 'version': '1'}}})
         assert init.status_code == 200, init.text
         assert init.json()['result']['serverInfo'] == {'name': 'brickwork', 'version': __version__}
+
+
+def test_1652_clients_reject_lone_surrogate_text(app4):
+    expected = (422, {'code': 'validation_failed', 'status': 422, 'detail': 'The text is not valid UTF-8 (a lone surrogate).'})
+    assert InProcessClient(app4, BOOTSTRAP).request('POST', '/items', text='a\ud800b') == expected
+    assert HTTPClient('http://127.0.0.1:9/api/v2', 'x').request('POST', '/items', text='a\ud800b') == expected

@@ -56,6 +56,14 @@
 #bw-add .bw-add-sub td{padding-top:0;height:auto}
 #bw-add tr.has-sub td{border-bottom:0}
 #bw-add .bw-add-sub .bw-add-part-list{max-width:520px;margin:0}
+/* #1585: a review row's notes (the part-list line, a check note, the wish note) are appended to the picture-and-identity row. Beside the
+   identity they took its width (flex:1 has no basis), it shrank to 0 and the number and name were drawn over them: each note gets a line of
+   its own below, on the identity's text edge (the 56 px picture and the 12 px gap). A word with no break in it (a link, a long name, the
+   last word joined by formatting.js) breaks where it must, so it neither runs out of the row nor widens the table. */
+#bw-add .bw-add-table .bw-add-item{flex-wrap:wrap;row-gap:4px}
+#bw-add .bw-add-table .bw-add-item>p{flex:1 1 100%;min-width:0;margin:0 0 0 68px;overflow-wrap:anywhere}
+#bw-add .bw-add-table .identity strong{overflow-wrap:anywhere}
+#bw-add [data-review-chips]:empty{display:none}
 @media(max-width:1279px){
  #bw-add .bw-add-table thead{display:none}
  #bw-add .bw-add-table table,#bw-add .bw-add-table tbody,#bw-add .bw-add-table tr,#bw-add .bw-add-table td{display:block;width:100%;box-sizing:border-box}
@@ -78,6 +86,13 @@
  #bw-add .bw-add-table td select{width:auto;max-width:none}
  #bw-add .bw-add-table td[data-label=Choice]{white-space:normal;min-width:230px}
 }
+/* #1666/#1667: the lot picker under Where (a long lot name stays bounded; its own line in the field column) and Add in another colour. */
+#bw-add .bw-add-table td select.bw-add-lot{display:block;text-overflow:ellipsis}
+#bw-add .bw-add-another{display:block;margin-top:6px}
+@media(max-width:1279px){#bw-add .bw-add-table td>select.bw-add-lot{flex:0 0 calc(100% - 108px);margin-left:auto}}   /* 108px: the label column (96px) and the gap, so it sits under Where */
+@media(min-width:1280px){#bw-add .bw-add-table td[data-label=Where]>select{display:block;width:220px}}
+/* #1716: a long name or number in a search result breaks, so it cannot widen the page and push Select off screen. */
+#bw-add [data-results] .identity,#bw-add [data-results] .identity .mono{overflow-wrap:anywhere;white-space:normal}
 /* Choice chips for a number not in the catalogue. */
 .bw-add-choice-chips{display:flex;flex-wrap:wrap;gap:8px}
 #bw-add .bw-add-choice{display:flex;flex-direction:column;align-items:flex-start;justify-content:center;gap:2px;min-height:44px;padding:6px 14px;border-radius:10px;border:.5px solid var(--tw-divider-strong);background:var(--tw-surface);color:var(--tw-text);font:500 14px var(--tw-font);text-align:left}

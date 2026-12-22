@@ -605,7 +605,8 @@ def llms_txt():
 
 
 LLMS_FULL_LINKED_ONLY = ('docs/brickwork/api-v2.md',   # about 95 KB: llms-full.txt names it instead of inlining it
-                          'docs/tutorials/build-from-what-you-have.md', 'docs/tutorials/value-and-selling.md')   # the two longest of the seven tutorials added on 16.11.: the file stays under 152 KB
+                          'docs/tutorials/build-from-what-you-have.md', 'docs/tutorials/value-and-selling.md',   # the two longest of the seven tutorials added on 16.11.
+                          'docs/reference/cli.md')   # a reference table an assistant reads on demand: the file stays under 152 KB
 
 
 def llms_full():

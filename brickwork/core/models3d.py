@@ -20,6 +20,8 @@ from brickwork.store4.connect import has_catalogue
 from brickwork.store4.errors import Store4Error
 from .endcard import count_line  # noqa: F401
 
+OMR_SETS_URL = 'https://library.ldraw.org/omr/sets'     # copy of brickwork.store4.omr.OMR_SETS_URL (that module could not be checked for an import cycle)
+OMR_SET_PAGE_PREFIX = 'https://library.ldraw.org/omr/set/'
 RECHECK_AFTER = timedelta(days=28)
 HERO_MAX_TRIANGLES = 1_500_000
 VALID_FLAGS = frozenset({'alternate', 'missing_parts', 'patterns', 'stickers'})
@@ -112,10 +114,41 @@ def collection_sets(db):
     return [row[0] for row in rows]
 
 
-def unchecked_sets(db):
-    """Return the ids of `collection_sets(db)` with no `set_model` row of a model, in id order.
+def unchecked_sets(db, *, now=None):
+    """Return the ids of `collection_sets(db)` to look up again, in id order.
 
-    This is the set list of "Check for 3D models": sets with no `set_model` row or only a `none` row.
+    This is the lookup list of "Find and download 3D models" (`check_sets`): sets with no `set_model` row or only `none`
+    rows, except a set whose newest `none` row is younger than `RECHECK_AFTER` (28 days): that answer is not asked for again
+    yet. An older `none` row, or one without `fetched_at`, is looked up again. The card count is not this list but
+    `sets_without_model`, which still counts the sets skipped here.
+
+    `now` is a timezone-aware datetime or a callable returning one; the default is the current UTC time.
+    """
+    current = datetime.now(timezone.utc) if now is None else (now() if callable(now) else now)
+    if not isinstance(current, datetime) or current.tzinfo is None or current.utcoffset() is None:
+        raise ValueError(f'now/fetched_at must be a timezone-aware datetime or None, not {current!r}')
+    sets = collection_sets(db)
+    if not sets:
+        return []
+    cutoff = _now_iso(current - RECHECK_AFTER)
+    checked = {
+        row[0]
+        for row in db.execute("SELECT DISTINCT item_id FROM set_model WHERE state != 'none'")
+    }
+    recent = {
+        row[0]
+        for row in db.execute(
+            "SELECT DISTINCT item_id FROM set_model WHERE state='none' AND fetched_at IS NOT NULL AND fetched_at >= ?",
+            (cutoff,),
+        )
+    }
+    return [item_id for item_id in sets if item_id not in checked and item_id not in recent]
+
+
+def sets_without_model(db):
+    """Return the ids of the collection sets without a 3D model, in id order: no `set_model` row, or only `none` rows.
+
+    This is the count definition of the Tools & Admin "3D models" card. The lookup list is `unchecked_sets`.
     """
     sets = collection_sets(db)
     if not sets:
@@ -127,22 +160,51 @@ def unchecked_sets(db):
     return [item_id for item_id in sets if item_id not in checked]
 
 
+def missing_split(db):
+    """Return `{'not_in_repository': N, 'no_model_yet': M}` over `sets_without_model(db)`.
+
+    `not_in_repository`: the set has a `none` row whose `omr_url` is the repository's set list (`OMR_SETS_URL`),
+    which is what a 404 from the model repository leaves. `no_model_yet`: the set has a `none` row whose `omr_url`
+    is the set's own page there (the "No Models Yet" answer). A set without a row is in neither count; a set with
+    both kinds of row counts under `not_in_repository` only.
+    """
+    without = set(sets_without_model(db))
+    if not without:
+        return {'not_in_repository': 0, 'no_model_yet': 0}
+    not_in_repository = set()
+    no_model_yet = set()
+    for item_id, omr_url in db.execute("SELECT item_id, omr_url FROM set_model WHERE state='none' AND omr_url IS NOT NULL"):
+        if item_id not in without:
+            continue
+        if omr_url == OMR_SETS_URL:
+            not_in_repository.add(item_id)
+        elif omr_url.startswith(OMR_SET_PAGE_PREFIX):
+            no_model_yet.add(item_id)
+    return {'not_in_repository': len(not_in_repository), 'no_model_yet': len(no_model_yet - not_in_repository)}
+
+
 def batch_summary(db, batch):
-    """Return `{'models': N, 'sets': M}` of `found` models for the collection sets of one bulk batch."""
+    """Return `{'models': N, 'sets': M, 'undownloaded': K}` for the collection sets of one bulk batch.
+
+    `models` counts the `ready` models and `sets` the sets they belong to. `undownloaded` counts the `found` rows still waiting: a
+    network error leaves the row so, and "Try again" fetches it. A `failed` row (the file is gone upstream, or a conversion failed) is
+    not retried by a lookup, so it is not counted as retryable."""
     from .pipeline import BATCH_SQL, KIND
 
     held = set(collection_sets(db))
     rows = db.execute(
-        "SELECT item_id FROM set_model WHERE state='found' AND item_id IN ("
+        "SELECT item_id, state, source_path FROM set_model WHERE state IN ('ready', 'found', 'failed') AND item_id IN ("
         f"SELECT DISTINCT item_id FROM main.job WHERE kind=? AND {BATCH_SQL}=?)",
         (KIND, batch),
     ).fetchall()
-    found = [row[0] for row in rows if row[0] in held]
-    return {'models': len(found), 'sets': len(set(found))}
+    ready = [row[0] for row in rows if row[0] in held and row[1] == 'ready']
+    undownloaded = [row[0] for row in rows if row[0] in held and row[1] == 'found']       # a `found` row is retryable; a 404 (`failed`) is left alone by a new lookup
+    return {'models': len(ready), 'sets': len(set(ready)), 'undownloaded': len(undownloaded)}
 
 
 def queue_due(db, *, now=None):
-    """Queue `omr` lookups (`download=True`) as one batch for every collection set whose `none` row is older than 28 days."""
+    """Queue `omr` lookups (`download=True`) as one batch for every collection set whose `none` row is older than 28 days.
+    A set whose last lookup was cancelled in Jobs is left out (#1499): Find and download 3D models checks it again."""
     from . import model_fetch, omr_source, pipeline
     from .transaction import transaction
 
@@ -155,17 +217,18 @@ def queue_due(db, *, now=None):
     if not sets:
         return []
     cutoff = _now_iso(current - RECHECK_AFTER)
-    stale = {
-        row[0]
-        for row in db.execute(
-            "SELECT DISTINCT item_id FROM set_model WHERE state='none' AND fetched_at IS NOT NULL AND fetched_at < ?",
-            (cutoff,),
-        )
-    }
-    due = [item_id for item_id in sets if item_id in stale]
-    if not due:
-        return []
-    with nullcontext() if db.in_transaction else transaction(db):
+    with nullcontext() if db.in_transaction else transaction(db):    # the rows, the cancels and the queueing read one snapshot
+        stale = {
+            row[0]
+            for row in db.execute(
+                "SELECT DISTINCT item_id FROM set_model WHERE state='none' AND fetched_at IS NOT NULL AND fetched_at < ?",
+                (cutoff,),
+            )
+        }
+        stale -= pipeline.cancelled_last(db, model_fetch.STEP)
+        due = [item_id for item_id in sets if item_id in stale]
+        if not due:
+            return []
         return model_fetch.queue(db, due, download=True, batch=pipeline.new_batch('omr'), via='app', actor=None)
 
 
@@ -279,7 +342,7 @@ def put_lookup(db, item_id, answer, *, now=None):
                 db.execute('DELETE FROM set_model WHERE id=?', (row['id'],))
             _renumber_kept(db, kept, 0)
         elif none_rows:
-            db.execute('UPDATE set_model SET fetched_at=? WHERE id=?', (fetched_at, none_rows[0]['id']))
+            db.execute('UPDATE set_model SET fetched_at=?, omr_url=coalesce(?, omr_url) WHERE id=?', (fetched_at, answer.get('omr_page'), none_rows[0]['id']))     # the answer may have changed from 404 to a page without models
         else:
             db.execute(
                 "INSERT INTO set_model(item_id, position, omr_file, omr_url, title, flags, state, fetched_at)"
@@ -367,6 +430,27 @@ def _catalogue_build_id(db):
     return row[0] if row is not None else None
 
 
+def _sidecar_shape_ok(data):
+    """True when `data` is a dict whose optional `parts` are str and `inst` are >=4-item int rows indexing `parts`."""
+    if not isinstance(data, dict):
+        return False
+    parts = data.get('parts', [])
+    inst = data.get('inst', [])
+    if not isinstance(parts, list) or not isinstance(inst, list):
+        return False
+    if not all(isinstance(part, str) for part in parts):
+        return False
+    n_parts = len(parts)
+    for entry in inst:
+        if not isinstance(entry, list) or len(entry) < 4:
+            return False
+        if not all(isinstance(v, int) and not isinstance(v, bool) for v in entry[:4]):
+            return False
+        if not 0 <= entry[0] < n_parts:
+            return False
+    return True
+
+
 def sidecar(db, model_id):
     """Return the parsed `<model_id>.bw.json` sidecar of a `ready` model, or `None`."""
     row = get(db, model_id)
@@ -374,9 +458,13 @@ def sidecar(db, model_id):
         return None
     path = _models_dir(db) / f'{model_id}.bw.json'
     try:
-        return json.loads(path.read_text(encoding='utf-8'))
+        data = json.loads(path.read_text(encoding='utf-8'))
     except (OSError, ValueError):                       # missing or cut off: as a model without a sidecar
         return None
+    # wrong shape (not a dict, parts not list of str, or inst not >=4-item non-bool int rows indexing parts): as a model without a sidecar
+    if not _sidecar_shape_ok(data):
+        return None
+    return data
 
 
 def inventory_lines(db, item_id):
@@ -886,11 +974,13 @@ def state_for_gaps(db, model_id, gaps, figure_gaps, stood_in=None):
         rgbs = _stand_in_rgbs(db, {entry['color_id'] for entry in substituted if entry['color_id'] is not None})
         for entry in substituted:
             entry['rgb'] = rgbs.get(entry['color_id'])
-    if stuck_positions:
-        first_stuck_step = min(inst[pos][2] for pos in stuck_positions)
-        instances_before_stuck = sum(1 for entry in inst if entry[2] < first_stuck_step)
+    _kind, numbers = _step_numbers(inst)
+    first_stuck_step = _first_stuck_step(numbers, stuck_positions)
+    if first_stuck_step is not None:
+        instances_before_stuck = sum(1 for number in numbers if number < first_stuck_step)
+    elif stuck_positions:
+        instances_before_stuck = 0      # stuck, but a model without step markers and heights has no step to build up to (#1563)
     else:
-        first_stuck_step = None
         instances_before_stuck = instances_total
 
     result = {
@@ -1160,8 +1250,71 @@ def other_model_text(entry):
     return line, notes
 
 
+def _alternate_stock_gaps(db, model_id):
+    """An alternate model's own part list against all loose stock (#1584: an alternate is a real build, #1554): `(gaps, figure_gaps, numbers)`
+    in the shapes of `build_scout.set_gaps` and `set_detail`'s numbers, the need of a line being the model's tied pieces of it (a figure: its
+    placed figures). `None` without placements or when the file lacks parts (`missing_parts`): the answer would leave those pieces out and
+    could read complete. Pieces not tied to the set's list are not counted (open: product, #1584)."""
+    from brickwork.core import build_scout, set_scoring
+
+    placed = placements(db, model_id)
+    if placed is None:
+        return None
+    flags = (get(db, model_id) or {}).get('flags') or []
+    if 'missing_parts' in flags:
+        return None     # a file that lacks parts would read complete without them: no stock answer (review of #1584)
+    used_parts = defaultdict(int)
+    figure_numbers = defaultdict(set)
+    for entry in placed:
+        kind = _entry_kind(entry)
+        if kind == 'part':
+            used_parts[(entry[0], entry[1])] += 1
+        elif kind == 'figure':
+            figure_numbers[entry[0]].add(entry[2])
+    pile = build_scout.pile_of(build_scout.stock_rows(db))
+    gaps = {}
+    available = 0
+    for (item_id, color_id), need in used_parts.items():
+        have = min(pile.get(set_scoring.key_of(item_id, color_id), 0), need)
+        available += have
+        if have < need:
+            gaps[(item_id, color_id)] = {'missing': need - have, 'damaged': 0, 'quantity': need}
+    figure_gaps = {}
+    have_f = need_f = 0
+    for figure, numbers in figure_numbers.items():
+        need = len(numbers)
+        have = min(pile.get(set_scoring.key_of(figure, None), 0), need)
+        have_f += have
+        need_f += need
+        if have < need:
+            figure_gaps[figure] = {'missing': need - have, 'damaged': 0, 'quantity': need}
+    total = sum(used_parts.values())
+    numbers = {
+        'percent': build_scout.percent_of(available, total, have_f, need_f),
+        'parts_available': available,
+        'parts_total': total,
+        'missing_parts': total - available,
+        'missing_lines': len(gaps),
+    }
+    return gaps, figure_gaps, numbers
+
+
+def stock_gaps(db, model_id):
+    """The gaps of a ready model against all loose stock, `(gaps, figure_gaps)` in the shapes of `build_scout.set_gaps`: an alternate model's own
+    part list, else the set's (`ValueError` for a set Build Scout cannot compare). `None` when the model is not ready."""
+    from brickwork.core import build_scout
+
+    row = get(db, model_id)
+    if row is None or row['state'] != 'ready':
+        return None
+    if 'alternate' in (row.get('flags') or []):
+        own = _alternate_stock_gaps(db, model_id)
+        return None if own is None else own[:2]
+    return build_scout.set_gaps(db, row['item_id'])
+
+
 def buildable(db, model_id):
-    """A ready model's state against all loose stock (no source chosen): the state_for_gaps keys with copy_id None, Build Scout's numbers for the set (percent, parts_available, parts_total, missing_parts, missing_lines) and export_url, the Build Scout missing.xml link of the set, or None when nothing is missing. `None` when the model is not ready or the set is not one Build Scout can compare."""
+    """A ready model's state against all loose stock (no source chosen): the state_for_gaps keys with copy_id None, Build Scout's numbers (percent, parts_available, parts_total, missing_parts, missing_lines) and export_url, the Build Scout missing.xml link of the set, or None when the set misses nothing or the model is an alternate. The numbers are the set's; for an alternate model the positions and the numbers come from the model's own part list (#1584). `None` when the model is not ready or the set is not one Build Scout can compare."""
     from brickwork.core import build_scout
 
     from ..store4.connect import has_catalogue
@@ -1170,10 +1323,17 @@ def buildable(db, model_id):
     if row is None or row['state'] != 'ready' or not has_catalogue(db):     # no catalogue: Build Scout has nothing to compare with
         return None
     try:
-        gaps, figure_gaps = build_scout.set_gaps(db, row['item_id'])
+        set_part_gaps, set_figure_gaps = build_scout.set_gaps(db, row['item_id'])
         numbers = build_scout.set_detail(db, row['item_id'])
     except ValueError:
         return None
+    gaps, figure_gaps = set_part_gaps, set_figure_gaps
+    alternate = 'alternate' in (row.get('flags') or [])
+    if alternate:
+        own = _alternate_stock_gaps(db, model_id)
+        if own is None:
+            return None
+        gaps, figure_gaps, numbers = own
     result = state_for_gaps(db, model_id, gaps, figure_gaps)
     if result is None:
         return None
@@ -1183,7 +1343,8 @@ def buildable(db, model_id):
         parts_total=numbers['parts_total'],
         missing_parts=numbers['missing_parts'],
         missing_lines=numbers['missing_lines'],
-        export_url=f"/workbench/build-scout/{row['item_id']}/missing.xml" if gaps or figure_gaps else None,
+        # the missing.xml route exports the set's gaps, not an alternate's: no link for an alternate (#1584, product; its own export is #1618)
+        export_url=None if alternate else f"/workbench/build-scout/{row['item_id']}/missing.xml" if set_part_gaps or set_figure_gaps else None,
     )
     return result
 
@@ -1441,10 +1602,30 @@ def _part_key(entry):
 LAYER_HEIGHT = 24  # a brick is 24 LDraw units high
 
 
+def _step_numbers(inst):
+    """The step of each instance as the steps read groups them, `(kind, numbers)`, one helper for the state and the steps reads (#1563):
+    the step marker; in a model without step markers (every instance at step 0) its layer of `LAYER_HEIGHT` by height, layer 0 the
+    bottom, kind `'layers'`. `numbers` is `None` for a model without step markers and without heights: it has no step to name."""
+    stepless = bool(inst) and all(r[2] == 0 for r in inst)
+    if not stepless:
+        return 'steps', [r[2] for r in inst]
+    if all(len(r) > 5 and type(r[5]) is int for r in inst):
+        bottom = min(r[5] for r in inst)
+        return 'layers', [(r[5] - bottom) // LAYER_HEIGHT for r in inst]
+    return 'steps', None
+
+
+def _first_stuck_step(numbers, stuck_positions):
+    """The lowest step (`_step_numbers`) of the stuck positions; `None` when nothing is stuck or the model has no step numbers. 0 is a step."""
+    if numbers is None or not stuck_positions:
+        return None
+    return min(numbers[pos] for pos in stuck_positions)
+
+
 def steps(db, model_id, copy_id=None, sub=None, with_positions=False, *, state=None):
     """Return the build steps of a `ready` model (parts per step, and with a copy what is missing), or `None`.
 
-    A model without step markers is cut into layers of `LAYER_HEIGHT` by height (layer 0 is the bottom) with kind `'layers'`; a converter-2 sidecar without heights stays one step 0 with kind `'steps'`. When `with_positions` is true, each step entry also includes a sorted `positions` list of the kept instance indices in that step. A `state` dict (as `buildable` or `copy_state` returns) stands in for the copy lookup, so the loose-parts state of a set without a copy gets the same missing counts and first stuck step.
+    A model without step markers is cut into layers of `LAYER_HEIGHT` by height (layer 0 is the bottom) with kind `'layers'`; a converter-2 sidecar without heights stays one step 0 with kind `'steps'` and a `null` first stuck step (#1563). When `with_positions` is true, each step entry also includes a sorted `positions` list of the kept instance indices in that step. A `state` dict (as `buildable` or `copy_state` returns) stands in for the copy lookup, so the loose-parts state of a set without a copy gets the same missing counts and first stuck step.
     """
     row = get(db, model_id)
     if row is None or row['state'] != 'ready':
@@ -1461,9 +1642,7 @@ def steps(db, model_id, copy_id=None, sub=None, with_positions=False, *, state=N
         state = copy_state(db, copy_id, model_id)
         if state is None:
             return None
-    stepless = bool(inst) and all(r[2] == 0 for r in inst)
-    layered = stepless and all(len(r) > 5 and type(r[5]) is int for r in inst)
-    kind = 'layers' if layered else 'steps'
+    kind, numbers = _step_numbers(inst)
 
     choice = _steps_choice(sub, subs)
     if choice == 'whole':
@@ -1482,14 +1661,8 @@ def steps(db, model_id, copy_id=None, sub=None, with_positions=False, *, state=N
         missing_set = set(state['missing']) - stood
 
     by_step = defaultdict(list)
-    if kind == 'layers':
-        if kept:
-            min_height = min(row[5] for row in inst)  # the whole model's bottom: layer numbers do not move with `sub`
-            for pos in kept:
-                by_step[(inst[pos][5] - min_height) // LAYER_HEIGHT].append(pos)
-    else:
-        for pos in kept:
-            by_step[inst[pos][2]].append(pos)
+    for pos in kept:       # layers count from the whole model's bottom: layer numbers do not move with `sub`
+        by_step[inst[pos][2] if numbers is None else numbers[pos]].append(pos)
 
     step_list = []
     for step in sorted(by_step):
@@ -1518,13 +1691,7 @@ def steps(db, model_id, copy_id=None, sub=None, with_positions=False, *, state=N
             entry['positions'] = sorted(positions)
         step_list.append(entry)
 
-    if state is None:
-        first_stuck_step = None
-    elif kind == 'layers':
-        stuck_layers = [(inst[pos][5] - min(row[5] for row in inst)) // LAYER_HEIGHT for pos in missing_set]
-        first_stuck_step = min(stuck_layers) if stuck_layers else None
-    else:
-        first_stuck_step = state['first_stuck_step']
+    first_stuck_step = None if state is None else _first_stuck_step(numbers, missing_set)
 
     return {
         'kind': kind,

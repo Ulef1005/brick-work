@@ -60,7 +60,7 @@ def test_bwt_box_mesh_and_dtypes() -> None:
             assert group.indices.ndim == 2 and group.indices.shape[1] == 3
             assert int(group.indices.max()) < len(group.positions)
 
-    box = ms[("bwt-box.dat", 4, False)]
+    box = ms[("bwt-box.dat", 4, False, False)]
     assert set(box.groups.keys()) == {4}
     g = box.groups[4]
     assert g.indices.shape == (12, 3)
@@ -82,14 +82,14 @@ def test_non_certified_box_doubles_faces(tmp_path: Path) -> None:
 
     model = load(ldr, lib_copy)
     ms = meshes(model, lib_copy)
-    g = ms[("bwt-box.dat", 4, False)].groups[4]
+    g = ms[("bwt-box.dat", 4, False, False)].groups[4]
     assert g.indices.shape == (24, 3)
 
 
 def test_bwt_combo_subpart_transform_and_materials(tmp_path: Path) -> None:
     model = load(FIXTURE_MPD, FIXTURE_LDRAW)
     ms = meshes(model, FIXTURE_LDRAW)
-    combo = ms[("bwt-combo.dat", 1, False)]
+    combo = ms[("bwt-combo.dat", 1, False, False)]
     assert set(combo.groups.keys()) == {1, 43}
     assert combo.groups[1].indices.shape == (12, 3)
 
@@ -132,7 +132,7 @@ def test_bwt_combo_subpart_transform_and_materials(tmp_path: Path) -> None:
     ldr.write_text("1 1 0 0 0 1 0 0 0 1 0 0 0 1 bwt-nested.dat\n", encoding="utf-8")
     nested_model = load(ldr, lib_copy)
     nested_ms = meshes(nested_model, lib_copy)
-    g4 = nested_ms[("bwt-nested.dat", 1, False)].groups[4]
+    g4 = nested_ms[("bwt-nested.dat", 1, False, False)].groups[4]
     assert np.allclose(g4.positions.mean(axis=0), np.array([50.0, 10.0, 0.0]), atol=1e-4)
 
 
@@ -147,8 +147,8 @@ def test_mirrored_wedge_outward_winding() -> None:
         row for row in model.inst if model.parts[row[0]] == "bwt-wedge.dat" and row[6]
     )
 
-    plain_mesh = ms[("bwt-wedge.dat", plain_inst[1], False)]
-    mir_mesh = ms[("bwt-wedge.dat", mirrored_inst[1], True)]
+    plain_mesh = ms[("bwt-wedge.dat", plain_inst[1], False, False)]
+    mir_mesh = ms[("bwt-wedge.dat", mirrored_inst[1], True, False)]
 
     assert _signed_volume(plain_mesh, np.eye(4)) > 0.0
     assert _signed_volume(mir_mesh, np.eye(4)) < 0.0
@@ -261,10 +261,10 @@ def test_embedded_mpd_part_meshes_and_edges(tmp_path: Path, monkeypatch) -> None
 
     monkeypatch.setattr(mesh_mod, "Loader", _no_new_loader)
     ms = meshes(model, FIXTURE_LDRAW)
-    assert ("bwt-local.dat", 4, False) in ms
-    assert ("bwt-local.dat", 1, False) in ms
-    assert ms[("bwt-local.dat", 4, False)].groups[4].indices.shape == (2, 3)
-    assert ms[("bwt-local.dat", 1, False)].groups[1].indices.shape == (2, 3)
+    assert ("bwt-local.dat", 4, False, False) in ms
+    assert ("bwt-local.dat", 1, False, False) in ms
+    assert ms[("bwt-local.dat", 4, False, False)].groups[4].indices.shape == (2, 3)
+    assert ms[("bwt-local.dat", 1, False, False)].groups[1].indices.shape == (2, 3)
 
     es = edges(model, FIXTURE_LDRAW)
     assert sum(len(segs) for lst in es.values() for _, segs in lst) == 2
@@ -283,7 +283,7 @@ def test_non_certified_box_without_edges_unit_normals(tmp_path: Path) -> None:
 
     model = load(ldr, lib_copy)
     ms = meshes(model, lib_copy)
-    g = ms[("bwt-box.dat", 4, False)].groups[4]
+    g = ms[("bwt-box.dat", 4, False, False)].groups[4]
     assert g.indices.shape == (24, 3)
     norms = np.linalg.norm(g.normals, axis=1)
     assert np.allclose(norms, 1.0, atol=1e-5)
@@ -382,7 +382,7 @@ def test_degenerate_faces_dropped_with_warning(tmp_path: Path) -> None:
 
     model = load(ldr, lib_copy)
     ms = meshes(model, lib_copy)
-    g = ms[("bwt-degen.dat", 4, False)].groups[4]
+    g = ms[("bwt-degen.dat", 4, False, False)].groups[4]
     assert g.indices.shape == (2, 3)
     assert np.allclose(np.linalg.norm(g.normals, axis=1), 1.0, atol=1e-5)
     assert sum("degenerate" in w.lower() for w in model.warnings) == 1
@@ -404,7 +404,7 @@ def test_primitive_subline_colour_24_inherits_parent(tmp_path: Path) -> None:
 
     model = load(ldr, lib_copy)
     ms = meshes(model, lib_copy)
-    assert set(ms[("bwt-col24.dat", 4, False)].groups.keys()) == {4}
+    assert set(ms[("bwt-col24.dat", 4, False, False)].groups.keys()) == {4}
 
 
 def test_coincident_quad_chain_12_levels_fast(tmp_path: Path) -> None:
@@ -441,7 +441,7 @@ def test_coincident_quad_chain_12_levels_fast(tmp_path: Path) -> None:
     elapsed = time.monotonic() - t0
 
     assert elapsed < 2.0
-    g = ms[("bwt-qchain.dat", 4, False)].groups[4]
+    g = ms[("bwt-qchain.dat", 4, False, False)].groups[4]
     assert g.indices.shape == (8192, 3)
     assert np.allclose(np.linalg.norm(g.normals, axis=1), 1.0, atol=1e-5)
 
@@ -469,8 +469,8 @@ def test_three_faces_sharing_edge_matches_3efb04f7(tmp_path: Path) -> None:
     model = load(ldr, lib_copy)
     new_ms = meshes(model, lib_copy)
 
-    assert list(new_ms.keys()) == [("bwt-three.dat", 4, False)]
-    new_g = new_ms[("bwt-three.dat", 4, False)].groups[4]
+    assert list(new_ms.keys()) == [("bwt-three.dat", 4, False, False)]
+    new_g = new_ms[("bwt-three.dat", 4, False, False)].groups[4]
     assert np.array_equal(new_g.positions, exp["three_positions"])
     assert np.array_equal(new_g.normals, exp["three_normals"])
     assert np.array_equal(new_g.indices, exp["three_indices"])
@@ -515,10 +515,10 @@ def test_embedded_mpd_ldr_part_meshes_and_edges(tmp_path: Path) -> None:
     assert model.parts == ["bwt-local.ldr"]
 
     ms = meshes(model, FIXTURE_LDRAW)
-    assert ("bwt-local.ldr", 4, False) in ms
-    assert ("bwt-local.ldr", 1, False) in ms
-    assert ms[("bwt-local.ldr", 4, False)].groups[4].indices.shape == (2, 3)
-    assert ms[("bwt-local.ldr", 1, False)].groups[1].indices.shape == (2, 3)
+    assert ("bwt-local.ldr", 4, False, False) in ms
+    assert ("bwt-local.ldr", 1, False, False) in ms
+    assert ms[("bwt-local.ldr", 4, False, False)].groups[4].indices.shape == (2, 3)
+    assert ms[("bwt-local.ldr", 1, False, False)].groups[1].indices.shape == (2, 3)
 
     es = edges(model, FIXTURE_LDRAW)
     assert sum(len(segs) for lst in es.values() for _, segs in lst) == 2
@@ -536,7 +536,7 @@ def test_quad_with_v3_eq_v0_keeps_one_triangle_and_warns(tmp_path: Path) -> None
 
     model = load(ldr, lib_copy)
     ms = meshes(model, lib_copy)
-    g = ms[("bwt-qv3.dat", 4, False)].groups[4]
+    g = ms[("bwt-qv3.dat", 4, False, False)].groups[4]
     assert g.indices.shape == (1, 3)
     assert np.allclose(np.linalg.norm(g.normals, axis=1), 1.0, atol=1e-5)
     assert sum("degenerate" in w.lower() and "1" in w for w in model.warnings) == 1
@@ -579,7 +579,7 @@ def test_check_sub_includes_colour_24_matches_3efb04f7(tmp_path: Path) -> None:
 
     model = load(ldr, lib_copy)
     ms = meshes(model, lib_copy)
-    assert set(ms[("bwt-subpath.dat", 4, False)].groups.keys()) == {4}
+    assert set(ms[("bwt-subpath.dat", 4, False, False)].groups.keys()) == {4}
 
 
 def test_uncertified_quad_with_diagonal_v3_gives_unit_normals(tmp_path: Path) -> None:
@@ -594,7 +594,7 @@ def test_uncertified_quad_with_diagonal_v3_gives_unit_normals(tmp_path: Path) ->
 
     model = load(ldr, lib_copy)
     ms = meshes(model, lib_copy)
-    g = ms[("bwt-diag.dat", 4, False)].groups[4]
+    g = ms[("bwt-diag.dat", 4, False, False)].groups[4]
     assert g.indices.shape == (2, 3)
     norms = np.linalg.norm(g.normals, axis=1)
     assert np.allclose(norms, 1.0, atol=1e-5)
@@ -617,7 +617,7 @@ def test_uncertified_curved_part_negates_smoothed_normals_on_twins(tmp_path: Pat
 
     model = load(ldr, lib_copy)
     ms = meshes(model, lib_copy)
-    g = ms[("bwt-curved.dat", 4, False)].groups[4]
+    g = ms[("bwt-curved.dat", 4, False, False)].groups[4]
     assert g.indices.shape == (16, 3)
 
     tris = g.positions[g.indices]
@@ -661,7 +661,7 @@ def test_quad_with_v3_eq_v1_gives_face_normals(tmp_path: Path) -> None:
 
     model = load(ldr, lib_copy)
     ms = meshes(model, lib_copy)
-    g = ms[("bwt-qv3v1.dat", 4, False)].groups[4]
+    g = ms[("bwt-qv3v1.dat", 4, False, False)].groups[4]
     assert g.indices.shape == (3, 3)
     norms = np.linalg.norm(g.normals, axis=1)
     assert np.allclose(norms, 1.0, atol=1e-6)
@@ -741,7 +741,7 @@ def test_fetch_path_48_and_8_subpaths(tmp_path: Path) -> None:
 
     model = load(ldr, lib_copy)
     ms = meshes(model, lib_copy)
-    assert ms[("bwt-usehi.dat", 4, False)].groups[4].indices.shape == (1, 3)
+    assert ms[("bwt-usehi.dat", 4, False, False)].groups[4].indices.shape == (1, 3)
     assert model.warnings == []
     assert model.loader is not None
     assert model.loader.fetch_path("48\\bwt-hi.dat") == "p/48/bwt-hi.dat"
@@ -761,5 +761,62 @@ def test_degenerate_quad_reversing_a_triangle_keeps_unit_normals(tmp_path: Path)
     )
     ldr = tmp_path / "flip.ldr"
     ldr.write_text("1 4 0 0 0 1 0 0 0 1 0 0 0 1 bwt-flip.dat\n", encoding="utf-8")
-    g = meshes(load(ldr, lib_copy), lib_copy)[("bwt-flip.dat", 4, False)].groups[4]
+    g = meshes(load(ldr, lib_copy), lib_copy)[("bwt-flip.dat", 4, False, False)].groups[4]
     assert np.allclose(np.linalg.norm(g.normals, axis=1), 1.0, atol=1e-5)
+
+
+def test_invertnext_part_gets_its_own_batch_with_negated_normals(tmp_path: Path) -> None:
+    path = tmp_path / "inv.ldr"
+    path.write_text(
+        "\n".join(
+            [
+                "1 4 0 0 0 1 0 0 0 1 0 0 0 1 bwt-box.dat",
+                "0 BFC INVERTNEXT",
+                "1 4 0 -30 0 1 0 0 0 1 0 0 0 1 bwt-box.dat",
+            ]
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+    ms = meshes(load(path, FIXTURE_LDRAW), FIXTURE_LDRAW)
+    assert set(ms) == {("bwt-box.dat", 4, False, False), ("bwt-box.dat", 4, True, True)}
+    plain = ms[("bwt-box.dat", 4, False, False)].groups[4]
+    inv = ms[("bwt-box.dat", 4, True, True)].groups[4]
+    assert np.array_equal(inv.positions, plain.positions)
+    assert np.array_equal(inv.normals, -plain.normals)
+    assert np.array_equal(inv.indices, plain.indices[:, [0, 2, 1]])
+
+
+def test_a_mirror_instance_mesh_is_unchanged_by_invertnext_support(tmp_path: Path) -> None:
+    mir_path = tmp_path / "mir.ldr"
+    mir_path.write_text("1 1 0 0 0 -1 0 0 0 1 0 0 0 1 bwt-wedge.dat\n", encoding="utf-8")
+    mir_ms = meshes(load(mir_path, FIXTURE_LDRAW), FIXTURE_LDRAW)
+    assert set(mir_ms) == {("bwt-wedge.dat", 1, True, False)}
+
+    inv_path = tmp_path / "mir_inv.ldr"
+    inv_path.write_text(
+        "\n".join(
+            [
+                "0 BFC INVERTNEXT",
+                "1 1 0 0 0 -1 0 0 0 1 0 0 0 1 bwt-wedge.dat",
+            ]
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+    inv_ms = meshes(load(inv_path, FIXTURE_LDRAW), FIXTURE_LDRAW)
+    assert set(inv_ms) == {("bwt-wedge.dat", 1, False, True)}
+
+    plain_path = tmp_path / "plain.ldr"
+    plain_path.write_text("1 1 0 0 0 1 0 0 0 1 0 0 0 1 bwt-wedge.dat\n", encoding="utf-8")
+    plain_ms = meshes(load(plain_path, FIXTURE_LDRAW), FIXTURE_LDRAW)
+    assert set(plain_ms) == {("bwt-wedge.dat", 1, False, False)}
+
+    inv_mesh = inv_ms[("bwt-wedge.dat", 1, False, True)]
+    plain_mesh = plain_ms[("bwt-wedge.dat", 1, False, False)]
+    assert set(inv_mesh.groups) == set(plain_mesh.groups)
+    for col, plain_g in plain_mesh.groups.items():
+        inv_g = inv_mesh.groups[col]
+        assert np.array_equal(inv_g.positions, plain_g.positions)
+        assert np.array_equal(inv_g.normals, -plain_g.normals)
+        assert np.array_equal(inv_g.indices, plain_g.indices)

@@ -18,10 +18,11 @@ the item with that colour or none. `picture_known` answers what the Add review a
 The bulk refresh (Settings, Tools & Admin) is `state`, `selection` and `queue`: one `pictures` job per held item that lacks a picture
 (scope `missing`) or every held item (scope `all`)."""
 from collections import defaultdict
+from datetime import datetime, timedelta, timezone
 import json
 
 from ..store4 import keys as store_keys, lookup
-from ..store4.connect import has_catalogue
+from ..store4.connect import has_catalogue, now
 from . import errors, items, pipeline
 from .media import media_root
 from .pipeline import StepDone, StepFailed, StepWait
@@ -202,8 +203,9 @@ def _todo(db, job, item_id, payload, tracked):
     """The colours `fetch` still serves: a refresh fetches each colour once per job (after a budget wait it resumes with the colours not
     yet refreshed), else those with no picture. Single place, use it rather than writing a copy."""
     refreshed = {r[0] for r in db.execute("SELECT operation FROM main.job_call WHERE job_id=? AND step='pictures'", (job['id'],))} if tracked else set()
+    vain = _asked_in_vain(db, item_id, job['id']) if payload.get('auto') else set()   # #1671: a job nobody asked for by hand
     return [c for c in colours_of(db, item_id)
-            if (f'picture:{c or 0}' not in refreshed if payload.get('refresh') else not served(db, item_id, c))]
+            if (f'picture:{c or 0}' not in refreshed if payload.get('refresh') else (c or 0) not in vain and not served(db, item_id, c))]
 
 
 def fetch(db, job, source, *, http=None, image_http=None, root=None):
@@ -231,8 +233,13 @@ def fetch(db, job, source, *, http=None, image_http=None, root=None):
             raise StepWait(wait.retry_at, 'waiting for budget') from None
         except (NoPicture, base.SourceError) as error:
             failed.append((color_id, error))
+            if tracked:
+                with transaction(db):   # #1671: what the last source said about each colour it could not serve
+                    db.execute("INSERT OR REPLACE INTO main.job_call(job_id, step, operation, result) VALUES(?, 'pictures', ?, ?)",
+                               (job['id'], f'miss:{color_id or 0}', json.dumps({'source': source, 'code': _failure(error)[0], 'at': now()})))
     if failed:
-        code, message = _failure(failed[0][1])
+        failures = [_failure(error) for _, error in failed]
+        code, message = next((f for f in failures if f[0] != 'not_found'), failures[0])
         raise StepFailed(code, message if len(todo) == 1 else f'{len(failed)} of {len(todo)} colours have no picture: {message}')
     return stored
 
@@ -331,7 +338,52 @@ def state(db):
                     missing=totals[kind]['missing'], unidentified=totals[kind]['unidentified'],
                     sources={s: len(sources[kind].get(s, ())) for s in SOURCES})
                for kind, label in KIND_LABELS.items()]
-    return dict(summary=summary, unidentified=sum(t['unidentified'] for t in totals.values()))
+    left_out = sum(not e['unidentified'] and e['missing'] and e['gave_up'] for e in _per_item(db).values())
+    return dict(summary=summary, unidentified=sum(t['unidentified'] for t in totals.values()), left_out=left_out)
+
+
+def _not_found_jobs(db):
+    """The latest finished `pictures` result of each item, where it ended failed with error_code 'not_found': (item id, job id, when).
+    A job counts when its `pictures` step is `done` or `failed` and the job is `done` or has a non-NULL `error_code` (a waiting
+    job whose `pictures` step finished and that carries an `error_code` from another step counts too; a cancelled job, failed
+    with NULL `error_code`, never hides an earlier result). The newest finish by step `updated_at` (ties by job id) decides."""
+    return db.execute("""SELECT j.item_id, j.id, s.updated_at FROM main.job j JOIN main.job_step s ON s.job_id=j.id
+        WHERE j.kind=? AND s.name='pictures' AND s.state='failed' AND s.error_code='not_found'
+        AND j.id=(SELECT j2.id FROM main.job j2 JOIN main.job_step s2 ON s2.job_id=j2.id
+                  WHERE j2.item_id=j.item_id AND j2.kind=j.kind AND s2.name='pictures'
+                  AND s2.state IN ('done', 'failed') AND (j2.state='done' OR j2.error_code IS NOT NULL)
+                  ORDER BY s2.updated_at DESC, j2.id DESC LIMIT 1)""", (pipeline.KIND,)).fetchall()
+
+
+def _left_out(db):
+    """Items whose latest finished `pictures` result ended failed with error_code 'not_found'."""
+    return {int(r[0]) for r in _not_found_jobs(db)}
+
+
+RETRY_NOT_FOUND_DAYS = 30
+
+
+def _asked_in_vain(db, item_id, current=None):
+    """The colours of the item (0 for none) whose latest finished result within the last RETRY_NOT_FOUND_DAYS was not found at the
+    source. Finished as for `_not_found_jobs`; `current` (the running job) never counts, so its next source is still asked."""
+    limit = datetime.now(timezone.utc) - timedelta(days=RETRY_NOT_FOUND_DAYS)
+    rows = db.execute("""SELECT c.operation, c.result FROM main.job j
+        JOIN main.job_step s ON s.job_id=j.id AND s.name='pictures' JOIN main.job_call c ON c.job_id=j.id AND c.step=s.name
+        WHERE j.item_id=? AND j.kind=? AND j.id IS NOT ? AND c.operation LIKE 'miss:%' AND s.state IN ('done', 'failed')
+        AND (j.state='done' OR j.error_code IS NOT NULL) ORDER BY json_extract(c.result, '$.at'), j.id""", (item_id, pipeline.KIND, current))
+    latest = {int(op.split(':')[1]): json.loads(result) for op, result in rows}
+    return {c for c, miss in latest.items() if miss['code'] == 'not_found' and datetime.fromisoformat(miss['at'].replace('Z', '+00:00')) > limit}
+
+
+def recently_not_found(db, item_ids):
+    """#1671: the items among `item_ids` where every colour without a picture was asked for in vain lately, so the automatic paths
+    have nothing to ask."""
+    out = set()
+    for item_id in set(item_ids):
+        vain = _asked_in_vain(db, item_id)
+        if vain and all((c or 0) in vain for c in colours_of(db, item_id) if not served(db, item_id, c)):
+            out.add(item_id)
+    return out
 
 
 def _per_item(db, item_ids=None):
@@ -339,9 +391,10 @@ def _per_item(db, item_ids=None):
     stored = defaultdict(set)
     for r in db.execute('SELECT item_id, color_id FROM main.picture'):
         stored[r['item_id']].add(r['color_id'])
+    gave_up = _left_out(db)
     per_item = {}
     for item_id, color_id, kind, unidentified in _held(db, item_ids):
-        entry = per_item.setdefault(item_id, dict(kind=kind, unidentified=bool(unidentified), missing=False))
+        entry = per_item.setdefault(item_id, dict(kind=kind, unidentified=bool(unidentified), missing=False, gave_up=item_id in gave_up))
         have = stored.get(item_id, set())
         entry['missing'] |= not (None in have or color_id in have)
     return per_item
@@ -349,13 +402,15 @@ def _per_item(db, item_ids=None):
 
 def selection(db, scope, kinds):
     """The items a refresh would queue: one entry per item (not per colour) of the chosen kinds, `missing` those with a colour that has
-    no picture, `all` every held item. Unidentified items are left out (no source can name them) and counted separately."""
+    no picture, `all` every held item. Unidentified items are left out (no source can name them) and counted separately. With scope
+    `missing`, items whose last `pictures` job failed with `not_found` are also left out and counted in `left_out`."""
     kinds = sorted(set(kinds))
     if scope not in ('missing', 'all') or not kinds or set(kinds) - set(KIND_LABELS):
         raise ValueError('Choose a scope and item kinds')
     per_item = {i: e for i, e in _per_item(db).items() if e['kind'] in kinds}
-    ids = [i for i, e in per_item.items() if not e['unidentified'] and (scope == 'all' or e['missing'])]
-    return dict(item_ids=ids, unidentified=sum(e['unidentified'] for e in per_item.values()))
+    ids = [i for i, e in per_item.items() if not e['unidentified'] and (scope == 'all' or (e['missing'] and not e['gave_up']))]
+    left_out = sum(not e['unidentified'] and e['missing'] and e['gave_up'] for e in per_item.values()) if scope == 'missing' else 0
+    return dict(item_ids=ids, unidentified=sum(e['unidentified'] for e in per_item.values()), left_out=left_out)
 
 
 def matrix(db):
@@ -368,7 +423,7 @@ def matrix(db):
         for scope in ('missing', 'all'):
             if entry['unidentified']:
                 result[entry['kind']][scope]['unresolved'] += 1
-            elif scope == 'all' or entry['missing']:
+            elif scope == 'all' or (entry['missing'] and not entry['gave_up']):
                 result[entry['kind']][scope]['count'] += 1
     return result
 
@@ -425,10 +480,10 @@ def _queue_missing(db, item_ids, *, via=None, actor=None):
         via, actor = origin()
     pipe = pipeline.Pipeline(db)
     with transaction(db):
-        busy = _busy(db, ('queued', 'waiting_for_budget'))
+        busy = _busy(db, ('queued', 'waiting_for_budget')) | recently_not_found(db, ids)
         chosen = sorted(i for i, e in _per_item(db, ids).items() if not e['unidentified'] and e['missing'] and i not in busy)
         batch = pipeline.new_batch('pictures') if chosen else None
-        return [pipe.queue_steps(i, ['pictures'], via=via, actor=actor, batch=batch) for i in chosen]
+        return [pipe.queue_steps(i, ['pictures'], via=via, actor=actor, batch=batch, auto=True) for i in chosen]
 
 
 def queue(db, scope, kinds, expected_count=None, via='app', actor=None):

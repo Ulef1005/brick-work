@@ -94,10 +94,14 @@ def digest(name):
 # Refreshed for #1575 (16.12.): a check answer that lowers a line's found count below its stored damaged count now lowers damaged too; the showcase
 # and extras worlds hold such a line, so compared table by table with main, only `copy_part` (the damaged column) and `event` (its receipt) differ in
 # those two worlds, the demo world and catalogue.db not at all.
+# Refreshed for schema 4.12 (#1649): the 4.12 step adds `source_stock_id` to copy_part_substitute and its index; compared table by table with main,
+# only the schema version row in `meta` differs in each of the three worlds (the worlds hold no stand-ins).
+# Refreshed for #1671: an automatically queued picture job carries `auto` in its payload; compared row by row with main, that flag on the
+# 7 such jobs of the showcase and extras worlds is the only difference.
 BEFORE = {
-    'demo': '03d1250b7c055714239b91464f97625846db049de7891eab817148c47a8ba29d',
-    'showcase': 'c5970cd660e1d15f5e1eec7aa1f353b79a99e890610465a5d16f4d98cee43c75',
-    'extras': '34b5db8ccb348db60ed8116f657607a1f0e86465bd0754b1a6cb93024ae91b74',
+    'demo': 'cd1e6280f511cf396cea721f39153d052475f73b59c667b4f34b5e5a0f2939ee',
+    'showcase': '3c8bcb1cb78576deadceec4c1479666cb4e9bbdaa44a13463468eebb44d20f19',
+    'extras': '5cd86479315824a9bf0f14474859380bd1b05061eb1a412df095f42092186acf',
 }
 
 

@@ -139,6 +139,7 @@ nav:
           - "Data model 4.0 design": data-model-4.0/data-model-design.md
           - "User journey on the 4.0 model": data-model-4.0/user-journey.md
           - "Import pipeline": brickwork/pipeline.md
+          - "The pipeline for 3D models": brickwork/3d-pipeline.md
           - "Source layer": brickwork/sources.md
           - "Collection sync": brickwork/sync.md
           - brickwork/wishlists.md

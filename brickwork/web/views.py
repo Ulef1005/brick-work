@@ -239,7 +239,15 @@ def bw_admin_write(page):
         if page == 'unresolved':
             if not bw_collection_editable():
                 abort(403, 'Changes are switched off on this instance')
-            fields = ('item', 'target', 'number', 'link', 'kind', 'provider', 'reason', 'event', 'colour', 'merge')
+            if request.form.get('action') == 'save_batch':      # #1660: the pending choices of the page, saved in one request; JSON answer
+                try:
+                    from json import loads as load_json      # not `json`: a later import in this function makes that name local
+                    changes = load_json(request.form.get('changes') or '[]')
+                    return jsonify(admin_ops.tools_write('identity_batch', changes=changes))
+                except (errors.BrickWorkError, ValueError, TypeError) as exc:
+                    message = str(exc) if isinstance(exc, errors.BrickWorkError) else 'Nothing was saved. Check the values and try again.'
+                    return jsonify(error=message, saved=[], refused=[]), 400
+            fields = ('item', 'target', 'number', 'link', 'kind', 'provider', 'reason', 'event', 'colour', 'merge', 'stock')
             try:
                 result = admin_ops.tools_write('identity', action=request.form.get('action', ''),
                                                **{k: request.form.get(k) or None for k in fields})
@@ -317,11 +325,12 @@ def bw_admin_write(page):
             if not bw_collection_editable():
                 abort(403, 'Changes are switched off on this instance')
             from ..core import omr_source
-            batch, jobs = admin_ops.tools_write('models_check')
+            batch, jobs, reason = admin_ops.tools_write('models_check')
             if not jobs and omr_source.adapter() is None:
                 flash('No 3D model source is set up, so nothing was queued', 'warning')
             elif not jobs:
-                flash('Every set has a 3D model check already, or the collection has no sets: nothing was queued', 'info')
+                flash({'no_sets': 'There are no sets to look for 3D models.', 'live': '3D models are still being looked up.',
+                       'checked': 'All sets are checked. No new 3D models to download.'}[reason], 'info')
             else:
                 flash(f'Checking 3D models for {len(jobs)} sets', 'info')
                 bw_start_worker()
@@ -910,10 +919,10 @@ def _add_database(read_only=False):
 def bw_add():
     from ..core import add
     from ..core.errors import CatalogueNotLoaded
-    error, colours, lists = None, [], []
+    error, colours, lists, lots = None, [], [], []
     try:
         with _add_database(read_only=True) as db:
-            colours, lists = add.colors(db), add.wishlists(db)
+            colours, lists, lots = add.colors(db), add.wishlists(db), add.lots(db)
             try:
                 add.require_catalogue(db)
             except CatalogueNotLoaded as exc:
@@ -924,7 +933,7 @@ def bw_add():
     asked = request.args.get('type', '')
     asked = items.TYPE_KIND.get(asked, asked) if len(asked) == 1 else asked          # old links carry the BrickLink letter
     return render_no_store('web/toni/web/bw_add.html', initial_kind=asked if asked in add.KIND_NAMES else 'set',
-        kinds=add.KIND_NAMES, colours=colours, wishlists=lists, error=error, csrf_token=bw_add_token(),
+        kinds=add.KIND_NAMES, colours=colours, wishlists=lists, lots=lots, error=error, csrf_token=bw_add_token(),
         instruction_sources_ready=any(getattr(a, 'unavailable', None) is None for a in instruction_sources.registry.adapters.values()),
         instruction_source_reason=' · '.join(a.unavailable for a in instruction_sources.registry.adapters.values() if getattr(a, 'unavailable', None)) or 'No instruction source is set up yet')
 
@@ -967,12 +976,14 @@ def bw_add_picture():
 @web_page.get('/manage/add/picture-known')
 @login_required
 def bw_add_picture_known():
-    """The review's picture warning for a part in a colour the person just chose (design 6.8)."""
-    from ..core.add import picture_warning
+    """The review's picture warning for a part in a colour the person just chose (design 6.8), and what is owned and wished of it."""
+    from ..core.add import decorate, picture_warning
     try:
-        row = dict(kind='part', item_id=int(request.args['item_id']), color_id=int(request.args['color_id']))
+        row = dict(kind='part', item_id=int(request.args['item_id']), color_id=int(request.args['color_id']),
+                   list_id=request.args.get('list_id') or None)                     # None: a wish on any list counts
         with _add_database(read_only=True) as db:
-            return jsonify(no_picture=picture_warning(db, row))
+            known = decorate(db, row)
+            return jsonify(no_picture=picture_warning(db, row), owned=known['owned'], wished=known['wished'])
     except (KeyError, ValueError, sqlite3.Error, OSError):
         return jsonify(error='Choose a part and a colour'), 400
 
@@ -1886,7 +1897,7 @@ def bw_collection_item(item_id):
             from ..core import selling
             detail['sell'] = selling.module(db, detail.get('selected')) if sold_here else None
             from .model_views import attach_stills
-            attach_stills(db, [detail])
+            attach_stills(db, [detail], skip_photographed=False)
     except ValueError as exc:
         abort(404, str(exc))
     return bw_collection_detail_response(detail, choices, collection.TYPES.get(letter, 'Collection'), colour)
@@ -2389,6 +2400,13 @@ def bw_collection_write(action):
                 if type(wanted) is not bool: raise ValueError('Choose on or off')
                 event=checker.set_checked(db,data['copy_id'],wanted)
                 message='Set is checked · '+('on' if wanted else 'off')
+            elif action=='set-switch':                                         # #1607: Box present and Instructions present, the same one-tap switch
+                from ..core import checker
+                wanted=data.get('wanted');name=data.get('flag')
+                if type(wanted) is not bool: raise ValueError('Choose on or off')
+                if name not in checker.SWITCH_FLAGS: raise ValueError('Not a switch of the copy page')
+                event=checker.set_switch(db,data['copy_id'],name,wanted)
+                message=name+' · '+('on' if wanted else 'off')
             elif action=='undo':
                 event=int(data['event_id'])
                 collection.undo(db,event)

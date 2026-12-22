@@ -9,22 +9,25 @@ batches already swapped) and the edges are `mesh.edges` (world space, deduplicat
 
 from __future__ import annotations
 
+from contextlib import contextmanager
 from dataclasses import dataclass, field
+import fcntl
 import gzip
 import hashlib
 import io
 import json
 import os
 from pathlib import Path
+import re
 import struct
 import tempfile
-from typing import Any, Optional
+from typing import Any, Iterator, Optional, Sequence
 
 import meshoptimizer as mo
 import numpy as np
 
 from .colour import Library, Mat
-from .load import Model, load, m4_decompose
+from .load import Model, load, m4_decompose, m4_det3
 from .mesh import (
     MeshGroup,
     _collect_parts,
@@ -38,7 +41,7 @@ from .mesh import (
 )
 from .meshopt import encode_filter_oct
 
-CONVERTER_VERSION = 3
+CONVERTER_VERSION = 4
 """Bumped on any change of the written files; the golden test compares them byte for byte."""
 
 POSITION_BITS = 14
@@ -401,6 +404,10 @@ def _raw_edge_counts(model: Model, library_dir: str | Path) -> dict[int, int]:
             for raw_code, src in lgroups:
                 edge_col = _resolve_edge_colour(cache, raw_code, inherited_code, colour)
                 counts[edge_col] = counts.get(edge_col, 0) + len(src)
+    for prim_name, colour, *_rest in model.loose:
+        for raw_code, src in cache.line_groups(prim_name):
+            edge_col = _resolve_edge_colour(cache, raw_code, "16", colour)
+            counts[edge_col] = counts.get(edge_col, 0) + len(src)
     return counts
 
 
@@ -432,7 +439,7 @@ def build(
     source_sha256: str,
 ) -> tuple[bytes, dict[str, Any], Stats]:
     """Build the GLB bytes, the instance table (`extras.bw`) and the Stats of a loaded model."""
-    if not model.inst:
+    if not model.inst and not model.loose:
         raise ValueError("model has no part instances")
     part_meshes = meshes(model, library_dir)
     edge_groups = edges(model, library_dir)
@@ -446,9 +453,10 @@ def build(
     mats = _Materials(lib, model.warnings)
     max_step = model.max_step
 
-    batches: dict[tuple[str, int, bool], dict[str, Any]] = {}
-    for pos, (part_idx, colour, step, _sub, _place, _matrix, mirrored) in enumerate(model.inst):
-        key = (model.parts[part_idx], colour, mirrored)
+    batches: dict[tuple[str, int, bool, bool], dict[str, Any]] = {}
+    for pos, (part_idx, colour, step, _sub, _place, matrix, mirrored) in enumerate(model.inst):
+        inverted = mirrored != bool(m4_det3(matrix) < 0)
+        key = (model.parts[part_idx], colour, mirrored, inverted)
         if key not in part_meshes:
             continue
         b = batches.get(key)
@@ -667,6 +675,25 @@ def _temp_path(out: Path, name: str, suffix: str) -> Path:
     return Path(tmp)
 
 
+def _stale_temps(out: Path, name: str) -> list[Path]:
+    """Temporary files in `out` left over from an earlier run for `name`."""
+    pattern = re.compile(re.escape(f".{name}.") + r"[a-z0-9_]{8}" + r"(?:\.glb|\.glb\.gz|\.bw\.json)(?:\.bak)?\.tmp")
+    return [p for p in out.iterdir() if pattern.fullmatch(p.name)]
+
+
+def _recover_backups(out: Path, name: str) -> None:
+    """Restore any missing target from the newest stale typed backup for it."""
+    for suffix in (".glb", ".glb.gz", ".bw.json"):
+        target = out / f"{name}{suffix}"
+        if os.path.lexists(target):
+            continue
+        pattern = re.compile(re.escape(f".{name}.") + r"[a-z0-9_]{8}" + re.escape(f"{suffix}.bak.tmp"))
+        backups = [p for p in out.iterdir() if pattern.fullmatch(p.name)]
+        if backups:
+            newest = max(backups, key=lambda p: p.lstat().st_mtime_ns)
+            os.replace(newest, target)
+
+
 def _write_temp(out: Path, name: str, suffix: str, data: bytes, temps: list[Path]) -> Path:
     """Write `data` to a new temporary file in `out`, recorded in `temps` for clean-up."""
     tmp = _temp_path(out, name, suffix)
@@ -686,7 +713,8 @@ def _commit(pairs: list[tuple[Path, Path]], out: Path, name: str, temps: list[Pa
         for tmp, target in pairs:
             backup: Optional[Path] = None
             if os.path.lexists(target):
-                backup = _temp_path(out, name, ".bak")
+                suffix = target.name[len(name):]
+                backup = _temp_path(out, name, f"{suffix}.bak")
                 temps.append(backup)
                 os.replace(target, backup)
             done.append((target, backup))
@@ -703,6 +731,58 @@ def _commit(pairs: list[tuple[Path, Path]], out: Path, name: str, temps: list[Pa
         raise
 
 
+@contextmanager
+def _locked(out: Path, name: str) -> Iterator[None]:
+    """Hold an exclusive flock on `out/.{name}.lock` for the duration of the block."""
+    lock_fd = os.open(out / f".{name}.lock", os.O_RDWR | os.O_CREAT, 0o644)
+    try:
+        fcntl.flock(lock_fd, fcntl.LOCK_EX)
+        try:
+            yield
+        finally:
+            fcntl.flock(lock_fd, fcntl.LOCK_UN)
+    finally:
+        os.close(lock_fd)
+
+
+def _install_locked(out: Path, name: str, staged: list[Path], temps: list[Path]) -> None:
+    """Recover missing targets, commit `staged` into place, and remove stale temps."""
+    targets = [out / f"{name}.glb", out / f"{name}.glb.gz", out / f"{name}.bw.json"]
+    _recover_backups(out, name)
+    _commit(list(zip(staged, targets)), out, name, temps)
+    current = {tmp.name for tmp in temps}
+    for stale in _stale_temps(out, name):
+        if stale.name not in current:
+            _unlink_quiet(stale)
+
+
+def install_outputs(out_dir: str | Path, name: str, staged: Sequence[Path]) -> None:
+    """Install staged `<name>.glb`, `<name>.glb.gz` and `<name>.bw.json` into `out_dir`.
+
+    `staged` must hold those three files in that order on the same filesystem as `out_dir`;
+    they are moved into place, not copied. Same guarantees as `convert`'s commit: runs under
+    an exclusive lock on `out/.{name}.lock`, restores missing targets from typed stale
+    backups before committing, rolls back with typed backups on failure, removes stale
+    temporary files after committing, and unlinks only the backups it created. On failure
+    `out_dir` is left as it was, but files in `staged` that were already moved may be gone,
+    so the caller must stage again.
+    """
+    _check_name(name)
+    out = Path(out_dir)
+    if not out.is_dir():
+        raise NotADirectoryError(f"output folder does not exist: {out}")
+    staged_paths = [Path(p) for p in staged]
+    if len(staged_paths) != 3:
+        raise ValueError("staged must contain glb, glb.gz and bw.json")
+    with _locked(out, name):
+        temps: list[Path] = []
+        try:
+            _install_locked(out, name, staged_paths, temps)
+        finally:
+            for tmp in temps:
+                _unlink_quiet(tmp)
+
+
 def convert(
     model_path: str | Path,
     library_dir: str | Path,
@@ -716,7 +796,10 @@ def convert(
 
     The three files are written to temporary names first and moved into place only when all
     three are complete; on failure the temporary files are removed and `out_dir` is left as it
-    was. The output carries no date, host or random value: converting twice gives equal bytes.
+    was. Missing targets with a typed stale backup from an earlier interrupted run are restored
+    before committing, and stale temporary files are removed after committing, so the next
+    successful run recovers `out_dir`. The output carries no date, host
+    or random value: converting twice gives equal bytes.
     """
     _check_name(name)
     out = Path(out_dir)
@@ -724,21 +807,22 @@ def convert(
         raise NotADirectoryError(f"output folder does not exist: {out}")
     if credit is not None and not isinstance(credit, dict):
         raise TypeError("credit must be a dict")
-    source_sha256 = hashlib.sha256(Path(model_path).read_bytes()).hexdigest()
+    data = Path(model_path).read_bytes()
+    source_sha256 = hashlib.sha256(data).hexdigest()
     bw_credit: dict[str, Any] = dict(credit or {})
     if library_release is not None:
         bw_credit["library_release"] = library_release
-    model = load(model_path, library_dir)
+    model = load(model_path, library_dir, data=data)
     glb, bw, stats = build(model, library_dir, credit=bw_credit, source_sha256=source_sha256)
     sidecar = sidecar_bytes(bw)
-    targets = [out / f"{name}.glb", out / f"{name}.glb.gz", out / f"{name}.bw.json"]
-    temps: list[Path] = []
-    try:
-        tmp_glb = _write_temp(out, name, ".glb", glb, temps)
-        tmp_gz = _write_temp(out, name, ".glb.gz", gzip_bytes(glb), temps)
-        tmp_json = _write_temp(out, name, ".bw.json", sidecar, temps)
-        _commit(list(zip([tmp_glb, tmp_gz, tmp_json], targets)), out, name, temps)
-    finally:
-        for tmp in temps:
-            _unlink_quiet(tmp)
+    with _locked(out, name):
+        temps: list[Path] = []
+        try:
+            tmp_glb = _write_temp(out, name, ".glb", glb, temps)
+            tmp_gz = _write_temp(out, name, ".glb.gz", gzip_bytes(glb), temps)
+            tmp_json = _write_temp(out, name, ".bw.json", sidecar, temps)
+            _install_locked(out, name, [tmp_glb, tmp_gz, tmp_json], temps)
+        finally:
+            for tmp in temps:
+                _unlink_quiet(tmp)
     return stats

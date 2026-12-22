@@ -8,6 +8,8 @@
 
 **3D models are not built by the upgrade.** After it, press **Set up 3D models** on **Manage → Tools & Admin**. Allow about 1 GB of free disk and, for a collection of 200 sets, a quarter of an hour or more. While the catalogue is built during the set-up, about a minute and a half or more, Brick Work may not respond. Wait for it and do not restart it.
 
+**Known issue:** the manual catalogue **Rebuild** drops the part lists, theme and picture of a set that was retired upstream. Your rows are kept, and the old catalogue file is kept aside. 1.2.2 does the same (#1745).
+
 - **Fixes to background jobs** (#1703). **Set up 3D models** now starts the downloads and conversions it queues instead of leaving them waiting. A stopped First import, Re-download, Rebuild or list load says what to run next, and no longer says the old catalogue is still in place when a new one is, or when Rebuild had moved it aside. The check chooser counts a part added after a check by section started, as **Finish** does. A cancelled or failed model check no longer says **No new models found.** Booklet files left half written by a killed process (`.part` files older than an hour) are removed at start, and the check before a database upgrade no longer removes the database's `-shm` file.
 - **Colour by section: missing sections are striped, damaged ones dotted** (#1725). A missing section no longer looks like a black part.
 - **Set up 3D models downloads the parts library again** (#1726). The LDraw address Brick Work asked for the newest release no longer exists; it now reads the release list, and a failure names the address and status.

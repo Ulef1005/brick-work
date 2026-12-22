@@ -38,7 +38,7 @@ from .errors import MergeRefused, NotInCatalogue, Store4Error
 from .rowlog import RowLog
 
 FIELD = 'change_variant'
-LINES = ('copy_figure', 'copy_part', 'stock_part')               # the line tables of `_refuse_double_lines` this move touches
+LINES = ('copy_figure', 'copy_part', 'copy_part_substitute', 'stock_part')  # the line tables of `_refuse_double_lines` this move touches
 
 
 def _item(db, item_id):
@@ -107,7 +107,7 @@ def _move_rows(db, log, a, b):
             raise MergeRefused(f'copy {row["copy_id"]} holds a fetched part list of item {a} for its figure line · '
                                'switch its part list first, then change the variant')
         log.update('copy_figure', row, item_id=b, **_attach(db, row, b))
-    for table in ('copy_part', 'stock_part'):
+    for table in ('copy_part', 'copy_part_substitute', 'stock_part'):
         for row in log.select(table, 'item_id=?', (a,)):
             log.update(table, row, item_id=b)
 

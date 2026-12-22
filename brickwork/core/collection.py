@@ -1912,25 +1912,28 @@ def apply_photo_edits(db, captions, removals):
     return made
 
 
-def new_lot(db, ids, data):
-    """Assign existing loose stock to a new lot, without changing its quantities; rows that then share a merge key merge."""
-    if not isinstance(ids, list) or not ids or len(ids) > 2000 or len(set(ids)) != len(ids):
+def new_lot(db, ids, data, *, allow_empty=False):
+    """Assign existing loose stock to a new lot (or, with `allow_empty`, make an empty lot), without changing its quantities; rows that then share a merge key merge."""
+    if not isinstance(ids, list) or (not ids and not allow_empty) or len(ids) > 2000 or len(set(ids)) != len(ids):
         raise ValueError('Select loose stock for this lot')
     name = str(data.get('name', '')).strip()
     if not name or len(name) > 200:
         raise ValueError('Name the lot')
     storage = data.get('storage_id') or None
     with transaction(db):
-        old = snapshot(db, 'stock', ids)
+        old = snapshot(db, 'stock', ids) if ids else []
         if len(old) != len(ids) or any(r['archived_at'] for r in old):
             raise ValueError('Stock is unavailable')
         _need_live(db, 'storage', storage, 'storage')
         identifier = uuid4().hex
         stamp = stamp_now()
         db.execute('INSERT INTO main.lot(id,name,note,storage_id,created_at,updated_at) VALUES(?,?,?,?,?,?)', (identifier, name, data.get('note') or None, storage, stamp, stamp))
-        edits = {'lot_id': identifier}
-        everything = _edit_stock(db, old, ids, edits, stamp)
-        return receipt(db, [('lot', [], snapshot(db, 'lot', [identifier])), ('stock', everything, snapshot(db, 'stock', [r['id'] for r in everything]))], 'save')
+        changes = [('lot', [], snapshot(db, 'lot', [identifier]))]
+        if ids:
+            edits = {'lot_id': identifier}
+            everything = _edit_stock(db, old, ids, edits, stamp)
+            changes.append(('stock', everything, snapshot(db, 'stock', [r['id'] for r in everything])))
+        return receipt(db, changes, 'save')
 
 
 def restore(db, table, identifier):

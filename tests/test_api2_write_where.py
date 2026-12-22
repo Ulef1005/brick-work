@@ -11,7 +11,7 @@ import pytest
 from brickwork.core.connect import connect
 from tests.api2 import call, events, row, rows, v2, validate, write  # noqa: F401
 from tests.api2 import app4, coll, pair, world  # noqa: F401
-from tests.app4 import table_digest
+from tests.app4 import logged_in, table_digest
 
 PDF = b'%PDF-1.4\n1 0 obj<<>>endobj\ntrailer<<>>\n%%EOF\n'
 
@@ -141,10 +141,69 @@ def test_a_lot_is_made_from_stock_lines_and_undone_by_archiving(v2, world, pair)
     assert write(v2, f"/events/{made.json['event_id']}/undo").status_code == 200
     assert call(v2, f"/stock/{world.stock_plate}").json['data']['lot_id'] is None
     assert call(v2, f"/lots/{lot['id']}").json['data']['lot']['archived_at']
-    assert write(v2, '/lots', body={'name': 'x', 'stock_ids': []}).status_code == 422
     assert write(v2, '/lots', body={'name': 'x', 'stock_ids': ['nope']}).status_code == 422
     assert write(v2, '/lots', body={'name': ' ', 'stock_ids': [world.stock_plate]}).status_code == 422
     assert write(v2, '/lots', body={'name': 'x', 'stock_ids': [world.stock_plate]}, key=False).status_code == 428
+
+
+def test_an_empty_lot_is_created_viewed_and_undone_by_archiving(v2, app4, world, pair):
+    stock_lots = rows(pair, 'SELECT id, lot_id FROM main.stock ORDER BY id')
+    made = write(v2, '/lots', body={'name': 'Empty lot', 'stock_ids': []})
+    validate(made, 'post_lots', '201')
+    lot = made.json['data']
+    assert (lot['name'], lot['entries'], lot['quantity']) == ('Empty lot', 0, 0)
+    assert rows(pair, 'SELECT id, lot_id FROM main.stock ORDER BY id') == stock_lots
+    assert logged_in(app4).get(f"/collection/lots/{lot['id']}").status_code == 200
+    assert call(v2, f"/lots/{lot['id']}").status_code == 200
+    assert call(v2, f"/lots/{lot['id']}/candidate-sets").status_code == 200
+    assert write(v2, f"/events/{made.json['event_id']}/undo").status_code == 200
+    assert call(v2, f"/lots/{lot['id']}").json['data']['lot']['archived_at']
+
+
+def test_stock_is_added_straight_into_an_empty_lot_and_undone_by_archiving(v2, world, pair):
+    lot = write(v2, '/lots', body={'name': 'Empty lot', 'stock_ids': []}).json['data']['id']
+    added = write(v2, '/stock', body={'item': {'id': world.figure}, 'quantity': 1, 'condition': 'used', 'lot_id': lot})
+    validate(added, 'post_stock', '201')
+    stock_id = added.json['data']['ids'][0]
+    assert added.json['data'] == {'ids': [stock_id]} and added.json['event_id']
+    assert call(v2, f'/stock/{stock_id}').json['data']['lot_id'] == lot
+    assert call(v2, f'/lots/{lot}').json['data']['lot']['entries'] == 1
+    assert write(v2, f"/events/{added.json['event_id']}/undo").status_code == 200
+    assert row(pair, 'SELECT archived_at FROM main.stock WHERE id=?', (stock_id,))['archived_at']
+
+
+def test_an_add_merges_only_into_a_row_of_the_same_lot(v2, world):
+    other = write(v2, '/lots', body={'name': 'Other lot', 'stock_ids': []}).json['data']['id']
+    body = {'item': {'kind': 'part', 'key': '3001'}, 'color': 5, 'condition': 'used', 'storage_id': world.shelf}
+    first = write(v2, '/stock', body={**body, 'quantity': 2, 'lot_id': other})
+    validate(first, 'post_stock', '201')
+    new_id = first.json['data']['ids'][0]
+    assert new_id != world.stock_brick
+    assert call(v2, f'/stock/{world.stock_brick}').json['data']['quantity'] == 3
+    assert (call(v2, f'/stock/{new_id}').json['data']['quantity'], call(v2, f'/stock/{new_id}').json['data']['lot_id']) == (2, other)
+    second = write(v2, '/stock', body={**body, 'quantity': 4, 'lot_id': other})
+    validate(second, 'post_stock', '201')
+    assert second.json['data'] == {'ids': [new_id]}
+    assert call(v2, f'/stock/{new_id}').json['data']['quantity'] == 6
+    assert call(v2, f'/stock/{world.stock_brick}').json['data']['quantity'] == 3
+    third = write(v2, '/stock', body={**body, 'quantity': 1, 'lot_id': world.bag})
+    validate(third, 'post_stock', '201')
+    assert third.json['data'] == {'ids': [world.stock_brick]}
+    assert call(v2, f'/stock/{world.stock_brick}').json['data']['quantity'] == 4
+    assert call(v2, f'/stock/{new_id}').json['data']['quantity'] == 6
+    assert write(v2, f"/events/{third.json['event_id']}/undo").status_code == 200
+    assert call(v2, f'/stock/{world.stock_brick}').json['data']['quantity'] == 3
+    assert write(v2, f"/events/{second.json['event_id']}/undo").status_code == 200
+    assert call(v2, f'/stock/{new_id}').json['data']['quantity'] == 2
+
+
+def test_adding_stock_to_an_unknown_or_archived_lot_writes_nothing(v2, world, pair):
+    archived = write(v2, '/lots', body={'name': 'Gone', 'stock_ids': []}).json['data']['id']
+    assert write(v2, f'/lots/{archived}', 'delete').status_code == 200
+    before = digest(pair)
+    for bad in ('nope', archived):
+        assert write(v2, '/stock', body={'item': {'id': world.figure}, 'quantity': 1, 'condition': 'used', 'lot_id': bad}).status_code == 422
+    assert digest(pair) == before
 
 
 def test_a_lot_is_edited_archived_and_restored(v2, world):

@@ -114,25 +114,24 @@ let stale = false;   // a save could not be confirmed: only a reload says what t
   if (!row) return;
   const rowId = row.id || row.dataset.itemId;
   const entries = rowEntries(rowId);
-  if (!entries.length) {
-   row.classList.remove('p-pending', 'p-refused');
-   row.querySelectorAll('[data-bu-state]').forEach(el => el.remove());
-   return;
-  }
+  row.querySelectorAll('[data-bu-state]').forEach(el => el.remove());
   const hasPending = entries.some(e => !e.refused);
   row.classList.toggle('p-pending', hasPending);
-  row.classList.toggle('p-refused', !hasPending);
+  row.classList.toggle('p-refused', entries.length > 0 && !hasPending);
   const title = row.querySelector('[data-bu-title]') || row.querySelector('.bu-title');
-  if (!title) return;
-  let state = title.querySelector('[data-bu-state]');
-  if (!state) {
-   state = document.createElement('div');
-   state.className = 'p-state';
-   state.dataset.buState = '';
-   title.appendChild(state);
-  }
-  const nodes = [];
+  const states = new Map();
   for (const entry of entries) {
+   // A colour choice sits in its own colour block, so its Clear is beside the row it clears.
+   const host = (entry.category === 'colour' && entry.sourceEl?.closest('.bu-block')) || title;
+   if (!host) continue;
+   let state = states.get(host);
+   if (!state) {
+    state = document.createElement('div');
+    state.className = 'p-state';
+    state.dataset.buState = '';
+    host.appendChild(state);
+    states.set(host, state);
+   }
    const tag = document.createElement('span');
    tag.className = entry.refused ? 'p-tag p-tag-no' : 'p-tag';
    tag.textContent = entry.refused ? `Not saved · ${entry.words}` : `To save · ${entry.words}`;
@@ -141,15 +140,14 @@ let stale = false;   // a save could not be confirmed: only a reload says what t
    clear.type = 'button';
    clear.dataset.buClear = entry.key;
    clear.textContent = 'Clear';
-   nodes.push(tag, clear);
+   state.append(tag, clear);
    if (entry.refused) {
     const why = document.createElement('p');
     why.className = 'p-why';
     why.textContent = entry.refused;
-    nodes.push(why);
+    state.appendChild(why);
    }
   }
-  state.replaceChildren(...nodes);
  }
 
  function resetEntryVisuals(entry) {
@@ -251,8 +249,7 @@ let stale = false;   // a save could not be confirmed: only a reload says what t
    const select = form.querySelector('[data-bu-colour-select]');
    const name = targetLabel || select?.selectedOptions[0]?.textContent || payload.colour;
    const rawHeld = (form.dataset.buHeld || '').trim();
-   const held = rawHeld === '[Unknown]' ? 'Unknown' : rawHeld;
-   return {category: 'colour', words: held ? `${held} to ${name}` : `change to ${name}`};
+   return {category: 'colour', words: rawHeld ? `${rawHeld} → ${name}` : `change to ${name}`};
   }
   if (payload.action === 'move_kind') return {category: 'status', words: `move to ${payload.kind}`};
   if (payload.action === 'settle') return {category: 'status', words: 'keep as unmatched'};

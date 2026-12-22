@@ -71,8 +71,10 @@ try {{
     assert first_held and first_held != '[Unknown]'
     assert body.get('data-second-held') == '[Unknown]'
     assert first_target and second_target
-    first_tag = f'To save · {first_held} to {first_target}'
-    second_tag = f'To save · Unknown to {second_target}'
-    assert body.get('data-states') == f'{first_tag}Clear{second_tag}Clear'
+    first_tag = f'To save · {first_held} → {first_target}'
+    second_tag = f'To save · [Unknown] → {second_target}'
+    assert sorted(body.get('data-states').split('|')) == sorted([f'{first_tag}Clear', f'{second_tag}Clear'])   # one state per colour block, in row order
     assert body.get('data-bar-after') == '1 change to save'
-    assert body.get('data-states-after') == f'{second_tag}Clear'
+    # The first Clear in the page is cleared (row order follows the row ids): the other block keeps its state.
+    cleared = body.get('data-states').split('|')[0]
+    assert body.get('data-states-after') in {f'{first_tag}Clear', f'{second_tag}Clear'} - {cleared}

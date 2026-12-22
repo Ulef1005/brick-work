@@ -200,3 +200,4 @@ main label.bi-searchbox,main label.bu-search{display:flex!important;flex-directi
 .bi-sheet fieldset.bi-choices{border:0!important;padding:0!important;margin:0}
 .bi-sheet .bi-lead{margin-bottom:16px}
 #content.bw-admin-page:not(:has(.bw-hub,.bw-set-groups)) .bu-guess .bi-tag{height:auto;min-height:22px;max-width:100%;white-space:normal;overflow-wrap:anywhere}
+#content.bw-admin-page:not(:has(.bw-hub,.bw-set-groups)) .p-colours button.p-chosen-btn[aria-pressed=true]:not([data-theme-mode]){background:var(--tw-accent);border-color:var(--tw-accent);color:var(--tw-on-accent);box-shadow:none}

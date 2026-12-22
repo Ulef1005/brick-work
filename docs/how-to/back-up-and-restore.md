@@ -22,7 +22,7 @@ The export is a consistent copy of the whole database, taken while the app runs.
 The export leaves out:
 
 - **Your source keys.** BrickLink, Rebrickable and Brickset keys never leave the app, not even encrypted. Keep your keys somewhere safe so you can enter them again.
-- **Media.** Pictures, thumbnails, your own photos, instruction PDFs and identification thumbnails are files, not database rows. See below.
+- **Media.** Pictures, thumbnails, your own photos, instruction PDFs, identification thumbnails and 3D models are files, not database rows. See below.
 - **The catalogue.** Rebrickable's catalogue is the separate file `catalogue.db` beside the database. It can be built again from Rebrickable's download, so it is not part of the export. Keep `data/catalogue-src/` (the downloaded files, so a rebuild works offline) and `data/mappings/` (your own mapping files, if you have any) with the media.
 
 An export from the Tools page is recorded in the event log. On a read-only instance (`BW_READ_ONLY`) the export still works and records nothing.
@@ -54,7 +54,7 @@ The file goes to standard output; add `> sets.csv` after the command to keep it 
 
 ## Back up the media folder
 
-Media lives in a `data/` folder under the media root: `data/images`, `data/thumbs`, `data/instructions` and `data/identifications` (your own photos are under `data/images/own`). The media root is `BW_MEDIA_PATH` if you set it, otherwise the folder that holds the database (`BW_DB_PATH`).
+Media lives in a `data/` folder under the media root: `data/images`, `data/thumbs`, `data/instructions`, `data/identifications` and `data/models` (your own photos are under `data/images/own`). The media root is `BW_MEDIA_PATH` if you set it, otherwise the folder that holds the database (`BW_DB_PATH`).
 
 Copy those folders with your usual file backup. The database stores only relative paths, so the files must keep the same layout under `data/`.
 

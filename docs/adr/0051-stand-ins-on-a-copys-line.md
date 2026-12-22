@@ -40,3 +40,7 @@ A copy's part line can be short of pieces, and the same part in another colour o
   The index goes first because SQLite refuses to drop an indexed column. Rows that hold a source keep their other columns. The 4.11 code then runs on the file. `tests/test_schema_412_1649.py` runs this block (`ROLLBACK_SQL`) and a rerun after an interrupted run.
 
 **Limitation:** Undo of a stand-in receipt written under 4.12 is refused after this rollback, and stays refused after a re-upgrade to 4.12. The receipt keeps its `source_stock_id`, and the event log is append-only.
+
+## Amendment of 2026-12-21 (#1655)
+
+Slice 4 of #1511 has shipped: Take also offers alternate parts and mould variants. `get_part_alternatives` lists the other colours first, each entry marked `colour`, `alternate` or `mould`. This replaces "come later" in **Candidate alternatives in Take** above.

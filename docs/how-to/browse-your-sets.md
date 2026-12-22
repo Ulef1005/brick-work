@@ -41,11 +41,17 @@ When no copy has a storage, the label and the index do not appear and the sets s
 
 On the page of a set copy, three switches sit under the copy tabs: **Set is checked**, **Box present** and **Instructions present**. Each one saves as soon as you tap it. A copy stays Incomplete while parts are missing; it is Complete when **Set is checked** is on and nothing is missing or damaged, minifigures included. On a computer the page has two columns. On the left are the copy, its switches, its status with **Check parts**, and **Consists of**. On the right are the 3D model, **In the 3D model**, **Other models of this set** and the other boxes. On a phone each switch sits above its name, three across.
 
+## Folding the boxes
+
+On the page of a set copy you own, the boxes fold from their header. They are the status, **Info**, **Part list**, **Links**, **Prices**, and **Value**. They are also **Sell this copy**, **In the 3D model**, **Consists of**, and **Other models of this set**. The status, **In the 3D model** and **Consists of** start open; the others start shut. A folded box keeps its title, and several show a key figure in the header. Examples are the asking price on **Sell this copy**, **step 30 of 43** on **In the 3D model**, and **631 parts · 4 missing** on **Consists of**. The browser remembers for each box whether you left it open, and uses that for every set copy on this device.
+
 ## Pictures of a set
 
 When the set page has two or more pictures, a row of small previews sits under the large picture. The pictures are the 3D model, if the set has one that shows in the page, and the set picture, if it has one. The photos of the copy you are looking at come after them. The row holds one preview for each of them, the 3D model first. Choose a preview to show it large; the page does not reload. The chosen preview has a thick frame and a bar under it. A photo shows whole, with its caption, or *Photo 2 of 3* when it has none. Tap the large picture to open the full view.
 
 The row is one stop for the Tab key. Use the left and right arrow keys to choose the next or previous picture; Home and End go to the first and the last. When there are more previews than fit, the row scrolls sideways, and on a computer an arrow button at each end moves it. A photo that cannot be loaded says so in its place, and its preview stays. Only the photos of the copy you chose are shown. A set with a ready 3D model that shows in the page gets the row too, with 3D first; it opens on the model. Choosing the set picture or a photo stops the model, and choosing 3D shows it again without loading the file a second time. A model too large to show in the page, which has **View in 3D** instead, gets the row when it has two or more pictures. Its **View in 3D** link stays whichever picture is chosen.
+
+A set with no photo of your own and no catalogue picture can show a picture rendered from its 3D model, in the lists and on its page. Brick Work makes it when you open the set's page and the model is shown, not on a read-only instance. Point at the picture to see the model's credit.
 
 ## 3D model
 
@@ -60,6 +66,7 @@ A set can also have alternate models, listed under **Other models of this set**;
 - When the build ends, an end card shows the set's name, the part count of the copy you are looking at and the credit. **Play again** runs the build once more; **Save wide picture** and **Save square picture** download the model and its end card as a PNG.
 - A flag names what a model lacks or differs in: **Alternate build**, **Model has missing parts**, **Patterns or stickers missing**.
 - While a model is converting, the page says *This 3D model is still being converted.*
+- When a conversion was cancelled in Jobs, the page says *Converting this 3D model was cancelled.* and has **Convert again**, which queues it again. A read-only instance has no button.
 - When the model waits for the 3D set-up, the set page says what is missing and has **Set up 3D models**. The catalogue has no LDraw part numbers or the LDraw parts library is not on the server yet. While the set-up runs it says so, and if it stops it names the step and has **Try again**. The 3D view says the same where missing parts cannot be shown because the catalogue has no LDraw part numbers. On a read-only instance the hint has no button.
 - When a check found no model, the page says *No 3D model of this set yet*. A set that was never checked says nothing. For an official set from 2020 on, the page adds that the LEGO Builder app may have 3D instructions, with a link to LEGO's page about the app. Brick Work does not know which sets the app covers.
 
@@ -81,8 +88,6 @@ The **Building instructions** tab steps through the model one building step at a
 
 The `part` query parameter of the 3D view, `part=<item_id>:<colour_id>` (or `part=<item_id>` for a figure), opens **Building instructions** at the step that needs the part. The view highlights the places of the part and offers **Show all**.
 
-If your catalogue is older than the 3D feature, Brick Work shows a hint and you must download the catalogue again.
-
 The model opens complete, even when a copy has missing parts. Which pieces are shown as missing is Brick Work's choice: the pieces you have go first.
 
 - **Missing** turns the rest of the model pale by default and shows the missing pieces in their colour. Pieces behind others stay hidden.
@@ -97,6 +102,17 @@ Anyone can contribute a model:
 
 - [The posting rules on the LDraw forum](https://forums.ldraw.org/thread-29719.html)
 - [A tool that makes a model file fit the rules](https://library.ldraw.org/omr/make-compliant)
+
+To get the parts list of a model you built yourself, see [Your own model file](import-a-file.md#your-own-model-file).
+
+## Share a picture of what is missing
+
+**Share picture** makes an image of a set and what is missing, to send or save. It shows in two places:
+
+- On the page of a set copy with missing parts, and in its full 3D view.
+- On the page of a set you have no copy of, while `Can I build it?` is on. The picture then says how much of the set you can build from your loose parts.
+
+The window says *The picture shows the set and what is missing. No copy name, storage place, price or note is on it.* Choose **Share square** or **Share portrait**. Where the device cannot share files, the buttons read **Save square** and **Save portrait** and download the image.
 
 ## Alternate models
 

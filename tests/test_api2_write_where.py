@@ -206,6 +206,53 @@ def test_adding_stock_to_an_unknown_or_archived_lot_writes_nothing(v2, world, pa
     assert digest(pair) == before
 
 
+def test_undo_of_an_empty_lot_is_refused_while_it_holds_added_stock(v2, world, pair):
+    made = write(v2, '/lots', body={'name': 'Empty lot', 'stock_ids': []})
+    assert made.status_code == 201
+    lot = made.json['data']['id']
+    added = write(v2, '/stock', body={'item': {'id': world.figure}, 'quantity': 1, 'condition': 'used', 'lot_id': lot})
+    assert added.status_code == 201
+    stock_id = added.json['data']['ids'][0]
+    before = digest(pair)
+    refused = write(v2, f"/events/{made.json['event_id']}/undo")
+    assert refused.status_code == 409 and refused.json['detail'] == 'Lot changed · undo its lines first'
+    assert digest(pair) == before
+    assert row(pair, 'SELECT archived_at FROM main.lot WHERE id=?', (lot,))['archived_at'] is None
+    assert row(pair, 'SELECT lot_id, archived_at FROM main.stock WHERE id=?', (stock_id,)) == {'lot_id': lot, 'archived_at': None}
+    assert write(v2, f"/events/{added.json['event_id']}/undo").status_code == 200
+    assert write(v2, f"/events/{made.json['event_id']}/undo").status_code == 200
+    assert row(pair, 'SELECT archived_at FROM main.lot WHERE id=?', (lot,))['archived_at']
+
+
+def test_undo_of_a_lot_from_existing_stock_is_refused_while_it_holds_added_stock(v2, world, pair):
+    old_lot = row(pair, 'SELECT lot_id FROM main.stock WHERE id=?', (world.stock_plate,))['lot_id']
+    made = write(v2, '/lots', body={'name': 'Fresh lot', 'stock_ids': [world.stock_plate]})
+    assert made.status_code == 201
+    lot = made.json['data']['id']
+    added = write(v2, '/stock', body={'item': {'id': world.figure}, 'quantity': 1, 'condition': 'used', 'lot_id': lot})
+    assert added.status_code == 201
+    stock_id = added.json['data']['ids'][0]
+    before = digest(pair)
+    refused = write(v2, f"/events/{made.json['event_id']}/undo")
+    assert refused.status_code == 409 and refused.json['detail'] == 'Lot changed · undo its lines first'
+    assert digest(pair) == before
+    assert row(pair, 'SELECT archived_at FROM main.lot WHERE id=?', (lot,))['archived_at'] is None
+    assert row(pair, 'SELECT lot_id, archived_at FROM main.stock WHERE id=?', (stock_id,)) == {'lot_id': lot, 'archived_at': None}
+    assert write(v2, f"/events/{added.json['event_id']}/undo").status_code == 200
+    assert write(v2, f"/events/{made.json['event_id']}/undo").status_code == 200
+    assert row(pair, 'SELECT lot_id FROM main.stock WHERE id=?', (world.stock_plate,))['lot_id'] == old_lot
+    assert row(pair, 'SELECT archived_at FROM main.lot WHERE id=?', (lot,))['archived_at']
+
+
+def test_new_lot_without_stock_is_refused_unless_allow_empty(world, coll):
+    from brickwork.core import collection
+    before = [tuple(r) for r in coll.db.execute('SELECT * FROM lot ORDER BY id')]
+    with pytest.raises(ValueError) as refused:
+        collection.new_lot(coll.db, [], {'name': 'x'})
+    assert str(refused.value) == 'Select loose stock for this lot' and type(refused.value) is ValueError
+    assert [tuple(r) for r in coll.db.execute('SELECT * FROM lot ORDER BY id')] == before
+
+
 def test_a_lot_is_edited_archived_and_restored(v2, world):
     path = f'/lots/{world.bag}'
     edited = write(v2, path, 'patch', {'purchase_location_id': world.shop, 'purchase_date': '2026-01-02', 'storage_id': None})

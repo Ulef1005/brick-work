@@ -291,3 +291,33 @@ def test_set_damaged_on_a_line_added_after_the_start_is_its_own_step(coll, copy,
     assert line(db, lines['b'])['damaged'] == 1
     with pytest.raises(ValueError, match='Choose a part from this copy'):
         mutate(db, copy, 'set_damaged', token=lines['a']['token'], damaged=1)   # a split line is answered per section
+
+
+def test_choices_counts_a_part_line_added_after_a_section_session_started(coll, copy, lines):
+    db = coll.db
+    s = start(db, copy)
+    base = dict(db.execute('SELECT * FROM main.copy_part WHERE id=?', (lines['b']['id'],)).fetchone())
+    real_cols = {r[1] for r in db.execute('PRAGMA main.table_info(copy_part)')} - {'id'}
+    row = {k: base[k] for k in real_cols}
+    other = db.execute('''SELECT c.id FROM main.color c
+                          WHERE NOT EXISTS (SELECT 1 FROM main.copy_part p WHERE p.copy_id=? AND p.item_id=? AND p.color_id=c.id)
+                          ORDER BY c.id=? DESC, c.id LIMIT 1''', (copy, lines['a']['item_id'], lines['b']['color_id'])).fetchone()
+    if other:
+        row.update(item_id=lines['a']['item_id'], color_id=other[0])
+    else:
+        pair_row = db.execute('''SELECT p.item_id, c.id FROM (SELECT DISTINCT item_id FROM main.copy_part) p, main.color c
+                                 WHERE NOT EXISTS (SELECT 1 FROM main.copy_part x WHERE x.copy_id=? AND x.item_id=p.item_id AND x.color_id=c.id)
+                                 LIMIT 1''', (copy,)).fetchone()
+        row.update(item_id=pair_row[0], color_id=pair_row[1])
+    row.update(is_spare=0, copy_figure_id=None, retired_at=None, quantity=1, missing=0, damaged=0, checked=0)
+    cols = list(row)
+    new_id = db.execute(f"INSERT INTO main.copy_part({','.join(cols)}) VALUES({','.join('?' * len(cols))})", [row[k] for k in cols]).lastrowid
+    for t in s['order']:
+        mutate(db, copy, 'answer', token=t, found=s['sections'][t]['q'] if t in s['sections'] else lines['figure']['quantity'])
+    entry = next(r for r in checker.choices(db) if r['copy']['id'] == copy)
+    assert entry['total'] == len(s['order']) + 1 and entry['completed'] < entry['total']
+    with pytest.raises(ValueError, match='Answer the skipped'):
+        mutate(db, copy, 'finish', checked=True)
+    mutate(db, copy, 'answer', token=f'p:{new_id}', found=1)
+    entry = next(r for r in checker.choices(db) if r['copy']['id'] == copy)
+    assert entry['completed'] == entry['total'] == len(s['order']) + 1

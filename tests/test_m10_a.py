@@ -154,7 +154,7 @@ def test_a7_a_part_with_no_known_picture_is_warned_about_before_confirming(clien
                   kind='part')['items']
     assert [r['no_picture'] for r in rows] == [True, False]
     asked = client.get('/manage/add/picture-known', query_string=dict(item_id=telephone, color_id=coll.colour('4')))
-    assert asked.get_json() == {'no_picture': True}
+    assert asked.get_json() == {'no_picture': True, 'owned': 0, 'wished': False}      # held and wished come with it (#1667)
     assert client.get('/manage/add/picture-known').status_code == 400
     assert 'No picture known for this colour' in open('static/web/toni/bw-add.js').read()
 

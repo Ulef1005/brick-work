@@ -26,7 +26,7 @@ The page is for things you do. Choices you make once are under **Settings**. Fro
 
 The button **Find and download 3D models** checks every set in the collection that has no model and downloads the models it finds. The work runs as one batch on the **Jobs** page, one request at a time. A set answered "no model" within the last 28 days is not looked up again.
 
-When the batch is done, the Jobs page shows how many models were downloaded for how many sets, or "No new models found." If a download fails, the page says how many models could not be downloaded and offers **Try again**.
+When the batch is done, the Jobs page shows how many models were downloaded for how many sets, or "No new models found." (not when a check of the batch was cancelled or failed). If a download fails, the page says how many models could not be downloaded and offers **Try again**.
 
 If no 3D model source is set up, the button queues nothing and says so.
 
@@ -59,7 +59,7 @@ Some rows have their own **Save** button and save at once. They are **Display cu
 
 **Where data comes from** is for experts and starts collapsed. **Show 4 settings** opens it.
 
-- **Pictures you have.** The row says how many of the things you hold have a picture and how many have none. Open it for the counts per kind of item and source and the items that cannot be identified. It also links to the import jobs and to **Refresh pictures** on **Tools & Admin**.
+- **Pictures you have.** The row says how many of the things you hold have a picture and how many have none. Open it for the counts per kind of item and source and the items that cannot be identified. It also links to the import jobs and to **Refresh pictures** on **Tools & Admin**. When a picture isn't found at the source, adding the item again or finding one of its parts doesn't ask for it again for 30 days; **Replace all** still does.
 - **Where pictures come from.** The row lists the sources for parts in order. Open it to see where Brick Work looks for a picture, first to last: for **Parts**, and for **Everything else**. Each list names the three sources in plain words (the Rebrickable catalogue, BrickLink, the Rebrickable API). Use the switch to leave a source out and the arrows to move it, then press **Save settings**. The first source that has a picture wins. The setting applies to jobs queued afterward. See [Pictures, prices and where they come from](pictures-and-prices.md).
 - **Where set details and prices come from.** The row says **Default order**, or how many kinds of item differ from it. For the other steps that call a source (set details, prices) and each kind of item, the sources to try, first to last, separated by commas. A blank kind uses the default list.
 - **When data counts as out of date.** The row gives the days for prices, set details and pictures. Days before a source's data counts as stale, per source and kind of data. Empty means it never goes stale. A fresh install starts with prices 30 days, set details 365 days and pictures never. **Bulk refresh prices** lists what is stale by these rules.

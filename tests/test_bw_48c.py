@@ -116,7 +116,9 @@ def test_card_renders_stepper_only_when_editable_and_stock_exists(world, coll, c
     assert json.loads(box['data-identity']) == dict(copy_id=card, item_id=world.brick, color_id=world.red)
     assert box.select_one('[data-bc-take-value]').get_text() == '3'
     assert box.select_one('[data-bc-take-go]').get_text() == 'Take 3'
-    assert box.select_one('.bc-loose-stock').get_text() == '3 in loose stock', 'what this card can take, not all the stock'
+    assert box.select_one('.bc-loose-stock').get_text() == '3 in loose stock · lot Bag', 'what this card can take, not all the stock'
+    links = box.select_one('.bc-loose-stock').select('a')
+    assert len(links) == 1 and links[0].get_text() == 'Bag' and links[0].get('href')
     assert len(box.select('[data-bc-step]')) == 2 and box.select('svg')
     assert not any(c in box.get_text() for c in '-−–—')
     assert len(box.find_parent(class_='bc-missing-card').select('.bc-loose-stock')) == 1

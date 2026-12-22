@@ -41,7 +41,7 @@ from .mesh import (
 )
 from .meshopt import encode_filter_oct
 
-CONVERTER_VERSION = 4
+CONVERTER_VERSION = 5
 """Bumped on any change of the written files; the golden test compares them byte for byte."""
 
 POSITION_BITS = 14
@@ -431,6 +431,12 @@ def _pos4(q: np.ndarray) -> np.ndarray:
     return out
 
 
+def _check_finite(*arrays: np.ndarray) -> None:
+    """Refuse coordinates that composed transforms pushed out of the float32 range."""
+    if not all(np.isfinite(a).all() for a in arrays):
+        raise ValueError("model has coordinates out of range")
+
+
 def build(
     model: Model,
     library_dir: str | Path,
@@ -499,6 +505,7 @@ def build(
             tt[k] = t
             rq[k] = q
             ss[k] = s
+        _check_finite(tt, rq, ss)
         at = gw.add("inst_t", tt, "VEC3", FLOAT, False)
         ar = gw.add("inst_r", rq, "VEC4", FLOAT, False)
         asc = gw.add("inst_s", ss, "VEC3", FLOAT, False)
@@ -526,6 +533,7 @@ def build(
     bw_lines: list[dict[str, Any]] = []
     for li, (edge_colour, chunks) in enumerate(edge_groups.items()):
         segs = np.concatenate([s for _, s in chunks], axis=0).astype(np.float32)
+        _check_finite(segs)
         end_at: dict[int, int] = {}
         cum = 0
         for step, s in chunks:
@@ -568,6 +576,7 @@ def build(
             cum += int(g.indices.size)
             end_at[step] = cum
         merged = _merge_material_chunks([(g.positions, g.normals, g.indices) for _, g in step_chunks])
+        _check_finite(merged.positions)
         off, scale = node_transform([merged.positions])
         qp = quantize_positions(merged.positions, off, scale)
         on = encode_oct8(quantize_int16(merged.normals.astype(np.float64), NORMAL_BITS))

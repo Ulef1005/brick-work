@@ -254,7 +254,25 @@ def test_a_wrong_catalogue_leaves_a_released_database_with_a_log_as_it_was(entry
     with pytest.raises(CatalogueMismatch):
         connect(live, catalogue)
     assert (live.read_bytes(), wal.read_bytes()) == before
-    assert not shm.exists()                                               # a probe of a file with a log may make a -shm; the refusal leaves none
+    assert shm.exists()                                                   # a probe of a file with a log leaves its -shm (only an index of the log)
+
+
+def test_a_shm_created_during_the_probe_is_never_unlinked(tmp_path, catalogue, monkeypatch):
+    """Another opener may create -shm while an idle file is probed (immutable); unlinking it on exit would split the WAL index."""
+    entry = next(e for e in RELEASES if e['tag'] != 'v0.5.0' and e['schema_version'] in UPGRADES)
+    path = released_copy(entry, tmp_path)
+    wal = Path(str(path) + '-wal')
+    shm = Path(str(path) + '-shm')
+    assert not wal.exists() and not shm.exists()
+    marker = b'live-wal-index'
+
+    def opener_creates_shm(probe):
+        shm.write_bytes(marker)
+        return SCHEMA_VERSION
+
+    monkeypatch.setattr(connect_module, '_probe_version', opener_creates_shm)
+    connect_module._check_binding_unchanged(path, catalogue)
+    assert shm.exists() and shm.read_bytes() == marker
 
 
 def test_a_locked_probe_is_refused_with_an_upgrade_failure_before_the_upgrade(tmp_path, catalogue, monkeypatch):

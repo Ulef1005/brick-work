@@ -1,8 +1,10 @@
 from hashlib import sha256
+import os
+import time
 
 import pytest
 
-from brickwork.core import admin
+from brickwork.core import admin, drainer
 from brickwork.core.admin import store_instruction_file
 
 PDF = b'%PDF-1.4\nno links\n'
@@ -64,3 +66,47 @@ def test_a_file_system_without_hard_links_still_stores_the_booklet(tmp_path, mon
     assert created and (tmp_path / relative).read_bytes() == PDF
     assert admin.store_instruction_file(tmp_path, 'Booklet', PDF) == (relative, False)
     assert [p.name for p in (tmp_path / relative).parent.iterdir()] == [(tmp_path / relative).name]
+
+
+def test_sweep_instruction_parts_removes_only_stale_parts(tmp_path):
+    folder = tmp_path / 'data/instructions'
+    folder.mkdir(parents=True)
+    old_part = folder / 'a.pdf.old.part'
+    fresh_part = folder / 'b.pdf.fresh.part'
+    pdf = folder / 'c.pdf'
+    old_part.write_bytes(b'old')
+    fresh_part.write_bytes(b'fresh')
+    pdf.write_bytes(PDF)
+    stale = time.time() - 7200
+    os.utime(old_part, (stale, stale))
+    os.utime(pdf, (stale, stale))
+
+    admin.sweep_instruction_parts(tmp_path)
+
+    assert not old_part.exists()
+    assert fresh_part.exists()
+    assert pdf.exists()
+    assert admin.sweep_instruction_parts(tmp_path / 'missing') == 0
+
+
+def test_queue_startup_work_sweeps_stale_instruction_parts(tmp_path, monkeypatch):
+    monkeypatch.delenv('BW_MEDIA_PATH', raising=False)
+    db_path = tmp_path / 'collection.db'
+    admin.ensure_collection(db_path)
+    folder = tmp_path / 'data/instructions'
+    folder.mkdir(parents=True)
+    old_part = folder / 'a.pdf.old.part'
+    fresh_part = folder / 'b.pdf.fresh.part'
+    pdf = folder / 'c.pdf'
+    old_part.write_bytes(b'old')
+    fresh_part.write_bytes(b'fresh')
+    pdf.write_bytes(PDF)
+    stale = time.time() - 7200
+    os.utime(old_part, (stale, stale))
+    os.utime(pdf, (stale, stale))
+
+    drainer.queue_startup_work(db_path)
+
+    assert not old_part.exists()
+    assert fresh_part.exists()
+    assert pdf.exists()

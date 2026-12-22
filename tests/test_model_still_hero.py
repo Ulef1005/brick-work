@@ -58,7 +58,7 @@ def test_main_ready_model_without_a_still_offers_the_post_url(still_env):
     db, tmp_path, render = still_env
     row = model3d_helpers.add_model(db, 301, state='ready', tmp_path=tmp_path, triangles=42000)
     stage = _stage(render(_set_detail(301)))
-    assert f'data-still-url="/models/{row["id"]}/still"' in stage
+    assert f'data-still-url="/models/{row["id"]}/still?v={model_views.models3d.converted_digits(row)}"' in stage
     assert 'data-still-token="csrf-still"' in stage
 
 

@@ -609,3 +609,56 @@ def test_preview_never_calls_the_rebrickable_api(coll, world, monkeypatch):
     net, api = Pictures(), Router({})
     assert pictures.preview(coll.db, world.keep, http=api, image_http=net) is None
     assert net.asked == [] and not getattr(api, 'asked', [])
+
+
+def test_a_picture_not_found_lately_is_not_queued_again_until_30_days_have_passed(coll, world, monkeypatch):
+    """#1671: Add, Found and new copies leave it alone; a colour never asked for and Replace all do not."""
+    keyed(monkeypatch, 'rebrickable')
+    coll.setting('source_priority', json.dumps({'pictures': {'part': ['rebrickable_api']}}))
+    api = Router({'/parts/3023/colors/4/': {'detail': 'No PartColorStats matches the given query.'},
+                  '/parts/3023/colors/15/': {'detail': 'No PartColorStats matches the given query.'}})
+    job, step = run(coll, world.plate, http=api, image_http=Pictures())
+    assert step['error_code'] == 'not_found'
+
+    def automatic_steps():
+        coll.db.execute('BEGIN IMMEDIATE')
+        made = Pipeline(coll.db).queue_steps(world.plate, via='app')
+        names = [s['name'] for s in Pipeline(coll.db).status(made)['steps']]
+        coll.db.rollback()
+        return names
+
+    assert pictures.queue_missing(coll.db, [world.plate]) == []
+    assert 'pictures' not in automatic_steps()
+    assert world.plate in pictures.selection(coll.db, 'all', ['part'])['item_ids']
+
+    first_asked = [r[0] for r in coll.db.execute("SELECT operation FROM main.job_call WHERE job_id=?", (job['id'],))]
+    coll.add_stock('part', world.plate, colour=2, quantity=1)   # a colour the failed job never asked for
+    queued = pictures.queue_missing(coll.db, [world.plate])
+    assert len(queued) == 1
+    api = Router({'/parts/3023/colors/': {'detail': 'No PartColorStats matches the given query.'}})
+    Pipeline(coll.db, handlers=step_handlers(http=api, image_http=Pictures())).run(queued[0])
+    asked = [r[0] for r in coll.db.execute("SELECT operation FROM main.job_call WHERE job_id=?", (queued[0],))]
+    new = next(c for c in pictures.colours_of(coll.db, world.plate) if f'miss:{c}' not in first_asked)
+    assert asked == [f'miss:{new}']   # only the new colour
+    assert pictures.queue_missing(coll.db, [world.plate]) == []
+
+    coll.sql("UPDATE main.job_call SET result=json_set(result, '$.at', strftime('%Y-%m-%dT%H:%M:%S+00:00', 'now', '-31 days')) WHERE operation LIKE 'miss:%'")
+    assert 'pictures' in automatic_steps()
+    assert len(pictures.queue_missing(coll.db, [world.plate])) == 1
+
+
+def test_an_automatic_job_asks_the_next_source_and_a_later_source_error_lifts_the_pause(coll, world, monkeypatch):
+    """#1671: the pause is what earlier finished jobs found, never the running job's own misses; the latest result of a colour counts."""
+    keyed(monkeypatch, 'rebrickable')
+    coll.setting('source_priority', json.dumps({'pictures': {'part': ['rebrickable_dump', 'rebrickable_api']}}))
+    api = Router({'/parts/3023/colors/': {'detail': 'No PartColorStats matches the given query.'}})
+    handlers = step_handlers(http=api, image_http=Pictures())
+    first, = pictures.queue_missing(coll.db, [world.plate])
+    step = Pipeline(coll.db, handlers=handlers).run(first)['steps'][0]
+    assert step['error_code'] == 'not_found' and api.requests   # the API was asked after the dump had nothing
+    assert pictures.queue_missing(coll.db, [world.plate]) == []
+    second = queue(coll, world.plate)   # by hand: the source now fails instead
+    coll.sql("INSERT INTO main.job_call(job_id, step, operation, result) VALUES(?, 'pictures', 'miss:4', ?)", (second, json.dumps({'code': 'source_error', 'at': '2999-01-01T00:00:00+00:00'})))
+    coll.sql("UPDATE main.job_step SET state='failed', error_code='source_error' WHERE job_id=?", (second,))
+    coll.sql("UPDATE main.job SET state='failed', error_code='source_error' WHERE id=?", (second,))
+    assert len(pictures.queue_missing(coll.db, [world.plate])) == 1

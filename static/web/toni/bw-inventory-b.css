@@ -127,6 +127,7 @@ body:has(#bw-inventory) .layout>main {padding:0}
  #bw-inventory:not(#_):not(#_):not(#_):not(#_) {padding:14px 16px;gap:12px}
  #bw-inventory:not(#_):not(#_):not(#_):not(#_) .inv-head h1 {font-size:24px;line-height:30px}
  #bw-inventory:not(#_):not(#_):not(#_):not(#_) .inv-hint {display:none}
+ #bw-inventory:not(#_):not(#_):not(#_):not(#_) .inv-notice {position:sticky;top:env(safe-area-inset-top,0px);z-index:2}
  #bw-inventory:not(#_):not(#_):not(#_):not(#_) .inv-tabs {display:flex;align-self:stretch}
  #bw-inventory:not(#_):not(#_):not(#_):not(#_) .inv-tabs button {flex:1;min-width:0;min-height:0;padding:4px 10px;display:inline-flex;align-items:center;justify-content:center;gap:6px;font:600 12px/1.45 var(--tw-font-label);letter-spacing:.08em;text-transform:uppercase;text-align:center;white-space:nowrap}
  #bw-inventory:not(#_):not(#_):not(#_):not(#_) .inv-tabs button[aria-pressed=true],#bw-inventory:not(#_):not(#_):not(#_):not(#_) .inv-tabs button.on {background:var(--tw-text);color:var(--tw-bg)}

@@ -103,7 +103,7 @@ function run(options, mutate) {
   current = build(options);
   if (mutate) mutate(current);
   doc = new Node();
-  doc.querySelectorAll = (sel) => (sel === '[data-bm-media]' ? [current.stage] : []);
+  doc.querySelectorAll = (sel) => (sel === '[data-bm-media]' ? [current.stage] : current.root.querySelectorAll(sel));
   const context = {
     document: doc,
     window: { addEventListener() {} },
@@ -271,7 +271,7 @@ function run(options, mutate) {
   assert.equal(h.modelGroup.hidden, false);
   assert.equal(h.pictureGroup.hidden, true);
   assert.equal(h.photoGroup.hidden, true);
-  assert.equal(h.picture.hidden, true);
+  assert.equal(h.picture.hidden, false, 'picture stays visible until the model is ready');
   assert.deepEqual(h.panes.map((p) => p.hidden), [true, true]);
   const mediaCount = () => h.stage.dispatched.filter((e) => e.type === 'bm-media').length;
   const countAfter = mediaCount();
@@ -314,6 +314,26 @@ function run(options, mutate) {
   other.entries[1].dispatchEvent({ type: 'click' });
   other.stage.dispatchEvent({ type: 'bm-model-ready' });
   assert.equal(other.picture.hidden, false, 'a chosen picture stays visible');
+}
+
+// 10. Choosing 3D before bm-model-ready keeps the picture visible; after bm-model-ready, picture -> 3D hides it.
+{
+  const h = run({ with3d: true, withPicture: true, photos: 1 });
+  const [e3d, pic, p1] = h.entries;
+  h.picture.hidden = false;
+  pic.fire('click');
+  e3d.fire('click');
+  assert.equal(h.picture.hidden, false, '3D chosen before model ready keeps the picture visible');
+  p1.fire('click');
+  assert.equal(h.picture.hidden, true, 'choosing a photo hides the picture');
+  e3d.fire('click');
+  assert.equal(h.picture.hidden, false, 'photo -> 3D before model ready keeps the picture visible');
+  h.stage.dispatchEvent({ type: 'bm-model-ready' });
+  assert.equal(h.picture.hidden, true, 'bm-model-ready hides the picture when 3D is chosen');
+  pic.fire('click');
+  assert.equal(h.picture.hidden, false);
+  e3d.fire('click');
+  assert.equal(h.picture.hidden, true, 'picture -> 3D after model ready hides the picture');
 }
 
 console.log('toni_bw_hero_media: ok');

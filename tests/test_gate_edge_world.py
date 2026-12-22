@@ -96,10 +96,12 @@ def digest(name):
 # those two worlds, the demo world and catalogue.db not at all.
 # Refreshed for schema 4.12 (#1649): the 4.12 step adds `source_stock_id` to copy_part_substitute and its index; compared table by table with main,
 # only the schema version row in `meta` differs in each of the three worlds (the worlds hold no stand-ins).
+# Refreshed for #1671: an automatically queued picture job carries `auto` in its payload; compared row by row with main, that flag on the
+# 7 such jobs of the showcase and extras worlds is the only difference.
 BEFORE = {
     'demo': 'cd1e6280f511cf396cea721f39153d052475f73b59c667b4f34b5e5a0f2939ee',
-    'showcase': '1a0fc4b4edd5bf8931d82fe0521fbc2c0ce1e8a7a4ac830a4b3a594042bdd4f0',
-    'extras': '438ae9d058066769079a76554413bc0000e1932d8493525816090d6b8e105ecb',
+    'showcase': '3c8bcb1cb78576deadceec4c1479666cb4e9bbdaa44a13463468eebb44d20f19',
+    'extras': '5cd86479315824a9bf0f14474859380bd1b05061eb1a412df095f42092186acf',
 }
 
 

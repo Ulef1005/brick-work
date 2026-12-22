@@ -509,6 +509,9 @@ for(const figureMode of [false,true]) {
   assert.deepEqual([screen.sent[1].payload.token,screen.sent[1].payload.found],['p:X@1',1]);
   screen.click('back');await screen.settle();
   assert(screen.stage.text.includes('Recorded · 1 missing'));
+  // #1700: a by-section missing-only step counts the section's missing pieces, not the part line's.
+  const run=sectioned();run.rows[0].quantity=6;run.rows[0].missing=1;Object.assign(run.session,{scope:'missing',members:['p:X@1'],order:['p:X@1'],spares:'no'});run.session.sections['p:X@1']={q:1,missing:1,damaged:0};
+  assert(boot(run,{endpoint:'/check/copy',imageUrl:'/images/0',unresolvedUrl:'/unresolved'}).stage.text.includes('Missing since the last check: 1 of 1'));
   console.log('Brick Work by-section apply and step card passed');
 })().catch(error=>{console.error(error);process.exitCode=1;});
 
@@ -650,6 +653,18 @@ for(const figureMode of [false,true]) {
   assert.equal(stepNeed(allState,allState.rows[0],'p:1'),4);
   assert.equal(missGap(allState,'p:1'),null);
 }
+// #1686: in a missing-only session, selecting a plain line outside the walk records its need and gap at once, as the server does.
+{
+  const state={
+    rows:[{token:'p:1',kind:'part',quantity:4,missing:1},{token:'p:2',kind:'part',quantity:4,missing:3}],
+    session:{id:'sel1',scope:'missing',need:{'p:1':1},gap:{'p:1':1},order:['p:1'],cursor:0,answers:{},misses:[],undo:[],spares:'no',sort:'inventory'}
+  };
+  apply(state,{action:'select',token:'p:2'});
+  assert.equal(state.session.need['p:2'],3);assert.equal(state.session.gap['p:2'],3);
+  // an answer sent before the save returns counts within need 3
+  apply(state,{action:'answer',token:'p:2',found:3});
+  assert.equal(state.rows[1].missing,0);assert.equal(state.session.gap['p:2'],0);
+}
 (async()=>{
   const missingState=()=>({
     copy:{id:'copy',completeness_source:'derived'},
@@ -728,19 +743,19 @@ for(const figureMode of [false,true]) {
   assert.equal(selScreen.sent[1].payload.found,1);
   assert.equal(selScreen.server().rows[1].missing,0);
   assert.equal(selScreen.server().session.gap['p:2'],0);
-  // Clamp: missing cannot exceed quantity; gap stores only the applied change.
+  // #1686: Clamp: missing cannot exceed quantity; gap stores the requested change.
   const clampedMiss={
     rows:[{token:'p:1',kind:'part',quantity:4,missing:4}],
     session:{id:'mc',scope:'missing',need:{'p:1':1},gap:{'p:1':0},order:['p:1'],cursor:1,answers:{'p:1':'answered'},misses:['p:1'],undo:[],spares:'no',sort:'inventory'}
   };
   apply(clampedMiss,{action:'set_count',token:'p:1',found:0});
-  assert.equal(clampedMiss.rows[0].missing,4);assert.equal(clampedMiss.session.gap['p:1'],0);
+  assert.equal(clampedMiss.rows[0].missing,4);assert.equal(clampedMiss.session.gap['p:1'],1);
   const partialClamp={
     rows:[{token:'p:1',kind:'part',quantity:4,missing:3}],
     session:{id:'mc2',scope:'missing',need:{'p:1':2},gap:{'p:1':0},order:['p:1'],cursor:1,answers:{'p:1':'answered'},misses:['p:1'],undo:[],spares:'no',sort:'inventory'}
   };
   apply(partialClamp,{action:'set_count',token:'p:1',found:0});
-  assert.equal(partialClamp.rows[0].missing,4);assert.equal(partialClamp.session.gap['p:1'],1);
+  assert.equal(partialClamp.rows[0].missing,4);assert.equal(partialClamp.session.gap['p:1'],2);
   const clampState={
     copy:{id:'copy',completeness_source:'derived'},
     rows:[{token:'p:1',kind:'part',quantity:4,missing:4,name:'Plate',item_no:'3020',color_name:'Tan'}],
@@ -752,7 +767,7 @@ for(const figureMode of [false,true]) {
   clampScreen.root.handlers.click({target:clampLess});await clampScreen.settle();
   assert.equal(clampScreen.sent[0].payload.found,0);
   assert.equal(clampScreen.server().rows[0].missing,4);
-  assert.equal(clampScreen.server().session.gap['p:1'],0);
+  assert.equal(clampScreen.server().session.gap['p:1'],1);
   // Found 1 button uses stored gap in missing-only mode, including unknown-quantity lines.
   for(const [quantity,missing,gap,disabled] of [[4,2,0,true],[4,0,1,false],[null,1,0,true],[null,1,1,false]]){
     const s={

@@ -175,6 +175,7 @@
     }
     const picture=el('div','tile bp-pic');picture.dataset.itemNo=r.number;
     if(r.image){const button=el('button'),img=el('img');button.type='button';button.dataset.bwLightbox=config.imageBase.replace(/0$/,r.image);button.dataset.caption=displayName;button.setAttribute('aria-label','View '+displayName);const full=button.dataset.bwLightbox;img.src=full+'?w=320';img.srcset=full+'?w=320 320w, '+full+'?w=640 640w';img.sizes='206px';img.dataset.full=full;img.alt=displayName;img.loading='lazy';button.append(img);picture.append(button);button.addEventListener('click',()=>openPicture(button));}
+    else if(r.still){const img=el('img');img.src=r.still.url;img.alt=r.still.credit;img.title=r.still.credit;img.loading='lazy';picture.append(img);}   // the 3D model still, as the `picture` macro draws it: no button, no lightbox
     else picture.append(el('span','bp-alt','Set picture'));
     tile.append(picture);
     const link=el('a','bp-link');link.dataset.bcItemLink='';link.href=config.itemBase.replace(/0$/,r.item_id);
@@ -757,8 +758,8 @@
     if(!toggle||!body)return;
     toggle.setAttribute('aria-expanded',String(open));body.hidden=!open;box.classList.toggle('bw-fold-open',open);
   };
-  // Re-applied to a card that was replaced: the stored state beats the server's default.
-  const apply=list=>{const stored=read();list.forEach(box=>{if(!box||!box.dataset||box.dataset.fold===undefined)return;const open=stored[box.dataset.module];if(typeof open==='boolean')setOpen(box,open);});};
+  // Re-applied to a card that was replaced: the stored state beats the server's default, but a stored false never shuts a box that holds an error or notice (#1700).
+  const apply=list=>{const stored=read();list.forEach(box=>{if(!box||!box.dataset||box.dataset.fold===undefined)return;const open=stored[box.dataset.module];if(typeof open==='boolean'&&(open||box.dataset.foldNotice===undefined))setOpen(box,open);});};
   // Opens one box for the moment without writing the choice down (Edit parts needs the part list in view).
   const open=name=>{const box=boxes.find(b=>b.dataset.module===name);if(box)setOpen(box,true);};
   window.BrickSetBoxes={apply,open};

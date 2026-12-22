@@ -104,7 +104,7 @@
           const oldMissing = r.missing || 0;
           let newMissing = Math.max(0, oldMissing + (newGap - gap));
           if (r.quantity !== null) newMissing = Math.min(newMissing, r.quantity);
-          r.missing = newMissing; s.gap[step] = gap + (newMissing - oldMissing);   // #1682: move missing by the change in stored gap
+          r.missing = newMissing; s.gap[step] = newGap;   // #1682: move missing by the change in stored gap; #1686: only missing is clamped
           found = r.quantity === null ? null : r.quantity - r.missing;
         } else {
           found = payload.action === 'found_one' ? r.quantity - (r.missing || 0) + 1 : payload.found;
@@ -133,7 +133,16 @@
       s.order = (payload.tokens || skipped).slice().sort((a, b) => place.get(a) - place.get(b)); s.cursor = 0; if (s.scope !== 'missing') s.scope = 'skipped';
     } else if (payload.action === 'skip') {
       s.answers[step] = 'skipped'; s.cursor = Math.min(s.order.indexOf(step)+1, s.order.length);
-    } else if (payload.action === 'select') { if (!s.order.includes(step)) s.order.push(step); s.cursor = s.order.indexOf(step); }
+    } else if (payload.action === 'select') {
+      if (!s.order.includes(step)) {
+        s.order.push(step);
+        if (s.scope === 'missing' && !sec && r) {   // #1686: a plain line joining a missing-only walk gets need and gap, as on the server
+          s.need = s.need || {}; s.gap = s.gap || {};
+          s.need[step] = r.missing || 0; s.gap[step] = r.missing || 0;
+        }
+      }
+      s.cursor = s.order.indexOf(step);
+    }
     else if (payload.action === 'back') s.cursor = Math.max(0, s.cursor-1);
     else if (payload.action === 'next') s.cursor = Math.min(s.order.length, s.cursor+1);
     else if (payload.action === 'spares') {
@@ -340,6 +349,7 @@
     function foundRow(r) {
       const n=el('div',undefined,'chk-found-row'),text=el('div',undefined,'chk-ft'),sub=el('div',undefined,'chk-fs');
       if(r.kind!=='figure')sub.append(el('span',r.color_name+' · '));sub.append(el('span',r.item_no,'mono'));
+      if(r.damaged>0)sub.append(el('span',' · '+r.damaged+' damaged'));   // #1575: a found line says how many of its pieces are damaged
       text.append(el('div',nowrapTail((r.name||'').trim()||r.item_no),'chk-fn'),sub);n.append(pic(r,'chk-sm44'),text,el('span',(r.quantity??'?')+' of '+(r.quantity??'?'),'mono chk-of'));return n;
     }
     // "Checked so far": the lines with a missing count first, as larger cards with a stepper so the count stays editable (O10b), then the found lines, newest first.
@@ -510,7 +520,7 @@
         }
       }
       const nav=el('div',undefined,'chk-nav');nav.append(btn('Back','back',null,'chk-link'),btn('Skip for later','skip',stepTok,'chk-link'),btn('Undo','undo',null,'chk-link'));card.append(nav);
-      const state_line=s.answers[stepTok]==='answered'?(dmg>0?((r.name||'').trim()||r.item_no)+': '+stepFound(r,stepTok)+' found, '+dmg+' damaged':'Recorded · '+(sec?sec.missing:r.missing)+' missing'):s.answers[stepTok]==='skipped'?'Skipped · still unchecked':missingRun?'Missing since the last check: '+r.missing+' of '+r.quantity:'';
+      const state_line=s.answers[stepTok]==='answered'?(dmg>0?((r.name||'').trim()||r.item_no)+': '+stepFound(r,stepTok)+' found, '+dmg+' damaged':'Recorded · '+(sec?sec.missing:r.missing)+' missing'):s.answers[stepTok]==='skipped'?'Skipped · still unchecked':missingRun?'Missing since the last check: '+(sec?sec.missing:r.missing)+' of '+(sec?sec.q:r.quantity):'';
       if(state_line)card.append(el('p',state_line,'chk-note'));
       if(r.parent_minifig)card.append(el('p','Figure parts · '+r.parent_minifig,'chk-note'));
       if(r.unresolved){const a=el('a','Unresolved · review in Tools & Admin','chk-note');a.href=root.dataset.unresolvedUrl;card.append(a);}

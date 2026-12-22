@@ -368,7 +368,7 @@
   gap: 10px;
   width: 100%;
   min-height: 44px;
-  font: 500 14px var(--bw-font, inherit);
+  font: 500 14px var(--tw-font, inherit);
 }
 
 .bm-apart-end {

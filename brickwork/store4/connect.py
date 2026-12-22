@@ -419,13 +419,12 @@ def _probe_version(probe):
 
 def _check_binding_unchanged(path, catalogue):
     """The `_attach` check on a collection that still needs an upgrade, through a read-only probe taken before any read-write open: a
-    mismatch is refused with the file exactly as it was (no upgrade, no checkpoint of its log, no pragma that writes, #938). A current
-    or missing file needs no judgement here: `connect` attaches it as before. A hot -journal is invisible to an immutable probe: that file
-    is not judged here, `_open` recovers it and the attach after the upgrade judges."""
+    mismatch is refused with the file and its log unchanged (no upgrade, no checkpoint, no pragma that writes, #938). A current or missing
+    file needs no judgement here: `connect` attaches it as before. A hot -journal is invisible to an immutable probe: that file is not
+    judged here, `_open` recovers it and the attach after the upgrade judges. A -shm is never unlinked: a probe of a file with a non-empty
+    -wal leaves its index in place, because another process may have opened the file and be sharing it."""
     if not path.exists() or _non_empty(Path(str(path) + '-journal')):
         return
-    shm = Path(str(path) + '-shm')
-    had_shm = shm.exists()
     try:
         with closing(sqlite3.connect(_uri(path, _probe_mode(path)), uri=True)) as probe:
             probe.row_factory = sqlite3.Row
@@ -435,9 +434,6 @@ def _check_binding_unchanged(path, catalogue):
         hint = ('another process holds the file; open it again in a moment' if 'locked' in str(exc) or 'busy' in str(exc)
                 else 'make it readable and open it again')
         raise UpgradeFailed(f'{path} could not be checked against {catalogue} before its upgrade to {SCHEMA_VERSION} ({exc}); {hint}') from exc
-    finally:
-        if not had_shm:                       # a read-only open of a file with a log makes a -shm: an index of the log, not data, and not ours to leave
-            shm.unlink(missing_ok=True)
 
 
 def check_compatible(db, label='the attached catalogue', fix=FIX):

@@ -562,9 +562,7 @@ def choices(db):
         ordinals[c['item_id']] += 1
         _describe(c, decorated[c['item_id']], ordinals[c['item_id']], c['id'] in flagged)
         stored = sessions.get(c['id'])
-        wanted_tokens = required.get(c['id'], set())
-        if stored and stored.get('sections'):                  # a section session counts its section tokens and the figure lines
-            wanted_tokens = {t for t in stored['sections'] if base_token(t) in wanted_tokens} | {t for t in wanted_tokens if t.startswith('f:')}
+        wanted_tokens = _required(stored, [dict(token=t, kind='part' if t.startswith('p:') else 'figure', missing=0) for t in required.get(c['id'], ())])
         completed = sum((stored or {}).get('answers', {}).get(t) == 'answered' for t in wanted_tokens)   # skipped tokens stay to check
         lines, parts = counts.get(c['id'], (0, 0))
         result.append(dict(copy=c, entries=lines + figures.get(c['id'], 0), parts=parts or 0, session=stored, completed=completed, total=len(wanted_tokens)))
@@ -848,8 +846,7 @@ def write(db, copy_id, payload, figure=None):
                             new_gap = step_need - counted
                         missing = max(0, (r['missing'] or 0) + (new_gap - old_gap))
                         if r['quantity'] is not None:
-                            missing = min(missing, r['quantity'])
-                        new_gap = old_gap + (missing - (r['missing'] or 0))
+                            missing = min(missing, r['quantity'])     # #1686: clamp the written count only; the stored gap stays as requested
                         found = (r['quantity'] - missing) if r['quantity'] is not None else None
                     elif s.get('scope') == 'missing' and action != 'found_one' and token in need_map and token in before_map:
                         # #1682: in a missing-only walk, found counts within the step's missing pieces only.
@@ -1187,6 +1184,10 @@ def _undo_save(db, event, via, actor):
             collection._put_back(db, pairs, now())
         except sqlite3.IntegrityError:          # a deleted stand-in replaced by a same-key row since the save (#1649 finding 2)
             raise ValueError(collection.UNDO_CHANGED) from None
+    from . import workbench
+    tracker = workbench.Tracker(db)
+    for r in previous['parts']:                 # #1697 core#2: a restored missing count gives back the stand-ins it no longer covers
+        workbench._give_back_surplus(db, tracker, r['id'])
     request = _REQUEST.get()
     note = dict(undoes=event['id'], **({'operation': request[0], 'tokens': request[1]} if request else {}))
     return undoing.mark_undone(db, event, 'part_check:' + event['entity_id'], note, via=via, actor=actor)

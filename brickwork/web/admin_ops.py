@@ -556,6 +556,10 @@ def identity_batch(db, changes):
     for change in cleaned:
         if not change.get('action') or change.get('action') == 'undo':
             raise errors.ValidationFailed('Unknown action')
+    for change in cleaned:
+        for field in ('number', 'link'):
+            if isinstance(change.get(field), (int, float)) and not isinstance(change[field], bool):
+                change[field] = str(change[field])
     saved, refused = [], []
     with admin.operation():
         for i, change in enumerate(cleaned):
@@ -563,8 +567,9 @@ def identity_batch(db, changes):
                 result = identity_write(db, **change)
             except errors.BrickWorkError as exc:
                 refused.append(dict(index=i, reason=str(exc)))
-            except (ValueError, TypeError):
-                refused.append(dict(index=i, reason='Nothing was saved. Check the values and try again.'))
+            except Exception:
+                # A failing change must not hide the results of the others, so every failure is caught per change here.
+                refused.append(dict(index=i, reason='This change could not be saved.'))
             else:
                 saved.append(dict(index=i, event_id=result.get('event_id') if isinstance(result, dict) else None))
     return dict(saved=saved, refused=refused, event_id=saved[0]['event_id'] if saved else None)

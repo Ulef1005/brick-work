@@ -18,7 +18,7 @@
   const count = list.querySelector('[data-bu-count]');
   if (count) count.textContent = `${shown} ${shown === 1 ? 'item' : 'items'}`;
   const empty = list.querySelector('[data-bu-empty]');
-  if (empty) empty.hidden = shown > 0 || rows.length === 0;
+  if (empty) empty.hidden = rows.length > 0 && shown > 0;
   const chips = list.querySelector('[data-bu-chips]');
   if (!chips) return;
   chips.replaceChildren();
@@ -63,6 +63,8 @@
 
  const saveUrl = pendingList.dataset.saveUrl || location.pathname;
  const csrf = pendingList.dataset.csrf || '';
+ const rowsContainer = pendingList.querySelector('[data-bu-rows]');
+ const afterSaveKey = 'bu-after-save' + location.pathname;
  const pending = new Map();
  const kindOrder = ['merge', 'guess', 'colour', 'link', 'status'];
  const kindWord = {
@@ -95,38 +97,29 @@
   if (barKinds) barKinds.textContent = kindsSummary(' · ');
  }
 
- function updateTotals() {
-  const rows = [...pendingList.querySelectorAll('[data-bu-rows] [data-bu-row]')];
-  const n = rows.length;
-  const heading = document.querySelector('main h1');
-  if (heading && /items? to decide$/.test(heading.textContent.trim())) {
-   heading.textContent = `${n} ${n === 1 ? 'item' : 'items'} to decide`;
-  }
-  let resetFilter = false;
-  pendingList.querySelectorAll('[data-bu-filter]').forEach(radio => {
-   const opt = radio.closest('.bu-opt');
-   const b = opt?.querySelector('b');
-   const val = radio.value;
-   const count = val ? rows.filter(r => r.dataset.facets.split(' ').includes(val)).length : n;
-   if (b) b.textContent = String(count);
-   if (val && opt) {
-    opt.hidden = count === 0;
-    if (count === 0 && radio.checked) resetFilter = true;
-   }
-  });
-  if (resetFilter) {
-   const all = pendingList.querySelector('[data-bu-filter][value=""]');
-   if (all) all.checked = true;
-  }
-  const empty = pendingList.querySelector('[data-bu-empty]');
-  if (empty && n === 0) empty.textContent = 'Nothing needs a decision.';
-  update(pendingList);
+ function decisionSlot(payload) {
+  if (payload.action === 'move_kind' || payload.action === 'settle') return `status:${payload.provider || ''}`;
+  if (payload.action === 'change_colour') return `stock:${payload.stock || ''}`;
+  return 'match';
  }
 
- function renderRowState(entry) {
-  const {row, refused, words: label} = entry;
-  row.classList.toggle('p-pending', !refused);
-  row.classList.toggle('p-refused', Boolean(refused));
+ function rowEntries(rowId) {
+  return [...pending.values()].filter(e => e.rowId === rowId);
+ }
+
+ function renderRowState(rowOrEntry) {
+  const row = rowOrEntry?.row || rowOrEntry;
+  if (!row) return;
+  const rowId = row.id || row.dataset.itemId;
+  const entries = rowEntries(rowId);
+  if (!entries.length) {
+   row.classList.remove('p-pending', 'p-refused');
+   row.querySelectorAll('[data-bu-state]').forEach(el => el.remove());
+   return;
+  }
+  const hasPending = entries.some(e => !e.refused);
+  row.classList.toggle('p-pending', hasPending);
+  row.classList.toggle('p-refused', !hasPending);
   const title = row.querySelector('[data-bu-title]') || row.querySelector('.bu-title');
   if (!title) return;
   let state = title.querySelector('[data-bu-state]');
@@ -136,59 +129,77 @@
    state.dataset.buState = '';
    title.appendChild(state);
   }
-  const tag = document.createElement('span');
-  tag.className = refused ? 'p-tag p-tag-no' : 'p-tag';
-  tag.textContent = refused ? 'Not saved' : `To save · ${label}`;
-  const clear = document.createElement('button');
-  clear.className = 'p-clear';
-  clear.type = 'button';
-  clear.dataset.buClear = '';
-  clear.textContent = 'Clear';
-  const nodes = [tag, clear];
-  if (refused) {
-   const why = document.createElement('p');
-   why.className = 'p-why';
-   why.textContent = refused;
-   nodes.push(why);
+  const nodes = [];
+  for (const entry of entries) {
+   const tag = document.createElement('span');
+   tag.className = entry.refused ? 'p-tag p-tag-no' : 'p-tag';
+   tag.textContent = entry.refused ? 'Not saved' : `To save · ${entry.words}`;
+   const clear = document.createElement('button');
+   clear.className = 'p-clear';
+   clear.type = 'button';
+   clear.dataset.buClear = entry.key;
+   clear.textContent = 'Clear';
+   nodes.push(tag, clear);
+   if (entry.refused) {
+    const why = document.createElement('p');
+    why.className = 'p-why';
+    why.textContent = entry.refused;
+    nodes.push(why);
+   }
   }
   state.replaceChildren(...nodes);
  }
 
- function resetRowVisuals(row) {
-  row.classList.remove('p-pending', 'p-refused');
-  row.querySelectorAll('.bu-guess.p-chosen').forEach(el => el.classList.remove('p-chosen'));
-  row.querySelectorAll('.p-chosen-btn').forEach(el => el.classList.remove('p-chosen-btn'));
-  row.querySelectorAll('button[aria-pressed]').forEach(el => el.setAttribute('aria-pressed', 'false'));
-  row.querySelectorAll('[data-bu-state]').forEach(el => el.remove());
+ function resetEntryVisuals(entry) {
+  if (!entry.sourceEl) return;
+  entry.sourceEl.closest('.bu-guess')?.classList.remove('p-chosen');
+  entry.sourceEl.classList.remove('p-chosen-btn');
+  if (entry.sourceEl.hasAttribute('aria-pressed')) entry.sourceEl.setAttribute('aria-pressed', 'false');
  }
 
- function clearRow(rowId, resetSelects) {
-  const entry = pending.get(rowId);
+ function clearDecision(key, resetSelects) {
+  const entry = pending.get(key);
   if (!entry) return;
-  pending.delete(rowId);
-  resetRowVisuals(entry.row);
-  if (resetSelects) {
+  pending.delete(key);
+  resetEntryVisuals(entry);
+  if (resetSelects && entry.payload.action === 'change_colour' && entry.payload.stock !== undefined) {
    entry.row.querySelectorAll('[data-bu-colour-select]').forEach(select => {
-    select.value = '';
-    const apply = select.closest('form')?.querySelector('[data-bu-colour-apply]');
-    if (apply) apply.disabled = true;
+    const stock = select.closest('form')?.querySelector('input[name="stock"]')?.value;
+    if (stock === String(entry.payload.stock)) {
+     select.value = '';
+     const apply = select.closest('form')?.querySelector('[data-bu-colour-apply]');
+     if (apply) apply.disabled = true;
+    }
    });
   }
+  renderRowState(entry.row);
   updateBar();
  }
 
- function showNotice(savedCount, refusedCount, eventId) {
+ function showError(message) {
   if (!noticeSlot) return;
-  if (!savedCount) {
-   noticeSlot.replaceChildren();
-   return;
-  }
+  noticeSlot.querySelectorAll(':scope > .bi-refusal').forEach(el => el.remove());
+  const err = document.createElement('p');
+  err.className = 'bi-refusal';
+  err.setAttribute('role', 'alert');
+  err.textContent = message;
+  noticeSlot.appendChild(err);
+ }
+
+ function showNotice(savedCount, refusedCount, eventId, missingCount = 0) {
+  if (!noticeSlot || !savedCount) return;
   const box = document.createElement('div');
   box.className = 'bi-notice';
   box.setAttribute('role', 'status');
   const text = document.createElement('span');
   const base = `Saved ${savedCount} ${savedCount === 1 ? 'change' : 'changes'}`;
-  text.textContent = refusedCount ? `${base} · ${refusedCount} not saved` : base;
+  let message = refusedCount ? `${base} · ${refusedCount} not saved` : base;
+  if (missingCount > 0) {
+   message += missingCount === 1
+    ? ' 1 change for an item that is no longer listed was not saved.'
+    : ` ${missingCount} changes for items that are no longer listed were not saved.`;
+  }
+  text.textContent = message;
   box.appendChild(text);
   if (eventId !== null && eventId !== undefined) {
    const form = document.createElement('form');
@@ -229,6 +240,7 @@
 
  function setBusy(state) {
   busy = state;
+  if (rowsContainer) rowsContainer.inert = state;
   saveBtn.disabled = state;
   if (clearAllBtn) clearAllBtn.disabled = state;
   if (leaveSave) leaveSave.disabled = state;
@@ -236,7 +248,7 @@
   if (leaveStay) leaveStay.disabled = state;
  }
 
- async function saveBatch() {
+ async function saveBatch(fromLeave) {
   if (busy || pending.size === 0) return true;
   const entries = [...pending.values()];
   const body = new FormData();
@@ -245,44 +257,62 @@
   body.append('changes', JSON.stringify(entries.map(e => e.payload)));
   setBusy(true);
   let answer;
+  let errorText = 'Could not save changes. Try again.';
   try {
    const response = await fetch(saveUrl, {method: 'POST', credentials: 'same-origin', headers: {Accept: 'application/json'}, body});
-   if (!response.ok) throw new Error('bad status');
+   if (!response.ok) {
+    const data = await response.json().catch(() => ({}));
+    if (data && typeof data.error === 'string' && data.error.trim()) errorText = data.error;
+    throw new Error('bad status');
+   }
    answer = await response.json();
   } catch (error) {
    setBusy(false);
-   if (noticeSlot) {
-    const err = document.createElement('p');
-    err.className = 'bi-refusal';
-    err.setAttribute('role', 'alert');
-    err.textContent = 'Could not save changes. Try again.';
-    noticeSlot.replaceChildren(err);
-   }
+   showError(errorText);
    return false;
   }
   setBusy(false);
   const saved = Array.isArray(answer.saved) ? answer.saved : [];
   const refused = Array.isArray(answer.refused) ? answer.refused : [];
-  for (const item of saved) {
-   const entry = entries[item.index];
-   if (!entry) continue;
-   pending.delete(entry.rowId);
-   entry.row.remove();
+  if (!saved.length) {
+   for (const item of refused) {
+    const entry = entries[item.index];
+    if (!entry) continue;
+    entry.refused = item.reason || 'This change could not be saved.';
+    renderRowState(entry);
+   }
+   showNotice(0, refused.length, answer.event_id);
+   updateBar();
+   return false;
   }
-  for (const item of refused) {
+  const refusedRecords = refused.map(item => {
    const entry = entries[item.index];
-   if (!entry) continue;
-   entry.refused = item.reason || 'This change could not be saved.';
-   renderRowState(entry);
-  }
-  showNotice(saved.length, refused.length, answer.event_id);
-  updateBar();
-  if (saved.length) updateTotals();
-  return refused.length === 0 && saved.length === entries.length;
+   if (!entry) return null;
+   return {
+    rowId: entry.rowId,
+    payload: entry.payload,
+    words: entry.words,
+    category: entry.category,
+    reason: item.reason || 'This change could not be saved.',
+   };
+  }).filter(Boolean);
+  const allSaved = refused.length === 0 && saved.length === entries.length;
+  if (fromLeave && allSaved) return true;
+  if (fromLeave) closeLeave();
+  try {
+   sessionStorage.setItem(afterSaveKey, JSON.stringify({
+    eventId: answer.event_id ?? null,
+    saved: saved.length,
+    refused: refusedRecords,
+   }));
+  } catch (error) { /* storage unavailable; still reload to match server state */ }
+  allowUnload = true;
+  location.reload();
+  return false;
  }
 
  function closeLeave() {
-  if (!leaveDim) return;
+  if (busy || !leaveDim) return;
   leaveDim.hidden = true;
   pendingHref = null;
   if (returnFocus) { returnFocus.focus(); returnFocus = null; }
@@ -313,6 +343,7 @@
   const form = event.target.closest('form');
   if (!form || !form.closest('[data-bu-row]')) return;
   event.preventDefault();
+  if (busy) return;
   const row = form.closest('[data-bu-row]');
   const rowId = row.id || row.dataset.itemId;
   const button = event.submitter || form.querySelector('button[name="action"]');
@@ -329,14 +360,16 @@
    form.querySelector('input[name="number"]')?.focus();
    return;
   }
-  const existing = pending.get(rowId);
+  const slot = decisionSlot(payload);
+  const key = `${rowId}|${slot}`;
+  const existing = pending.get(key);
   const toggleable = payload.action !== 'link' && !(payload.action === 'merge' && !payload.target) && !form.querySelector('[data-bu-colour-select]');
   if (toggleable && existing && existing.sourceEl === button && button.getAttribute('aria-pressed') === 'true') {
-   clearRow(rowId, false);
+   clearDecision(key, false);
    return;
   }
   const {category, words: label} = describe(payload, form, button);
-  resetRowVisuals(row);
+  if (existing) resetEntryVisuals(existing);
   const guess = button.closest('.bu-guess');
   if (guess && !guess.classList.contains('bu-neither')) {
    guess.classList.add('p-chosen');
@@ -344,22 +377,24 @@
    button.classList.add('p-chosen-btn');
   }
   if (button.hasAttribute('aria-pressed')) button.setAttribute('aria-pressed', 'true');
-  const entry = {row, rowId, payload, category, words: label, sourceEl: button, refused: null};
-  pending.set(rowId, entry);
+  const entry = {key, row, rowId, slot, payload, category, words: label, sourceEl: button, refused: null};
+  pending.set(key, entry);
   renderRowState(entry);
   updateBar();
  });
 
  pendingList.addEventListener('click', event => {
+  if (busy) return;
   const clear = event.target.closest('[data-bu-clear]');
   if (!clear) return;
-  const row = clear.closest('[data-bu-row]');
-  if (row) clearRow(row.id || row.dataset.itemId, true);
+  const key = clear.dataset.buClear;
+  if (key) clearDecision(key, true);
  });
 
  saveBtn.addEventListener('click', () => { saveBatch(); });
  clearAllBtn?.addEventListener('click', () => {
-  for (const rowId of [...pending.keys()]) clearRow(rowId, true);
+  if (busy) return;
+  for (const key of [...pending.keys()]) clearDecision(key, true);
  });
 
  document.addEventListener('click', event => {
@@ -375,28 +410,81 @@
 
  leaveStay?.addEventListener('click', closeLeave);
  leaveDrop?.addEventListener('click', () => {
+  if (busy) return;
   const href = pendingHref;
   allowUnload = true;
   closeLeave();
   if (href) location.assign(href);
  });
  leaveSave?.addEventListener('click', async () => {
+  if (busy) return;
   const href = pendingHref;
-  const ok = await saveBatch();
+  const ok = await saveBatch(Boolean(href));
   closeLeave();
   if (ok && href) {
    allowUnload = true;
    location.assign(href);
   }
  });
- leaveDim?.addEventListener('click', event => { if (event.target === leaveDim) closeLeave(); });
- document.addEventListener('keydown', event => { if (event.key === 'Escape' && leaveDim && !leaveDim.hidden) closeLeave(); });
+ leaveDim?.addEventListener('click', event => { if (!busy && event.target === leaveDim) closeLeave(); });
+ document.addEventListener('keydown', event => { if (!busy && event.key === 'Escape' && leaveDim && !leaveDim.hidden) closeLeave(); });
  window.addEventListener('beforeunload', event => {
   if (pending.size > 0 && !allowUnload) {
    event.preventDefault();
    event.returnValue = '';
   }
  });
+
+ function restoreAfterSave() {
+  let raw = null;
+  try {
+   raw = sessionStorage.getItem(afterSaveKey);
+   if (!raw) return;
+   sessionStorage.removeItem(afterSaveKey);
+  } catch (error) {
+   return;
+  }
+  let stored;
+  try {
+   stored = JSON.parse(raw);
+  } catch (error) {
+   return;
+  }
+  if (!stored || typeof stored !== 'object') return;
+  const savedCount = Number(stored.saved) || 0;
+  const refusedList = Array.isArray(stored.refused) ? stored.refused : [];
+  let missingCount = 0;
+  for (const item of refusedList) {
+   if (!item || typeof item.rowId !== 'string' || !item.rowId) {
+    missingCount++;
+    continue;
+   }
+   const row = pendingList.querySelector(`#${CSS.escape(item.rowId)}`);
+   if (!row) {
+    missingCount++;
+    continue;
+   }
+   const payload = item.payload && typeof item.payload === 'object' ? item.payload : {};
+   const slot = decisionSlot(payload);
+   const key = `${item.rowId}|${slot}`;
+   const entry = {
+    key,
+    row,
+    rowId: item.rowId,
+    slot,
+    payload,
+    category: item.category || 'status',
+    words: item.words || payload.action || '',
+    sourceEl: null,
+    refused: item.reason || 'This change could not be saved.',
+   };
+   pending.set(key, entry);
+   renderRowState(entry);
+  }
+  showNotice(savedCount, refusedList.length, stored.eventId, missingCount);
+  updateBar();
+ }
+ restoreAfterSave();
 })();
 // Pictures of guesses: a card whose picture is not cached yet asks the server for it once, when it scrolls into view, one card at a time.
 (() => {

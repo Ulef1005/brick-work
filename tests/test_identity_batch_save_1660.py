@@ -187,3 +187,6 @@ def test_css_lets_chips_wrap():
     assert 'white-space:normal' in chip and 'overflow-wrap:anywhere' in chip
     tags = body_of('.bu-cand-tags')
     assert 'flex-wrap:wrap' in tags and 'min-width:0' in tags
+    cand_tag = body_of('.bu-guess .bi-tag')
+    assert cand_tag.strip()
+    assert 'max-width:100%' in cand_tag and 'white-space:normal' in cand_tag and 'overflow-wrap:anywhere' in cand_tag

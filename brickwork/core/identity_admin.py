@@ -609,10 +609,13 @@ for _entity, _field in (('item_link', 'confirm'), ('item_link', 'reject'), ('ite
 
 
 def undo_save(db, event_id, *, via='app', actor=None):
-    """Revert every identity decision saved in the same batch as `event_id` (one transaction; a single change outside a batch delegates to `undo_event`)."""
+    """Revert every identity decision saved in the same batch as `event_id` (one transaction; a single change outside a batch, or an event of
+    another kind, delegates to `undo_event`). The keyed batch result also carries `undo_event_id` (the first undo event id, or None)."""
     event = db.execute('SELECT * FROM event WHERE id=?', (event_id,)).fetchone()
     if event is None:
         raise errors.NotFound(f'No event {event_id}')
+    if event['entity_kind'] not in ('item', 'item_link', 'item_provider_status'):
+        return undoing.undo_event(db, event_id, via=via, actor=actor)
     key = event['operation_key']
     if key is None:
         return undoing.undo_event(db, event_id, via=via, actor=actor)
@@ -631,7 +634,8 @@ def undo_save(db, event_id, *, via='app', actor=None):
             if result.get('undo_event_id') is not None:
                 undo_ids.append(result['undo_event_id'])
     return dict(undone_event_id=event_id, undone_event_ids=undone_ids,
-                already_undone=not undone_ids, undo_event_ids=undo_ids)
+                already_undone=not undone_ids, undo_event_ids=undo_ids,
+                undo_event_id=(undo_ids[0] if undo_ids else None))
 
 
 # ---------- reads for the item page (design 3.2, 3.6, 3.8; M.10 batch B) ----------

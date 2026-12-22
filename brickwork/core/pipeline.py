@@ -208,7 +208,7 @@ class Pipeline:
 
     # ---- queue ----
 
-    def queue_steps(self, item_id, steps=None, *, via, actor=None, refresh=False, batch=None):
+    def queue_steps(self, item_id, steps=None, *, via, actor=None, refresh=False, batch=None, auto=False):
         """Queue a job for the item and return its id. Writes inside the caller's open write transaction (Add's). `refresh` asks the
         steps to fetch again what they already have (a picture refresh of every held item). `batch` (#127) names the bulk action the job
         belongs to: the drain runs interactive jobs ahead of batch jobs, and Jobs shows a batch as one row."""
@@ -218,13 +218,19 @@ class Pipeline:
             raise ValueError('invalid import origin')
         items.ensure(self.db, item_id)
         kind = self.db.execute('SELECT kind FROM main.item WHERE id=?', (item_id,)).fetchone()['kind']
-        steps = list(steps) if steps is not None else order_for(self.db, kind)
+        auto = auto or steps is None
+        if steps is None:   # the automatic paths (Add, imports): a picture not found lately is not asked for again (#1671)
+            from .pictures import recently_not_found
+            steps = order_for(self.db, kind)
+            if recently_not_found(self.db, [item_id]):
+                steps = [s for s in steps if s != 'pictures'] or steps
+        steps = list(steps)
         if not steps or any(s not in STEPS + OPTIONAL_STEPS for s in steps) or len(set(steps)) != len(steps):
             raise ValueError('invalid refresh steps')
         stamp, actor = now(), actor if via == 'api' else None
         job = self.db.execute('''INSERT INTO main.job(source, kind, item_id, state, payload, via, actor, created_at, updated_at)
                                  VALUES(?, ?, ?, 'queued', ?, ?, ?, ?, ?)''',
-                              (SOURCE, self.kind, item_id, json.dumps({'steps': steps, **({'refresh': True} if refresh else {}), **({'batch': batch} if batch else {})}), via, actor, stamp, stamp)).lastrowid
+                              (SOURCE, self.kind, item_id, json.dumps({'steps': steps, **({'refresh': True} if refresh else {}), **({'auto': True} if auto else {}), **({'batch': batch} if batch else {})}), via, actor, stamp, stamp)).lastrowid
         for position, step in enumerate(steps):
             self.db.execute('INSERT INTO main.job_step(job_id, name, position, sources, total, updated_at) VALUES(?, ?, ?, ?, 1, ?)',
                             (job, step, position, json.dumps(sources_for(self.db, step, kind)), stamp))
@@ -250,13 +256,16 @@ class Pipeline:
                 raise ValueError('import job is running')
             if step is not None and step not in {s['name'] for s in snapshot['steps']}:
                 raise ValueError('unknown import step')
-            stamp = now()
+            stamp, by_hand = now(), False
             for saved in snapshot['steps']:
                 if saved['state'] != 'failed' or step is not None and saved['name'] != step:
                     continue
                 self.db.execute('''UPDATE main.job_step SET state='queued', source_index=0, error=NULL, error_code=NULL, retry_at=NULL,
                                    updated_at=? WHERE job_id=? AND name=?''', (stamp, job, saved['name']))
+                by_hand = by_hand or saved['name'] == 'pictures'
             self.db.execute("UPDATE main.job SET state='queued', error=NULL, error_code=NULL, retry_at=NULL, updated_at=? WHERE id=?", (stamp, job))
+            if by_hand:   # pictures retried by hand are asked for again, however lately they were not found (#1671)
+                self.db.execute("UPDATE main.job SET payload=json_remove(payload, '$.auto') WHERE id=?", (job,))
         return job
 
     def retry(self, job, step=None):

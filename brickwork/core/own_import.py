@@ -902,6 +902,8 @@ def _write_stand_ins(db, copy_id, mark, subs, find_item, find_color):
             continue
         held = after
         if row is None:
+            # #1697 core#1: the part must exist in this store before a stand-in names it
+            items.ensure(db, item_id)
             db.execute('INSERT INTO main.copy_part_substitute(copy_part_id, item_id, color_id, quantity) VALUES(?, ?, ?, ?)',
                        (line_id, item_id, color_id, quantity))
         elif row['quantity'] != quantity:

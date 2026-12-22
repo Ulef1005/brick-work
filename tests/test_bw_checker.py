@@ -1242,7 +1242,8 @@ def test_missing_only_select_records_need_and_gap_for_added_line(coll, copy):
     assert checker.session(db, copy)['gap'][other['token']] == 0
 
 
-def test_missing_only_plain_clamps_missing_to_quantity_and_stores_applied_gap(coll, copy):
+def test_missing_only_plain_clamps_missing_to_quantity_and_stores_requested_gap(coll, copy):
+    # #1686: the stored gap is the requested one; only the written missing is clamped
     db = coll.db
     state = start(db, copy)
     part = next(r for r in state['rows'] if r['kind'] == 'part' and r['quantity'] == 4)
@@ -1253,7 +1254,7 @@ def test_missing_only_plain_clamps_missing_to_quantity_and_stores_applied_gap(co
     mark_missing(db, copy, part['token'], 4)
     mutate(db, copy, 'set_count', token=part['token'], found=0)
     assert db.execute('SELECT missing FROM copy_part WHERE id=?', (part['id'],)).fetchone()[0] == 4
-    assert checker.session(db, copy)['gap'] == {part['token']: 0}
+    assert checker.session(db, copy)['gap'] == {part['token']: 1}
     mark_missing(db, copy, part['token'], 0)
     mutate(db, copy, 'found_one', token=part['token'])
     assert db.execute('SELECT missing FROM copy_part WHERE id=?', (part['id'],)).fetchone()[0] == 0

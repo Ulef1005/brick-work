@@ -86,7 +86,7 @@ def lot_response(db, identifier):
 @route('/lots', 'POST')
 @write
 def post_lots(db, body):
-    event = collection.new_lot(db, body['stock_ids'], body)
+    event = collection.new_lot(db, body['stock_ids'], body, allow_empty=True)
     return Done(lot_response(db, created_id(db, event)), event, status=201)
 
 

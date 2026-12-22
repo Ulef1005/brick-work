@@ -91,6 +91,8 @@
 #bw-add .bw-add-another{display:block;margin-top:6px}
 @media(max-width:1279px){#bw-add .bw-add-table td>select.bw-add-lot{flex:0 0 calc(100% - 108px);margin-left:auto}}   /* 108px: the label column (96px) and the gap, so it sits under Where */
 @media(min-width:1280px){#bw-add .bw-add-table td[data-label=Where]>select{display:block;width:220px}}
+/* #1716: a long name or number in a search result breaks, so it cannot widen the page and push Select off screen. */
+#bw-add [data-results] .identity,#bw-add [data-results] .identity .mono{overflow-wrap:anywhere;white-space:normal}
 /* Choice chips for a number not in the catalogue. */
 .bw-add-choice-chips{display:flex;flex-wrap:wrap;gap:8px}
 #bw-add .bw-add-choice{display:flex;flex-direction:column;align-items:flex-start;justify-content:center;gap:2px;min-height:44px;padding:6px 14px;border-radius:10px;border:.5px solid var(--tw-divider-strong);background:var(--tw-surface);color:var(--tw-text);font:500 14px var(--tw-font);text-align:left}

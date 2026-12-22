@@ -4,6 +4,7 @@
 
 **The database schema changes, from 4.9 to 4.12.** Before you upgrade, copy `brickwork.db`: export the database (**Manage → Tools & Admin → Maintenance → Backup and database check → Export database**), or stop Brick Work and copy the file. The upgrade runs when the app or a command first opens the file for writing, and it is one way: version 1.2.2 cannot open the upgraded file. To go back, restore the copy and run it with the 1.2.2 image. [Upgrade](https://brick-work.app/docs/how-to/upgrade/) shows the steps.
 
+- **Set up 3D models now builds the models right away** (#1738). The jobs it queued waited until Brick Work was restarted.
 - **Colour by section: missing sections are striped, damaged ones dotted** (#1725). A missing section no longer looks like a black part.
 - **Set up 3D models downloads the parts library again** (#1726). The LDraw address Brick Work asked for the newest release no longer exists; it now reads the release list, and a failure names the address and status.
 - **Building instructions count parts and minifigures, not model pieces** (#1701). The API steps read now reports items in count, have and missing, and model instances in the new pieces field. Also: an alternate with nothing tied to stock no longer says it can all be built; a still from before a reconversion is refused; /places numbers layers as /steps does; a huge item id is a 404; "Missing N" leaves damaged pieces out; the build-until-stuck note shows for the whole model only; the full view shows Share for the copy shown.

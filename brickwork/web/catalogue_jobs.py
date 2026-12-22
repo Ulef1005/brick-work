@@ -102,10 +102,11 @@ def _admission(paths):
         lock.close()                                          # closing releases the flock
 
 
-def start(paths, kind, *, folder=None, background=True, operation_key=None):
+def start(paths, kind, *, folder=None, background=True, operation_key=None, on_done=None):
     """Start a job. Raises `Busy` while another one runs, `Store4Error` when its inputs are missing. With `background=False` it runs
     here and returns the final state (tests); otherwise it returns the first state at once. `operation_key` (an API write's own) is carried
-    by the events the activation and the reconcile write."""
+    by the events the activation and the reconcile write.
+    `on_done()` runs in the job's thread once a background job has finished, however it ended."""
     if kind not in KINDS:
         raise Store4Error(f'unknown catalogue job {kind!r}')
     with _admission(paths):
@@ -151,7 +152,13 @@ def start(paths, kind, *, folder=None, background=True, operation_key=None):
         _write(paths, state)
     if not background:
         return _run(paths, state, directory, operation_key)
-    threading.Thread(target=_run, args=(paths, state, directory, operation_key), daemon=True, name='catalogue-job').start()
+
+    def run():
+        _run(paths, state, directory, operation_key)
+        if on_done:
+            on_done()
+
+    threading.Thread(target=run, daemon=True, name='catalogue-job').start()
     return read(paths)
 
 

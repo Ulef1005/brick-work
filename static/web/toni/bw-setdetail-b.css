@@ -419,7 +419,7 @@
   }
 
   #bw-collection[data-type]:not(#_):not(#_) .bc-detail-hero .bc-copy-switches[data-bc-copy-switches] > :is(.bc-copy-switch, .bc-pl-flag) {
-    flex: 0 0 auto;
+    flex: 0 1 auto;
     flex-direction: row;
     flex-wrap: nowrap;
     gap: var(--bw-space-2, 8px);

@@ -1,0 +1,40 @@
+{
+ "schema": 1,
+ "sample": true,
+ "run_id": "model-epsilon-house-1-1",
+ "model_name": "Model Epsilon",
+ "provider": "Maker D",
+ "model_id": "model-epsilon",
+ "effort": "high",
+ "harness_version": "v2-oneshot",
+ "scorer_commit": "2ac94d9",
+ "run_date": "2027-01-20",
+ "build_id": "house-1",
+ "pieces_total": 161,
+ "fully_right": {
+  "4": 15,
+  "8": 18,
+  "20": 21
+ },
+ "place_any_colour": {
+  "4": 79,
+  "8": 82,
+  "20": 85
+ },
+ "joints_right": 30,
+ "joints_total": 406,
+ "steps_total": 15,
+ "steps_before_first_mistake": 0,
+ "steps_fully_right": 12,
+ "first_mistake_step": 1,
+ "cells": "CXCCXXCXFXCCCFCCCXFXXFCCXCCCXCCCXXXXXXXXXXCXXCCCCXXXCXXXCXXFCXXXXCFXCCCXCXXCXXXCXCXCCFXCXXFXFXXXFCXXXXCXXXXCCXFCFXXCXXXCXCCCXXCFCCCCCXXCCCCCXCXXXXXXCFXXCXCCXXFXC",
+ "duration_s": 636,
+ "cost": {
+  "kind": "usd",
+  "usd": 0.25
+ },
+ "tokens_in": 40000,
+ "tokens_out": 6000,
+ "status": "ok",
+ "picture": "model-epsilon-house-1-1-front.webp"
+}

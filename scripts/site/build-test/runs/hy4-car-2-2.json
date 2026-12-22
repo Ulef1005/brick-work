@@ -1,0 +1,83 @@
+{
+  "schema": 1,
+  "run_id": "hy4-car-2-2",
+  "model_name": "Hy4",
+  "provider": "tencent",
+  "model_id": "hy4",
+  "effort": "high",
+  "harness_version": "v2-oneshot",
+  "scorer_commit": "c28beca",
+  "run_date": "2026-12-16",
+  "build_id": "car-2",
+  "pieces_total": 26,
+  "fully_right": {
+    "4": 9,
+    "8": 9,
+    "20": 11
+  },
+  "place_any_colour": {
+    "4": 9,
+    "8": 9,
+    "20": 11
+  },
+  "joints_right": 21,
+  "joints_total": 71,
+  "steps_total": 4,
+  "steps_before_first_mistake": 0,
+  "steps_fully_right": 0,
+  "first_mistake_step": 1,
+  "cells": "FFFFXFXXXXFFXXXXXXXXXXXXFF",
+  "verdict": "FFFFXXXFXXXXXXXXXFFXXXXXFF",
+  "left_out": [
+    4,
+    6,
+    7,
+    8,
+    9,
+    13,
+    14,
+    15,
+    21
+  ],
+  "duration_s": 1074.7,
+  "cost": {
+    "kind": "usd",
+    "usd": 0.0766979945
+  },
+  "price_basis": "list",
+  "attempt": 1,
+  "tokens_in": 3967,
+  "tokens_out": 60011,
+  "status": "ok",
+  "picture": "hy4-car-2-2-front.webp",
+  "cost_list_usd": 0.076698,
+  "piece_marks": "FFFFXXXFXXXXXXXXXFFXXXXXFF",
+  "left_out_pieces": [
+    4,
+    6,
+    7,
+    8,
+    9,
+    12,
+    13,
+    14,
+    15,
+    16,
+    17,
+    18,
+    19,
+    20,
+    21,
+    22,
+    23
+  ],
+  "display_fit": {
+    "turn": 0,
+    "shift": [
+      15.377,
+      0.0,
+      1.538
+    ]
+  },
+  "model_3d": "hy4-car-2-2.glb"
+}

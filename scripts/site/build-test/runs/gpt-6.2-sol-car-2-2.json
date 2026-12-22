@@ -1,0 +1,59 @@
+{
+  "schema": 1,
+  "run_id": "gpt-6.2-sol-car-2-2",
+  "model_name": "GPT-6.2 Sol",
+  "provider": "openai",
+  "model_id": "gpt-6.2-sol",
+  "effort": "high",
+  "harness_version": "v2-oneshot",
+  "scorer_commit": "c28beca",
+  "run_date": "2026-12-16",
+  "build_id": "car-2",
+  "pieces_total": 26,
+  "fully_right": {
+    "4": 23,
+    "8": 23,
+    "20": 26
+  },
+  "place_any_colour": {
+    "4": 23,
+    "8": 23,
+    "20": 26
+  },
+  "joints_right": 46,
+  "joints_total": 71,
+  "steps_total": 4,
+  "steps_before_first_mistake": 1,
+  "steps_fully_right": 2,
+  "first_mistake_step": 2,
+  "cells": "FFFFFFFFFFFFFXXFFXFFFFFFFF",
+  "verdict": "FFFFFFFFFFFFFXXFFFFXFFFFFF",
+  "left_out": [],
+  "duration_s": null,
+  "cost": {
+    "kind": "usd",
+    "usd": 0.066468
+  },
+  "price_basis": "batch",
+  "attempt": 1,
+  "tokens_in": 4508,
+  "tokens_out": 12392,
+  "status": "ok",
+  "picture": "gpt-6.2-sol-car-2-2-front.webp",
+  "cost_list_usd": 0.132936,
+  "piece_marks": "FFFFFFFFFFFFFXXFFFFXFFFFFF",
+  "left_out_pieces": [
+    13,
+    14,
+    17
+  ],
+  "display_fit": {
+    "turn": 0,
+    "shift": [
+      -0.008,
+      0.0,
+      0.0
+    ]
+  },
+  "model_3d": "gpt-6.2-sol-car-2-2.glb"
+}

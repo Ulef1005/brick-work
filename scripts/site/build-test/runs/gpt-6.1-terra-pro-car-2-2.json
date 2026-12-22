@@ -1,0 +1,65 @@
+{
+  "schema": 1,
+  "run_id": "gpt-6.1-terra-pro-car-2-2",
+  "model_name": "GPT-6.1 Terra Pro",
+  "provider": "openai",
+  "model_id": "gpt-6.1-terra-pro",
+  "effort": "high",
+  "harness_version": "v2-oneshot",
+  "scorer_commit": "c28beca",
+  "run_date": "2026-12-16",
+  "build_id": "car-2",
+  "pieces_total": 26,
+  "fully_right": {
+    "4": 20,
+    "8": 20,
+    "20": 24
+  },
+  "place_any_colour": {
+    "4": 20,
+    "8": 20,
+    "20": 24
+  },
+  "joints_right": 39,
+  "joints_total": 71,
+  "steps_total": 4,
+  "steps_before_first_mistake": 0,
+  "steps_fully_right": 0,
+  "first_mistake_step": 1,
+  "cells": "FFFXFFFFFFFFFXXFFXFFFFFFXX",
+  "verdict": "FFFFFFFXFFFFFXXFFFFXFFFFXX",
+  "left_out": [
+    13,
+    14
+  ],
+  "duration_s": null,
+  "cost": {
+    "kind": "usd",
+    "usd": 0.072834
+  },
+  "price_basis": "batch",
+  "attempt": 1,
+  "tokens_in": 32293,
+  "tokens_out": 22675,
+  "status": "ok",
+  "picture": "gpt-6.1-terra-pro-car-2-2-front.webp",
+  "cost_list_usd": 0.145668,
+  "piece_marks": "FFFFFFFXFFFFFXXFFFFXFFFFXX",
+  "left_out_pieces": [
+    3,
+    13,
+    14,
+    17,
+    24,
+    25
+  ],
+  "display_fit": {
+    "turn": 0,
+    "shift": [
+      -0.008,
+      0.0,
+      0.0
+    ]
+  },
+  "model_3d": "gpt-6.1-terra-pro-car-2-2.glb"
+}

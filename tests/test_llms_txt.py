@@ -40,5 +40,33 @@ def test_llms_full_inlines_the_linked_pages_and_names_the_long_one():
     assert len(text) < 152_000   # was 150_000 until the README gained its "Listed on" section (06.12.)
 
 
+def test_build_test_section_only_with_data_and_names_the_best_model(tmp_path):
+    from scripts import build_test_site
+    fixtures = ROOT / 'tests' / 'fixtures' / 'build_test'
+    with_data = llms_txt(fixtures)
+    builds, runs = build_test_site.load(fixtures)
+    best = build_test_site.rank(build_test_site.standings(builds, runs))[0]
+    assert '\n## Build test\n' in with_data
+    assert best['model'] in with_data.split('## Build test')[1]
+    assert ' runs of each build, the best run counting, one answer each, scored by ' in with_data
+    assert 'Model Failed' not in with_data
+    assert '{' not in with_data
+    assert '## Build test' not in llms_txt(tmp_path)
+
+
+def test_llms_full_has_the_build_test_section_with_the_facts():
+    from scripts import build_test_site
+    from scripts.build_site import llms_full
+    fixtures = ROOT / 'tests' / 'fixtures' / 'build_test'   # read only
+    text = llms_full(fixtures)
+    builds, runs = build_test_site.load(fixtures)
+    best = build_test_site.rank(build_test_site.standings(builds, runs))[0]
+    assert text.count('\n## Build test\n') == 1
+    section = text.split('\n## Build test\n')[1]
+    assert best['model'] in section.split('<!-- source:')[0]
+    assert text.index('## Build test') < text.index('<!-- source:')
+    assert '{' not in section.split('<!-- source:')[0]
+
+
 def test_llms_txt_points_at_the_full_file():
     assert '{site}llms-full.txt' in (SITE / 'llms.md').read_text()

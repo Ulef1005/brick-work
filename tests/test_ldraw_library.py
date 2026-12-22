@@ -119,6 +119,41 @@ def test_latest_rejects_foreign_url_and_bad_rows():
     )
 
 
+@pytest.mark.parametrize('valid_first', [False, True])
+def test_latest_raises_for_invalid_newer_row(valid_first):
+    md5 = 'a' * 32
+    valid = f'COMPLETE\t2026-11\t2026-11-29\tZIP\thttps://library.ldraw.org/2026-11.zip\t123\t{md5}\n'
+    invalid = f'COMPLETE\t2026-12\t2026-12-01\tZIP\thttps://library.ldraw.org/2026-12.zip\t123\tnot-md5\n'
+    tab = (valid + invalid) if valid_first else (invalid + valid)
+    with pytest.raises(LdrawError, match='Invalid LDraw archive MD5'):
+        latest(fetch_text=lambda url: tab)
+
+
+@pytest.mark.parametrize('bad_release', ['2027-01a', 'latest'])
+def test_latest_raises_for_unparsable_newer_or_unordered_row(bad_release):
+    md5 = 'a' * 32
+    tab = (
+        f'COMPLETE\t2026-11\t2026-11-29\tZIP\thttps://library.ldraw.org/2026-11.zip\t123\t{md5}\n'
+        f'COMPLETE\t{bad_release}\t2027-01-01\tZIP\thttps://library.ldraw.org/bad.zip\t10\t{md5}\n'
+    )
+    with pytest.raises(LdrawError, match='Invalid LDraw release identifier'):
+        latest(fetch_text=lambda url: tab)
+
+
+def test_latest_ignores_invalid_duplicate_of_valid_release():
+    md5 = 'a' * 32
+    tab = (
+        f'COMPLETE\t2026-11\t2026-11-29\tZIP\thttps://library.ldraw.org/bad.zip\t10\tnot-md5\n'
+        f'COMPLETE\t2026-11\t2026-11-29\tZIP\thttps://library.ldraw.org/2026-11.zip\t123\t{md5}\n'
+    )
+    assert latest(fetch_text=lambda url: tab) == {
+        'release': '2026-11',
+        'url': 'https://library.ldraw.org/2026-11.zip',
+        'bytes': 123,
+        'md5': md5,
+    }
+
+
 def test_download_good_zip_sets_current(tmp_path):
     paths = Paths(tmp_path)
     zip_bytes = _build_zip_bytes({

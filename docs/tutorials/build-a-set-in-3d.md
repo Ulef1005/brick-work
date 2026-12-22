@@ -35,7 +35,7 @@ You need Brick Work with the catalogue loaded and a copy of a set that has a 3D 
 ## 4. See how far your parts go
 
 1. Choose **Build until stuck**. The view jumps to the last step you can build with the parts your copy has.
-2. The box above the list gives the step where your copy stops (a sentence such as "Step N of M, X of the model's P pieces.", or "Step 1 already lacks parts.") and lists the parts it lacks with "· N missing".
+2. The box above the list gives the step where your copy stops, in a sentence such as *Step N of M, X of the model's P pieces.* or *Step 1 already lacks parts.* It also lists the parts your copy lacks, each with *· N missing*.
 
 That part is the one to find or order. [Finish a half-built set](finish-a-half-built-set.md) shows how to put it on a wishlist and receive it.
 

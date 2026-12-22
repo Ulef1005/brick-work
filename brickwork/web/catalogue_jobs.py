@@ -73,10 +73,16 @@ def read(paths):
         kind, step = state['kind'], state.get('step') or 0
         swap = {'first': 2, 'redownload': 2, 'rebuild': 1, 'lists': 1}
         tails = {'ldraw': 'Run Download LDraw parts library again.',
-                 'setup3d': 'The steps that finished are kept. Run Set up 3D models again to continue.'}
+                 'setup3d': 'The steps that finished are kept. Run Set up 3D models again to continue.',
+                 'rebuild': 'Run Rebuild again. The old catalogue file is not deleted: it is kept as catalogue.db.damaged-*.'}
         if kind in swap and step >= swap[kind]:
             if step < len(STEPS[kind]):
-                tail = 'The catalogue is updated. The reconcile did not finish. Run Reconcile to finish it.'
+                if kind == 'rebuild' and state.get('lists_pending'):
+                    tail = 'The catalogue is updated, but the BrickLink item lists were not reloaded. Run Load BrickLink item lists.'
+                else:
+                    tail = 'The catalogue is updated. The reconcile did not finish. Run Reconcile to finish it.'
+                    if kind in ('first', 'redownload') and state.get('ldraw_step'):
+                        tail += ' Then run Download LDraw parts library to get the parts library.'
             elif kind in ('first', 'redownload') and state.get('ldraw_step'):
                 tail = 'The catalogue is updated. Run Download LDraw parts library to get the parts library.'
             else:
@@ -192,7 +198,15 @@ def _run(paths, state, directory, operation_key=None, app=None):
         elif kind == 'ldraw':
             result['ldraw'] = _ldraw(paths)                   # only the library: no catalogue, no collection, no reconcile
         elif kind == 'rebuild':
-            out = cli.do_rebuild(paths, on_built=lambda: _step(paths, state, 1))
+            def on_built():
+                state['lists_pending'] = cli.newest_lists(paths) is not None
+                _step(paths, state, 1)
+
+            def on_lists():
+                state['lists_pending'] = False
+                _write(paths, state)
+
+            out = cli.do_rebuild(paths, on_built=on_built, on_lists=on_lists)
             result['build'] = _build(out['build'])
             result['moved_aside'] = Path(out['moved_aside']).name if out.get('moved_aside') else None
             result['reconcile'] = cli.summary(out['reconcile']) if out.get('reconcile') else None

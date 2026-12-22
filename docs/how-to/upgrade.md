@@ -81,6 +81,8 @@ The first command checks the build provenance: the image was built by this repos
 
 The upgrade adds the tables for 3D models but no models. Press **Set up 3D models** on **Manage → Tools & Admin**. It downloads what is missing and then builds the models of your sets in the background. On a collection of 211 sets, on a desktop computer, the set-up took about a minute and a half and the downloads and conversions about 13 minutes more. A small home server is slower.
 
+**Known issue:** while the catalogue is built during the set-up, about a minute and a half or more, Brick Work may not respond. Wait for it and do not restart it.
+
 It needs about 800 MB of disk: the unpacked LDraw parts library (550 to 630 MB), the models (about 100 MB for 67 models) and a kept copy of the previous catalogue. The app used up to about 700 MB of memory while it ran. Not every set has a model: 63 of those 211 sets did.
 
 ## Go back

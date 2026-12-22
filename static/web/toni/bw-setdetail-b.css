@@ -437,3 +437,7 @@
     text-align: center;
   }
 }
+
+/* #1668: lot names in loose stock text wrap inside cards and next to the Take button, and links stay in muted mono. */
+#bw-collection[data-b-copy] .bc-loose-stock {min-width:0;max-width:100%;white-space:normal;overflow-wrap:anywhere}
+#bw-collection[data-b-copy] .bc-loose-stock a {color:inherit;font:inherit;text-decoration:underline;white-space:normal;overflow-wrap:anywhere;min-height:0}

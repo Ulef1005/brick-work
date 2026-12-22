@@ -1011,21 +1011,35 @@ def _own_matches(db, found, item_id, kind, colour, selected, loose_figure):
     return [r for r in found if r['key'] == (item_id, colour)]
 
 
-def _set_can_take(consists, mine, loose_figure):
-    """Sets `can_take` on every line of `consists`: what its matches could fill, each source's stock spent only once."""
+def _set_can_take(consists, mine, loose_figure, sources):
+    """Sets `can_take` on every line of `consists`: what its matches could fill, each source's stock spent only once, in `workbench.take_order`.
+
+    `sources` is `{stock id: workbench.NAMED_STOCK row}` of the matches. A line that could take a piece from a lot also gets `loose_places`,
+    one `dict(count, lot_id, lot_name)` per lot (and one for the pieces in no lot), in the order Take would draw from them."""
+    from . import workbench
     budget, by_gap = {}, defaultdict(list)
     for match in mine:
         by_gap[match['target'], str(match['target_id'])].append(match)
         budget[match['source_id']] = match['have']
     for entry in consists:
         target = 'stock-part' if loose_figure else 'figure' if entry.get('minifig_no') else 'part'
-        need, take = entry['deficit'], 0
-        for match in by_gap.get((target, str(entry['id'])), []):
+        need, take, places = entry['deficit'], 0, {}
+        candidates = list(by_gap.get((target, str(entry['id'])), []))
+        while need and candidates:
+            match = min(candidates, key=lambda m: workbench.take_order(sources[m['source_id']], budget[m['source_id']], need))
+            candidates.remove(match)
             amount = min(need, match['suggested'], budget[match['source_id']])
+            if not amount:
+                continue
             take += amount
             need -= amount
             budget[match['source_id']] -= amount
+            source = sources[match['source_id']]
+            place = places.setdefault(source['live_lot_id'], dict(count=0, lot_id=source['live_lot_id'], lot_name=source['lot_name']))
+            place['count'] += amount
         entry['can_take'] = take
+        if any(lot_id is not None for lot_id in places):
+            entry['loose_places'] = list(places.values())
 
 
 def _figure_matching(found, mine, all_gaps, all_instances):
@@ -1082,7 +1096,9 @@ def _matching(db, item_id, kind, colour, selected, all_instances, consists):
         left, _ = workbench.completion_context(db, all_gaps)
         mine = sorted(mine, key=lambda r: (not r['completes'], sum(left[r['copy_id']].values()) if r['copy_id'] in left else 0))
     mine = [dict(r, display_note=matching_note(r['source_note'])) for r in mine]
-    _set_can_take(consists, mine, loose_figure)
+    source_ids = {r['source_id'] for r in mine}
+    sources = {r['id']: dict(r) for r in db.execute(workbench.NAMED_STOCK + ' WHERE s.id IN (SELECT value FROM json_each(?))', (_in(source_ids),))}
+    _set_can_take(consists, mine, loose_figure, sources)
     out['matches'] = mine
     if kind == 'minifigure':
         out.update(_figure_matching(found, mine, all_gaps, all_instances))

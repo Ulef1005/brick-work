@@ -223,6 +223,19 @@ def completion_context(db, all_gaps):
     return counts, checked
 
 
+# ---------- the order stock is drawn in ----------
+
+# Stock rows with the names `take_order` reads; an archived lot counts as no lot, an archived storage as no storage.
+NAMED_STOCK = '''SELECT s.*,l.id AS live_lot_id,l.name AS lot_name,t.name AS storage_name FROM main.stock s
+    LEFT JOIN main.lot l ON l.id=s.lot_id AND l.archived_at IS NULL LEFT JOIN main.storage t ON t.id=s.storage_id AND t.archived_at IS NULL'''
+
+
+def take_order(row, have, need):
+    """The sort key of a `NAMED_STOCK` row for a missing line that still needs `need`: the most usable pieces first (capped at `need`), then
+    a row in a lot before one in no lot, lot name, storage name, stock id. The single place for this order, use it rather than writing a copy."""
+    return (-min(have, need), row['live_lot_id'] is None, row['lot_name'] or '', row['storage_name'] is None, row['storage_name'] or '', row['id'])
+
+
 # ---------- the Matchmaker ----------
 
 def _usable_stock(db, wanted):
@@ -630,8 +643,7 @@ def transfer(db, source_id, copy_id, target, target_id, amount):
 def take_for_gap(db, copy_id, item_id, color_id, quantity_wanted):
     """Take N of one missing part (or whole minifigure) from loose stock into a set copy, all or nothing.
 
-    Sources follow the Matchmaker's order per gap (largest usable amount first, then stock id); one transaction and one receipt, so one
-    Undo reverses every move."""
+    Sources follow `take_order` per gap; one transaction and one receipt, so one Undo reverses every move."""
     amount = add.quantity(quantity_wanted)
     kind = (db.execute('SELECT kind FROM main.item WHERE id=?', (item_id,)).fetchone() or [None])[0]
     figure = kind == 'minifigure'
@@ -640,7 +652,7 @@ def take_for_gap(db, copy_id, item_id, color_id, quantity_wanted):
     elif kind != 'part' or color_id is None:
         raise ValueError('Only parts with a colour and whole minifigures can be taken')
     with transaction(db):
-        stock = [dict(r) for r in db.execute('SELECT * FROM main.stock WHERE item_id=? AND color_id IS ? AND archived_at IS NULL AND quantity>0 ORDER BY id', (item_id, color_id))]
+        stock = [dict(r) for r in db.execute(NAMED_STOCK + ' WHERE s.item_id=? AND s.color_id IS ? AND s.archived_at IS NULL AND s.quantity>0 ORDER BY s.id', (item_id, color_id))]
         if not stock:
             raise ValueError('Nothing is left in loose stock')
         sample = stock[0]
@@ -670,8 +682,8 @@ def take_for_gap(db, copy_id, item_id, color_id, quantity_wanted):
         for gap in wanted:
             need = gap['need']
             while left and need and by_id:
-                # Matchmaker order from the in-memory amounts: largest usable first, then lowest id.
-                chosen = min(by_id, key=lambda i: (-min(have[i], need), i))
+                # `take_order` from the in-memory amounts.
+                chosen = min(by_id, key=lambda i: take_order(by_id[i], have[i], need))
                 source = by_id[chosen]
                 step = min(left, need, have[chosen])
                 moved.append(move_stock(db, tracker, source, gap, step))

@@ -1178,6 +1178,7 @@ body:has(#bw-collection[data-bp-sets]) .layout>main.bp-flush,body:has(#bw-collec
 .bp-sets:not(#_):not(#_):not(#_):not(#_) .bartxt { min-width:0;overflow:hidden;text-overflow:ellipsis; }
 .bp-sets:not(#_):not(#_):not(#_):not(#_) .bartxt:not(:has(.xchip)) { display:block;white-space:nowrap; }
 @media(max-width:767px) {   /* a line over 21 characters (a phone tile holds 21 in mono 12 px) is three spans, copy and pieces, the dot, the missing count: on a Drawers tile the dot goes and the count takes a line of its own, wrapping if it is long; the Ledger rows are wide enough for one line */
+  .bp-sets:not(#_):not(#_):not(#_):not(#_) .bp-groups:not([data-view=list]) .bartxt { flex-wrap:wrap;row-gap:2px;white-space:normal;overflow:visible;overflow-wrap:anywhere; }   /* #1717: a tag or count wraps, it is never cut */
   .bp-sets:not(#_):not(#_):not(#_):not(#_) .bp-groups:not([data-view=list]) .bartxt.two > span { display:block;line-height:16px;white-space:normal; }
   .bp-sets:not(#_):not(#_):not(#_):not(#_) .bp-groups:not([data-view=list]) .bartxt.two > .sep { display:none; }
 }

@@ -23,7 +23,9 @@ const nodes=Object.fromEntries(names.map(n=>[n,new Element(n.includes('search')?
 nodes['wishlist-target'].value='gifts';nodes['map-wanted'].checked=true;nodes.sort.value='number';nodes['candidate-sort'].value='score';nodes['unresolved-sort'].value='number';nodes['review-sort'].value='number';nodes['progress-template'].content={cloneNode(){return new Element();}};
 const radios={type:['set','minifigure','part','instructions','box','gear','book','catalog'],where:['owned','loose','wishlist'],mode:['search','paste','file','photo']};
 const groups=Object.fromEntries(Object.entries(radios).map(([k,list])=>[k,list.map((v,i)=>Object.assign(new Element('input'),{value:v,checked:i===0}))]));
-const root=new Element();root.dataset={wishlists:JSON.stringify([{id:'default',name:'Wishlist'},{id:'gifts',name:'Gifts'}]),url:'/manage/add',csrf:'csrf',colours:JSON.stringify([{color_id:11,name:'Synthetic blue',rgb:'ABCDEF'}]),socketPath:'/socket.io',socketNamespace:'/test'};
+const root=new Element();root.dataset={wishlists:JSON.stringify([{id:'default',name:'Wishlist'},{id:'gifts',name:'Gifts'}]),url:'/manage/add',csrf:'csrf',colours:JSON.stringify([{color_id:11,name:'Synthetic blue',rgb:'ABCDEF'}]),socketPath:'/socket.io',socketNamespace:'/test',lots:JSON.stringify([{id:1,name:'Synthetic lot'}])};
+let mergeItems=null, known=null;
+const pick=(node,tag)=>node.children.find(c=>c.tagName===tag);
 root.querySelector=s=>{
  const data=s.match(/^\[data-([^\]]+)\]$/);if(data)return nodes[data[1]];
  const radio=s.match(/input\[name=["']?(\w+)["']?\](?::checked|\[value=([^\]]+)\])/);if(radio)return radio[2]?groups[radio[1]].find(r=>r.value===radio[2]):groups[radio[1]].find(r=>r.checked);
@@ -39,6 +41,8 @@ const flush=()=>new Promise(resolve=>setImmediate(resolve));
 const fetch=async(url,opts={})=>{
  const body=opts.body?JSON.parse(opts.body):null;requests.push({url,body});
  if(url.includes('/search?'))return {ok:true,json:async()=>({count:searchCount,items:[searchBox?{...item,item_id:null,from_set:7,kind:'box',type_name:'Box'}:{...item}]})};
+ if(url.includes('/picture-known?')&&known)return {ok:true,json:async()=>({...known})};
+ if(url.endsWith('/review')&&mergeItems)return {ok:true,json:async()=>({token:'signed-merge',items:mergeItems.map(r=>({...r})),unresolved:[],candidates:false})};
  if(url.endsWith('/review'))return {ok:true,json:async()=>({token:'signed-review',items:responseMode==='unknown'?[{...unknown}]:[{...item,score:.9}],unresolved:[],candidates:responseMode==='photo'})};
  if(url.endsWith('/confirm')){confirmCalls++;return {ok:true,json:async()=>({batch:'batch',receipts:[{job_id:42,label:item.label,name:item.name,url:'/collection/item/7'}]})};}
  if(url.endsWith('/retry')){retryCalls++;return {ok:true,json:async()=>({})};}
@@ -104,17 +108,58 @@ vm.runInNewContext(fs.readFileSync(path.join(__dirname,'../static/web/toni/bw-ad
  nodes.keep.checked=true;await nodes.confirm.trigger();assert.equal(confirmCalls,3);const photoSent=requests.filter(r=>r.url.endsWith('/confirm')).at(-1).body;assert.equal(photoSent.candidate,0);assert.equal(photoSent.keep_photo,true);
  responseMode='search';nodes['review-search'].value='';item.kind='part';item.type_name='Part';item.name='Synthetic part';item.where='wishlist';item.wished_colors=[11];
  await nodes.review.trigger();const identity=nodes['review-rows'].children[0].children[0].children[0];await identity.children.at(-1).trigger();assert.equal(nodes['colour-dialog'].open,true);assert.equal(nodes['colour-list'].children.length,1);
- const colour=nodes['colour-list'].children[0];assert.equal(colour.textContent,'Synthetic blue');assert.equal(colour.style.background,'#ABCDEF');await colour.trigger();assert.equal(nodes['colour-dialog'].open,false);const choices=nodes['review-rows'].children[0].children.at(-1);assert.ok(choices.children[0].textContent.includes('Already on Wishlist'));assert.equal(choices.children.at(-1).children[1].textContent,'Add to the wished quantity');assert.equal(nodes.confirm.disabled,true);assert.equal(nodes.confirm.textContent,'1 needs a choice');
- const wishChoice=choices.children.at(-1);wishChoice.value='another';await wishChoice.trigger('change');assert.equal(nodes.confirm.disabled,false);assert.equal(nodes.confirm.textContent,'Add 1 item to the wishlist');await nodes.confirm.trigger();assert.equal(requests.filter(r=>r.url.endsWith('/confirm')).at(-1).body.items[0].color_id,11);
+ const colour=nodes['colour-list'].children[0];assert.equal(colour.textContent,'Synthetic blue');assert.equal(colour.style.background,'#ABCDEF');await colour.trigger();assert.equal(nodes['colour-dialog'].open,false);const choices=nodes['review-rows'].children[0].children.at(-1);assert.ok(choices.children[0].textContent.includes('Already on Wishlist'));assert.equal(pick(choices,'SELECT').children[1].textContent,'Add to the wished quantity');assert.equal(nodes.confirm.disabled,true);assert.equal(nodes.confirm.textContent,'1 needs a choice');
+ const wishChoice=pick(choices,'SELECT');wishChoice.value='another';await wishChoice.trigger('change');assert.equal(nodes.confirm.disabled,false);assert.equal(nodes.confirm.textContent,'Add 1 item to the wishlist');await nodes.confirm.trigger();assert.equal(requests.filter(r=>r.url.endsWith('/confirm')).at(-1).body.items[0].color_id,11);
  // Changing lists recomputes duplicates in the preview; Any survives confirmation.
  item.list_id='default';item.color_id=11;item.condition='any';item.wished_by_list={default:[11]};
  await nodes.review.trigger();
  let cells=nodes['review-rows'].children[0].children;
  assert.ok(cells.at(-1).children[0].textContent.includes('Already on Wishlist'));
  const listChoice=cells[3].children[1];listChoice.value='gifts';await listChoice.trigger('change');
- cells=nodes['review-rows'].children[0].children;assert.equal(cells.at(-1).children.length,1);
+ cells=nodes['review-rows'].children[0].children;assert.deepEqual(cells.at(-1).children.map(c=>c.tagName),['SELECT','BUTTON']);   // no notice on the other list
  await nodes.confirm.trigger();const listSent=requests.filter(r=>r.url.endsWith('/confirm')).at(-1).body.items[0];assert.equal(listSent.list_id,'gifts');assert.equal(listSent.condition,'any');
  assert.equal(requests.filter(r=>r.url.endsWith('/review')).at(-1).body.list_id,'gifts');
+ { // #1666 lots and #1667 merging rows, follower rows and "Add in another colour".
+  const part={item_id:20,kind:'part',number:'3001',label:'3001',name:'Synthetic brick',type_name:'Part',quantity:2,where:'loose',condition:'used',completeness:'',decision:'',owned:0,wished:false,color_id:11};
+  mergeItems=[part,part,{...part,condition:'new'},{...part,item_id:30,kind:'minifigure',number:'zzz1',label:'zzz1',type_name:'Minifigure',color_id:null}];
+  const trs=()=>nodes['review-rows'].children.filter(t=>t.className!=='bw-add-sub');
+  const td=(row,i)=>trs()[row].children[i];
+  const select=(row,i,n=0)=>td(row,i).children.filter(c=>c.tagName==='SELECT')[n];
+  const set=async(node,v)=>{node.value=v;await node.trigger('change');};
+  const labels=node=>node.children.map(o=>o.textContent);
+  const texts=node=>node.children.map(c=>c.textContent);
+  const colourButton=row=>td(row,0).children[0].children.at(-1);
+  await nodes.back.trigger();await nodes.review.trigger();
+  assert.equal(trs().length,4);
+  assert.deepEqual(labels(select(0,6)),['Add','Skip']);
+  assert.ok(texts(td(1,6)).includes('Adds to the row above'));assert.deepEqual(labels(select(1,6)),['Add','Skip']);
+  assert.ok(!texts(td(2,6)).includes('Adds to the row above'));
+  assert.equal(nodes.confirm.textContent,'Add 4 items to loose stock');
+  assert.equal(select(0,3,1).attributes['aria-label'],'Lot for 3001');assert.deepEqual(labels(select(0,3,1)),['No lot','Synthetic lot']);
+  await set(select(0,3,1),'1');
+  assert.equal(select(0,3,1).value,'1');assert.equal(select(1,3,1).value,'');assert.equal(select(3,3,1).value,'');
+  assert.ok(!texts(td(1,6)).includes('Adds to the row above'),'another lot is not a repeat');
+  const more=pick(td(0,6),'BUTTON');assert.equal(more.textContent,'Add in another colour');assert.equal(more.attributes['aria-label'],'Add in another colour for 3001');
+  assert.equal(pick(td(3,6),'BUTTON'),undefined);
+  await more.trigger();
+  assert.equal(trs().length,5);assert.equal(colourButton(1).textContent,'Choose a colour');assert.equal(document.activeElement,colourButton(1));assert.equal(select(1,3,1).value,'1');
+  const before=confirmCalls;await nodes.confirm.trigger();assert.equal(confirmCalls,before);assert.equal(nodes.message.textContent,'Choose a colour');
+  await set(select(1,4),'damaged');
+  known={no_picture:false,owned:5,wished:false};
+  await colourButton(1).trigger();await nodes['colour-list'].children[0].trigger();
+  assert.ok(requests.filter(r=>r.url.includes('/picture-known?')).at(-1).url.includes('list_id='));
+  assert.deepEqual(labels(select(1,6)),['Choose: add or skip','Add to what you have · 5 held','Skip']);assert.equal(nodes.confirm.textContent,'1 needs a choice');
+  await set(select(1,6),'another');
+  await set(select(4,3),'owned');assert.equal(select(4,3,1),undefined);   // the minifigure, now fifth
+  await nodes.confirm.trigger();
+  const items=requests.filter(r=>r.url.endsWith('/confirm')).at(-1).body.items;
+  assert.deepEqual(items.map(r=>r.clone_of),[undefined,0,undefined,undefined,undefined]);
+  assert.deepEqual(items.map(r=>r.lot_id),[1,1,null,null,undefined]);
+  assert.equal(items[1].color_id,11);assert.equal(items[1].quantity,1);assert.equal('lot_id' in items[4],false);
+  // The next review suggests the lot last chosen.
+  await nodes.back.trigger();await nodes.review.trigger();assert.equal(select(0,3,1).value,'1');assert.equal(select(3,3,1).value,'1');
+  mergeItems=null;known=null;
+ }
  // Wishlist links open a prefilled paste intake without starting a search or a write.
  groups.mode.forEach(r=>r.checked=r.value==='paste');nodes.paste.value='bl-figure';
  const modePanels=['search','paste','file','photo'].map(mode=>Object.assign(new Element(),{dataset:{mode}}));

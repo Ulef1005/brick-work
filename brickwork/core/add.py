@@ -239,6 +239,10 @@ def wishlists(db):
     return [dict(r) for r in db.execute('SELECT id, name, bricklink_id FROM main.wishlist WHERE archived_at IS NULL ORDER BY sort, name, id')]
 
 
+def lots(db):
+    return [dict(r) for r in db.execute('SELECT id, name FROM main.lot WHERE archived_at IS NULL ORDER BY name, id')]
+
+
 def _require_wishlist(db, identifier):
     if not db.execute('SELECT 1 FROM main.wishlist WHERE id=? AND archived_at IS NULL', (identifier,)).fetchone():
         raise ValueError('Choose an existing wishlist')
@@ -943,28 +947,83 @@ def _edited_row(db, original, edit):
     return row
 
 
+def _merges_in_stock(row):
+    return row['where'] != 'wishlist' and row['kind'] not in ('set', 'minifigure')
+
+
+def _merge_key(row):
+    return (row['item_id'], None if row.get('color_id') in ('', None) else row['color_id'],
+            row.get('condition') or None, row.get('lot_id') or None, row.get('storage_id') or None)
+
+
+def _pair_edits(proposal, edits):
+    """Pair each edit with its proposal row in the order of `edits`: edits with `clone_of` clone a known part row (at most 100 each)."""
+    if not isinstance(edits, list):
+        raise ValueError('Review the items before adding')
+    pairs, next_index, clones = [], 0, {}
+    for edit in edits:
+        if not isinstance(edit, dict):
+            raise ValueError('Review the items before adding')
+        if 'clone_of' in edit:
+            source = edit['clone_of']
+            if isinstance(source, bool) or not isinstance(source, int) or not 0 <= source < len(proposal):
+                raise ValueError('Review the items before adding')
+            original = proposal[source]
+            if original.get('kind') != 'part' or original.get('unknown') or original.get('from_set'):
+                raise ValueError('Review the items before adding')
+            clones[source] = clones.get(source, 0) + 1
+            if clones[source] > 100:
+                raise ValueError('Review the items before adding')
+            pairs.append((original, edit))
+        else:
+            if next_index >= len(proposal):
+                raise ValueError('Review the items before adding')
+            pairs.append((proposal[next_index], edit))
+            next_index += 1
+    if next_index != len(proposal):
+        raise ValueError('Review the items before adding')
+    return pairs
+
+
 def validate_edits(db, proposal, edits, *, batch=None):
     """The review rows as the person edited them, validated against the proposal (identity never comes from the edit). New checks go
     into `_edited_row`, not back into this body."""
-    if not isinstance(edits, list) or len(edits) != len(proposal):
-        raise ValueError('Review the items before adding')
-    result, wishes, owned = [], set(), set()
-    saved = {r['index'] for r in receipts(db, batch)} if batch else set()
-    for index, (original, edit) in enumerate(zip(proposal, edits)):
-        if not isinstance(edit, dict):
-            raise ValueError('Review the items before adding')
+    pairs = _pair_edits(proposal, edits)
+    result, wishes, owned, merged, merging_items = [], set(), set(), set(), set()
+    saved = {r['index']: r for r in receipts(db, batch)} if batch else {}
+    for index, (original, edit) in enumerate(pairs):
         if index in saved:
+            after = (saved[index].get('stock') or {}).get('after')
+            if after and saved[index].get('where') != 'wishlist' and after.get('kind') not in ('set', 'minifigure'):
+                merged.add(_merge_key(after))
+                merging_items.add((after['item_id'], after['color_id']))
             result.append(original)
             continue
         row = _edited_row(db, original, edit)
+        row.pop('_merge_ok', None)
         if row.get('unknown'):
             result.append(row)
             continue
         if row.get('from_set'):                           # the item does not exist yet: nothing to be a duplicate of (#382)
             result.append(row)
             continue
-        key = row['item_id'], row['color_id'], row.get('list_id') if row['where'] == 'wishlist' else None
         current = decorate(db, row)
+        if _merges_in_stock(row):
+            key = _merge_key(row)
+            item_colour = (row['item_id'], row['color_id'])
+            if key in merged:
+                row['_merge_ok'] = True
+            else:
+                if (current['owned'] or current['wished']) and row['decision'] not in ('another', 'skip'):
+                    raise ValueError('Already owned or wished · choose add to what you have or skip')
+                if row['decision'] != 'skip' and item_colour in merging_items:
+                    row['_merge_ok'] = True
+            if row['decision'] != 'skip':
+                merged.add(key)
+                merging_items.add(item_colour)
+            result.append(row)
+            continue
+        key = row['item_id'], row['color_id'], row.get('list_id') if row['where'] == 'wishlist' else None
         duplicate = current['owned'] or current['wished'] or key in wishes or key in owned
         if duplicate and row['decision'] not in ('another', 'skip'):
             raise ValueError('Already owned or wished · choose add to the wished quantity or skip' if row['where'] == 'wishlist'
@@ -1193,7 +1252,8 @@ def _confirm_row(db, pipeline, row, batch, index, via, actor, photo=None, find_i
         receipt.update(item_id=made, created_item=made if created else None)       # an item that was there already is checked like any owned one
     items.ensure(db, row['item_id'])
     live = decorate(db, row)
-    if not receipt['created_item'] and row['decision'] != 'another' and (live['owned'] or live['wished']):
+    merge_ok = row.get('_merge_ok') is True and _merges_in_stock({**row, 'kind': live['kind']})
+    if not receipt['created_item'] and row['decision'] != 'another' and not merge_ok and (live['owned'] or live['wished']):
         raise ValueError('Already on Wishlist · choose add to the wished quantity or skip' if row['where'] == 'wishlist' and live['wished']
                          else 'Already owned · review again')
     receipt.update(name=live['name'], label=live['label'])

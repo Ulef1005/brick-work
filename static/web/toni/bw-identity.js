@@ -407,12 +407,12 @@ let stale = false;   // a save could not be confirmed: only a reload says what t
   if (existing) resetEntryVisuals(existing);
   if (payload.action === 'choose') {
    for (const other of rowEntries(rowId)) {
-    if (other.key !== key && (other.payload.action === 'merge' || other.payload.action === 'reject_all')) {
+    if (other.key !== key && (other.payload.action === 'merge' || other.payload.action === 'reject_all' || other.payload.action === 'link')) {
      pending.delete(other.key);
      resetEntryVisuals(other);
     }
    }
-  } else if (payload.action === 'merge' || payload.action === 'reject_all') {
+  } else if (payload.action === 'merge' || payload.action === 'reject_all' || payload.action === 'link') {
    for (const other of rowEntries(rowId)) {
     if (other.key !== key && other.payload.action === 'choose') {
      pending.delete(other.key);

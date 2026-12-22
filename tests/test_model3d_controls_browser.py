@@ -128,6 +128,19 @@ _CANVAS_AND_SHARE_JS = """(() => {
   return st.display !== 'none' && st.visibility !== 'hidden' && Number(st.opacity) !== 0 && r.width >= 10 && r.height >= 10;
 })()"""
 
+_BM_STATE_FAILED_JS = "((document.getElementById('bw-collection') || {}).dataset || {}).bmState === 'failed'"
+
+_SHARE_OUTCOME_JS = """(() => {
+  const dialogOpen = Boolean(document.querySelector('dialog.bm-share-dialog[open]'));
+  const labelEl = document.querySelector('[data-bm-share] span[data-bm-label]');
+  const label = labelEl ? labelEl.textContent.trim() : '';
+  if (dialogOpen || label.startsWith('Saving failed')) {
+    window.__bwShareOutcome = {dialogOpen, label};
+    return true;
+  }
+  return false;
+})()"""
+
 _SHARE_IMG_READY_JS = """(() => {
   const img = document.querySelector('dialog.bm-share-dialog[open] .bm-share-dialog-pictures img');
   return Boolean(img && img.src && img.src.startsWith('blob:') && img.complete && img.naturalWidth > 0);
@@ -389,9 +402,11 @@ def test_share_picture_waits_for_or_fails_without_state(app4, pair, coll, world,
     })()"""
     fail_preload = """(() => {
       const orig = window.fetch.bind(window);
+      window.__bwStateCalls = 0;
       window.fetch = function(input, init) {
         const url = typeof input === 'string' ? input : (input && input.url ? input.url : String(input));
         if (url.includes('/models/copy-state/')) {
+          window.__bwStateCalls += 1;
           return Promise.resolve(new Response('', {status: 500}));
         }
         return orig(input, init);
@@ -424,12 +439,15 @@ def test_share_picture_waits_for_or_fails_without_state(app4, pair, coll, world,
             {
                 'url': url,
                 'preload': fail_preload,
+                'waitViewer': False,
                 'steps': [
-                    {'waitFor': "Boolean(document.querySelector('[data-bm-share]'))", 'timeoutMs': 90000},
+                    {'waitFor': _CANVAS_AND_SHARE_JS, 'timeoutMs': 90000},
+                    {'waitFor': _BM_STATE_FAILED_JS, 'timeoutMs': 90000},
                     {'eval': "document.querySelector('[data-bm-share]').click()"},
-                    {'sleep': 3000},
+                    {'waitFor': _SHARE_OUTCOME_JS, 'timeoutMs': 90000},
+                    {'eval': 'window.__bwShareOutcome', 'as': 'outcome'},
+                    {'eval': 'window.__bwStateCalls', 'as': 'calls'},
                     {'shot': '.bm-share', 'out': str(shots / 'share-500.png')},
-                    {'eval': "Boolean(document.querySelector('dialog.bm-share-dialog[open]'))", 'as': 'dialogOpen'},
                 ],
             },
         ], tmp_path, timeout=600)
@@ -437,7 +455,120 @@ def test_share_picture_waits_for_or_fails_without_state(app4, pair, coll, world,
     normal_img = _decode_png(results[1]['values']['img'])
     diff = _diff_fraction(delayed_img, normal_img)
     assert diff < 0.005, f'delayed share picture differed from normal: diff={diff:.5f}'
-    assert results[2]['values']['dialogOpen'] is False, 'share dialog opened after copy-state HTTP 500'
+    fail_v = results[2]['values']
+    outcome = fail_v['outcome']
+    assert outcome['dialogOpen'] is False, f'share dialog opened after copy-state HTTP 500: {fail_v}'
+    assert outcome['label'].startswith('Saving failed'), f'expected Saving failed label after copy-state HTTP 500: {fail_v}'
+    assert fail_v['calls'] == 2, f'expected initial + one retry copy-state call: {fail_v}'
+
+
+def test_share_retries_after_failed_copy_state(app4, pair, coll, world, tmp_path, monkeypatch):
+    rendered.need_node()
+    chrome = rendered.chrome()
+    _setup_model(pair, tmp_path, world, monkeypatch)
+    _brick_line(coll, world, missing=2)
+    retry_preload = """(() => {
+      const orig = window.fetch.bind(window);
+      window.__bwStateCalls = 0;
+      window.fetch = function(input, init) {
+        const url = typeof input === 'string' ? input : (input && input.url ? input.url : String(input));
+        if (url.includes('/models/copy-state/')) {
+          window.__bwStateCalls += 1;
+          if (window.__bwStateCalls === 1) {
+            return Promise.resolve(new Response('', {status: 500}));
+          }
+        }
+        return orig(input, init);
+      };
+    })()"""
+    client = logged_in(app4)
+    with _Proxy(client) as proxy:
+        url = f'{proxy.url}/collection/item/{world.keep}?copy={world.copy_a}'
+        results = _run_jobs(chrome, [
+            {
+                'url': url,
+                'preload': retry_preload,
+                'waitViewer': False,
+                'steps': [
+                    {'waitFor': _CANVAS_AND_SHARE_JS, 'timeoutMs': 90000},
+                    {'waitFor': _BM_STATE_FAILED_JS, 'timeoutMs': 90000},
+                    {'eval': "document.querySelector('[data-bm-share]').click()"},
+                    {'waitFor': _SHARE_IMG_READY_JS, 'timeoutMs': 90000},
+                    {'eval': _FETCH_SHARE_IMG_B64_JS, 'as': 'img'},
+                    {'eval': 'window.__bwStateCalls', 'as': 'calls'},
+                ],
+            },
+            {
+                'url': url,
+                'waitViewer': False,
+                'steps': [
+                    {'waitFor': _CANVAS_AND_SHARE_JS, 'timeoutMs': 90000},
+                    {'eval': "document.querySelector('[data-bm-share]').click()"},
+                    {'waitFor': _SHARE_IMG_READY_JS, 'timeoutMs': 90000},
+                    {'eval': _FETCH_SHARE_IMG_B64_JS, 'as': 'img'},
+                ],
+            },
+        ], tmp_path, timeout=600)
+    retried_v = results[0]['values']
+    retried_img = _decode_png(retried_v['img'])
+    normal_img = _decode_png(results[1]['values']['img'])
+    diff = _diff_fraction(retried_img, normal_img)
+    assert diff < 0.005, f'retried share picture differed from normal: diff={diff:.5f}'
+    assert retried_v['calls'] == 2, f'expected initial + one retry copy-state call: {retried_v["calls"]}'
+
+
+def test_share_aborts_hung_copy_state_fetch(app4, pair, coll, world, tmp_path, monkeypatch):
+    rendered.need_node()
+    chrome = rendered.chrome()
+    _setup_model(pair, tmp_path, world, monkeypatch)
+    _brick_line(coll, world, missing=2)
+    hang_preload = """(() => {
+      window.__bwStateTimeoutMs = 10000;
+      window.__bwAborts = 0;
+      const orig = window.fetch.bind(window);
+      window.fetch = function(input, init) {
+        const url = typeof input === 'string' ? input : (input && input.url ? input.url : String(input));
+        if (url.includes('/models/copy-state/')) {
+          return new Promise((_resolve, reject) => {
+            const sig = init && init.signal;
+            if (!sig) return;
+            const onAbort = () => {
+              window.__bwAborts += 1;
+              reject(new DOMException('The operation was aborted.', 'AbortError'));
+            };
+            if (sig.aborted) {
+              onAbort();
+              return;
+            }
+            sig.addEventListener('abort', onAbort, {once: true});
+          });
+        }
+        return orig(input, init);
+      };
+    })()"""
+    client = logged_in(app4)
+    with _Proxy(client) as proxy:
+        url = f'{proxy.url}/collection/item/{world.keep}?copy={world.copy_a}'
+        results = _run_jobs(chrome, [{
+            'url': url,
+            'preload': hang_preload,
+            'waitViewer': False,
+            'steps': [
+                {'waitFor': _CANVAS_AND_SHARE_JS, 'timeoutMs': 90000},
+                {'eval': 'window.__bwStartMs = performance.now()'},
+                {'eval': "document.querySelector('[data-bm-share]').click()"},
+                {'waitFor': _SHARE_OUTCOME_JS, 'timeoutMs': 90000},
+                {'eval': 'performance.now() - window.__bwStartMs', 'as': 'elapsedMs'},
+                {'eval': 'window.__bwAborts', 'as': 'aborts'},
+                {'eval': 'window.__bwShareOutcome', 'as': 'outcome'},
+            ],
+        }], tmp_path, timeout=600)
+    v = results[0]['values']
+    outcome = v['outcome']
+    assert v['elapsedMs'] < 30000, f"hung copy-state took too long: {v['elapsedMs']:.0f} ms ({v})"
+    assert v['aborts'] >= 1, f'expected hung copy-state fetch to be aborted: {v}'
+    assert outcome['dialogOpen'] is False, f'share dialog opened after hung copy-state: {v}'
+    assert outcome['label'].startswith('Saving failed'), f'expected Saving failed label after hung copy-state: {v}'
 
 
 def test_capture_ignores_live_view_state(app4, pair, coll, world, tmp_path, monkeypatch):

@@ -680,6 +680,7 @@ async function onShareClick(btn) {
     if (!data) throw new Error('Invalid share card payload');
     const cards = [];
     step = 'image';
+    activeCapture?.retryFailedState();   // once per click, not once per card
     for (const format of shareCardFormats()) {
       const blob = await drawShareCardBlob(format, data, btn.dataset.setImage || null, btn.dataset.logoUrl || null);
       cards.push({ format, blob });
@@ -1477,7 +1478,9 @@ function start(stage) {
     saving = true;
     for (const b of saveButtons) b.disabled = true;
     try {
-      const blob = await capturePicture({ width: size.width, height: size.height, look: filmLook || 'whole', card });
+      const look = filmLook || 'whole';
+      if (look === 'missing') activeCapture?.retryFailedState();
+      const blob = await capturePicture({ width: size.width, height: size.height, look, card });
       await shareOrDownload({ blob, filename, nav: navigator, doc: document, urlApi: URL });
     } catch (err) {
       console.warn('bw-model3d:', err);
@@ -1494,7 +1497,9 @@ function start(stage) {
       return statePromise;
     }
     const seq = ++fetchSeq;
-    statePromise = fetch(stateUrl, { cache: 'no-store' })
+    const controller = new AbortController();
+    const abortTimer = setTimeout(() => controller.abort(), window.__bwStateTimeoutMs || SHARE_FETCH_TIMEOUT_MS);
+    statePromise = fetch(stateUrl, { cache: 'no-store', signal: controller.signal })
       .then(res => {
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
         return res.json();
@@ -1540,7 +1545,8 @@ function start(stage) {
         syncUI();
         applyBatchVisuals();
         if (shown) requestDraw();
-      });
+      })
+      .finally(() => clearTimeout(abortTimer));
     return statePromise;
   }
 
@@ -2848,7 +2854,7 @@ function start(stage) {
       }
       syncUI();
       Object.assign(viewer, { stage, canvas, renderer, scene, camera, target, batches, instMap });
-      activeCapture = { stage, renderStill, stateSettled: () => { if (refreshTimer) { clearTimeout(refreshTimer); refreshTimer = 0; return refreshState(); } return statePromise; } };
+      activeCapture = { stage, renderStill, stateSettled: () => { if (refreshTimer) { clearTimeout(refreshTimer); refreshTimer = 0; return refreshState(); } return statePromise; }, retryFailedState: () => { if (stateStatus === 'failed') refreshState(); } };
 
       if (!fullView) {
         canvas.addEventListener('pointerdown', onPointerDown);

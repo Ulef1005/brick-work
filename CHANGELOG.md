@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-## Brick Work 1.3.0 (schema 4.12) · RELEASE-DATE
+## Brick Work 1.3.0 (schema 4.12) · 2026-12-22
 
 **Your sets in 3D.** When a set has a model in the LDraw Official Model Repository, Brick Work downloads it and shows it on the set page. Switch on **Missing** to see in colour which pieces your copy lacks, step through the building instructions, see how far you get before a part runs out, and share a picture of what is missing.
 

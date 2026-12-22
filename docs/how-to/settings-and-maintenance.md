@@ -22,6 +22,8 @@ The page is for things you do. Choices you make once are under **Settings**. Fro
 
 ## 3D models
 
+*Since 1.3.0.*
+
 **Tools & Admin** has a **3D models** block beside Prices and Pictures. It shows how many sets in the collection have no 3D model. Two lines under that count split those sets: "N are not in the model repository." and "N have a page there, but no model yet." Each line appears only when its number is above 0.
 
 The button **Find and download 3D models** checks every set in the collection that has no model and downloads the models it finds. The work runs as one batch on the **Jobs** page, one request at a time. A set answered "no model" within the last 28 days is not looked up again.

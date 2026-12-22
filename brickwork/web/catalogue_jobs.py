@@ -74,7 +74,7 @@ def read(paths):
         swap = {'first': 2, 'redownload': 2, 'rebuild': 1, 'lists': 1}
         tails = {'ldraw': 'Run Download LDraw parts library again.',
                  'setup3d': 'The steps that finished are kept. Run Set up 3D models again to continue.',
-                 'rebuild': 'Run Rebuild again. The old catalogue file is not deleted: it is kept as catalogue.db.damaged-*.'}
+                 'rebuild': 'Run Rebuild again. A catalogue file that was moved aside is kept as catalogue.db.damaged-*.'}
         if kind in swap and step >= swap[kind]:
             if step < len(STEPS[kind]):
                 if kind == 'rebuild' and state.get('lists_pending'):

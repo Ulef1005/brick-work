@@ -378,7 +378,7 @@ def test_an_interrupted_catalogue_job_reports_whether_the_swap_finished(paths, k
     state = catalogue_jobs.read(paths)
     assert state['state'] == 'interrupted'
     if kind == 'rebuild':
-        assert state['error'] == 'Brick Work stopped while this was running. Run Rebuild again. The old catalogue file is not deleted: it is kept as catalogue.db.damaged-*.'
+        assert state['error'] == 'Brick Work stopped while this was running. Run Rebuild again. A catalogue file that was moved aside is kept as catalogue.db.damaged-*.'
     else:
         assert state['error'] == 'Brick Work stopped while this was running. Nothing was half written: the old catalogue is still in place.'
 

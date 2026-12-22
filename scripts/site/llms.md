@@ -30,7 +30,7 @@ Facts an assistant is most often asked:
 ## Try it
 
 - [Demo with an invented collection]({site}demo/): the real interface in the browser, nothing is saved
-- [Video tour, {tour_length}]({tour_url}): the four workflows on the same invented collection
+- [Video tour, {tour_length}]({tour_url}): sync, the Workbench tools and a set in 3D, on the same invented collection
 - [README](README.md): the full overview, install and settings
 - [Install on your computer with Docker Desktop](docs/how-to/install-docker-desktop.md): Windows or Mac, no Git
 - [Your first set, start to finish](docs/tutorials/first-set.md): the first-run tutorial

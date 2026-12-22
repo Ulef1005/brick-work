@@ -39,7 +39,7 @@ def entrypoint_with_stubs(tmp_path, setup_exit, trim_exit=0):
     entry.write_text((ROOT / 'entrypoint.sh').read_text().replace('/app/data', str(tmp_path / 'data')))
     for name, body in {
         'brickwork': f'printf "brickwork\\n" >> "$CALLS"\nprintf "%s\\n" "$@" >> "$CALLS"\n'
-                     f'if [ "$1" = trim-prices ]; then printf "%s" "$SQLITE_TMPDIR" > "$CALLS.tmpdir"; exit {trim_exit}; fi\nexit {setup_exit}\n',
+                     f'if [ "$1" = trim-prices ]; then exit {trim_exit}; fi\nexit {setup_exit}\n',
         'gunicorn': 'printf "gunicorn\\n" >> "$CALLS"\nprintf "%s\\n" "$@" >> "$CALLS"\n',
     }.items():
         stub = tmp_path / name
@@ -63,7 +63,6 @@ def test_entrypoint_sets_up_before_gunicorn_without_control_socket(tmp_path):
         '--worker-class', 'gevent', '--workers', '1', '--timeout', '600',
         '--limit-request-line', '8190', '--no-control-socket', '--log-level', 'debug', '--access-logformat', 'user argument',
     ]
-    assert (tmp_path / 'calls.tmpdir').read_text() == str(tmp_path / 'data')    # VACUUM's temporary file goes on the data volume
 
 
 def test_entrypoint_starts_gunicorn_when_the_price_trim_fails(tmp_path):

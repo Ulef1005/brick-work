@@ -28,8 +28,7 @@ then
 fi
 
 # Trim old stored price replies once, before the server opens the collection (#1757). A failure never stops the start.
-# SQLite may read SQLITE_TMPDIR only when it loads, so it is set here: VACUUM's temporary file belongs on the data volume.
-if ! SQLITE_TMPDIR=/app/data brickwork trim-prices
+if ! brickwork trim-prices
 then
     echo "Brick Work could not finish trimming stored price replies; the app starts anyway and tries again at the next start." >&2
 fi

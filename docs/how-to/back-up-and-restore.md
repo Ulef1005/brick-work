@@ -90,6 +90,8 @@ Only the check in the app keeps its result on the **Database** page. On a read-o
 
 Brick Work 1.3.0 trims old BrickLink price replies once ([what it does](upgrade.md#130-smaller-price-data)). Before it deletes anything, it writes a full copy of the database beside it, named `brickwork.db.before-price-trim-<time>`. The copy is as large as the database was.
 
+Unlike an export, this full copy holds your stored source keys, in encrypted form. Do not share it. A key that you remove in the app later is still in this file.
+
 Brick Work never deletes a finished backup. You may delete it once the trim has finished and you have [checked the database](#check-the-database) and looked through your collection.
 
 To restore it:

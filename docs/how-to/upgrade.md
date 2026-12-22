@@ -54,7 +54,7 @@ Brick Work used to store every single sale in BrickLink's price replies, and not
 
 The old data is trimmed once:
 
-- **With Docker**, this runs at the first start, before the server. The app cannot be reached until it ends. On a large database it can take minutes, and Docker may show `unhealthy` for that time.
+- **With Docker**, this runs at the first start, before the server. The app cannot be reached until it ends. On a large database it can take minutes, and Docker may show `unhealthy` for that time. Some tools restart unhealthy containers, for example Docker Swarm or autoheal. Switch such a tool off for this first start. Otherwise it can stop the trim again and again.
 - **Without Docker**, stop the app, run [`brickwork trim-prices`](../reference/cli.md#trim-prices), and start the app. Until you do, the old replies stay and a warning is logged at each start.
 
 You can interrupt the trim safely: the next run continues. A read-only instance changes nothing.
@@ -70,7 +70,7 @@ You can interrupt the trim safely: the next run continues. A read-only instance 
 
 Without Docker, "the next start" means the next time you run `brickwork trim-prices`.
 
-**Still copy `brickwork.db` yourself before you upgrade.** With Docker, the trim makes its backup before the schema upgrade, so you can also use that file to go back to 1.2.2. If the backup could not be made at that start, the app upgrades the database anyway. A later backup then has the newer schema, which 1.2.2 cannot open.
+**Still copy `brickwork.db` yourself before you upgrade.** With Docker, the trim makes its backup before the schema upgrade, so you can also use that file to go back to 1.2.2. But a backup is made only when there is something to trim. With no stored price replies to trim, no backup file exists, and the app still upgrades the database. If the backup could not be made at that start, the app upgrades the database anyway. A later backup then has the newer schema, which 1.2.2 cannot open.
 
 On a very large database, stop Brick Work and copy the file instead of using **Export database**. The export needs about three times the database size in memory.
 

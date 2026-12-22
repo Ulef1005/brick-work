@@ -2,14 +2,18 @@
 from contextlib import closing
 import hashlib
 import json
+import os
 from pathlib import Path
 import shutil
 import sqlite3
 import subprocess
 import sys
 
+from flask import Flask
 import pytest
 
+from brickwork.app import setup_app
+from brickwork.core import drainer
 from brickwork.core.connect import connect
 from brickwork.core.sources import base
 from brickwork.core.sources.bricklink import BrickLink
@@ -191,6 +195,57 @@ def test_the_trim_removes_only_the_detail_and_older_replies(pair):
     assert trim(pair)['status'] == 'done' and backups(pair) == [backup] and records(pair) == after
 
 
+def test_the_vacuum_makes_the_file_smaller(pair):
+    seed(pair)
+    large = json.dumps(detailed('9', filler='x' * 20000))
+    with closing(sqlite3.connect(pair)) as db, db:
+        db.executemany('INSERT INTO source_record(source, kind, key, payload, digest, bytes, fetched_at, status) VALUES(?, ?, ?, ?, ?, ?, ?, ?)',
+                       [('bricklink', KIND, '{}', large, f'large{n}', len(large), f'2025-01-01T00:00:00.{n:03}Z', 'success') for n in range(200)])
+    before = pair.stat().st_size
+    assert trim(pair)['status'] == 'done'
+    with closing(sqlite3.connect(pair)) as db:
+        assert db.execute('PRAGMA freelist_count').fetchone()[0] == 0
+    assert pair.stat().st_size < before
+
+
+def test_the_vacuum_child_puts_its_temporary_file_beside_the_database(pair, monkeypatch):
+    seed(pair)
+    monkeypatch.setenv('SQLITE_TMPDIR', '/elsewhere')
+    real, calls = subprocess.run, []
+
+    def run(command, **options):
+        calls.append((command, options))
+        return real(command, **options)
+
+    monkeypatch.setattr(price_trim.subprocess, 'run', run)
+    assert trim(pair)['status'] == 'done'
+    ((command, options),) = calls
+    assert command[0] == sys.executable and command[-1] == str(pair) and not options.get('shell')
+    assert options['env'] == dict(os.environ, SQLITE_TMPDIR=str(pair.parent))
+    assert os.environ['SQLITE_TMPDIR'] == '/elsewhere'
+
+
+def test_a_failed_vacuum_child_is_reported_in_one_line_and_tried_again(pair, monkeypatch):
+    seed(pair)
+    with monkeypatch.context() as patch:
+        patch.setattr(price_trim, 'VACUUM_CODE', 'import sys; sys.exit("a first line\\ndisk trouble")')
+        result = trim(pair)
+    assert result['status'] == 'trimmed' and 'not smaller yet: disk trouble.' in result['message'] and '\n' not in result['message']
+    assert meta(pair)['price_trim'] == 'trimmed'
+    assert trim(pair)['status'] == 'done'
+
+
+def test_a_listed_reply_that_is_the_newest_again_is_not_deleted(pair):
+    ids = seed(pair)
+    before = set(records(pair))
+    with closing(sqlite3.connect(pair, isolation_level=None)) as db:
+        delete, _ = price_trim._work(db)
+        assert set(delete) == {ids[n] for n in DELETED}
+        db.execute("UPDATE source_record SET fetched_at='2099-01-01T00:00:00.000Z' WHERE id=?", (ids['oldest'],))      # received again after the listing
+        price_trim._trim(db, delete, [])
+    assert set(records(pair)) == before - {ids['older']}
+
+
 def test_a_collection_with_nothing_to_trim_gets_no_backup(pair):
     with closing(sqlite3.connect(pair)) as db, db:
         db.execute("DELETE FROM meta WHERE key='price_trim'")
@@ -230,13 +285,34 @@ def test_a_49_file_is_backed_up_before_its_upgrade(tmp_path):
 
 # ---------- the backup ----------
 
-@pytest.mark.parametrize('damage', ['corrupt', 'incomplete'])
+def test_a_database_name_with_part_in_it_reuses_its_backup(pair):
+    path = pair.with_name('my.parts.db')
+    shutil.copy(pair, path)
+    ids = seed(path)
+    before = records(path)
+    first = price_trim._back_up(path)
+    left = first.with_name(first.name + '.part')
+    left.write_bytes(b'unfinished')
+    result = trim(path)
+    assert result['status'] == 'done' and result['backup'] == str(first) and backups(path) == [first]
+    check_trimmed(before, records(path), ids)
+
+
+@pytest.mark.parametrize('damage', ['corrupt', 'one_page', 'incomplete'])
 def test_a_bad_recorded_backup_is_not_trusted_and_not_deleted(pair, damage):
     ids = seed(pair)
     before = records(pair)
     first = price_trim._back_up(pair)
     if damage == 'corrupt':
         first.write_bytes(b'not a database ' * 500)
+    elif damage == 'one_page':                          # an index of another table: only quick_check sees it
+        with closing(sqlite3.connect(first)) as db:
+            size = db.execute('PRAGMA page_size').fetchone()[0]
+            page = db.execute("SELECT rootpage FROM sqlite_master WHERE name='event_at'").fetchone()[0]
+        with first.open('r+b') as file:
+            file.seek((page - 1) * size)
+            file.write(b'\xff' * size)
+        assert records(first) == before
     else:
         with closing(sqlite3.connect(first)) as db, db:
             db.execute('DELETE FROM source_record WHERE id=?', (ids['oldest'],))
@@ -334,6 +410,19 @@ def test_low_space_at_the_vacuum_leaves_it_for_the_next_run(pair, monkeypatch):
     assert again['status'] == 'done' and again['backup'] == result['backup'] and len(backups(pair)) == 1
 
 
+def test_a_reader_during_the_vacuum_leaves_it_for_the_next_run(pair):
+    ids = seed(pair)
+    before = records(pair)
+    with closing(sqlite3.connect(pair, isolation_level=None)) as reader:
+        reader.execute('BEGIN')
+        reader.execute('SELECT count(*) FROM source_record').fetchone()                     # the read transaction holds its snapshot
+        result = trim(pair)
+        assert result['status'] == 'trimmed' and 'another process is using the collection' in result['message']
+        assert meta(pair)['price_trim'] == 'trimmed'
+    assert trim(pair)['status'] == 'done' and meta(pair)['price_trim'] == 'done' and len(backups(pair)) == 1
+    check_trimmed(before, records(pair), ids)
+
+
 def test_a_second_run_at_the_same_time_is_refused(pair):
     seed(pair)
     before = records(pair)
@@ -341,6 +430,23 @@ def test_a_second_run_at_the_same_time_is_refused(pair):
         with pytest.raises(price_trim.TrimError, match='another trim is running'):
             trim(pair)
     assert pair.with_name('brickwork.db.price-trim.lock').exists() and records(pair) == before and backups(pair) == []
+
+
+# ---------- the warning at the start of the app ----------
+
+@pytest.mark.parametrize('pending, locked, warned', [(True, False, True), (False, False, False), (True, True, False)])
+def test_the_app_warns_at_its_start_while_the_trim_is_pending(pair, monkeypatch, caplog, pending, locked, warned):
+    if pending:
+        seed(pair)
+    monkeypatch.setenv('BW_DB_PATH', str(pair))
+    if locked:
+        monkeypatch.setenv('BW_READ_ONLY', '1')
+    monkeypatch.setattr(drainer, 'enabled', lambda: False)
+    app = Flask('wsgi', root_path=str(ROOT))
+    app.config['BRICKWORK_DB_PATH'] = str(pair)
+    with caplog.at_level('WARNING'):
+        setup_app(app)
+    assert any('brickwork trim-prices' in r.getMessage() for r in caplog.records) is warned
 
 
 # ---------- the command ----------

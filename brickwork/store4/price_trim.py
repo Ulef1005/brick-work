@@ -12,6 +12,8 @@ from pathlib import Path
 import re
 import shutil
 import sqlite3
+import subprocess
+import sys
 
 from . import swap
 from .connect import SCHEMA_VERSION, UPGRADES, _meta, _newer, _uri, connect, now
@@ -22,6 +24,20 @@ BATCH = 200
 RESERVE = 64 * 1024 * 1024                              # bytes that stay free on the disk beside a backup or a VACUUM
 MARK = '.before-price-trim-'
 STAMP = '%Y%m%dT%H%M%S%fZ'
+PART = re.compile(r'\d{8}T\d{12}Z\.part(-journal|-wal|-shm)?')      # an unfinished backup and its side files: the whole name after MARK
+# SQLite may read SQLITE_TMPDIR only when it loads, so VACUUM runs in a process of its own. A failure is its last line on stderr.
+VACUUM_CODE = '''
+import sqlite3, sys
+try:
+    db = sqlite3.connect(sys.argv[1], isolation_level=None)
+    db.execute('VACUUM')
+    busy = db.execute('PRAGMA wal_checkpoint(TRUNCATE)').fetchone()[0]
+    db.close()
+except sqlite3.Error as error:
+    sys.exit(str(error))
+if busy:
+    sys.exit('another process is using the collection')
+'''
 REFUSED = (sqlite3.Error, OSError, CatalogueError, CatalogueMismatch, SchemaMismatch, StaleSchema, Unsupported, UpgradeFailed)
 # The newer reply is looked for again in the deleting transaction: a reply received again since the ids were read is never lost.
 DELETE_SQL = f'''DELETE FROM main.source_record WHERE id=? AND {PRICE_SQL} AND status='success' AND EXISTS(
@@ -85,6 +101,10 @@ def _beside(path):
     return [p for p in path.parent.iterdir() if p.name.startswith(path.name + MARK)]
 
 
+def _is_part(file):
+    return bool(PART.fullmatch(file.name.rsplit(MARK, 1)[-1]))
+
+
 def _remove_part(part):
     for suffix in ('', '-journal', '-wal', '-shm'):
         part.with_name(part.name + suffix).unlink(missing_ok=True)
@@ -99,7 +119,7 @@ def _recorded(path, meta):
 def _backups(path, meta):
     """The finished backups to try: the recorded one, then the others, newest first."""
     first = _recorded(path, meta)
-    others = sorted((p for p in _beside(path) if p != first and not re.search(r'\.part|-(journal|wal|shm)$', p.name)), reverse=True)
+    others = sorted((p for p in _beside(path) if p != first and not _is_part(p) and not p.name.endswith(('-journal', '-wal', '-shm'))), reverse=True)
     return ([first] if first else []) + others
 
 
@@ -218,28 +238,34 @@ def _trim(db, delete, strip):
         _point('batch')
 
 
+def _vacuum_child(path):
+    """VACUUM and empty the `-wal` file in a child process whose temporary file goes beside the database; returns None, or its error in one line."""
+    try:
+        child = subprocess.run([sys.executable, '-I', '-c', VACUUM_CODE, str(path)], env=dict(os.environ, SQLITE_TMPDIR=str(path.parent)),
+                               stdin=subprocess.DEVNULL, capture_output=True, text=True, errors='replace')
+    except OSError as error:
+        return str(error)
+    if child.returncode == 0:
+        return None
+    return (child.stderr.strip().splitlines() or [f'VACUUM ended with exit status {child.returncode}'])[-1]
+
+
 def _vacuum(path):
     """Give the freed space back and set the state `done`; returns None, or why it has to be tried again."""
-    before = os.environ.get('SQLITE_TMPDIR')
-    os.environ['SQLITE_TMPDIR'] = str(path.parent)
     try:
         with closing(sqlite3.connect(path, isolation_level=None)) as db:
             needed = 2 * (_size(db, 'page_count') - _size(db, 'freelist_count')) * _size(db, 'page_size') + RESERVE
-            free = _free(path.parent)
-            if free < needed:
-                return f'it needs {needed} bytes free in {path.parent}, but only {free} are free'
-            db.execute('VACUUM')
-            if db.execute('PRAGMA wal_checkpoint(TRUNCATE)').fetchone()[0]:
-                return 'another process is using the collection'
-            _point('vacuumed')
+        free = _free(path.parent)
+        if free < needed:
+            return f'it needs {needed} bytes free in {path.parent}, but only {free} are free'
+        problem = _vacuum_child(path)
+        if problem:
+            return problem
+        _point('vacuumed')
+        with closing(sqlite3.connect(path, isolation_level=None)) as db:
             _set(db, price_trim='done')
     except sqlite3.OperationalError as error:
         return str(error)
-    finally:
-        if before is None:
-            del os.environ['SQLITE_TMPDIR']
-        else:
-            os.environ['SQLITE_TMPDIR'] = before
     return None
 
 
@@ -274,7 +300,7 @@ def _run(path, catalogue):
         if begun == 'done':
             return _result('done', 'The stored price replies are already trimmed.', _recorded(path, meta))
         for part in _beside(path):
-            if re.search(r'\.part(-journal|-wal|-shm)?$', part.name):
+            if _is_part(part):
                 part.unlink(missing_ok=True)
         if begun != 'trimmed':
             work = _work(db)

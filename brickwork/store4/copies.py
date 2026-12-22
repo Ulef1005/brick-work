@@ -500,29 +500,10 @@ def _stock_row(db, stock_id):
     return None if row is None else dict(row)
 
 
-def _return_to_stock(db, stand_in, amount):
-    """Add `amount` pieces of a stand-in back to its source stock row, or to loose stock as a fallback (the arithmetic of
-    `core/workbench.py` `_remove_stand_in`). Returns the stock row before (None when it was created) and after."""
-    from ..core import stock as stock_module
-    source = None if stand_in['source_stock_id'] is None else db.execute('SELECT * FROM main.stock WHERE id=?',
-                                                                         (stand_in['source_stock_id'],)).fetchone()
-    if source is not None and (source['archived_at'] is None or (source['quantity'] == 0 and stock_module.live_row_with_key(db, source) is None)):
-        db.execute('UPDATE main.stock SET archived_at=NULL, quantity=quantity+?, updated_at=? WHERE id=?', (amount, now(), source['id']))
-        return dict(source), _stock_row(db, source['id'])
-
-    def same_part():
-        return {r['id']: dict(r) for r in db.execute("SELECT * FROM main.stock WHERE kind='part' AND item_id=? AND color_id=?",
-                                                     (stand_in['item_id'], stand_in['color_id']))}
-
-    before = same_part()
-    stock_module.add_loose(db, item_id=stand_in['item_id'], color_id=stand_in['color_id'], quantity=amount, condition='used', record=False)
-    after = next(row for key, row in same_part().items() if before.get(key) != row)
-    return before.get(after['id']), after
-
-
 def _give_back_stand_ins(db, plan):
     """A retired line gives back all its stand-ins, a line whose missing count was capped those above its new count.
     Returns the receipt's `stand_ins` entry."""
+    from ..core import stand_ins as core_stand_ins
     columns = [r[1] for r in db.execute('PRAGMA main.table_info(copy_part_substitute)')]
     ops = []
     for line in plan['lines']:
@@ -541,11 +522,11 @@ def _give_back_stand_ins(db, plan):
             amount = min(row['quantity'], left)
             if amount == row['quantity']:
                 op, after = 'delete', None
-                db.execute('DELETE FROM main.copy_part_substitute WHERE id=?', (row['id'],))
             else:
                 op, after = 'update', {**row, 'quantity': row['quantity'] - amount}
-                db.execute('UPDATE main.copy_part_substitute SET quantity=? WHERE id=?', (after['quantity'], row['id']))
-            stock_before, stock_after = _return_to_stock(db, row, amount)
+            change = core_stand_ins.remove_stand_in(db, row, amount)
+            stock_before = None if change['created'] else change['before']
+            stock_after = change['after']
             ops.append([op, _row(row, columns), None if after is None else _row(after, columns), stock_before, stock_after])
             left -= amount
     return {'columns': columns, 'ops': ops}
@@ -817,7 +798,7 @@ def undo_switch_in(db, event_id, *, via, actor=None):
         else:
             _put_line(db, dict(zip(receipt['parts']['columns'], before)))
     _restore_stand_ins(db, given_back)
-    old =dict(zip(c_cols, receipt['copy']['before']))
+    old = dict(zip(c_cols, receipt['copy']['before']))
     db.execute('''UPDATE main.copy SET inventory_source=?, inventory_version=?, fetched_inventory_id=?, inventory_digest=?,
                   materialised_at=?, inventory_pending=?, pending_job_id=?, completeness=?, updated_at=? WHERE id=?''',
                (old['inventory_source'], old['inventory_version'], old['fetched_inventory_id'], old['inventory_digest'],

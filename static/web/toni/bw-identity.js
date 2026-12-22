@@ -473,6 +473,8 @@
    location.assign(href);
    return;
   }
+  // A failed or unconfirmed save shows its message on the save bar: get the dialog out of its way.
+  if (!ok && leaveDim) { leaveDim.hidden = true; pendingHref = null; }
  });
  leaveDim?.addEventListener('click', event => { if (!busy && event.target === leaveDim) closeLeave(); });
  document.addEventListener('keydown', event => { if (!busy && event.key === 'Escape' && leaveDim && !leaveDim.hidden) closeLeave(); });

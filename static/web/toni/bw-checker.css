@@ -268,3 +268,4 @@ body:has(#bw-checker[data-bp-checker]) .layout>main.bp-flush { padding:0; }
   .bp-chk:not(#_):not(#_):not(#_):not(#_) .chk-miss .step b { flex:1;width:auto; }
   .bp-chk:not(#_):not(#_):not(#_):not(#_) .chk-miss .step span { flex:1; }
 }
+@media(max-width:1023px) { .bp-chk:not(#_):not(#_):not(#_):not(#_) .chk-fn,.bp-chk:not(#_):not(#_):not(#_):not(#_) .chk-fs,.bp-chk:not(#_):not(#_):not(#_):not(#_) .chk-mn1,.bp-chk:not(#_):not(#_):not(#_):not(#_) .chk-mn2 { white-space:normal;overflow-wrap:anywhere; } }   /* #1724: below the two-column layout a long part name wraps and never widens the page */

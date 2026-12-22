@@ -1,0 +1,83 @@
+{
+  "schema": 1,
+  "run_id": "muse-wonder-car-2-1",
+  "model_name": "Muse Wonder",
+  "provider": "meta",
+  "model_id": "muse-wonder",
+  "effort": "high",
+  "harness_version": "v2-oneshot",
+  "scorer_commit": "c28beca",
+  "run_date": "2026-12-16",
+  "build_id": "car-2",
+  "pieces_total": 26,
+  "fully_right": {
+    "4": 6,
+    "8": 9,
+    "20": 16
+  },
+  "place_any_colour": {
+    "4": 6,
+    "8": 9,
+    "20": 16
+  },
+  "joints_right": 13,
+  "joints_total": 71,
+  "steps_total": 4,
+  "steps_before_first_mistake": 0,
+  "steps_fully_right": 0,
+  "first_mistake_step": 1,
+  "cells": "FXXFXXXXXXFXXXXXXFXXXXFFXX",
+  "verdict": "FXXXXFXXXXXXFXXXXXXFXXFFXX",
+  "left_out": [
+    8,
+    9,
+    13,
+    14,
+    18,
+    19
+  ],
+  "duration_s": 314.6,
+  "cost": {
+    "kind": "usd",
+    "usd": 0.642508
+  },
+  "price_basis": "list",
+  "attempt": 1,
+  "tokens_in": 4542,
+  "tokens_out": 31217,
+  "status": "ok",
+  "picture": "muse-wonder-car-2-1-front.webp",
+  "cost_list_usd": 0.642508,
+  "piece_marks": "FXXXXFXXXXXXFXXXXXXFXXFFXX",
+  "left_out_pieces": [
+    1,
+    2,
+    4,
+    5,
+    6,
+    7,
+    8,
+    9,
+    11,
+    12,
+    13,
+    14,
+    15,
+    16,
+    18,
+    19,
+    20,
+    21,
+    24,
+    25
+  ],
+  "display_fit": {
+    "turn": 0,
+    "shift": [
+      6.915,
+      0.0,
+      0.0
+    ]
+  },
+  "model_3d": "muse-wonder-car-2-1.glb"
+}

@@ -1,0 +1,40 @@
+{
+ "schema": 1,
+ "sample": true,
+ "run_id": "model-epsilon-car-2-2",
+ "model_name": "Model Epsilon",
+ "provider": "Maker D",
+ "model_id": "model-epsilon",
+ "effort": "high",
+ "harness_version": "v2-oneshot",
+ "scorer_commit": "2ac94d9",
+ "run_date": "2027-01-20",
+ "build_id": "car-2",
+ "pieces_total": 26,
+ "fully_right": {
+  "4": 3,
+  "8": 6,
+  "20": 9
+ },
+ "place_any_colour": {
+  "4": 16,
+  "8": 19,
+  "20": 22
+ },
+ "joints_right": 6,
+ "joints_total": 136,
+ "steps_total": 4,
+ "steps_before_first_mistake": 0,
+ "steps_fully_right": 2,
+ "first_mistake_step": 1,
+ "cells": "XXCFFCXCCCCCXCXCXCCCXXCFXX",
+ "duration_s": 31,
+ "cost": {
+  "kind": "usd",
+  "usd": 0.31
+ },
+ "tokens_in": 40000,
+ "tokens_out": 6000,
+ "status": "ok",
+ "picture": "model-epsilon-car-2-2-front.webp"
+}

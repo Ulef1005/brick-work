@@ -6,11 +6,26 @@ are absolute from the deployment prefix (`base`, `/` or `/brick-work/`), so one 
 external request; the phone menu is a `<details>`. The bar's height is the CSS variable `--bw-topbar-h`, which the docs and demo layouts offset by."""
 import html
 import re
+from pathlib import Path
 
+SITE = Path(__file__).resolve().parent / 'site'
 MARKER = 'data-bw-topbar'
 HEIGHT = 48   # px, the bar's height on every width (the variable `--bw-topbar-h`)
-LINKS = (('Home', ''), ('Install', 'install/'), ('Demo', 'demo/'), ('Use cases', 'use-cases/'), ('Workflows', 'workflows/'),
-         ('Docs', 'docs/'), ('Changelog', 'changelog/'), ('About', 'about/'))
+LINKS_BASE = (('Home', ''), ('Install', 'install/'), ('Demo', 'demo/'), ('Use cases', 'use-cases/'), ('Build test', 'build-test/'),
+              ('Workflows', 'workflows/'), ('Docs', 'docs/'), ('Changelog', 'changelog/'), ('About', 'about/'))
+BUILD_TEST = ('Build test', 'build-test/')
+
+
+def has_build_test(site=None):
+    """The one check the Build test page hangs on: its data is in scripts/site/build-test/. Without it the page is not built and nothing links to it."""
+    return ((site or SITE) / 'build-test' / 'builds.json').exists()
+
+
+def nav_links():
+    return tuple(item for item in LINKS_BASE if item != BUILD_TEST or has_build_test())
+
+
+LINKS = nav_links()
 
 STYLE = f'''<style data-bw-topbar-style>
 :root{{--bw-topbar-h:{HEIGHT}px}}
@@ -48,7 +63,7 @@ DEMO_OFFSETS = ('.bs-aside,.bp-aside,.oo-review{top:calc(var(--bw-topbar-h) + 16
 
 def bar(base, repository='Ulef1005/brick-work'):
     """The top bar for a site deployed under `base` (a path with a leading and trailing slash), linking GitHub at `repository`."""
-    links = ''.join(f'<a href="{base}{path}">{name}</a>' for name, path in LINKS)
+    links = ''.join(f'<a href="{base}{path}">{name}</a>' for name, path in nav_links())
     github = f'https://github.com/{html.escape(repository)}'
     return (f'<header class="bw-topbar" {MARKER}><a class="bw-brand" href="{base}" aria-label="Brick Work home">'
             f'<img class="bw-light" src="{base}assets/lockup-horizontal-light.png" alt="Brick Work" height="26">'

@@ -1,0 +1,89 @@
+{
+  "schema": 1,
+  "run_id": "qwen4-35b-a3b-car-2-3",
+  "model_name": "Qwen4 35B A3B",
+  "provider": "qwen",
+  "model_id": "qwen4-35b-a3b",
+  "effort": "high",
+  "harness_version": "v2-oneshot",
+  "scorer_commit": "c28beca",
+  "run_date": "2026-12-16",
+  "build_id": "car-2",
+  "pieces_total": 26,
+  "fully_right": {
+    "4": 3,
+    "8": 3,
+    "20": 7
+  },
+  "place_any_colour": {
+    "4": 3,
+    "8": 3,
+    "20": 7
+  },
+  "joints_right": 5,
+  "joints_total": 71,
+  "steps_total": 4,
+  "steps_before_first_mistake": 0,
+  "steps_fully_right": 0,
+  "first_mistake_step": 1,
+  "cells": "FXXXXXFFXXXXXXXXXXXXXXXXXX",
+  "verdict": "FXXXXXXXFFXXXXXXXXXXXXXXXX",
+  "left_out": [
+    2,
+    4,
+    5,
+    11,
+    12,
+    13,
+    14,
+    22,
+    23
+  ],
+  "duration_s": 110.6,
+  "cost": {
+    "kind": "usd",
+    "usd": 0.001500312
+  },
+  "price_basis": "list",
+  "attempt": 1,
+  "tokens_in": 4121,
+  "tokens_out": 9732,
+  "status": "ok",
+  "picture": "qwen4-35b-a3b-car-2-3-front.webp",
+  "cost_list_usd": 0.001542,
+  "piece_marks": "FXXXXXXXFFXXXXXXXXXXXXXXXX",
+  "left_out_pieces": [
+    1,
+    2,
+    3,
+    4,
+    5,
+    8,
+    9,
+    10,
+    11,
+    12,
+    13,
+    14,
+    15,
+    16,
+    17,
+    18,
+    19,
+    20,
+    21,
+    22,
+    23,
+    24,
+    25
+  ],
+  "display_fit": {
+    "turn": 0,
+    "shift": [
+      4.689,
+      0.0,
+      -0.196
+    ]
+  },
+  "model_3d": "qwen4-35b-a3b-car-2-3.glb"
+}

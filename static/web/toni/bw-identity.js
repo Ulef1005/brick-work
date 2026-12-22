@@ -318,6 +318,8 @@ let stale = false;   // a save could not be confirmed: only a reload says what t
    updateBar();
    return false;
   }
+  const allSaved = refused.length === 0 && saved.length === entries.length;
+  if (fromLeave && allSaved) return true;
   const refusedRecords = refused.map(item => {
    const entry = entries[item.index];
    if (!entry) return null;
@@ -338,8 +340,6 @@ let stale = false;   // a save could not be confirmed: only a reload says what t
     refused: refusedRecords,
    }));
   } catch (error) { /* storage unavailable; still reload to match server state */ }
-  const allSaved = refused.length === 0 && saved.length === entries.length;
-  if (fromLeave && allSaved) return true;
   allowUnload = true;
   location.reload();
   return false;

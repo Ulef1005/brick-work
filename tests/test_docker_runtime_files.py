@@ -181,3 +181,8 @@ def test_release_workflow_tags(tag, tags, tmp_path):
     assert run(tag, 'true').returncode == 0 and 'publish=true' in out.read_text()
     for bad in ('main', 'v0.9', 'v0.9.0; rm -rf /', '0.9.0'):
         assert run(bad).returncode != 0, bad
+
+
+def test_worker_timeout_outlasts_a_catalogue_build_1742():
+    command = next(line for line in (ROOT / 'entrypoint.sh').read_text().splitlines() if line.startswith('exec gunicorn'))
+    assert int(command.split('--timeout ')[1].split()[0]) >= 600

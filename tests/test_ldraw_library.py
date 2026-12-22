@@ -574,6 +574,50 @@ def test_latest_rejects_oversized_digit_string(bad_size):
         latest(fetch_text=lambda url: tab)
 
 
+@pytest.mark.parametrize('valid_first', [False, True])
+def test_latest_skips_invalid_older_rows(valid_first):
+    md5 = 'a' * 32
+    valid = f'COMPLETE\t2026-11\t2026-11-29\tZIP\thttps://library.ldraw.org/2026-11.zip\t123\t{md5}\n'
+    invalid = (
+        f'COMPLETE\t2026-1\t2026-10-01\tZIP\thttps://library.ldraw.org/bad-rel.zip\t10\t{md5}\n'
+        f'COMPLETE\t2026-10\t2026-10-01\tZIP\thttps://library.ldraw.org/bad-md5.zip\t10\tnot-md5\n'
+        f'COMPLETE\t2026-09\t2026-09-01\tZIP\thttps://evil.example.com/c.zip\t10\t{md5}\n'
+    )
+    tab = (valid + invalid) if valid_first else (invalid + valid)
+    assert latest(fetch_text=lambda url: tab) == {
+        'release': '2026-11',
+        'url': 'https://library.ldraw.org/2026-11.zip',
+        'bytes': 123,
+        'md5': md5,
+    }
+
+
+def test_latest_only_invalid_rows_raises_last_error():
+    md5 = 'a' * 32
+    tab = (
+        f'COMPLETE\t2026-1\t2026-10-01\tZIP\thttps://library.ldraw.org/bad-rel.zip\t10\t{md5}\n'
+        f'COMPLETE\t2026-10\t2026-10-01\tZIP\thttps://library.ldraw.org/bad-md5.zip\t10\tnot-md5\n'
+        f'COMPLETE\t2026-09\t2026-09-01\tZIP\thttps://evil.example.com/c.zip\t10\t{md5}\n'
+    )
+    with pytest.raises(LdrawError, match='Disallowed LDraw download URL'):
+        latest(fetch_text=lambda url: tab)
+
+
+def test_latest_ignores_newer_non_zip_complete_row():
+    md5_a = 'a' * 32
+    md5_b = 'b' * 32
+    tab = (
+        f'COMPLETE\t2026-12\t2026-12-01\tEXE\thttps://library.ldraw.org/c.exe\t10\t{md5_a}\n'
+        f'COMPLETE\t2026-11\t2026-11-29\tZIP\thttps://library.ldraw.org/c.zip\t123\t{md5_b}\n'
+    )
+    assert latest(fetch_text=lambda url: tab) == {
+        'release': '2026-11',
+        'url': 'https://library.ldraw.org/c.zip',
+        'bytes': 123,
+        'md5': md5_b,
+    }
+
+
 def test_download_wraps_unexpected_errors_and_preserves_interrupt(tmp_path):
     paths = Paths(tmp_path)
 
@@ -785,6 +829,27 @@ def test_fetch_text_http_error_names_address_and_status(monkeypatch):
     assert 'library.ldraw.org/ptreleases/tab' in message
     assert 'HTTP 404' in message
     assert 'https://' not in message
+
+
+@pytest.mark.parametrize('status', [404, 503])
+def test_fetch_file_http_error_names_address_and_status_without_query(tmp_path, monkeypatch, status):
+    url = 'https://library.ldraw.org/library/updates/complete.zip?token=secret&v=1'
+
+    def fail(req, timeout=None):
+        raise urllib.error.HTTPError(url, status, 'Error', email.message.Message(), None)
+
+    monkeypatch.setattr(ldraw_library, '_urlopen', fail)
+    target = tmp_path / 'out.zip.part'
+    with pytest.raises(LdrawError) as exc_info:
+        fetch_file(url, target, limit=100)
+    message = str(exc_info.value)
+    assert 'library.ldraw.org/library/updates/complete.zip' in message
+    assert f'HTTP {status}' in message
+    assert 'https://' not in message
+    assert '?' not in message
+    assert 'token' not in message
+    assert 'secret' not in message
+    assert not target.exists()
 
 
 def test_unpack_real_byte_cap_stops_small_declared_member(tmp_path, monkeypatch):

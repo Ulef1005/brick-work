@@ -44,9 +44,9 @@ Model: Stefan Frenz, <a href="https://creativecommons.org/licenses/by/2.0/">CC B
 
 When a set has a model in the [LDraw Official Model Repository](https://library.ldraw.org/omr), Brick Work downloads it and shows it on the set page.
 
-- **Your set in 3D:** a turning model on the set page, a full view with sections and a model you can pull apart, and a tap on a piece names the part ([View a set in 3D](https://brick-work.app/docs/how-to/view-a-set-in-3d/)).
-- **Missing parts in the model:** switch on Missing and the pieces your copy lacks stand out in colour; damaged parts are marked, and a loose part can stand in for a missing one ([See missing parts in 3D](https://brick-work.app/docs/how-to/see-missing-parts-in-3d/)).
-- **3D building instructions:** step by step, with the parts each step needs; see how far you get before a part runs out, find where a part goes, and check whether you can build a set you do not own ([Build step by step in 3D](https://brick-work.app/docs/how-to/build-step-by-step-in-3d/)).
+- **Your set in 3D:** a turning model on the set page, a full view with sections and a model you can pull apart, and a tap on a piece names the part ([3D model](https://brick-work.app/docs/how-to/browse-your-sets/#3d-model)).
+- **Missing parts in the model:** switch on Missing and the pieces your copy lacks stand out in colour; damaged parts are marked, and a loose part can stand in for a missing one ([See what a copy is missing, in 3D](https://brick-work.app/docs/tutorials/see-what-is-missing-in-3d/)).
+- **3D building instructions:** step by step, with the parts each step needs; see how far you get before a part runs out, find where a part goes, and check whether you can build a set you do not own ([Rebuild a set step by step in 3D](https://brick-work.app/docs/tutorials/build-a-set-in-3d/)).
 - **Play build and pictures:** one button plays the set building itself; a share picture shows what is missing, and a set without a photo gets a picture rendered from its model.
 
 For a set without a model, Brick Work links to the repository, where anyone can contribute one. The demo has two sets in 3D.
@@ -73,7 +73,7 @@ For a set without a model, Brick Work links to the repository, where anyone can 
 
 **Don't just manage your collection. Work with it.** Brick Work is a free, open-source (MIT) web app for your own computer or NAS. It helps you finish your sets, not only list them. Built with Claude Code; I review it and use it daily. I use it for my collection of about 200 sets.
 
-**[Try the demo](https://brick-work.app/demo/)** (the real interface on an invented collection, nothing saved) or **[watch the tour](https://www.youtube.com/watch?v=R5Q_6GUB1OQ)** (1:36, recorded on v1.1).
+**[Try the demo](https://brick-work.app/demo/)** (the real interface on an invented collection, nothing saved) or **[watch the tour](https://www.youtube.com/watch?v=6XWaivuiJ8M)** (0:59).
 
 ## What it does, and why collectors like it
 

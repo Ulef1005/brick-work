@@ -4,14 +4,11 @@
 
 **The database schema changes, from 4.9 to 4.12.** Before you upgrade, copy `brickwork.db`: export the database (**Manage → Tools & Admin → Maintenance → Backup and database check → Export database**), or stop Brick Work and copy the file. The upgrade runs when the app or a command first opens the file for writing, and it is one way: version 1.2.2 cannot open the upgraded file. To go back, restore the copy and run it with the 1.2.2 image. [Upgrade](https://brick-work.app/docs/how-to/upgrade/) shows the steps.
 
-<<<<<<< HEAD
 - **The API can start an empty lot** (#1669). `POST /api/v2/lots` with `stock_ids: []` now makes a lot with no lines, where it answered `422` before; the new MCP tool `create_lot` does the same. Add lines to it with `POST /api/v2/stock` and its `lot_id` (MCP: `add_stock`). Undo of a lot's creation is refused while the lot holds lines added afterwards.
 - **Add: choose a lot for loose items** (#1666). With Where on Loose, part and minifigure rows in the review have a lot picker. The lot you chose last is suggested.
 - **Add: loose parts no longer say "copy"** (#1667). A part you hold offers Add to what you have or Skip, Add in another colour adds a row, and matching rows add to the row above. Sets and wishes are unchanged.
 - **Missing parts name the lot** (#1668). A missing line says which lot holds the loose pieces, and Take starts with the first place shown.
-=======
 - **The Sealed tag keeps its own width in the Sets ledger** (#1711).
->>>>>>> origin/main
 - **Set lists show a picture from the 3D model** (#1706). The Sets page's Drawers tiles and Ledger rows now show the picture rendered from a set's 3D model, with the model's credit, when the set has no photo of your own and no catalogue picture.
 - **Find and download 3D models says why nothing is new** (#1656). A tap that finds nothing new now says which case it is: **All sets are checked. No new 3D models to download.**, **There are no sets to look for 3D models.** or, while lookups from an earlier tap are still running, **3D models are still being looked up.**
 - **Brick Owl: wishlist lots that are not sets are counted** (#1512). The sync preview's info line counts every wishlist lot that is not a set, Gear and books included, as read and not pulled, instead of leaving out everything but parts and minifigures.

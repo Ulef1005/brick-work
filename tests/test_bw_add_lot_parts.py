@@ -201,6 +201,43 @@ def test_retry_with_clone_inserted_before_saved_rows_adds_each_row_once(world, c
     assert state() == (expected, 4)
 
 
+@pytest.mark.parametrize('differs', ['condition', 'lot'])
+def test_retry_of_item_not_held_before_saves_the_other_row_once(world, client, csrf, coll, read, differs):
+    lot_a, lot_b = coll.lot('First tray'), coll.lot('Second tray')
+    condition, lot = ('new', lot_a) if differs == 'condition' else ('used', lot_b)
+    proposal = review(client, csrf, '3001 x2', type='part', where='loose').json
+    edits = [
+        {**proposal['items'][0], 'color_id': world.white, 'quantity': 2, 'condition': 'used', 'lot_id': lot_a, 'decision': ''},
+        {'clone_of': 0, 'color_id': world.white, 'quantity': 6, 'condition': condition, 'lot_id': lot, 'where': 'loose', 'decision': ''},
+    ]
+
+    def state():
+        with read() as db:
+            stock = sorted((r['condition'], r['lot_id'], r['quantity']) for r in db.execute(
+                'SELECT condition, lot_id, quantity FROM stock WHERE archived_at IS NULL AND item_id=? AND color_id=?',
+                (world.brick, world.white)))
+            saved = db.execute("SELECT count(*) FROM event WHERE entity_kind='add' AND field='receipt'").fetchone()[0]
+        return stock, saved
+
+    assert state() == ([], 0)
+    fails = "NEW.condition='new'" if differs == 'condition' else f'NEW.lot_id={lot_b!r}'
+    coll.db.execute(f"CREATE TRIGGER fail_second_row BEFORE INSERT ON stock WHEN {fails} BEGIN SELECT RAISE(ABORT, 'second row fails'); END")
+    coll.db.commit()
+    try:
+        failed = confirm_items(client, csrf, proposal, edits)
+    except sqlite3.IntegrityError:                  # the test client may pass the error on instead of answering with it
+        pass
+    else:
+        assert failed.status_code >= 400
+    assert state() == ([('used', lot_a, 2)], 1)
+    coll.db.execute('DROP TRIGGER fail_second_row')
+    coll.db.commit()
+
+    retried = confirm_items(client, csrf, proposal, edits)
+    assert retried.status_code == 200
+    assert state() == (sorted([('used', lot_a, 2), (condition, lot, 6)]), 2)
+
+
 def test_resume_saved_merging_row_allows_follower_without_decision(world, client, csrf, coll, read):
     lot_id = coll.lot('Resume box')
     proposal = review(client, csrf, '3001 x2', type='part', where='loose').json

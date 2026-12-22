@@ -103,7 +103,7 @@
  const lots=JSON.parse(root.dataset.lots || '[]');
  let lastLot=null, focusOn=null;   // the lot last chosen lives as long as the page (the Add batch)
  const hasLot=row=>row.where==='loose' && ['part','minifigure'].includes(row.kind);
- const merging=row=>row.where!=='wishlist' && !['set','minifigure'].includes(row.kind);   // #1667: these add to the row already there
+ const merging=row=>row.where!=='wishlist' && !['set','minifigure'].includes(row.kind) && row.from_set==null;   // #1667: these add to the row already there
  const colourless=row=>row.kind==='part' && row.color_id==null && !row.offers && !row.unknown;
  const flagRows=()=>{
   const seen=new Set(), merged=new Set();
@@ -113,7 +113,7 @@
    r.follower=false;r.batchDuplicate=false;
    if(!merging(r)){const key=JSON.stringify([r.item_id ?? r.number,r.color_id ?? null,r.where==='wishlist' ? r.list_id || 'default' : null]);r.batchDuplicate=seen.has(key);seen.add(key);return;}
    if(r.decision!=='skip' && !colourless(r)){
-    const key=JSON.stringify([r.item_id ?? (r.from_set!=null ? r.kind+':'+r.from_set : r.number),r.color_id ?? null,r.condition,hasLot(r) ? r.lot_id : null,r.storage_id ?? null]);
+    const key=JSON.stringify([r.item_id ?? r.number,r.color_id ?? null,r.condition,hasLot(r) ? r.lot_id : null,r.storage_id ?? null]);
     r.follower=merged.has(key);merged.add(key);
    }
    if(!r.offers && r.decision && r.decision!=='skip' && !(r.decision==='another' && !r.follower && (r.owned || r.wished)))r.decision='';

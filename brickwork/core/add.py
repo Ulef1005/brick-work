@@ -996,14 +996,15 @@ def validate_edits(db, proposal, edits, *, batch=None):
     """The review rows as the person edited them, validated against the proposal (identity never comes from the edit). New checks go
     into `_edited_row`, not back into this body."""
     pairs = _pair_edits(proposal, edits)
-    result, wishes, owned, merged, merging_items = [], set(), set(), set(), set()
+    result, wishes, owned, merged, merging_items, saved_merged = [], set(), set(), set(), set(), set()
     saved = {r['index']: r for r in receipts(db, batch)} if batch else {}
+    for receipt in saved.values():
+        after = (receipt.get('stock') or {}).get('after')
+        if after and receipt.get('where') != 'wishlist' and after.get('kind') not in ('set', 'minifigure'):
+            merged.add(_merge_key(after))
+            saved_merged.add((after['item_id'], after['color_id']))
     for index, (receipt_index, original, edit) in enumerate(pairs):
         if receipt_index in saved:
-            after = (saved[receipt_index].get('stock') or {}).get('after')
-            if after and saved[receipt_index].get('where') != 'wishlist' and after.get('kind') not in ('set', 'minifigure'):
-                merged.add(_merge_key(after))
-                merging_items.add((after['item_id'], after['color_id']))
             row = dict(original)
             row.pop('_receipt_index', None)
             if receipt_index != index:
@@ -1027,6 +1028,9 @@ def validate_edits(db, proposal, edits, *, batch=None):
             item_colour = (row['item_id'], row['color_id'])
             if key in merged:
                 row['_merge_ok'] = True
+            elif item_colour in saved_merged:
+                if row['decision'] != 'skip':
+                    row['_merge_ok'] = True
             else:
                 if (current['owned'] or current['wished']) and row['decision'] not in ('another', 'skip'):
                     raise ValueError('Already owned or wished · choose add to what you have or skip')

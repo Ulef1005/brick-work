@@ -158,6 +158,23 @@ vm.runInNewContext(fs.readFileSync(path.join(__dirname,'../static/web/toni/bw-ad
   assert.equal(items[1].color_id,11);assert.equal(items[1].quantity,1);assert.equal('lot_id' in items[4],false);
   // The next review suggests the lot last chosen.
   await nodes.back.trigger();await nodes.review.trigger();assert.equal(select(0,3,1).value,'1');assert.equal(select(3,3,1).value,'1');
+  { // A box not made yet (from_set) is not merged by the server, so two identical rows of it do not merge here either.
+   const box={item_id:null,from_set:7,kind:'box',number:'123-1',label:'123-1',name:'Synthetic box',type_name:'Box',quantity:1,where:'owned',condition:'used',completeness:'',decision:'',owned:0,wished:false,color_id:null};
+   for(const where of ['owned','loose']) {
+    mergeItems=[{...box,where},{...box,where}];
+    await nodes.back.trigger();await nodes.review.trigger();
+    assert.equal(trs().length,2);
+    assert.ok(!texts(td(1,6)).includes('Adds to the row above'));
+    assert.deepEqual(labels(select(1,6)),['Choose: another or skip','Add another copy','Skip']);
+    assert.ok(texts(td(1,6)).some(t=>t.includes('Repeated in this list')));
+    assert.equal(nodes.confirm.textContent,'1 needs a choice');assert.equal(nodes.confirm.disabled,true);
+    await set(select(1,6),'another');
+    assert.equal(nodes.confirm.disabled,false);assert.ok(nodes.confirm.textContent.startsWith('Add 2 items'));
+    const before=confirmCalls;await nodes.confirm.trigger();assert.equal(confirmCalls,before+1);
+    const items=requests.filter(r=>r.url.endsWith('/confirm')).at(-1).body.items;
+    assert.deepEqual(items.map(r=>[r.from_set,r.decision]),[[7,''],[7,'another']]);
+   }
+  }
   mergeItems=null;known=null;
  }
  // Wishlist links open a prefilled paste intake without starting a search or a write.

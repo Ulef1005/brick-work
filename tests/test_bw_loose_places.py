@@ -56,6 +56,10 @@ def test_pieces_over_two_lots_and_no_lot_in_take_order(world, coll):
     in_beta = loose(world, coll, 1, lot=beta)
     no_lot = loose(world, coll, 2)
     in_alpha = loose(world, coll, 1, lot=alpha)
+    # Alpha is created after Beta and gets the larger id, so only the lot name puts it first.
+    for made, fixed in ((in_beta, '0' * 32), (in_alpha, 'f' * 32)):
+        coll.sql('UPDATE stock SET id=? WHERE id=?', (fixed, made))
+    in_beta, in_alpha = '0' * 32, 'f' * 32
     line = brick_line(world, coll, copy)
     assert line['can_take'] == 4
     assert line['loose_places'] == [place(2, None, None), place(1, alpha, 'Alpha'), place(1, beta, 'Beta')]

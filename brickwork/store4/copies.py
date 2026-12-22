@@ -503,7 +503,7 @@ def _stock_row(db, stock_id):
 def _give_back_stand_ins(db, plan):
     """A retired line gives back all its stand-ins, a line whose missing count was capped those above its new count.
     Returns the receipt's `stand_ins` entry."""
-    from ..core import stand_ins as core_stand_ins
+    from .stock import remove_stand_in
     columns = [r[1] for r in db.execute('PRAGMA main.table_info(copy_part_substitute)')]
     ops = []
     for line in plan['lines']:
@@ -524,7 +524,7 @@ def _give_back_stand_ins(db, plan):
                 op, after = 'delete', None
             else:
                 op, after = 'update', {**row, 'quantity': row['quantity'] - amount}
-            change = core_stand_ins.remove_stand_in(db, row, amount)
+            change = remove_stand_in(db, row, amount)
             stock_before = None if change['created'] else change['before']
             stock_after = change['after']
             ops.append([op, _row(row, columns), None if after is None else _row(after, columns), stock_before, stock_after])

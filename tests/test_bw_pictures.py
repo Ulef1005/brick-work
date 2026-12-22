@@ -632,11 +632,14 @@ def test_a_picture_not_found_lately_is_not_queued_again_until_30_days_have_passe
     assert world.plate in pictures.selection(coll.db, 'all', ['part'])['item_ids']
 
     coll.add_stock('part', world.plate, colour=2, quantity=1)   # a colour the failed job never asked for
-    assert len(pictures.queue_missing(coll.db, [world.plate])) == 1
-    coll.sql("UPDATE main.job SET state='failed' WHERE item_id=? AND state='queued'", (world.plate,))   # cancelled
-    coll.sql("INSERT INTO main.job_call(job_id, step, operation, result) VALUES(?, 'pictures', 'not_found:2', '{}')", (job['id'],))
+    queued = pictures.queue_missing(coll.db, [world.plate])
+    assert len(queued) == 1
+    api = Router({'/parts/3023/colors/': {'detail': 'No PartColorStats matches the given query.'}})
+    Pipeline(coll.db, handlers=step_handlers(http=api, image_http=Pictures())).run(queued[0])
+    asked = [r[0] for r in coll.db.execute("SELECT operation FROM main.job_call WHERE job_id=?", (queued[0],))]
+    assert len(asked) == 1 and asked[0] not in ('not_found:4', 'not_found:15')   # only the new colour
     assert pictures.queue_missing(coll.db, [world.plate]) == []
 
-    coll.sql("UPDATE main.job_step SET updated_at=strftime('%Y-%m-%dT%H:%M:%SZ', 'now', '-31 days') WHERE job_id=?", (job['id'],))
+    coll.sql("UPDATE main.job_step SET updated_at=strftime('%Y-%m-%dT%H:%M:%SZ', 'now', '-31 days') WHERE job_id IN (SELECT id FROM main.job WHERE item_id=?)", (world.plate,))
     assert 'pictures' in automatic_steps()
     assert len(pictures.queue_missing(coll.db, [world.plate])) == 1

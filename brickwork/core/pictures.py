@@ -203,8 +203,9 @@ def _todo(db, job, item_id, payload, tracked):
     """The colours `fetch` still serves: a refresh fetches each colour once per job (after a budget wait it resumes with the colours not
     yet refreshed), else those with no picture. Single place, use it rather than writing a copy."""
     refreshed = {r[0] for r in db.execute("SELECT operation FROM main.job_call WHERE job_id=? AND step='pictures'", (job['id'],))} if tracked else set()
+    vain = _asked_in_vain(db, item_id) if payload.get('auto') else set()   # #1671: a job nobody asked for by hand
     return [c for c in colours_of(db, item_id)
-            if (f'picture:{c or 0}' not in refreshed if payload.get('refresh') else not served(db, item_id, c))]
+            if (f'picture:{c or 0}' not in refreshed if payload.get('refresh') else (c or 0) not in vain and not served(db, item_id, c))]
 
 
 def fetch(db, job, source, *, http=None, image_http=None, root=None):
@@ -362,15 +363,22 @@ def _left_out(db):
 RETRY_NOT_FOUND_DAYS = 30
 
 
+def _asked_in_vain(db, item_id):
+    """The colours of the item (0 for none) that a `pictures` job did not find at the source within the last RETRY_NOT_FOUND_DAYS."""
+    limit = datetime.now(timezone.utc) - timedelta(days=RETRY_NOT_FOUND_DAYS)
+    rows = db.execute("""SELECT c.operation, s.updated_at FROM main.job j JOIN main.job_step s ON s.job_id=j.id AND s.name='pictures'
+        JOIN main.job_call c ON c.job_id=j.id AND c.step=s.name
+        WHERE j.item_id=? AND j.kind=? AND c.operation LIKE 'not_found:%'""", (item_id, pipeline.KIND))
+    return {int(op.split(':')[1]) for op, when in rows if datetime.fromisoformat(when.replace('Z', '+00:00')) > limit}
+
+
 def recently_not_found(db, item_ids):
-    """#1671: the items among `item_ids` whose picture was not found within the last RETRY_NOT_FOUND_DAYS, so the automatic paths do
-    not ask again. A colour without a picture that the failed job did not try (first held since) is asked for all the same."""
-    ids, limit, out = set(item_ids), datetime.now(timezone.utc) - timedelta(days=RETRY_NOT_FOUND_DAYS), set()
-    for item_id, job_id, when in _not_found_jobs(db):
-        if item_id not in ids or datetime.fromisoformat(when.replace('Z', '+00:00')) < limit:
-            continue
-        tried = {r[0] for r in db.execute("SELECT operation FROM main.job_call WHERE job_id=? AND step='pictures' AND operation LIKE 'not_found:%'", (job_id,))}
-        if not tried or all(f'not_found:{c or 0}' in tried for c in colours_of(db, item_id) if not served(db, item_id, c)):
+    """#1671: the items among `item_ids` where every colour without a picture was asked for in vain lately, so the automatic paths
+    have nothing to ask."""
+    out = set()
+    for item_id in set(item_ids):
+        vain = _asked_in_vain(db, item_id)
+        if vain and all((c or 0) in vain for c in colours_of(db, item_id) if not served(db, item_id, c)):
             out.add(item_id)
     return out
 
@@ -472,7 +480,7 @@ def _queue_missing(db, item_ids, *, via=None, actor=None):
         busy = _busy(db, ('queued', 'waiting_for_budget')) | recently_not_found(db, ids)
         chosen = sorted(i for i, e in _per_item(db, ids).items() if not e['unidentified'] and e['missing'] and i not in busy)
         batch = pipeline.new_batch('pictures') if chosen else None
-        return [pipe.queue_steps(i, ['pictures'], via=via, actor=actor, batch=batch) for i in chosen]
+        return [pipe.queue_steps(i, ['pictures'], via=via, actor=actor, batch=batch, auto=True) for i in chosen]
 
 
 def queue(db, scope, kinds, expected_count=None, via='app', actor=None):

@@ -1186,6 +1186,10 @@ def _undo_save(db, event, via, actor):
             collection._put_back(db, pairs, now())
         except sqlite3.IntegrityError:          # a deleted stand-in replaced by a same-key row since the save (#1649 finding 2)
             raise ValueError(collection.UNDO_CHANGED) from None
+    from . import workbench
+    tracker = workbench.Tracker(db)
+    for r in previous['parts']:                 # #1697 core#2: a restored missing count gives back the stand-ins it no longer covers
+        workbench._give_back_surplus(db, tracker, r['id'])
     request = _REQUEST.get()
     note = dict(undoes=event['id'], **({'operation': request[0], 'tokens': request[1]} if request else {}))
     return undoing.mark_undone(db, event, 'part_check:' + event['entity_id'], note, via=via, actor=actor)

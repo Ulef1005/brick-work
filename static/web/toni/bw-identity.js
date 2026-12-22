@@ -76,6 +76,7 @@
  };
  let busy = false;
  let allowUnload = false;
+let stale = false;   // a save could not be confirmed: only a reload says what the server holds
  let pendingHref = null;
  let returnFocus = null;
 
@@ -188,6 +189,10 @@
   }
   err.replaceChildren(document.createTextNode(message));
   if (withReload) {
+   // Stop editing and saving, but never trap the page: links and the leave dialog must keep working.
+   stale = true;
+   busy = false;
+   allowUnload = true;
    const button = document.createElement('button');
    button.className = 'bi-btn';
    button.type = 'button';
@@ -446,7 +451,8 @@
  });
 
  document.addEventListener('click', event => {
-  if (pending.size === 0 || !leaveDim) return;
+  if (stale || pending.size === 0 || !leaveDim) return;
+  if (busy) { if (event.target.closest('a[href]')) event.preventDefault(); return; }
   if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
   const link = event.target.closest('a[href]');
   if (!link || link.target === '_blank' || link.hasAttribute('download')) return;
@@ -478,7 +484,10 @@
  });
  leaveDim?.addEventListener('click', event => { if (!busy && event.target === leaveDim) closeLeave(); });
  document.addEventListener('keydown', event => { if (!busy && event.key === 'Escape' && leaveDim && !leaveDim.hidden) closeLeave(); });
- window.addEventListener('beforeunload', event => {
+ // A page restored from the back-forward cache still shows the choices as they were before the save: read the server again.
+window.addEventListener('pageshow', event => { if (event.persisted) { allowUnload = true; location.reload(); } });
+noticeSlot?.addEventListener('submit', () => { allowUnload = true; });
+window.addEventListener('beforeunload', event => {
   if (pending.size > 0 && !allowUnload) {
    event.preventDefault();
    event.returnValue = '';

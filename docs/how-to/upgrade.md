@@ -77,9 +77,17 @@ The first command checks the build provenance: the image was built by this repos
 2. Run `brickwork check` (with Docker: `docker compose exec brickwork brickwork check`), or press **Run integrity check** under **Manage → Tools & Admin → Maintenance → Backup and database check**. Both must pass.
 3. Open **Sets** and compare what you see with your last export if you kept a note of the counts.
 
+## After moving to 1.3.0: 3D models
+
+The upgrade adds the tables for 3D models but no models. Press **Set up 3D models** on **Manage → Tools & Admin**. It downloads what is missing and then builds the models of your sets in the background. On a collection of 211 sets, on a desktop computer, the set-up took about a minute and a half and the downloads and conversions about 13 minutes more. A small home server is slower.
+
+It needs about 800 MB of disk: the unpacked LDraw parts library (550 to 630 MB), the models (about 100 MB for 67 models) and a kept copy of the previous catalogue. The app used up to about 700 MB of memory while it ran. Not every set has a model: 63 of those 211 sets did.
+
 ## Go back
 
 Stop Brick Work, put the backed-up `brickwork.db` and `secret.key` back. Move any `brickwork.db-wal` and `brickwork.db-shm` beside the newer file out of `data/`, so they are not read with the old one. Then check out the older version's tag, and refresh the image before you start it. For 0.9.0 and older, run `docker compose build`: their `compose.yaml` builds from source. From 1.0.0 on, run `docker compose pull`. Then run `docker compose up -d`. Without that step, Docker starts the newer image again, and it upgrades the restored file once more. Changes made after the upgrade are not in the backup. [Back up and restore](back-up-and-restore.md#restore) has the details.
+
+**After going back from 1.3.0**, what the 3D set-up downloaded stays in `data/`: the newer `catalogue.db`, `catalogue.db.prev`, `catalogue-src/ldraw`, the models and `catalogue-job.json`. 1.2.2 runs with them there. You can leave them for a later upgrade.
 
 ## What next
 

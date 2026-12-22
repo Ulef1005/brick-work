@@ -4,6 +4,7 @@
 
 **The database schema changes, from 4.9 to 4.12.** Before you upgrade, copy `brickwork.db`: export the database (**Manage → Tools & Admin → Maintenance → Backup and database check → Export database**), or stop Brick Work and copy the file. The upgrade runs when the app or a command first opens the file for writing, and it is one way: version 1.2.2 cannot open the upgraded file. To go back, restore the copy and run it with the 1.2.2 image. [Upgrade](https://brick-work.app/docs/how-to/upgrade/) shows the steps.
 
+- **The Sealed tag keeps its own width in the Sets ledger** (#1711).
 - **Find and download 3D models says why nothing is new** (#1656). A tap that finds nothing new now says which case it is: **All sets are checked. No new 3D models to download.**, **There are no sets to look for 3D models.** or, while lookups from an earlier tap are still running, **3D models are still being looked up.**
 - **Brick Owl: wishlist lots that are not sets are counted** (#1512). The sync preview's info line counts every wishlist lot that is not a set, Gear and books included, as read and not pulled, instead of leaving out everything but parts and minifigures.
 - **A cancelled 3D model conversion says so** (#1633). A set whose conversion was cancelled in Jobs no longer says it is still being converted: it says the conversion was cancelled and offers **Convert again**, which queues it and returns the page to the converting state.

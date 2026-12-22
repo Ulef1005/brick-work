@@ -25,12 +25,14 @@ You need Brick Work with the catalogue loaded and a copy of a set that has a 3D 
 2. The model shows step 1: what is built so far is pale, the pieces of this step are in their colour.
 3. The list beside the model names the parts of the step, how many you need and how many your copy has.
 
-<!-- pictures: tut-3d-steps (pending, scripts/site_shots.py) -->
-
 ## 3. Build along
 
 1. Put the parts of the step together, then choose **Next**. On a computer the right arrow key does the same.
 2. Use **Back** to go one step back. To jump, type a number under **Step** and choose **Go**.
+
+The picture shows step 24 of the castle: the parts of the step (1), **Next** (2) and **Build until stuck** (3), which comes next.
+
+<!-- pictures: tut-3d-steps (pending, scripts/site_shots.py) -->
 
 ## 4. See how far your parts go
 

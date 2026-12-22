@@ -289,7 +289,7 @@ CASTLE_PATH = '/collection/item/set/6085-1?copy=' + REAL('6085-1')
 def castle_3d(query=''):
     """The full 3D view of the copy of 6085-1: its address holds ids known only once the world is built, so it is read from the set page's link."""
     def find(base):
-        page = urllib.request.urlopen(base + CASTLE_PATH).read().decode()
+        page = urllib.request.urlopen(base + CASTLE_PATH, timeout=60).read().decode()
         found = re.search(r'class="bm-ext-btn" href="([^"]+)"', page)
         if not found:
             raise SystemExit(f'castle_3d: no link to the 3D view on {base + CASTLE_PATH}')

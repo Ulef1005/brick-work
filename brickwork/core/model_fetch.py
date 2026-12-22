@@ -12,6 +12,7 @@ import json
 import logging
 import os
 from pathlib import Path
+import sqlite3
 import time
 from contextlib import suppress
 from urllib.parse import urlsplit
@@ -37,6 +38,14 @@ NO_SOURCE = 'skipped: no 3D model source is set up'
 NO_NUMBER = 'skipped: no set number'
 NETWORK_ERRORS = (OSError, HTTPException, omr.OmrHttpStatus)
 ERROR_LIMIT = 200
+ASKED_TO_WAIT = 'The OMR asked to wait'         # a Retry-After wait; `Pipeline._step` gives its try back
+NOT_SAVED = 'The 3D model could not be saved'
+_SAVE_ERROR_CODES = (5, 6, 10, 13)              # SQLite's BUSY, LOCKED, IOERR and FULL: the database may take the write later
+
+
+class LocalWriteError(Exception):
+    """The model file could not be written here; not an `OSError`, which means the network."""
+
 
 sleep = time.sleep                              # module functions a test replaces
 monotonic = time.monotonic
@@ -166,7 +175,7 @@ def run(db, job):
     try:
         return _run(db, job, source, number)
     except RetryAfter as wait:
-        return 'waiting_for_budget', 'The OMR asked to wait', 'budget', _pause_until(getattr(wait, 'value', None))
+        return 'waiting_for_budget', ASKED_TO_WAIT, 'budget', _pause_until(getattr(wait, 'value', None))
     except omr.OmrError as error:
         result = 'failed', _clip(f'The OMR page could not be read: {error}'), 'invalid_reply', None
     except NETWORK_ERRORS:
@@ -176,11 +185,29 @@ def run(db, job):
         result = 'failed', 'The OMR did not answer', 'source_error', None
     except ValueError as error:
         result = 'failed', _clip(str(error) or 'The model file could not be stored'), 'source_error', None
-    except Exception:
-        logger.warning('The model lookup failed for item %s', job['item_id'], exc_info=True)
-        result = 'failed', 'The model lookup failed', 'source_error', None
+    except Exception as error:
+        if not _is_save_error(error):
+            logger.warning('The model lookup failed for item %s', job['item_id'], exc_info=True)
+            result = 'failed', 'The model lookup failed', 'source_error', None
+        else:
+            logger.warning('The model could not be saved for item %s', job['item_id'], exc_info=True)
+            if (job['attempts'] or 0) < MAX_ATTEMPTS:
+                if db.in_transaction:
+                    with suppress(sqlite3.Error):
+                        db.rollback()
+                retry_at = _stamp(datetime.now(timezone.utc) + NETWORK_PAUSE)
+                return 'waiting_for_budget', model_convert.SAVE_WAIT_MESSAGE, 'budget', retry_at
+            result = 'failed', NOT_SAVED, 'source_error', None
     _close_download(db, job, requeue=True)
     return result
+
+
+def _is_save_error(error):
+    """A failed write of the file, or a database that is locked or cannot reach the disk."""
+    if isinstance(error, LocalWriteError):
+        return True
+    code = getattr(error, 'sqlite_errorcode', None)
+    return isinstance(error, sqlite3.OperationalError) and code is not None and code & 0xff in _SAVE_ERROR_CODES
 
 
 def _close_download(db, job, *, requeue=False):
@@ -274,16 +301,19 @@ def _download(db, source, row, root, *, batch=None):
     content = _fetch(source, row['omr_url'], FILE_LIMIT)
     if len(content) > FILE_LIMIT:
         raise ValueError('The model file exceeds the download limit')
-    target.parent.mkdir(parents=True, exist_ok=True)
     placed = False
     try:
-        with open(partial, 'wb') as handle:
-            handle.write(content)
-        os.replace(partial, target)
-        placed = True
-        if row['state'] == 'ready':                          # a converted model whose source file was lost: the file only
-            return
-        header = omr.read_header(target)
+        try:
+            target.parent.mkdir(parents=True, exist_ok=True)
+            with open(partial, 'wb') as handle:
+                handle.write(content)
+            os.replace(partial, target)
+            placed = True
+            if row['state'] == 'ready':                      # a converted model whose source file was lost: the file only
+                return
+            header = omr.read_header(target)
+        except OSError as error:
+            raise LocalWriteError(str(error)) from error
         with transaction(db):
             models3d.set_pending(db, row['id'], source_path=relative, author=header['author'], licence=header['licence'])
             model_convert.queue(db, row['id'], batch=batch or pipeline.new_batch('models'))

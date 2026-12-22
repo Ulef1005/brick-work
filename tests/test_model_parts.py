@@ -204,10 +204,10 @@ def test_invalid_inputs_refused_with_value_error(world):
 def test_missing_library_raises_before_reading_or_parsing(world, monkeypatch):
     monkeypatch.setattr(ldraw_library, 'current', lambda _paths: None)
 
-    def fail_parts_list(*_args, **_kwargs):
-        raise AssertionError('parts_list should not be called')
+    def fail_parse(*_args, **_kwargs):
+        raise AssertionError('the parsing child should not be started')
 
-    monkeypatch.setattr(model_parts, 'parts_list', fail_parts_list)
+    monkeypatch.setattr(model_parts, '_parse_in_child', fail_parse)
     with pytest.raises(ValueError) as exc_info:
         model_parts.read(world.db, b'\xff\x00\xfe', 'fixture.io')
     assert str(exc_info.value) == 'The LDraw parts library is not downloaded'

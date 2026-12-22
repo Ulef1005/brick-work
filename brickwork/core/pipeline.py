@@ -355,10 +355,13 @@ class Pipeline:
             self._put(job['id'], name, 'done', error=message, count=1)
             return
         if name == 'omr':                                               # #1099: the OMR lookup and the model download
-            from .model_fetch import run as fetch_models
+            from .model_fetch import ASKED_TO_WAIT, run as fetch_models
             self._put(job['id'], name, 'running')
             state, message, code, retry_at = fetch_models(self.db, job)
-            self._put(job['id'], name, state, error=message, code=code, retry_at=retry_at, count=1)
+            with transaction(self.db):                                  # a Retry-After wait is not a try
+                self._put(job['id'], name, state, error=message, code=code, retry_at=retry_at, count=1)
+                if (state, message) == ('waiting_for_budget', ASKED_TO_WAIT) and job.get('try_counted'):
+                    self.db.execute('UPDATE main.job SET attempts=attempts-1 WHERE id=? AND attempts>0', (job['id'],))
             return
         if name == 'convert':                                           # #1168: convert one downloaded set model to GLB
             from .model_convert import run_step as convert_model

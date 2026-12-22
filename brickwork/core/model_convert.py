@@ -4,11 +4,13 @@ import json
 import logging
 import os
 from pathlib import Path
+import re
 import shutil
 import sqlite3
 import subprocess
 import sys
 import tempfile
+import time
 
 from ..ldraw3d import CONVERTER_VERSION
 from ..ldraw3d.write import install_outputs
@@ -35,6 +37,13 @@ TIMEOUT_MESSAGE = 'The 3D model conversion timed out'
 FAILED_MESSAGE = 'The 3D model could not be converted'
 OUTPUT_SUFFIXES = ('.glb', '.glb.gz', '.bw.json')
 _STATS_INT_FIELDS = ('instances', 'batches', 'triangles', 'max_step', 'converter_version')
+STOPPED_MESSAGE = 'The 3D model conversion was stopped'
+STALE_STAGING = 3600                                    # seconds; a running conversion is limited to TIMEOUT
+_STAGING_NAME = re.compile(r'\d+-[a-z0-9_]{8}')          # `{id}-` and the mkdtemp tail
+
+
+class ConverterStopped(Exception):
+    """The converter child was killed by a signal."""
 
 
 def queue(db, model_id, *, batch=None, via='app', actor=None):
@@ -149,6 +158,11 @@ def run_step(db, job):
     except subprocess.TimeoutExpired:
         _mark_failed(db, model_id, release)
         return 'failed', TIMEOUT_MESSAGE, 'invalid_reply', None
+    except ConverterStopped:
+        if (job.get('attempts') or 0) < MAX_ATTEMPTS:
+            return 'waiting_for_budget', STOPPED_MESSAGE, None, _library_retry_at()
+        _mark_failed(db, model_id, release)
+        return 'failed', STOPPED_MESSAGE, 'invalid_reply', None
     except (OSError, sqlite3.OperationalError) as error:
         if (job.get('attempts') or 0) < MAX_ATTEMPTS:
             logger.warning('The 3D model conversion could not save for model %s', model_id, exc_info=True)
@@ -179,7 +193,25 @@ def waits_for_library(db):
     return _library(db) is None
 
 
+def _remove_stale_staging(models_dir):
+    """Remove the staging folders a killed conversion left behind; errors are ignored."""
+    cutoff = time.time() - STALE_STAGING
+    try:
+        with os.scandir(models_dir) as found:
+            entries = list(found)
+    except OSError:
+        return
+    for entry in entries:
+        try:
+            if (_STAGING_NAME.fullmatch(entry.name) and entry.is_dir(follow_symlinks=False)
+                    and entry.stat(follow_symlinks=False).st_mtime < cutoff):
+                shutil.rmtree(entry.path, ignore_errors=True)
+        except OSError:
+            pass
+
+
 def _run_converter(db, model_id, source_path, library_dir, models_dir, release, *, was_ready=None):
+    _remove_stale_staging(models_dir)
     if was_ready is None:
         row = models3d.get(db, model_id)
         was_ready = row is not None and row['state'] == 'ready'
@@ -210,6 +242,9 @@ def _run_converter(db, model_id, source_path, library_dir, models_dir, release, 
             detail = _first_line(proc.stderr)
             if detail:
                 logger.warning('The 3D model converter child failed for model %s: %s', model_id, detail)
+            if proc.returncode < 0:
+                logger.warning('The 3D model converter child for model %s was killed by signal %s', model_id, -proc.returncode)
+                raise ConverterStopped
             raise ValueError(detail or FAILED_MESSAGE)
         stats = _parse_stats(proc.stdout)
         staged = [temp_dir / f'{stem}{suffix}' for suffix in OUTPUT_SUFFIXES]

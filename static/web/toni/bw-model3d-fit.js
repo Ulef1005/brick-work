@@ -96,3 +96,21 @@ export function fitCameraToBox(bounds, aspect, opts) {
   const target = along(along(centre, right, ox), up, oy);
   return { position: along(target, dir, distance), target, distance };
 }
+
+// Move position along the target->position line so its distance is scaled by factor (< 1 moves closer), clamped to [minDistance, maxDistance].
+export function zoomedPosition(position, target, factor, minDistance, maxDistance) {
+  const offset = sub(position, target);
+  const dist = Math.hypot(...offset);
+  if (!(dist > 0)) return [...position];
+  const next = Math.min(Math.max(dist * factor, minDistance), maxDistance);
+  return along(target, offset, next / dist);
+}
+
+// Camera for a square still capture (#1699): return null to keep current when every margin clears opts.margin, else refit.
+export function stillCamera(bounds, current, aspect, opts) {
+  const margin = Math.min(Math.max(opts.margin ?? 0, 0), 0.45);
+  const m = projectedMargins(bounds, current, aspect, opts.fov);
+  const need = margin - 1e-9;
+  if (m.left >= need && m.right >= need && m.top >= need && m.bottom >= need) return null;
+  return fitCameraToBox(bounds, aspect, opts);
+}

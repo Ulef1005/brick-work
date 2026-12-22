@@ -4,6 +4,7 @@
 
 **The database schema changes, from 4.9 to 4.12.** Before you upgrade, copy `brickwork.db`: export the database (**Manage → Tools & Admin → Maintenance → Backup and database check → Export database**), or stop Brick Work and copy the file. The upgrade runs when the app or a command first opens the file for writing, and it is one way: version 1.2.2 cannot open the upgraded file. To go back, restore the copy and run it with the 1.2.2 image. [Upgrade](https://brick-work.app/docs/how-to/upgrade/) shows the steps.
 
+- **Set Inspector: no sideways scroll on a phone, and damaged pieces show in Checked so far** (#1724, #1575). A long part name wraps to a second line, and a found line with damaged pieces says so, for example 1 damaged.
 - **A picture not found at the source is asked for again after 30 days** (#1671). Adding the item again or finding one of its parts no longer queues another failed picture job in the meantime; **Replace all** still tries everything.
 - **Sets: tile counts are no longer cut off on a phone** (#1717). The Not checked tag and each copy's count wrap to a second line when they need to.
 - **Add: search results stay on a phone screen** (#1716). A long part name or number no longer makes the page scroll sideways or pushes Select off screen.

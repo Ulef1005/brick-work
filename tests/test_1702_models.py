@@ -10,7 +10,7 @@ from urllib.error import URLError
 
 import pytest
 
-from brickwork.core import model_convert, model_fetch, model_parts, models3d
+from brickwork.core import model_convert, model_fetch, model_parts, models3d, pipeline
 from brickwork.core.connect import connect
 from brickwork.core.instruction_sources import RetryAfter
 from brickwork.core.media import media_root
@@ -202,6 +202,23 @@ def test_retry_after_waits_are_capped(db, monkeypatch):
         _due(db, job)
     status, step = _run(db, job)
     assert (status['state'], step['error'], step['error_code']) == ('failed', 'The OMR did not answer', 'source_error')
+
+
+def test_queue_retry_resets_retry_after_waits(db, monkeypatch):
+    monkeypatch.setattr(model_fetch, 'MAX_WAITS', 3)
+    _adapter(monkeypatch, {PAGE: [RetryAfter('1')] * (model_fetch.MAX_WAITS + 2)})
+    item = _set(db)
+    [job] = _queue(db, [item])
+    for _ in range(model_fetch.MAX_WAITS):
+        status, step = _run(db, job)
+        assert (status['state'], step['error'], status['attempts']) == ('waiting_for_budget', model_fetch.ASKED_TO_WAIT, 0)
+        _due(db, job)
+    status, step = _run(db, job)
+    assert (status['state'], step['error'], step['error_code']) == ('failed', 'The OMR did not answer', 'source_error')
+
+    pipeline.Pipeline(db).queue_retry(job, 'omr')
+    status, step = _run(db, job)
+    assert (status['state'], step['error']) == ('waiting_for_budget', model_fetch.ASKED_TO_WAIT)
 
 
 # ---- 7: staging folders left by a killed conversion ----

@@ -1,0 +1,40 @@
+{
+ "schema": 1,
+ "sample": true,
+ "run_id": "model-beta-car-2-1",
+ "model_name": "Model Beta",
+ "provider": "Maker B",
+ "model_id": "model-beta",
+ "effort": "high",
+ "harness_version": "v2-oneshot",
+ "scorer_commit": "2ac94d9",
+ "run_date": "2027-01-20",
+ "build_id": "car-2",
+ "pieces_total": 26,
+ "fully_right": {
+  "4": 21,
+  "8": 24,
+  "20": 26
+ },
+ "place_any_colour": {
+  "4": 24,
+  "8": 26,
+  "20": 26
+ },
+ "joints_right": 42,
+ "joints_total": 136,
+ "steps_total": 4,
+ "steps_before_first_mistake": 0,
+ "steps_fully_right": 1,
+ "first_mistake_step": 1,
+ "cells": "FFFFCFFFXCFFFFFFFFXFFFFCFF",
+ "duration_s": 536,
+ "cost": {
+  "kind": "subscription",
+  "usd": null
+ },
+ "tokens_in": 40000,
+ "tokens_out": 6000,
+ "status": "ok",
+ "picture": "model-beta-car-2-1-front.webp"
+}

@@ -1,0 +1,62 @@
+{
+  "schema": 1,
+  "run_id": "sonnet-5-6-car-2-3",
+  "model_name": "Sonnet 5.6",
+  "provider": "Anthropic",
+  "model_id": "sonnet-5-6",
+  "effort": "high",
+  "harness_version": "v2-oneshot",
+  "scorer_commit": "c28beca",
+  "run_date": "2026-12-22",
+  "build_id": "car-2",
+  "pieces_total": 26,
+  "fully_right": {
+    "4": 24,
+    "8": 24,
+    "20": 24
+  },
+  "place_any_colour": {
+    "4": 24,
+    "8": 24,
+    "20": 24
+  },
+  "joints_right": 53,
+  "joints_total": 71,
+  "steps_total": 4,
+  "steps_before_first_mistake": 1,
+  "steps_fully_right": 3,
+  "first_mistake_step": 2,
+  "cells": "FFFFFFFFFFFFFXXFFFFFFFFFFF",
+  "verdict": "FFFFFFFFFFFFFXXFFFFFFFFFFF",
+  "left_out": [
+    13,
+    14
+  ],
+  "duration_s": 196,
+  "cost": {
+    "kind": "subscription",
+    "usd": null
+  },
+  "price_basis": "list",
+  "attempt": 1,
+  "tokens_in": 5816,
+  "tokens_out": 27656,
+  "status": "ok",
+  "piece_marks": "FFFFFFFFFFFFFXXFFFFFFFFFFF",
+  "left_out_pieces": [
+    13,
+    14
+  ],
+  "display_fit": {
+    "turn": 0,
+    "shift": [
+      -0.008,
+      0.0,
+      0.0
+    ]
+  },
+  "cost_list_usd": 0.288192,
+  "via": "subscription",
+  "picture": "sonnet-5-6-car-2-3-front.webp",
+  "model_3d": "sonnet-5-6-car-2-3.glb"
+}

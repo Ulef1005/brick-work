@@ -73,7 +73,8 @@ function makeDamagedMaterial() {
 // A section with missing parts: pale with ink stripes in screen space, as the section list's swatch (#1725).
 function makeStripedMaterial() {
   const mat = new THREE.MeshStandardMaterial({ color: 0xE4E6E2, roughness: 0.7, metalness: 0, side: THREE.DoubleSide });
-  const pitch = { value: 10 * Math.min(window.devicePixelRatio || 1, 2) };
+  const pitch = { value: 10 };
+  mat.onBeforeRender = renderer => { pitch.value = 10 * renderer.getPixelRatio(); };   // a still is captured at its own pixel ratio
   mat.customProgramCacheKey = () => 'bw-section-stripes';
   mat.onBeforeCompile = shader => {
     shader.uniforms.bwPitch = pitch;
@@ -793,12 +794,15 @@ function start(stage) {
     return stripedMaterial;
   }
 
-  // The material of a section tint on a single piece: a pattern, or one flat material per colour.
-  function getSectionMaterial(tint) {
-    if (tint === 'stripes') return getStripedMaterial();
-    if (tint === 'dots') return getDamagedMaterial();
-    if (!markedMaterials.has(tint)) markedMaterials.set(tint, makeMarkedMaterial(tint));
-    return markedMaterials.get(tint);
+  // The material of a section tint on a single piece: a pattern, or the piece's own material in the tint (its sides and transparency kept).
+  function getSectionMaterial(rec, tint) {
+    if (tint === 'stripes' || tint === 'dots') {
+      const shared = tint === 'stripes' ? getStripedMaterial() : getDamagedMaterial();
+      return cloneMaterialVariant(rec.origMaterial, () => shared);
+    }
+    rec.sectionMaterials ||= new Map();
+    if (!rec.sectionMaterials.has(tint)) rec.sectionMaterials.set(tint, cloneMaterialVariant(rec.origMaterial, m => { const c = m.clone(); c.color.set(tint); return c; }));
+    return rec.sectionMaterials.get(tint);
   }
 
   function currentLook() {
@@ -1021,7 +1025,7 @@ function start(stage) {
           let tinted = rec.colors;
           if (tints && rec.mesh.instanceColor) {
             tinted = rec.colors ? Array.prototype.slice.call(rec.colors) : [];
-            rec.inst.forEach((_, i) => { if (tints[i] != null) tinted[i] = new THREE.Color(tints[i]); });
+            rec.inst.forEach((_, i) => { if (typeof tints[i] === 'number') tinted[i] = new THREE.Color(tints[i]); });
           }
           writeInstances(rec.mesh, rec.shownMatrices, tinted, solidIdx, true, prevLimit, rec.localUp, filmDropY);
           rec.mesh.material = rec.origMaterial;
@@ -1193,8 +1197,7 @@ function start(stage) {
           rec.mesh.renderOrder = 1;
         } else {
           const tint = sectionsOn && sectionsData && pos !== undefined ? sectionTints(sectionsData, [pos])[0] : null;
-          const tinted = tint === null ? null : getSectionMaterial(tint);
-          rec.mesh.material = !tinted ? rec.origMaterial : Array.isArray(rec.origMaterial) ? rec.origMaterial.map(() => tinted) : tinted;
+          rec.mesh.material = tint === null ? rec.origMaterial : getSectionMaterial(rec, tint);
           rec.mesh.castShadow = true;
           rec.mesh.receiveShadow = true;
           rec.mesh.renderOrder = 0;
@@ -2277,6 +2280,7 @@ function start(stage) {
       disposeMaterialVariant(rec.focusMaterial);
       disposeMaterialVariant(rec.tintMaterial);
       disposeMaterialVariant(rec.stoodMaterial);
+      for (const mat of rec.sectionMaterials?.values() || []) disposeMaterialVariant(mat);
     }
     for (const mat of markedMaterials.values()) disposeMaterialVariant(mat);
     markedMaterials.clear();

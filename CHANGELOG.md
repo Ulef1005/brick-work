@@ -4,6 +4,7 @@
 
 **The database schema changes, from 4.9 to 4.12.** Before you upgrade, copy `brickwork.db`: export the database (**Manage → Tools & Admin → Maintenance → Backup and database check → Export database**), or stop Brick Work and copy the file. The upgrade runs when the app or a command first opens the file for writing, and it is one way: version 1.2.2 cannot open the upgraded file. To go back, restore the copy and run it with the 1.2.2 image. [Upgrade](https://brick-work.app/docs/how-to/upgrade/) shows the steps.
 
+- **Sets: tile counts are no longer cut off on a phone** (#1717). The Not checked tag and each copy's count wrap to a second line when they need to.
 - **Add: search results stay on a phone screen** (#1716). A long part name or number no longer makes the page scroll sideways or pushes Select off screen.
 - **The API can start an empty lot** (#1669). `POST /api/v2/lots` with `stock_ids: []` now makes a lot with no lines, where it answered `422` before; the new MCP tool `create_lot` does the same. Add lines to it with `POST /api/v2/stock` and its `lot_id` (MCP: `add_stock`). Undo of a lot's creation is refused while the lot holds lines added afterwards.
 - **Add: choose a lot for loose items** (#1666). With Where on Loose, part and minifigure rows in the review have a lot picker. The lot you chose last is suggested.

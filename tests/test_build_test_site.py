@@ -870,7 +870,13 @@ def test_the_picture_rows_show_every_model():
     assert 'Here is what' not in many
     assert 'The best run of each AI model. The number is the count of pieces that are fully right.' in many
     plain = build_test_site.body_html(SYNTH, [{k: v for k, v in r.items() if k != 'picture'} for r in synth_runs(2)], False, '../')
-    assert 'class="card bt-plain bt-ai"' in plain
+    assert plain.count('class="card bt-plain bt-ai"') == 2 and re.findall(r'<a href="(m\d)/">', rows_part(plain)) == ['m1', 'm0']
+
+
+def test_on_a_phone_each_picture_row_is_one_strip():
+    css = (ROOT / 'scripts' / 'site' / 'marketing.css').read_text()
+    rule = re.search(r'@media \(max-width:640px\)\{\s*\.bt-row\{([^}]*)\}', css)[1]
+    assert 'grid-auto-flow:column' in rule and 'overflow-x:auto' in rule
 
 
 def test_the_picture_rows_show_the_best_run():
@@ -2074,6 +2080,8 @@ def test_a_run_that_placed_no_bricks():
     assert [a['data-3d-id'] for a in buttons(alone)] == ['N-b-1']
     better = buttons(rows_part(page(nothing, model_run(2, 4, 'Z'))))
     assert [(a['data-3d-id'], a['data-3d-title']) for a in better] == [('Z-b-2', 'Run 2: 4 of 10 fully right')]
+    all_wrong = buttons(rows_part(page(model_run(1, 0, 'Z'))))     # bricks placed, none right: it still opens in 3D
+    assert [(a['data-3d-id'], a['data-3d-title']) for a in all_wrong] == [('Z-b-1', 'Run 1: 0 of 10 fully right')]
 
 
 def test_the_lede():

@@ -199,7 +199,7 @@
   }
   function captureLabel() { node('capture').textContent = stream?.active ? 'Take picture' : 'Enable camera'; }
   async function start() {
-    const call=++startCall;let mine=null;
+    const call=++startCall,seen=messages;let mine=null;
     try {
       if(stream){stream.getTracks().forEach(t=>t.stop());stream=null;}
       const id=cameraId;
@@ -207,14 +207,15 @@
       if(call!==startCall){mine.getTracks().forEach(t=>t.stop());return;}
       stream=mine;node('video').srcObject=mine;
       const used=mine.getVideoTracks?.()[0]?.getSettings?.().deviceId;if(used)cameraId=used;
-      await cameras();message('Place one piece inside the guide');
+      await cameras();if(messages===seen)message('Place one piece inside the guide');   // never over a notice from a capture
     } catch(e) {
       if(mine)mine.getTracks().forEach(t=>t.stop());
       if(call===startCall){stream=null;message('No camera · allow camera access or add a saved photo','error');}
     }
     if(call===startCall)captureLabel();
   }
-  function capture() {if(blocked())return;if(!stream?.active){message('No camera · start the camera or add a saved photo','error');return;}if(!node('video').videoWidth){message('The camera is starting · try again','error');return;}const canvas=el('canvas');canvas.width=node('video').videoWidth;canvas.height=node('video').videoHeight;canvas.getContext('2d').drawImage(node('video'),0,0);canvas.toBlob(blob=>{if(blob)detect(blob,true);else message('This photo could not be read','error');},'image/jpeg',.9);}
+  let grabbing=false;   // the frame is being encoded: a second press must not start another one
+  function capture() {if(grabbing||blocked())return;if(!stream?.active){message('No camera · start the camera or add a saved photo','error');return;}if(!node('video').videoWidth){message('The camera is starting · try again','error');return;}const canvas=el('canvas');canvas.width=node('video').videoWidth;canvas.height=node('video').videoHeight;canvas.getContext('2d').drawImage(node('video'),0,0);grabbing=true;canvas.toBlob(blob=>{grabbing=false;if(blob)detect(blob,true);else message('This photo could not be read','error');},'image/jpeg',.9);}
   const lotName = () => node('new-fields').hidden ? (all('[data-lot-option]').find(o => o.dataset.value === lotId)?.dataset.name || '') : node('lot-name').value;
   function batchLabel(){
     node('cancel').disabled=saving;

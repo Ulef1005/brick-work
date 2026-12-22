@@ -254,7 +254,8 @@ def test_photo_mode_says_when_nothing_is_identified(world, client, brickognize):
 
 def test_a_stored_result_is_archived_restored_and_undone(world, coll, tmp_path):
     db = coll.db
-    stored = identify.store(db, tmp_path, photo(), [dict(item_id=world.brick, item_type='P', item_no='3001', score=.9)])
+    stored = identify.store(db, tmp_path, photo(), [dict(item_id=world.brick, item_type='P', item_no='3001', score=.9, images={1: 2})])
+    assert 'images' not in stored['candidates'][0]      # the per-colour pictures are for the screen, not the history
     assert stored['has_thumb'] and (tmp_path / 'data/identifications' / (stored['id'] + '.jpg')).is_file()
     assert json.loads(db.execute('SELECT candidates FROM identification WHERE id=?', (stored['id'],)).fetchone()[0])[0]['name']
     identify.archive(db, stored['id'])

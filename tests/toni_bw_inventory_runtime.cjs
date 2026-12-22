@@ -1,7 +1,7 @@
 const assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm');
 class Element {
  constructor(tag='div'){this.tagName=tag.toUpperCase();this.children=[];this.events={};this.dataset={};this.style={};this.value='';this.hidden=false;this.disabled=false;this.checked=false;this.textContent='';this.classList={add(){},remove(){},toggle(){}};}
- append(...n){this.children.push(...n.map(c=>typeof c==='string'?{textContent:c,children:[]}:c));}replaceChildren(...n){this.children=n;}setAttribute(k,v){this[k]=v;}addEventListener(k,v){this.events[k]=v;}async fire(k,e={}){return this.events[k]?.(e);}click(){if(!this.disabled)return this.fire('click');}focus(){}showModal(){this.open=true;}getContext(){return{drawImage(){}};}toBlob(done){done({});}close(){this.open=false;this.fire('close');}querySelector(s){if(s==='[data-confirm]')return this.children.find(n=>n.dataset?.confirm!==undefined);return null;}
+ append(...n){this.children.push(...n.map(c=>typeof c==='string'?{textContent:c,children:[]}:c));}replaceChildren(...n){this.children=n;}setAttribute(k,v){this[k]=v;}addEventListener(k,v){this.events[k]=v;}async fire(k,e={}){return this.events[k]?.(e);}click(){if(!this.disabled)return this.fire('click');}focus(){}showModal(){this.open=true;}getContext(){return{drawImage(){}};}toBlob(done){globalThis.heldBlobs?globalThis.heldBlobs.push(done):done({});}close(){this.open=false;this.fire('close');}querySelector(s){if(s==='[data-confirm]')return this.children.find(n=>n.dataset?.confirm!==undefined);return null;}
 }
 const text=n=>[n.textContent||'',...(n.children||[]).map(text)].join(' ');
 const keys=['unresolved','message','notice','camera','camera-label','camera-list','drop','video','capture','file','slot','review','queue','queue-count','toolbar','queue-actions','search','chips','count','total','results','results-count','results-total','results-list','start-review','empty-queue','batch','batch-title','batch-error','left-out','batch-rows','lot-fields','lot-existing','lot','lot-label','lot-list','new-lot','new-fields','lot-name','storage','storage-label','storage-list','note','keep','save','cancel','undo'];
@@ -240,7 +240,9 @@ async function pictureAndCaptureFlow(){
  assert.equal(referenceTile().children[0].src,'/manage/images/12?w=640');
  assert.equal(nodes.queue.children[0].children[0].children[0].children[0].src,'/manage/images/12?w=640');
  document.activeElement=new Element('body');document.events.keydown({key:'2'});assert.match(text(referenceTile()),/No picture/);
- document.events.keydown({code:'Space',preventDefault(){}});await tick();
+ // Two presses while the first frame is still being encoded take one picture.
+ globalThis.heldBlobs=[];for(let i=0;i<2;i++)document.events.keydown({code:'Space',preventDefault(){}});
+ assert.equal(globalThis.heldBlobs.length,1);globalThis.heldBlobs[0]({});globalThis.heldBlobs=null;await tick();
  assert.equal(nodes.message.textContent,'Photo 2 added to the queue · choose a colour, then confirm');
  nodes.file.files=[{}];await nodes.file.fire('change');await tick();assert.doesNotMatch(nodes.message.textContent,/Photo/);
  env.networkFails=true;await nodes.file.fire('change');await tick();

@@ -138,6 +138,7 @@ def store(db, root, photo, candidate_rows):
     shown = []
     for row in candidate_rows:
         row = dict(row)
+        row.pop('images', None)                  # the per-colour pictures are for the screen only
         if row.get('item_id') is not None and not row.get('name'):
             try:
                 row['name'] = items.label(db, row['item_id']).name

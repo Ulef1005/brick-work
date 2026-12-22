@@ -104,7 +104,7 @@
    "world": "demo",
    "path": "/collection/item/set/7286-1?copy=56325b99-16bc-549b-bb98-f7be2ab38829",
    "built": true,
-   "approved": false
+   "approved": true
   },
   {
    "screen": "10-Set-detail",
@@ -115,7 +115,7 @@
    "script": "window.BrickSetBoxes.open('value');",
    "max": 2600,
    "built": true,
-   "approved": false
+   "approved": true
   },
   {
    "screen": "10-Set-detail",
@@ -126,7 +126,7 @@
    "script": "window.BrickSetBoxes.open('value');",
    "max": 2600,
    "built": true,
-   "approved": false
+   "approved": true
   },
   {
    "screen": "10-Set-detail",
@@ -137,7 +137,7 @@
    "script": "window.BrickSetBoxes.open('value');",
    "max": 2600,
    "built": true,
-   "approved": false
+   "approved": true
   },
   {
    "screen": "10-Set-detail",
@@ -148,7 +148,7 @@
    "script": "window.BrickSetBoxes.open('value');",
    "max": 2600,
    "built": true,
-   "approved": false
+   "approved": true
   },
   {
    "screen": "10-Set-detail",
@@ -159,7 +159,7 @@
    "script": "window.BrickSetBoxes.open('value');",
    "max": 2600,
    "built": true,
-   "approved": false
+   "approved": true
   },
   {
    "screen": "10-Set-detail",
@@ -170,7 +170,7 @@
    "script": "window.BrickSetBoxes.open('value');",
    "max": 2600,
    "built": true,
-   "approved": false
+   "approved": true
   },
   {
    "screen": "11-Edit-sheet",
@@ -180,7 +180,7 @@
    "path": "/collection/item/set/7286-1?copy=56325b99-16bc-549b-bb98-f7be2ab38829",
    "script": "document.querySelector(\".bc-info-edit\").click();await new Promise(r=>setTimeout(r,300));",
    "built": true,
-   "approved": false
+   "approved": true
   },
   {
    "screen": "12-Minifigure-detail",
@@ -189,7 +189,7 @@
    "world": "demo",
    "path": "/collection/item/minifigure/fig-001714",
    "built": true,
-   "approved": false
+   "approved": true
   },
   {
    "screen": "13-Part-detail",
@@ -348,7 +348,7 @@
    "world": "showcase",
    "path": "/collection/item/set/99102-1",
    "built": true,
-   "approved": false
+   "approved": true
   },
   {
    "screen": "19-Item-lists",
@@ -368,7 +368,7 @@
    "path": "/collection/P",
    "script": "[...document.querySelectorAll('button')].find(b=>b.textContent.trim().startsWith('In sets')).click();await new Promise(r=>setTimeout(r,300));[...document.querySelectorAll('button')].find(b=>b.textContent.trim().startsWith('Damaged')).click();await new Promise(r=>setTimeout(r,300));",
    "built": true,
-   "approved": false
+   "approved": true
   },
   {
    "screen": "19-Item-lists",
@@ -405,7 +405,7 @@
    "path": "/collection/item/set/99102-1?copy=941e4ebc-0ac0-5258-809e-b586f2e6254c",
    "script": "document.querySelector(\"[data-bc-focus=current_value]\").click();await new Promise(r=>setTimeout(r,300));",
    "built": true,
-   "approved": false
+   "approved": true
   },
   {
    "screen": "20-Add-into-a-lot",
@@ -535,7 +535,7 @@
    "path": "/collection/item/set/7286-1?copy=56325b99-16bc-549b-bb98-f7be2ab38829",
    "script": "document.querySelector('[data-bc-tab=figures]').click();await new Promise(r=>setTimeout(r,200));",
    "built": true,
-   "approved": false,
+   "approved": true,
    "max": 2800
   },
   {
@@ -644,7 +644,7 @@
    "world": "demo",
    "path": "/workbench/check-parts/56325b99-16bc-549b-bb98-f7be2ab38829",
    "built": true,
-   "approved": false
+   "approved": true
   },
   {
    "screen": "31-Part-to-inventory",
@@ -663,7 +663,7 @@
    "path": "/workbench/part-to-inventory",
    "script": "const wait=async(f,n=100)=>{for(let i=0;i<n&&!f();i++)await new Promise(r=>setTimeout(r,50));};\nconst canvas=document.createElement('canvas');canvas.width=64;canvas.height=64;const g=canvas.getContext('2d');g.fillStyle='#8a8d8f';g.fillRect(0,0,64,64);g.fillStyle='#d4d6d8';g.fillRect(8,24,48,16);\nconst blob=await new Promise(r=>canvas.toBlob(r,'image/png'));\nconst input=document.querySelector('[data-file]');const transfer=new DataTransfer();transfer.items.add(new File([blob],'piece.png',{type:'image/png'}));input.files=transfer.files;input.dispatchEvent(new Event('change',{bubbles:true}));\nawait wait(()=>document.querySelector('.scan-colours button'));\n[...document.querySelectorAll('.scan-colours button')].find(b=>b.textContent.startsWith('Light Bluish Gray')).click();\nawait wait(()=>document.querySelector('[data-sticker]'));\nconst box=document.querySelector('[data-sticker]');box.click();\nawait new Promise(r=>setTimeout(r,300));",
    "built": true,
-   "approved": false,
+   "approved": true,
    "max": 3000
   },
   {
@@ -755,7 +755,7 @@
    "world": "showcase",
    "path": "/workbench/check-parts/79f5df76-b75b-5fd5-bf6c-d3f4506e1406",
    "built": true,
-   "approved": false
+   "approved": true
   },
   {
    "screen": "36-Check-this-copy",
@@ -764,7 +764,7 @@
    "world": "extras",
    "path": "/workbench/check-parts/9d6269ab-614d-549e-90ce-ca84e84afded",
    "built": true,
-   "approved": false
+   "approved": true
   },
   {
    "screen": "36-Check-this-copy",
@@ -773,7 +773,7 @@
    "world": "showcase",
    "path": "/workbench/check-parts/60b6e39e-1532-5baf-a0df-08566d2328a2",
    "built": true,
-   "approved": false
+   "approved": true
   },
   {
    "screen": "36-Check-this-copy",
@@ -792,7 +792,7 @@
    "path": "/workbench/check-parts/79f5df76-b75b-5fd5-bf6c-d3f4506e1406",
    "script": "document.querySelector('[data-resume]').click();await new Promise(r=>setTimeout(r,300));window.fetch=()=>Promise.resolve(new Response(JSON.stringify({error:'The answer could not be saved. Retry.'}),{status:500,headers:{'Content-Type':'application/json'}}));document.querySelector('[data-action=answer]').click();await new Promise(r=>setTimeout(r,300));await Promise.all([...document.images].map(i=>i.complete?(i.decode?i.decode().catch(()=>0):0):new Promise(r=>{i.onload=i.onerror=r;})));await new Promise(r=>setTimeout(r,300));",
    "built": true,
-   "approved": false
+   "approved": true
   },
   {
    "screen": "36-Check-this-copy",
@@ -802,7 +802,7 @@
    "path": "/workbench/check-parts/60b6e39e-1532-5baf-a0df-08566d2328a2",
    "javascript": false,
    "built": true,
-   "approved": false
+   "approved": true
   },
   {
    "screen": "37-Orders-at-macbook-and-ipad-size",
@@ -840,7 +840,7 @@
    "path": "/workbench/check-parts/0c757f44-7e9e-5993-ac24-c40810a6cb5e",
    "script": "document.querySelector('[data-resume]').click();await new Promise(r=>setTimeout(r,300));await Promise.all([...document.images].map(i=>i.complete?(i.decode?i.decode().catch(()=>0):0):new Promise(r=>{i.onload=i.onerror=r;})));await new Promise(r=>setTimeout(r,300));",
    "built": true,
-   "approved": false
+   "approved": true
   },
   {
    "screen": "40-Check-figure-parts",
@@ -849,7 +849,7 @@
    "world": "extras",
    "path": "/workbench/check-parts/2e46e1e6-3019-5315-aa7d-c596a5d6a280/figure/26",
    "built": true,
-   "approved": false
+   "approved": true
   },
   {
    "screen": "41-Wishlist",
@@ -876,7 +876,7 @@
    "world": "demo",
    "path": "/planning/complete-sets",
    "built": true,
-   "approved": false
+   "approved": true
   },
   {
    "screen": "43-Complete-sets",
@@ -906,7 +906,7 @@
    "world": "edge-order",
    "path": "/planning/order-missing-parts?step=review&prefer=1",
    "built": true,
-   "approved": false
+   "approved": true
   },
   {
    "screen": "43-Complete-sets",
@@ -925,7 +925,7 @@
    "path": "/planning/complete-sets",
    "script": "document.querySelectorAll('[data-bp-selected]').forEach((b,i)=>{if(i<2)b.click()});await new Promise(r=>setTimeout(r,300));",
    "built": true,
-   "approved": false
+   "approved": true
   },
   {
    "screen": "44-Complete-sets",
@@ -935,7 +935,7 @@
    "path": "/planning/complete-sets",
    "script": "document.querySelector(\"summary\").click();await new Promise(r=>setTimeout(r,300));",
    "built": true,
-   "approved": false
+   "approved": true
   },
   {
    "screen": "44-Complete-sets",
@@ -993,7 +993,7 @@
    "world": "demo",
    "path": "/manage/add",
    "built": true,
-   "approved": false
+   "approved": true
   },
   {
    "screen": "48-Tools-and-admin",
@@ -1002,7 +1002,7 @@
    "world": "demo",
    "path": "/manage/tools",
    "built": true,
-   "approved": false
+   "approved": true
   },
   {
    "screen": "49-Statistics",
@@ -1173,7 +1173,7 @@
    "world": "edge",
    "path": "/planning/complete-sets?tab=figures",
    "built": true,
-   "approved": false
+   "approved": true
   },
   {
    "screen": "43-Complete-sets",
@@ -1200,7 +1200,7 @@
    "world": "edge",
    "path": "/planning/complete-sets?tab=figures&recommendation=Price+missing",
    "built": true,
-   "approved": false
+   "approved": true
   },
   {
    "screen": "12-Minifigure-detail",
@@ -1227,7 +1227,7 @@
    "world": "edge",
    "path": "/collection/item/minifigure/syn55-forestman",
    "built": true,
-   "approved": false
+   "approved": true
   },
   {
    "screen": "34-Storage",
@@ -1293,7 +1293,7 @@
    "world": "demo",
    "path": "/collection/item/set/7286-1?copy=56325b99-16bc-549b-bb98-f7be2ab38829",
    "built": true,
-   "approved": false,
+   "approved": true,
    "script": "window.BrickSetBoxes.open('prices');document.querySelector('[data-module=prices]').scrollIntoView();",
    "max": 2600
   },
@@ -1402,7 +1402,7 @@
    "world": "demo",
    "path": "/collection/item/minifigure/fig-001714",
    "built": true,
-   "approved": false
+   "approved": true
   },
   {
    "screen": "48-Tools-and-admin",
@@ -1681,7 +1681,7 @@
     1440
    ],
    "built": true,
-   "approved": false,
+   "approved": true,
    "script": "document.querySelector('[data-bc-tab=extras]').click();",
    "max": 3600
   },
@@ -1697,7 +1697,7 @@
     1440
    ],
    "built": true,
-   "approved": false,
+   "approved": true,
    "script": "document.querySelector('[data-bc-tab=extras]').click();",
    "max": 3600
   },
@@ -1713,7 +1713,7 @@
     1440
    ],
    "built": true,
-   "approved": false,
+   "approved": true,
    "script": "document.querySelector('[data-bc-tab=extras]').click();",
    "max": 3600
   },
@@ -1729,7 +1729,7 @@
     1440
    ],
    "built": true,
-   "approved": false,
+   "approved": true,
    "script": "document.querySelector('[data-bc-tab=extras]').click();",
    "max": 3600
   },
@@ -1745,7 +1745,7 @@
     1440
    ],
    "built": true,
-   "approved": false,
+   "approved": true,
    "script": "document.querySelector('[data-bc-tab=extras]').click();document.querySelector('[data-bc-booklets] ~ details').open=true;",
    "max": 3600
   },

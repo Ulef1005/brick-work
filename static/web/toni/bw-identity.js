@@ -97,9 +97,10 @@
   if (barKinds) barKinds.textContent = kindsSummary(' · ');
  }
 
- function decisionSlot(payload) {
+ function decisionSlot(payload, scope = '') {
   if (payload.action === 'move_kind' || payload.action === 'settle') return `status:${payload.provider || ''}`;
   if (payload.action === 'change_colour') return `stock:${payload.stock || ''}`;
+  if (payload.action === 'choose') return `match:${scope}`;
   return 'match';
  }
 
@@ -133,7 +134,7 @@
   for (const entry of entries) {
    const tag = document.createElement('span');
    tag.className = entry.refused ? 'p-tag p-tag-no' : 'p-tag';
-   tag.textContent = entry.refused ? 'Not saved' : `To save · ${entry.words}`;
+   tag.textContent = entry.refused ? `Not saved · ${entry.words}` : `To save · ${entry.words}`;
    const clear = document.createElement('button');
    clear.className = 'p-clear';
    clear.type = 'button';
@@ -176,14 +177,28 @@
   updateBar();
  }
 
- function showError(message) {
-  if (!noticeSlot) return;
-  noticeSlot.querySelectorAll(':scope > .bi-refusal').forEach(el => el.remove());
-  const err = document.createElement('p');
-  err.className = 'bi-refusal';
-  err.setAttribute('role', 'alert');
-  err.textContent = message;
-  noticeSlot.appendChild(err);
+ function showError(message, withReload = false) {
+  let err = bar.querySelector('[data-bu-bar-error]');
+  if (!err) {
+   err = document.createElement('p');
+   err.className = 'bi-refusal';
+   err.setAttribute('role', 'alert');
+   err.dataset.buBarError = '';
+   bar.prepend(err);
+  }
+  err.replaceChildren(document.createTextNode(message));
+  if (withReload) {
+   const button = document.createElement('button');
+   button.className = 'bi-btn';
+   button.type = 'button';
+   button.textContent = 'Reload page';
+   button.addEventListener('click', () => {
+    allowUnload = true;
+    location.reload();
+   });
+   err.appendChild(document.createTextNode(' '));
+   err.appendChild(button);
+  }
  }
 
  function showNotice(savedCount, refusedCount, eventId, missingCount = 0) {
@@ -230,7 +245,9 @@
   if (payload.action === 'change_colour') {
    const select = form.querySelector('[data-bu-colour-select]');
    const name = targetLabel || select?.selectedOptions[0]?.textContent || payload.colour;
-   return {category: 'colour', words: `change to ${name}`};
+   const rawHeld = (form.dataset.buHeld || '').trim();
+   const held = rawHeld === '[Unknown]' ? 'Unknown' : rawHeld;
+   return {category: 'colour', words: held ? `${held} to ${name}` : `change to ${name}`};
   }
   if (payload.action === 'move_kind') return {category: 'status', words: `move to ${payload.kind}`};
   if (payload.action === 'settle') return {category: 'status', words: 'keep as unmatched'};
@@ -250,38 +267,52 @@
 
  async function saveBatch(fromLeave) {
   if (busy || pending.size === 0) return true;
+  bar.querySelector('[data-bu-bar-error]')?.remove();
   const entries = [...pending.values()];
   const body = new FormData();
   body.append('csrf_token', csrf);
   body.append('action', 'save_batch');
   body.append('changes', JSON.stringify(entries.map(e => e.payload)));
   setBusy(true);
-  let answer;
-  let errorText = 'Could not save changes. Try again.';
+  const unconfirmedText = 'The save could not be confirmed. Reload the page to see what was saved.';
+  let response;
   try {
-   const response = await fetch(saveUrl, {method: 'POST', credentials: 'same-origin', headers: {Accept: 'application/json'}, body});
-   if (!response.ok) {
-    const data = await response.json().catch(() => ({}));
-    if (data && typeof data.error === 'string' && data.error.trim()) errorText = data.error;
-    throw new Error('bad status');
-   }
-   answer = await response.json();
+   response = await fetch(saveUrl, {method: 'POST', credentials: 'same-origin', headers: {Accept: 'application/json'}, body});
   } catch (error) {
+   showError(unconfirmedText, true);
+   return false;
+  }
+  if (response.status >= 500) {
+   showError(unconfirmedText, true);
+   return false;
+  }
+  if (!response.ok) {
+   const data = await response.json().catch(() => ({}));
+   const errorText = data && typeof data.error === 'string' && data.error.trim()
+    ? data.error
+    : 'Could not save changes. Try again.';
    setBusy(false);
    showError(errorText);
    return false;
   }
-  setBusy(false);
+  let answer;
+  try {
+   answer = await response.json();
+  } catch (error) {
+   showError(unconfirmedText, true);
+   return false;
+  }
   const saved = Array.isArray(answer.saved) ? answer.saved : [];
   const refused = Array.isArray(answer.refused) ? answer.refused : [];
   if (!saved.length) {
+   setBusy(false);
    for (const item of refused) {
     const entry = entries[item.index];
     if (!entry) continue;
     entry.refused = item.reason || 'This change could not be saved.';
     renderRowState(entry);
    }
-   showNotice(0, refused.length, answer.event_id);
+   showError('Nothing was saved. Each change has its reason on its row.');
    updateBar();
    return false;
   }
@@ -290,15 +321,14 @@
    if (!entry) return null;
    return {
     rowId: entry.rowId,
+    slot: entry.slot,
+    scope: entry.scope,
     payload: entry.payload,
     words: entry.words,
     category: entry.category,
     reason: item.reason || 'This change could not be saved.',
    };
   }).filter(Boolean);
-  const allSaved = refused.length === 0 && saved.length === entries.length;
-  if (fromLeave && allSaved) return true;
-  if (fromLeave) closeLeave();
   try {
    sessionStorage.setItem(afterSaveKey, JSON.stringify({
     eventId: answer.event_id ?? null,
@@ -306,6 +336,8 @@
     refused: refusedRecords,
    }));
   } catch (error) { /* storage unavailable; still reload to match server state */ }
+  const allSaved = refused.length === 0 && saved.length === entries.length;
+  if (fromLeave && allSaved) return true;
   allowUnload = true;
   location.reload();
   return false;
@@ -360,7 +392,8 @@
    form.querySelector('input[name="number"]')?.focus();
    return;
   }
-  const slot = decisionSlot(payload);
+  const scope = form.dataset.buScope || '';
+  const slot = decisionSlot(payload, scope);
   const key = `${rowId}|${slot}`;
   const existing = pending.get(key);
   const toggleable = payload.action !== 'link' && !(payload.action === 'merge' && !payload.target) && !form.querySelector('[data-bu-colour-select]');
@@ -370,6 +403,21 @@
   }
   const {category, words: label} = describe(payload, form, button);
   if (existing) resetEntryVisuals(existing);
+  if (payload.action === 'choose') {
+   for (const other of rowEntries(rowId)) {
+    if (other.key !== key && (other.payload.action === 'merge' || other.payload.action === 'reject_all')) {
+     pending.delete(other.key);
+     resetEntryVisuals(other);
+    }
+   }
+  } else if (payload.action === 'merge' || payload.action === 'reject_all') {
+   for (const other of rowEntries(rowId)) {
+    if (other.key !== key && other.payload.action === 'choose') {
+     pending.delete(other.key);
+     resetEntryVisuals(other);
+    }
+   }
+  }
   const guess = button.closest('.bu-guess');
   if (guess && !guess.classList.contains('bu-neither')) {
    guess.classList.add('p-chosen');
@@ -377,7 +425,7 @@
    button.classList.add('p-chosen-btn');
   }
   if (button.hasAttribute('aria-pressed')) button.setAttribute('aria-pressed', 'true');
-  const entry = {key, row, rowId, slot, payload, category, words: label, sourceEl: button, refused: null};
+  const entry = {key, row, rowId, slot, scope, payload, category, words: label, sourceEl: button, refused: null};
   pending.set(key, entry);
   renderRowState(entry);
   updateBar();
@@ -420,10 +468,10 @@
   if (busy) return;
   const href = pendingHref;
   const ok = await saveBatch(Boolean(href));
-  closeLeave();
   if (ok && href) {
    allowUnload = true;
    location.assign(href);
+   return;
   }
  });
  leaveDim?.addEventListener('click', event => { if (!busy && event.target === leaveDim) closeLeave(); });
@@ -465,13 +513,15 @@
     continue;
    }
    const payload = item.payload && typeof item.payload === 'object' ? item.payload : {};
-   const slot = decisionSlot(payload);
+   const scope = typeof item.scope === 'string' ? item.scope : '';
+   const slot = typeof item.slot === 'string' && item.slot ? item.slot : decisionSlot(payload, '');
    const key = `${item.rowId}|${slot}`;
    const entry = {
     key,
     row,
     rowId: item.rowId,
     slot,
+    scope,
     payload,
     category: item.category || 'status',
     words: item.words || payload.action || '',

@@ -31,17 +31,18 @@ The pictures of guesses come from BrickLink. The page shows the ones it already 
 
 Decisions on the Unresolved items page do not save one by one. You pick each decision in place, review the list, and save them all together.
 
-1. **Choose a decision on a row.** It stays pending until you save: a merge candidate ("Merge into this"), a guess ("This one," "None of these"), a colour row ("Change to <colour>," or a colour picked in "Other colour"; the picker starts at "Pick a colour" and "Change colour" stays disabled until a colour is picked), "Keep as unmatched," "Move to <kind>," "Link BrickLink number," or "Merge into." Several decisions of one item save together. Each colour row, each status and each guess is its own decision. A merge or a guess replaces the earlier choice of the same item.
+1. **Choose a decision on a row.** It stays pending until you save: a merge candidate ("Merge into this"), a guess ("This one," "None of these"), a colour row ("Change to <colour>," or a colour picked in "Other colour"; the picker starts at "Pick a colour" and "Change colour" stays disabled until a colour is picked), "Keep as unmatched," "Move to <kind>," "Link BrickLink number," or "Merge into." Several decisions of one item save together. Each colour row, each status and each guess is its own decision. A merge replaces the earlier merge or guess of the same item. A guess replaces the earlier guess for the same colour, so guesses for different colours stay pending together.
 2. **Review or clear pending rows.** Each pending row is marked "To save · <what>." Use its "Clear" button to drop that choice, or "Clear all" to drop every pending choice.
 3. **Check the summary bar.** It stays at the foot of the page (on a phone, above the tab bar) and shows "<n> changes to save" with the kinds and one "Save changes" button.
 4. **Save.** **Save changes** sends all pending choices in one request. While a save is in flight, the choices are locked. Each change is still its own event in the history.
    - A change the server refuses stays on the page, marked **Not saved** with the reason; the other changes are saved.
-   - A request that fails leaves every decision pending and the earlier **Undo** notice in place. Try again.
+   - A request that fails with an error leaves every decision pending, and the earlier **Undo** notice stays. Try again.
+   - If the response is lost, the page says the save could not be confirmed and offers **Reload page**. Reload to see what was saved; the choices stay locked until then.
 5. **Undo a save.** After **Save changes**, the page reloads and shows the notice "Saved <n> changes" (with "· <n> not saved" when some were refused) with **Undo**; one **Undo** reverts the whole save ([Undo a change](undo-a-change.md)).
 
 Pending choices live in the open page only:
 
-- Leaving the page with changes pending asks first, with three buttons: "Save changes and go," "Leave without saving," "Stay on this page." While a save is in flight, Escape and a press outside the dialog do not close the leave prompt.
+- Leaving the page with changes pending asks first, with three buttons: "Save changes and go," "Leave without saving," "Stay on this page." "Save changes and go" saves first and opens the page you chose; when you come back to Unresolved items, the notice with **Undo** is there. While a save is in flight, Escape and a press outside the dialog do not close the leave prompt.
 - A reload or a closed tab gets the browser's own prompt.
 - On a read-only instance the page cannot change anything.
 

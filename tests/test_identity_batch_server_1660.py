@@ -1,4 +1,5 @@
 """Server-side batch save and Undo behaviour of the Unresolved items flow (issue #1660). Invented fixture data only."""
+import logging
 import sqlite3
 
 from brickwork.web import admin_ops
@@ -33,7 +34,7 @@ def test_numeric_link_number_does_not_crash(coll, world):
     assert db.execute('SELECT status FROM main.item_provider_status WHERE item_id=?', (world.figure,)).fetchone()[0] == 'unmatched'
 
 
-def test_one_unexpected_error_leaves_the_others_saved(coll, world, monkeypatch):
+def test_one_unexpected_error_leaves_the_others_saved(coll, world, monkeypatch, caplog):
     db = coll.db
     coll.sql("INSERT INTO item_provider_status(item_id,provider,status,reason,evidence_json,checked_at) VALUES(?,'bricklink','to_check','no_candidate',NULL,?)",
              (world.figure, STAMP))
@@ -52,11 +53,12 @@ def test_one_unexpected_error_leaves_the_others_saved(coll, world, monkeypatch):
         return real(conn, **kwargs)
 
     monkeypatch.setattr(admin_ops, 'identity_write', flaky)
-    answer = admin_ops.identity_batch(db, [
-        {'action': 'settle', 'item': str(world.figure), 'provider': 'bricklink', 'reason': 'no_candidate'},
-        {'action': 'move_kind', 'item': str(moving), 'kind': 'book'},
-        {'action': 'link', 'item': str(world.mystery), 'number': '4711'},
-    ])
+    with caplog.at_level(logging.ERROR):
+        answer = admin_ops.identity_batch(db, [
+            {'action': 'settle', 'item': str(world.figure), 'provider': 'bricklink', 'reason': 'no_candidate'},
+            {'action': 'move_kind', 'item': str(moving), 'kind': 'book'},
+            {'action': 'link', 'item': str(world.mystery), 'number': '4711'},
+        ])
     assert [s['index'] for s in answer['saved']] == [0, 2]
     assert answer['refused'] == [{'index': 1, 'reason': 'This change could not be saved.'}]
     assert answer['event_id'] == answer['saved'][0]['event_id']
@@ -64,6 +66,9 @@ def test_one_unexpected_error_leaves_the_others_saved(coll, world, monkeypatch):
     assert db.execute('SELECT status FROM main.item_provider_status WHERE item_id=?', (world.figure,)).fetchone()[0] == 'unmatched'
     assert db.execute('SELECT kind FROM main.item WHERE id=?', (moving,)).fetchone()[0] == 'gear'
     assert tuple(db.execute('SELECT provider_key, status FROM main.item_link WHERE item_id=?', (world.mystery,)).fetchone()) == ('4711', 'manual')
+    errors = [r for r in caplog.records if r.name == 'brickwork.web.admin_ops' and r.levelno == logging.ERROR and 'identity batch change 1 failed' in r.getMessage()]
+    assert len(errors) == 1
+    assert errors[0].exc_info
 
 
 def test_single_undo_of_a_batch_change_reports_undo_event_id(coll, world):

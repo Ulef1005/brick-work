@@ -43,6 +43,11 @@ try {{
  }};
  const first = pick({json.dumps(str(first))}, {json.dumps(str(known))});
  const second = pick({json.dumps(str(second))}, {json.dumps(str(known))});
+ const target = form => form.querySelector('[data-bu-colour-apply]')?.dataset.buTargetLabel || form.querySelector('[data-bu-colour-select]')?.selectedOptions[0]?.textContent || '';
+ document.body.dataset.firstHeld = (first.dataset.buHeld || '').trim();
+ document.body.dataset.secondHeld = (second.dataset.buHeld || '').trim();
+ document.body.dataset.firstTarget = target(first);
+ document.body.dataset.secondTarget = target(second);
  document.body.dataset.sameRow = String(first.closest('[data-bu-row]') === second.closest('[data-bu-row]'));
  document.body.dataset.bar = document.querySelector('[data-bu-bar-count]')?.textContent || '';
  document.body.dataset.states = [...document.querySelectorAll('[data-bu-state]')].map(el => el.textContent).join('|');
@@ -60,6 +65,14 @@ try {{
     assert not body.get('data-error'), body.get('data-error')
     assert body.get('data-same-row') == 'true'
     assert body.get('data-bar') == '2 changes to save'
-    assert body.get('data-states', '').count('To save · change to') == 2
+    first_held = body.get('data-first-held', '')
+    first_target = body.get('data-first-target', '')
+    second_target = body.get('data-second-target', '')
+    assert first_held and first_held != '[Unknown]'
+    assert body.get('data-second-held') == '[Unknown]'
+    assert first_target and second_target
+    first_tag = f'To save · {first_held} to {first_target}'
+    second_tag = f'To save · Unknown to {second_target}'
+    assert body.get('data-states') == f'{first_tag}Clear{second_tag}Clear'
     assert body.get('data-bar-after') == '1 change to save'
-    assert body.get('data-states-after', '').count('To save · change to') == 1
+    assert body.get('data-states-after') == f'{second_tag}Clear'

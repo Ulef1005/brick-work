@@ -568,7 +568,8 @@ def identity_batch(db, changes):
             except errors.BrickWorkError as exc:
                 refused.append(dict(index=i, reason=str(exc)))
             except Exception:
-                # A failing change must not hide the results of the others, so every failure is caught per change here.
+                # A failing change must not hide the results of the others, so every failure is caught per change here and logged with its traceback.
+                logging.getLogger(__name__).exception('identity batch change %s failed', i)
                 refused.append(dict(index=i, reason='This change could not be saved.'))
             else:
                 saved.append(dict(index=i, event_id=result.get('event_id') if isinstance(result, dict) else None))

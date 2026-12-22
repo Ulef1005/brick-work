@@ -1,12 +1,22 @@
 """Tests for the 3D model still shown where a set has no other picture (`model_views.attach_stills` and the `picture` macro)."""
+import json
 from pathlib import Path
+import re
+import shutil
+import subprocess
 
 from flask import Flask
 from jinja2 import FileSystemLoader
 from markupsafe import Markup
 import pytest
 
+from brickwork.core import collection, list_records, models3d
+from brickwork.core.media import media_root
 from brickwork.web import model_views
+from tests.app4 import app4, client, pair, world, coll  # noqa: F401
+from tests.model3d_helpers import add_model
+from tests.test_model_still import _make_png
+from tests.web_fixtures import logged_in
 
 ROOT = Path(__file__).resolve().parents[1]
 CREDIT = 'Model: Ada · LDraw Official Model Repository · parts: LDraw.org'
@@ -48,6 +58,7 @@ def counting(monkeypatch):
         return {i: {'url': f'/models/{i * 10}/still.png', 'credit': CREDIT} for i in item_ids if i != 999}
 
     monkeypatch.setattr(model_views.models3d, 'stills', stills)
+    monkeypatch.setattr(model_views, '_items_with_own_photo', lambda db, item_ids: set())
     return calls
 
 
@@ -101,3 +112,107 @@ def test_page_without_set_rows_queries_at_most_once(counting):
     model_views.attach_stills(None, rows)
     assert len(counting) <= 1
     assert all('still' not in row for row in rows)
+
+
+def _page_records(web):
+    """The Sets page's `data-bc-records` payload, decoded."""
+    response = web.get('/collection/sets')
+    assert response.status_code == 200
+    payload = re.search(r'<script[^>]*\bdata-bc-records\b[^>]*>(.*?)</script>', response.get_data(as_text=True), re.S)
+    assert payload
+    return list_records.decode(json.loads(payload.group(1))['rows'])
+
+
+def test_sets_page_records_carry_the_still_until_the_set_has_a_picture(app4, coll, world, tmp_path, monkeypatch):
+    coll.prop(world.keep, 'subtheme', 'Lion Knights')   # the set-row setup of the list records test in test_collection_lists_ui.py
+    model = add_model(coll.db, world.keep, state='ready', author='Ada', tmp_path=tmp_path)
+    models3d.store_still(coll.db, model['id'], _make_png())
+    coll.db.commit()
+    expected = models3d.stills(coll.db, [world.keep])[world.keep]
+    web = logged_in(app4)
+
+    row = next(r for r in _page_records(web) if r['item_id'] == world.keep)
+    assert not row['image']
+    assert row['still'] == {'url': expected['url'], 'credit': expected['credit']}
+
+    # The same row with a picture (catalogue or own photo, both arrive as `image`): the stored still is not sent.
+    attach = model_views.attach_stills
+
+    def attach_then_picture(db, rows):
+        attach(db, rows)
+        for found in rows:
+            if found.get('item_id') == world.keep:
+                found['image'] = 'cat-1'
+        return rows
+
+    monkeypatch.setattr(model_views, 'attach_stills', attach_then_picture)
+    row = next(r for r in _page_records(web) if r['item_id'] == world.keep)
+    assert row['image'] == 'cat-1'
+    assert row['still'] is None
+
+
+def test_an_own_photo_of_a_copy_keeps_the_still_away(app4, coll, world, tmp_path):
+    model = add_model(coll.db, world.keep, state='ready', author='Ada', tmp_path=tmp_path)
+    models3d.store_still(coll.db, model['id'], _make_png())
+    coll.db.commit()
+    web = logged_in(app4)
+
+    def record():
+        return next(r for r in _page_records(web) if r['item_id'] == world.keep)
+
+    assert not record()['image']
+    assert record()['still']
+
+    copy_id = coll.db.execute('SELECT id FROM copy WHERE item_id = ? AND archived_at IS NULL LIMIT 1', (world.keep,)).fetchone()[0]
+    collection.photo(coll.db, media_root(coll.db), 'copy', copy_id, _make_png(), 'The box')
+    coll.db.commit()
+    assert not record()['image']      # an own photo is not the row's `image`
+    assert record()['still'] is None
+    # The set page follows the same rule.
+    detail = model_views.attach_stills(coll.db, [collection.detail(coll.db, world.keep)])[0]
+    assert not detail.get('still')
+
+    coll.sql('UPDATE photo SET archived_at = ? WHERE item_id = ?', ('2099-01-01T00:00:00.000000Z', world.keep))
+    assert record()['still']
+
+
+def _set_record(**extra):
+    return {'item_type': 'S', 'item_no': '1000-1', 'name': 'Castle', 'item_id': 1, 'quantity': 1, 'ids': ['c1'], **extra}
+
+
+def test_a_record_with_a_picture_drops_the_still():
+    still = {'url': '/models/1/still.png', 'credit': CREDIT}
+    data = json.loads(str(list_records.payload([_set_record(still=still), _set_record(image='cat-1', still=still), _set_record(still=None)])))
+    assert [r['still'] for r in list_records.decode(data['rows'])] == [still, None, None]
+
+
+# Runs the page's own script against a minimal fake DOM and prints the images of each Sets tile.
+TILE_SCRIPT = r'''
+const fs=require('fs'),vm=require('vm');
+const node=tag=>({tag,children:[],dataset:{},style:{},attributes:{},classList:{add(){},toggle(){}},
+  append(...n){this.children.push(...n);},setAttribute(k,v){this.attributes[k]=String(v);},addEventListener(){}});
+const sandbox={window:{BrickFormatting:{nowrapTail:x=>x,resultCount:()=>'',partName:x=>x}},
+  document:{createElement:node,createElementNS:(_,tag)=>node(tag),querySelector:()=>null},URLSearchParams};
+vm.runInNewContext(fs.readFileSync(process.argv[1],'utf8'),sandbox);
+const api=sandbox.window.BrickCollection;
+const config={bpSets:'true',editable:'false',itemBase:'/item/0',imageBase:'/image/0'};
+const images=n=>typeof n!=='object'?[]:[...(n.tag==='img'?[{src:n.src,alt:n.alt,title:n.title,loading:n.loading}]:[]),...n.children.flatMap(images)];
+const records=api.decodeRecords(JSON.parse(fs.readFileSync(0,'utf8')));
+console.log(JSON.stringify(records.map(r=>images(api.buildRow(r,config,false,()=>{})))));
+'''
+
+
+@pytest.mark.skipif(not shutil.which('node'), reason='node is not installed')
+def test_sets_tile_draws_the_still_and_a_picture_wins():
+    still = {'url': '/models/1/still.png?v=2', 'credit': CREDIT}
+    rows = [_set_record(still=still), _set_record(image='cat-1', still=still), _set_record()]
+    data = json.loads(str(list_records.payload(rows)))
+    # The browser's own rule too: a picture wins even if a record carried both.
+    data['rows'][1][str(list_records.FIELDS.index('still'))] = still
+    out = subprocess.run(['node', '-e', TILE_SCRIPT, str(ROOT / 'static/web/toni/bw-collection.js')],
+                         input=json.dumps(data), capture_output=True, text=True, check=True).stdout
+    bare, pictured, neither = json.loads(out)
+    assert bare == [{'src': still['url'], 'alt': CREDIT, 'title': CREDIT, 'loading': 'lazy'}]
+    assert [i['src'] for i in pictured] == ['/image/cat-1?w=320']
+    assert pictured[0]['alt'] == 'Castle'
+    assert neither == []

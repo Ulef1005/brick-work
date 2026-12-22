@@ -1164,6 +1164,7 @@ body:has(#bw-collection[data-bp-sets]) .layout>main.bp-flush,body:has(#bw-collec
 .bp-sets:not(#_):not(#_):not(#_):not(#_) .bp-link { display:flex;flex-direction:column;min-width:0; }
 .bp-sets:not(#_):not(#_):not(#_):not(#_) .bp-pic { height:112px;padding:6px; }
 .bp-sets:not(#_):not(#_):not(#_):not(#_) .bp-pic button { display:flex;align-items:center;justify-content:center;width:100%;height:100%; }
+.bp-sets:not(#_):not(#_):not(#_):not(#_) .bp-pic>img { display:block;width:100%;height:100%;min-height:0;object-fit:contain; }
 .bp-sets:not(#_):not(#_):not(#_):not(#_) .bp-alt { font:400 11px var(--tw-font);color:var(--tw-tile-ink);text-align:center;padding:4px; }
 .bp-sets:not(#_):not(#_):not(#_):not(#_) .bp-price { font:500 12px var(--tw-mono);color:var(--tw-text-2); }
 .bp-sets:not(#_):not(#_):not(#_):not(#_) .stile .num { flex-wrap:wrap;column-gap:8px; }

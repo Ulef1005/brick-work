@@ -175,6 +175,7 @@
     }
     const picture=el('div','tile bp-pic');picture.dataset.itemNo=r.number;
     if(r.image){const button=el('button'),img=el('img');button.type='button';button.dataset.bwLightbox=config.imageBase.replace(/0$/,r.image);button.dataset.caption=displayName;button.setAttribute('aria-label','View '+displayName);const full=button.dataset.bwLightbox;img.src=full+'?w=320';img.srcset=full+'?w=320 320w, '+full+'?w=640 640w';img.sizes='206px';img.dataset.full=full;img.alt=displayName;img.loading='lazy';button.append(img);picture.append(button);button.addEventListener('click',()=>openPicture(button));}
+    else if(r.still){const img=el('img');img.src=r.still.url;img.alt=r.still.credit;img.title=r.still.credit;img.loading='lazy';picture.append(img);}   // the 3D model still, as the `picture` macro draws it: no button, no lightbox
     else picture.append(el('span','bp-alt','Set picture'));
     tile.append(picture);
     const link=el('a','bp-link');link.dataset.bcItemLink='';link.href=config.itemBase.replace(/0$/,r.item_id);

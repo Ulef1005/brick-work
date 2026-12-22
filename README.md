@@ -163,7 +163,7 @@ A listing is not an endorsement.
 
 ## Where we stand
 
-Release 1.3.0 (schema SCHEMA-AT-RELEASE). The schema is stable, upgrades are tested, and you install a published multi-arch image from GHCR with build provenance and an SBOM. What comes next is in the [GitHub milestones](https://github.com/Ulef1005/brick-work/milestones), with no dates. Self-hosted and single-user: for a home network or a VPN, not the open internet.
+Release 1.3.0 (schema 4.12). The schema is stable, upgrades are tested, and you install a published multi-arch image from GHCR with build provenance and an SBOM. What comes next is in the [GitHub milestones](https://github.com/Ulef1005/brick-work/milestones), with no dates. Self-hosted and single-user: for a home network or a VPN, not the open internet.
 
 ## Install
 

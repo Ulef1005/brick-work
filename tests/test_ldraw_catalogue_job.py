@@ -13,10 +13,12 @@ import json
 import os
 from pathlib import Path
 import sqlite3
+import threading
 import time
 import urllib.error
 import zipfile
 
+import flask
 import jinja2
 from markupsafe import escape
 import pytest
@@ -26,7 +28,7 @@ from brickwork.store4 import cli, ldraw_library, reconcile_job
 from brickwork.store4 import jobs as fetch_jobs
 from brickwork.store4.cli import Paths
 from brickwork.store4.errors import Store4Error
-from brickwork.web import admin_ops, catalogue_jobs, models_setup, setup_state
+from brickwork.web import admin_ops, catalogue_jobs, models_setup, setup_state, views
 from brickwork.web.formatting import short_stamp
 from tests.app4 import app4, client, coll, csrf, pair, world  # noqa: F401
 
@@ -339,6 +341,27 @@ def test_an_interrupted_ldraw_job_says_to_run_the_library_download_again(paths):
     state = catalogue_jobs.read(paths)
     assert state['state'] == 'interrupted'
     assert state['error'] == 'Brick Work stopped while this was running. Run Download LDraw parts library again.'
+
+
+@pytest.mark.parametrize('kind', ['first', 'redownload'])
+def test_an_interrupted_library_step_says_the_catalogue_is_updated(paths, kind):
+    catalogue_jobs._write(paths, dict(kind=kind, state='running', pid=2 ** 22 + 12345, started_at='2026-12-07T08:00:00Z',
+                                      finished_at=None, step=len(catalogue_jobs.STEPS[kind]), ldraw_step=True, folder=None, error=None, result=None))
+    state = catalogue_jobs.read(paths)
+    assert state['state'] == 'interrupted'
+    assert state['error'] == 'Brick Work stopped while this was running. The catalogue is updated. Run Download LDraw parts library to get the parts library.'
+
+    catalogue_jobs._write(paths, dict(kind=kind, state='running', pid=2 ** 22 + 12345, started_at='2026-12-07T08:00:00Z',
+                                      finished_at=None, step=len(catalogue_jobs.STEPS[kind]) - 1, ldraw_step=True, folder=None, error=None, result=None))
+    state = catalogue_jobs.read(paths)
+    assert state['state'] == 'interrupted'
+    assert state['error'] == 'Brick Work stopped while this was running. Nothing was half written: the old catalogue is still in place.'
+
+    catalogue_jobs._write(paths, dict(kind=kind, state='running', pid=2 ** 22 + 12345, started_at='2026-12-07T08:00:00Z',
+                                      finished_at=None, step=len(catalogue_jobs.STEPS[kind]), folder=None, error=None, result=None))
+    state = catalogue_jobs.read(paths)
+    assert state['state'] == 'interrupted'
+    assert state['error'] == 'Brick Work stopped while this was running. Nothing was half written: the old catalogue is still in place.'
 
 
 # Issue #1447: models_setup.missing and models_setup.show.
@@ -675,3 +698,25 @@ def test_an_interrupted_setup3d_job_says_finished_steps_are_kept(paths):
     state = catalogue_jobs.read(paths)
     assert state['state'] == 'interrupted'
     assert state['error'] == 'Brick Work stopped while this was running. The steps that finished are kept. Run Set up 3D models again to continue.'
+
+
+def test_setup3d_background_wakes_the_drainer_after_queueing(paths, monkeypatch):
+    calls = []
+    seen = []
+    _stub_setup3d(monkeypatch, calls)
+    app = flask.Flask(__name__)
+
+    def start_worker():
+        seen.append((flask.current_app._get_current_object(), list(calls)))
+        return True
+
+    monkeypatch.setattr(views, 'bw_start_worker', start_worker, raising=True)
+    with app.app_context():
+        catalogue_jobs.start(paths, 'setup3d', background=True)
+    for thread in threading.enumerate():
+        if thread.name == 'catalogue-job':
+            thread.join(timeout=5)
+    assert catalogue_jobs.read(paths)['state'] == 'done'
+    assert len(seen) == 1
+    assert seen[0][0] is app
+    assert seen[0][1] == ['Queueing the 3D models']

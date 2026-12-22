@@ -72,7 +72,10 @@ def read(paths):
     if state.get('state') == 'running' and not _alive(state):
         tails = {'ldraw': 'Run Download LDraw parts library again.',
                  'setup3d': 'The steps that finished are kept. Run Set up 3D models again to continue.'}
-        tail = tails.get(state['kind'], 'Nothing was half written: the old catalogue is still in place.')
+        if state['kind'] in ('first', 'redownload') and state.get('ldraw_step') and state.get('step') == len(STEPS[state['kind']]):
+            tail = 'The catalogue is updated. Run Download LDraw parts library to get the parts library.'
+        else:
+            tail = tails.get(state['kind'], 'Nothing was half written: the old catalogue is still in place.')
         state = dict(state, state='interrupted', error=f'Brick Work stopped while this was running. {tail}')
     state['label'] = KINDS[state['kind']]
     if state['kind'] == 'setup3d':
@@ -151,7 +154,9 @@ def start(paths, kind, *, folder=None, background=True, operation_key=None):
         _write(paths, state)
     if not background:
         return _run(paths, state, directory, operation_key)
-    threading.Thread(target=_run, args=(paths, state, directory, operation_key), daemon=True, name='catalogue-job').start()
+    from flask import current_app, has_app_context
+    app = current_app._get_current_object() if has_app_context() else None
+    threading.Thread(target=_run, args=(paths, state, directory, operation_key, app), daemon=True, name='catalogue-job').start()
     return read(paths)
 
 
@@ -160,7 +165,7 @@ def _step(paths, state, index):
     _write(paths, state)
 
 
-def _run(paths, state, directory, operation_key=None):
+def _run(paths, state, directory, operation_key=None, app=None):
     kind = state['kind']
     try:
         result = {}
@@ -200,7 +205,19 @@ def _run(paths, state, directory, operation_key=None):
         state.update(state='failed', error=_words(exc, paths))
     state['finished_at'] = _now()
     _write(paths, state)
+    if kind == 'setup3d' and state['state'] == 'done' and app is not None:
+        _wake_drainer(app)
     return read(paths)
+
+
+def _wake_drainer(app):
+    """Start the background drainer after setup3d queues its jobs; best effort."""
+    try:
+        from .views import bw_start_worker
+        with app.app_context():
+            bw_start_worker()
+    except Exception as exc:
+        logger.warning('The background worker was not started (%s)', type(exc).__name__, exc_info=True)
 
 
 def _words(exc, paths):

@@ -116,7 +116,7 @@ files = [
     "brickwork/core/ownership.py", "brickwork/core/stock.py", "brickwork/core/part_inventory.py", "brickwork/core/part_groups.py",
     "brickwork/core/part_size.py", "brickwork/core/size_search.py", "brickwork/core/completeness.py", "brickwork/core/gaps.py",
     "brickwork/core/supersets.py", "brickwork/core/stickers.py", "brickwork/core/labels.py", "brickwork/core/undo.py",
-    "brickwork/core/ledger.py", "brickwork/core/deductions.py", "brickwork/core/transaction.py",
+    "brickwork/core/ledger.py", "brickwork/core/deductions.py", "brickwork/core/transaction.py", "brickwork/core/stand_ins.py",
 ]
 
 [[chunk]]
@@ -175,7 +175,7 @@ title = "core/sync: BrickLink, Brick Owl, Brickset and Rebrickable fields, lost 
 files = [
     "brickwork/core/sync/bricklink_*.py", "brickwork/core/sync/brickowl_*.py", "brickwork/core/sync/brickset_fields.py",
     "brickwork/core/sync/minifig_fields.py", "brickwork/core/sync/set_fields.py", "brickwork/core/sync/lost_parts*.py",
-    "brickwork/core/sync/part_lists.py",
+    "brickwork/core/sync/part_lists.py", "brickwork/core/sync/loose_stock.py",
 ]
 
 # --- sources, MCP, importer, API, root, store4 CLI (about 52k + 14k) -------------------------------
@@ -212,7 +212,7 @@ title = "store4: schema, copies, identity, variants, origins"
 files = [
     "brickwork/store4/*.sql", "brickwork/store4/copies.py", "brickwork/store4/found_copy.py", "brickwork/store4/identity.py",
     "brickwork/store4/variant.py", "brickwork/store4/origins.py",
-    "brickwork/store4/pending.py", "brickwork/store4/status.py",
+    "brickwork/store4/pending.py", "brickwork/store4/status.py", "brickwork/store4/stock.py",
 ]
 
 [[chunk]]
@@ -245,4 +245,24 @@ files = [
     "brickwork/web/list_views.py", "brickwork/web/lot_detect.py", "brickwork/web/onboarding.py",
     "brickwork/web/ported.py", "brickwork/web/pull_page.py", "brickwork/web/safe_errors.py", "brickwork/web/setup_state.py",
     "brickwork/web/stats_charts.py", "brickwork/web/ui.py", "brickwork/web/valuation_views.py",
+]
+
+# --- 3D models and LDraw converter (about 122k tokens by bytes in two chunks) ----------------------
+
+[[chunk]]
+id = "ldraw3d"                  # about 46k (bytes)
+title = "ldraw3d: LDraw to 3D converter and model conversion helpers"
+files = [
+    "brickwork/ldraw3d/*.py", "brickwork/core/model_convert.py", "brickwork/core/model_convert_child.py",
+    "brickwork/core/model_parts.py", "brickwork/core/model_parts_child.py", "brickwork/core/io_file.py",
+]
+
+[[chunk]]
+id = "models3d"                 # about 76k (bytes)
+title = "models3d: 3D set models (core, store4, web)"
+files = [
+    "brickwork/core/models3d.py", "brickwork/core/model_fetch.py", "brickwork/core/model_figures.py",
+    "brickwork/core/model_instance.py", "brickwork/core/omr_source.py", "brickwork/core/share_card.py",
+    "brickwork/core/endcard.py", "brickwork/store4/ldraw.py", "brickwork/store4/ldraw_library.py",
+    "brickwork/store4/omr.py", "brickwork/web/model_views.py", "brickwork/web/models_setup.py",
 ]

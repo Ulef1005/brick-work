@@ -26,7 +26,7 @@ The page is for things you do. Choices you make once are under **Settings**. Fro
 
 The button **Find and download 3D models** checks every set in the collection that has no model and downloads the models it finds. The work runs as one batch on the **Jobs** page, one request at a time. A set answered "no model" within the last 28 days is not looked up again.
 
-When the batch is done, the Jobs page shows how many models were downloaded for how many sets, or "No new models found." If a download fails, the page says how many models could not be downloaded and offers **Try again**.
+When the batch is done, the Jobs page shows how many models were downloaded for how many sets, or "No new models found." (not when a check of the batch was cancelled or failed). If a download fails, the page says how many models could not be downloaded and offers **Try again**.
 
 If no 3D model source is set up, the button queues nothing and says so.
 

@@ -33,27 +33,25 @@
   <a href="https://ca.unraid.net/apps/brick-work-1lgx2601p4cr10">Unraid Apps</a>
 </sub></p>
 
-## Roadmap preview: your sets in 3D
+## New in 1.3: your sets in 3D
 
 <p align="center">
   <img src="docs/img/readme/6085-1-build-film.gif" alt="A 3D model of set 6085-1 builds itself step by step, then the castle turns pale and four missing parts stand out in colour" width="720">
 </p>
 
-<p align="center"><sub>Preview: design prototype, sample data. Not rendered by the app yet; the four missing parts are invented.<br>
+<p align="center"><sub>Design prototype of the build film, sample data; the four missing parts are an example.<br>
 Model: Stefan Frenz, <a href="https://creativecommons.org/licenses/by/2.0/">CC BY 2.0</a>, <a href="https://library.ldraw.org/media/omr_models/1619/6085-1.mpd">LDraw Official Model Repository</a>; parts: <a href="https://www.ldraw.org/">LDraw.org</a>; converted for Brick Work.</sub></p>
 
-An upcoming milestone brings 3D models of your sets into Brick Work, using community models from the [LDraw Official Model Repository](https://library.ldraw.org/omr). The foundations are in progress; none of the features below is in a release yet.
+When a set has a model in the [LDraw Official Model Repository](https://library.ldraw.org/omr), Brick Work downloads it and shows it on the set page.
 
-**Planned first**
+- **Your set in 3D:** a turning model on the set page, a full view with sections and a model you can pull apart, and a tap on a piece names the part ([3D model](https://brick-work.app/docs/how-to/browse-your-sets/#3d-model)).
+- **Missing parts in the model:** switch on Missing and the pieces your copy lacks stand out in colour; damaged parts are marked, and a loose part can stand in for a missing one ([See what a copy is missing, in 3D](https://brick-work.app/docs/tutorials/see-what-is-missing-in-3d/)).
+- **3D building instructions:** step by step, with the parts each step needs; see how far you get before a part runs out, find where a part goes, and check whether you can build a set you do not own ([Rebuild a set step by step in 3D](https://brick-work.app/docs/tutorials/build-a-set-in-3d/)).
+- **Play build and pictures:** one button plays the set building itself; a share picture shows what is missing, and a set without a photo gets a picture rendered from its model.
 
-- **Your set in 3D:** for most sets, the set page shows a live, turning model of your copy ([#1101](https://github.com/Ulef1005/brick-work/issues/1101)).
-- **Missing parts in the model:** see where each missing part sits in the build ([#1102](https://github.com/Ulef1005/brick-work/issues/1102)).
-- **3D building instructions:** step by step, with the parts each step needs and where they go ([#1104](https://github.com/Ulef1005/brick-work/issues/1104)).
-- **A build film of your copy:** one button plays your copy building itself, with the missing parts standing out ([#1259](https://github.com/Ulef1005/brick-work/issues/1259)).
+For a set without a model, Brick Work links to the repository, where anyone can contribute one. The demo has two sets in 3D.
 
-**Planned after:** build until you run out of parts, status by section, mark damaged parts, tap a part to find it, "can I build it?", a close part from your loose stock in place of a missing one, pictures for sets without a photo, your own MOC files, a share picture, 3D models in the demo, where does this part go, pull the model apart, a collection shelf. [All 3D issues](https://github.com/Ulef1005/brick-work/milestone/29).
-
-3D models are there for sets that have a model in the LDraw repository. For a set without one, Brick Work will point you to LDraw, where you can contribute one.
+**Next on the roadmap:** build state per copy and custom sets, so a part is never counted twice and a MOC is a set like any other ([roadmap preview](https://brick-work.app/roadmap/), no dates).
 
 <p align="center">
   <a href="https://brick-work.app/demo/">
@@ -75,7 +73,7 @@ An upcoming milestone brings 3D models of your sets into Brick Work, using commu
 
 **Don't just manage your collection. Work with it.** Brick Work is a free, open-source (MIT) web app for your own computer or NAS. It helps you finish your sets, not only list them. Built with Claude Code; I review it and use it daily. I use it for my collection of about 200 sets.
 
-**[Try the demo](https://brick-work.app/demo/)** (the real interface on an invented collection, nothing saved) or **[watch the tour](https://www.youtube.com/watch?v=R5Q_6GUB1OQ)** (1:36, recorded on v1.1).
+**[Try the demo](https://brick-work.app/demo/)** (the real interface on an invented collection, nothing saved) or **[watch the tour](https://www.youtube.com/watch?v=6XWaivuiJ8M)** (0:59).
 
 ## What it does, and why collectors like it
 
@@ -87,6 +85,7 @@ An upcoming milestone brings 3D models of your sets into Brick Work, using commu
 - **Part Spotter** names a piece from a photo (the photo goes to Brickognize, an outside service). *No more paging through catalogues.*
 - **Order missing parts** combines the gaps of the sets you choose into one order list, with a BrickLink wanted list and a Pick a Brick file. *One order instead of many.*
 - **Value and selling** shows what a copy cost and is worth, and drafts an asking price and listing text (nothing is posted). *You decide to keep, sell or part out with numbers.*
+- **3D models** show a set with the missing parts of your copy in colour, and its building instructions step by step. *You see where the gaps are and how far you can build.*
 - **Storage and labels** give every set, part and box a place, with printable QR labels that open a bin's contents on your phone. *You find things.*
 
 It syncs your sets and wishlists with Rebrickable, Brickset and Brick Owl, brings in your BrickLink orders, prices and store lots, and imports files from Brickset, Rebrickable, BrickLink, Brick Owl and BrickTracker. It has a [REST API](https://brick-work.app/docs/developer/api-v2-reference/), a CLI and an [MCP server](https://brick-work.app/docs/brickwork/mcp/). Screens on [the workflows page](https://brick-work.app/workflows/) and in the [tutorials](https://brick-work.app/docs/tutorials/).
@@ -164,7 +163,7 @@ A listing is not an endorsement.
 
 ## Where we stand
 
-Release 1.2.2 (schema 4.9). The schema is stable, upgrades are tested, and you install a published multi-arch image from GHCR with build provenance and an SBOM. What comes next is in the [GitHub milestones](https://github.com/Ulef1005/brick-work/milestones), with no dates. Self-hosted and single-user: for a home network or a VPN, not the open internet.
+Release 1.3.0 (schema 4.12). The schema is stable, upgrades are tested, and you install a published multi-arch image from GHCR with build provenance and an SBOM. What comes next is in the [GitHub milestones](https://github.com/Ulef1005/brick-work/milestones), with no dates. Self-hosted and single-user: for a home network or a VPN, not the open internet.
 
 ## Install
 

@@ -4,7 +4,7 @@
 
 ## Brick Work 1.3.0 (schema 4.12) · RELEASE-DATE
 
-**The database schema changes, from 4.9 to 4.12.** Before you upgrade, stop Brick Work and copy `brickwork.db` and `catalogue.db` together, with any `-wal` files beside them, plus `secret.key` and the media folders. **Export database** does not hold the catalogue. The upgrade runs when the app or a command first opens the file for writing, and it is one way: version 1.2.2 cannot open the upgraded file. To go back, restore both database copies and run them with the 1.2.2 image. [Upgrade](https://brick-work.app/docs/how-to/upgrade/) shows the steps.
+**The database schema changes, from 4.9 to 4.12.** Before you upgrade, stop Brick Work and copy `brickwork.db` and `catalogue.db` together, with any `-wal` files beside them, plus `secret.key` and the media folders. **Export database** does not hold the catalogue. The upgrade runs when the app or a command first opens the file for writing, and it is one way: version 1.2.2 cannot open the upgraded file. To go back, restore both database copies and run them with the 1.2.2 image, following **Go back** in the upgrade guide: the newer `-wal` and `-shm` files have to be moved away first. [Upgrade](https://brick-work.app/docs/how-to/upgrade/) shows the steps.
 
 **3D models are not built by the upgrade.** After it, press **Set up 3D models** on **Manage → Tools & Admin**. Allow about 1 GB of free disk and, for a collection of 200 sets, a quarter of an hour or more. While the catalogue is built during the set-up, about a minute and a half or more, Brick Work may not respond. Wait for it and do not restart it.
 

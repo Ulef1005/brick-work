@@ -70,6 +70,22 @@ function makeDamagedMaterial() {
   return mat;
 }
 
+// A section with missing parts: pale with ink stripes in screen space, as the section list's swatch (#1725).
+function makeStripedMaterial() {
+  const mat = new THREE.MeshStandardMaterial({ color: 0xE4E6E2, roughness: 0.7, metalness: 0, side: THREE.DoubleSide });
+  const pitch = { value: 10 };
+  mat.onBeforeRender = renderer => { pitch.value = 10 * renderer.getPixelRatio(); };   // a still is captured at its own pixel ratio
+  mat.customProgramCacheKey = () => 'bw-section-stripes';
+  mat.onBeforeCompile = shader => {
+    shader.uniforms.bwPitch = pitch;
+    shader.fragmentShader = 'uniform float bwPitch;\n' + shader.fragmentShader.replace(
+      '#include <color_fragment>',
+      '#include <color_fragment>\nif (mod(gl_FragCoord.x + gl_FragCoord.y, bwPitch) < bwPitch * 0.3) diffuseColor.rgb = vec3(0.01);',
+    );
+  };
+  return mat;
+}
+
 function safeLocalStorage() {
   try {
     return window.localStorage;
@@ -737,6 +753,7 @@ function start(stage) {
   let missingColour = readMissingChoice(safeLocalStorage(), setId);
   const markedMaterials = new Map();
   let damagedMaterial = null;
+  let stripedMaterial = null;
   const missingSet = new Set(), standInMap = new Map(), previewMap = new Map(), batchRecords = [], looseMeshes = [], edgeLines = [];
   const scratchMatrix = new THREE.Matrix4(), scratchDrop = new THREE.Vector3();
   const raycaster = fullView ? new THREE.Raycaster() : null;
@@ -770,6 +787,22 @@ function start(stage) {
   function getDamagedMaterial() {
     if (!damagedMaterial) damagedMaterial = makeDamagedMaterial();
     return damagedMaterial;
+  }
+
+  function getStripedMaterial() {
+    if (!stripedMaterial) stripedMaterial = makeStripedMaterial();
+    return stripedMaterial;
+  }
+
+  // The material of a section tint on a single piece: a pattern, or the piece's own material in the tint (its sides and transparency kept).
+  function getSectionMaterial(rec, tint) {
+    if (tint === 'stripes' || tint === 'dots') {
+      const shared = tint === 'stripes' ? getStripedMaterial() : getDamagedMaterial();
+      return cloneMaterialVariant(rec.origMaterial, () => shared);
+    }
+    rec.sectionMaterials ||= new Map();
+    if (!rec.sectionMaterials.has(tint)) rec.sectionMaterials.set(tint, cloneMaterialVariant(rec.origMaterial, m => { const c = m.clone(); c.color.set(tint); return c; }));
+    return rec.sectionMaterials.get(tint);
   }
 
   function currentLook() {
@@ -954,6 +987,22 @@ function start(stage) {
           }
         }
         const tints = sectionsOn && sectionsData ? sectionTints(sectionsData, rec.inst) : null;
+        // #1725: missing and damaged sections are patterns, each drawn by its own white-based mesh
+        const stripedIdx = tints ? solidIdx.filter(i => tints[i] === 'stripes') : [];
+        const dottedIdx = tints ? solidIdx.filter(i => tints[i] === 'dots') : [];
+        if (tints) solidIdx = solidIdx.filter(i => typeof tints[i] !== 'string');
+        for (const [kind, idx, material] of [['striped', stripedIdx, getStripedMaterial], ['dotted', dottedIdx, getDamagedMaterial]]) {
+          if (idx.length) {
+            const shared = material();
+            const pm = ensureCloneMesh(rec, kind, () => shared, 0);
+            writeInstances(pm, rec.shownMatrices, null, idx, false, prevLimit, rec.localUp, filmDropY);
+            pm.castShadow = true;
+            pm.receiveShadow = true;
+            pm.visible = true;
+          } else if (rec[`${kind}Mesh`]) {
+            rec[`${kind}Mesh`].visible = false;
+          }
+        }
         const tintSolid = solidIdx.length > 0 && !Array.isArray(rec.origMaterial) && tintPlan(tints, Boolean(rec.mesh.instanceColor)).needsWhiteBase;
         if (tintSolid) {
           const tm = ensureCloneMesh(rec, 'tint', m => { const w = m.clone(); w.color.set(0xffffff); return w; }, 0);
@@ -976,7 +1025,7 @@ function start(stage) {
           let tinted = rec.colors;
           if (tints && rec.mesh.instanceColor) {
             tinted = rec.colors ? Array.prototype.slice.call(rec.colors) : [];
-            rec.inst.forEach((_, i) => { if (tints[i] != null) tinted[i] = new THREE.Color(tints[i]); });
+            rec.inst.forEach((_, i) => { if (typeof tints[i] === 'number') tinted[i] = new THREE.Color(tints[i]); });
           }
           writeInstances(rec.mesh, rec.shownMatrices, tinted, solidIdx, true, prevLimit, rec.localUp, filmDropY);
           rec.mesh.material = rec.origMaterial;
@@ -1147,7 +1196,8 @@ function start(stage) {
           rec.mesh.receiveShadow = false;
           rec.mesh.renderOrder = 1;
         } else {
-          rec.mesh.material = rec.origMaterial;
+          const tint = sectionsOn && sectionsData && pos !== undefined ? sectionTints(sectionsData, [pos])[0] : null;
+          rec.mesh.material = tint === null ? rec.origMaterial : getSectionMaterial(rec, tint);
           rec.mesh.castShadow = true;
           rec.mesh.receiveShadow = true;
           rec.mesh.renderOrder = 0;
@@ -2075,6 +2125,8 @@ function start(stage) {
         if (rec.damagedMesh?.visible && rec.damagedMesh.count > 0) targets.push(rec.damagedMesh);
         if (rec.stoodMesh?.visible && rec.stoodMesh.count > 0) targets.push(rec.stoodMesh);
         if (rec.tintMesh?.visible && rec.tintMesh.count > 0) targets.push(rec.tintMesh);
+        if (rec.stripedMesh?.visible && rec.stripedMesh.count > 0) targets.push(rec.stripedMesh);
+        if (rec.dottedMesh?.visible && rec.dottedMesh.count > 0) targets.push(rec.dottedMesh);
       } else if (rec.mesh.visible) {
         targets.push(rec.mesh);
       }
@@ -2228,6 +2280,7 @@ function start(stage) {
       disposeMaterialVariant(rec.focusMaterial);
       disposeMaterialVariant(rec.tintMaterial);
       disposeMaterialVariant(rec.stoodMaterial);
+      for (const mat of rec.sectionMaterials?.values() || []) disposeMaterialVariant(mat);
     }
     for (const mat of markedMaterials.values()) disposeMaterialVariant(mat);
     markedMaterials.clear();
@@ -2235,6 +2288,8 @@ function start(stage) {
       disposeMaterialVariant(damagedMaterial);
       damagedMaterial = null;
     }
+    disposeMaterialVariant(stripedMaterial);
+    stripedMaterial = null;
     for (const lm of looseMeshes) {
       disposeMaterialVariant(lm.ghostMaterial);
       disposeMaterialVariant(lm.seeMaterial);

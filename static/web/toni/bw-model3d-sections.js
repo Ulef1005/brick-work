@@ -1,7 +1,7 @@
 export const SECTION_TINTS = {
   complete: 0x7334cf,
-  missing: 0x1a1e1e,
-  damaged: 0x59615f,
+  missing: 'stripes',   // #1725, frame 113: a pattern, not a colour (dark read as a real colour on a black set)
+  damaged: 'dots',
   untied: 0xe4e6e2,
 };
 
@@ -29,7 +29,7 @@ export function parseSections(text) {
 }
 
 /**
- * Map each instance's sub-model index in `instSubs` to a section tint hex or null.
+ * Map each instance's sub-model index in `instSubs` to a section tint (a hex, a pattern name, or null).
  */
 export function sectionTints(data, instSubs) {
   if (!Array.isArray(instSubs)) return [];
@@ -54,6 +54,6 @@ export function sectionTints(data, instSubs) {
  * instance colour given to it is the colour shown.
  */
 export function tintPlan(tints, hasInstanceColor) {
-  const needsWhiteBase = !hasInstanceColor && Array.isArray(tints) && tints.some(t => t != null);
+  const needsWhiteBase = !hasInstanceColor && Array.isArray(tints) && tints.some(t => typeof t === 'number');
   return { needsWhiteBase };
 }

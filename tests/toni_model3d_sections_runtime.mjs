@@ -9,8 +9,8 @@ import {
 
 assert.deepEqual(SECTION_TINTS, {
   complete: 0x7334cf,
-  missing: 0x1a1e1e,
-  damaged: 0x59615f,
+  missing: 'stripes',
+  damaged: 'dots',
   untied: 0xe4e6e2,
 });
 
@@ -39,8 +39,8 @@ for (const bad of [
   assert.equal(parseSections(bad), null);
 }
 
-assert.deepEqual(sectionTints(valid, [0, 1, 2, 1, 5]), [null, 0x1a1e1e, 0x7334cf, 0x1a1e1e, null]);
-assert.deepEqual(sectionTints(valid, [0, 1, 2, 2, 5]), [null, 0x1a1e1e, 0x7334cf, 0x7334cf, null]);
+assert.deepEqual(sectionTints(valid, [0, 1, 2, 1, 5]), [null, 'stripes', 0x7334cf, 'stripes', null]);
+assert.deepEqual(sectionTints(valid, [0, 1, 2, 2, 5]), [null, 'stripes', 0x7334cf, 0x7334cf, null]);
 
 const allStatuses = parseSections(JSON.stringify({
   sections: [
@@ -55,8 +55,8 @@ const allStatuses = parseSections(JSON.stringify({
 }));
 assert.deepEqual(sectionTints(allStatuses, [0, 1, 2, 3, 4, 5, 6, 7, 8]), [
   0x7334cf,
-  0x1a1e1e,
-  0x59615f,
+  'stripes',
+  'dots',
   0xe4e6e2,
   null,
   null,
@@ -78,5 +78,8 @@ assert.deepEqual(tintPlan([null, 0x7334cf, null], false), { needsWhiteBase: true
 assert.deepEqual(tintPlan([null, 0x7334cf, null], true), { needsWhiteBase: false });
 assert.deepEqual(tintPlan([0x7334cf, 0x1a1e1e], false), { needsWhiteBase: true });
 assert.deepEqual(tintPlan([0x7334cf, 0x1a1e1e], true), { needsWhiteBase: false });
+
+// #1725: a pattern draws on its own white mesh, so it alone needs no white base for the solid pieces
+assert.deepEqual(tintPlan(['stripes', 'dots', null], false), { needsWhiteBase: false });
 
 console.log('model3d sections runtime ok');

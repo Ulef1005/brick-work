@@ -48,7 +48,7 @@ If an older version refuses a newer file, its message may say a 3.3 file must be
 3. Read the report folder. Rows that need a decision stop the run.
 4. Put the new file in place as `brickwork.db`, beside `catalogue.db`, and start the new version.
 
-## 1.3.0: smaller price data
+## 1.3.0: Smaller price data
 
 Brick Work used to store every single sale in BrickLink's price replies, and nothing read them. On large collections the database grew past 1 GB. From 1.3.0 on, the single sales are not stored. A new successful reply replaces the older one of the same price query. Your prices and the price history do not change.
 
@@ -57,7 +57,7 @@ The old data is trimmed once:
 - **With Docker**, this runs at the first start, before the server. The app cannot be reached until it ends. On a large database it can take minutes, and Docker may show `unhealthy` for that time. Some tools restart unhealthy containers, for example Docker Swarm or autoheal. Switch such a tool off for this first start. Otherwise it can stop the trim again and again.
 - **Without Docker**, stop the app, run [`brickwork trim-prices`](../reference/cli.md#trim-prices), and start the app. Until you do, the old replies stay and a warning is logged at each start.
 
-You can interrupt the trim safely: the next run continues. A read-only instance changes nothing.
+You can interrupt the trim: the next run continues. A read-only instance changes nothing.
 
 **The backup.** Before anything is deleted, Brick Work writes `brickwork.db.before-price-trim-<time>` beside the database. It is as large as the database. Brick Work never deletes a finished backup. Delete it yourself after you have checked the collection ([more about this file](back-up-and-restore.md#the-backup-before-price-data-is-trimmed)).
 
@@ -72,7 +72,7 @@ Without Docker, "the next start" means the next time you run `brickwork trim-pri
 
 **Still copy `brickwork.db` yourself before you upgrade.** With Docker, the trim makes its backup before the schema upgrade, so you can also use that file to go back to 1.2.2. But a backup is made only when there is something to trim. With no stored price replies to trim, no backup file exists, and the app still upgrades the database. If the backup could not be made at that start, the app upgrades the database anyway. A later backup then has the newer schema, which 1.2.2 cannot open.
 
-On a very large database, stop Brick Work and copy the file instead of using **Export database**. The export needs about three times the database size in memory.
+On a large database, stop Brick Work and copy the file instead of using **Export database**. The export needs about three times the database size in memory.
 
 ## Move to the new version
 

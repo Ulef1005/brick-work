@@ -758,8 +758,8 @@
     if(!toggle||!body)return;
     toggle.setAttribute('aria-expanded',String(open));body.hidden=!open;box.classList.toggle('bw-fold-open',open);
   };
-  // Re-applied to a card that was replaced: the stored state beats the server's default.
-  const apply=list=>{const stored=read();list.forEach(box=>{if(!box||!box.dataset||box.dataset.fold===undefined)return;const open=stored[box.dataset.module];if(typeof open==='boolean')setOpen(box,open);});};
+  // Re-applied to a card that was replaced: the stored state beats the server's default, but a stored false never shuts a box that holds an error or notice (#1700).
+  const apply=list=>{const stored=read();list.forEach(box=>{if(!box||!box.dataset||box.dataset.fold===undefined)return;const open=stored[box.dataset.module];if(typeof open==='boolean'&&(open||box.dataset.foldNotice===undefined))setOpen(box,open);});};
   // Opens one box for the moment without writing the choice down (Edit parts needs the part list in view).
   const open=name=>{const box=boxes.find(b=>b.dataset.module===name);if(box)setOpen(box,true);};
   window.BrickSetBoxes={apply,open};

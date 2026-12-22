@@ -54,8 +54,8 @@ let listeners={},page=null;
 const source=fs.readFileSync('static/web/toni/bw-collection.js','utf8');
 
 // One aside box as the server renders it: toggle in the header, the status line (prices) after it, the body last.
-function box(module,{serverOpen=false,status=false,button=false}={}){
- const section=new El('section',{dataset:{fold:'',module,...(module==='prices'?{bcFetchScope:''}:{})}});
+function box(module,{serverOpen=false,status=false,button=false,notice=false}={}){
+ const section=new El('section',{dataset:{fold:'',module,...(module==='prices'?{bcFetchScope:''}:{}),...(notice?{foldNotice:''}:{})}});
  const toggle=new El('button',{classes:['bw-fold-toggle'],attrs:{'aria-expanded':String(serverOpen),'aria-controls':'bw-box-'+module}});
  const refresh=button?new El('button',{dataset:{bcFetchPrices:'["1"]',refreshUrl:'/refresh'}}):null;
  refresh&&(refresh.textContent='Update price');
@@ -100,6 +100,16 @@ const isShut=b=>b.toggle.getAttribute('aria-expanded')==='false'&&b.body.hidden=
  assert.ok(isShut(sell),'stored false beats a server default of open');
  assert.ok(isShut(links),'a stored value that is no boolean is ignored');
  await click(links.toggle);assert.ok(isOpen(links));assert.deepEqual(stored(),{info:false,value:true,sell:false,links:true,prices:true});
+
+ // #1700: a box with an error or notice is not shut by a stored false; the others follow the stored state, and a click still toggles and stores it.
+ store.set('bw-set-boxes',JSON.stringify({value:false,info:false,sell:false}));
+ const noticed=box('value',{serverOpen:true,notice:true});info=box('info',{serverOpen:true});const noticedSell=box('sell',{serverOpen:true,notice:true});
+ load(noticed.section,info.section,noticedSell.section);
+ assert.ok(isOpen(noticed)&&isOpen(noticedSell),'stored false does not shut a box with a notice');
+ assert.ok(isShut(info),'stored false still shuts a box without one');
+ window.BrickSetBoxes.apply([noticed.section]);assert.ok(isOpen(noticed),'the same when applied again');
+ await click(noticed.toggle);assert.ok(isShut(noticed));assert.deepEqual(stored(),{value:false,info:false,sell:false});
+ await click(noticed.toggle);assert.ok(isOpen(noticed));assert.deepEqual(stored(),{value:true,info:false,sell:false});
 
  // A stored value that is no plain object is ignored, and the next toggle replaces it.
  for(const bad of ['nope','[1]','null','7']){

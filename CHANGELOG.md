@@ -12,6 +12,7 @@
 - **Set Inspector: no sideways scroll on a phone, and damaged pieces show in Checked so far** (#1724, #1575). A long part name wraps to a second line, and a found line with damaged pieces says so, for example 1 damaged.
 - **A picture not found at the source is asked for again after 30 days** (#1671). Adding the item again or finding one of its parts no longer queues another failed picture job in the meantime; **Replace all** still tries everything.
 - **Sets: tile counts are no longer cut off on a phone** (#1717). The Not checked tag and each copy's count wrap to a second line when they need to.
+- **3D: stand-ins show their own colour** (#1698). A stand-in is no longer multiplied by the part's colour, its Preview button works on the Missing parts tab, and a set's shared picture no longer carries one copy's stand-in colours.
 - **Add: search results stay on a phone screen** (#1716). A long part name or number no longer makes the page scroll sideways or pushes Select off screen.
 - **The API can start an empty lot** (#1669). `POST /api/v2/lots` with `stock_ids: []` now makes a lot with no lines, where it answered `422` before; the new MCP tool `create_lot` does the same. Add lines to it with `POST /api/v2/stock` and its `lot_id` (MCP: `add_stock`). Undo of a lot's creation is refused while the lot holds lines added afterwards.
 - **Add: choose a lot for loose items** (#1666). With Where on Loose, part and minifigure rows in the review have a lot picker. The lot you chose last is suggested.

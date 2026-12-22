@@ -289,7 +289,7 @@ function readEndCardData(section) {
   };
 }
 
-export async function capturePicture({ width, height, look = 'whole', card = null } = {}) {
+export async function capturePicture({ width, height, look = 'whole', card = null, standIns = true } = {}) {
   if (!Number.isFinite(width) || width <= 0 || !Number.isFinite(height) || height <= 0) {
     throw new Error('Invalid capture dimensions');
   }
@@ -303,7 +303,7 @@ export async function capturePicture({ width, height, look = 'whole', card = nul
   if (!activeCapture || !viewer.renderer || !viewer.scene || !viewer.camera) {
     throw new Error('Model viewer was disposed');
   }
-  const out = activeCapture.renderStill(Math.round(width), Math.round(height), look, card, logoImg);
+  const out = activeCapture.renderStill(Math.round(width), Math.round(height), look, card, logoImg, standIns);
   return new Promise((resolve, reject) => {
     out.toBlob(blob => {
       if (blob) resolve(blob);
@@ -732,7 +732,7 @@ function start(stage) {
   let buildOn = false;
   let partLineKey = '', partFetchSeq = 0;
   let totalSteps = 0, playing = false, filmElapsedMs = 0, filmStep = 0, filmDropFrac = 1, filmDropY = 0, dropHeight = 0;
-  let ended = false, saving = false, captureLook = null, filmLook = null;
+  let ended = false, saving = false, captureLook = null, captureStandIns = true, filmLook = null;
   let suspended = stage.dataset.bmMedia === 'picture' || stage.dataset.bmMedia === 'photo';
   let missingColour = readMissingChoice(safeLocalStorage(), setId);
   const markedMaterials = new Map();
@@ -788,9 +788,10 @@ function start(stage) {
     return look;
   }
 
-  // the stand-in of a position: a real stand-in, or a previewed missing piece while the missing view is shown, not during the film or in a saved picture; the preview lives until its toggle is pressed again (#1560)
+  // the stand-in of a position: a real stand-in (dropped when captureStandIns is false, as for the shared still upload), or a previewed missing piece while the missing or line view is shown, not during the film or in a saved picture; the preview lives until its toggle is pressed again (#1560)
   function standInFor(pos) {
-    return effectiveStandIn(standInMap, viewMode === 'missing' && !playing && !ended && !captureLook && missingSet.has(pos) ? previewMap : null, pos);
+    if (captureStandIns === false) return null;
+    return effectiveStandIn(standInMap, (viewMode === 'missing' || viewMode === 'line') && !playing && !ended && !captureLook && (gapSet || missingSet).has(pos) ? previewMap : null, pos);
   }
   function classifyInstance(pos, look = currentLook()) {
     if (holdFocus) {
@@ -988,19 +989,26 @@ function start(stage) {
         }
         if (!tintSolid && rec.tintMesh) rec.tintMesh.visible = false;
         if (standIdx.length) {
-          const sm = ensureCloneMesh(rec, 'stood', m => m, 0);
-          const standColors = rec.colors ? rec.colors.slice() : [];
-          let hasStandColor = Boolean(rec.colors) || Boolean(sm.instanceColor);
-          for (const i of standIdx) {
-            const c = standInLook({ rest: missingColour.rest, rgb: standInFor(rec.inst[i]).rgb }).colour;
-            if (c !== 'part') {
-              standColors[i] = new THREE.Color(c);
-              hasStandColor = true;
-            } else if (!standColors[i]) {
-              standColors[i] = new THREE.Color(0xffffff);
+          const singleMat = !Array.isArray(rec.origMaterial);
+          const whiteBase = !rec.colors && singleMat && Boolean(rec.origMaterial?.color);
+          const sm = ensureCloneMesh(rec, 'stood', whiteBase ? m => { const w = m.clone(); w.color.set(0xffffff); return w; } : m => m.clone(), 0);
+          let standColors = rec.colors;
+          if (whiteBase || (rec.colors && singleMat)) {
+            // setColorAt copies the components, so one Color per stand-in colour (and one for the part) is shared by every slot
+            const partColour = whiteBase ? new THREE.Color().copy(rec.origMaterial.color) : null;
+            const byStand = new Map();
+            standColors = whiteBase ? new Array(rec.origCount) : rec.colors.slice();
+            for (const i of standIdx) {
+              const c = standInLook({ rest: missingColour.rest, rgb: standInFor(rec.inst[i]).rgb }).colour;
+              if (c !== 'part') {
+                if (!byStand.has(c)) byStand.set(c, new THREE.Color(c));
+                standColors[i] = byStand.get(c);
+              } else if (whiteBase) {
+                standColors[i] = partColour;
+              }
             }
           }
-          writeInstances(sm, rec.shownMatrices, standColors, standIdx, hasStandColor, prevLimit, rec.localUp, filmDropY);
+          writeInstances(sm, rec.shownMatrices, standColors, standIdx, true, prevLimit, rec.localUp, filmDropY);
           sm.castShadow = true;
           sm.receiveShadow = true;
           sm.visible = true;
@@ -1711,7 +1719,7 @@ function start(stage) {
       || (styles?.getPropertyValue('--tw-tile') || '').trim();
     return new THREE.Color(raw || '#ffffff');
   }
-  function renderStill(width, height, look, card, logoImg) {
+  function renderStill(width, height, look, card, logoImg, standIns = true) {
     if (disposed || !shown) throw new Error('Model viewer is not ready');
     const out = document.createElement('canvas');
     out.width = width;
@@ -1730,6 +1738,7 @@ function start(stage) {
     const savedFull = fullView ? { position: camera.position.clone(), target: target.clone(), near: camera.near, far: camera.far, maxDistance: controls?.maxDistance } : null;
     try {
       captureLook = look;
+      captureStandIns = standIns;
       azimuth = DEFAULT_CAMERA.azimuth;
       applyBatchVisuals();
       renderer.setPixelRatio(1);
@@ -1746,6 +1755,7 @@ function start(stage) {
       if (stripLayout) drawEndCardStrip(ctx, width, height, stripLayout, logoImg);
     } finally {
       captureLook = null;
+      captureStandIns = true;
       azimuth = savedAzimuth;
       camera.aspect = savedAspect;
       if (savedFull) {
@@ -1820,7 +1830,7 @@ function start(stage) {
     }),
     isVisible: () => tabVisible,
     isDisposed: () => disposed,
-    capture: () => capturePicture({ width: 1024, height: 1024, look: 'whole', card: null }).catch(() => null),
+    capture: () => capturePicture({ width: 1024, height: 1024, look: 'whole', card: null, standIns: false }).catch(() => null),
     post: blob => postStill({ blob, url: stage.dataset.stillUrl, token: stage.dataset.stillToken, fetchFn: (u, o) => fetch(u, o) }),
     defer: (wait, fn) => {
       if (wait === 'idle') window.requestIdleCallback(fn);
@@ -2161,6 +2171,7 @@ function start(stage) {
     spinOn = false;
     seeThroughOn = false;
     captureLook = null;
+    captureStandIns = true;
     filmLook = null;
     if (activeCapture?.stage === stage) activeCapture = null;
     if (err) console.warn('bw-model3d:', err);
@@ -2216,8 +2227,7 @@ function start(stage) {
       disposeMaterialVariant(rec.seeMaterial);
       disposeMaterialVariant(rec.focusMaterial);
       disposeMaterialVariant(rec.tintMaterial);
-      // the stood mesh of a batch shares the model's own materials; only the single-mesh path made clones
-      if (rec.stoodMaterial && !rec.stoodMesh) disposeMaterialVariant(rec.stoodMaterial);
+      disposeMaterialVariant(rec.stoodMaterial);
     }
     for (const mat of markedMaterials.values()) disposeMaterialVariant(mat);
     markedMaterials.clear();

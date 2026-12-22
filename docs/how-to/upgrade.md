@@ -31,9 +31,9 @@ The backup is also the way back. An upgrade that changes the schema is one-way.
 | 1.1.1 | 1.2.0 | 4.6 to 4.7 | In place, at the first read/write start. It is one way: an older version refuses a 4.7 file, so back up first. | Restore the backup. 1.1.1 and older cannot open a 4.7 file. |
 | 1.2.0 | 1.2.1 | 4.7 to 4.9 | In place, at the first read/write start, one step per version (4.8: where a row came from; 4.9: rating and priority). It is one way: an older version refuses a 4.8 or 4.9 file, so back up first. | Restore the backup. 1.2.0 and older cannot open a 4.8 or 4.9 file. |
 | 1.2.1 | 1.2.2 | none (stays 4.9) | Nothing. | Start the older version on the same file. |
-| 1.2.2 | 1.3.0 | 4.9 to 4.12 | In place, when the app or a command first opens the file for writing, one step per version. 4.10 adds 3D models of sets. 4.11 adds stand-ins. 4.12 adds the stock row a stand-in was taken from. It is one way, so copy `brickwork.db` first. | Restore the copy and start 1.2.2 on it. 1.2.2 cannot open a 4.10, 4.11 or 4.12 file. |
+| 1.2.2 | 1.3.0 | 4.9 to 4.12 | In place, when the app or a command first opens the file for writing, one step per version. 4.10 adds 3D models of sets. 4.11 adds stand-ins. 4.12 adds the stock row a stand-in was taken from. It is one way, so copy `brickwork.db` and `catalogue.db` first. | Restore both copies and start 1.2.2 on them. 1.2.2 cannot open a 4.10, 4.11 or 4.12 file. |
 
-**Moving to 1.3.0:** before you start the new version, export the database, or stop Brick Work and copy `brickwork.db`. Brick Work 1.2.2 cannot open the upgraded file. To go back, restore that copy and run it with the 1.2.2 image, as in [Go back](#go-back).
+**Moving to 1.3.0:** before you start the new version, stop Brick Work and copy `brickwork.db` and `catalogue.db` together, with any `-wal` files beside them, plus `secret.key` and the media folders. **Export database** does not hold the catalogue, so it is not enough here. Brick Work 1.2.2 cannot open the upgraded file. To go back, restore both database copies and run them with the 1.2.2 image, as in [Go back](#go-back).
 
 You can skip versions from 0.6.0 on. Starting 0.9.0 on a 4.0 file runs both in-place steps one after the other, each in its own transaction. A step that fails leaves the file at the version before it. From 0.5.x you always run `brickwork migrate4` first, and it writes the schema of the version you are moving to.
 
@@ -89,9 +89,9 @@ It needs about 800 MB of disk: the unpacked LDraw parts library (550 to 630 MB),
 
 ## Go back
 
-Stop Brick Work, put the backed-up `brickwork.db` and `secret.key` back. Move any `brickwork.db-wal` and `brickwork.db-shm` beside the newer file out of `data/`, so they are not read with the old one. Then check out the older version's tag, and refresh the image before you start it. For 0.9.0 and older, run `docker compose build`: their `compose.yaml` builds from source. From 1.0.0 on, run `docker compose pull`. Then run `docker compose up -d`. Without that step, Docker starts the newer image again, and it upgrades the restored file once more. Changes made after the upgrade are not in the backup. [Back up and restore](back-up-and-restore.md#restore) has the details.
+Stop Brick Work, put the backed-up `brickwork.db`, `catalogue.db` and `secret.key` back. Move any `-wal` and `-shm` files beside the newer databases out of `data/`, so they are not read with the old ones; then put back the `-wal` files you copied, if there were any. Restore the two databases from the same copy: an older `catalogue.db` beside a newer collection is refused. Then check out the older version's tag, and refresh the image before you start it. For 0.9.0 and older, run `docker compose build`: their `compose.yaml` builds from source. From 1.0.0 on, run `docker compose pull`. Then run `docker compose up -d`. Without that step, Docker starts the newer image again, and it upgrades the restored file once more. Changes made after the upgrade are not in the backup. [Back up and restore](back-up-and-restore.md#restore) has the details.
 
-**After going back from 1.3.0**, what the 3D set-up downloaded stays in `data/`: the newer `catalogue.db`, `catalogue.db.prev`, `catalogue-src/ldraw`, the models and `catalogue-job.json`. 1.2.2 runs with them there. You can leave them for a later upgrade.
+**After going back from 1.3.0**, what the 3D set-up downloaded stays in `data/`: `catalogue.db.prev`, `catalogue-src/ldraw`, the models and `catalogue-job.json`. 1.2.2 runs with them there. You can leave them for a later upgrade.
 
 ## What next
 

@@ -178,11 +178,6 @@ def status_flag(db, name, create=False):
     return flag['id']
 
 
-def _all_flagged(db):
-    """Single place for every copy that carries the live flag "Set is checked" (the flag alone, not `checked_by`), use it rather than writing a copy."""
-    return {r[0] for r in db.execute(f'SELECT copy_id FROM {store_copies.CHECKED_FLAG_COPIES}')}
-
-
 def checked(db, copy_id):
     """Whether the copy has the flag "Set is checked"; flag-only on purpose (the API shows `checked` and `checked_by` apart)."""
     return db.execute(f'SELECT {store_copies.checked_flag_on("?")}', (copy_id,)).fetchone()[0] == 1
@@ -558,18 +553,18 @@ def _required_tokens(db, copy_ids):
 def choices(db):
     """The chooser: every live copy with its counts and its set-level session. A fixed number of queries, however many copies."""
     # New branches go into the helpers, not back into this body.
-    flagged = _all_flagged(db)
     sessions = {r['copy_id']: _model(r) for r in db.execute('SELECT * FROM main.part_check WHERE copy_figure_id IS NULL')}
     required = _required_tokens(db, sessions)
     counts = {r[0]: (r[1], r[2]) for r in db.execute('''SELECT copy_id,count(*),sum(is_spare=0) FROM main.copy_part
                                                          WHERE retired_at IS NULL AND copy_figure_id IS NULL GROUP BY copy_id''')}
     figures = {r[0]: r[1] for r in db.execute('SELECT copy_id,count(*) FROM main.copy_figure WHERE retired_at IS NULL GROUP BY copy_id')}
     base = [dict(r) for r in db.execute('SELECT * FROM main.copy WHERE archived_at IS NULL ORDER BY item_id,created_at,id')]
+    counted = store_copies.checked_ids(db, [c['id'] for c in base])                          # #1797: the switch or a pull, as the set page and the sell box
     decorated = {r['item_id']: r for r in collection.decorate(db, [dict(item_id=i) for i in sorted({c['item_id'] for c in base})])}
     result, ordinals = [], defaultdict(int)
     for c in base:
         ordinals[c['item_id']] += 1
-        _describe(c, decorated[c['item_id']], ordinals[c['item_id']], c['id'] in flagged)
+        _describe(c, decorated[c['item_id']], ordinals[c['item_id']], c['id'] in counted)
         stored = sessions.get(c['id'])
         wanted_tokens = _required(stored, [dict(token=t, kind='part' if t.startswith('p:') else 'figure', missing=0) for t in required.get(c['id'], ())])
         completed = sum((stored or {}).get('answers', {}).get(t) == 'answered' for t in wanted_tokens)   # skipped tokens stay to check

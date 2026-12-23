@@ -502,7 +502,7 @@
       renderTop(root,state);
       stage.replaceChildren();fillHistory();root.dataset.chkMode='other';
       if(s.finished) {
-        history.hidden=true;stage.append(el('h2',queue.items.length?'Finish waiting to save':'Check saved'),el('p',figureMode?'Figure parts checked':state.copy.set_checked?'Set is checked':'Set is not checked'));
+        history.hidden=true;stage.append(el('h2',queue.items.length?'Finish waiting to save':'Check saved'),el('p',figureMode?'Figure parts checked':state.copy.set_checked?'Set is checked':'Not marked as checked'));
         if(figureMode)stage.append(el('p','The set’s numbers and status are unchanged.'));
         else if(state.copy.completeness_source==='manual')stage.append(el('p','Your manual completeness stays unchanged.'));
         if(figureMode){const a=el('a','Done','button primary');a.href=root.dataset.doneUrl||root.dataset.endpoint;stage.append(a,button('Undo','undo'));return;}

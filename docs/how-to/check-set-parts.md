@@ -26,7 +26,7 @@ Use Set Inspector (was Check Set Parts) to go through one [copy](../concepts/col
 9. When the last part is answered, the end of the check has three steps, shown at the top: **1 Skipped**, **2 Missing**, **3 Save**.
    - **Skipped** lists the parts you skipped, each with **Check**. Select **Check the N skipped parts** to walk them in the usual part view, or **Leave them unchecked** to go on. The **Missing so far** list is shown dimmed below as the next step. With nothing skipped, the screen starts at step 2.
    - **Missing** is the **Missing so far** list, with the damaged parts below it. Changing a damaged count here keeps you on this step. Select **Done · N still missing** to continue.
-   - **Save** is **Finish**. Tick **Set is checked** if you have also inspected the build and the figures. If the set has a gap, one line above the buttons names it. Examples are **2 parts missing**, **2 parts missing, 1 damaged** and **2 parts and 1 minifigure missing**. Then choose how to go on:
+   - **Save** is **Finish**. Tick **Set is checked** if you have also inspected the build and the figures. If the copy does not count as checked, the end of the check says **Not marked as checked**. If the set has a gap, one line above the buttons names it. Examples are **2 parts missing**, **2 parts missing, 1 damaged** and **2 parts and 1 minifigure missing**. Then choose how to go on:
      - With any gap, **Order missing parts** is the main button. It opens the Planning order page with the set ticked. **Back to the set** opens the copy's page.
      - With no gap, **Back to the set** is the main button.
      - **Undo** is there in both cases.
@@ -56,7 +56,16 @@ When a copy already has missing parts, **Check missing only** starts a run over 
 
 ## The copy on the set's page
 
-Under the set's name, the selected copy has its own head. It starts with a line such as **10 parts missing, 4 in loose stock** and a bar of what is present; the hatched end is what is missing. Under the bar are **365/375 · 10 missing** and **4 can be taken · 6 to order**. Missing and damaged parts are counted apart, for example **4 parts missing · 1 damaged**; the bar and **to order** cover both, because a damaged part is replaced too. The last line counts the different parts and how many are checked. **Check parts**, **Edit parts** and, when parts are missing, **Check missing only** sit beside it. On a phone they come under it.
+Under the set's name, the selected copy has its own head. It starts with a line such as **10 parts missing, 4 in loose stock** and a bar of what is present; the hatched end is what is missing. Under the bar are **365/375 · 10 missing** and **4 can be taken · 6 to order**. Missing and damaged parts are counted apart, for example **4 parts missing · 1 damaged**; the bar and **to order** cover both, because a damaged part is replaced too. The last line is the parts line, described below. **Check parts**, **Edit parts** and, when parts are missing, **Check missing only** sit beside the bar. On a phone they come under it.
+
+A copy counts as checked when **Set is checked** is on, or when a Rebrickable pull set `checked_by`. The set page line, the list of checks, the sell box and the listing text all follow that rule. The parts line reads one of these:
+
+- **N different parts · all checked**: the copy counts as checked.
+- **all N different parts answered · not marked as checked**: every part has an answer, but the copy does not count as checked.
+- **N different parts · K answered**: only some parts have an answer.
+- **Parts not checked**: no part has an answer yet.
+
+The **Mark as checked** button is under the parts line. It sets the same switch as **Set is checked**. **Undo** is in the receipt line.
 
 On the **Parts** tab the missing parts come first, as cards under **Missing parts · N lines**. Each card is drawn in the part's own colour. It says what the set needs and how many are missing. A part you hold in loose stock shows **n in loose stock** and **Take n**. When the pieces lie in a lot, the line names it, such as **2 in loose stock · lot X**. Pieces spread over several places are listed with each place's count, such as **1 in lot X · 1 not in a lot**. A lot name opens the lot, and **Take** starts with the first place shown. **Found 1** and **Found all** sit beside it. The first two cards show; **+ N more missing lines** opens the rest, and **Show fewer** closes them again. While you search or filter, every matching missing part shows. The sections below list the parts that are not missing, and each section header counts only what it lists.
 

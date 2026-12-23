@@ -646,8 +646,8 @@ Built on the approved frames of group 1. New classes start with `d-`. How parts 
 - **Groups:** one per destination (a set, a MOC, loose stock, a deleted copy), with one line on what a return changes there. For one part write "Returning it makes 1 part missing there again."
 - **Return** and **Not coming back** work on the whole line. Undo of a return restores both sides. After one line: "4 × Plate 1 × 6 is back in Copy 1.", and the line leaves the list.
 - **Not coming back:** the part counts as missing in the donor; the other build or loose stock does not change. The lending must record how it ended, returned or not coming back.
-- **Refused return (`199`):** the reason stands in the line (`role="alert"`), not in a message that goes away. "Return all" returns the rest and leaves that line lent.
-- **Numbers (`195`, `200`):** present, lent, missing and damaged add up to all parts: 157 + 12 + 2 + 3 = 174, and 157 + 11 + 3 + 3 = 174. A lent part counts neither as present nor as missing. The copy stays Incomplete while parts are lent.
+- **Refused return (`199`):** the reason stands in the line (`role="alert"`), not in a message that goes away. "Return all" returns the rest and leaves that line lent; its button counts every lent part, and its message counts only the parts that came back.
+- **Numbers (`195`, `200`):** present, lent, missing and damaged add up to all parts: 157 + 12 + 2 + 3 = 174, and 157 + 11 + 3 + 3 = 174. A lent part counts neither as present nor as missing. Available is 169 minus the parts lent and the parts not coming back, also after the last line: 168 with nothing lent and one part gone. The copy stays Incomplete while parts are lent.
 - **Status bar:** the lent part is dotted (`.d-lent`), after violet and before hatched; on the set page and in the Sets list. The words stand beside it.
 - **Message on the phone:** the line after saving must wrap; one that does not runs past the right edge.
 - **Locked state (`198`):** the other states are off with the reason; "Show lent parts" closes the sheet and goes to the box. Deleting the copy is blocked for the same reason, in the same words.

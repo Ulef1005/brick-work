@@ -67,7 +67,7 @@ LENT = (('<a href="#">Highway Diner · 99105-1</a>', 'Returning them makes 6 par
 GONE = LENT[2][2][0]                                     # the loose-stock line of frames 199 and 200
 REFUSED = '<p role="alert">Not returned: this part is no longer in loose stock.</p>'
 TOTAL = sum(n for _, _, rows in LENT for _, _, n in rows)
-FREE = 169 - TOTAL
+USABLE = 169                                           # present and not damaged, when nothing is lent
 
 
 def styled(html):
@@ -126,18 +126,20 @@ def lent_groups(html, lent, refused):
 def donor(saved='', lent=LENT, refused='', gone=()):
     html = page(('Parted out', 'Disassembled'), saved)
     away = sum(n for _, _, rows in lent for _, _, n in rows)
-    missing = 2 + sum(n for _, _, n in gone)
+    lost = sum(n for _, _, n in gone)
+    missing, free = 2 + lost, USABLE - away - lost
+    assert away or not gone, 'the end state "nothing lent, one part gone" is not drawn'
     if away:
-        facts, key = FREE, f'{FREE} available · {away} lent'
+        facts, key = free, f'{free} available · {away} lent'
         body = (f'<div class="d-row"><p>To dissolve this copy, return the lent parts or mark them as not coming back.</p>'
                 f'<button type="button" class="s-btn">Return all {away}</button></div>' + lent_groups(html, lent, refused))
         back = f'{away} parts'
         html = swap(html, '2 parts missing · 3 damaged, 5 in loose stock', f'{away} parts lent · {missing} missing · 3 damaged')
-        html = swap(html, '<span class="bw-fold-key">169/174</span>', f'<span class="bw-fold-key">{FREE}/174</span>')
+        html = swap(html, '<span class="bw-fold-key">169/174</span>', f'<span class="bw-fold-key">{free}/174</span>')
         html = swap(html, 'aria-label="169 present, 5 missing or damaged"><i style="flex:169"></i>',
-                    f'aria-label="{FREE} present, {away} lent, {missing + 3} missing or damaged"><i style="flex:{FREE}"></i><i class="d-lent" style="flex:{away}"></i>')
+                    f'aria-label="{free} present, {away} lent, {missing + 3} missing or damaged"><i style="flex:{free}"></i><i class="d-lent" style="flex:{away}"></i>')
         html = swap(html, '<p class="bc-progress-present">169/174</p><span>2 missing · 3 damaged</span>',
-                    f'<p class="bc-progress-present">{FREE}/174</p><span>{away} lent · {missing} missing · 3 damaged</span>')
+                    f'<p class="bc-progress-present">{free}/174</p><span>{away} lent · {missing} missing · 3 damaged</span>')
         html = swap(html, 'Stays Incomplete while 2 parts are missing and 3 damaged. Complete needs Set is checked and nothing missing.',
                     f'Stays Incomplete while {away} parts are lent, {missing} missing and 3 damaged. Complete needs Set is checked and nothing missing or lent.')
         for _, _, rows in lent:
@@ -150,7 +152,7 @@ def donor(saved='', lent=LENT, refused='', gone=()):
             row = part_row(html, part, colour)
             html = swap(html, row, swap(row, 'class="bc-row bc-inventory-row ', 'class="bc-row bc-inventory-row bc-missing-card bc-pl-plain '))
     else:
-        facts, key, back = 169, '169 available · nothing lent', ''
+        facts, key, back = USABLE, f'{USABLE} available · nothing lent', ''
         body = '<div class="d-row"><p>Nothing lent.</p><button type="button" class="s-btn">Dissolve copy</button></div>'
     box = (f'<section class="bc-module bw-fold d-donor" data-module="donor" data-fold=""><div class="actions"><h2><button type="button" class="bw-fold-toggle" '
            f'aria-expanded="true" aria-controls="bw-box-donor">Donor copy{X16.CHEVRON}<span class="bw-fold-key">{key}</span></button></h2></div>'
@@ -197,7 +199,8 @@ def dissolved(w):
     html = swap(html, '25 copies · 78 parts missing in view', '24 copies · 76 parts missing in view')
     for old, new in (('Every storage</span><span class="mono bp-idx-n">25', 'Every storage</span><span class="mono bp-idx-n">24'),
                      ('Shelf A2 – Town</span><span class="mono bp-idx-n">7', 'Shelf A2 – Town</span><span class="mono bp-idx-n">6'),
-                     ('Incomplete <span class="mono bp-count">9', 'Incomplete <span class="mono bp-count">8')):
+                     ('Incomplete <span class="mono bp-count">9', 'Incomplete <span class="mono bp-count">8'),       # the copy that stays is
+                     ('Not checked <span class="mono bp-count">8', 'Not checked <span class="mono bp-count">9')):    # not checked yet
         html = swap(html, old, new)
     html = html.replace('Hatched: missing.<br>', 'Hatched: missing.<br>Dotted: lent.<br>')
     return X16.message(html, f'<span><b>{NAME}, {COPY} is dissolved.</b> 172 parts and 1 minifigure moved to loose stock.</span>'

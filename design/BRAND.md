@@ -147,7 +147,7 @@ The UI icons keep the shipped set (1.6 px stroke, round caps and joins, 24 px gr
 | value of its parts | What the parts of a copy are worth one by one; only the parts present count. The app and the how-to pages change to it with the build of #14 | "parted-out value", "part-out value" |
 | backlog | The sets with a copy that is sealed or disassembled | "pile of shame", "to-do sets" |
 | donor | A copy that is parted out and kept, so other builds can take its parts | "parts donor", "source copy" |
-| lent | Parts of a donor that are in another build or in loose stock and are to come back | "borrowed", "on loan" |
+| lent | Parts of a donor that went into another build or into loose stock and are to come back, also when that build is deleted since | "borrowed", "on loan" |
 | needs back | How many parts of a donor are lent | "outstanding", "owed" |
 | not coming back | Ends the lending of a line; the part then counts as missing in the donor | "write off", "written off" |
 | dissolve | Move all parts of a copy to loose stock and take the copy out of the collection | "break up", "scrap" |
@@ -169,7 +169,7 @@ SUCCESS: Say, Simplify.
 
 ## 10. Data and charts
 
-The IBCS notation of the design builder's `base/charts.md`, on B′: bars start at zero on one shared scale and are drawn in ink (`--tw-text`: 14.4:1 on the light ground, 14.1:1 on the dark); violet only where a bar means found or complete; a status breakdown uses the status shapes (complete violet, incomplete hatched, not checked dashed); a long tail folds into one outlined row; titles state the takeaway from the data ("3 of 8 copies are incomplete"), neutral when there is none. The charts the app draws: Statistics (completeness, theme, storage, place), the per-copy and coverage bars, Set detail's price history (an ink line with its high and low) and range bar (ink band, tick at the average). B′ has no good or bad colours; a variance is a word and a sign-free number. Approval: round 5 (ink bars, "Approve list, draw round 6"), the sheet in step 7. SUCCESS: Check, Express, Condense.
+The IBCS notation of the design builder's `base/charts.md`, on B′: bars start at zero on one shared scale and are drawn in ink (`--tw-text`: 14.4:1 on the light ground, 14.1:1 on the dark); violet only where a bar means found or complete; a status breakdown uses the status shapes (complete violet, incomplete hatched, not checked dashed; in a bar of parts also lent, dotted); a long tail folds into one outlined row; titles state the takeaway from the data ("3 of 8 copies are incomplete"), neutral when there is none. The charts the app draws: Statistics (completeness, theme, storage, place), the per-copy and coverage bars, Set detail's price history (an ink line with its high and low) and range bar (ink band, tick at the average). B′ has no good or bad colours; a variance is a word and a sign-free number. Approval: round 5 (ink bars, "Approve list, draw round 6"), the sheet in step 7. SUCCESS: Check, Express, Condense.
 
 ## 11. Approvals
 

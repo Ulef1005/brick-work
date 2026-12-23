@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **Buttons are easier to tap and react at once** (#1787). Small buttons and links take a tap in an area up to 44 px high without looking bigger. While you press a button, a tab or a row, it changes its colour. On **Add**, the colour choice opens as a sheet: from the bottom on a phone, at the right side on a wide screen.
 - **A failed request says what happened** (#1792). When a save, a search or an Undo fails, the page says why and what to do next. "No connection." means the request got no answer. "Something went wrong on the server." means it failed there. The page also says when it is not certain that a change was saved. What you typed stays, and the buttons work again.
 - **Add and Undo can be pressed again after a lost reply** (#1786). Nothing is added or undone twice. A second **Undo** on **Add**, **Orders** and **Storage** says **Undone** instead of an error.
 - **3D models come from the LDraw list** (#1811). Brick Work reads LDraw's one list of 3D models once a day, not one page per set. A check of many sets sends one request for it. When the list cannot be read, the last good one stays in use. Sets that list a model file twice now get their 3D model. **Tools & Admin** shows one line, "N have no 3D model in the repository yet."

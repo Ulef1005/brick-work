@@ -1988,6 +1988,16 @@ def test_a_run_id_must_be_a_plain_name(tmp_path):
         load(data)
 
 
+def test_the_main_page_leads_to_the_app_right_under_the_builds(tmp_path):
+    build_test(tmp_path, FIXTURES)
+    text = (tmp_path / 'build-test' / 'index.html').read_text()
+    block = text[text.index('id="your-set"'):text.index('id="results"')]      # between the pictures of the builds and the results
+    assert text.index('class="bt-row"') < text.index('id="your-set"')
+    assert block.count('href="../demo/collection/item/5/"') == 2 and 'build-test-castle-missing-light.png' in block
+    assert 'Stefan Frenz' in block and 'https://creativecommons.org/licenses/by/2.0/' in block      # the model's licence asks for both
+    assert all('id="your-set"' not in page.read_text() for page in (tmp_path / 'build-test').glob('*/index.html'))
+
+
 def test_the_3d_view_opens_from_the_side_of_the_front_pictures():
     """The pictures are drawn from +x, +z of the LDraw model at 40 degrees; the GLB turns z round, so there the camera stands at +x, -z."""
     text = (build_test_site.ROOT / 'scripts/site/build-test-3d.js').read_text()

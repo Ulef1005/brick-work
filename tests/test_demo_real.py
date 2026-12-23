@@ -214,6 +214,7 @@ def test_the_real_world_exports_3d_models_and_copy_state(tmp_path):
     castle_pages = [t for t in model_pages if 'Stefan Frenz' in t]
     assert len(castle_pages) == 1
     text = castle_pages[0]
+    assert text == (out / manifest['pages']['/collection/item/5'] / 'index.html').read_text(encoding='utf-8')      # /build-test/ links to the castle by this address (scripts/build_test_site.py own_set)
     assert 'CC BY 2.0' in text
     match = re.search(r'data-model-url="([^"]+)"', text)
     assert match

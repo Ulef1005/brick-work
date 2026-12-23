@@ -17,7 +17,7 @@ from urllib.parse import quote
 from PIL import Image
 
 from scripts.build_test_site import (BOTBB_URL, CONTROL, LDRAW_URL, NUMBER_WORDS, REPO_URL, RESERVED_IDS, best_run, check_positive_int, e,
-                                     grouped_rank, join_and, pct, run_button, run_count, runs_of, slug, unique)
+                                     join_and, pct, rank, run_button, run_count, runs_of, slug, standings, unique)
 
 FILE = 'matches.json'
 STYLESHEET = 'build-off.css'
@@ -27,6 +27,8 @@ MATCH_OPTIONAL = ('wrong', 'steps', 'steps_pdf', 'ldraw')
 NEXT_FIELDS = ('noun', 'build_id', 'models', 'still')
 RESERVED_SLUGS = RESERVED_IDS | {'all', 'img', 'logos', '3d', 'build-test', 'build-off'}
 TOP_ROWS = 5
+# A video on YouTube: the address with the video's id, then optionally more of the query or a fragment.
+VIDEO_URL = re.compile(r'https://(?:www\.youtube\.com/watch\?v=[A-Za-z0-9_-]+(?:[&#]\S*)?|(?:youtu\.be|www\.youtube\.com/shorts)/[A-Za-z0-9_-]+(?:[?#]\S*)?)')
 BEST_RUN_NOTE = "A match shows each AI model's best run; the full test shows all runs."
 PLAY = '<span class="a-play"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M7 4.5v15l12.5-7.5z"/></svg></span>'
 BOTBB = f'<a href="{e(BOTBB_URL)}">Back of the Box Builds</a>'
@@ -149,8 +151,8 @@ def checked_match(entry, folder, builds_by_id, runs, context):
         check_text(paragraph, 'transcript paragraph', context)
     if not isinstance(entry['length'], str) or not re.fullmatch(r'[0-9]+:[0-5][0-9]', entry['length']):
         raise ValueError(f'{context}: length {entry["length"]!r} must look like 0:58')
-    if entry['video'] != '' and (not isinstance(entry['video'], str) or not re.fullmatch(r'https://[^\s/]\S*', entry['video'])):
-        raise ValueError(f'{context}: video {entry["video"]!r} must be empty or an https:// address')
+    if entry['video'] != '' and (not isinstance(entry['video'], str) or not VIDEO_URL.fullmatch(entry['video'])):
+        raise ValueError(f'{context}: video {entry["video"]!r} must be empty or a YouTube video address')
     check_build_id(entry['build_id'], builds_by_id, context)
     build = builds_by_id[entry['build_id']]
     sides = checked_sides(entry['runs'], entry['build_id'], runs, context)
@@ -460,8 +462,8 @@ def build_section(match, following):
 
 
 def best_section(match, builds, runs):
-    main, single = grouped_rank(builds, runs, match['build_id'])
-    rows = main + single
+    """The best AI models at the build of the match: all of them in one ranking, however many runs each has."""
+    rows = rank(standings(builds, runs, match['build_id']))
     if len(rows) > TOP_ROWS:
         sub = f'The {NUMBER_WORDS[TOP_ROWS]} best of {len(rows)} AI models, pieces fully right.'
     else:

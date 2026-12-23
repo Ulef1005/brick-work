@@ -157,7 +157,8 @@ class Images(HTMLParser):
 def test_build_test_writes_the_page(tmp_path):
     build_test(tmp_path, FIXTURES)
     text = (tmp_path / 'build-test' / 'index.html').read_text()
-    assert '<h1 class="a-title">AI Build-Off</h1>' in text and text.count('<h1') == 1
+    assert ('<h1 class="a-title">AI Build-Off</h1>'
+            '<p class="a-lede">Two AI models, one set of building instructions. Who builds it right?</p>') in text and text.count('<h1') == 1
     assert 'Code on GitHub</a>' in text and 'https://github.com/Ulef1005/build-test' in text
     assert 'Brick Work does not build models.' in text
     assert 'Back of the Box Builds' in text and 'LDraw.org' in text
@@ -2513,6 +2514,52 @@ def test_the_published_site_shows_no_unpublished_match(monkeypatch, tmp_path):
     for file in workflows:
         text = file.read_text()
         assert 'preview-matches' not in text and 'preview_matches' not in text, file.name
+
+
+class Recorded(Exception):
+    """Stops the site build once the arguments of build_test are recorded."""
+
+
+@pytest.mark.parametrize('given, preview', [({}, False), ({'preview_matches': False}, False), ({'preview_matches': True}, True)])
+def test_the_site_build_passes_the_preview_switch_on(tmp_path, monkeypatch, given, preview):
+    calls = []
+    signature = inspect.signature(build_test)
+
+    def fake_build_test(*args, **kwargs):
+        bound = signature.bind(*args, **kwargs)
+        bound.apply_defaults()
+        calls.append(bound.arguments)
+        raise Recorded
+    monkeypatch.setattr(build_test_site, 'build_test', fake_build_test)
+    monkeypatch.setattr(build_site, 'has_build_test', lambda: True)
+    for slow in ('build_docs', 'build_pages', 'write_avif'):
+        monkeypatch.setattr(build_site, slow, lambda out: None)
+    with pytest.raises(Recorded):
+        build_site.build(tmp_path / 'out', **given)
+    assert [call['preview'] for call in calls] == [preview]
+    assert calls[0]['matches'] == build_site.SITE / 'ai-build-off'
+
+
+def test_a_missing_match_folder_is_an_error_before_anything_is_written(tmp_path):
+    old = tmp_path / 'out' / 'build-test' / 'old.html'
+    old.parent.mkdir(parents=True)
+    old.write_text('kept')
+    missing = tmp_path / 'no-such-folder'
+    with pytest.raises(ValueError, match=re.escape(str(missing))):
+        build_test(tmp_path / 'out', FIXTURES, missing)
+    assert old.read_text() == 'kept'
+    assert list((tmp_path / 'out').rglob('*')) == [old.parent, old]
+
+
+def test_a_match_folder_without_matches_json_gives_the_page_without_matches(tmp_path):
+    folder = match_folder(tmp_path, 1)
+    (folder / 'matches.json').unlink()
+    build_test(tmp_path / 'out', FIXTURES, folder, preview=True)
+    target = tmp_path / 'out' / 'build-test'
+    text = (target / 'index.html').read_text()
+    assert '<h1 class="a-title">AI Build-Off</h1>' in text and 'class="a-board"' not in text
+    assert not list(target.glob('match-*'))
+    assert (target / 'build-off' / 'build-off.css').is_file()
 
 
 def test_lastmod_watches_the_matches_for_the_pages_that_show_them(tmp_path, monkeypatch):

@@ -140,9 +140,6 @@ def test_a_missing_match_field_is_an_error(world, field):
     ({'runs': ['alpha-1-car-9-2', 'beta-2-house-9-2']}, "is of the build 'house-9'"),
     ({'runs': ['alpha-1-car-9-2', 'alpha-1-car-9-1']}, 'both runs are of the AI model'),
     ({'runs': ['alpha-1-car-9-1', 'beta-2-car-9-2']}, "not the best run of Alpha 1, that is 'alpha-1-car-9-2'"),
-    ({'video': 'http://example.org/v'}, 'video .* https://'),
-    ({'video': 'https://'}, 'video .* https://'),
-    ({'video': None}, 'video .* https://'),
     ({'still': 'img/still.webp'}, 'still .* plain file name'),
     ({'still': '.still.webp'}, 'still .* plain file name'),
     ({'still': 'sti\nll.webp'}, 'still .* plain file name'),
@@ -160,6 +157,25 @@ def test_a_wrong_match_is_an_error_that_names_file_and_match(world, changes, mes
     with pytest.raises(ValueError, match=message) as error:
         world.load(entry(**changes))
     assert 'matches.json, match ' in str(error.value)
+
+
+@pytest.mark.parametrize('video', ['', 'https://www.youtube.com/watch?v=aB3-_x', 'https://youtu.be/aB3-_x', 'https://www.youtube.com/shorts/aB3-_x',
+                                   'https://www.youtube.com/watch?v=abc&t=5s', 'https://www.youtube.com/watch?v=abc#t=5', 'https://youtu.be/abc?si=abc',
+                                   'https://www.youtube.com/shorts/abc?si=abc'])
+def test_a_video_is_empty_or_a_youtube_video(world, video):
+    assert world.load(entry(video=video))['matches'][0]['video'] == video
+
+
+@pytest.mark.parametrize('video', [
+    'https://', 'https://?x', 'https://#f', 'https://example.com/watch?v=abc', 'https://www.youtube.com.example.com/watch?v=abc',
+    'https://www.youtube.com/watch?v=', 'https://www.youtube.com/watch?v=&t=5s', 'https://www.youtube.com/watch', 'https://youtu.be/',
+    'https://youtu.be/?si=abc', 'https://www.youtube.com/shorts/', 'https://www.youtube.com/@brick-work', 'http://www.youtube.com/watch?v=abc',
+    'https://www.youtube.com/watch?v=abc/x', 'https://www.youtube.com/watch?v=abc&t=5s x', ' https://youtu.be/abc', 'https://youtu.be/abc\n', ' ',
+    None, 7, ['https://youtu.be/abc'],
+])
+def test_any_other_video_is_an_error(world, video):
+    with pytest.raises(ValueError, match='matches.json, match 1: video .* must be empty or a YouTube video address'):
+        world.load(entry(video=video))
 
 
 @pytest.mark.parametrize('name', ['all', 'results', 'how', 'score', 'cost', 'main', 'img', 'logos', '3d', 'build-test', 'build-off'])
@@ -250,6 +266,19 @@ def test_the_real_matches_load_against_the_real_data():
     assert all(match['video'] == '' or match['video'].startswith('https://') for match in data['matches'])
     for match in data['matches']:
         assert EM_DASH not in off.match_body(match, data, builds, runs, '')
+    first = next(match for match in data['matches'] if match['number'] == 1)
+    assert [run['run_id'] for run in first['sides']] == ['gpt-6.2-sol-car-2-3', 'opus-5-6-car-2-2']
+    assert first['noun'] == 'car' and first['build']['pieces'] == 26
+    assert off.scores_of(first) == [26, 25]
+    following = data['next']
+    assert (following['noun'], following['build_id'], following['models']) == ('house', 'house-1', ['GPT-6.2 Sol', 'Sonnet 5.6'])
+
+
+def test_the_real_list_of_the_best_at_the_car():
+    builds, runs = build_test_site.load(build_site.SITE / 'build-test')
+    text = off.best_section({'noun': 'car', 'build_id': 'car-2'}, builds, runs)
+    assert re.findall(r'<li><i>(.*?)</i><span>(.*?)</span>', text) == [
+        ('=1', 'GPT-6.2 Sol'), ('=1', 'GPT-6.2 Sol Pro'), ('3', 'Opus 5.6'), ('4', 'Sonnet 5.6'), ('5', 'GPT-6.1 Terra Pro')]
 
 
 def test_published_and_preview(world):
@@ -415,6 +444,15 @@ def test_best_at_the_build(world):
     assert '<a class="a-link" href="../#results">Full league table</a>' in text
     world.runs[:] = [run for run in world.runs if run['model_name'] != 'Zeta 6']
     assert 'All 5 AI models, pieces fully right.' in world.body(entry())
+
+
+def test_a_model_with_one_run_of_each_build_is_ranked_among_the_others(world):
+    world.runs[:] = [run for run in world.runs if run['model_name'] != 'Gamma 3' or run['run_id'].endswith('-2')]
+    assert build_test_site.single_models(world.builds, world.runs) == {'Gamma 3'}
+    text = world.body(entry())
+    assert 'The five best of 6 AI models, pieces fully right.' in text
+    assert re.findall(r'<li><i>(.*?)</i><span>(.*?)</span>', text) == [
+        ('1', 'Alpha 1'), ('2', 'Beta 2'), ('3', 'Gamma 3'), ('4', 'Delta 4'), ('=5', 'Epsilon 5')]
 
 
 def test_the_closing_credits(world):

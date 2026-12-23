@@ -1443,9 +1443,11 @@ def write_match_page(target, match, data, builds, runs):
 
 
 def build_test(out, folder, matches=None, preview=False):
-    """Write out/build-test/ from the data in `folder` and the matches in the folder `matches` (None: no matches). Only matches with a
-    video address are shown, or all of them in a `preview`."""
+    """Write out/build-test/ from the data in `folder` and the matches in the folder `matches` (None: no matches; a folder that does not
+    exist is an error). Only matches with a video address are shown, or all of them in a `preview`."""
     from scripts import build_off_site, build_site
+    if matches is not None and not Path(matches).is_dir():
+        raise ValueError(f'{matches}: the match folder does not exist')
     folder, out = Path(folder), Path(out)
     builds, runs, dropped = load_full(folder)
     data = build_off_site.load_matches(matches, builds, runs)

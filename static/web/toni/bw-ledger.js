@@ -28,7 +28,8 @@
   root.querySelectorAll('[data-list]').forEach(list=>{
     const container=list.querySelector('[data-rows]'), search=list.querySelector('[data-search]'), filter=list.querySelector('[data-filter]'), sort=list.querySelector('[data-sort]');
     const rows=Array.from(container.querySelectorAll('[data-row]')).map((node,rank)=>({...node.dataset,rank,node}));
-    [...new Set(rows.map(r=>r.filterValue).filter(Boolean))].sort().forEach(value=>{const option=document.createElement('option');option.value=value;option.textContent=value;filter.append(option);});
+    const offered=list.dataset?.filterOptions?.split('|');                       // a list that names its filters offers these, in this order
+    (offered||[...new Set(rows.map(r=>r.filterValue).filter(Boolean))].sort()).forEach(value=>{const option=document.createElement('option');option.value=value;option.textContent=value;filter.append(option);});
     let page=0;
     const size=Number(root.dataset.pageSize || 0);
     let pager,previous,next,position;
@@ -81,7 +82,9 @@
     }
     finally{busy=false;buttons.forEach(b=>{b.disabled=false;});form.removeAttribute('aria-busy');}
   }));
-  root.querySelectorAll('[data-undo-event]').forEach(button=>button.addEventListener('click',async()=>{if(busy)return;busy=true;button.disabled=true;try{const result=await save('undo',{event_id:Number(button.dataset.undoEvent)});message.textContent=result.message;location.reload();}catch(error){message.textContent=BrickRequest.say(error,taskOf('undo'));retryUndo=button;
+  root.querySelectorAll('[data-undo-event]').forEach(button=>button.addEventListener('click',async()=>{if(busy)return;busy=true;button.disabled=true;try{const result=await save('undo',{event_id:Number(button.dataset.undoEvent)});message.textContent=result.message;
+    // Undo of another save is the next change: the line after a move or an archive goes, so its event leaves the address.
+    if(root.dataset.done&&root.dataset.done!==button.dataset.undoEvent)location.assign(location.pathname);else location.reload();}catch(error){message.textContent=BrickRequest.say(error,taskOf('undo'));retryUndo=button;
     const notice=root.querySelector('[data-notice]'), retry=root.querySelector('[data-retry]');
     if(notice)notice.hidden=false;if(retry)retry.hidden=false;
   }finally{busy=false;button.disabled=false;}}));

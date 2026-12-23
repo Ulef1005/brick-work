@@ -273,3 +273,6 @@ html[data-web-ui="toni"] details.bw-set>.bw-set-body{padding:4px 0 16px;border:0
 .bk-row>.bk-c-fail[hidden]{display:none}
 .bk-c-fail .bk-text{flex:1 1 200px;color:var(--tw-text)}
 @media(min-width:900px){.bk-row>.bk-c-fail{padding:0 0 14px}.bk-row:has(>.bk-c-fail:not([hidden])){grid-template-rows:72px auto;row-gap:0}}
+/* The note for an owner's name used twice (#1798) */
+.bw-same{flex:1 1 100%;margin:0;overflow-wrap:anywhere}
+.bw-same:empty{display:none}

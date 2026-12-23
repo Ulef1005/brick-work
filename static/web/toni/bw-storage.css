@@ -55,7 +55,7 @@
 /* Detail */
 #bw-ledger.bw-storage:not(#_):not(#_):not(#_) .st-pane{flex:1;min-width:0;display:flex;flex-direction:column;gap:12px}
 #bw-ledger.bw-storage:not(#_):not(#_):not(#_) .st-detail-h1{display:none;font:600 24px/30px var(--tw-font);letter-spacing:-.3px;margin:0}
-#bw-ledger:not(#_):not(#_):not(#_) .tape .st-tape-code{margin:0;opacity:1;font-weight:600}
+#bw-ledger:not(#_):not(#_):not(#_) .tape .st-tape-code{margin:0;opacity:1;font-weight:600;white-space:nowrap}
 #bw-ledger:not(#_):not(#_):not(#_) .tape .st-tape-name{min-width:0;overflow-wrap:anywhere}
 #bw-ledger.bw-storage:not(#_):not(#_):not(#_) .st-detail-head{display:flex;gap:10px;align-items:center;flex-wrap:wrap;font-size:13px;color:var(--tw-text-2)}
 #bw-ledger.bw-storage:not(#_):not(#_):not(#_) .st-detail-meta{min-width:0}
@@ -279,6 +279,25 @@
 #bw-ledger.bw-storage:not(#_):not(#_):not(#_) .bartxt{min-width:0;overflow:hidden;text-overflow:ellipsis}
 #bw-ledger.bw-storage:not(#_):not(#_):not(#_) .bartxt:not(:has(.xchip)){display:block;white-space:nowrap}
 #bw-ledger.bw-storage:not(#_):not(#_):not(#_) .bar-src{display:block;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font:400 11.5px var(--tw-mono);color:var(--tw-text-2);margin-top:2px}
+
+/* #1798: the line after a move or an archive, the note for a name used twice, the history's sentences */
+#bw-ledger.bw-storage:not(#_):not(#_):not(#_) .st-done{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;padding:10px 12px;border:1px solid var(--tw-divider);border-radius:var(--tw-r-1);background:var(--tw-surface)}
+#bw-ledger.bw-storage:not(#_):not(#_):not(#_) .st-done-words{flex:1 1 200px;min-width:0;min-height:20px;margin:0;font:500 14px/20px var(--tw-font);color:var(--tw-text);overflow-wrap:anywhere}
+#bw-ledger.bw-storage:not(#_):not(#_):not(#_) .st-done-words a{display:inline;color:var(--tw-accent)}
+#bw-ledger.bw-storage:not(#_):not(#_):not(#_) .st-done .st-outline{flex:none}
+#bw-ledger.bw-storage:not(#_):not(#_):not(#_) .st-same{margin:-8px 0 0;font:400 13px/18px var(--tw-font);color:var(--tw-text-2);overflow-wrap:anywhere}
+#bw-ledger.bw-storage:not(#_):not(#_):not(#_) .st-same:empty{display:none}
+#bw-ledger.bw-storage:not(#_):not(#_):not(#_) .st-history .bw-ledger-row:not([hidden]){display:flex;flex-wrap:wrap;align-items:center;gap:4px 12px}
+#bw-ledger.bw-storage:not(#_):not(#_):not(#_) .st-said{flex:1 1 180px;min-width:0;overflow-wrap:anywhere}
+#bw-ledger.bw-storage:not(#_):not(#_):not(#_) .st-history .bw-ledger-row>:is(button,.status){flex:none;margin-left:auto}
+/* #1798: a long name wraps, and a long word breaks inside the word; nothing scrolls sideways */
+#bw-ledger.bw-storage:not(#_):not(#_):not(#_) :is(.st-detail-h1,.st-detail-meta,.st-note-text,.st-type,.st-empty h2,.st-empty p,.lb-pick){min-width:0;overflow-wrap:anywhere}
+#bw-ledger.bw-storage:not(#_):not(#_):not(#_) .st-empty>div{max-width:100%}
+#bw-ledger.bw-storage:not(#_):not(#_):not(#_) .st-empty .st-outline{height:auto;max-width:100%;box-sizing:border-box;padding:10px 16px;white-space:normal;overflow-wrap:anywhere}
+#bw-ledger.bw-storage:not(#_):not(#_):not(#_) .st-sheet select{min-width:0;max-width:100%}
+@media(max-width:360px){
+  #bw-ledger.bw-storage:not(#_):not(#_):not(#_) .st-thead,#bw-ledger.bw-storage:not(#_):not(#_):not(#_) .st-row{grid-template-columns:52px minmax(0,1fr) 36px 36px 36px;gap:6px}
+}
 
 /* A short list needs no search, filter or sort (the frame draws none): the controls stay in the page for the script and show from 9 storages, from 6 items */
 #bw-ledger.bw-storage:not(#_):not(#_):not(#_) [data-detail-tools].st-quiet{display:none}

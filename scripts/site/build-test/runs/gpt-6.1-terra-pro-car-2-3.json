@@ -64,11 +64,11 @@
     25
   ],
   "display_fit": {
-    "turn": 0,
+    "turn": 180,
     "shift": [
-      3.839,
-      0.0,
-      0.0
+      -3.839,
+      0,
+      0
     ]
   },
   "model_3d": "gpt-6.1-terra-pro-car-2-3.glb"

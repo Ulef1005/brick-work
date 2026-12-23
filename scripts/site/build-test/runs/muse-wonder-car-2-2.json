@@ -69,11 +69,11 @@
     25
   ],
   "display_fit": {
-    "turn": 0,
+    "turn": 180,
     "shift": [
-      7.685,
-      0.0,
-      0.0
+      -7.685,
+      0,
+      0
     ]
   },
   "model_3d": "muse-wonder-car-2-2.glb"

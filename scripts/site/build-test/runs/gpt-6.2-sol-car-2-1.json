@@ -46,11 +46,11 @@
     3
   ],
   "display_fit": {
-    "turn": 0,
+    "turn": 180,
     "shift": [
-      -0.008,
-      0.0,
-      0.0
+      0.008,
+      0,
+      0
     ]
   },
   "model_3d": "gpt-6.2-sol-car-2-1.glb"

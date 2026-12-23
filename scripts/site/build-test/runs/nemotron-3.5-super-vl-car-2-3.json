@@ -81,11 +81,11 @@
     25
   ],
   "display_fit": {
-    "turn": 0,
+    "turn": 180,
     "shift": [
-      -16.617,
-      0.0,
-      1.273
+      16.617,
+      0,
+      -1.273
     ]
   },
   "model_3d": "nemotron-3.5-super-vl-car-2-3.glb"

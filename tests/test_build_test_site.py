@@ -1988,6 +1988,13 @@ def test_a_run_id_must_be_a_plain_name(tmp_path):
         load(data)
 
 
+def test_the_3d_view_opens_from_the_side_of_the_front_pictures():
+    """The pictures are drawn from +x, +z of the LDraw model at 40 degrees; the GLB turns z round, so there the camera stands at +x, -z."""
+    text = (build_test_site.ROOT / 'scripts/site/build-test-3d.js').read_text()
+    turn = math.radians(float(re.search(r'const AZIMUTH = \((\d+) \* Math\.PI\) / 180;', text).group(1)))
+    assert math.degrees(math.atan2(-math.cos(turn), math.sin(turn))) == pytest.approx(40)
+
+
 @pytest.mark.skipif(shutil.which('node') is None, reason='node is needed for the display fit check')
 @pytest.mark.parametrize('turn', [0, 90, 180, 270])
 def test_display_fit_in_the_viewer_equals_the_scorers_formula(turn):

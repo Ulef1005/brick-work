@@ -146,6 +146,32 @@ def test_a_reviewed_order_says_that_its_lines_wait(world, client, token, coll):
     assert not page(client, oid).select('.order-next')                                   # counted: the next step is another one
 
 
+def test_a_second_document_waits_beside_saved_lines(world, client, coll):
+    oid, _, lid = saved(coll.db)
+    second = orders.import_document(coll.db, 'xml', inventory(line_of('P', '3001', colour=5, qty=2)), choice=str(oid))
+    assert second['order_id'] == oid
+    for view in ('count', 'allocation'):
+        assert 'Finish document review' in page(client, oid, view).text
+    orders.phase(coll.db, oid, second['document_id'], 'review')
+    count = page(client, oid, 'count')
+    assert 'Save the lines first' in count.text and count.select_one('.order-content section a.button')['href'].endswith(f'#document-{second["document_id"]}')
+    assert not count.select('[data-order-panel=count] .primary')                         # the lines come first
+    orders.received(coll.db, oid, {lid: 3})
+    orders.allocate(coll.db, oid, [dict(line_id=lid, target_type='stock', quantity=3)])
+    allocation = page(client, oid, 'allocation')
+    assert 'Save the lines first' in allocation.text
+    shown = allocation.select_one('[data-order-panel=allocation]')
+    assert shown.h2.text == 'Everything received is allocated' and not shown.find('a', string='Go to reconcile')
+
+
+def test_a_hold_keeps_the_next_step(world, client, coll):
+    oid, _, lid = saved(coll.db)
+    orders.hold(coll.db, oid, int(lid), True)
+    assert page(client, oid).select_one('.order-next').a.text == 'Count what arrived'
+    orders.hold(coll.db, oid, int(lid), False)
+    assert page(client, oid).select_one('.order-next')
+
+
 def test_a_line_without_a_match_offers_match_line(world, client, coll):
     imported = orders.import_document(coll.db, 'xml', inventory(line_of('P', 'nowhere', colour=5)))
     assert page(client, imported['order_id']).select_one('form[data-action=match] button:not([type=button])').text == 'Match line'
@@ -178,7 +204,8 @@ def test_a_finished_order_asks_for_nothing(world, client, coll):
     orders.reconcile(coll.db, oid)
     assert panel('history').h2.text == 'Reconciled' and 'Received and allocated add up on every line.' in panel('history').text
     for view in ('count', 'allocation', 'history'):
-        assert not page(client, oid, view).select('.order-content :not([hidden]) > .primary, [data-action=reconcile]') or view == 'allocation'
+        assert not [b for b in page(client, oid, view).select('.order-content .primary') if not b.find_parent(hidden=True)], view
+    assert not panel('history').select('[data-action=reconcile]')
     assert not panel('allocation').find('a', string='Go to reconcile')
 
 

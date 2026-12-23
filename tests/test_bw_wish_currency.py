@@ -357,7 +357,7 @@ def test_the_list_view_heads_hide_with_no_rows_and_the_tag_is_in_the_flow_on_a_p
     scope = '#bw-planning:not(#_):not(#_):not(#_)'
     assert f'{scope} .bp-wishlist[data-view=list] .bp-list-head[hidden] {{display:none}}' in css
     assert 'minmax(120px,1.1fr) minmax(96px,.8fr) minmax(88px,.8fr)' in css and 'white-space:nowrap}' not in css.split('.bp-wl-want {')[1].split('\n')[0]
-    phone = css.split('@media(max-width:767.98px) {')[-1]
+    phone = [block for block in css.split('@media(max-width:767.98px) {')[1:] if '.bp-wishlist[data-view=list] .bp-state {' in block][-1]    # the last word on it
     assert f'{scope} .bp-wishlist[data-view=list] .bp-state {{position:static;transform:none}}' in phone and 'padding-right:112px' not in phone
     assert "head.hidden=visible.length===0" in (root / 'static/web/toni/bw-planning.js').read_text()
     assert wish_page_head_is_hidden_without_rows(root)

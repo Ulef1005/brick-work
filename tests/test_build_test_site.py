@@ -1794,12 +1794,17 @@ def test_a_bad_build_model_3d_and_a_symlinked_model_are_refused(tmp_path):
         load(data)
 
 
+WINDOW_CREDIT = ('<p>Files by <span id="bt-3d-files"></span>, with the permission of '
+                 '<a class="link" href="https://www.backoftheboxbuilds.com/">Back of the Box Builds</a>. '
+                 'Part shapes: <a class="link" href="https://www.ldraw.org/">LDraw.org</a></p>')
+
+
 def test_the_dialog_has_the_approved_texts_and_loads_nothing_on_page_load(tmp_path):
     out = tmp_path / 'out'
     build_test(out, data_with_models(tmp_path, build='house-1'))
     text = (out / 'build-test' / 'model-alpha' / 'index.html').read_text()
     for wanted in ['Turn in 3D', 'Loading the 3D model', 'This 3D model could not be loaded.', 'Try again', 'Drag to turn',
-                   'Show the instructions model', 'Part shapes: <a class="link" href="https://www.ldraw.org/">LDraw.org</a>',
+                   'Show the instructions model', WINDOW_CREDIT,
                    'Brick Work is an independent project and is not affiliated with the LEGO Group. LEGO® is a trademark of the LEGO Group.',
                    'Files by Paul, with the permission of Back of the Box Builds.']:
         assert wanted in text, wanted
@@ -2047,6 +2052,31 @@ def test_display_fit_in_the_viewer_equals_the_scorers_formula(turn):
     assert turn_rad == pytest.approx(t['rotationY'])
 
 
+@pytest.mark.skipif(shutil.which('node') is None, reason='node is needed for the start of the 3D window')
+@pytest.mark.parametrize('data, mistakes, elevation', [
+    ({}, True, 0.42),
+    ({'3dMistakes': 'off'}, False, 0.42),
+    ({'3dElevation': '72'}, True, math.radians(72)),
+    ({'3dMistakes': 'off', '3dElevation': '0'}, False, 0),
+    *(({'3dElevation': bad}, True, 0.42) for bad in ('', ' ', 'high', '-5', '86', '720', '1e1', 'NaN')),
+])
+def test_how_the_3d_window_of_a_button_starts(data, mistakes, elevation):
+    script = ROOT / 'scripts' / 'site' / 'build-test-3d-fit.js'
+    out = subprocess.run(['node', '--input-type=module', '-e',
+                          f'import {{ startOf }} from {json.dumps(script.as_uri())}; console.log(JSON.stringify(startOf({json.dumps(data)})));'],
+                         capture_output=True, text=True, check=True, timeout=60)
+    assert json.loads(out.stdout) == {'mistakes': mistakes, 'elevation': pytest.approx(elevation)}
+
+
+def test_the_viewer_starts_each_window_from_its_button():
+    text = build_test_site.VIEWER_JS.read_text()
+    opened = text[text.index('export function open(button)'):]
+    assert 'startOf(button.dataset)' in opened
+    assert 'showMistakes: start.mistakes, elevation: start.elevation' in opened
+    placed = text[text.index('function place()'):text.index('function load(')]
+    assert 'const { elevation } = current;' in placed and 'ELEVATION' not in text
+
+
 # --- the main page: every model, the 3D buttons in the rows, the order of the page --------------------------
 
 WITH_INST = [{**SYNTH[0], 'model_3d': 'i.glb'}]
@@ -2080,6 +2110,24 @@ def test_the_instructions_button_on_the_main_page():
     found = buttons(build_test_site.body_html(WITH_INST, [count_run('M', 'b', 1, 5)], False, '../'))
     assert len(found) == 1
     assert 'data-3d-only' in found[0] and found[0]['data-3d'] == '3d/i.glb' and found[0]['data-3d-id'] == 'b'
+
+
+def test_every_3d_button_names_the_designer_of_its_build():
+    ann = 'Ann <A> & "Bo"'
+    two = [{**WITH_INST[0], 'designer': ann}, {**WITH_INST[0], 'build_id': 'c', 'name': 'Boat', 'designer': 'Cy', 'model_3d': 'c.glb'}]
+    runs = [model_run(1, 5), count_run('M', 'c', 1, 5, model_3d='M-c.glb')]
+    for text in (build_test_site.body_html(two, runs, False, '../'), model_page(two, *runs)):
+        assert {a['data-3d-id']: a['data-3d-files'] for a in buttons(text)} == {'b': ann, 'M-b-1': ann, 'c': 'Cy', 'M-c-1': 'Cy'}
+        assert 'data-3d-files="Ann &lt;A&gt; &amp; &quot;Bo&quot;"' in text and 'Ann <A>' not in text
+        assert text.count(WINDOW_CREDIT) == 1
+
+
+def test_the_window_takes_the_designer_from_the_button_with_and_without_the_viewer():
+    failed = build_test_site.OPEN_3D[build_test_site.OPEN_3D.index('function failed(button)'):build_test_site.OPEN_3D.index('function open(button)')]
+    assert "document.getElementById('bt-3d-files').textContent = button.dataset['3dFiles'] || '';" in failed
+    viewer = build_test_site.VIEWER_JS.read_text()
+    assert "files: $('bt-3d-files')" in viewer
+    assert "ui.files.textContent = b['3dFiles'] || '';" in viewer[viewer.index('function show()'):viewer.index('export function open')]
 
 
 def test_the_3d_paths_of_the_main_page_and_of_a_model_page():
@@ -2472,6 +2520,36 @@ def test_the_3d_buttons_of_the_match_page(tmp_path):
     run_file.write_text(json.dumps({**json.loads(run_file.read_text()), 'piece_marks': 'F'}))
     build_test(tmp_path / 'marked', data, tmp_path / 'ai-build-off')
     assert 'Show mistakes' in (tmp_path / 'marked' / 'build-test' / 'match-1-cottage' / 'index.html').read_text()
+
+
+def test_the_3d_window_of_the_match_page_keeps_the_result_back(tmp_path):
+    sides = match_sides()
+    data = data_with_models(tmp_path, runs=[r['run_id'] for r in sides], build='house-1')
+    for side in sides:
+        run_file = data / 'runs' / f'{side["run_id"]}.json'
+        run_file.write_text(json.dumps({**json.loads(run_file.read_text()), 'piece_marks': 'F'}))
+    target = built_matches(tmp_path, 1, data=data)
+    text = (target / 'match-1-cottage' / 'index.html').read_text()
+    found = buttons(text)
+    designer = next(b['designer'] for b in load(data)[0] if b['build_id'] == 'house-1')
+    assert [attrs['data-3d-title'] for attrs in found] == [f'{r["model_name"]}, the cottage 1' for r in sides]
+    assert [attrs['data-3d-mistakes'] for attrs in found] == ['off', 'off']
+    assert [attrs['data-3d-files'] for attrs in found] == [designer, designer]
+    window = text[text.index(DIALOG):text.index('</dialog>')]
+    assert WINDOW_CREDIT in window and window.count('<span>Fully right</span>') == 1
+    said = [re.sub('<[^>]+>', ' ', window.replace('<span>Fully right</span>', '')), *re.findall(r'aria-label="(.*?)"', window)]     # the key's own line is the exception
+    said += re.findall(r'<button [^>]*bt-3d-open[^>]*>.*?<span>(.*?)</span></button>', text)
+    for attrs in found:
+        said += [attrs[f'data-3d-{name}'] for name in ('eyebrow', 'title', 'caption', 'inst-title', 'inst-caption')]
+        assert 'aria-label' not in attrs and 'title' not in attrs
+    for words in said:
+        assert not re.search(r'\brun\b|\d+ of \d+|fully right', words, re.I), words
+    for name in ('.', *(build_test_site.slug(r['model_name']) for r in sides)):     # everywhere else the window opens with the result, as before
+        others = buttons((target / name / 'index.html').read_text())
+        assert others and not [attrs for attrs in others if 'data-3d-mistakes' in attrs or 'data-3d-elevation' in attrs]
+        titles = [attrs['data-3d-title'] for attrs in others if 'data-3d-only' not in attrs]
+        assert titles and all(re.fullmatch(r'Run \d+: \d+ of \d+ fully right', title) for title in titles)
+        assert all(attrs['data-3d-files'] for attrs in others)
 
 
 def test_a_match_without_3d_models_has_no_dialog(tmp_path):

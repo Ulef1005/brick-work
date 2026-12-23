@@ -11,6 +11,7 @@
       "still": "still-car.webp",
       "share": "episode-1-thumbnail-1280x720.jpg",
       "wrong": "Opus 5.6 put the steering wheel in back to front. Every other piece is right.",
+      "start_angles": {"opus-5-6-car-2-2": 72},
       "transcript": [
         "Welcome back to the Brick Work AI Build-Off!",
         "As usual, we let two models build a simple set. Today: the little red car. Twenty-six pieces, four steps. And this is what it should look like.",

@@ -17,13 +17,15 @@ from urllib.parse import quote
 from PIL import Image
 
 from scripts.build_test_site import (BOTBB_URL, CONTROL, LDRAW_URL, NUMBER_WORDS, REPO_URL, RESERVED_IDS, best_run, check_positive_int, e,
-                                     join_and, pct, rank, run_button, run_count, runs_of, slug, standings, unique)
+                                     files_credit, is_int, join_and, pct, rank, run_button, run_count, slug, standings, unique)
 
 FILE = 'matches.json'
 STYLESHEET = 'build-off.css'
 ARENA = 'still-arena.webp'
 MATCH_FIELDS = ('number', 'slug', 'noun', 'build_id', 'runs', 'video', 'length', 'still', 'share', 'transcript')
-MATCH_OPTIONAL = ('wrong', 'steps', 'steps_pdf', 'ldraw')
+# start_angles: {run id of the match: whole degrees above the horizon, 0 to 85}, where the camera of that run's 3D window starts.
+MATCH_OPTIONAL = ('wrong', 'start_angles', 'steps', 'steps_pdf', 'ldraw')
+MAX_START_ANGLE = 85
 NEXT_FIELDS = ('noun', 'build_id', 'models', 'still')
 RESERVED_SLUGS = RESERVED_IDS | {'all', 'img', 'logos', '3d', 'build-test', 'build-off'}
 TOP_ROWS = 5
@@ -116,6 +118,17 @@ def checked_sides(run_ids, build_id, runs, context):
     return sides
 
 
+def check_start_angles(angles, run_ids, context):
+    """The start angles of the 3D windows: whole degrees above the horizon, by run id of the match."""
+    if not isinstance(angles, dict):
+        raise ValueError(f'{context}: start_angles must be an object, got {angles!r}')
+    for run_id, angle in angles.items():
+        if run_id not in run_ids:
+            raise ValueError(f'{context}: start_angles names the run {run_id!r}, which is not in this match')
+        if not is_int(angle) or not 0 <= angle <= MAX_START_ANGLE:
+            raise ValueError(f'{context}: start_angles of {run_id!r} must be whole degrees from 0 to {MAX_START_ANGLE}, got {angle!r}')
+
+
 def check_steps(entry, folder, build, context):
     """The building steps and downloads of a match: the pictures and the LDraw file must fit the build."""
     if 'steps' in entry:
@@ -156,6 +169,8 @@ def checked_match(entry, folder, builds_by_id, runs, context):
     check_build_id(entry['build_id'], builds_by_id, context)
     build = builds_by_id[entry['build_id']]
     sides = checked_sides(entry['runs'], entry['build_id'], runs, context)
+    if 'start_angles' in entry:
+        check_start_angles(entry['start_angles'], entry['runs'], context)
     check_file(folder, entry['still'], 'still', ('.webp',), context)
     check_file(folder, entry['share'], 'share', ('.jpg', '.png'), context)
     check_steps(entry, folder, build, context)
@@ -303,7 +318,7 @@ def designers(builds):
 def credit(*builds, voice=True):
     """The credit line of the builds' files; `voice` adds the note on the video's voice."""
     note = ' <span class="a-nb">AI-generated voice.</span>' if voice else ''
-    return f'<p class="a-credit">Files by {designers(builds)}, with the permission of {BOTBB}.{note}</p>'
+    return f'<p class="a-credit">{files_credit(designers(builds), BOTBB)}{note}</p>'
 
 
 def team(name, first):
@@ -406,13 +421,13 @@ def how_block():
 
 # ---------------------------------------------------------------- the match page
 
-def match_hero(match, runs):
-    build = match['build']
+def match_hero(match):
+    """The top of the match page. Its 3D buttons keep the result back, like the closed result of the board."""
     acts = watch_button(match)
     for run in match['sides']:
         model = run['model_name']
-        number = runs_of(runs, model, build['build_id']).index(run) + 1
-        acts += run_button(build, run, model, number, '../', label=f'Turn {model} in 3D', cls='a-btn')
+        acts += run_button(match['build'], run, model, None, '../', label=f'Turn {model} in 3D', cls='a-btn', noun=match['noun'],
+                           elevation=match.get('start_angles', {}).get(run['run_id']))
     if has_build_section(match):
         acts += f'<a class="a-link" href="#build">Build the {e(match["noun"])} yourself</a>'
     return (f'<div class="a-hero"><p class="a-crumb"><a href="../">All matches</a></p><h1 class="a-title m">{e(match_title(match))}</h1>'
@@ -492,7 +507,7 @@ def closing_credits(match, following):
 def match_body(match, data, builds, runs, dialog):
     """The body of the page build-test/<slug>/. `dialog` is the HTML of the 3D dialog with its opener, or ''."""
     following = data['next']
-    return ('<div class="site">' + match_hero(match, runs) + wrong_section(match) + build_section(match, following)
+    return ('<div class="site">' + match_hero(match) + wrong_section(match) + build_section(match, following)
             + best_section(match, builds, runs) + transcript_section(match) + next_block(data, '../')
             + closing_credits(match, following) + dialog + '</div>')
 

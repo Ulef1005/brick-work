@@ -796,6 +796,11 @@ def unique(values):
     return list(dict.fromkeys(values))
 
 
+def files_credit(names, link=BOTBB):
+    """The sentence on who made the files. `names` and `link` are HTML: the caller escapes the names."""
+    return f'Files by {names}, with the permission of {link}.'
+
+
 def credits(builds, runs=None, owned='The names and logos'):
     """The credits of the builds, parts, code and logos; `owned` starts the sentence on who owns the names."""
     names = join_and(e(b['name']) for b in builds)
@@ -1119,6 +1124,7 @@ OPEN_3D = """<script>
     var dialog = document.getElementById('bt-3d');
     document.getElementById('bt-3d-eyebrow').textContent = button.dataset['3dEyebrow'] || '';
     document.getElementById('bt-3d-title').textContent = button.dataset['3dTitle'] || '';
+    document.getElementById('bt-3d-files').textContent = button.dataset['3dFiles'] || '';
     document.getElementById('bt-3d-loading').hidden = true;
     document.getElementById('bt-3d-error').hidden = false;
     var retry = document.getElementById('bt-3d-retry');
@@ -1167,14 +1173,20 @@ def instructions_caption(build):
     return f'The instructions model: {build["name"]}, from {source}. Files by {build["designer"]}, with the permission of Back of the Box Builds.'
 
 
-def turn_button(key, name, eyebrow, title, caption, prefix, inst=None, only=False, run=None, label='Turn in 3D', cls='btn'):
-    """The "Turn in 3D" button of one card. `prefix` is the page's path to build-test/. `inst` is (file name, title, caption) of the instructions
-    model, to be shown from a run's dialog; `only` marks the instructions card itself. `run` is the run's data: its marks, left-out pieces and
-    display fit go to the dialog. `label` is the visible text and `cls` the first class of the button."""
+def turn_button(key, name, eyebrow, title, caption, files, prefix, inst=None, only=False, run=None, label='Turn in 3D', cls='btn', mistakes=True,
+                elevation=None):
+    """The "Turn in 3D" button of one card. `files` is the designer of the build, for the dialog's credit. `prefix` is the page's path to
+    build-test/. `inst` is (file name, title, caption) of the instructions model, to be shown from a run's dialog; `only` marks the instructions
+    card itself. `run` is the run's data: its marks, left-out pieces and display fit go to the dialog. `label` is the visible text and `cls` the
+    first class of the button. The dialog opens without the mistakes when `mistakes` is false, and at `elevation` degrees above the horizon when given."""
     attrs = (f'data-3d-id="{e(key)}" data-3d="{e(model_3d_url(name, prefix))}" data-3d-eyebrow="{e(eyebrow)}" data-3d-title="{e(title)}" '
-             f'data-3d-caption="{e(caption)}"')
+             f'data-3d-caption="{e(caption)}" data-3d-files="{e(files)}"')
     if only:
         attrs += ' data-3d-only'
+    if not mistakes:
+        attrs += ' data-3d-mistakes="off"'
+    if elevation is not None:
+        attrs += f' data-3d-elevation="{e(elevation)}"'
     if inst is not None:
         attrs += f' data-3d-inst="{e(model_3d_url(inst[0], prefix))}" data-3d-inst-title="{e(inst[1])}" data-3d-inst-caption="{e(inst[2])}"'
     if run is not None:
@@ -1191,16 +1203,24 @@ def instructions_button(build, prefix):
     """The button of a build's instructions model, or '' without model_3d."""
     if not build.get('model_3d'):
         return ''
-    return turn_button(build['build_id'], build['model_3d'], build['name'], 'The instructions', instructions_caption(build), prefix, only=True)
+    return turn_button(build['build_id'], build['model_3d'], build['name'], 'The instructions', instructions_caption(build), build['designer'], prefix,
+                       only=True)
 
 
-def run_button(build, run, model, number, prefix, label='Turn in 3D', cls='btn'):
-    """The button of run `number` of an AI model on a build, or '' without model_3d. `label` and `cls` are those of turn_button."""
+def run_button(build, run, model, number, prefix, label='Turn in 3D', cls='btn', noun=None, elevation=None):
+    """The button of run `number` of an AI model on a build, or '' without model_3d. `label`, `cls` and `elevation` are those of turn_button.
+    With `noun`, what the build is called in a match, the dialog keeps the result back: no score, no run number (`number` may be None) and no
+    mistakes until the visitor asks for them."""
     if not run.get('model_3d'):
         return ''
     inst = (build['model_3d'], 'The instructions', instructions_caption(build)) if build.get('model_3d') else None
-    return turn_button(run['run_id'], run['model_3d'], build['name'], f'Run {number}: {run_count(run)} of {build["pieces"]} fully right',
-                       f'Built by {model} from the instructions, run {number}. Brick Work does not build models.', prefix, inst, run=run, label=label, cls=cls)
+    if noun is None:
+        title, which = f'Run {number}: {run_count(run)} of {build["pieces"]} fully right', f', run {number}'
+    else:
+        title, which = f'{model}, the {noun}', ''
+    return turn_button(run['run_id'], run['model_3d'], build['name'], title,
+                       f'Built by {model} from the instructions{which}. Brick Work does not build models.', build['designer'], prefix, inst, run=run,
+                       label=label, cls=cls, mistakes=noun is None, elevation=elevation)
 
 
 MISTAKES_SWITCH = ('<label class="bt-3d-switch" id="bt-3d-mswitch" hidden><input type="checkbox" role="switch" id="bt-3d-mistakes" checked><i></i>'
@@ -1229,7 +1249,7 @@ def dialog_3d_html(marks=False):
             f'<label class="bt-3d-switch" id="bt-3d-switch" hidden><input type="checkbox" role="switch" id="bt-3d-inst"><i></i>'
             f'<span>Show the instructions model</span></label>{MISTAKES_KEY if marks else ""}'
             f'<div class="bt-3d-info"><p id="bt-3d-caption"></p>'
-            f'<p>Part shapes: <a class="link" href="{LDRAW_URL}">LDraw.org</a></p>'
+            f'<p>{files_credit('<span id="bt-3d-files"></span>')} Part shapes: <a class="link" href="{LDRAW_URL}">LDraw.org</a></p>'
             f'<p class="small muted">{NOT_AFFILIATED}</p></div></div></div></dialog>')
 
 

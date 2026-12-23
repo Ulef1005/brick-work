@@ -152,11 +152,23 @@ def test_a_missing_match_field_is_an_error(world, field):
     ({'steps': ['step-1.webp']}, 'steps must be a list of 2 pictures'),
     ({'steps': 'step-1.webp'}, 'steps must be a list of 2 pictures'),
     ({'steps': ['step-1.webp', 'share.jpg']}, r'steps .* must end in \.webp'),
+    ({'start_angles': 72}, 'start_angles must be an object, got 72'),
+    ({'start_angles': None}, 'start_angles must be an object'),
+    ({'start_angles': [['beta-2-car-9-2', 72]]}, 'start_angles must be an object'),
+    ({'start_angles': {'nobody-1': 72}}, "start_angles names the run 'nobody-1', which is not in this match"),
+    ({'start_angles': {'beta-2-car-9-1': 72}}, "start_angles names the run 'beta-2-car-9-1', which is not in this match"),
+    *(({'start_angles': {'beta-2-car-9-2': bad}}, "start_angles of 'beta-2-car-9-2' must be whole degrees from 0 to 85")
+      for bad in (-1, 86, 72.5, 72.0, '72', True, None)),
 ])
 def test_a_wrong_match_is_an_error_that_names_file_and_match(world, changes, message):
     with pytest.raises(ValueError, match=message) as error:
         world.load(entry(**changes))
     assert 'matches.json, match ' in str(error.value)
+
+
+@pytest.mark.parametrize('angles', [{}, {'beta-2-car-9-2': 0}, {'beta-2-car-9-2': 85}, {'alpha-1-car-9-2': 30, 'beta-2-car-9-2': 72}])
+def test_start_angles_are_whole_degrees_by_run(world, angles):
+    assert world.load(entry(start_angles=angles))['matches'][0]['start_angles'] == angles
 
 
 @pytest.mark.parametrize('video', ['', 'https://www.youtube.com/watch?v=aB3-_x', 'https://youtu.be/aB3-_x', 'https://www.youtube.com/shorts/aB3-_x',
@@ -270,6 +282,7 @@ def test_the_real_matches_load_against_the_real_data():
     assert [run['run_id'] for run in first['sides']] == ['gpt-6.2-sol-car-2-3', 'opus-5-6-car-2-2']
     assert first['noun'] == 'car' and first['build']['pieces'] == 26
     assert off.scores_of(first) == [26, 25]
+    assert first['start_angles'] == {'opus-5-6-car-2-2': 72}
     following = data['next']
     assert (following['noun'], following['build_id'], following['models']) == ('house', 'house-1', ['GPT-6.2 Sol', 'Sonnet 5.6'])
 
@@ -394,9 +407,21 @@ def test_the_buttons_of_the_match_page(world):
     assert labels == ['Watch the match', 'Turn Alpha 1 in 3D', 'Turn Beta 2 in 3D', 'Build the car yourself']
     assert acts.count('class="a-btn bt-3d-open js-only"') == 2
     assert 'data-3d="../3d/alpha-1-car-9-2.glb"' in acts
-    assert 'data-3d-title="Run 2: 5 of 5 fully right"' in acts
+    assert re.findall(r'data-3d-title="(.*?)"', acts) == ['Alpha 1, the car', 'Beta 2, the car']
+    assert re.findall(r'data-3d-caption="(.*?)"', acts) == [
+        f'Built by {model} from the instructions. Brick Work does not build models.' for model in ('Alpha 1', 'Beta 2')]
+    assert acts.count(' data-3d-mistakes="off"') == 2 and acts.count(' data-3d-files="Paul"') == 2
+    assert 'fully right' not in acts and 'data-3d-elevation' not in acts
     assert '<a class="a-link" href="#build">' in acts
     assert '<p class="a-crumb"><a href="../">All matches</a></p>' in text
+
+
+def test_the_start_angle_is_on_the_button_of_its_run_only(world):
+    text = world.body(entry(start_angles={'beta-2-car-9-2': 72}))
+    first, second = re.findall(r'<button [^>]*>', text)
+    assert 'data-3d-id="alpha-1-car-9-2"' in first and 'data-3d-elevation' not in first
+    assert 'data-3d-id="beta-2-car-9-2"' in second and ' data-3d-elevation="72"' in second
+    assert ' data-3d-elevation="0"' in world.body(entry(start_angles={'alpha-1-car-9-2': 0}))
 
 
 def test_a_run_without_a_3d_model_has_no_button(world):

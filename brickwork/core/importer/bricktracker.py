@@ -449,6 +449,7 @@ def _apply_copies(ctx):
             _flag_rows(db, ctx.flags, receipt, 'stock_flag', 'stock_id', change['id'], entry['flags'])
             continue
         copy_id, waiting = add._add_copy(db, dict(item_id=entry['item'], condition=None, completeness=None, note=entry['note']), ctx.via, ctx.actor)
+        add._queue_model(db, entry['item'], ctx.via, ctx.actor)
         db.execute('UPDATE main.copy SET storage_id=?, place_id=?, purchase_date=?, purchase_price=?, purchase_currency=? WHERE id=?',
                    (ctx.storages.get(entry['storage']), ctx.places.get(entry['place']), entry['date'], entry['price'],
                     ctx.currency if entry['price'] is not None else None, copy_id))

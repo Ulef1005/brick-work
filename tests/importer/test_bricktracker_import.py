@@ -11,7 +11,7 @@ import sqlite3
 
 import pytest
 
-from brickwork.core import import_page
+from brickwork.core import import_page, omr_source
 from brickwork.core.connect import connect
 from brickwork.core.importer import bricktracker, bricktracker_upgrade
 from brickwork.store4 import bricklink_api
@@ -548,3 +548,13 @@ def test_an_undo_reverses_wishes_copies_and_stock_in_a_fixed_order_977(tmp_path,
     assert copies == [(stamp, None, stamp)] * 2
     assert db.execute("SELECT quantity FROM stock s JOIN item i ON i.id=s.item_id WHERE i.born_key='3023' AND s.archived_at IS NULL").fetchone()[0] == 1
     assert final[0] == undone['undo_event_id'] and json.loads(final[1]) == {'undoes': result['event_id']} and linked == [(result['event_id'], final[0])]
+
+
+@pytest.mark.parametrize('ready', [True, False], ids=['set up', 'not set up'])
+def test_an_import_asks_for_the_3d_models_of_its_sets(tmp_path, db, monkeypatch, ready):      # #1763
+    monkeypatch.setattr(omr_source, 'ADAPTER', object() if ready else None)
+    bricktracker.apply(db, bricktracker.plan(db, upstream(tmp_path / 'app.db', bricktracker_upgrade.NEWEST))['id'])
+    sets = {row[0] for row in db.execute('SELECT item_id FROM copy WHERE archived_at IS NULL')}
+    jobs = [(row['item_id'], json.loads(row['payload'])) for row in db.execute("SELECT item_id, payload FROM job WHERE kind='item'")]
+    asked = [item for item, payload in jobs if payload.get('steps') == ['omr'] and payload['download']]
+    assert sets and sorted(asked) == (sorted(sets) if ready else [])

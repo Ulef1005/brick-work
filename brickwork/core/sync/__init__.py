@@ -1378,6 +1378,7 @@ def _take_row(db, plan, row, receipt, touched, flag, wish_list, via, actor):
             db.execute('INSERT INTO main.copy_flag(copy_id, flag_id) VALUES(?, ?)', (copy_id, flag))
             if waiting:
                 receipt['pending'].append(dict(waiting, copy_id=copy_id))
+        add._queue_model(db, item_id, via, actor)
     else:
         change = stock.add_loose(db, item_id=item_id, quantity=row['count'], condition=None, via=via, actor=actor)
         receipt['stock'].append(change)

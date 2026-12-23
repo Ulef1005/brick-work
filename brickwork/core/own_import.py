@@ -974,6 +974,7 @@ def _write_copy(db, entry, receipt, flag_rows, find_item, find_color, via, actor
         via,
         actor,
     )
+    add._queue_model(db, item_id, via, actor)
     p_price, p_curr = _price_pair(row.get('purchase_price'), row.get('purchase_currency'))
     c_val, c_curr = _price_pair(row.get('current_value'), row.get('current_value_currency'))
     updates = {

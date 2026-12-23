@@ -290,7 +290,7 @@ def matchmaker(phone):
         return (f'<div class="y-m"><div>{B.pic(l[0] if X.XPICS else "part-" + l[0], 56, 3).replace("Part picture", "Part")}</div><div style="min-width:0"><div class="x-meta" style="margin:0 0 3px">{B.colour(l[2])}<span>{l[3]}</span></div><div class="x-nm">{l[1]}</div>{SHOWSET}</div>'
                 f'<div style="display:flex;flex-direction:column;gap:8px"><div class="mono" style="font-size:13px">Needs {n} · have {l[6]}</div><label class="field">Transfer count<span class="input" style="width:110px;height:38px">{n}</span></label>'
                 f'<div style="display:flex;gap:8px"><span class="btn sm">Give {n}</span><span class="btn sec sm">Take {n}</span></div></div></div>')
-    opened = '<div style="border-bottom:1px solid var(--tw-divider)"><div style="font-size:13px;color:var(--tw-text-muted);padding:10px 0 12px">Matches · 2 · Give or take</div>' + ''.join(gap(l) for l in X.LINES[:2]) + '</div>'
+    opened = '<div style="border-bottom:1px solid var(--tw-divider)"><div style="display:flex;padding:0 0 10px"><span class="btn sec sm" role="link"' + (' style="height:44px"' if phone else '') + '>Open set 6085-1</span></div><div style="font-size:13px;color:var(--tw-text-muted);padding:0 0 12px">Matches · 2 · Give or take</div>' + ''.join(gap(l) for l in X.LINES[:2]) + '</div>'
     return first + mark.replace('border-bottom:1px solid var(--tw-divider)', '') + second + opened + ''.join(mark + o for o in others)
 
 

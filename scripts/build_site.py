@@ -30,9 +30,9 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 SITE = ROOT / 'scripts/site'
 # The top bar: (label, path from the site root).
-NAV_BASE = (('Install', 'install/'), ('Demo', 'demo/'), ('Use cases', 'use-cases/'), ('Build test', 'build-test/'), ('Workflows', 'workflows/'),
+NAV_BASE = (('Install', 'install/'), ('Demo', 'demo/'), ('Use cases', 'use-cases/'), ('Can AI build sets?', 'build-test/'), ('Workflows', 'workflows/'),
             ('Docs', 'docs/'), ('Changelog', 'changelog/'), ('About', 'about/'))
-BUILD_TEST = ('Build test', 'build-test/')
+BUILD_TEST = ('Can AI build sets?', 'build-test/')
 
 
 def has_build_test():
@@ -161,7 +161,7 @@ def page(title, body, depth, *, current, head='', main='doc', absolute=False, pa
                                   + '</ul></div>')
     footer_cols = ''.join((
         col('Product', (('Install', f'{up}install/'), ('Demo', f'{up}demo/'), ('Use cases', f'{up}use-cases/'))
-            + ((('Build test', f'{up}build-test/'),) if has_build_test() else ())
+            + ((('Can AI build sets?', f'{up}build-test/'),) if has_build_test() else ())
             + (('Questions', f'{up}questions/'), ('Workflows', f'{up}workflows/'))),
         col('Learn', (('Docs', f'{up}docs/'), ('Changelog', f'{up}changelog/'), ('API', f'{up}docs/developer/api-v2-reference/'),
                       ('MCP', f'{up}docs/brickwork/mcp/'), ('For AI assistants', f'{up}llms.txt'))),

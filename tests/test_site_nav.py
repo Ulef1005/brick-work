@@ -45,7 +45,8 @@ def test_a_page_without_head_and_body_is_an_error():
 def test_the_phone_menu_needs_no_script():
     bar = site_nav.bar('/')
     assert '<details class="bw-menu">' in bar and 'onclick' not in bar
-    assert '@media (max-width:760px)' in site_nav.STYLE
+    assert '@media (max-width:960px)' in site_nav.STYLE     # below about 920 px the links no longer fit on one line
+    assert 'white-space:nowrap' in site_nav.STYLE
 
 
 def test_the_bar_height_is_a_variable_the_layouts_can_offset_by():

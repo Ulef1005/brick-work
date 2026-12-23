@@ -11,9 +11,9 @@ from pathlib import Path
 SITE = Path(__file__).resolve().parent / 'site'
 MARKER = 'data-bw-topbar'
 HEIGHT = 48   # px, the bar's height on every width (the variable `--bw-topbar-h`)
-LINKS_BASE = (('Home', ''), ('Install', 'install/'), ('Demo', 'demo/'), ('Use cases', 'use-cases/'), ('Build test', 'build-test/'),
+LINKS_BASE = (('Home', ''), ('Install', 'install/'), ('Demo', 'demo/'), ('Use cases', 'use-cases/'), ('Can AI build sets?', 'build-test/'),
               ('Workflows', 'workflows/'), ('Docs', 'docs/'), ('Changelog', 'changelog/'), ('About', 'about/'))
-BUILD_TEST = ('Build test', 'build-test/')
+BUILD_TEST = ('Can AI build sets?', 'build-test/')
 
 
 def has_build_test(site=None):
@@ -35,7 +35,7 @@ background:var(--bw-bg);color:var(--bw-fg);border-bottom:1px solid var(--bw-line
 /* The pages' own theme switch wins over the system setting: Zensical sets data-md-color-scheme on <body>, the app and the demo set tw-dark / tw-light on <html>. */
 @media (prefers-color-scheme:dark){{:root:not(.tw-light) body:not([data-md-color-scheme="default"]) .bw-topbar{{--bw-bg:#1F2322;--bw-fg:#E3E6E2;--bw-line:#3E4442;--bw-light:none;--bw-dark:block}}}}
 html.tw-dark .bw-topbar,body[data-md-color-scheme="slate"] .bw-topbar{{--bw-bg:#1F2322;--bw-fg:#E3E6E2;--bw-line:#3E4442;--bw-light:none;--bw-dark:block}}
-.bw-topbar a{{color:inherit;text-decoration:none}}
+.bw-topbar a{{color:inherit;text-decoration:none;white-space:nowrap}}
 .bw-topbar .bw-brand{{display:flex;align-items:center;margin-right:8px}}
 .bw-topbar .bw-brand img{{height:26px;width:auto}}
 .bw-topbar .bw-light{{display:var(--bw-light)}}.bw-topbar .bw-dark{{display:var(--bw-dark)}}
@@ -48,7 +48,7 @@ html.tw-dark .bw-topbar,body[data-md-color-scheme="slate"] .bw-topbar{{--bw-bg:#
 .bw-topbar .bw-menu-list{{position:absolute;right:0;top:44px;min-width:200px;display:flex;flex-direction:column;background:var(--bw-bg);border:1px solid var(--bw-line);border-radius:8px;overflow:hidden}}
 .bw-topbar .bw-menu-list a{{min-height:44px;display:flex;align-items:center;padding:0 16px;border-bottom:1px solid var(--bw-line)}}
 .bw-topbar .bw-menu-list a:last-child{{border-bottom:0}}
-@media (max-width:760px){{.bw-topbar>nav,.bw-topbar .bw-gh{{display:none}}.bw-topbar .bw-brand{{flex:1;margin-right:0}}.bw-topbar .bw-menu{{display:block;margin-left:0}}}}
+@media (max-width:960px){{.bw-topbar>nav,.bw-topbar .bw-gh{{display:none}}.bw-topbar .bw-brand{{flex:1;margin-right:0}}.bw-topbar .bw-menu{{display:block;margin-left:0}}}}
 @media print{{.bw-topbar{{display:none}}}}
 </style>'''
 

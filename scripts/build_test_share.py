@@ -1,9 +1,10 @@
-"""The share pictures of the build test pages (#1603, slice 3).
+"""The share pictures of the AI models' build test pages (#1603, slice 3).
 
     python scripts/build_test_share.py DATA_FOLDER OUT_FOLDER [--chrome PATH]
 
-Writes OUT/share-<slug>.html for every AI model and OUT/share-build-test.html for the main page: self-contained 1200x630 pages, light only.
+Writes OUT/share-<slug>.html for every AI model: self-contained 1200x630 pages, light only.
 With --chrome each page is also rendered to DATA_FOLDER/img/<name>.png with headless Chrome.
+Only the AI models' pictures are drawn here: the main page has a fixed picture in scripts/site/ai-build-off/.
 """
 import argparse
 import json
@@ -60,7 +61,7 @@ def card(title, picture, caption, folder):
 
 
 def page_html(title, bar, text, sample, cards):
-    meter = f'<div class="bar"><i style="width:{bar * 100:.2f}%"></i></div>' if bar is not None else ''
+    meter = f'<div class="bar"><i style="width:{bar * 100:.2f}%"></i></div>'
     pill = '<span class="pill">Sample data</span>' if sample else ''
     return (f'<!doctype html><html lang="en"><head><meta charset="utf-8"><title>{bt.e(title)}</title><style>{CSS}</style></head><body>'
             f'<div class="left"><h1>{bt.e(title)}</h1>{meter}<p class="sub">{bt.e(text)}</p>{pill}'
@@ -68,18 +69,16 @@ def page_html(title, bar, text, sample, cards):
             f'<div class="right">{cards}</div></body></html>')
 
 
-def cards_for(builds, runs, model, folder, name_model=False):
+def cards_for(builds, runs, model, folder):
     first = builds[0]
     best = bt.best_run(runs, model, first['build_id'])
     count = f'Best run: {bt.run_count(best)} of {first["pieces"]}' if best else 'No run'
-    if name_model and best:
-        count = f'{model}, best run: {bt.run_count(best)} of {first["pieces"]}'
     return (card('The instructions', first['picture'], f'{first["name"]}, files by {first["designer"]}, Back of the Box Builds', folder)
             + card('Its build', best.get('picture') if best else None, count, folder))
 
 
 def write_pages(folder, out):
-    """Write the HTML pages; returns the list of (html path, png name)."""
+    """Write the HTML pages of the AI models; returns the list of (html path, png name)."""
     folder, out = Path(folder), Path(out)
     builds, runs = bt.load(folder)
     out.mkdir(parents=True, exist_ok=True)
@@ -102,15 +101,6 @@ def write_pages(folder, out):
         path = out / f'share-{row["slug"]}.html'
         path.write_text(html_text)
         written.append((path, f'share-{row["slug"]}.png'))
-    per_build = [len(bt.runs_of(runs, r['model'], b['build_id'])) for r in ranked for b in builds]
-    n_runs = bt.range_text(per_build)
-    label, names, pcts = bt.best_parts(bt.rank(ranked))
-    text = f'{len(ranked)} AI models, {len(builds)} builds, {n_runs} runs of each build. {label}: {names} with {pcts} fully right{bt.average_text(builds)}.'
-    top = bt.rank(ranked)[0]['model']
-    html_text = page_html('Can AI build from instructions?', None, text, sample, cards_for(builds, runs, top, folder, name_model=True))
-    path = out / 'share-build-test.html'
-    path.write_text(html_text)
-    written.append((path, 'share-build-test.png'))
     return written
 
 

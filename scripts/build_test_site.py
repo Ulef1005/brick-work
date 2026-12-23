@@ -20,6 +20,8 @@ SCHEMA = 1
 LICENCE = 'permission:backoftheboxbuilds'
 REPO_URL = 'https://github.com/Ulef1005/build-test'
 LDRAW_URL = 'https://www.ldraw.org/'
+OMR_CASTLE_URL = 'https://library.ldraw.org/omr/set/6085-1'
+CC_BY_URL = 'https://creativecommons.org/licenses/by/2.0/'
 BOTBB_URL = 'https://www.backoftheboxbuilds.com/'
 BOTBB = f'<a class="link" href="{BOTBB_URL}">Back of the Box Builds</a>'
 MONTHS = ('January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December')
@@ -936,6 +938,7 @@ def body_html(builds, runs, sample, up, dropped=()):
 {f'<p>{badge}</p>' if badge else ''}</div>
 {rows_html}
 <div class="btns"><a class="btn primary" href="all/">All builds</a><a class="btn" href="#how">How it works</a><a class="btn" href="{REPO_URL}">Code on GitHub</a></div>
+{own_set(up)}
 </div></div>
 
 <div class="sec alt" id="results"><div class="inner">
@@ -997,6 +1000,20 @@ def body_html(builds, runs, sample, up, dropped=()):
 
 {job_behind(builds, up, runs)}
 {dialog}
+</div>'''
+
+
+def own_set(up):
+    """The block under the builds that leads to the app: what the same kind of 3D view does for a visitor's own sets."""
+    from scripts import build_site
+    castle = f'{up}demo/collection/item/5/'      # Black Monarch's Castle, 6085-1 (tests/test_demo_real.py keeps the number)
+    shot = build_site.picture('build-test-castle-missing', "Black Monarch's Castle in Brick Work: the castle is pale, its missing pieces are in colour.", up)
+    return f'''<div class="band bt-own" id="your-set">
+<div class="band-left"><span class="label">Brick Work</span><h2>What is your own set missing?</h2>
+<p>We make a free app for LEGO collectors. When LDraw.org has a 3D model of a set, the app shows your copy in 3D: the missing pieces in colour, the rest pale.</p>
+<div class="btns"><a class="btn primary" href="{castle}">See what this castle is missing</a><a class="link" href="{up}install/">Install it</a></div>
+<p class="small">Opens the demo: nothing to install, no account. Switch on Missing 4.</p></div>
+<div class="band-pic"><a class="shot" href="{castle}">{shot}</a><p class="small muted"><a class="link" href="{OMR_CASTLE_URL}">Model</a>: Stefan Frenz, <a class="link" href="{CC_BY_URL}">CC BY 2.0</a>. Parts: <a class="link" href="{LDRAW_URL}">LDraw.org</a></p></div>
 </div>'''
 
 

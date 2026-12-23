@@ -333,6 +333,7 @@ a.drawer{color:inherit}
 .bt-credits{display:flex;flex-direction:column;gap:6px;padding-top:12px;border-top:1px solid var(--tw-divider)}
 .bt-credits a{color:var(--tw-accent-text);text-decoration:underline;text-underline-offset:2px}
 /* Build test page (#1603, slice 2): picture rows, model pages, cell strips, the gallery. */
+.bt-own{margin-top:24px;padding-top:32px;border-top:1px solid var(--tw-divider);align-items:center}.bt-own a.shot{display:block;margin-bottom:8px}
 .bt-rows{display:flex;flex-direction:column;gap:28px}
 .bt-build{display:flex;flex-direction:column;gap:12px}
 .bt-row{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:12px}

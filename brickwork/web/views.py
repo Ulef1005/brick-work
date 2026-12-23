@@ -2133,7 +2133,7 @@ def _set_stand_in_counts(detail):
         line['stand_in_count'] = stand_ins.covered(line['missing'], by_line.get(line['id'], []))
 
 
-def bw_collection_detail_response(detail, choices, title, colour=None):
+def bw_collection_detail_response(detail, choices, title, colour=None, back_list=None):
     from .model_views import set_page_model                                # lazy: model_views imports this module
     _set_stand_in_counts(detail)
     for photo in detail.get('photos', ()):                                 # an own photo is served by the image route, by its text id
@@ -2141,25 +2141,20 @@ def bw_collection_detail_response(detail, choices, title, colour=None):
     part_string, ready_sets = _show_in_set(detail, colour)
     return render_no_store('web/toni/web/bw_collection_detail.html',
         title=title, detail=detail, choices=choices, csrf_token=bw_add_token(), can_edit=bw_collection_editable(),
-        model3d=set_page_model(detail, request.args), part_string=part_string, ready_sets=ready_sets)
+        model3d=set_page_model(detail, request.args), part_string=part_string, ready_sets=ready_sets, back_list=back_list)
 
 
 @web_page.get('/collection/wishes')
 @login_required
 def bw_collection_wishes():
-    from . import ui
-    from ..core import collection
-    error = None
-    rows, choices = [], dict(storages=[], places=[], lots=[], flags=[], colours=[])
-    try:
-        with _database(read_only=True) as db:
-            rows, choices = collection.listing(db, 'S', wishes=True), collection.options(db)
-    except (sqlite3.Error, OSError, ValueError) as exc:
-        error = public(exc, 'Brick Work database is not available. Check BW_DB_PATH and try again.')
-    return render_no_store('web/toni/web/bw_collection.html',
-        title='Wishlist', kind='wish', rows=rows, records=ui.bw_collection_records(rows), choices=choices, error=error, csrf_token=bw_add_token(),
-        source_chips=collection.source_chips(rows), source_words=collection.source_words(),
-        can_edit=bw_collection_editable(), detail=None)
+    """The address of the former second wishlist page (#1785): there is one Wishlist, under Planning."""
+    return redirect(url_for('web.bw_planning', screen='wishlist'), 301)
+
+
+def _back_list(db):
+    """The wishlist the reader opened a wish from (`list`), or None for all lists; one that is gone or archived reads as all."""
+    asked = request.args.get('list')
+    return asked if asked and db.execute('SELECT 1 FROM wishlist WHERE id=? AND archived_at IS NULL', (asked,)).fetchone() else None
 
 
 @web_page.get('/collection/wishes/<identifier>')
@@ -2173,7 +2168,8 @@ def bw_collection_wish(identifier):
             detail = collection.detail(db, wish['item_id'], colour=wish['color_id'], wish_id=identifier)
         except ValueError as exc: abort(404, str(exc))
         choices = collection.options(db, include_wishlists=True)
-    return bw_collection_detail_response(detail, choices, 'Wishlist', wish['color_id'])
+        back_list = _back_list(db)
+    return bw_collection_detail_response(detail, choices, 'Wishlist', wish['color_id'], back_list=back_list)
 
 
 def bw_lot_page(identifier, stock_id=None):

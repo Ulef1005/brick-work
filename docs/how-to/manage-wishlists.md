@@ -9,7 +9,7 @@ verified: 0.9
 
 Do this when one wishlist is no longer enough. Use separate lists for a project, for gifts or for one BrickLink wanted list, and move wishes between them.
 
-Open **Planning → Wishlist**. The lists sit at the top as chips, each with its count. **All lists** shows every wish from every active list and labels each one with its list's name.
+Open **Planning → Wishlist**. The lists sit at the top as chips, each with its count. **All lists** shows every wish from every active list and labels each one with its list's name. **Back** on a wish returns to the list you opened it from.
 
 ## Read a wish's state
 

@@ -619,3 +619,37 @@ Review artifact https://claude.ai/artifact/Tz5myjRp9DaRFjLNKDHBFQ, version 1, fo
 - **Set page (`178`):** "Complete this set ›" under the count of parts, only while parts are missing or damaged. It opens Complete sets already searched for this set's number. Complete sets takes no search from the address today, so the build adds that.
 - **More as a menu:** a real button with `aria-expanded`; Escape and a tap outside close it, and focus returns to the button.
 - **Derived, not approved:** dark (the `tw-dark` class, frames drawn), `174` on the desktop, and the 320 width (no new part goes past the edge; the shipped set page is 9 px too wide there, with and without the link).
+
+## Build state, group 1: where a copy stands (#14, approved 2026-12-23, "screens are approved"): frames 179 to 191
+
+- **Not to build before #14 is sliced.** Groups 2 (parting out, lent parts) and 3 (using donors) follow with their own frames.
+- **Built on the shipped pages:** `x16_base_*.html` are the app's own renders (main 1ec5fec0); the frames add only the `s-` classes of `x16_frames.py`. Take their CSS from the frame. Where the app has a class that looks the same, use the app's.
+- **Set page (`179`, `180`):** the copy chooser shows the state under "Copy 1" and "Copy 2" so the copies can be compared; the button "Build state" shows the state of the open copy and opens the sheet. When no copy has a state, the chooser shows none and the button says "Not set". When one copy has a state, the other says "Not set" in the chooser.
+- **Sheet (`181`):** one radio group, Cancel and Save. From the right on the desktop, from below on the phone, as the app's other sheets. "Parted out" leads to the question what happens to the copy; that step is group 2.
+- **Sealed copy (`182`):** the state comes from the completeness and is not stored twice. All choices are off, with the reason and "Change completeness", which opens the edit sheet at that field.
+- **After saving (`183`):** one line with Undo beside the button; announce it to screen readers.
+- **Sets list (`185`):** the plain tag that "Sealed" has today, under each copy's own bar. "Build in progress" on the tag, "In progress" in the field. A copy without a state has no tag. Two copies of one set say "#1 Built" and "#2 Disassembled".
+- **Backlog (`186`, `187`):** a set is shown whole when at least one of its copies is sealed or disassembled.
+- **Several copies (`188`):** "Build state" is the last entry of the bar's Change list; Value offers Not set, Built, In progress and Disassembled. The count is of copies, not of sets. On the phone the count and Cancel share one line.
+- **Result (`190`, `191`):** one line with the number changed, the number skipped and one Undo for the whole change; each skipped copy is named with its reason. When every copy was skipped for the same reason, one line says so (`191`).
+- **Prices box:** "Parted out" becomes "Value of its parts". "Part-out value" becomes "value of its parts" in the same build: the note and the Sort entry on Complete sets, Complete figures (Sort list and text), the Sell card (label, sum row and notes, for example "Asking price · value of its parts"), the how-to pages and the tutorial. Where it matters, one sentence says that only the parts present count. Frames 173 to 175 were drawn before this and still show the old words. API names stay.
+- **Number 189** is not used: a sheet of its own for several copies was dropped before the review.
+- **Derived, not approved:** dark (the `tw-dark` class, frames drawn).
+- **Not drawn:** "Build state" in the Sort list; the same tag beside the status in the Ledger view.
+
+## Build state, group 2: parting out (#14, approved 2026-12-23, "approved"): frames 192 to 200
+
+Built on the approved frames of group 1. New classes start with `d-`. How parts get lent is group 3; here the lent lines are given.
+
+- **Question (`192`, `193`):** it opens when "Parted out" is saved, in the state sheet or the edit sheet. The edit sheet stores its other fields first; Cancel leaves the build state as it was. The violet button carries the choice, never "Save". "Dissolve copy" counts the parts present, damaged ones included, and the minifigures.
+- **Donor box (`194` to `196`, `199`, `200`):** above the part list, folding like the other boxes; folded it says "157 available · 12 lent". Available means present, not damaged and not lent. "Dissolve copy" shows only when nothing is lent.
+- **Groups:** one per destination (a set, a MOC, loose stock, a deleted copy), with one line on what a return changes there. For one part write "Returning it makes 1 part missing there again."
+- **Return** and **Not coming back** work on the whole line. Undo of a return restores both sides. After one line: "4 × Plate 1 × 6 is back in Copy 1.", and the line leaves the list.
+- **Not coming back:** the part counts as missing in the donor; the other build or loose stock does not change. The lending must record how it ended, returned or not coming back.
+- **Refused return (`199`):** the reason stands in the line (`role="alert"`), not in a message that goes away. "Return all" returns the rest and leaves that line lent; its button counts every lent part, and its message counts only the parts that came back.
+- **Numbers (`195`, `200`):** present, lent, missing and damaged add up to all parts: 157 + 12 + 2 + 3 = 174, and 157 + 11 + 3 + 3 = 174. A lent part counts neither as present nor as missing. Available is 169 minus the parts lent and the parts not coming back, also after the last line: 168 with nothing lent and one part gone. The copy stays Incomplete while parts are lent.
+- **Status bar:** the lent part is dotted (`.d-lent`), after violet and before hatched; on the set page and in the Sets list. The words stand beside it.
+- **Message on the phone:** the line after saving must wrap; one that does not runs past the right edge.
+- **Locked state (`198`):** the other states are off with the reason; "Show lent parts" closes the sheet and goes to the box. Deleting the copy is blocked for the same reason, in the same words.
+- **After dissolving (`197`):** always the Sets list, also when the set has another copy. The dissolved copy is archived with the price paid.
+- **Not drawn:** the message after one return; the dialog for deleting a copy with lent parts.

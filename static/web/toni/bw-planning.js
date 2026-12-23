@@ -24,6 +24,9 @@
   let receipt=null,visible=records;
   const receiptKey='bw-planning-receipt';
   try{receipt=JSON.parse(sessionStorage.getItem(receiptKey));}catch(_){}
+  // A wish archived on its own page comes back here (#1785): that page's receipt becomes this screen's, so Undo stays in reach.
+  try{const kept='bw-collection-receipt',moved=JSON.parse(sessionStorage.getItem(kept));
+    if(moved?.event_id&&moved.screen===location.pathname){receipt={event_id:moved.event_id,collection:true,screen:location.pathname};sessionStorage.setItem(receiptKey,JSON.stringify(receipt));sessionStorage.removeItem(kept);}}catch(_){}
   // #236: a receipt belongs to the screen that made it; on any other Planning screen it is dropped, not shown.
   if(receipt&&receipt.screen!==location.pathname){receipt=null;try{sessionStorage.removeItem(receiptKey);}catch(_){}}
   if(receipt){undo.hidden=false;message.textContent='Saved';}   // #224: the Undo button beside it says Undo; the text no longer does too

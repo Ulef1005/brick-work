@@ -92,7 +92,8 @@ defaults are in [the pipeline](pipeline.md)). `core.pictures` has the handler of
 Add review's warning: a stored picture, a catalogue `picture_url`, a resolvable BrickLink number, or a Rebrickable key and number) and the
 bulk refresh (`state`, `selection`, `queue`). A download is a plain GET of an https URL on a host of the source, no redirects, at most 20 MB,
 verified as an image before anything is written. The file is written first, then the row (a `picture:stored` event). Thumbnails are
-`core.thumbnails`, generated on first request and cached under `data/thumbs`.
+`core.thumbnails`, generated on first request and cached under `data/thumbs`. A PNG that is already small keeps its size and is only encoded
+again, when that makes the file smaller. The stored picture never changes.
 
 ## Stored keys and the embedded worker
 

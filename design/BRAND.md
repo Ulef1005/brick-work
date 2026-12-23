@@ -9,7 +9,7 @@ Brick Work has its own design, outside Toni's World (Ulf, 2026-11-03; ADR 0022).
 Hichert's SUCCESS governs this whole design, not only its charts. How Brick Work meets each rule, in one line each:
 
 - **Say:** every screen states its one message in its heading, often as the answer itself ("3 of 7 sets incomplete", "10 parts missing, 4 in loose stock"); the primary action is the one violet button.
-- **Unify:** one bar language everywhere (violet found, hatched missing, dashed still to check), one label tape for every storage group, one status family by shape, one word per thing ("Copy 1", "Workbench · Orders").
+- **Unify:** one bar language everywhere (violet found, hatched missing, dashed still to check, dotted lent), one label tape for every storage group, one status family by shape, one word per thing ("Copy 1", "Workbench · Orders").
 - **Condense:** the content fills the screen; chrome is one app bar, one row of pages and 1 px hairlines; numbers sit in mono beside what they count.
 - **Check:** bars start at zero and are to scale, percentages come from the same numbers, no minus before a number, every text pair passes 4.5:1 in light and dark, and violet is never used for something that is not found, complete, chosen or an action.
 - **Express:** shape for status, tape for a place, cells for parts, a stepper for a count, a switch for on and off, a segment for one of few, tiles where you recognise a thing by its picture.
@@ -138,6 +138,19 @@ The UI icons keep the shipped set (1.6 px stroke, round caps and joins, 24 px gr
 | alternate model | Another model built from the parts of one set | "alternate build", "alternative model", "alternative build", "alt model", "B-model" |
 | damaged | The part is there and cannot be used as it is | "broken part", "faulty part", "defective part", "part defect" |
 | missing | The part belongs to the copy and is not there | "lost part", "absent part", "part not present", "parts not present" |
+| build state | Where a copy stands: sealed, built, in progress, disassembled or parted out | "assembly status", "construction state" |
+| sealed | The box has not been opened; it comes from the completeness of the copy | "unopened", "MISB" |
+| built | The copy is put together | "assembled" |
+| build in progress | The copy is being built; "In progress" alone is right where "Build state" stands beside it | "under construction", "WIP" |
+| disassembled | The copy is taken apart, its parts kept together | "taken down" |
+| parted out | The parts of the copy may go into other builds | "broken up", "scrapped" |
+| value of its parts | What the parts of a copy are worth one by one; only the parts present count. The app and the how-to pages change to it with the build of #14 | "parted-out value", "part-out value" |
+| backlog | The sets with a copy that is sealed or disassembled | "pile of shame", "to-do sets" |
+| donor | A copy that is parted out and kept, so other builds can take its parts | "parts donor", "source copy" |
+| lent | Parts of a donor that went into another build or into loose stock and are to come back, also when that build is deleted since | "borrowed", "on loan" |
+| needs back | How many parts of a donor are lent | "outstanding", "owed" |
+| not coming back | Ends the lending of a line; the part then counts as missing in the donor | "write off", "written off" |
+| dissolve | Move all parts of a copy to loose stock and take the copy out of the collection | "break up", "scrap" |
 
 A phrase in the last column counts as whole words, in any case, also with a plural "s" at its end. Names in code, the API and the command line stay as they are. Allowed, because they mean something else:
 
@@ -148,12 +161,15 @@ A phrase in the last column counts as whole words, in any case, also with a plur
 - **this instance**, **read-only instance:** the installation of the app.
 - **No price paid**, and **no price** on a wish or a shop: nothing was entered or offered.
 - **gap:** missing and damaged together.
+- **Parted out**, **Part out**, **Donor** and the like as a status name in Order missing parts: a user's own label, not the build state.
+- **part-out value** in the API, the code, the API docs and the website's search pages, where it is explained once as the value of its parts. **Part out** as the activity stays right everywhere.
+- **assembled**, about a figure or a part made of several pieces, in developer pages and code.
 
 SUCCESS: Say, Simplify.
 
 ## 10. Data and charts
 
-The IBCS notation of the design builder's `base/charts.md`, on B′: bars start at zero on one shared scale and are drawn in ink (`--tw-text`: 14.4:1 on the light ground, 14.1:1 on the dark); violet only where a bar means found or complete; a status breakdown uses the status shapes (complete violet, incomplete hatched, not checked dashed); a long tail folds into one outlined row; titles state the takeaway from the data ("3 of 8 copies are incomplete"), neutral when there is none. The charts the app draws: Statistics (completeness, theme, storage, place), the per-copy and coverage bars, Set detail's price history (an ink line with its high and low) and range bar (ink band, tick at the average). B′ has no good or bad colours; a variance is a word and a sign-free number. Approval: round 5 (ink bars, "Approve list, draw round 6"), the sheet in step 7. SUCCESS: Check, Express, Condense.
+The IBCS notation of the design builder's `base/charts.md`, on B′: bars start at zero on one shared scale and are drawn in ink (`--tw-text`: 14.4:1 on the light ground, 14.1:1 on the dark); violet only where a bar means found or complete; a status breakdown uses the status shapes (complete violet, incomplete hatched, not checked dashed; in a bar of parts also lent, dotted); a long tail folds into one outlined row; titles state the takeaway from the data ("3 of 8 copies are incomplete"), neutral when there is none. The charts the app draws: Statistics (completeness, theme, storage, place), the per-copy and coverage bars, Set detail's price history (an ink line with its high and low) and range bar (ink band, tick at the average). B′ has no good or bad colours; a variance is a word and a sign-free number. Approval: round 5 (ink bars, "Approve list, draw round 6"), the sheet in step 7. SUCCESS: Check, Express, Condense.
 
 ## 11. Approvals
 

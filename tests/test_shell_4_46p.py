@@ -16,7 +16,7 @@ ROOT = Path(__file__).resolve().parents[1]
 @pytest.mark.parametrize('path,active', [
     ('/', 'Collection'),
     ('/collection/purchase-places', 'Workbench'),
-    ('/collection/wishes', 'Planning'),
+    ('/planning/wishlist', 'Planning'),
 ])
 def test_group_links_in_migrated_shell(client, world, path, active):
     response = client.get(path)

@@ -4,7 +4,8 @@ A thumbnail is generated on first request from the stored original and kept
 beside it; the file name carries the image id, width and the original's mtime
 and size, so a refreshed picture never serves a stale thumbnail. Originals that
 cannot or need not be shrunk (animated, unreadable, too many pixels, already
-small) are served as they are.
+small) are served as they are. A small PNG keeps its size but is encoded like a
+thumbnail when that makes the file smaller (#1778).
 """
 from io import BytesIO
 import logging
@@ -18,6 +19,7 @@ from PIL import Image, ImageOps, features
 
 WIDTHS = (320, 640)
 MAX_PIXELS = 48_000_000   # checked from the header, before any pixel is decoded
+ORIENTATION = 274                                                      # the EXIF tag for how a picture is turned
 QUALITY = 80
 MAX_PENDING = 64          # bounded queue: further misses are served the original and retried later
 log = logging.getLogger(__name__)
@@ -56,14 +58,20 @@ def _render(original, width):
                 return None
             if getattr(image, 'is_animated', False) or getattr(image, 'n_frames', 1) > 1:
                 return None
-            if w <= width:
+            turned = image.getexif().get(ORIENTATION) in (5, 6, 7, 8)     # shown on its side: its height is the width a reader sees
+            shown = h if turned else w
+            shrink = shown > width
+            if not shrink and image.format != 'PNG':
                 return None
             if image.format == 'JPEG':
-                image.draft('RGB', (width, max(1, round(h * width / w))))
+                image.draft('RGB', (max(1, round(w * width / shown)), max(1, round(h * width / shown))))
             image.load()
             image = ImageOps.exif_transpose(image)
-            image = image.resize((width, max(1, round(image.height * width / image.width))),
-                                 Image.Resampling.LANCZOS, reducing_gap=2.0)
+            if 'transparency' in image.info and image.mode in ('RGB', 'L', 'P'):
+                image = image.convert('RGBA')                  # one see-through colour or a palette's: kept as an alpha channel
+            if shrink:
+                image = image.resize((width, max(1, round(image.height * width / image.width))),
+                                     Image.Resampling.LANCZOS, reducing_gap=2.0)
             name, _, _ = format_for_thumbs()
             if name == 'JPEG':
                 if image.mode in ('RGBA', 'LA', 'P', 'PA'):
@@ -77,7 +85,7 @@ def _render(original, width):
                 image = image.convert('RGBA' if 'transparency' in image.info or image.mode in ('LA', 'PA') else 'RGB')
             out = BytesIO()
             image.save(out, name, quality=QUALITY, **({'method': 4} if name == 'WEBP' else {'optimize': True}))
-            return out.getvalue()
+            return out.getvalue() if shrink or out.tell() < original.stat().st_size else None
     except Exception:
         return None
 

@@ -109,7 +109,7 @@ def test_animated_small_oversized_and_unreadable_images_fall_back_to_the_origina
     frames = [Image.new('RGB', (800, 600), c) for c in ('red', 'blue')]
     frames[0].save(path, save_all=True, append_images=frames[1:], duration=50, loop=0)
     assert fetch(client, gif, 320).data == path.read_bytes()
-    small, path = picture(pair, 'small.png', (100, 100))
+    small, path = picture(pair, 'small.jpg', (100, 100))
     assert fetch(client, small, 320).data == path.read_bytes()
     broken, path = picture(pair, 'broken.png', (10, 10))
     path.write_bytes(b'not an image')
@@ -124,11 +124,57 @@ def test_animated_small_oversized_and_unreadable_images_fall_back_to_the_origina
     assert not list((pair.parent / 'data/thumbs').glob('*')) if (pair.parent / 'data/thumbs').exists() else True
 
 
+def test_a_small_png_keeps_its_size_and_travels_as_a_light_file(app4, pair):
+    """#1778: a photo stored as a PNG of 240 px went out whole, about ten times the size of the previews beside it."""
+    client = logged_in(app4)
+    photo, path = picture(pair, 'photo.png', (240, 157))
+    Image.effect_noise((240, 157), 40).convert('RGB').save(path)
+    stored = path.read_bytes()
+    response = fetch(client, photo, 320)
+    assert response.mimetype == thumbnails.format_for_thumbs()[2] and len(response.data) < len(stored) / 2
+    assert Image.open(BytesIO(response.data)).size == (240, 157)
+    assert fetch(client, photo).data == path.read_bytes() == stored             # the lightbox still gets the stored file
+    clear, path = picture(pair, 'clear.png', (200, 200))
+    Image.merge('RGBA', [Image.effect_noise((200, 200), 40)] * 3 + [Image.linear_gradient('L').resize((200, 200))]).save(path)
+    if thumbnails.format_for_thumbs()[0] == 'WEBP':
+        response = fetch(client, clear, 320)
+        assert response.mimetype == 'image/webp' and Image.open(BytesIO(response.data)).convert('RGBA').getpixel((100, 0))[3] < 20   # still transparent
+        keyed, path = picture(pair, 'keyed.png', (240, 240))                    # RGB with one see-through colour, no alpha channel
+        image = Image.effect_noise((240, 240), 40).convert('RGB')
+        image.paste((255, 0, 255), (0, 0, 60, 60))
+        image.save(path, transparency=(255, 0, 255))
+        response = fetch(client, keyed, 320)
+        preview = Image.open(BytesIO(response.data)).convert('RGBA')
+        assert response.mimetype == 'image/webp' and preview.getpixel((20, 20))[3] == 0 and preview.getpixel((150, 150))[3] == 255
+
+
+@pytest.mark.parametrize('name,stored,shown', [('wide.png', (300, 500), (320, 192)), ('narrow.png', (500, 300), (300, 500)),
+                                                ('wide.jpg', (300, 500), (320, 192)), ('large.jpg', (1600, 2400), (320, 213))])
+def test_a_turned_picture_is_measured_as_it_is_shown(app4, pair, name, stored, shown):
+    client = logged_in(app4)
+    identifier, path = picture(pair, name, stored)
+    exif = Image.Exif()
+    exif[274] = 6                                                               # shown on its side
+    Image.effect_noise(stored, 40).convert('RGB').save(path, exif=exif)
+    response = fetch(client, identifier, 320)
+    assert response.mimetype == thumbnails.format_for_thumbs()[2] and Image.open(BytesIO(response.data)).size == shown
+
+
+def test_a_small_png_that_would_not_get_lighter_stays_as_it_is(app4, pair, monkeypatch):
+    client = logged_in(app4)
+    dot, path = picture(pair, 'dot.png', (2, 2))
+    real, encoded = Image.Image.save, []
+    monkeypatch.setattr(Image.Image, 'save', lambda self, out, *a, **k: (real(self, out, *a, **k), encoded.append(out.write(b'0' * 1000)))[0])
+    assert fetch(client, dot, 320).data == path.read_bytes() and encoded == [1000]
+
+
 def test_pregenerate_builds_both_widths(pair):
     picture(pair, 'a.png', (700, 700))
-    picture(pair, 'b.png', (200, 200))
-    assert thumbnails.pregenerate(pair) == 2
-    assert len(list((pair.parent / 'data/thumbs').iterdir())) == 2
+    picture(pair, 'b.jpg', (200, 200))                                          # small and light already: served as stored
+    _, small = picture(pair, 'c.png', (200, 200))
+    Image.effect_noise((200, 200), 40).convert('RGB').save(small)               # small but heavy: both previews (#1778)
+    assert thumbnails.pregenerate(pair) == 4
+    assert len(list((pair.parent / 'data/thumbs').iterdir())) == 4
 
 
 def test_tile_templates_render_srcset_and_keep_the_original_for_the_lightbox(app4, pair):

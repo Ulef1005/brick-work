@@ -1023,9 +1023,8 @@ def test_49d_prices_order_update_and_wishlist_range(coll, world, client):
     assert detail.select_one('[data-module=prices] .bc-range i')['style'] == 'left:25.0%'    # one strip, to scale
 
 
-def test_49d_collection_wishes_show_recorded_max(coll, world, client, read):
+def test_49d_wishes_show_recorded_max(coll, world, client, read):
     coll.sql("UPDATE wish SET max_price='48', max_price_currency='EUR' WHERE id=?", (world.wish_set,))
-    assert client.get('/collection/wishes').status_code == 200
     from brickwork.core.list_records import payload
     with read() as db:
         rows = collection.listing(db, 'S', wishes=True)

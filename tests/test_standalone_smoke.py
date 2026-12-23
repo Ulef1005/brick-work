@@ -152,7 +152,7 @@ def test_the_collection_read_side_shows_what_is_owned(tmp_path, monkeypatch, off
     with closing(connect(path)) as db:
         w = build_world(Coll(db))
     client = make_app(path, monkeypatch).test_client()
-    for route in ('/', '/collection/sets', '/collection/M', '/collection/P', '/collection/I', '/collection/G', '/collection/wishes', '/collection/purchase-places'):
+    for route in ('/', '/collection/sets', '/collection/M', '/collection/P', '/collection/I', '/collection/G', '/planning/wishlist', '/collection/purchase-places'):
         response = client.get(route)
         assert response.status_code == 200, route
         assert 'data-first-run' not in response.get_data(as_text=True)

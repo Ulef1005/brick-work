@@ -127,7 +127,7 @@ DEMO_DESCRIPTION = 'Try the real Brick Work interface in your browser on an inve
 
 # The walkthrough video: one source for the home page's tour card and /llms.txt, set when the video is reshot (#526; brick-work-marketing
 # sends the length). Filled as {tour_url} and {tour_length}.
-TOUR_URL, TOUR_LENGTH = 'https://www.youtube.com/watch?v=6XWaivuiJ8M', '0:59'
+TOUR_URL, TOUR_LENGTH = 'https://www.youtube.com/watch?v=tOCzSeVZAlI', '0:59'
 
 # The browser bar's colours: the B′ app bar surface, --tw-surface, in light and dark (#526, W-Q7; design/BRAND.md § 3).
 THEME_LIGHT, THEME_DARK = '#F8F8F6', '#1F2322'

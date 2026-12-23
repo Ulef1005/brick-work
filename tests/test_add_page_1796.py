@@ -78,6 +78,7 @@ await move('focus');
 check(document.activeElement===search,'the search does not take the focus',document.activeElement.outerHTML.slice(0,200));
 const during=await state();
 await move('blur');
+await nap(600);   // the bars wait for the keyboard to close
 const after=await state();
 const seen={before,during,after,width:window.innerWidth,focused:document.hasFocus()};
 check(before.position==='sticky'&&before.over&&!before.searching,'the bar does not stick over the results',seen);

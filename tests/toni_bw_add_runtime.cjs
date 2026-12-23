@@ -288,10 +288,11 @@ const chooseFiles=async(mode,names)=>{
   // A review that ends after the choice was taken back leaves the button disabled.
   await nodes.review.trigger();assert.equal(nodes.message.textContent,'Choose a photo');assert.equal(nodes.review.disabled,true);
   nodes.file.files=[];
-  // The class for the keyboard: on focus on a phone only, gone on blur.
+  // The class for the keyboard: on focus on a phone only; after blur it goes when the keyboard has had time to close.
   const searching=()=>root.classList.contains('bw-add-searching');
   await nodes.search.trigger('focus');assert.equal(searching(),true);
-  await nodes.search.trigger('blur');assert.equal(searching(),false);
+  await nodes.search.trigger('blur');assert.equal(searching(),true);await new Promise(r=>setTimeout(r,450));assert.equal(searching(),false);
+  await nodes.search.trigger('focus');await nodes.search.trigger('blur');await nodes.search.trigger('focus');await new Promise(r=>setTimeout(r,450));assert.equal(searching(),true,'back in the search before the bars return');
   phone=false;await nodes.search.trigger('focus');assert.equal(searching(),false);phone=true;
  }
  // Wishlist links open a prefilled paste intake without starting a search or a write.

@@ -353,8 +353,12 @@ const chips=(row,offers)=>{
  root.querySelectorAll('input[name=type]').forEach(input=>input.addEventListener('change',()=>{runSearch();}));
  $('search').addEventListener('input',()=>{clearTimeout(searchTimer);searchTimer=setTimeout(runSearch,120);});$('sort').addEventListener('change',runSearch);
  // #1796: on a phone the keyboard leaves little room, so the tab bar and the sticky review bar make way while the search has the focus.
- $('search').addEventListener('focus',()=>root.classList.toggle('bw-add-searching',window.matchMedia('(max-width:767px)').matches));
- $('search').addEventListener('blur',()=>root.classList.remove('bw-add-searching'));
+ // They come back once the keyboard has closed: iPhone Safari leaves a sticky bar in mid-page when it returns while the visible area still grows.
+ let leaving=0;
+ const comeBack=()=>{clearTimeout(leaving);leaving=setTimeout(()=>{leaving=0;root.classList.remove('bw-add-searching');},400);};
+ $('search').addEventListener('focus',()=>{clearTimeout(leaving);leaving=0;root.classList.toggle('bw-add-searching',window.matchMedia('(max-width:767px)').matches);});
+ $('search').addEventListener('blur',comeBack);
+ window.visualViewport?.addEventListener('resize',()=>{if(leaving)comeBack();});
  $('paste').addEventListener('input',countQueue);
  ['file','photo'].forEach(name=>$(name).addEventListener('change',countQueue));
  ['review-search','review-filter','review-sort'].forEach(name=>$(name).addEventListener(name==='review-search'?'input':'change',renderReview));

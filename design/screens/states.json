@@ -712,6 +712,15 @@
    "approved": true
   },
   {
+   "screen": "33-Orders",
+   "section": "7d",
+   "state": "reconcile-open",
+   "world": "showcase",
+   "path": "/workbench/orders/2?view=history",
+   "built": true,
+   "approved": false
+  },
+  {
    "screen": "34-Storage",
    "section": "5d",
    "state": "",
@@ -743,7 +752,7 @@
    "section": "11b",
    "state": "xml-link",
    "world": "showcase",
-   "path": "/workbench/orders",
+   "path": "/workbench/orders/import",
    "script": "document.querySelectorAll('details.order-link').forEach(d=>{d.open=true});await new Promise(r=>setTimeout(r,300));",
    "built": true,
    "approved": true

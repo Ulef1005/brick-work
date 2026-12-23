@@ -22,7 +22,7 @@
 <div class="sr-headrow"><div><span class="sr-kicker">Workbench · Sync</span><h1>{{ 'Re-import' if screen == 'result' and meta is defined and meta.format == 'brickwork_zip' else label }}</h1><p>{{ sub }}</p></div><a class="sr-link" href="{{ url_for('web.bw_export_page') }}">Make a file</a></div></header>
 {% endmacro %}
 {% macro stepbar() %}
-{% set at = 1 if screen == 'choose' else step %}
+{% set at = step %}
 <div class="si-stepwrap">
 <ol class="sr-steps si-steps" aria-label="Steps" data-import-step="{{ at }}">{% for name in steps %}{% set n = loop.index %}<li class="{{ 'sr-done' if n < at else 'sr-now' if n == at else '' }}"{% if n == at %} aria-current="step"{% endif %}><span class="sr-stepname">{% if n < at %}<svg class="sr-tick" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7"/></svg>{% else %}<i class="si-stepno">{{ n }}</i>{% endif %}{{ name }}</span></li>{% endfor %}</ol>
 <p class="sr-stepline si-stepline">Step {{ at }} of {{ steps|length }} · <b>{{ steps[at - 1] }}</b>{% if at < steps|length %} · next: {{ steps[at] }}{% endif %}</p>
@@ -36,7 +36,7 @@
 {{ flashes() }}
 {% if screen == 'file' %}
 <section class="sr-card si-card" data-import-card="file">
-<h2>1 · The file</h2>
+<h2>The file</h2>
 {% if can_edit %}
 <form method="post" action="{{ url_for('web.bw_import_file') }}" enctype="multipart/form-data" data-si-upload>
 {{ csrf() }}
@@ -62,7 +62,7 @@
 <input type="hidden" name="ticks_posted" value="1">
 <div class="sr-grid si-grid">
 <section class="sr-card si-card" data-import-card="file">
-<h2>1 · The file</h2>
+<h2>The file</h2>
 <label class="si-field" for="si-format">Format
 <span class="si-select"><select id="si-format" name="format" disabled>{% for key, text in LABEL.items() %}<option{{ ' selected' if key == meta.format }}>{{ text }}</option>{% endfor %}</select></span>
 </label>
@@ -93,7 +93,7 @@
 </dl>
 </section>
 <section class="sr-card si-card" data-import-card="carries">
-<h2>2 · What the file carries</h2>
+<h2>What the file carries</h2>
 <p class="sr-lede">{{ LEDE[meta.format] if meta.format in LEDE else 'Only what the file has can come in. Tick what this import applies.' }}</p>
 {% for carry in carries %}
 {% set v = carry.count %}
@@ -129,7 +129,7 @@
 {% if options and options.lot_id %}{% set ns.parts = ns.parts + ['lot_id=' ~ (options.lot_id|urlencode)] %}{% endif %}
 {% set back_qs = ('?' ~ ns.parts|join('&')) if ns.parts else '' %}
 <section class="sr-card si-card" data-import-card="preview">
-<h2>3 · Preview</h2>
+<h2>Preview</h2>
 <dl class="sr-kv si-kv">
 {% if meta.format == 'brickwork_zip' %}
 <dt>Rows read</dt><dd class="mono">{{ preview.counts.read }}</dd>

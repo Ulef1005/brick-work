@@ -36,7 +36,7 @@ PORTED |= {'web.bw_wishlists_write', 'web.bw_wishlists_export'}
 PORTED |= {'web.bw_planning_order', 'web.bw_planning_order_file', 'web.bw_planning_order_pab_file'}   # #54: the Pick a Brick file
 # M.8h: Orders (import, review, count, allocate, reconcile, the short list, the CSV export) and Identify (the photo recognition of Part Spotter
 # and What is this?; Add's photo mode runs through Add's own endpoints).
-PORTED |= {'web.bw_orders', 'web.bw_order', 'web.bw_orders_action', 'web.bw_order_short', 'web.bw_orders_export', 'web.bw_inventory_detect',
+PORTED |= {'web.bw_orders', 'web.bw_orders_import', 'web.bw_order', 'web.bw_orders_action', 'web.bw_order_short', 'web.bw_orders_export', 'web.bw_inventory_detect',
            'web.bw_what_is_this'}
 # M.8i: Tools & Admin (the hub, Catalogues & keys, Jobs, Bulk refresh, Statistics, Values, Database, Settings, Appearance, About, Identify
 # history, Instruction files, Unresolved items), API tokens and the database export.

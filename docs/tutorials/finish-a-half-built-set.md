@@ -54,8 +54,8 @@ To buy, choose the list chip, select **Export**, choose **BrickLink XML** under 
 
 When the parts arrive, bring the order in and count it.
 
-1. Open **Workbench → Orders**. Under **Import an order**, choose a way in. Use **Paste order email** and **Read email**, or **BrickLink XML upload** and **Import and review**. If you have a BrickLink key, you can also use **Import a placed order**.
-2. Open the order, then the document under **Documents · resume review**. Match any line marked **Unmatched**, then select **Finish review** and **Save lines**.
+1. Open **Workbench → Orders** and press **Import**. Choose a way in. Use **Paste order email** and **Read email**, or **BrickLink XML upload** and **Import and review**. If you have a BrickLink key, you can also use **Import a placed order**.
+2. Open the order, then the document under **Documents · resume review**. Match any line marked **Unmatched**, then select **Finish review** and **Save … lines**.
 3. Select **Count what arrived**. Set **Received** on each line with **+** and **−**, or select **Mark all received**. Select **Save partial receipt**.
 
 <picture data-bw-screens><source media="(max-width: 600px)" srcset="../img/tutorials/tut-order-count-phone-390-light.png"><img src="../img/tutorials/tut-order-count-desktop-1024-light.png#only-light" alt="Count what arrived: each order line with its Received count."></picture>

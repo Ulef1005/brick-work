@@ -22,11 +22,12 @@ article.groups={'[data-allocation]':[gap,stock]};form.groups={'[data-rows]>artic
 const select=new Node('select');select.options=[{value:'rank',textContent:'Saved order',selected:true},{value:'name',textContent:'Name',selected:false}];select.selectedIndex=0;select.value='rank';
 const drop=new Node(),file=new Node('input'),filename=new Node();file.files=[];drop.nodes={'input':file,'[data-file-name]':filename};
 const load=new Node(),placed=new Node(),status=new Node();
+const toLines=new Node('a'),lines=new Node('details');lines.open=false;lines.scrollIntoView=()=>{lines.seen=(lines.seen||0)+1;};
 root.dataset={url:'/workbench/orders/action/ACTION',csrf:'token'};
-root.nodes={'[data-progress]':progress,'[data-bar]':bar,'[data-mark-received]':mark,'form[data-action="allocate"]':form,'[data-reset-suggestion]':reset,'[data-load-orders]':load,'[data-placed-message]':status,'[data-placed-orders]':placed};
-root.groups={'select':[select],'[data-received]':[received],'[data-drop]':[drop],'.order-stepper':[stepLabel]};
+root.nodes={'#document-7':lines,'[data-progress]':progress,'[data-bar]':bar,'[data-mark-received]':mark,'form[data-action="allocate"]':form,'[data-reset-suggestion]':reset,'[data-load-orders]':load,'[data-placed-message]':status,'[data-placed-orders]':placed};
+root.groups={'select':[select],'[data-received]':[received],'[data-drop]':[drop],'.order-stepper':[stepLabel],'a[href*="#document-"]':[toLines]};
 const calls=[],navigations=[];let fail=false;
-const sandbox={window:{},document:doc,Event:class {constructor(type){this.type=type;}},location:{assign:url=>navigations.push(url)},fetch:async(url,options)=>{
+const sandbox={window:{},document:doc,Event:class {constructor(type){this.type=type;}},setTimeout:fn=>fn(),location:{hash:'#document-7',assign:url=>navigations.push(url)},fetch:async(url,options)=>{
  const data=JSON.parse(options.body);calls.push({url,data});
  if(url.endsWith('placed'))return {ok:true,json:async()=>({orders:[{number:'1',store:'Existing',date:'',imported:true},{number:'2',store:'New',date:'2026-10-01',imported:false}]})};
  return {ok:!fail,json:async()=>fail?{message:'Network unavailable'}:{url:'/order/2'}};
@@ -36,6 +37,8 @@ const {suggest}=sandbox.window.BrickOrders;
 assert.deepEqual(JSON.parse(JSON.stringify(suggest([{available:2,gaps:[{key:'p',need:3}]},{available:5,gaps:[{key:'p',need:3}]}]))),[{gaps:[2],stock:0},{gaps:[1],stock:4}]);
 assert.deepEqual(JSON.parse(JSON.stringify(suggest([{available:0,gaps:[]},{available:4,gaps:[]}]))),[{gaps:[],stock:0},{gaps:[],stock:4}]);
 (async()=>{
+ assert.equal(lines.open,true);assert.equal(lines.seen,1);                       // #1799: arriving with the address of a document opens its box
+ lines.open=false;await toLines.trigger();assert.equal(lines.open,true);      // and so does a link on the page
  assert.equal(gap.value,2);assert.equal(stock.value,0);
  gap.value='0';await reset.trigger();assert.equal(gap.value,2);
  await mark.trigger();assert.equal(received.value,'7');assert.equal(chip.textContent,'Complete');assert.equal(chip.dataset.state,'complete');assert.equal(progress.textContent,'7 of 7 pieces counted');assert.equal(bar.style.width,'100%');

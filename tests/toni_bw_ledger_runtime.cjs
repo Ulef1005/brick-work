@@ -67,6 +67,9 @@ vm.runInNewContext((fs.readFileSync('static/web/toni/formatting.js','utf8')+fs.r
   fail=false;await retry.trigger();assert.equal(navigations[0],'/order/9');assert.equal(calls[1].data.csrf_token,'secret');assert.equal(calls[1].data.order_id,9);assert.equal(calls[1].data.chosen[0].target_type,'stock');assert.equal(calls[1].data.chosen[0].storage_id,'box');assert.equal(calls[1].data.chosen[0].lot_id,'lot');
   await undo.trigger();assert.equal(calls[2].url,'/workbench/orders/action/undo');assert.equal(calls[2].data.event_id,42);assert.equal(navigations[1],'reload');
   fail=true;await undo.trigger();assert.equal(navigations.length,2);assert.equal(undo.disabled,false);
+  // #1799: with a #document in the address, assign would only scroll and show the old page: reload instead.
+  fail=false;live.location.hash='#document-3';await form.trigger('submit');assert.equal(navigations.at(-1),'reload');navigations.pop();live.location.hash='';
+  fail=true;await undo.trigger();
   const beforeRetry=calls.length;await retry.trigger();assert.equal(calls.length,beforeRetry+1);assert.equal(calls.at(-1).url,'/workbench/orders/action/undo');assert.equal(navigations.length,2);
   root.dataset.url='/workbench/storage/action/ACTION';
   form.dataset={action:'archive',context:JSON.stringify({id:'box'})};

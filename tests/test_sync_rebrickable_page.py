@@ -205,8 +205,8 @@ def test_connect_step_shows_the_key_and_the_account_and_never_the_secrets(client
     assert page.select_one('.sr-steps li[aria-current=step]').get_text(strip=True) == '1 Connect'
     assert page.select_one('.sr-stepline').get_text() == 'Step 1 of 6 · Connect · next: Choose what'
     key, account = page.select_one('[data-rb-key]'), page.select_one('[data-rb-account]')
-    assert key.h2.get_text(' ', strip=True) == '1 · API key Set' and 'The key reads Rebrickable’s catalogue' in key.get_text()
-    assert account.h2.get_text(' ', strip=True) == '2 · Your Rebrickable account Not connected'
+    assert key.h2.get_text(' ', strip=True) == 'API key Set' and 'The key reads Rebrickable’s catalogue' in key.get_text()
+    assert account.h2.get_text(' ', strip=True) == 'Your Rebrickable account Not connected'
     assert account.select_one('input[type=password][name=password]') and account.find('summary').get_text() == 'Paste a user token instead'
     assert page.select_one('.sr-foot span[aria-disabled=true]').get_text() == 'Next: choose what'
     assert page.select_one('.sr-foot a.sr-link').get_text() == 'Cancel'

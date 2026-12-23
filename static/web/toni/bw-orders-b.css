@@ -90,7 +90,7 @@
 #bw-ledger.bw-orders[data-b] [data-order-panel=count] .order-count-state {justify-self:end}
 #bw-ledger.bw-orders[data-b] [data-order-panel=count] form>.actions {display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin:0}
 #bw-ledger.bw-orders[data-b] [data-order-panel=count] .actions button.primary {display:inline-flex;align-items:center;justify-content:center;gap:8px;height:44px;min-height:44px;padding:0 18px;border:0;border-radius:var(--tw-r-1);background:var(--tw-accent);color:var(--tw-on-accent);font:600 15px var(--tw-font);white-space:nowrap}
-#bw-ledger.bw-orders[data-b] [data-order-panel=count] .actions button[data-mark-received] {display:inline-flex;align-items:center;justify-content:center;gap:8px;height:44px;min-height:44px;padding:0 18px;border:0;border-radius:var(--tw-r-1);background:transparent;box-shadow:inset 0 0 0 1.5px var(--tw-text);color:var(--tw-text);font:600 15px var(--tw-font);white-space:nowrap}
+#bw-ledger.bw-orders[data-b] [data-order-panel=count] .actions button[data-mark-received],#bw-ledger.bw-orders[data-b] [data-order-panel=count] .actions button[data-save-receipt]:not(.primary) {display:inline-flex;align-items:center;justify-content:center;gap:8px;height:44px;min-height:44px;padding:0 18px;border:0;border-radius:var(--tw-r-1);background:transparent;box-shadow:inset 0 0 0 1.5px var(--tw-text);color:var(--tw-text);font:600 15px var(--tw-font);white-space:nowrap}
 #bw-ledger.bw-orders[data-b] [data-order-panel=count] .actions+p {margin:0;font:400 13px/1.45 var(--tw-font);color:var(--tw-text-2)}
 #bw-ledger.bw-orders[data-b] [data-order-panel=count] [data-form-message] {margin:0}
 #bw-ledger.bw-orders[data-b] [data-order-panel=count] [data-form-message]:empty {display:none}
@@ -131,4 +131,16 @@
   #bw-ledger.bw-orders[data-b] [data-order-panel=allocation] .order-alloc-head>.bw-picture {grid-column:1;grid-row:1/3}
   #bw-ledger.bw-orders[data-b] [data-order-panel=allocation] .order-alloc-head>.bw-identity {grid-column:2;grid-row:1}
   #bw-ledger.bw-orders[data-b] [data-order-panel=allocation] .order-alloc-head>p {grid-column:2;grid-row:2;margin:0;font:400 13px/1.45 var(--tw-mono);color:var(--tw-text-muted)}
+}
+/* #1784: the page starts with the orders; Import is a page of its own (frames 176 and 177). */
+#bw-ledger.bw-orders[data-b] .orders-start {display:flex;gap:12px 16px;align-items:flex-end;justify-content:space-between;padding:28px 0 12px;margin:0 0 16px;border-bottom:1.5px solid var(--tw-rule)}
+#bw-ledger.bw-orders[data-b] .orders-start h1 {margin:0}
+#bw-ledger.bw-orders[data-b] .orders-start p {margin:4px 0 0;font:400 15px/1.45 var(--tw-font);color:var(--tw-text-2)}
+#bw-ledger.bw-orders[data-b] .orders-start>a.button {display:inline-flex;flex:none;align-items:center;justify-content:center;gap:8px;min-height:44px;margin:0;padding:0 16px;border:0;border-radius:var(--tw-r-1);background:var(--tw-accent);color:var(--tw-on-accent);font:600 15px/1.2 var(--tw-font);text-decoration:none}
+#bw-ledger.bw-orders[data-b] .orders-up {display:inline-flex;align-items:center;min-height:44px;font:600 14px var(--tw-font);color:var(--tw-accent-text);text-decoration:none}
+#bw-ledger.bw-orders[data-b] .order-export-foot {padding:0 32px 32px}
+#bw-ledger.bw-orders[data-b] .order-document>summary+p {margin:12px 0}
+#bw-ledger.bw-orders[data-b] .order-next {margin:14px 0 0;font:400 15px/1.45 var(--tw-font);color:var(--tw-text)}
+@media(max-width:850px) {
+  #bw-ledger.bw-orders[data-b] .order-export-foot {padding:0 20px 24px}
 }

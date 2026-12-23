@@ -4,7 +4,8 @@ A thumbnail is generated on first request from the stored original and kept
 beside it; the file name carries the image id, width and the original's mtime
 and size, so a refreshed picture never serves a stale thumbnail. Originals that
 cannot or need not be shrunk (animated, unreadable, too many pixels, already
-small) are served as they are.
+small) are served as they are. A small PNG keeps its size but is encoded like a
+thumbnail when that makes the file smaller (#1778).
 """
 from io import BytesIO
 import logging
@@ -56,14 +57,16 @@ def _render(original, width):
                 return None
             if getattr(image, 'is_animated', False) or getattr(image, 'n_frames', 1) > 1:
                 return None
-            if w <= width:
+            shrink = w > width
+            if not shrink and image.format != 'PNG':
                 return None
             if image.format == 'JPEG':
                 image.draft('RGB', (width, max(1, round(h * width / w))))
             image.load()
             image = ImageOps.exif_transpose(image)
-            image = image.resize((width, max(1, round(image.height * width / image.width))),
-                                 Image.Resampling.LANCZOS, reducing_gap=2.0)
+            if shrink:
+                image = image.resize((width, max(1, round(image.height * width / image.width))),
+                                     Image.Resampling.LANCZOS, reducing_gap=2.0)
             name, _, _ = format_for_thumbs()
             if name == 'JPEG':
                 if image.mode in ('RGBA', 'LA', 'P', 'PA'):
@@ -77,7 +80,7 @@ def _render(original, width):
                 image = image.convert('RGBA' if 'transparency' in image.info or image.mode in ('LA', 'PA') else 'RGB')
             out = BytesIO()
             image.save(out, name, quality=QUALITY, **({'method': 4} if name == 'WEBP' else {'optimize': True}))
-            return out.getvalue()
+            return out.getvalue() if shrink or out.tell() < original.stat().st_size else None
     except Exception:
         return None
 

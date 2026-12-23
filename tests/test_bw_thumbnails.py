@@ -109,7 +109,7 @@ def test_animated_small_oversized_and_unreadable_images_fall_back_to_the_origina
     frames = [Image.new('RGB', (800, 600), c) for c in ('red', 'blue')]
     frames[0].save(path, save_all=True, append_images=frames[1:], duration=50, loop=0)
     assert fetch(client, gif, 320).data == path.read_bytes()
-    small, path = picture(pair, 'small.png', (100, 100))
+    small, path = picture(pair, 'small.jpg', (100, 100))
     assert fetch(client, small, 320).data == path.read_bytes()
     broken, path = picture(pair, 'broken.png', (10, 10))
     path.write_bytes(b'not an image')
@@ -124,9 +124,32 @@ def test_animated_small_oversized_and_unreadable_images_fall_back_to_the_origina
     assert not list((pair.parent / 'data/thumbs').glob('*')) if (pair.parent / 'data/thumbs').exists() else True
 
 
+def test_a_small_png_keeps_its_size_and_travels_as_a_light_file(app4, pair):
+    """#1778: a photo stored as a PNG of 240 px went out whole, about ten times the size of the previews beside it."""
+    client = logged_in(app4)
+    photo, path = picture(pair, 'photo.png', (240, 157))
+    Image.effect_noise((240, 157), 40).convert('RGB').save(path)
+    response = fetch(client, photo, 320)
+    assert response.mimetype == thumbnails.format_for_thumbs()[2] and len(response.data) < path.stat().st_size / 2
+    assert Image.open(BytesIO(response.data)).size == (240, 157)
+    assert fetch(client, photo).data == path.read_bytes()                       # the lightbox still gets the stored file
+    clear, path = picture(pair, 'clear.png', (200, 200))
+    Image.merge('RGBA', [Image.effect_noise((200, 200), 40)] * 3 + [Image.linear_gradient('L').resize((200, 200))]).save(path)
+    if thumbnails.format_for_thumbs()[0] == 'WEBP':
+        assert Image.open(BytesIO(fetch(client, clear, 320).data)).convert('RGBA').getpixel((100, 0))[3] < 20      # still transparent
+
+
+def test_a_small_png_that_would_not_get_lighter_stays_as_it_is(app4, pair, monkeypatch):
+    client = logged_in(app4)
+    dot, path = picture(pair, 'dot.png', (2, 2))
+    real = Image.Image.save
+    monkeypatch.setattr(Image.Image, 'save', lambda self, out, *a, **k: (real(self, out, *a, **k), out.write(b'0' * 1000))[0])
+    assert fetch(client, dot, 320).data == path.read_bytes()
+
+
 def test_pregenerate_builds_both_widths(pair):
     picture(pair, 'a.png', (700, 700))
-    picture(pair, 'b.png', (200, 200))
+    picture(pair, 'b.jpg', (200, 200))
     assert thumbnails.pregenerate(pair) == 2
     assert len(list((pair.parent / 'data/thumbs').iterdir())) == 2
 

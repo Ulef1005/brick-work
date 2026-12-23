@@ -30,7 +30,6 @@ CSS = f'''
 #bw-collection .bc-hero-status .s-note{{flex:1 1 100%;min-width:0;max-width:100%;width:0}}
 #bw-collection .bc-hero-status .s-note>span{{flex:1 1 200px;min-width:0;white-space:normal}}
 #bw-collection .bc-progress i.d-lent{{background:{DOTS}!important;box-shadow:inset 0 0 0 1px var(--tw-text);border-radius:0}}
-#bw-collection .bc-progress .d-open{{box-sizing:border-box;border:1.5px dashed var(--tw-text-2)}}
 .bp-sets:not(#_):not(#_):not(#_):not(#_) .bar i.d-lent{{background:{DOTS}!important;box-shadow:inset 0 0 0 1px var(--tw-text)}}
 #bw-collection[data-b-copy] .d-donor.bc-module{{display:block;margin:16px 0;padding:0 14px;border:0;border-radius:var(--tw-r-1);box-shadow:inset 0 0 0 1px var(--tw-divider)}}
 #bw-collection[data-b-copy] .d-donor .bw-fold-body{{gap:12px}}
@@ -90,6 +89,7 @@ UNCHECKED = (('keep', 'Keep as donor', 'The copy stays in your collection. 157 p
 
 def half_checked(html):
     """The set page of a copy whose check is not finished: the parts still to check are dashed, as on the Sets list."""
+    html = swap(html, '</head>', '<style>#bw-collection .bc-progress .d-open{box-sizing:border-box;border:1.5px dashed var(--tw-text-2)}</style></head>')
     html = swap(html, '54 different parts · all checked', '54 different parts · 52 checked')
     html = swap(html, 'aria-labelledby="bc-pl-checked-label" aria-checked="true"', 'aria-labelledby="bc-pl-checked-label" aria-checked="false"')
     html = swap(html, '<span class="bc-status complete">Checked</span>', '')

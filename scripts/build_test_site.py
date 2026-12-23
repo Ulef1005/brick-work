@@ -930,7 +930,7 @@ def body_html(builds, runs, sample, up, dropped=()):
 
     return f'''<div class="site">
 <div class="sec"><div class="inner">
-<div class="pagehead"><span class="label"><a href="{up}">Home</a> / Build test</span>
+<div class="pagehead"><span class="label"><a href="{up}">Home</a> / Can AI build sets?</span>
 <h1 class="display page">Can AI build from instructions?</h1>
 <p class="lede">{n_models} AI models tried to build the same {same} from the instructions. This is our own unscientific test, not an official eval.</p>
 {f'<p>{badge}</p>' if badge else ''}</div>
@@ -1022,7 +1022,7 @@ def best_parts(ranked):
 
 
 def llms_section(folder):
-    """The "Build test" section of /llms.txt from the data in folder, or '' when there is no data."""
+    """The "Can AI build sets?" section of /llms.txt from the data in folder, or '' when there is no data."""
     folder = Path(folder)
     if not (folder / 'builds.json').is_file():
         return ''
@@ -1032,7 +1032,7 @@ def llms_section(folder):
     overall = rank(main + single)
     label, names, percent = best_parts(overall)
     via = via_sentence(via_models(in_rank_order(runs, overall)))
-    return (f'\n## Build test\n\n{len(main) + len(single)} AI models built {join_list(b["name"] for b in builds)} from the instructions, '
+    return (f'\n## Can AI build sets?\n\n{len(main) + len(single)} AI models built {join_list(b["name"] for b in builds)} from the instructions, '
             f'{range_text(counts)} runs of each build, the best run counting, one answer each, scored by the share of pieces fully right (shape, colour, place and turn). '
             f'{label}: {names} with {percent}{average_text(builds)}. {SEEN_NOTE} {via + " " if via else ""}Random guessing: {random_line(builds) * 100:.1f}%. '
             'Brick Work does not build models; the test shows whether AI could. Page: {site}build-test/\n')
@@ -1307,7 +1307,7 @@ def model_body(builds, runs, sample, up, model):
                  if index < n_total - 1 else '')
     return f'''<div class="site">
 <div class="sec"><div class="inner">
-<div class="pagehead"><span class="label"><a href="{up}">Home</a> / <a href="{base}">Build test</a> / {e(model)}</span>
+<div class="pagehead"><span class="label"><a href="{up}">Home</a> / <a href="{base}">Can AI build sets?</a> / {e(model)}</span>
 <h1 class="display page">{logo(row["provider"], "../", big=True)}{e(model)} put {pct(row["best"])} of the pieces fully right{average_text(builds)}</h1>
 <p class="lede">{rank_text[0].upper() + rank_text[1:]} of {of_n_models}. {mean_text}. Run on {e(dates_text(r["run_date"] for r in mine))}.</p>
 <p class="small">{SEEN_NOTE}</p>
@@ -1370,7 +1370,7 @@ def gallery_body(builds, runs, sample, up):
     tabs = ''.join(f'<a href="#run-{k}">Run {k}</a>' for k in range(1, n_runs + 1))
     return f'''<div class="site">
 <div class="sec"><div class="inner">
-<div class="pagehead"><span class="label"><a href="{up}">Home</a> / <a href="{up}build-test/">Build test</a> / All builds</span>
+<div class="pagehead"><span class="label"><a href="{up}">Home</a> / <a href="{up}build-test/">Can AI build sets?</a> / All builds</span>
 <h1 class="display page">Every build by every AI model</h1>
 <p class="lede">One row per AI model, best first. Compare each picture with the instructions in the top row. {tap}</p></div>
 <div class="bt-gwrap"><div class="bt-gbar"><nav class="bt-tabs" aria-label="Runs">{tabs}</nav>
@@ -1414,20 +1414,20 @@ def build_test(out, folder):
         for stem in stems:
             shutil.copy(LOGO_DIR / f'{stem}.svg', target / 'logos' / f'{stem}.svg')
     n_models = len({run['model_name'] for run in runs})
-    text = build_site.page('Build test', body_html(builds, runs, sample, '../', dropped), 1, current='Build test', main='marketing',
+    text = build_site.page('Can AI build sets from instructions?', body_html(builds, runs, sample, '../', dropped), 1, current='Can AI build sets?', main='marketing',
                            path='build-test/', description=DESCRIPTION.format(n=n_models, b=len(builds)), head=tab_style(builds),
                            image=shares.get('share-build-test.png'))
     (target / 'index.html').write_text(text)
     for row in ranked:
         (target / row['slug']).mkdir()
         text = build_site.page(f'{row["model"]} in the build test', model_body(builds, runs, sample, '../../', row['model']), 2,
-                               current='Build test', main='marketing', path=f'build-test/{row["slug"]}/',
+                               current='Can AI build sets?', main='marketing', path=f'build-test/{row["slug"]}/',
                                description=f'{row["model"]} put {pct(row["best"])} of the pieces fully right{average_text(builds)} in the build test. See every run, build by build.',
                                image=shares.get(f'share-{row["slug"]}.png'))
         (target / row['slug'] / 'index.html').write_text(text)
     n_runs = max(len(runs_of(runs, r['model'], b['build_id'])) for r in ranked for b in builds)
     (target / 'all').mkdir()
-    text = build_site.page('Every build by every AI model', gallery_body(builds, runs, sample, '../../'), 2, current='Build test', main='marketing',
+    text = build_site.page('Every build by every AI model', gallery_body(builds, runs, sample, '../../'), 2, current='Can AI build sets?', main='marketing',
                            path='build-test/all/', description=f'Every build by {n_models} AI models next to the instructions, run by run.',
                            head=gallery_tab_style(n_runs), image=shares.get('share-build-test.png'))
     (target / 'all' / 'index.html').write_text(text)

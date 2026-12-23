@@ -811,7 +811,11 @@ def test_robots_and_sitemaps_point_at_this_sites_address(site):
     import xml.etree.ElementTree as ET
     from scripts.build_site import origin, site_base
     base = origin() + site_base()
-    assert (site / 'robots.txt').read_text() == (f'User-agent: *\nContent-Signal: search=yes, ai-input=yes, ai-train=yes\nAllow: /\n\n# For AI assistants: {base}llms.txt (the short facts) and {base}llms-full.txt (the key docs in one file)\n'
+    signals = 'Content-Signal: search=yes, ai-input=yes, ai-train=yes\nAllow: /\n'
+    demo = f'{site_base()}demo/'
+    assert (site / 'robots.txt').read_text() == (f'User-agent: *\n{signals}\n'
+                                                f'User-agent: bingbot\n{signals}Allow: {demo}$\nAllow: {demo}static/\nDisallow: {demo}\n\n'
+                                                f'# For AI assistants: {base}llms.txt (the short facts) and {base}llms-full.txt (the key docs in one file)\n'
                                                 f'Sitemap: {base}sitemap.xml\n')
     assert (site / 'favicon.ico').read_bytes() == (site / 'assets/favicon.ico').read_bytes()
     security = (site / '.well-known/security.txt').read_text()
@@ -824,6 +828,13 @@ def test_robots_and_sitemaps_point_at_this_sites_address(site):
     assert base in locs and f'{base}install/' in locs and f'{base}coming-from/other/' in locs and f'{base}coming-from/' in locs and f'{base}coming-from/brickie/' in locs and f'{base}demo/' in locs
     assert all(loc.startswith(base) for loc in locs) and len(locs) == len(set(locs))
     assert (site / 'docs/sitemap.xml').is_file()
+
+
+def test_the_main_pages_have_titles_that_say_what_they_are(site):
+    """Bing flagged one-word titles as too short (2026-12-23); a search result shows about 60 characters."""
+    for name in ('install', 'about', 'workflows', 'use-cases', 'changelog'):
+        title = html.unescape(re.search(r'<title>(.+?)</title>', (site / name / 'index.html').read_text())[1])
+        assert title.endswith(TITLE_SUFFIX) and 40 <= len(title) <= 60, (name, title)
 
 
 def test_every_sitemap_page_but_the_demo_has_a_lastmod_on_a_full_clone(site):

@@ -169,7 +169,7 @@ def test_build_test_writes_the_page(tmp_path):
     for tag, attrs in tags:
         if tag in ('img', 'source'):
             assert 'http' not in attrs.get('src', ''), attrs
-    assert 'Build test' in text.split('</header>')[0] or not build_site.has_build_test()
+    assert 'Can AI build sets?' in text.split('</header>')[0] or not build_site.has_build_test()
 
 
 def copy_fixtures(tmp_path):
@@ -210,11 +210,11 @@ def test_load_raises_on_schema_and_licence(tmp_path):
 def test_the_nav_and_footer_have_no_build_test_without_data(tmp_path, monkeypatch):
     monkeypatch.setattr(build_site, 'SITE', tmp_path)
     text = build_site.page('Other', '<p>x</p>', 1, current=None)
-    assert 'Build test' not in text
+    assert 'Can AI build sets?' not in text
     (tmp_path / 'build-test').mkdir()
     (tmp_path / 'build-test' / 'builds.json').write_text('{}')
     text = build_site.page('Other', '<p>x</p>', 1, current=None)
-    assert text.count('>Build test</a>') == 3     # the top bar, the menu and the footer
+    assert text.count('>Can AI build sets?</a>') == 3     # the top bar, the menu and the footer
     assert 'href="../build-test/"' in text
     assert build_test_site.slug('Model 2.5 Pro') == 'model-2-5-pro'
 
@@ -451,13 +451,13 @@ def test_load_rejects_untrusted_paths_and_urls(tmp_path):
 
 def test_site_nav_includes_build_test_only_when_data_exists(tmp_path, monkeypatch):
     monkeypatch.setattr(site_nav, 'SITE', tmp_path)
-    assert ('Build test', 'build-test/') not in site_nav.nav_links()
-    assert 'Build test' not in site_nav.bar('/')
+    assert ('Can AI build sets?', 'build-test/') not in site_nav.nav_links()
+    assert 'Can AI build sets?' not in site_nav.bar('/')
     (tmp_path / 'build-test').mkdir()
     (tmp_path / 'build-test' / 'builds.json').write_text('{}')
     links = site_nav.nav_links()
-    assert ('Build test', 'build-test/') in links
-    assert links.index(('Build test', 'build-test/')) == links.index(('Use cases', 'use-cases/')) + 1
+    assert ('Can AI build sets?', 'build-test/') in links
+    assert links.index(('Can AI build sets?', 'build-test/')) == links.index(('Use cases', 'use-cases/')) + 1
     assert 'href="/build-test/"' in site_nav.bar('/')
 
 
@@ -809,7 +809,7 @@ def test_a_model_page_for_every_model_with_a_matching_headline(tmp_path):
         assert f'{row_["model"]} put {percent} of the pieces fully right{build_test_site.average_text(builds)}</h1>' in text
         assert f'<td class="mono bt-main">{percent}</td>' in main
         assert f'href="../{row_["slug"]}/"' not in main and f'href="../build-test/{row_["slug"]}/"' in main
-        assert f'Home</a> / <a href="../../build-test/">Build test</a> / {row_["model"]}' in text
+        assert f'Home</a> / <a href="../../build-test/">Can AI build sets?</a> / {row_["model"]}' in text
         assert 'Sample data' in text and 'Turn in 3D' not in text
         assert f'of {len(ranked)} AI models.' in text
         for b in builds:

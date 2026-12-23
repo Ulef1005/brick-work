@@ -30,9 +30,9 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 SITE = ROOT / 'scripts/site'
 # The top bar: (label, path from the site root).
-NAV_BASE = (('Install', 'install/'), ('Demo', 'demo/'), ('Use cases', 'use-cases/'), ('Build test', 'build-test/'), ('Workflows', 'workflows/'),
+NAV_BASE = (('Install', 'install/'), ('Demo', 'demo/'), ('Use cases', 'use-cases/'), ('Can AI build sets?', 'build-test/'), ('Workflows', 'workflows/'),
             ('Docs', 'docs/'), ('Changelog', 'changelog/'), ('About', 'about/'))
-BUILD_TEST = ('Build test', 'build-test/')
+BUILD_TEST = ('Can AI build sets?', 'build-test/')
 
 
 def has_build_test():
@@ -161,7 +161,7 @@ def page(title, body, depth, *, current, head='', main='doc', absolute=False, pa
                                   + '</ul></div>')
     footer_cols = ''.join((
         col('Product', (('Install', f'{up}install/'), ('Demo', f'{up}demo/'), ('Use cases', f'{up}use-cases/'))
-            + ((('Build test', f'{up}build-test/'),) if has_build_test() else ())
+            + ((('Can AI build sets?', f'{up}build-test/'),) if has_build_test() else ())
             + (('Questions', f'{up}questions/'), ('Workflows', f'{up}workflows/'))),
         col('Learn', (('Docs', f'{up}docs/'), ('Changelog', f'{up}changelog/'), ('API', f'{up}docs/developer/api-v2-reference/'),
                       ('MCP', f'{up}docs/brickwork/mcp/'), ('For AI assistants', f'{up}llms.txt'))),
@@ -502,7 +502,12 @@ def lastmod(path):
 def build_seo_files(out):
     """robots.txt and the sitemaps: /sitemap.xml is an index of sitemap-pages.xml (the pages of this site) and docs/sitemap.xml (Zensical's)."""
     base = origin() + site_base()
-    (out / 'robots.txt').write_text(f'User-agent: *\nContent-Signal: search=yes, ai-input=yes, ai-train=yes\nAllow: /\n\n# For AI assistants: {base}llms.txt (the short facts) and {base}llms-full.txt (the key docs in one file)\nSitemap: {base}sitemap.xml\n')
+    # Bing reported a limited crawl capacity (2026-12-23), and most of the site's pages are the demo's own, which name the demo's entry as their canonical:
+    # Bing skips them and reads the entry. A crawler follows only the group that names it, so this one repeats the lines of the general group.
+    demo = f'{site_base()}demo/'
+    signals = 'Content-Signal: search=yes, ai-input=yes, ai-train=yes\nAllow: /\n'
+    bing = f'User-agent: bingbot\n{signals}Allow: {demo}$\nAllow: {demo}static/\nDisallow: {demo}\n\n'
+    (out / 'robots.txt').write_text(f'User-agent: *\n{signals}\n{bing}# For AI assistants: {base}llms.txt (the short facts) and {base}llms-full.txt (the key docs in one file)\nSitemap: {base}sitemap.xml\n')
     (out / '.well-known').mkdir(exist_ok=True)   # RFC 9116: crawlers and scanners ask for it; the report channel is the repository's private advisory form, as in SECURITY.md
     (out / '.well-known/security.txt').write_text(f'Contact: https://github.com/{repository()}/security/advisories/new\nExpires: 2027-11-24T00:00:00Z\nPolicy: https://github.com/{repository()}/blob/main/SECURITY.md\nCanonical: {base}.well-known/security.txt\nPreferred-Languages: en, de\n')
     urls = ''.join(f'<url><loc>{base}{path}</loc>' + (f'<lastmod>{day}</lastmod>' if (day := lastmod(path)) else '') + '</url>' for path in site_urls(out))
@@ -604,7 +609,7 @@ def build_changelog(out):
             f'<h1 class="display page">Changelog</h1><p class="lede">Every release since the first public one on {oldest[2]}, newest first.</p>'
             f'<div class="btns"><a class="link" href="feed.xml">Atom feed</a><a class="link" href="https://github.com/{repository()}/releases">Releases on GitHub</a></div></div>'
             f'<div style="display:flex;flex-direction:column;gap:12px">{"".join(rows)}</div></div></div></div>')
-    (out / target / 'index.html').write_text(page('Changelog', body, 1, current='Changelog', main='home', path='changelog/',
+    (out / target / 'index.html').write_text(page('Changelog: every release, newest first', body, 1, current='Changelog', main='home', path='changelog/',
                                                          description='Every Brick Work release since the first public one, newest first, with an Atom feed.'))
     (out / target / 'feed.xml').write_text(atom_feed())
 
@@ -634,7 +639,7 @@ def llms_txt(data=None):
 
 
 def build_test_llms_section(data=None):
-    """The "Build test" section for llms.txt and llms-full.txt, or '' when there is no data."""
+    """The "Can AI build sets?" section for llms.txt and llms-full.txt, or '' when there is no data."""
     from scripts import build_test_site
     section = build_test_site.llms_section(data) if data is not None else (build_test_site.llms_section(SITE / 'build-test') if has_build_test() else '')
     return section.replace('{site}', origin() + site_base())
@@ -777,7 +782,7 @@ def build(out):
     build_docs(out / 'docs')
 
     (out / 'index.html').write_text(page('Brick Work', home(''), 0, current=None, main='home', path='', head=json_ld(), description=HOME_DESCRIPTION))
-    for name, title, current in (('use-cases', 'Use cases', 'Use cases'),
+    for name, title, current in (('use-cases', 'Use cases: nine moments a collector knows', 'Use cases'),
                                  ('impressum', 'Impressum', None), ('privacy', 'Privacy', None)):
         text = (SITE / f'{name}.md').read_text().replace('{repository}', repository())
         (out / name / 'index.html').write_text(page(title, render(text), 1, current=current, main='marketing', path=f'{name}/', description=MD_DESCRIPTIONS[name]))

@@ -12,7 +12,7 @@
 .top .brand{display:flex;align-items:center}
 .top .brand img{height:32px;width:auto;display:block}
 .top nav{display:flex;gap:4px;flex:1;flex-wrap:wrap}
-.top nav a{min-height:44px;display:inline-flex;align-items:center;padding:0 12px;font-size:14px;line-height:20px;color:var(--tw-text-2);border-radius:var(--r1)}
+.top nav a{white-space:nowrap;min-height:44px;display:inline-flex;align-items:center;padding:0 12px;font-size:14px;line-height:20px;color:var(--tw-text-2);border-radius:var(--r1)}
 .top nav a[aria-current="page"]{color:var(--tw-text);font-weight:600;border-bottom:2px solid var(--tw-accent);border-radius:0}
 .top .gh{font-size:14px}
 .top [data-theme-toggle]{align-items:center;justify-content:center;min-height:44px;padding:0 14px;border:var(--hair);border-radius:var(--r1);background:transparent;color:var(--tw-text-2);font:inherit;font-size:14px;cursor:pointer}
@@ -95,6 +95,8 @@ pre.code{margin:0;border:var(--hair);border-radius:var(--r2);background:var(--tw
 .foot .fine{max-width:80ch}
 .big404{font-size:64px;line-height:1;font-family:var(--tw-mono);color:var(--tw-text-muted)}
 @media (min-width:641px) and (max-width:960px){.g4,.g3{grid-template-columns:repeat(2,minmax(0,1fr))}.hero{grid-template-columns:minmax(0,1fr)}}
+/* The links need about 1,210 px for one row: below that the bar shows the menu button. */
+@media (max-width:1239px){.top{flex-wrap:nowrap}.top nav,.site .top a.gh{display:none}.top .brand{flex:1;min-width:0}.menu{display:block;margin-left:0}}
 @media (max-width:640px){
   .top{padding:8px 16px;gap:8px;flex-wrap:nowrap}.top nav,.site .top a.gh{display:none}.top .brand{flex:1;min-width:0}.menu{display:block;margin-left:0}
   .top [data-theme-toggle]{padding:0 10px}

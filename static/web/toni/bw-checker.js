@@ -183,13 +183,18 @@
       finally { this.running=false; }
     }
   }
-  function keyCommand(key, modified, active, quantity) {
+  // `damaged` is null, or {open, found, now} while Damaged is open on the current line (#1627): 1 to 9 then count damaged pieces, D and Escape close it.
+  function keyCommand(key, modified, active, quantity, damaged = null) {
     const k=key.toLowerCase();
     if(modified && k!=='z')return null;
     if(k==='z')return {action:'undo'};
     if(k==='arrowleft')return {action:'back'};
     if(k==='arrowright'||k==='enter')return {action:'next'};
     if(!active)return null;
+    if(damaged?.open){
+      if(/^[1-9]$/.test(k))return {action:'set_damaged',delta:Math.min(Number(k),damaged.found)-damaged.now};
+      if(k==='escape'||k==='d')return {action:'toggle_damaged'};
+    }
     if(k==='f')return quantity===null?null:{action:'answer',count:quantity};
     if(k==='m')return quantity===null?null:{action:'missing'};
     if(k==='s')return {action:'skip'};
@@ -197,7 +202,15 @@
     if(/^[1-9]$/.test(k)&&quantity!==null)return {count:Math.min(Number(k),quantity)};
     return null;
   }
-  window.BrickChecker = {nowrapTail,progress, summary, cells, apply, merge, Queue, keyCommand, spareOrder, stepNeed: stepNeedOf, missGap};
+  // #1782: the end-of-check line of a set check: missing and damaged pieces, and whole minifigures missing; '' when the set has no gap.
+  function gapLine(gap) {
+    const parts = gap.parts || 0, damaged = gap.damaged || 0, figures = gap.figures || 0;
+    const pieces = n => n + (n === 1 ? ' part' : ' parts'), minifigures = figures + (figures === 1 ? ' minifigure' : ' minifigures') + ' missing';
+    if (figures && parts && !damaged) return pieces(parts) + ' and ' + minifigures;
+    const clause = parts ? pieces(parts) + ' missing' + (damaged ? ', ' + damaged + ' damaged' : '') : damaged ? pieces(damaged) + ' damaged' : '';
+    return [clause, figures ? minifigures : ''].filter(Boolean).join(' and ');
+  }
+  window.BrickChecker = {nowrapTail,progress, summary, cells, apply, merge, Queue, keyCommand, spareOrder, stepNeed: stepNeedOf, missGap, gapLine};
   function lists(root) {
     const search=root.querySelector('[data-search]') || root.querySelector('[data-check-search]'), filter=root.querySelector('[data-filter]'), sort=root.querySelector('[data-sort]') || root.querySelector('[data-check-sort]');
     const direction=root.querySelector('[data-check-order]');
@@ -405,6 +418,21 @@
       const next=el('div',undefined,'check-next-step');next.setAttribute('inert','');next.setAttribute('aria-hidden','true');missingList(next);stage.append(next);
       const nav=el('div',undefined,'actions');nav.append(button('Back','back'),button('Undo last','undo'));stage.append(nav);
     }
+    // #1627: a damaged line of the Missing pass (frame 156): picture, name, identity and section, then the damaged stepper up to the pieces found.
+    function damagedRow(r) {
+      const name=nowrapTail((r.name||'').trim()||r.item_no),label=labelOf(r.token),have=stepFound(r,r.token),dmg=r.damaged||0;
+      const n=el('div',undefined,'chk-found-row'),text=el('div',undefined,'chk-ft'),sub=el('div',undefined,'chk-fs');
+      n.style.flexWrap='wrap';text.style.flex='1 1 180px';   // on a phone the stepper goes below the name
+      sub.append(el('span',r.color_name+' · '),el('span',r.item_no,'mono'));if(label)sub.append(el('span',' · '+label));
+      text.append(el('div',name,'chk-fn'),sub);
+      const group=el('div',undefined,'d-open'),step=el('div',undefined,'step'),bl=el('b'),br=el('b');group.style.marginTop='0';
+      group.setAttribute('role','group');group.setAttribute('aria-label','Damaged · '+name+(label?' · '+label:''));
+      const less=btn('−','set_damaged',r.token),more=btn('+','set_damaged',r.token);less.dataset.delta='-1';more.dataset.delta='1';
+      less.setAttribute('aria-label','One fewer damaged');more.setAttribute('aria-label','One more damaged');less.disabled=dmg<=0;more.disabled=dmg>=have;
+      bl.append(less);br.append(more);step.append(bl,el('span',String(dmg)),br);
+      group.append(el('i',undefined,'d-sw'),el('span','Damaged','chk-dmg-label'),step,el('span','of '+have,'mono chk-dmg-of'));
+      n.append(pic(r,'chk-sm44'),text,group);return n;
+    }
     function missingList(target, finishing=false) {
       target.replaceChildren();
       const byStep=new Map(stepRows(state).map(r=>[r.token,r])),misses=state.session.misses.map(t=>byStep.get(t)).filter(r=>r&&(r.missing||0)>0||r&&!state.session.sections?.[r.token]);
@@ -425,6 +453,12 @@
         }
       }
       target.append(el('p','Found one in the pile? Tap Found 1 and the count drops.'));
+      const damagedRows=stepRows(state).filter(r=>r.kind==='part'&&(r.damaged||0)>0);
+      if(damagedRows.length){
+        const pieces=damagedRows.reduce((n,r)=>n+r.damaged,0),box=el('div',undefined,'bp-chk b-prime');   // the stepper's classes are drawn inside this scope only
+        damagedRows.forEach(r=>box.append(damagedRow(r)));
+        target.append(el('h2',bySection?'Damaged · one row per section':'Damaged so far · '+damagedRows.length+(damagedRows.length===1?' entry · ':' entries · ')+pieces+' damaged'),box);
+      }
       if(finishing)target.append(button('Done · '+total+' still missing','finish_view',null,true));
     }
     function uncheckedList(rows) {
@@ -452,7 +486,13 @@
         history.hidden=true;stage.append(el('h2',queue.items.length?'Finish waiting to save':'Check saved'),el('p',figureMode?'Figure parts checked':state.copy.set_checked?'Set is checked':'Set is not checked'));
         if(figureMode)stage.append(el('p','The set’s numbers and status are unchanged.'));
         else if(state.copy.completeness_source==='manual')stage.append(el('p','Your manual completeness stays unchanged.'));
-        const a=el('a','Done','button primary');a.href=root.dataset.doneUrl||root.dataset.endpoint;stage.append(a,button('Undo','undo'));return;
+        if(figureMode){const a=el('a','Done','button primary');a.href=root.dataset.doneUrl||root.dataset.endpoint;stage.append(a,button('Undo','undo'));return;}
+        // #1782: a set check ends with what the set still lacks and where to go next; the same while the finish waits to save.
+        const sum=(kind,field)=>state.rows.filter(r=>r.kind===kind).reduce((n,r)=>n+(r[field]||0),0);
+        const gap=gapLine({parts:sum('part','missing'),damaged:sum('part','damaged'),figures:sum('figure','missing')});
+        const actions=el('div',undefined,'actions'),back=el('a','Back to the set',gap?'button':'button primary');back.href=root.dataset.copyUrl;
+        if(gap){const order=el('a','Order missing parts','button primary');order.href=root.dataset.orderUrl;stage.append(el('p',gap,'chk-note'));actions.append(order);}
+        actions.append(back,button('Undo','undo'));stage.append(actions);return;
       }
       if(!figureMode && s.cursor>=s.order.length && mode!=='finish' && s.spares==null && state.rows.some(r=>r.kind==='spare')) {
         // Last step of the set check: spare parts are opt in, and "No" is the default.
@@ -595,8 +635,9 @@
     document.addEventListener('keydown',event=>{
       if(!running||/INPUT|TEXTAREA|SELECT/.test(event.target.tagName)||event.target.isContentEditable||document.querySelector('dialog[open]'))return;
       const active=mode==='part'&&state.session&&state.session.cursor<state.session.order.length;
-      const command=keyCommand(event.key,event.metaKey||event.ctrlKey,active,stepNeed(stepRow(current),current));
-      if(command){event.preventDefault();if(command.count!==undefined)count=command.count;if(command.action)action(command.action);else {root.dataset.direction='none';render();}}
+      const line=stepRow(current),damaged=active&&damagedOpen&&line?{open:true,found:stepFound(line,current),now:stepDamaged(line,current)}:null;
+      const command=keyCommand(event.key,event.metaKey||event.ctrlKey,active,stepNeed(line,current),damaged);
+      if(command){event.preventDefault();if(command.count!==undefined)count=command.count;if(command.delta!==undefined)action(command.action,current,command.delta);else if(command.action)action(command.action);else{root.dataset.direction='none';render();}}
     });
     body.hidden=!running;render();queue.flush();
   }

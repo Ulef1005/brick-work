@@ -20,6 +20,6 @@
 </article>
 {% endfor %}
 </div></div></div>
-{% if not match_groups %}<p class="bp-match-empty">No exact matches in loose stock. Add stock or record missing items on a copy.</p>
+{% if not match_groups %}<p class="bp-match-empty">No exact matches in loose stock.</p><div class="actions">{% if can_edit %}<a class="button" href="{{ url_for('web.bw_add') }}">Add parts</a>{% endif %}<a class="button" href="{{ url_for('web.bw_check_parts') }}">Check a set</a></div>
 {% endif %}
 </section>

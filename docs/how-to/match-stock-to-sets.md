@@ -19,7 +19,7 @@ Matchmaker works from the gaps recorded on your copies: missing and damaged part
 The page opens with a heading that gives the answer, such as **3 copies can be advanced, 0 can become complete**. Copies sit under one tape labelled **Completable first, then coverage**. Each copy has a bar drawn to scale. Violet is what your loose stock covers and hatched is what is still missing. Text like **covers 7 of 12 missing** sits under it.
 
 1. Open **Workbench → Matchmaker**. (The addresses `/workbench/matcher` and `/workbench/match` open the same page.)
-2. The heading tells you how many copies can be advanced and how many can become complete. Copies that loose stock can finish come first, then the rest by how much of their gap your stock covers.
+2. The heading tells you how many copies can be advanced and how many can become complete. Copies that loose stock can finish come first, then the rest by how much of their gap your stock covers. If nothing matches, the line says "No exact matches in loose stock." with **Add parts** (not on a read-only instance) and **Check a set**.
 3. Each copy shows **covers N of M missing**, the kinds of item that match (**Parts**, **Figures**, **Instruction**, **Box**), and **Completes checked copy** if the matches would finish it.
 4. Open a copy to see its matches. Each line shows the item, **Needs N · have M** and any note on the loose stock.
 5. Find the physical item and check it. Set **Transfer count** if you want to move fewer than suggested.

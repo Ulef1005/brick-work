@@ -72,7 +72,8 @@ def test_a_finished_fetch_makes_the_copies_the_row_asked_for(world, client, csrf
         assert (made['receipt'], made['fetch_job'], made['item_id'], len(made['copies'])) == (receipt['event_id'], receipt['fetch_job'], item, 2)
         assert db.execute('SELECT count(*) FROM copy_part WHERE copy_id=?', (made['copies'][0],)).fetchone()[0] == 2           # the fetched list's two lines
         assert db.execute("SELECT state FROM job WHERE id=?", (made['job_id'],)).fetchone()[0] == 'queued'                   # the set gets its own import job
-        assert add.fetch_outcome(db, receipt['fetch_job']) == dict(state='added', copies=2, message='Fetched · 2 copies added')
+        assert add.fetch_outcome(db, receipt['fetch_job']) == dict(state='added', copies=2, copy_ids=made['copies'], item_id=item, wish_id=None,
+                                                                   message='Fetched · 2 copies added')
         assert not drainer.pending(db) or db.execute("SELECT 1 FROM job WHERE id=? AND state='queued'", (made['job_id'],)).fetchone()
     drainer.drain_once(pair)                                                        # a second pass makes nothing twice and runs the set's job
     assert len(copies_of(read)) == 2
@@ -123,7 +124,8 @@ def test_a_failed_fetch_leaves_the_receipt_with_nothing_to_create_and_a_retry_se
     with read() as db:
         job = db.execute('SELECT state, error_code FROM job WHERE id=?', (receipt['fetch_job'],)).fetchone()
         assert tuple(job) == ('failed', 'not_found')
-        assert add.fetch_outcome(db, receipt['fetch_job']) == dict(state='failed', copies=0, message='Fetch failed · nothing was added')
+        assert add.fetch_outcome(db, receipt['fetch_job']) == dict(state='failed', copies=0, copy_ids=[], item_id=None, wish_id=None,
+                                                                   message='Fetch failed · nothing was added')
         assert not add.has_unsettled_fetches(db)
     final = client.get(f'/manage/add/jobs/{receipt["fetch_job"]}').json['events'][-1]
     assert (final['state'], final['message']) == ('failed', 'Fetch failed · nothing was added')
@@ -133,6 +135,28 @@ def test_a_failed_fetch_leaves_the_receipt_with_nothing_to_create_and_a_retry_se
     assert len(copies_of(read)) == 1
     with read() as db:
         assert add.fetch_outcome(db, receipt['fetch_job'])['message'] == 'Fetched · 1 copy added'
+
+
+def test_two_adds_waiting_for_one_job_each_see_their_own_rows(world, client, csrf, read, pair, monkeypatch):
+    """#1782: the second Add reuses the job of the first; each card asks with its own receipt and gets the links to its own copy or wish."""
+    monkeypatch.setitem(jobs._DEFAULT_HTTP, 'rebrickable', Rebrickable())
+    first = fetch_row(client, csrf, quantity=1)['receipts'][0]
+    second = fetch_row(client, csrf, quantity=1)['receipts'][0]
+    wished = confirm(client, csrf, review(client, csrf, SET, where='wishlist').json, decision='fetch').json['receipts'][0]
+    job = first['fetch_job']
+    assert second['fetch_job'] == wished['fetch_job'] == job
+    drainer.drain_once(pair)
+    with read() as db:
+        made = {v['receipt']: v for v in (json.loads(r[0]) for r in db.execute("SELECT new_value FROM event WHERE entity_kind='add' AND field='fetched'"))}
+    answers = {r['event_id']: client.get(f"/manage/add/jobs/{job}?receipt={r['event_id']}").json['fetch'] for r in (first, second, wished)}
+    for r in (first, second):
+        copy, fetch = made[r['event_id']]['copies'][0], answers[r['event_id']]
+        assert fetch['copy_ids'] == [copy] and all(copy in fetch[k] for k in ('url', 'check_url', 'storage_url'))
+    for wrong in ('', 'abc', '9' * 30):
+        assert client.get(f'/manage/add/jobs/{job}?receipt={wrong}').status_code == 404, wrong
+    assert answers[first['event_id']]['url'] != answers[second['event_id']]['url']
+    wish = answers[wished['event_id']]
+    assert made[wished['event_id']]['wish']['id'] in wish['url'] and wish['check_url'] is None and wish['storage_url'] is None
 
 
 def test_a_wishlist_row_gets_its_wish_and_undo_archives_it(world, client, csrf, read, pair, monkeypatch):

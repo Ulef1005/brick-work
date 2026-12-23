@@ -602,7 +602,7 @@ for(const figureMode of [false,true]) {
   screen.root.handlers.click({target:more()});screen.root.handlers.click({target:more()});
   assert(screen.stage.text.includes('Found ×3 · 2 damaged'));assert(more().disabled,'+ stops at the pieces found');
   await screen.settle();assert.equal(screen.server().rows[1].damaged,2);
-  screen.key('1');screen.click('answer');await screen.settle();
+  screen.key('d');screen.key('1');screen.click('answer');await screen.settle();   // #1627: while Damaged is open 1 to 9 count damaged pieces, so D closes it first
   assert.deepEqual(plain([screen.sent.at(-1).payload.action,screen.sent.at(-1).payload.found]),['answer',1]);assert.equal(screen.server().rows[1].damaged,1);
   // by section: the step is the section token, bounded by that section's found
   const sec={copy:{id:'copy',completeness_source:'derived'},rows:[{token:'p:X',kind:'part',quantity:4,missing:1,name:'Brick',item_no:'3001',color_name:'Red'}],
@@ -793,4 +793,59 @@ for(const figureMode of [false,true]) {
   unkCardScreen.key('d');
   assert(!unkCardScreen.stage.text.includes('Damaged pieces are there'));
   console.log('Brick Work missing-only need and found stepper passed');
+})().catch(error=>{console.error(error);process.exitCode=1;});
+
+// #1782: the line that says what a checked set still lacks.
+{
+  const {gapLine}=context.window.BrickChecker;
+  for(const [parts,damaged,figures,text] of [
+    [0,0,0,''],[1,0,0,'1 part missing'],[2,0,0,'2 parts missing'],[0,1,0,'1 part damaged'],[0,2,0,'2 parts damaged'],
+    [2,1,0,'2 parts missing, 1 damaged'],[2,0,1,'2 parts and 1 minifigure missing'],[0,0,1,'1 minifigure missing'],
+    [0,0,2,'2 minifigures missing'],[2,0,2,'2 parts and 2 minifigures missing']
+  ])assert.equal(gapLine({parts,damaged,figures}),text);
+  for(const [parts,damaged,figures,text] of [[0,1,1,'1 part damaged and 1 minifigure missing'],[0,2,2,'2 parts damaged and 2 minifigures missing'],
+    [2,1,1,'2 parts missing, 1 damaged and 1 minifigure missing'],[1,2,2,'1 part missing, 2 damaged and 2 minifigures missing']])assert.equal(gapLine({parts,damaged,figures}),text);
+}
+
+// #1627: while Damaged is open, 1 to 9 set the damaged count (at most the pieces found) and D or Escape closes it.
+{
+  const open=(found,now)=>({open:true,found,now});
+  assert.deepEqual(plain(keyCommand('3',false,true,null,open(5,1))),{action:'set_damaged',delta:2});
+  assert.deepEqual(plain(keyCommand('9',false,true,null,open(4,1))),{action:'set_damaged',delta:3});
+  assert.deepEqual(plain(keyCommand('Escape',false,true,null,open(4,1))),{action:'toggle_damaged'});
+  assert.deepEqual(plain(keyCommand('d',false,true,null,open(4,1))),{action:'toggle_damaged'});
+  assert.notEqual(keyCommand('3',false,true,null,null)?.action,'set_damaged');
+  assert.deepEqual(plain(keyCommand('3',false,true,4,null)),{count:3});
+  assert.equal(keyCommand('3',false,false,null,open(5,1)),null);
+}
+
+// #1782: a finished set check says what is missing and where to go next; without a gap "Back to the set" is the main button.
+(async()=>{
+  const finish=async (missing,damaged=0,figures=0)=>{
+    const initial=make();initial.copy={id:'copy',completeness_source:'derived'};
+    initial.rows.forEach(r=>{r.name='Part';r.item_no=r.token;r.color_name='Red';});
+    initial.rows[0].damaged=damaged;initial.rows.find(r=>r.kind==='figure').missing=figures;
+    initial.rows[0].missing=missing;   // the spare line p:3 is missing too, and never counts
+    Object.assign(initial.session,{cursor:3,spares:'no',misses:missing?['p:1']:[],answers:{'p:1':'answered','p:2':'answered','m:1':'answered'}});
+    const screen=boot(initial,{endpoint:'/check/copy',imageUrl:'/images/0',unresolvedUrl:'/unresolved',orderUrl:'/order?copy=copy',copyUrl:'/set/copy'});
+    screen.click('finish_view');screen.click('finish');await screen.settle();
+    assert.equal(screen.sent.at(-1).payload.action,'finish');assert(screen.stage.text.includes('Check saved'));
+    return screen.stage;
+  };
+  const links=stage=>stage.querySelectorAll('A').map(a=>[a.textContent,a.href,a.className]);
+  const undo=stage=>stage.querySelectorAll('[data-action]').filter(b=>b.dataset.action==='undo').map(b=>b.textContent);
+  let stage=await finish(1);
+  assert.equal(stage.querySelectorAll('P').filter(p=>p.textContent==='1 part missing').length,1);
+  assert.deepEqual(links(stage),[['Order missing parts','/order?copy=copy','button primary'],['Back to the set','/set/copy','button']]);
+  assert.deepEqual(undo(stage),['Undo']);
+  for(const [missing,damaged,figures,text] of [[0,1,0,'1 part damaged'],[0,0,1,'1 minifigure missing'],[1,1,1,'1 part missing, 1 damaged and 1 minifigure missing']]) {
+    stage=await finish(missing,damaged,figures);
+    assert.equal(stage.querySelectorAll('P').filter(p=>p.textContent===text).length,1,text);
+    assert.equal(links(stage)[0][0],'Order missing parts');
+  }
+  stage=await finish(0);
+  assert(!stage.text.includes('missing'));
+  assert.deepEqual(links(stage),[['Back to the set','/set/copy','button primary']]);
+  assert.deepEqual(undo(stage),['Undo']);
+  console.log('Brick Work gap line, damaged keys and finish row passed');
 })().catch(error=>{console.error(error);process.exitCode=1;});

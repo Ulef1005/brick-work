@@ -273,32 +273,59 @@ const chips=(row,offers)=>{
  const updateOverall=()=>{
   const vals=[...progress.values()];const done=vals.reduce((n,r)=>n+(Number(r.completed_steps)||0),0),total=vals.reduce((n,r)=>n+(Number(r.total_steps)||0),0);
   const bar=$('overall').querySelector('[data-import-bar]');$('overall').querySelector('[data-import-fill]').style.width=`${total?100*done/total:0}%`;bar.setAttribute('aria-valuenow',String(total?100*done/total:0));
-  $('overall').querySelector('[data-import-message]').textContent=`${vals.filter(r=>r.job_state==='done'||r.state==='done'&&r.step==null).length} of ${monitors.length} imports complete`;
+  $('overall').querySelector('[data-import-message]').textContent=`${vals.filter(r=>r.job_state==='done'||r.state==='done'&&r.step==null).length} of ${progress.size} imports complete`;
  };
  channel.on('import_progress',data=>{if(progress.has(data.job_id)){progress.set(data.job_id,data);updateOverall();}});
- const poll=async()=>{await Promise.all(monitors.map(async m=>{try{const result=await api(`/jobs/${m.jobId}`);result.events.forEach(e=>dispatch('import_progress',e));}catch{message('Progress could not be loaded · Jobs keeps the imports');}}));};
+ // #1782: the next steps for a new set copy. The server gives the URLs (null on a read-only instance).
+ const fetching=new Map();   // monitor -> the receipt still waiting for its copy or wish; removed once its links are shown
+ let undone=false;   // #1793: set by Undo, so an answer still on its way changes nothing
+ const openLink=(r,url)=>{const open=el('a',`Open ${r.label || r.name || 'it'}`,'bw-add-open');open.href=url;return open;};
+ const copyButtons=(line,urls,single)=>[['Check parts',urls.check_url,single ? 'button primary' : 'button'],['Put in storage',urls.storage_url,'button']].forEach(([label,url,style])=>{
+  if(!url)return;
+  const a=el('a',label,style);a.href=url;line.append(a,' ');
+ });
+ const showFetched=(monitor,fetched)=>{
+  const waiting=fetching.get(monitor);
+  if(undone || !waiting || !fetched)return;
+  waiting.note.hidden=['added','failed','refused'].includes(fetched.state);   // the progress line then says how it ended; a retry shows the note again
+  if(fetched.state!=='added')return;
+  fetching.delete(monitor);
+  const line=el('p');copyButtons(line,fetched,waiting.single);if(fetched.url)line.append(openLink(waiting.receipt,fetched.url));
+  waiting.note.before(line);
+ };
+ const poll=async()=>{if(undone)return;await Promise.all(monitors.map(async m=>{try{const result=await api(`/jobs/${m.jobId}${fetching.has(m) ? '?receipt='+fetching.get(m).receipt.event_id : ''}`);if(undone)return;result.events.forEach(e=>dispatch('import_progress',e));showFetched(m,result.fetch);}catch{if(!undone)message('Progress could not be loaded · Jobs keeps the imports');}}));};
+ // #1793: after Undo nothing of the add is left to open or to follow; each card keeps its heading and says so.
+ const showUndone=()=>{
+  undone=true;clearInterval(jobTimer);monitors.forEach(m=>m.destroy());monitors=[];progress.clear();fetching.clear();
+  $('overall').hidden=true;if($('instruction-result'))$('instruction-result').hidden=true;
+  [...$('job-list').children].forEach(card=>card.replaceChildren(card.querySelector('h3'),el('p','Undone'),el('p','This add was undone.','secondary')));
+ };
  $('confirm').addEventListener('click',()=>guarded($('confirm'),async()=>{
   if(rows.some(r=>colourless(r) && r.decision!=='skip'))throw Error('Choose a colour');
   const items=rows.map(({follower,lot_id,...r})=>r.where==='loose' && lot_id!==undefined ? {...r,lot_id} : r);
   const result=await api('/confirm',{token,items,candidate,keep_photo:$('keep').checked,find_instructions:!!$('find-instructions')?.checked});batch=result.batch;
   $('review-panel').hidden=true;$('intake').hidden=true;$('jobs').hidden=false;step('added');$('job-list').replaceChildren();$('undo').disabled=false;$('undo').hidden=false;
-  const instructionLine=$('instruction-result');
+  const instructionLine=$('instruction-result');undone=false;
   if(instructionLine){instructionLine.hidden=!$('find-instructions')?.checked;if(!instructionLine.hidden){
-   const instructionPoll=async()=>{try{const response=await fetch('/manage/instructions/find/added?batch='+encodeURIComponent(batch));if(!response.ok)throw Error();const data=await response.json();instructionLine.replaceChildren(document.createTextNode(data.message));if(data.jobs.length){const link=el('a','Review');link.href='/manage/instructions/find?jobs='+data.jobs.join(',');instructionLine.append(document.createTextNode(' · '),link);}if(data.pending)setTimeout(instructionPoll,1000);}catch{instructionLine.textContent='Instruction results could not be loaded · open Find instructions';}};instructionPoll();
+   const asked=batch,over=()=>undone || batch!==asked,instructionPoll=async()=>{if(over())return;try{const response=await fetch('/manage/instructions/find/added?batch='+encodeURIComponent(asked));if(!response.ok)throw Error();const data=await response.json();if(over())return;instructionLine.replaceChildren(document.createTextNode(data.message));if(data.jobs.length){const link=el('a','Review');link.href='/manage/instructions/find?jobs='+data.jobs.join(',');instructionLine.append(document.createTextNode(' · '),link);}if(data.pending)setTimeout(instructionPoll,1000);}catch{if(!over())instructionLine.textContent='Instruction results could not be loaded · open Find instructions';}};instructionPoll();
   }}
-  message(`Added ${words(result.receipts.length)}`);monitors.forEach(m=>m.destroy());monitors=[];progress.clear();
+  message(`Added ${words(result.receipts.length)}`);monitors.forEach(m=>m.destroy());monitors=[];progress.clear();fetching.clear();
+  const single=result.receipts.filter(r=>r.kind==='set' || r.fetch_job).length===1;
   result.receipts.forEach(r=>{
    const section=el('section',undefined,'panel');section.append(el('h3',`${r.label || r.name}${r.label && r.name && r.label !== r.name ? ' · ' + r.name : ''}`));
-   if(r.url){const open=el('a',`Open ${r.label || r.name || 'it'}`,'bw-add-open');open.href=r.url;const line=el('p');line.append(open);section.append(line);}
-   if(r.fetch_job)section.append(el('p','Fetching this set from Rebrickable · the copy is added when the job is done','secondary'));
+   const line=el('p');
+   if(r.kind==='set' && r.copies?.length && !r.fetch_job)copyButtons(line,r,single);
+   if(r.url)line.append(openLink(r,r.url));
+   if(line.childNodes.length)section.append(line);
+   const note=r.fetch_job ? el('p','Fetching this set from Rebrickable · the copy is added when the job is done','secondary') : null;if(note)section.append(note);
    const cloned=$('progress-template').content.cloneNode(true);section.append(cloned);$('job-list').append(section);
    const jobId=r.job_id || r.fetch_job;progress.set(jobId,{completed_steps:0,total_steps:r.fetch_job ? 1 : 6});
    const monitor=new window.BrickImportProgress(section.querySelector('.bw-import-progress'),channel,{jobId,retry:(job,step)=>{
     api(`/jobs/${job}/retry`,{step}).then(()=>{monitor.pending=false;monitor.syncButton();poll();}).catch(error=>{monitor.pending=false;monitor.syncButton();message(error.message);});return true;
-   }});monitors.push(monitor);
+   }});monitors.push(monitor);if(note)fetching.set(monitor,{receipt:r,note,single});
   });$('overall').hidden=monitors.length<2;updateOverall();await poll();clearInterval(jobTimer);jobTimer=setInterval(poll,3000);
  }));
- $('undo').addEventListener('click',()=>guarded($('undo'),async()=>{const result=await api('/undo',{batch});message(result.message);$('undo').hidden=true;}));
+ $('undo').addEventListener('click',()=>guarded($('undo'),async()=>{const result=await api('/undo',{batch});showUndone();message(result.message);$('undo').hidden=true;}));
  $('back').addEventListener('click',()=>{$('review-panel').hidden=true;$('intake').hidden=false;step('find');});
  $('again').addEventListener('click',()=>{location.href=root.dataset.url;});
  root.querySelectorAll('input[name=mode]').forEach(input=>input.addEventListener('change',()=>{root.querySelectorAll('[data-mode]').forEach(e=>e.hidden=e.dataset.mode!==value('mode'));countQueue();syncOptions();}));

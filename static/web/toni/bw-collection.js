@@ -282,6 +282,16 @@
   // Undo takes back the last thing the Save did first: the photo, then removals and captions, then the details.
   undo?.addEventListener('click',async()=>{undo.disabled=true;try {for(const id of [...(receipt.also||[])].reverse().concat(receipt.event_id))await send('undo',{event_id:id});sessionStorage.removeItem(receiptKey);message.textContent='Undone';location.reload();}catch(e){message.textContent=e.message;}finally{undo.disabled=false;}});
   root.querySelectorAll('[data-bw-open]').forEach(b=>b.addEventListener('click',()=>{const dialog=document.getElementById(b.dataset.bwOpen);dialog?.showModal();if(/^[a-z_]+$/.test(b.dataset.bcFocus||'')){const field=dialog?.querySelector(`[name=${b.dataset.bcFocus}]`);const folded=field?.closest?.('details');if(folded)folded.open=true;field?.focus();}}));
+  // #1782: ?edit=storage opens the copy's Edit dialog at Storage, once; the parameter then leaves the address, so a reload does not open it again.
+  (()=>{
+    const query=new URLSearchParams(location.search);if(query.get('edit')!=='storage')return;
+    const opener=[...root.querySelectorAll('[data-bw-open="bc-edit"]')].find(b=>b.offsetParent);if(!opener)return;
+    const focus=opener.dataset.bcFocus;       // an opener with a focus of its own gets it back
+    opener.dataset.bcFocus='storage_id';opener.click();
+    if(focus===undefined)delete opener.dataset.bcFocus;else opener.dataset.bcFocus=focus;
+    query.delete('edit');const rest=query.toString();
+    try{window.history?.replaceState(null,'',location.pathname+(rest?'?'+rest:'')+(location.hash||''));}catch(_){}
+  })();
   root.querySelectorAll('[data-bw-close]').forEach(b=>b.addEventListener('click',()=>b.closest('dialog')?.close()));
   root.addEventListener('change',e=>{const select=e.target?.closest?.('[data-bm-model-select]');if(select)location.assign(select.value);});
   let carried=[];                           // events of Saves whose photo is still to be added, oldest first: a Save sent again must not make Undo forget them

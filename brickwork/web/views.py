@@ -1008,6 +1008,27 @@ def _review_photo_upload():
     return photo_bytes(upload.read(8 * 1024 * 1024 + 1))
 
 
+NO_FILE_LINES = 'No lines could be read in this file. Choose a BrickLink XML, Brick Owl XML, Rebrickable CSV or Brickset CSV file.'
+
+
+def _review_file_rows(kind, where):
+    """The rows and the origin of the uploaded list file; a file without one readable line is refused with `NO_FILE_LINES` (#1793)."""
+    import csv
+
+    from ..core import add
+    raw, name = _review_file_upload()
+    if not raw.removeprefix(b'\xef\xbb\xbf').strip() or b'\0' in raw:          # empty, or no text at all
+        raise ValueError(NO_FILE_LINES)
+    try:
+        rows = add.file_rows(raw, name, kind, where)
+        origin = add.file_origin(raw, name)
+    except (UnicodeError, ET.ParseError, csv.Error):
+        raise ValueError(NO_FILE_LINES) from None
+    if not rows:
+        raise ValueError(NO_FILE_LINES)
+    return rows, origin
+
+
 def _review_rows(db, mode, kind, where, data):
     """The rows of one Add input by its mode, as (rows, photo, file_origin, missed); single place, use it rather than writing a copy."""
     from ..core import add, identify
@@ -1015,9 +1036,7 @@ def _review_rows(db, mode, kind, where, data):
     if mode == 'paste':
         rows = add.paste(data.get('text', '')[:100000], kind)
     elif mode == 'file':
-        raw, name = _review_file_upload()
-        rows = add.file_rows(raw, name, kind, where)
-        file_origin = add.file_origin(raw, name)
+        rows, file_origin = _review_file_rows(kind, where)
     elif mode == 'search':
         rows = data.get('items', [])
         if not isinstance(rows, list):
@@ -1053,6 +1072,8 @@ def bw_add_review():
             rows, photo, file_origin, missed = _review_rows(db, mode, kind, where, data)
             proposal = add.resolve(db, rows, where, list_id=data.get('list_id') or 'default',
                                    map_wanted_ids=data.get('map_wanted_ids', 'true') not in (False, 'false'))
+            if mode == 'file' and not proposal['items'] and not proposal['unresolved']:
+                raise ValueError(NO_FILE_LINES)
             if photo:
                 scores = {r['item_id']: r['score'] for r in rows}
                 for row in proposal['items']:
@@ -1080,6 +1101,23 @@ def _add_receipt_url(receipt):
     return url_for('web.bw_collection_item', item_id=receipt['item_id'])
 
 
+def _add_next_urls(item_id, copy_ids):
+    """The Check parts and Put in storage links of the first new set copy; both None without a copy or on a read-only instance.
+    Single place, use it rather than writing a copy."""
+    if not (item_id and copy_ids and bw_collection_editable()):
+        return dict(check_url=None, storage_url=None)
+    return dict(check_url=url_for('web.bw_check_copy', copy_id=copy_ids[0]),
+                storage_url=url_for('web.bw_collection_item', item_id=item_id, copy=copy_ids[0], edit='storage'))
+
+
+def _add_fetch_view(fetch):
+    """A fetch outcome with the links to what it made: Open for the copy or the wish, Check parts and Put in storage for a copy one can edit."""
+    if not fetch:
+        return fetch
+    url = _add_receipt_url(dict(item_id=fetch['item_id'], copies=fetch['copy_ids'], wish=dict(id=fetch['wish_id'])))
+    return dict(fetch, url=url, **_add_next_urls(fetch['item_id'], fetch['copy_ids']))
+
+
 def _add_receipt_view(receipt):
     """What the page needs of a receipt: no row snapshots."""
     keys = ('batch', 'index', 'item_id', 'kind', 'where', 'quantity', 'name', 'label', 'copies', 'job_id', 'fetch_job', 'pending', 'event_id', 'instruction_jobs', 'find_instructions')
@@ -1087,6 +1125,7 @@ def _add_receipt_view(receipt):
     view['url'] = _add_receipt_url(receipt)
     view['stock'] = (receipt.get('stock') or {}).get('id')
     view['wish'] = (receipt.get('wish') or {}).get('id')
+    view.update(_add_next_urls(receipt.get('item_id'), receipt.get('copies') if receipt.get('kind') == 'set' else None))
     return view
 
 
@@ -1183,14 +1222,17 @@ def _job_message(job_state, fetch, active):
 @web_page.get('/manage/add/jobs/<int:job>')
 @login_required
 def bw_add_job(job):
-    """The job's progress events. New branches go into the helpers, not back into this body."""
+    """The job's progress events; `receipt` names the Add row that asks. New branches go into the helpers, not back into this body."""
+    receipt = request.args.get('receipt')
+    if receipt is not None and not re.fullmatch('[0-9]{1,18}', receipt):
+        abort(404)
     with _add_database(read_only=True) as db:
         snapshot = db.execute('SELECT state FROM job WHERE id=?', (job,)).fetchone()
         if snapshot is None:
             abort(404)
         steps = db.execute('SELECT * FROM job_step WHERE job_id=? ORDER BY position', (job,)).fetchall()
         from ..core import add
-        fetch = add.fetch_outcome(db, job)           # a Fetch from Rebrickable job says what became of the Add row that asked for it
+        fetch = add.fetch_outcome(db, job, receipt and int(receipt))   # a Fetch from Rebrickable job says what became of the Add row that asked for it
     # Only the safe step contract is returned; raw payloads and source keys stay server-side.
     done = sum(s['state'] == 'done' for s in steps)
     events = [_step_event(job, s, done, len(steps), snapshot['state']) for s in steps]
@@ -1201,7 +1243,7 @@ def bw_add_job(job):
     events.append(dict(job_id=job, step=None, state='progress' if running else snapshot['state'], completed_steps=done,
         total_steps=len(steps), job_state=snapshot['state'], **(dict(count=active['count'], total=active['total']) if running and active else {}),
         message=_job_message(snapshot['state'], fetch, active)))
-    response = jsonify(events=events)
+    response = jsonify(events=events, fetch=_add_fetch_view(fetch))
     response.headers['Cache-Control'] = 'no-store'
     return response
 
@@ -1310,7 +1352,7 @@ def bw_workbench_page(mode):
     start = min(max(request.args.get('part', 1, type=int) - 1, 0), max(len(rows) - 1, 0)) if mode == 'picker' else 0   # ?part=7 puts the run on its 7th part (a reload, a link)
     return render_no_store('web/toni/web/bw_workbench.html', mode=mode, start=start,
         rows=rows, ranking=ranking, rank_keys=rank_keys, picking=request.args.get('pick') == '1', match_groups=match_groups, ready_sets=ready_sets, copies=copies,
-        selected=selected, history=history, error=error, csrf_token=bw_add_token())
+        selected=selected, history=history, error=error, csrf_token=bw_add_token(), can_edit=bw_collection_editable())
 
 
 @web_page.get('/workbench/build-scout')
@@ -3025,11 +3067,11 @@ def bw_instruction_added():
     batch = request.args.get('batch', '')[:100]
     with _add_database(read_only=True) as db:
         ids, pending = [], False
-        for row in db.execute("SELECT field,new_value FROM main.event WHERE entity_kind='add' AND entity_id=? AND field IN ('receipt','fetched')", (batch,)):
+        for row in db.execute("SELECT id,field,new_value FROM main.event WHERE entity_kind='add' AND entity_id=? AND field IN ('receipt','fetched')", (batch,)):
             value = json.loads(row['new_value'])
             ids.extend(value.get('instruction_jobs', []))
             if value.get('find_instructions') and value.get('fetch_job'):
-                outcome = add.fetch_outcome(db, value['fetch_job'])
+                outcome = add.fetch_outcome(db, value['fetch_job'], row['id'])
                 pending = pending or bool(outcome and outcome['state'] in ('waiting', 'unsettled'))
         ids = list(dict.fromkeys(ids))
         groups = instructions.candidates(db, ids)

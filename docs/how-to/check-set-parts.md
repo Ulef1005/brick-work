@@ -18,15 +18,19 @@ Use Set Inspector (was Check Set Parts) to go through one [copy](../concepts/col
    - **Missing** records the whole line as missing.
    - **Skip for later** leaves the line unanswered.
    - **Back** and **Undo** step back or reverse the last answer.
-   - **Some are damaged** opens **Damaged** under **Missing**. Set how many of the pieces you found are damaged with its own **−** and **+**. Damaged pieces are there, so they count as found, and **+** stops at the pieces found. The button then reads, for example, **Found ×4 · 1 damaged**. **Undo** takes the damaged count back. A lower found count lowers the damaged count with it. In a check by section, each section has its own damaged count. Figures have no damaged count.
+   - **Some are damaged** opens **Damaged** under **Missing**. Set how many of the pieces you found are damaged with its own **−** and **+**. Damaged pieces are there, so they count as found, and **+** stops at the pieces found. The button then reads, for example, **Found ×4 · 1 damaged**. **Undo** takes the damaged count back. A lower found count lowers the damaged count with it. In a check by section, each section has its own damaged count. Figures have no damaged count. While **Damaged** is open, the keys **1 to 9** set the damaged count, up to the pieces found, and **Esc** or **D** closes it.
 5. Minifigures come after the required parts, as a **Figure review**. Count the whole figure like a part.
 6. If the set has spare parts, you are asked **Include spare parts?** Select **No, skip them** or **Yes, check them**. Spares are never counted as missing.
 7. **Checked so far** shows your last four answers, the newest first. A line with parts missing is a larger card with its own **−** and **+**, so you can change the count at once. The card says how many are missing, and the box between **−** and **+** how many you found, for example **0 found** for a part the set needs once. Select **+** when you find one more and **−** to take one back. When you have found all of them, the line moves to **Found**. Select **Show all N checked lines** to see every answer. On a phone the list sits below the part.
-8. At the end of the check the **Missing so far** list shows every gap, the newest on top. If you find a piece later in the pile, select **Found 1** next to it and the count drops by one. The entry stays where it is until you have found them all, then it leaves the list.
+8. At the end of the check the **Missing so far** list shows every gap, the newest on top. If you find a piece later in the pile, select **Found 1** next to it and the count drops by one. The entry stays where it is until you have found them all, then it leaves the list. When any part has damaged pieces, a second block lists them. Its heading reads **Damaged so far · N entries · M damaged**, or **Damaged · one row per section** in a check with sections. Each row has its own **−** and **+**, the same as **Damaged** on a part line. A row at 0 leaves the list, and **Undo** brings it back.
 9. When the last part is answered, the end of the check has three steps, shown at the top: **1 Skipped**, **2 Missing**, **3 Save**.
    - **Skipped** lists the parts you skipped, each with **Check**. Select **Check the N skipped parts** to walk them in the usual part view, or **Leave them unchecked** to go on. The **Missing so far** list is shown dimmed below as the next step. With nothing skipped, the screen starts at step 2.
-   - **Missing** is the **Missing so far** list. Select **Done · N still missing** to continue.
-   - **Save** is **Finish**. Tick **Set is checked** if you have also inspected the build and the figures, then select **Done**.
+   - **Missing** is the **Missing so far** list, with the damaged parts below it. Changing a damaged count here keeps you on this step. Select **Done · N still missing** to continue.
+   - **Save** is **Finish**. Tick **Set is checked** if you have also inspected the build and the figures. If the set has a gap, one line above the buttons names it. Examples are **2 parts missing**, **2 parts missing, 1 damaged** and **2 parts and 1 minifigure missing**. Then choose how to go on:
+     - With any gap, **Order missing parts** is the main button. It opens the Planning order page with the set ticked. **Back to the set** opens the copy's page.
+     - With no gap, **Back to the set** is the main button.
+     - **Undo** is there in both cases.
+     - A figure check ends with **Done** instead.
 
 The top of the page names the copy and shows how far you are. The large figure reads **142 of 375 parts**: the pieces of the lines you have answered, out of all pieces. Beside it are the lines found, the lines missing and the lines **to check**. A skipped line counts as to check. On a wide screen a strip of cells shows one cell per part line. A found line is violet, a line with missing parts is hatched, and a line still to check is dashed. A long list shares one cell between several lines, so the strip never grows with the number of parts. **Saved 14:20 · resume any time** shows when your last answer was saved.
 
@@ -34,7 +38,17 @@ Every answer saves as you go. You can close the page and come back later: the co
 
 Checks that were in progress before the move to the 4.0 data model (Brick Work 4.0) are not carried over. The copy shows as **Not checked** and you start again. The counts you recorded stay. Switching a copy to another part list keeps a check in progress and its answers for every line the two lists share.
 
-Keyboard: **F** found all, **M** missing, **1 to 9** count, **D** opens **Damaged**, **S** skip, **Z** undo, **←** back, **→** or **Enter** next.
+Keyboard: **F** found all, **M** missing, **1 to 9** count, **D** opens **Damaged**, **S** skip, **Z** undo, **←** back, **→** or **Enter** next. While **Damaged** is open, **1 to 9** set the damaged count and **Esc** or **D** closes it.
+
+## After adding a set
+
+When you select **Confirm** on the Add page, each set you added gets its own card with these buttons:
+
+- **Check parts** starts from the copy you just added. It is the main button when you added one set, and outlined when you added several.
+- **Put in storage** (outlined) opens the copy's page with the Edit panel at **Storage**. The address ends with `edit=storage`; the page removes that again when it loads.
+- **Open** with the set's name is the link to the copy.
+
+When you added several copies of one set, the buttons open the first copy. A part, a minifigure or a wish keeps only the open link. A set still being fetched from Rebrickable gets the buttons when the job is done. **Undo** of the add removes the buttons. A read-only instance does not show them.
 
 ## Check only the missing parts
 

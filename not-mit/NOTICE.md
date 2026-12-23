@@ -1,6 +1,6 @@
-# Not MIT: Rebrickable, LEGO and LDraw material
+# Not MIT: Rebrickable, LEGO and LDraw material, and axe-core
 
-Everything in this folder is **not** under the MIT licence that covers the rest of this repository. It is third-party material that the public demo and the website pictures use: Rebrickable and LEGO material, two 3D models of the LDraw Official Model Repository (CC BY 2.0), and pictures we rendered from LDraw files.
+Everything in this folder is **not** under the MIT licence that covers the rest of this repository. Apart from axe-core, it is third-party material that the public demo and the website pictures use: Rebrickable and LEGO material, two 3D models of the LDraw Official Model Repository (CC BY 2.0), and pictures we rendered from LDraw files. axe-core (MPL-2.0) is a development tool for the accessibility measurement (`scripts/axe_states.py`); the demo and the website never use it.
 
 ## Who owns what
 
@@ -9,6 +9,7 @@ Everything in this folder is **not** under the MIT licence that covers the rest 
 | Set, minifigure and part pictures | `rebrickable/images/` | Pictures of LEGO products: the LEGO Group owns the products and, for the catalogue photos, the pictures. Rebrickable hosts them and supplies the part renders. |
 | Set, part, colour and minifigure data (names, numbers, years, part lists) and **element ids** (LEGO's id of one part in one colour, from `elements.csv`) | `rebrickable/sets.json` | [Rebrickable](https://rebrickable.com), from its CSV download. |
 | 3D models of 6085-1 and 21028-1, and our renders | `models/` | The model authors and the LDraw part authors, under CC BY 2.0 and CC BY 4.0. The renders are made by Brick Work from those models and parts and carry the same credit and licences (see the section on `models/` below). |
+| axe-core 4.14.1, unmodified | `axe-core-4.14.1/` | Deque Systems, Inc., under MPL-2.0 (`LICENSE`; third-party parts: `LICENSE-3RD-PARTY.txt`). Source: https://registry.npmjs.org/axe-core/-/axe-core-4.14.1.tgz; SHA-256 of `axe.min.js`: `29348999450cdf2849a8e70b7912fc2da85a849da39c0d0d5394f51d4a9ed95c`. |
 
 LEGO® is a trademark of the LEGO Group of companies, which does not sponsor, authorize or endorse this project. Rebrickable is a trademark of its owner.
 

@@ -47,6 +47,8 @@ def _receipt_rows(event):
     """The rows of a receipt: `[(table, the row before or None, the row after)]`."""
     rows = []
     for old, new in zip(json.loads(event['old_value']), json.loads(event['new_value'])):
+        if new['table'] not in ('storage', 'copy', 'stock', 'lot'):             # a context entry has rows without an id
+            continue
         before = {r['id']: r for r in old['rows']}
         rows += [(new['table'], before.get(r['id']), r) for r in new['rows']]
     return rows
@@ -89,6 +91,8 @@ def _storage_facts(event):
         if event['field'] == 'move':
             return _move_facts(rows)
         was, now = next((was, now) for table, was, now in rows if table == 'storage')
+        if not now['name'] or (was and not was['name']):
+            return None
         return dict(name=now['name'], before=was['name'] if was else None, move=_move_facts(rows) if event['field'] == 'archive' else None)
     except (AttributeError, KeyError, StopIteration, TypeError, ValueError):
         return None

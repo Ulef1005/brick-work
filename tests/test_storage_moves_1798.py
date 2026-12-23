@@ -2,6 +2,7 @@
 from contextlib import closing
 import json
 from pathlib import Path
+import re
 import shutil
 import subprocess
 from urllib.request import HTTPCookieProcessor, Request, build_opener
@@ -149,6 +150,16 @@ def test_a_receipt_that_lacks_the_facts_gets_the_plain_sentence(db):
     words = ledger.storage_sentences(db, events)
     assert words[events[0]]['done'] == dict(lead='Items moved.', target=None) and words[events[0]]['undone']['lead'] == 'Undone.'
     assert words[events[-1]]['done'] == dict(lead='Storage archived.', target=None)
+
+
+def test_a_context_entry_is_passed_over_and_an_empty_name_is_a_missing_fact(db):
+    drawer, shelf = storage(db, 'Drawer 12'), storage(db, 'Shelf A2')
+    was, now = (dict(table='lot', rows=[dict(id='l', name='Lot', storage_id=place, archived_at=None)]) for place in (drawer, shelf))
+    context = dict(table='context', rows=[dict(lines=1)])
+    assert sentence(db, event(db, 'move', [was, context], [now, context])) == 'Lot moved from Drawer 12 to Shelf A2'
+    row = lambda name: [dict(table='storage', rows=[dict(id='s', name=name, archived_at=None)])]
+    assert sentence(db, event(db, 'storage', row('Drawer'), row(None))) == sentence(db, event(db, 'storage', [dict(table='storage', rows=[])], row(''))) == 'Storage changed'
+    assert sentence(db, event(db, 'archive', row(''), row(''))) == 'Storage archived'
 
 
 def test_a_renamed_storage_shows_its_name_and_an_archived_target_is_no_link(db):
@@ -301,6 +312,36 @@ if(main.textContent.trim()!=='Print labels · 1'||main.disabled||ground(main)!==
 """
 
 
+NOTES = """
+const words=()=>document.querySelector('.st-count,[data-count]')?.textContent.trim();
+const note=document.querySelector('#st-add-same'),name=document.querySelector('#st-add [name=name]');
+name.value=' '+TAKEN.toLowerCase();name.dispatchEvent(new Event('input',{bubbles:true}));
+if(!note.textContent.startsWith('A storage called '+TAKEN+' exists already (S-'))throw new Error('note: '+note.textContent);
+const undo=document.querySelector('.st-done [data-undo-event]');
+if(document.activeElement!==undo)throw new Error('focus: '+document.activeElement.outerHTML.slice(0,200));
+const shown=[...document.querySelectorAll('[data-detail-tools] *')].map(e=>e.childElementCount?'':e.textContent.trim());
+if(!shown.includes('1 set'))throw new Error('count: '+shown.filter(Boolean).join('|').slice(0,300));
+"""
+UNDO = """
+// Undo loads the page anew, so it is pressed in a frame of this page.
+const nap=ms=>new Promise(r=>setTimeout(r,ms)),frame=document.createElement('iframe');frame.width=390;frame.height=700;frame.src=location.href;document.body.append(frame);
+const line=()=>frame.contentDocument?.querySelector('[data-done-words]');
+for(let i=0;i<100&&!line()?.textContent.includes('moved to');i++)await nap(50);
+await nap(300);frame.contentDocument.querySelector('.st-done [data-undo-event]').click();
+for(let i=0;i<150&&!line()?.textContent.startsWith('Undone.');i++)await nap(50);
+await nap(300);
+if(!line()?.textContent.startsWith('Undone.'))throw new Error('after Undo: '+frame.contentDocument?.body?.innerText.slice(0,200));
+if(frame.contentDocument.activeElement!==line())throw new Error('focus after Undo: '+frame.contentDocument.activeElement.outerHTML.slice(0,200));
+"""
+OWNERS = """
+const field=document.querySelector('[data-owner-name=""]'),other=[...document.querySelectorAll('[data-owner-name]')].find(e=>e.dataset.ownerName);
+if(!other)throw new Error('no owner in this world');
+field.value=other.defaultValue.toUpperCase();field.dispatchEvent(new Event('input',{bubbles:true}));
+const said=document.getElementById('same-new').textContent;
+if(said!=='An owner called '+other.defaultValue+' exists already. You can still save this one.')throw new Error('owner note: '+said);
+"""
+
+
 @rendered.group
 def test_long_names_wrap_on_a_phone_and_the_line_survives_a_reload(tmp_path):
     chrome = rendered.chrome()
@@ -313,14 +354,18 @@ def test_long_names_wrap_on_a_phone_and_the_line_survives_a_reload(tmp_path):
         line = web.post('move', storage_id=second, selections=[thing], **{'from': first})
         words = [' '.join(web.page(line['url']).select_one('[data-done-words]').get_text().split()) for _ in range(2)]
         assert words == [f'1 set moved to {LONG[1]}.'] * 2
+        said = [' '.join(e.get_text().split()) for e in web.page('/workbench/storage').select('.st-said')]
+        assert re.fullmatch(rf'[0-9]+-[0-9]+ moved from {re.escape(LONG[0])} to {re.escape(LONG[1])}', said[0]), said[0]      # one thing: its number
+        target = f'/workbench/storage/{second}?done={line["event_id"]}'          # the page that holds the set, with the line
         pages = {line['url']: ['.st-done-words', '.st-done button', '.st-detail-h1'], '/workbench/storage': ['.st-said'], '/workbench/storage/' + second: ['.st-detail-h1']}
         jobs = [dict(url=base + path, width=width, theme='light', wait='#bw-ledger', out=str(tmp_path / f'{n}-{width}.png'), script=f'const NEED={json.dumps(need)};' + FITS)
                 for n, (path, need) in enumerate(pages.items()) for width in (390, 320)]
         jobs.append(dict(url=base + '/workbench/storage', width=1280, theme='light', wait='#bw-ledger', out=str(tmp_path / 'labels.png'), script=LABELS.replace('START', '[data-label-select]')))
+        jobs += [dict(url=base + path, width=390, theme='light', wait=wait, out=str(tmp_path / f'{name}.png'), script=script) for name, path, wait, script in (
+            ('notes', target, '#bw-ledger', f'const TAKEN={json.dumps(LONG[0])};' + NOTES), ('owners', '/manage/values?group=owners', '[data-owner-name]', OWNERS), ('undo', target, '#bw-ledger', UNDO))]
         (tmp_path / 'jobs.json').write_text(json.dumps({'jobs': jobs}))
-        code, output = capture(chrome, tmp_path / 'jobs.json', 120)
+        code, output = capture(chrome, tmp_path / 'jobs.json', 150)
         assert code == 0, f'{code}: {output}'
-        web.post('undo', event_id=line['event_id'])
         assert ' '.join(web.page(line['url']).select_one('[data-done-words]').get_text().split()) == f'Undone. 1 set is back in {LONG[0]}.'
         assert web.page(line['url']).select_one('.st-done button') is None
         assert web.post('undo', event_id=line['event_id'])['message'] == 'Undone'      # pressed again after a lost reply

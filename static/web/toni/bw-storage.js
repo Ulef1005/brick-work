@@ -64,11 +64,14 @@
   }
   Array.from(root?.querySelectorAll?.('[data-same-name]') || []).forEach(note => {
     const input = note.closest?.('form')?.querySelector('[name="name"]');
-    input?.addEventListener('input', () => {
+    const tell = () => {
       const known = Array.from(root.querySelectorAll('.st-table [data-row]')).filter(row => row.dataset.number)
         .map(row => ({id: row.dataset.number, name: row.dataset.name, code: row.querySelector('.st-code')?.textContent.trim()}));
       note.textContent = sameName(input.value, known, note.dataset.sameName);
-    });
+    };
+    if (!input) return;
+    input.addEventListener('input', tell);
+    if (note.dataset.sameName) tell();      // the name an edit starts with can be a double already
   });
   const tools = root?.querySelector('[data-detail-tools]');
   if (!root || !tools) return;

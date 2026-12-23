@@ -46,7 +46,10 @@
  function ownerNotes() {
   const fields=[...document.querySelectorAll('[data-owner-name]')];
   const known=fields.filter(input=>input.dataset.ownerName).map(input=>({id:input.dataset.ownerName,name:input.defaultValue}));
-  fields.forEach(input=>input.addEventListener('input',()=>{document.getElementById(input.getAttribute('aria-describedby')).textContent=sameOwner(input.value,known,input.dataset.ownerName);}));
+  fields.forEach(input=>{
+   const tell=()=>{document.getElementById(input.getAttribute('aria-describedby')).textContent=sameOwner(input.value,known,input.dataset.ownerName);};
+   input.addEventListener('input',tell);tell();
+  });
  }
  function priorityEditor(editor) {
   const input=editor.querySelector('[data-priority-input]');

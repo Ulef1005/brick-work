@@ -673,7 +673,7 @@ Built on the approved frames of group 1. New classes start with `d-`. How parts 
 
 ## Donor line on the set page and in Complete sets (#14, approved 2026-12-23, "looks good"): frames 213 and 214
 
-- **What it counts:** the missing or damaged parts that loose stock does not cover and that a donor copy has available. At 0 the line is not shown. The number to order (set page) or to buy (Complete sets) does not change.
+- **What it counts:** the missing or damaged parts that loose stock does not cover and that a donor copy has available: only its checked, undamaged parts; a copy without any check counts nowhere. Nothing is reserved (#1816), so two sets may name the same donor part. At 0 the line is not shown. The number to order (set page) or to buy (Complete sets) does not change.
 - **Where:** on the set page under "2 can be taken · 3 to order"; in Complete sets under "10 recorded gap · 0 in loose stock · 10 to buy" of each set.
 - **Words:** "2 of the 3 to order are in donor copies", "4 of the 10 to buy are in donor copies". For one part: "The part to buy is in a donor copy" (drawn), "The part to order is in a donor copy". For all parts: "All 3 to order are in donor copies", "All 3 to buy are in donor copies". One of several: "1 of the 3 to order is in a donor copy".
 - **Link:** "Open Matchmaker ›" opens Matchmaker searched for this set. Matchmaker takes no search from its address today, so the build adds that.

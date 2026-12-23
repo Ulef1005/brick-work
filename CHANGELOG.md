@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **Three small text and layout fixes** (#1780). Unresolved on the **Add** page speaks to you instead of naming the maintainer. A long minifigure name wraps on a phone instead of widening the page, and **Check figure parts** fits its button. Complete sets says "1 part missing" for one part.
+
 ## Brick Work 1.3.0 (schema 4.12) · 2026-12-23
 
 > **Important: 3D models do not appear by themselves after the upgrade.** Open **Manage → Tools & Admin** and press **Set up 3D models** once. If that button is not there because the parts library is already on your server, press **Find and download 3D models** instead.

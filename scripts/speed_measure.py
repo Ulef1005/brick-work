@@ -1,4 +1,4 @@
-"""LCP and INP of six main screens on the demo world (#1776): a measurement, run by hand; no budget is enforced.
+"""LCP and INP of the main screens on the demo world (#1776): a measurement, run by hand; no budget is enforced.
 
     python3 scripts/speed_measure.py --out DIR [--runs 5] [--no-throttle]
 
@@ -31,6 +31,7 @@ SCREENS = (   # name, path, what is tapped
     ('Set detail', f'/collection/item/set/7286-1?copy={COPY}', '[aria-controls="bw-box-info"]'),
     ('Workbench (Sync)', '/workbench/sync', '.jump-trigger'),
     ('Planning (Wishlist)', '/planning/wishlist', '[data-bp-pick="condition"][data-value="used"]'),
+    ('Complete sets', '/planning/complete-sets', '.jump-trigger'),
     ('Add', '/manage/add', 'input[name="mode"][value="paste"]'),
     ('Set Inspector', f'/workbench/check-parts/{COPY}', 'input[name="order"][value="colour"]'),
 )
@@ -88,7 +89,7 @@ def table(records: list[dict], runs: int, throttle: dict | None, seconds: int) -
 
 
 def main(argv: list[str]) -> int:
-    parser = argparse.ArgumentParser(description='LCP and INP of six main screens on the demo world (a measurement, no budget)')
+    parser = argparse.ArgumentParser(description='LCP and INP of the main screens on the demo world (a measurement, no budget)')
     parser.add_argument('--out', required=True, type=Path, help='folder for runs.json and table.md')
     parser.add_argument('--runs', type=int, default=5, help='runs per screen and width (default 5)')
     parser.add_argument('--no-throttle', action='store_true', help='full CPU and network speed (still a cold load)')

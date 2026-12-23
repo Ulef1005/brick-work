@@ -21,6 +21,8 @@ const OWN='.chk-link,.inv-tabs button,.run-link,[data-filters],[class*=kit-discl
 // In these strips the area ends at the control's lower edge: below it, it would give the strip a vertical scrollbar.
 const STRIP='.psub a,.bc-status-chips button,.bc-quick-chips button,.bc-scope-chips button,.bc-inventory-tabs button,.bp-tabwrap button';
 await nap(300);
+// A switch that clips would cut the areas of its parts away, and the points below would be skipped as clipped.
+for(const e of document.querySelectorAll('.bc-flat-switch,.bc-view-switch,.theme-segments,.bw-add-continuous'))check(getComputedStyle(e).overflow==='visible','the switch clips its tap areas',e.className);
 const page=document.scrollingElement;
 check(page.scrollWidth<=page.clientWidth,'the page is wider than the screen',[page.scrollWidth,page.clientWidth]);
 const box=e=>e.getClientRects()[0];
@@ -115,13 +117,13 @@ def page_url(base, title):
 
 
 @rendered.group
-@pytest.mark.parametrize('title', ['Add', 'Complete sets', 'Orders', 'Part Runner'])
+@pytest.mark.parametrize('title', ['Add', 'Complete sets', 'Orders', 'Part Runner', '/collection/P', '/manage/appearance'])
 def test_a_tap_beside_a_small_control_hits_it_and_never_its_neighbour(tmp_path, title):
     chrome = rendered.chrome()
     with screen_gate.world('demo') as base:
-        url = base + '/manage/add' if title == 'Add' else page_url(base, title)
+        url = base + title if title.startswith('/') else base + '/manage/add' if title == 'Add' else page_url(base, title)
         if url is None:
-            pytest.skip(f'the navigation of the demo world has no page called "{title}"')
+            pytest.fail(f'the navigation of the demo world has no page called "{title}"')
         run(chrome, tmp_path, url, 390, 'main', TAPS)
 
 
@@ -135,10 +137,14 @@ def test_the_colour_choice_is_a_sheet_that_returns_the_focus(tmp_path, width):
 
 # (world, address): the controls pressed there, each with the kind of its pressed look.
 PRESSED = {
+    ('demo', '/manage/add'): {'.bw-add-continuous label:has(:checked)>span': 'segment', '.bw-add-continuous label:not(:has(:checked))>span': 'control'},
+    ('demo', '/manage/appearance'): {'.theme-segments>button[aria-pressed=true]': 'segment', '.theme-segments>button[aria-pressed=false]': 'control'},
+    ('demo', '/collection/P'): {'.bc-flat-switch>button[aria-pressed=true]': 'segment', '.bc-view-switch>button[aria-pressed=false]': 'control'},
     ('demo', '/planning/complete-sets'): {'main a.bw-primary': 'main', '.bf-tabs a': 'control', '#bw-planning .bw-secondary': 'control', '.psub a': 'control'},
     ('demo', '/workbench/check-parts'): {'a.check-copy': 'control'},
     ('showcase', '/workbench/orders/2'): {'.order-tab': 'control', '.order-back': 'control'},
 }
+ROWS = ('a.check-copy', '.order-back', '.psub a')      # controls with text in another colour inside
 LOOK = {'main': ('--tw-text', '--tw-bg'), 'control': ('--tw-divider', '--tw-text'), 'segment': ('--tw-text-2', '--tw-bg')}
 TOKENS = """
 const probe=document.createElement('i');document.body.append(probe);
@@ -162,7 +168,6 @@ def test_a_pressed_control_changes_its_look_in_the_next_frame(tmp_path, theme):
             (tmp_path / 'jobs.json').write_text(json.dumps({'jobs': jobs}))
             code, output = capture(chrome, tmp_path / 'jobs.json', 120)
         assert code == 0, f'{code}: {output}'
-    inner = 0
     for page, target in reports.items():
         report = json.loads(target.read_text())
         assert len(report['pressed']) == len(PRESSED[page])
@@ -171,5 +176,7 @@ def test_a_pressed_control_changes_its_look_in_the_next_frame(tmp_path, theme):
             look = seen['pressed']
             assert (look['background'], look['color']) == (ground, text), (page, seen)
             assert (look['background'], look['color']) != (seen['before']['background'], seen['before']['color']), (page, seen)
-            inner += sum(1 for before, after in zip(seen['before']['inner'], look['inner']) if before['color'] != after['color'] and after['color'] == text)
-    assert inner, 'no muted text in a pressed row turned to the text colour'
+            # A tag or a status pill keeps its colours; every other text takes the control's colour.
+            if seen['selector'] in ROWS:
+                turned = [after for before, after in zip(seen['before']['inner'], look['inner']) if before['color'] != after['color']]
+                assert turned and all(after['color'] == text for after in turned), (page, seen)

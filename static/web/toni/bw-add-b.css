@@ -16,7 +16,7 @@
 #bw-add:not(#_):not(#_) :is(legend.label,th) {font:600 12px/14px var(--tw-font-label);letter-spacing:.14em;text-transform:uppercase;color:var(--tw-text-muted)}
 
 /* A choice of one (How, Where): the ink segment, the chosen part filled ink */
-#bw-add:not(#_):not(#_) .bw-add-segments.bw-add-continuous {gap:0;padding:0;border:1.5px solid var(--tw-text);border-radius:3px;overflow:hidden;background:none}
+#bw-add:not(#_):not(#_) .bw-add-segments.bw-add-continuous {gap:0;padding:0;border:1.5px solid var(--tw-text);border-radius:3px;background:none}
 #bw-add:not(#_):not(#_) .bw-add-segments.bw-add-continuous label {display:flex;min-height:0}
 #bw-add:not(#_):not(#_) .bw-add-segments.bw-add-continuous label+label span {border-left:1.5px solid var(--tw-text)}
 #bw-add:not(#_):not(#_) .bw-add-segments.bw-add-continuous span {flex:1;min-height:38px;padding:0 14px;border-radius:0;background:transparent;outline:0;color:var(--tw-text);font:600 12px var(--tw-font-label);letter-spacing:.08em;text-transform:uppercase}
@@ -28,6 +28,9 @@
 #bw-add:not(#_):not(#_) .bw-add-segments.bw-add-continuous input:focus-visible+span {outline-offset:-4px}   /* the ink segment clips at its border: the ring sits inside the span */
 #bw-add:not(#_):not(#_) .bw-add-segments:not(.bw-add-continuous) input:checked:focus-visible+span {outline:2px solid var(--tw-focus-color)}
 #bw-add:not(#_):not(#_) .bw-add-segments.bw-add-continuous input:checked:focus-visible+span {outline:2px solid var(--tw-bg)}   /* the focus colour equals the ink fill in light theme */
+/* Not clipped: the tap areas of the parts reach past the outline (#1787), so the outer parts carry the inner corners. */
+#bw-add:not(#_):not(#_) .bw-add-segments.bw-add-continuous label:first-child span {border-radius:1.5px 0 0 1.5px}
+#bw-add:not(#_):not(#_) .bw-add-segments.bw-add-continuous label:last-child span {border-radius:0 1.5px 1.5px 0}
 
 /* Fields (R3-01 .input) */
 #bw-add:not(#_):not(#_) .bw-add-search-field {height:44px;border:1px solid var(--tw-text-muted);border-radius:var(--tw-r-1);background:var(--tw-field)}

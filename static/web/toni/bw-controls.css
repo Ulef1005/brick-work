@@ -7,8 +7,8 @@
    --bw-tap-l and --bw-tap-r are the most an area may reach past the left and the right edge: half the gap where a neighbour stands close.
    The :not() list holds the controls whose ::after is a drawing or a tap area of their own, and the options menu, whose buttons are reset to
    static: their areas would fill the menu. */
-:where(button,.button,.btn,.bk-btn,summary,.bw-back,.bc-detail-back,.order-back,.crumb a,.oo-crumb,.bc-section-actions a,.bw-sec-tools a,.bf-tabs a,.oo-tab,.order-tab,.psub a,.bc-copy-chip,.bc-missing-more,.bc-price a,.bc-price-footer a,.actions>a,.bc-search):where(:not(.chk-link,.inv-tabs button,.run-link,[data-filters],[class*=kit-disclosure],[class*=kit-disclosure]>summary,.bw-set,.bw-set>summary,[class*=hub-row],.bc-multi>summary,.bc-switch,.bc-page-step,.bc-options-menu button)) {position:relative;isolation:isolate}
-:where(button,.button,.btn,.bk-btn,summary,.bw-back,.bc-detail-back,.order-back,.crumb a,.oo-crumb,.bc-section-actions a,.bw-sec-tools a,.bf-tabs a,.oo-tab,.order-tab,.psub a,.bc-copy-chip,.bc-missing-more,.bc-price a,.bc-price-footer a,.actions>a,.bc-search):where(:not(.chk-link,.inv-tabs button,.run-link,[data-filters],[class*=kit-disclosure],[class*=kit-disclosure]>summary,.bw-set,.bw-set>summary,[class*=hub-row],.bc-multi>summary,.bc-switch,.bc-page-step,.bc-options-menu button))::after {
+:where(button,.button,.btn,.bk-btn,summary,.bw-back,.bc-detail-back,.order-back,.crumb a,.oo-crumb,.bc-section-actions a,.bw-sec-tools a,.bf-tabs a,.oo-tab,.order-tab,.psub a,.bc-copy-chip,.bc-missing-more,.bc-price a,.bc-price-footer a,.actions>a,.bc-search,.bw-add-continuous label,.bc-segments label):where(:not(.chk-link,.inv-tabs button,.run-link,[data-filters],[class*=kit-disclosure],[class*=kit-disclosure]>summary,.bw-set,.bw-set>summary,[class*=hub-row],.bc-multi>summary,.bc-switch,.bc-page-step,.bc-options-menu button)) {position:relative;isolation:isolate}
+:where(button,.button,.btn,.bk-btn,summary,.bw-back,.bc-detail-back,.order-back,.crumb a,.oo-crumb,.bc-section-actions a,.bw-sec-tools a,.bf-tabs a,.oo-tab,.order-tab,.psub a,.bc-copy-chip,.bc-missing-more,.bc-price a,.bc-price-footer a,.actions>a,.bc-search,.bw-add-continuous label,.bc-segments label):where(:not(.chk-link,.inv-tabs button,.run-link,[data-filters],[class*=kit-disclosure],[class*=kit-disclosure]>summary,.bw-set,.bw-set>summary,[class*=hub-row],.bc-multi>summary,.bc-switch,.bc-page-step,.bc-options-menu button))::after {
   --bw-tap-w:min(0px,calc((100% - 44px) / 2));
   content:"";position:absolute;z-index:-1;
   inset:min(0px,calc((100% - 44px) / 2)) max(-1 * var(--bw-tap-r,22px),var(--bw-tap-w)) min(0px,calc((100% - 44px) / 2)) max(-1 * var(--bw-tap-l,22px),var(--bw-tap-w));
@@ -32,7 +32,7 @@
 [data-web-ui=toni] dialog.bw-sheet::backdrop {background:var(--tw-scrim)}
 [data-web-ui=toni] dialog.bw-sheet::before {content:"";display:block;flex:none;width:40px;height:4px;margin:0 auto 12px;border-radius:2px;background:var(--tw-divider)}
 /* The content scrolls inside the sheet; the heading row stays in view. A long list in it does not scroll a second time. */
-[data-web-ui=toni] dialog.bw-sheet>.stack {flex:1 1 auto;min-height:0;overflow:auto;overscroll-behavior:contain;padding:0 24px calc(24px + env(safe-area-inset-bottom))}
+[data-web-ui=toni] dialog.bw-sheet>.stack {flex:1 1 auto;min-height:0;overflow:auto;overscroll-behavior:contain;padding:0 max(24px,env(safe-area-inset-right)) calc(24px + env(safe-area-inset-bottom)) max(24px,env(safe-area-inset-left))}
 [data-web-ui=toni] dialog.bw-sheet>.stack>* {flex:none}
 [data-web-ui=toni] dialog.bw-sheet>.stack>.actions:first-child {position:sticky;top:0;z-index:1;display:flex;flex-wrap:nowrap;align-items:center;justify-content:space-between;gap:12px;padding-bottom:12px;border-bottom:1.5px solid var(--tw-rule);background:var(--tw-bg)}
 [data-web-ui=toni] dialog.bw-sheet>.stack>.actions:first-child h2 {min-width:0;margin:0;font:600 22px/1.2 var(--tw-font);letter-spacing:-.01em;color:var(--tw-text)}
@@ -55,18 +55,21 @@
   .bf-tabs a,.oo-tab,.order-tab,.psub a,.stabs a,.seg a,.bc-copy-chip,a.chip,.navgroup a,.mobile-bottom a,
   a.bc-row,a.bp-row,a.bw-ledger-row,a.check-copy,a.jump-copy,a.idx,a[class*=hub-row],.dropdown-item,.action-link,.export-options a,
   .bw-back,.bc-detail-back,.order-back,.fr-back a,.crumb a,.oo-crumb,.bc-section-actions a,.bw-sec-tools a,.bc-missing-more,.bc-price a,.bc-price-footer a,.bc-external-links a,.bc-group-open,.bc-pl-link,.run-link,.actions>a
-):where(:not(.bc-sheet-scrim,.bw-add-colour,.bw-add-colour-choice,.bc-price p:not(.bc-price-footer) a)):active:not(:disabled,[aria-disabled=true]):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_) {background:var(--tw-divider);color:var(--tw-text);opacity:1}
+):where(:not(.bc-sheet-scrim,.bw-add-colour-choice,.bc-price p:not(.bc-price-footer) a)):active:not(:disabled,[aria-disabled=true]):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_) {background:var(--tw-divider);color:var(--tw-text);opacity:1}
 /* The violet main button. A .primary in the Matching module is drawn as an outlined button and keeps the rule above. */
 :where(.btn:not(.sec,.bk-outline,.bc-outline,.bw-secondary),.primary:not([data-module=matching] *),.bw-primary,.bk-primary,.bc-filter-apply):active:not(:disabled,[aria-disabled=true]):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_) {background:var(--tw-text);color:var(--tw-bg);opacity:1}
 /* The chosen part of a switch, filled with ink. */
-:where(.seg :is(button,a):is([aria-pressed=true],[aria-checked=true],[aria-selected=true],[aria-current]:not([aria-current=false]))):active:not(:disabled,[aria-disabled=true]):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_) {background:var(--tw-text-2);color:var(--tw-bg);opacity:1}
+:where(:is(.bc-flat-switch,.bc-view-switch,.theme-segments)>button[aria-pressed=true],.seg :is(button,a):is([aria-pressed=true],[aria-checked=true],[aria-selected=true],[aria-current]:not([aria-current=false]))):active:not(:disabled,[aria-disabled=true]):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_) {background:var(--tw-text-2);color:var(--tw-bg);opacity:1}
+/* A switch of radio buttons: the label is pressed, its text part is the drawn one. */
+:where(.bw-add-segments,.bc-segments) label:active:not(:has(input:disabled))>span:not(#_):not(#_):not(#_):not(#_):not(#_):not(#_) {background:var(--tw-divider);color:var(--tw-text)}
+:where(.bw-add-continuous,.bc-segments) label:active:not(:has(input:disabled))>input:checked+span:not(#_):not(#_):not(#_):not(#_):not(#_):not(#_) {background:var(--tw-text-2);color:var(--tw-bg)}
 /* All text in a pressed control takes the control's colour: muted, violet and red text too. Text on a filled ground of its own (a label tape, a tag,
    a status pill, a colour chip, a picture tile, a step number) keeps its colours. */
 :where(button,.button,.btn,.bk-btn,.primary,.bw-primary,.bk-primary,.sec,.bk-outline,.bc-outline,.bw-secondary,.fr-btn,summary,
   .bf-tabs a,.oo-tab,.order-tab,.psub a,.stabs a,.seg a,.bc-copy-chip,a.chip,.navgroup a,.mobile-bottom a,
   a.bc-row,a.bp-row,a.bw-ledger-row,a.check-copy,a.jump-copy,a.idx,a[class*=hub-row],.dropdown-item,.action-link,.export-options a,
   .bw-back,.bc-detail-back,.order-back,.fr-back a,.crumb a,.oo-crumb,.bc-section-actions a,.bw-sec-tools a,.bc-missing-more,.bc-price a,.bc-price-footer a,.bc-external-links a,.bc-group-open,.bc-pl-link,.run-link,.actions>a
-):where(:not(.bc-sheet-scrim,.bw-add-colour,.bw-add-colour-choice,.bc-price p:not(.bc-price-footer) a)):active:not(:disabled,[aria-disabled=true]):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_) :where(:not(
+):where(:not(.bc-sheet-scrim,.bw-add-colour-choice,.bc-price p:not(.bc-price-footer) a)):active:not(:disabled,[aria-disabled=true]):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_) :where(:not(
   :is(.tape,.tag,.xchip,.chip,.bc-tag,.bc-status,.bc-figure-status,.bc-quantity-pill,.bc-pill,.bc-colour,.check-pill,.check-colour,.fr-num,.tile,.bc-picture,.check-picture,.jump-image),
   :is(.tape,.tag,.xchip,.chip,.bc-tag,.bc-status,.bc-figure-status,.bc-quantity-pill,.bc-pill,.bc-colour,.check-pill,.check-colour,.fr-num,.tile,.bc-picture,.check-picture,.jump-image) *
 )) {color:inherit}

@@ -66,7 +66,7 @@
 #content.bw-admin-page:not(:has(.bw-hub,.bw-set-groups)) .bk-banner.bk-danger,#content:has(>.bw-tokens) .bw-tk-error {background:transparent;border:1.5px solid var(--tw-danger);border-radius:var(--tw-r-1);color:var(--tw-danger)}
 
 /* Appearance: the theme picker as the ink segment (R3-01 .seg, R4-03), the chosen mode filled ink */
-#content.bw-admin-page .theme-segments {justify-self:start;align-self:start;max-width:100%;display:inline-flex;gap:0;padding:0;border:1.5px solid var(--tw-text);border-radius:3px;background:none;box-shadow:none;overflow:hidden}
+#content.bw-admin-page .theme-segments {justify-self:start;align-self:start;max-width:100%;display:inline-flex;gap:0;padding:0;border:1.5px solid var(--tw-text);border-radius:3px;background:none;box-shadow:none}
 #content.bw-admin-page .theme-segments>button {flex:none;gap:8px;font:600 12px var(--tw-font-label);letter-spacing:.08em;text-transform:uppercase;display:inline-flex;align-items:center;justify-content:center;width:auto;height:38px;min-height:0;padding:0 14px;border:0;border-radius:0;background:transparent;box-shadow:none;color:var(--tw-text)}
 #content.bw-admin-page .theme-segments>button+button {border-left:1.5px solid var(--tw-text)}
 #content.bw-admin-page .theme-segments>button[aria-pressed=true] {background:var(--tw-text);color:var(--tw-bg)}
@@ -90,4 +90,7 @@
   #content.bw-admin-page:not(:has(.bw-hub,.bw-set-groups)) header.bw-page-head>h1 {font-size:24px;line-height:30px}
   #content.bw-admin-page .theme-segments {display:flex;justify-self:stretch}   /* #674: a phone's bar spans the width in three equal parts */
   #content.bw-admin-page .theme-segments>button {flex:1 1 0;min-width:0;padding:0 8px}
+/* Not clipped: the tap areas of the parts reach past the outline (#1787), so the outer parts carry the inner corners. */
+#content.bw-admin-page .theme-segments>button:first-child {border-radius:1.5px 0 0 1.5px}
+#content.bw-admin-page .theme-segments>button:last-child {border-radius:0 1.5px 1.5px 0}
 }

@@ -9,7 +9,7 @@ How a set gets its 3D model: lookup, download, conversion, and display. The deci
 
 ## Lookup and download: the `omr` step
 
-`core.model_fetch` looks a set up by its set number in the list of the LDraw Official Model Repository (OMR) and downloads its model files. These queue a job: adding a set, **Find and download 3D models**, and **Set up 3D models**. So do `POST /jobs/models` and the download of found models that **Jobs** offers after a check. A set without a model is looked up again 28 days after its last lookup.
+`core.model_fetch` looks a set up by its set number in the list of the LDraw Official Model Repository (OMR) and downloads its model files. These queue a job: adding a set, **Find and download 3D models**, and **Set up 3D models**. A set that comes in through Sync or an import queues one too. So do `POST /jobs/models` and the download of found models that **Jobs** offers after a check. A set without a model is looked up again 28 days after its last lookup.
 
 - Nothing is queued unless `BW_OMR_FETCH` is `1` (the released image sets it).
 - The list is the repository's `omr.csv`. It is read at most once a day and kept in `data/omr/list.json`, so a batch of lookups does not ask the site about each set. No set pages are read.

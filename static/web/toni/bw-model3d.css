@@ -108,10 +108,10 @@
   z-index: 2;
   max-width: calc(100% - 24px);
   padding: 6px 10px;
-  border: 1px solid var(--bw-divider, var(--tw-divider, currentColor));
+  border: 1.5px solid var(--tw-text);
   border-radius: var(--bw-r-1, var(--tw-r-1, 3px));
-  background: color-mix(in srgb, var(--bw-tile, var(--tw-tile, #fff)) 92%, transparent);
-  color: var(--bw-text, var(--tw-text, inherit));
+  background: var(--tw-bg);
+  color: var(--tw-text);
   font-family: var(--tw-mono, monospace);
   font-size: 0.8125rem;
   font-weight: 600;

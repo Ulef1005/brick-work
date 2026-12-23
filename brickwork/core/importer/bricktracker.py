@@ -514,6 +514,7 @@ def apply(db, plan_id, decisions=None, *, queue=True):
 
     A driver over the `_apply_*` helpers: new branches go into those, not back into this body."""
     from .. import pictures, plans
+    from .. import add
     from ..pipeline import queue_new_items
     work, meta = load_plan(db, plan_id)
     done = plans.applied(db, 'import', plan_id)                  # the database decides; the plan file can say applied for a write that rolled back
@@ -545,6 +546,8 @@ def apply(db, plan_id, decisions=None, *, queue=True):
         _apply_stock(ctx, lot_map)
         _apply_wishes(ctx)
         receipt['jobs'] = queue_new_items(db, touched) if queue else []
+        if queue:
+            add.queue_models(db, receipt['copies'], via, actor)
         counts = dict(copies=len(receipt['copies']), stock=sum(c['quantity'] for c in receipt['stock']), stock_lines=len(receipt['stock']), lots=len(receipt['lots']),
                       wishes=len(receipt['wishes']), storages=len(receipt['storages']), purchase_locations=len(receipt['places']),
                       flags=len(receipt['flags']))

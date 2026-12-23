@@ -1234,6 +1234,14 @@ def _queue_model(db, item_id, via, actor):
         pass
 
 
+def queue_models(db, copy_ids, via, actor):
+    """Ask for the 3D models of the sets that an import or a pull took in (#1763). Call it after `pipeline.queue_new_items`,
+    which queues no normal import for an item that already has a job of any kind."""
+    rows = db.execute('SELECT DISTINCT item_id FROM main.copy WHERE id IN (SELECT value FROM json_each(?)) ORDER BY item_id', (json.dumps(list(copy_ids)),))
+    for (item_id,) in rows.fetchall():
+        _queue_model(db, item_id, via, actor)
+
+
 def _remember_choice(db, row, via, actor):
     # The single place for "use this for new copies of this set": use it, do not write a copy.
     if row.get('use_for_new') and row.get('part_list_choice') not in (None, 'rebrickable_api'):

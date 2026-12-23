@@ -1417,6 +1417,7 @@ def apply_pull(db, plan_id, ticked=None, *, late=None, lost=None, picks=None, li
     # A driver over its helpers: new branches go into the helpers, not back into this body.
     from .. import pictures, plans
     from ..admin import origin
+    from .. import add
     from ..pipeline import queue_new_items
     try:
         plan = load_plan(db, plan_id, 'pull')
@@ -1467,6 +1468,7 @@ def apply_pull(db, plan_id, ticked=None, *, late=None, lost=None, picks=None, li
         left_out = left_out_lists(kept_skipped)
         receipt['synced'] = _mark_synced(db, plan, wish_list, stamp, list_choices, left=_unticked(plan, rows), kinds=incoming, left_out=left_out)
         receipt['jobs'] = queue_new_items(db, touched)
+        add.queue_models(db, receipt['copies'], via, actor)
         if mark_only:
             receipt['marks_only'] = True
             receipt['marked'] = pull_marked_rows(db, plan, incoming, left_out)      # rows, not Last synced from lines: Last runs names the count

@@ -27,6 +27,8 @@ In read-only mode the page shows no form.
 3. Read the **Preview** of what the import will add or change.
 4. Run the import to see the result, with **Undo this import**.
 
+**Manage → Add → File** also takes a BrickLink XML, Rebrickable CSV or Brickset CSV file. Press **Choose a file**, check the file's name above the button (a long name is cut in the middle) and press **Review the file**.
+
 ## What an import makes
 
 Every row an import creates says **Added via** and its source. The sources are **BrickLink file**, **Rebrickable file**, **Brickset file**, **BrickTracker import** and **Brick Work export**. An order import adds no **Added via**: it makes orders, not copies or loose stock.

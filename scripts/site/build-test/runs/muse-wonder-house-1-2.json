@@ -269,11 +269,11 @@
     160
   ],
   "display_fit": {
-    "turn": 90,
+    "turn": 0,
     "shift": [
-      159.192,
-      0,
-      22.2521
+      1.252,
+      0.0,
+      -24.192
     ]
   },
   "model_3d": "muse-wonder-house-1-2.glb"

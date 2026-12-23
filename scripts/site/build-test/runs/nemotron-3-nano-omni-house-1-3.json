@@ -356,11 +356,11 @@
     160
   ],
   "display_fit": {
-    "turn": 90,
+    "turn": 0,
     "shift": [
-      135,
-      0,
-      21.0001
+      0.0,
+      0.0,
+      0.0
     ]
   },
   "model_3d": "nemotron-3-nano-omni-house-1-3.glb"

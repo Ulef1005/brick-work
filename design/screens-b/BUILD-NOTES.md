@@ -631,8 +631,8 @@ Review artifact https://claude.ai/artifact/Tz5myjRp9DaRFjLNKDHBFQ, version 1, fo
 - **Sets list (`185`):** the plain tag that "Sealed" has today, under each copy's own bar. "Build in progress" on the tag, "In progress" in the field. A copy without a state has no tag. Two copies of one set say "#1 Built" and "#2 Disassembled".
 - **Backlog (`186`, `187`):** a set is shown whole when at least one of its copies is sealed or disassembled.
 - **Several copies (`188`):** "Build state" is the last entry of the bar's Change list; Value offers Not set, Built, In progress and Disassembled. The count is of copies, not of sets. On the phone the count and Cancel share one line.
-- **Result (`190`, `191`):** one line with the number changed, the number skipped and one Undo for the whole change; each skipped copy is named with its reason.
-- **Prices box:** "Parted out" becomes "Value of its parts", also on Complete sets and in the docs, in the same build. API names stay.
+- **Result (`190`, `191`):** one line with the number changed, the number skipped and one Undo for the whole change; each skipped copy is named with its reason. When every copy was skipped for the same reason, one line says so (`191`).
+- **Prices box:** "Parted out" becomes "Value of its parts". "Part-out value" becomes "value of its parts" in the same build: the note and the Sort entry on Complete sets, Complete figures (Sort list and text), the Sell card (label, sum row and notes, for example "Asking price · value of its parts"), the how-to pages and the tutorial. Where it matters, one sentence says that only the parts present count. Frames 173 to 175 were drawn before this and still show the old words. API names stay.
 - **Number 189** is not used: a sheet of its own for several copies was dropped before the review.
 - **Derived, not approved:** dark (the `tw-dark` class, frames drawn).
 - **Not drawn:** "Build state" in the Sort list; the same tag beside the status in the Ledger view.

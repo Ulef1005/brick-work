@@ -158,7 +158,7 @@ def sealed_sheet():
 
 def edit_sheet():
     html = set_page(dialog=True)
-    names = ''.join(f'<option{" selected" if v == "built" else ""}>{n}</option>' for v, n, _ in STATES)
+    names = ''.join(f'<option value="{v}"{" selected" if v == "built" else ""}>{n}</option>' for v, n, _ in STATES)
     field = f'<div class="bc-field"><label for="s-build">Build state</label><select id="s-build" name="build_state">{names}</select></div>'
     return swap_re(html, r'(?=<fieldset class="bc-rating">)', field)
 
@@ -252,7 +252,7 @@ def select(w, bar=True, states=None):
     html = swap_re(html, r'<span data-bc-selected-count="" class="mono">[^<]*</span>', '<span data-bc-selected-count="" class="mono">4 copies selected</span>')
     html = swap(html, '<option value="storage_id" selected="">Storage</option>', '<option value="storage_id">Storage</option>')
     html = swap(html, '<option value="lot_id">Lot</option></select>', '<option value="lot_id">Lot</option><option value="build_state" selected="">Build state</option></select>')
-    values = ''.join(f'<option{" selected" if v == "built" else ""}>{n}</option>' for v, n, _ in STATES if v != 'parted_out')
+    values = ''.join(f'<option value="{v}"{" selected" if v == "built" else ""}>{n}</option>' for v, n, _ in STATES if v != 'parted_out')
     html = swap_re(html, r'(?<=<select data-bc-bulk-value="">).*?(?=</select>)', values)
     return swap_re(html, r'(?=<button data-bc-bulk-save="">)', f'<p class="s-bar">{BULK}</p>')
 

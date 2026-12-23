@@ -11,7 +11,8 @@ from tests.app4 import app4, client, coll, pair, world  # noqa: F401  (the fixtu
 from tests.test_identity_colour import _part_colours
 
 pytestmark = rendered.group
-JS = Path(__file__).resolve().parents[1] / 'static' / 'web' / 'toni' / 'bw-identity.js'
+TONI = Path(__file__).resolve().parents[1] / 'static' / 'web' / 'toni'
+JS = ''.join((TONI / name).read_text(encoding='utf-8') for name in ('bw-request.js', 'bw-identity.js'))
 
 
 def test_two_colour_rows_of_one_item_stay_pending_together(coll, client, world, tmp_path):
@@ -59,7 +60,7 @@ try {{
 }}
 }})();"""
     page = tmp_path / 'unresolved.html'
-    page.write_text(html.replace('</body>', f'<script>{JS.read_text(encoding="utf-8")}</script>\n<script>{script}</script>\n</body>', 1), encoding='utf-8')
+    page.write_text(html.replace('</body>', f'<script>{JS}</script>\n<script>{script}</script>\n</body>', 1), encoding='utf-8')
     body = BeautifulSoup(rendered.dump_dom(chrome, page.as_uri()), 'html.parser').body
     assert body is not None
     assert not body.get('data-error'), body.get('data-error')
@@ -127,7 +128,7 @@ try {{
 }}
 }})();"""
     page = tmp_path / 'unresolved-choose-link.html'
-    page.write_text(html.replace('</body>', f'<script>{JS.read_text(encoding="utf-8")}</script>\n<script>{script}</script>\n</body>', 1), encoding='utf-8')
+    page.write_text(html.replace('</body>', f'<script>{JS}</script>\n<script>{script}</script>\n</body>', 1), encoding='utf-8')
     body = BeautifulSoup(rendered.dump_dom(chrome, page.as_uri()), 'html.parser').body
     assert body is not None
     assert not body.get('data-error'), body.get('data-error')

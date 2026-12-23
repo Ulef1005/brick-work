@@ -283,7 +283,8 @@ let stale = false;   // a save could not be confirmed: only a reload says what t
    // A 4xx reply saved nothing: the choices stay and can be saved again. Anything else is unconfirmed and needs a reload.
    const refusedByServer = error.kind === 'said' || error.kind === 'refused';
    if (refusedByServer) setBusy(false);
-   showError(window.BrickRequest.say(error, 'once'), !refusedByServer);
+   showError(refusedByServer ? window.BrickRequest.say(error, 'once') : window.BrickRequest.cause(error)
+    + ' It is not certain whether this was saved. Open this page in a new tab to see what was saved; your choices stay visible here until you reload.', !refusedByServer);
    return false;
   }
   const saved = Array.isArray(answer.saved) ? answer.saved : [];

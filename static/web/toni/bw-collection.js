@@ -343,7 +343,7 @@
             if(remove&&remove.getAttribute('aria-pressed')==='true')r.remove();else if(input)input.dataset.initial=input.value;});
           photoSummary();
           const text=banner?banner.querySelector('[data-bc-photo-warning-text]'):null;
-          const known=error.kind==='said'||error.kind==='refused',words=BrickRequest.say(error,'once');   // after a lost reply a second Save could add the photo twice, so only a refused photo offers it
+          const known=error.kind==='said'||error.kind==='refused',words=known?BrickRequest.say(error,'once'):'The details are saved. '+BrickRequest.cause(error)+' It is not certain whether the photo was added. Check in a new tab; what you typed stays here.';   // after a lost reply a second Save could add the photo twice, so only a refused photo offers it
           if(banner&&text){banner.hidden=false;text.textContent=known?words.replace(/\.$/,'')+'. Press Save to try again: it saves the details again and sends the photo.':words;if(status)status.textContent='';}
           else if(status)status.textContent=known?'Details saved, but the photo was not added: '+words+' · Press Save to try the photo again':words;
           return;

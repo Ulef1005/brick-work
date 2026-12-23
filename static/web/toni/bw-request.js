@@ -94,18 +94,23 @@
     return request(url, init, as || 'json', task || null);
   };
 
+  // Only the first sentence of a lost reply or a script fault, for a page with a second sentence of its own.
+  const cause = error => {
+    const kind = error instanceof RequestError ? error.kind : '';
+    return kind === 'offline' ? 'No connection.' : kind === 'server' ? 'Something went wrong on the server.' : 'Something went wrong.';
+  };
+
   const say = (error, task) => {
     if (isAbort(error)) return '';
     const sentence = TASK_SENTENCES[task || (error && error.task) || 'once'] || TASK_SENTENCES.once;
     if (error instanceof RequestError) {
       if (error.kind === 'said') return error.message;
       if (error.kind === 'refused') return 'The server did not accept this. Reload the page and try again.';
-      if (error.kind === 'offline') return 'No connection. ' + sentence;
-      return 'Something went wrong on the server. ' + sentence;
+      return cause(error) + ' ' + sentence;
     }
-    if (!error || SCRIPT_ERRORS.includes(error.name)) return 'Something went wrong. ' + sentence;
+    if (!error || SCRIPT_ERRORS.includes(error.name)) return cause(error) + ' ' + sentence;
     return error.message;
   };
 
-  root.BrickRequest = {RequestError, el, send, read, say};
+  root.BrickRequest = {RequestError, el, send, read, say, cause};
 })();

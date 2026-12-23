@@ -59,7 +59,7 @@ The **Photos** section of the edit sheet shows one row per photo of a set or a l
 - **Change a caption.** Type in the caption field of a saved photo.
 - **Remove.** Press the **×** of a saved photo. The row dims and the photo goes when you press **Save**. Press the **×** again to keep it. Removing a photo does not delete the file.
 - **Save.** The one **Save** at the bottom of the sheet stores your changes to the details, the captions and the removals, and adds the new photo. Nothing in the Photos section saves on its own.
-- **A failed photo.** The file can be too big or not a picture. The details, captions and removals are saved anyway. A notice says the photo was not added and your choice stays. Press **Save** again: it saves the details again, with any change you made since, and sends the photo.
+- **A failed photo.** The file can be too big or not a picture. The details, captions and removals are saved anyway. A notice says the photo was not added and your choice stays. Press **Save** again: it saves the details again, with any change you made since, and sends the photo. If the reply is lost, the notice says the details are saved. Check in a new tab whether the photo was added.
 - **Undo.** One **Undo** takes back the details, the captions, the removals and the new photo together.
 
 ### A part with no known picture

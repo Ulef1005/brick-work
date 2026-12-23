@@ -37,7 +37,7 @@ Decisions on the Unresolved items page do not save one by one. You pick each dec
 4. **Save.** **Save changes** sends all pending choices in one request. While a save is in flight, the choices are locked. Each change is still its own event in the history.
    - A change the server refuses stays on the page, marked **Not saved** with the reason; the other changes are saved.
    - A request that fails with an error leaves every decision pending, and the earlier **Undo** notice stays. Try again.
-   - If the response is lost, the page says the save could not be confirmed and offers **Reload page**. Reload to see what was saved; the choices stay locked until then.
+   - If the response is lost, the page says it is not certain whether this was saved. Open the page in a new tab to see what was saved. Your choices stay visible but locked until you press **Reload page**, which discards them.
 5. **Undo a save.** After **Save changes**, the page reloads and shows the notice "Saved <n> changes" (with "· <n> not saved" when some were refused) with **Undo**; one **Undo** reverts the whole save ([Undo a change](undo-a-change.md)).
 
 Pending choices live in the open page only:

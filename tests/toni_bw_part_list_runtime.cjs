@@ -4,7 +4,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
-const source = fs.readFileSync(path.join(__dirname, '../static/web/toni/bw-part-list.js'), 'utf8');
+const source = ['widths.js', 'bw-request.js', 'bw-part-list.js'].map(name => fs.readFileSync(path.join(__dirname, '../static/web/toni', name), 'utf8')).join('\n');
 const flush = () => new Promise(resolve => setImmediate(resolve));
 const node = (props = {}) => ({dataset: {}, listeners: {}, hidden: false, checked: false, disabled: false, textContent: '', addEventListener(e, fn) { (this.listeners[e] ||= []).push(fn); },
   async fire(e) { for (const fn of this.listeners[e] || []) await fn({preventDefault() {}}); await flush(); }, ...props});
@@ -18,14 +18,17 @@ const node = (props = {}) => ({dataset: {}, listeners: {}, hidden: false, checke
  const body = node({querySelector: s => s === 'form' ? form : null});
  const dialog = node({querySelector: s => s === '[data-bc-part-body]' ? body : null, showModal() { this.open = true; }, close() { this.open = false; }});
  const opener = node({dataset: {bcPartList: '/collection/copy/copy-1/part-list'}});
+ const act = node({dataset: {bcPartAct: 'part-list-cancel', copy: 'copy-1'}});
  const message = node();
+ let failure = null;
  const root = node({dataset: {saveUrl: '/collection/save/ACTION', csrf: 'csrf'},
   querySelector: s => s === '[data-bc-message]' ? message : null,
-  querySelectorAll: s => s === '[data-bc-part-list]' ? [opener] : []});
- const context = {document: {querySelector: s => s === '#bw-collection' ? root : null, getElementById: id => id === 'bc-part-list' ? dialog : null},
+  querySelectorAll: s => s === '[data-bc-part-list]' ? [opener] : s === '[data-bc-part-act]' ? [act] : []});
+ const context = {window: {}, document: {querySelector: s => s === '#bw-collection' ? root : null, getElementById: id => id === 'bc-part-list' ? dialog : null},
   sessionStorage: {getItem: k => store[k] ?? null, setItem: (k, v) => { store[k] = v; }, removeItem: k => { delete store[k]; }},
   location: {pathname: '/collection/P', reload() { reloads.push(1); }},
   fetch: async (url, options = {}) => {
+   if (failure) return failure();
    if (options.body) { sent.push({url, body: JSON.parse(options.body)}); return {ok: true, json: async () => ({event_id: 7, message: 'Part list switched'})}; }
    return {ok: true, text: async () => '<form></form>'};
   }};
@@ -44,5 +47,22 @@ const node = (props = {}) => ({dataset: {}, listeners: {}, hidden: false, checke
  // Back to a list that can be remembered: the box shows again.
  radios[1].checked = false;radios[0].checked = true;await radios[0].fire('change');
  assert.equal(label.hidden, false);
+ // #1792: a dropped connection and a server error page are told in plain words; the choice stays and the buttons work again.
+ const dropped = () => { throw new TypeError('Failed to fetch'); };
+ const errorPage = () => ({ok: false, status: 500, json: async () => { throw new SyntaxError('Unexpected token <'); }, text: async () => '<html></html>'});
+ const uncertain = 'It is not certain whether this was saved. Check in a new tab; what you typed stays here.', reloadsBefore = reloads.length;
+ box.checked = true;
+ for (const [answer, start] of [[dropped, 'No connection. '], [errorPage, 'Something went wrong on the server. ']]) {
+  failure = answer;
+  await form.fire('submit');
+  assert.equal(status.textContent, start + uncertain);assert.equal(go.disabled, false);
+  assert.equal(radios[0].checked, true);assert.equal(box.checked, true);
+  await act.fire('click');
+  assert.equal(message.textContent, start + uncertain);assert.equal(act.disabled, false);
+  // Opening the sheet only reads: nothing can have been saved.
+  await opener.fire('click');
+  assert.equal(message.textContent, start + 'Try again.');assert.equal(opener.disabled, false);
+ }
+ assert.equal(reloads.length, reloadsBefore);
  console.log('Brick Work part list sheet: remember box, hidden and cleared for a fetched list, receipt kept for Undo passed');
 })().catch(error => { console.error(error); process.exit(1); });

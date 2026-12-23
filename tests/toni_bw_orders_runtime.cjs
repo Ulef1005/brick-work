@@ -1,5 +1,6 @@
 const assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm');
-const code=fs.readFileSync('static/web/toni/bw-orders.js','utf8');
+const code=['bw-request.js','widths.js','bw-orders.js'].map(name=>fs.readFileSync('static/web/toni/'+name,'utf8')).join('\n');
+const ledgerCode=['formatting.js','bw-request.js','widths.js','bw-ledger.js'].map(name=>fs.readFileSync('static/web/toni/'+name,'utf8')).join('\n');
 class Node {
   constructor(tag='div'){this.tagName=tag.toUpperCase();this.events={};this.dataset={};this.children=[];this.hidden=false;this.value='';this.attributes={};this.parentElement={firstChild:{textContent:'Sort'}};}
   addEventListener(type,fn){(this.events[type]??=[]).push(fn);}
@@ -26,11 +27,15 @@ const toLines=new Node('a'),lines=new Node('details');lines.open=false;lines.scr
 root.dataset={url:'/workbench/orders/action/ACTION',csrf:'token'};
 root.nodes={'#document-7':lines,'[data-progress]':progress,'[data-bar]':bar,'[data-mark-received]':mark,'form[data-action="allocate"]':form,'[data-reset-suggestion]':reset,'[data-load-orders]':load,'[data-placed-message]':status,'[data-placed-orders]':placed};
 root.groups={'select':[select],'[data-received]':[received],'[data-drop]':[drop],'.order-stepper':[stepLabel],'a[href*="#document-"]':[toLines]};
-const calls=[],navigations=[];let fail=false;
+const calls=[],navigations=[];let fail=false,reply=null;
+const offline=async()=>{throw new TypeError('Failed to fetch');};
+const broken=async()=>({ok:false,status:500,json:async()=>{throw new SyntaxError('Unexpected token <');}});
+const refused=async()=>({ok:false,status:400,json:async()=>({message:'Received quantity changed'})});
 const sandbox={window:{},document:doc,Event:class {constructor(type){this.type=type;}},setTimeout:fn=>fn(),location:{hash:'#document-7',assign:url=>navigations.push(url)},fetch:async(url,options)=>{
+ if(reply)return reply();
  const data=JSON.parse(options.body);calls.push({url,data});
- if(url.endsWith('placed'))return {ok:true,json:async()=>({orders:[{number:'1',store:'Existing',date:'',imported:true},{number:'2',store:'New',date:'2026-10-01',imported:false}]})};
- return {ok:!fail,json:async()=>fail?{message:'Network unavailable'}:{url:'/order/2'}};
+ if(url.endsWith('placed'))return {ok:true,status:200,json:async()=>({orders:[{number:'1',store:'Existing',date:'',imported:true},{number:'2',store:'New',date:'2026-10-01',imported:false}]})};
+ return {ok:!fail,status:fail?400:200,json:async()=>fail?{message:'Network unavailable'}:{url:'/order/2'}};
 }};
 vm.runInNewContext(code,sandbox);
 const {suggest}=sandbox.window.BrickOrders;
@@ -55,4 +60,27 @@ assert.deepEqual(JSON.parse(JSON.stringify(suggest([{available:0,gaps:[]},{avail
  fail=true;await submit.trigger();assert.equal(checkbox.checked,true);assert.equal(submit.disabled,false);assert.match(status.textContent,/Retry/);assert.equal(navigations.length,0);
  fail=false;await submit.trigger();assert.equal(checkbox.checked,false);assert.equal(checkbox.disabled,true);assert.equal(navigations[0],'/order/2');assert.equal(calls.at(-1).data.number,'2');assert.equal(calls.at(-1).data.csrf_token,'token');
  console.log('Orders suggestions, mark received, custom select, XML drop, placed checkboxes and import retry passed');
+ // #1786: a failed load or import is said in the shared words; the choice stays and the buttons work again.
+ await load.trigger();const again=placed.children[1].children[0],importer=placed.children[2],before=navigations.length;again.checked=true;await again.trigger('change');
+ const retry=' · Retry the remaining selected orders',unsure='It is not certain whether this was saved.',joined=unsure.slice(0,-1);
+ for(const [respond,loadText,importText] of [[offline,'No connection. Try again.','No connection. '+joined],[broken,'Something went wrong on the server. Try again.','Something went wrong on the server. '+joined],[refused,'Received quantity changed','Received quantity changed']]){
+  reply=respond;await load.trigger();assert.equal(status.textContent,loadText);assert.equal(load.disabled,false);
+  await importer.trigger();assert.equal(status.textContent,importText+retry);assert.equal(importer.disabled,false);assert.equal(again.checked,true);
+ }
+ assert.equal(navigations.length,before);
+ // The same page's forms and catalogue search run in bw-ledger.js.
+ const page=new Node(),saveForm=new Node('form'),saveButton=new Node('button'),saveStatus=new Node(),count=new Node('input'),find=new Node('button'),findStatus=new Node(),query=new Node('input');
+ count.dataset={received:'7'};count.value='3';query.value='3004';
+ saveForm.dataset={action:'received',context:JSON.stringify({order_id:9})};saveForm.removeAttribute=()=>{};
+ saveForm.nodes={'[data-form-message]':saveStatus};saveForm.groups={button:[saveButton],'[data-received]':[count]};
+ const findForm=new Node('form');findForm.elements={item_type:{value:'P'}};findForm.nodes={'[data-form-message]':findStatus,'[data-catalogue-results]':new Node(),'[data-catalogue-query]':query};find.closest=()=>findForm;
+ page.dataset={url:'/workbench/orders/action/ACTION',searchUrl:'/manage/add/search',csrf:'token'};page.nodes={'[data-message]':new Node()};page.groups={'form[data-action]':[saveForm],'[data-catalogue-search]':[find]};
+ const pageDoc=new Node();pageDoc.querySelector=()=>page;
+ vm.runInNewContext(ledgerCode,{window:{},document:pageDoc,URLSearchParams,FormData:class {*[Symbol.iterator](){}},location:{hash:'',href:'/order/9',assign(){throw Error('no navigation after a failure');}},fetch:()=>reply()});
+ const once=unsure+' Check in a new tab; what you typed stays here.';
+ reply=offline;await find.trigger();assert.equal(findStatus.textContent,'No connection. Try again.');assert.equal(find.disabled,false);assert.equal(query.value,'3004');
+ for(const [respond,text] of [[offline,'No connection. '+once],[broken,'Something went wrong on the server. '+once],[refused,'Received quantity changed']]){
+  reply=respond;await saveForm.trigger('submit');assert.equal(saveStatus.textContent,text);assert.equal(saveButton.disabled,false);assert.equal(count.value,'3');
+ }
+ console.log('Orders failure words for load, import, search and save passed');
 })().catch(error=>{console.error(error);process.exitCode=1;});

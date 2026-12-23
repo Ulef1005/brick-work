@@ -12,10 +12,10 @@
     const id = ['copy', 'stock', 'colour'].map(k => { const value = new URLSearchParams(location.search || '').get(k); return value && k + '=' + value; }).filter(Boolean).join('&');
     return id ? location.pathname + '?' + id : location.pathname;
   };
-  const readResult = async response => {
-    let result;
-    try { result = await response.json(); } catch (_) { throw new Error('The server did not answer · try again'); }
-    if (!result || typeof result !== 'object' || Array.isArray(result)) throw new Error('The server did not answer · try again');
+  const {RequestError, send, say} = window.BrickRequest;
+  const save = async (action, data) => {
+    const result = await send(root.dataset.saveUrl.replace('ACTION', action), data, {csrf: root.dataset.csrf, task: 'once'});
+    if (!result || typeof result !== 'object' || Array.isArray(result)) throw new RequestError('server', null, 'once');
     return result;
   };
   // #215 · Found 1 on a missing line: lowers its missing count by one through the same save route, with Undo; loose stock stays.
@@ -28,15 +28,12 @@
       buttons.forEach(b => { b.disabled = true; });
       if (note) note.textContent = 'Saving';
       try {
-        const data = {...JSON.parse(button.dataset.identity), csrf_token: root.dataset.csrf};
-        const response = await fetch(root.dataset.saveUrl.replace('ACTION', action), {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(data)});
-        const result = await readResult(response);
-        if (!response.ok) throw new Error(result.message || 'Not saved · try again');
+        const result = await save(action, JSON.parse(button.dataset.identity));
         try { sessionStorage.setItem(receiptKey, JSON.stringify({...result, screen: screenOf()})); } catch (_) {}
         root.querySelector('[data-bc-pl]')?.bcPartEditKeepDraft?.();
         location.reload();
       } catch (error) {
-        if (note) note.textContent = error.message;
+        if (note) note.textContent = say(error, 'once');
         buttons.forEach(b => { b.disabled = false; });
       }
     });
@@ -65,15 +62,12 @@
       steps.forEach(b => { b.disabled = true; });
       if (note) note.textContent = 'Taking';
       try {
-        const data = {...JSON.parse(box.dataset.identity), quantity: value, csrf_token: root.dataset.csrf};
-        const response = await fetch(root.dataset.saveUrl.replace('ACTION', 'take'), {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(data)});
-        const result = await readResult(response);
-        if (!response.ok) throw new Error(result.message || 'Not saved · try again');
+        const result = await save('take', {...JSON.parse(box.dataset.identity), quantity: value});
         try { sessionStorage.setItem(receiptKey, JSON.stringify({...result, screen: screenOf()})); } catch (_) {}
         root.querySelector('[data-bc-pl]')?.bcPartEditKeepDraft?.();
         location.reload();
       } catch (error) {
-        if (note) note.textContent = error.message;
+        if (note) note.textContent = say(error, 'once');
         busy = false;
         go.disabled = false;
         show();

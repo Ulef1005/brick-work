@@ -85,12 +85,8 @@
   let seeded = false;
   const lists = [];
   const announce = text => {if(message)message.textContent = text;};
-  const save = async (action, data) => {
-    const response = await fetch(root.dataset.url.replace('ACTION',action),{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({...data,csrf_token:root.dataset.csrf})});
-    const result = await response.json();
-    if (!response.ok) throw Error(result.message || 'Not saved · try again');
-    return result;
-  };
+  const {send,say} = window.BrickRequest;
+  const save = (action, data) => send(root.dataset.url.replace('ACTION',action),data,{csrf:root.dataset.csrf,task:action==='undo'?'add-undo':'once'});
   root.querySelectorAll('[data-list]').forEach(list => {
     const container = list.querySelector('[data-rows]');
     const rows = Array.from(container.querySelectorAll('[data-row]')).map((node,rank) => ({...node.dataset,rank,node}));
@@ -317,10 +313,10 @@
         // A save navigates to a fresh snapshot; its receipt stays in Recent saves.
         location.reload();
       }
-    } catch(error) {status.textContent=error.message || 'Not saved · waiting for network. Try again';announce(status.textContent);}
+    } catch(error) {status.textContent=say(error,'once');announce(status.textContent);}
     finally {busy=false;buttons.forEach((b,index)=>{b.disabled=disabled[index];});}
   }));
-  const undo = async identifier => {if(busy)return;busy=true;try{await save('undo',{event_id:identifier});announce('Undone');location.reload();}catch(error){announce(error.message || 'Undo could not be saved · try again');}finally{busy=false;}};
+  const undo = async identifier => {if(busy)return;busy=true;try{await save('undo',{event_id:identifier});announce('Undone');location.reload();}catch(error){announce(say(error,'add-undo'));}finally{busy=false;}};
   undoButton?.addEventListener('click',()=>{if(lastEvent)undo(lastEvent);});
   root.querySelectorAll('[data-undo-event]').forEach(button=>button.addEventListener('click',()=>undo(button.dataset.undoEvent)));
   document.addEventListener('keydown',event=>{

@@ -1,6 +1,7 @@
 const assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm');
+const script=['widths','bw-request','bw-labels'].map(name=>fs.readFileSync(`static/web/toni/${name}.js`,'utf8')).join('\n');
 const sandbox={window:{},document:{querySelector:()=>null}};
-vm.runInNewContext(fs.readFileSync('static/web/toni/bw-labels.js','utf8'),sandbox);
+vm.runInNewContext(script,sandbox);
 const {state,selected,capacity}=sandbox.window.BrickLabels;
 const rows=[{id:'a',checked:false},{id:'b',checked:false},{id:'c',checked:false}];
 assert.equal(selected(rows,'all').filter(r=>r.checked).length,3);
@@ -49,7 +50,7 @@ const replies=[],requests=[];
 const context={window:{location:{search:''}},URLSearchParams,URL:{createObjectURL:()=> 'blob:synthetic',revokeObjectURL:()=>{}},setTimeout:fn=>fn(),
   document:{querySelector:()=>root,createTextNode:text=>({textContent:text}),createElement:()=>new Element(),body:new Element()},
   fetch:async url=>{requests.push(url);const reply=replies.shift();if(reply instanceof Error)throw reply;return reply||{ok:true,blob:async()=>({})};}};
-vm.runInNewContext(fs.readFileSync('static/web/toni/bw-labels.js','utf8'),context);
+vm.runInNewContext(script,context);
 const flush=async()=>{for(let i=0;i<10;i++)await Promise.resolve();};
 (async()=>{
   await get('[data-label-select]').fire('click');
@@ -61,11 +62,11 @@ const flush=async()=>{for(let i=0;i<10;i++)await Promise.resolve();};
   assert.equal(get('[data-label-open]').disabled,true);
   boxes.slice(0,3).forEach(b=>b.checked=true);await boxes[0].fire('change');
   assert.equal(get('[data-label-open]').textContent,'Print labels · 3');
-  replies.push(new Error('offline'));
+  replies.push(new TypeError('Failed to fetch'));
   await get('[data-label-open]').fire('click');await flush();
   assert.equal(dialog.open,true);
   assert.equal(get('[data-label-download]').textContent,'Retry');
-  assert.match(get('[data-label-status]').textContent,/Nothing was changed/);
+  assert.equal(get('[data-label-status]').textContent,'No connection. Try again.');
   await get('[data-label-download]').fire('click');await flush();
   assert.equal(get('[data-label-download]').textContent,'Download PDF');
   assert.equal(get('[data-label-preview]').hidden,false);
@@ -81,8 +82,11 @@ const flush=async()=>{for(let i=0;i<10;i++)await Promise.resolve();};
   assert.match(requests.at(-1),/page=1/);
   get('[data-label-layout]').value='tape-62';await get('[data-label-layout]').fire('change');await flush();
   assert.equal(get('[data-label-download]').textContent,'Download 22 PNG');
+  replies.push(new TypeError('Failed to fetch'));await get('[data-label-download]').fire('click');
+  assert.equal(get('[data-label-status]').textContent,'No connection. Try again.');
   replies.push({ok:false});await get('[data-label-download]').fire('click');
   assert.equal(get('[data-label-download]').textContent,'Retry');
+  assert.match(get('[data-label-status]').textContent,/Nothing was changed/);
   await get('[data-label-download]').fire('click');
   assert.match(requests.at(-1),/\/download\?/);
   assert.equal(get('[data-label-download]').textContent,'Download 22 PNG');
@@ -127,7 +131,7 @@ const flush=async()=>{for(let i=0;i<10;i++)await Promise.resolve();};
     const box=new Element({labelId:`bin${i}`,labelName:`Box ${i}`});box.parent=new Element();boxes.push(box);
   }
   // The production script snapshots the DOM once, so start it again with the larger fixture.
-  vm.runInNewContext(fs.readFileSync('static/web/toni/bw-labels.js','utf8'),context);
+  vm.runInNewContext(script,context);
   await get('[data-label-all]').fire('click');
   assert.match(get('[data-label-count]').children[0].textContent,/201 selected · 200 labels at most per download/);
   const previous=requests.length;

@@ -2,7 +2,7 @@
 (function () {
   'use strict';
   const rule = document.querySelector('[data-bf-rule]');
-  if (rule) rule.open = window.matchMedia('(min-width: 701px)').matches;
+  if (rule) rule.open = window.matchMedia(window.BrickWidths.figuresOpen).matches;
 }());
 (function () {
   'use strict';
@@ -18,14 +18,12 @@
     scope.setAttribute('aria-busy', 'true');
     status.textContent = 'Loading price refresh';
     try {
-      const response = await fetch(button.dataset.refreshUrl, {method:'POST', headers:{'Content-Type':'application/json'},
-        body:JSON.stringify({items:JSON.parse(button.dataset.bfFetch), csrf_token:root.dataset.csrf})});
-      const result = await response.json();
-      if (!response.ok) throw new Error(result.message || 'Could not queue the price refresh');
+      await BrickRequest.send(button.dataset.refreshUrl, {items:JSON.parse(button.dataset.bfFetch)},
+        {csrf:root.dataset.csrf, task:'once'});
       status.textContent = 'Price refresh queued · reload in a few minutes';
       button.textContent = label;
     } catch (error) {
-      status.textContent = error.message || 'Could not queue the price refresh';
+      status.textContent = BrickRequest.say(error, 'once');
       button.textContent = 'Retry';
       button.disabled = false;
     } finally {

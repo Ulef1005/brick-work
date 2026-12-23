@@ -15,12 +15,10 @@ function mount(root){
   clear.hidden=form.elements.type.value==='all';
   clear.textContent=form.elements.type.value==='sets'?'Sets only ×':'Minifigures only ×';
   try{
-   const response=await fetch(url,{headers:{'X-Requested-With':'XMLHttpRequest'}});
-   if(!response.ok)throw new Error('Could not load Found in.');
-   const html=await response.text();
+   const html=await BrickRequest.read(url,{as:'text',headers:{'X-Requested-With':'XMLHttpRequest'},task:'read'});
    if(current!==version)return;
    results.innerHTML=html;status.textContent='';
-  }catch(error){if(current===version){status.textContent='Could not load Found in. Retry.';retry.hidden=false;}}
+  }catch(error){if(current===version){status.textContent=BrickRequest.say(error,'read');retry.hidden=false;}}
   finally{if(current===version)results.setAttribute('aria-busy','false');}
  }
  form.addEventListener('submit',event=>{event.preventDefault();load();});
@@ -35,11 +33,10 @@ function mount(root){
   if(!wish||wish.disabled)return;
   const collection=document.getElementById('bw-collection');wish.disabled=true;
   try{
-   const response=await fetch(collection.dataset.saveUrl.replace('ACTION','wish'),{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({item_id:Number(wish.dataset.foundWish),csrf_token:collection.dataset.csrf})});
-   const body=await response.json();
-   if(!response.ok||body.error)throw new Error();
+   const body=await BrickRequest.send(collection.dataset.saveUrl.replace('ACTION','wish'),{item_id:Number(wish.dataset.foundWish)},{csrf:collection.dataset.csrf,task:'once'});
+   if(body.error)throw new Error(body.error);
    const text=document.createElement('span');text.textContent='On wishlist';wish.replaceWith(text);
-  }catch(error){wish.disabled=false;status.textContent='Could not add to wishlist. Try again.';}
+  }catch(error){wish.disabled=false;status.textContent=BrickRequest.say(error,'once');}
  });
  return {load};
 }

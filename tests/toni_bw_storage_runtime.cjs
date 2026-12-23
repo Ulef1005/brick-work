@@ -1,6 +1,7 @@
 const assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm');
+const scripts=(...names)=>names.map(name=>fs.readFileSync('static/web/toni/'+name,'utf8')).join('\n');
 const sandbox={window:{},document:{querySelector:()=>null}};
-vm.runInNewContext(fs.readFileSync('static/web/toni/bw-storage.js','utf8'),sandbox);
+vm.runInNewContext(scripts('bw-request.js','widths.js','bw-storage.js'),sandbox);
 const {plan,match,LIMIT}=sandbox.window.BrickStorage;
 const make=(key,n,prefix)=>({key,items:Array.from({length:n},(_,i)=>({name:`${prefix} ${i}`,number:`${key}${i}`,colour:i%2?'Black':'Blue',need:String(i),rank:i}))});
 const groups=[make('set',4,'Castle'),make('figure',6,'Knight'),make('part',18,'Brick')];
@@ -59,3 +60,46 @@ assert.equal(rows.some(r=>r.checked||r.disabled),false);
 assert.equal(moveSummary([{entity:'copy'},{entity:'copy'},{entity:'stock',kind:'figure'},{entity:'stock',kind:'other'}]),'2 sets · 1 figure · 1 other item');
 assert.equal(moveSummary([]),'0 items');
 console.log('Storage runtime passed');
+// #1786, #1792: the Storage page's saves run in bw-ledger.js; a failure is said in the shared words and the typed name stays.
+class Node {
+  constructor(){this.events={};this.dataset={};this.nodes={};this.groups={};this.hidden=false;this.disabled=false;this.textContent='';this.value='';}
+  addEventListener(name,fn){(this.events[name]??=[]).push(fn);}
+  querySelector(s){return this.nodes[s] || null;}
+  querySelectorAll(s){return this.groups[s] || [];}
+  closest(){return this.form || null;}
+  setAttribute(){}
+  removeAttribute(){}
+  replaceChildren(){}
+  async trigger(name){for(const fn of this.events[name] || [])await fn({preventDefault(){},currentTarget:this});}
+}
+const page=new Node(),message=new Node(),form=new Node(),button=new Node(),status=new Node(),name=new Node(),undo=new Node();
+const find=new Node(),findForm=new Node(),findStatus=new Node(),query=new Node();
+name.value='Shelf 3';form.dataset={action:'save',context:'{}'};form.nodes={'[data-form-message]':status};form.groups={button:[button]};
+undo.dataset={undoEvent:'42'};
+query.value='3004';find.form=findForm;findForm.elements={item_type:{value:'P'}};findForm.nodes={'[data-form-message]':findStatus,'[data-catalogue-results]':new Node(),'[data-catalogue-query]':query};
+page.dataset={url:'/workbench/storage/action/ACTION',searchUrl:'/manage/add/search',csrf:'token'};page.nodes={'[data-message]':message};
+page.groups={'form[data-action]':[form],'[data-undo-event]':[undo],'[data-catalogue-search]':[find]};
+const doc=new Node();doc.querySelector=()=>page;
+const sent=[];let reply,reloads=0;
+vm.runInNewContext(scripts('formatting.js','bw-request.js','widths.js','bw-ledger.js'),{window:{},document:doc,URLSearchParams,
+  FormData:class {*[Symbol.iterator](){yield ['name',name.value];}},
+  location:{hash:'',href:'/workbench/storage',assign(){throw Error('no navigation after a failure');},reload(){reloads++;}},
+  fetch:(url,options)=>{sent.push({url,body:options.body});return reply();}});
+const offline=async()=>{throw new TypeError('Failed to fetch');};
+const broken=async()=>({ok:false,status:500,json:async()=>{throw new SyntaxError('Unexpected token <');}});
+const answer=(code,body)=>async()=>({ok:code<400,status:code,json:async()=>body});
+const once='It is not certain whether this was saved. Check in a new tab; what you typed stays here.';
+(async()=>{
+  reply=offline;await find.trigger('click');
+  assert.equal(findStatus.textContent,'No connection. Try again.');assert.equal(find.disabled,false);assert.equal(query.value,'3004');
+  for(const [respond,text] of [[offline,'No connection. '+once],[broken,'Something went wrong on the server. '+once],[answer(400,{message:'Received quantity changed'}),'Received quantity changed']]){
+    reply=respond;await form.trigger('submit');
+    assert.equal(status.textContent,text);assert.equal(message.textContent,text);
+    assert.equal(button.disabled,false,text);assert.equal(name.value,'Shelf 3',text);
+  }
+  assert.equal(sent.at(-1).url,'/workbench/storage/action/save');assert.deepEqual(JSON.parse(sent.at(-1).body),{name:'Shelf 3',csrf_token:'token'});
+  reply=offline;await undo.trigger('click');
+  assert.equal(message.textContent,'No connection. It is not certain whether this was undone. Press Undo again.');assert.equal(undo.disabled,false);assert.equal(reloads,0);
+  reply=answer(200,{message:'Undone'});await undo.trigger('click');assert.equal(message.textContent,'Undone');assert.equal(reloads,1);
+  console.log('Storage failure words for search, save and Undo passed');
+})().catch(error=>{console.error(error);process.exitCode=1;});

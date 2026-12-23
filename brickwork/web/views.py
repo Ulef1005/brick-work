@@ -1713,7 +1713,7 @@ def bw_orders_action(action):
             elif action == 'reconcile':
                 event = orders.reconcile(db, int(data['order_id']))
             elif action == 'undo':
-                orders.undo_history(db, int(data['event_id']))
+                orders.undo(db, int(data['event_id']))         # pressed again after a lost reply: already undone, so "Undone" too (#1792)
                 return jsonify(message='Undone')
             else:
                 abort(404)
@@ -1820,7 +1820,7 @@ def bw_storage_action(action):
                 event = ledger.storage_archive(db, data['id'], move_to_unstored=data.get('move_to_unstored') in (True, 'yes'))
                 return jsonify(message='Location archived', event_id=event, url=url_for('web.bw_storages'))
             elif action == 'undo':
-                ledger.undo_history(db, int(data['event_id']))
+                ledger.undo(db, int(data['event_id']))         # pressed again after a lost reply: already undone, so "Undone" too (#1792)
                 return jsonify(message='Undone')
             else:
                 abort(404)

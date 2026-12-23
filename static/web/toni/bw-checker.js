@@ -281,7 +281,7 @@
     root.addEventListener('keydown',event=>{
       if(event.key==='Escape') {root.querySelectorAll('[data-check-filter-panel], [data-check-sort-panel]').forEach(p=>p.hidden=true);root.querySelectorAll('[data-check-filters], [data-check-sort-open]').forEach(b=>b.setAttribute('aria-expanded','false'));opener?.focus();}
       const filterPanel=root.querySelector('[data-check-filter-panel]');
-      if(event.key==='Tab' && filterPanel && !filterPanel.hidden && window.matchMedia?.('(max-width:1023px)').matches) {
+      if(event.key==='Tab' && filterPanel && !filterPanel.hidden && window.matchMedia?.(window.BrickWidths.panelOverlay).matches) {
         const controls=[...filterPanel.querySelectorAll('button, select')].filter(n=>!n.disabled && n.getClientRects().length);
         const first=controls[0],last=controls[controls.length-1];
         if(event.shiftKey && document.activeElement===first){event.preventDefault();last?.focus();}
@@ -295,7 +295,7 @@
     update();
   }
   const count = n => Number(n).toLocaleString('en');
-  const make = (tag, text, cls) => {const n = document.createElement(tag); if (text !== undefined) n.textContent = text; if (cls) n.className = cls; return n;};
+  const make = (tag, text, cls) => window.BrickRequest.el(tag, text, cls);
   // The top block of the Set Inspector (R3-02): "142 of 375 parts", the lines found, missing and to check, and one cell per line.
   function renderTop(root, state) {
     const big = root.querySelector('[data-chk-big]');
@@ -326,7 +326,7 @@
     const figureMode=!!state.figure;
     const keyOf=session=>'bw-checker:'+state.copy.id+(figureMode?':fig:'+state.figure.id:'')+':'+session.id;
     let storageKey=keyOf(state.session),stateKey=storageKey+':state';
-    const el=(tag,text,cls)=>{const n=document.createElement(tag);if(text!==undefined)n.textContent=text;if(cls)n.className=cls;return n;};
+    const {el,say,RequestError}=window.BrickRequest;
     const button=(label,action,token,primary=false)=>{const b=el('button',label,primary?'primary bw-primary':'');b.dataset.action=action;if(token)b.dataset.token=token;return b;};
     function image(r) {
       const tile=el('div',undefined,'check-picture');
@@ -352,7 +352,8 @@
     }
     const btn=(label,action,token,cls)=>{const b=el('button',label,cls);b.type='button';b.dataset.action=action;if(token)b.dataset.token=token;return b;};
     // #1795: Undo is offered only with a step to take back (made on this page, on the server or in the device queue)
-    const canUndo=()=>undoStates.length>0||undoSteps(confirmed.session,queue.items)>0;
+    let lostUndo=false;   // #1792: an Undo whose reply was lost is still queued: Undo pressed again sends that one, never a second
+    const canUndo=()=>lostUndo||undoStates.length>0||undoSteps(confirmed.session,queue.items)>0;
     const undoButton=(label,cls)=>canUndo()?[cls?btn(label,'undo',null,cls):button(label,'undo')]:[];
     const showDone=()=>{const done=root.querySelector('[data-entries-done]');if(done&&state.session)done.textContent=entriesDone(state);};
     // a name block, a tile, a missing card and a found row of the frame (R3-02): the part's own colour fills the name block, white or ink, whichever reads
@@ -598,15 +599,30 @@
     const send=async payload=>{
       clearTimeout(slowTimer);slowTimer=setTimeout(()=>{status.className='check-saving';status.textContent='Saving';},400);
       try {
-        const response=await fetch(root.dataset.endpoint,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({...payload,csrf_token:root.dataset.csrf}),credentials:'same-origin'});
-        if(!response.ok){const data=await response.json().catch(()=>({}));throw Error(data.error||'The answer could not be saved. Retry.');}
-        return (await response.json()).state;
+        const reply=await window.BrickRequest.send(root.dataset.endpoint,payload,{csrf:root.dataset.csrf,task:'repeat'});
+        if(!reply?.state)throw new RequestError('server',null,'repeat');   // a reply without the saved state is not readable
+        return reply.state;
       } finally {clearTimeout(slowTimer);}
     };
     let queue;
+    // #1786: "Saved on this device" is said only when the stored queue, read back, holds every unsent answer as it is.
+    const onDevice=()=>{
+      try {return queue.items.length>0&&localStorage.getItem(queue.key)===JSON.stringify(queue.items);}
+      catch(error){return false;}
+    };
+    // #1792: the words of a failed save. Only a RequestError has words of its own; the message of a browser error is never shown.
+    function failure(error) {
+      if(!(error instanceof RequestError))return say(null,'repeat');
+      const lost=error.kind==='offline'||error.kind==='server';
+      if(lost&&queue.items[0]?.action==='undo')return say(error,'add-undo');
+      if(lost&&onDevice())return error.kind==='offline'?'No connection. Saved on this device; it is sent when you are back online.':'Something went wrong on the server. Saved on this device.';
+      return say(error,'repeat');
+    }
     function saved(result,pending,error,completed) {
       clearTimeout(savedTimer);
-      if(error){status.className='check-waiting';status.textContent='Not saved · waiting for network · '+error.message;retry.hidden=false;return;}
+      const wasLost=lostUndo;lostUndo=!!error&&queue.items[0]?.action==='undo';
+      if(lostUndo&&!wasLost)render();   // Undo stays on the page also when it took back the only answer
+      if(error){status.className='check-waiting';status.textContent=failure(error);retry.hidden=false;return;}
       const moved=!!result.session&&result.session.id!==confirmed.session?.id;
       if(moved){storageKey=keyOf(result.session);stateKey=storageKey+':state';queue.rekey(storageKey);}   // #1795: Undo brought the replaced check back
       confirmed=merge(confirmed,result);
@@ -617,6 +633,7 @@
       if(queue.items.length){const cached=JSON.parse(localStorage.getItem(stateKey)||'null');if(cached)state=cached;else queue.items.forEach(p=>{if(p.action!=='undo')apply(state,p);});showDone();}
     } catch(error){status.textContent='Local storage is unavailable. Enable storage and reload before checking.';return;}
     function action(name,token,delta) {
+      if(name==='undo'&&lostUndo){status.className='';status.textContent='Saving';queue.flush();return;}
       if(!state.session||leaving(confirmed.session,queue.items))return;
       root.dataset.direction=['back','undo'].includes(name)?'back':['answer','missing','skip','next','select','check_skipped','check_one'].includes(name)?'forward':'none';
       if(name==='show_found'){allChecked=true;render();return;}

@@ -2,7 +2,7 @@
 (function () {
   var root = document.getElementById('bw-build-scout');
   if (!root) return;
-  var wide = window.matchMedia('(min-width: 1024px)');
+  var wide = window.matchMedia(window.BrickWidths.desktop);
 
   // #668: a scan runs only when asked. Scan follows its link, or sends the filter form when a stock or filter was changed in it; a scanned
   // list page shows the bare address, so a reload or coming back shows the Scan button again (Undo returns to the scanned page itself).
@@ -31,7 +31,7 @@
   if (!scan && form && window.location.search && window.history && history.replaceState) {
     history.replaceState(history.state, '', window.location.pathname + window.location.hash);      // the list page only: a set's own page has no filter form
   }
-  var narrow = window.matchMedia('(max-width: 767px)');
+  var narrow = window.matchMedia(window.BrickWidths.phoneOnly);
 
   // a row opens its own page; on a wide screen it selects the set beside the list instead
   root.addEventListener('click', function (event) {
@@ -62,10 +62,25 @@
     });
   });
 
-  function send(url, body) {
-    body.csrf_token = root.dataset.csrf;
-    return fetch(url, {method: 'POST', headers: {'Content-Type': 'application/json'}, credentials: 'same-origin', body: JSON.stringify(body)})
-      .then(function (response) { return response.json().catch(function () { return {message: 'Nothing was saved'}; }).then(function (data) { return {ok: response.ok, data: data}; }); });
+  var sending = false;      // one request at a time: a failure enables the buttons, which must not free one that is still being sent
+
+  function actions(panel) {
+    return [panel.querySelector('[data-bs-build]'), panel.querySelector('[data-bs-wish]')].filter(Boolean);
+  }
+
+  // sends one press: `done` gets the reply; after any failure (#1786) the action buttons are as they were before the press and `failed` gets the words, none for an abort
+  function send(panel, url, body, task, done, failed) {
+    var before = actions(panel).map(function (button) { return button.disabled; });      // Build stays off after a copy was made, also when its Undo fails
+    sending = true;
+    actions(panel).forEach(function (button) { button.disabled = true; });
+    window.BrickRequest.send(url, body, {csrf: root.dataset.csrf, task: task}).then(function (data) {
+      sending = false;
+      done(data);
+    }).catch(function (error) {
+      sending = false;
+      actions(panel).forEach(function (button, index) { button.disabled = before[index]; });
+      failed(window.BrickRequest.say(error, task));
+    });
   }
 
   function say(panel, text, eventId, link) {
@@ -83,9 +98,13 @@
       undo.type = 'button';
       undo.textContent = 'Undo';
       undo.addEventListener('click', function () {
+        if (sending) return;
         undo.disabled = true;
-        send(root.dataset.undoUrl, {event_id: eventId}).then(function (result) {
-          if (result.ok) { if (window.location.href === scanned) window.location.reload(); else window.location.href = scanned; } else { box.textContent = result.data.message || 'Nothing was undone'; }
+        send(panel, root.dataset.undoUrl, {event_id: eventId}, 'add-undo', function () {
+          if (window.location.href === scanned) window.location.reload(); else window.location.href = scanned;
+        }, function (words) {
+          undo.disabled = false;
+          if (words) say(panel, words, eventId, link);      // the message keeps its Undo and its link
         });
       });
       box.appendChild(undo);
@@ -96,24 +115,20 @@
     var sources = JSON.parse(root.dataset.sources || '{}');
     var build = panel.querySelector('[data-bs-build]');
     var wish = panel.querySelector('[data-bs-wish]');
+    function failed(words) { if (words) say(panel, words); }
     if (build) build.addEventListener('click', function () {
-      build.disabled = true;
-      send(root.dataset.buildUrl, sources).then(function (result) {
-        if (result.ok) {
-          say(panel, result.data.message, result.data.event_id, result.data.url);
-          if (wish) wish.disabled = true;
-        } else {
-          build.disabled = false;
-          say(panel, result.data.message || 'Nothing was saved');
-        }
-      });
+      if (sending) return;
+      send(panel, root.dataset.buildUrl, sources, 'once', function (data) {      // a second press would make a second copy
+        say(panel, data.message, data.event_id, data.url);
+      }, failed);
     });
     if (wish) wish.addEventListener('click', function () {
-      wish.disabled = true;
-      send(root.dataset.wishUrl, {}).then(function (result) {
-        say(panel, result.data.message || 'Nothing was saved', result.ok && !result.data.already ? result.data.event_id : null);
-        if (!result.ok) wish.disabled = false;
-      });
+      if (sending) return;
+      var buildOff = !build || build.disabled;
+      send(panel, root.dataset.wishUrl, {}, 'repeat', function (data) {      // the server answers `already` to a second press and writes nothing
+        say(panel, data.message, data.already ? null : data.event_id);
+        if (!buildOff) build.disabled = false;
+      }, failed);
     });
   });
 })();

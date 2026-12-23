@@ -11,12 +11,8 @@
  const store = (fn) => { try { return fn(sessionStorage); } catch (_) { return null; } };
  const flash = store(s => s.getItem(flashKey));
  if (flash) { store(s => s.removeItem(flashKey)); if (message) message.textContent = flash; }
- const send = async (action, data) => {
-  const response = await fetch(root.dataset.saveUrl.replace('ACTION', action), {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({...data, csrf_token: root.dataset.csrf})});
-  const result = await response.json();
-  if (!response.ok) throw new Error(result.message || 'Not saved · try again');
-  return result;
- };
+ const {send, read, say} = window.BrickRequest;
+ const save = (action, data) => send(root.dataset.saveUrl.replace('ACTION', action), data, {csrf: root.dataset.csrf, task: 'once'});
  const done = result => {
   if (result.event_id) store(s => s.setItem(receiptKey, JSON.stringify({...result, screen: location.pathname})));
   else store(s => { s.removeItem(receiptKey); s.setItem(flashKey, result.message); });
@@ -48,9 +44,9 @@
    if (status) status.textContent = 'Saving';
    try {
     const label = form.querySelector('[data-bc-preference]'), box = form.querySelector('[name=preference]');
-    done(await send('part-list', {copy_id: form.dataset.copy, choice: chosen.value, preference: Boolean(box && box.checked && !(label && label.hidden))}));
+    done(await save('part-list',{copy_id: form.dataset.copy, choice: chosen.value, preference: Boolean(box && box.checked && !(label && label.hidden))}));
    } catch (error) {
-    if (status) status.textContent = error.message + ' · Try again';
+    if (status) status.textContent = say(error, 'once');
     buttons.forEach(b => { b.disabled = false; });
    }
   });
@@ -60,17 +56,15 @@
   if (!dialog) return;
   opener.disabled = true;
   try {
-   const response = await fetch(opener.dataset.bcPartList, {headers: {Accept: 'text/html'}});
-   if (!response.ok) throw new Error('The part lists could not be loaded');
-   body.innerHTML = await response.text();
+   body.innerHTML = await read(opener.dataset.bcPartList, {as: 'text', headers: {Accept: 'text/html'}, task: 'read'});
    bind(body.querySelector('form'));
    dialog.showModal();
-  } catch (error) { if (message) message.textContent = error.message; }
+  } catch (error) { if (message) message.textContent = say(error, 'read'); }
   finally { opener.disabled = false; }
  }));
  root.querySelectorAll('[data-bc-part-act]').forEach(button => button.addEventListener('click', async () => {
   button.disabled = true;
-  try { done(await send(button.dataset.bcPartAct, {copy_id: button.dataset.copy})); }
-  catch (error) { if (message) message.textContent = error.message; button.disabled = false; }
+  try { done(await save(button.dataset.bcPartAct, {copy_id: button.dataset.copy})); }
+  catch (error) { if (message) message.textContent = say(error, 'once'); button.disabled = false; }
  }));
 })();

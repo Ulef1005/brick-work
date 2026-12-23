@@ -3,7 +3,7 @@
   const root = typeof document.querySelector === 'function' ? document.querySelector('[data-wi-root]') : null;
   if (!root) return;
   const file = root.querySelector('[data-wi-file]'), status = root.querySelector('[data-wi-status]'), results = root.querySelector('[data-wi-results]');
-  const el = (tag, text, cls) => { const n = document.createElement(tag); if (text != null) n.textContent = text; if (cls) n.className = cls; return n; };
+  const el = (tag, text, cls) => window.BrickRequest.el(tag, text, cls);
   const link = (text, href, cls) => { const a = el('a', text, cls); a.href = href; return a; };
   // Ink on a colour chip: dark ink on light colours, light ink on dark ones (relative luminance).
   const ink = rgb => { const v = [0, 2, 4].map(i => parseInt(rgb.slice(i, i + 2), 16) / 255).map(c => c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4);
@@ -42,12 +42,10 @@
     form.append('endpoint', checked ? checked.value : 'parts');
     status.textContent = 'Identifying'; results.replaceChildren();
     try {
-      const response = await fetch(root.dataset.url, {method: 'POST', body: form, credentials: 'same-origin'});
-      const data = await response.json();
-      if (!response.ok) throw new Error(data.error || 'Could not recognise this photo');
+      const data = await window.BrickRequest.send(root.dataset.url, form, {task: 'once'});
       status.textContent = data.candidates.length + (data.candidates.length === 1 ? ' match' : ' matches') + ' · best first';
       data.candidates.forEach(c => results.append(card(c)));
-    } catch (error) { status.textContent = error.message || 'Could not recognise this photo · try again'; }
+    } catch (error) { status.textContent = window.BrickRequest.say(error, 'once'); }
   }
   file.addEventListener('change', () => { if (file.files && file.files[0]) identify(file.files[0]); file.value = ''; });
 

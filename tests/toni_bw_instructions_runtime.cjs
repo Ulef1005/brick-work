@@ -1,8 +1,9 @@
 'use strict';
 const assert=require('node:assert/strict');
 const fs=require('node:fs'),vm=require('node:vm');
+const script=['widths','bw-request','bw-instructions'].map(name=>fs.readFileSync(`static/web/toni/${name}.js`,'utf8')).join('\n');
 const context={window:{},document:{querySelector:()=>null}};
-vm.runInNewContext(fs.readFileSync('static/web/toni/bw-instructions.js','utf8'),context);
+vm.runInNewContext(script,context);
 const {Selection,total,defaults,available}=context.window.BrickInstructions;
 const pdf=(id,source='rebrickable',region='AT',size=1024)=>({id,source,region,size,file_id:null});
 const rows=[pdf(1),pdf(2,'rebrickable','US'),pdf(3,'peeron',null)];
@@ -46,16 +47,35 @@ for(const country of ['UK','GB'])for(const candidateRegion of ['UK','GB','Europe
  root.querySelector=selector=>get(selector.match(/data-if-(.+)\]/)?.[1]||selector);
  let current='https://example.test/find?jobs=1&download=7';
  const job={state:'running',owner_alive:true,steps:[{name:'1',state:'failed',error:'Cancelled'}]};
+ const asked=[];let failure=null;
  const context={window:{addEventListener(){}},document:{querySelector:()=>root,createElement:element},
   location:{get href(){return current;}},history:{replaceState(a,b,url){current=String(url);}},
-  localStorage:{getItem:()=>null,setItem(){}},matchMedia:()=>({matches:false}),URL,URLSearchParams,
-  setTimeout:()=>1,clearTimeout(){},fetch:async(url,options)=>({ok:true,json:async()=>options?{jobs:[2],message:'50 of 51 sets queued, run it again for the rest (1 remaining)'}:{groups:[],download:String(url).includes('download=')?job:null}})};
- vm.runInNewContext(fs.readFileSync('static/web/toni/bw-instructions.js','utf8'),context);
+  localStorage:{getItem:()=>null,setItem(){}},matchMedia:query=>{asked.push(query);return {matches:false};},URL,URLSearchParams,
+  setTimeout:()=>1,clearTimeout(){},fetch:async(url,options)=>failure?failure():({ok:true,status:200,json:async()=>options.method==='POST'?{jobs:[2],message:'50 of 51 sets queued, run it again for the rest (1 remaining)'}:{groups:[],download:String(url).includes('download=')?job:null}})};
+ vm.runInNewContext(script,context);
+ assert.deepEqual(asked,['(max-width: 700px)']);
  await new Promise(resolve=>setImmediate(resolve));
  assert.equal(get('retry').hidden,true,'Retry must stay hidden while the download owner is alive');
  get('choose').listeners.submit({preventDefault(){}});
  await new Promise(resolve=>setImmediate(resolve));
  assert.equal(new URL(current).searchParams.has('download'),false,'A new find clears the previous download URL');
  assert.equal(get('message').textContent,'50 of 51 sets queued, run it again for the rest (1 remaining)');
- console.log('Instruction browser: live-owner retry and fresh search URL pass');
+ // Find, cancel and retry say what failed in the shared words.
+ const unsure='It is not certain whether this was saved. Check in a new tab; what you typed stays here.';
+ for(const [reply,words] of [
+  [()=>{throw new TypeError('Failed to fetch');},'No connection. '+unsure],
+  [()=>({ok:false,status:500,json:async()=>JSON.parse('<html>')}),'Something went wrong on the server. '+unsure]
+ ]){
+  failure=reply;
+  for(const press of [()=>get('choose').listeners.submit({preventDefault(){}}),()=>get('cancel').listeners.click(),()=>get('retry').listeners.click()]){
+   get('message').textContent='';press();
+   await new Promise(resolve=>setImmediate(resolve));
+   assert.equal(get('message').textContent,words);
+  }
+ }
+ // A failed progress poll keeps the page's own words.
+ failure=null;get('retry').listeners.click();failure=()=>{throw new TypeError('Failed to fetch');};
+ await new Promise(resolve=>setImmediate(resolve));
+ assert.equal(get('message').textContent,'No network · progress could not be loaded. Your job is kept.');
+ console.log('Instruction browser: live-owner retry, fresh search URL and failure words pass');
 })().catch(error=>{console.error(error);process.exitCode=1;});

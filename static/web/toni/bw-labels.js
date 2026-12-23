@@ -65,6 +65,8 @@
     });
   };
   const clearPicture = () => {picture.hidden=true;if(previewURL){URL.revokeObjectURL(previewURL);previewURL=null;}picture.removeAttribute('src');};
+  // The answer is a picture or a file, so it is read here; only a lost connection gets the shared words (#1792).
+  const load = (address,options) => fetch(address,options).catch(()=>{throw new window.BrickRequest.RequestError('offline',null,'read');});
   const failureMessage = async response => {
     try {const body=await response.json();if(typeof body.message==='string')return body.message;}catch(error){}
     return 'The PDF was not made. Nothing was changed. Retry makes it again.';
@@ -75,12 +77,12 @@
     clearPicture();phase=ids.length&&ids.length<=200?'loading':'ready';update();
     if(!ids.length || ids.length>200)return;
     try {
-      const response=await fetch(url('preview.png'),{headers:{Accept:'image/png'}});
-      if(!response.ok)throw Object.assign(new Error(await failureMessage(response)),{publicMessage:true});
+      const response=await load(url('preview.png'),{headers:{Accept:'image/png'}});
+      if(!response.ok)throw new Error(await failureMessage(response));
       const blob=await response.blob();
       if(current!==generation)return;
       previewURL=URL.createObjectURL(blob);picture.src=previewURL;picture.hidden=false;phase='ready';failedDownload=false;update();
-    } catch(error) {if(current===generation){phase='error';errorMessage=error.publicMessage?error.message:'';update();}}
+    } catch(error) {if(current===generation){phase='error';errorMessage=window.BrickRequest.say(error,'read');update();}}
   };
   const open = chosen => {failedDownload=false;errorMessage='';ids=[...new Set(chosen)];page=0;dialog.showModal();refresh();};
   opener?.addEventListener('click',()=>open(boxes.filter(b=>b.checked).map(b=>b.dataset.labelId)));
@@ -98,14 +100,14 @@
     if(phase==='error'&&!failedDownload){refresh();return;}
     phase='downloading';update();
     try {
-      const response=await fetch(url('download'));
-      if(!response.ok)throw Object.assign(new Error(await failureMessage(response)),{publicMessage:true});
+      const response=await load(url('download'));
+      if(!response.ok)throw new Error(await failureMessage(response));
       const blob=await response.blob();
       if(current!==generation)return;
       const href=URL.createObjectURL(blob), anchor=document.createElement('a');
       anchor.href=href;anchor.download=filename;
       document.body.append(anchor);anchor.click();anchor.remove();setTimeout(()=>URL.revokeObjectURL(href),1000);phase='ready';failedDownload=false;update();
-    }catch(error){if(current!==generation)return;phase='error';failedDownload=true;errorMessage=error.publicMessage?error.message:'';update();}
+    }catch(error){if(current!==generation)return;phase='error';failedDownload=true;errorMessage=window.BrickRequest.say(error,'read');update();}
   });
   // Screen-gate entry points use the same real selection and preview flow.
   const scene=new URLSearchParams(window.location.search).get('labels');

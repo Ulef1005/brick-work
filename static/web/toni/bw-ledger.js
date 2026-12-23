@@ -18,11 +18,12 @@
   let busy=false, retryForm=null, retryUndo=null;
   root.querySelector('[data-retry]')?.addEventListener('click',()=>retryUndo?retryUndo.click():retryForm?.requestSubmit());
   const message=root.querySelector('[data-message]');
-  const save=async(action,data) => {
-    const multipart=data instanceof FormData;
-    if(multipart)data.set('csrf_token',root.dataset.csrf);else data.csrf_token=root.dataset.csrf;
-    const response=await fetch(root.dataset.url.replace('ACTION',action),{method:'POST',headers:multipart?{}:{'Content-Type':'application/json'},body:multipart?data:JSON.stringify(data)});
-    const result=await response.json();if(!response.ok)throw Error(result.message || 'Not saved · try again');return result;
+  const BrickRequest=window.BrickRequest;
+  // What a lost reply means: a second review, reopen or save of an order changes nothing; a storage save can create a second storage.
+  const taskOf=action=>action==='undo'?'add-undo':['review','reopen','save'].includes(action)&&root.dataset.url.includes('/orders/')?'repeat':'once';
+  const save=(action,data) => {
+    if(data instanceof FormData)data.set('csrf_token',root.dataset.csrf);else data.csrf_token=root.dataset.csrf;
+    return BrickRequest.send(root.dataset.url.replace('ACTION',action),data,{task:taskOf(action)});
   };
   root.querySelectorAll('[data-list]').forEach(list=>{
     const container=list.querySelector('[data-rows]'), search=list.querySelector('[data-search]'), filter=list.querySelector('[data-filter]'), sort=list.querySelector('[data-sort]');
@@ -57,10 +58,10 @@
     button.disabled=true;status.textContent='Searching';
     try {
       const query=new URLSearchParams({type:KINDS[form.elements.item_type.value] || 'part',q:form.querySelector('[data-catalogue-query]').value,sort:'name'});
-      const response=await fetch(`${root.dataset.searchUrl}?${query}`);const data=await response.json();if(!response.ok)throw Error(data.error || 'Catalogue is not available');
+      const data=await BrickRequest.read(`${root.dataset.searchUrl}?${query}`,{task:'read'});
       results.replaceChildren();status.textContent=window.BrickFormatting.resultCount(data.count)+' · choose an identity';
       data.items.forEach(row=>{const pick=document.createElement('button');pick.type='button';pick.textContent=`${row.label || row.number} · ${nowrapTail(row.name)}`;pick.addEventListener('click',()=>{form.elements.item_id.value=row.item_id;form.elements.item_no.value=row.number || '';form.elements.item_type.value=TYPES[row.kind] || form.elements.item_type.value;status.textContent='Identity chosen · choose the colour and match the line';results.replaceChildren();});results.append(pick);});
-    }catch(error){status.textContent=error.message || 'Catalogue is not available · try again';}finally{button.disabled=false;}
+    }catch(error){status.textContent=BrickRequest.say(error,'read');}finally{button.disabled=false;}
   }));
   root.querySelectorAll('[data-candidates]').forEach(select=>select.addEventListener('change',()=>{select.closest('form').elements.item_id.value=select.value;}));
   root.querySelectorAll('form[data-action]').forEach(form=>form.addEventListener('submit',async e=>{
@@ -73,14 +74,14 @@
       const data=action==='import'?new FormData(form):payload(action,Object.fromEntries(new FormData(form)),controls,JSON.parse(form.dataset.context || '{}'));
       const result=await save(action,data);status.textContent=result.message;message.textContent=result.message;
       if(!result.url && location.hash)location.reload();else location.assign(result.url || location.href);   // with a #document in the address, assign would only scroll
-    }catch(error){status.textContent=error.message || 'Not saved · waiting for network. Try again';message.textContent=status.textContent;
+    }catch(error){status.textContent=BrickRequest.say(error,taskOf(form.dataset.action));message.textContent=status.textContent;
       retryForm=form;retryUndo=null;
       const notice=root.querySelector('[data-notice]'), retry=root.querySelector('[data-retry]');
       if(notice)notice.hidden=false;if(retry)retry.hidden=false;
     }
     finally{busy=false;buttons.forEach(b=>{b.disabled=false;});form.removeAttribute('aria-busy');}
   }));
-  root.querySelectorAll('[data-undo-event]').forEach(button=>button.addEventListener('click',async()=>{if(busy)return;busy=true;button.disabled=true;try{await save('undo',{event_id:Number(button.dataset.undoEvent)});location.reload();}catch(error){message.textContent=error.message || 'Undo could not be saved · try again';retryUndo=button;
+  root.querySelectorAll('[data-undo-event]').forEach(button=>button.addEventListener('click',async()=>{if(busy)return;busy=true;button.disabled=true;try{const result=await save('undo',{event_id:Number(button.dataset.undoEvent)});message.textContent=result.message;location.reload();}catch(error){message.textContent=BrickRequest.say(error,taskOf('undo'));retryUndo=button;
     const notice=root.querySelector('[data-notice]'), retry=root.querySelector('[data-retry]');
     if(notice)notice.hidden=false;if(retry)retry.hidden=false;
   }finally{busy=false;button.disabled=false;}}));

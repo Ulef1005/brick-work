@@ -59,6 +59,8 @@ def test_review_notes_do_not_run_into_the_number_and_name(client, tmp_path):
         script.decompose()
     # Only the page's own controller and the formatting it reads, after a fetch stub; the shell's scripts would reach for the network.
     for source in (STUB % json.dumps(PROPOSAL),
+                   (ROOT / 'static/web/toni/widths.js').read_text(encoding='utf-8'),
+                   (ROOT / 'static/web/toni/bw-request.js').read_text(encoding='utf-8'),
                    (ROOT / 'static/web/toni/formatting.js').read_text(encoding='utf-8'),
                    (ROOT / 'static/web/toni/bw-add.js').read_text(encoding='utf-8')):
         script = soup.new_tag('script')

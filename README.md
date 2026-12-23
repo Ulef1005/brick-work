@@ -73,7 +73,7 @@ For a set without a model, Brick Work links to the repository, where anyone can 
 
 **Don't just manage your collection. Work with it.** Brick Work is a free, open-source (MIT) web app for your own computer or NAS. It helps you finish your sets, not only list them. Built with Claude Code; I review it and use it daily. I use it for my collection of about 200 sets.
 
-**[Try the demo](https://brick-work.app/demo/)** (the real interface on an invented collection, nothing saved) or **[watch the tour](https://www.youtube.com/watch?v=6XWaivuiJ8M)** (0:59).
+**[Try the demo](https://brick-work.app/demo/)** (the real interface on an invented collection, nothing saved) or **[watch the tour](https://www.youtube.com/watch?v=tOCzSeVZAlI)** (0:59).
 
 ## What it does, and why collectors like it
 

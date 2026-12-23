@@ -128,6 +128,7 @@ def donor(saved='', lent=LENT, refused='', gone=()):
     away = sum(n for _, _, rows in lent for _, _, n in rows)
     lost = sum(n for _, _, n in gone)
     missing, free = 2 + lost, USABLE - away - lost
+    here = free + 3                                    # the 3 damaged parts are there, but not available
     assert away or not gone, 'the end state "nothing lent, one part gone" is not drawn'
     if away:
         facts, key = free, f'{free} available · {away} lent'
@@ -135,11 +136,12 @@ def donor(saved='', lent=LENT, refused='', gone=()):
                 f'<button type="button" class="s-btn">Return all {away}</button></div>' + lent_groups(html, lent, refused))
         back = f'{away} parts'
         html = swap(html, '2 parts missing · 3 damaged, 5 in loose stock', f'{away} parts lent · {missing} missing · 3 damaged')
-        html = swap(html, '<span class="bw-fold-key">169/174</span>', f'<span class="bw-fold-key">{free}/174</span>')
-        html = swap(html, 'aria-label="169 present, 5 missing or damaged"><i style="flex:169"></i>',
-                    f'aria-label="{free} present, {away} lent, {missing + 3} missing or damaged"><i style="flex:{free}"></i><i class="d-lent" style="flex:{away}"></i>')
-        html = swap(html, '<p class="bc-progress-present">169/174</p><span>2 missing · 3 damaged</span>',
-                    f'<p class="bc-progress-present">{free}/174</p><span>{away} lent · {missing} missing · 3 damaged</span>')
+        html = swap(html, '<span class="bw-fold-key">172/174</span>', f'<span class="bw-fold-key">{here}/174</span>')
+        html = swap(html, 'aria-label="172 present, 3 of them damaged, 2 missing"><i style="flex:172"></i><span class="bc-progress-outline" style="flex:2"></span>',
+                    f'aria-label="{here} present, 3 of them damaged, {away} lent, {missing} missing"><i style="flex:{here}"></i><i class="d-lent" style="flex:{away}"></i>'
+                    f'<span class="bc-progress-outline" style="flex:{missing}"></span>')
+        html = swap(html, '<p class="bc-progress-present">172/174</p><span>2 missing · 3 damaged</span>',
+                    f'<p class="bc-progress-present">{here}/174</p><span>{away} lent · {missing} missing · 3 damaged</span>')
         html = swap(html, 'Stays Incomplete while 2 parts are missing and 3 damaged. Complete needs Set is checked and nothing missing.',
                     f'Stays Incomplete while {away} parts are lent, {missing} missing and 3 damaged. Complete needs Set is checked and nothing missing or lent.')
         for _, _, rows in lent:

@@ -312,7 +312,7 @@
   },
   {
    "screen": "27-Matcher",
-   "purpose": "Fill gaps in owned sets from loose stock, and find sets that can be built.",
+   "purpose": "Fill gaps in owned sets from loose stock and from donor copies, and find sets that can be built. Build Scout can count donor and disassembled copies on top of loose stock.",
    "primary_actions": [
     "Add booklets"
    ],
@@ -355,7 +355,7 @@
   },
   {
    "screen": "29-Part-picker",
-   "purpose": "Choose the sets to collect missing parts for.",
+   "purpose": "Choose the sets to collect missing parts for. A part that only a donor copy has is collected there and marked as lent.",
    "primary_actions": [
     "Continue"
    ],
@@ -514,7 +514,7 @@
   },
   {
    "screen": "36-Check-this-copy",
-   "purpose": "Decide how to check a copy: start, resume or start over. A saved check with missing or damaged parts leads on with Order missing parts. After a failed save, Retry stands beside the message.",
+   "purpose": "Decide how to check a copy: start, resume or start over. Parts that are lent are not asked for; the end of the check lists them. A saved check with missing or damaged parts leads on with Order missing parts. After a failed save, Retry stands beside the message.",
    "primary_actions": [
     "Start"
    ],
@@ -557,7 +557,7 @@
   },
   {
    "screen": "38-Storage-at-macbook-and-ipad-size",
-   "purpose": "See one storage place and what is in it.",
+   "purpose": "See one storage place and what is in it; each copy says its build state.",
    "primary_actions": [],
    "more": [],
    "no_primary_reason": "A list of the things in a place: opening one is the action."

@@ -7,12 +7,5 @@
 <div class="actions"><a class="btn sec sm bw-secondary" href="{{ url_for('web.bw_inventory') }}">Scan loose parts</a><a class="btn sec sm bw-secondary" href="{{ url_for('web.bw_collection',kind='I') }}">Instructions</a><a class="btn sec sm bw-secondary" href="{{ url_for('web.bw_collection',kind='O') }}">Boxes</a></div>
 </div>
 </details>
-<section class="group bp-match-booklets"><h2 class="lbl">Add instruction booklets</h2>
-<p class="hint">Physical booklets · one catalogue booklet number per line. Use the full number when a set has multiple booklets. A comma and quantity can override the count for a line.</p>
-<form data-action="booklets"><label class="field bp-match-textarea-field">Set numbers<textarea class="input bp-match-textarea" name="text" rows="4" maxlength="20000" placeholder="For example 6081-1" required></textarea></label>
-<div class="bp-match-booklet-row"><label class="field bp-match-qty-field">Quantity per line<input class="input" name="quantity" type="number" min="1" max="99" value="1" required></label>
-<button class="btn primary">Add booklets</button></div>
-<p data-form-message role="status"></p>
-</form>
-</section>
+<a class="bp-match-booklets" href="{{ url_for('web.bw_add',mode='paste',type='instructions',where='loose') }}"><span>Add instruction booklets<small>Opens Add. Booklets go to your loose stock.</small></span><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></a>
 </div>

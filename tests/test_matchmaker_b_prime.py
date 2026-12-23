@@ -84,8 +84,10 @@ def test_the_page_is_drawn_to_the_frame():
     assert root.select_one('input[type="search"], input[data-search]') is not None
     assert root.select_one('button[data-filters]') is not None
     assert any(b.get_text(' ', strip=True) == 'Sort' for b in root.select('button'))
-    assert root.select_one('form[data-action="booklets"]') is not None
-    assert 'Add instruction booklets' in root.get_text(' ', strip=True)
+    assert root.select_one('form[data-action="booklets"]') is None                              # booklets are added on Add (#1788, frame 218)
+    booklets = root.select_one('details.bp-match-how + a.bp-match-booklets')
+    assert booklets['href'] == '/manage/add?mode=paste&type=instructions&where=loose'
+    assert booklets.get_text(' ', strip=True) == 'Add instruction booklets Opens Add. Booklets go to your loose stock.'
     assert any(
         d.select_one('summary') and 'How matching works' in d.select_one('summary').get_text(' ', strip=True)
         for d in root.select('details')

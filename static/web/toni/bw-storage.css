@@ -258,7 +258,7 @@
 .pl-kind { margin:0; } .pl-kind select { height:36px;border-radius:8px;border:.5px solid var(--tw-divider-strong);background:var(--tw-bg);padding:0 8px;font:400 14px var(--tw-font);max-width:100%; }
 /* Phone: name and kind on the first line; orders, copies, last used and spent wrap below as labelled values */
 @media(max-width:767.98px){
-  #bw-ledger.bw-places .pl-table .st-thead{display:none}
+  #bw-ledger.bw-places .pl-table .st-thead{display:block;position:absolute;width:1px;height:1px;margin:0;padding:0;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
   #bw-ledger.bw-places .pl-table .pl-row{display:flex;flex-wrap:wrap;align-items:center;gap:6px 16px;padding:10px 0}
   #bw-ledger.bw-places .pl-row>.pl-name-cell{flex:1 1 calc(100% - 176px);min-width:0}
   #bw-ledger.bw-places .pl-row>.pl-kind-cell{flex:0 0 160px}
@@ -306,4 +306,4 @@
 #bw-ledger.bw-storage:not(#_):not(#_):not(#_) .st-where{font:inherit;color:inherit}
 #bw-ledger.bw-storage:not(#_):not(#_):not(#_) .btn.sm{height:38px;min-height:38px}
 /* Table cells around a link or a form: they take the place the link or the form had in the row (#1774) */
-.st-cell,.pl-name-cell,.pl-kind-cell{min-width:0}.st-pick-cell{display:contents}.pl-name-cell>.pl-name{display:block}
+.st-cell,.pl-name-cell,.pl-kind-cell{min-width:0}.st-pick-cell{display:contents}.st-pick-cell:has(>.lb-pick[hidden]){display:none}.pl-name-cell>.pl-name{display:block}

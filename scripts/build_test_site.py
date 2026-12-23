@@ -1481,7 +1481,8 @@ def build_test(out, folder, matches=None, preview=False):
     names = {name for build in builds for name in build_pictures(build)}
     names |= {run['picture'] for run in runs if run.get('picture') is not None}
     ranked = rank(standings(builds, runs))
-    expected = [f'share-{row["slug"]}.png' for row in ranked] + ['share-build-test.png']
+    main_share = f'{build_site.origin()}{build_site.site_base()}build-test/build-off/{build_off_site.SHARE}'   # of the main page and the gallery
+    expected = [f'share-{row["slug"]}.png' for row in ranked]
     shares = {name: f'{build_site.origin()}{build_site.site_base()}build-test/img/{name}'
               for name in sorted(current_share_pictures(folder, expected))}
     names |= set(shares)
@@ -1498,7 +1499,7 @@ def build_test(out, folder, matches=None, preview=False):
     text = build_site.page('AI Build-Off: can AI build LEGO sets from the instructions?', body_html(builds, runs, sample, '../', dropped, shown, data), 1,
                            current='AI Build-Off', main='marketing a-page', path='build-test/', description=description,
                            head=f'<link rel="stylesheet" href="build-off/{build_off_site.STYLESHEET}">' + tab_style(builds),
-                           image=shares.get('share-build-test.png'), dark=True, suffix=False)
+                           image=main_share, dark=True, suffix=False)
     (target / 'index.html').write_text(text)
     for match in shown:
         write_match_page(target, match, data, builds, runs)
@@ -1513,6 +1514,6 @@ def build_test(out, folder, matches=None, preview=False):
     (target / 'all').mkdir()
     text = build_site.page('Every build by every AI model', gallery_body(builds, runs, sample, '../../'), 2, current='AI Build-Off', main='marketing',
                            path='build-test/all/', description=f'Every build by {n_models} AI models next to the instructions, run by run.',
-                           head=gallery_tab_style(n_runs), image=shares.get('share-build-test.png'))
+                           head=gallery_tab_style(n_runs), image=main_share)
     (target / 'all' / 'index.html').write_text(text)
     return target / 'index.html'

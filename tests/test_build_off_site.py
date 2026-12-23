@@ -59,7 +59,8 @@ def world(tmp_path):
     folder.mkdir()
     for name in ('still.webp', 'next.webp', 'step-1.webp', 'step-2.webp', 'still-arena.webp'):
         Image.new('RGB', (32, 18), 'red').save(folder / name)
-    Image.new('RGB', (32, 18), 'red').save(folder / 'share.jpg')
+    for name in ('share.jpg', 'share-ai-build-off.jpg'):
+        Image.new('RGB', (32, 18), 'red').save(folder / name)
     (folder / 'steps.pdf').write_bytes(b'%PDF-1.4\n')
     (folder / 'car.ldr').write_text(ldr(3, 2))
     (folder / 'build-off.css').write_text('#main{}')
@@ -285,6 +286,13 @@ def test_the_real_matches_load_against_the_real_data():
     assert first['start_angles'] == {'opus-5-6-car-2-2': 72}
     following = data['next']
     assert (following['noun'], following['build_id'], following['models']) == ('house', 'house-1', ['GPT-6.2 Sol', 'Sonnet 5.6'])
+
+
+def test_the_real_share_picture_is_the_one_of_match_1():
+    raw = json.loads((SOURCE / 'matches.json').read_text(encoding='utf-8'))
+    assert next(match for match in raw['matches'] if match['number'] == 1)['share'] == off.SHARE == 'share-ai-build-off.jpg'
+    with Image.open(SOURCE / off.SHARE) as image:
+        assert (image.format, image.size) == ('JPEG', (1200, 630))
 
 
 def test_the_real_list_of_the_best_at_the_car():
@@ -548,14 +556,14 @@ def test_only_the_files_of_the_shown_matches_are_copied(world, tmp_path):
     data = world.load(entry(), entry(2, 'match-2-car', video='', still='secret.webp'))
     target = tmp_path / 'out' / 'build-test'
     off.copy_assets(target, world.folder, off.published(data), data)
-    assert files_in(target) == {'build-off/build-off.css', 'build-off/still-arena.webp', 'build-off/next.webp'} | {
+    assert files_in(target) == {'build-off/build-off.css', 'build-off/still-arena.webp', 'build-off/share-ai-build-off.jpg', 'build-off/next.webp'} | {
         f'match-1-car/{name}' for name in ('still.webp', 'share.jpg', 'step-1.webp', 'step-2.webp', 'steps.pdf', 'car.ldr')}
 
 
 def test_the_shared_files_are_copied_without_a_match(world, tmp_path):
     target = tmp_path / 'out'
     off.copy_assets(target, world.folder, [], {'matches': [], 'next': None})
-    assert files_in(target) == {'build-off/build-off.css', 'build-off/still-arena.webp'}
+    assert files_in(target) == {'build-off/build-off.css', 'build-off/still-arena.webp', 'build-off/share-ai-build-off.jpg'}
 
 
 def test_the_stylesheet():

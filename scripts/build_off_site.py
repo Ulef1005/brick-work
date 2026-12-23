@@ -22,6 +22,7 @@ from scripts.build_test_site import (BOTBB_URL, CONTROL, LDRAW_URL, NUMBER_WORDS
 FILE = 'matches.json'
 STYLESHEET = 'build-off.css'
 ARENA = 'still-arena.webp'
+SHARE = 'share-ai-build-off.jpg'   # the share picture of the AI Build-Off pages; it shows no score
 MATCH_FIELDS = ('number', 'slug', 'noun', 'build_id', 'runs', 'video', 'length', 'still', 'share', 'transcript')
 # start_angles: {run id of the match: whole degrees above the horizon, 0 to 85}, where the camera of that run's 3D window starts.
 MATCH_OPTIONAL = ('wrong', 'start_angles', 'steps', 'steps_pdf', 'ldraw')
@@ -517,7 +518,7 @@ def match_body(match, data, builds, runs, dialog):
 def copy_assets(target, folder, shown, data):
     """Copy the shared files to target/build-off/ and those of each shown match to target/<slug>/; `target` is the built build-test folder."""
     target, folder = Path(target), Path(folder)
-    shared = [STYLESHEET, ARENA] + ([data['next']['still']] if data['next'] else [])
+    shared = [STYLESHEET, ARENA, SHARE] + ([data['next']['still']] if data['next'] else [])
     folders = {'build-off': shared}
     for match in shown:
         folders[match['slug']] = [match['still'], match['share'], *match.get('steps', []),

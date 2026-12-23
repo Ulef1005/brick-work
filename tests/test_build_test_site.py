@@ -1082,19 +1082,6 @@ def test_share_page_of_a_model_has_the_headline_rank_and_both_captions(tmp_path)
     assert 'The instructions' in text and 'Its build' in text and 'Sample data' in text and 'Parts: LDraw.org' in text
 
 
-def test_the_main_share_page(tmp_path):
-    from scripts import build_test_share
-    builds, runs, ranked = fixture_rows()
-    build_test_share.write_pages(FIXTURES, tmp_path)
-    text = (tmp_path / 'share-build-test.html').read_text()
-    assert 'Can AI build from instructions?' in text
-    assert f'{len(ranked)} AI models, {len(builds)} builds, ' in text
-    label, names, percent = build_test_site.best_parts(ranked)
-    assert f'{label}: {names} with {percent} fully right{build_test_site.average_text(builds)}.' in text
-    best = build_test_site.best_run(runs, ranked[0]['model'], builds[0]['build_id'])
-    assert f'{ranked[0]["model"]}, best run: {build_test_site.run_count(best)} of {builds[0]["pieces"]}' in text
-
-
 def write_share(data, names, digest=None, content=PNG_1X1):
     """Share pictures and img/share.json in a COPY of the fixtures (never in tests/fixtures)."""
     assert FIXTURES not in Path(data).parents and Path(data) != FIXTURES
@@ -1103,21 +1090,51 @@ def write_share(data, names, digest=None, content=PNG_1X1):
     (data / 'img' / 'share.json').write_text(json.dumps({'data': digest or build_test_site.data_digest(data), 'pictures': list(names)}))
 
 
-def test_og_image_is_set_exactly_when_the_png_exists(tmp_path):
+def og_images(file):
+    return re.findall(r'<meta property="og:image" content="([^"]*)"', file.read_text())
+
+
+def test_og_image_of_a_model_is_set_exactly_when_the_png_exists(tmp_path):
     _, _, ranked = fixture_rows()
     plain = tmp_path / 'plain'
     build_test(plain, FIXTURES)
-    assert 'share-' not in (plain / 'build-test' / 'index.html').read_text()
+    assert 'share-' not in (plain / 'build-test' / ranked[0]['slug'] / 'index.html').read_text()
     data = copy_fixtures(tmp_path)
-    write_share(data, ['share-build-test.png', f'share-{ranked[0]["slug"]}.png'])
+    write_share(data, [f'share-{ranked[0]["slug"]}.png'])
     out = tmp_path / 'out'
     build_test(out, data)
     target = out / 'build-test'
-    assert 'build-test/img/share-build-test.png' in (target / 'index.html').read_text()
-    assert 'build-test/img/share-build-test.png' in (target / 'all' / 'index.html').read_text()
     assert f'build-test/img/share-{ranked[0]["slug"]}.png' in (target / ranked[0]['slug'] / 'index.html').read_text()
     assert 'share-' not in (target / ranked[1]['slug'] / 'index.html').read_text()
-    assert (target / 'img' / 'share-build-test.png').is_file()
+    assert (target / 'img' / f'share-{ranked[0]["slug"]}.png').is_file()
+
+
+@pytest.mark.parametrize('share', ['none', 'current', 'stale'])
+def test_the_main_page_and_the_gallery_always_have_the_fixed_share_picture(tmp_path, share):
+    data = copy_fixtures(tmp_path)
+    if share != 'none':
+        write_share(data, ['share-model-alpha.png', 'share-build-test.png'], digest='0' * 64 if share == 'stale' else None)
+    out = tmp_path / 'out'
+    build_test(out, data)
+    target = out / 'build-test'
+    address = f'{build_site.origin()}{build_site.site_base()}build-test/build-off/share-ai-build-off.jpg'
+    for file in (target / 'index.html', target / 'all' / 'index.html'):
+        assert og_images(file) == [address]
+        assert 'share-build-test' not in file.read_text()
+    assert (target / 'build-off' / 'share-ai-build-off.jpg').read_bytes() == (build_test_site.BUILD_OFF_DIR / build_off_site.SHARE).read_bytes()
+
+
+def test_an_old_share_json_with_the_main_picture_still_gives_the_models_theirs(tmp_path):
+    _, _, ranked = fixture_rows()
+    data = copy_fixtures(tmp_path)
+    names = [f'share-{r["slug"]}.png' for r in ranked]
+    write_share(data, [*names, 'share-build-test.png'])
+    out = tmp_path / 'out'
+    build_test(out, data)
+    target = out / 'build-test'
+    for r, name in zip(ranked, names):
+        assert og_images(target / r['slug'] / 'index.html') == [f'{build_site.origin()}{build_site.site_base()}build-test/img/{name}']
+    assert {p.name for p in (target / 'img').glob('share-*')} == set(names)
 
 
 def test_the_share_cli_without_chrome_writes_only_html(tmp_path):
@@ -1126,7 +1143,7 @@ def test_the_share_cli_without_chrome_writes_only_html(tmp_path):
     out = tmp_path / 'share'
     build_test_share.main([str(data), str(out)])
     assert {p.suffix for p in out.iterdir()} == {'.html', '.woff2', '.png'}   # the pages, and the fonts and lockup beside them
-    assert (out / 'share-build-test.html').is_file()
+    assert {p.name for p in out.glob('*.html')} == {f'share-{r["slug"]}.html' for r in fixture_rows()[2]}
     assert not list((data / 'img').glob('share-*.png'))
     assert not (data / 'img' / 'share.json').exists()
 
@@ -1135,7 +1152,7 @@ def test_the_share_pages_refer_to_fonts_and_lockup_beside_them(tmp_path):
     from scripts import build_test_share
     out = tmp_path / 'share'
     build_test_share.write_pages(FIXTURES, out)
-    text = (out / 'share-build-test.html').read_text()
+    text = (out / 'share-model-alpha.html').read_text()
     assert 'url("IBMPlexSans-Regular.woff2")' in text and 'src="lockup-horizontal-light.png"' in text
     assert 'file://' not in text.split('<div class="right">')[0]
     for name in build_test_share.FONT_FILES + (build_test_share.LOCKUP_NAME,):
@@ -1164,7 +1181,22 @@ def test_render_writes_pictures_and_share_json_with_a_fake_chrome(tmp_path):
     assert info == {'data': build_test_site.data_digest(data), 'pictures': names}
     out = tmp_path / 'out'
     build_test(out, data)
-    assert 'build-test/img/share-build-test.png' in (out / 'build-test' / 'index.html').read_text()
+    assert 'build-test/img/share-model-alpha.png' in (out / 'build-test' / 'model-alpha' / 'index.html').read_text()
+
+
+def test_the_share_script_leaves_the_old_main_picture_alone(tmp_path):
+    from scripts import build_test_share
+    data, out = copy_fixtures(tmp_path), tmp_path / 'share'
+    chrome = fake_chrome(tmp_path, 'chrome-ok', PNG_1X1)
+    names = {f'share-{r["slug"]}.png' for r in fixture_rows()[2]}
+    build_test_share.render(chrome, build_test_share.write_pages(data, out), data)
+    assert not list(out.glob('share-build-test*'))
+    assert {p.name for p in (data / 'img').glob('share-*')} == names
+    old = data / 'img' / 'share-build-test.png'
+    old.write_bytes(b'the old picture')
+    build_test_share.render(chrome, build_test_share.write_pages(data, out), data)
+    assert old.read_bytes() == b'the old picture' and not list(out.glob('share-build-test*'))
+    assert set(json.loads((data / 'img' / 'share.json').read_text())['pictures']) == names
 
 
 def test_render_failure_raises_and_leaves_img_unchanged(tmp_path):
@@ -1190,19 +1222,19 @@ def test_the_digest_covers_builds_and_every_run_in_name_order(tmp_path):
 
 def test_a_mismatching_digest_gives_no_og_image_and_copies_no_share_pictures(tmp_path):
     data = copy_fixtures(tmp_path)
-    write_share(data, ['share-build-test.png'], digest='0' * 64)
+    write_share(data, ['share-model-alpha.png'], digest='0' * 64)
     out = tmp_path / 'out'
     build_test(out, data)
-    assert 'share-' not in (out / 'build-test' / 'index.html').read_text()
+    assert 'share-' not in (out / 'build-test' / 'model-alpha' / 'index.html').read_text()
     assert not list((out / 'build-test' / 'img').glob('share-*'))
 
 
 def test_a_share_picture_that_is_not_a_png_gives_no_og_image(tmp_path):
     data = copy_fixtures(tmp_path)
-    write_share(data, ['share-build-test.png'], content=b'GIF89a not a png')
+    write_share(data, ['share-model-alpha.png'], content=b'GIF89a not a png')
     out = tmp_path / 'out'
     build_test(out, data)
-    assert 'share-' not in (out / 'build-test' / 'index.html').read_text()
+    assert 'share-' not in (out / 'build-test' / 'model-alpha' / 'index.html').read_text()
     assert not list((out / 'build-test' / 'img').glob('share-*'))
 
 
@@ -1348,9 +1380,6 @@ def test_the_headline_compares_all_shown_models_over_both_groups(tmp_path):
     data = write_data(tmp_path, runs)
     assert f'Best: S with 80% on average over the two builds. {build_test_site.SEEN_NOTE} ' in build_test_site.llms_section(data)
     assert '4 AI models built' in build_test_site.llms_section(data) and '1 to 2 runs of each build' in build_test_site.llms_section(data)
-    from scripts import build_test_share
-    build_test_share.write_pages(data, tmp_path / 'share')
-    assert 'Best: S with 80% fully right on average over the two builds.' in (tmp_path / 'share' / 'share-build-test.html').read_text()
     tied = [count_run('A', b, k, f) for b in ('b', 'c') for k, f in ((1, 8), (2, 3))] + [count_run('S', b, 1, 8) for b in ('b', 'c')]
     assert 'Joint best: A and S with 80% and 80%' in build_test_site.llms_section(write_data(tmp_path / 'tie', tied))
 
@@ -1477,7 +1506,6 @@ def test_the_share_pages_rank_by_group(tmp_path):
     assert '2nd of 2 AI models. Best of 3 runs' in (out / 'share-b.html').read_text()
     single = (out / 'share-s.html').read_text()
     assert '2 among the AI models with one run of each build.' in single and '1st of 2 among' in single
-    assert '4 AI models, 2 builds, 1 to 2 runs of each build.' in (out / 'share-build-test.html').read_text()
     assert build_test_site.SHARE_FORMAT == 'share-5: the score is an average over the builds'
 
 
@@ -2388,7 +2416,7 @@ def match_folder(tmp_path, *numbers, hidden=()):
     build, sides = builds[0], match_sides()
     folder = tmp_path / 'ai-build-off'
     folder.mkdir(parents=True)
-    pictures = ['next.webp', 'still-arena.webp', *(f'{kind}-{n}.{end}' for n in numbers for kind, end in (('still', 'webp'), ('step', 'webp'), ('share', 'jpg')))]
+    pictures = ['next.webp', 'still-arena.webp', 'share-ai-build-off.jpg', *(f'{kind}-{n}.{end}' for n in numbers for kind, end in (('still', 'webp'), ('step', 'webp'), ('share', 'jpg')))]
     for name in pictures:
         Image.new('RGB', (32, 18), 'red').save(folder / name)
     (folder / 'build-off.css').write_text('#main{}')

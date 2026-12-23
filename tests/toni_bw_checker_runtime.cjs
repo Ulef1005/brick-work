@@ -845,6 +845,12 @@ for(const figureMode of [false,true]) {
   offline=true;screen.key('f');await screen.settle();
   assert.equal(screen.sent[1].payload.session,'earlier');
   assert.deepEqual(JSON.parse(screen.data.get('bw-checker:copy:earlier')).map(p=>p.session),['earlier']);assert.equal(screen.data.get('bw-checker:copy:session'),'[]');
+  // the earlier check still had an unsent answer: it shows at once and is sent; a finished check comes back under its own id too
+  const waiting={action:'answer',token:'p:1',found:4,operation:'waiting',session:'earlier'};let unsent=0;
+  screen=boot(fresh({replaced:'finished'}),opts,(server,payload)=>{if(payload.operation==='waiting'){unsent++;throw Error('offline');}if(payload.action==='undo')server.session.id='earlier';},{'bw-checker:copy:earlier':JSON.stringify([waiting])});
+  screen.click('undo');await screen.settle();
+  assert.equal(unsent,1);assert.equal(JSON.parse(screen.data.get('bw-checker:copy:earlier:state')).session.answers['p:1'],'answered');
+  assert.equal(JSON.parse(screen.data.get('bw-checker:copy:earlier')).length,1);
   // Undo of a first answer after Start over stays in the new check
   screen=boot(fresh({replaced:'running'}),opts);
   screen.click('answer');await screen.settle();screen.click('undo');await screen.settle();screen.click('answer');await screen.settle();

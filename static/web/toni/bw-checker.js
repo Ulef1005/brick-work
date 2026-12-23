@@ -607,9 +607,10 @@
     function saved(result,pending,error,completed) {
       clearTimeout(savedTimer);
       if(error){status.className='check-waiting';status.textContent='Not saved · waiting for network · '+error.message;retry.hidden=false;return;}
-      if(result.session&&result.session.id!==confirmed.session?.id){storageKey=keyOf(result.session);stateKey=storageKey+':state';queue.rekey(storageKey);}   // #1795: Undo brought the replaced check back
+      const moved=!!result.session&&result.session.id!==confirmed.session?.id;
+      if(moved){storageKey=keyOf(result.session);stateKey=storageKey+':state';queue.rekey(storageKey);}   // #1795: Undo brought the replaced check back
       confirmed=merge(confirmed,result);
-      if(!pending){state=clone(confirmed);localStorage.setItem(stateKey,JSON.stringify(state));root.dataset.direction='none';if(completed?.action==='select')current=null;render();showDone();status.className='';status.textContent=completed?.action==='undo'?'✓ Undone':'✓ Saved';const when=root.querySelector('[data-chk-saved]');if(when)when.textContent=state.session&&!state.session.finished?'Saved just now · resume any time':'';retry.hidden=true;saveUndo.hidden=!canUndo();savedTimer=setTimeout(()=>{status.textContent='';saveUndo.hidden=true;},5000);}
+      if(!pending){state=clone(confirmed);if(moved)queue.items.forEach(p=>{if(p.action!=='undo')apply(state,p);});localStorage.setItem(stateKey,JSON.stringify(state));root.dataset.direction='none';if(completed?.action==='select')current=null;render();showDone();status.className='';status.textContent=completed?.action==='undo'?'✓ Undone':'✓ Saved';const when=root.querySelector('[data-chk-saved]');if(when)when.textContent=state.session&&!state.session.finished?'Saved just now · resume any time':'';retry.hidden=true;saveUndo.hidden=!canUndo();savedTimer=setTimeout(()=>{status.textContent='';saveUndo.hidden=true;},5000);}
     }
     try {
       queue=new Queue(localStorage,storageKey,send,saved);

@@ -26,6 +26,7 @@ let shownRoot = null;     // the group that holds the model and its see-through 
 let shownScene = null;    // the loaded scene of the model shown (shared with the cache: never keep a change on it)
 let ghosts = null;
 let fit = { centre: new THREE.Vector3(), distance: 1 };
+let moved = false;        // the visitor turned or zoomed since the last fit
 let wanted = 0;           // counts loads: an answer to an old load is dropped
 const cache = new Map();  // url -> { promise of the loaded scene, listeners of its progress }
 const edgeCache = new WeakMap();
@@ -69,6 +70,7 @@ function startThree() {
     const controls = new OrbitControls(camera, renderer.domElement);
     controls.enablePan = false;
     controls.addEventListener('change', render);
+    controls.addEventListener('start', () => { moved = true; });     // drag, wheel or pinch; 'change' also fires from our own controls.update()
     ui.stage.prepend(renderer.domElement);     // only a complete set-up reaches the page, so a retry never meets a second canvas
     three = { renderer, scene, camera, controls, stage: ui.stage };
     new ResizeObserver(resize).observe(ui.stage);
@@ -102,6 +104,7 @@ function clear() {
 
 function zoom(factor) {
   if (!three || !shownRoot) return;
+  moved = true;
   const { camera, controls } = three;
   const offset = camera.position.clone().sub(controls.target);
   const length = Math.min(Math.max(offset.length() * factor, fit.distance * 0.35), fit.distance * 3);
@@ -120,6 +123,7 @@ function place() {
   const radius = Math.max(box.getBoundingSphere(new THREE.Sphere()).radius, 0.001);
   const distance = radius / Math.sin((FOV * Math.PI) / 360) * 1.05;
   fit = { centre, distance };
+  moved = false;
   camera.near = distance / 100;
   camera.far = distance * 20;
   camera.position.set(
@@ -287,7 +291,8 @@ function syncSwitches() {
   }
 }
 
-// The marks switch changed: the same model, the same camera. While the model still loads, the load starts again, now with or without the see-through pieces.
+// The marks switch changed: the same model. The camera fits again when see-through pieces came in and the visitor has not turned or zoomed since the
+// last fit; else it stays. While the model still loads, the load starts again, now with or without the see-through pieces.
 function relook() {
   if (!shownRoot) { if (!ui.loading.hidden) show(); return; }
   const b = current.button.dataset;
@@ -296,7 +301,7 @@ function relook() {
   (needGhosts ? load(b['3dInst']).catch(() => null) : Promise.resolve(null)).then(instScene => {
     if (ticket !== wanted || !shownRoot) return;
     look(instScene);
-    render();
+    if (ghosts && !moved) place(); else render();
   });
 }
 

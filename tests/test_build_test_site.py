@@ -1805,8 +1805,7 @@ def test_the_dialog_has_the_approved_texts_and_loads_nothing_on_page_load(tmp_pa
     text = (out / 'build-test' / 'model-alpha' / 'index.html').read_text()
     for wanted in ['Turn in 3D', 'Loading the 3D model', 'This 3D model could not be loaded.', 'Try again', 'Drag to turn',
                    'Show the instructions model', WINDOW_CREDIT,
-                   'Brick Work is an independent project and is not affiliated with the LEGO Group. LEGO® is a trademark of the LEGO Group.',
-                   'Files by Paul, with the permission of Back of the Box Builds.']:
+                   'Brick Work is an independent project and is not affiliated with the LEGO Group. LEGO® is a trademark of the LEGO Group.']:
         assert wanted in text, wanted
     assert 'Show mistakes' not in text
     assert not re.search(r'<script[^>]+src="[^"]*(3d|three)', text) and 'type="importmap"' not in text   # the viewer loads on the first click
@@ -2077,6 +2076,22 @@ def test_the_viewer_starts_each_window_from_its_button():
     assert 'const { elevation } = current;' in placed and 'ELEVATION' not in text
 
 
+def test_the_viewer_fits_again_for_left_out_pieces_only_while_the_camera_is_unmoved():
+    text = build_test_site.VIEWER_JS.read_text()
+    relook = text[text.index('function relook()'):text.index('function show()')]
+    refit = 'if (ghosts && !moved) place(); else render();'
+    assert relook.count('place()') == 1 and relook.count('moved') == 1
+    assert relook.index('.then(instScene') < relook.index('look(instScene);') < relook.index(refit)     # a turn made while the instructions model loads counts
+    placed = text[text.index('function place()'):text.index('function load(')]
+    assert 'moved = false;' in placed and 'moved = true' not in placed
+    zoomed = text[text.index('function zoom(factor)'):text.index('function place()')]
+    assert zoomed.index('return;') < zoomed.index('moved = true;')
+    started = text[text.index('function startThree()'):text.index('function resize()')]
+    assert "controls.addEventListener('start', () => { moved = true; });" in started
+    assert "controls.addEventListener('change', render);" in started     # 'change' also fires from the viewer's own controls.update()
+    assert text.count('moved = true;') == 2 and text.count('moved = false;') == 2     # the declaration and place()
+
+
 # --- the main page: every model, the 3D buttons in the rows, the order of the page --------------------------
 
 WITH_INST = [{**SYNTH[0], 'model_3d': 'i.glb'}]
@@ -2120,6 +2135,20 @@ def test_every_3d_button_names_the_designer_of_its_build():
         assert {a['data-3d-id']: a['data-3d-files'] for a in buttons(text)} == {'b': ann, 'M-b-1': ann, 'c': 'Cy', 'M-c-1': 'Cy'}
         assert 'data-3d-files="Ann &lt;A&gt; &amp; &quot;Bo&quot;"' in text and 'Ann <A>' not in text
         assert text.count(WINDOW_CREDIT) == 1
+
+
+def test_the_captions_of_the_window_leave_the_files_credit_to_its_own_paragraph():
+    build = {**WITH_INST[0], 'source': 'The Book, pages 4-9'}
+    caption = 'The instructions model: Car, from The Book.'
+    main, other = (build_test_site.body_html([build], [model_run(1, 5)], False, '../'), model_page([build], model_run(1, 5)))
+    for text in (main, other, build_test_site.instructions_button(build, '')):
+        found = buttons(text)
+        captions = [attrs[key] for attrs in found for key in ('data-3d-caption', 'data-3d-inst-caption') if key in attrs]
+        assert captions and not [words for words in captions if 'Files by' in words or 'permission' in words]
+        assert [attrs['data-3d-caption'] for attrs in found if 'data-3d-only' in attrs] == [caption]
+        assert all(attrs['data-3d-inst-caption'] == caption for attrs in found if 'data-3d-only' not in attrs)
+    for text in (main, other):
+        assert len(buttons(text)) == 2 and text.count(WINDOW_CREDIT) == 1
 
 
 def test_the_window_takes_the_designer_from_the_button_with_and_without_the_viewer():

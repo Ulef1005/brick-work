@@ -1170,7 +1170,7 @@ def model_3d_url(name, prefix):
 
 def instructions_caption(build):
     source = re.sub(r',\s*pages?\b.*$', '', build['source'])
-    return f'The instructions model: {build["name"]}, from {source}. Files by {build["designer"]}, with the permission of Back of the Box Builds.'
+    return f'The instructions model: {build["name"]}, from {source}.'
 
 
 def turn_button(key, name, eyebrow, title, caption, files, prefix, inst=None, only=False, run=None, label='Turn in 3D', cls='btn', mistakes=True,

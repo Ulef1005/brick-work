@@ -54,8 +54,8 @@ The roles and their values, light (round 2, R2-03) and dark (the dark round, D-0
 |---|---|---|---|
 | `--tw-bg` | `#EDEEEB` | `#161918` | ground |
 | `--tw-surface` | `#F8F8F6` | `#1F2322` | cards, bars, the tab bar |
-| `--tw-surface-2` | `#E3E5E1` | `#292E2C` | wells, pressed rows |
-| `--tw-divider` | `#C9CDC8` | `#3E4442` | 1 px hairlines |
+| `--tw-surface-2` | `#E3E5E1` | `#292E2C` | wells |
+| `--tw-divider` | `#C9CDC8` | `#3E4442` | 1 px hairlines; the ground while pressed (§ 6) |
 | `--tw-rule` | `#1A1E1E` | `#E3E6E2` | the 1.5 px rule under headers, tiles and the app bar |
 | `--tw-text` | `#1A1E1E` | `#E3E6E2` | ink; also chart bars (§ 10) |
 | `--tw-text-2` | `#434A4A` | `#BAC1BD` | secondary text |
@@ -88,7 +88,7 @@ Approved for B′ (round 2, R2-01): four tabs across the top (Collection, Workbe
 
 ## 6. Components
 
-Approved for B′ (round 2, R2-04; round 6): primary violet and secondary ink-outline buttons, the ink focus ring (2 px, 2 px offset), tabs, label tape, tags and dashed tags, the X chip for "not checked" (the logo's X on a violet square, white in light and ink in dark; a thin line X without a square means close or stop), progress per copy to scale, one cell per part, fields (sheet: `screens-b/00-components/`); the switch, the checkbox, the source choice, the hatched status tag ("Incomplete", "3 short"), the part colour chip, the bottom sheet and the chart bars (sheet: `screens-b/00b-components-2/`). A choice among a few (segments: Drawers/Ledger, Copy 1/Copy 2, All/BrickLink/Pick a Brick) shows the chosen one as filled ink (the source choice of two on Order missing parts is the exception: chosen in soft violet, R6-01); a row of pages (the sub row, the top tabs) shows the open one as ink text with a violet underline and no fill. A field in a form or dialog is 44 px high. The sync components of N round 1 (NC-01 to NC-06): the step bar, the radio row, the select field, the filter chip, the three-way choice and the info box (`screens-b/17` to `24`, built in `sources/n/n_frames.py`). The stepper (− count +) and the colour block in the part's own colour come from Set Inspector (round 3). SUCCESS: Unify, Express, Simplify.
+Approved for B′ (round 2, R2-04; round 6): primary violet and secondary ink-outline buttons, the ink focus ring (2 px, 2 px offset), tabs, label tape, tags and dashed tags, the X chip for "not checked" (the logo's X on a violet square, white in light and ink in dark; a thin line X without a square means close or stop), progress per copy to scale, one cell per part, fields (sheet: `screens-b/00-components/`); the switch, the checkbox, the source choice, the hatched status tag ("Incomplete", "3 short"), the part colour chip, the bottom sheet and the chart bars (sheet: `screens-b/00b-components-2/`). A choice among a few (segments: Drawers/Ledger, Copy 1/Copy 2, All/BrickLink/Pick a Brick) shows the chosen one as filled ink (the source choice of two on Order missing parts is the exception: chosen in soft violet, R6-01); a row of pages (the sub row, the top tabs) shows the open one as ink text with a violet underline and no fill. A field in a form or dialog is 44 px high. The sync components of N round 1 (NC-01 to NC-06): the step bar, the radio row, the select field, the filter chip, the three-way choice and the info box (`screens-b/17` to `24`, built in `sources/n/n_frames.py`). The stepper (− count +) and the colour block in the part's own colour come from Set Inspector (round 3). While pressed, light and dark (#1787): the violet button turns to the ground `--tw-text` with text in `--tw-bg`; outline buttons, rows, tabs and text links get the ground `--tw-divider` with text in `--tw-text`; a filled ink segment gets the ground `--tw-text-2` with text in `--tw-bg`. SUCCESS: Unify, Express, Simplify.
 
 ## 7. Screens
 

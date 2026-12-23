@@ -1,0 +1,133 @@
+"""#1787: small controls take a tap in an invisible 44 px area, and Add's colour choice opens in the shared sheet."""
+import json
+from urllib.parse import urljoin
+from urllib.request import urlopen
+
+from bs4 import BeautifulSoup
+import pytest
+
+from scripts import screen_gate
+from tests import rendered
+from tests.test_next_steps_1782 import capture
+
+HELPERS = """
+const nap=ms=>new Promise(r=>setTimeout(r,ms));
+const check=(ok,what,seen)=>{if(!ok)throw new Error(what+': '+JSON.stringify(seen));};
+"""
+
+TAPS = HELPERS + """
+const NAMED='button,.button,.btn,.bk-btn,summary,.bw-back,.order-back,.crumb a,.oo-crumb,.bc-section-actions a,.bw-sec-tools a,.bf-tabs a,.oo-tab,.order-tab,.psub a,.bc-search';
+const OWN='.chk-link,.inv-tabs button,.run-link,[data-filters],[class*=kit-disclosure],[class*=kit-disclosure]>summary,.bw-set,.bw-set>summary,[class*=hub-row],.bc-multi>summary,.bc-switch,.bc-page-step,.bc-options-menu button';
+// In these strips the area ends at the control's lower edge: below it, it would give the strip a vertical scrollbar.
+const STRIP='.psub a,.bc-status-chips button,.bc-quick-chips button,.bc-scope-chips button,.bc-inventory-tabs button,.bp-tabwrap button';
+await nap(300);
+const page=document.scrollingElement;
+check(page.scrollWidth<=page.clientWidth,'the page is wider than the screen',[page.scrollWidth,page.clientWidth]);
+const box=e=>e.getClientRects()[0];
+const seen=e=>box(e)&&box(e).width>2&&box(e).height>2&&e.checkVisibility({visibilityProperty:true})&&getComputedStyle(e).pointerEvents!=='none';
+const find=what=>[...document.querySelectorAll('main,.psub')].flatMap(p=>[...p.querySelectorAll(what)]).filter(seen);
+const controls=find(NAMED).filter(e=>!e.matches(OWN)),neighbours=find(NAMED+',a,input,select,textarea,label');
+check(controls.length,'no control on the page',location.pathname);
+const name=e=>e&&e.outerHTML.slice(0,120);
+const strip=document.querySelector('.psub'),off=document.createElement('style'),tall=strip.scrollHeight;
+off.textContent='.psub a::after{display:none!important}';document.head.append(off);
+const plain=strip.scrollHeight;off.remove();
+check(tall===plain,'the areas make the strip scroll up and down',[tall,plain]);
+const away=(e,x,y)=>{const r=box(e);return Math.hypot(Math.max(r.left-x,0,x-r.right),Math.max(r.top-y,0,y-r.bottom));};
+const inView=(x,y)=>x>=0&&y>=0&&x<window.innerWidth&&y<window.innerHeight;
+// What clips its content (a strip that scrolls, a label cut short) clips the area too.
+const clipped=(e,x,y)=>{for(let p=e;p&&p!==document.body;p=p.parentElement){const r=p.getBoundingClientRect();if(getComputedStyle(p).overflow!=='visible'&&(x<r.left||x>r.right||y<r.top||y>r.bottom))return true;}return false;};
+// A bar that floats over the page (the tab bar, a sticky bar) takes the taps on what scrolls under it.
+const covered=(e,x,y)=>{for(let p=document.elementFromPoint(x,y);p&&!p.contains(e);p=p.parentElement)if(['fixed','sticky'].includes(getComputedStyle(p).position))return true;return false;};
+const beside=e=>e&&e.matches('button,a,summary');
+for(const control of controls){
+  control.scrollIntoView({block:'center',inline:'center',behavior:'instant'});
+  const r=box(control),x=r.left+r.width/2,y=r.top+r.height/2,hits=(px,py)=>control.contains(document.elementFromPoint(px,py));
+  const skip=(px,py)=>!inView(px,py)||clipped(control,px,py)||covered(control,px,py);
+  for(const [px,py] of [[x,y],[x,r.top+2],[x,r.bottom-2],[r.left+2,y],[r.right-2,y]])
+    if(!skip(px,py))check(hits(px,py),'the drawn part belongs to another element',[name(control),name(document.elementFromPoint(px,py))]);
+  // Halfway into the area on each side; towards a control right beside it the area is cut to half the gap, so there 3 px at most.
+  const up=(44-r.height)/4,side=(44-r.width)/4,points=[];
+  if(up>.5){points.push(['above',x,r.top-up]);if(!control.matches(STRIP))points.push(['below',x,r.bottom+up]);}
+  if(side>.5)points.push(['left',r.left-(beside(control.previousElementSibling)?Math.min(side,3):side),y],['right',r.right+(beside(control.nextElementSibling)?Math.min(side,3):side),y]);
+  for(const [where,px,py] of points){
+    if(skip(px,py)||hits(px,py))continue;
+    const closer=neighbours.some(other=>other!==control&&!other.contains(control)&&!control.contains(other)&&away(other,px,py)<=away(control,px,py)+.5);
+    check(closer,'the tap area is missing',[where,[r.width,r.height],name(control),name(document.elementFromPoint(px,py))]);
+  }
+}
+"""
+
+# The review answer is a stand-in with one part, so the sheet does not depend on the demo catalogue.
+SHEET = HELPERS + """
+const root=document.querySelector('#bw-add'),dialog=root.querySelector('[data-colour-dialog]'),paste=root.querySelector('[data-paste]');
+check(dialog,'no colour dialog on the page',null);
+const row={item_id:1,kind:'part',number:'3001',label:'3001',name:'Synthetic brick',type_name:'Part',color_id:null,quantity:1,where:'owned',condition:'used',decision:''};
+const real=window.fetch;
+window.fetch=(url,options)=>String(url).endsWith('/review')?Promise.resolve(new Response(JSON.stringify({token:'t',items:[row],unresolved:[]}))):real(url,options);
+await nap(300);
+root.querySelector('input[name=mode][value=paste]').click();
+paste.value='3001';paste.dispatchEvent(new Event('input',{bubbles:true}));
+root.querySelector('[data-review]').click();
+const find=()=>root.querySelector('[data-review-rows] button.bw-add-colour');
+for(let i=0;i<100&&!find();i++)await nap(50);
+const opener=find();
+check(opener,'no colour button',root.querySelector('[data-message]').textContent);
+const open=async()=>{opener.focus();opener.click();await nap(50);dialog.getAnimations().forEach(a=>a.finish());check(dialog.open,'the sheet does not open',null);};
+const closed=async how=>{await nap(100);check(!dialog.open,how+' does not close the sheet',null);check(document.activeElement===opener,how+' does not return the focus',document.activeElement.outerHTML.slice(0,120));};
+await open();
+const r=dialog.getBoundingClientRect(),handle=getComputedStyle(dialog,'::before'),width=document.documentElement.clientWidth;
+const seen={left:r.left,right:r.right,top:r.top,bottom:r.bottom,width,height:window.innerHeight,handle:[handle.display,handle.width,handle.height]};
+if(phone){
+  check(Math.abs(r.bottom-window.innerHeight)<=1&&r.left<=1&&Math.abs(r.right-width)<=1,'the sheet is not at the bottom',seen);
+  check(handle.display!=='none'&&handle.width==='40px'&&handle.height==='4px','no handle',seen);
+}else{
+  check(Math.abs(r.right-width)<=1&&r.top<=1&&Math.abs(r.bottom-window.innerHeight)<=1&&r.left>1,'the sheet is not docked right',seen);
+  check(handle.display==='none','a handle on a wide page',seen);
+}
+root.querySelector('[data-colour-close]').click();await closed('Close');
+await open();
+// A script cannot press the real Escape key: requestClose() takes the same way (cancel, then close).
+if(dialog.requestClose)dialog.requestClose();else if(dialog.dispatchEvent(new Event('cancel',{cancelable:true})))dialog.close();
+await closed('Escape');
+"""
+
+
+def run(chrome, folder, url, width, wait, script):
+    job = {'url': url, 'width': width, 'theme': 'light', 'wait': wait, 'out': str(folder / 'page.png'), 'script': script}
+    (folder / 'jobs.json').write_text(json.dumps({'jobs': [job]}))
+    code, output = capture(chrome, folder / 'jobs.json', 90)
+    assert code == 0, f'{code}: {output}'
+
+
+def page_url(base, title):
+    """The page's address, read from the navigation: each group's first page lists the pages of its group."""
+    def links(url, where):
+        with urlopen(url, timeout=30) as response:
+            soup = BeautifulSoup(response.read(), 'html.parser')
+        return [(a.get_text(strip=True).casefold(), urljoin(url, a['href'])) for a in soup.select(where)]
+
+    for _, group in links(base + '/manage/add', 'nav.tabs a[href]'):
+        for text, url in links(group, 'nav.sub a[href]'):
+            if text == title.casefold():
+                return url
+    return None
+
+
+@rendered.group
+@pytest.mark.parametrize('title', ['Add', 'Complete sets', 'Orders', 'Part Runner'])
+def test_a_tap_beside_a_small_control_hits_it_and_never_its_neighbour(tmp_path, title):
+    chrome = rendered.chrome()
+    with screen_gate.world('demo') as base:
+        url = base + '/manage/add' if title == 'Add' else page_url(base, title)
+        if url is None:
+            pytest.skip(f'the navigation of the demo world has no page called "{title}"')
+        run(chrome, tmp_path, url, 390, 'main', TAPS)
+
+
+@rendered.group
+@pytest.mark.parametrize('width', [390, 1280])
+def test_the_colour_choice_is_a_sheet_that_returns_the_focus(tmp_path, width):
+    chrome = rendered.chrome()
+    with screen_gate.world('demo') as base:
+        run(chrome, tmp_path, base + '/manage/add', width, '#bw-add', f'const phone={json.dumps(width < 1024)};\n' + SHEET)

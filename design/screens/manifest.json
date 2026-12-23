@@ -469,6 +469,13 @@
       "Retry"
      ],
      "more": []
+    },
+    "labels-select-none": {
+     "primary_actions": [],
+     "more": [
+      "History"
+     ],
+     "no_primary_reason": "Nothing is chosen: the button reads Choose storages until a storage is ticked."
     }
    }
   },
@@ -503,7 +510,7 @@
   },
   {
    "screen": "36-Check-this-copy",
-   "purpose": "Decide how to check a copy: start, resume or start over. A saved check with missing or damaged parts leads on with Order missing parts.",
+   "purpose": "Decide how to check a copy: start, resume or start over. A saved check with missing or damaged parts leads on with Order missing parts. After a failed save, Retry stands beside the message.",
    "primary_actions": [
     "Start"
    ],

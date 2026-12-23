@@ -1,8 +1,8 @@
 """The build test page (/build-test/): a data-driven main page from scripts/site/build-test/ (builds.json, runs/*.json, img/*.webp).
 
-    build_test(out, folder)   writes out/build-test/index.html and copies the pictures
+    build_test(out, folder, matches)   writes out/build-test/: the main page, the pages of the AI models, the gallery and the match pages
 
-Per-model pages, the gallery and the share picture are later slices. The page works without JavaScript: the build tabs are links to
+The matches of the AI Build-Off come from scripts/build_off_site.py. The page works without JavaScript: the build tabs are links to
 sections that `:target` shows; only the "Turn in 3D" dialog of the main page and the AI model pages needs it. Every value from the data goes through html.escape.
 """
 import datetime
@@ -30,6 +30,8 @@ RESERVED_IDS = frozenset({'all', 'results', 'how', 'score', 'cost', 'main'})
 
 
 ROOT = Path(__file__).resolve().parent.parent
+BUILD_OFF_DIR = ROOT / 'scripts/site/ai-build-off'   # the main page needs its stylesheet and arena picture even without a match folder
+FIRST_PARTS = 8     # the kinds of piece the main page shows before "Show all"
 THREE_DIR = ROOT / 'static/brickwork/vendor/three-0.181.2'
 VIEWER_JS = ROOT / 'scripts/site/build-test-3d.js'
 VIEWER_FIT_JS = ROOT / 'scripts/site/build-test-3d-fit.js'
@@ -417,7 +419,7 @@ def load_full(folder):
             raise ValueError(f'{file.name}: model_name {model_name!r} produces an empty slug')
         if model_slug in model_slugs and model_slugs[model_slug] != model_name:
             raise ValueError(f'{file.name}: model_name {model_name!r} and {model_slugs[model_slug]!r} share slug {model_slug!r}')
-        if model_slug in ('all', 'img', 'logos', 'build-test', '3d'):
+        if model_slug in ('all', 'img', 'logos', 'build-test', 'build-off', '3d'):
             raise ValueError(f'{file.name}: model_name {model_name!r} produces the reserved slug {model_slug!r}')
         model_slugs[model_slug] = model_name
         if run['status'] != 'ok':
@@ -680,8 +682,9 @@ def cost_text(cost):
     return e(cost) if isinstance(cost, str) else f'${cost:.2f}'
 
 
-def table(builds, runs, build_id, up, only=None, mark=None, label='Results table'):
-    """The results table. `only` limits it to some AI models (an excerpt), `mark` marks one model's row."""
+def table(builds, runs, build_id, up, only=None, mark=None, label='Results table', score_first=False):
+    """The results table. `only` limits it to some AI models (an excerpt), `mark` marks one model's row, `score_first` puts the column
+    "Fully right" before the bars."""
     main, single = grouped_rank(builds, runs, build_id)
     rnd = random_line(builds, build_id)
 
@@ -697,18 +700,19 @@ def table(builds, runs, build_id, up, only=None, mark=None, label='Results table
         bar = (f'<div class="bt-bar" style="--m:{row["best"] * 100:.2f}%;--r:{rnd * 100:.2f}%">'
                '<span class="bt-fill"></span><span class="bt-rand"></span></div>')
         me = ' class="bt-me" aria-current="true"' if row['model'] == mark else ''
+        cells = [f'<td class="bt-barcell">{bar}</td>', f'<td class="mono bt-main">{pct(row["best"])}</td>']
         return (f'<tr{me}><td class="bt-rank mono">{e(row["label"])}</td>'
                 f'<th scope="row"><a href="{up}build-test/{e(row["slug"])}/">{logo(row["provider"], up[3:])}{e(row["model"])}</a><span class="bt-prov">{e(provider_name(row["provider"]))}</span></th>'
-                f'<td class="bt-barcell">{bar}</td>'
-                f'<td class="mono bt-main">{pct(row["best"])}</td><td class="mono">{pct(row["within_one_stud"])}</td>'
+                f'{"".join(reversed(cells) if score_first else cells)}<td class="mono">{pct(row["within_one_stud"])}</td>'
                 f'<td class="mono">{pct(row["any_colour"])}</td>'
                 f'<td class="mono">{row["steps_before"]:.1f}</td><td class="mono">{cost_text(row["cost"])}</td></tr>')
 
     body = rows_html(main)
     single_body = rows_html(single)
+    heads = [f'<th scope="col" class="bt-barhead">Share of the pieces, 0 to 100%<span class="bt-randkey">Random guessing {rnd * 100:.1f}%</span></th>',
+             '<th scope="col">Fully right</th>']
     head = ('<tr><th scope="col">Rank</th><th scope="col">AI model</th>'
-            f'<th scope="col" class="bt-barhead">Share of the pieces, 0 to 100%<span class="bt-randkey">Random guessing {rnd * 100:.1f}%</span></th>'
-            '<th scope="col">Fully right</th><th scope="col">Within one stud</th>'
+            f'{"".join(reversed(heads) if score_first else heads)}<th scope="col">Within one stud</th>'
             '<th scope="col">Right place, any colour</th><th scope="col">Steps before first mistake</th><th scope="col">Cost per run</th></tr>')
     return (f'<div class="bt-scroll" tabindex="0" role="region" aria-label="{e(label)}"><table class="bt-table"><thead>{head}</thead>'
             f'{f"<tbody>{body}</tbody>" if body else ""}'
@@ -792,7 +796,13 @@ def unique(values):
     return list(dict.fromkeys(values))
 
 
-def credits(builds, runs=None):
+def files_credit(names, link=BOTBB):
+    """The sentence on who made the files. `names` and `link` are HTML: the caller escapes the names."""
+    return f'Files by {names}, with the permission of {link}.'
+
+
+def credits(builds, runs=None, owned='The names and logos'):
+    """The credits of the builds, parts, code and logos; `owned` starts the sentence on who owns the names."""
     names = join_and(e(b['name']) for b in builds)
     sources = join_and(e(re.sub(r',\s*pages?\b.*$', '', s)) for s in unique(b['source'] for b in builds))
     designers = join_and(e(d) for d in unique(b['designer'] for b in builds))
@@ -802,7 +812,7 @@ def credits(builds, runs=None):
     else:
         links = ' '.join(f'<a class="link" href="{e(b["moc_url"])}">See {e(b["name"])} on their page.</a>' for b in builds)
     verb = 'was' if len(builds) == 1 else 'were'
-    logos = ('<p class="small">Provider logos: Lobe Icons (MIT). The names and logos belong to their owners.</p>'
+    logos = (f'<p class="small">Provider logos: Lobe Icons (MIT). {owned} belong to their owners.</p>'
              if any_logo(runs) else '')
     return (f'<p class="small">Our test builds, {names} from {sources}, {verb} kindly provided by {BOTBB}, '
             f'home of free building instructions for the LEGO models that once came only as pictures. Files by {designers}. {links}</p>'
@@ -846,7 +856,10 @@ def batch_state(runs):
     return None if not batch else 'all' if batch == len(runs) else 'some'
 
 
-def body_html(builds, runs, sample, up, dropped=()):
+def body_html(builds, runs, sample, up, dropped=(), matches=(), data=None):
+    """The body of the main page. `matches` are the shown matches, newest first; `data` is the result of build_off_site.load_matches,
+    whose `next` is announced while fewer than two matches are shown."""
+    from scripts import build_off_site
     rows_all = standings(builds, runs)
     n_models, n_builds = len(rows_all), len(builds)
     single_names = single_models(builds, runs)
@@ -860,11 +873,11 @@ def body_html(builds, runs, sample, up, dropped=()):
     run_date = dates_text(run['run_date'] for run in runs)
     first = builds[0]
 
-    all_table, ranked, all_single = table(builds, runs, None, up)
+    all_table, ranked, all_single = table(builds, runs, None, up, score_first=True)
     shown = ranked + all_single
     views = f'<section class="bt-view" id="all" aria-label="All builds">{all_table}</section>'
     for build in builds:
-        build_table, build_ranked, build_single = table(builds, runs, build['build_id'], up)
+        build_table, build_ranked, build_single = table(builds, runs, build['build_id'], up, score_first=True)
         shown += build_ranked + build_single
         views += f'<section class="bt-view" id="{e(build["build_id"])}" aria-label="{e(build["name"])}">{build_table}</section>'
     tabs = '<a href="#all">All builds</a>' + ''.join(f'<a href="#{e(b["build_id"])}">{e(b["name"])}</a>' for b in builds)
@@ -878,8 +891,9 @@ def body_html(builds, runs, sample, up, dropped=()):
     top, bottom = overall[0], overall[-1]
     best_note = ' '.join(f'Best runs of {e(row["model"])}: {e(best_runs_text(row, builds))}.' for row in overall if row['rank'] == 1)
     via_names = [e(name) for name in via_models(in_rank_order(runs, overall))]
-    via_note = via_fair = ''
+    via_note = via_fair = no_price = ''
     if via_names:
+        no_price = (f'{join_list(via_names)} ran through a Claude subscription, so {"its" if len(via_names) == 1 else "their"} runs have no price. ')
         via_note = f'<p class="small">{via_sentence(via_names)}</p>'
         via_fair = (f'<li>{via_sentence(via_names)} {"It" if len(via_names) == 1 else "They"} got the same pieces, pictures and rules, and no tools. '
                     'Claude Code adds a short text of its own to each run, and ' + via_limit_text(runs) + '</li>')
@@ -891,7 +905,7 @@ def body_html(builds, runs, sample, up, dropped=()):
         rows_html += "<p class=\"small\">Every run is on the AI model's page, in 3D where it placed bricks.</p>"
     best_shown = [r for b in builds for row in overall if (r := best_run(runs, row['model'], b['build_id'])) is not None]
     dialog = dialog_3d_html(has_marks_3d(best_shown)) + open_3d('') if has_model_3d(builds, best_shown) else ''
-    same = f'{NUMBER_WORDS[n_builds] if n_builds < 10 else n_builds} models' if n_builds > 1 else 'model'
+    same = f'{NUMBER_WORDS[n_builds] if n_builds < 10 else n_builds} LEGO models' if n_builds > 1 else 'LEGO model'
     scored_caption = ''
     has_scored_picture = bool((first.get('pictures') or {}).get('scored'))
     scored_run = next((r for r in runs if has_scored_picture and first.get('scored_run_id') and r.get('run_id') == first['scored_run_id']
@@ -900,12 +914,16 @@ def body_html(builds, runs, sample, up, dropped=()):
         number = runs_of(runs, scored_run['model_name'], scored_run['build_id']).index(scored_run) + 1
         scored_caption = (f'<p class="small bt-scored">{e(scored_run["model_name"])}, run {number}: {run_count(scored_run)} of '
                           f'{e(first["pieces"])} fully right.</p>')
-    badge = '<span class="pill plain">Sample data</span>' if sample else ''
-    parts_grid = ''
+    badge = '<p><span class="pill plain">Sample data</span></p>' if sample else ''
+    parts = []
     for p in first.get('parts') or []:
         part_alt = p['name'] + ', ' + p['colour'] + ': the part'
-        parts_grid += (f'<figure class="bt-part">{img(p["picture"], part_alt)}'
-                       f'<figcaption class="small">{e(p["count"])} × {e(p["name"])}, {e(p["colour"])}</figcaption></figure>')
+        parts.append(f'<figure class="bt-part">{img(p["picture"], part_alt)}'
+                     f'<figcaption class="small">{e(p["count"])} × {e(p["name"])}, {e(p["colour"])}</figcaption></figure>')
+    parts_grid = f'<div class="bt-parts">{"".join(parts[:FIRST_PARTS])}</div>'
+    if len(parts) > FIRST_PARTS:
+        parts_grid += build_off_site.disclosure('a-res a-all', f'Show all {len(parts)} kinds of piece', 'Show fewer',
+                                                f'<div class="bt-parts">{"".join(parts[FIRST_PARTS:])}</div>')
     first_pictures = first.get('pictures') or {}
     model_img = img(first_pictures['model'], first['name'] + ': the finished model') if first_pictures.get('model') else ''
     scored_img = img(first_pictures['scored'], first['name'] + ': what gets scored') if first_pictures.get('scored') else ''
@@ -928,23 +946,12 @@ def body_html(builds, runs, sample, up, dropped=()):
         batch_fair = (f'<li>{batch.capitalize()} runs used batch processing. It lowers the cost, not the score: '
                       'same model, same request, same effort.</li>')
     sizes = join_and(str(n) for n in sorted(b['pieces'] for b in builds))
-    demo = f'{up}demo/collection/sets/'
 
-    return f'''<div class="site">
-<div class="sec"><div class="inner">
-<div class="pagehead"><span class="label"><a href="{up}">Home</a> / Can AI build sets?</span>
-<h1 class="display page">Can AI build from instructions?</h1>
-<p class="lede">{n_models} AI models tried to build the same {same} from the instructions. This is our own unscientific test, not an official eval.</p>
-{f'<p>{badge}</p>' if badge else ''}</div>
-{rows_html}
-<div class="btns"><a class="btn primary" href="all/">All builds</a><a class="btn" href="#how">How it works</a><a class="btn" href="{REPO_URL}">Code on GitHub</a></div>
-{own_set(up)}
-</div></div>
-
-<div class="sec alt" id="results"><div class="inner">
-<div class="head"><span class="label">Results</span>
-<h2>The best AI model gets {pct(top["best"])} of the pieces right{average_text(builds)}, the last one {pct(bottom["best"])}</h2>
-<p class="small">{best_note} {SEEN_NOTE}</p></div>
+    results = f'''<div class="a-sec lit" id="results"><div>
+<div><h2 class="a-h">Can AI build sets?</h2>
+<p class="a-sub">The league table of our test: {n_models} AI models got the building instructions of the same {same}. The best one gets {pct(top["best"])} of the pieces right{" on average" if n_builds > 1 else ""}, the last one {pct(bottom["best"])}.</p>
+<p class="a-credit">{best_note} {SEEN_NOTE}</p>
+<p class="a-credit">{no_price}This is our own unscientific test, not an official eval.</p></div>
 <div class="bt-wrap"><nav class="bt-tabs" aria-label="Builds">{tabs}</nav><div class="bt-views">{views}</div></div>
 <div class="bt-notes">
 <p class="small">Random guessing: {rnd * 100:.1f}% of the pieces fully right when each step's pieces are put at random places. It has no rank.</p>
@@ -954,14 +961,25 @@ def body_html(builds, runs, sample, up, dropped=()):
 {via_note}
 </div>
 </div></div>
+'''
+    every_build = build_off_site.section(
+        '', 'Every build', "The model from the instructions first, then each AI model's best run.",
+        f'''{rows_html}
+<div class="btns"><a class="btn primary" href="all/">All builds</a><a class="btn" href="#how">How it works</a><a class="btn" href="{REPO_URL}">Code on GitHub</a></div>
+{build_off_site.credit(*builds, voice=False)}''')
+    earlier = build_off_site.earlier(matches)
+    if len(matches) < 3:
+        following = build_off_site.next_block(data, '') if data and len(matches) < 2 else ''
+        middle = results + every_build + earlier + following
+    else:
+        middle = earlier + results + every_build
 
-<div class="sec"><div class="inner">
-<div class="head"><span class="label">Cost</span><h2>Cost per run and score</h2></div>
-{chart}
-{chart_note}
-{batch_note}
-{not_shown_text}
-</div></div>
+    return f'''<div class="site">
+{build_off_site.hero_main(matches, extra=badge)}
+{build_off_site.demo_strip(up)}
+{middle}
+{build_off_site.how_block()}
+<div class="a-sec a-more"><div><h2 class="a-h">The full test</h2></div></div>
 
 <div class="sec alt" id="how"><div class="inner">
 <div class="head"><span class="label">How the test works</span><h2>One box, the whole booklet, one answer</h2>
@@ -969,11 +987,11 @@ def body_html(builds, runs, sample, up, dropped=()):
 <p>Each AI model got a box of bricks, a picture of the finished model and the instructions. Each answered once per run, with every piece. We counted how many pieces ended up in exactly the right place.</p>
 <p class="small bt-counts"><span class="mono">{n_models}</span> AI models · <span class="mono">{n_builds}</span> builds · <span class="mono">{n_runs}</span> runs of each build · Run on {e(run_date)}</p></div>
 <div class="grid g2 bt-steps">
-<div class="card"><span class="n mono">1</span><h3>It gets the box</h3><p class="small">The AI model sees exactly the pieces the build needs: how many, which colour, which size.</p><div class="bt-parts">{parts_grid}</div></div>
+<div class="card"><span class="n mono">1</span><h3>It gets the box</h3><p class="small">The AI model sees exactly the pieces the build needs: how many, which colour, which size.</p>{parts_grid}</div>
 <div class="card"><span class="n mono">2</span><h3>It sees the whole build</h3><p class="small">A picture of the finished model and every step of the instructions, all at once.</p>{model_img}</div>
 <div class="card"><span class="n mono">3</span><h3>It answers once</h3><p class="small">The AI model names every piece, its place and its turn, step by step, in one answer. The test program builds it.</p>
 <dl class="bt-example"><div><dt>Piece</dt><dd>Brick 2 × 4, white</dd></div><div><dt>Place</dt><dd>On the red layer, 1 stud across, 2 studs back</dd></div><div><dt>Turn</dt><dd>A quarter turn</dd></div></dl></div>
-<div class="card"><span class="n mono">4</span><h3>No second try</h3><p class="small">It gets no feedback, no tools and no picture of its own build. What it says is what gets scored.</p>{scored_img}{scored_caption}</div>
+<div class="card"><span class="n mono">4</span><h3>No feedback</h3><p class="small">It gets no tools and no picture of its own build. What it says is what gets scored.</p>{scored_img}{scored_caption}</div>
 </div></div></div>
 
 <div class="sec"><div class="inner">
@@ -998,27 +1016,39 @@ def body_html(builds, runs, sample, up, dropped=()):
 {batch_fair}{via_fair}</ul></div>
 </div></div></div>
 
-{job_behind(builds, up, runs)}
+<div class="sec"><div class="inner">
+<div class="head"><span class="label">Cost</span><h2>Cost per run and score</h2></div>
+{chart}
+{chart_note}
+{batch_note}
+{not_shown_text}
+</div></div>
+
+{job_behind(builds, up, runs, owned="The AI models' names and logos")}
+<div class="sec"><div class="inner">
+{own_set(up)}
+</div></div>
 {dialog}
 </div>'''
 
 
 def own_set(up):
-    """The block under the builds that leads to the app: what the same kind of 3D view does for a visitor's own sets."""
+    """The block at the end of the main page that leads to the app: what the same kind of 3D view does for a visitor's own sets."""
     from scripts import build_site
     castle = f'{up}demo/collection/item/5/'      # Black Monarch's Castle, 6085-1 (tests/test_demo_real.py keeps the number)
-    shot = build_site.picture('build-test-castle-missing', "Black Monarch's Castle in Brick Work: the castle is pale, its missing pieces are in colour.", up)
+    shot = build_site.picture('build-test-castle-missing', "Black Monarch's Castle in Brick Work: the castle is pale, its missing pieces are in colour.", up,
+                              dark=True)
     return f'''<div class="band bt-own" id="your-set">
 <div class="band-left"><span class="label">Brick Work</span><h2>What is your own set missing?</h2>
-<p>We make a free app for LEGO collectors. When LDraw.org has a 3D model of a set, the app shows your copy in 3D: the missing pieces in colour, the rest pale.</p>
+<p>Brick Work is a free, self-hosted app for your brick collection. It shows which pieces your sets are missing. When LDraw.org has a 3D model of a set, the app shows your copy in 3D: the missing pieces in colour, the rest pale.</p>
 <div class="btns"><a class="btn primary" href="{castle}">See what this castle is missing</a><a class="link" href="{up}install/">Install it</a></div>
 <p class="small">Opens the demo: nothing to install, no account. Switch on Missing 4.</p></div>
 <div class="band-pic"><a class="shot" href="{castle}">{shot}</a><p class="small muted"><a class="link" href="{OMR_CASTLE_URL}">Model</a>: Stefan Frenz, <a class="link" href="{CC_BY_URL}">CC BY 2.0</a>. Parts: <a class="link" href="{LDRAW_URL}">LDraw.org</a></p></div>
 </div>'''
 
 
-def job_behind(builds, up, runs=None):
-    """The foot block of every build test page: the job behind the test, the demo link and the credits."""
+def job_behind(builds, up, runs=None, owned='The names and logos'):
+    """The foot block of every build test page: the job behind the test, the demo link and the credits (`owned` is that of credits)."""
     demo = f'{up}demo/collection/sets/'
     return f'''<div class="sec"><div class="inner">
 <div class="head"><span class="label">About</span><h2>The job behind the test</h2></div>
@@ -1026,7 +1056,7 @@ def job_behind(builds, up, runs=None):
 <h3>Brick Work does not build models.</h3>
 <p>It is a free, self-hosted workbench for the bricks you already own: check sets, find missing parts, know where they are stored.</p>
 <div class="btns"><a class="btn primary" href="{demo}">Open the Brick Work demo</a><a class="link" href="{up}install/">Install it</a></div>
-<div class="bt-credits">{credits(builds, runs)}</div>
+<div class="bt-credits">{credits(builds, runs, owned)}</div>
 </div></div>'''
 
 
@@ -1094,6 +1124,7 @@ OPEN_3D = """<script>
     var dialog = document.getElementById('bt-3d');
     document.getElementById('bt-3d-eyebrow').textContent = button.dataset['3dEyebrow'] || '';
     document.getElementById('bt-3d-title').textContent = button.dataset['3dTitle'] || '';
+    document.getElementById('bt-3d-files').textContent = button.dataset['3dFiles'] || '';
     document.getElementById('bt-3d-loading').hidden = true;
     document.getElementById('bt-3d-error').hidden = false;
     var retry = document.getElementById('bt-3d-retry');
@@ -1139,17 +1170,23 @@ def model_3d_url(name, prefix):
 
 def instructions_caption(build):
     source = re.sub(r',\s*pages?\b.*$', '', build['source'])
-    return f'The instructions model: {build["name"]}, from {source}. Files by {build["designer"]}, with the permission of Back of the Box Builds.'
+    return f'The instructions model: {build["name"]}, from {source}.'
 
 
-def turn_button(key, name, eyebrow, title, caption, prefix, inst=None, only=False, run=None):
-    """The "Turn in 3D" button of one card. `prefix` is the page's path to build-test/. `inst` is (file name, title, caption) of the instructions
-    model, to be shown from a run's dialog; `only` marks the instructions card itself. `run` is the run's data: its marks, left-out pieces and
-    display fit go to the dialog."""
+def turn_button(key, name, eyebrow, title, caption, files, prefix, inst=None, only=False, run=None, label='Turn in 3D', cls='btn', mistakes=True,
+                elevation=None):
+    """The "Turn in 3D" button of one card. `files` is the designer of the build, for the dialog's credit. `prefix` is the page's path to
+    build-test/. `inst` is (file name, title, caption) of the instructions model, to be shown from a run's dialog; `only` marks the instructions
+    card itself. `run` is the run's data: its marks, left-out pieces and display fit go to the dialog. `label` is the visible text and `cls` the
+    first class of the button. The dialog opens without the mistakes when `mistakes` is false, and at `elevation` degrees above the horizon when given."""
     attrs = (f'data-3d-id="{e(key)}" data-3d="{e(model_3d_url(name, prefix))}" data-3d-eyebrow="{e(eyebrow)}" data-3d-title="{e(title)}" '
-             f'data-3d-caption="{e(caption)}"')
+             f'data-3d-caption="{e(caption)}" data-3d-files="{e(files)}"')
     if only:
         attrs += ' data-3d-only'
+    if not mistakes:
+        attrs += ' data-3d-mistakes="off"'
+    if elevation is not None:
+        attrs += f' data-3d-elevation="{e(elevation)}"'
     if inst is not None:
         attrs += f' data-3d-inst="{e(model_3d_url(inst[0], prefix))}" data-3d-inst-title="{e(inst[1])}" data-3d-inst-caption="{e(inst[2])}"'
     if run is not None:
@@ -1159,23 +1196,31 @@ def turn_button(key, name, eyebrow, title, caption, prefix, inst=None, only=Fals
                 attrs += f' data-3d-left="{e(",".join(str(i) for i in run["left_out_pieces"]))}"'
         if run.get('display_fit') is not None:
             attrs += f' data-3d-fit="{e(json.dumps(run["display_fit"], separators=(",", ":")))}"'
-    return f'<button type="button" class="btn bt-3d-open js-only" {attrs}>{CUBE_ICON}<span>Turn in 3D</span></button>'
+    return f'<button type="button" class="{e(cls)} bt-3d-open js-only" {attrs}>{CUBE_ICON}<span>{e(label)}</span></button>'
 
 
 def instructions_button(build, prefix):
     """The button of a build's instructions model, or '' without model_3d."""
     if not build.get('model_3d'):
         return ''
-    return turn_button(build['build_id'], build['model_3d'], build['name'], 'The instructions', instructions_caption(build), prefix, only=True)
+    return turn_button(build['build_id'], build['model_3d'], build['name'], 'The instructions', instructions_caption(build), build['designer'], prefix,
+                       only=True)
 
 
-def run_button(build, run, model, number, prefix):
-    """The button of run `number` of an AI model on a build, or '' without model_3d."""
+def run_button(build, run, model, number, prefix, label='Turn in 3D', cls='btn', noun=None, elevation=None):
+    """The button of run `number` of an AI model on a build, or '' without model_3d. `label`, `cls` and `elevation` are those of turn_button.
+    With `noun`, what the build is called in a match, the dialog keeps the result back: no score, no run number (`number` may be None) and no
+    mistakes until the visitor asks for them."""
     if not run.get('model_3d'):
         return ''
     inst = (build['model_3d'], 'The instructions', instructions_caption(build)) if build.get('model_3d') else None
-    return turn_button(run['run_id'], run['model_3d'], build['name'], f'Run {number}: {run_count(run)} of {build["pieces"]} fully right',
-                       f'Built by {model} from the instructions, run {number}. Brick Work does not build models.', prefix, inst, run=run)
+    if noun is None:
+        title, which = f'Run {number}: {run_count(run)} of {build["pieces"]} fully right', f', run {number}'
+    else:
+        title, which = f'{model}, the {noun}', ''
+    return turn_button(run['run_id'], run['model_3d'], build['name'], title,
+                       f'Built by {model} from the instructions{which}. Brick Work does not build models.', build['designer'], prefix, inst, run=run,
+                       label=label, cls=cls, mistakes=noun is None, elevation=elevation)
 
 
 MISTAKES_SWITCH = ('<label class="bt-3d-switch" id="bt-3d-mswitch" hidden><input type="checkbox" role="switch" id="bt-3d-mistakes" checked><i></i>'
@@ -1204,7 +1249,7 @@ def dialog_3d_html(marks=False):
             f'<label class="bt-3d-switch" id="bt-3d-switch" hidden><input type="checkbox" role="switch" id="bt-3d-inst"><i></i>'
             f'<span>Show the instructions model</span></label>{MISTAKES_KEY if marks else ""}'
             f'<div class="bt-3d-info"><p id="bt-3d-caption"></p>'
-            f'<p>Part shapes: <a class="link" href="{LDRAW_URL}">LDraw.org</a></p>'
+            f'<p>{files_credit('<span id="bt-3d-files"></span>')} Part shapes: <a class="link" href="{LDRAW_URL}">LDraw.org</a></p>'
             f'<p class="small muted">{NOT_AFFILIATED}</p></div></div></div></dialog>')
 
 
@@ -1324,7 +1369,7 @@ def model_body(builds, runs, sample, up, model):
                  if index < n_total - 1 else '')
     return f'''<div class="site">
 <div class="sec"><div class="inner">
-<div class="pagehead"><span class="label"><a href="{up}">Home</a> / <a href="{base}">Can AI build sets?</a> / {e(model)}</span>
+<div class="pagehead"><span class="label"><a href="{up}">Home</a> / <a href="{base}">AI Build-Off</a> / {e(model)}</span>
 <h1 class="display page">{logo(row["provider"], "../", big=True)}{e(model)} put {pct(row["best"])} of the pieces fully right{average_text(builds)}</h1>
 <p class="lede">{rank_text[0].upper() + rank_text[1:]} of {of_n_models}. {mean_text}. Run on {e(dates_text(r["run_date"] for r in mine))}.</p>
 <p class="small">{SEEN_NOTE}</p>
@@ -1387,7 +1432,7 @@ def gallery_body(builds, runs, sample, up):
     tabs = ''.join(f'<a href="#run-{k}">Run {k}</a>' for k in range(1, n_runs + 1))
     return f'''<div class="site">
 <div class="sec"><div class="inner">
-<div class="pagehead"><span class="label"><a href="{up}">Home</a> / <a href="{up}build-test/">Can AI build sets?</a> / All builds</span>
+<div class="pagehead"><span class="label"><a href="{up}">Home</a> / <a href="{up}build-test/">AI Build-Off</a> / All builds</span>
 <h1 class="display page">Every build by every AI model</h1>
 <p class="lede">One row per AI model, best first. Compare each picture with the instructions in the top row. {tap}</p></div>
 <div class="bt-gwrap"><div class="bt-gbar"><nav class="bt-tabs" aria-label="Runs">{tabs}</nav>
@@ -1405,20 +1450,39 @@ def gallery_tab_style(n_runs):
     return '<style>' + ','.join(rules) + '{background:var(--tw-accent-soft);box-shadow:inset 0 0 0 2px var(--tw-text);font-weight:600}</style>'
 
 
-def build_test(out, folder):
-    """Write out/build-test/index.html and copy folder/img/* to out/build-test/img/."""
-    from scripts import build_site
+def write_match_page(target, match, data, builds, runs):
+    """Write target/<slug>/index.html, the page of one shown match."""
+    from scripts import build_off_site, build_site
+    sides, path = match['sides'], f'build-test/{match["slug"]}/'
+    dialog = dialog_3d_html(has_marks_3d(sides)) + open_3d('../') if has_model_3d([], sides) else ''
+    text = build_site.page(build_off_site.match_title(match), build_off_site.match_body(match, data, builds, runs, dialog), 2,
+                           current='AI Build-Off', main='marketing a-page', path=path, description=build_off_site.match_description(match),
+                           head=f'<link rel="stylesheet" href="../build-off/{build_off_site.STYLESHEET}">',
+                           image=f'{build_site.origin()}{build_site.site_base()}{path}{quote(match["share"])}', dark=True)
+    (target / match['slug'] / 'index.html').write_text(text)
+
+
+def build_test(out, folder, matches=None, preview=False):
+    """Write out/build-test/ from the data in `folder` and the matches in the folder `matches` (None: no matches; a folder that does not
+    exist is an error). Only matches with a video address are shown, or all of them in a `preview`."""
+    from scripts import build_off_site, build_site
+    if matches is not None and not Path(matches).is_dir():
+        raise ValueError(f'{matches}: the match folder does not exist')
     folder, out = Path(folder), Path(out)
     builds, runs, dropped = load_full(folder)
+    data = build_off_site.load_matches(matches, builds, runs)
+    shown = build_off_site.published(data, preview)
     sample = bool(json.loads((folder / 'builds.json').read_text()).get('sample'))
     target = out / 'build-test'
     if target.exists():
         shutil.rmtree(target)
     (target / 'img').mkdir(parents=True, exist_ok=True)
+    build_off_site.copy_assets(target, BUILD_OFF_DIR if matches is None else matches, shown, data)
     names = {name for build in builds for name in build_pictures(build)}
     names |= {run['picture'] for run in runs if run.get('picture') is not None}
     ranked = rank(standings(builds, runs))
-    expected = [f'share-{row["slug"]}.png' for row in ranked] + ['share-build-test.png']
+    main_share = f'{build_site.origin()}{build_site.site_base()}build-test/build-off/{build_off_site.SHARE}'   # of the main page and the gallery
+    expected = [f'share-{row["slug"]}.png' for row in ranked]
     shares = {name: f'{build_site.origin()}{build_site.site_base()}build-test/img/{name}'
               for name in sorted(current_share_pictures(folder, expected))}
     names |= set(shares)
@@ -1431,21 +1495,25 @@ def build_test(out, folder):
         for stem in stems:
             shutil.copy(LOGO_DIR / f'{stem}.svg', target / 'logos' / f'{stem}.svg')
     n_models = len({run['model_name'] for run in runs})
-    text = build_site.page('Can AI build sets from instructions?', body_html(builds, runs, sample, '../', dropped), 1, current='Can AI build sets?', main='marketing',
-                           path='build-test/', description=DESCRIPTION.format(n=n_models, b=len(builds)), head=tab_style(builds),
-                           image=shares.get('share-build-test.png'))
+    description = build_off_site.main_description(n_models) if shown else DESCRIPTION.format(n=n_models, b=len(builds))
+    text = build_site.page('AI Build-Off: can AI build LEGO sets from the instructions?', body_html(builds, runs, sample, '../', dropped, shown, data), 1,
+                           current='AI Build-Off', main='marketing a-page', path='build-test/', description=description,
+                           head=f'<link rel="stylesheet" href="build-off/{build_off_site.STYLESHEET}">' + tab_style(builds),
+                           image=main_share, dark=True, suffix=False)
     (target / 'index.html').write_text(text)
+    for match in shown:
+        write_match_page(target, match, data, builds, runs)
     for row in ranked:
         (target / row['slug']).mkdir()
         text = build_site.page(f'{row["model"]} in the build test', model_body(builds, runs, sample, '../../', row['model']), 2,
-                               current='Can AI build sets?', main='marketing', path=f'build-test/{row["slug"]}/',
+                               current='AI Build-Off', main='marketing', path=f'build-test/{row["slug"]}/',
                                description=f'{row["model"]} put {pct(row["best"])} of the pieces fully right{average_text(builds)} in the build test. See every run, build by build.',
                                image=shares.get(f'share-{row["slug"]}.png'))
         (target / row['slug'] / 'index.html').write_text(text)
     n_runs = max(len(runs_of(runs, r['model'], b['build_id'])) for r in ranked for b in builds)
     (target / 'all').mkdir()
-    text = build_site.page('Every build by every AI model', gallery_body(builds, runs, sample, '../../'), 2, current='Can AI build sets?', main='marketing',
+    text = build_site.page('Every build by every AI model', gallery_body(builds, runs, sample, '../../'), 2, current='AI Build-Off', main='marketing',
                            path='build-test/all/', description=f'Every build by {n_models} AI models next to the instructions, run by run.',
-                           head=gallery_tab_style(n_runs), image=shares.get('share-build-test.png'))
+                           head=gallery_tab_style(n_runs), image=main_share)
     (target / 'all' / 'index.html').write_text(text)
     return target / 'index.html'

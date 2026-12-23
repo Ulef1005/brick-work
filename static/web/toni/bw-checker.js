@@ -452,13 +452,13 @@
           target.append(el('p',((r.name||'').trim()||r.item_no)+' is missing '+joinAnd(each)+': the set misses '+sum+' of its '+(full?.quantity??'?')+'. The result is the same as a check in Inventory order.','chk-note'));
         }
       }
+      target.append(el('p','Found one in the pile? Tap Found 1 and the count drops.'));
       const damagedRows=stepRows(state).filter(r=>r.kind==='part'&&(r.damaged||0)>0);
       if(damagedRows.length){
         const pieces=damagedRows.reduce((n,r)=>n+r.damaged,0),box=el('div',undefined,'bp-chk b-prime');   // the stepper's classes are drawn inside this scope only
         damagedRows.forEach(r=>box.append(damagedRow(r)));
         target.append(el('h2',bySection?'Damaged · one row per section':'Damaged so far · '+damagedRows.length+(damagedRows.length===1?' entry · ':' entries · ')+pieces+' damaged'),box);
       }
-      target.append(el('p','Found one in the pile? Tap Found 1 and the count drops.'));
       if(finishing)target.append(button('Done · '+total+' still missing','finish_view',null,true));
     }
     function uncheckedList(rows) {

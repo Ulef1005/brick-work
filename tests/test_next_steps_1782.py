@@ -173,7 +173,7 @@ def poll(client, monkeypatch, job_state, outcome):  # noqa: F811
             db.close()
 
     monkeypatch.setattr(views, '_add_database', database)
-    monkeypatch.setattr(add, 'fetch_outcome', lambda db, job: outcome)
+    monkeypatch.setattr(add, 'fetch_outcome', lambda db, job, receipt=None: dict(dict(wish_id=None), **outcome))
     response = client.get('/manage/add/jobs/1')
     assert response.status_code == 200
     data = response.get_json()

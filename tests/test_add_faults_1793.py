@@ -14,7 +14,7 @@ from brickwork.core.sources.brickognize import photo_bytes
 from brickwork.store4 import rebrickable_api
 from tests.app4 import app4, client, coll, csrf, pair, read, world  # noqa: F401 (fixtures)
 
-NO_LINES = 'No lines could be read in this file. Choose a BrickLink XML, Rebrickable CSV or Brickset CSV file.'
+NO_LINES = 'No lines could be read in this file. Choose a BrickLink XML, Brick Owl XML, Rebrickable CSV or Brickset CSV file.'
 BAD_PHOTO = 'This photo could not be read. Choose a JPEG, PNG or WebP photo.'
 
 
@@ -25,7 +25,7 @@ def review(client, mode, content=None, name='list.csv', **fields):
     return client.post('/manage/add/review', data=data, content_type='multipart/form-data')
 
 
-@pytest.mark.parametrize('content', [b'', b'\xff\xfe\x00\x01\x80'], ids=['empty', 'binary'])
+@pytest.mark.parametrize('content', [b'', b'\xff\xfe\x00\x01\x80', b'\x00\n\x01\n'], ids=['empty', 'binary', 'control characters'])
 def test_a_file_without_a_readable_line_says_which_files_to_choose(world, client, content):
     response = review(client, 'file', content)
     assert response.status_code == 400 and response.json['error'] == NO_LINES

@@ -202,7 +202,7 @@ vm.runInNewContext(fs.readFileSync(path.join(__dirname,'../static/web/toni/bw-ad
   await add([{...setReceipt(1),check_url:null,storage_url:null}]);
   assert.deepEqual(links(0),[['Open 1-1','/collection/item/1','bw-add-open']]);
   // A set still being fetched gets its links from the poll that says it was added, once.
-  const fetchReceipt={fetch_job:77,kind:'set',label:'99999-9',name:'99999-9',url:null};
+  const fetchReceipt={event_id:501,fetch_job:77,kind:'set',label:'99999-9',name:'99999-9',url:null};
   const fetched={events:[],fetch:{state:'added',check_url:'/check/c9',storage_url:'/storage/c9',url:'/collection/item/9'}};
   const fetchedLinks=[['Check parts','/check/c9','button primary'],['Put in storage','/storage/c9','button'],['Open 99999-9','/collection/item/9','bw-add-open']];
   jobAnswer={events:[],fetch:{state:'running'}};
@@ -210,7 +210,20 @@ vm.runInNewContext(fs.readFileSync(path.join(__dirname,'../static/web/toni/bw-ad
   await pollJobs();assert.deepEqual(links(0),[]);
   jobAnswer=fetched;
   await pollJobs();assert.deepEqual(links(0),fetchedLinks);
+  assert.ok(requests.some(r=>r.url.endsWith('/jobs/77?receipt=501')),'the card asks for its own receipt');
   await pollJobs();assert.deepEqual(links(0),fetchedLinks,'a later poll adds nothing');
+  // The Fetching line goes when the fetch is over, comes back with a retry, and a wish gets its Open link alone.
+  const fetchingNote=()=>nodes['job-list'].children[0].children.find(c=>c.textContent?.startsWith('Fetching this set'));
+  assert.equal(fetchingNote().hidden,true);
+  jobAnswer={events:[],fetch:{state:'waiting'}};await add([fetchReceipt]);assert(!fetchingNote().hidden);
+  jobAnswer={events:[],fetch:{state:'failed'}};await pollJobs();assert.equal(fetchingNote().hidden,true);assert.deepEqual(links(0),[]);
+  jobAnswer={events:[],fetch:{state:'waiting'}};await pollJobs();assert.equal(fetchingNote().hidden,false);
+  jobAnswer={events:[],fetch:{state:'added',check_url:null,storage_url:null,url:'/collection/wish/w9'}};
+  await pollJobs();assert.deepEqual(links(0),[['Open 99999-9','/collection/wish/w9','bw-add-open']]);
+  // Two cards of one shared job: each asks with its own receipt.
+  requests=[];await add([fetchReceipt,{...fetchReceipt,event_id:502}]);
+  assert.deepEqual(requests.filter(r=>r.url.includes('/jobs/')).map(r=>r.url.split('/jobs/')[1]),['77?receipt=501','77?receipt=502']);
+  jobAnswer=fetched;await add([fetchReceipt]);
   await nodes.undo.trigger();assert.deepEqual(links(0),[]);
   // Undo before the fetch is done: a late poll answer brings no links back.
   jobAnswer={events:[],fetch:{state:'running'}};

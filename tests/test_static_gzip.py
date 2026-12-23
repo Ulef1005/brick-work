@@ -46,6 +46,15 @@ def test_a_range_is_answered_from_the_plain_file(client):
     assert part.status_code == 206 and 'Content-Encoding' not in part.headers and part.data == client.get(url).data[:10]
 
 
+def test_other_spellings_of_a_name_keep_one_copy(client):
+    url = versioned(client, 'css')
+    plain = client.get(url, headers=ZIP).data
+    kept = set(static_gzip._packed)
+    for spelling in ('/static/./', '/static/././', '/static/web/../'):
+        assert client.get(url.replace('/static/', spelling, 1), headers=ZIP).data == plain, spelling
+    assert set(static_gzip._packed) == kept
+
+
 def test_a_changed_file_is_packed_again(client, tmp_path):
     app = client.application
     app.static_folder = str(tmp_path)

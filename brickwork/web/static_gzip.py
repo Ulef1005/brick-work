@@ -3,11 +3,12 @@
 Only the app's own static files with `?v=` are compressed, never a page or an API answer: those hold tokens and personal data, which a compressed
 size could give away. A proxy that compresses (Caddy, nginx) leaves an answer alone that already has a Content-Encoding."""
 import gzip
+import posixpath
 
 from flask import request
 
 TYPES = ('text/css', 'text/javascript', 'application/javascript')
-_packed: dict[str, tuple[str, bytes]] = {}   # file name -> (ETag of the plain file, gzip bytes); one entry per file, replaced when the file changes
+_packed: dict[str, tuple[str, bytes]] = {}   # file name -> (ETag of the plain file, gzip bytes); one entry per file, replaced when it changes
 
 
 def pack(response):
@@ -17,7 +18,8 @@ def pack(response):
     response.vary.add('Accept-Encoding')
     if not request.accept_encodings.quality('gzip') > 0:
         return response
-    name, etag = request.view_args['filename'], response.get_etag()[0]
+    # The name as the static route resolves it: `./x.css` is the same file, so other spellings of a name never add an entry.
+    name, etag = posixpath.normpath(request.view_args['filename']), response.get_etag()[0]
     known = _packed.get(name)
     if known is None or known[0] != etag:
         response.direct_passthrough = False

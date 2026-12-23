@@ -1376,33 +1376,35 @@ def _create_fetched(db, event, receipt, item_id, via, actor):
     return made['copies']
 
 
-def fetch_outcome(db, job_id):
-    """What became of the Add row that fetched this job's set, for the Add page: `{'state', 'message', 'copies', 'copy_ids', 'item_id'}`.
+def fetch_outcome(db, job_id, receipt_id=None):
+    """What became of the Add row that fetched this job's set, for the Add page: `{'state', 'message', 'copies', 'copy_ids', 'item_id', 'wish_id'}`.
     `state` is `added` (rows made), `waiting` (the job is not done), `failed` (the job failed: nothing was added), `refused` (the fetch
     worked but the rows could not be made) or `unsettled` (done, rows follow with the next drain). `copies` is the number of copies made;
-    `copy_ids` (in order) and `item_id` name them and their set, and are empty and None unless a set was added as copies."""
+    `copy_ids` (in order), `item_id` and `wish_id` name what was added and are empty or None before that. Several Adds can wait for one job:
+    `receipt_id` (the receipt's event) names the row meant, else it is the newest."""
     job = db.execute('SELECT state FROM main.job WHERE id=?', (job_id,)).fetchone()
     receipt = db.execute("""SELECT id, entity_id FROM main.event WHERE entity_kind='add' AND field='receipt'
-                            AND json_extract(new_value, '$.fetch_job')=? ORDER BY id DESC LIMIT 1""", (job_id,)).fetchone()
+                            AND json_extract(new_value, '$.fetch_job')=? AND (? IS NULL OR id=?) ORDER BY id DESC LIMIT 1""",
+                         (job_id, receipt_id, receipt_id)).fetchone()
     if job is None or receipt is None:
         return None
+    nothing = dict(copies=0, copy_ids=[], item_id=None, wish_id=None)
     if job['state'] == 'failed':
-        return dict(state='failed', copies=0, copy_ids=[], item_id=None, message='Fetch failed · nothing was added')
+        return dict(nothing, state='failed', message='Fetch failed · nothing was added')
     if job['state'] != 'done':
-        return dict(state='waiting', copies=0, copy_ids=[], item_id=None, message='Fetching from Rebrickable')
+        return dict(nothing, state='waiting', message='Fetching from Rebrickable')
     done = db.execute("""SELECT f.field, f.new_value FROM main.event f WHERE f.entity_kind='add' AND f.entity_id=? AND f.field IN ('fetched', 'fetch_failed')
                          AND json_extract(f.new_value, '$.receipt')=? ORDER BY f.id DESC LIMIT 1""", (receipt['entity_id'], receipt['id'])).fetchone()
     if done is None:
-        return dict(state='unsettled', copies=0, copy_ids=[], item_id=None, message='Fetched · adding it now')
+        return dict(nothing, state='unsettled', message='Fetched · adding it now')
     value = json.loads(done['new_value'])
     if done['field'] == 'fetch_failed':
-        return dict(state='refused', copies=0, copy_ids=[], item_id=None,
-                    message='Fetched, but nothing was added · ' + str(value.get('error') or 'review the set'))
+        return dict(nothing, state='refused', message='Fetched, but nothing was added · ' + str(value.get('error') or 'review the set'))
     if value.get('wish'):
-        return dict(state='added', copies=0, copy_ids=[], item_id=None, message='Fetched · added to the wishlist')
+        return dict(nothing, state='added', item_id=value.get('item_id'), wish_id=value['wish'].get('id'), message='Fetched · added to the wishlist')
     copy_ids = list(value.get('copies') or [])
     count = len(copy_ids)
-    return dict(state='added', copies=count, copy_ids=copy_ids, item_id=value.get('item_id'),
+    return dict(state='added', copies=count, copy_ids=copy_ids, item_id=value.get('item_id'), wish_id=None,
                 message=f'Fetched · {count} {"copy" if count == 1 else "copies"} added')
 
 

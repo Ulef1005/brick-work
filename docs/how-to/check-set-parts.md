@@ -42,13 +42,13 @@ Keyboard: **F** found all, **M** missing, **1 to 9** count, **D** opens **Damage
 
 ## After adding a set
 
-When you select **Confirm** on the Add page, each set copy you added gets its own line with these buttons:
+When you select **Confirm** on the Add page, each set you added gets its own card with these buttons:
 
 - **Check parts** starts from the copy you just added. It is the main button when you added one set, and outlined when you added several.
 - **Put in storage** (outlined) opens the copy's page with the Edit panel at **Storage**. The address ends with `edit=storage`; the page removes that again when it loads.
 - **Open** with the set's name is the link to the copy.
 
-A part, a minifigure or a wish keeps only the open link. A set still being fetched from Rebrickable gets the buttons when the job is done. **Undo** of the add removes the buttons. A read-only instance does not show them.
+When you added several copies of one set, the buttons open the first copy. A part, a minifigure or a wish keeps only the open link. A set still being fetched from Rebrickable gets the buttons when the job is done. **Undo** of the add removes the buttons. A read-only instance does not show them.
 
 ## Check only the missing parts
 

@@ -105,6 +105,7 @@
    in its row and a long label breaks inside its button. */
 #bw-add .bw-add-table tr:has(>td>.bw-add-choice-chips),#bw-add .bw-add-table tr>td[data-label=Choice]:has(>.bw-add-choice-chips){height:auto;max-height:none}
 #bw-add .bw-add-table td[data-label=Choice]>.bw-add-choice-chips{flex-flow:row wrap;box-sizing:border-box;width:100%;max-width:100%;height:auto;max-height:none;margin:0}
+#bw-add .bw-add-table td[data-label=Choice]>*+.bw-add-choice-chips{margin-top:8px}
 #bw-add .bw-add-table td[data-label=Choice]>.bw-add-choice-chips>.bw-add-choice{box-sizing:border-box;min-width:0;max-width:100%;margin:0;white-space:normal;overflow-wrap:break-word}
 /* A shared button rule holds every button at 38 px, over any normal declaration here. These carry a hint on a second line and must stay 44 px
    to tap, so their height needs !important (and the doubled id, to win over a shared rule that has it too). */

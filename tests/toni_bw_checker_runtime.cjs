@@ -803,12 +803,8 @@ for(const figureMode of [false,true]) {
     [2,1,0,'2 parts missing, 1 damaged'],[2,0,1,'2 parts and 1 minifigure missing'],[0,0,1,'1 minifigure missing'],
     [0,0,2,'2 minifigures missing'],[2,0,2,'2 parts and 2 minifigures missing']
   ])assert.equal(gapLine({parts,damaged,figures}),text);
-  // Damaged pieces together with a missing figure: the exact words are not fixed, only what they must name.
-  for(const [parts,damaged,figures] of [[0,1,1],[0,2,2],[2,1,1],[1,2,2]]) {
-    const text=gapLine({parts,damaged,figures});
-    assert.equal(typeof text,'string');
-    for(const word of ['damaged','minifigure','missing'])assert(text.includes(word),`"${text}" names ${word}`);
-  }
+  for(const [parts,damaged,figures,text] of [[0,1,1,'1 part damaged and 1 minifigure missing'],[0,2,2,'2 parts damaged and 2 minifigures missing'],
+    [2,1,1,'2 parts missing, 1 damaged and 1 minifigure missing']])assert.equal(gapLine({parts,damaged,figures}),text);
 }
 
 // #1627: while Damaged is open, 1 to 9 set the damaged count (at most the pieces found) and D or Escape closes it.
@@ -825,9 +821,10 @@ for(const figureMode of [false,true]) {
 
 // #1782: a finished set check says what is missing and where to go next; without a gap "Back to the set" is the main button.
 (async()=>{
-  const finish=async missing=>{
+  const finish=async (missing,damaged=0,figures=0)=>{
     const initial=make();initial.copy={id:'copy',completeness_source:'derived'};
     initial.rows.forEach(r=>{r.name='Part';r.item_no=r.token;r.color_name='Red';});
+    initial.rows[0].damaged=damaged;initial.rows.find(r=>r.kind==='figure').missing=figures;
     initial.rows[0].missing=missing;   // the spare line p:3 is missing too, and never counts
     Object.assign(initial.session,{cursor:3,spares:'no',misses:missing?['p:1']:[],answers:{'p:1':'answered','p:2':'answered','m:1':'answered'}});
     const screen=boot(initial,{endpoint:'/check/copy',imageUrl:'/images/0',unresolvedUrl:'/unresolved',orderUrl:'/order?copy=copy',copyUrl:'/set/copy'});
@@ -841,6 +838,11 @@ for(const figureMode of [false,true]) {
   assert.equal(stage.querySelectorAll('P').filter(p=>p.textContent==='1 part missing').length,1);
   assert.deepEqual(links(stage),[['Order missing parts','/order?copy=copy','button primary'],['Back to the set','/set/copy','button']]);
   assert.deepEqual(undo(stage),['Undo']);
+  for(const [missing,damaged,figures,text] of [[0,1,0,'1 part damaged'],[0,0,1,'1 minifigure missing'],[1,1,1,'1 part missing, 1 damaged and 1 minifigure missing']]) {
+    stage=await finish(missing,damaged,figures);
+    assert.equal(stage.querySelectorAll('P').filter(p=>p.textContent===text).length,1,text);
+    assert.equal(links(stage)[0][0],'Order missing parts');
+  }
   stage=await finish(0);
   assert(!stage.text.includes('missing'));
   assert.deepEqual(links(stage),[['Back to the set','/set/copy','button primary']]);

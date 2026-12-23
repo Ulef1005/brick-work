@@ -1008,19 +1008,21 @@ def _review_photo_upload():
     return photo_bytes(upload.read(8 * 1024 * 1024 + 1))
 
 
-NO_FILE_LINES = 'No lines could be read in this file. Choose a BrickLink XML, Rebrickable CSV or Brickset CSV file.'
+NO_FILE_LINES = 'No lines could be read in this file. Choose a BrickLink XML, Brick Owl XML, Rebrickable CSV or Brickset CSV file.'
 
 
 def _review_file_rows(kind, where):
     """The rows and the origin of the uploaded list file; a file without one readable line is refused with `NO_FILE_LINES` (#1793)."""
+    import csv
+
     from ..core import add
     raw, name = _review_file_upload()
-    if not raw.removeprefix(b'\xef\xbb\xbf').strip():
+    if not raw.removeprefix(b'\xef\xbb\xbf').strip() or b'\0' in raw:          # empty, or no text at all
         raise ValueError(NO_FILE_LINES)
     try:
         rows = add.file_rows(raw, name, kind, where)
         origin = add.file_origin(raw, name)
-    except (UnicodeError, ET.ParseError):
+    except (UnicodeError, ET.ParseError, csv.Error):
         raise ValueError(NO_FILE_LINES) from None
     if not rows:
         raise ValueError(NO_FILE_LINES)
@@ -1109,12 +1111,11 @@ def _add_next_urls(item_id, copy_ids):
 
 
 def _add_fetch_view(fetch):
-    """A fetch outcome with the links to the copy it made (Open, Check parts, Put in storage), all None when there is none to edit."""
+    """A fetch outcome with the links to what it made: Open for the copy or the wish, Check parts and Put in storage for a copy one can edit."""
     if not fetch:
         return fetch
-    links = _add_next_urls(fetch['item_id'], fetch['copy_ids'])
-    url = url_for('web.bw_collection_item', item_id=fetch['item_id'], copy=fetch['copy_ids'][0]) if links['check_url'] else None
-    return dict(fetch, url=url, **links)
+    url = _add_receipt_url(dict(item_id=fetch['item_id'], copies=fetch['copy_ids'], wish=dict(id=fetch['wish_id'])))
+    return dict(fetch, url=url, **_add_next_urls(fetch['item_id'], fetch['copy_ids']))
 
 
 def _add_receipt_view(receipt):
@@ -1221,14 +1222,14 @@ def _job_message(job_state, fetch, active):
 @web_page.get('/manage/add/jobs/<int:job>')
 @login_required
 def bw_add_job(job):
-    """The job's progress events. New branches go into the helpers, not back into this body."""
+    """The job's progress events; `receipt` names the Add row that asks. New branches go into the helpers, not back into this body."""
     with _add_database(read_only=True) as db:
         snapshot = db.execute('SELECT state FROM job WHERE id=?', (job,)).fetchone()
         if snapshot is None:
             abort(404)
         steps = db.execute('SELECT * FROM job_step WHERE job_id=? ORDER BY position', (job,)).fetchall()
         from ..core import add
-        fetch = add.fetch_outcome(db, job)           # a Fetch from Rebrickable job says what became of the Add row that asked for it
+        fetch = add.fetch_outcome(db, job, request.args.get('receipt', type=int))   # a Fetch from Rebrickable job says what became of the Add row that asked for it
     # Only the safe step contract is returned; raw payloads and source keys stay server-side.
     done = sum(s['state'] == 'done' for s in steps)
     events = [_step_event(job, s, done, len(steps), snapshot['state']) for s in steps]
@@ -3063,11 +3064,11 @@ def bw_instruction_added():
     batch = request.args.get('batch', '')[:100]
     with _add_database(read_only=True) as db:
         ids, pending = [], False
-        for row in db.execute("SELECT field,new_value FROM main.event WHERE entity_kind='add' AND entity_id=? AND field IN ('receipt','fetched')", (batch,)):
+        for row in db.execute("SELECT id,field,new_value FROM main.event WHERE entity_kind='add' AND entity_id=? AND field IN ('receipt','fetched')", (batch,)):
             value = json.loads(row['new_value'])
             ids.extend(value.get('instruction_jobs', []))
             if value.get('find_instructions') and value.get('fetch_job'):
-                outcome = add.fetch_outcome(db, value['fetch_job'])
+                outcome = add.fetch_outcome(db, value['fetch_job'], row['id'])
                 pending = pending or bool(outcome and outcome['state'] in ('waiting', 'unsettled'))
         ids = list(dict.fromkeys(ids))
         groups = instructions.candidates(db, ids)

@@ -974,7 +974,6 @@ def _write_copy(db, entry, receipt, flag_rows, find_item, find_color, via, actor
         via,
         actor,
     )
-    add._queue_model(db, item_id, via, actor)
     p_price, p_curr = _price_pair(row.get('purchase_price'), row.get('purchase_currency'))
     c_val, c_curr = _price_pair(row.get('current_value'), row.get('current_value_currency'))
     updates = {
@@ -1217,6 +1216,8 @@ def apply(db, plan_id, *, via=None, actor=None, queue=True):
             if not skipped:
                 touched.add(entry['item_id'])
         receipt['jobs'] = queue_new_items(db, touched) if queue else []
+        if queue:
+            add.queue_models(db, receipt['copies'], via, actor)
         receipt['items'] = sorted(touched)                         # #1250: a rerun after a stop before the picture queue fills it then
         counts = _applied_counts(receipt, live_counts, extra_skipped, lines_unmatched)
         receipt['counts'] = counts

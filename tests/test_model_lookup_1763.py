@@ -26,6 +26,11 @@ def lookups(db):
     return sorted(item for item, payload in jobs if payload.get('steps') == ['omr'] and payload['download'])
 
 
+def imports(db):
+    """The items with a normal import job: a model lookup must never stand in its place."""
+    return {row[0] for row in db.execute("SELECT item_id, payload FROM main.job WHERE kind='item'") if json.loads(row['payload']).get('steps') != ['omr']}
+
+
 def owned(db, ids):
     marks = ','.join('?' * len(ids))
     return sorted({row[0] for row in db.execute(f'SELECT item_id FROM main.copy WHERE id IN ({marks})', ids)})
@@ -40,11 +45,13 @@ def test_a_pull_asks_for_the_models_of_its_new_sets(store, ready):
     result = sync.apply_pull(store, sync.plan_pull(store, 'rebrickable', http=remote)['id'])
     sets = owned(store, receipt(store, result['event_id'])['copies'])
     assert sets and lookups(store) == (sets if ready else [])
+    assert imports(store) >= set(sets)
 
 
 def test_a_complete_export_asks_for_the_models_of_its_sets(coll, world, tmp_path, ready):
     content = own_export.build(coll.db)['content']
     with closing(connect(_fresh_db(tmp_path))) as db:
-        own_import.apply(db, own_import.plan(db, content)['id'], queue=False)
+        own_import.apply(db, own_import.plan(db, content)['id'])
         sets = sorted({row[0] for row in db.execute('SELECT item_id FROM main.copy WHERE archived_at IS NULL')})
         assert sets and lookups(db) == (sets if ready else [])
+        assert imports(db) >= set(sets)

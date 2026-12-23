@@ -558,3 +558,4 @@ def test_an_import_asks_for_the_3d_models_of_its_sets(tmp_path, db, monkeypatch,
     jobs = [(row['item_id'], json.loads(row['payload'])) for row in db.execute("SELECT item_id, payload FROM job WHERE kind='item'")]
     asked = [item for item, payload in jobs if payload.get('steps') == ['omr'] and payload['download']]
     assert sets and sorted(asked) == (sorted(sets) if ready else [])
+    assert {item for item, payload in jobs if payload.get('steps') != ['omr']} >= sets      # the normal import is queued as well

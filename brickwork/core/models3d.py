@@ -20,8 +20,6 @@ from brickwork.store4.connect import has_catalogue
 from brickwork.store4.errors import Store4Error
 from .endcard import count_line  # noqa: F401
 
-OMR_SETS_URL = 'https://library.ldraw.org/omr/sets'     # copy of brickwork.store4.omr.OMR_SETS_URL (that module could not be checked for an import cycle)
-OMR_SET_PAGE_PREFIX = 'https://library.ldraw.org/omr/set/'
 RECHECK_AFTER = timedelta(days=28)
 HERO_MAX_TRIANGLES = 1_500_000
 VALID_FLAGS = frozenset({'alternate', 'missing_parts', 'patterns', 'stickers'})
@@ -80,6 +78,11 @@ def _row_to_dict(row):
 
 def _has_file(row):
     return row['source_path'] is not None or row['glb_path'] is not None
+
+
+def _stays(row):
+    """Whether a model that left the repository's list stays (#1811): yes when found or downloaded; no when its file was refused."""
+    return row['state'] == 'found' or _has_file(row)
 
 
 def for_item(db, item_id):
@@ -160,27 +163,14 @@ def sets_without_model(db):
     return [item_id for item_id in sets if item_id not in checked]
 
 
-def missing_split(db):
-    """Return `{'not_in_repository': N, 'no_model_yet': M}` over `sets_without_model(db)`.
+def sets_without_repository_model(db):
+    """Return the ids of `sets_without_model(db)` that were looked up and have no model in the repository, in id order.
 
-    `not_in_repository`: the set has a `none` row whose `omr_url` is the repository's set list (`OMR_SETS_URL`),
-    which is what a 404 from the model repository leaves. `no_model_yet`: the set has a `none` row whose `omr_url`
-    is the set's own page there (the "No Models Yet" answer). A set without a row is in neither count; a set with
-    both kinds of row counts under `not_in_repository` only.
+    These have a `none` row, whatever its `omr_url`: rows from before #1811 hold the set's own page. A set that was never
+    checked, or whose lookup failed, has no row and is left out: nothing is known about it.
     """
-    without = set(sets_without_model(db))
-    if not without:
-        return {'not_in_repository': 0, 'no_model_yet': 0}
-    not_in_repository = set()
-    no_model_yet = set()
-    for item_id, omr_url in db.execute("SELECT item_id, omr_url FROM set_model WHERE state='none' AND omr_url IS NOT NULL"):
-        if item_id not in without:
-            continue
-        if omr_url == OMR_SETS_URL:
-            not_in_repository.add(item_id)
-        elif omr_url.startswith(OMR_SET_PAGE_PREFIX):
-            no_model_yet.add(item_id)
-    return {'not_in_repository': len(not_in_repository), 'no_model_yet': len(no_model_yet - not_in_repository)}
+    answered = {row[0] for row in db.execute("SELECT DISTINCT item_id FROM set_model WHERE state='none'")}
+    return [item_id for item_id in sets_without_model(db) if item_id in answered]
 
 
 def batch_summary(db, batch):
@@ -309,7 +299,7 @@ def put_lookup(db, item_id, answer, *, now=None):
         for row in model_rows:
             if row['omr_file'] in listed:
                 continue
-            if _has_file(row):
+            if _stays(row):
                 kept.append(row)
             else:
                 db.execute('DELETE FROM set_model WHERE id=?', (row['id'],))
@@ -333,7 +323,7 @@ def put_lookup(db, item_id, answer, *, now=None):
     else:
         kept = []
         for row in model_rows:
-            if _has_file(row):
+            if _stays(row):
                 kept.append(row)
             else:
                 db.execute('DELETE FROM set_model WHERE id=?', (row['id'],))
@@ -342,7 +332,7 @@ def put_lookup(db, item_id, answer, *, now=None):
                 db.execute('DELETE FROM set_model WHERE id=?', (row['id'],))
             _renumber_kept(db, kept, 0)
         elif none_rows:
-            db.execute('UPDATE set_model SET fetched_at=?, omr_url=coalesce(?, omr_url) WHERE id=?', (fetched_at, answer.get('omr_page'), none_rows[0]['id']))     # the answer may have changed from 404 to a page without models
+            db.execute('UPDATE set_model SET fetched_at=?, omr_url=coalesce(?, omr_url) WHERE id=?', (fetched_at, answer.get('omr_page'), none_rows[0]['id']))     # a row from before #1811 may hold the set's own page
         else:
             db.execute(
                 "INSERT INTO set_model(item_id, position, omr_file, omr_url, title, flags, state, fetched_at)"

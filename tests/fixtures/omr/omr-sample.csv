@@ -1,0 +1,12 @@
+set_number,set_name,model_name,model_url,missing_parts,missing_patterns,missing_stickers
+42044-1,"Display Team Jet","Main Model",https://library.ldraw.org/media/omr_models/1/42044-1.mpd?v=1758937603,false,false,true
+10179-1,"Millennium Falcon","Main Model",https://library.ldraw.org/media/omr_models/347/10179-1.mpd?v=1758937614,true,false,true
+6608-1,Tractor,"Main Model",https://library.ldraw.org/media/omr_models/827/6608-1.mpd?v=1758937629,false,false,false
+10183-1,"Hobby Train","Main Model",https://library.ldraw.org/media/omr_models/998/10183-1.mpd?v=1758937634,false,false,false
+10183-1,"Hobby Train",Caboose,https://library.ldraw.org/media/omr_models/1002/10183-1_Caboose.mpd?v=1758937634,false,false,false
+10183-1,"Hobby Train","Flatcar with Truck",https://library.ldraw.org/media/omr_models/1003/10183-1_Flatcar-with-Truck.mpd?v=1758937634,false,false,false
+10183-1,"Hobby Train","Pig's nose train",https://library.ldraw.org/media/omr_models/1019/10183-1_Pig%27s-nose-train.mpd?v=1758937635,false,false,false
+6608-1,Tractor,"Main Model",https://library.ldraw.org/media/omr_models/1136/6608-1.mpd?v=1758937640,false,false,false
+4883-1,"Gear Grinders","Advanced Build 4WD",https://library.ldraw.org/media/omr_models/1332/4883-1_Advanced-Build-4WD.mpd?v=1758937646,false,false,false
+4883-1,"Gear Grinders","Main Model",https://library.ldraw.org/media/omr_models/1336/4883-1.mpd?v=1758937646,false,false,false
+6085-1,"Black Monarch's Castle","Main Model",https://library.ldraw.org/media/omr_models/1619/6085-1.mpd?v=1758937655,false,false,false

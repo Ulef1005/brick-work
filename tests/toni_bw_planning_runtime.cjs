@@ -169,6 +169,14 @@ assert.equal(count.textContent,'1 set');search.value='no match';await search.tri
  saved['bw-planning-receipt']=JSON.stringify({event_id:77,collection:false});again();assert.equal(undo.hidden,true,'a receipt without a screen is stale');assert.equal(saved['bw-planning-receipt'],undefined);
  saved['bw-planning-receipt']=JSON.stringify({event_id:77,collection:false,screen:'/planning/wishlist'});again();
  assert.equal(undo.hidden,false);assert.equal(message.textContent,'Saved');
+ // #1785: a wish archived on its own page returns here, and its Undo comes along; the receipt of another page stays where it is.
+ delete saved['bw-planning-receipt'];undo.hidden=true;message.textContent='';
+ saved['bw-collection-receipt']=JSON.stringify({event_id:91,message:'Archived',screen:'/collection/item/5'});again();
+ assert.equal(undo.hidden,true);assert.ok(saved['bw-collection-receipt']);
+ saved['bw-planning-receipt']=JSON.stringify({event_id:77,collection:false,screen:'/planning/wishlist'});   // an older one of this screen gives way
+ saved['bw-collection-receipt']=JSON.stringify({event_id:91,message:'Archived',screen:'/planning/wishlist'});again();
+ assert.equal(undo.hidden,false);assert.equal(message.textContent,'Saved');assert.equal(saved['bw-collection-receipt'],undefined);
+ assert.deepEqual(JSON.parse(saved['bw-planning-receipt']),{event_id:91,collection:true,screen:'/planning/wishlist'});
  console.log('Brick Work Planning runtime passed');
 })().catch(e=>{console.error(e);process.exitCode=1;});
 

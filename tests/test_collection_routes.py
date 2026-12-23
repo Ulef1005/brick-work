@@ -26,7 +26,7 @@ def test_every_collection_list_renders_and_carries_the_item_url_base(world, clie
     assert client.get('/collection/s').status_code == 200                       # the letter is not case sensitive
     for bad in ('/collection/X', '/collection/?', '/collection/sets/1'):
         assert client.get(bad).status_code == 404, bad
-    assert client.get('/collection/wishes').status_code == 200 and client.get('/collection/purchase-places').status_code == 200
+    assert client.get('/collection/purchase-places').status_code == 200
 
 
 def test_a_list_row_links_by_item_id_and_names_the_unidentified(world, client):
@@ -119,6 +119,31 @@ def test_the_wish_page_by_uuid(world, client):
     assert client.get(f'/collection/wishes/{world.wish_part}').headers['Cache-Control'] == 'no-store'
 
 
+def test_the_old_wishlist_address_leads_to_the_one_wishlist(world, client):
+    """#1785: one Wishlist page; an old link or bookmark still arrives."""
+    old = client.get('/collection/wishes')
+    assert old.status_code == 301 and old.headers['Location'] == '/planning/wishlist'
+
+
+def test_back_on_a_wish_returns_to_the_list_it_was_opened_from(world, coll, client):
+    """#1785: one list, all lists (also from Add and the search, which name no list), and a list that is gone or archived."""
+    def back(query=''):
+        page = soup(client.get(f'/collection/wishes/{world.wish_part}{query}'))
+        href = page.select_one('a.bc-detail-back')['href']
+        assert page.select_one('#bw-collection')['data-back-url'] == href      # Archive leaves to the same place
+        assert client.get(href).status_code == 200
+        return href
+    own = coll.db.execute('SELECT wishlist_id FROM wish WHERE id=?', (world.wish_part,)).fetchone()[0]
+    listed = soup(client.get(f'/planning/wishlist?list={own}')).select_one(f'a[href^="/collection/wishes/{world.wish_part}"]')['href']
+    assert listed == f'/collection/wishes/{world.wish_part}?list={own}'
+    assert back(f'?list={own}') == f'/planning/wishlist?list={own}'
+    every = soup(client.get('/planning/wishlist')).select_one(f'a[href^="/collection/wishes/{world.wish_part}"]')['href']
+    assert every == f'/collection/wishes/{world.wish_part}'
+    assert back() == back('?list=nope') == back('?list=//example.org') == '/planning/wishlist'
+    coll.sql("INSERT INTO wishlist (id,name,created_at,archived_at) VALUES ('old','Old','2026-01-01','2026-01-02')")
+    assert back('?list=old') == '/planning/wishlist'
+
+
 def test_the_lot_and_purchase_place_pages(world, client):
     assert 'Bag' in client.get(f'/collection/lots/{world.bag}').get_data(as_text=True)
     assert client.get('/collection/lots/nope').status_code == 404
@@ -161,4 +186,4 @@ def test_a_collection_with_no_catalogue_file_gets_the_empty_sets_page_on_sets(pa
     pair.with_name('catalogue.db').unlink()
     page = client.get('/collection/sets')
     assert page.status_code == 200 and 'data-bp-empty' in page.get_data(as_text=True)      # #497: the empty state with the Get started card (the steps are on /manage/get-started)
-    assert client.get('/collection/wishes').status_code == 200                       # says what is missing in its own words, in the shell
+    assert client.get('/planning/wishlist').status_code == 200                        # says what is missing in its own words, in the shell

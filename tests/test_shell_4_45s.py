@@ -1,6 +1,6 @@
 """The shell navigation lists the active group in the sub row and every group in the top bar (ported from test_shell_45s, M.8b; the sidebar went with #492).
 
-Run on the screens ported so far: the home screen, the Sets screen and the wish list (`/collection/wishes`). The paths of screens still
+Run on the screens ported so far: the home screen, the Sets screen and the wish list (`/planning/wishlist`). The paths of screens still
 answering 503 stay in `test_shell_45s.py` with their pieces."""
 import re
 from pathlib import Path
@@ -15,7 +15,7 @@ from tests.app4 import app4, client, coll, pair, read, world
 ROOT = Path(__file__).resolve().parents[1]
 
 
-@pytest.mark.parametrize('path', ['/', '/collection/sets', '/collection/wishes'])
+@pytest.mark.parametrize('path', ['/', '/collection/sets', '/planning/wishlist'])
 def test_shell_navigation_follows_the_active_group(app4, client, world, path):
     app = app4
     response = client.get(path)

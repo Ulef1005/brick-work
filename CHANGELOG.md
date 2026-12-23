@@ -10,6 +10,8 @@
 - **Every page says the same about a checked set** (#1797). "All checked" now means that **Set is checked** is on, or that a Rebrickable pull checked the copy. When every part is answered but the copy is not marked, the set page says so and offers **Mark as checked**. A finished figure check names its missing and damaged parts, and the set page fits a 320 px wide screen.
 - **Add on a phone** (#1796). **Photo** lets you take a picture or choose one you already have. **Photo** and **File** show what you chose, and the review button waits for it. While you type in the search, the bars at the bottom make room for the results.
 - **Pages load faster without a compressing proxy** (#1778). Brick Work now sends its styles and scripts compressed. If your reverse proxy already compresses them, nothing changes for you.
+- **One Wishlist page** (#1785). The second list of wishes at `/collection/wishes` now leads to **Planning → Wishlist**. **Back** on a wish returns to the list you opened it from, and after **Archive** the Undo is there.
+- **Pictures load with far less data** (#1778). Small PNG pictures now travel as light previews, like the large ones. A Wishlist with 204 pictures went from 20 MB to 2.4 MB. The first visit after the update still sends the old files while the previews are made.
 
 ## Brick Work 1.3.0 (schema 4.12) · 2026-12-23
 

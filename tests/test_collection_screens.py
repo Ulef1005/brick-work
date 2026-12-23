@@ -66,14 +66,15 @@ def traced(db, call):
 
 
 @pytest.mark.parametrize('path', ['/', '/collection/sets', '/collection/M', '/collection/P', '/collection/I', '/collection/O', '/collection/G',
-                                  '/collection/B', '/collection/C', '/collection/wishes'])
+                                  '/collection/B', '/collection/C', '/planning/wishlist'])
 def test_lists_in_shell(world, client, path):
     r = client.get(path)
     assert r.status_code == 200, r.get_data(as_text=True)
     assert r.headers['Cache-Control'] == 'no-store'
     soup = soup_of(r)
     assert soup.select_one('[data-web-ui="toni"]')
-    assert soup.select_one('[data-bc-search]') and soup.select_one('[data-bc-sort]')
+    prefix = 'bp' if path.startswith('/planning') else 'bc'
+    assert soup.select_one(f'[data-{prefix}-search]') and soup.select_one(f'[data-{prefix}-sort]')
     assert soup.select_one('a[href="/collection/sets"]')
     assert b'https://example.test/part' not in r.data
 

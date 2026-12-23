@@ -85,7 +85,7 @@ class Quiet(WSGIRequestHandler):
         pass
 
 
-def measured(client, width, profile):
+def measured(client, width, profile, probe=None):
     """The review of an unknown number at this width, as Chrome lays it out. The logged-in test client answers Chrome's requests."""
     chrome = rendered.chrome()
     sandbox = ['--no-sandbox'] if os.environ.get('BW_CHROME_NO_SANDBOX') else []          # as scripts/chrome_launch.cjs
@@ -94,7 +94,7 @@ def measured(client, width, profile):
     @Request.application
     def serve(request):
         if request.path == '/probe':
-            return Response(PROBE % width, content_type='text/html; charset=utf-8')
+            return Response(probe or PROBE % width, content_type='text/html; charset=utf-8')
         if request.path == '/probe/result':
             result.update(request.get_json())
             done.set()

@@ -313,12 +313,11 @@
   {
    "screen": "27-Matcher",
    "purpose": "Fill gaps in owned sets from loose stock and from donor copies, and find sets that can be built. Build Scout can count donor and disassembled copies on top of loose stock.",
-   "primary_actions": [
-    "Add booklets"
-   ],
+   "primary_actions": [],
    "more": [
     "How matching works"
    ],
+   "no_primary_reason": "A list of copies that loose stock can fill: opening one is the action.",
    "states": {
     "build-scout": {
      "primary_actions": [],

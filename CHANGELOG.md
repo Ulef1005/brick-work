@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- **Source switches save at once** (#1788). Under **Catalogues & keys**, a source goes on or off when you tap its switch. The row says when it is saved, and after a failure it offers **Retry**.
+- **Instruction booklets are added on Add** (#1788). **Paste** reads `6081-1, 2` as two booklets, finds the booklets of the BrickLink item list and never guesses between several. The form on Matchmaker is now a link that opens **Add** ready for booklets.
+- **Add keeps your review and helps the search** (#1794). A review survives a reload. A search without a result says which other types have one. **Add all** and **Skip all** answer every line you already own or wish for.
 - **Buttons are easier to tap and react at once** (#1787). Small buttons and links take a tap in an area up to 44 px high without looking bigger. While you press a button, a tab or a row, it changes its colour. On **Add**, the colour choice opens as a sheet: from the bottom on a phone, at the right side on a wide screen.
 - **The step label of the 3D view can be read in dark mode** (#1764). The label for the build step and for the missing parts now stands on a solid ground, in light and dark.
 - **Sets from Sync and imports get their 3D model by themselves** (#1763). Once 3D models are set up, Brick Work looks for the model of every set that comes in through Sync, the BrickTracker import or a complete export. For sets that came in that way with 1.3.0, press **Find and download 3D models** once.

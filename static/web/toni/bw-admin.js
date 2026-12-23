@@ -82,15 +82,57 @@
   render();
  }
  window.BrickKeyForm = keyForm;
+ /* #1788: a source switch saves at the tap. It sends the position it shows, never "toggle", so a repeat changes nothing more. */
+ function sourceSwitch(form) {
+  const find = name => form.querySelector(`[data-source-${name}]`);
+  const box = form.querySelector('input[name="enabled"]');
+  const word = find('word'), failure = find('failure'), line = find('error'), retry = find('retry');
+  let confirmed = box.checked, sending = false, wordTimer;
+  const post = enabled => {
+   const data = new FormData();
+   for (const [name, value] of [['action', 'source'], ['source', form.querySelector('input[name="source"]').value], ['enabled', enabled ? 'yes' : 'no'], ['reply', 'json']]) data.append(name, value);
+   return window.BrickRequest.send(window.location.pathname, data, {csrf: form.querySelector('input[name="csrf_token"]').value, task: 'repeat'});
+  };
+  const show = error => {
+   const refused = Boolean(error) && ['said', 'refused'].includes(error.kind);
+   if (refused) box.checked = confirmed;
+   if ((!error || refused) && document.activeElement === retry) box.focus();   // Retry goes: the focus stays in the row
+   line.textContent = error ? window.BrickRequest.say(error, 'repeat') : '';
+   retry.hidden = !error || refused;
+   failure.hidden = !error;
+   word.textContent = error ? '' : 'Saved';
+   if (!error) wordTimer = setTimeout(() => { word.textContent = ''; }, 4000);
+  };
+  const save = async () => {
+   if (sending) return;   // the running save looks at the switch again when its answer arrives
+   sending = true;
+   clearTimeout(wordTimer); word.textContent = '';
+   let position, failed;
+   do {
+    position = box.checked; failed = null;
+    const slow = setTimeout(() => { word.textContent = 'Saving…'; }, 1000);
+    try { await post(position); confirmed = position; } catch (error) { failed = error; }
+    clearTimeout(slow);
+   } while (box.checked !== position);
+   sending = false;
+   show(failed);
+  };
+  box.addEventListener('change', save);
+  retry.addEventListener('click', save);
+  form.addEventListener('submit', event => { event.preventDefault(); save(); });
+ }
+ window.BrickSourceSwitch = sourceSwitch;
  document.addEventListener('DOMContentLoaded', () => {
   document.querySelectorAll('[data-key-form]').forEach(keyForm);
+  document.querySelectorAll('[data-source-switch]').forEach(sourceSwitch);
   document.querySelectorAll('img[data-bw-fallback]').forEach(img => {
    const replace = () => { const tile = document.createElement('span'); tile.className = 'bw-no-image bw-booklet-pic'; tile.textContent = 'No image'; img.replaceWith(tile); };
    if (img.complete && img.naturalWidth === 0 && img.src) replace(); else img.addEventListener('error', replace, {once: true});
   });
   document.querySelectorAll('[data-priority-editor]').forEach(priorityEditor);
   document.querySelectorAll('[data-bw-list]').forEach(list => {
-   list.querySelectorAll('input,select').forEach(input => input.addEventListener('input',()=>updateList(list)));
+   // A source switch is no list tool: sorting the rows again would take the focus from it (#1788).
+   list.querySelectorAll('input,select').forEach(input => { if (!input.closest?.('[data-source-switch]')) input.addEventListener('input',()=>updateList(list)); });
    updateList(list);
   });
   const config = document.querySelector('[data-bw-jobs]');

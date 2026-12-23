@@ -75,13 +75,14 @@
 <div data-bw-list data-noun="sources">{{ list_tools("sources") }}
 <div class="bk-head" aria-hidden="true"><span>Source</span><span>Budget today</span><span>Last success</span><span>Last error</span><span>Enabled</span><span></span></div>
 <div class="bk-table" data-bw-rows>
-{% for s in v.sources %}<form method="post" class="bk-row" data-bw-row data-name="{{ s.name }}" data-count="{{ s.used }}" data-state="{{ 'failed' if s.error else 'done' }}">{{ post('source', s.source) }}
+{% for s in v.sources %}<form method="post" class="bk-row" data-bw-row data-name="{{ s.name }}" data-count="{{ s.used }}" data-state="{{ 'failed' if s.error else 'done' }}" data-source-switch>{{ post('source', s.source) }}
 <div class="bk-src"><span class="bk-name">{{ s.name }}</span>{{ pill(s.pill[0], s.pill[1]) }}</div>
 <div class="bk-cell bk-c-bud"><span class="bk-lab">Budget today</span><span class="mono {{ 'bk-bad' if s.exhausted }}">{{ s.budget }}</span>{% if s.exhausted %}<span class="bk-sub mono">used up · resets 00:00 UTC</span>{% endif %}</div>
 <div class="bk-cell bk-c-suc"><span class="bk-lab">Last success</span><span class="mono bk-2">{{ s.success or '—' }}</span></div>
 <div class="bk-cell bk-c-err"><span class="bk-lab">Last error</span><span class="mono {{ 'bk-bad' if s.error else 'bk-muted' }}">{{ s.error or '—' }}</span></div>
-<div class="bk-cell bk-c-en"><label class="bk-switch"><input type="checkbox" name="enabled" value="yes" role="switch" aria-label="{{ s.name }} enabled" {% if s.enabled %}checked{% endif %}><span class="bk-track"></span></label></div>
-<div class="bk-cell bk-c-sv"><button class="bk-btn bk-quiet">Save<span class="sr"> {{ s.name }}</span></button></div>
+<div class="bk-cell bk-c-en"><label class="bk-switch"><input type="checkbox" name="enabled" value="yes" role="switch" autocomplete="off" aria-label="{{ s.name }} enabled" {% if s.enabled %}checked{% endif %}><span class="bk-track"></span></label></div>
+<div class="bk-cell bk-c-sv"><span class="bk-2" data-source-word role="status"></span><noscript><button class="bk-btn bk-quiet">Save<span class="sr"> {{ s.name }}</span></button></noscript></div>
+<div class="bk-c-fail" data-source-failure hidden><p class="bk-text" data-source-error role="alert"></p><button type="button" class="bk-btn bk-outline" data-source-retry hidden>Retry<span class="sr"> {{ s.name }}</span></button></div>
 </form>{% endfor %}
 </div></div>
 <section class="bk-card" id="catalogues"><div class="bk-card-head"><h2 class="bk-eyebrow">Catalogue</h2>{% if v.catalogue.loaded and v.catalogue.activated %}{{ pill('success', 'Loaded · ' ~ (v.catalogue.stamp or 'built')) }}{% elif v.catalogue.loaded %}{{ pill('warning', 'Not activated') }}{% else %}{{ pill('warning', 'Not loaded') }}{% endif %}</div>

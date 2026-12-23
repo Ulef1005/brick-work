@@ -468,6 +468,8 @@ def bw_admin_write(page):
                 flash(failure_label + ' · ' + redact(exc), 'error')
                 return redirect(key_return(source))
         elif page == 'catalogues':
+            if request.form['action'] == 'source' and request.form.get('reply') == 'json':
+                return _source_switch_reply()
             if request.form['action'] == 'source':
                 admin_ops.tools_write('source', source=request.form['source'], enabled=request.form.get('enabled') == 'yes')
             else:
@@ -487,6 +489,27 @@ def bw_admin_write(page):
     # #460: the row that was saved opens again (the id comes from the row's Save button; anything else is dropped).
     row = request.form.get('row', '') if page == 'settings' else ''
     return redirect(url_for('web.bw_admin', page=target, **extra) + ('#' + row if row in SETTINGS_ROWS else ''))
+
+
+def _source_switch_reply():
+    """The JSON answer to a source switch saved by the page's script (#1788): the position sent is set, never toggled. A refusal is a 400 with
+    its message, a fault of the database or the disk a 500; the plain form post keeps its redirect."""
+    from . import admin_ops
+    from ..core import errors
+    from ..core.sources.base import SourceError
+    source, position = request.form.get('source', ''), request.form.get('enabled')
+    if not source or position not in ('yes', 'no'):
+        return jsonify(error='Nothing was saved. Check the values and try again.'), 400
+    try:
+        admin_ops.tools_write('source', source=source, enabled=position == 'yes')
+    except (SourceError, errors.BrickWorkError) as exc:
+        return jsonify(error=str(exc)), 400
+    except (ValueError, KeyError, TypeError):
+        return jsonify(error='Nothing was saved. Check the values and try again.'), 400
+    except (sqlite3.Error, OSError):
+        current_app.logger.exception('source switch not saved')
+        return jsonify(error='Nothing was saved. Try again.'), 500
+    return jsonify(source=source, enabled=position == 'yes')
 
 
 def catalogue_write(page, action):
@@ -932,7 +955,10 @@ def bw_add():
     from ..core import items, instruction_sources
     asked = request.args.get('type', '')
     asked = items.TYPE_KIND.get(asked, asked) if len(asked) == 1 else asked          # old links carry the BrickLink letter
+    mode, where = request.args.get('mode'), request.args.get('where')
     return render_no_store('web/toni/web/bw_add.html', initial_kind=asked if asked in add.KIND_NAMES else 'set',
+        initial_mode=mode if mode in ('search', 'paste', 'file', 'photo') else 'paste' if request.args.get('number') else 'search',
+        initial_where=where if where in add.WHERE else 'owned',
         kinds=add.KIND_NAMES, colours=colours, wishlists=lists, lots=lots, error=error, csrf_token=bw_add_token(),
         instruction_sources_ready=any(getattr(a, 'unavailable', None) is None for a in instruction_sources.registry.adapters.values()),
         instruction_source_reason=' · '.join(a.unavailable for a in instruction_sources.registry.adapters.values() if getattr(a, 'unavailable', None)) or 'No instruction source is set up yet')
@@ -941,10 +967,13 @@ def bw_add():
 @web_page.get('/manage/add/search')
 @login_required
 def bw_add_search():
-    from ..core.add import search
+    from ..core import add
+    kind, query = request.args.get('type', 'set'), request.args.get('q', '')[:100]
     try:
         with _add_database(read_only=True) as db:
-            result = search(db, request.args.get('type', 'set'), request.args.get('q', '')[:100], request.args.get('sort', 'number'))
+            result = add.search(db, kind, query, request.args.get('sort', 'number'))
+            if query.strip() and not result['count']:                      # #1794: the same answer says which other kinds have results
+                result = dict(result, others=add.other_kinds(db, kind, query))
     except (ValueError, sqlite3.Error, OSError) as error:
         return jsonify(error=public(error, 'Catalogue is not available')), 400
     response = jsonify(result)
@@ -1052,13 +1081,23 @@ def _review_rows(db, mode, kind, where, data):
     return rows, photo, file_origin, missed
 
 
+def _review_tokens(proposal, mode, photo, file_origin):
+    """The signed review and its request key (`batch`); single place, use it rather than writing a copy. The token of a photo review holds the
+    photo, so such a review also gets `kept_token`: the same batch without the photo, for the page to keep over a reload (#1794)."""
+    import base64
+    import uuid
+    body = dict(**proposal, batch=uuid.uuid4().hex, owner=bw_add_token(), mode=mode, photo=None, **({'origin': file_origin} if mode == 'file' else {}))
+    sign = bw_add_signer().dumps
+    if not photo:
+        return dict(batch=body['batch'], token=sign(body))
+    return dict(batch=body['batch'], token=sign(dict(body, photo=base64.b64encode(photo).decode())), kept_token=sign(body))
+
+
 @web_page.post('/manage/add/review')
 @login_required
 def bw_add_review():
     """The Add review of one input. New branches go into the helpers, not back into this body."""
-    import base64
     import json
-    import uuid
     from ..core import add
     from ..core.sources.base import audit_origin, SourceError
     data = request.get_json(silent=True) if request.is_json else request.form
@@ -1079,10 +1118,8 @@ def bw_add_review():
                 for row in proposal['items']:
                     row['score'] = scores.get(row['item_id'])
                 proposal['unresolved'] += [dict(number=m['item_no'], reason=m['reason']) for m in missed]
-            token = bw_add_signer().dumps(dict(**proposal, batch=uuid.uuid4().hex, owner=bw_add_token(), mode=mode,
-                                               photo=base64.b64encode(photo).decode() if photo else None,
-                                               **({'origin': file_origin} if mode == 'file' else {})))
-        return jsonify(**proposal, token=token, candidates=mode == 'photo')
+            tokens = _review_tokens(proposal, mode, photo, file_origin)
+        return jsonify(**proposal, **tokens, candidates=mode == 'photo')
     except (ValueError, SourceError, sqlite3.Error, OSError, UnicodeError, json.JSONDecodeError, ET.ParseError) as error:
         return jsonify(error=public(error, 'Could not read this input')), 400
 
@@ -1519,19 +1556,13 @@ def bw_workbench_save(action):
                 event = workbench.transfer(db,data['source_id'],data['copy_id'],data['target'],data['target_id'],data['quantity'])
             elif action == 'found':
                 event = workbench.found(db,int(data['item_id']),data['color_id'],data['destination'],data.get('assignments',{}),data['quantity'])
-            elif action == 'booklets':
-                event = workbench.booklets(db,data['text'],data['quantity'])
             elif action == 'undo':
                 workbench.undo(db,int(data['event_id']))
                 return jsonify(message='Undone')
             else:
                 abort(404)
         return jsonify(message='Saved',event_id=event)
-    except ValueError as error:
-        if action == 'booklets':
-            return jsonify(message=public(error, 'Nothing was saved · review the values and try again')),400
-        return jsonify(message='Nothing was saved · stock or missing count may have changed. Review and try again.'),400
-    except (KeyError,TypeError,sqlite3.Error):
+    except (ValueError,KeyError,TypeError,sqlite3.Error):
         return jsonify(message='Nothing was saved · stock or missing count may have changed. Review and try again.'),400
 
 

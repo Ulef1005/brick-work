@@ -54,5 +54,29 @@
     flow.querySelector('[data-next]').addEventListener('click', () => show(current + 1));
     show(0);
   });
+  // A match video plays in its scoreboard. YouTube loads only now, on the press; a click with a modifier key still opens the link.
+  document.querySelectorAll('[data-yt]').forEach(link => {
+    link.addEventListener('click', event => {
+      if (event.button || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+      const still = document.querySelector(`.a-vid[data-yt="${link.dataset.yt}"]`);
+      const box = still || document.querySelector('.a-player');
+      if (!box) return;
+      event.preventDefault();
+      if (still) {
+        const player = document.createElement('div');
+        player.className = 'a-vid a-player';
+        const frame = document.createElement('iframe');
+        frame.src = `https://www.youtube-nocookie.com/embed/${link.dataset.yt}?autoplay=1&playsinline=1&rel=0`;
+        frame.title = still.getAttribute('aria-label');
+        frame.allow = 'autoplay; encrypted-media; fullscreen; picture-in-picture';
+        frame.allowFullscreen = true;
+        frame.referrerPolicy = 'strict-origin-when-cross-origin';
+        player.append(frame);
+        still.replaceWith(player);
+        frame.focus();
+      }
+      if (link !== still) (still ? document.querySelector('.a-player') : box).scrollIntoView({ block: 'center' });
+    });
+  });
   root.classList.add('js');
 })();

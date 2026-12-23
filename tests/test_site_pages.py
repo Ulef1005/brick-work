@@ -545,9 +545,15 @@ for (const blocked of [false, true]) {
   };
   const document = {
     documentElement:root, createElement:() => new Element(),
-    querySelector:() => toggle,
-    querySelectorAll:selector => ({'picture source':[source], '[data-walkthrough]':[flow]}[selector])
+    querySelector:selector => selector.startsWith('.a-vid') ? (player ? null : video) : selector === '.a-player' ? player : toggle,
+    querySelectorAll:selector => ({'picture source':[source], '[data-walkthrough]':[flow], '[data-yt]':[video, button]}[selector])
   };
+  let player = null, scrolled = 0;
+  const video = new Element(), button = new Element();
+  video.dataset.yt = button.dataset.yt = 'abc';
+  video.getAttribute = () => 'Watch match 1';
+  video.replaceWith = made => { player = made; player.scrollIntoView = () => { scrolled++; }; };
+  Element.prototype.focus = () => {};
   let saved = 'dark';
   const storage = {
     getItem() { if (blocked) throw Error('blocked'); return saved; },
@@ -558,6 +564,16 @@ for (const blocked of [false, true]) {
     document, window:{matchMedia:() => preference}, localStorage:storage
   });
   assert.equal(classes.has('js'), true);
+  let kept = 0;
+  const press = more => ({preventDefault() { kept++; }, ...more});
+  video.events.click(press({metaKey:true}));
+  assert.equal(player, null); assert.equal(kept, 0);   // nothing from YouTube before a plain press
+  (blocked ? video : button).events.click(press());
+  assert.equal(kept, 1); assert.equal(player.children.length, 1);
+  assert.match(player.children[0].src, /^https:\/\/www\.youtube-nocookie\.com\/embed\/abc\?autoplay=1/);
+  assert.equal(scrolled, blocked ? 0 : 1);
+  button.events.click(press());
+  assert.equal(player.children.length, 1); assert.equal(scrolled, blocked ? 1 : 2);   // a second press only scrolls to the player
   assert.equal(classes.has('tw-dark'), !blocked);
   assert.equal(frames[0].hidden, false);
   assert.equal(frames[1].hidden, true);

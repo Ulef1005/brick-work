@@ -2,7 +2,6 @@
 number not in the catalogue, measured in Chrome (item 4). Invented data."""
 import io
 import os
-import shutil
 import subprocess
 import threading
 
@@ -12,6 +11,7 @@ from werkzeug.wrappers import Request, Response
 
 from brickwork.core.sources.brickognize import photo_bytes
 from brickwork.store4 import rebrickable_api
+from tests import rendered
 from tests.app4 import app4, client, coll, csrf, pair, read, world  # noqa: F401 (fixtures)
 
 NO_LINES = 'No lines could be read in this file. Choose a BrickLink XML, Brick Owl XML, Rebrickable CSV or Brickset CSV file.'
@@ -56,7 +56,6 @@ def test_no_photo_still_asks_for_one(world, client):
 
 # ---------- the choice buttons of an unknown number (item 4) ----------
 
-MAC_CHROME = '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'
 # The page stands in a frame of the wanted width: a Chrome window cannot be as narrow as 390 px, a frame can, and its media queries follow it.
 PROBE = '''<!doctype html><iframe style="border:0;width:%dpx;height:900px" src="/manage/add?type=set&amp;where=owned&amp;number=99999-9"></iframe>
 <script>
@@ -88,9 +87,8 @@ class Quiet(WSGIRequestHandler):
 
 def measured(client, width, profile):
     """The review of an unknown number at this width, as Chrome lays it out. The logged-in test client answers Chrome's requests."""
-    chrome = os.environ.get('CHROME') or next((p for p in map(shutil.which, ('google-chrome', 'chromium', 'chrome')) if p), MAC_CHROME)
-    if not os.path.exists(chrome):
-        pytest.skip('Chrome is not installed')
+    chrome = rendered.chrome()
+    sandbox = ['--no-sandbox'] if os.environ.get('BW_CHROME_NO_SANDBOX') else []          # as scripts/chrome_launch.cjs
     result, done, lock = {}, threading.Event(), threading.Lock()
 
     @Request.application
@@ -107,7 +105,7 @@ def measured(client, width, profile):
 
     server = make_server('127.0.0.1', 0, serve, threaded=True, request_handler=Quiet)
     threading.Thread(target=server.serve_forever, daemon=True).start()
-    browser = subprocess.Popen([chrome, '--headless=new', '--disable-gpu', '--hide-scrollbars', '--no-first-run', '--window-size=1600,1000',
+    browser = subprocess.Popen([chrome, *sandbox, '--headless=new', '--disable-gpu', '--hide-scrollbars', '--no-first-run', '--window-size=1600,1000',
                                 f'--user-data-dir={profile}', f'http://127.0.0.1:{server.server_port}/probe'],
                                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     try:
@@ -119,6 +117,7 @@ def measured(client, width, profile):
     return result
 
 
+@rendered.group
 @pytest.mark.parametrize('width', [1440, 390], ids=['1440', '390'])
 def test_unknown_number_choices_stay_in_their_row(world, client, monkeypatch, tmp_path, width):
     monkeypatch.delenv(rebrickable_api.KEY_ENV, raising=False)                    # without a key Fetch carries its hint: the largest button

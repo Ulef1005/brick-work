@@ -26,7 +26,7 @@ Use Set Inspector (was Check Set Parts) to go through one [copy](../concepts/col
 9. When the last part is answered, the end of the check has three steps, shown at the top: **1 Skipped**, **2 Missing**, **3 Save**.
    - **Skipped** lists the parts you skipped, each with **Check**. Select **Check the N skipped parts** to walk them in the usual part view, or **Leave them unchecked** to go on. The **Missing so far** list is shown dimmed below as the next step. With nothing skipped, the screen starts at step 2.
    - **Missing** is the **Missing so far** list, with the damaged parts below it. Changing a damaged count here keeps you on this step. Select **Done · N still missing** to continue.
-   - **Save** is **Finish**. Tick **Set is checked** if you have also inspected the build and the figures. If the set has a gap, one line above the buttons names it, for example **2 parts missing**, **1 part missing**, **1 part damaged**, **2 parts missing, 1 damaged**, **2 parts and 1 minifigure missing** or **1 minifigure missing**. Then choose how to go on:
+   - **Save** is **Finish**. Tick **Set is checked** if you have also inspected the build and the figures. If the set has a gap, one line above the buttons names it. Examples are **2 parts missing**, **2 parts missing, 1 damaged** and **2 parts and 1 minifigure missing**. Then choose how to go on:
      - With any gap, **Order missing parts** is the main button. It opens the Planning order page with the set ticked. **Back to the set** opens the copy's page.
      - With no gap, **Back to the set** is the main button.
      - **Undo** is there in both cases.

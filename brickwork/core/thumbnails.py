@@ -19,6 +19,7 @@ from PIL import Image, ImageOps, features
 
 WIDTHS = (320, 640)
 MAX_PIXELS = 48_000_000   # checked from the header, before any pixel is decoded
+ORIENTATION = 274                                                      # the EXIF tag for how a picture is turned
 QUALITY = 80
 MAX_PENDING = 64          # bounded queue: further misses are served the original and retried later
 log = logging.getLogger(__name__)
@@ -57,16 +58,18 @@ def _render(original, width):
                 return None
             if getattr(image, 'is_animated', False) or getattr(image, 'n_frames', 1) > 1:
                 return None
-            shrink = w > width
+            turned = image.getexif().get(ORIENTATION) in (5, 6, 7, 8)     # shown on its side: its height is the width a reader sees
+            shown = h if turned else w
+            shrink = shown > width
             if not shrink and image.format != 'PNG':
                 return None
             if image.format == 'JPEG':
-                image.draft('RGB', (width, max(1, round(h * width / w))))
+                image.draft('RGB', (max(1, round(w * width / shown)), max(1, round(h * width / shown))))
             image.load()
             image = ImageOps.exif_transpose(image)
             if 'transparency' in image.info and image.mode in ('RGB', 'L', 'P'):
                 image = image.convert('RGBA')                  # one see-through colour or a palette's: kept as an alpha channel
-            if shrink or image.width > width:                  # a turned picture can be wider than its stored width
+            if shrink:
                 image = image.resize((width, max(1, round(image.height * width / image.width))),
                                      Image.Resampling.LANCZOS, reducing_gap=2.0)
             name, _, _ = format_for_thumbs()

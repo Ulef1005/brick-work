@@ -137,18 +137,27 @@ def test_a_small_png_keeps_its_size_and_travels_as_a_light_file(app4, pair):
     clear, path = picture(pair, 'clear.png', (200, 200))
     Image.merge('RGBA', [Image.effect_noise((200, 200), 40)] * 3 + [Image.linear_gradient('L').resize((200, 200))]).save(path)
     if thumbnails.format_for_thumbs()[0] == 'WEBP':
-        assert Image.open(BytesIO(fetch(client, clear, 320).data)).convert('RGBA').getpixel((100, 0))[3] < 20      # still transparent
+        response = fetch(client, clear, 320)
+        assert response.mimetype == 'image/webp' and Image.open(BytesIO(response.data)).convert('RGBA').getpixel((100, 0))[3] < 20   # still transparent
         keyed, path = picture(pair, 'keyed.png', (240, 240))                    # RGB with one see-through colour, no alpha channel
         image = Image.effect_noise((240, 240), 40).convert('RGB')
         image.paste((255, 0, 255), (0, 0, 60, 60))
         image.save(path, transparency=(255, 0, 255))
-        preview = Image.open(BytesIO(fetch(client, keyed, 320).data)).convert('RGBA')
-        assert preview.getpixel((20, 20))[3] == 0 and preview.getpixel((150, 150))[3] == 255
-    turned, path = picture(pair, 'turned.png', (300, 500))                      # shown turned: 500 px wide
+        response = fetch(client, keyed, 320)
+        preview = Image.open(BytesIO(response.data)).convert('RGBA')
+        assert response.mimetype == 'image/webp' and preview.getpixel((20, 20))[3] == 0 and preview.getpixel((150, 150))[3] == 255
+
+
+@pytest.mark.parametrize('name,stored,shown', [('wide.png', (300, 500), (320, 192)), ('narrow.png', (500, 300), (300, 500)),
+                                                ('wide.jpg', (300, 500), (320, 192)), ('large.jpg', (1600, 2400), (320, 213))])
+def test_a_turned_picture_is_measured_as_it_is_shown(app4, pair, name, stored, shown):
+    client = logged_in(app4)
+    identifier, path = picture(pair, name, stored)
     exif = Image.Exif()
-    exif[274] = 6
-    Image.effect_noise((300, 500), 40).convert('RGB').save(path, exif=exif)
-    assert Image.open(BytesIO(fetch(client, turned, 320).data)).size == (320, 192)
+    exif[274] = 6                                                               # shown on its side
+    Image.effect_noise(stored, 40).convert('RGB').save(path, exif=exif)
+    response = fetch(client, identifier, 320)
+    assert response.mimetype == thumbnails.format_for_thumbs()[2] and Image.open(BytesIO(response.data)).size == shown
 
 
 def test_a_small_png_that_would_not_get_lighter_stays_as_it_is(app4, pair, monkeypatch):
@@ -161,9 +170,11 @@ def test_a_small_png_that_would_not_get_lighter_stays_as_it_is(app4, pair, monke
 
 def test_pregenerate_builds_both_widths(pair):
     picture(pair, 'a.png', (700, 700))
-    picture(pair, 'b.jpg', (200, 200))
-    assert thumbnails.pregenerate(pair) == 2
-    assert len(list((pair.parent / 'data/thumbs').iterdir())) == 2
+    picture(pair, 'b.jpg', (200, 200))                                          # small and light already: served as stored
+    _, small = picture(pair, 'c.png', (200, 200))
+    Image.effect_noise((200, 200), 40).convert('RGB').save(small)               # small but heavy: both previews (#1778)
+    assert thumbnails.pregenerate(pair) == 4
+    assert len(list((pair.parent / 'data/thumbs').iterdir())) == 4
 
 
 def test_tile_templates_render_srcset_and_keep_the_original_for_the_lightbox(app4, pair):

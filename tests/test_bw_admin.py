@@ -556,6 +556,23 @@ def test_refresh_pictures_queues_one_job_per_item_and_checks_the_estimate(client
     assert coll.db.execute('SELECT count(*) FROM job').fetchone()[0] == 3
 
 
+def test_the_3d_models_card_has_one_line_for_sets_without_a_repository_model(client, coll, world, monkeypatch):
+    """#1811: one line replaces the split in "not in the repository" and "a page there, but no model yet"."""
+    from brickwork.core import models3d
+
+    def card():
+        soup = BeautifulSoup(client.get('/manage/tools').data, 'html.parser')
+        assert not soup.select('[data-models-not-repository], [data-models-no-page]')
+        return [' '.join(line.get_text().split()) for line in soup.select('.bw-refresh-line[data-models-none-yet]')]
+
+    assert card() == []                                                                 # no set was looked up yet: nothing is known, so no line
+    coll.sql("INSERT INTO set_model(item_id, position, omr_file, omr_url, title, flags, state, fetched_at)"
+             " VALUES(?, 0, NULL, 'https://library.ldraw.org/omr/set/1000-1', NULL, '[]', 'none', '2026-10-12T00:00:00.000Z')", (world.keep,))
+    assert card() == ['1 has no 3D model in the repository yet.']
+    monkeypatch.setattr(models3d, 'sets_without_repository_model', lambda db: [1, 2])
+    assert card() == ['2 have no 3D model in the repository yet.']
+
+
 def test_post_rejects_cross_origin_and_auth(app4, client, world):
     assert app4.test_client().post('/manage/values', data={}).status_code == 302
     assert client.post('/manage/values', headers={'Origin': 'https://other.invalid'}, data={}).status_code == 403

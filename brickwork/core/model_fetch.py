@@ -6,7 +6,6 @@ written after, in its own short transaction. A model file goes to `data/models/<
 PDFs go to `data/instructions/`), written as `<id>.mpd.part` and moved into place; no partial file stays after a failure.
 """
 from datetime import datetime, timedelta, timezone
-from email.utils import parsedate_to_datetime
 from http.client import HTTPException
 import json
 import logging
@@ -20,7 +19,7 @@ from urllib.parse import urlsplit
 from ..ldraw3d import CONVERTER_VERSION
 from ..store4 import omr
 from ..store4.connect import now
-from . import model_convert, models3d, omr_source, pipeline
+from . import model_convert, models3d, omr_list, omr_source, pipeline
 from .instruction_sources import RetryAfter
 from .pipeline import KIND, LIVE_STATES, Pipeline
 from .transaction import transaction
@@ -41,11 +40,17 @@ NETWORK_ERRORS = (OSError, HTTPException, omr.OmrHttpStatus)
 ERROR_LIMIT = 200
 ASKED_TO_WAIT = 'The OMR asked to wait'         # a Retry-After wait; `Pipeline._step` gives its try back
 NOT_SAVED = 'The 3D model could not be saved'
+LIST_FAILED = 'The list of 3D models could not be read'
+LIST_WAIT = f'{LIST_FAILED} · trying again later'
 _SAVE_ERROR_CODES = (5, 6, 10, 13)              # SQLite's BUSY, LOCKED, IOERR and FULL: the database may take the write later
 
 
 class LocalWriteError(Exception):
     """The model file could not be written here; not an `OSError`, which means the network."""
+
+
+class ListUnreadable(Exception):
+    """The OMR answered, but not with a list that can be used, and there is no earlier one."""
 
 
 sleep = time.sleep                              # module functions a test replaces
@@ -160,7 +165,7 @@ def queue_missing(db, *, via, actor=None):
 def run(db, job):
     """The `omr` step of `job` (the claimed job's snapshot): `(state, message, code, retry_at)` for `Pipeline._step` to record.
 
-    The set number is the item's `born_key`; `omr.lookup` answers and `models3d.put_lookup` records it. With `download` in the payload,
+    The set number is the item's `born_key`; `omr_list.models_for` answers and `models3d.put_lookup` records it. With `download` in the payload,
     every `found` model's file is fetched and the row set `pending` (a `pending` or `ready` row whose file is here is not fetched again,
     a `failed` row is left alone). A 404 on a `found` model file moves that row to `failed` (no source file), and the step still ends done,
     saying how many files were not available."""
@@ -179,8 +184,10 @@ def run(db, job):
         if _count_wait(db, job) <= MAX_WAITS:
             return 'waiting_for_budget', ASKED_TO_WAIT, 'budget', _pause_until(getattr(wait, 'value', None))
         result = 'failed', 'The OMR did not answer', 'source_error', None
-    except omr.OmrError as error:
-        result = 'failed', _clip(f'The OMR page could not be read: {error}'), 'invalid_reply', None
+    except ListUnreadable:                               # a list that is broken now may be whole later
+        if (job['attempts'] or 0) < MAX_ATTEMPTS:
+            return 'waiting_for_budget', LIST_WAIT, 'budget', _stamp(datetime.now(timezone.utc) + NETWORK_PAUSE)
+        result = 'failed', LIST_FAILED, 'invalid_reply', None
     except NETWORK_ERRORS:
         if (job['attempts'] or 0) < MAX_ATTEMPTS:
             retry_at = _stamp(datetime.now(timezone.utc) + NETWORK_PAUSE)
@@ -252,10 +259,10 @@ def _close_download(db, job, *, requeue=False):
 
 
 def _run(db, job, source, number):
-    answer = omr.lookup(number, lambda url, limit: _fetch(source, url, limit))
+    models = _models_of(db, source, number)
     with transaction(db):                                # fetched first, written after: no transaction across a request
-        models3d.put_lookup(db, job['item_id'], _for_store(answer))
-    notes = list(NOTES.get(answer['answer'], ()))
+        models3d.put_lookup(db, job['item_id'], _for_store(models))
+    notes = [] if models else list(NOTES['none'])
     payload = _close_download(db, job)
     if payload.get('download'):
         job['payload'] = json.dumps(payload)              # this run takes the download: a failure below must not queue it again
@@ -265,14 +272,24 @@ def _run(db, job, source, number):
     return 'done', ' · '.join(notes) or None, None, None
 
 
-NOTES = {'none': ('The OMR has no 3D model of this set yet',), 'unknown': ('The OMR does not know this set',)}
+NOTES = {'none': ('The OMR has no 3D model of this set yet',)}
 
 
-def _for_store(answer):
-    """`omr.lookup`'s answer in the form `models3d.put_lookup` takes: `file` is `omr_file`; `none` and `unknown` are the empty form."""
-    if answer['answer'] == 'models':
-        return {'models': [{'omr_file': m['file'], 'url': m['url'], 'title': m['title'], 'flags': m['flags']} for m in answer['models']]}
-    return {'models': [], 'omr_page': answer['omr_url']}
+def _models_of(db, source, number):
+    """The set's models from the shared list; an unusable list is told apart from an unusable model file."""
+    try:
+        return omr_list.models_for(db, source, number, request=_spaced)
+    except (RetryAfter, *NETWORK_ERRORS):
+        raise
+    except (omr.OmrError, ValueError) as error:
+        raise ListUnreadable(str(error)) from error
+
+
+def _for_store(models):
+    """The list's models in the form `models3d.put_lookup` takes: `file` is `omr_file`; no model is the empty form with the page of all sets."""
+    if models:
+        return {'models': [{'omr_file': m['file'], 'url': m['url'], 'title': m['title'], 'flags': m['flags']} for m in models]}
+    return {'models': [], 'omr_page': omr.OMR_SETS_URL}
 
 
 def _download_all(db, source, item_id, *, batch=None):
@@ -303,7 +320,7 @@ def _download_all(db, source, item_id, *, batch=None):
                             models3d.set_failed(db, row['id'], converter_version=str(CONVERTER_VERSION), library_version=None)
             elif first_error is None:                       # any other status is a network error
                 first_error = error
-        except NETWORK_ERRORS + (ValueError, omr.OmrError) as error:
+        except NETWORK_ERRORS + (ValueError,) as error:
             # a network error wins over a permanent one: only it makes the step try again
             if first_error is None or (isinstance(error, NETWORK_ERRORS) and not isinstance(first_error, NETWORK_ERRORS)):
                 first_error = error
@@ -352,7 +369,12 @@ def _remove(path):
 
 
 def _fetch(source, url, limit):
-    """One request through the adapter, `DELAY` seconds after the previous request to the same host."""
+    """One file through the adapter."""
+    return _spaced(url, lambda: source.fetch(url, limit))
+
+
+def _spaced(url, send):
+    """Make one request with `send`, `DELAY` seconds after the previous request to the same host."""
     host = urlsplit(url).hostname
     last = _LAST_REQUEST.get(host)
     if last is not None:
@@ -360,7 +382,7 @@ def _fetch(source, url, limit):
         if wait > 0:
             sleep(wait)
     _LAST_REQUEST[host] = monotonic()
-    return source.fetch(url, limit)
+    return send()
 
 
 def _payload(raw):
@@ -378,16 +400,7 @@ def _stamp(moment):
 def _pause_until(value):
     """The end of a Retry-After pause (seconds or an HTTP date), at least a second and at most `MAX_PAUSE` away."""
     current = datetime.now(timezone.utc)
-    try:
-        deadline = current + timedelta(seconds=min(max(1, int(value)), int(MAX_PAUSE.total_seconds())))
-    except (ValueError, TypeError, OverflowError):
-        try:
-            deadline = parsedate_to_datetime(value)
-            if deadline.tzinfo is None:
-                deadline = deadline.replace(tzinfo=timezone.utc)
-        except (ValueError, TypeError, AttributeError, OverflowError):
-            deadline = current + timedelta(seconds=60)
-    return _stamp(min(max(deadline, current + timedelta(seconds=1)), current + MAX_PAUSE))
+    return _stamp(current + min(omr_list.retry_after(value, current), MAX_PAUSE))
 
 
 def _clip(text):

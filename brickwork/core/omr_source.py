@@ -1,11 +1,12 @@
-"""Bounded HTTPS transport for OMR set pages and model files."""
+"""Bounded HTTPS transport for the OMR's list and its model files."""
+from http.client import IncompleteRead
 import os
 import time
 from urllib.error import HTTPError
 from urllib.parse import urlsplit
 from urllib.request import Request, build_opener
 
-from brickwork.store4.omr import OmrHttpStatus, PAGE_LIMIT
+from brickwork.store4.omr import OmrHttpStatus
 
 from .instruction_sources import RetryAfter, TOTAL_TIMEOUT
 from .sources.base import NoRedirect, USER_AGENT
@@ -20,13 +21,30 @@ class OmrSource:
         self._opener = opener
         self._monotonic = monotonic
 
-    def fetch(self, url, limit=PAGE_LIMIT, *, opener=None, monotonic=None):
+    def fetch(self, url, limit, *, opener=None, monotonic=None):
+        """The body of one file."""
+        return self._request(url, limit, {}, opener, monotonic)[0]
+
+    def fetch_list(self, url, limit, *, etag=None, last_modified=None, opener=None, monotonic=None):
+        """`{'body', 'etag', 'last_modified'}`, or `None` when the list is still the one `etag` or `last_modified` names."""
+        known = {'If-None-Match': etag, 'If-Modified-Since': last_modified}
+        known = {name: value for name, value in known.items() if value}
+        try:
+            body, headers = self._request(url, limit, known, opener, monotonic)
+        except OmrHttpStatus as error:
+            if error.status == 304 and known:
+                return None
+            raise
+        return {'body': body, 'etag': headers.get('ETag'), 'last_modified': headers.get('Last-Modified')}
+
+    def _request(self, url, limit, extra_headers, opener, monotonic):
+        """One GET: `(body, response headers)`."""
         if not isinstance(url, str) or not isinstance(limit, int) or isinstance(limit, bool) or limit <= 0:
             raise ValueError('Choose an HTTPS library.ldraw.org URL within the download limit')
         parts = urlsplit(url)
         if parts.scheme != 'https' or parts.netloc not in ('library.ldraw.org', 'library.ldraw.org:443'):
             raise ValueError('Choose an HTTPS library.ldraw.org URL within the download limit')
-        request = Request(url, headers={'User-Agent': USER_AGENT})
+        request = Request(url, headers={'User-Agent': USER_AGENT, **extra_headers})
         open_request = opener or self._opener or build_opener(NoRedirect()).open
         clock = monotonic or self._monotonic or time.monotonic
         deadline = clock() + TOTAL_TIMEOUT
@@ -43,10 +61,10 @@ class OmrSource:
                     raise OmrHttpStatus(status)
                 size = headers.get('Content-Length')
                 try:
-                    too_big = bool(size) and int(size) > limit
+                    size = int(size) if size else None
                 except ValueError:
                     raise ValueError('Invalid Content-Length header') from None
-                if too_big:
+                if size is not None and size > limit:
                     raise ValueError('Response exceeds the download limit')
                 read_fn = getattr(response, 'read1', response.read)
                 chunks = []
@@ -61,7 +79,10 @@ class OmrSource:
                     if total > limit:
                         raise ValueError('Response exceeds the download limit')
                     chunks.append(chunk)
-                return b''.join(chunks)
+                body = b''.join(chunks)
+                if size is not None and total < size:        # `read1` ends without an error when the connection is cut
+                    raise IncompleteRead(body, size - total)
+                return body, headers
         except HTTPError as error:
             try:
                 headers = error.headers if error.headers is not None else {}

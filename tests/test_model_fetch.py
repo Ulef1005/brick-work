@@ -8,7 +8,7 @@ from urllib.error import URLError
 
 import pytest
 
-from brickwork.core import add, admin, drainer, model_fetch, models3d, omr_source, pipeline
+from brickwork.core import add, admin, drainer, model_fetch, models3d, omr_list, omr_source, pipeline
 from brickwork.core.instruction_sources import RetryAfter
 from brickwork.core.media import media_root
 from brickwork.core.transaction import transaction
@@ -23,24 +23,22 @@ MAIN = 'https://library.ldraw.org/media/omr_models/123/10294-1.mpd'
 ALT = 'https://library.ldraw.org/media/omr_models/124/10294-1-alt.mpd'
 MODEL = (b'0 Titanic\n0 Name: 10294-1.mpd\n0 Author: Jane Doe [jdoe]\n'
          b'0 !LICENSE Redistributable under CCAL version 2.0 : see CAreadme.txt\n1 16 0 0 0 1 0 0 0 1 0 0 0 1 3001.dat\n')
-NO_MODELS = b'<html><body><div>No Models Yet</div></body></html>'
-CHANGED = b'<html><body><div>A brand new page design</div></body></html>'
+LIST = omr.LIST_URL
 PAST = '2000-01-01T00:00:00.000Z'
 
 
-def _page(*models):
-    """An OMR set page in the shape `omr.lookup` reads: a tile and a detail block per (id, file stem, title)."""
-    tiles = ''.join(f'<button wire:key="model-tile-{i}" wire:click="openModal({i})">'
-                    f'<img src="https://library.ldraw.org/media/omr_models/{i}/{stem}.png"><div>{title}</div></button>'
-                    for i, stem, title in models)
-    details = ''.join(f'<div><div>{title}</div><div><span>Author:</span> Jane Doe</div>'
-                      '<div><span>Missing Parts</span>No</div><div><span>Missing Patterns</span>No</div>'
-                      '<div><span>Missing Stickers</span>No</div></div>' for _, _, title in models)
-    return f'<html><body><div>Models</div>{tiles}{details}</body></html>'.encode()
+def _list(*rows):
+    """The OMR's list with a row per (set number, id, file stem, title), and one row of a set no test looks up."""
+    lines = [','.join(omr.LIST_HEADER)]
+    for number, i, stem, title in (('77-1', 1, '77-1', 'Main Model'), *rows):
+        lines.append(f'{number},"A set","{title}",https://library.ldraw.org/media/omr_models/{i}/{stem}.mpd?v=1758937603,false,false,false')
+    return ('\n'.join(lines) + '\n').encode()
 
 
-ONE = _page((123, '10294-1', 'Main Model'))
-TWO = _page((123, '10294-1', 'Main Model'), (124, '10294-1-alt', 'Alternate Build'))
+ONE = _list((NUMBER, 123, '10294-1', 'Main Model'))
+TWO = _list((NUMBER, 123, '10294-1', 'Main Model'), (NUMBER, 124, '10294-1-alt', 'Alternate Build'))
+NO_MODELS = _list()
+CHANGED = b'<html><body><div>A brand new page design</div></body></html>\n'
 
 
 class FakeOmr:
@@ -49,7 +47,13 @@ class FakeOmr:
     def __init__(self, replies):
         self.replies, self.calls = dict(replies), []
 
+    def fetch_list(self, url, limit, *, etag=None, last_modified=None):
+        return {'body': self._reply(url, limit), 'etag': '"1"', 'last_modified': None}
+
     def fetch(self, url, limit):
+        return self._reply(url, limit)
+
+    def _reply(self, url, limit):
         self.calls.append(url)
         reply = self.replies[url]
         if isinstance(reply, list):
@@ -63,11 +67,14 @@ class FakeOmr:
 
 @pytest.fixture(autouse=True)
 def clock(monkeypatch):
-    """No live fetch, no adapter left over, a fresh spacing table and a fake clock whose `sleep` moves it."""
+    """No live fetch, no adapter or list left over, a fresh spacing table and a fake clock whose `sleep` moves it; `utc` is the list's clock."""
     monkeypatch.delenv('BW_OMR_FETCH', raising=False)
     monkeypatch.setattr(omr_source, 'ADAPTER', None)
     monkeypatch.setattr(model_fetch, '_LAST_REQUEST', {})
-    state = {'now': 1000.0, 'sleeps': []}
+    monkeypatch.setattr(omr, 'MIN_ROWS', 1)
+    omr_list.reset()
+    state = {'now': 1000.0, 'sleeps': [], 'utc': datetime.now(timezone.utc)}
+    monkeypatch.setattr(omr_list, 'utcnow', lambda: state['utc'])
 
     def sleep(seconds):
         state['sleeps'].append(seconds)
@@ -75,7 +82,14 @@ def clock(monkeypatch):
 
     monkeypatch.setattr(model_fetch, 'sleep', sleep)
     monkeypatch.setattr(model_fetch, 'monotonic', lambda: state['now'])
-    return state
+    yield state
+    omr_list.reset()
+
+
+@pytest.fixture
+def one_attempt(monkeypatch):
+    """A job that fails on its first bad answer instead of waiting for another try."""
+    monkeypatch.setattr(model_fetch, 'MAX_ATTEMPTS', 1)
 
 
 @pytest.fixture
@@ -130,7 +144,7 @@ def _omr_jobs(db, item_id):
 
 
 def test_set_with_a_model_ends_pending_with_its_file(db, monkeypatch):
-    _adapter(monkeypatch, {PAGE: ONE, MAIN: MODEL})
+    _adapter(monkeypatch, {LIST: ONE, MAIN: MODEL})
     item = _set(db)
     [job] = _queue(db, [item])
     assert _payload(db, job) == {'steps': ['omr'], 'download': True}
@@ -147,18 +161,89 @@ def test_set_with_a_model_ends_pending_with_its_file(db, monkeypatch):
 
 
 def test_a_downloaded_file_is_not_fetched_again(db, monkeypatch):
-    fake = _adapter(monkeypatch, {PAGE: ONE, MAIN: MODEL})
+    fake = _adapter(monkeypatch, {LIST: ONE, MAIN: MODEL})
     item = _set(db)
     for _ in range(2):
         [job] = _queue(db, [item])
         assert _run(db, job)[1]['state'] == 'done'
-    assert fake.calls == [PAGE, MAIN, PAGE]
+    assert fake.calls == [LIST, MAIN]
     assert [row['state'] for row in models3d.for_item(db, item)] == ['pending']
+
+
+def test_a_model_downloaded_before_the_list_is_kept_as_it_is(db, monkeypatch):
+    """#1811: the list gives the file name, url, title and flags the set pages gave, so a stored model is the same model."""
+    fake = _adapter(monkeypatch, {LIST: ONE, MAIN: MODEL})
+    item = _set(db)
+    with transaction(db):
+        [row] = models3d.put_lookup(db, item, {'models': [{'omr_file': '10294-1.mpd', 'url': MAIN, 'title': 'Main Model', 'flags': []}]})
+        path = f"data/models/{row['id']}.mpd"
+        before = models3d.set_pending(db, row['id'], source_path=path, author='Jane Doe [jdoe]', licence='CC BY 2.0')
+    _models_folder(db).mkdir(parents=True, exist_ok=True)
+    (Path(media_root(db)) / path).write_bytes(MODEL)
+    [job] = _queue(db, [item])
+    assert _run(db, job)[1]['state'] == 'done'
+    [after] = models3d.for_item(db, item)
+    assert {**after, 'fetched_at': None} == {**before, 'fetched_at': None}
+    assert fake.calls == [LIST]
+
+
+def test_a_set_gone_from_the_list_keeps_its_model(db, monkeypatch, clock):
+    fake = _adapter(monkeypatch, {LIST: [ONE, _list(('78-1', 2, '78-1', 'Main Model'))], MAIN: MODEL})
+    item = _set(db)
+    [job] = _queue(db, [item])
+    _run(db, job)
+    before = models3d.for_item(db, item)
+    clock['utc'] += timedelta(hours=25)
+    [job] = _queue(db, [item])
+    assert _run(db, job)[1]['state'] == 'done'
+    assert fake.calls == [LIST, MAIN, LIST]
+    assert models3d.for_item(db, item) == before
+    assert (Path(media_root(db)) / before[0]['source_path']).read_bytes() == MODEL
+
+
+def test_a_check_of_many_sets_sends_one_list_request(db, monkeypatch):
+    numbers = ('1000-1', '1000-2', '2070-1')
+    fake = _adapter(monkeypatch, {LIST: _list(*((number, n, number, 'Main Model') for n, number in enumerate(numbers, 10)))})
+    items = [_set(db, number) for number in numbers]
+    for job in _queue(db, items, download=False):
+        assert _run(db, job)[0]['state'] == 'done'
+    assert fake.calls == [LIST]
+    assert [[row['omr_file'] for row in models3d.for_item(db, item)] for item in items] == [[f'{number}.mpd'] for number in numbers]
+    assert (Path(media_root(db)) / 'data' / 'omr' / 'list.json').is_file()
+
+
+@pytest.mark.parametrize('reply', [URLError('down'), omr.OmrHttpStatus(500), omr.OmrHttpStatus(404), RetryAfter('120'), ValueError('too long'), CHANGED])
+def test_a_check_of_many_sets_shares_a_failed_list_request(db, monkeypatch, reply):
+    fake = _adapter(monkeypatch, {LIST: reply})
+    items = [_set(db, number) for number in ('1000-1', '1000-2', '2070-1')]
+    with transaction(db):
+        models3d.put_lookup(db, items[0], {'models': [{'omr_file': '10294-1.mpd', 'url': MAIN, 'title': 'Main Model', 'flags': []}]})
+    before = models3d.for_item(db, items[0])
+    for job in _queue(db, items):
+        assert _run(db, job)[0]['state'] == 'waiting_for_budget'
+    assert fake.calls == [LIST]
+    assert [models3d.for_item(db, item) for item in items] == [before, [], []]
+
+
+@pytest.mark.parametrize('reply', [URLError('down'), omr.OmrHttpStatus(500), RetryAfter('120'), ValueError('too long'), CHANGED])
+def test_a_failed_list_request_goes_on_with_the_last_good_list(db, monkeypatch, clock, reply):
+    fake = _adapter(monkeypatch, {LIST: [TWO, reply]})
+    item, other = _set(db), _set(db, '1000-2')
+    [job] = _queue(db, [item], download=False)
+    _run(db, job)
+    before = [{**row, 'fetched_at': None} for row in models3d.for_item(db, item)]
+    clock['utc'] += timedelta(hours=25)
+    for job in _queue(db, [item, other], download=False):
+        assert _run(db, job)[0]['state'] == 'done'
+    assert fake.calls == [LIST, LIST]
+    assert [{**row, 'fetched_at': None} for row in models3d.for_item(db, item)] == before
+    assert len(before) == 2
 
 
 def test_a_model_file_404_marks_its_row_failed_and_the_step_done(coll, db, monkeypatch):
     coll.add_copy(NUMBER)
-    _adapter(monkeypatch, {PAGE: TWO, MAIN: MODEL, ALT: omr.OmrHttpStatus(404)})
+    both = _list((NUMBER, 123, '10294-1', 'Main Model'), (NUMBER, 124, '10294-1-alt', 'Alternate Build'), ('1000-2', 123, '10294-1', 'Main Model'))
+    _adapter(monkeypatch, {LIST: both, MAIN: MODEL, ALT: omr.OmrHttpStatus(404)})
     item = _set(db)
     [job] = _queue(db, [item])
     status, step = _run(db, job)
@@ -171,7 +256,7 @@ def test_a_model_file_404_marks_its_row_failed_and_the_step_done(coll, db, monke
 
     coll.add_copy('1000-2')
     only_failed = _set(db, '1000-2')
-    _adapter(monkeypatch, {'https://library.ldraw.org/omr/set/1000-2': ONE, MAIN: omr.OmrHttpStatus(404)})
+    _adapter(monkeypatch, {MAIN: omr.OmrHttpStatus(404)})
     [only_job] = _queue(db, [only_failed])
     assert _run(db, only_job)[1]['state'] == 'done'
     [failed_row] = models3d.for_item(db, only_failed)
@@ -180,7 +265,7 @@ def test_a_model_file_404_marks_its_row_failed_and_the_step_done(coll, db, monke
 
 
 def test_another_status_on_a_model_file_is_a_network_error(db, monkeypatch):
-    _adapter(monkeypatch, {PAGE: ONE, MAIN: omr.OmrHttpStatus(500)})
+    _adapter(monkeypatch, {LIST: ONE, MAIN: omr.OmrHttpStatus(500)})
     item = _set(db)
     [job] = _queue(db, [item])
     status, step = _run(db, job)
@@ -188,34 +273,44 @@ def test_another_status_on_a_model_file_is_a_network_error(db, monkeypatch):
     assert [row['state'] for row in models3d.for_item(db, item)] == ['found']
 
 
-@pytest.mark.parametrize('reply, page', [(NO_MODELS, PAGE), (omr.OmrHttpStatus(404), omr.OMR_SETS_URL)])
-def test_no_model_yet_and_an_unknown_set_end_done_with_a_none_row(db, monkeypatch, reply, page):
-    _adapter(monkeypatch, {PAGE: reply})
+def test_a_set_not_in_the_list_ends_done_with_a_none_row(db, monkeypatch):
+    _adapter(monkeypatch, {LIST: NO_MODELS})
     item = _set(db)
     [job] = _queue(db, [item])
     status, step = _run(db, job)
     assert (status['state'], step['state'], step['error_code']) == ('done', 'done', None)
+    assert step['error'] == 'The OMR has no 3D model of this set yet'
     [row] = models3d.for_item(db, item)
-    assert (row['state'], row['omr_url'], row['source_path']) == ('none', page, None)
+    assert (row['state'], row['omr_url'], row['source_path']) == ('none', omr.OMR_SETS_URL, None)
 
 
-def test_a_changed_page_fails_with_invalid_reply_and_can_be_retried(db, monkeypatch):
-    fake = _adapter(monkeypatch, {PAGE: CHANGED})
+@pytest.mark.parametrize('reply', [CHANGED, ONE[:-20], ValueError('Download took too long')])
+def test_an_unreadable_list_waits_twice_then_fails_and_can_be_retried(db, monkeypatch, clock, reply):
+    fake = _adapter(monkeypatch, {LIST: reply})
     item = _set(db)
     [job] = _queue(db, [item])
+    for _ in range(2):
+        status, step = _run(db, job)
+        assert (status['state'], step['state'], step['error_code']) == ('waiting_for_budget', 'waiting_for_budget', 'budget')
+        assert step['error'] == 'The list of 3D models could not be read · trying again later'
+        _due(db, job)
+        clock['utc'] += model_fetch.NETWORK_PAUSE
     status, step = _run(db, job)
     assert (status['state'], step['state'], step['error_code']) == ('failed', 'failed', 'invalid_reply')
+    assert step['error'] == 'The list of 3D models could not be read'
+    assert fake.calls == [LIST] * 3
     assert models3d.for_item(db, item) == []
     pipeline.Pipeline(db).queue_retry(job, 'omr')
     assert pipeline.Pipeline(db).status(job)['steps'][0]['state'] == 'queued'
-    fake.replies.update({PAGE: ONE, MAIN: MODEL})
+    clock['utc'] += model_fetch.NETWORK_PAUSE
+    fake.replies.update({LIST: ONE, MAIN: MODEL})
     status, step = _run(db, job)
     assert (status['state'], step['state']) == ('done', 'done')
     assert [row['state'] for row in models3d.for_item(db, item)] == ['pending']
 
 
 def test_a_file_over_the_limit_fails_and_leaves_no_file(db, monkeypatch):
-    _adapter(monkeypatch, {PAGE: ONE, MAIN: MODEL})
+    _adapter(monkeypatch, {LIST: ONE, MAIN: MODEL})
     monkeypatch.setattr(model_fetch, 'FILE_LIMIT', 16)
     item = _set(db)
     [job] = _queue(db, [item])
@@ -227,7 +322,7 @@ def test_a_file_over_the_limit_fails_and_leaves_no_file(db, monkeypatch):
 
 
 def test_a_refused_write_leaves_no_file(db, monkeypatch):
-    _adapter(monkeypatch, {PAGE: ONE, MAIN: MODEL})
+    _adapter(monkeypatch, {LIST: ONE, MAIN: MODEL})
 
     def refuse(*args, **kwargs):
         raise ValueError('set_model refused the row')
@@ -259,12 +354,12 @@ def test_a_download_asked_while_the_lookup_runs_is_done_by_the_same_job(db, monk
     upgraded = []
 
     class UpgradingOmr(FakeOmr):
-        def fetch(self, url, limit):
-            if url == PAGE and not upgraded:
+        def fetch_list(self, url, limit, **known):
+            if not upgraded:
                 upgraded.append(_queue(db, [item], download=True))
-            return super().fetch(url, limit)
+            return super().fetch_list(url, limit, **known)
 
-    fake = UpgradingOmr({PAGE: ONE, MAIN: MODEL})
+    fake = UpgradingOmr({LIST: ONE, MAIN: MODEL})
     monkeypatch.setattr(omr_source, 'ADAPTER', fake)
     status, step = _run(db, job)
     assert upgraded == [[]]
@@ -278,7 +373,7 @@ def test_a_download_asked_while_the_lookup_runs_is_done_by_the_same_job(db, monk
 
 def test_a_download_asked_after_the_run_decided_is_queued_as_a_new_job(db, monkeypatch):
     item = _set(db)
-    fake = _adapter(monkeypatch, {PAGE: ONE, MAIN: MODEL})
+    fake = _adapter(monkeypatch, {LIST: ONE, MAIN: MODEL})
     [job] = _queue(db, [item], download=False)
     queued = []
     real_finish = pipeline.Pipeline._finish
@@ -309,9 +404,9 @@ def test_a_download_asked_after_the_run_decided_is_queued_as_a_new_job(db, monke
     assert (Path(media_root(db)) / row['source_path']).read_bytes() == MODEL
 
 
-def test_a_download_asked_after_a_failed_lookup_is_queued_as_a_new_job(db, monkeypatch):
+def test_a_download_asked_after_a_failed_lookup_is_queued_as_a_new_job(db, monkeypatch, one_attempt):
     item = _set(db)
-    _adapter(monkeypatch, {PAGE: CHANGED})
+    _adapter(monkeypatch, {LIST: CHANGED})
     [job] = _queue(db, [item], download=False)
     queued = []
     real_finish = pipeline.Pipeline._finish
@@ -360,9 +455,9 @@ def test_a_download_asked_after_a_skipped_run_is_queued_as_a_new_job(db, monkeyp
     assert [j['id'] for j in _omr_jobs(db, item)] == [job, new_job]
 
 
-def test_a_download_upgrade_racing_a_failed_lookup_is_requeued(db, monkeypatch):
+def test_a_download_upgrade_racing_a_failed_lookup_is_requeued(db, monkeypatch, one_attempt):
     item = _set(db)
-    _adapter(monkeypatch, {PAGE: CHANGED})
+    _adapter(monkeypatch, {LIST: CHANGED})
     [job] = _queue(db, [item], download=False)
     upgraded = []
     real_close = model_fetch._close_download
@@ -388,7 +483,7 @@ def test_a_download_upgrade_racing_a_failed_lookup_is_requeued(db, monkeypatch):
 
 
 def test_a_download_upgrade_taken_by_the_run_is_not_queued_again_when_it_fails(db, monkeypatch):
-    _adapter(monkeypatch, {PAGE: ONE})
+    _adapter(monkeypatch, {LIST: ONE})
     item = _set(db)
     [job] = _queue(db, [item], download=False)
     real_put = models3d.put_lookup
@@ -407,8 +502,8 @@ def test_a_download_upgrade_taken_by_the_run_is_not_queued_again_when_it_fails(d
     assert [row['id'] for row in _omr_jobs(db, item)] == [job]
 
 
-def test_a_late_upgrade_for_a_set_that_cannot_be_queued_keeps_the_result(db, monkeypatch):
-    _adapter(monkeypatch, {PAGE: CHANGED})
+def test_a_late_upgrade_for_a_set_that_cannot_be_queued_keeps_the_result(db, monkeypatch, one_attempt):
+    _adapter(monkeypatch, {LIST: CHANGED})
     item = _set(db)
     [job] = _queue(db, [item], download=False)
     real_close = model_fetch._close_download
@@ -456,9 +551,9 @@ def test_a_download_upgrade_racing_a_skipped_run_is_requeued(db, monkeypatch):
     assert _payload(db, new_job)['download'] is True
 
 
-def test_a_failing_download_job_is_not_requeued(db, monkeypatch):
+def test_a_failing_download_job_is_not_requeued(db, monkeypatch, one_attempt):
     item = _set(db)
-    _adapter(monkeypatch, {PAGE: CHANGED})
+    _adapter(monkeypatch, {LIST: CHANGED})
     [job] = _queue(db, [item], download=True)
     status, step = _run(db, job)
     assert (status['state'], step['state'], step['error_code']) == ('failed', 'failed', 'invalid_reply')
@@ -483,16 +578,16 @@ def test_a_lookup_only_request_reuses_a_closed_live_job(db, monkeypatch):
 
 
 def test_the_second_request_to_the_omr_waits_two_seconds(db, monkeypatch, clock):
-    fake = _adapter(monkeypatch, {PAGE: ONE, MAIN: MODEL})
+    fake = _adapter(monkeypatch, {LIST: ONE, MAIN: MODEL})
     item = _set(db)
     [job] = _queue(db, [item])
     _run(db, job)
-    assert fake.calls == [PAGE, MAIN]
+    assert fake.calls == [LIST, MAIN]
     assert clock['sleeps'] == [2.0] == [model_fetch.DELAY]
 
 
 def test_retry_after_makes_the_step_wait(db, monkeypatch):
-    _adapter(monkeypatch, {PAGE: RetryAfter('120')})
+    _adapter(monkeypatch, {LIST: RetryAfter('120')})
     item = _set(db)
     [job] = _queue(db, [item])
     status, step = _run(db, job)
@@ -501,17 +596,19 @@ def test_retry_after_makes_the_step_wait(db, monkeypatch):
     assert models3d.for_item(db, item) == []
 
 
-def test_a_network_error_waits_twice_then_fails(db, monkeypatch):
-    fake = _adapter(monkeypatch, {PAGE: URLError('the OMR is down')})
+def test_a_network_error_waits_twice_then_fails(db, monkeypatch, clock):
+    fake = _adapter(monkeypatch, {LIST: URLError('the OMR is down')})
     item = _set(db)
     [job] = _queue(db, [item])
     for _ in range(2):
         status, step = _run(db, job)
         assert (status['state'], step['state']) == ('waiting_for_budget', 'waiting_for_budget')
+        assert step['error'] == 'The OMR did not answer · trying again later'
         _due(db, job)
+        clock['utc'] += model_fetch.NETWORK_PAUSE
     status, step = _run(db, job)
     assert (status['state'], step['state'], step['error_code']) == ('failed', 'failed', 'source_error')
-    assert fake.calls == [PAGE] * 3
+    assert fake.calls == [LIST] * 3
 
 
 def test_without_an_adapter_nothing_is_queued_and_the_step_is_skipped(db, monkeypatch):
@@ -667,7 +764,7 @@ def test_live_import_job_ignores_omr_only_jobs_and_keeps_other_steps(coll, monke
 
 
 def test_an_oversized_first_file_does_not_stop_the_second_and_still_fails(db, monkeypatch):
-    _adapter(monkeypatch, {PAGE: TWO, MAIN: MODEL + b'\n', ALT: MODEL})
+    _adapter(monkeypatch, {LIST: TWO, MAIN: MODEL + b'\n', ALT: MODEL})
     monkeypatch.setattr(model_fetch, 'FILE_LIMIT', len(MODEL))
     item = _set(db)
     [job] = _queue(db, [item])
@@ -679,7 +776,7 @@ def test_an_oversized_first_file_does_not_stop_the_second_and_still_fails(db, mo
 
 
 def test_an_unexpected_error_fails_the_step_and_logs_instead_of_raising(db, monkeypatch, caplog):
-    _adapter(monkeypatch, {PAGE: ONE, MAIN: MODEL})
+    _adapter(monkeypatch, {LIST: ONE, MAIN: MODEL})
     monkeypatch.setattr(models3d, 'put_lookup', lambda *a, **kw: (_ for _ in ()).throw(sqlite3.OperationalError('database is locked')))
     item = _set(db)
     [job] = _queue(db, [item])
@@ -738,7 +835,7 @@ def test_omr_batch_has_a_human_label_on_the_jobs_page(db, monkeypatch):
 
 
 def test_a_network_error_after_an_oversized_file_still_makes_the_step_wait(db, monkeypatch):
-    _adapter(monkeypatch, {PAGE: TWO, MAIN: MODEL + b'\n', ALT: URLError('the OMR is down')})
+    _adapter(monkeypatch, {LIST: TWO, MAIN: MODEL + b'\n', ALT: URLError('the OMR is down')})
     monkeypatch.setattr(model_fetch, 'FILE_LIMIT', len(MODEL))
     item = _set(db)
     [job] = _queue(db, [item])

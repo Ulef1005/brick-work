@@ -6,7 +6,7 @@ import re
 from bs4 import BeautifulSoup
 import pytest
 
-from brickwork.core import add, model_fetch, models3d, omr_source, pipeline
+from brickwork.core import add, model_fetch, models3d, omr_list, omr_source, pipeline
 from brickwork.core.transaction import transaction
 from tests.app4 import Coll, app4, client, coll, csrf, pair  # noqa: F401
 from tests.model3d_helpers import add_model
@@ -544,9 +544,9 @@ def test_batch_summary_does_not_offer_a_retry_for_a_failed_download(coll, db):
 def test_a_repeat_none_lookup_updates_the_page_url(coll, db):
     s1, _batch = _batch_with_set(coll, db)
     with transaction(db):
-        models3d.put_lookup(db, s1, {'models': [], 'omr_page': models3d.OMR_SETS_URL})
-        models3d.put_lookup(db, s1, {'models': [], 'omr_page': models3d.OMR_SET_PAGE_PREFIX + 'x-1'})
-    assert models3d.missing_split(db) == {'not_in_repository': 0, 'no_model_yet': 1}
+        models3d.put_lookup(db, s1, {'models': [], 'omr_page': SET_PAGE.format('x-1')})
+        models3d.put_lookup(db, s1, {'models': [], 'omr_page': SETS_URL})
+    assert [row['omr_url'] for row in models3d.for_item(db, s1)] == [SETS_URL]
 
 
 def test_hub_get_shows_unchecked_count_and_check_models_form(client, coll, monkeypatch):
@@ -589,61 +589,47 @@ def _card_text(client):
     return soup, ' '.join(soup.get_text(' ').split())
 
 
-def test_models_split_counts(coll, db):
-    s_404, s_page, s_empty = _three_sets(coll)
+def test_sets_without_repository_model_takes_old_and_new_none_rows(coll, db):
+    """#1811: a row stored from the set's own page counts like a new one, and is not rewritten; an unchecked set does not count."""
+    s_new, s_old, s_unchecked = _three_sets(coll)
     with transaction(db):
-        _none_row(db, s_404, SETS_URL)
-        _none_row(db, s_page, SET_PAGE.format('1000-2'))
-    assert models3d.missing_split(db) == {'not_in_repository': 1, 'no_model_yet': 1}
-    assert models3d.sets_without_model(db) == sorted([s_404, s_page, s_empty])
+        _none_row(db, s_new, SETS_URL)
+        _none_row(db, s_old, SET_PAGE.format('1000-2'))
+    before = [models3d.for_item(db, item_id) for item_id in (s_new, s_old)]
+    assert models3d.sets_without_repository_model(db) == sorted([s_new, s_old])
+    assert models3d.sets_without_model(db) == sorted([s_new, s_old, s_unchecked])
+    assert [models3d.for_item(db, item_id) for item_id in (s_new, s_old)] == before
 
 
-def test_card_shows_both_split_lines(client, coll, db):
-    s_404, s_page, s_empty = _three_sets(coll)
+def test_sets_without_repository_model_leaves_out_sets_with_a_model_or_no_copy(coll, db):
+    s_model, s_archived, s_none = _three_sets(coll)
     with transaction(db):
-        _none_row(db, s_404, SETS_URL)
-        _none_row(db, s_page, SET_PAGE.format('1000-2'))
-    soup, text = _card_text(client)
-    assert '3 sets without a 3D model' in text
-    assert '1 is not in the model repository.' in text
-    assert '1 has a page there, but no model yet.' in text
-    assert soup.select_one('[data-models-not-repository]').get_text() == '1 is not in the model repository.'
-    assert soup.select_one('[data-models-no-page]').get_text() == '1 has a page there, but no model yet.'
-
-
-def test_card_shows_plural_split_lines(client, coll, db):
-    s1, s2, s3 = _three_sets(coll)
-    with transaction(db):
-        _none_row(db, s1, SETS_URL)
-        _none_row(db, s2, SETS_URL)
-    _, text = _card_text(client)
-    assert '3 sets without a 3D model' in text
-    assert '2 are not in the model repository.' in text
-    with transaction(db):
-        db.execute('DELETE FROM set_model')
-        _none_row(db, s1, SET_PAGE.format('1000-1'))
-        _none_row(db, s2, SET_PAGE.format('1000-2'))
-    _, text = _card_text(client)
-    assert '2 have a page there, but no model yet.' in text
-
-
-def test_card_hides_a_line_at_zero(client, coll, db):
-    s1, s2, s3 = _three_sets(coll)
-    with transaction(db):
-        for item_id in (s1, s2):
+        add_model(db, s_model, state='found')
+        for item_id in (s_archived, s_none):
             _none_row(db, item_id, SETS_URL)
-    soup, text = _card_text(client)
-    assert 'have a page there' not in text and 'has a page there' not in text
-    assert soup.select_one('[data-models-no-page]') is None
-    assert soup.select_one('[data-models-not-repository]') is not None
+        db.execute("UPDATE main.copy SET archived_at='2026-01-01T00:00:00.000Z' WHERE item_id=?", (s_archived,))
+    assert models3d.sets_without_repository_model(db) == [s_none]
+
+
+def test_a_lookup_that_failed_on_an_unreadable_list_is_not_counted(coll, db, monkeypatch):
+    class BrokenList:
+        def fetch_list(self, url, limit, **known):
+            return {'body': b'<html>Moved</html>\n', 'etag': None, 'last_modified': None}
+
+    omr_list.reset()
+    monkeypatch.setattr(omr_source, 'ADAPTER', BrokenList())
+    monkeypatch.setattr(model_fetch, '_LAST_REQUEST', {})
+    monkeypatch.setattr(model_fetch, 'MAX_ATTEMPTS', 1)
+    coll.add_copy('1000-1')
+    item = coll.item('sets', '1000-1')
     with transaction(db):
-        db.execute('DELETE FROM set_model')
-        for item_id in (s1, s2):
-            _none_row(db, item_id, SET_PAGE.format('x'))
-    soup, text = _card_text(client)
-    assert 'not in the model repository' not in text
-    assert soup.select_one('[data-models-not-repository]') is None
-    assert soup.select_one('[data-models-no-page]') is not None
+        [job] = model_fetch.queue(db, [item], download=False, via='app')
+    try:
+        assert pipeline.Pipeline(db).run(job)['state'] == 'failed'
+    finally:
+        omr_list.reset()
+    assert models3d.sets_without_repository_model(db) == []
+    assert models3d.sets_without_model(db) == [item]
 
 
 def test_card_button_says_find_and_download(client, coll, monkeypatch):

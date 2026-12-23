@@ -17,7 +17,7 @@ KINDS = ('sets', 'wishes', 'purchase-places', 'M', 'P', 'I', 'O', 'G', 'B', 'C')
 ROUTES = ['/collection/' + kind for kind in KINDS] + ['/manage/add', '/manage/add?type=part&where=wishlist&number=3001', '/workbench/check-parts'] + [
     '/workbench/part-picker', '/workbench/matcher', '/workbench/match', '/workbench/storage', '/workbench/storage/unstored', '/workbench/part-to-inventory',
     '/lists/wishlist/print', '/lists/wishlist.csv', '/planning/prices', '/planning/prices?kind=P', '/planning/wishlist', '/planning/complete-sets',
-    '/workbench/orders', '/workbench/what-is-this']
+    '/workbench/orders', '/workbench/orders/import', '/workbench/what-is-this']
 
 
 def assert_unsigned(html, route, shell=True):

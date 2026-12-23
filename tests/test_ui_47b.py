@@ -25,7 +25,7 @@ def test_options_menu_on_the_sets_toolbar(client, world):
 def test_placed_orders_need_a_bricklink_key(client, world, monkeypatch):
     for name in KEYS:
         monkeypatch.delenv(name, raising=False)
-    soup = BeautifulSoup(client.get('/workbench/orders').data, 'html.parser')
+    soup = BeautifulSoup(client.get('/workbench/orders/import').data, 'html.parser')
     card = soup.select_one('.order-import-card')
     assert card.select_one('[data-load-orders]').has_attr('disabled')
     assert card.select_one('[data-needs-key=bricklink]').strong.text == 'Needs a BrickLink key'
@@ -35,7 +35,7 @@ def test_placed_orders_need_a_bricklink_key(client, world, monkeypatch):
 def test_placed_orders_enabled_with_a_key(client, world, monkeypatch):
     for name in KEYS:
         monkeypatch.setenv(name, 'synthetic-value-123')
-    soup = BeautifulSoup(client.get('/workbench/orders').data, 'html.parser')
+    soup = BeautifulSoup(client.get('/workbench/orders/import').data, 'html.parser')
     assert not soup.select_one('[data-load-orders]').has_attr('disabled')
     assert not soup.select_one('.order-import-card [data-needs-key]')
 

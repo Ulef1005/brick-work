@@ -40,6 +40,13 @@
     document.addEventListener('click',event => {if(!box.contains(event.target)){menu.hidden=true;opener.setAttribute('aria-expanded','false');}});
     select.addEventListener('change',refresh); box.append(opener,menu); select.after(box); refresh();
   });
+  // A link to a document opens its box, from this page or from Count and Allocation (#1799).
+  const openLinked = () => {
+    const box = /^#document-\d+$/.test(location.hash || '') && root.querySelector(location.hash);
+    if (box) {box.open = true; box.scrollIntoView();}
+  };
+  root.querySelectorAll('a[href*="#document-"]').forEach(link => link.addEventListener('click', () => setTimeout(openLinked)));
+  openLinked();
   // Count what arrived: the state chip and progress bar follow the typed counts.
   const refreshCount = () => {
     let counted = 0;

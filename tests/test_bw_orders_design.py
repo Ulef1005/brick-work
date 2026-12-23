@@ -30,17 +30,29 @@ def page(client, oid, view='detail'):
     return soup
 
 
-def test_import_hub_three_cards_and_existing_table(world, client, coll):
+def test_the_orders_come_first_and_import_has_its_own_page(world, client, coll):
     oid, _, _ = saved(coll.db)
     coll.sql("UPDATE purchase_order SET bricklink_order_id='12345',store='Synthetic store',currency='EUR',cost='11408.95' WHERE id=?", (oid,))
-    soup = BeautifulSoup(client.get('/workbench/orders').text, 'html.parser')
+    listed = BeautifulSoup(client.get('/workbench/orders').text, 'html.parser')
+    start = listed.select_one('.orders-start')
+    assert start.h1.text == 'Orders' and start.p.text == '1 imported' and start.a['href'] == '/workbench/orders/import' and start.a.text == 'Import'
+    assert not listed.select('.order-import-card') and listed.select_one('[data-list] [data-search]')
+    assert listed.select_one('.order-table-row').find_next(class_='order-export')                # the export stands below the list
+    row = listed.select_one('.order-table-row')
+    assert row['href'] == f'/workbench/orders/{oid}'
+    assert all(text in row.text for text in ('12345', 'Synthetic store', '€11,408.95', 'Open'))
+    orders.received(coll.db, oid, {str(orders.detail(coll.db, oid)['saved'][0]['id']): 1})
+    assert '1 imported · 1 to count' in client.get('/workbench/orders').text
+    response = client.get('/workbench/orders/import')
+    soup = BeautifulSoup(response.text, 'html.parser')
+    assert response.headers['Cache-Control'] == 'no-store'
+    assert [h.text for h in soup.select('h1')] == ['Import an order'] and soup.select_one('.orders-up')['href'] == '/workbench/orders'
+    assert not soup.select('.order-table-row') and soup.select_one('[data-notice]')
+    assert page(client, oid).select_one('.order-sidebar>a.button')['href'] == '/workbench/orders/import'
     assert [h.text for h in soup.select('.order-import-card h2')] == ['Import a placed order', 'Paste order email', 'BrickLink XML upload']
     assert soup.select_one('[data-load-orders]')
     assert soup.select_one('form [name=source][value=email]')
     assert soup.select_one('[data-drop] input[type=file]')['accept'] == '.xml,text/xml,application/xml'
-    row = soup.select_one('.order-table-row')
-    assert row['href'] == f'/workbench/orders/{oid}'
-    assert all(text in row.text for text in ('12345', 'Synthetic store', '€11,408.95', 'Open'))
     assert not soup.select('.breadcrumb')
     assert len(soup.select('select[name=choice]')) == 2
 
@@ -100,9 +112,74 @@ def test_12b_header_actions_list_item_and_count_chips(world, client, coll):
 
 def test_hub_notice_and_history_layout_class(world, client, coll):
     hub = BeautifulSoup(client.get('/workbench/orders').text, 'html.parser')
-    assert len(hub.select('[data-notice]')) == 1 and hub.select_one('.order-import-card [data-load-orders]')
+    assert len(hub.select('[data-notice]')) == 1
+    assert hub.select_one('.orders-start').p.text == 'No orders yet' and hub.select_one('.orders-start a').text == 'Import'
+    assert not hub.select('[data-list], [data-search], .order-export')
     oid, _, _ = saved(coll.db)
     assert 'order-view-history' in page(client, oid, 'history').select_one('.order-content')['class']
+
+
+def test_a_reviewed_order_says_that_its_lines_wait(world, client, token, coll):
+    imported = orders.import_document(coll.db, 'xml', XML)
+    oid, did = imported['order_id'], imported['document_id']
+    draft = page(client, oid)
+    assert draft.select_one('.order-document').has_attr('open') and 'to save' not in draft.select_one('.order-header').text
+    assert 'Finish document review' in page(client, oid, 'count').text
+    assert draft.select_one('form[data-action=match] button:not([type=button])').text == 'Change match'      # the line is matched already
+    orders.phase(coll.db, oid, did, 'review')
+    reviewed = page(client, oid)
+    box = reviewed.select_one(f'#document-{did}')
+    n = len(box.select('[data-row]'))
+    words = '1 line' if n == 1 else f'{n} lines'
+    assert f'{words} to save' in reviewed.select_one('.order-header').text and '0 lines' not in reviewed.select_one('.order-header').text
+    assert box.has_attr('open') and 'Review finished. Save the lines to add them to this order.' in box.text
+    assert box.select_one('form[data-action=save] button').text == f'Save {words}'
+    assert reviewed.select_one(f'a[href="#document-{did}"]').text == 'Go to the lines'
+    for view in ('count', 'allocation'):
+        waiting = page(client, oid, view)
+        assert 'Save the lines first' in waiting.text and 'The review is finished. Save the lines, then count what arrived.' in waiting.text
+        assert waiting.select_one('.order-content section a.button')['href'] == f'/workbench/orders/{oid}#document-{did}'
+    orders.phase(coll.db, oid, did, 'save')
+    done = page(client, oid).select_one('.order-next')
+    assert done.text == f'{words} saved. Next: Count what arrived' and done.a['href'].endswith(f'/{oid}?view=count')
+    orders.received(coll.db, oid, {str(r['id']): r['qty'] for r in orders.detail(coll.db, oid)['saved']})
+    assert not page(client, oid).select('.order-next')                                   # counted: the next step is another one
+
+
+def test_a_line_without_a_match_offers_match_line(world, client, coll):
+    imported = orders.import_document(coll.db, 'xml', inventory(line_of('P', 'nowhere', colour=5)))
+    assert page(client, imported['order_id']).select_one('form[data-action=match] button:not([type=button])').text == 'Match line'
+
+
+def test_a_finished_order_asks_for_nothing(world, client, coll):
+    oid, _, lid = saved(coll.db)                                                          # three pieces ordered
+
+    def panel(view):
+        soup = page(client, oid, view)
+        return soup.select_one(f'[data-order-panel={view}]:not([hidden])')
+
+    def give(quantity):
+        orders.received(coll.db, oid, {lid: quantity})
+        now = orders.detail(coll.db, oid)
+        orders.allocate(coll.db, oid, [dict(line_id=lid, target_type='stock', quantity=quantity - now['allocated'])])
+    assert panel('allocation').h2.text == 'Review the suggested allocation'
+    give(1)
+    assert panel('allocation').h2.text == 'Everything received is allocated'
+    assert '2 pieces are still to come. Count them when they arrive.' in panel('allocation').text
+    assert panel('count').select_one('[data-save-receipt]')['class'] == ['primary']
+    give(2)
+    assert '1 piece is still to come. Count it when it arrives.' in panel('allocation').text
+    give(3)
+    allocated = panel('allocation')
+    assert allocated.h2.text == 'Everything is allocated' and 'Every piece has its place.' in allocated.text and 'Allocated 3 pieces.' in allocated.text
+    assert allocated.find('a', string='Go to reconcile')['href'].endswith('view=history')
+    assert not panel('count').select('.primary')                                         # every piece is counted: the next step is elsewhere
+    assert panel('history').h2.text == 'Reconcile' and panel('history').select_one('[data-action=reconcile] .primary')
+    orders.reconcile(coll.db, oid)
+    assert panel('history').h2.text == 'Reconciled' and 'Received and allocated add up on every line.' in panel('history').text
+    for view in ('count', 'allocation', 'history'):
+        assert not page(client, oid, view).select('.order-content :not([hidden]) > .primary, [data-action=reconcile]') or view == 'allocation'
+    assert not panel('allocation').find('a', string='Go to reconcile')
 
 
 def test_allocation_history_names_the_copy_and_the_stock_target(world, client, token, coll):

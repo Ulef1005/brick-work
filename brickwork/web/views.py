@@ -1557,9 +1557,7 @@ def bw_ledger_payload():
     return data
 
 
-@web_page.get('/workbench/orders')
-@login_required
-def bw_orders():
+def _orders_page(screen):
     from ..core import orders
     error = None
     rows = []
@@ -1568,7 +1566,19 @@ def bw_orders():
             rows = orders.listing(db)
     except (ValueError, sqlite3.Error) as exc:
         error = public(exc, 'Brick Work database is not available. Check BW_DB_PATH and try again.')
-    return render_no_store('web/toni/web/bw_orders.html', rows=rows, detail=None, error=error, csrf_token=bw_add_token())
+    return render_no_store('web/toni/web/bw_orders.html', rows=rows, detail=None, screen=screen, error=error, csrf_token=bw_add_token())
+
+
+@web_page.get('/workbench/orders')
+@login_required
+def bw_orders():
+    return _orders_page('list')
+
+
+@web_page.get('/workbench/orders/import')
+@login_required
+def bw_orders_import():
+    return _orders_page('import')                          # the three ways in have a page of their own (#1784)
 
 
 @web_page.get('/workbench/orders/<int:order_id>')

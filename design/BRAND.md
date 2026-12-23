@@ -125,6 +125,27 @@ The UI icons keep the shipped set (1.6 px stroke, round caps and joins, 24 px gr
 - **Fixed lines:** the AI disclosure "Built with Claude Code; I review it and use it daily." and the trademark disclaimer above, word for word wherever they appear. The site footer uses the long disclaimer (website exception 2), word for word as the footer of `scripts/build_site.py` carries it, starting "Brick Work is an independent project and is not affiliated with the LEGO Group".
 - **Numbers:** no minus before a number ("245 parts missing", not "−245 parts"); nothing counted is "0 of 0" ("no figures"); money currency first, unspaced (`€8.53`), with its age.
 - **Empty states and errors:** say what is empty, what still works and one way out; errors in words, with "Nothing was changed" when nothing was.
+- **Words:** one term for one thing, in the app, its messages and the user docs.
+
+| Term | Meaning | Never |
+|---|---|---|
+| price missing | A line or an item has no fresh price, so it is left out of the sum | "needs evidence", "unpriced", "not priced", "price unknown" |
+| copy | One set you own: "Copy 1", "Copy 2" | "exemplar", "specimen", "owned instance", "collection instance" |
+| loose stock | Parts and figures you own outside a copy; "loose parts" is right where only parts are meant | "loose inventory", "spare stock", "stockpile" |
+| wish | One thing you want, on a wishlist | "wish list" (two words), "want list" |
+| alternate model | Another model built from the parts of one set | "alternate build", "alternative model", "alternative build", "alt model", "B-model" |
+| damaged | The part is there and cannot be used as it is | "broken part", "faulty part", "defective part", "part defect" |
+| missing | The part belongs to the copy and is not there | "lost part", "absent part", "part not present", "parts not present" |
+
+A phrase in the last column counts as whole words, in any case, also with a plural "s" at its end. Names in code, the API and the command line stay as they are. Allowed, because they mean something else:
+
+- **MOC:** a model someone designed; an alternate model is built from the parts of one set.
+- **Lost Parts**, one **Lost Part**, with both capitals: Rebrickable's list and an entry on it.
+- **wanted list**, **wanted set:** the names BrickLink and Brickset use.
+- **inventory:** the list of what goes into a set, and "Inventory order".
+- **this instance**, **read-only instance:** the installation of the app.
+- **No price paid**, and **no price** on a wish or a shop: nothing was entered or offered.
+- **gap:** missing and damaged together.
 
 SUCCESS: Say, Simplify.
 

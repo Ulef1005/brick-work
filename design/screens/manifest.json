@@ -1,5 +1,5 @@
 {
- "about": "What each screen of states.json is for, its primary actions and what sits behind a fold or a filter, as built (#1623 rule 4). One row per screen; `states` lists only the states that differ from their row. A screen without a primary action has an empty list and says why in `no_primary_reason`. Hand-kept; a change to a screen's actions changes its row.",
+ "about": "What each screen of states.json is for, its primary actions and what sits behind More, a fold or a filter (#1623 rule 4). A row gives the approved actions, also where the app does not have them yet (#1782 to #1784). One row per screen; `states` lists only the states that differ from their row. A screen without a primary action has an empty list and says why in `no_primary_reason`. Hand-kept; a change to a screen's actions changes its row.",
  "screens": [
   {
    "screen": "01-Principles",
@@ -389,14 +389,13 @@
   },
   {
    "screen": "32-Orders",
-   "purpose": "Import an order, and find an order.",
+   "purpose": "See the imported orders and which of them still need counting.",
    "primary_actions": [
-    "Read email",
-    "Import and review"
+    "Import"
    ],
    "more": [
-    "Link to an existing order",
-    "Or paste XML"
+    "Filters",
+    "Export orders · CSV"
    ]
   },
   {
@@ -483,17 +482,25 @@
   },
   {
    "screen": "35-Orders-capabilities",
-   "purpose": "Orders that were imported before, files for a shop, and undo.",
+   "purpose": "Orders that were imported before, the page that imports one, and undo.",
    "primary_actions": [
-    "Read email",
-    "Import and review"
+    "Import"
    ],
    "more": [
-    "Link to an existing order",
-    "Or paste XML",
+    "Filters",
     "Export orders · CSV"
    ],
    "states": {
+    "xml-link": {
+     "primary_actions": [
+      "Read email",
+      "Import and review"
+     ],
+     "more": [
+      "Link to an existing order",
+      "Or paste XML"
+     ]
+    },
     "undo-hold-reconcile": {
      "primary_actions": [
       "Mark reconciled"
@@ -504,7 +511,7 @@
   },
   {
    "screen": "36-Check-this-copy",
-   "purpose": "Decide how to check a copy: start, resume or start over.",
+   "purpose": "Decide how to check a copy: start, resume or start over. A saved check with missing or damaged parts leads on with Order missing parts.",
    "primary_actions": [
     "Start"
    ],
@@ -600,12 +607,16 @@
   {
    "screen": "43-Complete-sets",
    "purpose": "See which sets are worth completing, and order their missing parts.",
-   "primary_actions": [],
+   "primary_actions": [
+    "Order missing parts"
+   ],
    "more": [
+    "Export selected · BrickLink XML",
+    "Print missing parts",
+    "Other ways to complete a set",
     "Repair settings",
     "Details"
    ],
-   "no_primary_reason": "As built, three ways on stand side by side and none is marked; under review in #1779.",
    "states": {
     "order-missing-parts": {
      "primary_actions": [
@@ -676,22 +687,17 @@
   {
    "screen": "44-Complete-sets",
    "purpose": "Export, set up and pin rows of the list of sets to complete.",
-   "primary_actions": [],
+   "primary_actions": [
+    "Order missing parts"
+   ],
    "more": [
+    "Export selected · BrickLink XML",
+    "Print missing parts",
+    "Other ways to complete a set",
     "Repair settings",
     "Details"
    ],
-   "no_primary_reason": "As built, three ways on stand side by side and none is marked; under review in #1779.",
    "states": {
-    "export-selection": {
-     "primary_actions": [
-      "Export selected · BrickLink XML"
-     ],
-     "more": [
-      "Repair settings",
-      "Details"
-     ]
-    },
     "repair-settings": {
      "primary_actions": [
       "Save settings"
@@ -724,7 +730,7 @@
    "purpose": "Add sets, parts, minifigures or an import to the collection.",
    "primary_actions": [],
    "more": [],
-   "no_primary_reason": "As built, choosing what to add comes first; the button for the review is not marked before something is chosen."
+   "no_primary_reason": "Choosing what to add comes first, and the button for the review is not marked before something is chosen. After a set is added, Check parts is the main button."
   },
   {
    "screen": "48-Tools-and-admin",

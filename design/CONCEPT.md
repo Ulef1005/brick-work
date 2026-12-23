@@ -24,3 +24,18 @@ Platform patterns come first (#1623, rule 3). A pattern that a phone or a browse
 | Ranking by drag, with arrow keys as the second way | Part Runner, the order to pick in | The order itself is the choice, and several numbers would have to be kept in step by hand. |
 
 A new pattern adds its row in the pull request that draws it. A pattern without a reason is replaced by the platform's own.
+
+## The next step
+
+A job that ends names the step that follows, as a button or a link where the job ends (#1782 to #1784).
+
+| After | The app offers |
+|---|---|
+| A set is added | Check parts, and Put in storage |
+| A check is saved with missing or damaged parts | Order missing parts; Back to the set is the second way |
+| A check is saved with nothing missing | Back to the set |
+| Part Runner has no gaps, or Matchmaker has no matches | A link to Check a set; Matchmaker also to Add parts |
+| A set page shows missing or damaged parts | Complete this set, as a link |
+| Sets are listed to complete | Order missing parts; Part Runner, Matchmaker and Build Scout stand in a folding box, each with one line on when to use it |
+
+A list comes before the form that adds to it: Orders shows the orders, and Import opens the forms on a page of their own.

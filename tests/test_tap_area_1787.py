@@ -131,3 +131,45 @@ def test_the_colour_choice_is_a_sheet_that_returns_the_focus(tmp_path, width):
     chrome = rendered.chrome()
     with screen_gate.world('demo') as base:
         run(chrome, tmp_path, base + '/manage/add', width, '#bw-add', f'const phone={json.dumps(width < 1024)};\n' + SHEET)
+
+
+# (world, address): the controls pressed there, each with the kind of its pressed look.
+PRESSED = {
+    ('demo', '/planning/complete-sets'): {'main a.bw-primary': 'main', '.bf-tabs a': 'control', '#bw-planning .bw-secondary': 'control', '.psub a': 'control'},
+    ('demo', '/workbench/check-parts'): {'a.check-copy': 'control'},
+    ('showcase', '/workbench/orders/2'): {'.order-tab': 'control', '.order-back': 'control'},
+}
+LOOK = {'main': ('--tw-text', '--tw-bg'), 'control': ('--tw-divider', '--tw-text'), 'segment': ('--tw-text-2', '--tw-bg')}
+TOKENS = """
+const probe=document.createElement('i');document.body.append(probe);
+const token=name=>{probe.style.color='var('+name+')';return getComputedStyle(probe).color;};
+return {pressed:window.__bwPressed,tokens:Object.fromEntries(['--tw-text','--tw-bg','--tw-divider','--tw-text-2'].map(n=>[n,token(n)]))};
+"""
+
+
+@rendered.group
+@pytest.mark.parametrize('theme', ['light', 'dark'])
+def test_a_pressed_control_changes_its_look_in_the_next_frame(tmp_path, theme):
+    chrome, reports = rendered.chrome(), {}
+    for world in sorted({world for world, _ in PRESSED}):
+        with screen_gate.world(world) as base:
+            jobs = []
+            for path in [path for name, path in PRESSED if name == world]:
+                target = tmp_path / f'{world}-{len(jobs)}.json'
+                reports[world, path] = target
+                jobs.append({'url': base + path, 'width': 390, 'theme': theme, 'wait': 'main', 'out': str(target.with_suffix('.png')), 'screenshot': False,
+                             'press': list(PRESSED[world, path]), 'report': TOKENS, 'report_out': str(target)})
+            (tmp_path / 'jobs.json').write_text(json.dumps({'jobs': jobs}))
+            code, output = capture(chrome, tmp_path / 'jobs.json', 120)
+        assert code == 0, f'{code}: {output}'
+    inner = 0
+    for page, target in reports.items():
+        report = json.loads(target.read_text())
+        assert len(report['pressed']) == len(PRESSED[page])
+        for seen in report['pressed']:
+            ground, text = (report['tokens'][name] for name in LOOK[PRESSED[page][seen['selector']]])
+            look = seen['pressed']
+            assert (look['background'], look['color']) == (ground, text), (page, seen)
+            assert (look['background'], look['color']) != (seen['before']['background'], seen['before']['color']), (page, seen)
+            inner += sum(1 for before, after in zip(seen['before']['inner'], look['inner']) if before['color'] != after['color'] and after['color'] == text)
+    assert inner, 'no muted text in a pressed row turned to the text colour'

@@ -68,7 +68,7 @@
   },
   {
    "screen": "10-Set-detail",
-   "purpose": "See one copy of a set: its state, value and parts. The button Build state says where the copy stands and changes it. While parts are missing or damaged, the link Complete this set leads to Complete sets.",
+   "purpose": "See one copy of a set: its state, value and parts. The button Build state says where the copy stands and changes it. A copy that is parted out and kept shows the box Donor copy with its lent parts. While parts are missing or damaged, the link Complete this set leads to Complete sets.",
    "primary_actions": [
     "Check parts"
    ],

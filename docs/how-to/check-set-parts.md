@@ -11,13 +11,13 @@ Use Set Inspector (was Check Set Parts) to go through one [copy](../concepts/col
 
 ## Run the check
 
-1. Open **Workbench → Set Inspector**. The list shows copies **In progress**, **Not checked** and **Checked**; it opens on **Not checked**. Change that under the filter, or sort by **Largest first**, **Number** or **Name**.
+1. Open **Workbench → Set Inspector**. The list shows copies **In progress**, **Not checked** and **Checked**; it opens on **Not checked**. Change that under the filter, or sort by **Largest first**, **Number** or **Name**. A search that finds no copy says so and names your words.
 2. Choose a copy.
 3. Under **Order**, pick **Inventory order**, **By colour**, **Largest first** or **Category group**, or **By section** for a set whose 3D model has sections. Then select **Start**.
 4. For each part line, set the number you found with **−** and **+**, then select **Found ×N** (N is your count) to save it. The difference is recorded as missing. The name of the part is filled with the part's own colour, so you can match it against the pile.
    - **Missing** records the whole line as missing.
    - **Skip for later** leaves the line unanswered.
-   - **Back** and **Undo** step back or reverse the last answer.
+   - **Back** and **Undo** step back or reverse the last answer. **Undo** shows once there is something to undo, so a new check starts without it.
    - **Some are damaged** opens **Damaged** under **Missing**. Set how many of the pieces you found are damaged with its own **−** and **+**. Damaged pieces are there, so they count as found, and **+** stops at the pieces found. The button then reads, for example, **Found ×4 · 1 damaged**. **Undo** takes the damaged count back. A lower found count lowers the damaged count with it. In a check by section, each section has its own damaged count. Figures have no damaged count. While **Damaged** is open, the keys **1 to 9** set the damaged count, up to the pieces found, and **Esc** or **D** closes it.
 5. Minifigures come after the required parts, as a **Figure review**. Count the whole figure like a part.
 6. If the set has spare parts, you are asked **Include spare parts?** Select **No, skip them** or **Yes, check them**. Spares are never counted as missing.
@@ -26,7 +26,7 @@ Use Set Inspector (was Check Set Parts) to go through one [copy](../concepts/col
 9. When the last part is answered, the end of the check has three steps, shown at the top: **1 Skipped**, **2 Missing**, **3 Save**.
    - **Skipped** lists the parts you skipped, each with **Check**. Select **Check the N skipped parts** to walk them in the usual part view, or **Leave them unchecked** to go on. The **Missing so far** list is shown dimmed below as the next step. With nothing skipped, the screen starts at step 2.
    - **Missing** is the **Missing so far** list, with the damaged parts below it. Changing a damaged count here keeps you on this step. Select **Done · N still missing** to continue.
-   - **Save** is **Finish**. Tick **Set is checked** if you have also inspected the build and the figures. If the set has a gap, one line above the buttons names it. Examples are **2 parts missing**, **2 parts missing, 1 damaged** and **2 parts and 1 minifigure missing**. Then choose how to go on:
+   - **Save** is **Finish**. Tick **Set is checked** if you have also inspected the build and the figures. If the copy does not count as checked, the end of the check says **Not marked as checked**. If the set has a gap, one line above the buttons names it. Examples are **2 parts missing**, **2 parts missing, 1 damaged** and **2 parts and 1 minifigure missing**. Then choose how to go on:
      - With any gap, **Order missing parts** is the main button. It opens the Planning order page with the set ticked. **Back to the set** opens the copy's page.
      - With no gap, **Back to the set** is the main button.
      - **Undo** is there in both cases.
@@ -34,7 +34,7 @@ Use Set Inspector (was Check Set Parts) to go through one [copy](../concepts/col
 
 The top of the page names the copy and shows how far you are. The large figure reads **142 of 375 parts**: the pieces of the lines you have answered, out of all pieces. Beside it are the lines found, the lines missing and the lines **to check**. A skipped line counts as to check. On a wide screen a strip of cells shows one cell per part line. A found line is violet, a line with missing parts is hatched, and a line still to check is dashed. A long list shares one cell between several lines, so the strip never grows with the number of parts. **Saved 14:20 · resume any time** shows when your last answer was saved.
 
-Every answer saves as you go. You can close the page and come back later: the copy shows under **In progress** and its start screen offers **Resume check**. **Start over** starts a new pass.
+Every answer saves as you go. You can close the page and come back later: the copy shows under **In progress** and its start screen offers **Resume check**. The count beside it includes answers that still wait on your device for the network. **Start over** starts a new pass. The check then says **Your earlier answers are kept. Undo brings them back.** The line stays until your first new answer, also after a reload.
 
 Checks that were in progress before the move to the 4.0 data model (Brick Work 4.0) are not carried over. The copy shows as **Not checked** and you start again. The counts you recorded stay. Switching a copy to another part list keeps a check in progress and its answers for every line the two lists share.
 
@@ -56,7 +56,16 @@ When a copy already has missing parts, **Check missing only** starts a run over 
 
 ## The copy on the set's page
 
-Under the set's name, the selected copy has its own head. It starts with a line such as **10 parts missing, 4 in loose stock** and a bar of what is present; the hatched end is what is missing. Under the bar are **365/375 · 10 missing** and **4 can be taken · 6 to order**. Missing and damaged parts are counted apart, for example **4 parts missing · 1 damaged**; the bar and **to order** cover both, because a damaged part is replaced too. The last line counts the different parts and how many are checked. **Check parts**, **Edit parts** and, when parts are missing, **Check missing only** sit beside it. On a phone they come under it.
+Under the set's name, the selected copy has its own head. It starts with a line such as **10 parts missing, 4 in loose stock** and a bar of what is present; the hatched end is what is missing. Under the bar are **365/375 · 10 missing** and **4 can be taken · 6 to order**. Missing and damaged parts are counted apart, for example **4 parts missing · 1 damaged**; the bar and **to order** cover both, because a damaged part is replaced too. The last line is the parts line, described below. **Check parts**, **Edit parts** and, when parts are missing, **Check missing only** sit beside the bar. On a phone they come under it.
+
+A copy counts as checked when **Set is checked** is on, or when a Rebrickable pull set `checked_by`. The set page line, the list of checks, the sell box and the listing text all follow that rule. The parts line reads one of these:
+
+- **N different parts · all checked**: the copy counts as checked.
+- **all N different parts answered · not marked as checked**: every part has an answer, but the copy does not count as checked.
+- **N different parts · K answered**: only some parts have an answer.
+- **Parts not checked**: no part has an answer yet.
+
+The **Mark as checked** button is under the parts line. It sets the same switch as **Set is checked**. **Undo** is in the receipt line.
 
 On the **Parts** tab the missing parts come first, as cards under **Missing parts · N lines**. Each card is drawn in the part's own colour. It says what the set needs and how many are missing. A part you hold in loose stock shows **n in loose stock** and **Take n**. When the pieces lie in a lot, the line names it, such as **2 in loose stock · lot X**. Pieces spread over several places are listed with each place's count, such as **1 in lot X · 1 not in a lot**. A lot name opens the lot, and **Take** starts with the first place shown. **Found 1** and **Found all** sit beside it. The first two cards show; **+ N more missing lines** opens the rest, and **Show fewer** closes them again. While you search or filter, every matching missing part shows. The sections below list the parts that are not missing, and each section header counts only what it lists.
 

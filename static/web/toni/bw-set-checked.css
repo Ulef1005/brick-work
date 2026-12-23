@@ -1,0 +1,19 @@
+/* #1797 · Mark as checked under the parts bar, "Show all N checked lines" in a check, and a set page that stays inside 320 px. */
+#bw-collection .bc-mark-checked { margin-top:8px; }
+/* As the outlined buttons beside Check parts (bw-setdetail-b.css). */
+#bw-collection[data-b-copy] .bc-progress-block .bc-mark-checked { padding:0 18px;border:0;border-radius:var(--tw-r-1);background:transparent;color:var(--tw-text);box-shadow:inset 0 0 0 1.5px var(--tw-text);font:600 15px var(--tw-font); }
+
+@media (max-width:767px) {
+  #bw-collection[data-b-copy] .bc-progress-block .bc-mark-checked { min-height:44px; }
+  /* The text links of a check drop their height; this one is a full touch target. */
+  #bw-checker .chk-hist .chk-more { display:inline-flex;align-items:center;height:auto;min-height:44px !important; }
+}
+
+/* The narrowest phones: the boxes may get narrower than their longest row, and the rows wrap. */
+@media (max-width:360px) {
+  #bw-collection[data-b-copy] { max-width:100%;overflow-wrap:break-word; }
+  #bw-collection[data-b-copy] :is(section, article, aside, .bm-hero > *, .bm-hero-head, .bm-boxes, .bm-boxes > *, .bc-hero-text, .bc-hero-heading, .bc-hero-status, .bc-copy-head, .bc-copy-switches, .bc-progress-block, .bc-detail-layout > *, .bw-fold-body, [data-bc-tab-inventory], [data-bc-rows]) { min-width:0;max-width:100%; }
+  #bw-collection[data-b-copy] :is(.actions, .bc-external-links, .bc-hero-status, .bc-copy-seg, .bc-copy-switches, .bc-source, .bc-progress-stats, .bc-check-actions, .bc-pl-buttons, .bc-inventory-tabs, .bc-section-actions, .bc-figure-state, .bc-take-line, .bw-fold-toggle, .bc-part-group-toggle) { flex-wrap:wrap; }
+  #bw-collection[data-b-copy] :is(.bc-inventory-tabs button, .bc-pl-buttons > *, .bw-fold-toggle, .bw-fold-key, .bc-part-group-toggle, .bc-source-line, .bc-status) { min-width:0;max-width:100%;white-space:normal; }
+  #bw-collection[data-b-copy] :is(img, canvas, input, select, textarea) { max-width:100%; }
+}

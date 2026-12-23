@@ -9,7 +9,17 @@
  };
  const filterRows = (rows, query, type, sort) => rows.filter(r => `${r.label || r.number} ${r.name}`.toLowerCase().includes(query.toLowerCase()) &&
   (!type || (type === 'duplicates' ? r.owned || r.wished || r.batchDuplicate : r.kind === type))).sort((a, b) => String(sort === 'name' ? a.name : a.number || a.label).localeCompare(String(sort === 'name' ? b.name : b.number || b.label)));
- window.BrickAdd = {words, ink, filterRows};
+ // #1796: a long file name loses its middle; the start and the end, with the extension, stay.
+ const cutName = (name, max = 30) => {
+  const chars = [...name], dot = chars.lastIndexOf('.');
+  if (chars.length <= max) return name;
+  const end = Math.min(Math.max(9, dot > 0 ? chars.length - dot : 0), max - 2);
+  return `${chars.slice(0, max - 1 - end).join('')}…${chars.slice(-end).join('')}`;
+ };
+ const chosenState = (mode, files) => ({
+  line: !files.length ? `No ${mode} chosen yet` : mode === 'file' ? files[0].name : '1 photo chosen',
+  label: `Review the ${mode}`, disabled: !files.length});
+ window.BrickAdd = {words, ink, filterRows, cutName, chosenState};
  const root = document.querySelector('#bw-add');
  if (!root) return;
  const $ = name => root.querySelector(`[data-${name}]`);
@@ -33,9 +43,19 @@
  };
  const countQueue = () => {
   const mode = value('mode'), lines = $('paste').value.split('\n').filter(l => l.trim()).length;
-  $('queued').textContent = mode === 'search' ? (queued.length ? `${queued.length} selected` : 'Nothing selected yet') : mode === 'paste' ? `${words(lines)} pasted` : '';
-  $('review').textContent = mode === 'file' ? 'Review the file' : mode === 'photo' ? 'Review the photo' : `Review ${words(mode === 'search' ? queued.length : lines)}`;
-  $('review').disabled = (mode === 'search' && !queued.length) || (mode === 'paste' && !lines);
+  if (mode === 'file' || mode === 'photo') {
+   const state = chosenState(mode, $(mode).files), short = mode === 'file' ? cutName(state.line) : state.line;
+   $('queued').textContent = short === state.line ? state.line : '';
+   if (short !== state.line) {
+    const cut = el('span', short); cut.setAttribute('aria-hidden', 'true');
+    $('queued').append(cut, el('span', state.line, 'bw-add-full-name'));   // a screen reader reads the full name, once
+   }
+   $('review').textContent = state.label; $('review').disabled = state.disabled;
+   return;
+  }
+  $('queued').textContent = mode === 'search' ? (queued.length ? `${queued.length} selected` : 'Nothing selected yet') : `${words(lines)} pasted`;
+  $('review').textContent = `Review ${words(mode === 'search' ? queued.length : lines)}`;
+  $('review').disabled = mode === 'search' ? !queued.length : !lines;
  };
  // The wishlist destination and the wanted-list ids apply only where they change something (Ulf, 2026-10-28).
  const syncOptions = () => root.querySelectorAll('[data-where-only]').forEach(e => { e.hidden = e.dataset.whereOnly !== value('where') || (e.dataset.modeOnly && e.dataset.modeOnly !== value('mode')); });
@@ -263,7 +283,7 @@ const chips=(row,offers)=>{
    $('candidate-list').replaceChildren();$('candidates').hidden=false;
    renderCandidates();
   }else if(result.items.length)showReview(result.items);else message('No resolved items · check the unresolved lines');
- }));
+ }).then(countQueue));   // guarded enables the button again; the mode or the file can have changed meanwhile
  const listeners=new Map();
  // HTTP snapshots repair missed broadcasts, including imports finished before connection.
  const channel={connected:navigator.onLine,on(event,fn){if(!listeners.has(event))listeners.set(event,new Set());listeners.get(event).add(fn);},off(event,fn){listeners.get(event)?.delete(fn);}};
@@ -332,12 +352,20 @@ const chips=(row,offers)=>{
  root.querySelectorAll('input[name=where]').forEach(input=>input.addEventListener('change',syncOptions));
  root.querySelectorAll('input[name=type]').forEach(input=>input.addEventListener('change',()=>{runSearch();}));
  $('search').addEventListener('input',()=>{clearTimeout(searchTimer);searchTimer=setTimeout(runSearch,120);});$('sort').addEventListener('change',runSearch);
+ // #1796: on a phone the keyboard leaves little room, so the tab bar and the sticky review bar make way while the search has the focus.
+ // They come back once the keyboard has closed: iPhone Safari leaves a sticky bar in mid-page when it returns while the visible area still grows.
+ let leaving=0;
+ const comeBack=()=>{clearTimeout(leaving);leaving=setTimeout(()=>{leaving=0;root.classList.remove('bw-add-searching');},400);};
+ $('search').addEventListener('focus',()=>{clearTimeout(leaving);leaving=0;root.classList.toggle('bw-add-searching',window.matchMedia('(max-width:767px)').matches);});
+ $('search').addEventListener('blur',comeBack);
+ window.visualViewport?.addEventListener('resize',()=>{if(leaving)comeBack();});
  $('paste').addEventListener('input',countQueue);
+ ['file','photo'].forEach(name=>$(name).addEventListener('change',countQueue));
  ['review-search','review-filter','review-sort'].forEach(name=>$(name).addEventListener(name==='review-search'?'input':'change',renderReview));
  $('review-clear').addEventListener('click',()=>{$('review-search').value='';$('review-filter').value='';renderReview();});
  root.querySelectorAll('.bw-add-drop').forEach(zone=>{
   zone.addEventListener('dragover',event=>{event.preventDefault();zone.classList.add('dragging');});zone.addEventListener('dragleave',()=>zone.classList.remove('dragging'));
-  zone.addEventListener('drop',event=>{event.preventDefault();zone.classList.remove('dragging');zone.querySelector('input').files=event.dataTransfer.files;});
+  zone.addEventListener('drop',event=>{event.preventDefault();zone.classList.remove('dragging');const one=new DataTransfer();if(event.dataTransfer.files[0])one.items.add(event.dataTransfer.files[0]);zone.querySelector('input').files=one.files;countQueue();});
  });
  document.addEventListener('keydown',event=>{if(event.key==='/'&&!['INPUT','TEXTAREA','SELECT'].includes(document.activeElement.tagName)){event.preventDefault();$('search').focus();}});
  window.addEventListener('pagehide',()=>{clearInterval(jobTimer);monitors.forEach(m=>m.destroy());});

@@ -243,6 +243,14 @@ body:has(#bw-checker[data-bp-checker]) .layout>main.bp-flush { padding:0; }
 .bp-chk:not(#_):not(#_):not(#_):not(#_) .chk-fs { font-size:12px;color:var(--tw-text-2);display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis; }
 .bp-chk:not(#_):not(#_):not(#_):not(#_) .chk-of { font-size:12px;color:var(--tw-text-2);flex:none; }
 .bp-chk:not(#_):not(#_):not(#_):not(#_) .chk-more { margin-top:10px;color:var(--tw-accent-text); }
+/* #1795 · Back, Skip for later and Undo: on a phone and a tablet the button itself is the 44 px tap area, so the areas never overlap. Skip keeps its middle place while there is no Undo. */
+.bp-chk:not(#_):not(#_):not(#_):not(#_) .chk-nav .chk-link:nth-child(2):last-child { margin-inline:auto; }
+@media(max-width:1279px) {
+  #bw-checker .bp-chk:not(#_):not(#_):not(#_):not(#_) .chk-nav { gap:8px; }
+  #bw-checker .bp-chk:not(#_):not(#_):not(#_):not(#_) .chk-nav .chk-link { min-width:44px;min-height:44px;padding:0 8px; }
+  #bw-checker .bp-chk:not(#_):not(#_):not(#_):not(#_) .chk-nav .chk-link::after { inset:0; }
+}
+#bw-checker .check-restarted { margin:0 0 12px;font:400 14px/20px var(--tw-font);color:var(--tw-text-2); }
 /* #1575 · the damaged control (frames 153, 156): closed by default; a dotted swatch, the stepper and "of F". */
 .bp-chk:not(#_):not(#_):not(#_):not(#_) .btn.chk-dmg-toggle { width:100%;height:44px;margin-top:10px;min-height:0; }
 .bp-chk:not(#_):not(#_):not(#_):not(#_) .d-sw { display:inline-block;width:18px;height:18px;flex:none;border:1.5px solid var(--tw-text);border-radius:2px;background:radial-gradient(circle,var(--tw-text) 1.3px,transparent 1.6px) 0 0/5px 5px var(--tw-tile); }

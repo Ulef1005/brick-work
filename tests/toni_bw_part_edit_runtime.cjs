@@ -60,7 +60,7 @@ function build({response, draft = null, checkedOn = false} = {}) {
 }
 const plain = value => JSON.parse(JSON.stringify(value));   // results of the sandbox have another Object prototype
 // The copy switches are delegated: a click reaches root with a target whose closest() is the button.
-const press = (page, button) => page.root.fire('click', {target: {closest: s => s === '[data-bc-pl-checked], [data-bc-switch]' ? button : null}});
+const press = (page, button) => page.root.fire('click', {target: {closest: s => s === '[data-bc-pl-checked], [data-bc-switch], [data-bc-mark-checked]' ? button : null}});
 const ok = {ok: true, json: async () => ({message: 'Saved · 2 parts marked missing', event_id: 41})};
 
 // The model: a tick starts at 1, a part already missing opens ticked at its count, the stepper stops at what the set needs.
@@ -157,6 +157,9 @@ const ok = {ok: true, json: async () => ({message: 'Saved · 2 parts marked miss
   assert.equal(t.calls.length, 1); assert.equal(t.calls[0].url, '/collection/save/set-checked'); assert.deepEqual(plain(t.calls[0].body), {copy_id: 'copy-1', wanted: true, csrf_token: 'token'});
   assert.deepEqual(JSON.parse(t.store['bw-collection-receipt']), {message: 'Set is checked · on', event_id: 9, screen: '/collection/item/7?copy=copy-1'});
   assert.equal(t.reloads.length, 1); assert.equal(t.store['bw-part-edit-draft:copy-1'], undefined);
+  // Mark as checked (#1797) is the same write; without aria-checked it always asks for on.
+  t = build({checkedOn: true, response: {ok: true, json: async () => ({message: 'Set is checked · on', event_id: 9})}});
+  t.sw.attrs['aria-checked'] = undefined; await press(t, t.sw); assert.equal(t.calls[0].url, '/collection/save/set-checked'); assert.equal(t.calls[0].body.wanted, true);
   t = build({checkedOn: true, response: {ok: true, json: async () => ({message: 'Set is checked · off', event_id: 10})}});
   await press(t, t.sw); assert.equal(t.calls[0].body.wanted, false);
   // Box present switch outside edit mode: posts set-switch with the flag, stores the receipt, and reloads.

@@ -178,11 +178,6 @@ def status_flag(db, name, create=False):
     return flag['id']
 
 
-def _all_flagged(db):
-    """Single place for every copy that carries the live flag "Set is checked" (the flag alone, not `checked_by`), use it rather than writing a copy."""
-    return {r[0] for r in db.execute(f'SELECT copy_id FROM {store_copies.CHECKED_FLAG_COPIES}')}
-
-
 def checked(db, copy_id):
     """Whether the copy has the flag "Set is checked"; flag-only on purpose (the API shows `checked` and `checked_by` apart)."""
     return db.execute(f'SELECT {store_copies.checked_flag_on("?")}', (copy_id,)).fetchone()[0] == 1
@@ -384,6 +379,16 @@ def session(db, copy_id, figure=None):
     return _model(_session_row(db, copy_id, figure))
 
 
+def _with_replaced(db, s):
+    """The session as a screen reads it: `replaced` is `finished`, `running` or `empty` (running, without an answer) when its start replaced
+    an earlier check, which Undo of that start brings back (#1795). Read from the start's own receipt (the first of `undo`), never stored; absent when the start replaced nothing."""
+    row = db.execute("SELECT json_extract(old_value,'$.session.finished'),json_extract(json_extract(old_value,'$.session.session_json'),'$.answers') FROM main.event WHERE id=?", (s['undo'][0],)).fetchone() if s and s['undo'] else None
+    if row is None or row[0] is None:
+        return s
+    answers = json.loads(row[1] or '{}')
+    return dict(s, replaced='finished' if row[0] else 'running' if answers else 'empty')
+
+
 def _legacy_order_mode(sort):
     """Keep the legacy column's three-value CHECK while session_json stores extensible order names, without a schema upgrade."""
     return sort if sort in ('inventory', 'largest', 'colour') else 'inventory'
@@ -505,7 +510,7 @@ def view(db, copy_id):
         s = dict(s, section_labels=_section_labels(s, models3d.section_counts(db, s.get('model'))))     # read-only: never stored
     main = models3d.main(db, _copy_item_id(db, copy_id))
     ready = bool(main) and main['state'] == 'ready' and bool(models3d.section_counts(db, main['id']))
-    return dict(copy=c, rows=inventory, session=s, saved_at=saved[0] if saved else None, section_model=dict(id=main['id']) if ready else None)
+    return dict(copy=c, rows=inventory, session=_with_replaced(db, s), saved_at=saved[0] if saved else None, section_model=dict(id=main['id']) if ready else None)
 
 
 def _section_labels(s, counts):
@@ -530,7 +535,7 @@ def figure_view(db, copy_id, figure_id):
                 name=_tidy(label['name']) or label['item_no'], image=label['image'])
     s = session(db, copy_id, figure_id)
     s = normalise(s, _kinds(s, {r['token']: r for r in inventory}), _found_in_full(s, inventory))
-    return dict(copy=c, figure=info, rows=inventory, session=s)
+    return dict(copy=c, figure=info, rows=inventory, session=_with_replaced(db, s))
 
 
 def _required_tokens(db, copy_ids):
@@ -549,18 +554,18 @@ def _required_tokens(db, copy_ids):
 def choices(db):
     """The chooser: every live copy with its counts and its set-level session. A fixed number of queries, however many copies."""
     # New branches go into the helpers, not back into this body.
-    flagged = _all_flagged(db)
     sessions = {r['copy_id']: _model(r) for r in db.execute('SELECT * FROM main.part_check WHERE copy_figure_id IS NULL')}
     required = _required_tokens(db, sessions)
     counts = {r[0]: (r[1], r[2]) for r in db.execute('''SELECT copy_id,count(*),sum(is_spare=0) FROM main.copy_part
                                                          WHERE retired_at IS NULL AND copy_figure_id IS NULL GROUP BY copy_id''')}
     figures = {r[0]: r[1] for r in db.execute('SELECT copy_id,count(*) FROM main.copy_figure WHERE retired_at IS NULL GROUP BY copy_id')}
     base = [dict(r) for r in db.execute('SELECT * FROM main.copy WHERE archived_at IS NULL ORDER BY item_id,created_at,id')]
+    counted = store_copies.checked_ids(db, [c['id'] for c in base])                          # #1797: the switch or a pull, as the set page and the sell box
     decorated = {r['item_id']: r for r in collection.decorate(db, [dict(item_id=i) for i in sorted({c['item_id'] for c in base})])}
     result, ordinals = [], defaultdict(int)
     for c in base:
         ordinals[c['item_id']] += 1
-        _describe(c, decorated[c['item_id']], ordinals[c['item_id']], c['id'] in flagged)
+        _describe(c, decorated[c['item_id']], ordinals[c['item_id']], c['id'] in counted)
         stored = sessions.get(c['id'])
         wanted_tokens = _required(stored, [dict(token=t, kind='part' if t.startswith('p:') else 'figure', missing=0) for t in required.get(c['id'], ())])
         completed = sum((stored or {}).get('answers', {}).get(t) == 'answered' for t in wanted_tokens)   # skipped tokens stay to check
@@ -587,7 +592,7 @@ def saved_view(db, copy_id, tokens=(), figure=None):
     if _sectioned(s):
         from . import models3d
         s = dict(s, section_labels=_section_labels(s, models3d.section_counts(db, s.get('model'))))
-    return dict(partial=True, copy=c, rows=rows(db, copy_id, images=False, tokens=set(tokens), figure=figure), progress=counts, session=s)
+    return dict(partial=True, copy=c, rows=rows(db, copy_id, images=False, tokens=set(tokens), figure=figure), progress=counts, session=_with_replaced(db, s))
 
 
 # ---------- the writes ----------

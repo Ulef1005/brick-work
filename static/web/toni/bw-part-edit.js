@@ -140,7 +140,7 @@
   const remember = result => store(s => s.setItem(receiptKey, JSON.stringify({...result, screen: screenOf(location)})));
 
   // #1646: while a request is in flight every control whose handler ignores taps is disabled; setBusy(false) gives each back the state it had before.
-  const actions = () => [...new Set([save, cancel, find('[data-bc-pl-checked]'), ...rowEls.flatMap(el => [el.querySelector('[data-bc-pl-box]'), ...el.querySelectorAll('[data-bc-pl-step]')]), ...root.querySelectorAll('[data-bc-switch]')].filter(Boolean))];
+  const actions = () => [...new Set([save, cancel, find('[data-bc-pl-checked]'), find('[data-bc-mark-checked]'), ...rowEls.flatMap(el => [el.querySelector('[data-bc-pl-box]'), ...el.querySelectorAll('[data-bc-pl-step]')]), ...root.querySelectorAll('[data-bc-switch]')].filter(Boolean))];
   let heldStates = new Map();
   const setBusy = on => {
     busy = on;
@@ -172,7 +172,8 @@
   if (slot && message && undo) { slot.append(message, undo); undo.classList?.add('bc-pl-link'); }
 
   /* Set is checked: the person's own switch. It saves at once and the page reloads so the pills follow. Ticks not yet saved are kept in a
-     draft for that reload and come back in edit mode, so the switch never costs them. */
+     draft for that reload and come back in edit mode, so the switch never costs them. Mark as checked (#1797) is the same write: it has no
+     aria-checked, so it always asks for on. */
   const draftKey = 'bw-part-edit-draft:' + (module.dataset.copy || '');
   const restore = store(s => { const found = JSON.parse(s.getItem(draftKey) || 'null'); s.removeItem(draftKey); return found; });
   if (restore && restore.counts) {
@@ -184,7 +185,7 @@
   };
   module.bcPartEditVisibility();
   root.addEventListener('click', async event => {
-    const button = event.target.closest('[data-bc-pl-checked], [data-bc-switch]');
+    const button = event.target.closest('[data-bc-pl-checked], [data-bc-switch], [data-bc-mark-checked]');
     if (!button || busy || button.disabled) return;
     const flag = button.dataset.bcSwitch, wanted = button.getAttribute('aria-checked') !== 'true', note = switchNote();
     setBusy(true);

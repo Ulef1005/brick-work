@@ -349,6 +349,18 @@ def test_other_kinds_with_a_result(store):
     assert add.other_kinds(store, 'set', ' ') == []
 
 
+def test_a_set_without_a_number_offers_no_box_even_when_its_link_matches(store, monkeypatch):
+    from brickwork.core import add
+    from brickwork.core import items
+    monkeypatch.setattr(items, 'find', lambda db, kind, query, limit=20: [dict(item_id=-2, matched_by='link')] if (kind, query) == ('set', 'mys-1') else [])
+    assert add.other_kinds(store, 'part', 'mys-1') == ['set']
+    unnumbered = dict(item_id=-2, number=None, name='Mystery')
+    monkeypatch.setattr(add, '_search_items', lambda db, kind, query, sort: dict(items=[], count=0))
+    monkeypatch.setattr(add, 'search', lambda db, kind, query, sort: dict(items=[unnumbered], count=1))
+    monkeypatch.setattr(add, '_existing_boxes', lambda db, kind, numbers: {})
+    assert add._search_from_sets(store, 'instructions', 'Mystery', 'number') == dict(items=[], count=0)      # so the page offers the other kinds
+
+
 def test_a_retired_item_counts_while_the_collection_holds_it(store):
     from brickwork.core import add
     store.execute("INSERT INTO main.item VALUES(3, 'gear', 'Old Watch', 'w1', NULL, 'catalogue')")

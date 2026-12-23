@@ -213,7 +213,7 @@ def _search_from_sets(db, kind, query, sort):
         rows.append(dict(item_id=None, from_set=hit['item_id'], kind=kind, type_name=KIND_NAMES[kind], number=number, name=hit['name'],
                          label=hit.get('label') or number, also=None, source=None, unidentified=False, image=hit.get('image'), owned=0,
                          wished=False, wished_colors=[], wished_by_list={}, to_check=False))
-    return {'items': rows[:LIMIT], 'count': max(own['count'], found['count'], len(rows))}
+    return {'items': rows[:LIMIT], 'count': max(own['count'], found['count'], len(rows)) if rows else 0}      # sets without a number alone offer nothing
 
 
 def _has_match(db, kind, query, numbered=False):
@@ -224,7 +224,7 @@ def _has_match(db, kind, query, numbered=False):
         sql, args = _size_clause(kind, full, partial, rest)
         return db.execute(f'SELECT 1 FROM catalogue.item WHERE {sql} LIMIT 1', args).fetchone() is not None
     exact = [hit['item_id'] for hit in items.find(db, kind, query, limit=LIMIT)]
-    if exact and _item_rows(db, exact):
+    if exact and any(row.get('number') or not numbered for row in _item_rows(db, exact).values()):
         return True
     tokens, match = _name_match(query)
     if not tokens:

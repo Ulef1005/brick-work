@@ -296,7 +296,6 @@
         data.destination=form.elements.destination.value;data.assignments={};
         form.querySelectorAll('[data-assignment]').forEach(input=>{if(Number(input.value)>0)data.assignments[input.dataset.assignment]=input.value;});
       }
-      if(form.dataset.action==='booklets')data.text=form.elements.text.value;
       const result=await save(form.dataset.action,data);lastEvent=result.event_id;if(undoButton)undoButton.hidden=false;announce('Saved');status.textContent='Saved';
       if(form.dataset.action==='found') {
         const card=form.closest('[data-row]');const badge=card.querySelector('[data-badge]');badge.dataset.count=Number(badge.dataset.count || 0)+Number(data.quantity);badge.textContent=`${badge.dataset.count} found`;badge.hidden=false;

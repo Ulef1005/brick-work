@@ -362,15 +362,9 @@ body:has(#bw-workbench[data-mode=matcher]) .layout>main { padding:0; }
 #bw-workbench[data-mode=matcher]:not(#_):not(#_):not(#_) .bp-match-how-body { display:flex;flex-direction:column;gap:10px;padding:12px 0 16px;border-bottom:1px solid var(--tw-divider);font-size:14px;color:var(--tw-text-2); }
 #bw-workbench[data-mode=matcher]:not(#_):not(#_):not(#_) .bp-match-how-body .actions { display:flex;flex-wrap:wrap;gap:8px; }
 #bw-workbench[data-mode=matcher]:not(#_):not(#_):not(#_) .bp-match-how-body .btn.sm { min-height:38px; }
-#bw-workbench[data-mode=matcher]:not(#_):not(#_):not(#_) .bp-match-booklets > .lbl { border-bottom:1px solid var(--tw-divider); }
-#bw-workbench[data-mode=matcher]:not(#_):not(#_):not(#_) .bp-match-booklets > .hint { color:var(--tw-text-2)!important; }
-#bw-workbench[data-mode=matcher]:not(#_):not(#_):not(#_) .bp-match-textarea-field { width:100%;margin-top:8px; }
-#bw-workbench[data-mode=matcher]:not(#_):not(#_):not(#_) .bp-match-textarea { width:100%;height:88px;min-height:88px;padding:10px 12px;align-items:flex-start;resize:vertical; }
-#bw-workbench[data-mode=matcher]:not(#_):not(#_):not(#_) .bp-match-textarea::placeholder { color:var(--tw-text-muted);opacity:1; }
-#bw-workbench[data-mode=matcher]:not(#_):not(#_):not(#_) .bp-match-booklet-row { display:flex;flex-wrap:wrap;gap:10px;align-items:flex-end;margin-top:10px; }
-#bw-workbench[data-mode=matcher]:not(#_):not(#_):not(#_) .bp-match-qty-field { width:120px; }
-#bw-workbench[data-mode=matcher]:not(#_):not(#_):not(#_) .bp-match-qty-field .input { width:100%; }
-#bw-workbench[data-mode=matcher]:not(#_):not(#_):not(#_) .bp-match-booklet-row .btn { width:auto;flex:none; }
+#bw-workbench[data-mode=matcher]:not(#_):not(#_):not(#_) a.bp-match-booklets { display:flex;align-items:center;justify-content:space-between;gap:16px;min-height:56px;padding:8px 0;border-bottom:1px solid var(--tw-divider);color:var(--tw-text);text-decoration:none;font:600 15px/20px var(--tw-font); }
+#bw-workbench[data-mode=matcher]:not(#_):not(#_):not(#_) a.bp-match-booklets small { display:block;margin-top:2px;font:400 14px/20px var(--tw-font);color:var(--tw-text-2); }
+#bw-workbench[data-mode=matcher]:not(#_):not(#_):not(#_) a.bp-match-booklets svg { flex:none; }
 #bw-workbench[data-mode=matcher] [data-list=history] > h2 { font:600 12px/14px var(--tw-font-label);letter-spacing:.14em;text-transform:uppercase;color:var(--tw-text-muted);padding:0 0 6px;border-bottom:1.5px solid var(--tw-rule);margin:0 0 12px; }
 #bw-workbench[data-mode=matcher] [data-list=history] article { padding:10px 0;border-bottom:1px solid var(--tw-divider);gap:12px; }
 #bw-workbench[data-mode=matcher] [data-list=history] article .mono { font:400 13px/1.4 var(--tw-mono);color:var(--tw-text);min-width:0;overflow-wrap:anywhere; }

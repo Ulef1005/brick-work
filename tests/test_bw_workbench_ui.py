@@ -59,7 +59,7 @@ def test_matcher_groups_copies_with_their_coverage_and_kinds(world, coll, client
         assert group.select_one('[role="img"]')['aria-label'] == 'Covers 2 of 3 missing'
         assert {'Parts', 'Instruction'} == {n.text for n in group.select('.bw-kind')}
         assert group.select_one('[data-action="transfer"]') and 'Give' in group.text and 'Take' in group.text
-        link = group.select_one('.bw-identity a')['href']
+        link = group.select_one('.bp-match-open a')['href']
         assert link == f'/collection/item/{world.keep}?copy={world.copy_a}'
         assert not group.select_one('.bw-badge') and 'Completes checked copy' in group.select_one('.bw-match-action').text, 'the line says it, the copy does not'
     coll.sql("UPDATE copy SET completeness_source='derived' WHERE id=?", (world.copy_a,))
@@ -75,7 +75,8 @@ def test_a_loose_figure_group_links_its_stock_row_and_is_not_a_copy_to_advance(w
     page = soup(client, '/workbench/matcher')
     group = page.select_one(f'[data-copy-id="{world.stock_figure}"]')
     assert group and 'Loose minifigure' in group.text
-    assert group.select_one('.bw-identity a')['href'] == f'/collection/item/{coll.item("minifigs", "fig-000004")}?stock={world.stock_figure}'
+    assert group.select_one('.bp-match-open a')['href'] == f'/collection/item/{coll.item("minifigs", "fig-000004")}?stock={world.stock_figure}'
+    assert group.select_one('.bp-match-open a').get_text(strip=True).startswith('Open minifigure ')
     assert '2 copies can be advanced' in page.h1.text, 'the loose figure is not counted'
 
 
@@ -157,7 +158,7 @@ def test_transfer_route_history_atomicity_and_undo(world, coll, client):
     assert db.execute('SELECT missing FROM copy_part WHERE id=?', (line,)).fetchone()[0] == 1 and db.execute('SELECT quantity FROM stock WHERE id=?', (world.stock_brick,)).fetchone()[0] == 3
 
 
-def test_found_destinations_and_booklets_route(world, coll, client):
+def test_found_destinations_and_no_booklets_route(world, coll, client):
     db = coll.db
     token = csrf(client)
     line = db.execute('SELECT id FROM copy_part WHERE copy_id=? AND item_id=?', (world.copy_a, world.brick)).fetchone()[0]
@@ -168,8 +169,7 @@ def test_found_destinations_and_booklets_route(world, coll, client):
     assert db.execute('SELECT missing FROM copy_part WHERE id=?', (line,)).fetchone()[0] == 1
     assert save(client, token, 'found', item_id=world.brick, color_id=world.red, destination='set', assignments={str(line): 2}, quantity=2).status_code == 400
     assert client.post('/workbench/save/booklets', json={'text': '6081', 'quantity': 1}).status_code == 400
-    bad = save(client, token, 'booklets', text='6081\n\nunknown\n123456-1', quantity=1)
-    assert bad.status_code == 400 and 'Line 1: 6081' in bad.json['message']
+    assert save(client, token, 'booklets', text='6081-1', quantity=1).status_code == 404      # booklets are added on Add (#1788)
 
 
 def test_the_login_guard_covers_the_workbench(app4):

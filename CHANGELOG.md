@@ -3,6 +3,9 @@
 ## Unreleased
 
 - **Screen readers read more pages correctly** (#1774). Storage and Purchase locations are real tables, stars, price ranges and filter buttons have their names, and text on empty picture tiles is readable in dark. On **Matchmaker** a set opens with **Open set** in its opened row; the name in the row is plain text.
+- **Source switches save at once** (#1788). Under **Catalogues & keys**, a source goes on or off when you tap its switch. The row says when it is saved, and after a failure it offers **Retry**.
+- **Instruction booklets are added on Add** (#1788). **Paste** reads `6081-1, 2` as two booklets, finds the booklets of the BrickLink item list and never guesses between several. The form on Matchmaker is now a link that opens **Add** ready for booklets.
+- **Add keeps your review and helps the search** (#1794). A review survives a reload. A search without a result says which other types have one. **Add all** and **Skip all** answer every line you already own or wish for.
 - **Storage says what it did** (#1798). After a move or an archive a line names what went where, with **Undo** beside it. **History** tells each change in a sentence, for example *3 sets moved from Drawer 12 to Shelf A2*. A name used twice gets a note, and long names wrap on a phone.
 - **Buttons are easier to tap and react at once** (#1787). Small buttons and links take a tap in an area up to 44 px high without looking bigger. While you press a button, a tab or a row, it changes its colour. On **Add**, the colour choice opens as a sheet: from the bottom on a phone, at the right side on a wide screen.
 - **The step label of the 3D view can be read in dark mode** (#1764). The label for the build step and for the missing parts now stands on a solid ground, in light and dark.

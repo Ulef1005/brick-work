@@ -25,7 +25,21 @@ A BrickLink box or instruction has the number of its set, which is why the searc
 
 **With a BrickLink key**, Brick Work asks BrickLink once for each box or instruction you pick that is not in your collection yet, at the review. If BrickLink knows it, the item takes BrickLink's name. If BrickLink does not list a box or instruction for that set number, the review says so and the item's link is left to check; you can still add it. Without a key, or when BrickLink does not answer, nothing is checked and the item is named as the set. One lookup is one call of the shared daily BrickLink budget, and one review looks up at most 20 picks; the rest are not checked.
 
-You can also paste set numbers with **Box** or **Instruction** chosen. A number that no set has is offered as an unidentified item, as for any other type.
+For instructions, Brick Work looks in the BrickLink item list first, once that list is loaded. A booklet the list names takes its name from there, and BrickLink is not asked.
+
+## Paste several numbers
+
+1. Open **Manage → Add**, choose **Paste**, and choose **Box** or **Instruction** under **What**. For booklets, **Add instruction booklets** on the Matchmaker page opens Add this way, with **Loose** chosen.
+2. Enter one number per line. For more than one, add `x2` or a comma and a quantity from 1 to 99: `4819-1 x2` or `4819-1, 2`.
+3. Press **Review**, check the lines and press **Add**.
+
+A short number such as `4819` finds the booklet when only one fits. When several fit, the line stands under **Unresolved** with the full numbers. Paste the full number you mean.
+
+A line with two numbers, such as `6081-1, 6082-1`, also stands under **Unresolved**. Put each number on its own line.
+
+A number that neither a set nor the BrickLink item list has is offered as an unidentified item, as for any other type.
+
+## Undo an add
 
 **Undo** takes your copy back. The item it created stays, with none owned, and the next add of the same box uses it.
 

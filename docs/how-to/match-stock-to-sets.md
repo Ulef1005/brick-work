@@ -46,11 +46,14 @@ Use search to find a copy by set number, name or the parts it needs. The filter 
 
 *Since 0.5.0.*
 
-Booklets you own but have not recorded can be added from the Matchmaker page. They go into your loose stock, where Matchmaker can match them to a copy that lacks its booklet.
+Booklets you own but have not recorded are added on the Add page. They go into your loose stock, where Matchmaker can match them to a copy that lacks its booklet.
 
-1. Under **Add instruction booklets**, enter one booklet number per line in **Set numbers**. A number works when you already hold that booklet or the BrickLink item list (once it is loaded) names it; a set's own number does not name its booklet. Use the full number when a set has several booklets.
-2. Set **Quantity per line**, or add a comma and a quantity to a line to override it.
-3. Select **Add booklets**.
+1. Below **How matching works**, select **Add instruction booklets**. Add opens with **Paste**, **Instruction** and **Loose** chosen.
+2. Enter one booklet number per line. For more than one of a booklet, add `x2` or a comma and a quantity: `4819-1 x2` or `4819-1, 2`.
+3. Use the full number when a set has several booklets. A short number such as `4819` works only when one booklet fits.
+4. Press **Review**, check the lines and press **Add**.
+
+[Add a box or instructions](add-a-box-or-instructions.md) says how Brick Work finds a booklet by its number.
 
 ## What next
 

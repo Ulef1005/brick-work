@@ -824,11 +824,8 @@ def _note_added(tracker, change):
         seen[change['id']] = {k: v for k, v in change['before'].items() if k in names} if change['before'] else None
 
 
-def booklet_item(db, number):
-    """`(item id, error)` of the instruction booklet a number names: the full number (`4819-1`), or a bare set number with exactly one
-    booklet (`4819`). A booklet is an item of kind `instructions`: one the collection already holds, else one the BrickLink item list
-    (catalogue `bricklink_item`, type I, when loaded) names, which is created as a local BrickLink-born item. A set's own number does
-    not name its booklet. The item id is `('new', number, name)` for a booklet to create."""
+def booklet_fits(db, number):
+    """`{full number: item id, or ('new', number, name)}` of every instruction booklet a number can mean (`booklet_item` says what counts)."""
     number = number.strip()
     held = {r['born_key']: r['id'] for r in db.execute("SELECT id,born_key FROM main.item WHERE kind='instructions' AND born_key IS NOT NULL AND merged_into IS NULL "
                                                       'AND (born_key=? OR born_key GLOB ?)', (number, number + '-[0-9]*'))}
@@ -843,10 +840,25 @@ def booklet_item(db, number):
     names = {k for k in (*held, *listed) if k == number or (k.startswith(number + '-') and k[len(number) + 1:].isdigit())}
     if '-' in number:
         names = names & {number}
-    if len(names) != 1:
-        return None, 'ambiguous; enter the full booklet number' if names else 'unknown booklet number'
-    key = names.pop()
-    return (held[key] if key in held else ('new', key, listed[key])), 'unknown booklet number'
+    return {key: held[key] if key in held else ('new', key, listed[key]) for key in names}
+
+
+def booklet_item(db, number):
+    """`(item id, error)` of the instruction booklet a number names: the full number (`4819-1`), or a bare set number with exactly one
+    booklet (`4819`). A booklet is an item of kind `instructions`: one the collection already holds, else one the BrickLink item list
+    (catalogue `bricklink_item`, type I, when loaded) names, which is created as a local BrickLink-born item. A set's own number does
+    not name its booklet. The item id is `('new', number, name)` for a booklet to create."""
+    fits = booklet_fits(db, number)
+    if len(fits) != 1:
+        return None, 'ambiguous; enter the full booklet number' if fits else 'unknown booklet number'
+    return next(iter(fits.values())), 'unknown booklet number'
+
+
+def create_booklet(db, key, name, **options):
+    """The local item of a booklet the BrickLink item list names, with its link; the single place, also for Add. `options` (`events`) go to the store."""
+    item = fetched.create_local_item(db, kind='instructions', born_provider='bricklink', born_namespace='I', born_key=key, name=name, kind_source='bricklink', **options)
+    fetched.add_item_link(db, item, provider='bricklink', provider_kind='I', provider_key=key, status='matched', method='bricklink_list', origin='bricklink_list', **options)
+    return item
 
 
 def booklets(db, text, amount):
@@ -878,8 +890,7 @@ def booklets(db, text, amount):
         for item, q in parsed:
             if isinstance(item, tuple):                                   # a booklet the BrickLink list names and no item holds yet
                 _, key, name = item
-                item = fetched.create_local_item(db, kind='instructions', born_provider='bricklink', born_namespace='I', born_key=key, name=name, kind_source='bricklink')
-                fetched.add_item_link(db, item, provider='bricklink', provider_kind='I', provider_key=key, status='matched', method='bricklink_list', origin='bricklink_list')
+                item = create_booklet(db, key, name)
             change = stock_module.add_loose(db, item_id=item, quantity=q, condition='used')
             _note_added(tracker, change)
         tracker.context(lines=len(parsed), quantity=sum(q for _, q in parsed))

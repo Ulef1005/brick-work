@@ -113,13 +113,34 @@ def _catalogue_listing(db, sql, args, sort):
     return {'items': decorate_rows(db, [rows[i] for i in found if i in rows]), 'count': count}
 
 
+def _name_match(query):
+    # The single place for the words of a name search, as (tokens, FTS match): use it, do not write a copy.
+    tokens = re.findall(r'[^\W_]+', query.lower())
+    return tokens, ' '.join(f'"{t}"*' for t in tokens)
+
+
+def _size_clause(kind, full, partial, rest):
+    # The single place for the size search clause over catalogue.item, as (sql, args): use it, do not write a copy.
+    sql, args = 'kind=? AND retired_at IS NULL', [kind]
+    if full or partial:
+        if full:
+            sql += ' AND size_key=?'
+            args.append(full)
+        else:
+            sql += " AND ('x'||size_key||'x') LIKE ?"
+            args.append(f'%x{partial}x%')
+        for word in rest.split():
+            sql += " AND name_key LIKE ? ESCAPE '\\'"
+            args.append('%' + _escape(word) + '%')
+    return sql, args
+
+
 def _name_hits(db, kind, query):
     # The single place for the name search reads: use it, do not write a copy. Returns (exact, found, total).
     exact = [hit['item_id'] for hit in items.find(db, kind, query, limit=LIMIT)]
     found, total = [], 0
-    tokens = re.findall(r'[^\W_]+', query.lower())
+    tokens, match = _name_match(query)
     if tokens:
-        match = ' '.join(f'"{t}"*' for t in tokens)
         found = [r[0] for r in db.execute('SELECT item_id FROM catalogue.item_fts WHERE item_fts MATCH ? AND kind=? ORDER BY rank LIMIT ?',
                                           (match, kind, CAP))]
         if len(found) == CAP:                                              # more hits than are ordered: the count is still exact
@@ -136,18 +157,7 @@ def _search_items(db, kind, query, sort):
     New branches go into its helpers (`_catalogue_listing`, `_name_hits`), not back into this body."""
     full, partial, rest = size_search.parse(query)
     if full or partial or not query:
-        sql, args = 'kind=? AND retired_at IS NULL', [kind]
-        if full or partial:
-            if full:
-                sql += ' AND size_key=?'
-                args.append(full)
-            else:
-                sql += " AND ('x'||size_key||'x') LIKE ?"
-                args.append(f'%x{partial}x%')
-            for word in rest.split():
-                sql += " AND name_key LIKE ? ESCAPE '\\'"
-                args.append('%' + _escape(word) + '%')
-        return _catalogue_listing(db, sql, args, sort)
+        return _catalogue_listing(db, *_size_clause(kind, full, partial, rest), sort)
     exact, found, total = _name_hits(db, kind, query)
     ids = list(dict.fromkeys(exact + found))
     rows = _item_rows(db, ids)
@@ -203,7 +213,48 @@ def _search_from_sets(db, kind, query, sort):
         rows.append(dict(item_id=None, from_set=hit['item_id'], kind=kind, type_name=KIND_NAMES[kind], number=number, name=hit['name'],
                          label=hit.get('label') or number, also=None, source=None, unidentified=False, image=hit.get('image'), owned=0,
                          wished=False, wished_colors=[], wished_by_list={}, to_check=False))
-    return {'items': rows[:LIMIT], 'count': max(own['count'], found['count'], len(rows))}
+    return {'items': rows[:LIMIT], 'count': max(own['count'], found['count'], len(rows)) if rows else 0}      # sets without a number alone offer nothing
+
+
+def _has_match(db, kind, query, numbered=False):
+    """Would `_search_items` find anything of this kind? Existence only: nothing is counted, ordered or decorated. `numbered` leaves out local
+    items without a number (an unidentified set has no number to give a box)."""
+    full, partial, rest = size_search.parse(query)
+    if full or partial:
+        sql, args = _size_clause(kind, full, partial, rest)
+        return db.execute(f'SELECT 1 FROM catalogue.item WHERE {sql} LIMIT 1', args).fetchone() is not None
+    exact = [hit['item_id'] for hit in items.find(db, kind, query, limit=LIMIT)]
+    if exact and any(row.get('number') or not numbered for row in _item_rows(db, exact).values()):
+        return True
+    tokens, match = _name_match(query)
+    if not tokens:
+        return False
+    clause, args = _name_clause(tokens)
+    born = ' AND born_key IS NOT NULL' if numbered else ''
+    # A retired catalogue item counts only while the collection holds it, as in `_item_rows`.
+    return bool(db.execute(f"""SELECT EXISTS(SELECT 1 FROM catalogue.item_fts JOIN catalogue.item i ON i.id=item_fts.item_id
+                                             WHERE item_fts MATCH ? AND item_fts.kind=? AND (i.retired_at IS NULL OR
+                                                   EXISTS(SELECT 1 FROM main.item m WHERE m.id=i.id AND m.merged_into IS NULL)))
+                                   OR EXISTS(SELECT 1 FROM main.item WHERE origin='local' AND kind=? AND merged_into IS NULL{born} AND {clause})""",
+                           (match, kind, kind, *args)).fetchone()[0])
+
+
+def other_kinds(db, kind, query):
+    """The kinds other than `kind` that have a result for this query, in the order of `KINDS` (#1794). Asked only when `kind` has none."""
+    query, found, from_sets = (query or '').strip(), [], None
+    if not query:
+        return found
+    for other in KINDS:
+        if other == kind:
+            continue
+        hit = _has_match(db, other, query)
+        if not hit and other in FROM_SET:                                 # a box or instructions is offered from its set (#382)
+            if from_sets is None:
+                from_sets = kind != 'set' and _has_match(db, 'set', query, numbered=True)
+            hit = from_sets
+        if hit:
+            found.append(other)
+    return found
 
 
 def lookup(db, item_id):
@@ -331,13 +382,17 @@ def quantity(value):
     return int(value)
 
 
+PASTE_LINE = re.compile(r'\s*([A-Za-z0-9.-]{1,32})(?:\s+[x×]\s*([0-9]+)|\s*,\s*([1-9][0-9]?))?\s*')
+
+
 def paste(text, kind):
+    """One row per line: a number, then optionally `x2` or a comma and a plain whole number from 1 to 99 (#1788). Any other line is kept whole as unresolved."""
     result = []
     for line in text.splitlines():
         if not line.strip():
             continue
-        match = re.fullmatch(r'\s*([A-Za-z0-9.-]{1,32})(?:\s+[x×]\s*([0-9]+))?\s*', line)
-        result.append(dict(kind=kind, number=match[1], quantity=quantity(match[2] or 1))
+        match = PASTE_LINE.fullmatch(line)
+        result.append(dict(kind=kind, number=match[1], quantity=quantity(match[2] or match[3] or 1))
                       if match else dict(unresolved=line, reason='Use a number and optional quantity'))
     return result
 
@@ -673,10 +728,30 @@ def _bricklink_part(db, row, number):
         return found
 
 
+def _booklet(db, row, number):
+    # The single place for an instruction number read as its booklet (#1788), setting `booklet` (number, name) when only the loaded BrickLink
+    # item list names it and it is yet to be created: use it, do not write a copy. Several booklets for one number are refused (never guess).
+    from . import workbench                                               # workbench imports this module
+    found, _ = workbench.booklet_item(db, number)
+    if found is None:
+        fits = sorted(workbench.booklet_fits(db, number))
+        if fits:
+            raise ValueError(f'{number} fits {len(fits)} booklets ({", ".join(fits)}) · use the full number')
+        return None
+    if not isinstance(found, tuple):
+        return found
+    existing = _existing_from_set(db, 'instructions', found[1])           # an item linked to the number, not born with it
+    if existing is None:
+        row['booklet'] = found[1:]
+    return existing
+
+
 def _from_set(db, row, kind, number):
     # The single place for a box or instructions read as its set's number (#382), setting `from_set` when it is yet to be created: use it, do not write a copy.
     item_id = _existing_from_set(db, kind, number)
-    if item_id is None:
+    if item_id is None and kind == 'instructions':
+        item_id = _booklet(db, row, number)
+    if item_id is None and not row.get('booklet'):
         set_id = _pick(db, 'set', number)
         if set_id is not None:
             row['from_set'] = set_id
@@ -707,13 +782,14 @@ def _identify(db, row):
             raise ValueError('Use a number and optional quantity')
         item_id = None
         row.pop('from_set', None)                                         # only this function says which set a box or instructions comes from (#382)
+        row.pop('booklet', None)                                          # and which booklet of the BrickLink item list it is (#1788)
         if kind == 'part' and row.get('bl_color') is not None:
             found = _bricklink_part(db, row, number)
             if found:
                 item_id, colour = found
         if item_id is None and kind in FROM_SET:
             item_id = _from_set(db, row, kind, number)
-        if item_id is None and not row.get('from_set'):
+        if item_id is None and not row.get('from_set') and not row.get('booklet'):
             item_id = _pick(db, kind, number)
         if colour is None:                                              # a known colour stays known for an unknown item too
             colour = _given_colour(db, row)
@@ -790,6 +866,18 @@ def _box_row(db, row, base, box_checks):
             'check_note': flag[0] if flag else None}
 
 
+def _booklet_row(db, row, base):
+    # The single place for the review row of a booklet the loaded BrickLink item list names and no item holds yet (#1788): use it, do not write a copy.
+    number, name = row['booklet']
+    parent = next((h['item_id'] for h in items.find(db, 'set', number, limit=20) if h['matched_by'] == 'born'), None)      # its set lends the picture
+    image = decorate(db, dict(item_id=parent, kind='set')).get('image') if parent is not None else None
+    return {**base, 'item_id': None, 'from_set': parent, 'booklet': number, 'kind': 'instructions', 'type_name': KIND_NAMES['instructions'],
+            'number': number, 'name': name or number, 'label': number, 'image': image, 'owned': 0, 'wished': False, 'wished_colors': [],
+            'wished_by_list': {}, 'to_check': False, 'part_list': None, 'no_picture': None,
+            'import_notes': base['import_notes'] + [f'The instruction {number} is created when you add it'],
+            'bricklink': 'known', 'bricklink_name': name, 'check_note': None}
+
+
 def _unknown_row(db, row, base):
     # The single place for the review row of a number the catalogue does not know, use it rather than writing a copy.
     kind, number = row['kind'], str(row['number'])
@@ -818,7 +906,9 @@ def _proposal(db, row, where, context, resolved):
                             (['Create ' + list_name + ' on confirm'] if target.startswith('new-bl:') else []) +
                             ([row['identity_note']] if row.get('identity_note') else []),
             'where': where, 'color_id': color, 'note': row.get('note'), 'condition': condition, 'completeness': '', 'decision': ''}
-    if item_id is None and row.get('from_set'):
+    if item_id is None and row.get('booklet'):
+        resolved.append(_booklet_row(db, row, base))
+    elif item_id is None and row.get('from_set'):
         resolved.append(_box_row(db, row, base, context['box_checks']))
     elif item_id is None:
         resolved.append(_unknown_row(db, row, base))
@@ -831,7 +921,7 @@ def _proposal(db, row, where, context, resolved):
 
 def resolve(db, rows, where, *, list_id='default', map_wanted_ids=True):
     """Review proposal for input rows: `{items, unresolved}`. Writes no collection data; with a BrickLink key it makes up to `BOX_CHECKS`
-    BrickLink lookups for box and instruction picks, which count against the source's daily budget (#382). New branches go into
+    BrickLink lookups for box and instruction picks, which count against the source's daily budget (#382); a booklet the loaded item list names needs none (#1788). New branches go into
     `_proposal` and its helpers, not back into this body."""
     if where not in WHERE:
         raise ValueError('Choose where to add')
@@ -996,7 +1086,7 @@ def validate_edits(db, proposal, edits, *, batch=None):
     """The review rows as the person edited them, validated against the proposal (identity never comes from the edit). New checks go
     into `_edited_row`, not back into this body."""
     pairs = _pair_edits(proposal, edits)
-    result, wishes, owned, merged, merging_items, saved_merged = [], set(), set(), set(), set(), set()
+    result, wishes, owned, merged, merging_items, saved_merged, booklets = [], set(), set(), set(), set(), set(), set()
     saved = {r['index']: r for r in receipts(db, batch)} if batch else {}
     for receipt in saved.values():
         after = (receipt.get('stock') or {}).get('after')
@@ -1009,6 +1099,8 @@ def validate_edits(db, proposal, edits, *, batch=None):
             row.pop('_receipt_index', None)
             if receipt_index != index:
                 row['_receipt_index'] = receipt_index
+            if row.get('booklet'):
+                booklets.add(row['booklet'])
             result.append(row)
             continue
         row = _edited_row(db, original, edit)
@@ -1019,7 +1111,11 @@ def validate_edits(db, proposal, edits, *, batch=None):
         if row.get('unknown'):
             result.append(row)
             continue
-        if row.get('from_set'):                           # the item does not exist yet: nothing to be a duplicate of (#382)
+        if row.get('booklet') and row['decision'] != 'skip':      # a second line of a booklet yet to be created adds to the first one's item (#1788)
+            if row['booklet'] in booklets:
+                row['decision'] = 'another'
+            booklets.add(row['booklet'])
+        if row.get('from_set') or row.get('booklet'):     # the item does not exist yet: nothing to be a duplicate of (#382)
             result.append(row)
             continue
         current = decorate(db, row)
@@ -1089,9 +1185,15 @@ BOX_CHECKS = 20                                    # BrickLink lookups one revie
 def _bricklink_box(db, kind, number):
     """`(state, name)` of a set's box or instructions at BrickLink (#382): one lookup, made at the review and never at confirm (no HTTP in the
     write transaction). `known` with BrickLink's name, `unknown` when BrickLink does not
-    list it, `unchecked` (no name) with no key, a disabled source, a used-up budget or any other failure: the check never blocks an add."""
+    list it, `unchecked` (no name) with no key, a disabled source, a used-up budget or any other failure: the check never blocks an add.
+    Instructions the loaded BrickLink item list names are `known` from it, with no request (#1788)."""
+    from . import workbench                                               # workbench imports this module
     from .sources.bricklink import BrickLink
     try:
+        if kind == 'instructions':
+            listed, _ = workbench.booklet_item(db, number)
+            if isinstance(listed, tuple) and listed[1] == number:
+                return 'known', listed[2]
         return 'known', BrickLink(db).item_name(items.type_of_kind(kind), number)
     except NotFoundAtSource:
         return 'unknown', None
@@ -1117,6 +1219,21 @@ def _box_item(db, kind, set_id, via, actor, checked=('unchecked', None)):
     fetched.add_item_link(db, new, provider='bricklink', provider_kind=letter, provider_key=parent['number'],
                           status='to_check' if state == 'unknown' else 'inferred', method='set_number', origin='user', events=events)
     return new, True
+
+
+def _listed_booklet_item(db, number, via, actor):
+    """`(item id, created)` of a booklet the review found in the BrickLink item list (#1788): the number is looked up again here, so an item
+    made since the review is used, and a new one is made as `workbench.booklets` makes it."""
+    from . import workbench                                               # workbench imports this module
+    existing = _existing_from_set(db, 'instructions', number)
+    if existing is not None:
+        return existing, False
+    found, _ = workbench.booklet_item(db, number)
+    if found is None:
+        raise ValueError(f'{number} is not in the BrickLink item list any more · review again')
+    if not isinstance(found, tuple):
+        return found, False
+    return workbench.create_booklet(db, found[1], found[2], events=Events(db, via, actor)), True
 
 
 def _add_copy(db, row, via, actor):
@@ -1273,8 +1390,11 @@ def _confirm_row(db, pipeline, row, batch, index, via, actor, photo=None, find_i
             return _queue_fetch(db, row, receipt, via, actor)
         row = {**row, 'item_id': _unidentified_item(db, row['kind'], row['number'], via, actor)}
         receipt.update(item_id=row['item_id'], created_item=row['item_id'])
-    elif row.get('from_set'):
-        made, created = _box_item(db, row['kind'], row['from_set'], via, actor, (row.get('bricklink') or 'unchecked', row.get('bricklink_name')))
+    elif row.get('booklet') or row.get('from_set'):
+        if row.get('booklet'):
+            made, created = _listed_booklet_item(db, row['booklet'], via, actor)
+        else:
+            made, created = _box_item(db, row['kind'], row['from_set'], via, actor, (row.get('bricklink') or 'unchecked', row.get('bricklink_name')))
         row = {**row, 'item_id': made}
         receipt.update(item_id=made, created_item=made if created else None)       # an item that was there already is checked like any owned one
     items.ensure(db, row['item_id'])

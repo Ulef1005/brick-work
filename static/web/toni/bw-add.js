@@ -19,7 +19,13 @@
  const chosenState = (mode, files) => ({
   line: !files.length ? `No ${mode} chosen yet` : mode === 'file' ? files[0].name : '1 photo chosen',
   label: `Review the ${mode}`, disabled: !files.length});
- window.BrickAdd = {words, ink, filterRows, cutName, chosenState};
+ // #1794: the words of a kind in the line and on the button of a search without a result.
+ const KIND_WORDS = {set:['set','sets'], minifigure:['minifigure','minifigures'], part:['part','parts'], instructions:['instruction','instructions'],
+  box:['box','boxes'], gear:['gear item','gear'], book:['book','books'], catalog:['catalog','catalogs']};
+ const noMatch = (kind, query, others) => others.length ? `No ${KIND_WORDS[kind][0]} matches “${query}”.` : `Nothing matches “${query}”.`;
+ // A line that waits for "another or skip"; an unknown number (offers) has a choice of its own.
+ const needsChoice = r => Boolean(!r.decision && !r.offers && !r.follower && (r.owned || r.wished || r.batchDuplicate));
+ window.BrickAdd = {words, ink, filterRows, cutName, chosenState, noMatch, needsChoice};
  const root = document.querySelector('#bw-add');
  if (!root) return;
  const $ = name => root.querySelector(`[data-${name}]`);
@@ -34,6 +40,25 @@
   messageLine.textContent = text;
  };
  let queued = [], proposal = null, rows = [], token = '', candidate = null, batch = null, busy = false, searchTimer, searchVersion = 0, jobTimer, monitors = [];
+ let searchingTimer;
+ // #1794: the review survives a reload. One key holds the request key, the signed rows, the choices and whether Add was pressed without a reply;
+ // never a photo or a file. Storage that is full or blocked keeps nothing, and Add works as before.
+ const KEPT = 'bw-add-review';
+ let kept = null;
+ const forget = () => {try {window.sessionStorage.removeItem(KEPT);} catch (_) {}};
+ const keepReview = () => {
+  if (!kept) return;
+  try {
+   window.sessionStorage.setItem(KEPT, JSON.stringify({batch:kept.batch, token:kept.token, candidate:kept.candidate, sent:kept.sent, unresolved:kept.unresolved,
+    rows, queued, find_instructions:!!$('find-instructions')?.checked}));
+  } catch (_) {forget();}   // an older state must not come back as this one
+ };
+ const renderKept = () => {
+  if (!$('kept')) return;
+  $('kept').hidden = !kept?.restored;
+  $('kept-line').textContent = !kept?.restored ? '' : kept.sent ? 'It is not certain whether this was added. Press Add again; nothing is added twice. If you discard it, check your collection first.'
+   : 'This review was kept. Nothing has been added yet.';
+ };
  const post = (path, data, task) => send(root.dataset.url + path, data, {csrf:root.dataset.csrf, task});
  const load = path => read(root.dataset.url + path, {task:'read'});
  const barOf = button => button.closest('.bw-add-bar') || button.parentElement;
@@ -60,7 +85,11 @@
   $('review').disabled = mode === 'search' ? !queued.length : !lines;
  };
  // The wishlist destination and the wanted-list ids apply only where they change something (Ulf, 2026-10-28).
- const syncOptions = () => root.querySelectorAll('[data-where-only]').forEach(e => { e.hidden = e.dataset.whereOnly !== value('where') || (e.dataset.modeOnly && e.dataset.modeOnly !== value('mode')); });
+ const syncOptions = () => {
+  root.querySelectorAll('[data-where-only]').forEach(e => { e.hidden = e.dataset.whereOnly !== value('where') || (e.dataset.modeOnly && e.dataset.modeOnly !== value('mode')); });
+  const hint = $('booklet-hint');   // #1788: read out with the field only while it stands there
+  if (hint) {hint.hidden = value('type') !== 'instructions'; if (hint.hidden) $('paste').removeAttribute('aria-describedby'); else $('paste').setAttribute('aria-describedby', hint.id);}
+ };
  const step = name => root.querySelectorAll('[data-step]').forEach(e => { if (e.dataset.step === name) e.setAttribute('aria-current', 'step'); else e.removeAttribute('aria-current'); });
  const selectedKey = row => JSON.stringify([row.item_id ?? (row.from_set != null ? 'set:' + row.from_set : null), row.color_id ?? null]);   // a box or instructions not made yet is its set (#382)
  const picture = row => {
@@ -92,23 +121,41 @@
   wrap.append(text); return wrap;
  };
  const chip = (target, label, clear) => {const b = el('button',label + ' ×'); b.type='button'; b.addEventListener('click',clear); target.append(b);};
+ const chooseKind = kind => {root.querySelector(`input[name=type][value=${kind}]`).checked = true; syncOptions(); return runSearch();};
+ const searchKinds = kinds => {
+  const actions = el('div', undefined, 'actions');
+  kinds.forEach(kind => {
+   const b = el('button', `Search ${KIND_WORDS[kind][1]}`, 'button'); b.type = 'button';
+   b.addEventListener('click', () => {chooseKind(kind); root.querySelector(`input[name=type][value=${kind}]`).focus();});   // the button goes with the next answer
+   actions.append(b);
+  });
+  $('results').append(actions);
+ };
  const runSearch = async () => {
   const version = ++searchVersion;
-  const query = $('search').value;
+  const query = $('search').value, kind = value('type');
+  clearTimeout(searchingTimer);
+  if (query.trim()) searchingTimer = setTimeout(() => {
+   if (version !== searchVersion) return;
+   $('results').replaceChildren(); $('result-count').textContent = `Searching for “${query.trim()}”…`; $('result-count').hidden = false;
+  }, 1000);
   if (!query.trim()) {
    $('results').replaceChildren(); $('chips').replaceChildren();
    $('result-count').textContent = 'Search the catalogue by number or name'; $('result-count').hidden = false;
    return;
   }
   try {
-   const result = await load(`/search?${new URLSearchParams({type:value('type'),q:query,sort:$('sort').value})}`);
+   const result = await load(`/search?${new URLSearchParams({type:kind,q:query,sort:$('sort').value})}`);
    if (version !== searchVersion) return;
-   $('results').replaceChildren(); const truncated = result.count > result.items.length;
-   $('result-count').textContent = truncated ? `First ${result.items.length} of ${result.count} results` : `${result.count} results`;
-   $('result-count').hidden = !(truncated || (query && result.count === 0));
+   clearTimeout(searchingTimer);
+   $('results').replaceChildren(); const truncated = result.count > result.items.length, none = result.count === 0;
+   const others = (result.others || []).filter(k => KIND_WORDS[k]);
+   $('result-count').textContent = none ? noMatch(kind, query.trim(), others) : truncated ? `First ${result.items.length} of ${result.count} results` : `${result.count} results`;
+   $('result-count').hidden = !(truncated || none);
+   if (none && others.length) searchKinds(others);
    $('chips').replaceChildren();
    if (query) chip($('chips'),query,() => {$('search').value=''; runSearch();});
-   chip($('chips'),value('type'),() => {root.querySelector('input[name=type][value=set]').checked=true;runSearch();});
+   chip($('chips'),kind,() => {chooseKind('set');});
    result.items.forEach(row => {
     const wrap = identity(row); const button = el('button', undefined, 'bw-add-select'); button.type='button';
     const show = () => { const on = queued.some(q => selectedKey(q) === selectedKey(row)); button.textContent = on ? 'Selected' : 'Select'; button.setAttribute('aria-pressed', String(on)); button.setAttribute('aria-label', `${on ? 'Selected' : 'Select'} ${row.label || row.number}`); };
@@ -117,6 +164,7 @@
    });
   } catch (error) {
    const text = say(error, 'read');
+   if (version === searchVersion) clearTimeout(searchingTimer);
    if (version === searchVersion && text) {$('result-count').textContent = text; $('result-count').hidden = false;}
   }
  };
@@ -145,9 +193,17 @@
   });
  };
  const redraw=(row,field)=>{focusOn=[row,field];renderReview();};
+ const renderWaiting = n => {
+  if (!$('waiting')) return;
+  $('waiting').hidden=n<2;
+  if(n<2)return;
+  $('waiting-line').textContent=`${n} lines are already in your collection or wishlist.`;
+  $('waiting-add').textContent=`Add all ${n}`;$('waiting-skip').textContent=`Skip all ${n}`;
+ };
  const confirmCount = () => {
   // An item already owned or wished needs Add another copy or Skip: the server refuses it otherwise, so Add waits for the choice.
-  const open=rows.filter(r => !r.decision && !r.offers && !r.follower && (r.owned || r.wished || r.batchDuplicate)).length;
+  const open=rows.filter(needsChoice).length;
+  renderWaiting(open);keepReview();
   const going=rows.filter(r => r.decision !== 'skip' && !(r.offers && !r.decision)), n=going.length, places=new Set(going.map(r => r.where));
   const place=places.size===1 ? {owned:' to the collection',loose:' to loose stock',wishlist:' to the wishlist'}[[...places][0]] || '' : '';
   $('confirm').textContent=open ? `${open} ${open === 1 ? 'needs' : 'need'} a choice` : `Add ${words(n)}${place}`;$('confirm').disabled=n===0 || open>0;
@@ -250,8 +306,17 @@ const chips=(row,offers)=>{
    if(picker){const sub=el('tr',undefined,'bw-add-sub'),td=el('td');td.colSpan=7;td.append(picker);sub.append(td);$('review-rows').append(sub);tr.classList.add('has-sub');}
   }); confirmCount();focusOn=null;focusTarget?.focus();
  };
- const showReview = selected => {
+ // "another" is each line's own add choice: another copy, the wished quantity or what you have. Only lines without a choice are touched.
+ const chooseAll = decision => {
+  rows.filter(needsChoice).forEach(r=>{r.decision=decision;});renderReview();
+  if($('waiting').hidden)($('confirm').disabled ? $('back') : $('confirm')).focus({preventScroll:true});   // the pressed button is gone
+ };
+ $('waiting-add')?.addEventListener('click',()=>chooseAll('another'));
+ $('waiting-skip')?.addEventListener('click',()=>chooseAll('skip'));
+ const showReview = (selected, {sent=false, restored=false}={}) => {
   rows=selected.map(r=>({...r}));
+  // The token of a photo review holds the photo: the server's token without it is the one to keep.
+  kept={batch:proposal.batch,token:proposal.kept_token || token,candidate,sent,unresolved:proposal.unresolved,restored};renderKept();
   $('intake').hidden=true;$('candidates').hidden=true;$('review-panel').hidden=false;step('review'); renderReview();$('review-panel').querySelector('h2').tabIndex=-1;$('review-panel').querySelector('h2').focus();
  };
  const renderCandidates=()=>{
@@ -328,7 +393,16 @@ const chips=(row,offers)=>{
  $('confirm').addEventListener('click',()=>guarded($('confirm'),async()=>{
   if(rows.some(r=>colourless(r) && r.decision!=='skip'))throw Error('Choose a colour');
   const items=rows.map(({follower,lot_id,...r})=>r.where==='loose' && lot_id!==undefined ? {...r,lot_id} : r);
-  const result=await post('/confirm',{token,items,candidate,keep_photo:$('keep').checked,find_instructions:!!$('find-instructions')?.checked},'add');batch=result.batch;
+  const review=kept,unsure=review?.sent;
+  if(review){review.sent=true;keepReview();}   // before the request: a reload while it runs must not say that nothing was added
+  let result;
+  try{result=await post('/confirm',{token,items,candidate,keep_photo:$('keep').checked,find_instructions:!!$('find-instructions')?.checked},'add');}
+  catch(error){
+   // A refusal is a reply. It leaves the review unsure only when some lines were saved, or an earlier press got no reply.
+   if(review){review.sent=!['said','refused'].includes(error.kind) || unsure || !!error.data?.receipts?.length;keepReview();renderKept();}
+   throw error;
+  }
+  batch=result.batch;kept=null;forget();
   $('review-panel').hidden=true;$('intake').hidden=true;$('jobs').hidden=false;step('added');$('job-list').replaceChildren();$('undo').disabled=false;$('undo').hidden=false;
   const instructionLine=$('instruction-result');undone=false;
   if(instructionLine){instructionLine.hidden=!$('find-instructions')?.checked;if(!instructionLine.hidden){
@@ -352,10 +426,28 @@ const chips=(row,offers)=>{
  },'add',barOf($('confirm'))));
  $('undo').addEventListener('click',()=>guarded($('undo'),async()=>{const result=await post('/undo',{batch},'add-undo');showUndone();message(result.message);$('undo').hidden=true;},'add-undo'));
  $('back').addEventListener('click',()=>{$('review-panel').hidden=true;$('intake').hidden=false;step('find');});
+ ['input','change'].forEach(name=>$('review-panel').addEventListener(name,keepReview));   // the fields that change a row without a redraw
+ $('kept-discard')?.addEventListener('click',()=>{
+  if(busy)return;   // an Add is on its way: its answer decides
+  kept=null;forget();rows=[];queued=[];proposal=null;token='';candidate=null;
+  $('paste').value='';['file','photo'].forEach(name=>{$(name).value='';});
+  renderKept();message('');$('review-panel').hidden=true;$('unresolved').hidden=true;$('intake').hidden=false;step('find');countQueue();
+  if(value('mode')==='search')runSearch();
+  root.querySelector('input[name="mode"]:checked').focus();
+ });
+ const restoreReview=()=>{
+  let saved=null;
+  try{saved=JSON.parse(window.sessionStorage.getItem(KEPT));}catch(_){}
+  if(!saved || typeof saved.token!=='string' || !Array.isArray(saved.rows) || !saved.rows.length)return;
+  proposal={items:saved.rows,unresolved:saved.unresolved || [],batch:saved.batch};token=saved.token;candidate=saved.candidate ?? null;queued=saved.queued || [];
+  const find=$('find-instructions');if(find && !find.disabled)find.checked=saved.find_instructions===true;
+  $('unresolved').hidden=!proposal.unresolved.length;renderUnresolved();countQueue();
+  showReview(saved.rows,{sent:saved.sent===true,restored:true});
+ };
  $('again').addEventListener('click',()=>{location.href=root.dataset.url;});
  root.querySelectorAll('input[name=mode]').forEach(input=>input.addEventListener('change',()=>{root.querySelectorAll('[data-mode]').forEach(e=>e.hidden=e.dataset.mode!==value('mode'));countQueue();syncOptions();}));
  root.querySelectorAll('input[name=where]').forEach(input=>input.addEventListener('change',syncOptions));
- root.querySelectorAll('input[name=type]').forEach(input=>input.addEventListener('change',()=>{runSearch();}));
+ root.querySelectorAll('input[name=type]').forEach(input=>input.addEventListener('change',()=>{syncOptions();runSearch();}));
  $('search').addEventListener('input',()=>{clearTimeout(searchTimer);searchTimer=setTimeout(runSearch,120);});$('sort').addEventListener('change',runSearch);
  // #1796: on a phone the keyboard leaves little room, so the tab bar and the sticky review bar make way while the search has the focus.
  // They come back once the keyboard has closed: iPhone Safari leaves a sticky bar in mid-page when it returns while the visible area still grows.
@@ -377,4 +469,5 @@ const chips=(row,offers)=>{
  root.querySelectorAll('[data-mode]').forEach(e=>e.hidden=e.dataset.mode!==value('mode'));
  countQueue();syncOptions();
  if(value('mode')==='search')runSearch();
+ restoreReview();
 })();

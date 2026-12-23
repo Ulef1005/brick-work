@@ -373,7 +373,10 @@ def _edited(change):
     pytest.param(_edited(lambda d: d.update(format=99)), id='format'),
     pytest.param(_edited(lambda d: d.update(checked_at='yesterday')), id='time'),
     pytest.param(_edited(lambda d: d.update(sets={}, rows=0)), id='no sets'),
+    pytest.param(_edited(lambda d: d.update(sets={'1-1': []}, rows=0)), id='only an empty set'),
+    pytest.param(_edited(lambda d: d['sets'].update({'99-1': []})), id='a set without models'),
     pytest.param(_edited(lambda d: d['sets'].pop('5-1')), id='a set is gone'),
+    pytest.param(_edited(lambda d: d['sets']['1-1'][0].update(file='../1-1.mpd', url=f'{omr.FILES_URL}/1/../1-1.mpd')), id='path'),
     pytest.param(_edited(lambda d: d['sets']['1-1'][0].update(url='https://evil.test/1-1.mpd')), id='foreign address'),
     pytest.param(_edited(lambda d: d['sets']['1-1'][0].update(flags=['odd'])), id='flag'),
 ])
@@ -385,6 +388,15 @@ def test_a_broken_stored_list_counts_as_none(shared, edit):
     assert [m['omr_id'] for m in shared.models(source, '1-1')] == [1]
     assert source.calls == [(None, None)]                # not conditional: "not changed" would leave nothing to read
     assert shared.stored() == good
+
+
+def test_a_stored_list_far_too_short_counts_as_none(shared, monkeypatch):
+    shared.models(ListSource(_sets(10)))
+    omr_list.reset()
+    monkeypatch.setattr(omr, 'MIN_ROWS', 11)
+    source = ListSource(_sets(11))
+    shared.models(source)
+    assert source.calls == [(None, None)]
 
 
 def _disk_full(*args):

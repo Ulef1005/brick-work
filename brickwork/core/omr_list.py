@@ -31,7 +31,7 @@ FAILURES = (RetryAfter, omr.OmrError, omr.OmrHttpStatus, HTTPException, OSError,
 
 _LOCK = threading.Lock()
 _HELD = {}                                      # path -> (stamp of the file, content or None)
-_PAUSES = {}                                    # path -> (start, end, the failure)
+_PAUSES = {}                                    # path -> (start, end, the failure, end of the wait the OMR asked for or None)
 
 
 def utcnow():
@@ -52,6 +52,15 @@ def models_for(db, source, number, *, request):
     path = Path(media_root(db)) / LIST_FILE
     with _LOCK:
         return list(_current(path, source, request)['sets'].get(number, ()))
+
+
+def asked_to_wait(db):
+    """A `RetryAfter` with the time left while the OMR asked to wait at the last list request, else `None`: model files wait as well."""
+    path = Path(media_root(db)) / LIST_FILE
+    with _LOCK:
+        start, _end, _error, asked = _PAUSES.get(path, (None, None, None, None))
+        moment = utcnow()
+        return _wait_left(asked, moment) if asked is not None and start <= moment < asked else None
 
 
 def retry_after(value, moment):
@@ -116,20 +125,23 @@ def _ask(source, request, stored):
 def _pause(path, error, stored):
     moment = utcnow()
     moment = moment.replace(microsecond=moment.microsecond // 1000 * 1000)       # a job's `retry_at` has milliseconds: it must not come before the end
-    length = retry_after(getattr(error, 'value', None), moment) if isinstance(error, RetryAfter) else FAILED_PAUSE
+    asked = moment + retry_after(getattr(error, 'value', None), moment) if isinstance(error, RetryAfter) else None
+    length = asked - moment if asked is not None else FAILED_PAUSE
     if stored is not None:
         length = max(length, STALE_PAUSE)
-    _PAUSES[path] = (moment, moment + length, copy.copy(error))                  # a copy: the raised one holds its traceback
+    _PAUSES[path] = (moment, moment + length, copy.copy(error), asked)           # a copy: the raised one holds its traceback
     logger.warning('The list of 3D models could not be read (%s: %s); %s', type(error).__name__, error,
                    'the last good list is used' if stored is not None else 'there is no earlier list')
 
 
 def _shared(pause, moment):
     """The failure of the last request again, for a lookup that comes during the pause after it."""
-    _start, end, error = pause
-    if isinstance(error, RetryAfter):
-        return RetryAfter(str(max(1, math.ceil((end - moment).total_seconds()))))
-    return copy.copy(error)
+    _start, end, error, _asked = pause
+    return _wait_left(end, moment) if isinstance(error, RetryAfter) else copy.copy(error)
+
+
+def _wait_left(end, moment):
+    return RetryAfter(str(max(1, math.ceil((end - moment).total_seconds()))))
 
 
 def _stored(path):
@@ -153,12 +165,12 @@ def _load(path):
     try:
         content = json.loads(path.read_text(encoding='utf-8'))
         return content if _is_good(content) else None
-    except (OSError, ValueError, TypeError, KeyError, AttributeError):           # unreadable or another shape: as no file
+    except (OSError, ValueError, TypeError, KeyError, AttributeError, omr.OmrError):          # unreadable or another shape: as no file
         return None
 
 
 def _is_good(content):
-    if content['format'] != FORMAT or not content['sets'] or content['rows'] != _count(content['sets']):
+    if content['format'] != FORMAT or content['rows'] < omr.MIN_ROWS or content['rows'] != _count(content['sets']) or not all(content['sets'].values()):
         return False
     if any(content[key] is not None and not isinstance(content[key], str) for key in ('etag', 'last_modified')):
         return False
@@ -168,8 +180,8 @@ def _is_good(content):
 
 def _is_model(model):
     return (
-        isinstance(model['omr_id'], int) and isinstance(model['file'], str) and isinstance(model['title'], str)
-        and model['url'] == f"{omr.FILES_URL}/{model['omr_id']}/{model['file']}"
+        isinstance(model['title'], str) and isinstance(model['url'], str)
+        and omr.parse_model_url(model['url']) == (model['omr_id'], model['file'], model['url'])
         and isinstance(model['flags'], list) and all(flag in omr.FLAGS for flag in model['flags'])
     )
 

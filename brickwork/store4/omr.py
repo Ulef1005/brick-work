@@ -35,7 +35,7 @@ class OmrHttpStatus(Exception):
         super().__init__(message or f'OMR returned HTTP {status}')
 
 
-def _parse_model_url(url):
+def parse_model_url(url):
     """`(id, file name, url without its version)`; the version is dropped so that the url stays the one already stored."""
     match = _MODEL_URL_RE.fullmatch(url)
     if not match:
@@ -65,7 +65,7 @@ def _parse_row(row):
         raise OmrError('No set number')
     if not title:
         raise OmrError('No model name')
-    omr_id, file_name, url = _parse_model_url(row[3])
+    omr_id, file_name, url = parse_model_url(row[3])
     flags = [] if title == MAIN_MODEL else ['alternate']
     for flag, value in zip(FLAGS[1:], row[4:]):
         if value not in ('true', 'false'):

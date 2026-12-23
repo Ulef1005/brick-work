@@ -261,8 +261,8 @@ def _close_download(db, job, *, requeue=False):
 def _run(db, job, source, number):
     models = _models_of(db, source, number)
     with transaction(db):                                # fetched first, written after: no transaction across a request
-        models3d.put_lookup(db, job['item_id'], _for_store(models))
-    notes = [] if models else list(NOTES['none'])
+        rows = models3d.put_lookup(db, job['item_id'], _for_store(models))
+    notes = list(NOTES['none']) if any(row['state'] == 'none' for row in rows) else []     # not beside a model that was kept
     payload = _close_download(db, job)
     if payload.get('download'):
         job['payload'] = json.dumps(payload)              # this run takes the download: a failure below must not queue it again
@@ -334,6 +334,9 @@ def _download(db, source, row, root, *, batch=None):
     relative = f"{MODELS_DIR}/{row['id']}.mpd"
     target = root / relative
     partial = target.with_name(target.name + '.part')
+    waiting = omr_list.asked_to_wait(db)                     # the last good list answers during such a wait, the site must not
+    if waiting is not None:
+        raise waiting
     content = _fetch(source, row['omr_url'], FILE_LIMIT)
     if len(content) > FILE_LIMIT:
         raise ValueError('The model file exceeds the download limit')

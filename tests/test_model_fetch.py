@@ -195,7 +195,8 @@ def test_a_set_gone_from_the_list_keeps_its_model(db, monkeypatch, clock):
     before = models3d.for_item(db, item)
     clock['utc'] += timedelta(hours=25)
     [job] = _queue(db, [item])
-    assert _run(db, job)[1]['state'] == 'done'
+    step = _run(db, job)[1]
+    assert (step['state'], step['error']) == ('done', None)
     assert fake.calls == [LIST, MAIN, LIST]
     assert models3d.for_item(db, item) == before
     assert (Path(media_root(db)) / before[0]['source_path']).read_bytes() == MODEL
@@ -227,7 +228,8 @@ def test_a_check_of_many_sets_shares_a_failed_list_request(db, monkeypatch, repl
 
 @pytest.mark.parametrize('reply', [URLError('down'), omr.OmrHttpStatus(500), RetryAfter('120'), ValueError('too long'), CHANGED])
 def test_a_failed_list_request_goes_on_with_the_last_good_list(db, monkeypatch, clock, reply):
-    fake = _adapter(monkeypatch, {LIST: [TWO, reply]})
+    rows = (NUMBER, 123, '10294-1', 'Main Model'), (NUMBER, 124, '10294-1-alt', 'Alternate Build'), ('1000-2', 125, '1000-2', 'Main Model')
+    fake = _adapter(monkeypatch, {LIST: [_list(*rows), reply]})
     item, other = _set(db), _set(db, '1000-2')
     [job] = _queue(db, [item], download=False)
     _run(db, job)
@@ -238,6 +240,23 @@ def test_a_failed_list_request_goes_on_with_the_last_good_list(db, monkeypatch, 
     assert fake.calls == [LIST, LIST]
     assert [{**row, 'fetched_at': None} for row in models3d.for_item(db, item)] == before
     assert len(before) == 2
+    assert [row['omr_file'] for row in models3d.for_item(db, other)] == ['1000-2.mpd']          # answered from the last good list
+
+
+def test_model_files_wait_as_long_as_the_list_request_was_told_to(db, monkeypatch, clock):
+    fake = _adapter(monkeypatch, {LIST: [ONE, RetryAfter('120')], MAIN: MODEL})
+    item = _set(db)
+    [job] = _queue(db, [item], download=False)
+    _run(db, job)
+    clock['utc'] += timedelta(hours=25)
+    [job] = _queue(db, [item])
+    status, step = _run(db, job)
+    assert (status['state'], step['error']) == ('waiting_for_budget', model_fetch.ASKED_TO_WAIT)
+    assert fake.calls == [LIST, LIST]
+    clock['utc'] += timedelta(seconds=121)                # over, though the list itself is left alone for an hour
+    _due(db, job)
+    assert _run(db, job)[1]['state'] == 'done'
+    assert fake.calls == [LIST, LIST, MAIN]
 
 
 def test_a_model_file_404_marks_its_row_failed_and_the_step_done(coll, db, monkeypatch):

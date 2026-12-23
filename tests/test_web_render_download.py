@@ -11,7 +11,7 @@ TODAY = date.today().isoformat()
 
 PAGES = (
     '/', '/workbench/sync', '/workbench/sync/export', '/workbench/sync/rebrickable', '/manage/import-legacy', '/collection/sets',
-    '/workbench/orders', '/workbench/storage', '/workbench/what-is-this', '/planning/wishlist',
+    '/workbench/orders', '/workbench/orders/import', '/workbench/storage', '/workbench/what-is-this', '/planning/wishlist',
     '/planning/prices', '/planning/complete-sets', '/manage/tools', '/manage/tokens', '/manage/get-started',
     '/manage/insurance-report', '/manage/insurance-report?print=1', '/lists/wishlist/print', '/lists/missing/print',
     '/manage/add', '/workbench/sync/export/sets', '/workbench/sync/export/sets/preview',

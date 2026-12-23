@@ -68,7 +68,7 @@
   },
   {
    "screen": "10-Set-detail",
-   "purpose": "See one copy of a set: its state, value and parts. The button Build state says where the copy stands and changes it. While parts are missing or damaged, the link Complete this set leads to Complete sets.",
+   "purpose": "See one copy of a set: its state, value and parts. The button Build state says where the copy stands and changes it. A copy that is parted out and kept shows the box Donor copy with its lent parts. While parts are missing or damaged, the link Complete this set leads to Complete sets.",
    "primary_actions": [
     "Check parts"
    ],
@@ -425,6 +425,11 @@
      "no_primary_reason": "The allocation is confirmed: the page shows it and offers Undo."
     },
     "allocation-history": {
+     "primary_actions": [],
+     "more": [],
+     "no_primary_reason": "The order is finished."
+    },
+    "reconcile-open": {
      "primary_actions": [
       "Mark reconciled"
      ],
@@ -505,10 +510,9 @@
      ]
     },
     "undo-hold-reconcile": {
-     "primary_actions": [
-      "Mark reconciled"
-     ],
-     "more": []
+     "primary_actions": [],
+     "more": [],
+     "no_primary_reason": "The order is finished."
     }
    }
   },

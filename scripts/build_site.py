@@ -30,9 +30,9 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 SITE = ROOT / 'scripts/site'
 # The top bar: (label, path from the site root).
-NAV_BASE = (('Install', 'install/'), ('Demo', 'demo/'), ('Use cases', 'use-cases/'), ('Can AI build sets?', 'build-test/'), ('Workflows', 'workflows/'),
+NAV_BASE = (('Install', 'install/'), ('Demo', 'demo/'), ('Use cases', 'use-cases/'), ('AI Build-Off', 'build-test/'), ('Workflows', 'workflows/'),
             ('Docs', 'docs/'), ('Changelog', 'changelog/'), ('About', 'about/'))
-BUILD_TEST = ('Can AI build sets?', 'build-test/')
+BUILD_TEST = ('AI Build-Off', 'build-test/')
 
 
 def has_build_test():
@@ -127,7 +127,9 @@ DEMO_DESCRIPTION = 'Try the real Brick Work interface in your browser on an inve
 
 # The walkthrough video: one source for the home page's tour card and /llms.txt, set when the video is reshot (#526; brick-work-marketing
 # sends the length). Filled as {tour_url} and {tour_length}.
-TOUR_URL, TOUR_LENGTH = 'https://www.youtube.com/watch?v=6XWaivuiJ8M', '0:59'
+TOUR_URL, TOUR_LENGTH = 'https://www.youtube.com/watch?v=tOCzSeVZAlI', '0:59'
+# The project's YouTube channel: the footer, the structured data and the AI Build-Off pages use it.
+CHANNEL_URL = 'https://www.youtube.com/@brick-work'
 
 # The browser bar's colours: the B′ app bar surface, --tw-surface, in light and dark (#526, W-Q7; design/BRAND.md § 3).
 THEME_LIGHT, THEME_DARK = '#F8F8F6', '#1F2322'
@@ -146,11 +148,16 @@ def seo_head(title, description, path, canonical=True, image=None):
     return (f'<link rel="canonical" href="{url}">' if canonical else '') + meta
 
 
-def page(title, body, depth, *, current, head='', main='doc', absolute=False, path=None, description=None, image=None):
+def page(title, body, depth, *, current, head='', main='doc', absolute=False, path=None, description=None, image=None, dark=False, suffix=True):
+    """One HTML page of the site. `dark` makes it always dark, whatever the system or the stored theme says, also without JavaScript (site.js leaves a
+    page with `data-theme-fixed` alone); `suffix=False` keeps ' · Brick Work' off the title and the share title."""
     up = site_base() if absolute else '../' * depth
     repo = repository()
     description = description or DEFAULT_DESCRIPTION
-    shown = title + ' · Brick Work' if title != 'Brick Work' else HOME_TITLE
+    if suffix:
+        shown = title + ' · Brick Work' if title != 'Brick Work' else HOME_TITLE
+    else:
+        shown = title
     full_title = html.escape(shown)
     if path is not None:
         head = seo_head(shown, description, path, image=image) + head
@@ -159,18 +166,25 @@ def page(title, body, depth, *, current, head='', main='doc', absolute=False, pa
     menu = nav + f'<a href="https://github.com/{repo}">GitHub</a>'
     col = lambda heading, links: (f'<div><b>{heading}</b><ul>' + ''.join(f'<li><a href="{href}">{label}</a></li>' for label, href in links)
                                   + '</ul></div>')
+    channel = CHANNEL_URL.replace('@', '&#64;')   # the same address to a browser; the Impressum's source must hold no literal @ (tests/test_site_pages.py)
     footer_cols = ''.join((
         col('Product', (('Install', f'{up}install/'), ('Demo', f'{up}demo/'), ('Use cases', f'{up}use-cases/'))
-            + ((('Can AI build sets?', f'{up}build-test/'),) if has_build_test() else ())
+            + ((('AI Build-Off', f'{up}build-test/'),) if has_build_test() else ())
             + (('Questions', f'{up}questions/'), ('Workflows', f'{up}workflows/'))),
         col('Learn', (('Docs', f'{up}docs/'), ('Changelog', f'{up}changelog/'), ('API', f'{up}docs/developer/api-v2-reference/'),
                       ('MCP', f'{up}docs/brickwork/mcp/'), ('For AI assistants', f'{up}llms.txt'))),
-        col('Project', (('About', f'{up}about/'), ('GitHub', f'https://github.com/{repo}'), ('Show and tell', f'https://github.com/{repo}/discussions'),
+        col('Project', (('About', f'{up}about/'), ('GitHub', f'https://github.com/{repo}'), ('YouTube', channel),
+                        ('Show and tell', f'https://github.com/{repo}/discussions'),
                         ('Roadmap', f'{up}roadmap/'))),   # the roadmap preview page, milestone 2 since 1.3.0 (#1276; Ulf, 2026-12-04: "Point it to /roadmap/"; 2026-12-16: milestone 2), not the GitHub project board
         col('Legal', (('Impressum', f'{up}impressum/'), ('Privacy', f'{up}privacy/'), ('MIT licence', blob('LICENSE')))),
     ))
+    root = ' class="tw-dark" data-theme-fixed' if dark else ''
+    theme_color = (f'<meta name="theme-color" content="{THEME_DARK}">' if dark else
+                   f'<meta name="theme-color" content="{THEME_LIGHT}" media="(prefers-color-scheme: light)">\n'
+                   f'<meta name="theme-color" content="{THEME_DARK}" media="(prefers-color-scheme: dark)">')
+    toggle = '' if dark else '<button class="js-only" type="button" data-theme-toggle aria-label="Switch theme">Theme</button>'
     return f'''<!doctype html>
-<html lang="en">
+<html lang="en"{root}>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -183,8 +197,7 @@ def page(title, body, depth, *, current, head='', main='doc', absolute=False, pa
 <link rel="apple-touch-icon" href="{up}assets/apple-touch-icon.png">
 <link rel="preload" href="{up}assets/fonts/IBMPlexSans-Regular.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="{up}assets/fonts/IBMPlexSans-SemiBold.woff2" as="font" type="font/woff2" crossorigin>
-<meta name="theme-color" content="{THEME_LIGHT}" media="(prefers-color-scheme: light)">
-<meta name="theme-color" content="{THEME_DARK}" media="(prefers-color-scheme: dark)">
+{theme_color}
 <link rel="stylesheet" href="{up}assets/tokens-v2.css">
 <link rel="stylesheet" href="{up}assets/brick-work.css">
 <link rel="stylesheet" href="{up}assets/site.css">
@@ -195,8 +208,8 @@ def page(title, body, depth, *, current, head='', main='doc', absolute=False, pa
 </head>
 <body>
 <a class="skip" href="#main">Skip to content</a>
-<div class="site"><header class="top"><a class="brand" href="{up}" aria-label="Brick Work home">{lockup(up)}</a>
-<nav aria-label="Main">{nav}</nav><a class="gh link" href="https://github.com/{repo}">GitHub</a><button class="js-only" type="button" data-theme-toggle aria-label="Switch theme">Theme</button><details class="menu"><summary>Menu</summary><nav class="menu-list" aria-label="Menu">{menu}</nav></details></header></div>
+<div class="site"><header class="top"><a class="brand" href="{up}" aria-label="Brick Work home">{lockup(up, dark=dark)}</a>
+<nav aria-label="Main">{nav}</nav><a class="gh link" href="https://github.com/{repo}">GitHub</a>{toggle}<details class="menu"><summary>Menu</summary><nav class="menu-list" aria-label="Menu">{menu}</nav></details></header></div>
 <main id="main" class="{main}">{body}</main>
 <div class="site"><footer class="sec foot"><div class="inner"><div class="cols">{footer_cols}</div>
 <p class="small muted fine">Brick Work is an independent project and is not affiliated with the LEGO Group, Rebrickable, Brickset or BrickLink. LEGO® is a trademark of the LEGO Group of companies, which does not sponsor, authorize or endorse this project. Brick Work is MIT-licensed and inspired by BrickTracker. Part and set images: Rebrickable.</p>
@@ -208,18 +221,20 @@ def page(title, body, depth, *, current, head='', main='doc', absolute=False, pa
 '''
 
 
-def lockup(up):
+def lockup(up, dark=False):
     width, height = struct.unpack(
         '>II', (ROOT / 'static/brickwork/lockup-horizontal-light.png').read_bytes()[16:24])
-    return (f'<picture><source media="(prefers-color-scheme: dark)" srcset="{up}assets/lockup-horizontal-dark.png">'
-            f'<img src="{up}assets/lockup-horizontal-light.png" alt="Brick Work" width="{width}" height="{height}" '
+    source = '' if dark else f'<source media="(prefers-color-scheme: dark)" srcset="{up}assets/lockup-horizontal-dark.png">'
+    return (f'<picture>{source}'
+            f'<img src="{up}assets/lockup-horizontal-{"dark" if dark else "light"}.png" alt="Brick Work" width="{width}" height="{height}" '
             'loading="lazy" decoding="async"></picture>')
 
 
-def picture(name, alt, up, *, phone=None, eager=False, crop=None):
+def picture(name, alt, up, *, phone=None, eager=False, crop=None, dark=False):
     """A light/dark screenshot of scripts/site/img as one <picture> with its real pixel size (phone captures are drawn at twice the pixels). Each
     comes as AVIF (written beside the PNG at build time, `write_avif`) and PNG; `eager` marks the one above the fold that is the page's largest paint.
-    `crop` is x, y, w, h in the PNG's own pixels: the picture is positioned inside a window of that region, so only the region shows."""
+    `crop` is x, y, w, h in the PNG's own pixels: the picture is positioned inside a window of that region, so only the region shows.
+    `dark` names only the dark capture, for a page that is always dark (`page(dark=True)`)."""
     sizes = {}
     for mode in ('light', 'dark'):          # both themes must exist at the same size: the crop window and the dimensions are shared
         head = (SITE / 'img' / f'{name}-{mode}.png').read_bytes()[:24]
@@ -234,11 +249,12 @@ def picture(name, alt, up, *, phone=None, eager=False, crop=None):
     src = lambda mode, ext: f'{up}assets/img/{name}-{mode}.{ext}'
     loading = 'fetchpriority="high" decoding="async"' if eager else 'loading="lazy" decoding="async"'
     main = ' class="main"' if crop is not None else ''
-    markup = ('<picture>'
-              f'<source media="(prefers-color-scheme: dark)" srcset="{src("dark", "avif")}" type="image/avif" {size}>'
-              f'<source media="(prefers-color-scheme: dark)" srcset="{src("dark", "png")}" {size}>'
-              f'<source srcset="{src("light", "avif")}" type="image/avif" {size}>'
-              f'<img{main} alt="{html.escape(alt)}" src="{src("light", "png")}" {size} {loading}></picture>')
+    base = 'dark' if dark else 'light'
+    themed = '' if dark else (f'<source media="(prefers-color-scheme: dark)" srcset="{src("dark", "avif")}" type="image/avif" {size}>'
+                              f'<source media="(prefers-color-scheme: dark)" srcset="{src("dark", "png")}" {size}>')
+    markup = (f'<picture>{themed}'
+              f'<source srcset="{src(base, "avif")}" type="image/avif" {size}>'
+              f'<img{main} alt="{html.escape(alt)}" src="{src(base, "png")}" {size} {loading}></picture>')
     if crop is None:
         return markup
     x, y, w, h = (int(v) for v in (crop.split(',') if isinstance(crop, str) else crop))
@@ -391,7 +407,7 @@ def json_ld():
             'applicationCategory': 'UtilitiesApplication', 'operatingSystem': 'Docker on Linux, macOS or Windows', 'softwareVersion': __version__,
             'description': HOME_DESCRIPTION, 'license': 'https://opensource.org/licenses/MIT',
             'downloadUrl': f'https://github.com/{repository()}', 'offers': {'@type': 'Offer', 'price': '0', 'priceCurrency': 'EUR'},
-            'author': {'@type': 'Person', 'name': 'Ulf Weihbold'}, 'sameAs': [f'https://github.com/{repository()}'],
+            'author': {'@type': 'Person', 'name': 'Ulf Weihbold'}, 'sameAs': [f'https://github.com/{repository()}', CHANNEL_URL],
             'image': f'{origin()}{site_base()}assets/social-preview.png', 'screenshot': f'{origin()}{site_base()}assets/img/1c-sets-desktop-1440-light.png'}
     return '<script type="application/ld+json">' + json.dumps(data, ensure_ascii=False).replace('</', '<\\/') + '</script>'
 
@@ -469,6 +485,12 @@ def page_source(path):
     return None
 
 
+def match_pages(file):
+    """The paths of the pages that show the matches of a matches.json: the main page of the AI Build-Off and one per match."""
+    import json
+    return {'build-test/', *(f'build-test/{match["slug"]}/' for match in json.loads(file.read_text(encoding='utf-8'))['matches'])}
+
+
 def lastmod(path):
     """The date (YYYY-MM-DD) a marketing page's own source last changed in git, the release date for the changelog, None where there is no honest date
     (the demo, a shallow clone where every file would show the newest commit's date)."""
@@ -481,6 +503,9 @@ def lastmod(path):
         if not (folder / 'builds.json').exists():
             return None
         watch = [folder / 'builds.json', *sorted((folder / 'runs').glob('*.json'))]
+        matches = SITE / 'ai-build-off/matches.json'
+        if matches.is_file() and path in match_pages(matches):
+            watch.append(matches)
     else:
         name = path.strip('/').replace('/', '-') if path else 'landing'
         sources = [SITE / f'{name}.md', SITE / f'{name}.html', SITE / 'pages' / f'{name}.html', page_source(path)]
@@ -747,7 +772,8 @@ def rewrite_demo_html(text, demo_base):
     return text.replace('href="/"', f'href="{demo_base}"')
 
 
-def build(out):
+def build(out, preview_matches=False):
+    """Build the whole site into `out`. `preview_matches` also shows the AI Build-Off matches without a video address (a local preview)."""
     base = site_base()
     out = Path(out)
     if out.exists():
@@ -793,7 +819,7 @@ def build(out):
     build_pages(out)
     if has_build_test():
         from scripts import build_test_site
-        build_test_site.build_test(out, SITE / 'build-test')
+        build_test_site.build_test(out, SITE / 'build-test', SITE / 'ai-build-off', preview=preview_matches)
 
     for folder, title, target in MOVED:
         (out / folder / 'index.html').write_text(stub(title, target))
@@ -854,7 +880,10 @@ def check_published(out):
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument('out')
-    built = build(parser.parse_args(argv).out)
+    parser.add_argument('--preview-matches', action='store_true',
+                        help='show matches without a video address, for a local preview only; never set it in a workflow')
+    args = parser.parse_args(argv)
+    built = build(args.out, preview_matches=args.preview_matches)
     print(f'Built the documentation site in {built}')
 
 

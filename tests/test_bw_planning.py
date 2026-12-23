@@ -1041,9 +1041,33 @@ def test_complete_sets_export_starts_disabled(coll, client):
     evidence(coll)
     soup = BeautifulSoup(client.get('/planning/complete-sets').data, 'html.parser')
     button = soup.select_one('[data-bp-export]')
-    assert button.has_attr('disabled') and button.text == 'Export selected · BrickLink XML'
+    assert button.has_attr('disabled') and [t.get_text() for t in button.children] == ['Export selected · BrickLink XML', 'Tick one or more sets first']
     print_link = soup.select_one('[data-bp-print][aria-disabled=true]')
     assert print_link and print_link['href'] == '/lists/missing/print'
+    assert [t.get_text() for t in print_link.children] == ['Print missing parts', 'Tick one or more sets first']
+
+
+def test_complete_sets_has_one_start_and_names_the_other_tools(coll, client):
+    """#1783: Order missing parts is the one violet button; export and print stand under More, the other tools in a folding box, drawn open for the desktop and closed for the phone."""
+    evidence(coll)
+    soup = BeautifulSoup(client.get('/planning/complete-sets').data, 'html.parser')
+    assert [a.get_text() for a in soup.select('.bp-start .primary')] == ['Order missing parts']
+    menu = soup.select_one('.bp-more-menu')
+    assert menu.has_attr('hidden') and menu.select('[data-bp-export]') and menu.select('[data-bp-print]')
+    wide, phone = soup.select('.bp-ways')
+    assert wide.has_attr('open') and not phone.has_attr('open')
+    for box in (wide, phone):
+        assert [a['href'] for a in box.select('a')] == ['/workbench/part-picker', '/workbench/match', '/workbench/build-scout']
+    assert '3 recorded gaps' in soup.get_text()
+    figures = BeautifulSoup(client.get('/planning/complete-sets?tab=figures').data, 'html.parser')
+    assert not figures.select('.bp-start, .bp-ways')
+
+
+def test_one_recorded_gap_is_one(coll, client):
+    keep = coll.add_copy('1000-1', condition='used')
+    coll.mark(keep, '3001', '4', missing=1)
+    text = BeautifulSoup(client.get('/planning/complete-sets').data, 'html.parser').get_text()
+    assert '1 recorded gap ·' in text
 
 
 def test_the_wishlist_screen_links_the_printable_list(world, client):

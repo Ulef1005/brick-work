@@ -23,7 +23,7 @@ from .privacy import pattern
 ROOT = Path(__file__).resolve().parents[2]
 NOTE = 'Demo with sample data: changes are not saved'
 SEEDS = ['/collection/sets', '/collection/M', '/collection/P', '/collection/G', '/collection/B', '/collection/C', '/collection/purchase-places',
-         '/workbench/check-parts', '/workbench/part-picker', '/workbench/part-to-inventory', '/workbench/match', '/workbench/orders',
+         '/workbench/check-parts', '/workbench/part-picker', '/workbench/part-to-inventory', '/workbench/match', '/workbench/orders', '/workbench/orders/import',
          '/workbench/what-is-this', '/workbench/storage', '/workbench/lot-sorter', '/workbench/build-scout', '/planning/order-missing-parts',
          '/planning/wishlist', '/planning/prices', '/planning/complete-sets',
          '/manage/add', '/manage/tools', '/manage/statistics', '/workbench/sync', '/manage/catalogues', '/manage/tokens', '/manage/jobs',
@@ -36,7 +36,7 @@ FOLLOW = [re.compile(p) for p in (
     r'^/collection/wishes/wish-[A-Za-z0-9._%-]+$',
     r'^/workbench/check-parts(/[0-9a-f-]{36}(\?run=1)?)?$',
     r'^/workbench/(part-picker|part-to-inventory|match|what-is-this)$',
-    r'^/workbench/orders(/[1-9][0-9]*)?$',
+    r'^/workbench/orders(/([1-9][0-9]*|import))?$',
     r'^/planning/(wishlist|prices|complete-sets)$',
     r'^/workbench/storage(/[^/?]+)?$',
     r'^/workbench/lot-sorter$',

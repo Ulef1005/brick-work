@@ -51,6 +51,7 @@ CASES = [
     ('web.bw_build_scout', None, None, 'Build Scout'),
     ('web.bw_build_scout_set', None, None, 'Build Scout'),
     ('web.bw_orders', None, None, 'Orders'),
+    ('web.bw_orders_import', None, None, 'Orders'),
     ('web.bw_order_detail', None, None, 'Orders'),
     ('web.bw_storages', None, None, 'Storage'),
     ('web.bw_storage_detail', None, None, 'Storage'),

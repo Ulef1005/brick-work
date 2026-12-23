@@ -9,11 +9,11 @@ verified: 1.2
 
 Do this when a BrickLink order is on its way or has just arrived. Bring its lines into Brick Work, count what came out of the bag and put each piece where it belongs.
 
-Open **Workbench → Orders**.
+Open **Workbench → Orders**. The page starts with your orders and says how many are still to count.
 
 ## Import the order
 
-The **Import an order** page offers three ways in.
+Press **Import**. The **Import an order** page offers three ways in, and **‹ Orders** takes you back.
 
 - **Import a placed order** reads your BrickLink account. It needs a BrickLink key. Press **Load placed orders**, tick the orders you want and press **Import 1 order** (the label counts the ticked orders, such as **Import 2 orders**). Orders you already imported show **Already imported** and cannot be ticked.
 - **Paste order email**: paste the store's whole confirmation email and press **Read email**. Use this for older orders. BrickLink purges an order's items after a while (the order shows as *Purged*). **Import a placed order** then says *BrickLink has purged this order's items · paste the order e-mail instead*. Undoing an e-mail import and pasting the same e-mail again brings the document back as a draft, with its lines placed anew.
@@ -38,10 +38,10 @@ Brick Work places a line on an item by the BrickLink type, number and colour num
 
 Some items exist only on BrickLink: instruction booklets, and some sticker and printed parts. You load the BrickLink item lists with **Tools & Admin → Maintenance → BrickLink item lists → Load lists**. When they are loaded, Brick Work places such a line on a new item of its own, named as BrickLink names it. It does so both when it reads the order and when you match the line by its number. An e-mail's "(Instructions) for Set 7946" names the set's one booklet (`7946-1`). Without the lists, these lines stay unmatched, and the review cannot be finished until they are matched.
 
-1. For any line Brick Work could not place, choose a candidate under **Could be**. Or use **Search the catalogue** and pick the item, or set **Item type** and **Number** to a number that names exactly one item. Choose the **Colour** for a part, then press **Match line**.
+1. For any line Brick Work could not place, choose a candidate under **Could be**. Or use **Search the catalogue** and pick the item, or set **Item type** and **Number** to a number that names exactly one item. Choose the **Colour** for a part, then press **Match line**. On a line that is matched already the button is **Change match**.
 2. Press **Finish review**.
 3. If the order already has saved lines, link each repeated line to its **Saved line** so it is counted once. Leave **New line** for an extra purchase.
-4. Press **Save lines**.
+4. Press **Save 4 lines** (the button counts the lines). Until then the order says **4 lines to save**. Then **Next: Count what arrived** leads on.
 
 **Reopen review** takes a reviewed document back to draft.
 
@@ -62,7 +62,7 @@ Short lines stay open. Count them again when the rest arrives. Each save is list
 3. For loose stock, choose a **Location** and a **Lot** if you want. A set line cannot go to loose stock: add the set as a copy in **Manage → Add**, and hold the line.
 4. Press **Confirm allocation**.
 
-**Reset suggestion** puts the suggested numbers back. After confirming, **Undo** next to **Allocated … pieces** reverses the whole allocation.
+**Reset suggestion** puts the suggested numbers back. After confirming, **Undo** next to **Allocated … pieces** reverses the whole allocation. The heading then reads **Everything is allocated**. While pieces are still to come, it reads **Everything received is allocated**.
 
 A line you don't want in stock yet can be put on hold: under **Allocations and reconcile**, press **Hold line …**. A held line adds nothing to stock until you press **Release line …**.
 
@@ -72,7 +72,7 @@ Under **Allocations and reconcile**, **Export short list · BrickLink XML** down
 
 ## Close the order
 
-Under **Allocations and reconcile**, every line where received and allocated differ shows a **Fix** button. When every document is reviewed, no line is held and every received piece is allocated, press **Mark reconciled**.
+Under **Allocations and reconcile**, every line where received and allocated differ shows a **Fix** button. When every document is reviewed, no line is held and every received piece is allocated, press **Mark reconciled**. The heading then reads **Reconciled**, and nothing is left to do.
 
 The same view lists the **Allocation history**, with **Undo operation** per allocation, and the order's full **History**.
 
@@ -80,7 +80,7 @@ The order list shows each order's state as a tag: Draft, Reviewed, Open, Countin
 
 ## Export orders as CSV
 
-On **Workbench → Orders**, under **Already imported**, open **Export orders · CSV**.
+On **Workbench → Orders**, below the list, open **Export orders · CSV**.
 
 1. Optionally set **From**, **To** and **Store**.
 2. Under **Rows**, choose **One per order line** or **One per order · new and used totals**.

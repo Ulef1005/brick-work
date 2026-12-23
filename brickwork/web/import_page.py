@@ -12,7 +12,7 @@ from .views import bw_collection_editable, web_page
 from .sync_views import _db, _page, _unavailable
 
 # Keep the step views short: new branches go into their helpers, not back into the body.
-STEPS = ('Choose file', 'Choose what', 'Preview', 'Run', 'Result')
+STEPS = ('Choose file', 'Preview', 'Result')                # what a person sees: "Choose what" belongs to the file, the run has no page of its own (#1799)
 TEMPLATE = 'web/toni/web/bw_sync_import.html'
 
 
@@ -99,7 +99,7 @@ def bw_import_choose(id):
         if meta is None:
             return redirect(url_for('web.bw_import_page'))
         options = _options(db, meta)
-    return _render('choose', 2, meta=meta, carries=meta.get('carries') or [], options=options, ticks=_default_ticks(meta))
+    return _render('choose', 1, meta=meta, carries=meta.get('carries') or [], options=options, ticks=_default_ticks(meta))
 
 
 @web_page.get('/workbench/sync/import/<id>/preview')
@@ -121,7 +121,7 @@ def bw_import_preview(id):
         except (ValueError, *LOCAL) as exc:
             flash(public(exc, 'The preview could not be read'), 'warning')
             return redirect(url_for('web.bw_import_choose', id=id))
-    return _render('preview', 3, meta=meta, preview=preview, ticks=ticks, options=options)
+    return _render('preview', 2, meta=meta, preview=preview, ticks=ticks, options=options)
 
 
 @web_page.post('/workbench/sync/import/<id>/run')
@@ -173,7 +173,7 @@ def bw_import_result(id):
                           finished=meta.get('heartbeat') or meta.get('created') or service._clock(),
                           counts=meta.get('counts') or {}, batches=[], not_imported=[],
                           undone=False, duplicate=False, partial=False)
-            return _render('result', 5, meta=meta, result=result, can_undo=False)
+            return _render('result', 3, meta=meta, result=result, can_undo=False)
         if meta.get('stage') != 'done':
             return redirect(url_for('web.bw_import_preview', id=id))
     result = meta.get('result') if isinstance(meta.get('result'), dict) else None
@@ -186,7 +186,7 @@ def bw_import_result(id):
     has_target = bool(result.get('batches') or result.get('pending') or meta.get('pending')
                       or result.get('event_id') or result.get('order_id'))
     can_undo = bool(meta.get('stage') == 'done' and not meta.get('undone') and not duplicate and has_target and bw_collection_editable())
-    return _render('result', 5, meta=meta, result=result, can_undo=can_undo)
+    return _render('result', 3, meta=meta, result=result, can_undo=can_undo)
 
 
 @web_page.post('/workbench/sync/import/<id>/undo')

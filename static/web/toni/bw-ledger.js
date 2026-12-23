@@ -72,7 +72,7 @@
       const controls={received:Array.from(form.querySelectorAll('[data-received]')).map(n=>({id:n.dataset.received,value:n.value})),pairs:Array.from(form.querySelectorAll('[data-pair]')).map(n=>({id:n.dataset.pair,value:n.value})),selections:Array.from(form.querySelectorAll('[data-selection]:checked')).map(n=>JSON.parse(n.dataset.selection)),allocations:Array.from(form.querySelectorAll('[data-allocation]')).map(n=>{const row=JSON.parse(n.dataset.allocation);return {...row,quantity:n.value,storage_id:form.querySelector(`[data-storage="${row.line_id}"]`)?.value,lot_id:form.querySelector(`[data-lot="${row.line_id}"]`)?.value};})};
       const data=action==='import'?new FormData(form):payload(action,Object.fromEntries(new FormData(form)),controls,JSON.parse(form.dataset.context || '{}'));
       const result=await save(action,data);status.textContent=result.message;message.textContent=result.message;
-      location.assign(result.url || location.href);
+      if(!result.url && location.hash)location.reload();else location.assign(result.url || location.href);   // with a #document in the address, assign would only scroll
     }catch(error){status.textContent=error.message || 'Not saved · waiting for network. Try again';message.textContent=status.textContent;
       retryForm=form;retryUndo=null;
       const notice=root.querySelector('[data-notice]'), retry=root.querySelector('[data-retry]');

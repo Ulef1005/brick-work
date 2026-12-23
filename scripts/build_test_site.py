@@ -1022,7 +1022,7 @@ def best_parts(ranked):
 
 
 def llms_section(folder):
-    """The "Build test" section of /llms.txt from the data in folder, or '' when there is no data."""
+    """The "Can AI build sets?" section of /llms.txt from the data in folder, or '' when there is no data."""
     folder = Path(folder)
     if not (folder / 'builds.json').is_file():
         return ''
@@ -1032,7 +1032,7 @@ def llms_section(folder):
     overall = rank(main + single)
     label, names, percent = best_parts(overall)
     via = via_sentence(via_models(in_rank_order(runs, overall)))
-    return (f'\n## Build test\n\n{len(main) + len(single)} AI models built {join_list(b["name"] for b in builds)} from the instructions, '
+    return (f'\n## Can AI build sets?\n\n{len(main) + len(single)} AI models built {join_list(b["name"] for b in builds)} from the instructions, '
             f'{range_text(counts)} runs of each build, the best run counting, one answer each, scored by the share of pieces fully right (shape, colour, place and turn). '
             f'{label}: {names} with {percent}{average_text(builds)}. {SEEN_NOTE} {via + " " if via else ""}Random guessing: {random_line(builds) * 100:.1f}%. '
             'Brick Work does not build models; the test shows whether AI could. Page: {site}build-test/\n')

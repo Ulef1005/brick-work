@@ -639,7 +639,7 @@ def llms_txt(data=None):
 
 
 def build_test_llms_section(data=None):
-    """The "Build test" section for llms.txt and llms-full.txt, or '' when there is no data."""
+    """The "Can AI build sets?" section for llms.txt and llms-full.txt, or '' when there is no data."""
     from scripts import build_test_site
     section = build_test_site.llms_section(data) if data is not None else (build_test_site.llms_section(SITE / 'build-test') if has_build_test() else '')
     return section.replace('{site}', origin() + site_base())

@@ -2390,7 +2390,7 @@ def test_site_js_leaves_the_theme_of_a_fixed_page_alone():
     assert result['storage'] == [] and result['toggled'] == [] and result['listeners'] == 0
     assert result['media'] == 'as built'
     assert result['classes'] == ['js', 'tw-dark']
-    assert result['selectors'] == ['[data-walkthrough]']     # the code after the theme still runs
+    assert result['selectors'] == ['[data-walkthrough]', '[data-yt]']     # the code after the theme still runs
 
 
 @pytest.mark.skipif(shutil.which('node') is None, reason='node is needed to run site.js')

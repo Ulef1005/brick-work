@@ -136,7 +136,8 @@ def test_owners_and_tags_are_multi_select_fields_of_flag_ids(world, coll, client
     assert owners.has_attr('data-bc-multi') and owners.select_one('summary [data-bc-multi-value]').get_text() == 'Sam'
     assert [(i['value'], i.has_attr('checked'), i['data-name']) for i in owners.select('input[type=checkbox][name=flags]')] == [(alex, False, 'Alex'), (sam, True, 'Sam')]
     assert fields['Tags'].select_one('[data-bc-multi-value]').get_text() == 'collection'
-    assert owners.select_one('summary')['aria-labelledby'] == fields['Owners'].select_one('.bc-label')['id']
+    label, value = owners.select_one('summary')['aria-labelledby'].split()          # the field's name, then what is chosen
+    assert label == fields['Owners'].select_one('.bc-label')['id'] and value == owners.select_one('[data-bc-multi-value]')['id']
     r = post(client, token, 'save', entity='copy', ids=[w.copy_a], values={'flags': [w.checked, alex, sam, w.tag]})
     assert r.status_code == 200 and flag_ids(coll, w.copy_a) == {w.checked, alex, sam, w.tag}
     empty = sheet(client, copy_url(w, w.copy_b)).select_one('details.bc-multi [data-bc-multi-value]')

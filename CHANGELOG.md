@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **Screen readers read more pages correctly** (#1774). Storage and Purchase locations are real tables, stars, price ranges and filter buttons have their names, and text on empty picture tiles is readable in dark. On **Matchmaker** a set opens with **Open set** in its opened row; the name in the row is plain text.
 - **Source switches save at once** (#1788). Under **Catalogues & keys**, a source goes on or off when you tap its switch. The row says when it is saved, and after a failure it offers **Retry**.
 - **Instruction booklets are added on Add** (#1788). **Paste** reads `6081-1, 2` as two booklets, finds the booklets of the BrickLink item list and never guesses between several. The form on Matchmaker is now a link that opens **Add** ready for booklets.
 - **Add keeps your review and helps the search** (#1794). A review survives a reload. A search without a result says which other types have one. **Add all** and **Skip all** answer every line you already own or wish for.

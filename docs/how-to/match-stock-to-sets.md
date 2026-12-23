@@ -21,7 +21,7 @@ The page opens with a heading that gives the answer, such as **3 copies can be a
 1. Open **Workbench → Matchmaker**. (The addresses `/workbench/matcher` and `/workbench/match` open the same page.)
 2. The heading tells you how many copies can be advanced and how many can become complete. Copies that loose stock can finish come first, then the rest by how much of their gap your stock covers. If nothing matches, the line says "No exact matches in loose stock." with **Add parts** (not on a read-only instance) and **Check a set**.
 3. Each copy shows **covers N of M missing**, the kinds of item that match (**Parts**, **Figures**, **Instruction**, **Box**), and **Completes checked copy** if the matches would finish it.
-4. Open a copy to see its matches. Each line shows the item, **Needs N · have M** and any note on the loose stock.
+4. Open a copy to see its matches. **Open set** at the top leads to the set's page. Each line shows the item, **Needs N · have M** and any note on the loose stock.
 5. Find the physical item and check it. Set **Transfer count** if you want to move fewer than suggested.
 6. Select **Give N** or **Take N**. Both move the items: the loose stock goes down by that count and so does the copy's missing count. The page reloads with the new numbers.
 

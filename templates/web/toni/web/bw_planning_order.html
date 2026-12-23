@@ -11,7 +11,7 @@
 <div id="bw-planning" class="oo" data-screen="order" data-step="{{ choice.step }}">
 {% if error %}<h1>{{ title }}</h1><p role="alert">{{ error }}</p><a href="{{ url_for('web.bw_admin',page='database') }}">Open Tools &amp; Admin</a>{% else %}
 <section class="oo-choose" aria-label="Choose sets">
-<a class="oo-crumb" href="{{ url_for('web.bw_planning',screen='complete-sets') }}" aria-label="Back to Complete sets">Planning · {{ title }}</a>
+<a class="oo-crumb" href="{{ url_for('web.bw_planning',screen='complete-sets') }}" aria-label="Planning · {{ title }}: back to Complete sets">Planning · {{ title }}</a>
 <h1>{{ title }}</h1>
 <p class="bp-subtitle" data-oo-summary>{{ rows|length }} {{ 'set has' if rows|length==1 else 'sets have' }} gaps · {{ ticked }} in the list</p>
 {% if not rows %}<p>No set has a gap. Mark missing parts on a copy first.</p>{% else %}

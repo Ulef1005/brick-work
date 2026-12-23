@@ -59,7 +59,7 @@
   },
   {
    "screen": "09-Collection",
-   "purpose": "Find a set in the collection and see which sets are incomplete.",
+   "purpose": "Find a set in the collection and see which sets are incomplete and where each copy stands: sealed, built, in progress, disassembled or parted out.",
    "primary_actions": [],
    "more": [
     "Filter"
@@ -73,13 +73,13 @@
     "Check parts"
    ],
    "more": [
+    "Build state",
     "Info",
     "Part list",
     "Links",
     "Prices",
     "Value",
-    "Sell this copy",
-    "Build state"
+    "Sell this copy"
    ]
   },
   {
@@ -182,13 +182,13 @@
     "Check parts"
    ],
    "more": [
+    "Build state",
     "Info",
     "Part list",
     "Links",
     "Prices",
     "Value",
-    "Sell this copy",
-    "Build state"
+    "Sell this copy"
    ]
   },
   {

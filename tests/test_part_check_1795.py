@@ -62,6 +62,20 @@ def test_the_line_after_start_over_stays_until_the_first_answer(coll, copy, clie
     assert note(client, copy) == LINE                                       # the new answer is taken back: Undo reaches the earlier ones again
 
 
+def test_starting_over_an_unanswered_check_promises_no_answers(coll, copy, client):  # noqa: F811
+    db = coll.db
+    first = start(db, copy)['session']['order'][0]
+    start_over(client, db, copy)
+    assert note(client, copy) is None
+    mutate(db, copy, 'answer', token=first, found=1)
+    start_over(client, db, copy)
+    assert note(client, copy) == LINE
+    start_over(client, db, copy)
+    assert note(client, copy) is None                                       # this start replaced an unanswered check; Undo of it shows the line again
+    mutate(db, copy, 'undo')
+    assert note(client, copy) == LINE
+
+
 def test_a_check_after_a_finished_one_has_no_start_over_line(coll, copy, client):  # noqa: F811
     db = coll.db
     start(db, copy)

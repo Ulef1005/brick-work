@@ -216,13 +216,15 @@
     const saved = Math.max(0, session.undo.length - (session.replaced ? 0 : 1));
     return Math.max(0, queued.reduce((n, p) => n + (p.action === 'undo' ? -1 : 1), saved));
   }
+  // #1795: an unsent Undo takes back the start itself: the check it replaced comes back under its own id, so no answer may follow before the page has it.
+  const leaving = (session, queued) => !!session?.replaced && queued.some(p => p.action === 'undo') && undoSteps(session, queued) === 0;
   // #1795: Start over replaced a running check and nothing is answered since.
   const restarted = s => !!s && !s.finished && s.replaced === 'running' && !s.scope && !Object.keys(s.answers).length;
   // #1795: the count of the resume line, as the page renders it from the server's session.
   const entriesDone = state => Object.values(state.session.answers).filter(a => a === 'answered').length + ' of ' + state.session.order.length + ' entries done';
   // #1795: the line of a search without a match; '' when there is a match or no search.
   const noMatch = (text, count) => text && !count ? 'Nothing matches “' + text + '”.' : '';
-  window.BrickChecker = {nowrapTail,progress, summary, cells, apply, merge, Queue, keyCommand, spareOrder, stepNeed: stepNeedOf, missGap, gapLine, undoSteps, entriesDone, noMatch};
+  window.BrickChecker = {nowrapTail,progress, summary, cells, apply, merge, Queue, keyCommand, spareOrder, stepNeed: stepNeedOf, missGap, gapLine, undoSteps, leaving, entriesDone, noMatch};
   function lists(root) {
     const search=root.querySelector('[data-search]') || root.querySelector('[data-check-search]'), filter=root.querySelector('[data-filter]'), sort=root.querySelector('[data-sort]') || root.querySelector('[data-check-sort]');
     const direction=root.querySelector('[data-check-order]');
@@ -604,6 +606,9 @@
     function saved(result,pending,error,completed) {
       clearTimeout(savedTimer);
       if(error){status.className='check-waiting';status.textContent='Not saved · waiting for network · '+error.message;retry.hidden=false;return;}
+      if(result.session&&!result.session.finished&&result.session.id!==confirmed.session?.id){   // the replaced check is back: load it, so that its answers queue under its own id
+        const url=new URL(window.location.href);url.searchParams.set('run','1');window.location.replace(url.href);return;
+      }
       confirmed=merge(confirmed,result);
       if(!pending){state=clone(confirmed);localStorage.setItem(stateKey,JSON.stringify(state));root.dataset.direction='none';if(completed?.action==='select')current=null;render();showDone();status.className='';status.textContent=completed?.action==='undo'?'✓ Undone':'✓ Saved';const when=root.querySelector('[data-chk-saved]');if(when)when.textContent=state.session&&!state.session.finished?'Saved just now · resume any time':'';retry.hidden=true;saveUndo.hidden=!canUndo();savedTimer=setTimeout(()=>{status.textContent='';saveUndo.hidden=true;},5000);}
     }
@@ -612,7 +617,7 @@
       if(queue.items.length){const cached=JSON.parse(localStorage.getItem(stateKey)||'null');if(cached)state=cached;else queue.items.forEach(p=>{if(p.action!=='undo')apply(state,p);});showDone();}
     } catch(error){status.textContent='Local storage is unavailable. Enable storage and reload before checking.';return;}
     function action(name,token,delta) {
-      if(!state.session)return;
+      if(!state.session||leaving(confirmed.session,queue.items))return;
       root.dataset.direction=['back','undo'].includes(name)?'back':['answer','missing','skip','next','select','check_skipped','check_one'].includes(name)?'forward':'none';
       if(name==='show_found'){allChecked=true;render();return;}
       if(name==='finish_view'){mode='finish';render();return;}

@@ -278,7 +278,6 @@ const chooseFiles=async(mode,names)=>{
   const plain=(line,button,disabled)=>({line,parts:[],button,disabled});
   assert.deepEqual(await chooseFiles('photo',[]),plain('No photo chosen yet','Review the photo',true));
   assert.deepEqual(await chooseFiles('photo',['a.jpg']),plain('1 photo chosen','Review the photo',false));
-  assert.deepEqual(await chooseFiles('photo',['a.jpg','b.jpg']),plain('2 photos chosen','Review the photo',false));
   assert.deepEqual(await chooseFiles('file',[]),plain('No file chosen yet','Review the file',true));
   assert.deepEqual(await chooseFiles('file',['castle.xml']),plain('castle.xml','Review the file',false));
   assert.deepEqual(await chooseFiles('file',[long]),{line:'',parts:[{text:'a-very-long-set-name…final.xml',hidden:true},{text:long,hidden:false}],button:'Review the file',disabled:false});

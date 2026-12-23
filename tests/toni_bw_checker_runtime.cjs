@@ -305,14 +305,15 @@ function boot(initial, dataset, onPayload, stored = {}) {
   const done=new Element('span');done.dataset.entriesDone='';done.textContent='server count';start.append(done);
  }
  const handlers={},data=new Map(Object.entries(stored)),sent=[];let server=plain(initial),receipt=0;
- const browser={window:{addEventListener(){}},document:{addEventListener:(k,fn)=>handlers[k]=fn,createElement:t=>new Element(t),querySelector:s=>s==='#bw-checker'?root:null,querySelectorAll:()=>[]},
+ const visited=[];
+ const browser={URL,window:{addEventListener(){},location:{href:'http://test/check?x=1',replace:to=>visited.push(to)}},document:{addEventListener:(k,fn)=>handlers[k]=fn,createElement:t=>new Element(t),querySelector:s=>s==='#bw-checker'?root:null,querySelectorAll:()=>[]},
   localStorage:{getItem:k=>data.get(k)||null,setItem:(k,v)=>data.set(k,v)},crypto:{randomUUID:()=>String(++receipt)},setTimeout:()=>0,clearTimeout(){},
   fetch:async(url,options)=>{const payload=JSON.parse(options.body);sent.push({url,payload});apply(server,payload);onPayload?.(server,payload);server.session.undo.push(receipt);return {ok:true,json:async()=>({state:{partial:true,copy:plain(server.copy),session:plain(server.session),rows:[]}})};}};
  vm.runInNewContext((fs.readFileSync('static/web/toni/formatting.js','utf8')+fs.readFileSync(require('node:path').join(__dirname,'../static/web/toni/bw-checker.js'),'utf8')),browser);handlers.DOMContentLoaded();
  const stage=root.querySelector('[data-stage]');
  const click=action=>{const target=root.querySelectorAll('[data-action]').find(b=>b.dataset.action===action&&!b.disabled);assert(target,'Action '+action+' exists');root.handlers.click({target});};
  const settle=()=>new Promise(resolve=>setImmediate(resolve));
- return {root,stage,click,settle,sent,server:()=>server,key:key=>handlers.keydown({key,target:new Element(),preventDefault(){}})};
+ return {root,stage,click,settle,sent,visited,server:()=>server,key:key=>handlers.keydown({key,target:new Element(),preventDefault(){}})};
 }
 (async()=>{
  // "No" is the default: it moves on to the missing review without spare tokens.
@@ -837,6 +838,15 @@ for(const figureMode of [false,true]) {
   screen.click('answer');assert.equal(note().hidden,true);assert.equal(note().textContent,'');await screen.settle();assert.equal(note().hidden,true);
   screen=boot(fresh({replaced:'running'}),opts);
   screen.click('undo');await screen.settle();assert.deepEqual(screen.sent.map(x=>x.payload.action),['undo']);
+  assert.deepEqual(screen.visited,[],'the same check stays on the page');
+  // Undo of the start brings the earlier check back under its own id: nothing more is sent for the old one, and the page loads the earlier check
+  screen=boot(fresh({replaced:'running'}),opts,(server,payload)=>{if(payload.action==='undo')server.session.id='earlier';});
+  screen.click('undo');screen.key('f');screen.key('z');await screen.settle();
+  assert.deepEqual(screen.sent.map(x=>x.payload.action),['undo']);assert.deepEqual(screen.visited,['http://test/check?x=1&run=1']);
+  // Undo of a first answer after Start over stays in the new check
+  screen=boot(fresh({replaced:'running'}),opts);
+  screen.click('answer');await screen.settle();screen.click('undo');await screen.settle();screen.click('answer');await screen.settle();
+  assert.deepEqual(screen.sent.map(x=>x.payload.action),['answer','undo','answer']);assert.deepEqual(screen.visited,[]);
   // a reload with an unsent answer: the server page says 0, the device holds 1
   const server=fresh(),cached=fresh(),answer={action:'answer',token:'p:1',found:4,operation:'offline',session:'session'};
   apply(cached,answer);apply(cached,{action:'skip',token:'p:2'});

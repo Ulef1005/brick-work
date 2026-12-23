@@ -1,5 +1,7 @@
 /* #1797 · Mark as checked under the parts bar, "Show all N checked lines" in a check, and a set page that stays inside 320 px. */
 #bw-collection .bc-mark-checked { margin-top:8px; }
+/* As the outlined buttons beside Check parts (bw-setdetail-b.css). */
+#bw-collection[data-b-copy] .bc-progress-block .bc-mark-checked { padding:0 18px;border:0;border-radius:var(--tw-r-1);background:transparent;color:var(--tw-text);box-shadow:inset 0 0 0 1.5px var(--tw-text);font:600 15px var(--tw-font); }
 
 @media (max-width:767px) {
   #bw-collection[data-b-copy] .bc-progress-block .bc-mark-checked { min-height:44px; }

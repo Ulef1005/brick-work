@@ -35,7 +35,6 @@ def bar(mode, *names):
 @pytest.mark.parametrize('mode, names, line, button, disabled', [
     ('photo', [], 'No photo chosen yet', 'Review the photo', True),
     ('photo', ['a.jpg'], '1 photo chosen', 'Review the photo', False),
-    ('photo', ['a.jpg', 'b.jpg'], '2 photos chosen', 'Review the photo', False),
     ('file', [], 'No file chosen yet', 'Review the file', True),
     ('file', ['castle.xml'], 'castle.xml', 'Review the file', False)])
 def test_the_bar_says_what_is_chosen(mode, names, line, button, disabled):

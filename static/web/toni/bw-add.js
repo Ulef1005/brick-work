@@ -17,7 +17,7 @@
   return `${chars.slice(0, max - 1 - end).join('')}…${chars.slice(-end).join('')}`;
  };
  const chosenState = (mode, files) => ({
-  line: !files.length ? `No ${mode} chosen yet` : mode === 'file' ? files[0].name : `${files.length} ${files.length === 1 ? 'photo' : 'photos'} chosen`,
+  line: !files.length ? `No ${mode} chosen yet` : mode === 'file' ? files[0].name : '1 photo chosen',
   label: `Review the ${mode}`, disabled: !files.length});
  window.BrickAdd = {words, ink, filterRows, cutName, chosenState};
  const root = document.querySelector('#bw-add');
@@ -361,7 +361,7 @@ const chips=(row,offers)=>{
  $('review-clear').addEventListener('click',()=>{$('review-search').value='';$('review-filter').value='';renderReview();});
  root.querySelectorAll('.bw-add-drop').forEach(zone=>{
   zone.addEventListener('dragover',event=>{event.preventDefault();zone.classList.add('dragging');});zone.addEventListener('dragleave',()=>zone.classList.remove('dragging'));
-  zone.addEventListener('drop',event=>{event.preventDefault();zone.classList.remove('dragging');zone.querySelector('input').files=event.dataTransfer.files;countQueue();});
+  zone.addEventListener('drop',event=>{event.preventDefault();zone.classList.remove('dragging');const one=new DataTransfer();if(event.dataTransfer.files[0])one.items.add(event.dataTransfer.files[0]);zone.querySelector('input').files=one.files;countQueue();});
  });
  document.addEventListener('keydown',event=>{if(event.key==='/'&&!['INPUT','TEXTAREA','SELECT'].includes(document.activeElement.tagName)){event.preventDefault();$('search').focus();}});
  window.addEventListener('pagehide',()=>{clearInterval(jobTimer);monitors.forEach(m=>m.destroy());});

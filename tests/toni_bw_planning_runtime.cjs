@@ -56,7 +56,9 @@ const doc=new Node();doc.querySelector=()=>root;doc.getElementById=id=>id==='jum
 let calls=[],reloads=0,fail=false,confirmed=false;const saved={};
 let opened=null;
 const context={window:{adminShell:{open(dialog,button){opened={dialog,button};}},confirm:()=>confirmed},document:doc,sessionStorage:{getItem:k=>saved[k]||null,setItem:(k,v)=>saved[k]=v,removeItem:k=>delete saved[k]},URLSearchParams,location:{pathname:'/planning/wishlist',search:'',reload(){reloads++;}},fetch:async(url,options)=>{calls.push({url,data:JSON.parse(options.body)});return {ok:!fail,json:async()=>fail?{message:'Not saved · retry'}:{event_id:42,message:'Saved'}};}};
-const exportButton=new Node();exportButton.disabled=true;exportButton.textContent='Export selected \u00b7 BrickLink XML';root.nodes['[data-bp-export]']=exportButton;
+const exportButton=new Node();exportButton.disabled=true;const exportLabel=new Node(),exportHint=new Node();exportButton.nodes={'[data-bp-label]':exportLabel,'[data-bp-tick-first]':exportHint};root.nodes['[data-bp-export]']=exportButton;
+const orderParts=new Node();orderParts.dataset.url='/planning/order-missing-parts';root.nodes['[data-bp-order-parts]']=orderParts;
+const more=new Node(),moreOpen=new Node(),moreMenu=new Node();moreMenu.hidden=true;more.nodes={'[data-bp-more-open]':moreOpen,'.bp-more-menu':moreMenu};more.contains=n=>n===moreMenu;root.nodes['[data-bp-more]']=more;
 let checkedCount=0;Object.defineProperty(root.groups,'[data-bp-selected]:checked',{get:()=>[...nodes.filter(n=>n.querySelector('[data-bp-selected]').checked),...Array.from({length:checkedCount},()=>new Node())]});
 doc.querySelector=selector=>selector==='#bw-planning'?root:null;
 vm.runInNewContext(fs.readFileSync('static/web/toni/formatting.js','utf8')+fs.readFileSync('static/web/toni/bw-collection.js','utf8')+fs.readFileSync('static/web/toni/bw-planning.js','utf8'),context);
@@ -106,7 +108,7 @@ assert.equal(api.filter(rows,'',{},'cost')[0].number,'20');
  search.value='red';await search.trigger('input');
  assert.equal(nodes[0].querySelector('[data-bp-selected]').checked,true);assert.equal(nodes[1].querySelector('[data-bp-selected]').checked,false);assert.equal(count.textContent,'1 result');assert.equal(nodes[1].hidden,true);assert.equal(chips.children.length,1);
  // Review 1: rows filtered away are unticked and the export button follows.
- assert.equal(exportButton.disabled,false);assert.equal(exportButton.textContent,'Export 1 \u00b7 BrickLink XML');
+ assert.equal(exportButton.disabled,false);assert.equal(exportLabel.textContent,'Export 1 \u00b7 BrickLink XML');
  await chips.children[0].trigger();assert.equal(count.textContent,'2 results');
  await toggle.trigger();assert.equal(panel.hidden,false);await doc.trigger('keydown',{key:'Escape'});assert.equal(panel.hidden,true);assert.equal(toggle.focused,true);
  fail=true;await pin.trigger();assert.equal(message.textContent,'Not saved · retry');assert.equal(pin.disabled,false);assert.equal(reloads,0);
@@ -114,15 +116,26 @@ assert.equal(api.filter(rows,'',{},'cost')[0].number,'20');
  await undo.trigger();assert.equal(calls[2].url,'/planning/action/undo');assert.equal(calls[2].data.event_id,42);assert.equal(reloads,2);
  // P3: Export is disabled until a row is selected and names the count.
  nodes.forEach(n=>n.querySelector('[data-bp-selected]').checked=false);await root.trigger('change',{target:{matches:s=>s==='[data-bp-selected]'}});
- assert.equal(exportButton.disabled,true);assert.equal(exportButton.textContent,'Export selected \u00b7 BrickLink XML');
+ assert.equal(exportButton.disabled,true);assert.equal(exportLabel.textContent,'Export selected \u00b7 BrickLink XML');
  checkedCount=3;await root.trigger('change',{target:{matches:s=>s==='[data-bp-selected]'}});
- assert.equal(exportButton.disabled,false);assert.equal(exportButton.textContent,'Export 3 \u00b7 BrickLink XML');
+ assert.equal(exportButton.disabled,false);assert.equal(exportLabel.textContent,'Export 3 \u00b7 BrickLink XML');
  checkedCount=0;await root.trigger('change',{target:{matches:s=>s==='[data-bp-selected]'}});
- assert.equal(exportButton.disabled,true);assert.equal(exportButton.textContent,'Export selected \u00b7 BrickLink XML');
+ assert.equal(exportButton.disabled,true);assert.equal(exportLabel.textContent,'Export selected \u00b7 BrickLink XML');
+ // #1783: the order link names the ticked sets, or the shorter list of the sets left out; without ticks the page opens with its own choice.
+ {const boxes=['a','b','c'].map(value=>({value,checked:false})),before=root.groups['[data-bp-selected]'];root.groups['[data-bp-selected]']=boxes;
+  const link=async ticked=>{boxes.forEach(b=>b.checked=ticked.includes(b.value));checkedCount=ticked.length;await root.trigger('change',{target:{matches:s=>s==='[data-bp-selected]'}});return orderParts.href;};
+  assert.equal(await link(''),'/planning/order-missing-parts');assert.equal(exportHint.hidden,false);
+  assert.equal(await link('b'),'/planning/order-missing-parts?sel=1&copy=b');assert.equal(exportHint.hidden,true);
+  assert.equal(await link('ab'),'/planning/order-missing-parts?sel=except&omit=c');
+  assert.equal(await link('abc'),'/planning/order-missing-parts?sel=except&omit=');
+  await link('');root.groups['[data-bp-selected]']=before;}
+ // #1783: More opens and closes, Escape gives the focus back, a tap outside closes it, a tap inside does not.
+ await moreOpen.trigger();assert.equal(moreMenu.hidden,false);assert.equal(moreOpen['aria-expanded'],'true');
+ await more.trigger('keydown',{key:'Escape'});assert.equal(moreMenu.hidden,true);assert.equal(moreOpen.focused,true);
  // Review 1: tick one row, filter it away, the button is disabled again.
  nodes.forEach(n=>n.querySelector('[data-bp-selected]').checked=false);nodes[1].querySelector('[data-bp-selected]').checked=true;
  search.value='red';await search.trigger('input');
- assert.equal(nodes[1].querySelector('[data-bp-selected]').checked,false);assert.equal(exportButton.disabled,true);assert.equal(exportButton.textContent,'Export selected \u00b7 BrickLink XML');
+ assert.equal(nodes[1].querySelector('[data-bp-selected]').checked,false);assert.equal(exportButton.disabled,true);assert.equal(exportLabel.textContent,'Export selected \u00b7 BrickLink XML');
  search.value='';await search.trigger('input');
  await archive.trigger();assert.equal(calls.length,3);confirmed=true;await archive.trigger();await new Promise(setImmediate);assert.equal(calls[3].url,'/collection/save/archive');assert.equal(calls[3].data.ids[0],'w7');   // a wish id is text since 4.0
  // Export asks for the summary, downloads the file, and says what was left out (an item BrickLink has no number for).

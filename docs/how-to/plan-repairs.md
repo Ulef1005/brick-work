@@ -53,14 +53,16 @@ With fewer prices, the copy's page says **Not enough prices yet**.
 
 ## Export the repair list
 
-1. Tick the copies. The button counts them.
-2. Press **Export N · BrickLink XML**. A file `missing-parts.xml` downloads, for a BrickLink wanted list.
+1. Tick the copies.
+2. Open **More** and press **Export N · BrickLink XML**. N is the number of ticked copies. A file `missing-parts.xml` downloads, for a BrickLink wanted list.
 
 Each line is an item, colour and condition with the quantity still to buy: with *Use loose stock* on, the quantity is the gap less your loose parts. Brick Work cannot name some lines for BrickLink, because the item has no BrickLink number or its colour has none. Such a line is left out of the file and named in the message ("Exported · 1 left out: …"). The rest exports. Exporting works on a read-only instance too.
 
-To order the parts of many sets at once, open **Planning > Order missing parts**. Each line is combined and shows which sets it comes from. See [Order the parts all your sets are missing](order-missing-parts.md).
+To order the parts of one or more sets, press **Order missing parts** on **Complete sets**. The order page opens with the sets you ticked. Without a tick it opens with its own choice. Each line is combined and shows which sets it comes from. See [Order the parts all your sets are missing](order-missing-parts.md).
 
-**Print missing parts of N** opens a printable list of the same copies; see [Export or print the missing parts](export-missing-parts.md).
+**More → Print missing parts of N** opens a printable list of the same copies; see [Export or print the missing parts](export-missing-parts.md).
+
+**Other ways to complete a set** on the same page leads to Part Runner, Matchmaker and Build Scout, each with a line about its use. On a phone the box is closed until you tap it.
 
 ## What next
 

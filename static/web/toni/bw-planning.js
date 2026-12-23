@@ -21,6 +21,7 @@
   let previousSort=sort?.value, previousOrder=order?.value || 'asc';
   if(sort && order && root.dataset.screen==='complete-sets' && new URLSearchParams(location.search).get('sort')==='partout'){sort.value='partout';order.value='desc';previousSort='partout';}
   if(root.dataset.screen==='wishlist')window.BrickCollection?.viewSwitch?.(root,root.querySelector('[data-bp-rows]'),'bp',window.BrickCollection.listStateKey?.());
+  if(search && root.dataset.screen==='complete-sets')search.value=new URLSearchParams(location.search).get('q')||search.value;   // #1783: the set page links here with its number
   let receipt=null,visible=records;
   const receiptKey='bw-planning-receipt';
   try{receipt=JSON.parse(sessionStorage.getItem(receiptKey));}catch(_){}
@@ -34,13 +35,25 @@
   function syncExport(){
     if(!exp)return;
     const n=root.querySelectorAll('[data-bp-selected]:checked').length;
-    exp.disabled=n===0;exp.textContent=n?'Export '+n+' · BrickLink XML':'Export selected · BrickLink XML';
+    const name=(node,text)=>{node.querySelector('[data-bp-label]').textContent=text;node.querySelector('[data-bp-tick-first]').hidden=n>0;};
+    exp.disabled=n===0;name(exp,n?'Export '+n+' · BrickLink XML':'Export selected · BrickLink XML');
     // #43: the printable list (and its CSV) of the same selection.
     const print=root.querySelector('[data-bp-print]');
     if(print){const ids=[...root.querySelectorAll('[data-bp-selected]:checked')].map(c=>'copy='+encodeURIComponent(c.value));
-      print.setAttribute('aria-disabled',String(!n));print.href=print.dataset.url+(ids.length?'?'+ids.join('&'):'');print.textContent=n?'Print missing parts of '+n:'Print missing parts';}
+      print.setAttribute('aria-disabled',String(!n));print.href=print.dataset.url+(ids.length?'?'+ids.join('&'):'');name(print,n?'Print missing parts of '+n:'Print missing parts');}
+    // #1783: the order page opens with the ticked sets, or with its own choice while nothing is ticked. A long choice travels as the shorter list: the sets left out.
+    const parts=root.querySelector('[data-bp-order-parts]');
+    if(parts){const boxes=[...root.querySelectorAll('[data-bp-selected]')],on=boxes.filter(c=>c.checked).map(c=>c.value),off=boxes.filter(c=>!c.checked).map(c=>c.value);
+      parts.href=parts.dataset.url+(!n?'':on.length<=off.length?'?sel=1&'+on.map(id=>'copy='+encodeURIComponent(id)).join('&'):'?sel=except&omit='+off.map(encodeURIComponent).join(','));}
   }
   root.addEventListener('change',e=>{if(e.target.matches?.('[data-bp-selected]'))syncExport();});
+  // #1783: More holds export and print. Escape and a tap outside close it; Escape gives the focus back to the button.
+  const more=root.querySelector('[data-bp-more]');
+  if(more){const open=more.querySelector('[data-bp-more-open]'),menu=more.querySelector('.bp-more-menu');
+    const show=on=>{menu.hidden=!on;open.setAttribute('aria-expanded',String(on));};
+    open.addEventListener('click',()=>show(menu.hidden));
+    more.addEventListener('keydown',e=>{if(e.key==='Escape'&&!menu.hidden){e.preventDefault();show(false);open.focus();}});
+    document.addEventListener('click',e=>{if(!menu.hidden&&!more.contains(e.target))show(false);});}
   function render(){
     if(!search){syncExport();return;}
     const filters=Object.fromEntries(controls.map(c=>[c.dataset.bpFilter,c.value]));

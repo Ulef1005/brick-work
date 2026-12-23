@@ -11,6 +11,7 @@
 - **Add on a phone** (#1796). **Photo** lets you take a picture or choose one you already have. **Photo** and **File** show what you chose, and the review button waits for it. While you type in the search, the bars at the bottom make room for the results.
 - **Pages load faster without a compressing proxy** (#1778). Brick Work now sends its styles and scripts compressed. If your reverse proxy already compresses them, nothing changes for you.
 - **One Wishlist page** (#1785). The second list of wishes at `/collection/wishes` now leads to **Planning → Wishlist**. **Back** on a wish returns to the list you opened it from, and after **Archive** the Undo is there.
+- **Complete sets has one clear start** (#1783). **Order missing parts** is the main button and takes the sets you ticked. Export and print stand under **More**. **Other ways to complete a set** explains Part Runner, Matchmaker and Build Scout. A set with missing or damaged parts links to it with **Complete this set**.
 - **The large picture of a set shows sooner** (#1778). On a set with many parts the browser found its picture last. The page now names it at the start.
 - **Pictures load with far less data** (#1778). Small PNG pictures now travel as light previews, like the large ones. A Wishlist with 204 pictures went from 20 MB to 2.4 MB. The first visit after the update still sends the old files while the previews are made.
 

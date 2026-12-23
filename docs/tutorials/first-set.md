@@ -82,7 +82,7 @@ All the buttons, the keyboard keys and the variants are in [Check a set's parts]
 ## 7. See what is missing and where it shows up
 
 1. Go back to your set under **Collection → Sets**. Under the set's name there is now a line such as **12 parts missing, 1 in loose stock**, with a bar and **1396/1408 · 12 missing**. On the **Parts** tab each missing part is a card in its own colour, with **Found 1**, **Found all** and, for a part you hold loose, **Take 1**. (The numbers are from the invented demo.)
-2. Open **Planning → Complete sets**. It lists every copy with recorded gaps, here yours. It ranks them by what a repair is worth and offers the missing parts as a BrickLink XML export or a printable list. This is the page for deciding what to buy or fix first.
+2. Open **Planning → Complete sets**. It lists every copy with recorded gaps, here yours. It ranks them by what a repair is worth and starts the order with **Order missing parts**. **More** holds the BrickLink XML export and the printable list. This is the page for deciding what to buy or fix first.
 
 <picture data-bw-screens><source media="(max-width: 600px)" srcset="../img/tutorials/tut-complete-sets-phone-390-light.png"><img src="../img/tutorials/tut-complete-sets-desktop-1024-light.png#only-light" alt="Planning, Complete sets with three call-outs on the first copy: 1 is the copy, 2 its Pin button, 3 its repair details."></picture>
 <picture data-bw-screens><source media="(max-width: 600px)" srcset="../img/tutorials/tut-complete-sets-phone-390-dark.png"><img src="../img/tutorials/tut-complete-sets-desktop-1024-dark.png#only-dark" alt="Planning, Complete sets with three call-outs on the first copy: 1 is the copy, 2 its Pin button, 3 its repair details."></picture>

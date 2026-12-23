@@ -164,6 +164,7 @@
       this.storage=storage; this.key=key; this.send=send; this.update=update;
       this.items=JSON.parse(storage.getItem(key) || '[]'); this.running=false;
     }
+    rekey(key) { this.key=key; this.items=JSON.parse(this.storage.getItem(key) || '[]'); }   // another check: its own unsent answers
     persist() { this.storage.setItem(this.key, JSON.stringify(this.items)); }
     add(payload) {
       this.items.push(payload);
@@ -216,7 +217,7 @@
     const saved = Math.max(0, session.undo.length - (session.replaced ? 0 : 1));
     return Math.max(0, queued.reduce((n, p) => n + (p.action === 'undo' ? -1 : 1), saved));
   }
-  // #1795: an unsent Undo takes back the start itself: the check it replaced comes back under its own id, so no answer may follow before the page has it.
+  // #1795: an unsent Undo takes back the start itself: the check it replaced comes back under its own id, so no answer may follow before the reply.
   const leaving = (session, queued) => !!session?.replaced && queued.some(p => p.action === 'undo') && undoSteps(session, queued) === 0;
   // #1795: Start over replaced a running check and nothing is answered since.
   const restarted = s => !!s && !s.finished && s.replaced === 'running' && !s.scope && !Object.keys(s.answers).length;
@@ -323,8 +324,8 @@
     let mode='part', count=null, current=null, undoStates=[], slowTimer, savedTimer, damagedOpen=false;
     const stage=root.querySelector('[data-stage]'), history=root.querySelector('[data-history]'), body=root.querySelector('[data-check-body]'), status=root.querySelector('[data-save-status]'), retry=root.querySelector('[data-retry]'), saveUndo=root.querySelector('[data-save-undo]');
     const figureMode=!!state.figure;
-    const storageKey='bw-checker:'+state.copy.id+(figureMode?':fig:'+state.figure.id:'')+':'+state.session.id;
-    const stateKey=storageKey+':state';
+    const keyOf=session=>'bw-checker:'+state.copy.id+(figureMode?':fig:'+state.figure.id:'')+':'+session.id;
+    let storageKey=keyOf(state.session),stateKey=storageKey+':state';
     const el=(tag,text,cls)=>{const n=document.createElement(tag);if(text!==undefined)n.textContent=text;if(cls)n.className=cls;return n;};
     const button=(label,action,token,primary=false)=>{const b=el('button',label,primary?'primary bw-primary':'');b.dataset.action=action;if(token)b.dataset.token=token;return b;};
     function image(r) {
@@ -606,9 +607,7 @@
     function saved(result,pending,error,completed) {
       clearTimeout(savedTimer);
       if(error){status.className='check-waiting';status.textContent='Not saved · waiting for network · '+error.message;retry.hidden=false;return;}
-      if(result.session&&!result.session.finished&&result.session.id!==confirmed.session?.id){   // the replaced check is back: load it, so that its answers queue under its own id
-        const url=new URL(window.location.href);url.searchParams.set('run','1');window.location.replace(url.href);return;
-      }
+      if(result.session&&result.session.id!==confirmed.session?.id){storageKey=keyOf(result.session);stateKey=storageKey+':state';queue.rekey(storageKey);}   // #1795: Undo brought the replaced check back
       confirmed=merge(confirmed,result);
       if(!pending){state=clone(confirmed);localStorage.setItem(stateKey,JSON.stringify(state));root.dataset.direction='none';if(completed?.action==='select')current=null;render();showDone();status.className='';status.textContent=completed?.action==='undo'?'✓ Undone':'✓ Saved';const when=root.querySelector('[data-chk-saved]');if(when)when.textContent=state.session&&!state.session.finished?'Saved just now · resume any time':'';retry.hidden=true;saveUndo.hidden=!canUndo();savedTimer=setTimeout(()=>{status.textContent='';saveUndo.hidden=true;},5000);}
     }

@@ -382,7 +382,7 @@ def session(db, copy_id, figure=None):
 def _with_replaced(db, s):
     """The session as a screen reads it: `replaced` is `finished`, `running` or `empty` (running, without an answer) when its start replaced
     an earlier check, which Undo of that start brings back (#1795). Read from the start's own receipt (the first of `undo`), never stored; absent when the start replaced nothing."""
-    row = db.execute("SELECT json_extract(old_value,'$.session.finished'),json_extract(old_value,'$.session.answers') FROM main.event WHERE id=?", (s['undo'][0],)).fetchone() if s and s['undo'] else None
+    row = db.execute("SELECT json_extract(old_value,'$.session.finished'),json_extract(json_extract(old_value,'$.session.session_json'),'$.answers') FROM main.event WHERE id=?", (s['undo'][0],)).fetchone() if s and s['undo'] else None
     if row is None or row[0] is None:
         return s
     answers = json.loads(row[1] or '{}')

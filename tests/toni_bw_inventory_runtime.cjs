@@ -18,8 +18,8 @@ function setup(navigator){
  const window={events:{},addEventListener(k,v){this.events[k]=v;}};
  class FormData {constructor(){this.values={};}append(k,v){this.values[k]=v;}}
  const env={calls:[],fail:false,errorMessage:'Offline · retry',detectFails:false};
- const context={document,window,navigator,FormData,AbortController,URL:{createObjectURL:()=> 'blob:photo',revokeObjectURL(){}},fetch:async(url,options)=>{env.calls.push({url,options});if(url.endsWith('/detect')){if(env.gate)await env.gate;if(env.networkFails)throw TypeError('Failed to fetch');if(env.detectFails)return{ok:false,json:async()=>({error:'Brickognize found no match for this piece.'})};return{ok:true,json:async()=>({token:'signed',unresolved:[],candidates:env.candidates||[{item_type:'P',item_no:'bl-part',name:'Part',score:.91,image:7},{item_type:'P',item_no:'alternative',name:'Other',score:.8}]})};}if(url.endsWith('/save')&&env.saveGate)await env.saveGate;if(url.endsWith('/undo')&&env.undoGate)await env.undoGate;if(env.fail)return{ok:false,json:async()=>({error:env.errorMessage})};return{ok:true,json:async()=>({event:42,message:url.endsWith('/undo')?'Undone':'Receipts saved. Batch added.',lot:url.endsWith('/save')?{id:'new1',name:'Pile B',created_date:'2026-10-16'}:undefined})};}};
- vm.runInNewContext((fs.readFileSync('static/web/toni/formatting.js','utf8')+fs.readFileSync('static/web/toni/bw-inventory.js','utf8')),context);
+ const context={document,window,navigator,FormData,AbortController,URL:{createObjectURL:()=> 'blob:photo',revokeObjectURL(){}},fetch:async(url,options)=>{env.calls.push({url,options});if(env.failure)return env.failure();if(url.endsWith('/detect')){if(env.gate)await env.gate;if(env.networkFails)throw TypeError('Failed to fetch');if(env.detectFails)return{ok:false,status:400,json:async()=>({error:'Brickognize found no match for this piece.'})};return{ok:true,json:async()=>({token:'signed',unresolved:[],candidates:env.candidates||[{item_type:'P',item_no:'bl-part',name:'Part',score:.91,image:7},{item_type:'P',item_no:'alternative',name:'Other',score:.8}]})};}if(url.endsWith('/save')&&env.saveGate)await env.saveGate;if(url.endsWith('/undo')&&env.undoGate)await env.undoGate;if(env.fail)return{ok:false,status:400,json:async()=>({error:env.errorMessage})};return{ok:true,json:async()=>({event:42,message:url.endsWith('/undo')?'Undone':'Receipts saved. Batch added.',lot:url.endsWith('/save')?{id:'new1',name:'Pile B',created_date:'2026-10-16'}:undefined})};}};
+ vm.runInNewContext(['widths','bw-request','formatting','bw-inventory'].map(name=>fs.readFileSync(`static/web/toni/${name}.js`,'utf8')).join('\n'),context);
  return {nodes,groups,document,env,window,root};
 }
 const tick=()=>new Promise(r=>setImmediate(r));
@@ -188,7 +188,7 @@ async function hardeningFlow(){
  await pick(ctx);await confirmPiece(ctx);assert.match(text(nodes.queue),/Ready/);
  document.activeElement=new Element('body');document.events.keydown({key:'1'});assert.match(text(nodes.queue),/Ready/);
  await groups.tab[1].click();document.events.keydown({key:'2'});assert.match(text(nodes.queue),/Ready/);
- window.matchMedia=()=>({matches:true});document.events.keydown({key:'2'});assert.doesNotMatch(text(nodes.queue),/Ready/);
+ window.matchMedia=query=>({matches:query==='(min-width: 1024px)'});document.events.keydown({key:'2'});assert.doesNotMatch(text(nodes.queue),/Ready/);
  // 5. Typing a quantity does not rebuild the review, so the next Confirm click lands.
  ctx=setup({});({nodes,groups,document,env,window,root}=ctx);
  await pick(ctx);const confirmBefore=nodes.review.querySelector('[data-confirm]');
@@ -246,6 +246,31 @@ async function pictureAndCaptureFlow(){
  assert.equal(nodes.message.textContent,'Photo 2 added to the queue · choose a colour, then confirm');
  nodes.file.files=[{}];await nodes.file.fire('change');await tick();assert.doesNotMatch(nodes.message.textContent,/Photo/);
  env.networkFails=true;await nodes.file.fire('change');await tick();
- assert.equal(nodes.message.textContent,'Could not identify this photo · try again');assert.match(text(nodes.review),/Could not identify this photo/);
+ assert.equal(nodes.message.textContent,'No connection. '+UNSURE);assert.match(text(nodes.review),/No connection\. It is not certain/);
 }
-(async()=>{await pictureAndCaptureFlow();await hardeningFlow();await cameraRestoreFlow();await flow();await cameraFlow();await cameraErrorFlow();await overlappingStartFlow();await lateCameraCheckFlow();console.log('Part Spotter runtime passed');})().catch(e=>{console.error(e);process.exitCode=1;});
+const UNSURE='It is not certain whether this was saved. Check in a new tab; what you typed stays here.';
+async function failureFlow(){
+ // Save, undo and detect say what failed in the shared words; the buttons work again and nothing chosen is lost.
+ const failures=[
+  [()=>{throw new TypeError('Failed to fetch');},'No connection. '+UNSURE],
+  [()=>({ok:false,status:500,json:async()=>JSON.parse('<html>')}),'Something went wrong on the server. '+UNSURE]
+ ];
+ const ctx=setup({}),{nodes,env}=ctx;
+ await pick(ctx);assert.equal(env.calls[0].options.body.values.csrf_token,'csrf');assert.ok(env.calls[0].options.signal);
+ await confirmPiece(ctx);await nodes.results.click();
+ for(const [failure,words] of failures){
+  env.failure=failure;await nodes.save.click();
+  assert.equal(nodes['batch-error'].textContent,words);assert.equal(nodes.message.textContent,words);
+  assert.equal(nodes['batch-error'].hidden,false);assert.equal(nodes.batch.open,true);assert.equal(nodes.save.disabled,false);assert.equal(nodes.total.textContent,1);
+ }
+ env.failure=null;await nodes.save.click();assert.equal(nodes.undo.hidden,false);
+ for(const [failure,words] of failures){
+  env.failure=failure;await nodes.undo.click();
+  assert.equal(nodes.message.textContent,words);assert.equal(nodes.undo.hidden,false);assert.equal(nodes.undo.disabled,false);
+ }
+ for(const [failure,words] of failures){
+  env.failure=failure;await nodes.file.fire('change');await tick();
+  assert.equal(nodes.message.textContent,words);assert.ok(text(nodes.review).includes(words));assert.equal(nodes.capture.disabled,false);
+ }
+}
+(async()=>{await failureFlow();await pictureAndCaptureFlow();await hardeningFlow();await cameraRestoreFlow();await flow();await cameraFlow();await cameraErrorFlow();await overlappingStartFlow();await lateCameraCheckFlow();console.log('Part Spotter runtime passed');})().catch(e=>{console.error(e);process.exitCode=1;});

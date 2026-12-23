@@ -2,7 +2,7 @@ const assert=require('node:assert/strict');
 const fs=require('node:fs');
 const vm=require('node:vm');
 const context={window:{},document:{addEventListener(){}}};
-vm.runInNewContext((fs.readFileSync('static/web/toni/formatting.js','utf8')+fs.readFileSync(require('node:path').join(__dirname,'../static/web/toni/bw-checker.js'),'utf8')),context);
+vm.runInNewContext((fs.readFileSync('static/web/toni/formatting.js','utf8')+fs.readFileSync('static/web/toni/widths.js','utf8')+fs.readFileSync(require('node:path').join(__dirname,'../static/web/toni/bw-request.js'),'utf8')+fs.readFileSync(require('node:path').join(__dirname,'../static/web/toni/bw-checker.js'),'utf8')),context);
 const {progress,summary,cells,apply,merge,Queue,keyCommand,stepNeed,missGap}=context.window.BrickChecker;
 const make=()=>({rows:[{token:'p:1',kind:'part',quantity:4,missing:0},{token:'p:2',kind:'part',quantity:2,missing:0},{token:'m:1',kind:'figure',quantity:1,missing:0},{token:'p:3',kind:'spare',quantity:1,missing:1,color_name:'Red',item_no:'b'},{token:'p:4',kind:'spare',quantity:3,missing:0,color_name:'Blue',item_no:'a'}],session:{id:'session',order:['p:1','p:2','m:1'],cursor:0,answers:{},misses:[],undo:[],spares:null,sort:'inventory'}});
 const plain=x=>JSON.parse(JSON.stringify(x));
@@ -166,7 +166,7 @@ class Element {
  for(const row of [...entries.children])sections[row.dataset.state].querySelector('[data-section-rows]').append(row);entries.replaceChildren(...Object.values(sections));sections.unchecked.append(allCopies);
  const filterPanel=field('div','checkFilterPanel','');filterPanel.hidden=true;filterPanel.append(filter);const toggle=field('button','checkFilters','');
  let loaded;const browser={window:{},document:{addEventListener:(k,fn)=>loaded=fn,createElement:t=>new Element(t),querySelectorAll:()=>[root],querySelector:()=>null}};
- vm.runInNewContext((fs.readFileSync('static/web/toni/formatting.js','utf8')+fs.readFileSync(require('node:path').join(__dirname,'../static/web/toni/bw-checker.js'),'utf8')),browser);loaded();
+ vm.runInNewContext((fs.readFileSync('static/web/toni/formatting.js','utf8')+fs.readFileSync('static/web/toni/widths.js','utf8')+fs.readFileSync(require('node:path').join(__dirname,'../static/web/toni/bw-request.js'),'utf8')+fs.readFileSync(require('node:path').join(__dirname,'../static/web/toni/bw-checker.js'),'utf8')),browser);loaded();
  assert.deepEqual(entries.querySelectorAll('[data-list-row]').filter(r=>!r.hidden).map(r=>r.dataset.number),['active','large','finished-unchecked','small']);
  assert.equal(root.querySelector('[data-check-count]').textContent,'4 results');
  assert.equal(caption.textContent,'Largest first');
@@ -214,7 +214,7 @@ class Element {
  const browser={window:{addEventListener(){}},document:{addEventListener:(k,fn)=>handlers[k]=fn,createElement:t=>new Element(t),querySelector:s=>s==='#bw-checker'?root:null,querySelectorAll:()=>[]},
  localStorage:{getItem:k=>data.get(k)||null,setItem:(k,v)=>data.set(k,v)},crypto:{randomUUID:()=>String(++receipt)},setTimeout:(fn,ms)=>{const id=++timerId;timers.set(id,{fn,ms});return id;},clearTimeout:id=>timers.delete(id),
  fetch:async(url,options)=>{const payload=JSON.parse(options.body);if(payload.action==='undo')throw Error('offline');apply(server,payload);if(payload.action==='finish')server.copy.completeness='complete';server.session.undo.push(receipt);return {ok:true,json:async()=>({state:{partial:true,copy:plain(server.copy),session:plain(server.session),rows:server.rows.filter(r=>r.token===payload.token).map(r=>plain(r))}})};}};
- vm.runInNewContext((fs.readFileSync('static/web/toni/formatting.js','utf8')+fs.readFileSync(require('node:path').join(__dirname,'../static/web/toni/bw-checker.js'),'utf8')),browser);handlers.DOMContentLoaded();
+ vm.runInNewContext((fs.readFileSync('static/web/toni/formatting.js','utf8')+fs.readFileSync('static/web/toni/widths.js','utf8')+fs.readFileSync(require('node:path').join(__dirname,'../static/web/toni/bw-request.js'),'utf8')+fs.readFileSync(require('node:path').join(__dirname,'../static/web/toni/bw-checker.js'),'utf8')),browser);handlers.DOMContentLoaded();
   const stage=root.querySelector('[data-stage]');assert(stage.text.includes('Found ×4'));assert(stage.text.includes('Part line 1'));
  // R3-02: the answer card is its own .b-prime scope: head, picture, Need beside the name block, the old stepper, Missing, Back / Skip / Undo.
  const card=()=>stage.children[0].children[0], block=()=>card().children[2].children[1];
@@ -286,13 +286,14 @@ class Element {
  click('found_one');await new Promise(resolve=>setImmediate(resolve));assert(stage.text.includes('Done · 2 still missing'));
  click('finish_view');assert(stage.text.includes('Set is checked'));assert(stage.text.includes('Your manual completeness stays unchanged.'));
  assert(root.querySelector('[data-copy-status]').hidden);click('finish');await new Promise(resolve=>setImmediate(resolve));assert(stage.text.includes('Check saved'));assert(root.querySelector('[data-copy-status]').text.includes('Complete'));assert(!root.querySelector('[data-copy-status]').hidden);
- key('z');await new Promise(resolve=>setImmediate(resolve));assert(root.querySelector('[data-save-status]').text.includes('Not saved · waiting for network'));assert.equal(root.querySelector('[data-retry]').hidden,false);
+ key('z');await new Promise(resolve=>setImmediate(resolve));assert.equal(root.querySelector('[data-save-status]').textContent,'No connection. It is not certain whether this was undone. Press Undo again.');assert.equal(root.querySelector('[data-retry]').hidden,false);
  console.log('Brick Work checker mounted screens, count actions, passes, finish and offline feedback passed');
 })().catch(error=>{console.error(error);process.exitCode=1;});
 
 // 4.8a: the default "No" skips the spare pass, a copy without spares never sees the
 // step, and the figure stepper reuses the same machinery without touching the set.
-function boot(initial, dataset, onPayload, stored = {}) {
+// `onPayload` may return a response of its own; `keeps` says which storage keys the device really stores.
+function boot(initial, dataset, onPayload, stored = {}, keeps = () => true) {
  const root=new Element();root.id='bw-checker';root.dataset={checkStage:dataset.landing==='true'?'start':'running',...dataset};
  const restartNote=new Element('p');restartNote.dataset.restartNote='';root.append(restartNote);
  const stateEl=new Element('script');stateEl.dataset.checkState='';stateEl.textContent=JSON.stringify(initial);root.append(stateEl);
@@ -306,9 +307,9 @@ function boot(initial, dataset, onPayload, stored = {}) {
  }
  const handlers={},data=new Map(Object.entries(stored)),sent=[];let server=plain(initial),receipt=0;
  const browser={window:{addEventListener(){}},document:{addEventListener:(k,fn)=>handlers[k]=fn,createElement:t=>new Element(t),querySelector:s=>s==='#bw-checker'?root:null,querySelectorAll:()=>[]},
-  localStorage:{getItem:k=>data.get(k)||null,setItem:(k,v)=>data.set(k,v)},crypto:{randomUUID:()=>String(++receipt)},setTimeout:()=>0,clearTimeout(){},
-  fetch:async(url,options)=>{const payload=JSON.parse(options.body);sent.push({url,payload});apply(server,payload);onPayload?.(server,payload);server.session.undo.push(receipt);return {ok:true,json:async()=>({state:{partial:true,copy:plain(server.copy),session:plain(server.session),rows:[]}})};}};
- vm.runInNewContext((fs.readFileSync('static/web/toni/formatting.js','utf8')+fs.readFileSync(require('node:path').join(__dirname,'../static/web/toni/bw-checker.js'),'utf8')),browser);handlers.DOMContentLoaded();
+  localStorage:{getItem:k=>data.get(k)||null,setItem:(k,v)=>{if(keeps(k))data.set(k,v);}},crypto:{randomUUID:()=>String(++receipt)},setTimeout:()=>0,clearTimeout(){},
+  fetch:async(url,options)=>{const payload=JSON.parse(options.body);sent.push({url,payload});apply(server,payload);const own=onPayload?.(server,payload);if(own)return own;server.session.undo.push(receipt);return {ok:true,json:async()=>({state:{partial:true,copy:plain(server.copy),session:plain(server.session),rows:[]}})};}};
+ vm.runInNewContext((fs.readFileSync('static/web/toni/formatting.js','utf8')+fs.readFileSync('static/web/toni/widths.js','utf8')+fs.readFileSync(require('node:path').join(__dirname,'../static/web/toni/bw-request.js'),'utf8')+fs.readFileSync(require('node:path').join(__dirname,'../static/web/toni/bw-checker.js'),'utf8')),browser);handlers.DOMContentLoaded();
  const stage=root.querySelector('[data-stage]');
  const click=action=>{const target=root.querySelectorAll('[data-action]').find(b=>b.dataset.action===action&&!b.disabled);assert(target,'Action '+action+' exists');root.handlers.click({target});};
  const settle=()=>new Promise(resolve=>setImmediate(resolve));
@@ -909,4 +910,45 @@ for(const figureMode of [false,true]) {
   assert.deepEqual(links(stage),[['Back to the set','/set/copy','button primary']]);
   assert.deepEqual(undo(stage),['Undo']);
   console.log('Brick Work gap line, damaged keys and finish row passed');
+})().catch(error=>{console.error(error);process.exitCode=1;});
+
+// #1786 / #1792: a failed save in plain words; "Saved on this device" only when the stored queue holds the answer.
+(async()=>{
+  const opts={endpoint:'/check/copy',imageUrl:'/images/0',unresolvedUrl:'/unresolved'},key='bw-checker:copy:session';
+  const fresh=()=>{const s=make();s.copy={id:'copy',completeness_source:'derived'};s.rows.forEach(r=>{r.name='Part';r.item_no=r.token;r.color_name='Red';});return s;};
+  const line=screen=>screen.root.querySelector('[data-save-status]'),retry=screen=>screen.root.querySelector('[data-retry]');
+  const offline=()=>{throw new TypeError('Failed to fetch');};
+  const page=status=>({ok:status<400,status,json:async()=>JSON.parse('<!doctype html><h1>Error</h1>')});
+  const answerThree=async(onPayload,keeps)=>{const screen=boot(fresh(),opts,onPayload,{},keeps);screen.click('decrease');screen.click('answer');await screen.settle();return screen;};
+  const stays=screen=>assert(screen.root.querySelector('[data-history]').text.includes('1 missing'),'the answer stays on the screen');
+  const OFFLINE='No connection. Saved on this device; it is sent when you are back online.',FAULT='Something went wrong on the server. Saved on this device.';
+  for(const [reply,text] of [[offline,OFFLINE],[()=>page(500),FAULT],[()=>page(200),FAULT],[()=>({ok:true,status:200,json:async()=>({})}),FAULT]]) {
+    let failing=true;
+    const screen=await answerThree(()=>failing?reply():undefined);
+    const queued=JSON.parse(screen.data.get(key));
+    assert.deepEqual(queued.map(p=>[p.action,p.token,p.found]),[['answer','p:1',3]]);
+    assert.equal(line(screen).textContent,text);assert.equal(line(screen).className,'check-waiting');
+    assert.equal(retry(screen).hidden,false);stays(screen);
+    await screen.settle();assert.equal(screen.sent.length,1,'nothing is sent again without Retry');
+    failing=false;retry(screen).onclick();await screen.settle();
+    assert.deepEqual(screen.sent.map(x=>x.payload.operation),[queued[0].operation,queued[0].operation],'Retry sends the same answer');
+    assert.equal(line(screen).textContent,'✓ Saved');assert.equal(retry(screen).hidden,true);assert.equal(screen.data.get(key),'[]');
+  }
+  // the device did not keep the queue: the page does not say it did
+  for(const [reply,text] of [[offline,'No connection. It is not certain whether this was saved.'],[()=>page(500),'Something went wrong on the server. It is not certain whether this was saved.']]) {
+    const screen=await answerThree(reply,k=>k!==key);
+    assert.equal(screen.data.has(key),false);assert.equal(line(screen).textContent,text);assert.equal(retry(screen).hidden,false);stays(screen);
+  }
+  // the server's own words stay; a refusal without words gets the shared sentence
+  let screen=await answerThree(()=>({ok:false,status:409,json:async()=>({error:'This check changed. Reload to continue.'})}));
+  assert.equal(line(screen).textContent,'This check changed. Reload to continue.');
+  screen=await answerThree(()=>page(400));
+  assert.equal(line(screen).textContent,'The server did not accept this. Reload the page and try again.');
+  // a lost reply to Undo
+  for(const [reply,text] of [[offline,'No connection. It is not certain whether this was undone. Press Undo again.'],[()=>page(500),'Something went wrong on the server. It is not certain whether this was undone. Press Undo again.']]) {
+    screen=await answerThree((server,payload)=>payload.action==='undo'?reply():undefined);
+    assert.equal(line(screen).textContent,'✓ Saved');
+    screen.click('undo');await screen.settle();assert.equal(line(screen).textContent,text);
+  }
+  console.log('Brick Work failed save words passed');
 })().catch(error=>{console.error(error);process.exitCode=1;});

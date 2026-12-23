@@ -1,8 +1,10 @@
 const assert=require('node:assert/strict');
 const fs=require('node:fs');
 const vm=require('node:vm');
+// Every sandbox loads the shared widths and request code first, as the page does.
+const adminScript=['widths.js','bw-request.js','bw-admin.js'].map(name=>fs.readFileSync(require('node:path').join(__dirname,'../static/web/toni',name),'utf8')).join('\n');
 const context={window:{},document:{addEventListener(){}}};
-vm.runInNewContext(fs.readFileSync(require('node:path').join(__dirname,'../static/web/toni/bw-admin.js'),'utf8'),context);
+vm.runInNewContext(adminScript,context);
 const rows=[{dataset:{name:'Shelf B',count:'4'}},{dataset:{name:'Attic',count:'0'}},{dataset:{name:'Shelf A',count:'2'}}];
 const container={querySelectorAll:()=>rows,appendChild(row){rows.splice(rows.indexOf(row),1);rows.push(row);}};
 const fields={'[data-bw-search]':{value:''},'[data-bw-filter]':{value:'all'},'[data-bw-sort]':{value:'name'},'[data-bw-count]':{},'[data-bw-rows]':container};
@@ -31,7 +33,7 @@ const integration={navigator:{onLine:true},setTimeout(fn){poll=fn;return 1;},cle
  querySelectorAll(selector){return selector==='[data-import-job]'?[panelRoot]:[];},
  createElement(tag){return {children:[],appendChild(el){this.children.push(el);},submit(){submitted=true;}};},
  body:{appendChild(form){this.form=form;}}}};
-vm.runInNewContext(fs.readFileSync(require('node:path').join(__dirname,'../static/web/toni/bw-admin.js'),'utf8'),integration);
+vm.runInNewContext(adminScript,integration);
 ready();assert.equal(poll,undefined);                           // no live job area (the old page shape): nothing is scheduled
 assert.equal(instance.updates[0].state,'failed');assert.equal(instance.updates[0].job_id,42);
 assert.equal(options.retry(42,'inventory'),true);assert(submitted);assert.equal(integration.document.body.form.children.find(f=>f.name==='csrf_token').value,'admin-csrf');
@@ -55,7 +57,7 @@ assert.equal(options.retry(42,'inventory'),true);assert(submitted);assert.equal(
   document:{visibilityState:'visible',activeElement:null,addEventListener(e,fn){if(e==='DOMContentLoaded')env.ready=fn;},querySelector:k=>k==='[data-bw-jobs]'?{dataset:{csrf:'x'}}:k==='[data-jobs-live]'?live:null,
    querySelectorAll:()=>[],createElement:()=>({})}};
  env.window.CSS=env.CSS;env.window.DOMParser=env.DOMParser;
- vm.runInNewContext(fs.readFileSync(require('node:path').join(__dirname,'../static/web/toni/bw-admin.js'),'utf8'),env);
+ vm.runInNewContext(adminScript,env);
  env.ready();assert.equal(mounted,1);assert.equal(wait,5000);
  assert.equal(updates.at(-1).step,'pictures');                       // the active step is replayed last, so the bar shows its 3 of 9
  await next();
@@ -68,6 +70,13 @@ assert.equal(options.retry(42,'inventory'),true);assert(submitted);assert.equal(
  env.document.activeElement=null;
  env.document.visibilityState='hidden';const hidden=fetches;await next();assert.equal(fetches,hidden);   // a hidden tab does not poll
  env.document.visibilityState='visible';state.job='done';await next();assert.equal(wait,60000);           // settled: once a minute
+ // #1786, #1792: this refresh runs in the background, with no message place and no button: a failure keeps the last state, and the next try works.
+ const working=env.fetch;freshRows='r4';
+ for(const answer of [async()=>{throw new TypeError('Failed to fetch');},async()=>({ok:false,status:500,text:async()=>'<html>'})]){
+  let asked=0;env.fetch=()=>{asked++;return answer();};
+  assert.equal(await env.window.BrickAdminJobsRefresh(),false);assert.equal(asked,1);assert.deepEqual(rows.children,['r3']);
+ }
+ env.fetch=working;assert.equal(await env.window.BrickAdminJobsRefresh(),true);assert.deepEqual(rows.children,['r4']);
  console.log('Brick Work Jobs page live refresh passed');
 })().catch(error=>{console.error(error);process.exitCode=1;});
 // Instruction files has no toolbar on short lists, and only search on long lists.
@@ -88,7 +97,7 @@ console.log('Instruction files optional toolbar and search passed');
 { // 4.9e: a failed booklet picture becomes the No image tile.
  let ready; const img={complete:false,naturalWidth:0,src:'/x',listeners:{},addEventListener(e,f){this.listeners[e]=f;},replaceWith(t){this.replaced=t;}};
  const tile={}; const doc={addEventListener(e,f){ready=f;},createElement:()=>tile,querySelector:()=>null,querySelectorAll:s=>s==='img[data-bw-fallback]'?[img]:[]};
- vm.runInNewContext(fs.readFileSync(require('node:path').join(__dirname,'../static/web/toni/bw-admin.js'),'utf8'),{window:{},document:doc});
+ vm.runInNewContext(adminScript,{window:{},document:doc});
  ready(); assert.equal(img.replaced,undefined); img.listeners.error();
  assert.equal(img.replaced,tile); assert.equal(tile.textContent,'No image'); assert.match(tile.className,/bw-no-image/);
  console.log('Brick Work admin booklet picture fallback passed');
@@ -96,7 +105,7 @@ console.log('Instruction files optional toolbar and search passed');
 {
  // 12l: key entry. Test and save needs every field, Clear and the pill follow the typing.
  const ctx={window:{},document:{addEventListener(){}}};
- vm.runInNewContext(fs.readFileSync(require('node:path').join(__dirname,'../static/web/toni/bw-admin.js'),'utf8'),ctx);
+ vm.runInNewContext(adminScript,ctx);
  assert.deepEqual({...ctx.window.BrickKeyState([])},{complete:false,any:false});
  assert.deepEqual({...ctx.window.BrickKeyState(['','  '])},{complete:false,any:false});
  assert.deepEqual({...ctx.window.BrickKeyState(['abc',''])},{complete:false,any:true});
@@ -124,7 +133,7 @@ console.log('Instruction files optional toolbar and search passed');
  const expert=node('set-sources','DETAILS','bw-set-expert'),fresh=node('freshness','DETAILS','bw-set',expert),money=node('currencies','DETAILS','bw-set'),section=node('set-money','SECTION','');
  const byId={'set-sources':expert,freshness:fresh,currencies:money,'set-money':section};
  const open=hash=>{const location={hash};const listeners={};
-  vm.runInNewContext(fs.readFileSync(require('node:path').join(__dirname,'../static/web/toni/bw-admin.js'),'utf8'),{window:{addEventListener(e,f){listeners[e]=f;}},location,document:{addEventListener(){},getElementById:id=>byId[id]||null,querySelector:()=>null,
+  vm.runInNewContext(adminScript,{window:{addEventListener(e,f){listeners[e]=f;}},location,document:{addEventListener(){},getElementById:id=>byId[id]||null,querySelector:()=>null,
    querySelectorAll:s=>s==='details.bw-set'?[fresh,money]:[]}});};
  money.open=true;open('#set-sources');
  assert.equal(expert.open,true);assert.equal(expert.scrolled,1);assert.equal(money.open,true);   // the group opens; no row is touched

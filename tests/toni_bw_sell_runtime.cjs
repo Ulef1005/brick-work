@@ -2,6 +2,7 @@
 // A minimal DOM, no browser. Run from the repository root: node tests/toni_bw_sell_runtime.cjs
 const assert = require('node:assert/strict'), fs = require('node:fs'), vm = require('node:vm');
 const sell = fs.readFileSync('static/web/toni/bw-sell.js', 'utf8'), tokens = fs.readFileSync('static/web/toni/bw-tokens.js', 'utf8');
+const shared = ['widths', 'bw-request'].map(name => fs.readFileSync(`static/web/toni/${name}.js`, 'utf8')).join('\n');
 
 class El {
   constructor(attrs = {}) { this.listeners = {}; this.textContent = ''; this.hidden = false; this.disabled = false; this.open = false; this.children = []; Object.assign(this, attrs); }
@@ -31,11 +32,12 @@ function page() {
 function load({clipboard, execCommand, wide = false} = {}) {
   const body = {appended: [], appendChild(el) { this.appended.push(el); }};
   const document = {body, execCommand, createElement: () => Object.assign(new El(), {style: {}, setAttribute() {}, remove() { document.removed = true; }}), addEventListener() {}};
-  const window = {document, navigator: {clipboard}, matchMedia: () => ({matches: wide}), addEventListener() {}};
+  const asked = [];
+  const window = {document, navigator: {clipboard}, matchMedia: query => { asked.push(query); return {matches: wide}; }, addEventListener() {}};
   const context = {window, document, navigator: window.navigator, console, Promise, Set, Math, Array, Object, JSON, String, Number};
-  vm.createContext(context); vm.runInContext(tokens, context); vm.runInContext(sell, context);
+  vm.createContext(context); vm.runInContext(shared, context); vm.runInContext(tokens, context); vm.runInContext(sell, context);
   const env = {document, clipboard, matchMedia: window.matchMedia, copyText: window.BrickTokenCopy};
-  return {B: window.BrickSell, env, document};
+  return {B: window.BrickSell, env, document, asked};
 }
 
 (async () => {
@@ -89,7 +91,9 @@ function load({clipboard, execCommand, wide = false} = {}) {
   assert.equal(written, null); assert.equal(p.cardStatus.textContent, '');
 
   // Missing parts is open at 1024 and wider, closed below.
-  ({B, env} = load({clipboard: undefined, wide: true})); p = page(); B.wire(p.section, env); assert.equal(p.dis.open, true);
+  let asked;
+  ({B, env, asked} = load({clipboard: undefined, wide: true})); p = page(); B.wire(p.section, env); assert.equal(p.dis.open, true);
+  assert.deepEqual(asked, ['(min-width: 1024px)']);
   ({B, env} = load({clipboard: undefined, wide: false})); p = page(); B.wire(p.section, env); assert.equal(p.dis.open, false);
   console.log('sell runtime ok');
 })().catch(error => { console.error(error); process.exit(1); });

@@ -88,13 +88,13 @@
     drop.addEventListener('dragover',event=>{event.preventDefault();});
     drop.addEventListener('drop',event=>{event.preventDefault();if(event.dataTransfer.files.length){input.files=event.dataTransfer.files;show();}});
   });
+  const BrickRequest=window.BrickRequest;
   const load=root.querySelector('[data-load-orders]');
   load?.addEventListener('click',async()=>{
     const status=root.querySelector('[data-placed-message]'), container=root.querySelector('[data-placed-orders]');
     load.disabled=true;status.textContent='Loading placed orders';
     try {
-      const response=await fetch(root.dataset.url.replace('ACTION','placed'),{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({csrf_token:root.dataset.csrf})});
-      const result=await response.json();if(!response.ok)throw Error(result.message);
+      const result=await BrickRequest.send(root.dataset.url.replace('ACTION','placed'),{},{csrf:root.dataset.csrf,task:'repeat'});
       container.replaceChildren();
       const choices=[];
       result.orders.forEach(order=>{
@@ -109,15 +109,15 @@
         submit.disabled=true;let last;
         try {
           for(const box of selected){
-            const response=await fetch(root.dataset.url.replace('ACTION','import'),{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({csrf_token:root.dataset.csrf,source:'api',number:box.value})});
-            const result=await response.json();if(!response.ok)throw Error(result.message);box.checked=false;box.disabled=true;relabel();last=result.url;
+            const result=await BrickRequest.send(root.dataset.url.replace('ACTION','import'),{source:'api',number:box.value},{csrf:root.dataset.csrf,task:'repeat'});
+            box.checked=false;box.disabled=true;relabel();last=result.url;
           }
           location.assign(last);
-        }catch(error){status.textContent=`${error.message || 'Could not import'} · Retry the remaining selected orders`;}
+        }catch(error){status.textContent=`${BrickRequest.say(error,'repeat').replace(/\.$/,'')} · Retry the remaining selected orders`;}
         finally{submit.disabled=false;}
       });
       status.textContent=result.orders.length?'Choose the orders to import':'No placed orders found';
-    }catch(error){status.textContent=error.message || 'Could not load orders · try again';}
+    }catch(error){status.textContent=BrickRequest.say(error,'read');}
     finally{load.disabled=false;}
   });
 })();

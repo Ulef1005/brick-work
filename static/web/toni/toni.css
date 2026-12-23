@@ -1,3 +1,4 @@
+/* Screen widths: the names of the media queries are in static/web/toni/widths.js; the list with their use is docs/brickwork/screen-widths.md (#1786). Keep the values here in step with it. */
 /* Port of approved ui_kits/admin/admin.css, 2026-10-05. */
 @font-face{font-family:'IBM Plex Sans';font-style:normal;font-weight:400;font-display:swap;src:url('../../brickwork/fonts/IBMPlexSans-Regular.woff2') format('woff2')}
 @font-face{font-family:'IBM Plex Sans';font-style:normal;font-weight:500;font-display:swap;src:url('../../brickwork/fonts/IBMPlexSans-Medium.woff2') format('woff2')}

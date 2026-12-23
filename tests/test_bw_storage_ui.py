@@ -148,7 +148,7 @@ def test_history_stays_reachable_and_undo_works(world, client):
     assert client.post('/workbench/storage/action/undo', json=dict(csrf_token=token, event_id=move.json['event_id'])).status_code == 200
     assert not page(client).select_one(f'details.st-history [data-undo-event="{move.json["event_id"]}"]')
     again = client.post('/workbench/storage/action/undo', json=dict(csrf_token=token, event_id=move.json['event_id']))
-    assert again.status_code == 400 and 'already' in again.json['message']
+    assert again.status_code == 200 and again.json['message'] == 'Undone'
     assert client.post('/workbench/storage/action/undo', json=dict(csrf_token=token, event_id=1)).status_code == 400, 'not a storage save'
 
 

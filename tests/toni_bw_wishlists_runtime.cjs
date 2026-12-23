@@ -24,10 +24,11 @@ let selected=[{value:'w1',checked:true},{value:'w2',checked:true}];const events=
 let fail=false,reloads=0,download;
 const document={querySelector:s=>root.querySelector(s),querySelectorAll:s=>s==='[data-wl-root]'?[root]:s==='[data-wl-selected]:checked'?selected.filter(c=>c.checked):root.querySelectorAll(s),getElementById:()=>sheet,addEventListener:(k,f)=>events[k]=f,createElement:()=>{const n=new Node();download=n;return n;}};
 const context={document,sessionStorage:{getItem:k=>storage.get(k),setItem:(k,v)=>storage.set(k,v),removeItem:k=>storage.delete(k)},location:{pathname:'/planning/wishlist',reload:()=>reloads++},FormData:class{constructor(form){return Object.entries(form.values);}},Blob:class{},URL:{createObjectURL:()=> 'blob:download',revokeObjectURL(){}},setTimeout:f=>f(),fetch:async(url,options)=>{
- requests.push({url,body:options?JSON.parse(options.body):null});
- if(!options)return {ok:true,json:async()=>({filename:'wishlist.csv',mimetype:'text/csv',content:'Part,Color,Quantity\r\nrb,4,2\r\n',summary:{exported:1,omitted:[{item_no:'other',reason:'Missing mapping'}],notes:[]}})};
- return {ok:!fail,json:async()=>fail?{message:'An item already exists'}:{event_id:42}};
+ requests.push({url,body:options.body?JSON.parse(options.body):null});
+ if(options.method==='GET')return {ok:true,status:200,json:async()=>({filename:'wishlist.csv',mimetype:'text/csv',content:'Part,Color,Quantity\r\nrb,4,2\r\n',summary:{exported:1,omitted:[{item_no:'other',reason:'Missing mapping'}],notes:[]}})};
+ return {ok:!fail,status:fail?400:200,json:async()=>fail?{message:'An item already exists'}:{event_id:42}};
 }};
+vm.runInNewContext(fs.readFileSync('static/web/toni/widths.js','utf8')+fs.readFileSync('static/web/toni/bw-request.js','utf8'),context);
 vm.runInNewContext(fs.readFileSync('static/web/toni/bw-wishlists.js','utf8'),context);
 const flush=()=>new Promise(r=>setImmediate(r));
 async function submit(form,value=''){form.events.submit({preventDefault(){},target:form,submitter:Object.assign(form.nodes.button,{value})});await flush();}
@@ -50,5 +51,19 @@ async function submit(form,value=''){form.events.submit({preventDefault(){},targ
  assert.equal(undo.hidden,true);assert.equal(message.textContent,'');assert.equal(storage.has('bw-wishlists-receipt'),false);
  storage.set('bw-wishlists-receipt','43');run();assert.equal(undo.hidden,true,'a receipt without a screen is stale');assert.equal(storage.has('bw-wishlists-receipt'),false);
  storage.set('bw-wishlists-receipt',JSON.stringify({event_id:44,screen:'/planning/wishlist'}));run();assert.equal(undo.hidden,false);assert.equal(message.textContent,'Saved');
+ { // #1786, #1792: plain words on failure; the input and the receipt stay, and the buttons work again.
+  const realFetch=context.fetch,reloadsBefore=reloads,offline=async()=>{throw new TypeError('Failed to fetch');};
+  const page=async()=>({ok:false,status:500,text:async()=>'<h1>Internal Server Error</h1>',json:async()=>JSON.parse('<h1>')});
+  for(const [answer,words] of [[offline,'No connection.'],[page,'Something went wrong on the server.']]){
+   context.fetch=answer;await submit(create);
+   assert.equal(message.textContent,words+' It is not certain whether this was saved. Check in a new tab; what you typed stays here.');
+   assert.equal(create.values.name,'Gifts');assert.equal(create.nodes.button.disabled,false);
+  }
+  context.fetch=offline;undo.events.click();await flush();
+  assert.equal(message.textContent,'No connection. It is not certain whether this was undone. Press Undo again.');
+  assert.equal(undo.disabled,false);assert.equal(storage.has('bw-wishlists-receipt'),true);
+  await submit(exp);assert.equal(message.textContent,'No connection. Try again.');assert.equal(exp.nodes.button.disabled,false);
+  assert.equal(reloads,reloadsBefore);context.fetch=realFetch;
+ }
  console.log('Brick Work wishlists runtime passed');
 })().catch(e=>{console.error(e);process.exitCode=1;});

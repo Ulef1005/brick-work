@@ -37,6 +37,7 @@ function makeList(count,pageSize,{missing=0,saved=null}={}){
  doc=new Node();doc.querySelector=s=>s==='#bw-collection'?root:null;doc.createElement=tag=>{const n=new Node();n.tagName=tag.toUpperCase();return n;};
  const stored=new Map();if(saved)stored.set('bw-collection-list:/collection/P:0',JSON.stringify(saved));
  const context={window:{addEventListener(){},scrollY:0,scrollTo(x,y){this.scrolled.push(y);},scrolled:[],history:{replaceState(){}}},document:doc,sessionStorage:{getItem:k=>stored.get(k)||null,setItem:(k,v)=>stored.set(k,v),removeItem:k=>stored.delete(k)},location:{pathname:'/collection/P',search:'',reload(){}},URLSearchParams,requestAnimationFrame:f=>f(),fetch:async()=>({})};
+ vm.runInNewContext(fs.readFileSync('static/web/toni/widths.js','utf8')+fs.readFileSync('static/web/toni/bw-request.js','utf8'),context);
  vm.runInNewContext(fs.readFileSync('static/web/toni/images.js','utf8'),context);
  vm.runInNewContext(fs.readFileSync('static/web/toni/formatting.js','utf8')+fs.readFileSync('static/web/toni/bw-collection.js','utf8'),context);
  const pager=container.afterNode||null,buttons=pager?pager.children.filter(c=>c.tagName==='BUTTON'):[],text=pager?pager.children.find(c=>c.tagName==='P'):null;

@@ -48,7 +48,7 @@ doc.querySelector=s=>s==='#bw-collection'?root:null;doc.createElement=tag=>{cons
 let observe;
 let tabUrl='';
 let calls=[],fail=false,reloads=0,stored=new Map(),merged=false;
-const context={IntersectionObserver:class{constructor(callback){observe=callback;}observe(){}},window:{history:{replaceState(state,title,url){tabUrl=url;}},IntersectionObserver:true,addEventListener(){},scrollY:0,scrollTo(...args){this.scrolled=args;},innerHeight:900},document:doc,sessionStorage:{getItem:k=>stored.get(k)||null,setItem:(k,v)=>stored.set(k,v),removeItem:k=>stored.delete(k)},location:{pathname:'/collection/P',search:'',reload(){reloads++;}},URLSearchParams,FormData:class {constructor(f){this.entries=Object.entries(f.values);} [Symbol.iterator](){return this.entries[Symbol.iterator]();}},requestAnimationFrame:f=>f(),fetch:async(url,options)=>{calls.push({url,data:JSON.parse(options.body)});return {ok:!fail,json:async()=>fail?{message:'Not saved'}:(merged?{event_id:56,message:'Merged into existing stock',url:'/collection/item/P/bl-part?colour=11&stock=destination'}:{event_id:55,message:'Saved'})};}};
+const context={IntersectionObserver:class{constructor(callback){observe=callback;}observe(){}},window:{history:{replaceState(state,title,url){tabUrl=url;}},IntersectionObserver:true,addEventListener(){},scrollY:0,scrollTo(...args){this.scrolled=args;},innerHeight:900},document:doc,sessionStorage:{getItem:k=>stored.get(k)||null,setItem:(k,v)=>stored.set(k,v),removeItem:k=>stored.delete(k)},location:{pathname:'/collection/P',search:'',reload(){reloads++;}},URLSearchParams,FormData:class {constructor(f){this.entries=Object.entries(f.values);} [Symbol.iterator](){return this.entries[Symbol.iterator]();}},requestAnimationFrame:f=>f(),fetch:async(url,options)=>{calls.push({url,data:JSON.parse(options.body)});return {ok:!fail,status:fail?400:200,json:async()=>fail?{message:'Not saved'}:(merged?{event_id:56,message:'Merged into existing stock',url:'/collection/item/P/bl-part?colour=11&stock=destination'}:{event_id:55,message:'Saved'})};}};
 const revoked=[];context.URL={createObjectURL:f=>'blob:'+f.name,revokeObjectURL:u=>revoked.push(u)};
 const sortOpen=new Node(),sortPanel=new Node(),statusAll=new Node(),statusIncomplete=new Node();
 statusAll.dataset.bcStatus='';statusIncomplete.dataset.bcStatus='incomplete';sortPanel.hidden=true;
@@ -72,6 +72,8 @@ pencil.dataset.bwOpen='bc-edit';deleteEntry.dataset.bwOpen='bc-delete';estimateE
 keep.dataset.bwClose='';keep.closest=()=>deleteDialog;deleteDialog.close=()=>{deleteDialog.open=false;};
 root.groups['[data-bw-open]']=[pencil,deleteEntry,estimateEntry];root.groups['[data-bw-close]']=[keep];
 doc.getElementById=id=>({'bc-edit':editDialog,'bc-delete':deleteDialog})[id];
+const shared=fs.readFileSync('static/web/toni/widths.js','utf8')+fs.readFileSync('static/web/toni/bw-request.js','utf8');
+vm.runInNewContext(shared,context);
 vm.runInNewContext(fs.readFileSync('static/web/toni/images.js','utf8'),context);
 vm.runInNewContext((fs.readFileSync('static/web/toni/formatting.js','utf8')+fs.readFileSync('static/web/toni/bw-collection.js','utf8')),context);
 pencil.trigger();assert.equal(editDialog.open,true);
@@ -161,7 +163,7 @@ assert.equal(count.textContent,'130 parts');assert.equal(loaded.textContent,'Loa
  search.value='Black';await search.trigger('input');assert.equal(count.textContent,'65 parts');assert.equal(loaded.textContent,'Loaded 60 of 65');
  assert.equal(chips.children[0].textContent,'Search: Black ×');await chips.children[0].trigger();assert.equal(search.value,'');assert.equal(count.textContent,'130 parts');
  await filters.trigger();assert.equal(panel.hidden,false);await doc.trigger('keydown',{key:'Escape',target:{tagName:'SELECT'}});assert.equal(panel.hidden,true);await filters.trigger();await filters.trigger();assert.equal(panel.hidden,true);
- fail=true;await form.trigger('submit');assert.equal(formStatus.textContent,'Not saved · Try again');assert.equal(form.values.note,'A private note');assert.equal(save.disabled,false);assert.equal(reloads,0);
+ fail=true;await form.trigger('submit');assert.equal(formStatus.textContent,'Not saved');assert.equal(form.values.note,'A private note');assert.equal(save.disabled,false);assert.equal(reloads,0);
  fail=false;await form.trigger('submit');assert.equal(calls[1].data.values.note,'A private note');assert.equal(calls[1].data.csrf_token,'csrf');assert.equal(undo.hidden,false);assert.equal(message.textContent,'Saved');assert.equal(reloads,1);
  await undo.trigger();assert.equal(calls[2].data.event_id,55);assert.equal(calls[2].url,'/collection/save/undo');assert.equal(stored.has('bw-collection-receipt'),false);assert.equal(reloads,2);
  merged=true;await form.trigger('submit');assert.equal(context.location.href,'/collection/item/P/bl-part?colour=11&stock=destination');assert.equal(message.textContent,'Merged into existing stock');assert.equal(reloads,2);
@@ -264,12 +266,25 @@ assert.equal(count.textContent,'130 parts');assert.equal(loaded.textContent,'Loa
  }
  context.fetch=originalFetch;fail=false;
  await wishForm.trigger('submit');assert.equal(calls.at(-1).url,'/collection/save/save');assert.deepEqual(calls.at(-1).data.values,{condition:'used'});assert.equal(calls.at(-1).data.entity,'wish');assert.deepEqual(calls.at(-1).data.ids,[183]);
+ { // #1786, #1792: a failed Save says in plain words what happened; the input stays and the button works again
+  const realFetch=context.fetch,reloadsBefore=reloads,offline=async()=>{throw new TypeError('Failed to fetch');};
+  const page=async()=>({ok:false,status:500,text:async()=>'<h1>Internal Server Error</h1>',json:async()=>JSON.parse('<h1>')});
+  for(const [answer,words] of [[offline,'No connection.'],[page,'Something went wrong on the server.']]){
+   context.fetch=answer;await form.trigger('submit');
+   assert.equal(formStatus.textContent,words+' It is not certain whether this was saved. Check in a new tab; what you typed stays here.');
+   assert.equal(form.values.note,'A private note');assert.equal(save.disabled,false);assert.equal(reloads,reloadsBefore);
+  }
+  context.fetch=offline;await undo.trigger();
+  assert.equal(message.textContent,'No connection. It is not certain whether this was undone. Press Undo again.');
+  assert.equal(undo.disabled,false);assert.equal(stored.has('bw-collection-receipt'),true,'the receipt stays, so Undo can be pressed again');assert.equal(reloads,reloadsBefore);
+  context.fetch=realFetch;
+ }
  { // #396: the one Save sends the chosen photo after the details; a failed photo is retried alone, to the same row
   const realFetch=context.fetch,realFormData=context.FormData,uploads=[],wasMerged=merged;let photoFails=true;merged=false;
   const Multi=class{constructor(f){this.map=new Map(f?Object.entries(f.values):[]);}append(k,v){this.map.set(k,v);}get(k){return this.map.get(k);}[Symbol.iterator](){return this.map.entries();}};
   context.FormData=Multi;
   let saves=0;      // the real server gives every Save its own event: the retry's is 57
-  context.fetch=async(url,options)=>options.body instanceof Multi?(uploads.push({url,body:options.body}),{ok:!photoFails,json:async()=>photoFails?{message:'Choose a readable photo'}:{event_id:9,message:'Photo added'}}):url.endsWith('/save/save')&&++saves===2?(calls.push({url,data:JSON.parse(options.body)}),{ok:true,json:async()=>({event_id:57,message:'Saved'})}):realFetch(url,options);
+  context.fetch=async(url,options)=>options.body instanceof Multi?(uploads.push({url,body:options.body}),{ok:!photoFails,status:photoFails?400:200,json:async()=>photoFails?{message:'Choose a readable photo'}:{event_id:9,message:'Photo added'}}):url.endsWith('/save/save')&&++saves===2?(calls.push({url,data:JSON.parse(options.body)}),{ok:true,json:async()=>({event_id:57,message:'Saved'})}):realFetch(url,options);
   const savedValues=form.values,before=calls.length,reloadsBefore=reloads;
   form.values={note:'with photo',new_photo:{size:5,name:'a.jpg'},new_photo_caption:'Front'};
   await form.trigger('submit');
@@ -282,6 +297,14 @@ assert.equal(count.textContent,'130 parts');assert.equal(loaded.textContent,'Loa
   await undo.trigger();assert.equal(calls.at(-3).url,'/collection/save/undo');assert.deepEqual(calls.slice(-3).map(c=>c.data.event_id),[9,57,55],'the photo, then the retry, then the first Save');
   form.values={note:'no photo',new_photo:{size:0,name:''},new_photo_caption:''};await form.trigger('submit');
   assert.equal(uploads.length,2,'an empty picker sends no photo');assert.deepEqual(calls.at(-1).data.values,{note:'no photo'});
+  { // #1792: after a lost reply the photo may be there already, so the words do not ask for a second Save
+   form.values={note:'photo without a reply',new_photo:{size:5,name:'b.jpg'},new_photo_caption:''};
+   const answers=context.fetch,seen=[calls.length,uploads.length];
+   context.fetch=async(url,options)=>{if(options.body instanceof Multi)throw new TypeError('Failed to fetch');return {ok:true,status:200,json:async()=>({event_id:55,message:'Saved'})};};
+   const receiptBefore=stored.get('bw-collection-receipt');await form.trigger('submit');
+   assert.equal(formStatus.textContent,'No connection. It is not certain whether this was saved. Check in a new tab; what you typed stays here.');
+   assert.deepEqual([calls.length,uploads.length],seen);context.fetch=answers;stored.set('bw-collection-receipt',receiptBefore);
+  }
   context.fetch=realFetch;context.FormData=realFormData;form.values=savedValues;merged=wasMerged;
  }
  { // #397: caption edits and removals go with the one Save, a failed photo shows the banner, and Undo takes everything back, last first
@@ -289,7 +312,7 @@ assert.equal(count.textContent,'130 parts');assert.equal(loaded.textContent,'Loa
   const Multi=class{constructor(f){this.map=new Map(f?Object.entries(f.values):[]);}append(k,v){this.map.set(k,v);}get(k){return this.map.get(k);}[Symbol.iterator](){return this.map.entries();}};
   context.FormData=Multi;
   context.fetch=async(url,options)=>{
-   if(options.body instanceof Multi){uploads.push({url,body:options.body});return {ok:!photoFails,json:async()=>photoFails?{message:'The file is larger than 15 MB'}:{event_id:9,message:'Photo added'}};}
+   if(options.body instanceof Multi){uploads.push({url,body:options.body});return {ok:!photoFails,status:photoFails?400:200,json:async()=>photoFails?{message:'The file is larger than 15 MB'}:{event_id:9,message:'Photo added'}};}
    const body=JSON.parse(options.body);calls.push({url,data:body});
    if(!url.endsWith('/save/save'))return {ok:true,json:async()=>({event_id:1,message:'Undone'})};
    // like the real server: Saves get their own events, and only a request with photo edits returns `also`
@@ -454,7 +477,7 @@ assert.equal(api.filterRows(dimensional,'Brick 1 x 2')[0].number,'2');
 assert.deepEqual(api.filterRows(dimensional,'',{},'name').map(r=>r.number),['2','6']);
 for(const [file,global] of [['bw-workbench','BrickWorkbench'],['bw-checker','BrickChecker']]){
  const other={window:{},document:{querySelector(){return null;},addEventListener(){}}};
- vm.runInNewContext((fs.readFileSync('static/web/toni/formatting.js','utf8')+fs.readFileSync('static/web/toni/'+file+'.js','utf8')),other);
+ vm.runInNewContext((shared+fs.readFileSync('static/web/toni/formatting.js','utf8')+fs.readFileSync('static/web/toni/'+file+'.js','utf8')),other);
  assert.equal(other.window[global].nowrapTail('Brick 1 x 2'),api.nowrapTail('Brick 1 x 2'));
 }
 

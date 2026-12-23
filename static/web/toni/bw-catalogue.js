@@ -6,8 +6,7 @@
   const fill = job.querySelector('[data-import-fill]'), bar = job.querySelector('[data-import-bar]'), message = job.querySelector('[data-import-message]');
   const tick = async () => {
    try {
-    const r = await fetch(job.dataset.jobUrl, {credentials: 'same-origin', headers: {Accept: 'application/json'}});
-    const s = await r.json();
+    const s = await window.BrickRequest.read(job.dataset.jobUrl, {headers: {Accept: 'application/json'}, task: 'read'});
     if (s.state !== 'running') { location.reload(); return; }
     const total = (s.steps || []).length || 1, percent = Math.round(100 * s.step / total);
     fill.style.width = percent + '%';
@@ -18,7 +17,10 @@
      li.className = i < s.step ? 'bwc-done' : i === s.step ? 'bwc-now' : '';
      li.firstElementChild.textContent = i <= s.step ? '●' : '○';
     });
-   } catch (e) { /* offline for a moment: the next tick tries again */ }
+   } catch (e) {
+    if (e.kind === 'said') { location.reload(); return; }   // the server no longer knows the job: the page shows what is there
+    if (message) message.textContent = window.BrickRequest.say(e, 'read');   // the next tick tries again and writes the step back
+   }
    setTimeout(tick, 1500);
   };
   setTimeout(tick, 1500);

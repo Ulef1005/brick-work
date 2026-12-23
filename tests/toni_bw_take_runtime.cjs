@@ -6,7 +6,9 @@ class Node {
   querySelectorAll(s){return this.groups[s]||[];}
   fire(n,extra={}){return this.events[n]?.({preventDefault(){this.prevented=true;},...extra});}
 }
-const source = fs.readFileSync(path.join(__dirname, '../static/web/toni/bw-take.js'), 'utf8');
+const source = ['widths.js', 'bw-request.js', 'bw-take.js'].map(name => fs.readFileSync(path.join(__dirname, '../static/web/toni', name), 'utf8')).join('\n');
+const OFFLINE = 'No connection. It is not certain whether this was saved. Check in a new tab; what you typed stays here.';
+const SERVER = 'Something went wrong on the server. It is not certain whether this was saved. Check in a new tab; what you typed stays here.';
 function build(max, response) {
   const root = new Node(), box = new Node(), output = new Node(), go = new Node(), note = new Node(), stepper = new Node();
   const minus = new Node(), plus = new Node();
@@ -20,12 +22,12 @@ function build(max, response) {
   const context = {URLSearchParams, window: {}, document: {querySelector: s => s === '#bw-collection' ? root : null},
     sessionStorage: {setItem: (k, v) => { store[k] = v; }, getItem: k => store[k]},
     location: {pathname: '/collection/item/P/bl-part', reload: () => reloads.push(1)},
-    fetch: async (url, init) => { calls.push({url, body: JSON.parse(init.body)}); return response; }};
+    fetch: async (url, init) => { calls.push({url, body: JSON.parse(init.body)}); if (response instanceof Error) throw response; return response; }};
   vm.runInNewContext(source, context);
   return {context, output, go, note, minus, plus, stepper, calls, store, reloads};
 }
 const ok = {ok: true, json: async () => ({message: 'Took 3', event_id: 7})};
-const refused = {ok: false, json: async () => ({message: 'Only 2 are left in loose stock'})};
+const refused = {ok: false, status: 409, json: async () => ({message: 'Only 2 are left in loose stock'})};
 
 // Bounds: starts at the maximum, never below 1, never above the maximum; no sign in the label.
 let t = build(3, ok);
@@ -84,19 +86,28 @@ assert.equal(build(1, ok).output.textContent, '1');
     assert.equal(buttons.one.disabled, true); assert.equal(buttons.all.disabled, true);
     await buttons[first === 'one' ? 'all' : 'one'].fire('click');
     assert.equal(calls, 1);
-    release({ok: false, json: async () => ({message: 'Try again'})}); await pending;
+    release({ok: false, status: 409, json: async () => ({message: 'Try again'})}); await pending;
     assert.equal(buttons.one.disabled, false); assert.equal(buttons.all.disabled, false);
     assert.equal(reloads, 0); assert.equal(note.textContent, 'Try again');
     for (const payload of ['html', null, []]) {
       const bad = buttons[first].fire('click');
       release({ok: true, json: async () => { if (payload === 'html') throw new SyntaxError('Unexpected token <'); return payload; }});
       await bad;
-      assert.equal(note.textContent, 'The server did not answer · try again');
+      assert.equal(note.textContent, SERVER);
       assert.equal(reloads, 0); assert.equal(buttons.one.disabled, false); assert.equal(buttons.all.disabled, false);
     }
     const retry = buttons.all.fire('click');
     release({ok: true, json: async () => ({message: 'Found all', event_id: 2})}); await retry;
     assert.equal(calls, 5); assert.equal(reloads, 1);
+  }
+  // #1792: a dropped connection and a server error page are told in plain words; the chosen count stays and the buttons work again.
+  const errorPage = {ok: false, status: 500, json: async () => { throw new SyntaxError('Unexpected token <'); }};
+  for (const [response, text] of [[new TypeError('Failed to fetch'), OFFLINE], [errorPage, SERVER]]) {
+    t = build(3, response); t.minus.fire('click');
+    await t.go.fire('click');
+    assert.equal(t.note.textContent, text); assert.equal(t.output.textContent, '2'); assert.equal(t.go.textContent, 'Take 2');
+    assert.equal(t.go.disabled, false); assert.equal(t.minus.disabled, false); assert.equal(t.plus.disabled, false);
+    assert.equal(t.reloads.length, 0); assert.equal(t.store['bw-collection-receipt'], undefined);
   }
   console.log('ok');
 })().catch(e => { console.error(e); process.exit(1); });

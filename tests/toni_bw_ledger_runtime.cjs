@@ -1,6 +1,7 @@
 const assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm');
+const code=['formatting.js','bw-request.js','widths.js','bw-ledger.js'].map(name=>fs.readFileSync('static/web/toni/'+name,'utf8')).join('\n');
 const sandbox={window:{},document:{querySelector:()=>null}};
-vm.runInNewContext((fs.readFileSync('static/web/toni/formatting.js','utf8')+fs.readFileSync('static/web/toni/bw-ledger.js','utf8')),sandbox);
+vm.runInNewContext(code,sandbox);
 const {filterRows,payload}=sandbox.window.BrickLedger;
 const rows=[{name:'Brick',number:'3004',colour:'Black',filterValue:'P',need:3,rank:0},{name:'Plate',number:'3020',colour:'White',filterValue:'P',need:6,rank:1},{name:'Figure',number:'abc',filterValue:'M',need:1,rank:2}];
 assert.equal(filterRows(rows,'black','P','rank').length,1);
@@ -42,10 +43,17 @@ doc.createElement=tag=>new Node(tag);
 const tile=new Node(),img=new Node('img');tile.dataset.itemNo='3004';img.setAttribute('src','/manage/images/404');tile.append(img);
 root.groups['.bw-picture img']=[img];
 class FormDataMock {constructor(form){this.values={...form.values};}*[Symbol.iterator](){yield* Object.entries(this.values);}set(k,v){this.values[k]=v;}}
-let calls=[],navigations=[],fail=true;
-const live={window:{},document:doc,FormData:FormDataMock,location:{href:'/order/9',assign(url){navigations.push(url);},reload(){navigations.push('reload');}},fetch:async(url,options)=>{calls.push({url,data:JSON.parse(options.body)});return {ok:!fail,json:async()=>fail?{message:'Received quantity changed · review the allocation'}:{message:'Saved',event_id:42}};}};
+const find=new Node('button'),findForm=new Node('form'),findStatus=new Node(),findQuery=new Node('input'),findResults=new Node();
+find.closest=()=>findForm;findQuery.value='3004';findForm.elements={item_type:{value:'P'}};
+findForm.nodes={'[data-form-message]':findStatus,'[data-catalogue-results]':findResults,'[data-catalogue-query]':findQuery};
+root.dataset.searchUrl='/manage/add/search';root.groups['[data-catalogue-search]']=[find];
+let calls=[],navigations=[],fail=true,reply=null;
+const offline=async()=>{throw new TypeError('Failed to fetch');};
+const broken=async()=>({ok:false,status:500,json:async()=>{throw new SyntaxError('Unexpected token <');}});
+const answer=(status,body)=>async()=>({ok:status<400,status,json:async()=>body});
+const live={window:{},document:doc,FormData:FormDataMock,URLSearchParams,location:{href:'/order/9',assign(url){navigations.push(url);},reload(){navigations.push('reload');}},fetch:async(url,options)=>{if(reply){calls.push({url,method:options.method});return reply();}calls.push({url,data:JSON.parse(options.body)});return {ok:!fail,status:fail?400:200,json:async()=>fail?{message:'Received quantity changed · review the allocation'}:{message:'Saved',event_id:42}};}};
 vm.runInNewContext(fs.readFileSync('static/web/toni/images.js','utf8'),live);
-vm.runInNewContext((fs.readFileSync('static/web/toni/formatting.js','utf8')+fs.readFileSync('static/web/toni/bw-ledger.js','utf8')),live);
+vm.runInNewContext(code,live);
 (async()=>{
   assert.equal(doc.events.error.length,1);assert.equal(doc.events.error[0].capture,true);
   // Native error events reach document capture before the detached target's listeners.
@@ -82,6 +90,31 @@ vm.runInNewContext((fs.readFileSync('static/web/toni/formatting.js','utf8')+fs.r
   await form.trigger('submit');assert.equal(navigations.length,count);
   assert.equal(form.values.move_to_unstored,'yes');assert.equal(button.disabled,false);
   console.log('Ledger save, failure, archive and Undo runtime passed');
+  // #1786, #1792: a failure is said in the shared words, the typed values stay and the buttons work again.
+  const once='It is not certain whether this was saved. Check in a new tab; what you typed stays here.';
+  const before=navigations.length;
+  reply=offline;await find.trigger();assert.equal(findStatus.textContent,'No connection. Try again.');
+  assert.equal(calls.at(-1).method,'GET');assert.equal(calls.at(-1).url,'/manage/add/search?type=part&q=3004&sort=name');
+  assert.equal(find.disabled,false);assert.equal(findQuery.value,'3004');
+  reply=broken;await find.trigger();assert.equal(findStatus.textContent,'Something went wrong on the server. Try again.');assert.equal(find.disabled,false);
+  reply=answer(400,{error:'Catalogue is not available'});await find.trigger();assert.equal(findStatus.textContent,'Catalogue is not available');
+  root.dataset.url='/workbench/orders/action/ACTION';
+  form.dataset={action:'allocate',context:JSON.stringify({order_id:9})};form.values={};form.groups={button:[button],'[data-allocation]':[allocation]};
+  for(const [respond,text] of [[offline,'No connection. '+once],[broken,'Something went wrong on the server. '+once],[answer(400,{message:'Received quantity changed'}),'Received quantity changed']]){
+    reply=respond;await form.trigger('submit');
+    assert.equal(status.textContent,text);assert.equal(message.textContent,text);
+    assert.equal(button.disabled,false,text);assert.equal(allocation.value,'2',text);
+  }
+  // An order's review, reopen and save change nothing a second time; a storage save is not such a save.
+  for(const action of ['review','reopen','save']){
+    form.dataset={action};reply=offline;await form.trigger('submit');
+    assert.equal(status.textContent,'No connection. It is not certain whether this was saved.',action);
+  }
+  root.dataset.url='/workbench/storage/action/ACTION';await form.trigger('submit');assert.equal(status.textContent,'No connection. '+once);
+  await undo.trigger();assert.equal(message.textContent,'No connection. It is not certain whether this was undone. Press Undo again.');assert.equal(undo.disabled,false);
+  assert.equal(navigations.length,before);
+  reply=answer(200,{message:'Undone'});await undo.trigger();assert.equal(message.textContent,'Undone');assert.equal(navigations.at(-1),'reload');
+  console.log('Ledger failure words for search, save and Undo passed');
 })().catch(error=>{console.error(error);process.exitCode=1;});
 
 // The shared list renderer pages the whole list, and clamps after filtering.
@@ -93,7 +126,7 @@ vm.runInNewContext((fs.readFileSync('static/web/toni/formatting.js','utf8')+fs.r
   list.nodes={'[data-rows]':container,'[data-search]':search,'[data-filter]':filter,'[data-sort]':sort,'[data-count]':count,'[data-chips]':chips,'[data-filters]':filters,'[data-filter-panel]':panel};
   const pagedRoot=new Node();pagedRoot.dataset={pageSize:'15'};pagedRoot.nodes={'[data-message]':new Node()};pagedRoot.groups={'[data-list]':[list]};
   const pagedDoc=new Node();pagedDoc.querySelector=()=>pagedRoot;pagedDoc.createElement=tag=>new Node(tag);
-  vm.runInNewContext(fs.readFileSync('static/web/toni/formatting.js','utf8')+fs.readFileSync('static/web/toni/bw-ledger.js','utf8'),{window:{},document:pagedDoc});
+  vm.runInNewContext(code,{window:{},document:pagedDoc});
   const pager=list.children.at(-1),previous=pager.children[0],position=pager.children[1],next=pager.children[2];
   assert.equal(rows.filter(row=>!row.hidden).length,15);assert.equal(previous.disabled,true);assert.equal(position.textContent,'1 of 2');
   next.trigger();assert.equal(rows.filter(row=>!row.hidden).length,2);assert.equal(next.disabled,true);assert.equal(position.textContent,'2 of 2');

@@ -81,18 +81,17 @@
   const url = new URL(dialog.dataset.url, location.origin);
   url.searchParams.set('q', input.value.trim());
   try {
-   const response = await fetch(url, {signal: controller.signal, credentials: 'same-origin', headers: {'Accept': 'application/json'}});
-   if (ticket !== version || !dialog.open) return;
-   if (response.redirected || response.status === 401) {
+   const data = await window.BrickRequest.read(url, {signal: controller.signal, headers: {'Accept': 'application/json'}, task: 'read'});
+   if (ticket === version && dialog.open) paint(data);
+  } catch (error) {
+   if (error.name === 'AbortError' || ticket !== version || !dialog.open) return;
+   // A 'server' failure below 500 is the login page in place of the answer.
+   if (error.status === 401 || (error.kind === 'server' && error.status < 500)) {
     message.replaceChildren(text('span', 'Log in to search your collection. '));
     // Return to the current page after login, never to the JSON endpoint.
     const login = text('a', 'Log in'); login.href = '/login?next=' + encodeURIComponent(location.pathname + location.search); message.append(login); return;
    }
-   if (!response.ok) throw new Error('Search failed');
-   const data = await response.json();
-   if (ticket === version && dialog.open) paint(data);
-  } catch (error) {
-   if (error.name !== 'AbortError' && ticket === version) message.textContent = 'Search unavailable. Try again.';
+   message.textContent = window.BrickRequest.say(error, 'read');
   }
  }
  input.addEventListener('input', () => {

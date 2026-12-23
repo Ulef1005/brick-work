@@ -430,7 +430,7 @@ def test_the_web_flow_import_review_count_hold_and_undo(world, client, token, co
         assert response.status_code == 200
         assert post('undo', event_id=response.json['event_id']).status_code == 200
         again = post('undo', event_id=response.json['event_id'])
-        assert again.status_code == 400 and 'already been undone' in again.json['message']
+        assert again.status_code == 200 and again.json['message'] == 'Undone'
     assert client.get('/workbench/orders/9999').status_code == 404
     assert post('nonsense').status_code == 404
 

@@ -5,7 +5,7 @@
  const get = key => {try{return sessionStorage.getItem(key);}catch(_){return null;}};
  const put = (key,value) => {try{sessionStorage.setItem(key,value);}catch(_){}};
  const anchor=(dialog,button)=>{
-  if(!matchMedia('(min-width:768px)').matches){dialog.style.removeProperty('left');dialog.style.removeProperty('top');dialog.style.removeProperty('margin');return;}
+  if(!matchMedia(window.BrickWidths.tabletUp).matches){dialog.style.removeProperty('left');dialog.style.removeProperty('top');dialog.style.removeProperty('margin');return;}
   const box=button.getBoundingClientRect(),width=dialog.getBoundingClientRect().width,height=dialog.getBoundingClientRect().height;
   dialog.style.margin='0';dialog.style.left=`${Math.max(16,Math.min(box.left,innerWidth-width-16))}px`;dialog.style.top=`${Math.max(16,Math.min(box.bottom+8,innerHeight-height-16))}px`;
  };

@@ -28,7 +28,7 @@ def test_set_cards_show_each_copys_status(world, coll, client, tmp_path):
         if script.get('type') == 'application/json':
             continue
         name = Path(urlsplit(script.get('src', '')).path).name
-        if name in ('formatting.js', 'bw-collection.js'):
+        if name in ('widths.js', 'bw-request.js', 'formatting.js', 'bw-collection.js'):
             script.attrs.clear()
             script.string = (ROOT / 'static/web/toni' / name).read_text()
             soup.body.append(script.extract())

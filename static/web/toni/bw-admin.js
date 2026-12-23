@@ -140,9 +140,8 @@
    if (focus && SLOTS.some(slot => live.querySelector(slot)?.contains?.(focus))) return false;
    busy = true;
    try {
-    const response = await fetch(window.location.href, {cache:'no-store'});
-    if (!response.ok) return false;
-    const fresh = new DOMParser().parseFromString(await response.text(), 'text/html').querySelector('[data-jobs-live]');
+    const html = await window.BrickRequest.read(window.location.href, {as:'text', cache:'no-store', task:'read'});
+    const fresh = new DOMParser().parseFromString(html, 'text/html').querySelector('[data-jobs-live]');
     if (!fresh) return false;
     if (SLOTS.every(slot => live.querySelector(slot)?.innerHTML === fresh.querySelector(slot)?.innerHTML)) return false;
     const opened = new Set([...live.querySelectorAll('details[open]')].map(d => d.closest('[id]')?.id).filter(Boolean));

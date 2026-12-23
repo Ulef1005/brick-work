@@ -1,0 +1,111 @@
+/* Shared browser requests: one way to send, read and explain a failure (#1786, #1792). */
+(() => {
+  'use strict';
+  const root = typeof window !== 'undefined' ? window : globalThis;
+
+  const TASK_SENTENCES = {
+    'read': 'Try again.',
+    'add': 'It is not certain whether this was added. Press Add again; nothing is added twice.',
+    'add-undo': 'It is not certain whether this was undone. Press Undo again.',
+    'repeat': 'It is not certain whether this was saved.',
+    'once': 'It is not certain whether this was saved. Check in a new tab; what you typed stays here.'
+  };
+  // Errors of the script itself: their message is never words for the user.
+  const SCRIPT_ERRORS = ['TypeError', 'SyntaxError', 'ReferenceError', 'RangeError', 'EvalError', 'URIError'];
+
+  class RequestError extends Error {
+    constructor(kind, status, task, message) {
+      super(message || '');
+      this.name = 'RequestError';
+      this.kind = kind;
+      this.status = status === undefined ? null : status;
+      this.task = task || null;
+    }
+  }
+
+  const isAbort = error => Boolean(error) && error.name === 'AbortError';
+
+  const el = (tag, text, className) => {
+    const node = document.createElement(tag);
+    if (text !== undefined && text !== null) node.textContent = text;
+    if (className) node.className = className;
+    return node;
+  };
+
+  // The server's own words in a 4xx reply, or '' when it has none.
+  const serverText = async response => {
+    let body;
+    try {
+      body = await response.json();
+    } catch (error) {
+      if (isAbort(error)) throw error;
+      return '';
+    }
+    if (!body) return '';
+    if (typeof body.error === 'string' && body.error) return body.error;
+    if (typeof body.message === 'string' && body.message) return body.message;
+    return '';
+  };
+
+  const request = async (url, init, as, task) => {
+    let response;
+    try {
+      response = await fetch(url, init);
+    } catch (error) {
+      if (isAbort(error)) throw error;
+      throw new RequestError('offline', null, task);
+    }
+    const status = response.status;
+    if (response.redirected && String(response.url).includes('/login')) throw new RequestError('server', status, task);
+    // A 5xx body is an HTML page: it is never read.
+    if (status >= 500) throw new RequestError('server', status, task);
+    if (status >= 400) {
+      const text = await serverText(response);
+      throw new RequestError(text ? 'said' : 'refused', status, task, text);
+    }
+    try {
+      return as === 'text' ? await response.text() : await response.json();
+    } catch (error) {
+      if (isAbort(error)) throw error;
+      throw new RequestError('server', status, task);
+    }
+  };
+
+  const send = async (url, data, options) => {
+    const {csrf, signal, fallback, headers, task} = options || {};
+    const hasCsrf = csrf !== undefined && csrf !== null;
+    const init = {method: 'POST', headers: {}, signal};
+    if (typeof FormData !== 'undefined' && data instanceof FormData) {
+      // The browser sets the multipart Content-Type itself, with its boundary.
+      if (hasCsrf) data.append('csrf_token', csrf);
+      init.body = data;
+    } else {
+      init.headers['Content-Type'] = 'application/json';
+      init.body = JSON.stringify(Object.assign({}, data, hasCsrf ? {csrf_token: csrf} : {}));
+    }
+    Object.assign(init.headers, headers);
+    return request(url, init, 'json', task || fallback || null);
+  };
+
+  const read = async (url, options) => {
+    const {as, signal, headers, cache, task} = options || {};
+    const init = {method: 'GET', headers: Object.assign({}, headers), signal};
+    if (cache) init.cache = cache;
+    return request(url, init, as || 'json', task || null);
+  };
+
+  const say = (error, task) => {
+    if (isAbort(error)) return '';
+    const sentence = TASK_SENTENCES[task || (error && error.task) || 'once'] || TASK_SENTENCES.once;
+    if (error instanceof RequestError) {
+      if (error.kind === 'said') return error.message;
+      if (error.kind === 'refused') return 'The server did not accept this. Reload the page and try again.';
+      if (error.kind === 'offline') return 'No connection. ' + sentence;
+      return 'Something went wrong on the server. ' + sentence;
+    }
+    if (!error || SCRIPT_ERRORS.includes(error.name)) return 'Something went wrong. ' + sentence;
+    return error.message;
+  };
+
+  root.BrickRequest = {RequestError, el, send, read, say};
+})();

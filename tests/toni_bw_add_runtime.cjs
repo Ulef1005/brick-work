@@ -10,7 +10,11 @@ class Element {
  prepend(...children) {this.children.unshift(...this.adopt(children));}
  replaceChildren(...children) {this.children=[...this.adopt(children)];}
  get childNodes() {return this.children;}
- before(...nodes) {this.parent.children.splice(this.parent.children.indexOf(this),0,...this.parent.adopt(nodes));}
+ before(...nodes) {nodes.forEach(n=>{if(n instanceof Element)n.remove();});this.parent.children.splice(this.parent.children.indexOf(this),0,...this.parent.adopt(nodes));}
+ insertBefore(node,next) {if(next)next.before(node);else{node.remove();this.append(node);}}
+ get parentElement() {return this.parent || null;}
+ get nextElementSibling() {return this.parent?.children[this.parent.children.indexOf(this)+1] || null;}
+ closest(selector) {let node=this;while(node&&!(node.className || '').split(' ').includes(selector.slice(1)))node=node.parent;return node || null;}
  remove() {if(this.parent)this.parent.children=this.parent.children.filter(c=>c!==this);this.parent=null;}
  replaceWith() {}
  setAttribute(k,v) {this.attributes[k]=v;}
@@ -25,6 +29,10 @@ class Element {
 const names=['wishlist-target','map-wanted','candidate-search','candidate-filter','candidate-sort','candidate-chips','candidate-count','unresolved-search','unresolved-filter','unresolved-sort','unresolved-chips','unresolved-count','colour-dialog','colour-search','colour-filter','colour-sort','colour-count','colour-list','colour-chips','colour-close','message','queued','review','search','sort','results','result-count','chips','review-rows','review-search','review-filter','review-sort','review-count','review-chips','confirm','intake','candidates','candidate-list','review-panel','unresolved','unresolved-list','paste','file','photo','keep','jobs','job-list','overall','progress-template','undo','back','again','review-clear'];
 const nodes=Object.fromEntries(names.map(n=>[n,new Element(n.includes('search')?'input':'div')]));
 nodes['wishlist-target'].value='gifts';nodes['map-wanted'].checked=true;nodes.sort.value='number';nodes['candidate-sort'].value='score';nodes['unresolved-sort'].value='number';nodes['review-sort'].value='number';nodes['progress-template'].content={cloneNode(){return new Element();}};
+// The message line stands above both panels; each panel ends with the bar that holds its button.
+const page=new Element(),bars={review:new Element(),confirm:new Element()};
+page.append(nodes.message,nodes.intake,nodes['review-panel']);
+for(const [name,panel] of [['review','intake'],['confirm','review-panel']]){bars[name].className='bw-add-bar';bars[name].append(nodes[name]);nodes[panel].append(bars[name]);}
 const radios={type:['set','minifigure','part','instructions','box','gear','book','catalog'],where:['owned','loose','wishlist'],mode:['search','paste','file','photo']};
 const groups=Object.fromEntries(Object.entries(radios).map(([k,list])=>[k,list.map((v,i)=>Object.assign(new Element('input'),{value:v,checked:i===0}))]));
 const root=new Element();root.dataset={wishlists:JSON.stringify([{id:'default',name:'Wishlist'},{id:'gifts',name:'Gifts'}]),url:'/manage/add',csrf:'csrf',colours:JSON.stringify([{color_id:11,name:'Synthetic blue',rgb:'ABCDEF'}]),socketPath:'/socket.io',socketNamespace:'/test',lots:JSON.stringify([{id:1,name:'Synthetic lot'}])};
@@ -39,12 +47,13 @@ root.querySelectorAll=s=>{const m=s.match(/input\[name=(\w+)\]/);if(m)return gro
 const document={querySelector:s=>s==='#bw-add'?root:null,createElement:tag=>new Element(tag),activeElement:new Element('body'),addEventListener(){}};
 let phone=true;
 const window={addEventListener(){},matchMedia:query=>({matches:phone&&query.replace(/\s/g,'')==='(max-width:767px)'})};
-let searchCount=1, requests=[], responseMode='search', confirmCalls=0, retryCalls=0, searchBox=false;
+let searchCount=1, requests=[], responseMode='search', confirmCalls=0, retryCalls=0, searchBox=false, failing=null;
 const item={item_id:7,kind:'set',number:'123-1',label:'123-1',name:'Synthetic <set>',type_name:'Set',quantity:1,where:'owned',condition:'used',completeness:'',decision:'',owned:0,wished:false,color_id:null};
 const unknown={item_id:null,unknown:true,kind:'set',number:'99999-9',label:'99999-9',name:'99999-9',type_name:'Set',quantity:1,where:'owned',condition:'used',completeness:'',decision:'',owned:0,wished:false,color_id:null,offers:{unidentified:true,fetch:{available:false,why:'Add a Rebrickable key in Tools & Admin first'},help:'Not in the catalogue · add a key'}};
 const flush=()=>new Promise(resolve=>setImmediate(resolve));
 const fetch=async(url,opts={})=>{
  const body=opts.body?JSON.parse(opts.body):null;requests.push({url,body});
+ if(failing&&url.includes(failing.path))return failing.answer();
  if(url.includes('/search?'))return {ok:true,json:async()=>({count:searchCount,items:[searchBox?{...item,item_id:null,from_set:7,kind:'box',type_name:'Box'}:{...item}]})};
  if(url.includes('/picture-known?')&&known)return {ok:true,json:async()=>({...known})};
  if(url.endsWith('/review')&&mergeItems)return {ok:true,json:async()=>({token:'signed-merge',items:mergeItems.map(r=>({...r})),unresolved:[],candidates:false})};
@@ -59,6 +68,7 @@ const fetch=async(url,opts={})=>{
 window.BrickImportProgress=class {constructor(root,channel,opts){Object.assign(this,{root,channel,...opts});this.syncButton=()=>{};channel.on('import_progress',()=>{});}destroy(){}};
 const context={window,document,navigator:{onLine:true},fetch,URLSearchParams,FormData:class{},setTimeout,clearTimeout,setInterval:fn=>{pollJobs=fn;return 1;},clearInterval,location:{}};
 vm.runInNewContext(fs.readFileSync(path.join(__dirname,'../static/web/toni/formatting.js'),'utf8'),context);
+for(const name of ['widths','bw-request'])vm.runInNewContext(fs.readFileSync(path.join(__dirname,`../static/web/toni/${name}.js`),'utf8'),context);
 vm.runInNewContext(fs.readFileSync(path.join(__dirname,'../static/web/toni/bw-add.js'),'utf8'),context);
 // #1796: what the bar shows for the files chosen in a mode; `parts` are the elements a cut name is made of.
 const bar=()=>({line:nodes.queued.textContent,parts:nodes.queued.children.map(c=>({text:c.textContent,hidden:c.attributes['aria-hidden']==='true'})),button:nodes.review.textContent,disabled:nodes.review.disabled});
@@ -267,6 +277,45 @@ const chooseFiles=async(mode,names)=>{
    jobAnswer=fetched;await add([fetchReceipt]);assert.deepEqual(links(0),fetchedLinks);
   }
   mergeItems=null;receipts=null;jobAnswer=null;
+ }
+ { // #1786, #1792: a failure says in plain words what happened, keeps the input and leaves the button ready for another press.
+  const offline=async()=>{throw new TypeError('Failed to fetch');};
+  const broken=async()=>({ok:false,status:500,json:async()=>{throw new SyntaxError('Unexpected token < in JSON');}});
+  const refused=async()=>({ok:false,status:400,json:async()=>({error:'Choose a colour for each part'})});
+  const uncertain='It is not certain whether this was added. Press Add again; nothing is added twice.';
+  const above=name=>assert.equal(bars[name].parent.children[bars[name].parent.children.indexOf(bars[name])-1],nodes.message,`the message stands directly above the ${name} bar`);
+  const search=async text=>{nodes.search.value=text;await nodes.search.trigger('input');await new Promise(r=>setTimeout(r,200));await flush();};
+  mergeItems=[{item_id:7,kind:'set',number:'123-1',label:'123-1',name:'Synthetic castle',type_name:'Set',quantity:1,where:'owned',condition:'used',completeness:'',decision:'',owned:0,wished:false,color_id:null}];
+  // A search failure stands in the list area; the usual line comes back with the next search.
+  failing={path:'/search?',answer:offline};await search('castle');
+  assert.equal(nodes['result-count'].textContent,'No connection. Try again.');assert.equal(nodes['result-count'].hidden,false);assert.equal(nodes.search.value,'castle');
+  failing=null;await search('');assert.equal(nodes['result-count'].textContent,'Search the catalogue by number or name');
+  await search('castle');assert.equal(nodes['result-count'].hidden,true);
+  // Review only reads.
+  await nodes.back.trigger();nodes.paste.value='123-1 x3';const selected=nodes.queued.textContent;
+  failing={path:'/review',answer:broken};await nodes.review.trigger();
+  assert.equal(nodes.message.textContent,'Something went wrong on the server. Try again.');above('review');
+  assert.equal(nodes.review.disabled,false);assert.equal(nodes.queued.textContent,selected);assert.equal(nodes.intake.hidden,false);
+  failing=null;await nodes.review.trigger();assert.equal(nodes.message.textContent,'');assert.equal(page.children[0],nodes.message);
+  // Add: the typed quantity stays and the same review is sent again.
+  const quantity=()=>nodes['review-rows'].children[0].children[2].children[0];
+  quantity().value='3';await quantity().trigger('input');
+  for(const [answer,text] of [[offline,'No connection. '+uncertain],[broken,'Something went wrong on the server. '+uncertain],[refused,'Choose a colour for each part']]){
+   failing={path:'/confirm',answer};await nodes.confirm.trigger();
+   assert.equal(nodes.message.textContent,text);above('confirm');
+   assert.equal(quantity().value,'3');assert.equal(nodes.search.value,'castle');assert.equal(nodes.paste.value,'123-1 x3');
+   assert.equal(nodes['review-panel'].hidden,false);assert.equal(nodes.confirm.disabled,false);assert.equal('aria-busy' in nodes.confirm.attributes,false);
+  }
+  failing=null;await nodes.confirm.trigger();
+  const presses=requests.filter(r=>r.url.endsWith('/confirm')).slice(-4).map(r=>r.body);
+  presses.forEach(body=>assert.deepEqual(body,presses[0]));assert.equal(presses[0].items[0].quantity,'3');
+  assert.equal(nodes.message.textContent,'Added 1 item');assert.equal(page.children[0],nodes.message);
+  // Undo: a lost reply, then the second press reads Undone.
+  failing={path:'/undo',answer:offline};await nodes.undo.trigger();
+  assert.equal(nodes.message.textContent,'No connection. It is not certain whether this was undone. Press Undo again.');
+  assert.equal(nodes.undo.disabled,false);assert.equal(nodes.undo.hidden,false);
+  failing=null;await nodes.undo.trigger();assert.equal(nodes.message.textContent,'Undone');assert.equal(nodes.undo.hidden,true);
+  mergeItems=null;
  }
  { // #1796: Photo and File say what is chosen, and the button waits for it.
   const {cutName,chosenState}=window.BrickAdd,long='a-very-long-set-name-of-a-big-castle-final.xml';

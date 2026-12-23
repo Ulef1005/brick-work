@@ -21,8 +21,8 @@ found.closest=selector=>selector==='dialog'?dialog:card;
 const root=new Node();root.dataset={mode:'matcher',csrf:'token',url:'/workbench/save/ACTION'};root.nodes={'[data-message]':message,'[data-undo]':undo};root.groups={'form[data-action]':[form,found]};
 const doc=new Node();doc.querySelector=()=>root;
 let calls=[],reloads=0,fail=false;
-const context={window:{},document:doc,location:{reload(){reloads++;}},fetch:async(url,options)=>{calls.push({url,data:JSON.parse(options.body)});return {ok:!fail,json:async()=>fail?{message:'Changed · try again'}:{event_id:42,message:'Saved'}};}};
-vm.runInNewContext((fs.readFileSync('static/web/toni/formatting.js','utf8')+fs.readFileSync('static/web/toni/bw-workbench.js','utf8')),context);
+const context={window:{},document:doc,location:{reload(){reloads++;}},fetch:async(url,options)=>{calls.push({url,data:JSON.parse(options.body)});return {ok:!fail,status:fail?409:200,json:async()=>fail?{message:'Changed · try again'}:{event_id:42,message:'Saved'}};}};
+vm.runInNewContext((fs.readFileSync('static/web/toni/widths.js','utf8')+fs.readFileSync('static/web/toni/bw-request.js','utf8')+fs.readFileSync('static/web/toni/formatting.js','utf8')+fs.readFileSync('static/web/toni/bw-workbench.js','utf8')),context);
 const api=context.window.BrickWorkbench;
 assert.equal(api.filterRows([{filterValue:'Light Bluish Gray',rank:0}], '', 'Light Bluish Gray', 'rank').length,1);
 assert.equal(api.step(0,-1,5),0);assert.equal(api.step(5,1,5),5);
@@ -42,6 +42,14 @@ assert.deepEqual([...api.pageItems(3,1)],[1,2,3]);assert.deepEqual([...api.pageI
  await found.trigger('submit');assert.equal(calls[2].url,'/workbench/save/found');assert.equal(calls[2].data.assignments['6'],'3');assert.equal(badge.textContent,'3 found');assert.equal(assignment.max,0);assert.equal(assignment.value,0);assert.equal(dialog.closed,true);assert.equal(reloads,1);
  await undo.trigger();await new Promise(setImmediate);assert.equal(calls[3].url,'/workbench/save/undo');assert.equal(calls[3].data.event_id,42);assert.equal(reloads,2);
  await doc.trigger('keydown',{key:'z',target:{tagName:'BODY'}});await new Promise(setImmediate);assert.equal(calls[4].data.event_id,42);
+ // #1792: a dropped connection and a server error page are told in plain words; the typed text stays and the button works again.
+ const dropped=async()=>{throw new TypeError('Failed to fetch');},errorPage=async()=>({ok:false,status:500,json:async()=>{throw new SyntaxError('Unexpected token <');}}),reloadsBefore=reloads;
+ for(const [answer,text] of [[dropped,'No connection. It is not certain whether this was saved. Check in a new tab; what you typed stays here.'],[errorPage,'Something went wrong on the server. It is not certain whether this was saved. Check in a new tab; what you typed stays here.']]){
+  context.fetch=answer;await form.trigger('submit');
+  assert.equal(status.textContent,text);assert.equal(message.textContent,text);assert.equal(form.elements.text.value,'6081\n7286-1');assert.equal(form.elements.quantity.value,'2');assert.equal(button.disabled,false);
+ }
+ context.fetch=dropped;await undo.trigger();await new Promise(setImmediate);
+ assert.equal(message.textContent,'No connection. It is not certain whether this was undone. Press Undo again.');assert.equal(undo.disabled,false);assert.equal(reloads,reloadsBefore);
  console.log('Brick Work workbench runtime passed');
 })().catch(error=>{console.error(error);process.exitCode=1;});
 // Selection mode applies to the complete snapshot, including filtered-out rows.
@@ -52,13 +60,13 @@ assert.deepEqual([...api.pageItems(3,1)],[1,2,3]);assert.deepEqual([...api.pageI
  r.groups={'input[name=copy]':copies};
  for(const node of [all,choose])node.setAttribute=(key,value)=>{node[key]=value;};
  const d=new Node();d.querySelector=()=>r;
- vm.runInNewContext((fs.readFileSync('static/web/toni/formatting.js','utf8')+fs.readFileSync('static/web/toni/bw-workbench.js','utf8')),{window:{},document:d});
+ vm.runInNewContext((fs.readFileSync('static/web/toni/widths.js','utf8')+fs.readFileSync('static/web/toni/bw-request.js','utf8')+fs.readFileSync('static/web/toni/formatting.js','utf8')+fs.readFileSync('static/web/toni/bw-workbench.js','utf8')),{window:{},document:d});
  assert.ok(copies.every(c=>c.checked));assert.equal(next.textContent,'Continue · 2 sets');
  choose.trigger();assert.ok(copies.every(c=>!c.checked));assert.equal(choose['aria-pressed'],'true');
  copies[0].checked=true;copies[0].trigger('change');assert.equal(next.textContent,'Continue · 1 set');
  all.trigger();assert.ok(copies.every(c=>c.checked));assert.equal(all['aria-pressed'],'true');
  copies[0].checked=true;copies[1].checked=false;
- vm.runInNewContext((fs.readFileSync('static/web/toni/formatting.js','utf8')+fs.readFileSync('static/web/toni/bw-workbench.js','utf8')),{window:{},document:d});
+ vm.runInNewContext((fs.readFileSync('static/web/toni/widths.js','utf8')+fs.readFileSync('static/web/toni/bw-request.js','utf8')+fs.readFileSync('static/web/toni/formatting.js','utf8')+fs.readFileSync('static/web/toni/bw-workbench.js','utf8')),{window:{},document:d});
  assert.deepEqual(copies.map(c=>c.checked),[true,false]);assert.equal(next.textContent,'Continue · 1 set');
  assert.equal(all['aria-pressed'],'false');assert.equal(choose['aria-pressed'],'true');
 }
@@ -75,7 +83,7 @@ assert.deepEqual([...api.pageItems(3,1)],[1,2,3]);assert.deepEqual([...api.pageI
  const storage=make('storage','Storage',true),colour=make('colour','Colour',true),category=make('category','Category',false),size=make('size','Size',false,true);
  const group=make('group','Category group',false);
  ranking.children=[storage,colour,category,size,group];ranking.insertBefore=(row,target)=>{ranking.children=ranking.children.filter(n=>n!==row);const i=target?ranking.children.indexOf(target):ranking.children.length;ranking.children.splice(i,0,row);};
- vm.runInNewContext((fs.readFileSync('static/web/toni/formatting.js','utf8')+fs.readFileSync('static/web/toni/bw-workbench.js','utf8')),{window:{},document:d});
+ vm.runInNewContext((fs.readFileSync('static/web/toni/widths.js','utf8')+fs.readFileSync('static/web/toni/bw-request.js','utf8')+fs.readFileSync('static/web/toni/formatting.js','utf8')+fs.readFileSync('static/web/toni/bw-workbench.js','utf8')),{window:{},document:d});
  assert.equal(summary.textContent,'Storage, then colour');
  const original=ranking.children.slice();
  size.nodes['[data-drag]'].trigger('keydown',{key:'ArrowUp'});
@@ -142,7 +150,7 @@ assert.deepEqual([...api.pageItems(3,1)],[1,2,3]);assert.deepEqual([...api.pageI
  r.querySelector=selector=>selector==='dialog[open]'?cards.map(c=>c.nodes['[data-mobile-selector]']).find(n=>n.open)||null:r.nodes[selector]||null;d.querySelector=()=>r;
  d.createElement=()=>{const n=new Node();n.setAttribute=()=>{};n.append=()=>{};return n;};
  const context={window:{},document:d,matchMedia:()=>({get matches(){return isDesktop;},addEventListener(type,fn){mediaListener=fn;}}),fetch:async(url,options)=>{calls.push(JSON.parse(options.body));return {ok:true,json:async()=>({event_id:99})};}};
- vm.runInNewContext((fs.readFileSync('static/web/toni/formatting.js','utf8')+fs.readFileSync('static/web/toni/bw-workbench.js','utf8')),context);
+ vm.runInNewContext((fs.readFileSync('static/web/toni/widths.js','utf8')+fs.readFileSync('static/web/toni/bw-request.js','utf8')+fs.readFileSync('static/web/toni/formatting.js','utf8')+fs.readFileSync('static/web/toni/bw-workbench.js','utf8')),context);
  filterToggle.trigger();assert.equal(list.nodes['[data-filter-panel]'].hidden,false);assert.equal(doneFilter['aria-expanded'],'true');
  doneFilter.trigger();assert.equal(list.nodes['[data-filter-panel]'].hidden,true);assert.equal(filterToggle['aria-expanded'],'false');
  list.nodes['[data-sort-toggle]'].trigger();assert.equal(list.nodes['[data-sort-panel]'].hidden,false);
@@ -235,7 +243,7 @@ assert.deepEqual([...api.pageItems(3,1)],[1,2,3]);assert.deepEqual([...api.pageI
  historyUndo.dataset={undoEvent:'71'};
  r.nodes={'[data-message]':message};r.groups={'[data-undo-event]':[historyUndo]};d.querySelector=()=>r;
  const requests=[];
- vm.runInNewContext((fs.readFileSync('static/web/toni/formatting.js','utf8')+fs.readFileSync('static/web/toni/bw-workbench.js','utf8')),{
+ vm.runInNewContext((fs.readFileSync('static/web/toni/widths.js','utf8')+fs.readFileSync('static/web/toni/bw-request.js','utf8')+fs.readFileSync('static/web/toni/formatting.js','utf8')+fs.readFileSync('static/web/toni/bw-workbench.js','utf8')),{
   window:{},document:d,location:{reload(){}},fetch:async(url,options)=>{requests.push(JSON.parse(options.body));return {ok:true,json:async()=>({})};}
  });
  assert.equal(typeof d.events.keydown,'function');

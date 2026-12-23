@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **A failed request says what happened** (#1792). When a save, a search or an Undo fails, the page says why and what to do next. "No connection." means the request got no answer. "Something went wrong on the server." means it failed there. The page also says when it is not certain that a change was saved. What you typed stays, and the buttons work again.
+- **Add and Undo can be pressed again after a lost reply** (#1786). Nothing is added or undone twice. A second **Undo** on **Add**, **Orders** and **Storage** says **Undone** instead of an error.
 - **Three small text and layout fixes** (#1780). Unresolved on the **Add** page speaks to you instead of naming the maintainer. A long minifigure name wraps on a phone instead of widening the page, and **Check figure parts** fits its button. Complete sets says "1 part missing" for one part.
 - **A next step after adding a set and after a check** (#1782). A set you just added offers **Check parts** and **Put in storage**. A finished set check names what is missing or damaged and offers **Order missing parts** and **Back to the set**. When Part Runner or Matchmaker has nothing to show, it links to a set check, and Matchmaker also to **Add**.
 - **Damaged parts at the end of a check** (#1627). The Missing step also lists the damaged parts, each with **−** and **+**. While **Damaged** is open, the keys **1 to 9** set the damaged count, and **Esc** or **D** closes it.

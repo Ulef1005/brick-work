@@ -1,4 +1,5 @@
 const assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm');
+const request=fs.readFileSync('static/web/toni/bw-request.js','utf8');
 const source=fs.readFileSync('static/web/toni/bw-collection.js','utf8').split('// Fetch prices in place;')[1].split('\n').slice(1).join('\n');
 class Node {
   constructor(){this.dataset={};this.nodes={};this.textContent='';this.attrs={};this.children=[];}
@@ -24,11 +25,11 @@ async function fetchCase({priced=139,lines=145,failed=false,pending=false,states
     setTimeout:fn=>{waits++;fn();},
     fetch:async(url,options)=>{
       calls.push({url,options});
-      if(url==='/refresh')return {ok:!failed,json:async()=>failed?{message:'Could not queue'}:{status_urls:states?states.map((_,i)=>'/job/'+i):['/job/1']}};
-      if(url.startsWith('/job/'))return {ok:true,json:async()=>({events:[{job_state:states?states[Number(url.split('/').pop())]:(waits?'done':'running')}]})};
-      return {ok:true,text:async()=>'<section>Prices</section>'};
+      if(url==='/refresh')return {ok:!failed,status:failed?400:200,json:async()=>failed?{message:'Could not queue'}:{status_urls:states?states.map((_,i)=>'/job/'+i):['/job/1']}};
+      if(url.startsWith('/job/'))return {ok:true,status:200,json:async()=>({events:[{job_state:states?states[Number(url.split('/').pop())]:(waits?'done':'running')}]})};
+      return {ok:true,status:200,text:async()=>'<section>Prices</section>'};
     }};
-  vm.runInNewContext(source,context);
+  vm.runInNewContext(request+source,context);
   const operation=listener({target:{closest:()=>button}});
   assert.equal(button.disabled,true);assert.equal(button.textContent,'Fetching 3 part prices');
   assert.equal(scope.attrs['aria-busy'],'true');
@@ -53,7 +54,7 @@ async function fetchCase({priced=139,lines=145,failed=false,pending=false,states
   await fetchCase({states:['waiting_for_budget']});await fetchCase({states:['done','failed','cancelled']});await fetchCase({detached:true});await fetchCase({remaining:201});
   await fetchCase();await fetchCase({priced:128,pending:true});await fetchCase({priced:145});await fetchCase({failed:true});
   const context={window:{},document:{querySelector:()=>null}};
-  vm.runInNewContext(fs.readFileSync('static/web/toni/bw-planning.js','utf8'),context);
+  vm.runInNewContext(request+fs.readFileSync('static/web/toni/bw-planning.js','utf8'),context);
   const filter=context.window.BrickPlanning.filter;
   const rows=[{number:'20',partout:null},{number:'10',partout:'96.40'},{number:'2',partout:'141.00'},{number:'1',partout:null}];
   assert.deepEqual(Array.from(filter(rows,'',{},'partout'),r=>r.number),['2','10','1','20']);

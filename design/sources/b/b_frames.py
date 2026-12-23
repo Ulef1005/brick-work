@@ -597,10 +597,10 @@ def match_body(phone):
 
 
 # ---- Build Scout -----------------------------------------------------------------------------------------------------
-SCOUT = [('21028-1', 'New York City', 'Skylines · 2016 · 598 parts', 'set-21028-1.png', 412, 598, '186 parts missing · no figures', '€6.10 · 12 lines unpriced'),
-         ('31120-1', 'Medieval Castle', 'Creator 3-in-1 · 2021 · 1,426 parts', 'set-31120-1.png', 503, 1426, '923 parts missing · 4 of 4 figures missing', '€41.20 · 31 lines unpriced'),
-         ('8043-1', 'Motorized Excavator', 'Technic · 2010 · 1,123 parts', 'set-8043-1.png', 97, 1123, '1,026 parts missing · 1 of 1 figure missing', 'not priced'),
-         ('10254-1', 'Winter Holiday Train', 'Creator · 2016 · 714 parts', 'set-10254-1.png', 30, 714, '684 parts missing · 5 of 5 figures missing', 'not priced')]
+SCOUT = [('21028-1', 'New York City', 'Skylines · 2016 · 598 parts', 'set-21028-1.png', 412, 598, '186 parts missing · no figures', '€6.10 · 12 prices missing'),
+         ('31120-1', 'Medieval Castle', 'Creator 3-in-1 · 2021 · 1,426 parts', 'set-31120-1.png', 503, 1426, '923 parts missing · 4 of 4 figures missing', '€41.20 · 31 prices missing'),
+         ('8043-1', 'Motorized Excavator', 'Technic · 2010 · 1,123 parts', 'set-8043-1.png', 97, 1123, '1,026 parts missing · 1 of 1 figure missing', 'price missing'),
+         ('10254-1', 'Winter Holiday Train', 'Creator · 2016 · 714 parts', 'set-10254-1.png', 30, 714, '684 parts missing · 5 of 5 figures missing', 'price missing')]
 
 
 def scout_body(phone):
@@ -633,7 +633,7 @@ def scout_body(phone):
              f'<div style="font-size:13px;color:var(--tw-text-2)">Skylines · 2016 · 598 parts</div></div>'
              f'<div class="lbl" style="color:var(--tw-text-2)">Parts you hold</div>{cover(412, 598, "412 of 598 · 186 missing in 23 lines")}'
              f'<div style="font-size:13px;color:var(--tw-text-2)">No figures in this set</div><div>{lr}<div style="font-size:13px;color:var(--tw-accent-text);padding-top:8px">+ 20 more lines · Show all</div></div>'
-             f'<div class="mono" style="font-size:12.5px;color:var(--tw-text-2)">≈ €6.10 · 12 lines unpriced</div>'
+             f'<div class="mono" style="font-size:12.5px;color:var(--tw-text-2)">≈ €6.10 · 12 prices missing</div>'
              f'<span class="btn" style="height:52px">Build it · make a copy</span><div style="display:flex;gap:10px"><span class="btn sec sm" style="flex:1">Add to wishlist</span>'
              f'<span class="btn sec sm" style="flex:1">Missing parts · XML</span></div>'
              f'<p style="font-size:12.5px;color:var(--tw-text-muted)">Build it moves the 412 matching pieces out of loose stock into a new copy, as one step you can undo.</p></div>')

@@ -49,10 +49,10 @@ def without(data, *fields):
 @pytest.fixture
 def world(tmp_path):
     fixture_builds, fixture_runs = build_test_site.load(FIXTURE)
-    car, house = copy.deepcopy(fixture_builds[0]), copy.deepcopy(fixture_builds[0])
+    car, home = copy.deepcopy(fixture_builds[0]), copy.deepcopy(fixture_builds[0])
     car.update(build_id='car-9', name='Car 9', pieces=5, steps=2, designer='Paul', source='Idea Book 1, page 3')
-    house.update(build_id='house-9', name='House 9', pieces=7, steps=3, designer='Paul', source='Idea Book 1, pages 4 to 6')
-    builds = [car, house]
+    home.update(build_id='house-9', name='House 9', pieces=7, steps=3, designer='Paul', source='Idea Book 1, pages 4 to 6')
+    builds = [car, home]
     runs = [make_run(fixture_runs[0], model, build, number, right - 2 + number)
             for model, right in SCORES.items() for build in builds for number in (1, 2)]
     folder = tmp_path / 'ai-build-off'
@@ -449,7 +449,7 @@ def test_the_steps_and_the_downloads(world):
     assert '<a class="a-btn gold" href="car.ldr" download>Download LDraw file</a>' in text
     assert 'All 2 steps, the same pictures the AI models got.' in text
     assert 'LDraw file with 5 pieces.' in text
-    assert 'It does not hold the car and the house.' in text
+    assert 'It does not hold the car and the house' in text
 
 
 def test_the_code_card_names_one_noun_without_another_one(world):

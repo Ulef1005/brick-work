@@ -20,7 +20,7 @@
         "And they're off! Base plate, down. Mudguards, clean on both sides. Now the steering wheel, and... oh no! Opus has put the steering wheel in back to front! Who is going to drive that thing?",
         "Doors are on. Windscreen is on. Wheels... and that's it!",
         "Twenty-six to twenty-five! GPT-6.2 Sol takes the car! One steering wheel. That's all it took.",
-        "Next time: the house. A hundred and sixty-one pieces. Oh, this will hurt."
+        "Next time: the house! A hundred and sixty-one pieces. Oh, this will hurt."
       ],
       "steps": ["car-2-step-1.webp", "car-2-step-2.webp", "car-2-step-3.webp", "car-2-step-4.webp"],
       "steps_pdf": "car-2-building-steps.pdf",
@@ -31,6 +31,6 @@
     "noun": "house",
     "build_id": "house-1",
     "models": ["GPT-6.2 Sol", "Sonnet 5.6"],
-    "still": "still-house.webp"
+    "still": "still-house-1.webp"
   }
 }

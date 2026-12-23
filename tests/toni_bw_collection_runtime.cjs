@@ -303,7 +303,8 @@ assert.equal(count.textContent,'130 parts');assert.equal(loaded.textContent,'Loa
    context.fetch=async(url,options)=>{if(options.body instanceof Multi)throw new TypeError('Failed to fetch');return {ok:true,status:200,json:async()=>({event_id:55,message:'Saved'})};};
    const receiptBefore=stored.get('bw-collection-receipt');await form.trigger('submit');
    assert.equal(formStatus.textContent,'No connection. It is not certain whether this was saved. Check in a new tab; what you typed stays here.');
-   assert.deepEqual([calls.length,uploads.length],seen);context.fetch=answers;stored.set('bw-collection-receipt',receiptBefore);
+   assert.deepEqual([calls.length,uploads.length],seen);form.values={note:'no photo',new_photo:{size:0,name:''},new_photo_caption:''};await form.trigger('submit');
+   context.fetch=answers;stored.set('bw-collection-receipt',receiptBefore);   // the last Save ends the chain of attempts
   }
   context.fetch=realFetch;context.FormData=realFormData;form.values=savedValues;merged=wasMerged;
  }

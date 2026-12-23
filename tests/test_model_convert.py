@@ -19,9 +19,10 @@ import pytest
 from brickwork import ldraw3d
 import brickwork.ldraw3d.__main__ as ldraw3d_main
 from brickwork.ldraw3d import write as ldraw_write
-from brickwork.core import drainer, instruction_thumbnails, model_convert, model_fetch, models3d, omr_source, pipeline
+from brickwork.core import drainer, instruction_thumbnails, model_convert, model_fetch, models3d, omr_list, omr_source, pipeline
 from brickwork.core.media import media_root
 from brickwork.core.transaction import transaction
+from brickwork.store4 import omr
 from tests.api2 import secret, stored_token, v2, write  # noqa: F401
 from tests.app4 import Coll, app4, coll, pair  # noqa: F401
 from tests.model3d_helpers import add_model
@@ -189,29 +190,24 @@ def test_duplicate_queue_for_live_job_queues_nothing(db):
     assert after == before
 
 
-OMR_PAGE = f'https://library.ldraw.org/omr/set/{NUMBER}'
 OMR_MODEL_URL = 'https://library.ldraw.org/media/omr_models/123/10294-1.mpd'
 OMR_MODEL_BYTES = (
     b'0 Titanic\n0 Name: 10294-1.mpd\n0 Author: Jane Doe [jdoe]\n'
     b'0 !LICENSE Redistributable under CCAL version 2.0 : see CAreadme.txt\n'
     b'1 16 0 0 0 1 0 0 0 1 0 0 0 1 3001.dat\n'
 )
-OMR_ONE_HTML = (
-    '<html><body><div>Models</div>'
-    '<button wire:key="model-tile-123" wire:click="openModal(123)">'
-    '<img src="https://library.ldraw.org/media/omr_models/123/10294-1.png">'
-    '<div>Main Model</div></button>'
-    '<div><div>Main Model</div><div><span>Author:</span> Jane Doe</div>'
-    '<div><span>Missing Parts</span>No</div>'
-    '<div><span>Missing Patterns</span>No</div>'
-    '<div><span>Missing Stickers</span>No</div></div>'
-    '</body></html>'
+OMR_LIST = (
+    ','.join(omr.LIST_HEADER) + '\n'
+    f'{NUMBER},"A set","Main Model",{OMR_MODEL_URL}?v=1758937603,false,false,false\n'
 ).encode()
 
 
 class _FakeOmr:
     def __init__(self, replies):
         self.replies = dict(replies)
+
+    def fetch_list(self, url, limit, *, etag=None, last_modified=None):
+        return {'body': self.fetch(url, limit), 'etag': None, 'last_modified': None}
 
     def fetch(self, url, limit):
         reply = self.replies[url]
@@ -222,6 +218,8 @@ class _FakeOmr:
 
 def _adapter(monkeypatch, replies):
     fake = _FakeOmr(replies)
+    omr_list.reset()
+    monkeypatch.setattr(omr, 'MIN_ROWS', 1)
     monkeypatch.setattr(omr_source, 'ADAPTER', fake)
     monkeypatch.setattr(model_fetch, '_LAST_REQUEST', {})
     monkeypatch.setattr(model_fetch, 'sleep', lambda _: None)
@@ -352,7 +350,7 @@ def test_retry_route_requeues_failed_convert_job(db, pair, v2):
 
 
 def test_omr_download_queues_convert_in_omr_batch(db, monkeypatch):
-    _adapter(monkeypatch, {OMR_PAGE: OMR_ONE_HTML, OMR_MODEL_URL: OMR_MODEL_BYTES})
+    _adapter(monkeypatch, {omr.LIST_URL: OMR_LIST, OMR_MODEL_URL: OMR_MODEL_BYTES})
     item_id = _set(db)
     with transaction(db):
         [omr_job] = model_fetch.queue(db, [item_id], download=True, batch='bulk-1', via='app')
@@ -368,7 +366,7 @@ def test_omr_download_queues_convert_in_omr_batch(db, monkeypatch):
 
 
 def test_omr_download_without_batch_uses_models_batch(db, monkeypatch):
-    _adapter(monkeypatch, {OMR_PAGE: OMR_ONE_HTML, OMR_MODEL_URL: OMR_MODEL_BYTES})
+    _adapter(monkeypatch, {omr.LIST_URL: OMR_LIST, OMR_MODEL_URL: OMR_MODEL_BYTES})
     item_id = _set(db)
     with transaction(db):
         [omr_job] = model_fetch.queue(db, [item_id], download=True, batch=None, via='app')

@@ -1,5 +1,6 @@
 """The build test page (#1603, slice 1): ranking and ties, cost kinds, the written page, and the load errors."""
 import base64
+import inspect
 import json
 import math
 import re
@@ -8,10 +9,13 @@ import subprocess
 import sys
 from html.parser import HTMLParser
 from pathlib import Path
+from types import SimpleNamespace
+from urllib.parse import unquote, urlsplit
 
 import pytest
+from PIL import Image
 
-from scripts import build_site, build_test_site, site_nav
+from scripts import build_off_site, build_site, build_test_site, site_nav
 from scripts.build_test_site import build_test, load, rank, standings
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -153,7 +157,8 @@ class Images(HTMLParser):
 def test_build_test_writes_the_page(tmp_path):
     build_test(tmp_path, FIXTURES)
     text = (tmp_path / 'build-test' / 'index.html').read_text()
-    assert '<h1 class="display page">Can AI build from instructions?</h1>' in text
+    assert ('<h1 class="a-title">AI Build-Off</h1>'
+            '<p class="a-lede">Two AI models, one set of building instructions. Who builds it right?</p>') in text and text.count('<h1') == 1
     assert 'Code on GitHub</a>' in text and 'https://github.com/Ulef1005/build-test' in text
     assert 'Brick Work does not build models.' in text
     assert 'Back of the Box Builds' in text and 'LDraw.org' in text
@@ -169,7 +174,7 @@ def test_build_test_writes_the_page(tmp_path):
     for tag, attrs in tags:
         if tag in ('img', 'source'):
             assert 'http' not in attrs.get('src', ''), attrs
-    assert 'Can AI build sets?' in text.split('</header>')[0] or not build_site.has_build_test()
+    assert 'AI Build-Off' in text.split('</header>')[0] or not build_site.has_build_test()
 
 
 def copy_fixtures(tmp_path):
@@ -210,11 +215,11 @@ def test_load_raises_on_schema_and_licence(tmp_path):
 def test_the_nav_and_footer_have_no_build_test_without_data(tmp_path, monkeypatch):
     monkeypatch.setattr(build_site, 'SITE', tmp_path)
     text = build_site.page('Other', '<p>x</p>', 1, current=None)
-    assert 'Can AI build sets?' not in text
+    assert 'AI Build-Off' not in text
     (tmp_path / 'build-test').mkdir()
     (tmp_path / 'build-test' / 'builds.json').write_text('{}')
     text = build_site.page('Other', '<p>x</p>', 1, current=None)
-    assert text.count('>Can AI build sets?</a>') == 3     # the top bar, the menu and the footer
+    assert text.count('>AI Build-Off</a>') == 3     # the top bar, the menu and the footer
     assert 'href="../build-test/"' in text
     assert build_test_site.slug('Model 2.5 Pro') == 'model-2-5-pro'
 
@@ -236,6 +241,7 @@ def test_build_test_skips_hidden_img_files_and_clears_stale_output(tmp_path):
 
 
 CREDIT = 'Provider logos: Lobe Icons (MIT). The names and logos belong to their owners.'
+MAIN_CREDIT = "Provider logos: Lobe Icons (MIT). The AI models' names and logos belong to their owners."
 
 
 def logo_data(tmp_path, monkeypatch, providers):
@@ -287,7 +293,8 @@ def test_a_known_provider_gets_its_logo_everywhere(tmp_path, monkeypatch):
     assert f'<a href="../../build-test/{ranked[0]["slug"]}/">{far}{top}</a>' in page     # the excerpt
     assert f'<b>{far}{top}</b>' in gallery
     assert (out / 'build-test' / 'logos' / 'anthropic.svg').is_file()
-    assert CREDIT in main and CREDIT in page and CREDIT in gallery
+    assert MAIN_CREDIT in main and CREDIT not in main
+    assert CREDIT in page and CREDIT in gallery
 
 
 def test_an_unknown_provider_gets_no_logo_and_no_credit(tmp_path, monkeypatch):
@@ -296,7 +303,7 @@ def test_an_unknown_provider_gets_no_logo_and_no_credit(tmp_path, monkeypatch):
     build_test(out, data)
     for name in ('index.html', 'all/index.html'):
         text = (out / 'build-test' / name).read_text()
-        assert 'bt-logo' not in text and CREDIT not in text
+        assert 'bt-logo' not in text and 'Provider logos' not in text
     assert not (out / 'build-test' / 'logos').exists()
 
 
@@ -414,7 +421,7 @@ def test_load_rejects_empty_data_and_accepts_null_pictures_and_parts(tmp_path):
     builds['builds'][0]['parts'] = None
     (nulls / 'builds.json').write_text(json.dumps(builds))
     loaded_builds, loaded_runs = load(nulls)
-    assert '<h1 class="display page">' in build_test_site.body_html(loaded_builds, loaded_runs, True, '../')
+    assert '<h1 class="a-title">' in build_test_site.body_html(loaded_builds, loaded_runs, True, '../')
 
 
 def test_load_rejects_untrusted_paths_and_urls(tmp_path):
@@ -451,13 +458,13 @@ def test_load_rejects_untrusted_paths_and_urls(tmp_path):
 
 def test_site_nav_includes_build_test_only_when_data_exists(tmp_path, monkeypatch):
     monkeypatch.setattr(site_nav, 'SITE', tmp_path)
-    assert ('Can AI build sets?', 'build-test/') not in site_nav.nav_links()
-    assert 'Can AI build sets?' not in site_nav.bar('/')
+    assert ('AI Build-Off', 'build-test/') not in site_nav.nav_links()
+    assert 'AI Build-Off' not in site_nav.bar('/')
     (tmp_path / 'build-test').mkdir()
     (tmp_path / 'build-test' / 'builds.json').write_text('{}')
     links = site_nav.nav_links()
-    assert ('Can AI build sets?', 'build-test/') in links
-    assert links.index(('Can AI build sets?', 'build-test/')) == links.index(('Use cases', 'use-cases/')) + 1
+    assert ('AI Build-Off', 'build-test/') in links
+    assert links.index(('AI Build-Off', 'build-test/')) == links.index(('Use cases', 'use-cases/')) + 1
     assert 'href="/build-test/"' in site_nav.bar('/')
 
 
@@ -809,7 +816,7 @@ def test_a_model_page_for_every_model_with_a_matching_headline(tmp_path):
         assert f'{row_["model"]} put {percent} of the pieces fully right{build_test_site.average_text(builds)}</h1>' in text
         assert f'<td class="mono bt-main">{percent}</td>' in main
         assert f'href="../{row_["slug"]}/"' not in main and f'href="../build-test/{row_["slug"]}/"' in main
-        assert f'Home</a> / <a href="../../build-test/">Can AI build sets?</a> / {row_["model"]}' in text
+        assert f'Home</a> / <a href="../../build-test/">AI Build-Off</a> / {row_["model"]}' in text
         assert 'Sample data' in text and 'Turn in 3D' not in text
         assert f'of {len(ranked)} AI models.' in text
         for b in builds:
@@ -1075,19 +1082,6 @@ def test_share_page_of_a_model_has_the_headline_rank_and_both_captions(tmp_path)
     assert 'The instructions' in text and 'Its build' in text and 'Sample data' in text and 'Parts: LDraw.org' in text
 
 
-def test_the_main_share_page(tmp_path):
-    from scripts import build_test_share
-    builds, runs, ranked = fixture_rows()
-    build_test_share.write_pages(FIXTURES, tmp_path)
-    text = (tmp_path / 'share-build-test.html').read_text()
-    assert 'Can AI build from instructions?' in text
-    assert f'{len(ranked)} AI models, {len(builds)} builds, ' in text
-    label, names, percent = build_test_site.best_parts(ranked)
-    assert f'{label}: {names} with {percent} fully right{build_test_site.average_text(builds)}.' in text
-    best = build_test_site.best_run(runs, ranked[0]['model'], builds[0]['build_id'])
-    assert f'{ranked[0]["model"]}, best run: {build_test_site.run_count(best)} of {builds[0]["pieces"]}' in text
-
-
 def write_share(data, names, digest=None, content=PNG_1X1):
     """Share pictures and img/share.json in a COPY of the fixtures (never in tests/fixtures)."""
     assert FIXTURES not in Path(data).parents and Path(data) != FIXTURES
@@ -1096,21 +1090,51 @@ def write_share(data, names, digest=None, content=PNG_1X1):
     (data / 'img' / 'share.json').write_text(json.dumps({'data': digest or build_test_site.data_digest(data), 'pictures': list(names)}))
 
 
-def test_og_image_is_set_exactly_when_the_png_exists(tmp_path):
+def og_images(file):
+    return re.findall(r'<meta property="og:image" content="([^"]*)"', file.read_text())
+
+
+def test_og_image_of_a_model_is_set_exactly_when_the_png_exists(tmp_path):
     _, _, ranked = fixture_rows()
     plain = tmp_path / 'plain'
     build_test(plain, FIXTURES)
-    assert 'share-' not in (plain / 'build-test' / 'index.html').read_text()
+    assert 'share-' not in (plain / 'build-test' / ranked[0]['slug'] / 'index.html').read_text()
     data = copy_fixtures(tmp_path)
-    write_share(data, ['share-build-test.png', f'share-{ranked[0]["slug"]}.png'])
+    write_share(data, [f'share-{ranked[0]["slug"]}.png'])
     out = tmp_path / 'out'
     build_test(out, data)
     target = out / 'build-test'
-    assert 'build-test/img/share-build-test.png' in (target / 'index.html').read_text()
-    assert 'build-test/img/share-build-test.png' in (target / 'all' / 'index.html').read_text()
     assert f'build-test/img/share-{ranked[0]["slug"]}.png' in (target / ranked[0]['slug'] / 'index.html').read_text()
     assert 'share-' not in (target / ranked[1]['slug'] / 'index.html').read_text()
-    assert (target / 'img' / 'share-build-test.png').is_file()
+    assert (target / 'img' / f'share-{ranked[0]["slug"]}.png').is_file()
+
+
+@pytest.mark.parametrize('share', ['none', 'current', 'stale'])
+def test_the_main_page_and_the_gallery_always_have_the_fixed_share_picture(tmp_path, share):
+    data = copy_fixtures(tmp_path)
+    if share != 'none':
+        write_share(data, ['share-model-alpha.png', 'share-build-test.png'], digest='0' * 64 if share == 'stale' else None)
+    out = tmp_path / 'out'
+    build_test(out, data)
+    target = out / 'build-test'
+    address = f'{build_site.origin()}{build_site.site_base()}build-test/build-off/share-ai-build-off.jpg'
+    for file in (target / 'index.html', target / 'all' / 'index.html'):
+        assert og_images(file) == [address]
+        assert 'share-build-test' not in file.read_text()
+    assert (target / 'build-off' / 'share-ai-build-off.jpg').read_bytes() == (build_test_site.BUILD_OFF_DIR / build_off_site.SHARE).read_bytes()
+
+
+def test_an_old_share_json_with_the_main_picture_still_gives_the_models_theirs(tmp_path):
+    _, _, ranked = fixture_rows()
+    data = copy_fixtures(tmp_path)
+    names = [f'share-{r["slug"]}.png' for r in ranked]
+    write_share(data, [*names, 'share-build-test.png'])
+    out = tmp_path / 'out'
+    build_test(out, data)
+    target = out / 'build-test'
+    for r, name in zip(ranked, names):
+        assert og_images(target / r['slug'] / 'index.html') == [f'{build_site.origin()}{build_site.site_base()}build-test/img/{name}']
+    assert {p.name for p in (target / 'img').glob('share-*')} == set(names)
 
 
 def test_the_share_cli_without_chrome_writes_only_html(tmp_path):
@@ -1119,7 +1143,7 @@ def test_the_share_cli_without_chrome_writes_only_html(tmp_path):
     out = tmp_path / 'share'
     build_test_share.main([str(data), str(out)])
     assert {p.suffix for p in out.iterdir()} == {'.html', '.woff2', '.png'}   # the pages, and the fonts and lockup beside them
-    assert (out / 'share-build-test.html').is_file()
+    assert {p.name for p in out.glob('*.html')} == {f'share-{r["slug"]}.html' for r in fixture_rows()[2]}
     assert not list((data / 'img').glob('share-*.png'))
     assert not (data / 'img' / 'share.json').exists()
 
@@ -1128,7 +1152,7 @@ def test_the_share_pages_refer_to_fonts_and_lockup_beside_them(tmp_path):
     from scripts import build_test_share
     out = tmp_path / 'share'
     build_test_share.write_pages(FIXTURES, out)
-    text = (out / 'share-build-test.html').read_text()
+    text = (out / 'share-model-alpha.html').read_text()
     assert 'url("IBMPlexSans-Regular.woff2")' in text and 'src="lockup-horizontal-light.png"' in text
     assert 'file://' not in text.split('<div class="right">')[0]
     for name in build_test_share.FONT_FILES + (build_test_share.LOCKUP_NAME,):
@@ -1157,7 +1181,22 @@ def test_render_writes_pictures_and_share_json_with_a_fake_chrome(tmp_path):
     assert info == {'data': build_test_site.data_digest(data), 'pictures': names}
     out = tmp_path / 'out'
     build_test(out, data)
-    assert 'build-test/img/share-build-test.png' in (out / 'build-test' / 'index.html').read_text()
+    assert 'build-test/img/share-model-alpha.png' in (out / 'build-test' / 'model-alpha' / 'index.html').read_text()
+
+
+def test_the_share_script_leaves_the_old_main_picture_alone(tmp_path):
+    from scripts import build_test_share
+    data, out = copy_fixtures(tmp_path), tmp_path / 'share'
+    chrome = fake_chrome(tmp_path, 'chrome-ok', PNG_1X1)
+    names = {f'share-{r["slug"]}.png' for r in fixture_rows()[2]}
+    build_test_share.render(chrome, build_test_share.write_pages(data, out), data)
+    assert not list(out.glob('share-build-test*'))
+    assert {p.name for p in (data / 'img').glob('share-*')} == names
+    old = data / 'img' / 'share-build-test.png'
+    old.write_bytes(b'the old picture')
+    build_test_share.render(chrome, build_test_share.write_pages(data, out), data)
+    assert old.read_bytes() == b'the old picture' and not list(out.glob('share-build-test*'))
+    assert set(json.loads((data / 'img' / 'share.json').read_text())['pictures']) == names
 
 
 def test_render_failure_raises_and_leaves_img_unchanged(tmp_path):
@@ -1183,23 +1222,23 @@ def test_the_digest_covers_builds_and_every_run_in_name_order(tmp_path):
 
 def test_a_mismatching_digest_gives_no_og_image_and_copies_no_share_pictures(tmp_path):
     data = copy_fixtures(tmp_path)
-    write_share(data, ['share-build-test.png'], digest='0' * 64)
+    write_share(data, ['share-model-alpha.png'], digest='0' * 64)
     out = tmp_path / 'out'
     build_test(out, data)
-    assert 'share-' not in (out / 'build-test' / 'index.html').read_text()
+    assert 'share-' not in (out / 'build-test' / 'model-alpha' / 'index.html').read_text()
     assert not list((out / 'build-test' / 'img').glob('share-*'))
 
 
 def test_a_share_picture_that_is_not_a_png_gives_no_og_image(tmp_path):
     data = copy_fixtures(tmp_path)
-    write_share(data, ['share-build-test.png'], content=b'GIF89a not a png')
+    write_share(data, ['share-model-alpha.png'], content=b'GIF89a not a png')
     out = tmp_path / 'out'
     build_test(out, data)
-    assert 'share-' not in (out / 'build-test' / 'index.html').read_text()
+    assert 'share-' not in (out / 'build-test' / 'model-alpha' / 'index.html').read_text()
     assert not list((out / 'build-test' / 'img').glob('share-*'))
 
 
-@pytest.mark.parametrize('name', ['Build Test', 'Logos'])
+@pytest.mark.parametrize('name', ['Build Test', 'Build Off', 'Logos'])
 def test_the_model_slug_build_test_is_reserved(tmp_path, name):
     data = copy_fixtures(tmp_path)
     edit_run(data, 0, model_name=name)
@@ -1295,7 +1334,7 @@ def test_single_run_models_are_grouped_and_ranked_on_their_own():
     text = build_test_site.body_html(TWO_BUILDS, runs, False, '../')
     group = '<tbody class="bt-single"><tr class="bt-group"><th scope="rowgroup" colspan="8">One run of each build</th></tr>'
     assert text.count(group) == 3     # All builds and each build tab
-    table_text = text[text.index('id="all"'):]     # the picture rows above the results also link the models
+    table_text = text[text.index('id="all"'):text.index('<div class="bt-rows">')]     # the picture rows also link the models
     assert (table_text.index('>A</a>') < table_text.index('>B</a>') < table_text.index(group) < table_text.index('>S</a>')
             < table_text.index('>T</a>'))
     assert text.count('<tbody>') == 3
@@ -1335,14 +1374,12 @@ def test_the_headline_compares_all_shown_models_over_both_groups(tmp_path):
     runs += [count_run('B', b, k, f) for b in ('b', 'c') for k, f in ((1, 4), (2, 2))]
     runs += [count_run('S', b, 1, 8) for b in ('b', 'c')] + [count_run('T', b, 1, 1) for b in ('b', 'c')]
     text = build_test_site.body_html(TWO_BUILDS, runs, False, '../')
-    assert 'The best AI model gets 80% of the pieces right on average over the two builds, the last one 10%</h2>' in text
-    assert f'<p class="small">Best runs of S: 8 of 10 pieces on {TWO_BUILDS[0]["name"]} and 8 of 10 on {TWO_BUILDS[1]["name"]}. {build_test_site.SEEN_NOTE}</p>' in text
+    assert ('4 AI models got the building instructions of the same two LEGO models. '
+            'The best one gets 80% of the pieces right on average, the last one 10%.</p>') in text
+    assert f'<p class="a-credit">Best runs of S: 8 of 10 pieces on {TWO_BUILDS[0]["name"]} and 8 of 10 on {TWO_BUILDS[1]["name"]}. {build_test_site.SEEN_NOTE}</p>' in text
     data = write_data(tmp_path, runs)
     assert f'Best: S with 80% on average over the two builds. {build_test_site.SEEN_NOTE} ' in build_test_site.llms_section(data)
     assert '4 AI models built' in build_test_site.llms_section(data) and '1 to 2 runs of each build' in build_test_site.llms_section(data)
-    from scripts import build_test_share
-    build_test_share.write_pages(data, tmp_path / 'share')
-    assert 'Best: S with 80% fully right on average over the two builds.' in (tmp_path / 'share' / 'share-build-test.html').read_text()
     tied = [count_run('A', b, k, f) for b in ('b', 'c') for k, f in ((1, 8), (2, 3))] + [count_run('S', b, 1, 8) for b in ('b', 'c')]
     assert 'Joint best: A and S with 80% and 80%' in build_test_site.llms_section(write_data(tmp_path / 'tie', tied))
 
@@ -1469,7 +1506,6 @@ def test_the_share_pages_rank_by_group(tmp_path):
     assert '2nd of 2 AI models. Best of 3 runs' in (out / 'share-b.html').read_text()
     single = (out / 'share-s.html').read_text()
     assert '2 among the AI models with one run of each build.' in single and '1st of 2 among' in single
-    assert '4 AI models, 2 builds, 1 to 2 runs of each build.' in (out / 'share-build-test.html').read_text()
     assert build_test_site.SHARE_FORMAT == 'share-5: the score is an average over the builds'
 
 
@@ -1582,6 +1618,10 @@ def test_the_main_page_says_which_models_ran_through_a_subscription():
     assert f'<p class="small">High and Low{VIA}</p>' in two
     assert f'<li>High and Low{VIA} They{VIA_FAIR}' in two
     none = page(count_run('M', 'b', 1, 5), count_run('N', 'b', 1, 4))
+    own = 'This is our own unscientific test, not an official eval.</p>'
+    assert f'<p class="a-credit">M ran through a Claude subscription, so its runs have no price. {own}' in one
+    assert f'<p class="a-credit">High and Low ran through a Claude subscription, so their runs have no price. {own}' in two
+    assert f'<p class="a-credit">{own}' in none and 'Claude subscription' not in none
     assert 'subscription, not through' not in none and 'Claude Code' not in none
     for text in (one, none):
         assert '<li>The same pieces, pictures and rules for every AI model.</li>' in text
@@ -1782,14 +1822,18 @@ def test_a_bad_build_model_3d_and_a_symlinked_model_are_refused(tmp_path):
         load(data)
 
 
+WINDOW_CREDIT = ('<p>Files by <span id="bt-3d-files"></span>, with the permission of '
+                 '<a class="link" href="https://www.backoftheboxbuilds.com/">Back of the Box Builds</a>. '
+                 'Part shapes: <a class="link" href="https://www.ldraw.org/">LDraw.org</a></p>')
+
+
 def test_the_dialog_has_the_approved_texts_and_loads_nothing_on_page_load(tmp_path):
     out = tmp_path / 'out'
     build_test(out, data_with_models(tmp_path, build='house-1'))
     text = (out / 'build-test' / 'model-alpha' / 'index.html').read_text()
     for wanted in ['Turn in 3D', 'Loading the 3D model', 'This 3D model could not be loaded.', 'Try again', 'Drag to turn',
-                   'Show the instructions model', 'Part shapes: <a class="link" href="https://www.ldraw.org/">LDraw.org</a>',
-                   'Brick Work is an independent project and is not affiliated with the LEGO Group. LEGO® is a trademark of the LEGO Group.',
-                   'Files by Paul, with the permission of Back of the Box Builds.']:
+                   'Show the instructions model', WINDOW_CREDIT,
+                   'Brick Work is an independent project and is not affiliated with the LEGO Group. LEGO® is a trademark of the LEGO Group.']:
         assert wanted in text, wanted
     assert 'Show mistakes' not in text
     assert not re.search(r'<script[^>]+src="[^"]*(3d|three)', text) and 'type="importmap"' not in text   # the viewer loads on the first click
@@ -1988,12 +2032,17 @@ def test_a_run_id_must_be_a_plain_name(tmp_path):
         load(data)
 
 
-def test_the_main_page_leads_to_the_app_right_under_the_builds(tmp_path):
+def test_the_main_page_ends_with_the_way_to_the_app(tmp_path):
     build_test(tmp_path, FIXTURES)
     text = (tmp_path / 'build-test' / 'index.html').read_text()
-    block = text[text.index('id="your-set"'):text.index('id="results"')]      # between the pictures of the builds and the results
-    assert text.index('class="bt-row"') < text.index('id="your-set"')
-    assert block.count('href="../demo/collection/item/5/"') == 2 and 'build-test-castle-missing-light.png' in block
+    block = text[text.index('id="your-set"'):text.index('</main>')]
+    assert text.index('id="results"') < text.index('class="bt-row"') < text.index('The job behind the test') < text.index('id="your-set"')
+    assert '<h2' in block and block.count('<h2') == 1      # no other section follows
+    assert ('<p>Brick Work is a free, self-hosted app for your brick collection. It shows which pieces your sets are missing. '
+            'When LDraw.org has a 3D model of a set, the app shows your copy in 3D') in block
+    assert 'We make a free app' not in text
+    assert block.count('href="../demo/collection/item/5/"') == 2
+    assert 'build-test-castle-missing-dark.png' in block and 'build-test-castle-missing-light' not in block
     assert 'Stefan Frenz' in block and 'https://creativecommons.org/licenses/by/2.0/' in block      # the model's licence asks for both
     assert all('id="your-set"' not in page.read_text() for page in (tmp_path / 'build-test').glob('*/index.html'))
 
@@ -2030,6 +2079,47 @@ def test_display_fit_in_the_viewer_equals_the_scorers_formula(turn):
     assert turn_rad == pytest.approx(t['rotationY'])
 
 
+@pytest.mark.skipif(shutil.which('node') is None, reason='node is needed for the start of the 3D window')
+@pytest.mark.parametrize('data, mistakes, elevation', [
+    ({}, True, 0.42),
+    ({'3dMistakes': 'off'}, False, 0.42),
+    ({'3dElevation': '72'}, True, math.radians(72)),
+    ({'3dMistakes': 'off', '3dElevation': '0'}, False, 0),
+    *(({'3dElevation': bad}, True, 0.42) for bad in ('', ' ', 'high', '-5', '86', '720', '1e1', 'NaN')),
+])
+def test_how_the_3d_window_of_a_button_starts(data, mistakes, elevation):
+    script = ROOT / 'scripts' / 'site' / 'build-test-3d-fit.js'
+    out = subprocess.run(['node', '--input-type=module', '-e',
+                          f'import {{ startOf }} from {json.dumps(script.as_uri())}; console.log(JSON.stringify(startOf({json.dumps(data)})));'],
+                         capture_output=True, text=True, check=True, timeout=60)
+    assert json.loads(out.stdout) == {'mistakes': mistakes, 'elevation': pytest.approx(elevation)}
+
+
+def test_the_viewer_starts_each_window_from_its_button():
+    text = build_test_site.VIEWER_JS.read_text()
+    opened = text[text.index('export function open(button)'):]
+    assert 'startOf(button.dataset)' in opened
+    assert 'showMistakes: start.mistakes, elevation: start.elevation' in opened
+    placed = text[text.index('function place()'):text.index('function load(')]
+    assert 'const { elevation } = current;' in placed and 'ELEVATION' not in text
+
+
+def test_the_viewer_fits_again_for_left_out_pieces_only_while_the_camera_is_unmoved():
+    text = build_test_site.VIEWER_JS.read_text()
+    relook = text[text.index('function relook()'):text.index('function show()')]
+    refit = 'if (ghosts && !moved) place(); else render();'
+    assert relook.count('place()') == 1 and relook.count('moved') == 1
+    assert relook.index('.then(instScene') < relook.index('look(instScene);') < relook.index(refit)     # a turn made while the instructions model loads counts
+    placed = text[text.index('function place()'):text.index('function load(')]
+    assert 'moved = false;' in placed and 'moved = true' not in placed
+    zoomed = text[text.index('function zoom(factor)'):text.index('function place()')]
+    assert zoomed.index('return;') < zoomed.index('moved = true;')
+    started = text[text.index('function startThree()'):text.index('function resize()')]
+    assert "controls.addEventListener('start', () => { moved = true; });" in started
+    assert "controls.addEventListener('change', render);" in started     # 'change' also fires from the viewer's own controls.update()
+    assert text.count('moved = true;') == 2 and text.count('moved = false;') == 2     # the declaration and place()
+
+
 # --- the main page: every model, the 3D buttons in the rows, the order of the page --------------------------
 
 WITH_INST = [{**SYNTH[0], 'model_3d': 'i.glb'}]
@@ -2063,6 +2153,38 @@ def test_the_instructions_button_on_the_main_page():
     found = buttons(build_test_site.body_html(WITH_INST, [count_run('M', 'b', 1, 5)], False, '../'))
     assert len(found) == 1
     assert 'data-3d-only' in found[0] and found[0]['data-3d'] == '3d/i.glb' and found[0]['data-3d-id'] == 'b'
+
+
+def test_every_3d_button_names_the_designer_of_its_build():
+    ann = 'Ann <A> & "Bo"'
+    two = [{**WITH_INST[0], 'designer': ann}, {**WITH_INST[0], 'build_id': 'c', 'name': 'Boat', 'designer': 'Cy', 'model_3d': 'c.glb'}]
+    runs = [model_run(1, 5), count_run('M', 'c', 1, 5, model_3d='M-c.glb')]
+    for text in (build_test_site.body_html(two, runs, False, '../'), model_page(two, *runs)):
+        assert {a['data-3d-id']: a['data-3d-files'] for a in buttons(text)} == {'b': ann, 'M-b-1': ann, 'c': 'Cy', 'M-c-1': 'Cy'}
+        assert 'data-3d-files="Ann &lt;A&gt; &amp; &quot;Bo&quot;"' in text and 'Ann <A>' not in text
+        assert text.count(WINDOW_CREDIT) == 1
+
+
+def test_the_captions_of_the_window_leave_the_files_credit_to_its_own_paragraph():
+    build = {**WITH_INST[0], 'source': 'The Book, pages 4-9'}
+    caption = 'The instructions model: Car, from The Book.'
+    main, other = (build_test_site.body_html([build], [model_run(1, 5)], False, '../'), model_page([build], model_run(1, 5)))
+    for text in (main, other, build_test_site.instructions_button(build, '')):
+        found = buttons(text)
+        captions = [attrs[key] for attrs in found for key in ('data-3d-caption', 'data-3d-inst-caption') if key in attrs]
+        assert captions and not [words for words in captions if 'Files by' in words or 'permission' in words]
+        assert [attrs['data-3d-caption'] for attrs in found if 'data-3d-only' in attrs] == [caption]
+        assert all(attrs['data-3d-inst-caption'] == caption for attrs in found if 'data-3d-only' not in attrs)
+    for text in (main, other):
+        assert len(buttons(text)) == 2 and text.count(WINDOW_CREDIT) == 1
+
+
+def test_the_window_takes_the_designer_from_the_button_with_and_without_the_viewer():
+    failed = build_test_site.OPEN_3D[build_test_site.OPEN_3D.index('function failed(button)'):build_test_site.OPEN_3D.index('function open(button)')]
+    assert "document.getElementById('bt-3d-files').textContent = button.dataset['3dFiles'] || '';" in failed
+    viewer = build_test_site.VIEWER_JS.read_text()
+    assert "files: $('bt-3d-files')" in viewer
+    assert "ui.files.textContent = b['3dFiles'] || '';" in viewer[viewer.index('function show()'):viewer.index('export function open')]
 
 
 def test_the_3d_paths_of_the_main_page_and_of_a_model_page():
@@ -2101,28 +2223,491 @@ def test_a_run_that_placed_no_bricks():
     assert [(a['data-3d-id'], a['data-3d-title']) for a in all_wrong] == [('Z-b-1', 'Run 1: 0 of 10 fully right')]
 
 
-def test_the_lede():
-    end = ' from the instructions. This is our own unscientific test, not an official eval.</p>'
+def test_the_sentence_under_the_league_table_heading():
+    start = '<p class="a-sub">The league table of our test: '
     runs = [count_run(name, b, 1, 5) for name in 'MN' for b in ('b', 'c')]
-    assert f'<p class="lede">2 AI models tried to build the same two models{end}' in build_test_site.body_html(TWO_BUILDS, runs, False, '../')
-    assert f'<p class="lede">1 AI models tried to build the same model{end}' in page(count_run('M', 'b', 1, 5))
+    assert (f'{start}2 AI models got the building instructions of the same two LEGO models. The best one gets 50% of the pieces right on average, '
+            'the last one 50%.</p>') in build_test_site.body_html(TWO_BUILDS, runs, False, '../')
+    assert (f'{start}1 AI models got the building instructions of the same LEGO model. The best one gets 50% of the pieces right, '
+            'the last one 50%.</p>') in page(count_run('M', 'b', 1, 5))
     ten = [{**SYNTH[0], 'build_id': f'b{i}', 'name': f'B{i}'} for i in range(10)]
     text = build_test_site.body_html(ten, [count_run('M', b['build_id'], 1, 5) for b in ten], False, '../')
-    assert f'the same 10 models{end}' in text
+    assert 'the same 10 LEGO models.' in text
+    assert text.count('This is our own unscientific test, not an official eval.') == 1
 
 
 def test_the_order_of_the_main_page():
     text = build_test_site.body_html(SYNTH, [count_run('M', 'b', 1, 5)], True, '../')
     rows = text.index('<div class="bt-rows">')
     head = text[:rows]
-    assert 'Each AI model got a box of bricks' not in head and 'bt-counts' not in head and 'Sample data' in head
+    assert 'Each AI model got a box of bricks' not in head and 'bt-counts' not in head
+    assert text.index('Who builds it right?') < text.index('Sample data') < text.index('a-sec a-bw') < text.index('id="results"') < rows
     explanation = text.index('Each AI model got a box of bricks')
-    assert text.index('id="results"') < text.index('id="how"') < explanation < text.index('class="small bt-counts"')
+    assert rows < text.index('id="how"') < explanation < text.index('class="small bt-counts"')
     assert text.index('class="small bt-counts"') < text.index('How we score it')
     assert text.count('Sample data') == 1
-    assert rows < text.index('<div class="btns">') < text.index('id="results"')
+    assert rows < text.index('<div class="btns">') < text.index('How a match works') < text.index('id="how"')
+    assert text.count('<div') == text.count('</div>')
+
+
+def test_the_score_comes_before_the_bars_on_the_main_page_only(tmp_path):
+    target = built(tmp_path)
+    main, other = (target / 'index.html').read_text(), (target / 'model-alpha' / 'index.html').read_text()
+    pairs = (('<th scope="col">Fully right</th>', '<th scope="col" class="bt-barhead">'), ('<td class="mono bt-main">', '<td class="bt-barcell">'))
+    for score, bar in pairs:
+        assert main.count(score) == main.count(bar) > 0
+        assert main.index(score) < main.index(bar)
+        excerpt = other[other.index('<table class="bt-table">'):]
+        assert excerpt.index(bar) < excerpt.index(score)
+
+
+def test_more_than_eight_kinds_of_piece_are_folded():
+    def grid(count):
+        parts = [{'name': f'Part {i}', 'colour': 'red', 'count': 1, 'picture': f'p{i}.webp'} for i in range(count)]
+        text = build_test_site.body_html([{**SYNTH[0], 'parts': parts}], [count_run('M', 'b', 1, 5)], False, '../')
+        assert text.count('<figure class="bt-part">') == count
+        return text
+    assert 'a-all' not in grid(8)
+    before, fold, after = grid(9).partition('</div><details class="a-res a-all"><summary><span class="sh">Show all 9 kinds of piece</span>'
+                                            '<span class="hi">Show fewer</span></summary><div class="bt-parts">')
+    assert fold and before.count('<figure class="bt-part">') == 8 and after.count('<figure class="bt-part">') == 1
+
+
+def test_the_fourth_card_says_no_feedback():
+    text = page(count_run('M', 'b', 1, 5))
+    assert ('<h3>No feedback</h3><p class="small">It gets no tools and no picture of its own build. What it says is what gets scored.</p>') in text
+    assert 'No second try' not in text
 
 
 def test_each_picture_row_is_a_named_focusable_group():
     text = build_test_site.body_html([{**SYNTH[0], 'name': 'A&B'}], [count_run('M', 'b', 1, 5)], False, '../')
     assert '<div class="bt-row" tabindex="0" role="group" aria-label="A&amp;B">' in text
+
+
+# --- the page shell: the YouTube channel, the always-dark page, the guard in site.js --------------------------
+
+def test_the_footer_links_the_youtube_channel_after_github():
+    text = build_site.page('Other', '<p>x</p>', 1, current=None)
+    project = text[text.index('<b>Project</b>'):text.index('<b>Legal</b>')]
+    assert (f'<li><a href="https://github.com/{build_site.repository()}">GitHub</a></li>'
+            '<li><a href="https://www.youtube.com/&#64;brick-work">YouTube</a></li>') in project
+    named = [(tag, attrs) for tag, attrs in Images(text).tags if any('youtu' in (value or '') for value in attrs.values())]
+    assert named == [('a', {'href': 'https://www.youtube.com/@brick-work'})]     # a plain link: nothing is loaded from YouTube
+    assert text.count('youtube.com') == 1
+
+
+def test_the_structured_data_names_github_and_youtube():
+    data = json.loads(re.search(r'<script type="application/ld\+json">(.*)</script>', build_site.json_ld(), re.S)[1])
+    assert data['sameAs'] == [f'https://github.com/{build_site.repository()}', 'https://www.youtube.com/@brick-work']
+
+
+def test_a_dark_page_is_dark_without_javascript():
+    text = build_site.page('AI Build-Off', '<p>x</p>', 1, current=None, path='build-test/', dark=True, suffix=False)
+    assert '<html lang="en" class="tw-dark" data-theme-fixed>' in text
+    assert re.findall(r'<meta name="theme-color"[^>]*>', text) == [f'<meta name="theme-color" content="{build_site.THEME_DARK}">']
+    assert 'data-theme-toggle' not in text
+    assert 'lockup-horizontal-light' not in text and 'prefers-color-scheme' not in text
+    logo = build_site.lockup('../', dark=True)
+    assert logo in text and '<source' not in logo
+    assert logo.startswith('<picture><img src="../assets/lockup-horizontal-dark.png" alt="Brick Work" width="')
+    light = build_site.lockup('../')
+    assert logo.partition(' alt=')[2] == light.partition(' alt=')[2]     # the same alt, size and loading attributes
+
+
+def test_suffix_false_keeps_the_site_name_off_the_titles():
+    text = build_site.page('AI Build-Off', '<p>x</p>', 1, current=None, path='build-test/', suffix=False)
+    assert '<title>AI Build-Off</title>' in text
+    assert '<meta property="og:title" content="AI Build-Off">' in text and '<meta name="twitter:title" content="AI Build-Off">' in text
+    default = build_site.page('AI Build-Off', '<p>x</p>', 1, current=None, path='build-test/')
+    assert '<title>AI Build-Off · Brick Work</title>' in default
+    assert '<meta property="og:title" content="AI Build-Off · Brick Work">' in default
+
+
+def test_a_default_page_follows_the_system_and_has_the_theme_button():
+    text = build_site.page('Other', '<p>x</p>', 1, current=None)
+    assert '<!doctype html>\n<html lang="en">\n<head>' in text and 'data-theme-fixed' not in text
+    assert (f'<meta name="theme-color" content="{build_site.THEME_LIGHT}" media="(prefers-color-scheme: light)">\n'
+            f'<meta name="theme-color" content="{build_site.THEME_DARK}" media="(prefers-color-scheme: dark)">\n') in text
+    assert text.count('name="theme-color"') == 2
+    assert '<button class="js-only" type="button" data-theme-toggle aria-label="Switch theme">Theme</button>' in text
+    assert ('<picture><source media="(prefers-color-scheme: dark)" srcset="../assets/lockup-horizontal-dark.png">'
+            '<img src="../assets/lockup-horizontal-light.png" alt="Brick Work"') in text
+
+
+def test_a_dark_picture_names_no_light_file():
+    name = 'build-test-castle-missing'
+    text = build_site.picture(name, 'The castle', '../', dark=True)
+    assert f'{name}-light' not in text and 'media=' not in text
+    sources = [attrs for tag, attrs in Images(text).tags if tag == 'source']
+    assert [(s['srcset'], s['type']) for s in sources] == [(f'../assets/img/{name}-dark.avif', 'image/avif')]
+    assert f'src="../assets/img/{name}-dark.png"' in text
+    crop = build_site.picture(name, 'The castle', '../', crop=(0, 0, 10, 10), dark=True)
+    assert crop.startswith('<div class="crop"') and f'{name}-light' not in crop
+    with pytest.raises(RuntimeError, match='does not fit'):
+        build_site.picture(name, 'The castle', '../', crop=(0, 0, 100000, 10), dark=True)
+    assert f'{name}-light.png' in build_site.picture(name, 'The castle', '../')
+
+
+SITE_JS_STUBS = """
+const log = {storage: [], toggled: [], selectors: [], listeners: 0};
+const classes = new Set(fixed ? ['tw-dark'] : []);
+const source = {media: 'as built'};
+const button = {setAttribute() {}, addEventListener() { log.listeners += 1; }};
+const root = {
+  hasAttribute: name => fixed && name === 'data-theme-fixed',
+  classList: {
+    add: name => classes.add(name),
+    contains: name => classes.has(name),
+    toggle: (name, on) => { log.toggled.push(name); if (on) classes.add(name); else classes.delete(name); },
+  },
+};
+const documentStub = {
+  documentElement: root,
+  querySelector: () => (fixed ? null : button),
+  querySelectorAll: selector => { log.selectors.push(selector); return selector === 'picture source' ? [source] : []; },
+};
+const windowStub = {matchMedia: () => ({matches: true, addEventListener() { log.listeners += 1; }})};
+const storageStub = {
+  getItem: key => { log.storage.push(key); return 'light'; },
+  setItem: key => { log.storage.push(key); },
+};
+new Function('document', 'window', 'localStorage', code)(documentStub, windowStub, storageStub);
+console.log(JSON.stringify({...log, classes: [...classes].sort(), media: source.media}));
+"""
+
+
+def run_site_js(fixed):
+    """What site.js does on a page with or without data-theme-fixed: the system is dark, the visitor's stored choice is light."""
+    code = (ROOT / 'scripts' / 'site' / 'site.js').read_text()
+    out = subprocess.run(['node', '-e', f'const fixed = {json.dumps(fixed)}; const code = {json.dumps(code)};{SITE_JS_STUBS}'],
+                         capture_output=True, text=True, check=True, timeout=60)
+    return json.loads(out.stdout)
+
+
+@pytest.mark.skipif(shutil.which('node') is None, reason='node is needed to run site.js')
+def test_site_js_leaves_the_theme_of_a_fixed_page_alone():
+    result = run_site_js(True)
+    assert result['storage'] == [] and result['toggled'] == [] and result['listeners'] == 0
+    assert result['media'] == 'as built'
+    assert result['classes'] == ['js', 'tw-dark']
+    assert result['selectors'] == ['[data-walkthrough]', '[data-yt]']     # the code after the theme still runs
+
+
+@pytest.mark.skipif(shutil.which('node') is None, reason='node is needed to run site.js')
+def test_site_js_applies_the_stored_choice_on_other_pages():
+    result = run_site_js(False)
+    assert result['storage'] == ['bw-site-theme'] and result['toggled'] == ['tw-dark', 'tw-light']
+    assert result['classes'] == ['js', 'tw-light'] and result['media'] == 'not all'
+    assert result['listeners'] == 2     # the system setting and the theme button
+    assert '[data-walkthrough]' in result['selectors']
+
+
+# --- the matches of the AI Build-Off: which are shown, the main page around them, the match pages -------------
+
+def match_sides():
+    """The best runs of the two leading AI models on the first build of the fixtures."""
+    builds, runs, ranked = fixture_rows()
+    return [build_test_site.best_run(runs, r['model'], builds[0]['build_id']) for r in ranked[:2]]
+
+
+def match_folder(tmp_path, *numbers, hidden=()):
+    """A match folder with one match per number on the first build of the fixtures; those in `hidden` have no video address."""
+    builds, _ = load(FIXTURES)
+    build, sides = builds[0], match_sides()
+    folder = tmp_path / 'ai-build-off'
+    folder.mkdir(parents=True)
+    pictures = ['next.webp', 'still-arena.webp', 'share-ai-build-off.jpg', *(f'{kind}-{n}.{end}' for n in numbers for kind, end in (('still', 'webp'), ('step', 'webp'), ('share', 'jpg')))]
+    for name in pictures:
+        Image.new('RGB', (32, 18), 'red').save(folder / name)
+    (folder / 'build-off.css').write_text('#main{}')
+    piece = '1 16 0 0 0 1 0 0 0 1 0 0 0 1 3001.dat\n'
+    entries = []
+    for n in numbers:
+        (folder / f'steps-{n}.pdf').write_bytes(b'%PDF-1.4\n')
+        (folder / f'model-{n}.ldr').write_text(piece * (build['pieces'] - build['steps']) + (piece + '0 STEP\n') * build['steps'])
+        entries.append({'number': n, 'slug': f'match-{n}-cottage', 'noun': f'cottage {n}', 'build_id': build['build_id'],
+                        'runs': [r['run_id'] for r in sides], 'video': '' if n in hidden else f'https://www.youtube.com/watch?v=match{n}',
+                        'length': '0:58', 'still': f'still-{n}.webp', 'share': f'share-{n}.jpg', 'wrong': f'Chimney {n} is upside down.',
+                        'transcript': [f'Welcome to round {n}!'], 'steps': [f'step-{n}.webp'] * build['steps'], 'steps_pdf': f'steps-{n}.pdf',
+                        'ldraw': f'model-{n}.ldr'})
+    following = {'noun': 'barn', 'build_id': builds[1]['build_id'], 'models': [r['model_name'] for r in sides], 'still': 'next.webp'}
+    (folder / 'matches.json').write_text(json.dumps({'matches': entries, 'next': following}))
+    return folder
+
+
+def built_matches(tmp_path, *numbers, hidden=(), preview=False, data=FIXTURES):
+    """The folder build-test/ of a build with these matches."""
+    build_test(tmp_path / 'out', data, match_folder(tmp_path, *numbers, hidden=hidden), preview=preview)
+    return tmp_path / 'out' / 'build-test'
+
+
+def traces(target, number):
+    """What the output holds of one match: its files and folders by name, and its texts in any file."""
+    names = {f'match-{number}-cottage', *(f'{kind}-{number}.{end}' for kind, end in
+                                          (('still', 'webp'), ('step', 'webp'), ('share', 'jpg'), ('steps', 'pdf'), ('model', 'ldr')))}
+    texts = (f'match-{number}-cottage', f'cottage {number}', f'Chimney {number} is upside down.', f'Welcome to round {number}!')
+    found = {path.name for path in target.rglob('*') if path.name in names}
+    contents = [path.read_bytes() for path in target.rglob('*') if path.is_file()]
+    return found | {text for text in texts if any(text.encode() in content for content in contents)}
+
+
+def test_an_unpublished_match_appears_nowhere_without_the_switch(tmp_path, monkeypatch):
+    monkeypatch.setattr(build_site, 'lastmod', lambda path: None)
+
+    def sitemap(target):
+        build_site.build_seo_files(target.parent)
+        return (target.parent / 'sitemap-pages.xml').read_text()
+    url = 'build-test/match-2-cottage/'
+    default = built_matches(tmp_path / 'default', 1, 2, hidden=(2,))
+    assert traces(default, 2) == set()
+    assert len(traces(default, 1)) == 9
+    assert url not in build_site.site_urls(default.parent) and url not in sitemap(default)
+    assert 'build-test/match-1-cottage/' in build_site.site_urls(default.parent)
+    preview = built_matches(tmp_path / 'preview', 1, 2, hidden=(2,), preview=True)
+    assert len(traces(preview, 2)) == 9
+    assert url in build_site.site_urls(preview.parent) and url in sitemap(preview)
+
+
+LEAGUE = ['Can AI build sets?', 'Every build']
+FULL_TEST = ['How a match works', 'The full test', 'One box, the whole booklet, one answer',
+             'A piece counts only if shape, colour, place and turn all match', 'What the test does not show', 'How we keep it fair',
+             'Cost per run and score', 'The job behind the test', 'What is your own set missing?']
+
+
+@pytest.mark.parametrize('numbers, middle', [
+    ((), [*LEAGUE, 'Next: the barn']),
+    ((1,), [*LEAGUE, 'Next: the barn']),
+    ((1, 2), [*LEAGUE, 'Earlier matches']),
+    ((1, 2, 3), ['Earlier matches', *LEAGUE]),
+])
+def test_the_headings_of_the_main_page(tmp_path, numbers, middle):
+    text = (built_matches(tmp_path, *numbers) / 'index.html').read_text()
+    assert [title for _, title in re.findall(r'<h([12])\b[^>]*>(.*?)</h\1>', text)] == ['AI Build-Off', *middle, *FULL_TEST]
+    assert text.count('class="a-board"') == min(len(numbers), 1)
+    assert text.count('class="a-row"') == max(len(numbers) - 1, 0)
+    assert ('class="a-next"' in text) == (len(numbers) < 2)
+
+
+def test_only_the_main_and_the_match_pages_are_always_dark(tmp_path):
+    target = built_matches(tmp_path, 1)
+    for name, stylesheet in (('index.html', 'build-off/build-off.css'), ('match-1-cottage/index.html', '../build-off/build-off.css')):
+        text = (target / name).read_text()
+        assert '<html lang="en" class="tw-dark" data-theme-fixed>' in text
+        assert re.findall(r'<meta name="theme-color"[^>]*>', text) == [f'<meta name="theme-color" content="{build_site.THEME_DARK}">']
+        assert 'data-theme-toggle' not in text and 'prefers-color-scheme' not in text
+        assert 'lockup-horizontal-dark.png' in text and '-light.' not in text[text.index('<body>'):]
+        assert f'<link rel="stylesheet" href="{stylesheet}">' in text and '<main id="main" class="marketing a-page">' in text
+    for name in ('model-alpha', 'all'):
+        text = (target / name / 'index.html').read_text()
+        assert '<html lang="en">' in text and 'data-theme-fixed' not in text
+        assert text.count('name="theme-color"') == 2 and 'data-theme-toggle' in text and 'lockup-horizontal-light.png' in text
+        assert 'build-off.css' not in text and '<main id="main" class="marketing">' in text
+
+
+def test_the_matches_do_not_change_the_model_pages_and_the_gallery(tmp_path):
+    plain, target = built(tmp_path / 'plain'), built_matches(tmp_path, 1, 2)
+    pages = sorted(file.relative_to(plain) for file in plain.glob('*/index.html'))
+    assert pages
+    for file in pages:
+        assert (target / file).read_bytes() == (plain / file).read_bytes()
+
+
+def test_the_main_page_has_no_breadcrumb_and_the_match_page_links_all_matches(tmp_path):
+    target = built_matches(tmp_path, 1)
+    main = (target / 'index.html').read_text()
+    assert 'Home</a> /' not in main and 'pagehead' not in main and 'a-crumb' not in main
+    assert '<p class="a-crumb"><a href="../">All matches</a></p>' in (target / 'match-1-cottage' / 'index.html').read_text()
+
+
+def test_the_title_and_description_of_the_main_page(tmp_path):
+    builds, _, ranked = fixture_rows()
+    for numbers, description in (((), build_test_site.DESCRIPTION.format(n=len(ranked), b=len(builds))),
+                                 ((1,), build_off_site.main_description(len(ranked)))):
+        text = (built_matches(tmp_path / str(len(numbers)), *numbers) / 'index.html').read_text()
+        assert '<title>AI Build-Off: can AI build LEGO sets from the instructions?</title>' in text
+        assert f'<meta name="description" content="{build_test_site.e(description)}">' in text
+
+
+def test_the_head_of_the_match_page(tmp_path):
+    target = built_matches(tmp_path, 1)
+    text = (target / 'match-1-cottage' / 'index.html').read_text()
+    builds, _ = load(FIXTURES)
+    first, second = (build_test_site.e(r['model_name']) for r in match_sides())
+    address = f'{build_site.origin()}{build_site.site_base()}build-test/match-1-cottage/'
+    assert f'<title>{first} vs {second}: the cottage 1 · Brick Work</title>' in text
+    assert f'<link rel="canonical" href="{address}">' in text
+    assert (f'<meta name="description" content="{first} and {second} build the same {builds[0]["pieces"]}-piece cottage 1 from the instructions. '
+            'Watch the match and download the building steps.">') in text
+    assert f'<meta property="og:image" content="{address}share-1.jpg">' in text
+    assert (target / 'match-1-cottage' / 'share-1.jpg').is_file()
+
+
+def test_every_link_of_the_main_and_match_pages_into_the_build_test_resolves(tmp_path):
+    target = built_matches(tmp_path, 1, 2, 3).resolve()
+    for file in (target / 'index.html', *sorted(target.glob('match-*/index.html'))):
+        checked = 0
+        for _, attrs in Images(file.read_text()).tags:
+            for address in (attrs.get('href') or '', attrs.get('src') or ''):
+                if not address or address.startswith(('http', '#', 'mailto:', 'data:')):
+                    continue
+                destination = (file.parent / unquote(address.partition('#')[0])).resolve()
+                if destination.is_relative_to(target):
+                    assert (destination / 'index.html' if destination.is_dir() else destination).is_file(), (file, address)
+                    checked += 1
+        assert checked > 5
+    assert (target / 'build-off' / 'still-arena.webp').is_file()
+
+
+def test_the_3d_buttons_of_the_match_page(tmp_path):
+    sides = match_sides()
+    data = data_with_models(tmp_path, runs=[r['run_id'] for r in sides], build='house-1')
+    target = built_matches(tmp_path, 1, data=data)
+    file = target / 'match-1-cottage' / 'index.html'
+    text = file.read_text()
+    found = buttons(text)
+    assert [attrs['data-3d-id'] for attrs in found] == [r['run_id'] for r in sides]
+    assert re.findall(r'<button [^>]*bt-3d-open[^>]*>.*?<span>(.*?)</span></button>', text) == [f'Turn {r["model_name"]} in 3D' for r in sides]
+    for attrs in found:
+        for address in (attrs['data-3d'], attrs['data-3d-inst']):
+            assert address.startswith('../3d/') and (file.parent / address).resolve().is_file()
+    assert text.count(DIALOG) == 1 and text.count(OPENER) == 1
+    assert "import('../3d/build-test-3d.js')" in text and (target / '3d' / 'build-test-3d.js').is_file()
+    assert 'Show mistakes' not in text
+    run_file = data / 'runs' / f'{sides[1]["run_id"]}.json'
+    run_file.write_text(json.dumps({**json.loads(run_file.read_text()), 'piece_marks': 'F'}))
+    build_test(tmp_path / 'marked', data, tmp_path / 'ai-build-off')
+    assert 'Show mistakes' in (tmp_path / 'marked' / 'build-test' / 'match-1-cottage' / 'index.html').read_text()
+
+
+def test_the_3d_window_of_the_match_page_keeps_the_result_back(tmp_path):
+    sides = match_sides()
+    data = data_with_models(tmp_path, runs=[r['run_id'] for r in sides], build='house-1')
+    for side in sides:
+        run_file = data / 'runs' / f'{side["run_id"]}.json'
+        run_file.write_text(json.dumps({**json.loads(run_file.read_text()), 'piece_marks': 'F'}))
+    target = built_matches(tmp_path, 1, data=data)
+    text = (target / 'match-1-cottage' / 'index.html').read_text()
+    found = buttons(text)
+    designer = next(b['designer'] for b in load(data)[0] if b['build_id'] == 'house-1')
+    assert [attrs['data-3d-title'] for attrs in found] == [f'{r["model_name"]}, the cottage 1' for r in sides]
+    assert [attrs['data-3d-mistakes'] for attrs in found] == ['off', 'off']
+    assert [attrs['data-3d-files'] for attrs in found] == [designer, designer]
+    window = text[text.index(DIALOG):text.index('</dialog>')]
+    assert WINDOW_CREDIT in window and window.count('<span>Fully right</span>') == 1
+    said = [re.sub('<[^>]+>', ' ', window.replace('<span>Fully right</span>', '')), *re.findall(r'aria-label="(.*?)"', window)]     # the key's own line is the exception
+    said += re.findall(r'<button [^>]*bt-3d-open[^>]*>.*?<span>(.*?)</span></button>', text)
+    for attrs in found:
+        said += [attrs[f'data-3d-{name}'] for name in ('eyebrow', 'title', 'caption', 'inst-title', 'inst-caption')]
+        assert 'aria-label' not in attrs and 'title' not in attrs
+    for words in said:
+        assert not re.search(r'\brun\b|\d+ of \d+|fully right', words, re.I), words
+    for name in ('.', *(build_test_site.slug(r['model_name']) for r in sides)):     # everywhere else the window opens with the result, as before
+        others = buttons((target / name / 'index.html').read_text())
+        assert others and not [attrs for attrs in others if 'data-3d-mistakes' in attrs or 'data-3d-elevation' in attrs]
+        titles = [attrs['data-3d-title'] for attrs in others if 'data-3d-only' not in attrs]
+        assert titles and all(re.fullmatch(r'Run \d+: \d+ of \d+ fully right', title) for title in titles)
+        assert all(attrs['data-3d-files'] for attrs in others)
+
+
+def test_a_match_without_3d_models_has_no_dialog(tmp_path):
+    data = data_with_models(tmp_path, runs=(), build='house-1')     # only the instructions have a model: the match page has no button for it
+    text = (built_matches(tmp_path, 1, data=data) / 'match-1-cottage' / 'index.html').read_text()
+    assert buttons(text) == [] and DIALOG not in text and OPENER not in text
+
+
+def test_the_new_pages_ask_no_other_host(tmp_path):
+    target = built_matches(tmp_path, 1, 2)
+
+    def loaded(name):
+        tags = Images((target / name).read_text()).tags
+        assert not [tag for tag, _ in tags if tag in ('iframe', 'video', 'embed', 'object')]
+        return [attrs.get(key) or '' for tag, attrs in tags if tag in ('script', 'img', 'link', 'source') for key in ('src', 'srcset', 'href')]
+
+    def hosts(addresses):
+        return {urlsplit(address).netloc for address in addresses} - {''}
+    today = hosts(loaded('model-alpha/index.html'))
+    for name in ('index.html', 'match-1-cottage/index.html', 'match-2-cottage/index.html'):
+        addresses = loaded(name)
+        assert hosts(addresses) <= today
+        assert not [address for address in addresses if 'youtu' in address or 'ytimg' in address]
+
+
+def test_the_published_site_shows_no_unpublished_match(monkeypatch, tmp_path):
+    assert inspect.signature(build_site.build).parameters['preview_matches'].default is False
+    assert inspect.signature(build_test).parameters['preview'].default is False
+    calls = []
+
+    def fake_build(out, preview_matches=False):
+        calls.append(preview_matches)
+        return out
+    monkeypatch.setattr(build_site, 'build', fake_build)
+    build_site.main([str(tmp_path)])
+    build_site.main([str(tmp_path), '--preview-matches'])
+    assert calls == [False, True]
+    workflows = [file for file in (ROOT / '.github' / 'workflows').iterdir() if file.is_file()]
+    assert workflows
+    for file in workflows:
+        text = file.read_text()
+        assert 'preview-matches' not in text and 'preview_matches' not in text, file.name
+
+
+class Recorded(Exception):
+    """Stops the site build once the arguments of build_test are recorded."""
+
+
+@pytest.mark.parametrize('given, preview', [({}, False), ({'preview_matches': False}, False), ({'preview_matches': True}, True)])
+def test_the_site_build_passes_the_preview_switch_on(tmp_path, monkeypatch, given, preview):
+    calls = []
+    signature = inspect.signature(build_test)
+
+    def fake_build_test(*args, **kwargs):
+        bound = signature.bind(*args, **kwargs)
+        bound.apply_defaults()
+        calls.append(bound.arguments)
+        raise Recorded
+    monkeypatch.setattr(build_test_site, 'build_test', fake_build_test)
+    monkeypatch.setattr(build_site, 'has_build_test', lambda: True)
+    for slow in ('build_docs', 'build_pages', 'write_avif'):
+        monkeypatch.setattr(build_site, slow, lambda out: None)
+    with pytest.raises(Recorded):
+        build_site.build(tmp_path / 'out', **given)
+    assert [call['preview'] for call in calls] == [preview]
+    assert calls[0]['matches'] == build_site.SITE / 'ai-build-off'
+
+
+def test_a_missing_match_folder_is_an_error_before_anything_is_written(tmp_path):
+    old = tmp_path / 'out' / 'build-test' / 'old.html'
+    old.parent.mkdir(parents=True)
+    old.write_text('kept')
+    missing = tmp_path / 'no-such-folder'
+    with pytest.raises(ValueError, match=re.escape(str(missing))):
+        build_test(tmp_path / 'out', FIXTURES, missing)
+    assert old.read_text() == 'kept'
+    assert list((tmp_path / 'out').rglob('*')) == [old.parent, old]
+
+
+def test_a_match_folder_without_matches_json_gives_the_page_without_matches(tmp_path):
+    folder = match_folder(tmp_path, 1)
+    (folder / 'matches.json').unlink()
+    build_test(tmp_path / 'out', FIXTURES, folder, preview=True)
+    target = tmp_path / 'out' / 'build-test'
+    text = (target / 'index.html').read_text()
+    assert '<h1 class="a-title">AI Build-Off</h1>' in text and 'class="a-board"' not in text
+    assert not list(target.glob('match-*'))
+    assert (target / 'build-off' / 'build-off.css').is_file()
+
+
+def test_lastmod_watches_the_matches_for_the_pages_that_show_them(tmp_path, monkeypatch):
+    shutil.copytree(FIXTURES, tmp_path / 'build-test')
+    matches = str(match_folder(tmp_path, 1) / 'matches.json')
+    monkeypatch.setattr(build_site, 'SITE', tmp_path)
+    calls = []
+
+    def fake_run(cmd, **kwargs):
+        calls.append(cmd)
+        return SimpleNamespace(stdout='false\n' if cmd[1] == 'rev-parse' else '2027-01-20\n')
+    monkeypatch.setattr(build_site.subprocess, 'run', fake_run)
+    for path, watched in (('build-test/', True), ('build-test/match-1-cottage/', True), ('build-test/model-alpha/', False), ('build-test/all/', False)):
+        assert build_site.lastmod(path) == '2027-01-20'
+        assert (matches in calls[-1]) == watched, path
+        assert str(tmp_path / 'build-test' / 'builds.json') in calls[-1]

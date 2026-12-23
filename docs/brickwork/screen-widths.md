@@ -17,7 +17,7 @@ Nothing changes on screen: each name has the value the page used before.
 ## Odd values, kept as they are
 
 - `1023.98px` (max-width): 1 script, `bw-planning-order.js`. The other overlay panels use `1023px`.
-- `701px` (min-width): 1 script, `bw-figures.js`. The tablet layout starts at `768px`.
+- `701px` (min-width): 1 script, `bw-figures.js`. The wider layout starts at `768px`.
 - `700px` (max-width): 1 script, `bw-instructions.js`. The other phone layouts end at `767px`.
 - `768px` (min-width): 1 script, `remaining.js`. It is the counterpart of `767px` (max-width).
 

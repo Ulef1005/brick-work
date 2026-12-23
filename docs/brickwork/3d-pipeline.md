@@ -9,9 +9,11 @@ How a set gets its 3D model: lookup, download, conversion, and display. The deci
 
 ## Lookup and download: the `omr` step
 
-`core.model_fetch` asks the LDraw Official Model Repository (OMR) about a set by its set number and downloads its model files. These queue a job: adding a set, **Find and download 3D models**, and **Set up 3D models**. So do `POST /jobs/models` and the download of found models that **Jobs** offers after a check. A set without a model is asked again 28 days after its last lookup.
+`core.model_fetch` looks a set up by its set number in the list of the LDraw Official Model Repository (OMR) and downloads its model files. These queue a job: adding a set, **Find and download 3D models**, and **Set up 3D models**. So do `POST /jobs/models` and the download of found models that **Jobs** offers after a check. A set without a model is looked up again 28 days after its last lookup.
 
 - Nothing is queued unless `BW_OMR_FETCH` is `1` (the released image sets it).
+- The list is the repository's `omr.csv`. It is read at most once a day and kept in `data/omr/list.json`, so a batch of lookups does not ask the site about each set. No set pages are read.
+- A set that is not in the list gets a `none` row in `set_model`. A list that cannot be read, or is much shorter than the last one, is not used: the last good list stays. Without one, the lookup leaves the set unrecorded and tries again later.
 - Requests go only to `https://library.ldraw.org`, without following redirects, at least 2 seconds apart.
 - A `Retry-After` answer makes the job wait, at most an hour at a time. A network error is tried again, and the job fails after three attempts.
 - A model file is stored as `data/models/<id>.mpd` under the media folder, where `<id>` is the `set_model` row. Author and licence are read from its header, the row becomes `pending` and a `convert` job is queued.

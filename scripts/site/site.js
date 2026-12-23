@@ -1,31 +1,33 @@
 /* Progressive enhancement: all prose and walkthrough steps remain in the HTML. */
 (() => {
   const root = document.documentElement;
-  const preference = window.matchMedia('(prefers-color-scheme: dark)');
-  const toggle = document.querySelector('[data-theme-toggle]');
-  let choice = null;
-  try {
-    const stored = localStorage.getItem('bw-site-theme');
-    if (stored === 'light' || stored === 'dark') choice = stored;
-  } catch (_) { /* Storage may be unavailable. */ }
-  function theme() {
-    const dark = choice ? choice === 'dark' : preference.matches;
-    root.classList.toggle('tw-dark', dark);
-    root.classList.toggle('tw-light', !dark);
-    // Keep picture sources in sync with an explicit override as well as the OS.
-    document.querySelectorAll('picture source').forEach(source => {
-      source.media = choice ? (dark ? 'all' : 'not all') : '(prefers-color-scheme: dark)';
-    });
-    toggle.textContent = dark ? 'Dark' : 'Light';
-    toggle.setAttribute('aria-label', `Switch to ${dark ? 'light' : 'dark'} theme`);
-  }
-  theme();
-  preference.addEventListener('change', theme);
-  toggle.addEventListener('click', () => {
-    choice = root.classList.contains('tw-dark') ? 'light' : 'dark';
-    try { localStorage.setItem('bw-site-theme', choice); } catch (_) { /* Optional. */ }
+  if (!root.hasAttribute?.('data-theme-fixed')) {
+    const preference = window.matchMedia('(prefers-color-scheme: dark)');
+    const toggle = document.querySelector('[data-theme-toggle]');
+    let choice = null;
+    try {
+      const stored = localStorage.getItem('bw-site-theme');
+      if (stored === 'light' || stored === 'dark') choice = stored;
+    } catch (_) { /* Storage may be unavailable. */ }
+    function theme() {
+      const dark = choice ? choice === 'dark' : preference.matches;
+      root.classList.toggle('tw-dark', dark);
+      root.classList.toggle('tw-light', !dark);
+      // Keep picture sources in sync with an explicit override as well as the OS.
+      document.querySelectorAll('picture source').forEach(source => {
+        source.media = choice ? (dark ? 'all' : 'not all') : '(prefers-color-scheme: dark)';
+      });
+      toggle.textContent = dark ? 'Dark' : 'Light';
+      toggle.setAttribute('aria-label', `Switch to ${dark ? 'light' : 'dark'} theme`);
+    }
     theme();
-  });
+    preference.addEventListener('change', theme);
+    toggle.addEventListener('click', () => {
+      choice = root.classList.contains('tw-dark') ? 'light' : 'dark';
+      try { localStorage.setItem('bw-site-theme', choice); } catch (_) { /* Optional. */ }
+      theme();
+    });
+  }
   document.querySelectorAll('[data-walkthrough]').forEach(flow => {
     const steps = [...flow.querySelectorAll('.steps li')];
     const frames = [...flow.querySelectorAll('[data-frame]')];
@@ -51,6 +53,30 @@
     flow.querySelector('[data-back]').addEventListener('click', () => show(current - 1));
     flow.querySelector('[data-next]').addEventListener('click', () => show(current + 1));
     show(0);
+  });
+  // A match video plays in its scoreboard. YouTube loads only now, on the press; a click with a modifier key still opens the link.
+  document.querySelectorAll('[data-yt]').forEach(link => {
+    link.addEventListener('click', event => {
+      if (event.button || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+      const still = document.querySelector(`.a-vid[data-yt="${link.dataset.yt}"]`);
+      const box = still || document.querySelector('.a-player');
+      if (!box) return;
+      event.preventDefault();
+      if (still) {
+        const player = document.createElement('div');
+        player.className = 'a-vid a-player';
+        const frame = document.createElement('iframe');
+        frame.src = `https://www.youtube-nocookie.com/embed/${link.dataset.yt}?autoplay=1&playsinline=1&rel=0`;
+        frame.title = still.getAttribute('aria-label');
+        frame.allow = 'autoplay; encrypted-media; fullscreen; picture-in-picture';
+        frame.allowFullscreen = true;
+        frame.referrerPolicy = 'strict-origin-when-cross-origin';
+        player.append(frame);
+        still.replaceWith(player);
+        frame.focus();
+      }
+      if (link !== still) (still ? document.querySelector('.a-player') : box).scrollIntoView({ block: 'center' });
+    });
   });
   root.classList.add('js');
 })();

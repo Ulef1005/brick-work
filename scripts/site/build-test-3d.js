@@ -8,11 +8,10 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
-import { displayTransform } from './build-test-3d-fit.js';
+import { displayTransform, startOf } from './build-test-3d-fit.js';
 
 const FOV = 30;
 const AZIMUTH = (130 * Math.PI) / 180;     // the side of the front pictures: their camera stands at +x, +z of the LDraw model (az 40), which is +x, -z here
-const ELEVATION = 0.42;
 const ZOOM_STEP = 1.25;
 // The mark colours: the pale model, Orange and Pink of the approved design (as static/web/toni/bw-model3d-steps.js, and --bt-3d-* in marketing.css).
 const MARK_COLOURS = { F: 0xE4E5E7, C: 0xB00D6B, X: 0xDA4E08 };
@@ -22,11 +21,12 @@ const $ = id => document.getElementById(id);
 let dialog = null;
 let ui = null;
 let three = null;         // { renderer, scene, camera, controls, stage }
-let current = null;       // { button, showInst, showMistakes }
+let current = null;       // { button, showInst, showMistakes, elevation }
 let shownRoot = null;     // the group that holds the model and its see-through pieces
 let shownScene = null;    // the loaded scene of the model shown (shared with the cache: never keep a change on it)
 let ghosts = null;
 let fit = { centre: new THREE.Vector3(), distance: 1 };
+let moved = false;        // the visitor turned or zoomed since the last fit
 let wanted = 0;           // counts loads: an answer to an old load is dropped
 const cache = new Map();  // url -> { promise of the loaded scene, listeners of its progress }
 const edgeCache = new WeakMap();
@@ -37,7 +37,7 @@ function init() {
   if (dialog) return;
   dialog = $('bt-3d');
   ui = {
-    eyebrow: $('bt-3d-eyebrow'), title: $('bt-3d-title'), caption: $('bt-3d-caption'), stage: $('bt-3d-stage'),
+    eyebrow: $('bt-3d-eyebrow'), title: $('bt-3d-title'), caption: $('bt-3d-caption'), files: $('bt-3d-files'), stage: $('bt-3d-stage'),
     loading: $('bt-3d-loading'), fill: $('bt-3d-fill'), error: $('bt-3d-error'), retry: $('bt-3d-retry'),
     switchLabel: $('bt-3d-switch'), switchInput: $('bt-3d-inst'),
     mistakesLabel: $('bt-3d-mswitch'), mistakesInput: $('bt-3d-mistakes'), key: $('bt-3d-key'),
@@ -70,6 +70,7 @@ function startThree() {
     const controls = new OrbitControls(camera, renderer.domElement);
     controls.enablePan = false;
     controls.addEventListener('change', render);
+    controls.addEventListener('start', () => { moved = true; });     // drag, wheel or pinch; 'change' also fires from our own controls.update()
     ui.stage.prepend(renderer.domElement);     // only a complete set-up reaches the page, so a retry never meets a second canvas
     three = { renderer, scene, camera, controls, stage: ui.stage };
     new ResizeObserver(resize).observe(ui.stage);
@@ -103,6 +104,7 @@ function clear() {
 
 function zoom(factor) {
   if (!three || !shownRoot) return;
+  moved = true;
   const { camera, controls } = three;
   const offset = camera.position.clone().sub(controls.target);
   const length = Math.min(Math.max(offset.length() * factor, fit.distance * 0.35), fit.distance * 3);
@@ -111,21 +113,23 @@ function zoom(factor) {
   render();
 }
 
-// The whole model in view, from the side its front picture shows.
+// The whole model in view, from the side its front picture shows, at the start angle of the button.
 function place() {
   const { camera, controls } = three;
+  const { elevation } = current;
   const box = new THREE.Box3().setFromObject(shownRoot);
   if (box.isEmpty()) throw new Error('nothing to show');
   const centre = box.getCenter(new THREE.Vector3());
   const radius = Math.max(box.getBoundingSphere(new THREE.Sphere()).radius, 0.001);
   const distance = radius / Math.sin((FOV * Math.PI) / 360) * 1.05;
   fit = { centre, distance };
+  moved = false;
   camera.near = distance / 100;
   camera.far = distance * 20;
   camera.position.set(
-    centre.x + distance * Math.cos(ELEVATION) * Math.sin(AZIMUTH),
-    centre.y + distance * Math.sin(ELEVATION),
-    centre.z + distance * Math.cos(ELEVATION) * Math.cos(AZIMUTH),
+    centre.x + distance * Math.cos(elevation) * Math.sin(AZIMUTH),
+    centre.y + distance * Math.sin(elevation),
+    centre.z + distance * Math.cos(elevation) * Math.cos(AZIMUTH),
   );
   controls.target.copy(centre);
   controls.minDistance = distance * 0.35;
@@ -287,16 +291,17 @@ function syncSwitches() {
   }
 }
 
-// The marks switch changed: the same model, the same camera.
+// The marks switch changed: the same model. The camera fits again when see-through pieces came in and the visitor has not turned or zoomed since the
+// last fit; else it stays. While the model still loads, the load starts again, now with or without the see-through pieces.
 function relook() {
-  if (!shownRoot) return;
+  if (!shownRoot) { if (!ui.loading.hidden) show(); return; }
   const b = current.button.dataset;
   const ticket = wanted;
   const needGhosts = current.showMistakes && b['3dInst'] && leftOf(b).length;
   (needGhosts ? load(b['3dInst']).catch(() => null) : Promise.resolve(null)).then(instScene => {
     if (ticket !== wanted || !shownRoot) return;
     look(instScene);
-    render();
+    if (ghosts && !moved) place(); else render();
   });
 }
 
@@ -306,6 +311,7 @@ function show() {
   ui.eyebrow.textContent = b['3dEyebrow'];
   ui.title.textContent = inst ? b['3dInstTitle'] : b['3dTitle'];
   ui.caption.textContent = inst ? b['3dInstCaption'] : b['3dCaption'];
+  ui.files.textContent = b['3dFiles'] || '';
   const url = inst || b['3d'];
   const ticket = ++wanted;
   ui.error.hidden = true;
@@ -350,7 +356,8 @@ function show() {
 export function open(button) {
   init();
   const only = button.hasAttribute('data-3d-only');
-  current = { button, showInst: only, showMistakes: true };
+  const start = startOf(button.dataset);
+  current = { button, showInst: only, showMistakes: start.mistakes, elevation: start.elevation };
   ui.switchLabel.hidden = !button.dataset['3dInst'] && !only;
   ui.switchInput.checked = only;
   ui.switchInput.disabled = only;

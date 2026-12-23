@@ -164,7 +164,7 @@ def test_rule4_put_lookup_two_models_idempotent_and_refreshes_title(tmp_path):
         assert third[0]['title'] == 'Coach Updated'
 
 
-def test_rule5_put_lookup_no_model_keeps_files_drops_found_adds_none_when_empty(tmp_path):
+def test_rule5_put_lookup_no_model_keeps_files_drops_refused_adds_none_when_empty(tmp_path):
     with closing(_open_db(tmp_path)) as db:
         with _tx(db):
             models3d.put_lookup(
@@ -180,6 +180,7 @@ def test_rule5_put_lookup_no_model_keeps_files_drops_found_adds_none_when_empty(
             )
             rows = models3d.for_item(db, 1000000001)
             models3d.set_pending(db, rows[0]['id'], source_path=f"data/models/{rows[0]['id']}.mpd", author='A', licence='CC-BY-4.0')
+            models3d.set_failed(db, rows[1]['id'], converter_version='1', library_version=None)
 
             models3d.put_lookup(db, 1000000001, {'models': [], 'omr_page': 'https://library.ldraw.org/omr/set/1000-1'}, now=_at('2026-12-02T10:00:00.000Z'))
         remaining = models3d.for_item(db, 1000000001)
@@ -190,9 +191,10 @@ def test_rule5_put_lookup_no_model_keeps_files_drops_found_adds_none_when_empty(
             models3d.put_lookup(
                 db,
                 1000000002,
-                {'models': [{'omr_file': 'only_found.mpd', 'url': 'https://example.test/f.mpd', 'title': 'Only', 'flags': []}]},
+                {'models': [{'omr_file': 'only_refused.mpd', 'url': 'https://example.test/f.mpd', 'title': 'Only', 'flags': []}]},
                 now=_at('2026-12-01T10:00:00.000Z'),
             )
+            models3d.set_failed(db, models3d.for_item(db, 1000000002)[0]['id'], converter_version='1', library_version=None)
             models3d.put_lookup(db, 1000000002, {'models': [], 'omr_page': 'https://library.ldraw.org/omr/set/1001-1'}, now=_at('2026-12-02T10:00:00.000Z'))
         none_rows = models3d.for_item(db, 1000000002)
         assert len(none_rows) == 1
@@ -223,7 +225,7 @@ def test_rule6_put_lookup_models_after_none_deletes_none(tmp_path):
         assert len(rows) == 1 and rows[0]['state'] == 'found' and rows[0]['omr_file'] == 'new.mpd'
 
 
-def test_rule7_put_lookup_unlisted_model_deleted_without_file_kept_with_file(tmp_path):
+def test_rule7_put_lookup_unlisted_model_stays_unless_its_file_was_refused(tmp_path):
     with closing(_open_db(tmp_path)) as db:
         with _tx(db):
             models3d.put_lookup(
@@ -232,13 +234,15 @@ def test_rule7_put_lookup_unlisted_model_deleted_without_file_kept_with_file(tmp
                 {
                     'models': [
                         {'omr_file': 'kept.mpd', 'url': 'https://example.test/kept.mpd', 'title': 'Kept', 'flags': []},
-                        {'omr_file': 'gone.mpd', 'url': 'https://example.test/gone.mpd', 'title': 'Gone', 'flags': []},
+                        {'omr_file': 'refused.mpd', 'url': 'https://example.test/refused.mpd', 'title': 'Refused', 'flags': []},
+                        {'omr_file': 'found.mpd', 'url': 'https://example.test/found.mpd', 'title': 'Found', 'flags': []},
                     ]
                 },
                 now=_at('2026-12-01T10:00:00.000Z'),
             )
             initial = models3d.for_item(db, 1000000001)
             models3d.set_pending(db, initial[0]['id'], source_path=f"data/models/{initial[0]['id']}.mpd", author='A', licence='CC-BY-4.0')
+            models3d.set_failed(db, initial[1]['id'], converter_version='1', library_version=None)
 
             models3d.put_lookup(
                 db,
@@ -248,9 +252,13 @@ def test_rule7_put_lookup_unlisted_model_deleted_without_file_kept_with_file(tmp
             )
         after = models3d.for_item(db, 1000000001)
         by_file = {r['omr_file']: r for r in after}
-        assert set(by_file) == {'kept.mpd', 'added.mpd'}
+        assert set(by_file) == {'kept.mpd', 'found.mpd', 'added.mpd'}
+        assert by_file['found.mpd']['state'] == 'found' and by_file['found.mpd']['title'] == 'Found'
         assert by_file['kept.mpd']['state'] == 'pending' and by_file['kept.mpd']['fetched_at'] == '2026-12-01T10:00:00.000Z'
         assert by_file['added.mpd']['state'] == 'found'
+        with _tx(db):
+            models3d.put_lookup(db, 1000000001, {'models': [], 'omr_page': 'https://library.ldraw.org/omr/sets'}, now=_at('2026-12-03T10:00:00.000Z'))
+        assert {r['omr_file'] for r in models3d.for_item(db, 1000000001)} == {'kept.mpd', 'found.mpd', 'added.mpd'}     # no `none` row beside them
 
 
 def test_rule8_table_constraints_refuse_bad_paths_states_and_duplicate_none(tmp_path):
@@ -586,7 +594,7 @@ def test_put_lookup_validates_omr_page_and_urls_before_writing(tmp_path):
 
         with _tx(db):
             models3d.put_lookup(db, 1000000001, {'models': [model], 'omr_page': 'https://library.ldraw.org/omr/set/1000-1'}, now=NOW)
-        assert [r['omr_file'] for r in models3d.for_item(db, 1000000001)] == ['other.mpd']
+        assert [r['omr_file'] for r in models3d.for_item(db, 1000000001)] == ['other.mpd', 'found.mpd']
 
 
 @pytest.mark.parametrize('bad_now', ['2026-12-06T10:00:00', '', date(2026, 12, 6)])

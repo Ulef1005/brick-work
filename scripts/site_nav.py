@@ -11,9 +11,9 @@ from pathlib import Path
 SITE = Path(__file__).resolve().parent / 'site'
 MARKER = 'data-bw-topbar'
 HEIGHT = 48   # px, the bar's height on every width (the variable `--bw-topbar-h`)
-LINKS_BASE = (('Home', ''), ('Install', 'install/'), ('Demo', 'demo/'), ('Use cases', 'use-cases/'), ('Can AI build sets?', 'build-test/'),
+LINKS_BASE = (('Home', ''), ('Install', 'install/'), ('Demo', 'demo/'), ('Use cases', 'use-cases/'), ('AI Build-Off', 'build-test/'),
               ('Workflows', 'workflows/'), ('Docs', 'docs/'), ('Changelog', 'changelog/'), ('About', 'about/'))
-BUILD_TEST = ('Can AI build sets?', 'build-test/')
+BUILD_TEST = ('AI Build-Off', 'build-test/')
 
 
 def has_build_test(site=None):

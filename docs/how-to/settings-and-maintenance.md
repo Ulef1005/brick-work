@@ -24,7 +24,7 @@ The page is for things you do. Choices you make once are under **Settings**. Fro
 
 *Since 1.3.0.*
 
-**Tools & Admin** has a **3D models** block beside Prices and Pictures. It shows how many sets in the collection have no 3D model. Two lines under that count split those sets: "N are not in the model repository." and "N have a page there, but no model yet." Each line appears only when its number is above 0.
+**Tools & Admin** has a **3D models** block beside Prices and Pictures. It shows how many sets in the collection have no 3D model. A line under that count says how many of them were looked up without finding a model: "N have no 3D model in the repository yet." It appears only when the number is above 0. Sets that were not looked up yet, or whose lookup failed, are not in it.
 
 The button **Find and download 3D models** checks every set in the collection that has no model and downloads the models it finds. The work runs as one batch on the **Jobs** page, one request at a time. A set answered "no model" within the last 28 days is not looked up again.
 
@@ -109,7 +109,7 @@ When a job is done the page lists what changed (items, colours, retired items ke
 
 **Reconcile** brings your collection up to date with the catalogue (names, links, kinds, part lists to check). It writes only your collection. If the new catalogue is in place but the collection has not been reconciled yet, the page says **Not reconciled yet**. Brick Work reconciles at the next start by itself, as a job you can see under **Jobs**; **Reconcile now** does it straight away.
 
-**3D set models.** When you add a set, Brick Work asks library.ldraw.org in the background for an official 3D model and keeps the file on the server. A set without one is asked again after 28 days. If you cancel that check in **Jobs**, the next start does not repeat it; **Find and download 3D models** asks again. Set `BW_OMR_FETCH=0` to switch this off (the released image has it on).
+**3D set models.** When you add a set, Brick Work looks in the background for an official 3D model and keeps the file on the server. It looks in the list of models from library.ldraw.org, which it reads at most once a day. A set without a model is looked up again after 28 days. If you cancel that check in **Jobs**, the next start does not repeat it; **Find and download 3D models** asks again. Set `BW_OMR_FETCH=0` to switch this off (the released image has it on).
 
 **Converting 3D models.** After a 3D model is downloaded, Brick Work converts it to a 3D file in the background. This needs the LDraw parts library, so until the library is downloaded the model stays pending and **Jobs** shows **Waiting for the LDraw parts library**. When the library or the converter is updated, Brick Work converts every model again in the background when the app starts. A model that failed is tried again only after such an update; one whose download was not found has no file to convert and is not tried again this way. A conversion cancelled in **Jobs** is not queued again when the app starts. To start it again, choose **Convert again** on the set page.
 

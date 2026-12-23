@@ -616,7 +616,7 @@ Review artifact https://claude.ai/artifact/Tz5myjRp9DaRFjLNKDHBFQ, version 1, fo
 - **Orders (`176`):** the page starts with the heading "Orders", the line "<n> imported · <n> to count" (without the second part at 0) and the violet "Import". "To count" are the orders with the status Counting. The list, its search, Filters and Sort stay as built; "Export orders · CSV" stands below the list.
 - **No orders yet (not drawn, in the approved words):** "No orders yet" above the Import button, without search and export.
 - **Import (`177`):** a page of its own with today's three forms unchanged, and "‹ Orders" above the heading. The Orders entry in the menu stays marked. An error of a form is shown on this page.
-- **Set page (`178`):** "Complete this set ›" under the count of parts, only while parts are missing or damaged. It opens Complete sets already searched for this set's number. Complete sets takes no search from the address today, so the build adds that.
+- **Set page (`178`):** "Complete this set ›" under the count of parts, only while parts are missing or damaged. It opens Complete sets already searched for this set's number. Complete sets takes no search from the address today, so the build adds that. The frame shows 169/174, the old count. The build shows 172/174: damaged parts count as found (#14, group 3).
 - **More as a menu:** a real button with `aria-expanded`; Escape and a tap outside close it, and focus returns to the button.
 - **Derived, not approved:** dark (the `tw-dark` class, frames drawn), `174` on the desktop, and the 320 width (no new part goes past the edge; the shipped set page is 9 px too wide there, with and without the link).
 
@@ -647,9 +647,26 @@ Built on the approved frames of group 1. New classes start with `d-`. How parts 
 - **Return** and **Not coming back** work on the whole line. Undo of a return restores both sides. After one line: "4 × Plate 1 × 6 is back in Copy 1.", and the line leaves the list.
 - **Not coming back:** the part counts as missing in the donor; the other build or loose stock does not change. The lending must record how it ended, returned or not coming back.
 - **Refused return (`199`):** the reason stands in the line (`role="alert"`), not in a message that goes away. "Return all" returns the rest and leaves that line lent; its button counts every lent part, and its message counts only the parts that came back.
-- **Numbers (`195`, `200`):** present, lent, missing and damaged add up to all parts: 157 + 12 + 2 + 3 = 174, and 157 + 11 + 3 + 3 = 174. A lent part counts neither as present nor as missing. Available is 169 minus the parts lent and the parts not coming back, also after the last line: 168 with nothing lent and one part gone. The copy stays Incomplete while parts are lent.
+- **Numbers (`195`, `200`):** present, lent and missing add up to all parts, and the 3 damaged ones are among the present: 160 + 12 + 2 = 174, and 160 + 11 + 3 = 174 (changed with group 3). A lent part counts neither as present nor as missing. Available is 169 minus the parts lent and the parts not coming back, also after the last line: 168 with nothing lent and one part gone. The copy stays Incomplete while parts are lent.
 - **Status bar:** the lent part is dotted (`.d-lent`), after violet and before hatched; on the set page and in the Sets list. The words stand beside it.
 - **Message on the phone:** the line after saving must wrap; one that does not runs past the right edge.
 - **Locked state (`198`):** the other states are off with the reason; "Show lent parts" closes the sheet and goes to the box. Deleting the copy is blocked for the same reason, in the same words.
 - **After dissolving (`197`):** always the Sets list, also when the set has another copy. The dissolved copy is archived with the price paid.
 - **Not drawn:** the message after one return; the dialog for deleting a copy with lent parts.
+
+## Build state, group 3: using donors (#14, approved 2026-12-23, "Build state group 3 is approved"): frames 201 to 210
+
+- **One count per copy:** found + missing + lent = total, and damaged parts count as found, in the check, on the set page (number, folded heading, bar, label for screen readers), in the Sets list, in Storage and on the end card. Today the set page (`collection_modules.html`) and the end card (`core/endcard.py`) take damaged parts off. "Available parts" of a donor leaves damaged parts out, so 172/174 and "169 available" can stand on one page.
+- **Matchmaker (`201`, `202`, `210`):** loose stock comes first, a donor covers only the rest. One box per donor with its own count, the donor that covers the most first. "in donors" shows only when a donor has the part. After "Lend 4" the line says where the parts came from, with Undo.
+- **A part taken in the meantime (`210`):** nothing is saved, the message says how many are left, and the count drops to that number.
+- **Part Runner (`203`, `204`, `210`):** the card names the donor and its storage. "Taken from" lists every donor with the part and "Not from a donor". When loose stock has the part, the card names loose stock and "Not from a donor" is chosen. The sentence above the buttons follows "Goes to"; with "Add to pick list only" or "Not from a donor" it is gone. On a short screen the form scrolls, so its buttons stay reachable.
+- **Build Scout sources (`205`):** "Donor copies" and "Disassembled copies" are added to the chosen loose stock and are off at first. A copy without any check does not count; when there is one, the line "1 more copy is not checked and does not count." says so.
+- **Build Scout result (`206`):** "Build it" moves loose stock and lends from donors. It never takes from a disassembled copy; the panel says to part it out first. One Undo takes back all of it.
+- **Check (`207`, `208`, `210`):** lent parts are not asked for and not changed. A line whose parts are all lent has no step. The end lists the lent parts; "12 lent" leads to the donor box.
+- **Build state tag:** in the head of the check and on each copy in Storage (`209`), as in the Sets list.
+- **Partly checked copy (`211`, approved 2026-12-23, "yes"):** it lends its checked parts; the parts never checked count as available once they are checked. Only a copy without any check counts nowhere. The set page shows the check as it stands, like the Sets list: 160/174, "12 to check · 2 missing · 3 damaged", with a dashed piece (`.d-open`) at the end of the bar. Today the set page counts unchecked parts as present. "Set is checked" switched on counts as checked in full.
+- **Part out a copy that is not checked to the end (`211`):** the texts name the parts never checked. Without any check, not drawn: "The copy stays in your collection. Its parts become available for other builds once you check it." and "This copy was never checked. All its parts move to loose stock. The copy leaves your collection."
+- **Return refused by the other build (`212`, derived):** "Not returned: these parts are no longer in Highway Diner · Copy 1." in the line, "Not coming back" beside it; for one part "this part is".
+- **What is lent:** only the required parts of a set are lent and counted as available, no whole minifigures and no spares.
+- **Order missing parts:** a parted-out copy is left out at first.
+- **Not in this group:** reserving parts for a planned build (#1816).

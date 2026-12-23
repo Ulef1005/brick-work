@@ -148,6 +148,9 @@ The UI icons keep the shipped set (1.6 px stroke, round caps and joins, 24 px gr
 | backlog | The sets with a copy that is sealed or disassembled | "pile of shame", "to-do sets" |
 | donor | A copy that is parted out and kept, so other builds can take its parts | "parts donor", "source copy" |
 | lent | Parts of a donor that went into another build or into loose stock and are to come back, also when that build is deleted since | "borrowed", "on loan" |
+| lend | Give parts of a donor to another build or to loose stock; they are to come back. Parts from loose stock are given ("Give 1"), not lent | "borrow", "loan" |
+| taken from | The place a found part comes from: a donor, or not from a donor | "sourced from" |
+| copies, counted on top | In Build Scout's "Parts from": donor and disassembled copies, added to the chosen loose stock | "extra sources" |
 | needs back | How many parts of a donor are lent | "outstanding", "owed" |
 | not coming back | Ends the lending of a line; the part then counts as missing in the donor | "write off", "written off" |
 | dissolve | Move all parts of a copy to loose stock and take the copy out of the collection | "break up", "scrap" |

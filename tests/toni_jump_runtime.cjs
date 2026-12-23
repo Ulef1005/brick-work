@@ -74,6 +74,8 @@ const result = copies => ({kind:'set',number:'6081-1',name:'<img onerror=alert(1
  assert.equal(message.textContent, 'No connection. Try again.');
  type('broken'); flush(); requests.at(-1).resolve({ok:false,status:500,json:async()=>JSON.parse('<html>')}); await tick();
  assert.equal(message.textContent, 'Something went wrong on the server. Try again.');
+ type('unreadable'); flush(); requests.at(-1).resolve({ok:true,status:200,url:'http://local/jump',json:async()=>JSON.parse('<html>')}); await tick();
+ assert.equal(message.textContent, 'Something went wrong on the server. Try again.');
  for (const reply of [{ok:false,status:401,json:async()=>({})}, {ok:true,status:200,redirected:true,url:'http://local/login?next=/jump',json:async()=>JSON.parse('<html>')}]) {
   message.replaceChildren(); type('login'); flush(); requests.at(-1).resolve(reply); await tick();
   assert.equal(message.children[0].textContent, 'Log in to search your collection. ');

@@ -949,6 +949,10 @@ for(const figureMode of [false,true]) {
     screen=await answerThree((server,payload)=>payload.action==='undo'?reply():undefined);
     assert.equal(line(screen).textContent,'✓ Saved');
     screen.click('undo');await screen.settle();assert.equal(line(screen).textContent,text);
+    // pressed again it is the same Undo, never a second one
+    screen.click('undo');await screen.settle();assert.equal(line(screen).textContent,text);
+    const undos=screen.sent.filter(x=>x.payload.action==='undo').map(x=>x.payload.operation);
+    assert.equal(undos.length,2);assert.equal(undos[0],undos[1]);assert.equal(JSON.parse(screen.data.get(key)).length,1);
   }
   console.log('Brick Work failed save words passed');
 })().catch(error=>{console.error(error);process.exitCode=1;});

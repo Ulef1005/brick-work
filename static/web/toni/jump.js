@@ -85,8 +85,7 @@
    if (ticket === version && dialog.open) paint(data);
   } catch (error) {
    if (error.name === 'AbortError' || ticket !== version || !dialog.open) return;
-   // A 'server' failure below 500 is the login page in place of the answer.
-   if (error.status === 401 || (error.kind === 'server' && error.status < 500)) {
+   if (error.status === 401 || error.login) {
     message.replaceChildren(text('span', 'Log in to search your collection. '));
     // Return to the current page after login, never to the JSON endpoint.
     const login = text('a', 'Log in'); login.href = '/login?next=' + encodeURIComponent(location.pathname + location.search); message.append(login); return;

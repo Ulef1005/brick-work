@@ -173,7 +173,13 @@
     renderResults();
   }
   function setQueueFilter(value) {queueFilter=value;pressed(all('[data-filter]'),'filter',value);renderQueue();}
-  const request = (path, body, signal) => window.BrickRequest.send(root.dataset.url+'/'+path, body, {csrf: root.dataset.csrf, signal, task: 'once'});
+  async function request(path, body, signal) {
+    try { return await window.BrickRequest.send(root.dataset.url+'/'+path, body, {csrf: root.dataset.csrf, signal, task: 'once'}); }
+    catch (error) {
+      if(error.data?.unresolved?.length){const link=el('a','To check · Tools & Admin → Unresolved figures');link.href='/manage/unresolved';node('unresolved').replaceChildren(link);}
+      throw error;
+    }
+  }
   const failure = error => window.BrickRequest.say(error, 'once');
   async function detect(file, taken) {
     if(blocked())return;

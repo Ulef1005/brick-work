@@ -103,14 +103,19 @@ const requestFailure=async(promise,kind,status)=>{
   await requestFailure(send('/x',{}),'server',200);
   await requestFailure(read('/x',{as:'text'}),'server',200);
 
+  // Blank words from the server are no words, and the reply's other fields stay readable.
+  reply(400,'{"error":"   ","unresolved":["a"]}');
+  error=await requestFailure(send('/x',{}),'refused',400);
+  assert.equal(say(error,'once'),'The server did not accept this. Reload the page and try again.');assert.equal(error.data.unresolved.length,1);
+
   // Errors that are not from a request.
   const broken=say(new TypeError('x'),'repeat');
   assert.ok(broken.startsWith('Something went wrong.'));assert.ok(!broken.includes('x'));
   assert.equal(say(new Error('Choose a colour'),'once'),'Choose a colour');
 
   // Named widths.
-  assert.equal(BrickWidths.phoneOnly,'(max-width: 767px)');
-  assert.deepEqual(Object.keys(BrickWidths).sort(),['desktop','figuresOpen','instructionsPhone','panelOverlay','panelOverlayFine','phoneOnly','tabletUp']);
+  assert.deepEqual({...BrickWidths},{phoneOnly:'(max-width: 767px)',tabletUp:'(min-width: 768px)',figuresOpen:'(min-width: 701px)',instructionsPhone:'(max-width: 700px)',
+   panelOverlay:'(max-width: 1023px)',panelOverlayFine:'(max-width: 1023.98px)',desktop:'(min-width: 1024px)'});
 
   // The element builder.
   assert.equal(el('p',undefined).textContent,'');

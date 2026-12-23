@@ -58,7 +58,7 @@
       setTimeout(tick, 2000);
     }).catch((error) => {
       // signed out: the answer was the login page, and a reload goes there
-      if (error.kind === 'server' && error.status < 400) { window.location.reload(); return; }
+      if (error.login) { window.location.reload(); return; }
       setTimeout(tick, error.status ? 2000 : 5000);   // the last state stays on the page until the next try
     });
     setTimeout(tick, 2000);

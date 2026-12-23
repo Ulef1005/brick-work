@@ -352,7 +352,8 @@
     }
     const btn=(label,action,token,cls)=>{const b=el('button',label,cls);b.type='button';b.dataset.action=action;if(token)b.dataset.token=token;return b;};
     // #1795: Undo is offered only with a step to take back (made on this page, on the server or in the device queue)
-    const canUndo=()=>undoStates.length>0||undoSteps(confirmed.session,queue.items)>0;
+    let lostUndo=false;   // #1792: an Undo whose reply was lost is still queued: Undo pressed again sends that one, never a second
+    const canUndo=()=>lostUndo||undoStates.length>0||undoSteps(confirmed.session,queue.items)>0;
     const undoButton=(label,cls)=>canUndo()?[cls?btn(label,'undo',null,cls):button(label,'undo')]:[];
     const showDone=()=>{const done=root.querySelector('[data-entries-done]');if(done&&state.session)done.textContent=entriesDone(state);};
     // a name block, a tile, a missing card and a found row of the frame (R3-02): the part's own colour fills the name block, white or ink, whichever reads
@@ -604,9 +605,9 @@
       } finally {clearTimeout(slowTimer);}
     };
     let queue;
-    // #1786: "Saved on this device" is said only when the stored queue, read back, holds every unsent answer.
+    // #1786: "Saved on this device" is said only when the stored queue, read back, holds every unsent answer as it is.
     const onDevice=()=>{
-      try {const kept=new Set(JSON.parse(localStorage.getItem(queue.key)||'[]').map(p=>p.operation));return queue.items.length>0&&queue.items.every(p=>kept.has(p.operation));}
+      try {return queue.items.length>0&&localStorage.getItem(queue.key)===JSON.stringify(queue.items);}
       catch(error){return false;}
     };
     // #1792: the words of a failed save. Only a RequestError has words of its own; the message of a browser error is never shown.
@@ -619,6 +620,8 @@
     }
     function saved(result,pending,error,completed) {
       clearTimeout(savedTimer);
+      const wasLost=lostUndo;lostUndo=!!error&&queue.items[0]?.action==='undo';
+      if(lostUndo&&!wasLost)render();   // Undo stays on the page also when it took back the only answer
       if(error){status.className='check-waiting';status.textContent=failure(error);retry.hidden=false;return;}
       const moved=!!result.session&&result.session.id!==confirmed.session?.id;
       if(moved){storageKey=keyOf(result.session);stateKey=storageKey+':state';queue.rekey(storageKey);}   // #1795: Undo brought the replaced check back
@@ -630,6 +633,7 @@
       if(queue.items.length){const cached=JSON.parse(localStorage.getItem(stateKey)||'null');if(cached)state=cached;else queue.items.forEach(p=>{if(p.action!=='undo')apply(state,p);});showDone();}
     } catch(error){status.textContent='Local storage is unavailable. Enable storage and reload before checking.';return;}
     function action(name,token,delta) {
+      if(name==='undo'&&lostUndo){status.className='';status.textContent='Saving';queue.flush();return;}
       if(!state.session||leaving(confirmed.session,queue.items))return;
       root.dataset.direction=['back','undo'].includes(name)?'back':['answer','missing','skip','next','select','check_skipped','check_one'].includes(name)?'forward':'none';
       if(name==='show_found'){allChecked=true;render();return;}

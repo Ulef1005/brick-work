@@ -186,6 +186,8 @@ const keys = html => [...html.matchAll(/data-key="([^"]+)"/g)].map(m => m[1]);
   const kind = page({rows: many, kind: 'P', fetcher}); await sleep(20);
   assert.equal(kind.nodes['[data-bp-count]'].textContent, '1 to 15 of 20'); assert.equal(kind.filters[0].value, 'P');
   const failed = page({rows: [], fetcher: () => ({ok: false, json: async () => ({message: 'Prices not loaded'})})}); await sleep(20);   // the server's own words are shown
+  const wordless = page({rows: [], fetcher: () => ({ok: false, json: async () => ({})})}); await sleep(20);
+  assert.equal(wordless.nodes['[data-bp-message]'].textContent, 'The server did not accept this. Reload the page and try again.');
   assert.match(failed.nodes['[data-bp-message]'].textContent, /Prices not loaded/); assert.equal(rowsOf(failed.container.innerHTML), 0);
   // An empty store shows the empty text, no pager, and keeps Refresh results disabled.
   const none = page({rows: [], fetcher: () => ({ok: true, json: async () => ({fields: FIELDS, rows: []})})}); await sleep(20);

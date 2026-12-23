@@ -18,7 +18,7 @@
      li.firstElementChild.textContent = i <= s.step ? '●' : '○';
     });
    } catch (e) {
-    if (e.kind === 'said') { location.reload(); return; }   // the server no longer knows the job: the page shows what is there
+    if (e.login) { location.reload(); return; }   // signed out: a reload goes to the login page
     if (message) message.textContent = window.BrickRequest.say(e, 'read');   // the next tick tries again and writes the step back
    }
    setTimeout(tick, 1500);

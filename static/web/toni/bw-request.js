@@ -32,20 +32,18 @@
     return node;
   };
 
-  // The server's own words in a 4xx reply, or '' when it has none.
-  const serverText = async response => {
-    let body;
+  // The JSON body of a 4xx reply, or null when it has none.
+  const refusal = async response => {
     try {
-      body = await response.json();
+      return await response.json();
     } catch (error) {
       if (isAbort(error)) throw error;
-      return '';
+      return null;
     }
-    if (!body) return '';
-    if (typeof body.error === 'string' && body.error) return body.error;
-    if (typeof body.message === 'string' && body.message) return body.message;
-    return '';
   };
+
+  // The server's own words in that body, or ''.
+  const serverText = body => [body?.error, body?.message].map(text => (typeof text === 'string' ? text.trim() : '')).find(Boolean) || '';
 
   const request = async (url, init, as, task) => {
     let response;
@@ -56,12 +54,12 @@
       throw new RequestError('offline', null, task);
     }
     const status = response.status;
-    if (response.redirected && String(response.url).includes('/login')) throw new RequestError('server', status, task);
+    if (response.redirected && String(response.url).includes('/login')) throw Object.assign(new RequestError('server', status, task), {login: true});   // signed out: the login page came instead
     // A 5xx body is an HTML page: it is never read.
     if (status >= 500) throw new RequestError('server', status, task);
     if (status >= 400) {
-      const text = await serverText(response);
-      throw new RequestError(text ? 'said' : 'refused', status, task, text);
+      const body = await refusal(response), text = serverText(body);
+      throw Object.assign(new RequestError(text ? 'said' : 'refused', status, task, text), {data: body});
     }
     try {
       return as === 'text' ? await response.text() : await response.json();

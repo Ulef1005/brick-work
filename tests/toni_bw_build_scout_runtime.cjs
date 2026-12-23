@@ -136,7 +136,8 @@ const run = async () => {
     assert.equal(undo.disabled, false);
     assert.equal(page.words(), cause + UNDO + ' Open the copy Undo');
     assert.equal(page.child('button').disabled, false);
-    enabled(page);
+    assert.equal(page.build.disabled, true, 'the copy is made: Build would make a second one');
+    assert.equal(page.wish.disabled, true);
   }
   const shown = page.words();
   await page.press(page.child('button'), aborted);

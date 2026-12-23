@@ -842,7 +842,7 @@ document.addEventListener?.('click',async event=>{
     // A wish's page opens with the answer and a state tag that come from the same prices: they follow the card (#654).
     for(const selector of ['[data-wish-answer]','.bc-hero-status']){const next=doc.querySelector(selector),current=document.querySelector(selector);if(next&&current)current.replaceWith(next);}
     button.disabled=false;button.textContent=label;
-  }catch(error){button.disabled=false;button.textContent=label;if(status){status.textContent=BrickRequest.say(error,'once');status.dataset.state='error';}}
+  }catch(error){button.disabled=false;button.textContent=label;if(status){status.textContent=BrickRequest.say(error);status.dataset.state='error';}}   // the words of the request that failed: the queueing, or only the reading after it
   finally{scope?.setAttribute('aria-busy','false');}
 });
 

@@ -268,6 +268,8 @@ async function failureFlow(){
   env.failure=failure;await nodes.undo.click();
   assert.equal(nodes.message.textContent,words);assert.equal(nodes.undo.hidden,false);assert.equal(nodes.undo.disabled,false);
  }
+ env.failure=()=>({ok:false,status:400,json:async()=>({error:'Nothing identified · try another photo',unresolved:['fig-1']})});await nodes.file.fire('change');await tick();
+ assert.equal(nodes.unresolved.children[0].href,'/manage/unresolved','a refused photo keeps the way to the unresolved figures');
  for(const [failure,words] of failures){
   env.failure=failure;await nodes.file.fire('change');await tick();
   assert.equal(nodes.message.textContent,words);assert.ok(text(nodes.review).includes(words));assert.equal(nodes.capture.disabled,false);

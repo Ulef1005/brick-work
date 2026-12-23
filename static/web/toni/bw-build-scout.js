@@ -63,16 +63,14 @@
   });
 
   var sending = false;      // one request at a time: a failure enables the buttons, which must not free one that is still being sent
-  var off = [];             // the buttons the server drew disabled (Build it with nothing in stock): a failure leaves them so
 
   function actions(panel) {
     return [panel.querySelector('[data-bs-build]'), panel.querySelector('[data-bs-wish]')].filter(Boolean);
   }
 
-  function enable(button) { if (button && off.indexOf(button) < 0) button.disabled = false; }
-
-  // sends one press: `done` gets the reply; after any failure (#1786) the action buttons work again and `failed` gets the words, none for an abort
+  // sends one press: `done` gets the reply; after any failure (#1786) the action buttons are as they were before the press and `failed` gets the words, none for an abort
   function send(panel, url, body, task, done, failed) {
+    var before = actions(panel).map(function (button) { return button.disabled; });      // Build stays off after a copy was made, also when its Undo fails
     sending = true;
     actions(panel).forEach(function (button) { button.disabled = true; });
     window.BrickRequest.send(url, body, {csrf: root.dataset.csrf, task: task}).then(function (data) {
@@ -80,7 +78,7 @@
       done(data);
     }).catch(function (error) {
       sending = false;
-      actions(panel).forEach(enable);
+      actions(panel).forEach(function (button, index) { button.disabled = before[index]; });
       failed(window.BrickRequest.say(error, task));
     });
   }
@@ -117,7 +115,6 @@
     var sources = JSON.parse(root.dataset.sources || '{}');
     var build = panel.querySelector('[data-bs-build]');
     var wish = panel.querySelector('[data-bs-wish]');
-    actions(panel).forEach(function (button) { if (button.disabled) off.push(button); });
     function failed(words) { if (words) say(panel, words); }
     if (build) build.addEventListener('click', function () {
       if (sending) return;
@@ -127,9 +124,10 @@
     });
     if (wish) wish.addEventListener('click', function () {
       if (sending) return;
+      var buildOff = !build || build.disabled;
       send(panel, root.dataset.wishUrl, {}, 'repeat', function (data) {      // the server answers `already` to a second press and writes nothing
         say(panel, data.message, data.already ? null : data.event_id);
-        enable(build);
+        if (!buildOff) build.disabled = false;
       }, failed);
     });
   });

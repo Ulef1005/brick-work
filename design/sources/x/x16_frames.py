@@ -107,8 +107,16 @@ def state_row(html, word):
 PARTED = '<strong>Parted out</strong>'
 
 
+def found_count(html):
+    """One count per copy (#14, group 3): a damaged part is there, so it counts as found, as the Sets list does."""
+    html = swap(html, '<span class="bw-fold-key">169/174</span>', '<span class="bw-fold-key">172/174</span>')
+    html = swap(html, 'aria-label="169 present, 5 missing or damaged"><i style="flex:169"></i><span class="bc-progress-outline" style="flex:5"></span>',
+                'aria-label="172 present, 3 of them damaged, 2 missing"><i style="flex:172"></i><span class="bc-progress-outline" style="flex:2"></span>')
+    return swap(html, '<p class="bc-progress-present">169/174</p>', '<p class="bc-progress-present">172/174</p>')
+
+
 def set_page(states=('Built', 'Disassembled'), saved='', dialog=False):
-    html = swap(base('set'), PARTED, '<strong>Value of its parts</strong>')    # "Parted out" is a build state now
+    html = swap(found_count(base('set')), PARTED, '<strong>Value of its parts</strong>')    # "Parted out" is a build state now
     if not dialog:
         html = no_dialog(html)
     html = state_row(html, states[0] or 'Not set')

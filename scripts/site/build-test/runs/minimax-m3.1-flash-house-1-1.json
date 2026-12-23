@@ -356,11 +356,11 @@
     160
   ],
   "display_fit": {
-    "turn": 0,
+    "turn": 180,
     "shift": [
-      325.827,
-      0.0,
-      -5.855
+      -211.827,
+      0,
+      161.8551
     ]
   },
   "model_3d": "minimax-m3.1-flash-house-1-1.glb"

@@ -15,7 +15,7 @@
   <div data-intake class="stack">
     <fieldset aria-label="How"><div class="bw-add-segments bw-add-continuous">{% for key, name in [('search','Search'),('paste','Paste'),('file','File'),('photo','Photo')] %}<label><input type="radio" name="mode" value="{{ key }}"{% if key == (request.args.get('mode') if request.args.get('mode') in ('search', 'paste', 'file', 'photo') else 'paste' if request.args.get('number') else 'search') %} checked{% endif %}><span>{{ name }}</span></label>{% endfor %}</div></fieldset>
     <section data-mode="search" aria-label="Catalogue search field">
-      <div class="bw-add-search-field">{{ toni_icon('search') }}<input data-search id="catalogue-query" name="catalogue-query" type="search" aria-label="Number or name" placeholder="Number or name" maxlength="100" autocomplete="off"></div>
+      <div class="bw-add-search-field">{{ toni_icon('search') }}<input data-search id="catalogue-query" name="catalogue-query" type="search" aria-label="Search the catalogue" placeholder="Search the catalogue" maxlength="100" autocomplete="off"></div>
     </section>
     <section data-mode="paste" hidden><label class="field">One per line, number and optional quantity<textarea data-paste rows="6" placeholder="10305-1&#10;2260-1 x2">{{ request.args.get("number","") }}</textarea></label></section>
     <section data-mode="file" hidden><label class="bw-add-drop">Choose a file<input data-file type="file" accept=".xml,.csv"><span class="secondary">BrickLink XML · Rebrickable CSV · Brickset CSV</span></label><p class="secondary" data-add-import-link>More formats and a preview: <a href="{{ url_for('web.bw_import_page') }}">Import</a></p></section>

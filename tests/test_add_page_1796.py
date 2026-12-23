@@ -24,6 +24,15 @@ def test_the_photo_field_offers_the_camera_and_the_library(world, client):  # no
     assert not photo.has_attr('capture')
 
 
+
+def test_the_search_field_is_not_taken_for_a_contact_field(world, client):  # noqa: F811
+    """iPhone Safari offers "AutoFill Contact" on a field whose visible words hold "name"; the line below says that a number works."""
+    soup = BeautifulSoup(client.get('/manage/add').data, 'html.parser')
+    field = soup.select_one('input#catalogue-query')
+    assert field['placeholder'] == field['aria-label'] == 'Search the catalogue'
+    assert soup.select_one('[data-result-count]').get_text() == 'Search the catalogue by number or name'
+
+
 def bar(mode, *names):
     """The status line and the review button after these files are chosen in this mode (bw-add.js in the node runtime)."""
     result = subprocess.run([rendered.need_node(), str(ROOT / 'tests/toni_bw_add_runtime.cjs'), mode, *names],

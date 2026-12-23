@@ -276,7 +276,22 @@ const chips=(row,offers)=>{
   $('overall').querySelector('[data-import-message]').textContent=`${vals.filter(r=>r.job_state==='done'||r.state==='done'&&r.step==null).length} of ${monitors.length} imports complete`;
  };
  channel.on('import_progress',data=>{if(progress.has(data.job_id)){progress.set(data.job_id,data);updateOverall();}});
- const poll=async()=>{await Promise.all(monitors.map(async m=>{try{const result=await api(`/jobs/${m.jobId}`);result.events.forEach(e=>dispatch('import_progress',e));}catch{message('Progress could not be loaded · Jobs keeps the imports');}}));};
+ // #1782: the next steps for a new set copy. The server gives the URLs (null on a read-only instance).
+ const fetching=new Map();   // job id -> the receipt still waiting for its copy; removed once its links are shown
+ let copyLinks=[];   // what Undo takes away
+ const openLink=(r,url)=>{const open=el('a',`Open ${r.label || r.name || 'it'}`,'bw-add-open');open.href=url;return open;};
+ const copyButtons=(line,urls,single)=>[['Check parts',urls.check_url,single ? 'button primary' : 'button'],['Put in storage',urls.storage_url,'button']].forEach(([label,url,style])=>{
+  if(!url)return;
+  const a=el('a',label,style);a.href=url;line.append(a,' ');copyLinks.push(a);
+ });
+ const showFetched=(jobId,fetched)=>{
+  const waiting=fetching.get(jobId);
+  if(!waiting || fetched?.state!=='added' || !fetched.check_url)return;
+  fetching.delete(jobId);
+  const line=el('p');copyButtons(line,fetched,waiting.single);if(fetched.url)line.append(openLink(waiting.receipt,fetched.url));
+  waiting.note.before(line);copyLinks.push(line);
+ };
+ const poll=async()=>{await Promise.all(monitors.map(async m=>{try{const result=await api(`/jobs/${m.jobId}`);result.events.forEach(e=>dispatch('import_progress',e));showFetched(m.jobId,result.fetch);}catch{message('Progress could not be loaded · Jobs keeps the imports');}}));};
  $('confirm').addEventListener('click',()=>guarded($('confirm'),async()=>{
   if(rows.some(r=>colourless(r) && r.decision!=='skip'))throw Error('Choose a colour');
   const items=rows.map(({follower,lot_id,...r})=>r.where==='loose' && lot_id!==undefined ? {...r,lot_id} : r);
@@ -286,11 +301,15 @@ const chips=(row,offers)=>{
   if(instructionLine){instructionLine.hidden=!$('find-instructions')?.checked;if(!instructionLine.hidden){
    const instructionPoll=async()=>{try{const response=await fetch('/manage/instructions/find/added?batch='+encodeURIComponent(batch));if(!response.ok)throw Error();const data=await response.json();instructionLine.replaceChildren(document.createTextNode(data.message));if(data.jobs.length){const link=el('a','Review');link.href='/manage/instructions/find?jobs='+data.jobs.join(',');instructionLine.append(document.createTextNode(' · '),link);}if(data.pending)setTimeout(instructionPoll,1000);}catch{instructionLine.textContent='Instruction results could not be loaded · open Find instructions';}};instructionPoll();
   }}
-  message(`Added ${words(result.receipts.length)}`);monitors.forEach(m=>m.destroy());monitors=[];progress.clear();
+  message(`Added ${words(result.receipts.length)}`);monitors.forEach(m=>m.destroy());monitors=[];progress.clear();fetching.clear();copyLinks=[];
+  const single=result.receipts.filter(r=>r.kind==='set' || r.fetch_job).length===1;
   result.receipts.forEach(r=>{
    const section=el('section',undefined,'panel');section.append(el('h3',`${r.label || r.name}${r.label && r.name && r.label !== r.name ? ' · ' + r.name : ''}`));
-   if(r.url){const open=el('a',`Open ${r.label || r.name || 'it'}`,'bw-add-open');open.href=r.url;const line=el('p');line.append(open);section.append(line);}
-   if(r.fetch_job)section.append(el('p','Fetching this set from Rebrickable · the copy is added when the job is done','secondary'));
+   const line=el('p');
+   if(r.kind==='set' && r.copies?.length && !r.fetch_job)copyButtons(line,r,single);
+   if(r.url)line.append(openLink(r,r.url));
+   if(line.childNodes.length)section.append(line);
+   if(r.fetch_job){const note=el('p','Fetching this set from Rebrickable · the copy is added when the job is done','secondary');section.append(note);fetching.set(r.fetch_job,{receipt:r,note,single});}
    const cloned=$('progress-template').content.cloneNode(true);section.append(cloned);$('job-list').append(section);
    const jobId=r.job_id || r.fetch_job;progress.set(jobId,{completed_steps:0,total_steps:r.fetch_job ? 1 : 6});
    const monitor=new window.BrickImportProgress(section.querySelector('.bw-import-progress'),channel,{jobId,retry:(job,step)=>{
@@ -298,7 +317,7 @@ const chips=(row,offers)=>{
    }});monitors.push(monitor);
   });$('overall').hidden=monitors.length<2;updateOverall();await poll();clearInterval(jobTimer);jobTimer=setInterval(poll,3000);
  }));
- $('undo').addEventListener('click',()=>guarded($('undo'),async()=>{const result=await api('/undo',{batch});message(result.message);$('undo').hidden=true;}));
+ $('undo').addEventListener('click',()=>guarded($('undo'),async()=>{const result=await api('/undo',{batch});fetching.clear();copyLinks.forEach(e=>e.remove());copyLinks=[];message(result.message);$('undo').hidden=true;}));
  $('back').addEventListener('click',()=>{$('review-panel').hidden=true;$('intake').hidden=false;step('find');});
  $('again').addEventListener('click',()=>{location.href=root.dataset.url;});
  root.querySelectorAll('input[name=mode]').forEach(input=>input.addEventListener('change',()=>{root.querySelectorAll('[data-mode]').forEach(e=>e.hidden=e.dataset.mode!==value('mode'));countQueue();syncOptions();}));

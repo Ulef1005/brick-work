@@ -5,9 +5,13 @@ const vm = require('node:vm');
 const path = require('node:path');
 class Element {
  constructor(tag='div') {this.tagName=tag.toUpperCase();this.children=[];this.events={};this.style={};this.dataset={};this.value='';this.hidden=false;this.checked=false;this.disabled=false;this.attributes={};this.files=[];this.textContent='';}
- append(...children) {this.children.push(...children);}
- prepend(...children) {this.children.unshift(...children);}
- replaceChildren(...children) {this.children=[...children];}
+ adopt(children) {children.forEach(c=>{if(c instanceof Element)c.parent=this;});return children;}
+ append(...children) {this.children.push(...this.adopt(children));}
+ prepend(...children) {this.children.unshift(...this.adopt(children));}
+ replaceChildren(...children) {this.children=[...this.adopt(children)];}
+ get childNodes() {return this.children;}
+ before(...nodes) {this.parent.children.splice(this.parent.children.indexOf(this),0,...this.parent.adopt(nodes));}
+ remove() {if(this.parent)this.parent.children=this.parent.children.filter(c=>c!==this);this.parent=null;}
  replaceWith() {}
  setAttribute(k,v) {this.attributes[k]=v;}
  removeAttribute(k) {delete this.attributes[k];}
@@ -24,7 +28,7 @@ nodes['wishlist-target'].value='gifts';nodes['map-wanted'].checked=true;nodes.so
 const radios={type:['set','minifigure','part','instructions','box','gear','book','catalog'],where:['owned','loose','wishlist'],mode:['search','paste','file','photo']};
 const groups=Object.fromEntries(Object.entries(radios).map(([k,list])=>[k,list.map((v,i)=>Object.assign(new Element('input'),{value:v,checked:i===0}))]));
 const root=new Element();root.dataset={wishlists:JSON.stringify([{id:'default',name:'Wishlist'},{id:'gifts',name:'Gifts'}]),url:'/manage/add',csrf:'csrf',colours:JSON.stringify([{color_id:11,name:'Synthetic blue',rgb:'ABCDEF'}]),socketPath:'/socket.io',socketNamespace:'/test',lots:JSON.stringify([{id:1,name:'Synthetic lot'}])};
-let mergeItems=null, known=null;
+let mergeItems=null, known=null, receipts=null, jobAnswer=null, pollJobs=null;
 const pick=(node,tag)=>node.children.find(c=>c.tagName===tag);
 root.querySelector=s=>{
  const data=s.match(/^\[data-([^\]]+)\]$/);if(data)return nodes[data[1]];
@@ -44,14 +48,15 @@ const fetch=async(url,opts={})=>{
  if(url.includes('/picture-known?')&&known)return {ok:true,json:async()=>({...known})};
  if(url.endsWith('/review')&&mergeItems)return {ok:true,json:async()=>({token:'signed-merge',items:mergeItems.map(r=>({...r})),unresolved:[],candidates:false})};
  if(url.endsWith('/review'))return {ok:true,json:async()=>({token:'signed-review',items:responseMode==='unknown'?[{...unknown}]:[{...item,score:.9}],unresolved:[],candidates:responseMode==='photo'})};
- if(url.endsWith('/confirm')){confirmCalls++;return {ok:true,json:async()=>({batch:'batch',receipts:[{job_id:42,label:item.label,name:item.name,url:'/collection/item/7'}]})};}
+ if(url.endsWith('/confirm')){confirmCalls++;return {ok:true,json:async()=>({batch:'batch',receipts:receipts || [{job_id:42,label:item.label,name:item.name,url:'/collection/item/7'}]})};}
  if(url.endsWith('/retry')){retryCalls++;return {ok:true,json:async()=>({})};}
  if(url.endsWith('/undo'))return {ok:true,json:async()=>({message:'Undone'})};
+ if(url.includes('/jobs/')&&jobAnswer)return {ok:true,json:async()=>jobAnswer};
  if(url.includes('/jobs/'))return {ok:true,json:async()=>({events:[{job_id:42,step:null,state:'done',completed_steps:6,total_steps:6,message:'Import complete'}]})};
  throw Error('Unexpected request '+url);
 };
 window.BrickImportProgress=class {constructor(root,channel,opts){Object.assign(this,{root,channel,...opts});this.syncButton=()=>{};channel.on('import_progress',()=>{});}destroy(){}};
-const context={window,document,navigator:{onLine:true},fetch,URLSearchParams,FormData:class{},setTimeout,clearTimeout,setInterval:()=>1,clearInterval,location:{}};
+const context={window,document,navigator:{onLine:true},fetch,URLSearchParams,FormData:class{},setTimeout,clearTimeout,setInterval:fn=>{pollJobs=fn;return 1;},clearInterval,location:{}};
 vm.runInNewContext(fs.readFileSync(path.join(__dirname,'../static/web/toni/formatting.js'),'utf8'),context);
 vm.runInNewContext(fs.readFileSync(path.join(__dirname,'../static/web/toni/bw-add.js'),'utf8'),context);
 (async()=>{
@@ -176,6 +181,42 @@ vm.runInNewContext(fs.readFileSync(path.join(__dirname,'../static/web/toni/bw-ad
    }
   }
   mergeItems=null;known=null;
+ }
+ { // #1782: the receipt of a new set copy leads on to Check parts and Put in storage; Undo takes these links away.
+  mergeItems=[{item_id:7,kind:'set',number:'123-1',label:'123-1',name:'Synthetic castle',type_name:'Set',quantity:1,where:'owned',condition:'used',completeness:'',decision:'',owned:0,wished:false,color_id:null}];
+  const setReceipt=n=>({job_id:40+n,kind:'set',label:`${n}-1`,name:`Castle ${n}`,copies:[`c${n}`],url:`/collection/item/${n}`,check_url:`/check/c${n}`,storage_url:`/storage/c${n}`});
+  const add=async list=>{receipts=list;const before=confirmCalls;await nodes.review.trigger();await nodes.confirm.trigger();assert.equal(confirmCalls,before+1);assert.equal(nodes['job-list'].children.length,list.length);};
+  const anchors=node=>node.children.flatMap(c=>typeof c==='string'?[]:c.tagName==='A'?[c]:anchors(c));
+  const links=i=>anchors(nodes['job-list'].children[i]).map(a=>[a.textContent,a.href,a.className]);
+  // One set: Check parts is the main button.
+  await add([setReceipt(1)]);
+  assert.deepEqual(links(0),[['Check parts','/check/c1','button primary'],['Put in storage','/storage/c1','button'],['Open 1-1','/collection/item/1','bw-add-open']]);
+  await nodes.undo.trigger();assert.equal(nodes.message.textContent,'Undone');
+  assert.deepEqual(links(0),[['Open 1-1','/collection/item/1','bw-add-open']]);
+  // Two sets: no card has a main button.
+  await add([setReceipt(1),setReceipt(2)]);
+  for(const n of [1,2])assert.deepEqual(links(n-1),[['Check parts',`/check/c${n}`,'button'],['Put in storage',`/storage/c${n}`,'button'],[`Open ${n}-1`,`/collection/item/${n}`,'bw-add-open']]);
+  // A part has no copy to check, and a read-only instance gives no URLs.
+  await add([{job_id:43,kind:'part',label:'3001',name:'Synthetic brick',url:'/collection/item/20'}]);
+  assert.deepEqual(links(0),[['Open 3001','/collection/item/20','bw-add-open']]);
+  await add([{...setReceipt(1),check_url:null,storage_url:null}]);
+  assert.deepEqual(links(0),[['Open 1-1','/collection/item/1','bw-add-open']]);
+  // A set still being fetched gets its links from the poll that says it was added, once.
+  const fetchReceipt={fetch_job:77,kind:'set',label:'99999-9',name:'99999-9',url:null};
+  const fetched={events:[],fetch:{state:'added',check_url:'/check/c9',storage_url:'/storage/c9',url:'/collection/item/9'}};
+  const fetchedLinks=[['Check parts','/check/c9','button primary'],['Put in storage','/storage/c9','button'],['Open 99999-9','/collection/item/9','bw-add-open']];
+  jobAnswer={events:[],fetch:{state:'running'}};
+  await add([fetchReceipt]);assert.deepEqual(links(0),[]);
+  await pollJobs();assert.deepEqual(links(0),[]);
+  jobAnswer=fetched;
+  await pollJobs();assert.deepEqual(links(0),fetchedLinks);
+  await pollJobs();assert.deepEqual(links(0),fetchedLinks,'a later poll adds nothing');
+  await nodes.undo.trigger();assert.deepEqual(links(0),[]);
+  // Undo before the fetch is done: a late poll answer brings no links back.
+  jobAnswer={events:[],fetch:{state:'running'}};
+  await add([fetchReceipt]);await nodes.undo.trigger();
+  jobAnswer=fetched;await pollJobs();assert.deepEqual(links(0),[]);
+  mergeItems=null;receipts=null;jobAnswer=null;
  }
  // Wishlist links open a prefilled paste intake without starting a search or a write.
  groups.mode.forEach(r=>r.checked=r.value==='paste');nodes.paste.value='bl-figure';

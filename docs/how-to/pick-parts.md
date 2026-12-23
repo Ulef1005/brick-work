@@ -13,7 +13,7 @@ Collect the missing parts of several sets in one pass through your drawers. Part
 
 ## Pick the parts
 
-1. Open **Workbench → Part Runner**. Under **Pick for which sets?** you see every [copy](../concepts/collection-model.md) with recorded missing parts and how many it is missing.
+1. Open **Workbench → Part Runner**. Under **Pick for which sets?** you see every [copy](../concepts/collection-model.md) with recorded missing parts and how many it is missing. If there are none, the line says "No recorded missing parts." with the link **Check a set**.
 2. Keep **All incomplete sets**, or select **Choose sets** and tick the copies you want. The list shows 15 sets a page; ticks on other pages stay.
 3. Select **Continue · N sets**.
 4. Under **In what order do you pick?**, switch the sort keys on or off and drag them into order: **Category**, **Category group**, **Colour**, **Size**, **Set**, **Storage**. The line under the keys shows the order you get. Select **Start picking**.

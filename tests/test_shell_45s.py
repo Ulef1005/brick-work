@@ -36,7 +36,9 @@ def test_shell_navigation_follows_the_active_group(world, app4, client, path):
     # Every group is reachable from the top bar: each tab points at the first entry of its group.
     assert [a['href'] for a in nav.select('a.tab')] == [links[0]['url'] for _, links in groups]
     # Shell rules load after the page assets.
-    assert urlsplit(soup.select('link[rel="stylesheet"]')[-1]['href']).path.endswith(('/shell.css', '/b-prime.css'))
+    shell, controls = [urlsplit(link['href']).path for link in soup.select('link[rel="stylesheet"]')[-2:]]
+    assert shell.endswith(('/shell.css', '/b-prime.css'))
+    assert controls.endswith('/bw-controls.css')      # the shared tap areas, sheet and pressed look come last (#1787)
 
 
 @pytest.mark.parametrize('path', ['/workbench/part-to-inventory', '/workbench/storage', '/planning/prices', '/planning/wishlist', '/planning/complete-sets'])

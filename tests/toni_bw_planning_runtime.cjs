@@ -52,11 +52,12 @@ root.groups['[data-bp-filter]'].push(condition,ownership);
 const picks=[['condition',''],['condition','used'],['condition','new'],['collection','owned']].map(([key,value])=>{const b=new Node();b.dataset={bpPick:key,value};return b;});root.groups['[data-bp-pick]']=picks;
 const lookup=new Node(),lookupQuery=new Node(),jumpInput=new Node(),jumpDialog=new Node(),lookupButton=new Node();
 lookup.nodes={button:lookupButton};root.nodes['[data-bp-lookup]']=lookup;root.nodes['[data-bp-lookup-query]']=lookupQuery;
-const doc=new Node();doc.querySelector=()=>root;doc.getElementById=id=>id==='jump-query'?jumpInput:jumpDialog;doc.createElement=()=>new Node();
+const doc=new Node(),docEvents={};doc.addEventListener=function(name,fn){this.events[name]=fn;(docEvents[name]??=[]).push(fn);};doc.querySelector=()=>root;doc.getElementById=id=>id==='jump-query'?jumpInput:jumpDialog;doc.createElement=()=>new Node();
 let calls=[],reloads=0,fail=false,confirmed=false;const saved={};
 let opened=null;
 const context={window:{adminShell:{open(dialog,button){opened={dialog,button};}},confirm:()=>confirmed},document:doc,sessionStorage:{getItem:k=>saved[k]||null,setItem:(k,v)=>saved[k]=v,removeItem:k=>delete saved[k]},URLSearchParams,location:{pathname:'/planning/wishlist',search:'',reload(){reloads++;}},fetch:async(url,options)=>{calls.push({url,data:JSON.parse(options.body)});return {ok:!fail,json:async()=>fail?{message:'Not saved · retry'}:{event_id:42,message:'Saved'}};}};
 const exportButton=new Node();exportButton.disabled=true;const exportLabel=new Node(),exportHint=new Node();exportButton.nodes={'[data-bp-label]':exportLabel,'[data-bp-tick-first]':exportHint};root.nodes['[data-bp-export]']=exportButton;
+const printLink=new Node(),printLabel=new Node(),printHint=new Node();printLink.dataset.url='/lists/missing/print';printLink.nodes={'[data-bp-label]':printLabel,'[data-bp-tick-first]':printHint};root.nodes['[data-bp-print]']=printLink;
 const orderParts=new Node();orderParts.dataset.url='/planning/order-missing-parts';root.nodes['[data-bp-order-parts]']=orderParts;
 const more=new Node(),moreOpen=new Node(),moreMenu=new Node();moreMenu.hidden=true;more.nodes={'[data-bp-more-open]':moreOpen,'.bp-more-menu':moreMenu};more.contains=n=>n===moreMenu;root.nodes['[data-bp-more]']=more;
 let checkedCount=0;Object.defineProperty(root.groups,'[data-bp-selected]:checked',{get:()=>[...nodes.filter(n=>n.querySelector('[data-bp-selected]').checked),...Array.from({length:checkedCount},()=>new Node())]});
@@ -126,12 +127,15 @@ assert.equal(api.filter(rows,'',{},'cost')[0].number,'20');
   const link=async ticked=>{boxes.forEach(b=>b.checked=ticked.includes(b.value));checkedCount=ticked.length;await root.trigger('change',{target:{matches:s=>s==='[data-bp-selected]'}});return orderParts.href;};
   assert.equal(await link(''),'/planning/order-missing-parts');assert.equal(exportHint.hidden,false);
   assert.equal(await link('b'),'/planning/order-missing-parts?sel=1&copy=b');assert.equal(exportHint.hidden,true);
+  assert.equal(printLabel.textContent,'Print missing parts of 1');assert.equal(printHint.hidden,true);assert.equal(printLink['aria-disabled'],'false');
   assert.equal(await link('ab'),'/planning/order-missing-parts?sel=except&omit=c');
   assert.equal(await link('abc'),'/planning/order-missing-parts?sel=except&omit=');
   await link('');root.groups['[data-bp-selected]']=before;}
- // #1783: More opens and closes, Escape gives the focus back, a tap outside closes it, a tap inside does not.
+ // #1783: More opens and closes. Escape closes it from anywhere and gives the focus back; a tap outside closes it, a tap inside does not.
  await moreOpen.trigger();assert.equal(moreMenu.hidden,false);assert.equal(moreOpen['aria-expanded'],'true');
- await more.trigger('keydown',{key:'Escape'});assert.equal(moreMenu.hidden,true);assert.equal(moreOpen.focused,true);
+ docEvents.keydown.forEach(f=>f({key:'Escape',preventDefault(){},target:{}}));assert.equal(moreMenu.hidden,true);assert.equal(moreOpen.focused,true);
+ await moreOpen.trigger();moreMenu.closest=()=>null;docEvents.click.forEach(f=>f({target:moreMenu}));assert.equal(moreMenu.hidden,false);
+ docEvents.click.forEach(f=>f({target:Object.assign(new Node(),{closest:()=>null})}));assert.equal(moreMenu.hidden,true);assert.equal(moreOpen['aria-expanded'],'false');
  // Review 1: tick one row, filter it away, the button is disabled again.
  nodes.forEach(n=>n.querySelector('[data-bp-selected]').checked=false);nodes[1].querySelector('[data-bp-selected]').checked=true;
  search.value='red';await search.trigger('input');
@@ -190,6 +194,13 @@ assert.equal(count.textContent,'1 set');search.value='no match';await search.tri
  saved['bw-collection-receipt']=JSON.stringify({event_id:91,message:'Archived',screen:'/planning/wishlist'});again();
  assert.equal(undo.hidden,false);assert.equal(message.textContent,'Saved');assert.equal(saved['bw-collection-receipt'],undefined);
  assert.deepEqual(JSON.parse(saved['bw-planning-receipt']),{event_id:91,collection:true,screen:'/planning/wishlist'});
+ // #1783: the set page's link searches Complete sets; once the search is changed the address lets go of it and keeps the rest.
+ root.dataset.screen='complete-sets';for(const c of root.groups['[data-bp-filter]'])c.value='';let address=null;
+ const linkedContext={...context,location:{pathname:'/planning/complete-sets',search:'?q=red&sort=partout'},history:{replaceState:(_s,_t,url)=>address=url}};
+ root.groups['[data-bp-row]']=nodes;search.value='';
+ vm.runInNewContext(fs.readFileSync('static/web/toni/bw-planning.js','utf8'),linkedContext);
+ assert.equal(search.value,'red');assert.equal(count.textContent,'1 result');assert.equal(address,null);
+ search.value='';search.trigger('input');assert.equal(count.textContent,'2 results');assert.equal(address,'/planning/complete-sets?sort=partout');
  console.log('Brick Work Planning runtime passed');
 })().catch(e=>{console.error(e);process.exitCode=1;});
 

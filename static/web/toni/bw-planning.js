@@ -21,7 +21,9 @@
   let previousSort=sort?.value, previousOrder=order?.value || 'asc';
   if(sort && order && root.dataset.screen==='complete-sets' && new URLSearchParams(location.search).get('sort')==='partout'){sort.value='partout';order.value='desc';previousSort='partout';}
   if(root.dataset.screen==='wishlist')window.BrickCollection?.viewSwitch?.(root,root.querySelector('[data-bp-rows]'),'bp',window.BrickCollection.listStateKey?.());
-  if(search && root.dataset.screen==='complete-sets')search.value=new URLSearchParams(location.search).get('q')||search.value;   // #1783: the set page links here with its number
+  // #1783: the set page links here with its number. Once the search is changed the address lets go of it, so a reload does not bring it back.
+  let linked=search && root.dataset.screen==='complete-sets' && new URLSearchParams(location.search).get('q') || '';
+  if(linked)search.value=linked;
   let receipt=null,visible=records;
   const receiptKey='bw-planning-receipt';
   try{receipt=JSON.parse(sessionStorage.getItem(receiptKey));}catch(_){}
@@ -52,10 +54,11 @@
   if(more){const open=more.querySelector('[data-bp-more-open]'),menu=more.querySelector('.bp-more-menu');
     const show=on=>{menu.hidden=!on;open.setAttribute('aria-expanded',String(on));};
     open.addEventListener('click',()=>show(menu.hidden));
-    more.addEventListener('keydown',e=>{if(e.key==='Escape'&&!menu.hidden){e.preventDefault();show(false);open.focus();}});
+    document.addEventListener('keydown',e=>{if(e.key==='Escape'&&!menu.hidden){e.preventDefault();show(false);open.focus();}});
     document.addEventListener('click',e=>{if(!menu.hidden&&!more.contains(e.target))show(false);});}
   function render(){
     if(!search){syncExport();return;}
+    if(linked && search.value!==linked){linked='';const at=new URLSearchParams(location.search);at.delete('q');history.replaceState(null,'',location.pathname+(String(at)?'?'+at:''));}
     const filters=Object.fromEntries(controls.map(c=>[c.dataset.bpFilter,c.value]));
     root.querySelectorAll('[data-bp-pick]').forEach(b=>b.setAttribute('aria-pressed',String(filters[b.dataset.bpPick]===b.dataset.value)));
     visible=filter(records,search.value,filters,sort.value,order.value==='desc');

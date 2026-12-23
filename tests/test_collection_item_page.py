@@ -1031,7 +1031,7 @@ def test_the_line_under_the_parts_bar(coll, client, answered, pulled, words, mar
     button = head.select_one('[data-bc-mark-checked]')
     assert bool(button) == marks
     if marks:
-        assert button.get_text() == 'Mark as checked' and line.find_next_sibling('button') == button
+        assert button.get_text() == 'Mark as checked' and [e for e in (line.find_next_sibling(), line.find_next_sibling().find_next_sibling()) if 'bc-complete-link' not in e.get('class', [])][0] == button
 
 
 @pytest.mark.parametrize('missing,damaged,shown', [(1, 0, True), (0, 1, True), (0, 0, False)])
@@ -1050,6 +1050,15 @@ def test_a_set_with_a_gap_leads_to_complete_sets(coll, client, missing, damaged,
             assert not item_page(client, keep, copy=cid).select_one('.bc-complete-link')
         finally:
             client.application.config['HIDE_ALL_PROBLEMS_PARTS'] = False
+
+
+def test_a_set_without_a_number_is_searched_by_its_name(coll, client):
+    keep = coll.local('set', 'Own Harbour')
+    cid = coll.add_copy('1000-1')
+    coll.sql('UPDATE copy SET item_id=? WHERE id=?', (keep, cid))
+    clear_lines(coll, cid)
+    add_line(coll, cid, coll.item('parts', '3001'), coll.colour('4'), 6, missing=1, checked=1)
+    assert item_page(client, keep, copy=cid).select_one('.bc-complete-link')['href'] == '/planning/complete-sets?q=Own+Harbour'
 
 
 def test_a_read_only_page_has_no_mark_as_checked(coll, client, monkeypatch):

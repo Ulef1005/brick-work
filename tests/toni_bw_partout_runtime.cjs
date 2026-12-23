@@ -26,7 +26,7 @@ async function fetchCase({priced=139,lines=145,failed=false,pending=false,states
     fetch:async(url,options)=>{
       calls.push({url,options});
       if(url==='/refresh')return {ok:!failed,status:failed?400:200,json:async()=>failed?{message:'Could not queue'}:{status_urls:states?states.map((_,i)=>'/job/'+i):['/job/1']}};
-      if(url.startsWith('/job/')&&lostPoll)throw new TypeError('Failed to fetch');
+      if(url.startsWith('/job/')&&lostPoll){if(lostPoll==='empty')return {ok:true,status:200,json:async()=>({})};throw new TypeError('Failed to fetch');}
       if(url.startsWith('/job/'))return {ok:true,status:200,json:async()=>({events:[{job_state:states?states[Number(url.split('/').pop())]:(waits?'done':'running')}]})};
       return {ok:true,status:200,text:async()=>'<section>Prices</section>'};
     }};
@@ -40,7 +40,7 @@ async function fetchCase({priced=139,lines=145,failed=false,pending=false,states
   assert.equal(calls.filter(c=>c.url==='/refresh').length,1);
   assert.equal(scope.attrs['aria-busy'],'false');
   if(failed){assert.equal(button.disabled,false);assert.equal(button.textContent,'Fetch part prices');assert.equal(status.textContent,'Could not queue');assert.equal(status.dataset.state,'error');assert.equal(replaced,null);return;}
-  if(lostPoll){assert.equal(status.textContent,'No connection. Try again.');assert.equal(button.disabled,false);return;}   // the refresh is queued: only reading it failed
+  if(lostPoll){assert.equal(status.textContent,(lostPoll==='empty'?'Something went wrong.':'No connection.')+' Try again.');assert.equal(button.disabled,false);return;}   // the refresh is queued: only reading it failed
   assert.equal(replaced,fresh);assert.equal(every.length,3);assert.equal(button.disabled,false);   // the Prices card, then a wish page's answer and state tag (#654)
   assert.equal(waits,states?0:1);
   const budget=states?.includes('waiting_for_budget'),bad=states?.filter(s=>['failed','cancelled'].includes(s)).length;
@@ -54,7 +54,7 @@ async function fetchCase({priced=139,lines=145,failed=false,pending=false,states
 }
 (async()=>{
   await fetchCase({states:['waiting_for_budget']});await fetchCase({states:['done','failed','cancelled']});await fetchCase({detached:true});await fetchCase({remaining:201});
-  await fetchCase();await fetchCase({priced:128,pending:true});await fetchCase({priced:145});await fetchCase({failed:true});await fetchCase({lostPoll:true});
+  await fetchCase();await fetchCase({priced:128,pending:true});await fetchCase({priced:145});await fetchCase({failed:true});await fetchCase({lostPoll:true});await fetchCase({lostPoll:'empty'});
   const context={window:{},document:{querySelector:()=>null}};
   vm.runInNewContext(request+fs.readFileSync('static/web/toni/bw-planning.js','utf8'),context);
   const filter=context.window.BrickPlanning.filter;

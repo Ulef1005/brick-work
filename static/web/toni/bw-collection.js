@@ -796,8 +796,10 @@ document.addEventListener?.('click',async event=>{
   if(pending)button.textContent=`Fetching ${items.length} part prices`;
   if(status){status.textContent='Queued with the market price refresh · the card updates here';delete status.dataset.state;}
   scope?.setAttribute('aria-busy','true');
+  let task='once';
   try{
-    const result=await BrickRequest.send(button.dataset.refreshUrl,{items},{csrf:root.dataset.csrf,task:'once'});
+    const result=await BrickRequest.send(button.dataset.refreshUrl,{items},{csrf:root.dataset.csrf,task});
+    task='read';   // queued: from here on only reading can fail
     const urls=result.status_urls || [];
     if(!urls.length)throw new Error('Could not read the price refresh status');
     let finished=false,failed=0,budget=false;
@@ -842,7 +844,7 @@ document.addEventListener?.('click',async event=>{
     // A wish's page opens with the answer and a state tag that come from the same prices: they follow the card (#654).
     for(const selector of ['[data-wish-answer]','.bc-hero-status']){const next=doc.querySelector(selector),current=document.querySelector(selector);if(next&&current)current.replaceWith(next);}
     button.disabled=false;button.textContent=label;
-  }catch(error){button.disabled=false;button.textContent=label;if(status){status.textContent=BrickRequest.say(error);status.dataset.state='error';}}   // the words of the request that failed: the queueing, or only the reading after it
+  }catch(error){button.disabled=false;button.textContent=label;if(status){status.textContent=BrickRequest.say(error,task);status.dataset.state='error';}}
   finally{scope?.setAttribute('aria-busy','false');}
 });
 

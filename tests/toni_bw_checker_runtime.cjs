@@ -953,6 +953,10 @@ for(const figureMode of [false,true]) {
     screen.click('undo');await screen.settle();assert.equal(line(screen).textContent,text);
     const undos=screen.sent.filter(x=>x.payload.action==='undo').map(x=>x.payload.operation);
     assert.equal(undos.length,2);assert.equal(undos[0],undos[1]);assert.equal(JSON.parse(screen.data.get(key)).length,1);
+    // the same after a reload: the page sends the kept Undo, and a press sends that one again
+    const again=boot(fresh(),opts,reply,Object.fromEntries(screen.data));await again.settle();assert.equal(line(again).textContent,text);
+    again.click('undo');await again.settle();
+    assert.deepEqual(again.sent.map(x=>x.payload.operation),[undos[0],undos[0]]);assert.equal(JSON.parse(again.data.get(key)).length,1);
   }
   console.log('Brick Work failed save words passed');
 })().catch(error=>{console.error(error);process.exitCode=1;});

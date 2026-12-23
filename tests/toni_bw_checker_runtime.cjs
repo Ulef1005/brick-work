@@ -804,7 +804,7 @@ for(const figureMode of [false,true]) {
     [0,0,2,'2 minifigures missing'],[2,0,2,'2 parts and 2 minifigures missing']
   ])assert.equal(gapLine({parts,damaged,figures}),text);
   for(const [parts,damaged,figures,text] of [[0,1,1,'1 part damaged and 1 minifigure missing'],[0,2,2,'2 parts damaged and 2 minifigures missing'],
-    [2,1,1,'2 parts missing, 1 damaged and 1 minifigure missing']])assert.equal(gapLine({parts,damaged,figures}),text);
+    [2,1,1,'2 parts missing, 1 damaged and 1 minifigure missing'],[1,2,2,'1 part missing, 2 damaged and 2 minifigures missing']])assert.equal(gapLine({parts,damaged,figures}),text);
 }
 
 // #1627: while Damaged is open, 1 to 9 set the damaged count (at most the pieces found) and D or Escape closes it.

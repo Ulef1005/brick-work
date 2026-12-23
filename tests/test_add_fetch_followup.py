@@ -152,6 +152,8 @@ def test_two_adds_waiting_for_one_job_each_see_their_own_rows(world, client, csr
     for r in (first, second):
         copy, fetch = made[r['event_id']]['copies'][0], answers[r['event_id']]
         assert fetch['copy_ids'] == [copy] and all(copy in fetch[k] for k in ('url', 'check_url', 'storage_url'))
+    for wrong in ('', 'abc', '9' * 30):
+        assert client.get(f'/manage/add/jobs/{job}?receipt={wrong}').status_code == 404, wrong
     assert answers[first['event_id']]['url'] != answers[second['event_id']]['url']
     wish = answers[wished['event_id']]
     assert made[wished['event_id']]['wish']['id'] in wish['url'] and wish['check_url'] is None and wish['storage_url'] is None

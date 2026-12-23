@@ -273,7 +273,7 @@ const chips=(row,offers)=>{
  const updateOverall=()=>{
   const vals=[...progress.values()];const done=vals.reduce((n,r)=>n+(Number(r.completed_steps)||0),0),total=vals.reduce((n,r)=>n+(Number(r.total_steps)||0),0);
   const bar=$('overall').querySelector('[data-import-bar]');$('overall').querySelector('[data-import-fill]').style.width=`${total?100*done/total:0}%`;bar.setAttribute('aria-valuenow',String(total?100*done/total:0));
-  $('overall').querySelector('[data-import-message]').textContent=`${vals.filter(r=>r.job_state==='done'||r.state==='done'&&r.step==null).length} of ${monitors.length} imports complete`;
+  $('overall').querySelector('[data-import-message]').textContent=`${vals.filter(r=>r.job_state==='done'||r.state==='done'&&r.step==null).length} of ${progress.size} imports complete`;
  };
  channel.on('import_progress',data=>{if(progress.has(data.job_id)){progress.set(data.job_id,data);updateOverall();}});
  // #1782: the next steps for a new set copy. The server gives the URLs (null on a read-only instance).
@@ -307,7 +307,7 @@ const chips=(row,offers)=>{
   $('review-panel').hidden=true;$('intake').hidden=true;$('jobs').hidden=false;step('added');$('job-list').replaceChildren();$('undo').disabled=false;$('undo').hidden=false;
   const instructionLine=$('instruction-result');undone=false;
   if(instructionLine){instructionLine.hidden=!$('find-instructions')?.checked;if(!instructionLine.hidden){
-   const instructionPoll=async()=>{if(undone)return;try{const response=await fetch('/manage/instructions/find/added?batch='+encodeURIComponent(batch));if(!response.ok)throw Error();const data=await response.json();if(undone)return;instructionLine.replaceChildren(document.createTextNode(data.message));if(data.jobs.length){const link=el('a','Review');link.href='/manage/instructions/find?jobs='+data.jobs.join(',');instructionLine.append(document.createTextNode(' · '),link);}if(data.pending)setTimeout(instructionPoll,1000);}catch{instructionLine.textContent='Instruction results could not be loaded · open Find instructions';}};instructionPoll();
+   const asked=batch,over=()=>undone || batch!==asked,instructionPoll=async()=>{if(over())return;try{const response=await fetch('/manage/instructions/find/added?batch='+encodeURIComponent(asked));if(!response.ok)throw Error();const data=await response.json();if(over())return;instructionLine.replaceChildren(document.createTextNode(data.message));if(data.jobs.length){const link=el('a','Review');link.href='/manage/instructions/find?jobs='+data.jobs.join(',');instructionLine.append(document.createTextNode(' · '),link);}if(data.pending)setTimeout(instructionPoll,1000);}catch{if(!over())instructionLine.textContent='Instruction results could not be loaded · open Find instructions';}};instructionPoll();
   }}
   message(`Added ${words(result.receipts.length)}`);monitors.forEach(m=>m.destroy());monitors=[];progress.clear();fetching.clear();
   const single=result.receipts.filter(r=>r.kind==='set' || r.fetch_job).length===1;

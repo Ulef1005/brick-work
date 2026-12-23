@@ -1223,13 +1223,16 @@ def _job_message(job_state, fetch, active):
 @login_required
 def bw_add_job(job):
     """The job's progress events; `receipt` names the Add row that asks. New branches go into the helpers, not back into this body."""
+    receipt = request.args.get('receipt')
+    if receipt is not None and not re.fullmatch('[0-9]{1,18}', receipt):
+        abort(404)
     with _add_database(read_only=True) as db:
         snapshot = db.execute('SELECT state FROM job WHERE id=?', (job,)).fetchone()
         if snapshot is None:
             abort(404)
         steps = db.execute('SELECT * FROM job_step WHERE job_id=? ORDER BY position', (job,)).fetchall()
         from ..core import add
-        fetch = add.fetch_outcome(db, job, request.args.get('receipt', type=int))   # a Fetch from Rebrickable job says what became of the Add row that asked for it
+        fetch = add.fetch_outcome(db, job, receipt and int(receipt))   # a Fetch from Rebrickable job says what became of the Add row that asked for it
     # Only the safe step contract is returned; raw payloads and source keys stay server-side.
     done = sum(s['state'] == 'done' for s in steps)
     events = [_step_event(job, s, done, len(steps), snapshot['state']) for s in steps]

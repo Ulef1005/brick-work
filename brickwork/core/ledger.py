@@ -36,6 +36,158 @@ def history(db, *, actions=None, limit=200):
                  undo_available=bool(r['undoable']) and not r['undone']) for r in rows]
 
 
+# ---------- what a storage save did, in words (#1798) ----------
+
+STORAGE_ACTIONS = ('storage', 'move', 'archive')
+# The words of the move sheet (static/web/toni/bw-storage.js, `moveSummary`), in its order.
+MOVE_NOUNS = dict(lot=('lot', 'lots'), copy=('set', 'sets'), figure=('figure', 'figures'), part=('part', 'parts'), other=('other item', 'other items'))
+
+
+def _receipt_rows(event):
+    """The rows of a receipt: `[(table, the row before or None, the row after)]`."""
+    rows = []
+    for old, new in zip(json.loads(event['old_value']), json.loads(event['new_value'])):
+        before = {r['id']: r for r in old['rows']}
+        rows += [(new['table'], before.get(r['id']), r) for r in new['rows']]
+    return rows
+
+
+def _move_noun(table, row, lots):
+    if table != 'stock':
+        return table
+    if row['lot_id'] in lots or row['kind'] == 'part':                         # whatever a moved lot carries counts with the parts, as on the move sheet
+        return 'part'
+    return 'figure' if row['kind'] == 'minifigure' else 'other'
+
+
+def _move_facts(rows):
+    """What changed its storage: `dict(counts, sources, targets, only)`, or None when nothing did. A row that merged into another one is archived
+    by the move and counts; the row it merged into was there already, so it only says where the other one went."""
+    moved, stayed = [], set()
+    for table, was, now in rows:
+        if table not in ('copy', 'stock', 'lot') or was is None or was['archived_at'] is not None:
+            continue
+        if now['archived_at'] is not None or now['storage_id'] != was['storage_id']:
+            moved.append((table, was, now))
+        else:
+            stayed.add(now['storage_id'])
+    if not moved:
+        return None
+    lots, counts = {was['id'] for table, was, _ in moved if table == 'lot'}, {}
+    for table, was, _ in moved:
+        noun = _move_noun(table, was, lots)
+        counts[noun] = counts.get(noun, 0) + 1
+    return dict(counts=counts, sources={was['storage_id'] for _, was, _ in moved},
+                targets={now['storage_id'] for _, _, now in moved if now['archived_at'] is None} or stayed,
+                only=moved[0][:2] if len(moved) == 1 else None)
+
+
+def _storage_facts(event):
+    """What the receipt of a storage save records, or None when a fact is missing in it."""
+    try:
+        rows = _receipt_rows(event)
+        if event['field'] == 'move':
+            return _move_facts(rows)
+        was, now = next((was, now) for table, was, now in rows if table == 'storage')
+        return dict(name=now['name'], before=was['name'] if was else None, move=_move_facts(rows) if event['field'] == 'archive' else None)
+    except (AttributeError, KeyError, StopIteration, TypeError, ValueError):
+        return None
+
+
+def _count_words(counts):
+    return ' · '.join(f'{counts[k]} {one if counts[k] == 1 else many}' for k, (one, many) in MOVE_NOUNS.items() if k in counts)
+
+
+def _thing(move, labels):
+    """The number of the one thing that moved, or its name; None for several things and for an item that is gone."""
+    if move['only'] is None:
+        return None
+    table, row = move['only']
+    if table == 'lot':
+        return row.get('name')
+    label = labels.get((row.get('item_id'), row.get('color_id')))
+    return (label.number or label.name or None) if label else None
+
+
+def _move_words(move, places, labels):
+    named = move and len(move['targets']) == 1 and all(t in places for t in move['targets']) and (len(move['sources']) > 1 or all(s in places for s in move['sources']))
+    if not named:
+        return dict(group='Moved', sentence='Items moved', done=dict(lead='Items moved.', target=None), undone=dict(lead='Undone.', target=None))
+    words, target = _count_words(move['counts']), places[next(iter(move['targets']))]
+    source = f"{len(move['sources'])} storages" if len(move['sources']) > 1 else places[next(iter(move['sources']))]['name']
+    verb = 'is' if sum(move['counts'].values()) == 1 else 'are'
+    return dict(group='Moved', sentence=f"{_thing(move, labels) or words} moved from {source} to {target['name']}",
+                done=dict(lead=f'{words} moved to ', target=target), undone=dict(lead=f'Undone. {words} {verb} back in {source}.', target=None))
+
+
+def _archive_words(facts, places):
+    if not facts:
+        return dict(group='Archived', sentence='Storage archived', done=dict(lead='Storage archived.', target=None), undone=dict(lead='Undone.', target=None))
+    name = facts['name']
+    if not facts['move']:
+        return dict(group='Archived', sentence=f'{name} archived', done=dict(lead=f'{name} archived.', target=None),
+                    undone=dict(lead=f'Undone. {name} is back.', target=None))
+    words = _count_words(facts['move']['counts'])
+    return dict(group='Archived', sentence=f"{name} archived · {words} moved to {places[None]['name']}",
+                done=dict(lead=f'{name} archived. {words} moved to ', target=places[None]),
+                undone=dict(lead=f'Undone. {name} is back with its contents.', target=None))
+
+
+def _save_words(facts):
+    if not facts:
+        sentence = 'Storage changed'
+    elif facts['before'] is None:
+        sentence = f"{facts['name']} added"
+    elif facts['before'] != facts['name']:
+        sentence = f"{facts['before']} renamed to {facts['name']}"
+    else:
+        sentence = f"{facts['name']} changed"
+    return dict(group='Added or changed', sentence=sentence, done=None, undone=None)
+
+
+def storage_sentences(db, ids):
+    """What each storage save did, in the words of the Storage page: `{event id: dict(group, sentence, done, undone)}`.
+
+    The single place for these words: `sentence` is the history's, `done` and `undone` are the line after a move or an archive
+    (`dict(lead, target)`: the target, when there is one, follows the lead as a link and a full stop). Counts come from the receipt; the names of
+    storages and items are read in bulk, so 200 saves take as many queries as one. A receipt that lacks a fact gets the plain sentence."""
+    from . import items
+    events = db.execute(f"""SELECT id,field,old_value,new_value FROM main.event WHERE entity_kind=? AND field IN ({','.join('?' for _ in STORAGE_ACTIONS)})
+                            AND id IN (SELECT value FROM json_each(?))""", (ENTITY, *STORAGE_ACTIONS, json.dumps(list(ids)))).fetchall()
+    facts = {e['id']: _storage_facts(e) for e in events}
+    moves = [facts[e['id']] for e in events if e['field'] == 'move' and facts[e['id']]]
+    wanted = sorted({str(s) for m in moves for s in m['sources'] | m['targets'] if s is not None})
+    places = {None: dict(id=None, name='Not stored', live=True)}
+    for r in db.execute('SELECT id,name,archived_at FROM main.storage WHERE id IN (SELECT value FROM json_each(?))', (json.dumps(wanted),)):
+        places[r['id']] = dict(id=r['id'], name=r['name'], live=r['archived_at'] is None)
+    singles = {(row.get('item_id'), row.get('color_id')) for table, row in (m['only'] for m in moves if m['only']) if table != 'lot' and row.get('item_id') is not None}
+    labels = items.labels(db, singles) if singles else {}
+    return {e['id']: _move_words(facts[e['id']], places, labels) if e['field'] == 'move' else
+            _archive_words(facts[e['id']], places) if e['field'] == 'archive' else _save_words(facts[e['id']]) for e in events}
+
+
+def storage_history(db, limit=200):
+    """`history` of the storage saves, each row with its `sentence` and the `group` the page's filter offers."""
+    rows = history(db, actions=STORAGE_ACTIONS, limit=limit)
+    words = storage_sentences(db, [r['id'] for r in rows])
+    return [dict(r, sentence=words[r['id']]['sentence'], group='Undone' if r['undone'] else words[r['id']]['group']) for r in rows]
+
+
+def storage_line(db, event_id):
+    """The line after a move or an archive: `dict(id, lead, target, undone, undo_available)`. None for any other event, and once a later
+    storage save exists."""
+    row = db.execute(f"""SELECT e.id,{undoing.undone_sql()} AS undone,{undoing.undoable_sql()} AS undoable FROM main.event e
+                         WHERE e.id=? AND e.entity_kind=? AND e.field IN ('move','archive')""", (event_id, ENTITY)).fetchone()
+    if row is None:
+        return None
+    if db.execute(f"SELECT 1 FROM main.event WHERE id>? AND entity_kind=? AND field IN ({','.join('?' for _ in STORAGE_ACTIONS)}) LIMIT 1",
+                  (event_id, ENTITY, *STORAGE_ACTIONS)).fetchone():
+        return None
+    undone = bool(row['undone'])
+    words = storage_sentences(db, [event_id])[event_id]['undone' if undone else 'done']
+    return dict(words, id=row['id'], undone=undone, undo_available=bool(row['undoable']) and not undone)
+
+
 def _guard_created_storage(db, new_rows):
     for r in new_rows:
         if storage_contents(db, r['id']) or db.execute('SELECT 1 FROM main.storage WHERE parent_id=? AND archived_at IS NULL', (r['id'],)).fetchone():

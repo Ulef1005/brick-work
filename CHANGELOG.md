@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **Storage says what it did** (#1798). After a move or an archive a line names what went where, with **Undo** beside it. **History** tells each change in a sentence, for example *3 sets moved from Drawer 12 to Shelf A2*. A name used twice gets a note, and long names wrap on a phone.
 - **A failed request says what happened** (#1792). When a save, a search or an Undo fails, the page says why and what to do next. "No connection." means the request got no answer. "Something went wrong on the server." means it failed there. The page also says when it is not certain that a change was saved. What you typed stays, and the buttons work again.
 - **Add and Undo can be pressed again after a lost reply** (#1786). Nothing is added or undone twice. A second **Undo** on **Add**, **Orders** and **Storage** says **Undone** instead of an error.
 - **3D models come from the LDraw list** (#1811). Brick Work reads LDraw's one list of 3D models once a day, not one page per set. A check of many sets sends one request for it. When the list cannot be read, the last good one stays in use. Sets that list a model file twice now get their 3D model. **Tools & Admin** shows one line, "N have no 3D model in the repository yet."

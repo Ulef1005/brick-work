@@ -1746,7 +1746,10 @@ def bw_order_short(order_id):
 @login_required
 def bw_storages(identifier=None):
     from ..core import ledger
-    error, rows, detail, history = None, [], None, []
+    from . import token_rows
+    from .formatting import short_stamp
+    error, rows, detail, history, line = None, [], None, [], None
+    done = token_rows.event_id(request.args.get('done', ''))       # the move or archive that opened this page (#1798); only its id travels
     from ..core import labels
     label_address = dict(value=request.host_url.rstrip('/'), warning=False)
     explicit = bool(identifier)
@@ -1760,10 +1763,11 @@ def bw_storages(identifier=None):
                 detail = ledger.storage_view(db, None if identifier == 'unstored' else identifier, rows)
             elif places:
                 detail = ledger.storage_view(db, places[0]['id'], rows)
-            history = ledger.history(db, actions=('storage', 'move', 'archive'))
+            history = [dict(r, when=short_stamp(r['at'], True)) for r in ledger.storage_history(db)]
+            line = ledger.storage_line(db, done) if done is not None else None
     except (ValueError, sqlite3.Error) as exc:
         error = ('The storage on this label was archived. Undo it in History, or print a new label for where the items are now.' if str(exc) == 'Location is unavailable' else public(exc, 'Brick Work database is not available. Check BW_DB_PATH and try again.'))
-    return render_no_store('web/toni/web/bw_storage.html', rows=rows, detail=detail, explicit=explicit, history=history, error=error, csrf_token=bw_add_token(),
+    return render_no_store('web/toni/web/bw_storage.html', rows=rows, detail=detail, explicit=explicit, history=history, line=line, error=error, csrf_token=bw_add_token(),
         storage_types=_ledger().STORAGE_TYPES, label_address=label_address, label_layouts=labels.LAYOUTS)
 
 
@@ -1816,9 +1820,11 @@ def bw_storage_action(action):
                 event = ledger.place_kind(db, data['id'], data.get('kind'))
             elif action == 'move':
                 event = ledger.move(db, data.get('storage_id') or None, data['selections'])
+                page = dict(identifier=str(data['from'])) if data.get('from') else {}       # back to the storage the move was made on
+                return jsonify(message='Saved', event_id=event, url=url_for('web.bw_storages', **page, done=event))
             elif action == 'archive':
                 event = ledger.storage_archive(db, data['id'], move_to_unstored=data.get('move_to_unstored') in (True, 'yes'))
-                return jsonify(message='Location archived', event_id=event, url=url_for('web.bw_storages'))
+                return jsonify(message='Archived', event_id=event, url=url_for('web.bw_storages', done=event))
             elif action == 'undo':
                 ledger.undo(db, int(data['event_id']))         # pressed again after a lost reply: already undone, so "Undone" too (#1792)
                 return jsonify(message='Undone')

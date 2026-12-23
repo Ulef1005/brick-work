@@ -32,7 +32,44 @@
   window.BrickStorage = {plan, match, LIMIT, shownCount: result => result.reduce((n, entry) => n + entry.shown.filter(item => !item.lot).length, 0), moveSummary, carry};
   // The click rule for rows outside select mode: links keep working, the hidden checkbox never toggles.
   window.BrickStorage.blocksClick = (selecting, target) => !selecting && !target.closest?.('a');
+  // The count above the items: with one kind in the storage its own word, with several "items"; "5 of 7" when not all show.
+  const KINDS = {set: ['set', 'sets'], figure: ['figure', 'figures'], part: ['part lot', 'part lots'], other: ['other item', 'other items']};
+  const countLine = entries => {
+    const held = entries.filter(entry => entry.total);
+    const shown = held.reduce((n, entry) => n + entry.shown, 0), total = held.reduce((n, entry) => n + entry.total, 0);
+    const words = held.length === 1 ? KINDS[held[0].key] : ['item', 'items'];
+    return `${shown === total ? '' : `${shown} of `}${total} ${words[total === 1 ? 0 : 1]}`;
+  };
+  // The note under a Name field when another live storage has that name; it never blocks saving.
+  const plainName = text => String(text || '').trim().toLowerCase();
+  const sameName = (value, known, me = '') => {
+    const wanted = plainName(value), same = wanted ? known.filter(row => row.id !== me && plainName(row.name) === wanted) : [];
+    if (!same.length) return '';
+    const name = same[0].name, codes = same.map(row => row.code).filter(Boolean).join(', '), where = codes ? ` (${codes})` : '';
+    return (same.length === 1 ? `A storage called ${name} exists already${where}.` : `${same.length} storages are already called ${name}${where}.`) + ' You can still save this one.';
+  };
+  Object.assign(window.BrickStorage, {countLine, sameName});
   const root = document.querySelector('#bw-ledger.bw-storage');
+  // After a move or an archive the page is new: the line is put in again so that it is read once, and the focus goes to its Undo.
+  // After Undo there is no button, so the line itself takes the focus, which reads it.
+  const line = root?.dataset?.done ? root.querySelector('[data-done-words]') : null;
+  if (line) {
+    const undo = line.parentNode.querySelector('[data-undo-event]');
+    if (undo) {
+      const words = Array.from(line.childNodes);
+      line.replaceChildren();
+      setTimeout(() => line.replaceChildren(...words), 100);
+      undo.focus({preventScroll: true});
+    } else line.focus({preventScroll: true});
+  }
+  Array.from(root?.querySelectorAll?.('[data-same-name]') || []).forEach(note => {
+    const input = note.closest?.('form')?.querySelector('[name="name"]');
+    input?.addEventListener('input', () => {
+      const known = Array.from(root.querySelectorAll('.st-table [data-row]')).filter(row => row.dataset.number)
+        .map(row => ({id: row.dataset.number, name: row.dataset.name, code: row.querySelector('.st-code')?.textContent.trim()}));
+      note.textContent = sameName(input.value, known, note.dataset.sameName);
+    });
+  });
   const tools = root?.querySelector('[data-detail-tools]');
   if (!root || !tools) return;
   const search = tools.querySelector('[data-search]'), filter = tools.querySelector('[data-filter]'), sort = tools.querySelector('[data-sort]');
@@ -64,6 +101,7 @@
     carry(everything().map(i => { i.checked = i.box.checked; return i; }));
     const result = plan(groups, {query, kind, sort: sort.value, expanded});
     let total = 0;
+    const counted = [];
     result.forEach((entry, index) => {
       const group = groups[index], container = group.node.querySelector('[data-items]');
       const shown = new Set(entry.shown);
@@ -88,6 +126,9 @@
         entry.shown.forEach(item => container.append(item.node));
       }
       total += shown.size;
+      // Sets count as tiles, as the limit and Show all do; the parts inside a lot are not counted.
+      counted.push(group.key === 'set' ? {key: 'set', shown: shownTiles.size, total: new Set(group.items.map(tileOf)).size}
+        : {key: group.key, shown: Array.from(shown).filter(i => !i.lot).length, total: group.items.filter(i => !i.lot).length});
       group.node.hidden = !shown.size;
       group.counter.textContent = String(group.items.filter(i => !i.lot).length);
       const units = group.key === 'set' ? new Set(entry.matches.map(tileOf)) : entry.matches;
@@ -95,7 +136,7 @@
       group.more.hidden = more === 0;
       group.more.querySelector('span').textContent = `Show all ${group.key === 'set' ? units.size : entry.matches.length} ${group.noun}`;
     });
-    count.textContent = window.BrickLedger.countText(count, total);
+    count.textContent = countLine(counted);
     root.querySelector('[data-nomatch]').hidden = total > 0;
     chips.replaceChildren();
     [search, filter].filter(c => c.value).forEach(control => {

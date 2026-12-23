@@ -11,7 +11,7 @@ Use Set Inspector (was Check Set Parts) to go through one [copy](../concepts/col
 
 ## Run the check
 
-1. Open **Workbench → Set Inspector**. The list shows copies **In progress**, **Not checked** and **Checked**; it opens on **Not checked**. Change that under the filter, or sort by **Largest first**, **Number** or **Name**. A search that finds no copy says so, for example **Nothing matches “castle”.**
+1. Open **Workbench → Set Inspector**. The list shows copies **In progress**, **Not checked** and **Checked**; it opens on **Not checked**. Change that under the filter, or sort by **Largest first**, **Number** or **Name**. A search that finds no copy says so and names your words.
 2. Choose a copy.
 3. Under **Order**, pick **Inventory order**, **By colour**, **Largest first** or **Category group**, or **By section** for a set whose 3D model has sections. Then select **Start**.
 4. For each part line, set the number you found with **−** and **+**, then select **Found ×N** (N is your count) to save it. The difference is recorded as missing. The name of the part is filled with the part's own colour, so you can match it against the pile.

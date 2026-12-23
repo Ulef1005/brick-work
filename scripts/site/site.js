@@ -1,31 +1,33 @@
 /* Progressive enhancement: all prose and walkthrough steps remain in the HTML. */
 (() => {
   const root = document.documentElement;
-  const preference = window.matchMedia('(prefers-color-scheme: dark)');
-  const toggle = document.querySelector('[data-theme-toggle]');
-  let choice = null;
-  try {
-    const stored = localStorage.getItem('bw-site-theme');
-    if (stored === 'light' || stored === 'dark') choice = stored;
-  } catch (_) { /* Storage may be unavailable. */ }
-  function theme() {
-    const dark = choice ? choice === 'dark' : preference.matches;
-    root.classList.toggle('tw-dark', dark);
-    root.classList.toggle('tw-light', !dark);
-    // Keep picture sources in sync with an explicit override as well as the OS.
-    document.querySelectorAll('picture source').forEach(source => {
-      source.media = choice ? (dark ? 'all' : 'not all') : '(prefers-color-scheme: dark)';
-    });
-    toggle.textContent = dark ? 'Dark' : 'Light';
-    toggle.setAttribute('aria-label', `Switch to ${dark ? 'light' : 'dark'} theme`);
-  }
-  theme();
-  preference.addEventListener('change', theme);
-  toggle.addEventListener('click', () => {
-    choice = root.classList.contains('tw-dark') ? 'light' : 'dark';
-    try { localStorage.setItem('bw-site-theme', choice); } catch (_) { /* Optional. */ }
+  if (!root.hasAttribute?.('data-theme-fixed')) {
+    const preference = window.matchMedia('(prefers-color-scheme: dark)');
+    const toggle = document.querySelector('[data-theme-toggle]');
+    let choice = null;
+    try {
+      const stored = localStorage.getItem('bw-site-theme');
+      if (stored === 'light' || stored === 'dark') choice = stored;
+    } catch (_) { /* Storage may be unavailable. */ }
+    function theme() {
+      const dark = choice ? choice === 'dark' : preference.matches;
+      root.classList.toggle('tw-dark', dark);
+      root.classList.toggle('tw-light', !dark);
+      // Keep picture sources in sync with an explicit override as well as the OS.
+      document.querySelectorAll('picture source').forEach(source => {
+        source.media = choice ? (dark ? 'all' : 'not all') : '(prefers-color-scheme: dark)';
+      });
+      toggle.textContent = dark ? 'Dark' : 'Light';
+      toggle.setAttribute('aria-label', `Switch to ${dark ? 'light' : 'dark'} theme`);
+    }
     theme();
-  });
+    preference.addEventListener('change', theme);
+    toggle.addEventListener('click', () => {
+      choice = root.classList.contains('tw-dark') ? 'light' : 'dark';
+      try { localStorage.setItem('bw-site-theme', choice); } catch (_) { /* Optional. */ }
+      theme();
+    });
+  }
   document.querySelectorAll('[data-walkthrough]').forEach(flow => {
     const steps = [...flow.querySelectorAll('.steps li')];
     const frames = [...flow.querySelectorAll('[data-frame]')];

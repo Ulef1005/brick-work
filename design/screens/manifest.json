@@ -1,0 +1,927 @@
+{
+ "about": "What each screen of states.json is for, its primary actions and what sits behind More, a fold or a filter (#1623 rule 4). A row gives the approved actions, also where the app does not have them yet (#1782 to #1784). One row per screen; `states` lists only the states that differ from their row. A screen without a primary action has an empty list and says why in `no_primary_reason`. Hand-kept; a change to a screen's actions changes its row.",
+ "screens": [
+  {
+   "screen": "01-Principles",
+   "purpose": "Not a screen of its own in the app: a design guide page, not a screen of the app.",
+   "primary_actions": [],
+   "more": [],
+   "no_primary_reason": "No approved state."
+  },
+  {
+   "screen": "02-Colour-guidance",
+   "purpose": "Not a screen of its own in the app: a design guide page, not a screen of the app.",
+   "primary_actions": [],
+   "more": [],
+   "no_primary_reason": "No approved state."
+  },
+  {
+   "screen": "03-Tokens-and-type",
+   "purpose": "Not a screen of its own in the app: a design guide page, not a screen of the app.",
+   "primary_actions": [],
+   "more": [],
+   "no_primary_reason": "No approved state."
+  },
+  {
+   "screen": "04-Navigation-and-workflow-pages",
+   "purpose": "Not a screen of its own in the app: a design guide page, not a screen of the app.",
+   "primary_actions": [],
+   "more": [],
+   "no_primary_reason": "No approved state."
+  },
+  {
+   "screen": "05-Data-type-language",
+   "purpose": "Not a screen of its own in the app: a design guide page, not a screen of the app.",
+   "primary_actions": [],
+   "more": [],
+   "no_primary_reason": "No approved state."
+  },
+  {
+   "screen": "06-App-shell",
+   "purpose": "Move between the pages and jump to any item by number or name.",
+   "primary_actions": [],
+   "more": [],
+   "no_primary_reason": "The shell carries the page; its search opens with a tap or a key and the result is the action."
+  },
+  {
+   "screen": "07-New-navigation-icons",
+   "purpose": "Not a screen of its own in the app: a design guide page, not a screen of the app.",
+   "primary_actions": [],
+   "more": [],
+   "no_primary_reason": "No approved state."
+  },
+  {
+   "screen": "08-Devices",
+   "purpose": "Not a screen of its own in the app: iPad and desktop variants of other sections: the gate renders every state at 1440, 1024 and 390, and the checker, Matcher and Part Picker are states of their own.",
+   "primary_actions": [],
+   "more": [],
+   "no_primary_reason": "No approved state."
+  },
+  {
+   "screen": "09-Collection",
+   "purpose": "Find a set in the collection and see which sets are incomplete.",
+   "primary_actions": [],
+   "more": [
+    "Filter"
+   ],
+   "no_primary_reason": "A list to find something in: opening a row is the action, and search, filter and sort serve it."
+  },
+  {
+   "screen": "10-Set-detail",
+   "purpose": "See one copy of a set: its state, value and parts. While parts are missing or damaged, the link Complete this set leads to Complete sets.",
+   "primary_actions": [
+    "Check parts"
+   ],
+   "more": [
+    "Info",
+    "Part list",
+    "Links",
+    "Prices",
+    "Value",
+    "Sell this copy"
+   ]
+  },
+  {
+   "screen": "11-Edit-sheet",
+   "purpose": "Change the details of a copy.",
+   "primary_actions": [
+    "Save"
+   ],
+   "more": [
+    "Condition",
+    "Owner",
+    "Tags",
+    "Source details"
+   ]
+  },
+  {
+   "screen": "12-Minifigure-detail",
+   "purpose": "See one minifigure: its parts, where it is and what it is worth.",
+   "primary_actions": [],
+   "more": [
+    "Price records"
+   ],
+   "no_primary_reason": "A page to read: its controls only change what is shown."
+  },
+  {
+   "screen": "13-Part-detail",
+   "purpose": "See one part: its colours, stock and the sets it is found in.",
+   "primary_actions": [],
+   "more": [],
+   "no_primary_reason": "A page to read: its controls only change what is shown.",
+   "states": {
+    "change-variant": {
+     "primary_actions": [
+      "Change variant"
+     ],
+     "more": []
+    }
+   }
+  },
+  {
+   "screen": "14-Instruction-and-box-detail",
+   "purpose": "See one instruction booklet or box and its value.",
+   "primary_actions": [],
+   "more": [
+    "Price records"
+   ],
+   "no_primary_reason": "A page to read: its controls only change what is shown."
+  },
+  {
+   "screen": "15-Part-lot",
+   "purpose": "See a lot of loose parts and which sets are in it.",
+   "primary_actions": [],
+   "more": [],
+   "no_primary_reason": "A list of the sets a lot may hold: each set has its own Pull list button.",
+   "states": {
+    "sticker-chooser": {
+     "primary_actions": [
+      "This one"
+     ],
+     "more": []
+    },
+    "pull-list": {
+     "primary_actions": [
+      "Make it a copy"
+     ],
+     "more": []
+    },
+    "pull-list-confirm": {
+     "primary_actions": [
+      "Make copy of 99111-1"
+     ],
+     "more": []
+    }
+   }
+  },
+  {
+   "screen": "16-Module-states",
+   "purpose": "Show how a price card looks without data, while loading and after an error.",
+   "primary_actions": [],
+   "more": [
+    "Price records"
+   ],
+   "no_primary_reason": "States of a card inside a page; the page names the action."
+  },
+  {
+   "screen": "17-Item-lists",
+   "purpose": "Find a loose part or see what is damaged.",
+   "primary_actions": [
+    "Add"
+   ],
+   "more": [
+    "Filters"
+   ]
+  },
+  {
+   "screen": "18-Copy-chooser",
+   "purpose": "Choose between copies of the same set.",
+   "primary_actions": [
+    "Check parts"
+   ],
+   "more": [
+    "Info",
+    "Part list",
+    "Links",
+    "Prices",
+    "Value",
+    "Sell this copy"
+   ]
+  },
+  {
+   "screen": "19-Item-lists",
+   "purpose": "Find a minifigure or part, and select several.",
+   "primary_actions": [
+    "Add"
+   ],
+   "more": [
+    "Filters"
+   ],
+   "states": {
+    "read-only": {
+     "primary_actions": [],
+     "more": [
+      "Filters"
+     ],
+     "no_primary_reason": "Read only: nothing can be added or changed."
+    }
+   }
+  },
+  {
+   "screen": "20-Add-into-a-lot",
+   "purpose": "Steps that add to a copy, a lot or the stock.",
+   "primary_actions": [
+    "Save"
+   ],
+   "more": [
+    "Source details"
+   ],
+   "states": {
+    "upload-sheet": {
+     "primary_actions": [
+      "Attach PDF"
+     ],
+     "more": [
+      "Upload a PDF"
+     ]
+    },
+    "count-audit": {
+     "primary_actions": [
+      "Save partial receipt"
+     ],
+     "more": []
+    },
+    "leftovers": {
+     "primary_actions": [
+      "Confirm allocation"
+     ],
+     "more": []
+    },
+    "import-progress": {
+     "primary_actions": [],
+     "more": [],
+     "no_primary_reason": "The import runs by itself; the page shows its progress."
+    }
+   }
+  },
+  {
+   "screen": "21-Collection-capabilities",
+   "purpose": "Narrow a part list with filters.",
+   "primary_actions": [
+    "Show the parts found"
+   ],
+   "more": [
+    "Other filters"
+   ]
+  },
+  {
+   "screen": "22-Minifigure-detail",
+   "purpose": "Not a screen of its own in the app: the same page as 12-Minifigure-detail; the gate renders it at 1440, 1024 and 390.",
+   "primary_actions": [],
+   "more": [],
+   "no_primary_reason": "No approved state."
+  },
+  {
+   "screen": "23-Minifigures-in-a-set",
+   "purpose": "See the minifigures of a set copy.",
+   "primary_actions": [
+    "Check parts"
+   ],
+   "more": [
+    "Info",
+    "Part list",
+    "Links",
+    "Prices",
+    "Value",
+    "Sell this copy"
+   ]
+  },
+  {
+   "screen": "24-Pager",
+   "purpose": "Page through a long list.",
+   "primary_actions": [
+    "Add"
+   ],
+   "more": [
+    "Filters"
+   ]
+  },
+  {
+   "screen": "25-Sets-filters-where-select-and-group-go",
+   "purpose": "Filter, group and select sets.",
+   "primary_actions": [
+    "Show the sets found"
+   ],
+   "more": [
+    "Other filters"
+   ]
+  },
+  {
+   "screen": "26-First-run-without-keys",
+   "purpose": "Set the app up step by step.",
+   "primary_actions": [
+    "Add a key"
+   ],
+   "more": [
+    "What the catalogue is"
+   ]
+  },
+  {
+   "screen": "27-Matcher",
+   "purpose": "Fill gaps in owned sets from loose stock, and find sets that can be built.",
+   "primary_actions": [
+    "Add booklets"
+   ],
+   "more": [
+    "How matching works"
+   ],
+   "states": {
+    "build-scout": {
+     "primary_actions": [],
+     "more": [
+      "Filters"
+     ],
+     "no_primary_reason": "A list of sets that can be built: choosing one is the action."
+    },
+    "build-scout-set": {
+     "primary_actions": [
+      "Build it · make a copy"
+     ],
+     "more": [
+      "Show all"
+     ]
+    },
+    "build-scout-empty": {
+     "primary_actions": [],
+     "more": [
+      "Filters"
+     ],
+     "no_primary_reason": "Nothing matches: the filters are the way on."
+    }
+   }
+  },
+  {
+   "screen": "28-Check-set-parts",
+   "purpose": "Choose a set to check, or go on with a check.",
+   "primary_actions": [],
+   "more": [
+    "How it works"
+   ],
+   "no_primary_reason": "A list of copies to check: choosing one is the action."
+  },
+  {
+   "screen": "29-Part-picker",
+   "purpose": "Choose the sets to collect missing parts for.",
+   "primary_actions": [
+    "Continue"
+   ],
+   "more": [
+    "Filters"
+   ]
+  },
+  {
+   "screen": "30-Set-parts-checker",
+   "purpose": "Start or resume the check of a copy.",
+   "primary_actions": [
+    "Resume check"
+   ],
+   "more": [
+    "How it works"
+   ]
+  },
+  {
+   "screen": "31-Part-to-inventory",
+   "purpose": "Identify a part with the camera and put it into stock.",
+   "primary_actions": [
+    "Enable camera"
+   ],
+   "more": [],
+   "states": {
+    "has-a-sticker": {
+     "primary_actions": [
+      "Confirm"
+     ],
+     "more": [
+      "More colours"
+     ]
+    }
+   }
+  },
+  {
+   "screen": "32-Orders",
+   "purpose": "See the imported orders and which of them still need counting.",
+   "primary_actions": [
+    "Import"
+   ],
+   "more": [
+    "Filters",
+    "Export orders · CSV"
+   ]
+  },
+  {
+   "screen": "33-Orders",
+   "purpose": "Work through one order: lines, count, allocation.",
+   "primary_actions": [],
+   "more": [
+    "Original line"
+   ],
+   "no_primary_reason": "The order page leads to its steps by tabs.",
+   "states": {
+    "resume-draft": {
+     "primary_actions": [
+      "Finish review"
+     ],
+     "more": [
+      "Original line"
+     ]
+    },
+    "line-review": {
+     "primary_actions": [],
+     "more": [],
+     "no_primary_reason": "The allocation is confirmed: the page shows it and offers Undo."
+    },
+    "allocation-history": {
+     "primary_actions": [
+      "Mark reconciled"
+     ],
+     "more": []
+    }
+   }
+  },
+  {
+   "screen": "34-Storage",
+   "purpose": "See the storage places and what is in them.",
+   "primary_actions": [
+    "Add storage"
+   ],
+   "more": [
+    "History"
+   ],
+   "states": {
+    "labels-select-three": {
+     "primary_actions": [
+      "Print labels"
+     ],
+     "more": [
+      "History"
+     ]
+    },
+    "labels-ready": {
+     "primary_actions": [
+      "Download PDF"
+     ],
+     "more": []
+    },
+    "labels-address-warning": {
+     "primary_actions": [
+      "Download PDF"
+     ],
+     "more": []
+    },
+    "labels-two-sheets": {
+     "primary_actions": [
+      "Download PDF"
+     ],
+     "more": []
+    },
+    "labels-error": {
+     "primary_actions": [
+      "Retry"
+     ],
+     "more": []
+    },
+    "labels-select-none": {
+     "primary_actions": [],
+     "more": [
+      "History"
+     ],
+     "no_primary_reason": "Nothing is chosen: the button reads Choose storages until a storage is ticked."
+    }
+   }
+  },
+  {
+   "screen": "35-Orders-capabilities",
+   "purpose": "Orders that were imported before, the page that imports one, and undo.",
+   "primary_actions": [
+    "Import"
+   ],
+   "more": [
+    "Filters",
+    "Export orders · CSV"
+   ],
+   "states": {
+    "xml-link": {
+     "primary_actions": [
+      "Read email",
+      "Import and review"
+     ],
+     "more": [
+      "Link to an existing order",
+      "Or paste XML"
+     ]
+    },
+    "undo-hold-reconcile": {
+     "primary_actions": [
+      "Mark reconciled"
+     ],
+     "more": []
+    }
+   }
+  },
+  {
+   "screen": "36-Check-this-copy",
+   "purpose": "Decide how to check a copy: start, resume or start over. A saved check with missing or damaged parts leads on with Order missing parts. After a failed save, Retry stands beside the message.",
+   "primary_actions": [
+    "Start"
+   ],
+   "more": [
+    "How it works"
+   ],
+   "states": {
+    "in-progress-resume": {
+     "primary_actions": [
+      "Resume check"
+     ],
+     "more": [
+      "How it works"
+     ]
+    },
+    "save-error": {
+     "primary_actions": [
+      "Found"
+     ],
+     "more": [
+      "Some are damaged",
+      "Show all checked lines"
+     ]
+    },
+    "no-copies": {
+     "primary_actions": [],
+     "more": [
+      "How it works"
+     ],
+     "no_primary_reason": "There is no copy to check."
+    }
+   }
+  },
+  {
+   "screen": "37-Orders-at-macbook-and-ipad-size",
+   "purpose": "Not a screen of its own in the app: the same pages as 33-Orders and 32-Orders (order detail, allocation, history, hub); the gate renders each at 1440, 1024 and 390.",
+   "primary_actions": [],
+   "more": [],
+   "no_primary_reason": "No approved state."
+  },
+  {
+   "screen": "38-Storage-at-macbook-and-ipad-size",
+   "purpose": "See one storage place and what is in it.",
+   "primary_actions": [],
+   "more": [],
+   "no_primary_reason": "A list of the things in a place: opening one is the action."
+  },
+  {
+   "screen": "39-Include-spare-parts",
+   "purpose": "Finish a check with or without spare parts.",
+   "primary_actions": [
+    "Done"
+   ],
+   "more": [],
+   "states": {
+    "spare-pass": {
+     "primary_actions": [
+      "Found"
+     ],
+     "more": [
+      "Show all checked lines"
+     ]
+    }
+   }
+  },
+  {
+   "screen": "40-Check-figure-parts",
+   "purpose": "Check the parts of one minifigure.",
+   "primary_actions": [
+    "Found"
+   ],
+   "more": []
+  },
+  {
+   "screen": "41-Wishlist",
+   "purpose": "See which wanted sets can be bought now at an accepted price.",
+   "primary_actions": [],
+   "more": [
+    "Filters"
+   ],
+   "no_primary_reason": "A list to find something in: opening a row is the action, and search, filter and sort serve it."
+  },
+  {
+   "screen": "42-Prices",
+   "purpose": "Look up prices and refresh them.",
+   "primary_actions": [
+    "Refresh results"
+   ],
+   "more": [
+    "Details"
+   ]
+  },
+  {
+   "screen": "43-Complete-sets",
+   "purpose": "See which sets are worth completing, and order their missing parts.",
+   "primary_actions": [
+    "Order missing parts"
+   ],
+   "more": [
+    "Export selected · BrickLink XML",
+    "Print missing parts",
+    "Other ways to complete a set",
+    "Repair settings",
+    "Details"
+   ],
+   "states": {
+    "order-missing-parts": {
+     "primary_actions": [
+      "Review list"
+     ],
+     "more": [
+      "Filters"
+     ]
+    },
+    "order-missing-parts-review": {
+     "primary_actions": [
+      "Download BrickLink XML"
+     ],
+     "more": []
+    },
+    "order-missing-parts-source": {
+     "primary_actions": [
+      "Download BrickLink XML"
+     ],
+     "more": [
+      "Show all"
+     ]
+    },
+    "order-missing-parts-pick-a-brick": {
+     "primary_actions": [
+      "Download BrickLink XML"
+     ],
+     "more": []
+    },
+    "figures-filled": {
+     "primary_actions": [],
+     "more": [
+      "Filters",
+      "Sort",
+      "How this is decided"
+     ],
+     "no_primary_reason": "A ranked list to read: opening a figure is the action."
+    },
+    "figures-empty": {
+     "primary_actions": [],
+     "more": [
+      "Filters",
+      "Sort",
+      "How this is decided"
+     ],
+     "no_primary_reason": "No figure has part data yet: the card says to add a figure and check its parts, and links to Part to Inventory."
+    },
+    "figures-all-complete": {
+     "primary_actions": [],
+     "more": [
+      "Filters",
+      "Sort",
+      "How this is decided"
+     ],
+     "no_primary_reason": "A ranked list to read: opening a figure is the action."
+    },
+    "figures-needs-evidence": {
+     "primary_actions": [],
+     "more": [
+      "Filters",
+      "Sort",
+      "How this is decided"
+     ],
+     "no_primary_reason": "A ranked list to read: opening a figure is the action."
+    }
+   }
+  },
+  {
+   "screen": "44-Complete-sets",
+   "purpose": "Export, set up and pin rows of the list of sets to complete.",
+   "primary_actions": [
+    "Order missing parts"
+   ],
+   "more": [
+    "Export selected · BrickLink XML",
+    "Print missing parts",
+    "Other ways to complete a set",
+    "Repair settings",
+    "Details"
+   ],
+   "states": {
+    "repair-settings": {
+     "primary_actions": [
+      "Save settings"
+     ],
+     "more": [
+      "Details"
+     ]
+    },
+    "export-selection": {
+     "primary_actions": [
+      "Order missing parts"
+     ],
+     "more": [
+      "Export 2 · BrickLink XML",
+      "Print missing parts of 2",
+      "Other ways to complete a set",
+      "Repair settings",
+      "Details"
+     ]
+    }
+   }
+  },
+  {
+   "screen": "45-Wanted-watch-and-alert",
+   "purpose": "Not a screen of its own in the app: not in the app: there is no watch or price-alert screen (no target, no Alert me, no Save watch); the design is ahead of the build; the feature is #298.",
+   "primary_actions": [],
+   "more": [],
+   "no_primary_reason": "No approved state."
+  },
+  {
+   "screen": "46-Your-max-price-with-a-currency",
+   "purpose": "See a wish against the highest price to pay.",
+   "primary_actions": [],
+   "more": [
+    "Wish details",
+    "Price records"
+   ],
+   "no_primary_reason": "The page answers whether to buy now; the purchase happens in a shop."
+  },
+  {
+   "screen": "47-Add",
+   "purpose": "Add sets, parts, minifigures or an import to the collection.",
+   "primary_actions": [],
+   "more": [],
+   "no_primary_reason": "Choosing what to add comes first, and the button for the review is not marked before something is chosen. After a set is added, Check parts is the main button and Put in storage stands beside it; with several sets added, no card has a main button."
+  },
+  {
+   "screen": "48-Tools-and-admin",
+   "purpose": "Find every tool and setting.",
+   "primary_actions": [],
+   "more": [
+    "Show 8 tools"
+   ],
+   "no_primary_reason": "A page of links: each row is a way on.",
+   "states": {
+    "find-instructions-read-only": {
+     "primary_actions": [],
+     "more": [],
+     "no_primary_reason": "Read only: nothing can be uploaded."
+    }
+   }
+  },
+  {
+   "screen": "49-Statistics",
+   "purpose": "See the collection counted and valued.",
+   "primary_actions": [],
+   "more": [],
+   "no_primary_reason": "A page to read: its controls only change what is shown.",
+   "states": {
+    "insurance-report": {
+     "primary_actions": [
+      "Print"
+     ],
+     "more": []
+    },
+    "insurance-report-empty": {
+     "primary_actions": [],
+     "more": [],
+     "no_primary_reason": "Nothing to report yet: the link Add a set is the way on."
+    }
+   }
+  },
+  {
+   "screen": "50-Tools-and-admin-pages",
+   "purpose": "Change settings and look at earlier identifications.",
+   "primary_actions": [],
+   "more": [
+    "Display currency and rates",
+    "Country for retail prices",
+    "Group parts by",
+    "Part list for a new set",
+    "Address on printed labels"
+   ],
+   "no_primary_reason": "Each setting opens and saves on its own.",
+   "states": {
+    "identify-history": {
+     "primary_actions": [],
+     "more": [],
+     "no_primary_reason": "A list to find something in: opening a row is the action, and search, filter and sort serve it."
+    }
+   }
+  },
+  {
+   "screen": "51-System-pages",
+   "purpose": "Say that a page does not exist and lead back.",
+   "primary_actions": [
+    "Back to sets"
+   ],
+   "more": []
+  },
+  {
+   "screen": "52-Place",
+   "purpose": "Keep the places things were bought at, and choose the theme.",
+   "primary_actions": [],
+   "more": [
+    "Filters"
+   ],
+   "no_primary_reason": "A list to find something in: opening a row is the action, and search, filter and sort serve it.",
+   "states": {
+    "theme-picker": {
+     "primary_actions": [],
+     "more": [],
+     "no_primary_reason": "Choosing a theme applies it at once."
+    }
+   }
+  },
+  {
+   "screen": "53-Jobs-and-maintenance",
+   "purpose": "Follow running jobs and refresh prices in bulk.",
+   "primary_actions": [],
+   "more": [],
+   "no_primary_reason": "As built, the page shows jobs; a job is retried from its own row.",
+   "states": {
+    "set-refresh-bulk": {
+     "primary_actions": [
+      "Refresh all"
+     ],
+     "more": []
+    }
+   }
+  },
+  {
+   "screen": "54-Catalogues-and-keys",
+   "purpose": "Keep the sources, daily budgets and keys.",
+   "primary_actions": [],
+   "more": [
+    "Counts by kind"
+   ],
+   "no_primary_reason": "As built, every source and key saves on its own."
+  },
+  {
+   "screen": "55-Api-tokens",
+   "purpose": "Create and remove tokens for programs that use the API.",
+   "primary_actions": [
+    "Create token"
+   ],
+   "more": []
+  },
+  {
+   "screen": "56-Collection-sync",
+   "purpose": "See the connected services and open one.",
+   "primary_actions": [],
+   "more": [],
+   "no_primary_reason": "A page of links: each service is a way on."
+  },
+  {
+   "screen": "57-Scan-a-set-barcode",
+   "purpose": "Not a screen of its own in the app: not in the app: there is no barcode scanner screen (the only camera page is Part Spotter / What is this); needs the feature (#8) and a mocked camera.",
+   "primary_actions": [],
+   "more": [],
+   "no_primary_reason": "No approved state."
+  },
+  {
+   "screen": "b17-sync-hub",
+   "purpose": "See the connected services and open one.",
+   "primary_actions": [],
+   "more": [],
+   "no_primary_reason": "A page of links: each service is a way on."
+  },
+  {
+   "screen": "b18-rebrickable",
+   "purpose": "Sync with Rebrickable.",
+   "primary_actions": [
+    "Start a sync"
+   ],
+   "more": []
+  },
+  {
+   "screen": "b25-brickset",
+   "purpose": "Sync with Brickset.",
+   "primary_actions": [
+    "Start a sync"
+   ],
+   "more": []
+  },
+  {
+   "screen": "b27-bricklink",
+   "purpose": "Connect BrickLink.",
+   "primary_actions": [
+    "Connect"
+   ],
+   "more": []
+  },
+  {
+   "screen": "b31-brickowl",
+   "purpose": "Sync with Brick Owl.",
+   "primary_actions": [
+    "Start a sync"
+   ],
+   "more": []
+  },
+  {
+   "screen": "b74-import-choose-file",
+   "purpose": "Choose a file to import.",
+   "primary_actions": [],
+   "more": [],
+   "no_primary_reason": "As built, the button for the next step is not active before a file is chosen."
+  },
+  {
+   "screen": "b76-export-choose",
+   "purpose": "Choose what to export.",
+   "primary_actions": [
+    "Next"
+   ],
+   "more": []
+  }
+ ]
+}

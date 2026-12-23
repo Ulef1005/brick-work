@@ -418,7 +418,7 @@ def test_missing_inventory_projection_and_no_invented_progress(coll, client, rea
         assert not progress.select_one('.bc-progress-subline')
         assert 'parts present' not in progress.get_text() and 'all 0' not in progress.get_text()
     else:
-        assert progress.select_one('.bc-progress-subline').get_text() == f"{d['progress']['different']} different parts · all checked"
+        assert progress.select_one('.bc-progress-subline').get_text() == f"all {d['progress']['different']} different parts answered · not marked as checked"
     if state == 'missing':
         assert _title(progress.h3) == "1 part missing · 1 damaged, 0 in loose stock" and '2 to order' in progress.get_text()
         assert soup.select_one('.bc-missing-card') and soup.select_one('[data-bc-present]')
@@ -460,7 +460,7 @@ def test_consists_text_and_reading_order(coll, client, read, checked):
     assert p['can_take'] == 0
     assert _title(progress.h3) == f"{p['missing_pieces']} parts missing · {p['damaged_pieces']} damaged, 0 in loose stock"
     assert progress.select_one('.bc-progress-present').get_text() == f"{p['total'] - p['missing']}/{p['total']}"   # frame 12: "365/375 · 10 missing"
-    assert progress.select_one('.bc-progress-subline').get_text() == f"{p['different']} different parts · " + ('all checked' if checked else '0 checked')
+    assert progress.select_one('.bc-progress-subline').get_text() == (f"all {p['different']} different parts answered · not marked as checked" if checked else f"{p['different']} different parts · 0 answered")
     assert [n.get_text() for n in progress.select_one('.bc-progress-stats').select('span')] == [f"{p['missing_pieces']} missing · {p['damaged_pieces']} damaged"]
     stats = ' '.join(n.get_text() for n in progress.select_one('.bc-progress-stats').select('span'))
     assert not any(dash in stats for dash in ['-', '−', '–', '—'])
@@ -627,7 +627,7 @@ def test_required_card_counts_agree(coll, client, read, context):
         assert soup.select_one('.bc-tab-count, [data-bc-tab=parts] .bc-tab-count').get_text() == '0'
         return
     assert _title(progress.h3) == f'{expected} part missing, 0 in loose stock'
-    assert progress.select_one('.bc-progress-subline').get_text() == '1 different parts · all checked'
+    assert progress.select_one('.bc-progress-subline').get_text() == '1 part answered · not marked as checked'
     assert [s.get_text() for s in progress.select_one('.bc-progress-stats').select('span')] == [f'{expected} missing']
     part_cards = [c for c in soup.select('[data-bc-inventory-rows] article[data-bc-row]') if c.select_one('.bc-missing-count') and 'needs 2' in c.get_text()]
     assert sum('bc-missing-card' in c.get('class', []) for c in part_cards) == expected == len(part_cards)
@@ -1005,6 +1005,78 @@ def test_missing_and_damaged_are_counted_apart(coll, client, read, lines, headin
 def test_a_capped_line_counts_missing_pieces_first(coll, read):
     """#1340: whole missing figures cover part of a line's gap; what is left counts as missing before damaged."""
     line = dict(item_type='P', spare=0, quantity=2, missing=2, damaged=1, deficit=1, checked=1, can_take=0, item_id=1, color_id=1)
-    progress, _ = collection._progress([line], None, 0)
+    progress, _ = collection._progress(coll.db, [line], None, 0)
     assert (progress['missing'], progress['missing_pieces'], progress['damaged_pieces']) == (1, 1, 0)
+
+
+@pytest.mark.parametrize('answered,pulled,words,marks', [
+    ((1, 1), False, 'all 2 different parts answered · not marked as checked', True),
+    ((1,), False, '1 part answered · not marked as checked', True),
+    ((1, 0), False, '2 different parts · 1 answered', False),
+    ((1, 0), True, '2 different parts · all checked', False),
+])
+def test_the_line_under_the_parts_bar(coll, client, answered, pulled, words, marks):
+    """#1797: the line's words, and Mark as checked when every line is answered and the copy does not count as checked. The first part has
+    one piece missing: the check is done all the same."""
+    keep = coll.item('sets', '1000-1')
+    cid = coll.add_copy('1000-1')
+    clear_lines(coll, cid)
+    for n, (part, checked) in enumerate(zip(('3001', '3023'), answered)):
+        add_line(coll, cid, coll.item('parts', part), coll.colour('4'), 6, missing=int(n == 0), checked=checked)
+    if pulled:
+        coll.sql("UPDATE copy SET checked_by='rebrickable' WHERE id=?", (cid,))
+    head = item_page(client, keep, copy=cid).select_one('[data-bc-copy-head]')
+    line = head.select_one('.bc-progress-subline')
+    assert line.get_text() == words
+    button = head.select_one('[data-bc-mark-checked]')
+    assert bool(button) == marks
+    if marks:
+        assert button.get_text() == 'Mark as checked' and line.find_next_sibling() == button
+
+
+def test_a_read_only_page_has_no_mark_as_checked(coll, client, monkeypatch):
+    import brickwork.api
+    keep = coll.item('sets', '1000-1')
+    cid = coll.add_copy('1000-1')
+    clear_lines(coll, cid)
+    add_line(coll, cid, coll.item('parts', '3001'), coll.colour('4'), 6, checked=1)
+    assert item_page(client, keep, copy=cid).select_one('[data-bc-mark-checked]')
+    monkeypatch.setattr(brickwork.api, 'read_only', lambda: True)
+    soup = item_page(client, keep, copy=cid)
+    assert not soup.select_one('[data-bc-mark-checked]') and not soup.select_one('[data-bc-pl-checked]')
+    assert soup.select_one('.bc-progress-subline').get_text() == '1 part answered · not marked as checked'
+
+
+def test_the_switch_route_marks_an_answered_copy_as_checked(coll, client):
+    """#1797: the write that Mark as checked shares with the switch (one handler in bw-part-edit.js) turns the line and the switch over."""
+    keep = coll.item('sets', '1000-1')
+    cid = coll.add_copy('1000-1')
+    clear_lines(coll, cid)
+    add_line(coll, cid, coll.item('parts', '3001'), coll.colour('4'), 6, checked=1)
+    root = item_page(client, keep, copy=cid).select_one('#bw-collection')
+    mark = root.select_one('[data-bc-mark-checked]')
+    assert mark and root.select_one('[data-bc-pl-checked]')['aria-checked'] == 'false'
+    saved = client.post(root['data-save-url'].replace('ACTION', 'set-checked'), json=dict(copy_id=mark['data-copy'], wanted=True, csrf_token=root['data-csrf']))
+    assert saved.status_code == 200, saved.get_data(as_text=True)[:600]
+    root = item_page(client, keep, copy=cid).select_one('#bw-collection')
+    assert not root.select_one('[data-bc-mark-checked]') and root.select_one('[data-bc-pl-checked]')['aria-checked'] == 'true'
+    assert root.select_one('.bc-progress-subline').get_text() == '1 different parts · all checked'
+
+
+@pytest.mark.parametrize('missing,damaged,words', [
+    (1, 0, '4 parts · 1 missing'), (1, 1, '4 parts · 1 missing · 1 damaged'), (0, 1, '4 parts · 1 damaged'), (0, 0, '4 parts · none missing')])
+def test_the_entry_after_a_finished_figure_check(coll, client, missing, damaged, words):
+    """#1797: once a figure check has ended, its entry says what the figure lacks; before that it counts the parts only."""
+    from brickwork.core import checker
+    cid = coll.add_copy('1000-1')
+    figure = add_figure(coll, cid, coll.local('minifigure', 'Bl figure', born_key='bl-figure'))
+    for n, part in enumerate(local_parts(coll, 4)):
+        add_line(coll, cid, part, coll.colour('4'), 2, missing=missing if n == 0 else 0, damaged=damaged if n == 1 else 0, figure=figure)
+
+    def entry():
+        return soup_of(client, f'/workbench/check-parts/{cid}/figure/{figure}').select_one('[data-start] p.mono').get_text()
+    assert entry() == '4 parts'
+    started = checker.write(coll.db, cid, dict(action='start', operation='figure-start'), figure)
+    checker.write(coll.db, cid, dict(action='finish', operation='figure-finish', session=started['session']['id']), figure)
+    assert entry() == words
 

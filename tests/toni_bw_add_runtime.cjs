@@ -4,7 +4,7 @@ const fs = require('node:fs');
 const vm = require('node:vm');
 const path = require('node:path');
 class Element {
- constructor(tag='div') {this.tagName=tag.toUpperCase();this.children=[];this.events={};this.style={};this.dataset={};this.value='';this.hidden=false;this.checked=false;this.disabled=false;this.attributes={};this.files=[];this.textContent='';}
+ constructor(tag='div') {this.tagName=tag.toUpperCase();this.children=[];this.events={};this.style={};this.dataset={};this.value='';this.hidden=false;this.checked=false;this.disabled=false;this.attributes={};this.files=[];this.textContent='';const names=new Set();this.classList={contains:n=>names.has(n),remove:n=>names.delete(n),toggle:(n,on)=>on?names.add(n):names.delete(n)};}
  adopt(children) {children.forEach(c=>{if(c instanceof Element)c.parent=this;});return children;}
  append(...children) {this.children.push(...this.adopt(children));}
  prepend(...children) {this.children.unshift(...this.adopt(children));}
@@ -37,7 +37,8 @@ root.querySelector=s=>{
 };
 root.querySelectorAll=s=>{const m=s.match(/input\[name=(\w+)\]/);if(m)return groups[m[1]];return [];};
 const document={querySelector:s=>s==='#bw-add'?root:null,createElement:tag=>new Element(tag),activeElement:new Element('body'),addEventListener(){}};
-const window={addEventListener(){}};
+let phone=true;
+const window={addEventListener(){},matchMedia:query=>({matches:phone&&query.replace(/\s/g,'')==='(max-width:767px)'})};
 let searchCount=1, requests=[], responseMode='search', confirmCalls=0, retryCalls=0, searchBox=false;
 const item={item_id:7,kind:'set',number:'123-1',label:'123-1',name:'Synthetic <set>',type_name:'Set',quantity:1,where:'owned',condition:'used',completeness:'',decision:'',owned:0,wished:false,color_id:null};
 const unknown={item_id:null,unknown:true,kind:'set',number:'99999-9',label:'99999-9',name:'99999-9',type_name:'Set',quantity:1,where:'owned',condition:'used',completeness:'',decision:'',owned:0,wished:false,color_id:null,offers:{unidentified:true,fetch:{available:false,why:'Add a Rebrickable key in Tools & Admin first'},help:'Not in the catalogue · add a key'}};
@@ -59,8 +60,16 @@ window.BrickImportProgress=class {constructor(root,channel,opts){Object.assign(t
 const context={window,document,navigator:{onLine:true},fetch,URLSearchParams,FormData:class{},setTimeout,clearTimeout,setInterval:fn=>{pollJobs=fn;return 1;},clearInterval,location:{}};
 vm.runInNewContext(fs.readFileSync(path.join(__dirname,'../static/web/toni/formatting.js'),'utf8'),context);
 vm.runInNewContext(fs.readFileSync(path.join(__dirname,'../static/web/toni/bw-add.js'),'utf8'),context);
+// #1796: what the bar shows for the files chosen in a mode; `parts` are the elements a cut name is made of.
+const bar=()=>({line:nodes.queued.textContent,parts:nodes.queued.children.map(c=>({text:c.textContent,hidden:c.attributes['aria-hidden']==='true'})),button:nodes.review.textContent,disabled:nodes.review.disabled});
+const chooseFiles=async(mode,names)=>{
+ groups.mode.forEach(r=>r.checked=r.value===mode);nodes.queued.children=[];nodes[mode].files=names.map(name=>({name}));
+ await nodes[mode].trigger('change');return bar();
+};
 (async()=>{
  await flush();
+ // `node toni_bw_add_runtime.cjs file NAME...` prints that bar as JSON, for tests/test_add_page_1796.py.
+ if(process.argv[2]){console.log(JSON.stringify(await chooseFiles(process.argv[2],process.argv.slice(3))));return;}
  // P4: an empty search shows no catalogue list and makes no search request.
  assert.equal(requests.filter(r=>r.url.includes('/search?')).length,0);assert.equal(nodes.results.children.length,0);
  nodes.search.value='castle';await nodes.search.trigger('input');await new Promise(r=>setTimeout(r,200));await flush();
@@ -258,6 +267,33 @@ vm.runInNewContext(fs.readFileSync(path.join(__dirname,'../static/web/toni/bw-ad
    jobAnswer=fetched;await add([fetchReceipt]);assert.deepEqual(links(0),fetchedLinks);
   }
   mergeItems=null;receipts=null;jobAnswer=null;
+ }
+ { // #1796: Photo and File say what is chosen, and the button waits for it.
+  const {cutName,chosenState}=window.BrickAdd,long='a-very-long-set-name-of-a-big-castle-final.xml';
+  assert.equal(cutName('castle.xml'),'castle.xml');assert.equal(cutName('x'.repeat(26)+'.xml'),'x'.repeat(26)+'.xml');
+  assert.equal(cutName(long),'a-very-long-set-name…final.xml');
+  assert.equal(cutName('n'.repeat(40)+'.long-extension'),'n'.repeat(14)+'….long-extension');
+  assert.equal(cutName('🏰'.repeat(40)),'🏰'.repeat(20)+'…'+'🏰'.repeat(9));
+  assert.deepEqual({...chosenState('photo',[])},{line:'No photo chosen yet',label:'Review the photo',disabled:true});
+  const plain=(line,button,disabled)=>({line,parts:[],button,disabled});
+  assert.deepEqual(await chooseFiles('photo',[]),plain('No photo chosen yet','Review the photo',true));
+  assert.deepEqual(await chooseFiles('photo',['a.jpg']),plain('1 photo chosen','Review the photo',false));
+  assert.deepEqual(await chooseFiles('file',[]),plain('No file chosen yet','Review the file',true));
+  assert.deepEqual(await chooseFiles('file',['castle.xml']),plain('castle.xml','Review the file',false));
+  assert.deepEqual(await chooseFiles('file',[long]),{line:'',parts:[{text:'a-very-long-set-name…final.xml',hidden:true},{text:long,hidden:false}],button:'Review the file',disabled:false});
+  // A change of mode shows that mode's own state.
+  nodes.photo.files=[];nodes.queued.children=[];
+  groups.mode.forEach(r=>r.checked=r.value==='photo');await groups.mode[3].trigger('change');
+  assert.deepEqual(bar(),plain('No photo chosen yet','Review the photo',true));
+  // A review that ends after the choice was taken back leaves the button disabled.
+  await nodes.review.trigger();assert.equal(nodes.message.textContent,'Choose a photo');assert.equal(nodes.review.disabled,true);
+  nodes.file.files=[];
+  // The class for the keyboard: on focus on a phone only; after blur it goes when the keyboard has had time to close.
+  const searching=()=>root.classList.contains('bw-add-searching');
+  await nodes.search.trigger('focus');assert.equal(searching(),true);
+  await nodes.search.trigger('blur');assert.equal(searching(),true);await new Promise(r=>setTimeout(r,450));assert.equal(searching(),false);
+  await nodes.search.trigger('focus');await nodes.search.trigger('blur');await nodes.search.trigger('focus');await new Promise(r=>setTimeout(r,450));assert.equal(searching(),true,'back in the search before the bars return');
+  phone=false;await nodes.search.trigger('focus');assert.equal(searching(),false);phone=true;
  }
  // Wishlist links open a prefilled paste intake without starting a search or a write.
  groups.mode.forEach(r=>r.checked=r.value==='paste');nodes.paste.value='bl-figure';

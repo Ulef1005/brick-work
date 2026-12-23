@@ -137,6 +137,14 @@
 #bw-add .bw-add-bar [data-review]:disabled{opacity:.5}
 @media(max-width:1023px){.bw-add-bar{bottom:var(--bw-bottom);padding-bottom:12px}}
 @media(max-width:767px){.bw-add-bar p{flex-basis:100%}}
+/* #1796: while the search has the focus on a phone (bw-add.js sets the class), the keyboard takes half the screen: the tab bar goes and the
+   review bar waits after the results. The tab bar is outside #bw-add, in the body, and the shell styles its wrapper and its nav later than
+   this file, so the rule starts at the body and names both. */
+@media(max-width:767px){
+ body:has(#bw-add.bw-add-searching) .b-prime.bp-tabbar,body:has(#bw-add.bw-add-searching) .b-prime.bp-tabbar>.tabbar{display:none!important}
+ #bw-add.bw-add-searching [data-intake] .bw-add-bar{position:static;bottom:auto}
+}
+.bw-add-full-name{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
 
 /* The link to the added set in a receipt panel (#380). */
 #bw-add .bw-add-open{display:inline-flex;align-items:center;min-height:44px;color:var(--tw-accent-text);font:500 14px var(--tw-font)}

@@ -876,14 +876,14 @@ def _part_groups(db, consists, kind):
     return grouping, groups
 
 
-def _progress(consists, selected, spare_lines):
-    """`(progress, figure_progress)`: the check's counts over the required lines (no figures, no spares) and the figures present."""
+def _progress(db, consists, selected, spare_lines):
+    """`(progress, figure_progress)`: the check's counts over the required lines (no figures, no spares) and the figures present.
+    `counts_checked` is whether the copy counts as checked (`store_copies.is_checked`, #1797)."""
     required = [p for p in consists if p['item_type'] != 'M' and not p.get('minifig_no') and not p['spare']]
-    flag_names = [f['name'] for f in (selected or {}).get('flags', []) if f['kind'] == 'status']
-    set_is_checked = store_copies.CHECKED_FLAG in flag_names or bool((selected or {}).get('checked_by'))
     own_copy = bool(selected and selected['entity'] == 'copy')
+    counts_checked = own_copy and store_copies.is_checked(db, selected['id'])
     check_recorded = own_copy and bool(
-        any(r['checked'] or r['missing'] or r['damaged'] for r in consists if r['missing'] is not None) or set_is_checked)
+        any(r['checked'] or r['missing'] or r['damaged'] for r in consists if r['missing'] is not None) or counts_checked)
     missing = sum(p['deficit'] for p in required)
     missing_pieces = sum(min(p['missing'] or 0, p['deficit']) for p in required)     # #1340: a capped line counts its missing pieces first
     checked = sum(p['quantity'] or 0 for p in required if p.get('checked'))
@@ -893,12 +893,12 @@ def _progress(consists, selected, spare_lines):
         checked=checked, can_take=sum(p['can_take'] for p in required),
         different=len({(p['item_id'], p.get('color_id')) for p in required}),
         lines=len(required), checked_lines=sum(bool(p.get('checked')) for p in required),
-        check_recorded=check_recorded, spare_lines=spare_lines,
+        check_recorded=check_recorded, counts_checked=counts_checked, spare_lines=spare_lines,
         missing_lines=sum(1 for p in consists if not p['spare'] and (p['missing'] or 0) > 0))     # #215: lines a missing-only check would walk
     figures = [p for p in consists if p.get('minifig_no')]
     figure_progress = dict(total=sum(p['quantity'] or 0 for p in figures),
                            present=sum(max((p['quantity'] or 0)-(p['missing'] or 0), 0) for p in figures))
-    progress['known'] = bool(required) and own_copy and (missing > 0 or checked > 0 or set_is_checked)
+    progress['known'] = bool(required) and own_copy and (missing > 0 or checked > 0 or counts_checked)
     return progress, figure_progress
 
 
@@ -974,7 +974,7 @@ def detail(db, item_id, *, colour=None, copy_id=None, stock_id=None, wish_id=Non
             if entry.get('minifig_no'):
                 entry['part_list_change'] = row['part_list']['figure_changes'].get(entry['id'])
         row['retired_lines'] = retired_lines(db, selected['id'])
-    row['progress'], row['figure_progress'] = _progress(consists, selected, spare_lines)
+    row['progress'], row['figure_progress'] = _progress(db, consists, selected, spare_lines)
     owner = selected if selected and selected['entity'] in ('copy', 'stock') else None
     row['photos'] = [dict(r, url=None) for r in db.execute(                   # the file route for an own photo comes with M.8d
         'SELECT * FROM photo WHERE item_id=? AND copy_id IS ? AND stock_id IS ? AND archived_at IS NULL ORDER BY created_at,id',

@@ -182,6 +182,13 @@ html:not(.js) #main .js-only {
     object-fit: cover;
   }
 
+  .a-player iframe {
+    display: block;
+    width: 100%;
+    height: 100%;
+    border: 0;
+  }
+
   .a-play {
     position: absolute;
     inset: 0;

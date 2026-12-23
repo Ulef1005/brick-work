@@ -337,7 +337,8 @@ def test_the_board(world):
     match = world.load(entry())['matches'][0]
     text = off.board(match, '../', 'ACTS')
     assert '<b>Match 1: the car</b><span>5 pieces, 2 steps</span>' in text
-    assert 'aria-label="Watch match 1, 0:58 · opens on YouTube"' in text
+    assert 'aria-label="Watch match 1, 0:58"' in text
+    assert f'<a class="a-vid" href="{VIDEO}" data-yt="abc" ' in text
     assert '<img src="../match-1-car/still.webp" alt="" width="32" height="18">' in text
     assert '<details class="a-res">' in text
     assert 'target=' not in text
@@ -352,7 +353,7 @@ def test_the_main_hero(world):
     text = off.hero_main(matches, extra='<p>EXTRA</p>')
     assert text.index('<h1 class="a-title">AI Build-Off</h1>') < text.index('Who builds it right?') < text.index('EXTRA') < text.index('a-board')
     assert 'Match 2: the car' in text and 'Match 1' not in text
-    assert f'<a class="a-btn gold" href="{VIDEO}">Watch the match</a>' in text
+    assert f'<a class="a-btn gold" href="{VIDEO}" data-yt="abc">Watch the match</a>' in text
     assert '<a class="a-btn" href="match-2-car/#build">Build the car yourself</a>' in text
     assert f'<a class="a-link" href="{build_site.CHANNEL_URL}">Subscribe on YouTube</a>' in text
 
@@ -524,6 +525,19 @@ def test_the_descriptions(world):
     world.run('beta-2-car-9-2')['model_3d'] = None
     assert description(full) == start + 'Watch the match and download the building steps.'
     assert description(no_pdf) == start + 'Watch the match.'
+
+
+@pytest.mark.parametrize('video, found', [
+    ('https://www.youtube.com/watch?v=aB3-_x&t=5s', ' data-yt="aB3-_x"'), ('https://youtu.be/aB3-_x?si=q', ' data-yt="aB3-_x"'),
+    ('https://www.youtube.com/shorts/aB3-_x', ' data-yt="aB3-_x"'), ('', '')])
+def test_the_player_knows_the_video(video, found):
+    assert off.play_data({'video': video}) == found
+
+
+def test_a_row_leads_to_the_match_page(world):
+    line = off.row(world.load(entry())['matches'][0], '')
+    assert '<a class="a-vid" href="match-1-car/" aria-label="Watch match 1, 0:58">' in line
+    assert 'youtube' not in line
 
 
 def test_the_title(world):

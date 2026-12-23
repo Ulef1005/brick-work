@@ -241,6 +241,12 @@ def watch_url(match):
     return match['video'] or build_site.CHANNEL_URL
 
 
+def play_data(match):
+    """The attribute with which site.js plays the video on the page; the link itself opens YouTube where JavaScript is off."""
+    found = re.search(r'(?:[?&]v=|youtu\.be/|/shorts/)([A-Za-z0-9_-]+)', match['video'])
+    return f' data-yt="{found[1]}"' if found else ''
+
+
 def names_of(match):
     return [run['model_name'] for run in match['sides']]
 
@@ -305,10 +311,12 @@ def badge(first, size):
 
 
 def video_link(match, base, big):
-    """The still with the play mark. `base` is the path from the page to build-test/."""
-    text = match['length'] + (' · opens on YouTube' if big else '')
+    """The still with the play mark: the big one plays on the page, the small one of the list leads to the match page.
+    `base` is the path from the page to build-test/."""
+    text = match['length']
+    target = f'href="{e(watch_url(match))}"{play_data(match)}' if big else f'href="{base}{e(match["slug"])}/"'
     still = picture(match['folder'] / match['still'], f'{base}{match["slug"]}/{quote(match["still"])}', '')
-    return (f'<a class="a-vid" href="{e(watch_url(match))}" aria-label="{e(f"Watch match {match["number"]}, {text}")}">'
+    return (f'<a class="a-vid" {target} aria-label="{e(f"Watch match {match["number"]}, {text}")}">'
             f'{still}{PLAY}<span class="a-len">{e(text)}</span></a>')
 
 
@@ -368,7 +376,7 @@ def section(cls, title, sub, body, id=None):
 
 
 def watch_button(match):
-    return f'<a class="a-btn gold" href="{e(watch_url(match))}">Watch the match</a>'
+    return f'<a class="a-btn gold" href="{e(watch_url(match))}"{play_data(match)}>Watch the match</a>'
 
 
 def hero_main(matches, extra=''):

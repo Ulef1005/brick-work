@@ -97,6 +97,7 @@ def _make_render_app():
         toni_icon=lambda name: Markup(f'<svg data-icon="{name}"></svg>'),
         toni_nowrap_tail=lambda text: text,
         toni_part_name=lambda text: text,
+        bw_picture_preload=lambda image: Markup(f'<link rel="preload" as="image" href="/image/{image}">'),
     )
     web_bp = Blueprint('web', __name__)
     web_bp.add_url_rule('/collection/<kind>', 'bw_collection', lambda kind: '')
@@ -1305,3 +1306,16 @@ def test_3d_fold_key_on_the_set_page(setpage_env, monkeypatch):      # #1577, fr
     assert _fold_key_3d(render(_set_detail(203, image=5, copy_id='7', progress=unchecked), query='?copy=7')) is None
     partly = dict(whole, checked_lines=1)
     assert _fold_key_3d(render(_set_detail(203, image=5, copy_id='7', progress=partly), query='?copy=7')) is None
+
+
+@pytest.mark.parametrize('image,model,named', [(5, False, True), (None, False, False), (5, True, False)], ids=['picture', 'no_picture', 'model'])
+def test_the_large_picture_is_named_in_the_head(setpage_env, image, model, named):
+    """#1778: the large picture stands behind the whole part list, so the head names it. Without a picture, or with the 3D model on the
+    stage, there is nothing to name."""
+    db, tmp_path, render = setpage_env
+    detail = _set_detail(101, image=image, copy_id=None, photos=[])
+    detail.selected = None
+    if model:
+        model3d_helpers.add_model(db, 101, state='ready', tmp_path=tmp_path, triangles=42000)
+    soup = BeautifulSoup(render(detail), 'html.parser')
+    assert [a['href'] for a in soup.select('link[rel=preload][as=image]')] == (['/image/5'] if named else [])

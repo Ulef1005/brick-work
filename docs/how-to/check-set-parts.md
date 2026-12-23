@@ -67,6 +67,8 @@ A copy counts as checked when **Set is checked** is on, or when a Rebrickable pu
 
 The **Mark as checked** button is under the parts line. It sets the same switch as **Set is checked**. **Undo** is in the receipt line.
 
+While a part is missing or damaged, **Complete this set** stands there too. It opens **Planning → Complete sets**, already searched for this set.
+
 On the **Parts** tab the missing parts come first, as cards under **Missing parts · N lines**. Each card is drawn in the part's own colour. It says what the set needs and how many are missing. A part you hold in loose stock shows **n in loose stock** and **Take n**. When the pieces lie in a lot, the line names it, such as **2 in loose stock · lot X**. Pieces spread over several places are listed with each place's count, such as **1 in lot X · 1 not in a lot**. A lot name opens the lot, and **Take** starts with the first place shown. **Found 1** and **Found all** sit beside it. The first two cards show; **+ N more missing lines** opens the rest, and **Show fewer** closes them again. While you search or filter, every matching missing part shows. The sections below list the parts that are not missing, and each section header counts only what it lists.
 
 ## Mark missing parts on the set's page

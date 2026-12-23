@@ -85,15 +85,13 @@
    "screen": "11-Edit-sheet",
    "purpose": "Change the details of a copy.",
    "primary_actions": [
-    "Check parts"
+    "Save"
    ],
    "more": [
-    "Info",
-    "Part list",
-    "Links",
-    "Prices",
-    "Value",
-    "Sell this copy"
+    "Condition",
+    "Owner",
+    "Tags",
+    "Source details"
    ]
   },
   {
@@ -132,11 +130,16 @@
   {
    "screen": "15-Part-lot",
    "purpose": "See a lot of loose parts and which sets are in it.",
-   "primary_actions": [
-    "Pull list"
-   ],
+   "primary_actions": [],
    "more": [],
+   "no_primary_reason": "A list of the sets a lot may hold: each set has its own Pull list button.",
    "states": {
+    "sticker-chooser": {
+     "primary_actions": [
+      "This one"
+     ],
+     "more": []
+    },
     "pull-list": {
      "primary_actions": [
       "Make it a copy"
@@ -208,16 +211,19 @@
    "screen": "20-Add-into-a-lot",
    "purpose": "Steps that add to a copy, a lot or the stock.",
    "primary_actions": [
-    "Check parts"
+    "Save"
    ],
-   "more": [],
+   "more": [
+    "Source details"
+   ],
    "states": {
     "upload-sheet": {
-     "primary_actions": [],
+     "primary_actions": [
+      "Attach PDF"
+     ],
      "more": [
       "Upload a PDF"
-     ],
-     "no_primary_reason": "The upload form opens per booklet, from its row."
+     ]
     },
     "count-audit": {
      "primary_actions": [
@@ -242,10 +248,10 @@
    "screen": "21-Collection-capabilities",
    "purpose": "Narrow a part list with filters.",
    "primary_actions": [
-    "Add"
+    "Show the parts found"
    ],
    "more": [
-    "Filters"
+    "Other filters"
    ]
   },
   {
@@ -283,11 +289,12 @@
   {
    "screen": "25-Sets-filters-where-select-and-group-go",
    "purpose": "Filter, group and select sets.",
-   "primary_actions": [],
-   "more": [
-    "Filter"
+   "primary_actions": [
+    "Show the sets found"
    ],
-   "no_primary_reason": "A list to find something in: opening a row is the action, and search, filter and sort serve it."
+   "more": [
+    "Other filters"
+   ]
   },
   {
    "screen": "26-First-run-without-keys",
@@ -368,7 +375,17 @@
    "primary_actions": [
     "Enable camera"
    ],
-   "more": []
+   "more": [],
+   "states": {
+    "has-a-sticker": {
+     "primary_actions": [
+      "Confirm"
+     ],
+     "more": [
+      "More colours"
+     ]
+    }
+   }
   },
   {
    "screen": "32-Orders",
@@ -399,6 +416,11 @@
       "Original line"
      ]
     },
+    "line-review": {
+     "primary_actions": [],
+     "more": [],
+     "no_primary_reason": "The allocation is confirmed: the page shows it and offers Undo."
+    },
     "allocation-history": {
      "primary_actions": [
       "Mark reconciled"
@@ -417,21 +439,45 @@
     "History"
    ],
    "states": {
-    "labels-ready": {
+    "labels-select-none": {
      "primary_actions": [
-      "Download PDF"
+      "Print labels"
      ],
      "more": [
       "History"
      ]
     },
-    "labels-error": {
+    "labels-select-three": {
      "primary_actions": [
-      "Retry"
+      "Print labels"
      ],
      "more": [
       "History"
      ]
+    },
+    "labels-ready": {
+     "primary_actions": [
+      "Download PDF"
+     ],
+     "more": []
+    },
+    "labels-address-warning": {
+     "primary_actions": [
+      "Download PDF"
+     ],
+     "more": []
+    },
+    "labels-two-sheets": {
+     "primary_actions": [
+      "Download PDF"
+     ],
+     "more": []
+    },
+    "labels-error": {
+     "primary_actions": [
+      "Retry"
+     ],
+     "more": []
     }
    }
   },
@@ -476,10 +522,11 @@
     },
     "save-error": {
      "primary_actions": [
-      "Resume check"
+      "Found"
      ],
      "more": [
-      "How it works"
+      "Some are damaged",
+      "Show all checked lines"
      ]
     },
     "no-copies": {
@@ -509,11 +556,19 @@
    "screen": "39-Include-spare-parts",
    "purpose": "Finish a check with or without spare parts.",
    "primary_actions": [
-    "Resume check"
+    "Done"
    ],
-   "more": [
-    "How it works"
-   ]
+   "more": [],
+   "states": {
+    "spare-pass": {
+     "primary_actions": [
+      "Found"
+     ],
+     "more": [
+      "Show all checked lines"
+     ]
+    }
+   }
   },
   {
    "screen": "40-Check-figure-parts",
@@ -626,7 +681,26 @@
     "Repair settings",
     "Details"
    ],
-   "no_primary_reason": "As built, three ways on stand side by side and none is marked; under review in #1779."
+   "no_primary_reason": "As built, three ways on stand side by side and none is marked; under review in #1779.",
+   "states": {
+    "export-selection": {
+     "primary_actions": [
+      "Export selected · BrickLink XML"
+     ],
+     "more": [
+      "Repair settings",
+      "Details"
+     ]
+    },
+    "repair-settings": {
+     "primary_actions": [
+      "Save settings"
+     ],
+     "more": [
+      "Details"
+     ]
+    }
+   }
   },
   {
    "screen": "45-Wanted-watch-and-alert",
@@ -680,6 +754,11 @@
       "Print"
      ],
      "more": []
+    },
+    "insurance-report-empty": {
+     "primary_actions": [],
+     "more": [],
+     "no_primary_reason": "Nothing to report yet: the link Add a set is the way on."
     }
    }
   },
@@ -732,7 +811,15 @@
    "purpose": "Follow running jobs and refresh prices in bulk.",
    "primary_actions": [],
    "more": [],
-   "no_primary_reason": "As built, the page shows jobs; a job is retried from its own row."
+   "no_primary_reason": "As built, the page shows jobs; a job is retried from its own row.",
+   "states": {
+    "set-refresh-bulk": {
+     "primary_actions": [
+      "Refresh all"
+     ],
+     "more": []
+    }
+   }
   },
   {
    "screen": "54-Catalogues-and-keys",

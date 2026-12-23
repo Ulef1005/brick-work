@@ -384,6 +384,15 @@ def session(db, copy_id, figure=None):
     return _model(_session_row(db, copy_id, figure))
 
 
+def _with_replaced(db, s):
+    """The session as a screen reads it: `replaced` is `running` or `finished` when its start replaced an earlier check, which Undo of that start
+    brings back (#1795). Read from the start's own receipt (the first of `undo`), never stored; absent when the start replaced nothing."""
+    row = db.execute("SELECT json_extract(old_value,'$.session.finished') FROM main.event WHERE id=?", (s['undo'][0],)).fetchone() if s and s['undo'] else None
+    if row is None or row[0] is None:
+        return s
+    return dict(s, replaced='finished' if row[0] else 'running')
+
+
 def _legacy_order_mode(sort):
     """Keep the legacy column's three-value CHECK while session_json stores extensible order names, without a schema upgrade."""
     return sort if sort in ('inventory', 'largest', 'colour') else 'inventory'
@@ -505,7 +514,7 @@ def view(db, copy_id):
         s = dict(s, section_labels=_section_labels(s, models3d.section_counts(db, s.get('model'))))     # read-only: never stored
     main = models3d.main(db, _copy_item_id(db, copy_id))
     ready = bool(main) and main['state'] == 'ready' and bool(models3d.section_counts(db, main['id']))
-    return dict(copy=c, rows=inventory, session=s, saved_at=saved[0] if saved else None, section_model=dict(id=main['id']) if ready else None)
+    return dict(copy=c, rows=inventory, session=_with_replaced(db, s), saved_at=saved[0] if saved else None, section_model=dict(id=main['id']) if ready else None)
 
 
 def _section_labels(s, counts):
@@ -530,7 +539,7 @@ def figure_view(db, copy_id, figure_id):
                 name=_tidy(label['name']) or label['item_no'], image=label['image'])
     s = session(db, copy_id, figure_id)
     s = normalise(s, _kinds(s, {r['token']: r for r in inventory}), _found_in_full(s, inventory))
-    return dict(copy=c, figure=info, rows=inventory, session=s)
+    return dict(copy=c, figure=info, rows=inventory, session=_with_replaced(db, s))
 
 
 def _required_tokens(db, copy_ids):
@@ -587,7 +596,7 @@ def saved_view(db, copy_id, tokens=(), figure=None):
     if _sectioned(s):
         from . import models3d
         s = dict(s, section_labels=_section_labels(s, models3d.section_counts(db, s.get('model'))))
-    return dict(partial=True, copy=c, rows=rows(db, copy_id, images=False, tokens=set(tokens), figure=figure), progress=counts, session=s)
+    return dict(partial=True, copy=c, rows=rows(db, copy_id, images=False, tokens=set(tokens), figure=figure), progress=counts, session=_with_replaced(db, s))
 
 
 # ---------- the writes ----------

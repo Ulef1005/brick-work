@@ -11,13 +11,13 @@ Use Set Inspector (was Check Set Parts) to go through one [copy](../concepts/col
 
 ## Run the check
 
-1. Open **Workbench → Set Inspector**. The list shows copies **In progress**, **Not checked** and **Checked**; it opens on **Not checked**. Change that under the filter, or sort by **Largest first**, **Number** or **Name**.
+1. Open **Workbench → Set Inspector**. The list shows copies **In progress**, **Not checked** and **Checked**; it opens on **Not checked**. Change that under the filter, or sort by **Largest first**, **Number** or **Name**. A search that finds no copy says so, for example **Nothing matches “castle”.**
 2. Choose a copy.
 3. Under **Order**, pick **Inventory order**, **By colour**, **Largest first** or **Category group**, or **By section** for a set whose 3D model has sections. Then select **Start**.
 4. For each part line, set the number you found with **−** and **+**, then select **Found ×N** (N is your count) to save it. The difference is recorded as missing. The name of the part is filled with the part's own colour, so you can match it against the pile.
    - **Missing** records the whole line as missing.
    - **Skip for later** leaves the line unanswered.
-   - **Back** and **Undo** step back or reverse the last answer.
+   - **Back** and **Undo** step back or reverse the last answer. **Undo** shows once there is something to undo, so a new check starts without it.
    - **Some are damaged** opens **Damaged** under **Missing**. Set how many of the pieces you found are damaged with its own **−** and **+**. Damaged pieces are there, so they count as found, and **+** stops at the pieces found. The button then reads, for example, **Found ×4 · 1 damaged**. **Undo** takes the damaged count back. A lower found count lowers the damaged count with it. In a check by section, each section has its own damaged count. Figures have no damaged count. While **Damaged** is open, the keys **1 to 9** set the damaged count, up to the pieces found, and **Esc** or **D** closes it.
 5. Minifigures come after the required parts, as a **Figure review**. Count the whole figure like a part.
 6. If the set has spare parts, you are asked **Include spare parts?** Select **No, skip them** or **Yes, check them**. Spares are never counted as missing.
@@ -34,7 +34,7 @@ Use Set Inspector (was Check Set Parts) to go through one [copy](../concepts/col
 
 The top of the page names the copy and shows how far you are. The large figure reads **142 of 375 parts**: the pieces of the lines you have answered, out of all pieces. Beside it are the lines found, the lines missing and the lines **to check**. A skipped line counts as to check. On a wide screen a strip of cells shows one cell per part line. A found line is violet, a line with missing parts is hatched, and a line still to check is dashed. A long list shares one cell between several lines, so the strip never grows with the number of parts. **Saved 14:20 · resume any time** shows when your last answer was saved.
 
-Every answer saves as you go. You can close the page and come back later: the copy shows under **In progress** and its start screen offers **Resume check**. **Start over** starts a new pass.
+Every answer saves as you go. You can close the page and come back later: the copy shows under **In progress** and its start screen offers **Resume check**. The count beside it includes answers that still wait on your device for the network. **Start over** starts a new pass. The check then says **Your earlier answers are kept. Undo brings them back.** The line stays until your first new answer, also after a reload.
 
 Checks that were in progress before the move to the 4.0 data model (Brick Work 4.0) are not carried over. The copy shows as **Not checked** and you start again. The counts you recorded stay. Switching a copy to another part list keeps a check in progress and its answers for every line the two lists share.
 

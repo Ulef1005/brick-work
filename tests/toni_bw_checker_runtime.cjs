@@ -160,7 +160,7 @@ class Element {
  const search=field('input','checkSearch','');const filter=field('select','filter','unchecked',['all','progress','unchecked']);const sort=field('select','checkSort','largest',['largest','number']);const direction=field('select','checkOrder','asc',['asc','desc']);
  const caption=field('p','sortCaption','');
  const headline=field('h1','choiceHeadline','');
- const entries=field('div','listRows','');field('div','chips','');field('p','checkCount','');const fallback=field('button','checkAllFallback','');const allCopies=new Element('button');allCopies.dataset.checkAllCopies='';
+ const entries=field('div','listRows','');field('div','chips','');field('p','checkCount','');const none=field('p','noMatch','');const fallback=field('button','checkAllFallback','');const allCopies=new Element('button');allCopies.dataset.checkAllCopies='';
  for(const [number,count,state,checked] of [['small',1,'unchecked','false'],['flagged',999,'progress','true'],['large',20,'unchecked','false'],['active',2,'progress','false'],['finished',4,'checked','true'],['finished-unchecked',5,'unchecked','false']]){const r=new Element('a');r.dataset={listRow:'',number,name:number,count,state,checked};entries.append(r);}
  const sections={};for(const group of ['progress','unchecked','checked']){const section=new Element();section.dataset.copySection=group;const count=new Element();count.dataset.sectionCount='';const container=new Element();container.dataset.sectionRows='';section.append(count,container);sections[group]=section;}
  for(const row of [...entries.children])sections[row.dataset.state].querySelector('[data-section-rows]').append(row);entries.replaceChildren(...Object.values(sections));sections.unchecked.append(allCopies);
@@ -179,6 +179,13 @@ class Element {
  direction.value='asc';direction.handlers.input();assert.equal(caption.textContent,'Number');
  sort.value='largest';sort.handlers.input();
  search.value='large';search.handlers.input();assert.equal(entries.querySelectorAll('[data-list-row]').filter(r=>!r.hidden).length,1);search.value='';search.handlers.input();
+ {// #1795: a search without a match says so, as text; a match or an empty search hides the line.
+  assert.equal(none.hidden,true);
+  search.value='<b>No</b> ';search.handlers.input();
+  assert.equal(none.hidden,false);assert.equal(none.textContent,'Nothing matches “<b>No</b> ”.');assert.equal(none.innerHTML,undefined);
+  assert.equal(root.querySelector('[data-check-count]').textContent,context.window.BrickFormatting.resultCount(0));
+  search.value='large';search.handlers.input();assert.equal(none.hidden,true);assert.equal(none.textContent,'');
+  search.value='';search.handlers.input();assert.equal(none.hidden,true);}
  toggle.handlers.click();assert.equal(filterPanel.hidden,false);assert.equal(filter.focused,true);root.handlers.keydown({key:'Escape',target:toggle});assert.equal(filterPanel.hidden,true);assert.equal(toggle.focused,true);
  assert.equal(root.querySelector('[data-chips]').children.length,0);assert.equal(allCopies.hidden,false);assert.equal(fallback.hidden,true);allCopies.handlers.click();assert.equal(filter.value,'all');assert.equal(allCopies.hidden,true);assert.equal(root.querySelector('[data-chips]').children.length,0);agreement();
  {// Nothing visible in the unchecked section: the section button goes with it, the fallback stays reachable.
@@ -232,8 +239,8 @@ class Element {
  assert(!stage.text.includes('4 required'));
  const missingButton=stage.querySelectorAll('[data-action]').find(n=>n.dataset.action==='missing');
  assert.equal(missingButton.className,'btn sec chk-missing');
- const nav=card().children.find(n=>n.className==='chk-nav');
- assert.deepEqual(nav.children.map(n=>n.textContent),['Back','Skip for later','Undo']);
+ const nav=()=>card().children.find(n=>n.className==='chk-nav').children.map(n=>n.textContent);
+ assert.deepEqual(nav(),['Back','Skip for later']);   // #1795: nothing to undo yet
  const history=root.querySelector('[data-history]');
  assert(history.text.includes('Checked so far'));assert(history.text.includes('Nothing checked yet.'));
  assert.equal(history.querySelectorAll('SELECT').length,0);
@@ -257,6 +264,7 @@ class Element {
   assert.equal(history.querySelectorAll('SPAN').find(n=>n.className==='chk-found-n').text.replace(/\s+/g,' ').trim(),'0 found');
   for(let n=0;n<3;n++){root.handlers.click({target:steps()[1]});await new Promise(resolve=>setImmediate(resolve));}
   assert.equal(server.rows[0].missing,1);}
+ assert.deepEqual(nav(),['Back','Skip for later','Undo']);
  assert.equal(undoButton.hidden,false);assert(root.querySelector('[data-save-status]').text.includes('Saved'));
  assert.equal(feedback.querySelector('[data-action]'),undoButton);
  assert.deepEqual([block().children[0].textContent,block().children[1].children.map(n=>n.textContent).join('|')],['98313','Pearl Dark Gray|98313']);
@@ -284,8 +292,9 @@ class Element {
 
 // 4.8a: the default "No" skips the spare pass, a copy without spares never sees the
 // step, and the figure stepper reuses the same machinery without touching the set.
-function boot(initial, dataset, onPayload) {
+function boot(initial, dataset, onPayload, stored = {}) {
  const root=new Element();root.id='bw-checker';root.dataset={checkStage:dataset.landing==='true'?'start':'running',...dataset};
+ const restartNote=new Element('p');restartNote.dataset.restartNote='';root.append(restartNote);
  const stateEl=new Element('script');stateEl.dataset.checkState='';stateEl.textContent=JSON.stringify(initial);root.append(stateEl);
  for(const key of ['copyStatus','checkBody','stage','history','progress','legend','chkBig','chkCellsLabel','chkTag']){const n=new Element();n.dataset[key]='';root.append(n);}
  const feedback=new Element();feedback.dataset.saveFeedback='';root.children.unshift(feedback);
@@ -293,8 +302,9 @@ function boot(initial, dataset, onPayload) {
  if(root.dataset.checkStage==='start'){
   const start=new Element();start.dataset.start='';root.append(start);
   const resume=new Element('a');resume.dataset.resume='';start.append(resume);
+  const done=new Element('span');done.dataset.entriesDone='';done.textContent='server count';start.append(done);
  }
- const handlers={},data=new Map(),sent=[];let server=plain(initial),receipt=0;
+ const handlers={},data=new Map(Object.entries(stored)),sent=[];let server=plain(initial),receipt=0;
  const browser={window:{addEventListener(){}},document:{addEventListener:(k,fn)=>handlers[k]=fn,createElement:t=>new Element(t),querySelector:s=>s==='#bw-checker'?root:null,querySelectorAll:()=>[]},
   localStorage:{getItem:k=>data.get(k)||null,setItem:(k,v)=>data.set(k,v)},crypto:{randomUUID:()=>String(++receipt)},setTimeout:()=>0,clearTimeout(){},
   fetch:async(url,options)=>{const payload=JSON.parse(options.body);sent.push({url,payload});apply(server,payload);onPayload?.(server,payload);server.session.undo.push(receipt);return {ok:true,json:async()=>({state:{partial:true,copy:plain(server.copy),session:plain(server.session),rows:[]}})};}};
@@ -806,6 +816,39 @@ for(const figureMode of [false,true]) {
   for(const [parts,damaged,figures,text] of [[0,1,1,'1 part damaged and 1 minifigure missing'],[0,2,2,'2 parts damaged and 2 minifigures missing'],
     [2,1,1,'2 parts missing, 1 damaged and 1 minifigure missing'],[1,2,2,'1 part missing, 2 damaged and 2 minifigures missing']])assert.equal(gapLine({parts,damaged,figures}),text);
 }
+
+// #1795: Undo only with something to undo, the line after Start over, and the resume count with the answers still on the device.
+(async()=>{
+  const {undoSteps,entriesDone}=context.window.BrickChecker;
+  const opts={endpoint:'/check/copy',imageUrl:'/images/0',unresolvedUrl:'/unresolved'};
+  const fresh=(extra={})=>{const s=make();s.copy={id:'copy',completeness_source:'derived'};Object.assign(s.session,{undo:[1]},extra);return s;};
+  const undos=screen=>screen.stage.querySelectorAll('[data-action]').filter(b=>b.dataset.action==='undo').length;
+  assert.equal(undoSteps(null),0);assert.equal(undoSteps({undo:[1]}),0);assert.equal(undoSteps({undo:[1,2]}),1);
+  assert.equal(undoSteps({undo:[1],replaced:'finished'}),1);
+  assert.equal(undoSteps({undo:[1]},[{action:'answer'}]),1);assert.equal(undoSteps({undo:[1]},[{action:'answer'},{action:'undo'}]),0);
+  let screen=boot(fresh(),opts);
+  const note=()=>screen.root.querySelector('[data-restart-note]');
+  assert.equal(undos(screen),0);assert.equal(note().hidden,true);
+  screen.key('z');await screen.settle();assert.equal(screen.sent.length,0,'Z does not take back the start of a new check');
+  screen.click('answer');assert.equal(undos(screen),1,'an answer still on its way can be undone');await screen.settle();
+  // after Start over: the line and Undo; the first answer takes the line away
+  screen=boot(fresh({replaced:'running'}),opts);
+  assert.equal(undos(screen),1);assert.equal(note().hidden,false);assert.equal(note().textContent,'Your earlier answers are kept. Undo brings them back.');
+  screen.click('answer');assert.equal(note().hidden,true);assert.equal(note().textContent,'');await screen.settle();assert.equal(note().hidden,true);
+  screen=boot(fresh({replaced:'running'}),opts);
+  screen.click('undo');await screen.settle();assert.deepEqual(screen.sent.map(x=>x.payload.action),['undo']);
+  // a reload with an unsent answer: the server page says 0, the device holds 1
+  const server=fresh(),cached=fresh(),answer={action:'answer',token:'p:1',found:4,operation:'offline',session:'session'};
+  apply(cached,answer);apply(cached,{action:'skip',token:'p:2'});
+  assert.equal(entriesDone(server),'0 of 3 entries done');assert.equal(entriesDone(cached),'1 of 3 entries done');
+  const key='bw-checker:copy:session',stored={[key]:JSON.stringify([answer]),[key+':state']:JSON.stringify(cached)};
+  const done=()=>screen.root.querySelector('[data-entries-done]').textContent;
+  screen=boot(server,{...opts,landing:'true'},()=>{throw Error('offline');},stored);
+  assert.equal(done(),'1 of 3 entries done');await screen.settle();assert.equal(done(),'1 of 3 entries done');
+  screen=boot(server,{...opts,landing:'true'});
+  assert.equal(done(),'server count','without a queue the server count stays');
+  console.log('Brick Work undo offer, restart line and resume count passed');
+})().catch(error=>{console.error(error);process.exitCode=1;});
 
 // #1627: while Damaged is open, 1 to 9 set the damaged count (at most the pieces found) and D or Escape closes it.
 {

@@ -210,7 +210,19 @@
     const clause = parts ? pieces(parts) + ' missing' + (damaged ? ', ' + damaged + ' damaged' : '') : damaged ? pieces(damaged) + ' damaged' : '';
     return [clause, figures ? minifigures : ''].filter(Boolean).join(' and ');
   }
-  window.BrickChecker = {nowrapTail,progress, summary, cells, apply, merge, Queue, keyCommand, spareOrder, stepNeed: stepNeedOf, missGap, gapLine};
+  // #1795: how many steps Undo can take back: the server's list and the unsent queue. The start of a check counts only when it replaced an earlier check.
+  function undoSteps(session, queued = []) {
+    if (!session) return 0;
+    const saved = Math.max(0, session.undo.length - (session.replaced ? 0 : 1));
+    return Math.max(0, queued.reduce((n, p) => n + (p.action === 'undo' ? -1 : 1), saved));
+  }
+  // #1795: Start over replaced a running check and nothing is answered since.
+  const restarted = s => !!s && !s.finished && s.replaced === 'running' && !s.scope && !Object.keys(s.answers).length;
+  // #1795: the count of the resume line, as the page renders it from the server's session.
+  const entriesDone = state => Object.values(state.session.answers).filter(a => a === 'answered').length + ' of ' + state.session.order.length + ' entries done';
+  // #1795: the line of a search without a match; '' when there is a match or no search.
+  const noMatch = (text, count) => text && !count ? 'Nothing matches “' + text + '”.' : '';
+  window.BrickChecker = {nowrapTail,progress, summary, cells, apply, merge, Queue, keyCommand, spareOrder, stepNeed: stepNeedOf, missGap, gapLine, undoSteps, entriesDone, noMatch};
   function lists(root) {
     const search=root.querySelector('[data-search]') || root.querySelector('[data-check-search]'), filter=root.querySelector('[data-filter]'), sort=root.querySelector('[data-sort]') || root.querySelector('[data-check-sort]');
     const direction=root.querySelector('[data-check-order]');
@@ -231,6 +243,8 @@
         (section?.querySelector('[data-section-rows]') || container).appendChild(row);
       });
       (root.querySelector('[data-result-count]') || root.querySelector('[data-check-count]')).textContent=window.BrickFormatting.resultCount(count);
+      const none=root.querySelector('[data-no-match]');
+      if(none){none.textContent=noMatch(search.value,count);none.hidden=!none.textContent;}
       root.querySelectorAll('[data-copy-section]').forEach(section=>{const shown=[...section.querySelectorAll('[data-list-row]')].filter(r=>!r.hidden).length;section.hidden=!shown;section.querySelector('[data-section-count]').textContent=shown;});
       const headline=root.querySelector('[data-choice-headline]');
       if(headline){
@@ -334,6 +348,10 @@
       b.disabled=recovery && (mg!==null ? !(mg>0) : (!((sec?sec.missing:r.missing)>0) || r.quantity===null));n.append(b);return n;
     }
     const btn=(label,action,token,cls)=>{const b=el('button',label,cls);b.type='button';b.dataset.action=action;if(token)b.dataset.token=token;return b;};
+    // #1795: Undo is offered only with a step to take back (made on this page, on the server or in the device queue)
+    const canUndo=()=>undoStates.length>0||undoSteps(confirmed.session,queue.items)>0;
+    const undoButton=(label,cls)=>canUndo()?[cls?btn(label,'undo',null,cls):button(label,'undo')]:[];
+    const showDone=()=>{const done=root.querySelector('[data-entries-done]');if(done&&state.session)done.textContent=entriesDone(state);};
     // a name block, a tile, a missing card and a found row of the frame (R3-02): the part's own colour fills the name block, white or ink, whichever reads
     const paint=(n,r)=>{if(r.rgb&&r.kind!=='figure'){n.style.backgroundColor=r.rgb;if(r.ink)n.style.color=r.ink;}else n.className+=' chk-plain';};
     function pic(r,size) {
@@ -416,7 +434,7 @@
       const choice=el('div',undefined,'check-skipped-choice');
       choice.append(button('Check the '+n+(n===1?' skipped part':' skipped parts'),'check_skipped',null,true),button('Leave them unchecked','leave_skipped'));stage.append(choice);
       const next=el('div',undefined,'check-next-step');next.setAttribute('inert','');next.setAttribute('aria-hidden','true');missingList(next);stage.append(next);
-      const nav=el('div',undefined,'actions');nav.append(button('Back','back'),button('Undo last','undo'));stage.append(nav);
+      const nav=el('div',undefined,'actions');nav.append(button('Back','back'),...undoButton('Undo last'));stage.append(nav);
     }
     // #1627: a damaged line of the Missing pass (frame 156): picture, name, identity and section, then the damaged stepper up to the pieces found.
     function damagedRow(r) {
@@ -472,7 +490,8 @@
     }
     function render() {
       if(!running)return;
-      const s=state.session, copyStatus=root.querySelector('[data-copy-status]');
+      const s=state.session, copyStatus=root.querySelector('[data-copy-status]'), note=root.querySelector('[data-restart-note]');
+      if(note){note.hidden=!restarted(s);note.textContent=note.hidden?'':'Your earlier answers are kept. Undo brings them back.';}
       if(copyStatus){
         const pill=el('span',undefined,'check-pill'),dot=el('span','●');dot.setAttribute('aria-hidden','true');pill.dataset.status=state.copy.completeness||'unknown';
         pill.append(dot,el('span',({complete:'Complete',incomplete:'Incomplete',sealed:'Sealed'})[state.copy.completeness]||'Not checked'));copyStatus.replaceChildren(pill);
@@ -499,13 +518,13 @@
         history.hidden=false;stage.append(el('h2','Include spare parts?'),el('p','Spares are the extra pieces that came with the set. They are not counted.'));
         const choice=el('div',undefined,'check-spare-choice'),no=button('No, skip them','spares_no',null,true);
         choice.append(no,button('Yes, check them','spares_yes'));stage.append(choice);
-        const nav=el('div',undefined,'actions');nav.append(button('Back','back'),button('Undo last','undo'));stage.append(nav);
+        const nav=el('div',undefined,'actions');nav.append(button('Back','back'),...undoButton('Undo last'));stage.append(nav);
         no.autofocus=true;if(no.focus)no.focus({preventScroll:true});return;
       }
       if(s.cursor>=s.order.length && mode!=='finish' && mode!=='missing')mode=skippedRows().length?'skipped':'missing';
       if(mode==='skipped' && !skippedRows().length)mode='missing';
       if(mode==='skipped') {history.hidden=true;skippedScreen();return;}
-      if(mode==='missing') {history.hidden=true;missingList(stage,true);stage.prepend(steps(2));stage.append(button('Back','back'),button('Undo last','undo'));return;}
+      if(mode==='missing') {history.hidden=true;missingList(stage,true);stage.prepend(steps(2));stage.append(button('Back','back'),...undoButton('Undo last'));return;}
       if(mode==='finish') {
         history.hidden=false;stage.append(steps(3),el('h2','Finish'));
         const unchecked=state.rows.filter(r=>r.kind!=='spare' && (secTokens(r.token).length?secTokens(r.token).some(t=>s.answers[t]!=='answered'):s.answers[r.token]!=='answered'));   // #1463: a sectioned line is answered by its section steps
@@ -519,7 +538,7 @@
           stage.append(el('p',unchecked.length?'Available after the skipped parts and figures are answered.':'Inspect the build and figures first. With gaps, the copy stays Incomplete.'));
           if(state.copy.completeness_source==='manual')stage.append(el('p','Your manual completeness stays unchanged.'));
         }
-        stage.append(button('Done','finish',null,true),button('Review missing parts','missing_view'),button('Back','back'),button('Undo','undo'));return;
+        stage.append(button('Done','finish',null,true),button('Review missing parts','missing_view'),button('Back','back'),...undoButton('Undo'));return;
       }
       history.hidden=false;
       const stepTok=s.order[s.cursor],r=stepRow(stepTok);if(!r){stage.append(el('p','This inventory changed. Reload to continue.'));return;}
@@ -559,7 +578,7 @@
           card.append(group,el('p','Damaged pieces are there, so they count as found.','chk-note'));
         }
       }
-      const nav=el('div',undefined,'chk-nav');nav.append(btn('Back','back',null,'chk-link'),btn('Skip for later','skip',stepTok,'chk-link'),btn('Undo','undo',null,'chk-link'));card.append(nav);
+      const nav=el('div',undefined,'chk-nav');nav.append(btn('Back','back',null,'chk-link'),btn('Skip for later','skip',stepTok,'chk-link'),...undoButton('Undo','chk-link'));card.append(nav);
       const state_line=s.answers[stepTok]==='answered'?(dmg>0?((r.name||'').trim()||r.item_no)+': '+stepFound(r,stepTok)+' found, '+dmg+' damaged':'Recorded · '+(sec?sec.missing:r.missing)+' missing'):s.answers[stepTok]==='skipped'?'Skipped · still unchecked':missingRun?'Missing since the last check: '+(sec?sec.missing:r.missing)+' of '+(sec?sec.q:r.quantity):'';
       if(state_line)card.append(el('p',state_line,'chk-note'));
       if(r.parent_minifig)card.append(el('p','Figure parts · '+r.parent_minifig,'chk-note'));
@@ -586,11 +605,11 @@
       clearTimeout(savedTimer);
       if(error){status.className='check-waiting';status.textContent='Not saved · waiting for network · '+error.message;retry.hidden=false;return;}
       confirmed=merge(confirmed,result);
-      if(!pending){state=clone(confirmed);localStorage.setItem(stateKey,JSON.stringify(state));root.dataset.direction='none';if(completed?.action==='select')current=null;render();status.className='';status.textContent=completed?.action==='undo'?'✓ Undone':'✓ Saved';const when=root.querySelector('[data-chk-saved]');if(when)when.textContent=state.session&&!state.session.finished?'Saved just now · resume any time':'';retry.hidden=true;saveUndo.hidden=false;savedTimer=setTimeout(()=>{status.textContent='';saveUndo.hidden=true;},5000);}
+      if(!pending){state=clone(confirmed);localStorage.setItem(stateKey,JSON.stringify(state));root.dataset.direction='none';if(completed?.action==='select')current=null;render();showDone();status.className='';status.textContent=completed?.action==='undo'?'✓ Undone':'✓ Saved';const when=root.querySelector('[data-chk-saved]');if(when)when.textContent=state.session&&!state.session.finished?'Saved just now · resume any time':'';retry.hidden=true;saveUndo.hidden=!canUndo();savedTimer=setTimeout(()=>{status.textContent='';saveUndo.hidden=true;},5000);}
     }
     try {
       queue=new Queue(localStorage,storageKey,send,saved);
-      if(queue.items.length){const cached=JSON.parse(localStorage.getItem(stateKey)||'null');if(cached)state=cached;else queue.items.forEach(p=>{if(p.action!=='undo')apply(state,p);});}
+      if(queue.items.length){const cached=JSON.parse(localStorage.getItem(stateKey)||'null');if(cached)state=cached;else queue.items.forEach(p=>{if(p.action!=='undo')apply(state,p);});showDone();}
     } catch(error){status.textContent='Local storage is unavailable. Enable storage and reload before checking.';return;}
     function action(name,token,delta) {
       if(!state.session)return;
@@ -622,11 +641,11 @@
       const prior=clone(state);
       if(name==='undo') {
         mode='part';
-        if(!undoStates.length&&!state.session.undo.length)return;
+        if(!canUndo())return;
         if(undoStates.length)state=undoStates.pop();
       } else {undoStates.push(prior);apply(state,payload);}
       try {localStorage.setItem(stateKey,JSON.stringify(state));queue.add(payload);}
-      catch(error){state=prior;status.textContent='Local storage is full. Free space and try again.';render();return;}
+      catch(error){state=prior;if(name!=='undo')undoStates.pop();status.textContent='Local storage is full. Free space and try again.';render();return;}
       clearTimeout(savedTimer);saveUndo.hidden=true;status.className='';status.textContent='Saving';render();
     }
     root.querySelector('[data-resume]')?.addEventListener('click',event=>{event.preventDefault();running=true;root.querySelector('[data-start]').hidden=true;body.hidden=false;render();});

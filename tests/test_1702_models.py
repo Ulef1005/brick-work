@@ -1,5 +1,6 @@
 """#1702 findings 1-6 and the #1695 staging folders: the app side of 3D model handling."""
 from contextlib import closing
+from datetime import timedelta
 import json
 import os
 from pathlib import Path
@@ -20,7 +21,7 @@ from tests.model3d_helpers import add_model
 from tests.test_model_convert import _install_library
 from tests.test_model_convert import _queue as _queue_convert
 from tests.test_model_fetch import (  # noqa: F401
-    MAIN, MODEL, ONE, PAGE, _adapter, _due, _models_folder, _queue, _run, _set, clock, db,
+    LIST, MAIN, MODEL, ONE, _adapter, _due, _models_folder, _queue, _run, _set, clock, db,
 )
 from tests.test_model_parts import world  # noqa: F401
 from tests.test_model_placements import ties_env  # noqa: F401
@@ -107,7 +108,7 @@ def _refuse_disk(monkeypatch):
 
 @pytest.mark.parametrize('refuse', [_refuse_database, _refuse_disk])
 def test_a_save_error_waits_then_fails(db, monkeypatch, refuse):
-    _adapter(monkeypatch, {PAGE: ONE, MAIN: MODEL})
+    _adapter(monkeypatch, {LIST: ONE, MAIN: MODEL})
     refuse(monkeypatch)
     item = _set(db)
     [job] = _queue(db, [item])
@@ -177,42 +178,45 @@ def test_a_still_older_than_the_installed_files_is_not_current(app4, pair, tmp_p
 
 # ---- 6: Retry-After waits are not tries ----
 
-def test_retry_after_waits_do_not_use_up_the_network_tries(db, monkeypatch):
+def test_retry_after_waits_do_not_use_up_the_network_tries(db, monkeypatch, clock):
     wait = RetryAfter('1')
-    _adapter(monkeypatch, {PAGE: [wait, wait, wait, URLError('the OMR is down')]})
+    _adapter(monkeypatch, {LIST: [wait, wait, wait, URLError('the OMR is down')]})
     item = _set(db)
     [job] = _queue(db, [item])
     for _ in range(3):
         status, step = _run(db, job)
         assert (status['state'], step['error'], status['attempts']) == ('waiting_for_budget', model_fetch.ASKED_TO_WAIT, 0)
         _due(db, job)
+        clock['utc'] += timedelta(seconds=2)
     status, step = _run(db, job)
     assert (status['state'], status['attempts']) == ('waiting_for_budget', 1)
     assert step['error'].startswith('The OMR did not answer')
 
 
-def test_retry_after_waits_are_capped(db, monkeypatch):
+def test_retry_after_waits_are_capped(db, monkeypatch, clock):
     monkeypatch.setattr(model_fetch, 'MAX_WAITS', 3)
-    _adapter(monkeypatch, {PAGE: [RetryAfter('1')] * (model_fetch.MAX_WAITS + 1)})
+    _adapter(monkeypatch, {LIST: [RetryAfter('1')] * (model_fetch.MAX_WAITS + 1)})
     item = _set(db)
     [job] = _queue(db, [item])
     for _ in range(model_fetch.MAX_WAITS):
         status, step = _run(db, job)
         assert (status['state'], step['error'], status['attempts']) == ('waiting_for_budget', model_fetch.ASKED_TO_WAIT, 0)
         _due(db, job)
+        clock['utc'] += timedelta(seconds=2)
     status, step = _run(db, job)
     assert (status['state'], step['error'], step['error_code']) == ('failed', 'The OMR did not answer', 'source_error')
 
 
-def test_queue_retry_resets_retry_after_waits(db, monkeypatch):
+def test_queue_retry_resets_retry_after_waits(db, monkeypatch, clock):
     monkeypatch.setattr(model_fetch, 'MAX_WAITS', 3)
-    _adapter(monkeypatch, {PAGE: [RetryAfter('1')] * (model_fetch.MAX_WAITS + 2)})
+    _adapter(monkeypatch, {LIST: [RetryAfter('1')] * (model_fetch.MAX_WAITS + 2)})
     item = _set(db)
     [job] = _queue(db, [item])
     for _ in range(model_fetch.MAX_WAITS):
         status, step = _run(db, job)
         assert (status['state'], step['error'], status['attempts']) == ('waiting_for_budget', model_fetch.ASKED_TO_WAIT, 0)
         _due(db, job)
+        clock['utc'] += timedelta(seconds=2)
     status, step = _run(db, job)
     assert (status['state'], step['error'], step['error_code']) == ('failed', 'The OMR did not answer', 'source_error')
 

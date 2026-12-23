@@ -63,7 +63,7 @@
 #bw-ledger:not(#_):not(#_):not(#_) .st-tiles{display:flex;flex-wrap:wrap;gap:12px}
 #bw-ledger:not(#_):not(#_):not(#_) .st-tiles .stile{width:196px;flex:none}
 #bw-ledger:not(#_):not(#_):not(#_) .stile .tile{height:96px;padding:6px;box-sizing:border-box}
-#bw-ledger:not(#_):not(#_):not(#_) .st-tile-alt{font:400 11px var(--tw-font);color:var(--tw-text-muted);text-align:center;padding:4px}
+#bw-ledger:not(#_):not(#_):not(#_) .st-tile-alt{font:400 11px var(--tw-font);color:var(--tw-tile-ink);text-align:center;padding:4px}
 #bw-ledger:not(#_):not(#_):not(#_) .st-price{font:500 12px var(--tw-mono);color:var(--tw-text-2)}
 #bw-ledger.bw-storage:not(#_):not(#_):not(#_) .st-item.st-copy{display:flex;align-items:flex-start;gap:8px;min-height:0;padding:0;border-top:0;margin:0}
 #bw-ledger:not(#_):not(#_):not(#_) .st-copy-body{flex:1;min-width:0;display:flex;flex-direction:column}
@@ -260,8 +260,8 @@
 @media(max-width:767.98px){
   #bw-ledger.bw-places .pl-table .st-thead{display:none}
   #bw-ledger.bw-places .pl-table .pl-row{display:flex;flex-wrap:wrap;align-items:center;gap:6px 16px;padding:10px 0}
-  #bw-ledger.bw-places .pl-row>.pl-name{flex:1 1 calc(100% - 176px);min-width:0}
-  #bw-ledger.bw-places .pl-row>.pl-kind{flex:0 0 160px}
+  #bw-ledger.bw-places .pl-row>.pl-name-cell{flex:1 1 calc(100% - 176px);min-width:0}
+  #bw-ledger.bw-places .pl-row>.pl-kind-cell{flex:0 0 160px}
   #bw-ledger.bw-places .pl-row .pl-kind select{width:100%}
   #bw-ledger.bw-places .pl-row>:nth-child(n+3){text-align:left}
   #bw-ledger.bw-places .pl-row>.st-num:nth-child(3)::before{content:"Orders "}
@@ -305,3 +305,5 @@
 #bw-ledger.bw-storage:not(#_):not(#_):not(#_) .st-detail-meta{margin:0}
 #bw-ledger.bw-storage:not(#_):not(#_):not(#_) .st-where{font:inherit;color:inherit}
 #bw-ledger.bw-storage:not(#_):not(#_):not(#_) .btn.sm{height:38px;min-height:38px}
+/* Table cells around a link or a form: they take the place the link or the form had in the row (#1774) */
+.st-cell,.pl-name-cell,.pl-kind-cell{min-width:0}.st-pick-cell{display:contents}.pl-name-cell>.pl-name{display:block}

@@ -71,7 +71,7 @@
   }
   function quoteHtml(q) {
     return '<div class="bp-quote"><div class="actions"><strong>' + esc(q.label) + '</strong><span class="mono">' + esc(q.head) + '</span></div>' +
-      (q.range != null ? '<div class="bc-range" aria-label="' + esc(q.aria) + '"><i style="left:' + Number(q.range) + '%"></i></div><div class="actions mono"><span>min ' + esc(q.min) + '</span><span>max ' + esc(q.max) + '</span></div>' : '') +
+      (q.range != null ? '<div class="bc-range" role="img" aria-label="' + esc(q.aria) + '"><i style="left:' + Number(q.range) + '%"></i></div><div class="actions mono"><span>min ' + esc(q.min) + '</span><span>max ' + esc(q.max) + '</span></div>' : '') +
       '<p class="mono secondary">' + esc(q.meta) + '</p></div>';
   }
   function detailsHtml(cfg, r, d) {

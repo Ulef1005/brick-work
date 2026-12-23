@@ -39,7 +39,7 @@
     <header class="top">
       {{ lockup() }}
       <nav class="tabs" aria-label="Main">{% for group, links in toni_navigation %}<a class="tab{% if group == toni_active_group %} on{% endif %}" href="{{ links[0].url }}"{% if group == toni_active_group %} aria-current="true"{% endif %}>{{ group }}</a>{% endfor %}</nav>
-      <button class="search jump-trigger" data-open="global-jump" aria-controls="global-jump" aria-expanded="false" aria-label="Jump to a set, copy, figure or part">{{ bp_icon('search') }}<span>Jump to a set, copy, figure or part</span><kbd class="kbd">⌘K</kbd></button>
+      <button class="search jump-trigger" data-open="global-jump" aria-controls="global-jump" aria-expanded="false">{{ bp_icon('search') }}<span>Jump to a set, copy, figure or part</span><kbd class="kbd" aria-hidden="true">⌘K</kbd></button>
       {% if not config.get('HIDE_ADD_SET') %}<a class="btn sm shell-add" href="{{ url_for('web.bw_add') }}">{{ bp_icon('plus', 16) }}Add</a>{% endif %}
     </header>
     <nav class="sub" aria-label="{{ toni_active_group }}">{% for group, links in toni_navigation %}{% if group == toni_active_group %}{% for link in links %}<a href="{{ link.url }}"{% if link.active %} class="on" aria-current="page"{% endif %}><span class="nav-title">{{ link.title }}</span></a>{% endfor %}{% endif %}{% endfor %}</nav>

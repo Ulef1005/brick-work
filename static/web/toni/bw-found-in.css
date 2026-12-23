@@ -17,5 +17,5 @@
 #bw-collection .bc-found-row p{margin:0}
 #bw-collection .bc-found-identity>button{min-height:44px;margin-top:4px}
 .bc-found-link{display:block;font-size:.85rem;font-weight:400;margin-top:4px}
-.bc-found [aria-busy=true]{opacity:.65}
+.bc-found [aria-busy=true]{opacity:.92}
 @media(max-width:767px){#bw-collection .bc-found-controls{grid-template-columns:minmax(0,1fr)}}

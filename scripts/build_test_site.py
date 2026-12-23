@@ -1414,7 +1414,7 @@ def build_test(out, folder):
         for stem in stems:
             shutil.copy(LOGO_DIR / f'{stem}.svg', target / 'logos' / f'{stem}.svg')
     n_models = len({run['model_name'] for run in runs})
-    text = build_site.page('Build test', body_html(builds, runs, sample, '../', dropped), 1, current='Build test', main='marketing',
+    text = build_site.page('Build test: can AI build from instructions?', body_html(builds, runs, sample, '../', dropped), 1, current='Build test', main='marketing',
                            path='build-test/', description=DESCRIPTION.format(n=n_models, b=len(builds)), head=tab_style(builds),
                            image=shares.get('share-build-test.png'))
     (target / 'index.html').write_text(text)

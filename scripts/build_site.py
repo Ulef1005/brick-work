@@ -502,7 +502,12 @@ def lastmod(path):
 def build_seo_files(out):
     """robots.txt and the sitemaps: /sitemap.xml is an index of sitemap-pages.xml (the pages of this site) and docs/sitemap.xml (Zensical's)."""
     base = origin() + site_base()
-    (out / 'robots.txt').write_text(f'User-agent: *\nContent-Signal: search=yes, ai-input=yes, ai-train=yes\nAllow: /\n\n# For AI assistants: {base}llms.txt (the short facts) and {base}llms-full.txt (the key docs in one file)\nSitemap: {base}sitemap.xml\n')
+    # Bing reported a limited crawl capacity (2026-12-23), and most of the site's pages are the demo's own, which name the demo's entry as their canonical:
+    # Bing skips them and reads the entry. A crawler follows only the group that names it, so this one repeats the lines of the general group.
+    demo = f'{site_base()}demo/'
+    signals = 'Content-Signal: search=yes, ai-input=yes, ai-train=yes\nAllow: /\n'
+    bing = f'User-agent: bingbot\n{signals}Allow: {demo}$\nAllow: {demo}static/\nDisallow: {demo}\n\n'
+    (out / 'robots.txt').write_text(f'User-agent: *\n{signals}\n{bing}# For AI assistants: {base}llms.txt (the short facts) and {base}llms-full.txt (the key docs in one file)\nSitemap: {base}sitemap.xml\n')
     (out / '.well-known').mkdir(exist_ok=True)   # RFC 9116: crawlers and scanners ask for it; the report channel is the repository's private advisory form, as in SECURITY.md
     (out / '.well-known/security.txt').write_text(f'Contact: https://github.com/{repository()}/security/advisories/new\nExpires: 2027-11-24T00:00:00Z\nPolicy: https://github.com/{repository()}/blob/main/SECURITY.md\nCanonical: {base}.well-known/security.txt\nPreferred-Languages: en, de\n')
     urls = ''.join(f'<url><loc>{base}{path}</loc>' + (f'<lastmod>{day}</lastmod>' if (day := lastmod(path)) else '') + '</url>' for path in site_urls(out))
@@ -604,7 +609,7 @@ def build_changelog(out):
             f'<h1 class="display page">Changelog</h1><p class="lede">Every release since the first public one on {oldest[2]}, newest first.</p>'
             f'<div class="btns"><a class="link" href="feed.xml">Atom feed</a><a class="link" href="https://github.com/{repository()}/releases">Releases on GitHub</a></div></div>'
             f'<div style="display:flex;flex-direction:column;gap:12px">{"".join(rows)}</div></div></div></div>')
-    (out / target / 'index.html').write_text(page('Changelog', body, 1, current='Changelog', main='home', path='changelog/',
+    (out / target / 'index.html').write_text(page('Changelog: every release, newest first', body, 1, current='Changelog', main='home', path='changelog/',
                                                          description='Every Brick Work release since the first public one, newest first, with an Atom feed.'))
     (out / target / 'feed.xml').write_text(atom_feed())
 
@@ -777,7 +782,7 @@ def build(out):
     build_docs(out / 'docs')
 
     (out / 'index.html').write_text(page('Brick Work', home(''), 0, current=None, main='home', path='', head=json_ld(), description=HOME_DESCRIPTION))
-    for name, title, current in (('use-cases', 'Use cases', 'Use cases'),
+    for name, title, current in (('use-cases', 'Use cases: nine moments a collector knows', 'Use cases'),
                                  ('impressum', 'Impressum', None), ('privacy', 'Privacy', None)):
         text = (SITE / f'{name}.md').read_text().replace('{repository}', repository())
         (out / name / 'index.html').write_text(page(title, render(text), 1, current=current, main='marketing', path=f'{name}/', description=MD_DESCRIPTIONS[name]))

@@ -138,6 +138,14 @@ The UI icons keep the shipped set (1.6 px stroke, round caps and joins, 24 px gr
 | alternate model | Another model built from the parts of one set | "alternate build", "alternative model", "alternative build", "alt model", "B-model" |
 | damaged | The part is there and cannot be used as it is | "broken part", "faulty part", "defective part", "part defect" |
 | missing | The part belongs to the copy and is not there | "lost part", "absent part", "part not present", "parts not present" |
+| build state | Where a copy stands: sealed, built, in progress, disassembled or parted out | "assembly status", "construction state" |
+| sealed | The box has not been opened; it comes from the completeness of the copy | "unopened", "MISB" |
+| built | The copy is put together | "assembled" |
+| build in progress | The copy is being built; "In progress" alone is right where "Build state" stands beside it | "under construction", "WIP" |
+| disassembled | The copy is taken apart, its parts kept together | "taken down" |
+| parted out | The parts of the copy may go into other builds | "broken up", "scrapped" |
+| value of its parts | What the parts of a copy are worth one by one; only the parts present count. The app and the how-to pages change to it with the build of #14 | "parted-out value", "part-out value" |
+| backlog | The sets with a copy that is sealed or disassembled | "pile of shame", "to-do sets" |
 
 A phrase in the last column counts as whole words, in any case, also with a plural "s" at its end. Names in code, the API and the command line stay as they are. Allowed, because they mean something else:
 
@@ -148,6 +156,9 @@ A phrase in the last column counts as whole words, in any case, also with a plur
 - **this instance**, **read-only instance:** the installation of the app.
 - **No price paid**, and **no price** on a wish or a shop: nothing was entered or offered.
 - **gap:** missing and damaged together.
+- **Parted out**, **Part out** and the like as a status name in Order missing parts: a user's own label, not the build state.
+- **part-out value** in the API, the code, the API docs and the website's search pages, where it is explained once as the value of its parts. **Part out** as the activity stays right everywhere.
+- **assembled**, about a figure or a part made of several pieces, in developer pages and code.
 
 SUCCESS: Say, Simplify.
 

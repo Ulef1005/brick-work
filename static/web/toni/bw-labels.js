@@ -25,7 +25,8 @@
   const renderBar = () => {
     const count=boxes.filter(b=>b.checked).length;
     root.querySelector('[data-label-count]')?.replaceChildren(document.createTextNode(`${count} selected · 200 labels at most per download`));
-    if (opener) {opener.disabled=!count; opener.textContent=count ? `Print labels · ${count}` : 'Choose storages';if(count)addIcon(opener);}
+    if (opener) {opener.disabled=!count; opener.textContent=count ? `Print labels · ${count}` : 'Choose storages';if(count)addIcon(opener);
+      opener.classList?.toggle('st-primary',count>0);opener.classList?.toggle('st-outline',!count);}      // violet as soon as one storage is chosen
   };
   const selectMode = value => {
     selecting=value;
@@ -33,6 +34,7 @@
     if(!value)addIcon(toggle);
     toggle.setAttribute('aria-pressed',String(value));
     bar.hidden=!value;
+    root.querySelector('.st-actions [data-open="st-add"]')?.classList?.toggle('sec',value);      // outlined while labels are chosen: the bar has the main button
     boxes.forEach(b=>b.closest('label').hidden=!value);
     renderBar();
   };

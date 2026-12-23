@@ -268,3 +268,6 @@ html[data-web-ui="toni"] details.bw-set>.bw-set-body{padding:4px 0 16px;border:0
 .bw-admin-page:has(.bw-set-groups) .bw-set-title{font:600 15px/1.4 var(--tw-font);color:var(--tw-text)}
 .bw-admin-page:has(.bw-set-groups) .bw-set-value{margin-top:1px;font:400 13px/17.85px var(--tw-font);color:var(--tw-text-2)}
 .bw-admin-page:has(.bw-set-groups) details.bw-set>summary::after{margin:0}
+/* The note for an owner's name used twice (#1798) */
+.bw-same{flex:1 1 100%;margin:0;overflow-wrap:anywhere}
+.bw-same:empty{display:none}

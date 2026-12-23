@@ -36,6 +36,21 @@
   return sources.join(', ');
  }
  window.BrickAdminReorder = reorder;
+ /* The note under an owner's name when another owner has it (#1798); it never blocks saving. */
+ function sameOwner(value,known,me) {
+  const plain=text=>String(text||'').trim().toLowerCase(),wanted=plain(value);
+  const same=wanted&&known.find(row=>row.id!==me&&plain(row.name)===wanted);
+  return same?`An owner called ${same.name} exists already. You can still save this one.`:'';
+ }
+ window.BrickAdminSameOwner = sameOwner;
+ function ownerNotes() {
+  const fields=[...document.querySelectorAll('[data-owner-name]')];
+  const known=fields.filter(input=>input.dataset.ownerName).map(input=>({id:input.dataset.ownerName,name:input.defaultValue}));
+  fields.forEach(input=>{
+   const tell=()=>{document.getElementById(input.getAttribute('aria-describedby')).textContent=sameOwner(input.value,known,input.dataset.ownerName);};
+   input.addEventListener('input',tell);tell();
+  });
+ }
  function priorityEditor(editor) {
   const input=editor.querySelector('[data-priority-input]');
   const list=editor.querySelector('[data-priority-list]');
@@ -89,6 +104,7 @@
    if (img.complete && img.naturalWidth === 0 && img.src) replace(); else img.addEventListener('error', replace, {once: true});
   });
   document.querySelectorAll('[data-priority-editor]').forEach(priorityEditor);
+  ownerNotes();
   document.querySelectorAll('[data-bw-list]').forEach(list => {
    list.querySelectorAll('input,select').forEach(input => input.addEventListener('input',()=>updateList(list)));
    updateList(list);

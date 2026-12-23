@@ -103,7 +103,7 @@ def test_routes_archive_counts_and_every_reader_of_storages(world, coll, client)
     blocked = client.post('/workbench/storage/action/archive', json=dict(csrf_token=token, id=world.shelf))
     assert blocked.status_code == 400 and 'Move the items' in blocked.json['message']
     archived = client.post('/workbench/storage/action/archive', json=dict(csrf_token=token, id=world.shelf, move_to_unstored='yes'))
-    assert archived.status_code == 200 and archived.json['url'] == '/workbench/storage'
+    assert archived.status_code == 200 and archived.json['url'] == f'/workbench/storage?done={archived.json["event_id"]}'
     listing = client.get(archived.json['url'])
     assert f'data-undo-event="{archived.json["event_id"]}"' in listing.text
     assert f'href="/workbench/storage/{world.shelf}"' not in listing.text

@@ -117,6 +117,8 @@ def setup_app(app: Flask) -> None:
         response.headers.setdefault('Referrer-Policy', 'same-origin')
         return response
 
+    from .web import static_gzip
+
     @app.after_request
     def cache_versioned_static(response):
         # bw_static() puts the file's mtime in ?v=, so that URL never changes content:
@@ -124,6 +126,7 @@ def setup_app(app: Flask) -> None:
         if request.endpoint == 'static' and request.args.get('v') and response.status_code == 200:
             response.headers['Cache-Control'] = 'public, max-age=31536000, immutable'
             response.bw_static_immutable = True
+            return static_gzip.pack(response)
         return response
 
     ported.install(app)      # screens not yet ported to the 4.0 store answer 503 (M.8a); after the request setup above, which it renders with

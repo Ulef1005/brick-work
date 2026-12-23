@@ -3,6 +3,10 @@
 ## Unreleased
 
 - **Three small text and layout fixes** (#1780). Unresolved on the **Add** page speaks to you instead of naming the maintainer. A long minifigure name wraps on a phone instead of widening the page, and **Check figure parts** fits its button. Complete sets says "1 part missing" for one part.
+- **A next step after adding a set and after a check** (#1782). A set you just added offers **Check parts** and **Put in storage**. A finished set check names what is missing or damaged and offers **Order missing parts** and **Back to the set**. When Part Runner or Matchmaker has nothing to show, it links to a set check, and Matchmaker also to **Add**.
+- **Damaged parts at the end of a check** (#1627). The Missing step also lists the damaged parts, each with **−** and **+**. While **Damaged** is open, the keys **1 to 9** set the damaged count, and **Esc** or **D** closes it.
+- **Add: fixes after Undo, for files and for unknown numbers** (#1793). After **Undo** the card says so and no longer links to the removed copy. A file without readable lines and a photo that cannot be read say what to choose instead. **Skip** and **Fetch from Rebrickable** stay in their row.
+- **Pages load faster without a compressing proxy** (#1778). Brick Work now sends its styles and scripts compressed. If your reverse proxy already compresses them, nothing changes for you.
 
 ## Brick Work 1.3.0 (schema 4.12) · 2026-12-23
 

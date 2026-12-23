@@ -142,7 +142,7 @@ def _rows(sums, lines, after, asking, floor, note, display):
                                              ('figures', 'Missing figures', sums['figure_count'], sums['figures'], [l for l in lines if l['group'] == 'figure'])):
         if group:
             rows.append(dict(kind='deduction', label=label_text, count=count, noun=('piece' if count == 1 else 'pieces') if kind == 'parts' else '',
-                             amount=f"less {money(amount, display, fixed=True)}" if any(l['shown'] is not None for l in group) else 'not priced',
+                             amount=f"less {money(amount, display, fixed=True)}" if any(l['shown'] is not None for l in group) else 'price missing',
                              lines=[_line_view(l, display) for l in group]))
     if note:
         rows.append(dict(kind='plain', label='After deductions', amount=money(after, display, fixed=True)))

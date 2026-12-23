@@ -1,7 +1,7 @@
 """Frame 10 (Build Scout, #499) as the 'frames-scout' gate world: the frames collection with four sets whose loose stock and missing lines are shaped to the numbers the frame draws.
 
 The frame draws 4 of the 7 sets (1,042 loose pieces counted): 21028-1 412 of 598 (186 missing in 23 lines, three of them 14, 12 and 11), 31120-1 503 of 1,426, 8043-1
-97 of 1,123 and 10254-1 30 of 714, with a cost for the first two and "not priced" for the last two. Where the data disagrees with the frame the data follows the frame (as
+97 of 1,123 and 10254-1 30 of 714, with a cost for the first two and "price missing" for the last two. Where the data disagrees with the frame the data follows the frame (as
 brickwork/demo/frames.py says): the four sets get the line plan below, the loose stock sits only on lines no other set needs (so 7213-1, 7938-1 and 10210-1 stay at 0 and
 are not listed), the parts get the few prices the frame costs, and 8043-1 gets a figure (frame figures are sample data, design 2026-11-21)."""
 
@@ -32,7 +32,7 @@ def plan(covered, covered_total, missing, missing_total, priced=0):
 # set -> (covered lines, pieces covered, missing lines, pieces missing); the totals are the frame's
 PLAN = {
     '21028-1': (29, 412, 20, 149),      # plus the three named lines (14 + 12 + 11 = 37): 186 missing in 23 lines
-    '31120-1': (25, 503, 36, 923),      # 9 costed lines + 27 unpriced + the 4 figures: "31 lines unpriced"
+    '31120-1': (25, 503, 36, 923),      # 9 costed lines + 27 unpriced + the 4 figures: "31 prices missing"
     '8043-1': (5, 97, 30, 1026),
     '10254-1': (2, 30, 40, 684),
 }

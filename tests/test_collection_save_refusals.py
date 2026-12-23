@@ -15,9 +15,9 @@ def state(db):
 
 # (entity, the ids as names of the world, the edit, the refusal)
 REFUSALS = [
-    ('nothing', ['copy_a'], {'note': 'x'}, 'Choose collection instances'),
-    ('copy', [], {'note': 'x'}, 'Choose collection instances'),
-    ('copy', ['copy_a', 'copy_a'], {'note': 'x'}, 'Choose collection instances'),
+    ('nothing', ['copy_a'], {'note': 'x'}, 'Choose copies or loose stock'),
+    ('copy', [], {'note': 'x'}, 'Choose copies or loose stock'),
+    ('copy', ['copy_a', 'copy_a'], {'note': 'x'}, 'Choose copies or loose stock'),
     ('copy', ['copy_a'], 'note', 'Choose fields to save'),
     ('copy', ['copy_a'], {}, 'Choose a change to save'),
     ('copy', ['copy_a'], {'unknown': 1}, 'Choose a change to save'),

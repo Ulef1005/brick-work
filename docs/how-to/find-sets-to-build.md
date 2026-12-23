@@ -16,7 +16,7 @@ Do this once you have recorded a good amount of [loose stock](../concepts/collec
 
 1. Open **Workbench → Build Scout**: pick **Workbench** in the top bar, then **Build Scout** in the row under it. On a phone, the row sits under the logo, and the filters fold behind one **Filters** button.
 2. Press **Scan**. Opening Build Scout starts nothing; the scan compares your loose parts with every set in the catalogue. Choosing the stock or a filter and pressing **Apply** scans too.
-3. Each row is a set, best first. The bar and the percentage say how much of the set's parts your stock covers (**398 of 430 · 93 %**). On the right are the parts still missing (**32 parts missing**) and the minifigures missing (**2 of 3 figures missing**, or **no figures**). It also gives an approximate cost to complete (**€31.20 · 3 lines unpriced**), or **not priced**.
+3. Each row is a set, best first. The bar and the percentage say how much of the set's parts your stock covers (**398 of 430 · 93 %**). On the right are the parts still missing (**32 parts missing**) and the minifigures missing (**2 of 3 figures missing**, or **no figures**). It also gives an approximate cost to complete (**€31.20 · 3 prices missing**), or **price missing**.
 4. Sets are sorted by the percentage available, then by the fewest missing parts.
 5. On a wide screen the set you select shows its details beside the list; on a phone, open the set. The details give **Parts you hold**, the biggest missing lines with their colours (**6 missing**), **Show all** for the rest, and the figures you hold of those the set needs.
 
@@ -24,7 +24,7 @@ Do this once you have recorded a good amount of [loose stock](../concepts/collec
 
 **Swaps are never in the percentage.** The same part in another colour, or an alternate mould of it, would not be the set's own part. When your stock holds such a part, the set's details say **Swaps, not in the %** and name an example (**Dark Bluish Gray for Black**).
 
-**Cost.** The cost adds up the missing parts and figures that have a price, in the currency most of them are priced in. Lines with no price, or a price in another currency, are left out and counted: **3 lines unpriced**. When nothing has a price the row says **not priced**. Prices come from the current prices Brick Work holds ([Pictures, prices and where they come from](pictures-and-prices.md)).
+**Cost.** The cost adds up the missing parts and figures that have a price, in the currency most of them are priced in. Lines with no price, or a price in another currency, are left out and counted: **3 prices missing**. When nothing has a price the row says **price missing**. Prices come from the current prices Brick Work holds ([Pictures, prices and where they come from](pictures-and-prices.md)).
 
 ## Choose the stock and narrow the list
 

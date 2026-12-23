@@ -9,6 +9,8 @@ verified: 1.0
 
 Do this when a new version is out and you want to move to it. Most upgrades need nothing from you: start the new version and it brings the collection along. The one exception is the move from 0.5.x to 0.6.0, which you run yourself.
 
+**1.3.0:** 3D models do not appear by themselves after the upgrade. Press **Set up 3D models** once on **Manage → Tools & Admin** ([After moving to 1.3.0](#after-moving-to-130-3d-models)).
+
 ## Before you upgrade
 
 1. Back up. Export the database (**Manage → Tools & Admin → Maintenance → Backup and database check → Export database**) and copy `secret.key` and the media folders. [Back up and restore](back-up-and-restore.md) has the steps. For 1.3.0 the export is not enough: follow **Moving to 1.3.0** below.
@@ -107,7 +109,7 @@ The first command checks the build provenance: the image was built by this repos
 
 ## After moving to 1.3.0: 3D models
 
-The upgrade adds the tables for 3D models but no models. Press **Set up 3D models** on **Manage → Tools & Admin**. It downloads what is missing and then builds the models of your sets in the background. If there is no such button because the parts library and part numbers are already there, press **Find and download 3D models**. On a collection of 211 sets, on a desktop computer, the set-up took about a minute and a half and the downloads and conversions about 13 minutes more. A small home server is slower.
+The upgrade adds the tables for 3D models but no models. Press **Set up 3D models** on **Manage → Tools & Admin**. It downloads what is missing and then builds the models of your sets in the background. If there is no such button because the parts library and part numbers are already there, press **Find and download 3D models**. Later, sets you add on the **Add** page get their model by themselves. For sets that come in through Sync or an import, press **Find and download 3D models**, also on a new install. On a collection of 211 sets, on a desktop computer, the set-up took about a minute and a half and the downloads and conversions about 13 minutes more. A small home server is slower.
 
 **Known issue:** while the catalogue is built during the set-up, about a minute and a half or more, Brick Work may not respond. Wait for it and do not restart it.
 

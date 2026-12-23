@@ -4,11 +4,15 @@
 
 ## Brick Work 1.3.0 (schema 4.12) · 2026-12-23
 
+> **Important: 3D models do not appear by themselves after the upgrade.** Open **Manage → Tools & Admin** and press **Set up 3D models** once. If that button is not there because the parts library is already on your server, press **Find and download 3D models** instead.
+>
+> Allow about 1 GB of free disk and, for a collection of 200 sets, a quarter of an hour or more. While the catalogue is built during the set-up, about a minute and a half or more, Brick Work may not respond. Wait for it and do not restart it.
+>
+> Later, sets you add on the **Add** page get their model by themselves. For sets that come in through Sync or an import, press **Find and download 3D models**, also on a new install.
+
 **Your sets in 3D.** When a set has a model in the LDraw Official Model Repository, Brick Work downloads it and shows it on the set page. Switch on **Missing** to see in colour which pieces your copy lacks, step through the building instructions, see how far you get before a part runs out, and share a picture of what is missing.
 
 **The database schema changes, from 4.9 to 4.12.** Before you upgrade, stop Brick Work and copy `brickwork.db` and `catalogue.db` together, with any `-wal` files beside them, plus `secret.key` and the media folders. **Export database** does not hold the catalogue. The upgrade runs when the app or a command first opens the file for writing, and it is one way: version 1.2.2 cannot open the upgraded file. To go back, restore both database copies and run them with the 1.2.2 image, following **Go back** in the upgrade guide: the newer `-wal` and `-shm` files have to be moved away first. [Upgrade](https://brick-work.app/docs/how-to/upgrade/) shows the steps.
-
-**3D models are not built by the upgrade.** After it, press **Set up 3D models** (or, where the parts library is already there, **Find and download 3D models**) on **Manage → Tools & Admin**. Allow about 1 GB of free disk and, for a collection of 200 sets, a quarter of an hour or more. While the catalogue is built during the set-up, about a minute and a half or more, Brick Work may not respond. Wait for it and do not restart it.
 
 **Known issue:** a manual catalogue **Rebuild** drops the part lists, theme and picture of entries Rebrickable has retired, also ones you own. 1.2.2 does the same. Before you rebuild, stop Brick Work and copy `brickwork.db` and `catalogue.db`, with any `-wal` files beside them. To go back, stop it and put both copies back together; changes made after the copy are lost. Putting only the old catalogue file back does not work. (#1745)
 

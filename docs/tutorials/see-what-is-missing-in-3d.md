@@ -9,7 +9,7 @@ Do this after a check has found gaps in a copy and you want to see them in the m
 
 ## Before you start
 
-You need a set with a 3D model ([3D model in Browse your sets](../how-to/browse-your-sets.md#3d-model)). You also need a copy of it with missing parts, found with **Workbench → Set Inspector** ([Finish a half-built set](finish-a-half-built-set.md), steps 1 and 2).
+You need a set with a 3D model ([3D model in Browse your sets](../how-to/browse-your-sets.md#3d-model)). After an upgrade from a version before 1.3.0, press **Set up 3D models** once on **Manage → Tools & Admin**. [After moving to 1.3.0](../how-to/upgrade.md#after-moving-to-130-3d-models) has the steps. For sets that came in through Sync or an import, press **Find and download 3D models** there. You also need a copy of it with missing parts, found with **Workbench → Set Inspector** ([Finish a half-built set](finish-a-half-built-set.md), steps 1 and 2).
 
 ## 1. Switch on the missing parts
 

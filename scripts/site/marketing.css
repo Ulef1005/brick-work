@@ -142,6 +142,7 @@ pre.code{margin:0;border:var(--hair);border-radius:var(--r2);background:var(--tw
 .rel .dt{font-family:var(--tw-mono);font-size:13px;color:var(--tw-text-muted)}
 .rel .body{padding:0 18px 18px;display:flex;flex-direction:column;gap:10px;color:var(--tw-text-2)}
 .rel .body li{margin-left:18px}
+.rel .body blockquote{margin:0;padding:14px 16px;border-left:3px solid var(--tw-accent);background:var(--tw-surface-2);color:var(--tw-text);display:flex;flex-direction:column;gap:10px}
 .rel .body a:not(.link),.prose a{color:var(--tw-accent-text);text-decoration:underline;text-underline-offset:2px}
 @media (min-width:641px) and (max-width:960px){.walk{grid-template-columns:minmax(0,1fr)}}
 @media (max-width:640px){

@@ -967,6 +967,7 @@ def test_every_demo_page_names_the_demo_entry_as_canonical(site):
     ('A feature release. The schema moves in place.', 'A feature release.'),
     ('- **One pull marks the Lost Parts** (#513). A set that had no copy.', 'One pull marks the Lost Parts.'),
     ('- **Is `config.yml` read?** (#1). More.', 'Is config.yml read?'),
+    ('> **Important: press Set up once.** Then wait.\n>\n> Do not restart.\n\n**Your sets in 3D.** More.', 'Your sets in 3D. More.'),
 ])
 def test_latest_release_summary_is_plain_text(tmp_path, monkeypatch, opening, summary):
     """The home page's What's new lede is prose: a release that opens with its entries gives the first entry's title, not raw Markdown."""
@@ -984,6 +985,8 @@ def test_feed_summary_of_a_release_that_opens_with_entries(tmp_path, monkeypatch
     monkeypatch.setattr(build_site, 'ROOT', tmp_path)
     feed = build_site.atom_feed()
     assert '<summary>One pull marks the Lost Parts.</summary>' in feed and '**' not in feed
+    (tmp_path / 'CHANGELOG.md').write_text('# Changelog\n\n## Brick Work 9.9.9 (schema 4.6) · 2026-11-19\n\n> **Important: press Set up once.**\n\n**Your sets in 3D.** More.\n')
+    assert '<summary>Your sets in 3D. More.</summary>' in build_site.atom_feed()
 
 
 # The question pages (#544) may name LEGO® under the trademark rules (LEGO Fair Play; Ulf, 2026-11-20: "Titles and text"): as an adjective with

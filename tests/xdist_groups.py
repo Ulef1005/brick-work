@@ -11,17 +11,25 @@ from pathlib import Path
 from _pytest.nodeid import coerce_node_id
 
 # --shard I/N (scripts/check.sh runs the suite as N parallel CI jobs, #364 item 1): a shard keeps whole units, so every xdist group stays on one
-# job (the Chrome tests and the site and demo builds share a folder or a lock) and every test file that is in no group stays whole too. Units are
+# job (the site and demo builds share a folder or a lock) and every test file that is in no group stays whole too. The Chrome tests are the one
+# exception: they share Chrome and a folder only within one machine, so each file of them is a unit of its own and the jobs share them out; on
+# each job they still run on one worker, one at a time (on one job they had grown past 20 of its 30 minutes, 2026-12-23). Units are
 # dealt largest first to the lightest shard. A unit costs what tests/shard_costs.json says (seconds measured with a BW_NO_CHROME=1 run,
 # scripts/shard_costs.py rewrites it), else COST_PER_TEST seconds a test; the cost only balances the shards, nothing depends on it being right.
 COST_PER_TEST = 0.1
-CHROME_ON_COST = {'rendered': 600.0}   # Chrome tests really run wherever BW_NO_CHROME is not 1, pull requests included; 600 s is from the CI runs of 2026-12-08 (#364)
+CHROME = 'rendered'                    # the group of tests/rendered.py
+CHROME_COST_PER_TEST = 5.0             # Chrome tests really run wherever BW_NO_CHROME is not 1, pull requests included; from the CI runs of 2026-12-23
 SHARD_ONE_EXTRA = 60.0   # seconds of the non-pytest steps that shard 1 alone runs (names, tokens, docs, secrets, API checks)
 
 
 def unit_costs():
-    known = json.loads((Path(__file__).with_name('shard_costs.json')).read_text())
-    return {**known, **(CHROME_ON_COST if os.environ.get('BW_NO_CHROME') != '1' else {})}
+    return json.loads((Path(__file__).with_name('shard_costs.json')).read_text())
+
+
+def unit_cost(key, tests, known):
+    if key.startswith(f'{CHROME} ') and os.environ.get('BW_NO_CHROME') != '1':
+        return CHROME_COST_PER_TEST * tests
+    return known.get(key, COST_PER_TEST * tests)
 
 
 def pytest_addoption(parser):
@@ -31,7 +39,7 @@ def pytest_addoption(parser):
 def shard_of(units, count):
     """{unit key: shard number from 1} for `units` ({key: number of tests}) dealt over `count` shards, deterministic."""
     known = unit_costs()
-    cost = {key: known.get(key, COST_PER_TEST * tests) for key, tests in units.items()}
+    cost = {key: unit_cost(key, tests, known) for key, tests in units.items()}
     load = [SHARD_ONE_EXTRA] + [0.0] * (count - 1)     # shard 1 also runs the steps that are not pytest
     placed = {}
     for key in sorted(units, key=lambda k: (-cost[k], k)):
@@ -43,7 +51,10 @@ def shard_of(units, count):
 
 def unit_key(item):
     names = sorted({str(m.args[0] if m.args else m.kwargs.get('name', 'default')) for m in item.iter_markers('xdist_group')})
-    return '_'.join(names) if names else item.nodeid.split('::', 1)[0]
+    file = item.nodeid.split('::', 1)[0]
+    if names == [CHROME]:
+        return f'{CHROME} {file}'
+    return '_'.join(names) if names else file
 
 
 def parse_shard(text):

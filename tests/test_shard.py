@@ -12,28 +12,33 @@ ROOT = Path(__file__).resolve().parents[1]
 COUNT = 3
 
 
+def seconds(units, placed, count):
+    known = xdist_groups.unit_costs()
+    load = [sum(xdist_groups.unit_cost(k, n, known) for k, n in units.items() if placed[k] == shard) for shard in range(1, count + 1)]
+    load[0] += xdist_groups.SHARD_ONE_EXTRA                                              # shard 1 also runs the steps that are not pytest
+    return load
+
+
 def test_the_deal_is_deterministic_complete_and_balanced(monkeypatch):
-    monkeypatch.setattr(xdist_groups, 'CHROME_ON_COST', {'rendered': 120.0})
     monkeypatch.delenv('BW_NO_CHROME', raising=False)
-    units = {f'tests/test_{i}.py': 10 + i for i in range(40)} | {'site-pages': 12, 'demo': 20, 'rendered': 300}
+    units = {f'tests/test_{i}.py': 10 + i for i in range(40)} | {'site-pages': 12, 'demo': 20} | {f'rendered tests/test_c{i}.py': 5 for i in range(12)}
     first = xdist_groups.shard_of(units, COUNT)
     assert first == xdist_groups.shard_of(dict(reversed(list(units.items()))), COUNT)     # the order of collection does not matter
     assert set(first) == set(units) and set(first.values()) == {1, 2, 3}
-    known = xdist_groups.unit_costs()
-    cost = [sum(known.get(k, xdist_groups.COST_PER_TEST * n) for k, n in units.items() if first[k] == shard) for shard in (1, 2, 3)]
-    cost[0] += xdist_groups.SHARD_ONE_EXTRA                                              # shard 1 also runs the steps that are not pytest
+    cost = seconds(units, first, COUNT)
     assert max(cost) < 1.5 * min(cost), cost
 
 
-def test_four_shards_stay_even_with_the_browser_group_at_its_measured_time(monkeypatch):
+def test_the_chrome_tests_are_shared_out_over_the_four_jobs(monkeypatch):
+    """On one job they had grown past 20 minutes of its limit of 30 (2026-12-23)."""
     monkeypatch.delenv('BW_NO_CHROME', raising=False)
-    # about the real suite: 3,600 s of other tests beside the browser group. The 600 s are written out here: a cost in xdist_groups that is far off,
-    # or ignored, deals the files as if the group took another time and the shard that holds it ends up much longer or shorter than the rest
-    units = {f'tests/test_{i}.py': 300 for i in range(120)} | {'rendered': 90}
+    units = {f'tests/test_{i}.py': 300 for i in range(120)} | {f'rendered tests/test_c{i}.py': 1 + i % 13 for i in range(45)}
     placed = xdist_groups.shard_of(units, 4)
-    seconds = [sum(600 if unit == 'rendered' else 30 for unit in units if placed[unit] == shard) for shard in (1, 2, 3, 4)]
-    seconds[0] += xdist_groups.SHARD_ONE_EXTRA
-    assert max(seconds) < 1.1 * min(seconds), seconds
+    assert {placed[key] for key in units if key.startswith('rendered ')} == {1, 2, 3, 4}
+    load = seconds(units, placed, 4)
+    assert max(load) < 1.1 * min(load), load
+    monkeypatch.setenv('BW_NO_CHROME', '1')
+    assert xdist_groups.unit_cost('rendered tests/test_c1.py', 40, {}) == 40 * xdist_groups.COST_PER_TEST   # without Chrome they cost next to nothing
 
 
 @pytest.mark.parametrize('text', ['', '3', '0/3', '4/3', 'a/b', '1/2/3'])
@@ -80,5 +85,7 @@ def test_the_shards_together_hold_every_test_once_and_keep_each_unit_whole(tmp_p
         for unit in shard.values():
             homes.setdefault(unit, set()).add(number)
     assert [unit for unit, where in homes.items() if len(where) > 1] == []             # a group, or a file in no group, is never split
-    assert {'site-pages', 'demo', 'rendered'} <= set(homes)
+    assert {'site-pages', 'demo'} <= set(homes)
+    chrome = {number for unit, where in homes.items() if unit.startswith('rendered ') for number in where}
+    assert chrome == set(range(COUNT)) and 'rendered' not in homes                 # the Chrome tests go to every job, file by file
     assert {'site-pages_site-pages-apex', 'demo_demo-base'} <= set(homes)                  # the two builds that run beside the shared ones (#364, item 2): a lost mark would put them back on one worker

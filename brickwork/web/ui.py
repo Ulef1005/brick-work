@@ -97,7 +97,16 @@ def install(app):
         return Markup(f'src="{base}?w=320" srcset="{base}?w=320 320w, {base}?w=640 640w" '
                       f'sizes="{escape(sizes)}" data-full="{base}"')
 
-    env.globals.update(bw_picture_attrs=picture_attrs, bw_price_order=bw_price_order, bw_age=bw_age, bw_defects=defects, toni_template=toni_template, toni_icon=icon, bw_static=bw_static, bw_noun=bw_noun,
+    hero_sizes = '(max-width: 700px) 100vw, 480px'                    # the large picture of a detail page
+
+    def picture_preload(image_id):
+        # For the head of a detail page: its large picture stands behind the whole part list, so the browser would find it last (#1778).
+        from flask import url_for
+        base = url_for('web.bw_image', image_id=image_id)
+        return Markup(f'<link rel="preload" as="image" href="{base}?w=320" imagesrcset="{base}?w=320 320w, {base}?w=640 640w" '
+                      f'imagesizes="{escape(hero_sizes)}">')
+
+    env.globals.update(bw_picture_attrs=picture_attrs, bw_picture_preload=picture_preload, bw_hero_sizes=hero_sizes, bw_price_order=bw_price_order, bw_age=bw_age, bw_defects=defects, toni_template=toni_template, toni_icon=icon, bw_static=bw_static, bw_noun=bw_noun,
                        toni_link=local_link, toni_date=date_value, toni_asset=local_asset, toni_json=json.loads,
                        toni_ratio=ratio, toni_difference=difference, toni_nowrap_tail=nowrap_tail, toni_part_name=part_name, toni_money=money, toni_short_date=short_date, toni_stamp=short_stamp,
                        toni_source=source_label, toni_source_line=source_line,

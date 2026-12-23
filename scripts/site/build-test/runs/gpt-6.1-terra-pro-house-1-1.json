@@ -307,11 +307,11 @@
     160
   ],
   "display_fit": {
-    "turn": 90,
+    "turn": 0,
     "shift": [
-      51.662,
-      0.0,
-      105.741
+      84.7409,
+      0,
+      83.3381
     ]
   },
   "model_3d": "gpt-6.1-terra-pro-house-1-1.glb"

@@ -76,11 +76,11 @@
     25
   ],
   "display_fit": {
-    "turn": 0,
+    "turn": 180,
     "shift": [
-      0.0,
-      0.0,
-      0.0
+      0,
+      0,
+      0
     ]
   },
   "model_3d": "gpt-6-luna-car-2-1.glb"

@@ -94,11 +94,11 @@
     25
   ],
   "display_fit": {
-    "turn": 180,
+    "turn": 0,
     "shift": [
-      112.58,
-      0.0,
-      0.0
+      -112.58,
+      0,
+      0
     ]
   },
   "model_3d": "kimi-k3.1-pro-car-2-3.glb"

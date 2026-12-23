@@ -75,11 +75,11 @@
     25
   ],
   "display_fit": {
-    "turn": 270,
+    "turn": 90,
     "shift": [
-      22.688,
-      0.0,
-      25.773
+      -22.688,
+      0,
+      -25.773
     ]
   },
   "model_3d": "mistral-large-4-0-car-2-3.glb"

@@ -93,11 +93,11 @@
     25
   ],
   "display_fit": {
-    "turn": 270,
+    "turn": 90,
     "shift": [
-      59.608,
-      0.0,
-      -80.461
+      -59.608,
+      0,
+      80.461
     ]
   },
   "model_3d": "minimax-m3.1-flash-car-2-1.glb"

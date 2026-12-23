@@ -11,7 +11,7 @@ import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { displayTransform } from './build-test-3d-fit.js';
 
 const FOV = 30;
-const AZIMUTH = 0.75;     // the angle of the app's 3D view (static/web/toni/bw-model3d.js DEFAULT_CAMERA)
+const AZIMUTH = (140 * Math.PI) / 180;     // the side of the front pictures: their camera stands at +x, +z of the LDraw model (az 40), which is +x, -z here
 const ELEVATION = 0.42;
 const ZOOM_STEP = 1.25;
 // The mark colours: the pale model, Orange and Pink of the approved design (as static/web/toni/bw-model3d-steps.js, and --bt-3d-* in marketing.css).
@@ -111,7 +111,7 @@ function zoom(factor) {
   render();
 }
 
-// The whole model in view, from the angle of the app's 3D view.
+// The whole model in view, from the side its front picture shows.
 function place() {
   const { camera, controls } = three;
   const box = new THREE.Box3().setFromObject(shownRoot);

@@ -356,11 +356,11 @@
     160
   ],
   "display_fit": {
-    "turn": 0,
+    "turn": 90,
     "shift": [
-      0.0,
-      0.0,
-      0.0
+      135,
+      0,
+      21.0001
     ]
   },
   "model_3d": "kimi-k3.1-pro-house-1-2.glb"

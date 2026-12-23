@@ -353,11 +353,11 @@
     160
   ],
   "display_fit": {
-    "turn": 90,
+    "turn": 0,
     "shift": [
-      224.521,
-      0.0,
-      87.065
+      66.0649,
+      0,
+      -89.5209
     ]
   },
   "model_3d": "nemotron-3.5-super-vl-house-1-2.glb"

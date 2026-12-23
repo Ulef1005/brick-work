@@ -346,11 +346,11 @@
     160
   ],
   "display_fit": {
-    "turn": 270,
+    "turn": 0,
     "shift": [
-      -287.405,
-      0.0,
-      -34.702
+      169.702,
+      0,
+      -266.4049
     ]
   },
   "model_3d": "deepseek-v4.1-flash-house-1-1.glb"

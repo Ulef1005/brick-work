@@ -263,11 +263,11 @@
     160
   ],
   "display_fit": {
-    "turn": 90,
+    "turn": 0,
     "shift": [
-      160.479,
-      0.0,
-      116.48
+      95.48,
+      0,
+      -25.479
     ]
   },
   "model_3d": "gemini-4-neon-house-1-1.glb"

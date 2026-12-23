@@ -78,11 +78,11 @@
     23
   ],
   "display_fit": {
-    "turn": 180,
+    "turn": 0,
     "shift": [
-      16.535,
-      0.0,
-      -1.15
+      -16.535,
+      0,
+      1.15
     ]
   },
   "model_3d": "deepseek-v4.1-flash-car-2-1.glb"

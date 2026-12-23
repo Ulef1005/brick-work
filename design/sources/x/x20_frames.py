@@ -1,6 +1,9 @@
-"""Catalogues & keys, Add and Matchmaker for #1788: a source switch saves at once, and booklets are added with Add's own Paste. Round 1.
+"""Catalogues & keys, Add and Matchmaker for #1788: a source switch saves at once, and booklets are added with Add's own Paste.
 
     python3 x20_frames.py build|check
+
+Approved by Ulf on 2026-12-23 (round 1), asked "Do you approve the four screens, and may the field "Quantity per line" go?": "yes, approved,
+and "Quantity per line" can go".
 
 x20_base_keys.html, x20_base_add.html and x20_base_match.html are the shipped pages as the app rendered them on main bf3562de (test world
 `showcase`, taken out as described in x15_frames.py). This script swaps the parts that change, with the `r-` classes below.

@@ -157,7 +157,7 @@ def test_transfer_route_history_atomicity_and_undo(world, coll, client):
     assert db.execute('SELECT missing FROM copy_part WHERE id=?', (line,)).fetchone()[0] == 1 and db.execute('SELECT quantity FROM stock WHERE id=?', (world.stock_brick,)).fetchone()[0] == 3
 
 
-def test_found_destinations_and_booklets_route(world, coll, client):
+def test_found_destinations_and_no_booklets_route(world, coll, client):
     db = coll.db
     token = csrf(client)
     line = db.execute('SELECT id FROM copy_part WHERE copy_id=? AND item_id=?', (world.copy_a, world.brick)).fetchone()[0]
@@ -168,8 +168,7 @@ def test_found_destinations_and_booklets_route(world, coll, client):
     assert db.execute('SELECT missing FROM copy_part WHERE id=?', (line,)).fetchone()[0] == 1
     assert save(client, token, 'found', item_id=world.brick, color_id=world.red, destination='set', assignments={str(line): 2}, quantity=2).status_code == 400
     assert client.post('/workbench/save/booklets', json={'text': '6081', 'quantity': 1}).status_code == 400
-    bad = save(client, token, 'booklets', text='6081\n\nunknown\n123456-1', quantity=1)
-    assert bad.status_code == 400 and 'Line 1: 6081' in bad.json['message']
+    assert save(client, token, 'booklets', text='6081-1', quantity=1).status_code == 404      # booklets are added on Add (#1788)
 
 
 def test_the_login_guard_covers_the_workbench(app4):

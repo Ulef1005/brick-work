@@ -25,12 +25,32 @@
       "steps": ["car-2-step-1.webp", "car-2-step-2.webp", "car-2-step-3.webp", "car-2-step-4.webp"],
       "steps_pdf": "car-2-building-steps.pdf",
       "ldraw": "car-2.ldr"
+    },
+    {
+      "number": 2,
+      "slug": "match-2-house",
+      "noun": "house",
+      "build_id": "house-1",
+      "runs": ["gpt-6.2-sol-house-1-1", "sonnet-5-6-house-1-1"],
+      "video": "https://www.youtube.com/watch?v=LHTM_vK8jMA",
+      "length": "0:59",
+      "still": "still-house-1.webp",
+      "share": "share-ai-build-off.jpg",
+      "wrong": "Both AI models put the base plate, the very first piece, in the wrong place.",
+      "transcript": [
+        "Welcome back to the Brick Work AI Build-Off!",
+        "Last time, it was the little red car. Today: the house, a hundred and sixty-one pieces, fifteen steps. And this is what it should look like.",
+        "You know the rules. Each AI gets the pictures and tells us where every brick goes. We build exactly what it says. One brick in the wrong place, and you hear... that!",
+        "In the violet corner: GPT-6.2 Sol! And in the dark corner: Sonnet 5.6!",
+        "And they're off! First piece, the base plate, and... oh no! Both of them put it in the wrong place! The very first piece!",
+        "No time to buzz them all, the bricks are flying now! Red means wrong, and there is a lot of red. Going up, going up... and that's it!",
+        "It looks like a house! But look closer: most of the bricks are not exactly where they belong.",
+        "Forty to thirty-six! Sonnet 5.6 takes the house, because only exact counts!",
+        "Forty out of a hundred and sixty-one. Nobody is moving in just yet."
+      ],
+      "steps": ["house-1-step-1.webp", "house-1-step-2.webp", "house-1-step-3.webp", "house-1-step-4.webp", "house-1-step-5.webp", "house-1-step-6.webp", "house-1-step-7.webp", "house-1-step-8.webp", "house-1-step-9.webp", "house-1-step-10.webp", "house-1-step-11.webp", "house-1-step-12.webp", "house-1-step-13.webp", "house-1-step-14.webp", "house-1-step-15.webp"],
+      "steps_pdf": "house-1-building-steps.pdf",
+      "ldraw": "house-1.ldr"
     }
-  ],
-  "next": {
-    "noun": "house",
-    "build_id": "house-1",
-    "models": ["GPT-6.2 Sol", "Sonnet 5.6"],
-    "still": "still-house-1.webp"
-  }
+  ]
 }

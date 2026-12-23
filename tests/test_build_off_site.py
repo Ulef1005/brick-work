@@ -284,8 +284,11 @@ def test_the_real_matches_load_against_the_real_data():
     assert first['noun'] == 'car' and first['build']['pieces'] == 26
     assert off.scores_of(first) == [26, 25]
     assert first['start_angles'] == {'opus-5-6-car-2-2': 72}
-    following = data['next']
-    assert (following['noun'], following['build_id'], following['models']) == ('house', 'house-1', ['GPT-6.2 Sol', 'Sonnet 5.6'])
+    second = next(match for match in data['matches'] if match['number'] == 2)
+    assert [run['run_id'] for run in second['sides']] == ['gpt-6.2-sol-house-1-1', 'sonnet-5-6-house-1-1']
+    assert second['noun'] == 'house' and second['build']['pieces'] == 161
+    assert off.scores_of(second) == [36, 40]
+    assert data['next'] is None
 
 
 def test_the_real_share_picture_is_the_one_of_match_1():

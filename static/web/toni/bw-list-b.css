@@ -41,10 +41,13 @@
 :is(#bw-collection[data-b-list],#bw-planning,#bw-figures,#bw-check-choices):not(#_):not(#_) .bc-list-options>.mono {min-width:0;white-space:nowrap;font:400 12px var(--tw-mono),ui-monospace,monospace;color:var(--tw-text-2)}
 
 /* Flat / By lot and Drawers / Ledger: the ink segment (R3-01 .seg) */
-:is(#bw-collection[data-b-list],#bw-planning,#bw-figures,#bw-check-choices):not(#_):not(#_) :is(.bc-flat-switch,.bc-view-switch) {flex:none;display:inline-flex;gap:0;padding:0;border:1.5px solid var(--tw-text);border-radius:3px;background:none;box-shadow:none;overflow:hidden}
+:is(#bw-collection[data-b-list],#bw-planning,#bw-figures,#bw-check-choices):not(#_):not(#_) :is(.bc-flat-switch,.bc-view-switch) {flex:none;display:inline-flex;gap:0;padding:0;border:1.5px solid var(--tw-text);border-radius:3px;background:none;box-shadow:none}
 :is(#bw-collection[data-b-list],#bw-planning,#bw-figures,#bw-check-choices):not(#_):not(#_) :is(.bc-flat-switch,.bc-view-switch)>button {display:inline-flex;align-items:center;height:auto;min-height:0;width:auto;padding:6px 10px;border:0;border-radius:0;background:transparent;box-shadow:none;color:var(--tw-text);font:600 12px/normal var(--tw-font-label);letter-spacing:.08em;text-transform:uppercase;white-space:nowrap;cursor:pointer}
 :is(#bw-collection[data-b-list],#bw-planning,#bw-figures,#bw-check-choices):not(#_):not(#_) :is(.bc-flat-switch,.bc-view-switch)>button+button {border-left:1.5px solid var(--tw-text)}
 :is(#bw-collection[data-b-list],#bw-planning,#bw-figures,#bw-check-choices):not(#_):not(#_) :is(.bc-flat-switch,.bc-view-switch)>button[aria-pressed=true] {background:var(--tw-text);color:var(--tw-bg)}
+/* Not clipped: the tap areas of the parts reach past the outline (#1787), so the outer parts carry the inner corners. */
+:is(#bw-collection[data-b-list],#bw-planning,#bw-figures,#bw-check-choices):not(#_):not(#_) :is(.bc-flat-switch,.bc-view-switch)>button:first-child {border-radius:1.5px 0 0 1.5px}
+:is(#bw-collection[data-b-list],#bw-planning,#bw-figures,#bw-check-choices):not(#_):not(#_) :is(.bc-flat-switch,.bc-view-switch)>button:last-child {border-radius:0 1.5px 1.5px 0}
 
 /* The filter panel keeps its place; its headings are labels, its choices small outlined chips, the chosen one violet soft (R3-01's sheet) */
 :is(#bw-collection[data-b-list],#bw-planning,#bw-figures,#bw-check-choices):not(#_):not(#_) .bc-filter-panel h3 {font:600 12px/14px var(--tw-font-label);letter-spacing:.14em;text-transform:uppercase;color:var(--tw-text)}

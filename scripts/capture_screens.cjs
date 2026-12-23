@@ -72,7 +72,7 @@ let browser=null;
   }
   const vitals=(job.tap||job.report)&&job.javascript!==false?(await call('Page.addScriptToEvaluateOnNewDocument',{source:VITALS})).identifier:null;
   await call('Page.navigate',{url:job.url});
-  const strict=!!(job.tap||job.throttle),loadWait=job.load_wait||10000;
+  const strict=!!(job.tap||job.press||job.throttle),loadWait=job.load_wait||10000;
   let ready=false;
   for(let i=0;i<Math.ceil(loadWait/50);i++){if(ready=await evaluate(`document.readyState==='complete'${strict?" && location.href!=='about:blank'":''}${job.wait?` && !!document.querySelector(${JSON.stringify(job.wait)})`:''}`))break;await delay(50);}
   if(strict&&!ready)throw new Error('page not ready after '+loadWait+' ms: '+job.url+' ('+job.out+')');
@@ -110,6 +110,28 @@ let browser=null;
    for(const type of ['mousePressed','mouseReleased'])await call('Input.dispatchMouseEvent',{type,x:spot.x,y:spot.y,button:'left',clickCount:1});
    await delay(1000);   // the event timing entries arrive after the next paint
    if(job.javascript!==false)await evaluate("(()=>{if(window.__bwStopPaint)window.__bwStopPaint();return true;})()");   // gone already when the tap opened another page
+  }
+  // press: selectors. The first visible match of each is held down with a real pointer (a script's click() never sets :active), its look is read in
+  // the next frame, and the pointer is let go beside it. No click reaches the page. The results are in window.__bwPressed, for `report`.
+  if(job.press){
+   // Let go beside the control, the browser still sends a click to what both places share (the page): it is swallowed too.
+   await evaluate("window.__bwPressed=[];for(const type of ['dragstart','click'])addEventListener(type,e=>{e.preventDefault();e.stopImmediatePropagation();},true);true");
+   for(const selector of job.press){
+    const spot=await evaluate(`(()=>{for(const e of document.querySelectorAll(${JSON.stringify(selector)})){
+      e.scrollIntoView({block:'center',inline:'center',behavior:'instant'});const b=e.getBoundingClientRect(),x=b.left+b.width/2,y=b.top+b.height/2,top=document.elementFromPoint(x,y);
+      if(!b.width||!top||!e.contains(top))continue;
+      const look=()=>({background:getComputedStyle(e).backgroundColor,color:getComputedStyle(e).color,inner:[...e.querySelectorAll('*')].filter(n=>[...n.childNodes].some(c=>c.nodeType===3&&c.textContent.trim())&&n.checkVisibility()).map(n=>({name:n.className+'|'+n.textContent.trim().slice(0,30),color:getComputedStyle(n).color}))});
+      const seen={selector:${JSON.stringify(selector)},before:look()};window.__bwPressed.push(seen);
+      addEventListener('pointerdown',event=>requestAnimationFrame(()=>{seen.pressed=look();seen.ms=performance.now()-event.timeStamp;}),{once:true,capture:true});
+      return {x,y};}return null;})()`);
+    if(!spot)throw new Error('press: no visible match for '+selector+' in '+job.url);
+    await call('Input.dispatchMouseEvent',{type:'mouseMoved',x:spot.x,y:spot.y});
+    await call('Input.dispatchMouseEvent',{type:'mousePressed',x:spot.x,y:spot.y,button:'left',clickCount:1});
+    for(let i=0;i<50&&!await evaluate("!!window.__bwPressed.at(-1).pressed");i++)await delay(20);
+    if(!await evaluate("!!window.__bwPressed.at(-1).pressed"))throw new Error('press: no reading of '+selector+' in '+job.url+'');
+    await call('Input.dispatchMouseEvent',{type:'mouseMoved',x:1,y:1,button:'left',buttons:1});
+    await call('Input.dispatchMouseEvent',{type:'mouseReleased',x:1,y:1,button:'left',clickCount:1});
+   }
   }
   // An open sheet is shown as the device sees it (one viewport); a page is shown whole, with the viewport grown to its height so the
   // fixed bars (phone tab bar, save bar) sit at its foot rather than across the middle of the capture.

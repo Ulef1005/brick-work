@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **Buttons are easier to tap and react at once** (#1787). Small buttons and links take a tap in an area up to 44 px high without looking bigger. While you press a button, a tab or a row, it changes its colour. On **Add**, the colour choice opens as a sheet: from the bottom on a phone, at the right side on a wide screen.
 - **The step label of the 3D view can be read in dark mode** (#1764). The label for the build step and for the missing parts now stands on a solid ground, in light and dark.
 - **Sets from Sync and imports get their 3D model by themselves** (#1763). Once 3D models are set up, Brick Work looks for the model of every set that comes in through Sync, the BrickTracker import or a complete export. For sets that came in that way with 1.3.0, press **Find and download 3D models** once.
 - **A failed request says what happened** (#1792). When a save, a search or an Undo fails, the page says why and what to do next. "No connection." means the request got no answer. "Something went wrong on the server." means it failed there. The page also says when it is not certain that a change was saved. What you typed stays, and the buttons work again.

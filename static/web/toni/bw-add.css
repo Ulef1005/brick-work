@@ -29,7 +29,6 @@
 .bw-add-palette {display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:12px;max-height:50vh;overflow:auto;padding:4px}
 #bw-add .bw-add-colour-choice {min-height:56px;border-radius:6px;border:1px solid var(--tw-divider-strong);padding:8px}
 #bw-add .bw-add-colour-choice[aria-pressed=true] {outline:3px solid var(--tw-accent);outline-offset:1px}
-#bw-add [data-colour-dialog] {background:var(--tw-surface-2);max-width:650px;width:calc(100% - 40px)}
 
 #bw-add [data-import-message] {color:var(--tw-text-2) !important}
 

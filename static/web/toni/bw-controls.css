@@ -1,0 +1,75 @@
+/* Shared controls (#1787): the invisible 44 px tap areas of small buttons and links, and the shared sheet, `bw-sheet`. */
+
+/* ---------- Tap area ----------
+   A control keeps its drawn size; its ::after reaches past each edge by half of what is missing to 44 px, and by nothing from 44 px up.
+   :where() has no specificity, so a page rule that positions a control wins. The control is a stacking context of its own and the area lies at
+   its back, so a field or a link inside a control (the search label, a summary) still takes its own taps.
+   --bw-tap-l and --bw-tap-r are the most an area may reach past the left and the right edge: half the gap where a neighbour stands close.
+   The :not() list holds the controls whose ::after is a drawing or a tap area of their own, and the options menu, whose buttons are reset to
+   static: their areas would fill the menu. */
+:where(button,.button,.btn,.bk-btn,summary,.bw-back,.bc-detail-back,.order-back,.crumb a,.oo-crumb,.bc-section-actions a,.bw-sec-tools a,.bf-tabs a,.oo-tab,.order-tab,.psub a,.bc-copy-chip,.bc-missing-more,.bc-price a,.bc-price-footer a,.actions>a,.bc-search,.bw-add-continuous label,.bc-segments label):where(:not(.chk-link,.inv-tabs button,.run-link,[data-filters],[class*=kit-disclosure],[class*=kit-disclosure]>summary,.bw-set,.bw-set>summary,[class*=hub-row],.bc-multi>summary,.bc-switch,.bc-page-step,.bc-options-menu button)) {position:relative;isolation:isolate}
+:where(button,.button,.btn,.bk-btn,summary,.bw-back,.bc-detail-back,.order-back,.crumb a,.oo-crumb,.bc-section-actions a,.bw-sec-tools a,.bf-tabs a,.oo-tab,.order-tab,.psub a,.bc-copy-chip,.bc-missing-more,.bc-price a,.bc-price-footer a,.actions>a,.bc-search,.bw-add-continuous label,.bc-segments label):where(:not(.chk-link,.inv-tabs button,.run-link,[data-filters],[class*=kit-disclosure],[class*=kit-disclosure]>summary,.bw-set,.bw-set>summary,[class*=hub-row],.bc-multi>summary,.bc-switch,.bc-page-step,.bc-options-menu button))::after {
+  --bw-tap-w:min(0px,calc((100% - 44px) / 2));
+  content:"";position:absolute;z-index:-1;
+  inset:min(0px,calc((100% - 44px) / 2)) max(-1 * var(--bw-tap-r,22px),var(--bw-tap-w)) min(0px,calc((100% - 44px) / 2)) max(-1 * var(--bw-tap-l,22px),var(--bw-tap-w));
+}
+/* Side by side: towards a neighbour each area takes half of the usual 8 px gap, so it never lies over the neighbour's drawn part. */
+:where(:is(button,a,summary)+:is(button,a,summary)) {--bw-tap-l:4px}
+:where(:is(button,a,summary):has(+:is(button,a,summary))) {--bw-tap-r:4px}
+/* Tabs: one narrower than 44 px has no padding, so its neighbours stand further off. Their areas lie at the back of the whole strip, behind
+   every tab: also where tabs stand edge to edge, a tap on a drawn tab hits that tab. */
+:where(.psub a,.bf-tabs a,.oo-tab,.order-tab) {--bw-tap-r:6px;isolation:auto}
+:where(.psub a,.bf-tabs a,.oo-tab,.order-tab):where(:not(:first-child)) {--bw-tap-l:6px}
+:where(.psub,.bf-tabs,:has(>.oo-tab),:has(>.order-tab)) {isolation:isolate}
+/* Strips that scroll sideways: an area below the strip's edge would give it a vertical scrollbar. */
+:where(.psub a,.bc-status-chips button,.bc-quick-chips button,.bc-scope-chips button,.bc-inventory-tabs button,.bp-tabwrap button)::after {bottom:0}
+
+/* ---------- The sheet ----------
+   <dialog class="bw-sheet"><div class="stack"><div class="actions">heading, Close</div> … </div></dialog>, opened with showModal().
+   The look of the edit sheet (bw-sheet-b.css): from the bottom with a handle below 1024 px, docked right at full height from 1024 px. */
+[data-web-ui=toni] dialog.bw-sheet {position:fixed;inset:0;box-sizing:border-box;width:100%;max-width:100%;height:auto;max-height:85dvh;margin:auto 0 0;padding:8px 0 0;overflow:hidden;border:1px solid var(--tw-divider);border-bottom:0;border-radius:var(--tw-r-2) var(--tw-r-2) 0 0;background:var(--tw-bg);box-shadow:none;color:var(--tw-text)}
+[data-web-ui=toni] dialog.bw-sheet[open] {display:flex;flex-direction:column;animation:bw-sheet-up 240ms cubic-bezier(.2,.6,.2,1)}
+[data-web-ui=toni] dialog.bw-sheet::backdrop {background:var(--tw-scrim)}
+[data-web-ui=toni] dialog.bw-sheet::before {content:"";display:block;flex:none;width:40px;height:4px;margin:0 auto 12px;border-radius:2px;background:var(--tw-divider)}
+/* The content scrolls inside the sheet; the heading row stays in view. A long list in it does not scroll a second time. */
+[data-web-ui=toni] dialog.bw-sheet>.stack {flex:1 1 auto;min-height:0;overflow:auto;overscroll-behavior:contain;padding:0 max(24px,env(safe-area-inset-right)) calc(24px + env(safe-area-inset-bottom)) max(24px,env(safe-area-inset-left))}
+[data-web-ui=toni] dialog.bw-sheet>.stack>* {flex:none}
+[data-web-ui=toni] dialog.bw-sheet>.stack>.actions:first-child {position:sticky;top:0;z-index:1;display:flex;flex-wrap:nowrap;align-items:center;justify-content:space-between;gap:12px;padding-bottom:12px;border-bottom:1.5px solid var(--tw-rule);background:var(--tw-bg)}
+[data-web-ui=toni] dialog.bw-sheet>.stack>.actions:first-child h2 {min-width:0;margin:0;font:600 22px/1.2 var(--tw-font);letter-spacing:-.01em;color:var(--tw-text)}
+[data-web-ui=toni] dialog.bw-sheet .bw-add-palette {max-height:none;overflow:visible}
+@media(min-width:1024px) {
+  [data-web-ui=toni] dialog.bw-sheet {width:480px;height:100%;max-height:100%;margin:0 0 0 auto;padding-top:24px;border-width:0 0 0 1px;border-radius:0}
+  [data-web-ui=toni] dialog.bw-sheet[open] {animation-name:bw-sheet-side}
+  [data-web-ui=toni] dialog.bw-sheet::before {display:none}
+}
+@keyframes bw-sheet-up {from {transform:translateY(8%);opacity:0}}
+@keyframes bw-sheet-side {from {transform:translateX(8%);opacity:0}}
+@media(prefers-reduced-motion:reduce) {[data-web-ui=toni] dialog.bw-sheet[open] {animation:none;transition:none}}
+
+/* ---------- Pressed look (#1787 part 3) ----------
+   Only while pressed, never on a disabled control, and with no transition, so it shows at once.
+   The lists stand in :where(). The six :not(#_) outrank the page rules and the B-prime rules, which carry up to four and an id.
+   All three colour rules weigh the same, so their order counts: every control first, then the violet main button, then the chosen segment.
+   Left out: the scrim behind a sheet, and the colour buttons of Add, whose ground is the colour itself. A plain link in running text is not listed. */
+:where(button,.button,.btn,.bk-btn,.primary,.bw-primary,.bk-primary,.sec,.bk-outline,.bc-outline,.bw-secondary,.bi-btn,.bw-tk-primary,.bw-tk-quiet,.fr-btn,summary,
+  .bf-tabs a,.oo-tab,.order-tab,.psub a,.stabs a,.seg a,.bc-copy-chip,a.chip,.navgroup a,.mobile-bottom a,
+  a.bc-row,a.bp-row,a.bw-ledger-row,a.check-copy,a.jump-copy,a.idx,a[class*=hub-row],.dropdown-item,.action-link,.export-options a,
+  .bw-back,.bc-detail-back,.order-back,.fr-back a,.crumb a,.oo-crumb,.bc-section-actions a,.bw-sec-tools a,.bc-missing-more,.bc-price a,.bc-price-footer a,.bc-external-links a,.bc-group-open,.bc-pl-link,.run-link,.actions>a
+):where(:not(.bc-sheet-scrim,.bw-add-colour-choice,.bc-price p:not(.bc-price-footer) a)):active:not(:disabled,[aria-disabled=true]):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_) {background:var(--tw-divider);color:var(--tw-text);opacity:1}
+/* The violet main button. A .primary in the Matching module is drawn as an outlined button and keeps the rule above. */
+:where(.btn:not(.sec,.bk-outline,.bc-outline,.bw-secondary),.primary:not([data-module=matching] *),.bw-primary,.bk-primary,.bi-primary,.bw-tk-primary,.bc-filter-apply):active:not(:disabled,[aria-disabled=true]):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_) {background:var(--tw-text);color:var(--tw-bg);opacity:1}
+/* The chosen part of a switch, filled with ink. */
+:where(:is(.bc-flat-switch,.bc-view-switch,.theme-segments)>button[aria-pressed=true],.seg :is(button,a):is([aria-pressed=true],[aria-checked=true],[aria-selected=true],[aria-current]:not([aria-current=false]))):active:not(:disabled,[aria-disabled=true]):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_) {background:var(--tw-text-2);color:var(--tw-bg);opacity:1}
+/* A switch of radio buttons: the label is pressed, its text part is the drawn one. */
+:where(.bw-add-segments,.bc-segments) label:active:not(:has(input:disabled))>span:not(#_):not(#_):not(#_):not(#_):not(#_):not(#_) {background:var(--tw-divider);color:var(--tw-text)}
+:where(.bw-add-continuous,.bc-segments) label:active:not(:has(input:disabled))>input:checked+span:not(#_):not(#_):not(#_):not(#_):not(#_):not(#_) {background:var(--tw-text-2);color:var(--tw-bg)}
+/* All text in a pressed control takes the control's colour: muted, violet and red text too. Text on a filled ground of its own (a label tape, a tag,
+   a status pill, a colour chip, a picture tile, a step number) keeps its colours. */
+:where(button,.button,.btn,.bk-btn,.primary,.bw-primary,.bk-primary,.sec,.bk-outline,.bc-outline,.bw-secondary,.bi-btn,.bw-tk-primary,.bw-tk-quiet,.fr-btn,summary,
+  .bf-tabs a,.oo-tab,.order-tab,.psub a,.stabs a,.seg a,.bc-copy-chip,a.chip,.navgroup a,.mobile-bottom a,
+  a.bc-row,a.bp-row,a.bw-ledger-row,a.check-copy,a.jump-copy,a.idx,a[class*=hub-row],.dropdown-item,.action-link,.export-options a,
+  .bw-back,.bc-detail-back,.order-back,.fr-back a,.crumb a,.oo-crumb,.bc-section-actions a,.bw-sec-tools a,.bc-missing-more,.bc-price a,.bc-price-footer a,.bc-external-links a,.bc-group-open,.bc-pl-link,.run-link,.actions>a
+):where(:not(.bc-sheet-scrim,.bw-add-colour-choice,.bc-price p:not(.bc-price-footer) a)):active:not(:disabled,[aria-disabled=true]):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_) :where(:not(
+  :is(.tape,.tag,.xchip,.chip,.bc-tag,.bc-status,.bc-figure-status,.bc-quantity-pill,.bc-pill,.bc-colour,.check-pill,.check-colour,.fr-num,.tile,.bc-picture,.check-picture,.jump-image),
+  :is(.tape,.tag,.xchip,.chip,.bc-tag,.bc-status,.bc-figure-status,.bc-quantity-pill,.bc-pill,.bc-colour,.check-pill,.check-colour,.fr-num,.tile,.bc-picture,.check-picture,.jump-image) *
+)) {color:inherit}

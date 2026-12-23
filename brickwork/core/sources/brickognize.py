@@ -28,7 +28,7 @@ def photo_bytes(raw):
             image.save(output, format='JPEG', quality=90)
             return output.getvalue()
     except (UnidentifiedImageError, OSError, Image.DecompressionBombError):
-        raise ValueError('This photo could not be read') from None
+        raise ValueError('This photo could not be read. Choose a JPEG, PNG or WebP photo.') from None
 
 
 class Brickognize(Source):

@@ -192,7 +192,7 @@ vm.runInNewContext(fs.readFileSync(path.join(__dirname,'../static/web/toni/bw-ad
   await add([setReceipt(1)]);
   assert.deepEqual(links(0),[['Check parts','/check/c1','button primary'],['Put in storage','/storage/c1','button'],['Open 1-1','/collection/item/1','bw-add-open']]);
   await nodes.undo.trigger();assert.equal(nodes.message.textContent,'Undone');
-  assert.deepEqual(links(0),[['Open 1-1','/collection/item/1','bw-add-open']]);
+  assert.deepEqual(links(0),[],'Undo takes the Open link away too');
   // Two sets: no card has a main button.
   await add([setReceipt(1),setReceipt(2)]);
   for(const n of [1,2])assert.deepEqual(links(n-1),[['Check parts',`/check/c${n}`,'button'],['Put in storage',`/storage/c${n}`,'button'],[`Open ${n}-1`,`/collection/item/${n}`,'bw-add-open']]);
@@ -216,6 +216,34 @@ vm.runInNewContext(fs.readFileSync(path.join(__dirname,'../static/web/toni/bw-ad
   jobAnswer={events:[],fetch:{state:'running'}};
   await add([fetchReceipt]);await nodes.undo.trigger();
   jobAnswer=fetched;await pollJobs();assert.deepEqual(links(0),[]);
+  { // #1793: an undone card says so, keeps no link and no import text, and a poll already under way at Undo changes nothing.
+   const cardTexts=node=>node.children.flatMap(c=>typeof c==='string'?[c]:[c.textContent,...cardTexts(c)]).filter(t=>t.trim());
+   const template=nodes['progress-template'].content,plainClone=template.cloneNode;
+   template.cloneNode=()=>{const block=new Element(),text=new Element('p');text.textContent='Importing';const queued=new Element('p');queued.textContent='Import queued';block.append(text,queued);return block;};
+   const running={events:[],fetch:{state:'running'}};
+   const undoDuringPoll=async list=>{
+    jobAnswer=running;await add(list);
+    list.forEach((_,i)=>assert.ok(cardTexts(nodes['job-list'].children[i]).includes('Importing')));
+    let release;jobAnswer=new Promise(resolve=>{release=resolve;});
+    const late=pollJobs();await flush();
+    await nodes.undo.trigger();assert.equal(nodes.message.textContent,'Undone');assert.equal(nodes.undo.hidden,true);
+    const check=()=>list.forEach((r,i)=>{
+     const card=nodes['job-list'].children[i];
+     assert.deepEqual(links(i),[]);
+     assert.deepEqual(cardTexts(card),[card.children[0].textContent,'Undone','This add was undone.']);
+     assert.ok(card.children[0].textContent.startsWith(r.label));assert.equal(card.children[2].className,'secondary');
+    });
+    check();
+    release(fetched);await late;await flush();check();
+    jobAnswer=fetched;await pollJobs();check();
+   };
+   await undoDuringPoll([setReceipt(1)]);
+   await undoDuringPoll([fetchReceipt]);
+   await undoDuringPoll([setReceipt(1),fetchReceipt]);
+   template.cloneNode=plainClone;
+   // The next add is live again.
+   jobAnswer=fetched;await add([fetchReceipt]);assert.deepEqual(links(0),fetchedLinks);
+  }
   mergeItems=null;receipts=null;jobAnswer=null;
  }
  // Wishlist links open a prefilled paste intake without starting a search or a write.

@@ -1008,6 +1008,25 @@ def _review_photo_upload():
     return photo_bytes(upload.read(8 * 1024 * 1024 + 1))
 
 
+NO_FILE_LINES = 'No lines could be read in this file. Choose a BrickLink XML, Rebrickable CSV or Brickset CSV file.'
+
+
+def _review_file_rows(kind, where):
+    """The rows and the origin of the uploaded list file; a file without one readable line is refused with `NO_FILE_LINES` (#1793)."""
+    from ..core import add
+    raw, name = _review_file_upload()
+    if not raw.removeprefix(b'\xef\xbb\xbf').strip():
+        raise ValueError(NO_FILE_LINES)
+    try:
+        rows = add.file_rows(raw, name, kind, where)
+        origin = add.file_origin(raw, name)
+    except (UnicodeError, ET.ParseError):
+        raise ValueError(NO_FILE_LINES) from None
+    if not rows:
+        raise ValueError(NO_FILE_LINES)
+    return rows, origin
+
+
 def _review_rows(db, mode, kind, where, data):
     """The rows of one Add input by its mode, as (rows, photo, file_origin, missed); single place, use it rather than writing a copy."""
     from ..core import add, identify
@@ -1015,9 +1034,7 @@ def _review_rows(db, mode, kind, where, data):
     if mode == 'paste':
         rows = add.paste(data.get('text', '')[:100000], kind)
     elif mode == 'file':
-        raw, name = _review_file_upload()
-        rows = add.file_rows(raw, name, kind, where)
-        file_origin = add.file_origin(raw, name)
+        rows, file_origin = _review_file_rows(kind, where)
     elif mode == 'search':
         rows = data.get('items', [])
         if not isinstance(rows, list):
@@ -1053,6 +1070,8 @@ def bw_add_review():
             rows, photo, file_origin, missed = _review_rows(db, mode, kind, where, data)
             proposal = add.resolve(db, rows, where, list_id=data.get('list_id') or 'default',
                                    map_wanted_ids=data.get('map_wanted_ids', 'true') not in (False, 'false'))
+            if mode == 'file' and not proposal['items'] and not proposal['unresolved']:
+                raise ValueError(NO_FILE_LINES)
             if photo:
                 scores = {r['item_id']: r['score'] for r in rows}
                 for row in proposal['items']:

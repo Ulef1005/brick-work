@@ -136,6 +136,10 @@ def test_aggregate_counts_distinct_and_raw():
     assert [r['rule'] for r in result['rules']] == ['image-alt', 'region']
     assert result['distinct'][0]['where'] == [(1440, 'light'), (1440, 'dark')]
     assert axe_states.aggregate([])['rules'] == []
+    mixed = axe_states.aggregate([finding('A', 1440, 'light', 'contrast', 'moderate', 'p'), finding('A', 390, 'light', 'contrast', 'critical', 'p')])
+    assert mixed['distinct'][0]['impact'] == mixed['rules'][0]['impact'] == 'critical'   # the worst one seen, not the first
+    assert '| contrast | critical | 1 | 1 |' in axe_states.summary({'version': '1', 'seconds': 1, 'states': 1, 'captures': 2, 'findings': [
+        finding('A', 1440, 'light', 'contrast', 'moderate', 'p'), finding('A', 390, 'light', 'contrast', 'critical', 'p')]})
 
 
 def test_spread_leaves_missing_values_out():

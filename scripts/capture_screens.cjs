@@ -14,7 +14,7 @@ measuring (#1773, #1776; scripts/axe_states.py, scripts/speed_measure.py):
 "throttle"?: {"cpu": slowdown rate, "latency": ms, "download": bytes/s, "upload": bytes/s}, applied before the navigation, which is then a cold load (no cache, no stored data of the origin),
 "load_wait"?: ms to wait for the loaded page and `wait` (default 10000); a job with tap or throttle fails when the page is not ready by then, any other goes on,
 "tap"?: selector (or selector list) whose first visible match is clicked with the mouse after the load, `script` and the visible pictures, "settle"?: ms to wait before the tap (default 1000)}]}.
-A job with tap or report (and scripts on) has window.__bwVitals={lcp,lcpBeforeTap,inp,interactions}: LCP and INP in ms, null when there is none; lcpBeforeTap is the LCP at the moment of the tap.
+A job with tap or report (and scripts on) has window.__bwVitals={lcp,lcpBeforeTap,inp,interactions}: LCP and INP in ms, null when there is none; lcpBeforeTap is the LCP just before the tap, before its target is scrolled into view. A tap that opens another page loses the values: the report reads the new page.
 "deterministic" (the screenshot gate, scripts/screen_gate.py) starts every capture from an empty browser (no cache, no stored data, empty web storage), loads every declared font face, turns animations and transitions off, hides the caret, asks for reduced motion and, with "now",
 fixes the page's clock (Date) at that instant. The theme is the system preference (the app's default mode). A page is captured whole with the viewport grown to its height (fixed
 bars at its foot), clipped to its first `max` px; with a sheet open (`dialog[open]`) one viewport is captured, as the device shows it; so is a job below its `sheet_below` width. */

@@ -24,6 +24,7 @@ THROTTLE = {'cpu': 4, 'latency': 150, 'download': 200000, 'upload': 93750}   # L
 FULL_SPEED = {'cpu': 1, 'latency': 0, 'download': -1, 'upload': -1}   # --no-throttle: still a throttle field, so that the load stays a cold one
 WIDTHS = (1440, 390)
 WAIT = 60000   # ms, for the load and for the visible pictures
+JOB_LIMIT = 60   # seconds per load on average (about 8 are usual); a browser that hangs ends the script instead of blocking it
 COPY = '56325b99-16bc-549b-bb98-f7be2ab38829'   # the demo world's copy of 7286-1
 SCREENS = (   # name, path, what is tapped
     ('Collection', '/collection/sets', '[data-bc-status="incomplete"]'),
@@ -49,7 +50,8 @@ def measure(runs: int, throttle: dict | None, chrome: str) -> list[dict]:
                                  'report': 'return window.__bwVitals;', 'report_out': str(target)})
         spec = Path(scratch) / 'jobs.json'
         spec.write_text(json.dumps({'deterministic': False, 'jobs': jobs}), encoding='utf-8')
-        result = subprocess.run(['node', str(ROOT / 'scripts' / 'capture_screens.cjs'), chrome, str(spec)], cwd=ROOT, capture_output=True, text=True)
+        result = subprocess.run(['node', str(ROOT / 'scripts' / 'capture_screens.cjs'), chrome, str(spec)], cwd=ROOT, capture_output=True, text=True,
+                                timeout=JOB_LIMIT * len(jobs))
         if result.returncode:
             sys.exit('capture_screens.cjs failed:\n' + result.stdout[-2000:] + result.stderr[-2000:])
         for record, job in zip(records, jobs):

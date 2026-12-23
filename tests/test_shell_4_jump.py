@@ -36,7 +36,7 @@ def test_jump_limit_and_case_folding(coll, client):
 @pytest.mark.parametrize('path,current', [
     ('/collection/sets', 'Sets'), ('/collection/M', 'Minifigures'), ('/collection/P', 'Parts'),
     ('/collection/I', 'Instructions'), ('/collection/O', 'Boxes'), ('/collection/G', 'Gear'),
-    ('/collection/wishes', 'Wishlist'), ('/collection/purchase-places', 'Storage')])
+    ('/planning/wishlist', 'Wishlist'), ('/collection/purchase-places', 'Storage')])
 def test_rail_destinations_and_current_state(app4, client, world, path, current):
     with app4.test_request_context(path):
         from flask import session

@@ -236,7 +236,7 @@ def build(target, scale=1.0, seed=131):
 def paths(ids):
     """(name, kind, target): kind 'web' (a logged-in browser GET), 'api' (API v2 GET with the bootstrap token), 'mcp' (a tool call)."""
     web = [('web collection sets', '/collection/sets'), ('web collection parts', '/collection/P'),
-           ('web collection minifigures', '/collection/M'), ('web collection wishes', '/collection/wishes'),
+           ('web collection minifigures', '/collection/M'),
            ('web item page (set copy)', f"/collection/item/{ids['set_item']}?copy={ids['copy']}"),
            ('web wish page', f"/collection/wishes/{ids['wish']}"), ('web lot page', f"/collection/lots/{ids['lot']}"),
            ('web workbench check parts', '/workbench/check-parts'), ('web workbench matcher', '/workbench/matcher'),

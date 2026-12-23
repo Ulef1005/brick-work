@@ -66,7 +66,7 @@ def traced(db, call):
 
 
 @pytest.mark.parametrize('path', ['/', '/collection/sets', '/collection/M', '/collection/P', '/collection/I', '/collection/O', '/collection/G',
-                                  '/collection/B', '/collection/C', '/collection/wishes'])
+                                  '/collection/B', '/collection/C'])
 def test_lists_in_shell(world, client, path):
     r = client.get(path)
     assert r.status_code == 200, r.get_data(as_text=True)

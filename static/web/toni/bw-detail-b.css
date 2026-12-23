@@ -21,6 +21,9 @@
 #bw-collection[data-b-detail]:not(#_):not(#_) .bc-hero-heading>.mono,
 #bw-collection[data-b-detail]:not(#_):not(#_) .bc-hero-heading .bc-identity {font:400 13px/1.4 var(--tw-mono),ui-monospace,monospace;color:var(--tw-text-muted)}
 #bw-collection[data-b-detail]:not(#_):not(#_) .bc-detail-hero h1 {margin:3px 0 10px;font:600 34px/1.15 var(--tw-font);letter-spacing:-.015em;color:var(--tw-text)}
+/* #1780: beside the picture on a phone a long name wraps inside its column: the template drops the glued last two words, and a word wider than the column breaks */
+#bw-collection[data-b-detail]:not(#_):not(#_)[data-type=M] .bc-detail-hero h1 {overflow-wrap:break-word;text-wrap:pretty}
+#bw-collection[data-b-detail]:not(#_):not(#_) .bc-used-sets .bc-check-figure {min-width:max-content}
 #bw-collection[data-b-detail]:not(#_):not(#_) .bc-figure-context {margin:0;font:400 15px var(--tw-font);color:var(--tw-text-2)}
 #bw-collection[data-b-detail]:not(#_):not(#_) .bc-quantity-pill,
 #bw-collection[data-b-detail]:not(#_):not(#_) .bc-status {display:inline-flex;align-items:center;height:22px;padding:0 7px;border:1.5px solid var(--tw-text);border-radius:3px;background:transparent;color:var(--tw-text);font:600 11px var(--tw-font-label);letter-spacing:.08em;text-transform:uppercase;white-space:nowrap}

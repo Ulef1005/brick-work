@@ -64,4 +64,4 @@ The longest serial chains were the two groups that build the site and the demo. 
 
 ## Amendment, 2026-12-23 (#1778)
 
-The Chrome tests are no longer one unit. They stood on one job and had grown past 20 of its 30 minutes, so the job was cancelled at its limit. Two jobs run on two machines and share neither Chrome nor the world folder. So each test file with Chrome tests is now a unit of its own, and the four jobs share them out. On each job the group mark still keeps them on one worker, one at a time. No test is dropped, and the time limit stays.
+The Chrome tests are no longer one unit. They stood on one job and had grown past 20 of its 30 minutes, so the job was cancelled at its limit. Each job runs on a machine of its own, so the jobs share neither Chrome nor the world folder. So each test file with Chrome tests is now a unit of its own, and the four jobs share them out. On each job the group mark still keeps them on one worker, one at a time. No test is dropped, and the time limit stays.

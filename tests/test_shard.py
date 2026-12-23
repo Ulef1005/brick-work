@@ -9,7 +9,7 @@ import pytest
 from tests import xdist_groups
 
 ROOT = Path(__file__).resolve().parents[1]
-COUNT = 3
+COUNT = 4          # as in check.yml
 
 
 def seconds(units, placed, count):
@@ -24,7 +24,7 @@ def test_the_deal_is_deterministic_complete_and_balanced(monkeypatch):
     units = {f'tests/test_{i}.py': 10 + i for i in range(40)} | {'site-pages': 12, 'demo': 20} | {f'rendered tests/test_c{i}.py': 5 for i in range(12)}
     first = xdist_groups.shard_of(units, COUNT)
     assert first == xdist_groups.shard_of(dict(reversed(list(units.items()))), COUNT)     # the order of collection does not matter
-    assert set(first) == set(units) and set(first.values()) == {1, 2, 3}
+    assert set(first) == set(units) and set(first.values()) == {1, 2, 3, 4}
     cost = seconds(units, first, COUNT)
     assert max(cost) < 1.5 * min(cost), cost
 
@@ -35,6 +35,7 @@ def test_the_chrome_tests_are_shared_out_over_the_four_jobs(monkeypatch):
     units = {f'tests/test_{i}.py': 300 for i in range(120)} | {f'rendered tests/test_c{i}.py': 1 + i % 13 for i in range(45)}
     placed = xdist_groups.shard_of(units, 4)
     assert {placed[key] for key in units if key.startswith('rendered ')} == {1, 2, 3, 4}
+    assert xdist_groups.unit_cost('rendered tests/test_c1.py', 40, {}) == 200              # seconds, by the number of tests in the file
     load = seconds(units, placed, 4)
     assert max(load) < 1.1 * min(load), load
     monkeypatch.setenv('BW_NO_CHROME', '1')

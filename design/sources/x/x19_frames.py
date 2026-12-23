@@ -1,5 +1,7 @@
 """The donor line on the set page and in Complete sets (#14): missing parts that sit in a donor copy are named before somebody orders them.
-Round 1.
+
+Approved by Ulf on 2026-12-23 (round 1), asked by brick-work-product "Do you approve this new line on the set page and on Complete sets, as
+shown in the pictures?": "looks good".
 
     python3 x19_frames.py build|check
 

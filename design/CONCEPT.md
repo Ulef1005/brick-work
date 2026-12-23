@@ -14,7 +14,7 @@ Platform patterns come first (#1623, rule 3). A pattern that a phone or a browse
 | Pattern | Where | Reason |
 |---|---|---|
 | Label tape with a place's name | Storage, and lists grouped by place | It looks like the label on the real drawer, so the place is found by the same sign on the screen and on the shelf. |
-| Bar with filled, hatched and dashed parts | Set, check and build screens | Found, missing and still to check are three states; a progress bar shows only two. |
+| Bar with filled, hatched, dashed and dotted parts | Set, check and build screens | Found, missing, still to check and lent are four states; a progress bar shows only two. |
 | Tag shapes for status, and the X chip for "not checked" | Lists and detail pages | The status can be read without colour. |
 | Count stepper (− number +) | Set Inspector, Part Runner, received orders | Counts are small and change by one while the other hand holds the parts. |
 | Colour block in the part's own colour | Set Inspector, Part Runner | The part is compared with the screen, and a colour name alone is not enough for that. |

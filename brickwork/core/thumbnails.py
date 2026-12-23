@@ -64,7 +64,9 @@ def _render(original, width):
                 image.draft('RGB', (width, max(1, round(h * width / w))))
             image.load()
             image = ImageOps.exif_transpose(image)
-            if shrink:
+            if 'transparency' in image.info and image.mode in ('RGB', 'L', 'P'):
+                image = image.convert('RGBA')                  # one see-through colour or a palette's: kept as an alpha channel
+            if shrink or image.width > width:                  # a turned picture can be wider than its stored width
                 image = image.resize((width, max(1, round(image.height * width / image.width))),
                                      Image.Resampling.LANCZOS, reducing_gap=2.0)
             name, _, _ = format_for_thumbs()

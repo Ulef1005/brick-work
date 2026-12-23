@@ -129,22 +129,34 @@ def test_a_small_png_keeps_its_size_and_travels_as_a_light_file(app4, pair):
     client = logged_in(app4)
     photo, path = picture(pair, 'photo.png', (240, 157))
     Image.effect_noise((240, 157), 40).convert('RGB').save(path)
+    stored = path.read_bytes()
     response = fetch(client, photo, 320)
-    assert response.mimetype == thumbnails.format_for_thumbs()[2] and len(response.data) < path.stat().st_size / 2
+    assert response.mimetype == thumbnails.format_for_thumbs()[2] and len(response.data) < len(stored) / 2
     assert Image.open(BytesIO(response.data)).size == (240, 157)
-    assert fetch(client, photo).data == path.read_bytes()                       # the lightbox still gets the stored file
+    assert fetch(client, photo).data == path.read_bytes() == stored             # the lightbox still gets the stored file
     clear, path = picture(pair, 'clear.png', (200, 200))
     Image.merge('RGBA', [Image.effect_noise((200, 200), 40)] * 3 + [Image.linear_gradient('L').resize((200, 200))]).save(path)
     if thumbnails.format_for_thumbs()[0] == 'WEBP':
         assert Image.open(BytesIO(fetch(client, clear, 320).data)).convert('RGBA').getpixel((100, 0))[3] < 20      # still transparent
+        keyed, path = picture(pair, 'keyed.png', (240, 240))                    # RGB with one see-through colour, no alpha channel
+        image = Image.effect_noise((240, 240), 40).convert('RGB')
+        image.paste((255, 0, 255), (0, 0, 60, 60))
+        image.save(path, transparency=(255, 0, 255))
+        preview = Image.open(BytesIO(fetch(client, keyed, 320).data)).convert('RGBA')
+        assert preview.getpixel((20, 20))[3] == 0 and preview.getpixel((150, 150))[3] == 255
+    turned, path = picture(pair, 'turned.png', (300, 500))                      # shown turned: 500 px wide
+    exif = Image.Exif()
+    exif[274] = 6
+    Image.effect_noise((300, 500), 40).convert('RGB').save(path, exif=exif)
+    assert Image.open(BytesIO(fetch(client, turned, 320).data)).size == (320, 192)
 
 
 def test_a_small_png_that_would_not_get_lighter_stays_as_it_is(app4, pair, monkeypatch):
     client = logged_in(app4)
     dot, path = picture(pair, 'dot.png', (2, 2))
-    real = Image.Image.save
-    monkeypatch.setattr(Image.Image, 'save', lambda self, out, *a, **k: (real(self, out, *a, **k), out.write(b'0' * 1000))[0])
-    assert fetch(client, dot, 320).data == path.read_bytes()
+    real, encoded = Image.Image.save, []
+    monkeypatch.setattr(Image.Image, 'save', lambda self, out, *a, **k: (real(self, out, *a, **k), encoded.append(out.write(b'0' * 1000)))[0])
+    assert fetch(client, dot, 320).data == path.read_bytes() and encoded == [1000]
 
 
 def test_pregenerate_builds_both_widths(pair):

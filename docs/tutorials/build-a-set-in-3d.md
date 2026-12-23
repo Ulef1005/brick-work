@@ -9,7 +9,7 @@ Do this when you want to build a set again without its paper instructions, or to
 
 ## Before you start
 
-You need Brick Work with the catalogue loaded and a copy of a set that has a 3D model. When you add a set, Brick Work looks for its model in the [LDraw Official Model Repository](https://library.ldraw.org/omr) and, if there is one, downloads and converts it by itself. Many sets have no model there. If the set page says **Set up 3D models**, choose it first and wait until the model shows. The details are in [3D model in Browse your sets](../how-to/browse-your-sets.md#3d-model).
+You need Brick Work with the catalogue loaded and a copy of a set that has a 3D model. When you add a set, Brick Work looks for its model in the [LDraw Official Model Repository](https://library.ldraw.org/omr) and, if there is one, downloads and converts it by itself. Many sets have no model there. If the set page says **Set up 3D models**, choose it first and wait until the model shows. After an upgrade from a version before 1.3.0, press **Set up 3D models** once on **Manage → Tools & Admin**. [After moving to 1.3.0](../how-to/upgrade.md#after-moving-to-130-3d-models) has the steps. For sets that came in through Sync or an import, press **Find and download 3D models** there. The details are in [3D model in Browse your sets](../how-to/browse-your-sets.md#3d-model).
 
 ## 1. Open the model
 

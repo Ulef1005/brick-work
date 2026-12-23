@@ -137,14 +137,16 @@ def test_the_colour_choice_is_a_sheet_that_returns_the_focus(tmp_path, width):
 
 # (world, address): the controls pressed there, each with the kind of its pressed look.
 PRESSED = {
-    ('demo', '/manage/add'): {'.bw-add-continuous label:has(:checked)>span': 'segment', '.bw-add-continuous label:not(:has(:checked))>span': 'control'},
+    ('demo', '/manage/add'): {'.bw-add-continuous label:has(:checked)>span': 'segment', '.bw-add-continuous label:not(:has(:checked))>span': 'control',
+                               'main button:disabled': 'off'},
     ('demo', '/manage/appearance'): {'.theme-segments>button[aria-pressed=true]': 'segment', '.theme-segments>button[aria-pressed=false]': 'control'},
     ('demo', '/collection/P'): {'.bc-flat-switch>button[aria-pressed=true]': 'segment', '.bc-view-switch>button[aria-pressed=false]': 'control'},
     ('demo', '/planning/complete-sets'): {'main a.bw-primary': 'main', '.bf-tabs a': 'control', '#bw-planning .bw-secondary': 'control', '.psub a': 'control'},
-    ('demo', '/workbench/check-parts'): {'a.check-copy': 'control'},
+    ('demo', '/workbench/check-parts'): {'a.check-copy:has(.check-pill)': 'control'},
+    ('demo', '/manage/tokens'): {'a.bw-tk-primary': 'main'},
     ('showcase', '/workbench/orders/2'): {'.order-tab': 'control', '.order-back': 'control'},
 }
-ROWS = ('a.check-copy', '.order-back', '.psub a')      # controls with text in another colour inside
+ROWS = ('a.check-copy:has(.check-pill)', '.order-back', '.psub a')      # controls with text in another colour inside
 LOOK = {'main': ('--tw-text', '--tw-bg'), 'control': ('--tw-divider', '--tw-text'), 'segment': ('--tw-text-2', '--tw-bg')}
 TOKENS = """
 const probe=document.createElement('i');document.body.append(probe);
@@ -172,6 +174,9 @@ def test_a_pressed_control_changes_its_look_in_the_next_frame(tmp_path, theme):
         report = json.loads(target.read_text())
         assert len(report['pressed']) == len(PRESSED[page])
         for seen in report['pressed']:
+            if PRESSED[page][seen['selector']] == 'off':
+                assert seen['pressed'] == seen['before'], (page, seen)      # a disabled control does not answer
+                continue
             ground, text = (report['tokens'][name] for name in LOOK[PRESSED[page][seen['selector']]])
             look = seen['pressed']
             assert (look['background'], look['color']) == (ground, text), (page, seen)
@@ -180,3 +185,7 @@ def test_a_pressed_control_changes_its_look_in_the_next_frame(tmp_path, theme):
             if seen['selector'] in ROWS:
                 turned = [after for before, after in zip(seen['before']['inner'], look['inner']) if before['color'] != after['color']]
                 assert turned and all(after['color'] == text for after in turned), (page, seen)
+            for before, after in zip(seen['before']['inner'], look['inner']):
+                assert not before['name'].startswith('check-pill') or before == after, (page, seen)
+            if seen['selector'] == 'a.check-copy:has(.check-pill)':
+                assert any(row['name'].startswith('check-pill') for row in look['inner']), (page, seen)

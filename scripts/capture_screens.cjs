@@ -122,13 +122,13 @@ let browser=null;
       if(!b.width||!top||!e.contains(top))continue;
       const look=()=>({background:getComputedStyle(e).backgroundColor,color:getComputedStyle(e).color,inner:[...e.querySelectorAll('*')].filter(n=>[...n.childNodes].some(c=>c.nodeType===3&&c.textContent.trim())&&n.checkVisibility()).map(n=>({name:n.className+'|'+n.textContent.trim().slice(0,30),color:getComputedStyle(n).color}))});
       const seen={selector:${JSON.stringify(selector)},before:look()};window.__bwPressed.push(seen);
-      addEventListener('mousedown',event=>requestAnimationFrame(()=>{seen.pressed=look();seen.ms=performance.now()-event.timeStamp;}),{once:true,capture:true});
+      addEventListener('pointerdown',event=>requestAnimationFrame(()=>{seen.pressed=look();seen.ms=performance.now()-event.timeStamp;}),{once:true,capture:true});
       return {x,y};}return null;})()`);
     if(!spot)throw new Error('press: no visible match for '+selector+' in '+job.url);
     await call('Input.dispatchMouseEvent',{type:'mouseMoved',x:spot.x,y:spot.y});
     await call('Input.dispatchMouseEvent',{type:'mousePressed',x:spot.x,y:spot.y,button:'left',clickCount:1});
     for(let i=0;i<50&&!await evaluate("!!window.__bwPressed.at(-1).pressed");i++)await delay(20);
-    if(!await evaluate("!!window.__bwPressed.at(-1).pressed"))throw new Error('press: no reading of '+selector+' in '+job.url+' (is it disabled?)');
+    if(!await evaluate("!!window.__bwPressed.at(-1).pressed"))throw new Error('press: no reading of '+selector+' in '+job.url+'');
     await call('Input.dispatchMouseEvent',{type:'mouseMoved',x:1,y:1,button:'left',buttons:1});
     await call('Input.dispatchMouseEvent',{type:'mouseReleased',x:1,y:1,button:'left',clickCount:1});
    }

@@ -5,6 +5,9 @@ import json, sys, tempfile
 from pathlib import Path
 R = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(R)); sys.path.insert(0, str(R / 'scripts'))
+import venv_python
+if __name__ == '__main__':
+    venv_python.ensure()   # the app's venv, as check.sh picks it
 from scripts import screen_gate, axe_states
 JS = r"""
 const out=[];const seen=new Set();
@@ -28,6 +31,8 @@ return out;
 
 
 def main():
+    if len(sys.argv) < 2 or not sys.argv[1]:
+        sys.exit('usage: python3 scripts/tap_areas.py OUT.json [SCREEN ...]')
     sel = sys.argv[2:]
     entries = axe_states.chosen(sel)
     if not entries:

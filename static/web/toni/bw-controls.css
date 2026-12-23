@@ -51,13 +51,13 @@
    The lists stand in :where(). The six :not(#_) outrank the page rules and the B-prime rules, which carry up to four and an id.
    All three colour rules weigh the same, so their order counts: every control first, then the violet main button, then the chosen segment.
    Left out: the scrim behind a sheet, and the colour buttons of Add, whose ground is the colour itself. A plain link in running text is not listed. */
-:where(button,.button,.btn,.bk-btn,.primary,.bw-primary,.bk-primary,.sec,.bk-outline,.bc-outline,.bw-secondary,.fr-btn,summary,
+:where(button,.button,.btn,.bk-btn,.primary,.bw-primary,.bk-primary,.sec,.bk-outline,.bc-outline,.bw-secondary,.bi-btn,.bw-tk-primary,.bw-tk-quiet,.fr-btn,summary,
   .bf-tabs a,.oo-tab,.order-tab,.psub a,.stabs a,.seg a,.bc-copy-chip,a.chip,.navgroup a,.mobile-bottom a,
   a.bc-row,a.bp-row,a.bw-ledger-row,a.check-copy,a.jump-copy,a.idx,a[class*=hub-row],.dropdown-item,.action-link,.export-options a,
   .bw-back,.bc-detail-back,.order-back,.fr-back a,.crumb a,.oo-crumb,.bc-section-actions a,.bw-sec-tools a,.bc-missing-more,.bc-price a,.bc-price-footer a,.bc-external-links a,.bc-group-open,.bc-pl-link,.run-link,.actions>a
 ):where(:not(.bc-sheet-scrim,.bw-add-colour-choice,.bc-price p:not(.bc-price-footer) a)):active:not(:disabled,[aria-disabled=true]):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_) {background:var(--tw-divider);color:var(--tw-text);opacity:1}
 /* The violet main button. A .primary in the Matching module is drawn as an outlined button and keeps the rule above. */
-:where(.btn:not(.sec,.bk-outline,.bc-outline,.bw-secondary),.primary:not([data-module=matching] *),.bw-primary,.bk-primary,.bc-filter-apply):active:not(:disabled,[aria-disabled=true]):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_) {background:var(--tw-text);color:var(--tw-bg);opacity:1}
+:where(.btn:not(.sec,.bk-outline,.bc-outline,.bw-secondary),.primary:not([data-module=matching] *),.bw-primary,.bk-primary,.bi-primary,.bw-tk-primary,.bc-filter-apply):active:not(:disabled,[aria-disabled=true]):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_) {background:var(--tw-text);color:var(--tw-bg);opacity:1}
 /* The chosen part of a switch, filled with ink. */
 :where(:is(.bc-flat-switch,.bc-view-switch,.theme-segments)>button[aria-pressed=true],.seg :is(button,a):is([aria-pressed=true],[aria-checked=true],[aria-selected=true],[aria-current]:not([aria-current=false]))):active:not(:disabled,[aria-disabled=true]):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_) {background:var(--tw-text-2);color:var(--tw-bg);opacity:1}
 /* A switch of radio buttons: the label is pressed, its text part is the drawn one. */
@@ -65,7 +65,7 @@
 :where(.bw-add-continuous,.bc-segments) label:active:not(:has(input:disabled))>input:checked+span:not(#_):not(#_):not(#_):not(#_):not(#_):not(#_) {background:var(--tw-text-2);color:var(--tw-bg)}
 /* All text in a pressed control takes the control's colour: muted, violet and red text too. Text on a filled ground of its own (a label tape, a tag,
    a status pill, a colour chip, a picture tile, a step number) keeps its colours. */
-:where(button,.button,.btn,.bk-btn,.primary,.bw-primary,.bk-primary,.sec,.bk-outline,.bc-outline,.bw-secondary,.fr-btn,summary,
+:where(button,.button,.btn,.bk-btn,.primary,.bw-primary,.bk-primary,.sec,.bk-outline,.bc-outline,.bw-secondary,.bi-btn,.bw-tk-primary,.bw-tk-quiet,.fr-btn,summary,
   .bf-tabs a,.oo-tab,.order-tab,.psub a,.stabs a,.seg a,.bc-copy-chip,a.chip,.navgroup a,.mobile-bottom a,
   a.bc-row,a.bp-row,a.bw-ledger-row,a.check-copy,a.jump-copy,a.idx,a[class*=hub-row],.dropdown-item,.action-link,.export-options a,
   .bw-back,.bc-detail-back,.order-back,.fr-back a,.crumb a,.oo-crumb,.bc-section-actions a,.bw-sec-tools a,.bc-missing-more,.bc-price a,.bc-price-footer a,.bc-external-links a,.bc-group-open,.bc-pl-link,.run-link,.actions>a

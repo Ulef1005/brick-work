@@ -51,6 +51,7 @@ def('fetch',async(url,options)=>{
 });
 
 let listeners={},page=null;
+vm.runInThisContext(fs.readFileSync('static/web/toni/bw-request.js','utf8'),{filename:'bw-request.js'});
 const source=fs.readFileSync('static/web/toni/bw-collection.js','utf8');
 
 // One aside box as the server renders it: toggle in the header, the status line (prices) after it, the body last.

@@ -155,7 +155,10 @@ def test_email_api_and_xml_keep_the_provider_s_words_and_refuse_duplicates(world
     order = orders.get(db, api['order_id'])
     assert (order['cost'], order['currency'], order['store']) == ('4.00', 'EUR', 'Test store')
     assert orders.lines(db, api['order_id'])[0]['item_id'] == world.brick
-    assert orders.import_document(db, 'api', number=123)['duplicate']
+    # #1786: Import pressed again after a lost reply finds the same order and makes no second one
+    again = orders.import_document(db, 'api', number=123)
+    assert again['duplicate'] and again['order_id'] == api['order_id']
+    assert db.execute("SELECT count(*) FROM main.purchase_order WHERE bricklink_order_id='123'").fetchone()[0] == 1
     with pytest.raises(ValueError):
         orders.import_document(db, 'xml', '<!DOCTYPE INVENTORY>' + XML)
     with pytest.raises(ValueError):
@@ -430,7 +433,7 @@ def test_the_web_flow_import_review_count_hold_and_undo(world, client, token, co
         assert response.status_code == 200
         assert post('undo', event_id=response.json['event_id']).status_code == 200
         again = post('undo', event_id=response.json['event_id'])
-        assert again.status_code == 400 and 'already been undone' in again.json['message']
+        assert again.status_code == 200 and again.json['message'] == 'Undone'
     assert client.get('/workbench/orders/9999').status_code == 404
     assert post('nonsense').status_code == 404
 

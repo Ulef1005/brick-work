@@ -2,6 +2,7 @@
 (() => {
   'use strict';
   const nowrapTail = window.BrickFormatting.nowrapTail;
+  const {BrickRequest,BrickWidths}=window;
   // The Rebrickable number first, the BrickLink number beside it where it differs, a local BrickLink-born item marked (core/items.py).
   function numberLabel(r){return !r.number?'':r.source==='bricklink'?r.number+' (BrickLink)':r.also?r.number+' · BrickLink '+r.also:r.number;}
   function filterRows(rows, query='', filters={}, sort='number', direction='asc', group='', rank=null) {   // `rank`: storage id -> place in the Sets page's storage order (#494)
@@ -73,7 +74,7 @@
   // are always text or DOM properties; no HTML parsing is involved.
   function buildRow(r, config, selecting, changed) {
     if(config.bpSets==='true'&&r.entity!=='wish')return buildSetTile(r,config,selecting,changed);
-    const el=(tag,cls,text)=>{const n=document.createElement(tag);if(cls)n.className=cls;if(text!==undefined)n.textContent=String(text);return n;};
+    const el=(tag,cls,text)=>BrickRequest.el(tag,text,cls);
     const name=r.type==='P'?window.BrickFormatting.partName(r.name):r.name;
     const label=numberLabel(r),displayName=name||label||'Unidentified item';
     const row=el('article','bc-card');row.dataset.bcRow='';row.tabIndex=0;
@@ -142,7 +143,7 @@
     return prefix+fmt(found)+'/'+fmt(total)+' · '+parts.join(' · ');
   }
   function copyBar(bar,index,several){
-    const el=(tag,cls,text)=>{const n=document.createElement(tag);if(cls)n.className=cls;if(text!==undefined)n.textContent=String(text);return n;};
+    const el=(tag,cls,text)=>BrickRequest.el(tag,text,cls);
     const [found,missing,total,figures]=bar,bartxt=el('div','bartxt'),track=el('div','bar');
     const never=!found&&!missing&&!figures&&!bar[4],pct=n=>(Math.round(n/total*10000)/100).toFixed(2)+'%';
     if(never){
@@ -166,7 +167,7 @@
     return bar[5]==='rebrickable'?[track,bartxt,el('div','bar-src mono','Checked on Rebrickable')]:[track,bartxt];
   }
   function buildSetTile(r, config, selecting, changed) {
-    const el=(tag,cls,text)=>{const n=document.createElement(tag);if(cls)n.className=cls;if(text!==undefined)n.textContent=String(text);return n;};
+    const el=(tag,cls,text)=>BrickRequest.el(tag,text,cls);
     const label=numberLabel(r),displayName=r.name||label||'Unidentified item';
     const tile=el('article','stile bp-tile');tile.dataset.bcRow='';tile.tabIndex=0;
     if(config.editable==='true' && r.ids.length){
@@ -249,7 +250,7 @@
   function viewSwitch(list,container,prefix,key,type) {
     const buttons=[...list.querySelectorAll('[data-'+prefix+'-view]')];
     // 49b: Instructions and Parts open as compact rows on a phone (kit 7a); the switch still offers the grid.
-    if(['I','P'].includes(type)&&typeof matchMedia==='function'&&matchMedia('(max-width: 767px)').matches)container.dataset.view='list';
+    if(['I','P'].includes(type)&&typeof matchMedia==='function'&&matchMedia(BrickWidths.phoneOnly).matches)container.dataset.view='list';
     try {const saved=JSON.parse(sessionStorage.getItem(key));if(['grid','list'].includes(saved?.view))container.dataset.view=saved.view;}catch(_){}
     const bp=!!container.closest?.('[data-bp-sets]');   // the Sets page's switch is drawn with a class (b-prime.css `.seg button.on`)
     const update=()=>buttons.forEach(b=>{const on=b.dataset[prefix+'View']===container.dataset.view;b.setAttribute('aria-pressed',String(on));if(bp)b.classList.toggle('on',on);});
@@ -273,14 +274,13 @@
   function stamp(target) {if(!receipt)return;receipt.screen=pathOf(target);sessionStorage.setItem(receiptKey,JSON.stringify(receipt));}
   function showReceipt(data) {receipt={...data,screen:pathOf(data.url||location.pathname+(location.search||''))};sessionStorage.setItem(receiptKey,JSON.stringify(receipt));if(message)message.textContent=data.message;if(undo)undo.hidden=false;}
   if(receipt) {if(message)message.textContent=receipt.message;if(undo)undo.hidden=false;}
-  async function send(action,data,multipart=false,quiet=false) {
-    if(multipart)data.append('csrf_token',root.dataset.csrf);else data.csrf_token=root.dataset.csrf;
-    const response=await fetch(root.dataset.saveUrl.replace('ACTION',action),{method:'POST',headers:multipart?{}:{'Content-Type':'application/json'},body:multipart?data:JSON.stringify(data)});
-    const result=await response.json();if(!response.ok)throw new Error(result.message||'Not saved · try again');
+  const taskOf=action=>action==='undo'?'add-undo':'once';   // what a failure says about the request: only Undo may simply be pressed again
+  async function send(action,data,quiet=false) {
+    const result=await BrickRequest.send(root.dataset.saveUrl.replace('ACTION',action),data,{csrf:root.dataset.csrf,task:taskOf(action)});
     if(action!=='undo'&&!quiet)showReceipt(result);return result;
   }
   // Undo takes back the last thing the Save did first: the photo, then removals and captions, then the details.
-  undo?.addEventListener('click',async()=>{undo.disabled=true;try {for(const id of [...(receipt.also||[])].reverse().concat(receipt.event_id))await send('undo',{event_id:id});sessionStorage.removeItem(receiptKey);message.textContent='Undone';location.reload();}catch(e){message.textContent=e.message;}finally{undo.disabled=false;}});
+  undo?.addEventListener('click',async()=>{undo.disabled=true;try {for(const id of [...(receipt.also||[])].reverse().concat(receipt.event_id))await send('undo',{event_id:id});sessionStorage.removeItem(receiptKey);message.textContent='Undone';location.reload();}catch(e){message.textContent=BrickRequest.say(e,taskOf('undo'));}finally{undo.disabled=false;}});
   root.querySelectorAll('[data-bw-open]').forEach(b=>b.addEventListener('click',()=>{const dialog=document.getElementById(b.dataset.bwOpen);dialog?.showModal();if(/^[a-z_]+$/.test(b.dataset.bcFocus||'')){const field=dialog?.querySelector(`[name=${b.dataset.bcFocus}]`);const folded=field?.closest?.('details');if(folded)folded.open=true;field?.focus();}}));
   // #1782: ?edit=storage opens the copy's Edit dialog at Storage, once; the parameter then leaves the address, so a reload does not open it again.
   (()=>{
@@ -329,22 +329,23 @@
         if(chosen.entity!=='stock'||!chosen.ids.length)throw new Error('Select loose stock for this lot');data.ids=chosen.ids;
       }
       const retry=action==='save'&&photoRetry&&photoRetry.result.merged_ids&&newPhoto&&newPhoto.size?photoRetry:null;      // only a row that merged away cannot be saved again
-      const result=retry?retry.result:await send(action,data,action==='photo');
+      const result=retry?retry.result:await send(action,data);
       if(action==='save'&&!retry) {        // the receipt undoes every attempt: event_id is the first save, `also` holds the rest oldest first, and Undo runs them last first
         const chain=[...carried,result.event_id,...(result.also||[])];carried=chain;
         receipt={...receipt,event_id:chain[0],also:chain.slice(1)};sessionStorage.setItem(receiptKey,JSON.stringify(receipt));
       }
       if(action==='save'&&newPhoto&&newPhoto.size){
         const upload=new FormData();upload.append('entity',identity.entity);upload.append('identifier',retry?retry.id:(result.merged_ids||identity.ids)[0]);upload.append('photo',newPhoto);upload.append('caption',newPhotoCaption);
-        try {const added=await send('photo',upload,true,true);photoRetry=null;receipt={...receipt,also:[...((receipt&&receipt.also)||[]),added.event_id]};sessionStorage.setItem(receiptKey,JSON.stringify(receipt));}      // quiet: the page keeps the details' save as its receipt, and Undo takes the photo back with it
+        try {const added=await send('photo',upload,true);photoRetry=null;receipt={...receipt,also:[...((receipt&&receipt.also)||[]),added.event_id]};sessionStorage.setItem(receiptKey,JSON.stringify(receipt));}      // quiet: the page keeps the details' save as its receipt, and Undo takes the photo back with it
         catch(error){
           photoRetry={id:upload.get('identifier'),result};
           photoRows.forEach(r=>{const input=r.querySelector('[data-bc-photo-caption]'),remove=r.querySelector('[data-bc-photo-remove]');   // those edits are saved: a second Save must not send them again
             if(remove&&remove.getAttribute('aria-pressed')==='true')r.remove();else if(input)input.dataset.initial=input.value;});
           photoSummary();
           const text=banner?banner.querySelector('[data-bc-photo-warning-text]'):null;
-          if(banner&&text){banner.hidden=false;text.textContent=error.message+'. Press Save to try again: it saves the details again and sends the photo.';if(status)status.textContent='';}
-          else if(status)status.textContent='Details saved, but the photo was not added: '+error.message+' · Press Save to try the photo again';
+          const known=error.kind==='said'||error.kind==='refused',words=known?BrickRequest.say(error,'once'):'The details are saved. '+BrickRequest.cause(error)+' It is not certain whether the photo was added. Check in a new tab; what you typed stays here.';   // after a lost reply a second Save could add the photo twice, so only a refused photo offers it
+          if(banner&&text){banner.hidden=false;text.textContent=known?words.replace(/\.$/,'')+'. Press Save to try again: it saves the details again and sends the photo.':words;if(status)status.textContent='';}
+          else if(status)status.textContent=known?'Details saved, but the photo was not added: '+words+' · Press Save to try the photo again':words;
           return;
         }
       }
@@ -352,7 +353,7 @@
       if(action==='archive'){stamp(root.dataset.backUrl||location.pathname);location.href=root.dataset.backUrl||location.pathname;}
       else if(result.url)location.href=result.url;
       else location.reload();
-    }catch(error){if(status)status.textContent=error.message+' · Try again';}
+    }catch(error){if(status)status.textContent=BrickRequest.say(error,'once');}
     finally{buttons.forEach(({button,disabled})=>button.disabled=disabled);delete group.dataset.bcSaving;}
   }));
   // The Photos section of the edit sheet: the chosen photo is a row with a preview until Save sends it, a saved photo's x marks it for removal.
@@ -542,7 +543,7 @@
     // Search and Sort sit beside the tabs on a desktop and at the top of the Filter sheet on a phone.
     const bpFind=list.querySelector('[data-bp-find]');
     if(bpFind&&panel&&typeof matchMedia==='function'){
-      const home=bpFind.parentElement,wide=matchMedia('(min-width: 1024px)'),slot=document.createElement('div');
+      const home=bpFind.parentElement,wide=matchMedia(BrickWidths.desktop),slot=document.createElement('div');
       slot.className='bp-sets b-prime bp-find-slot';   // the sheet is outside .b-prime: the moved block brings its own scope, so the frame's rules still match it
       const place=()=>{if(wide.matches){home.append(bpFind);slot.remove();}else{panel.querySelector('.actions')?.after(slot);slot.append(bpFind);}};
       place();wide.addEventListener?.('change',place);
@@ -674,7 +675,7 @@
     const scrim=list.querySelector('[data-bc-sheet-scrim]');
     const sortPanel=list.querySelector('[data-bc-sort-panel]');
     function syncSheets(){if(scrim)scrim.hidden=(panel.hidden||desktop())&&(!sortPanel||sortPanel.hidden||desktop());}
-    const desktop=()=>list.hasAttribute('data-bc-main') && !bpSets && typeof matchMedia==='function' && matchMedia('(min-width: 1024px)').matches;
+    const desktop=()=>list.hasAttribute('data-bc-main') && !bpSets && typeof matchMedia==='function' && matchMedia(BrickWidths.desktop).matches;
     function togglePanel(){
       if(!canFilter())return;
       if(desktop()) {panel.hidden=false;panel.setAttribute('role','region');panel.removeAttribute('aria-modal');panel.querySelector('[data-bc-pick],select')?.focus();return;}
@@ -687,7 +688,7 @@
     }
     list.querySelectorAll('[data-bc-filters]').forEach(b=>b.addEventListener('click',togglePanel));
     if(panel&&desktop()){panel.hidden=false;panel.setAttribute('role','region');list.querySelectorAll('[data-bc-filters]').forEach(b=>b.setAttribute('aria-expanded','true'));}
-    if(panel && typeof matchMedia==='function' && list.hasAttribute('data-bc-main'))matchMedia('(min-width: 1024px)').addEventListener?.('change',()=>{panel.hidden=!canFilter()||!desktop();panel.setAttribute('role',desktop()?'region':'dialog');panel.removeAttribute('aria-modal');list.querySelectorAll('[data-bc-filters]').forEach(b=>b.setAttribute('aria-expanded',String(!panel.hidden)));syncSheets();});
+    if(panel && typeof matchMedia==='function' && list.hasAttribute('data-bc-main'))matchMedia(BrickWidths.desktop).addEventListener?.('change',()=>{panel.hidden=!canFilter()||!desktop();panel.setAttribute('role',desktop()?'region':'dialog');panel.removeAttribute('aria-modal');list.querySelectorAll('[data-bc-filters]').forEach(b=>b.setAttribute('aria-expanded',String(!panel.hidden)));syncSheets();});
     list.querySelectorAll('[data-bc-sort-open]').forEach(b=>b.addEventListener('click',()=>{sortPanel.hidden=!sortPanel.hidden;if(scrim&&!sortPanel.hidden&&!desktop()){panel.hidden=true;list.querySelectorAll('[data-bc-filters]').forEach(b=>b.setAttribute('aria-expanded','false'));}syncSheets();if(scrim){sortPanel.setAttribute('role','dialog');sortPanel.setAttribute('aria-modal',String(!sortPanel.hidden&&!desktop()));}list.querySelectorAll('[data-bc-sort-open]').forEach(t=>t.setAttribute('aria-expanded',String(!sortPanel.hidden)));if(!sortPanel.hidden)(sortPanel.querySelector('[data-bc-sort-pick]')||sort)?.focus();else list.querySelector('[data-bc-sort-open]')?.focus();}));
     function closeSheets(){
       if(!desktop()){panel.hidden=true;panel.removeAttribute('aria-modal');list.querySelectorAll('[data-bc-filters]').forEach(b=>b.setAttribute('aria-expanded','false'));}
@@ -721,7 +722,7 @@
       else choices=[{value:'',label:bulkField.value==='lot_id'?'No lot':'Not stored'},...(bulkField.value==='lot_id'?data.lots:data.storages).map(r=>({value:r.id,label:r.name||r.id}))];
       bulkValue.replaceChildren();choices.forEach(c=>{const o=document.createElement('option');o.value=c.value;o.textContent=c.label;bulkValue.append(o);});
     });
-    async function bulk(action,button){button.disabled=true;try{const chosen=selection();if(!chosen.ids.length)throw new Error('Select an owned instance');if(chosen.entity==='wish'&&bulkField.value!=='condition'&&action!=='archive')throw new Error('Edit wish limits and quantities on the wish');if(chosen.entity==='copy'&&bulkField.value==='lot_id'&&action!=='archive')throw new Error('Only loose stock belongs to a lot');let value=bulkValue.value;const result=await send(action,{...chosen,values:action==='save'?{[bulkField.value]:value}:{}});if(result.url)location.href=result.url;else location.reload();}catch(e){message.textContent=e.message;}finally{button.disabled=false;}}
+    async function bulk(action,button){button.disabled=true;try{const chosen=selection();if(!chosen.ids.length)throw new Error('Select an owned instance');if(chosen.entity==='wish'&&bulkField.value!=='condition'&&action!=='archive')throw new Error('Edit wish limits and quantities on the wish');if(chosen.entity==='copy'&&bulkField.value==='lot_id'&&action!=='archive')throw new Error('Only loose stock belongs to a lot');let value=bulkValue.value;const result=await send(action,{...chosen,values:action==='save'?{[bulkField.value]:value}:{}});if(result.url)location.href=result.url;else location.reload();}catch(e){message.textContent=BrickRequest.say(e,'once');}finally{button.disabled=false;}}
     list.querySelector('[data-bc-bulk-save]')?.addEventListener('click',e=>bulk('save',e.currentTarget));
     root.querySelector('[data-bc-bulk-archive]')?.addEventListener('click',e=>bulk('archive',e.currentTarget));
     const top=list.querySelector('[data-bc-top]');top?.addEventListener('click',()=>window.scrollTo({top:0,behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'instant':'smooth'}));
@@ -747,7 +748,7 @@
     if(e.key==='Escape'){lists.forEach(l=>{if(l.sortPanel&&!l.sortPanel.hidden){l.sortPanel.hidden=true;l.list.querySelectorAll('[data-bc-sort-open]').forEach(b=>b.setAttribute('aria-expanded','false'));l.list.querySelector('[data-bc-sort-open]')?.focus();}
       if(l.panel&&!l.panel.hidden&&!l.desktop()){l.panel.hidden=true;l.list.querySelectorAll('[data-bc-filters]').forEach(b=>b.setAttribute('aria-expanded','false'));([...l.list.querySelectorAll('[data-bc-filters]')].find(b=>b.offsetParent)||l.list.querySelector('[data-bc-filters]'))?.focus();}l.syncSheets();});return;}
     const activePanel=lists.map(l=>({...l,panel:l.sortPanel&&!l.sortPanel.hidden?l.sortPanel:l.panel})).find(l=>l.panel&&!l.panel.hidden);
-    if(e.key==='Tab'&&activePanel&&typeof matchMedia==='function'&&matchMedia('(max-width: 1023px)').matches){
+    if(e.key==='Tab'&&activePanel&&typeof matchMedia==='function'&&matchMedia(BrickWidths.panelOverlay).matches){
       const controls=[...activePanel.panel.querySelectorAll('button,input,select,textarea,a[href]')].filter(n=>!n.disabled&&!n.hidden&&(!n.getClientRects||n.getClientRects().length)),first=controls[0],last=controls.at(-1);
       if(e.shiftKey&&document.activeElement===first){e.preventDefault();last?.focus();}else if(!e.shiftKey&&document.activeElement===last){e.preventDefault();first?.focus();}
     }
@@ -795,28 +796,23 @@ document.addEventListener?.('click',async event=>{
   if(pending)button.textContent=`Fetching ${items.length} part prices`;
   if(status){status.textContent='Queued with the market price refresh · the card updates here';delete status.dataset.state;}
   scope?.setAttribute('aria-busy','true');
+  let task='once';
   try{
-    const response=await fetch(button.dataset.refreshUrl,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({items,csrf_token:root.dataset.csrf})});
-    const result=await response.json().catch(()=>({}));
-    if(!response.ok)throw new Error(result.message||'Could not queue the price refresh');
+    const result=await BrickRequest.send(button.dataset.refreshUrl,{items},{csrf:root.dataset.csrf,task});
+    task='read';   // queued: from here on only reading can fail
     const urls=result.status_urls || [];
     if(!urls.length)throw new Error('Could not read the price refresh status');
     let finished=false,failed=0,budget=false;
     while(!finished){
-      const events=await Promise.all(urls.map(async url=>{
-        const response=await fetch(url,{cache:'no-store'});
-        if(!response.ok)throw new Error('Could not read the price refresh status');
-        return (await response.json()).events;
-      }));
+      const events=await Promise.all(urls.map(async url=>(await BrickRequest.read(url,{cache:'no-store',task:'read'})).events));
       const states=events.map(events=>events[events.length-1]?.job_state);
       failed=states.filter(state=>state==='failed' || state==='cancelled').length;
       budget=states.includes('waiting_for_budget');
       finished=budget || states.every(state=>['done','failed','cancelled'].includes(state));
       if(!finished)await new Promise(resolve=>setTimeout(resolve,2000));
     }
-    const page=await fetch(location.href,{cache:'no-store'});
-    if(!page.ok)throw new Error('Could not update the Prices card · try again');
-    const doc=new DOMParser().parseFromString(await page.text(),'text/html');
+    const page=await BrickRequest.read(location.href,{as:'text',cache:'no-store',task:'read'});
+    const doc=new DOMParser().parseFromString(page,'text/html');
     const fresh=doc.querySelector('[data-module="prices"]');
     if(!fresh)throw new Error('Could not update the Prices card · try again');
     const updated=fresh.querySelector('[data-bc-partout]');
@@ -848,7 +844,7 @@ document.addEventListener?.('click',async event=>{
     // A wish's page opens with the answer and a state tag that come from the same prices: they follow the card (#654).
     for(const selector of ['[data-wish-answer]','.bc-hero-status']){const next=doc.querySelector(selector),current=document.querySelector(selector);if(next&&current)current.replaceWith(next);}
     button.disabled=false;button.textContent=label;
-  }catch(error){button.disabled=false;button.textContent=label;if(status){status.textContent=error.message;status.dataset.state='error';}}
+  }catch(error){button.disabled=false;button.textContent=label;if(status){status.textContent=BrickRequest.say(error,task);status.dataset.state='error';}}
   finally{scope?.setAttribute('aria-busy','false');}
 });
 
@@ -861,19 +857,17 @@ document.addEventListener?.('click',async event=>{
     const pending=[...root.querySelectorAll('.bc-booklet-card[data-thumbnail-state="pending"]')];
     if(!pending.length||attempts++>=30)return;
     try{
-      const response=await fetch(location.href,{headers:{'Accept':'text/html'},cache:'no-store'});
-      if(response.ok){  // a failed answer is retried by the next poll, like a network error
-        const page=new DOMParser().parseFromString(await response.text(),'text/html');
-        const fresh=new Map([...page.querySelectorAll('.bc-booklet-card')].map(c=>[c.dataset.fileId,c]));  // matched by file id, never by position
-        root.querySelectorAll('.bc-booklet-card').forEach(card=>{
-          const next=fresh.get(card.dataset.fileId);
-          if(card.dataset.thumbnailState==='pending'&&next&&next.dataset.thumbnailState!=='pending'){
-            card.querySelector('.bc-booklet-tile').replaceWith(next.querySelector('.bc-booklet-tile'));
-            card.dataset.thumbnailState=next.dataset.thumbnailState;
-          }
-        });
-      }
-    }catch(error){ /* A later poll or reload can recover. */ }
+      const html=await BrickRequest.read(location.href,{as:'text',headers:{'Accept':'text/html'},cache:'no-store',task:'read'});
+      const page=new DOMParser().parseFromString(html,'text/html');
+      const fresh=new Map([...page.querySelectorAll('.bc-booklet-card')].map(c=>[c.dataset.fileId,c]));  // matched by file id, never by position
+      root.querySelectorAll('.bc-booklet-card').forEach(card=>{
+        const next=fresh.get(card.dataset.fileId);
+        if(card.dataset.thumbnailState==='pending'&&next&&next.dataset.thumbnailState!=='pending'){
+          card.querySelector('.bc-booklet-tile').replaceWith(next.querySelector('.bc-booklet-tile'));
+          card.dataset.thumbnailState=next.dataset.thumbnailState;
+        }
+      });
+    }catch(error){ /* A failed answer or a network error: a later poll or reload can recover. */ }
     setTimeout(refresh,2000);
   }
   if(root.querySelector('.bc-booklet-card[data-thumbnail-state="pending"]'))setTimeout(refresh,2000);

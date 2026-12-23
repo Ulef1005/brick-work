@@ -2,7 +2,6 @@
    else the selection copy of bw-tokens.js), shows Edited with Reset to generated once the words change, and opens Missing parts at 1024 and wider. */
 (() => {
   'use strict';
-  const WIDE = '(min-width: 1024px)';
   const COPIED = 'Copied', FAILED = 'Copy failed · select and copy by hand';
 
   // The selection copy for when the clipboard is not available: a field the size of nothing holds the text for the browser's copy command.
@@ -50,7 +49,7 @@
       const status = statuses.find(inSheet) || statuses[0];
       if (status) status.textContent = FAILED;
     }));
-    if (env.matchMedia && env.matchMedia(WIDE).matches) { const first = section.querySelector('[data-bc-sell-dis]'); if (first) first.open = true; }
+    if (env.matchMedia && env.matchMedia(window.BrickWidths.desktop).matches) { const first = section.querySelector('[data-bc-sell-dis]'); if (first) first.open = true; }
   }
 
   const env = typeof window === 'undefined' ? null : {

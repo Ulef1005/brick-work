@@ -91,7 +91,8 @@ def test_c29_c30_phone_rows_css_and_default():
     assert '#bw-collection[data-type=I] .bc-cards[data-view=list] .bc-card>.bc-picture' in region
     assert 'width:56px;height:56px;aspect-ratio:1' in region and 'min-height:84px' in region
     js = Path('static/web/toni/bw-collection.js').read_text()
-    assert "['I','P'].includes(type)" in js and "max-width: 767px" in js
+    assert "['I','P'].includes(type)" in js and "BrickWidths.phoneOnly" in js
+    assert "max-width: 767px" in Path('static/web/toni/widths.js').read_text()
 
 
 def test_followup_status_select_says_not_checked(world, client):

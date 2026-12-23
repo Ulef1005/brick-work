@@ -25,9 +25,9 @@ document.getElementById = id => ids[id];
 document.createElement = tag => new Element(tag);
 document.querySelectorAll = selector => selector === '[data-theme-selector]' ? [ids.theme,ids['theme-mobile']] : selector === '[data-open]' ? triggers : selector === 'dialog' ? [ids['global-jump'],ids.navbarSupportedContent] : [];
 let timers = [], requests = [], clicked;
-const context = {document, window:{adminTheme:{mode:'system',apply(){}}}, location:{origin:'http://local'}, URL, AbortController, Event:class{constructor(type){this.type=type;}}, matchMedia:()=>({addEventListener(){}}), setTimeout(fn){timers.push(fn); return fn;}, clearTimeout(fn){timers = timers.filter(t => t !== fn);}, fetch(url, options){return new Promise(resolve => requests.push({url, options, resolve}));}};
+const context = {document, window:{adminTheme:{mode:'system',apply(){}}}, location:{origin:'http://local'}, URL, AbortController, Event:class{constructor(type){this.type=type;}}, matchMedia:()=>({addEventListener(){}}), setTimeout(fn){timers.push(fn); return fn;}, clearTimeout(fn){timers = timers.filter(t => t !== fn);}, fetch(url, options){return new Promise((resolve, reject) => requests.push({url, options, resolve, reject}));}};
 vm.createContext(context);
-for (const name of ['shell','jump']) vm.runInContext(fs.readFileSync(`static/web/toni/${name}.js`, 'utf8'), context);
+for (const name of ['widths','bw-request','shell','jump']) vm.runInContext(fs.readFileSync(`static/web/toni/${name}.js`, 'utf8'), context);
 const tick = () => new Promise(resolve => setImmediate(resolve));
 const input = ids['jump-query'];
 function type(value) {input.value = value;input.dispatchEvent({type:'input'});}
@@ -67,4 +67,22 @@ const result = copies => ({kind:'set',number:'6081-1',name:'<img onerror=alert(1
  triggers[0].click();assert(ids['global-jump'].open);assert.equal(triggers[0].attrs['aria-expanded'],'true');
  ids['global-jump'].closeButton.click();assert(!ids['global-jump'].open);assert.equal(triggers[0].attrs['aria-expanded'],'false');
  triggers[1].click();assert(ids.navbarSupportedContent.open);ids.navbarSupportedContent.close();assert.equal(document.activeElement,triggers[1]);
+ // A failed search says why in the shared words; a login page or a 401 offers the login link.
+ const message = ids['jump-message'];
+ key(document, 'k', {ctrlKey:true}); assert(ids['global-jump'].open);
+ type('offline'); flush(); requests.at(-1).reject(new TypeError('Failed to fetch')); await tick();
+ assert.equal(message.textContent, 'No connection. Try again.');
+ type('broken'); flush(); requests.at(-1).resolve({ok:false,status:500,json:async()=>JSON.parse('<html>')}); await tick();
+ assert.equal(message.textContent, 'Something went wrong on the server. Try again.');
+ type('unreadable'); flush(); requests.at(-1).resolve({ok:true,status:200,url:'http://local/jump',json:async()=>JSON.parse('<html>')}); await tick();
+ assert.equal(message.textContent, 'Something went wrong on the server. Try again.');
+ for (const reply of [{ok:false,status:401,json:async()=>({})}, {ok:true,status:200,redirected:true,url:'http://local/login?next=/jump',json:async()=>JSON.parse('<html>')}]) {
+  message.replaceChildren(); type('login'); flush(); requests.at(-1).resolve(reply); await tick();
+  assert.equal(message.children[0].textContent, 'Log in to search your collection. ');
+  assert(message.children[1].href.startsWith('/login?next='));
+ }
+ // An aborted search leaves the page's own message alone.
+ type('first'); flush(); const aborted = requests.at(-1); type('second'); assert(aborted.options.signal.aborted);
+ aborted.reject(Object.assign(new Error('aborted'), {name:'AbortError'})); await tick();
+ assert.equal(message.textContent, 'Searching…');
 })().catch(error => {console.error(error);process.exitCode=1;});

@@ -276,32 +276,15 @@ let stale = false;   // a save could not be confirmed: only a reload says what t
   body.append('action', 'save_batch');
   body.append('changes', JSON.stringify(entries.map(e => e.payload)));
   setBusy(true);
-  const unconfirmedText = 'The save could not be confirmed. Reload the page to see what was saved.';
-  let response;
-  try {
-   response = await fetch(saveUrl, {method: 'POST', credentials: 'same-origin', headers: {Accept: 'application/json'}, body});
-  } catch (error) {
-   showError(unconfirmedText, true);
-   return false;
-  }
-  if (response.status >= 500) {
-   showError(unconfirmedText, true);
-   return false;
-  }
-  if (!response.ok) {
-   const data = await response.json().catch(() => ({}));
-   const errorText = data && typeof data.error === 'string' && data.error.trim()
-    ? data.error
-    : 'Could not save changes. Try again.';
-   setBusy(false);
-   showError(errorText);
-   return false;
-  }
   let answer;
   try {
-   answer = await response.json();
+   answer = await window.BrickRequest.send(saveUrl, body, {headers: {Accept: 'application/json'}, task: 'once'});
   } catch (error) {
-   showError(unconfirmedText, true);
+   // A 4xx reply saved nothing: the choices stay and can be saved again. Anything else is unconfirmed and needs a reload.
+   const refusedByServer = error.kind === 'said' || error.kind === 'refused';
+   if (refusedByServer) setBusy(false);
+   showError(refusedByServer ? window.BrickRequest.say(error, 'once') : window.BrickRequest.cause(error)
+    + ' It is not certain whether this was saved. Open this page in a new tab to see what was saved; your choices stay visible here until you reload.', !refusedByServer);
    return false;
   }
   const saved = Array.isArray(answer.saved) ? answer.saved : [];
@@ -555,9 +538,8 @@ window.addEventListener('beforeunload', event => {
   busy = true;
   const tile = queue.shift();
   try {
-   const response = await fetch(list.dataset.guessUrl, {method: 'POST', credentials: 'same-origin', headers: {'Content-Type': 'application/json'},
-    body: JSON.stringify({letter: tile.dataset.letter, number: tile.dataset.number, colour: Number(tile.dataset.colour), csrf_token: list.dataset.csrf})});
-   const answer = response.ok ? await response.json() : {};
+   const answer = await window.BrickRequest.send(list.dataset.guessUrl,
+    {letter: tile.dataset.letter, number: tile.dataset.number, colour: Number(tile.dataset.colour)}, {csrf: list.dataset.csrf, task: 'once'});
    if (answer.state === 'ready' && answer.url) {
     const image = document.createElement('img');
     image.alt = '';

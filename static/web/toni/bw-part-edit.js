@@ -124,17 +124,10 @@
     });
   });
 
-  const post = async (action, data) => {
-    let response;
-    try {
-      response = await fetch(root.dataset.saveUrl.replace('ACTION', action), {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({...data, csrf_token: root.dataset.csrf})});
-    } catch (_) {
-      throw Object.assign(new Error('The connection dropped'), {offline: true});
-    }
-    let result = {};
-    try { result = await response.json(); } catch (_) { throw new Error('The server returned an unreadable response'); }
-    if (!result || typeof result !== 'object') throw new Error('The server returned an unreadable response');
-    if (!response.ok) throw new Error(result.message || 'The server refused it');
+  const {RequestError, send, say} = window.BrickRequest;
+  const post = async (action, data, task = 'once') => {
+    const result = await send(root.dataset.saveUrl.replace('ACTION', action), data, {csrf: root.dataset.csrf, task});
+    if (!result || typeof result !== 'object') throw new RequestError('server', null, task);
     return result;
   };
   const remember = result => store(s => s.setItem(receiptKey, JSON.stringify({...result, screen: screenOf(location)})));
@@ -154,12 +147,12 @@
     if (warn) warn.hidden = true;
     paint();
     try {
-      const result = await post('mark-missing', {copy_id: module.dataset.copy, rows: model.payload()});
+      const result = await post('mark-missing', {copy_id: module.dataset.copy, rows: model.payload()}, 'repeat');   // the counts are whole numbers per line, so a second press saves the same
       remember(result);
       location.reload();
     } catch (error) {
       setBusy(false);
-      if (warnText) warnText.textContent = error.message.replace(/\.?$/, '.') + ' Your ticks are kept; press Retry.';
+      if (warnText) warnText.textContent = say(error, 'repeat').replace(/\.?$/, '.') + ' Your ticks are kept; press Retry.';
       if (warn) warn.hidden = false;
       if (save) save.textContent = 'Retry';
       paint();
@@ -197,7 +190,7 @@
       location.reload();
     } catch (error) {
       const current = switchNote();
-      if (current) current.textContent = error.message;
+      if (current) current.textContent = say(error, 'once');
       setBusy(false);
     }
   });

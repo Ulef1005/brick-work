@@ -10,16 +10,15 @@
     // #236: a receipt belongs to the screen that made it; elsewhere it is dropped, not shown.
     if(receipt&&receipt.screen!==location.pathname){receipt=null;try{sessionStorage.removeItem(key);}catch(_){}}
     if(receipt){undo.hidden=false;message.textContent='Saved';}   // #224: the Undo button beside it says Undo; the text no longer does too
+    const taskOf=action=>action==='undo'?'add-undo':'once';   // what a failure says about the request: only Undo may simply be pressed again
     async function send(action,data){
-      const response=await fetch(root.dataset.wlUrl.replace('ACTION',action),{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({...data,csrf_token:root.dataset.csrf})});
-      const result=await response.json();
-      if(!response.ok)throw Error(result.message || 'Could not save');
+      const result=await BrickRequest.send(root.dataset.wlUrl.replace('ACTION',action),data,{csrf:root.dataset.csrf,task:taskOf(action)});
       if(action==='undo')sessionStorage.removeItem(key);
       else if(result.event_id)sessionStorage.setItem(key,JSON.stringify({event_id:result.event_id,screen:location.pathname}));
       location.reload();
     }
-    async function run(button,fn){button.disabled=true;try{await fn();}catch(e){message.textContent=e.message;}finally{button.disabled=false;}}
-    undo.addEventListener('click',()=>run(undo,async()=>{await send('undo',{event_id:receipt.event_id});sessionStorage.removeItem(key);}));
+    async function run(button,task,fn){button.disabled=true;try{await fn();}catch(e){message.textContent=BrickRequest.say(e,task);}finally{button.disabled=false;}}
+    undo.addEventListener('click',()=>run(undo,taskOf('undo'),async()=>{await send('undo',{event_id:receipt.event_id});sessionStorage.removeItem(key);}));
     root.querySelectorAll('[data-wl-open]').forEach(b=>b.addEventListener('click',()=>document.getElementById(b.dataset.wlOpen).showModal()));
     root.querySelectorAll('[data-wl-close]').forEach(b=>b.addEventListener('click',()=>b.closest('dialog').close()));
     const selected=()=>[...document.querySelectorAll('[data-wl-selected]:checked')].map(c=>c.value);
@@ -38,13 +37,12 @@
       e.preventDefault();const values=Object.fromEntries(new FormData(form));
       if('bricklink_id' in values && !values.bricklink_id)values.bricklink_id=null;
       const data=form.dataset.wlAction==='transfer'?{ids:form.dataset.wlIds?JSON.parse(form.dataset.wlIds):selected(),list_id:values.list_id,copy:e.submitter?.value==='true'}:{id:form.dataset.wlId,values};
-      run(e.submitter || form.querySelector('button'),()=>send(form.dataset.wlAction,data));
+      run(e.submitter || form.querySelector('button'),taskOf(form.dataset.wlAction),()=>send(form.dataset.wlAction,data));
     }));
     root.querySelector('[data-wl-export]')?.addEventListener('submit',e=>{
       e.preventDefault();const form=e.target,values=Object.fromEntries(new FormData(form));
-      run(form.querySelector('button'),async()=>{
-        const response=await fetch(form.dataset.wlExportUrl.replace('FORMAT',values.format)+'?summary=true&kind='+values.kind);
-        const result=await response.json();if(!response.ok)throw Error(result.message || 'Could not export');
+      run(form.querySelector('button'),'read',async()=>{
+        const result=await BrickRequest.read(form.dataset.wlExportUrl.replace('FORMAT',values.format)+'?summary=true&kind='+values.kind,{task:'read'});
         const summary=root.querySelector('[data-wl-summary]'),content=root.querySelector('[data-wl-summary-content]');
         summary.hidden=false;summary.open=true;content.replaceChildren();
         const p=document.createElement('p');p.textContent=result.summary.exported+' rows exported · '+result.summary.omitted.length+' omitted';content.append(p);

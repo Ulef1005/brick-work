@@ -45,6 +45,7 @@ function load(records,{kind='P',pageSize=15,defaultGroup='',groupOptions=null,sa
  const stored=new Map();if(saved)stored.set('bw-collection-list:/collection/'+kind+':0',JSON.stringify(saved));
  const basis=new Node();root.nodes['[data-bc-price-basis]']=basis;if(scope){root.nodes['[data-bc-headline]']=headline;root.nodes['[data-bc-subline]']=subline;}if(groupOptions)group.options=groupOptions.map(value=>({value}));
  const context={window:{addEventListener(){},scrollY:0,scrollTo(){},history:{replaceState(){}}},document:doc,sessionStorage:{getItem:k=>stored.get(k)||null,setItem:(k,v)=>stored.set(k,v),removeItem:k=>stored.delete(k)},location:{pathname:'/collection/'+kind,search:query,reload(){}},URLSearchParams,requestAnimationFrame:f=>f(),fetch:async()=>({})};
+ vm.runInNewContext(fs.readFileSync('static/web/toni/widths.js','utf8')+fs.readFileSync('static/web/toni/bw-request.js','utf8'),context);
  vm.runInNewContext(fs.readFileSync('static/web/toni/images.js','utf8'),context);
  vm.runInNewContext(fs.readFileSync('static/web/toni/formatting.js','utf8')+fs.readFileSync('static/web/toni/bw-collection.js','utf8'),context);
  return {stock,scopePicks,headline,subline,basis,container,group,picks,quick,problem,lot,count,apply,toggle,cancel,bar,root,api:context.window.BrickCollection,rows:()=>container.querySelectorAll('[data-bc-row]'),headings:()=>container.querySelectorAll('[data-bc-group-heading]')};

@@ -37,7 +37,7 @@ function load(records,{kind='P',base='',noStock=false,query=''}={}){
   const doc=new Node();doc.querySelector=s=>s==='#bw-collection'?root:null;doc.createElement=tag=>{const n=new Node();n.tagName=tag.toUpperCase();return n;};
   const context={window:{addEventListener(){},scrollY:0,scrollTo(){},history:{replaceState(){}}},document:doc,sessionStorage:{getItem:()=>null,setItem(){},removeItem(){}},location:{pathname:'/collection/'+kind,search:query,reload(){}},URLSearchParams,requestAnimationFrame:f=>f(),fetch:async()=>({})};
   vm.runInNewContext(fs.readFileSync('static/web/toni/images.js','utf8'),context);
-  vm.runInNewContext(fs.readFileSync('static/web/toni/formatting.js','utf8')+fs.readFileSync('static/web/toni/bw-collection.js','utf8'),context);
+  vm.runInNewContext(fs.readFileSync('static/web/toni/formatting.js','utf8')+fs.readFileSync('static/web/toni/bw-request.js','utf8')+fs.readFileSync('static/web/toni/bw-collection.js','utf8'),context);
   return {exportLink,search,status,problem,stock,list,root,api:context.window.BrickCollection};
 }
 (async()=>{

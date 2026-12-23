@@ -16,6 +16,7 @@ exclude_docs: |
   brickwork/openapi-v1.yaml
   brickwork/cutover-4.11j.md
   brickwork/schema-notes.md
+  brickwork/screen-widths.md
   data-model-4.0/README.md
   data-model-4.0/effort.md
   data-model-4.0/regression-map.md

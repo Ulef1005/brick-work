@@ -49,17 +49,18 @@
   // run is done. Without script the page stays as loaded and a reload shows the state.
   const live = typeof document.querySelector === 'function' ? document.querySelector('[data-sr-poll]') : null;
   if (live && typeof fetch === 'function' && typeof DOMParser === 'function') {
-    const tick = () => fetch(window.location.href, { credentials: 'same-origin', headers: { Accept: 'text/html' } }).then((response) => {
-      if (response.redirected) { window.location.href = response.url; return null; }
-      return response.ok ? response.text() : null;
-    }).then((html) => {
-      const next = html && new DOMParser().parseFromString(html, 'text/html').querySelector('[data-sr-live]');
-      if (next) {
-        live.innerHTML = next.innerHTML;
-        if (!next.hasAttribute('data-sr-poll')) { window.location.reload(); return; }
-      }
+    const tick = () => window.BrickRequest.read(window.location.href, { as: 'text', headers: { Accept: 'text/html' }, task: 'read' }).then((html) => {
+      const next = new DOMParser().parseFromString(html, 'text/html').querySelector('[data-sr-live]');
+      // no live part: the server redirected to the result, and a reload of this address follows the same redirect
+      if (!next) { window.location.reload(); return; }
+      live.innerHTML = next.innerHTML;
+      if (!next.hasAttribute('data-sr-poll')) { window.location.reload(); return; }
       setTimeout(tick, 2000);
-    }).catch(() => setTimeout(tick, 5000));
+    }).catch((error) => {
+      // signed out: the answer was the login page, and a reload goes there
+      if (error.login) { window.location.reload(); return; }
+      setTimeout(tick, error.status ? 2000 : 5000);   // the last state stays on the page until the next try
+    });
     setTimeout(tick, 2000);
   }
 })();

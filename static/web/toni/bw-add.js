@@ -23,22 +23,24 @@
  const root = document.querySelector('#bw-add');
  if (!root) return;
  const $ = name => root.querySelector(`[data-${name}]`);
- const el = (tag, text, className) => { const e = document.createElement(tag); if (text !== undefined) e.textContent = text; if (className) e.className = className; return e; };
+ const {el, send, read, say} = window.BrickRequest;
  const colours = JSON.parse(root.dataset.colours);
  const value = name => root.querySelector(`input[name="${name}"]:checked`).value;
- const message = text => { $('message').textContent = text; };
- let queued = [], proposal = null, rows = [], token = '', candidate = null, batch = null, busy = false, searchTimer, searchVersion = 0, jobTimer, monitors = [];
- const api = async (path, data) => {
-  const options = data ? {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({...data, csrf_token:root.dataset.csrf})} : {};
-  const response = await fetch(root.dataset.url + path, options);
-  const result = await response.json();
-  if (!response.ok) throw Error(result.error || 'Could not save · try again');
-  return result;
+ // #1786: the one message line stands in its own place; a failed Review or Add moves it directly above the bar with the pressed button.
+ const messageLine = $('message'), messageHome = messageLine.parentElement, messageNext = messageLine.nextElementSibling;
+ const message = (text, bar) => {
+  if (bar) bar.before(messageLine);
+  else if (messageLine.parentElement !== messageHome) messageHome.insertBefore(messageLine, messageNext);
+  messageLine.textContent = text;
  };
- const guarded = async (button, action) => {
+ let queued = [], proposal = null, rows = [], token = '', candidate = null, batch = null, busy = false, searchTimer, searchVersion = 0, jobTimer, monitors = [];
+ const post = (path, data, task) => send(root.dataset.url + path, data, {csrf:root.dataset.csrf, task});
+ const load = path => read(root.dataset.url + path, {task:'read'});
+ const barOf = button => button.closest('.bw-add-bar') || button.parentElement;
+ const guarded = async (button, action, task, bar) => {
   if (busy) return;
   busy = true; button.disabled = true; button.setAttribute('aria-busy', 'true'); message('');
-  try { await action(); } catch (error) { message(error.message || 'Could not continue · try again'); }
+  try { await action(); } catch (error) { message(say(error, task), bar); }
   finally {busy = false; button.disabled = false; button.removeAttribute('aria-busy');}
  };
  const countQueue = () => {
@@ -73,7 +75,7 @@
  const askPicture = row => {
   if (row.image || row.item_id == null || row.unknown || row.kind === 'part') return;
   const key = String(row.item_id);
-  if (!asked.has(key)) asked.set(key, api('/picture', {item_id: row.item_id}).then(result => result.image || null, () => null));
+  if (!asked.has(key)) asked.set(key, post('/picture', {item_id: row.item_id}, 'once').then(result => result.image || null, () => null));
   asked.get(key).then(image => {
    if (!image) return;
    row.image = image;
@@ -99,7 +101,7 @@
    return;
   }
   try {
-   const result = await api(`/search?${new URLSearchParams({type:value('type'),q:query,sort:$('sort').value})}`);
+   const result = await load(`/search?${new URLSearchParams({type:value('type'),q:query,sort:$('sort').value})}`);
    if (version !== searchVersion) return;
    $('results').replaceChildren(); const truncated = result.count > result.items.length;
    $('result-count').textContent = truncated ? `First ${result.items.length} of ${result.count} results` : `${result.count} results`;
@@ -113,7 +115,10 @@
     button.addEventListener('click',() => { const on = queued.some(q => selectedKey(q) === selectedKey(row)); queued = on ? queued.filter(q => selectedKey(q) !== selectedKey(row)) : [...queued, row.from_set != null && row.item_id == null ? {item_id:null,from_set:row.from_set,kind:row.kind,number:row.number,color_id:null,quantity:1} : {item_id:row.item_id,color_id:row.color_id ?? null,quantity:1}]; show(); countQueue(); });
     show(); wrap.append(button); $('results').append(wrap);
    });
-  } catch (error) {if(version === searchVersion) message(error.message);}
+  } catch (error) {
+   const text = say(error, 'read');
+   if (version === searchVersion && text) {$('result-count').textContent = text; $('result-count').hidden = false;}
+  }
  };
  const choose = (options, current, label, update) => {
   const select = el('select'); select.setAttribute('aria-label',label);
@@ -150,7 +155,7 @@
  let colourRow=null, colourOpener=null;
  const checkColour=async row=>{
   const colour=row.color_id;
-  try{const known=await api(`/picture-known?item_id=${row.item_id}&color_id=${colour}&list_id=${encodeURIComponent(row.list_id || 'default')}`);if(row.color_id!==colour)return;row.no_picture=known.no_picture;row.owned=known.owned ?? row.owned;row.wished=known.wished ?? row.wished;}catch(_){}
+  try{const known=await load(`/picture-known?item_id=${row.item_id}&color_id=${colour}&list_id=${encodeURIComponent(row.list_id || 'default')}`);if(row.color_id!==colour)return;row.no_picture=known.no_picture;row.owned=known.owned ?? row.owned;row.wished=known.wished ?? row.wished;}catch(_){}
  };
  const addColour=source=>{
   const origin=source.clone_of ?? rows.filter(r=>r.clone_of===undefined).indexOf(source);
@@ -274,16 +279,16 @@ const chips=(row,offers)=>{
   let result;
   if(mode==='file' || mode==='photo') {
    const file=$(mode).files[0];if(!file)throw Error(mode==='photo'?'Choose a photo':'Choose a file');
-   const form=new FormData();Object.entries({...data,csrf_token:root.dataset.csrf}).forEach(([k,v])=>form.append(k,v));form.append('file',file);
-   const response=await fetch(root.dataset.url+'/review',{method:'POST',body:form});result=await response.json();if(!response.ok)throw Error(result.error || 'Could not read input');
-  }else result=await api('/review',data);
+   const form=new FormData();Object.entries(data).forEach(([k,v])=>form.append(k,v));form.append('file',file);
+   result=await post('/review',form,'read');
+  }else result=await post('/review',data,'read');
   proposal=result;token=result.token;candidate=null;
   $('unresolved').hidden=!result.unresolved.length;renderUnresolved();
   if(result.candidates && result.items.length) {
    $('candidate-list').replaceChildren();$('candidates').hidden=false;
    renderCandidates();
   }else if(result.items.length)showReview(result.items);else message('No resolved items · check the unresolved lines');
- }).then(countQueue));   // guarded enables the button again; the mode or the file can have changed meanwhile
+ },'read',barOf($('review'))).then(countQueue));  // guarded enables the button again; the mode or the file can have changed meanwhile
  const listeners=new Map();
  // HTTP snapshots repair missed broadcasts, including imports finished before connection.
  const channel={connected:navigator.onLine,on(event,fn){if(!listeners.has(event))listeners.set(event,new Set());listeners.get(event).add(fn);},off(event,fn){listeners.get(event)?.delete(fn);}};
@@ -313,7 +318,7 @@ const chips=(row,offers)=>{
   const line=el('p');copyButtons(line,fetched,waiting.single);if(fetched.url)line.append(openLink(waiting.receipt,fetched.url));
   waiting.note.before(line);
  };
- const poll=async()=>{if(undone)return;await Promise.all(monitors.map(async m=>{try{const result=await api(`/jobs/${m.jobId}${fetching.has(m) ? '?receipt='+fetching.get(m).receipt.event_id : ''}`);if(undone)return;result.events.forEach(e=>dispatch('import_progress',e));showFetched(m,result.fetch);}catch{if(!undone)message('Progress could not be loaded · Jobs keeps the imports');}}));};
+ const poll=async()=>{if(undone)return;await Promise.all(monitors.map(async m=>{try{const result=await load(`/jobs/${m.jobId}${fetching.has(m) ? '?receipt='+fetching.get(m).receipt.event_id : ''}`);if(undone)return;result.events.forEach(e=>dispatch('import_progress',e));showFetched(m,result.fetch);}catch(error){if(!undone)message(say(error,'read'));}}));};
  // #1793: after Undo nothing of the add is left to open or to follow; each card keeps its heading and says so.
  const showUndone=()=>{
   undone=true;clearInterval(jobTimer);monitors.forEach(m=>m.destroy());monitors=[];progress.clear();fetching.clear();
@@ -323,11 +328,11 @@ const chips=(row,offers)=>{
  $('confirm').addEventListener('click',()=>guarded($('confirm'),async()=>{
   if(rows.some(r=>colourless(r) && r.decision!=='skip'))throw Error('Choose a colour');
   const items=rows.map(({follower,lot_id,...r})=>r.where==='loose' && lot_id!==undefined ? {...r,lot_id} : r);
-  const result=await api('/confirm',{token,items,candidate,keep_photo:$('keep').checked,find_instructions:!!$('find-instructions')?.checked});batch=result.batch;
+  const result=await post('/confirm',{token,items,candidate,keep_photo:$('keep').checked,find_instructions:!!$('find-instructions')?.checked},'add');batch=result.batch;
   $('review-panel').hidden=true;$('intake').hidden=true;$('jobs').hidden=false;step('added');$('job-list').replaceChildren();$('undo').disabled=false;$('undo').hidden=false;
   const instructionLine=$('instruction-result');undone=false;
   if(instructionLine){instructionLine.hidden=!$('find-instructions')?.checked;if(!instructionLine.hidden){
-   const asked=batch,over=()=>undone || batch!==asked,instructionPoll=async()=>{if(over())return;try{const response=await fetch('/manage/instructions/find/added?batch='+encodeURIComponent(asked));if(!response.ok)throw Error();const data=await response.json();if(over())return;instructionLine.replaceChildren(document.createTextNode(data.message));if(data.jobs.length){const link=el('a','Review');link.href='/manage/instructions/find?jobs='+data.jobs.join(',');instructionLine.append(document.createTextNode(' · '),link);}if(data.pending)setTimeout(instructionPoll,1000);}catch{if(!over())instructionLine.textContent='Instruction results could not be loaded · open Find instructions';}};instructionPoll();
+   const asked=batch,over=()=>undone || batch!==asked,instructionPoll=async()=>{if(over())return;try{const data=await read('/manage/instructions/find/added?batch='+encodeURIComponent(asked),{task:'read'});if(over())return;instructionLine.replaceChildren(document.createTextNode(data.message));if(data.jobs.length){const link=el('a','Review');link.href='/manage/instructions/find?jobs='+data.jobs.join(',');instructionLine.append(document.createTextNode(' · '),link);}if(data.pending)setTimeout(instructionPoll,1000);}catch(error){if(!over())instructionLine.textContent=say(error,'read');}};instructionPoll();
   }}
   message(`Added ${words(result.receipts.length)}`);monitors.forEach(m=>m.destroy());monitors=[];progress.clear();fetching.clear();
   const single=result.receipts.filter(r=>r.kind==='set' || r.fetch_job).length===1;
@@ -341,11 +346,11 @@ const chips=(row,offers)=>{
    const cloned=$('progress-template').content.cloneNode(true);section.append(cloned);$('job-list').append(section);
    const jobId=r.job_id || r.fetch_job;progress.set(jobId,{completed_steps:0,total_steps:r.fetch_job ? 1 : 6});
    const monitor=new window.BrickImportProgress(section.querySelector('.bw-import-progress'),channel,{jobId,retry:(job,step)=>{
-    api(`/jobs/${job}/retry`,{step}).then(()=>{monitor.pending=false;monitor.syncButton();poll();}).catch(error=>{monitor.pending=false;monitor.syncButton();message(error.message);});return true;
+    post(`/jobs/${job}/retry`,{step},'repeat').then(()=>{monitor.pending=false;monitor.syncButton();poll();}).catch(error=>{monitor.pending=false;monitor.syncButton();message(say(error,'repeat'));});return true;
    }});monitors.push(monitor);if(note)fetching.set(monitor,{receipt:r,note,single});
   });$('overall').hidden=monitors.length<2;updateOverall();await poll();clearInterval(jobTimer);jobTimer=setInterval(poll,3000);
- }));
- $('undo').addEventListener('click',()=>guarded($('undo'),async()=>{const result=await api('/undo',{batch});showUndone();message(result.message);$('undo').hidden=true;}));
+ },'add',barOf($('confirm'))));
+ $('undo').addEventListener('click',()=>guarded($('undo'),async()=>{const result=await post('/undo',{batch},'add-undo');showUndone();message(result.message);$('undo').hidden=true;},'add-undo'));
  $('back').addEventListener('click',()=>{$('review-panel').hidden=true;$('intake').hidden=false;step('find');});
  $('again').addEventListener('click',()=>{location.href=root.dataset.url;});
  root.querySelectorAll('input[name=mode]').forEach(input=>input.addEventListener('change',()=>{root.querySelectorAll('[data-mode]').forEach(e=>e.hidden=e.dataset.mode!==value('mode'));countQueue();syncOptions();}));
@@ -356,7 +361,7 @@ const chips=(row,offers)=>{
  // They come back once the keyboard has closed: iPhone Safari leaves a sticky bar in mid-page when it returns while the visible area still grows.
  let leaving=0;
  const comeBack=()=>{clearTimeout(leaving);leaving=setTimeout(()=>{leaving=0;root.classList.remove('bw-add-searching');},400);};
- $('search').addEventListener('focus',()=>{clearTimeout(leaving);leaving=0;root.classList.toggle('bw-add-searching',window.matchMedia('(max-width:767px)').matches);});
+ $('search').addEventListener('focus',()=>{clearTimeout(leaving);leaving=0;root.classList.toggle('bw-add-searching',window.matchMedia(window.BrickWidths.phoneOnly).matches);});
  $('search').addEventListener('blur',comeBack);
  window.visualViewport?.addEventListener('resize',()=>{if(leaving)comeBack();});
  $('paste').addEventListener('input',countQueue);

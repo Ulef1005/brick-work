@@ -1,6 +1,8 @@
 // #401 · The set page's part list edit mode: the tick model, the DOM wiring on a small fake page, the request and the receipt.
 const assert = require('node:assert/strict'), fs = require('node:fs'), vm = require('node:vm'), path = require('node:path');
-const source = fs.readFileSync(path.join(__dirname, '../static/web/toni/bw-part-edit.js'), 'utf8');
+const source = ['widths.js', 'bw-request.js', 'bw-part-edit.js'].map(name => fs.readFileSync(path.join(__dirname, '../static/web/toni', name), 'utf8')).join('\n');
+const OFFLINE = 'No connection. It is not certain whether this was saved. Check in a new tab; what you typed stays here.';
+const SERVER = 'Something went wrong on the server. It is not certain whether this was saved. Check in a new tab; what you typed stays here.';
 
 class Node {
   constructor(dataset = {}) { this.dataset = {...dataset}; this.attrs = {}; this.events = {}; this.nodes = {}; this.groups = {}; this.textContent = ''; this.disabled = false; this.hidden = false; this.up = {}; this.clicks = 0; }
@@ -53,7 +55,7 @@ function build({response, draft = null, checkedOn = false} = {}) {
     URLSearchParams, window: {}, document: {querySelector: s => s === '#bw-collection' ? root : null},
     sessionStorage: {setItem: (k, v) => { store[k] = v; }, getItem: k => store[k] ?? null, removeItem: k => { delete store[k]; }},
     location: {pathname: '/collection/item/7', search: '?copy=copy-1&inventory=parts', reload: () => reloads.push(1)},
-    fetch: async (url, init) => { calls.push({url, body: JSON.parse(init.body)}); if (response instanceof Error) throw response; return typeof response === 'function' ? response(url) : response; },
+    fetch: async (url, init) => { calls.push({url, body: JSON.parse(init.body)}); if (response instanceof Error) throw response; const reply = typeof response === 'function' ? await response(url) : response; return {status: reply.ok ? 200 : 400, ...reply}; },
   };
   vm.runInNewContext(source, context);
   return {context, root, module, named, rows, sections, calls, store, reloads, globalUndo, globalMessage, sw, box, instructions, tag: i => sections[i].nodes['[data-bc-pl-ticked]']};
@@ -143,9 +145,14 @@ const ok = {ok: true, json: async () => ({message: 'Saved · 2 parts marked miss
   assert.equal(t.named.save.textContent, 'Retry'); assert.equal(t.named.save.disabled, false); assert.equal(t.rows[2].box.getAttribute('aria-checked'), 'true'); assert.equal(t.reloads.length, 0);
   fail = false; await t.named.save.fire('click');
   assert.equal(t.calls.length, 2); assert.deepEqual(t.calls[1].body, t.calls[0].body); assert.equal(t.reloads.length, 1);
-  t = build({response: new TypeError('Failed to fetch')});
-  t.named.edit.fire('click'); t.rows[2].box.fire('click'); await t.named.save.fire('click');
-  assert.equal(t.named['warn-text'].textContent, 'The connection dropped. Your ticks are kept; press Retry.'); assert.equal(t.reloads.length, 0);
+  // #1792: a dropped connection and a server error page are told in plain words; the ticks stay and Retry works.
+  const errorPage = {ok: false, status: 500, json: async () => { throw new SyntaxError('Unexpected token <'); }};
+  for (const [response, text] of [[new TypeError('Failed to fetch'), OFFLINE], [errorPage, SERVER]]) {
+    t = build({response});
+    t.named.edit.fire('click'); t.rows[2].box.fire('click'); await t.named.save.fire('click');
+    assert.equal(t.named['warn-text'].textContent, text.replace(' Check in a new tab; what you typed stays here.', '') + ' Your ticks are kept; press Retry.'); assert.equal(t.reloads.length, 0);
+    assert.equal(t.rows[2].box.getAttribute('aria-checked'), 'true'); assert.equal(t.named.save.disabled, false); assert.equal(t.named.save.textContent, 'Retry');
+  }
 
   // The page's own receipt line (message and Undo) moves into the slot above the list: one receipt, where the list is.
   t = build();
@@ -237,7 +244,7 @@ const ok = {ok: true, json: async () => ({message: 'Saved · 2 parts marked miss
   assert.equal(t.named.save.textContent, 'Retry'); assert.equal(t.named.warn.hidden, false);
   assert.equal(t.reloads.length, 0); assert.equal(t.store['bw-collection-receipt'], undefined);
   await press(t, t.sw);
-  assert.match(t.named['switch-note'].textContent, /unreadable/);
+  assert.equal(t.named['switch-note'].textContent, SERVER);
   assert.equal(t.sw.disabled, false); assert.equal(t.reloads.length, 0);
   assert.equal(t.store['bw-collection-receipt'], undefined);
 
@@ -383,7 +390,7 @@ const ok = {ok: true, json: async () => ({message: 'Saved · 2 parts marked miss
     }
   }
   // #1700: the note sits in the hero, outside the switches: a failed save is written into it, a dropped connection too.
-  for (const [response, text] of [[{ok: false, json: async () => ({message: 'Nope'})}, 'Nope'], [new TypeError('Failed to fetch'), 'The connection dropped']]) {
+  for (const [response, text] of [[{ok: false, json: async () => ({message: 'Nope'})}, 'Nope'], [new TypeError('Failed to fetch'), OFFLINE], [errorPage, SERVER]]) {
     for (const key of ['sw', 'box']) {
       t = build({response});
       delete t.root.nodes['[data-bc-copy-switches] [data-bc-pl-switch-note]'];

@@ -11,7 +11,7 @@
   const COMMON_COLOURS = ['Light Bluish Gray', 'Dark Bluish Gray', 'White', 'Black', 'Tan', 'Red'];
   let active = null, stream = null, startCall = 0, pendingPiece = null, saving = false, undoing = false, receipt = null, batchPieces = [];
   let endpoint = 'parts', queueFilter = '', queueSort = 'piece', destination = 'loose', condition = 'U', cameraId = '', lotId = '', storageId = '';
-  const el = (tag, text, cls) => { const n = document.createElement(tag); if (text !== undefined) n.textContent = text; if (cls) n.className = cls; return n; };
+  const el = (tag, text, cls) => window.BrickRequest.el(tag, text, cls);
   let messages = 0;  // counts message() calls: a late camera check must not overwrite what the person did meanwhile (#313)
   const message = (text, kind = 'info') => { messages++; node('message').textContent = text; node('notice').dataset.kind = kind; node('notice').hidden = !text && node('undo').hidden; };
   function button(text, action, cls) { const n = el('button', text, cls); n.type = 'button'; n.addEventListener('click', action); return n; }
@@ -69,7 +69,7 @@
     if (saving) { message('Saving the batch · wait a moment', 'error'); return true; }
     return false;
   }
-  const reviewVisible = () => root.dataset.view === 'review' || Boolean(window.matchMedia?.('(min-width:1024px)')?.matches);
+  const reviewVisible = () => root.dataset.view === 'review' || Boolean(window.matchMedia?.(window.BrickWidths.desktop)?.matches);
   function emptyState(text) { const n = el('div', undefined, 'inv-empty'); n.append(el('p', text)); return n; }
   function setView(view) { root.dataset.view = view; pressed(all('[data-tab]'), 'tab', view); }
   function quantityStepper(piece, onChange) {
@@ -173,13 +173,20 @@
     renderResults();
   }
   function setQueueFilter(value) {queueFilter=value;pressed(all('[data-filter]'),'filter',value);renderQueue();}
-  async function request(path, body, signal) { const reply=await fetch(root.dataset.url+'/'+path,{signal,method:'POST',body:body instanceof FormData?body:JSON.stringify({...body,csrf_token:root.dataset.csrf}),headers:body instanceof FormData?{}:{'Content-Type':'application/json'}});const data=await reply.json();if(!reply.ok){if(data.unresolved?.length){const link=el('a','To check · Tools & Admin → Unresolved figures');link.href='/manage/unresolved';node('unresolved').replaceChildren(link);}throw Error(data.error||'Could not save · try again');}return data; }
+  async function request(path, body, signal) {
+    try { return await window.BrickRequest.send(root.dataset.url+'/'+path, body, {csrf: root.dataset.csrf, signal, task: 'once'}); }
+    catch (error) {
+      if(error.data?.unresolved?.length){const link=el('a','To check · Tools & Admin → Unresolved figures');link.href='/manage/unresolved';node('unresolved').replaceChildren(link);}
+      throw error;
+    }
+  }
+  const failure = error => window.BrickRequest.say(error, 'once');
   async function detect(file, taken) {
     if(blocked())return;
     if(queue.length>=6){message('Queue full · review or remove a piece','error');return;}
     const piece={photo:URL.createObjectURL(file),candidates:[],index:0,colour:null,quantity:1,status:'review',pending:true,abort:typeof AbortController==='function'?new AbortController():null};queue.push(piece);pendingPiece=piece;const added=taken?`Photo ${queue.length} added to the queue`:'',waiting=taken?`${added} · identifying…`:'Identifying piece…';message(waiting);node('capture').disabled=true;renderQueue();showReview(piece);
-    try {const form=new FormData();form.append('file',file);form.append('csrf_token',root.dataset.csrf);form.append('endpoint',endpoint);const reply=await request('detect',form,piece.abort?.signal);if(!queue.includes(piece))return;piece.candidates=reply.candidates;piece.token=reply.token;message(active!==piece?added:(taken?`${added} · choose a colour, then confirm`:'Choose a colour, then confirm'));if(reply.unresolved.length){const link=el('a','To check · Tools & Admin → Unresolved figures');link.href='/manage/unresolved';node('message').append(link);} }
-    catch(e){if(queue.includes(piece)){piece.status='error';piece.error=e.name==='TypeError'||e.name==='SyntaxError'?'Could not identify this photo · try again':e.message;message(piece.error,'error');}}
+    try {const form=new FormData();form.append('file',file);form.append('endpoint',endpoint);const reply=await request('detect',form,piece.abort?.signal);if(!queue.includes(piece))return;piece.candidates=reply.candidates;piece.token=reply.token;message(active!==piece?added:(taken?`${added} · choose a colour, then confirm`:'Choose a colour, then confirm'));if(reply.unresolved.length){const link=el('a','To check · Tools & Admin → Unresolved figures');link.href='/manage/unresolved';node('message').append(link);} }
+    catch(e){if(queue.includes(piece)){piece.status='error';piece.error=failure(e);message(piece.error,'error');}}
     finally {piece.pending=false;release(piece);if(queue.includes(piece)){if(active===piece){const view=root.dataset.view;showReview(piece);if(view!=='review')setView(view);}}else if(!pendingPiece&&node('message').textContent===waiting)message('');renderQueue();}
   }
   function pickCamera(id, label) { cameraId = id; node('camera-label').textContent = label; }
@@ -248,10 +255,10 @@
       receipt=data.event;sending.forEach(drop);
       if(fresh){if(data.lot)addLotOption(data.lot,quantity);resetNewLot();}
       saving=false;node('batch').close();node('undo').hidden=false;message(data.message,'success');showReview(null);renderQueue();
-    }catch(e){message(e.message,'error');node('batch-error').textContent=e.message;node('batch-error').hidden=false;}
+    }catch(e){message(failure(e),'error');node('batch-error').textContent=failure(e);node('batch-error').hidden=false;}
     finally{saving=false;batchLabel();}
   });
-  node('undo').addEventListener('click',async()=>{if(undoing)return;undoing=true;node('undo').disabled=true;try{const data=await request('undo',{event:receipt});message(data.message,'success');node('undo').hidden=true;}catch(e){message(e.message,'error');}finally{undoing=false;node('undo').disabled=false;}});
+  node('undo').addEventListener('click',async()=>{if(undoing)return;undoing=true;node('undo').disabled=true;try{const data=await request('undo',{event:receipt});message(data.message,'success');node('undo').hidden=true;}catch(e){message(failure(e),'error');}finally{undoing=false;node('undo').disabled=false;}});
   node('cancel').addEventListener('click',()=>{if(!saving)node('batch').close();});node('batch').addEventListener('cancel',e=>{if(saving)e.preventDefault();});node('batch').addEventListener('close',()=>node('results').focus());
   node('new-lot').addEventListener('click',()=>{node('new-fields').hidden=!node('new-fields').hidden;batchLabel();});
   all('[data-dest]').forEach(n=>n.addEventListener('click',()=>{destination=n.dataset.dest;batchLabel();}));

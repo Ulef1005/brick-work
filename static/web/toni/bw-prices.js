@@ -189,7 +189,7 @@
   document.addEventListener('keydown', e => {
     if (e.key === 'Escape' && [panel, sortPanel].some(p => p && !p.hidden)) { closePanels(); opener?.focus(); }
     // Phone: Tab stays inside the open filter panel.
-    if (e.key === 'Tab' && panel && !panel.hidden && window.matchMedia?.('(max-width:1023px)').matches) {
+    if (e.key === 'Tab' && panel && !panel.hidden && window.matchMedia?.(window.BrickWidths.panelOverlay).matches) {
       const focusable = [...panel.querySelectorAll('button, input, select, a[href]')].filter(n => !n.disabled && n.getClientRects().length);
       if (focusable.length) { const first = focusable[0], last = focusable[focusable.length - 1];
         if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
@@ -221,30 +221,26 @@
     try {
       if (!detailCache.has(key)) {
         const params = new URLSearchParams({item_id: r.item_id}); if (r.color_id != null) params.set('colour', r.color_id);
-        const response = await fetch(root.dataset.detailsUrl + '?' + params, {headers: {Accept: 'application/json'}});
-        if (!response.ok) throw new Error('Not loaded');
-        detailCache.set(key, await response.json());
+        detailCache.set(key, await window.BrickRequest.read(root.dataset.detailsUrl + '?' + params, {headers: {Accept: 'application/json'}, task: 'read'}));
       }
       body.innerHTML = detailsHtml(cfg, r, detailCache.get(key)); details.dataset.loaded = '1';
-    } catch (_) { body.textContent = 'Not loaded · Close and open Details to try again'; }
+    } catch (e) { body.textContent = window.BrickRequest.say(e, 'read'); }
   }, true);
 
   // Saving: the same write route, receipt and Undo as the other Planning screens.
   async function send(action, data) {
-    const response = await fetch(root.dataset.saveUrl.replace('ACTION', action), {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({...data, csrf_token: root.dataset.csrf})});
-    const result = await response.json(); if (!response.ok) throw new Error(result.message || 'Not saved · try again');
+    const result = await window.BrickRequest.send(root.dataset.saveUrl.replace('ACTION', action), data, {csrf: root.dataset.csrf});
     if (result.event_id && action !== 'undo') { receipt = {event_id: result.event_id, collection: false, screen: location.pathname}; try { sessionStorage.setItem(receiptKey, JSON.stringify(receipt)); } catch (_) {} undo.hidden = false; }
     message.textContent = result.message; return result;
   }
-  async function run(button, operation, reload = false) {
+  async function run(button, operation, reload = false, task = 'once') {
     button.disabled = true; message.textContent = 'Saving';
-    try { await operation(); if (reload) location.reload(); } catch (e) { message.textContent = e.message; } finally { button.disabled = false; }
+    try { await operation(); if (reload) location.reload(); } catch (e) { message.textContent = window.BrickRequest.say(e, task); } finally { button.disabled = false; }
   }
   undo?.addEventListener('click', () => run(undo, async () => {
-    const response = await fetch((receipt.collection ? root.dataset.collectionUrl || root.dataset.saveUrl : root.dataset.saveUrl).replace('ACTION', 'undo'), {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({event_id: receipt.event_id, csrf_token: root.dataset.csrf})});
-    const result = await response.json(); if (!response.ok) throw new Error(result.message || 'Not saved · try again');
+    const result = await window.BrickRequest.send((receipt.collection ? root.dataset.collectionUrl || root.dataset.saveUrl : root.dataset.saveUrl).replace('ACTION', 'undo'), {event_id: receipt.event_id}, {csrf: root.dataset.csrf});
     message.textContent = result.message; try { sessionStorage.removeItem(receiptKey); } catch (_) {} receipt = null;
-  }, true));
+  }, true, 'add-undo'));
   container.addEventListener('click', e => {
     const b = e.target.closest?.('[data-bp-refresh]');
     if (b) run(b, async () => {
@@ -271,13 +267,10 @@
   async function load() {
     if (!receipt) message.textContent = '';   // #236: an own-screen receipt keeps its Saved line beside the Undo button
     try {
-      const response = await fetch(root.dataset.recordsUrl, {headers: {Accept: 'application/json'}});
-      if (!response.ok) throw new Error('Prices not loaded');
-      if (!(response.headers.get('content-type') || '').includes('json')) throw new Error('Signed out or not available');
-      all = decode(await response.json());
+      all = decode(await window.BrickRequest.read(root.dataset.recordsUrl, {headers: {Accept: 'application/json'}, task: 'read'}));
     } catch (e) {
       loading.textContent = ''; container.setAttribute('aria-busy', 'false');
-      message.textContent = (e instanceof SyntaxError ? 'Prices not loaded' : e.message) + ' · Reload to try again'; return;
+      message.textContent = window.BrickRequest.say(e, 'read'); return;
     }
     ready = true; loading.hidden = true; headline(); render();
   }

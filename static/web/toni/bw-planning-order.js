@@ -2,7 +2,7 @@
    a change in the form loads the same URL in place, keeping the scroll and the focus, and the phone folds the filters. */
 (() => {
   'use strict';
-  const narrow = window.matchMedia('(max-width: 1023.98px)');
+  const narrow = window.matchMedia(window.BrickWidths.panelOverlayFine);
   narrow.addEventListener('change', (event) => {   // desktop shows no summary to reopen a filter box closed at phone width (#739)
     if (!event.matches) document.querySelectorAll('#bw-planning[data-screen=order] [data-oo-filters]').forEach((box) => { box.open = true; });
   });
@@ -36,9 +36,8 @@
       const url = query();
       const mine = ++latest;
       try {
-        const response = await fetch(url, { headers: { Accept: 'text/html' }, credentials: 'same-origin' });
-        if (!response.ok) throw new Error(String(response.status));
-        const next = new DOMParser().parseFromString(await response.text(), 'text/html').querySelector('#bw-planning[data-screen=order]');
+        const html = await window.BrickRequest.read(url, { as: 'text', headers: { Accept: 'text/html' }, task: 'read' });
+        const next = new DOMParser().parseFromString(html, 'text/html').querySelector('#bw-planning[data-screen=order]');
         if (mine !== latest) return;
         if (!next) throw new Error('no page');
         const current = document.querySelector('#bw-planning[data-screen=order]') || root;

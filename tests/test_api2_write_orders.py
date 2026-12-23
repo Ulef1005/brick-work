@@ -279,5 +279,5 @@ def test_a_receipt_the_api_made_is_undone_through_the_web_and_a_second_undo_chan
         assert check()
         count = len(events(pair))
         again = client.post(url, json=dict(csrf_token=token, event_id=event))
-        assert again.status_code == 400 and 'already been undone' in again.json['message']
+        assert again.status_code == 200 and again.json['message'] == 'Undone'
         assert len(events(pair)) == count

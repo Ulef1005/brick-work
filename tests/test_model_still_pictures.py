@@ -252,7 +252,7 @@ const node=tag=>({tag,children:[],dataset:{},style:{},attributes:{},classList:{a
   append(...n){this.children.push(...n);},setAttribute(k,v){this.attributes[k]=String(v);},addEventListener(){}});
 const sandbox={window:{BrickFormatting:{nowrapTail:x=>x,resultCount:()=>'',partName:x=>x}},
   document:{createElement:node,createElementNS:(_,tag)=>node(tag),querySelector:()=>null},URLSearchParams};
-vm.runInNewContext(fs.readFileSync(process.argv[1],'utf8'),sandbox);
+for(const file of process.argv.slice(1))vm.runInNewContext(fs.readFileSync(file,'utf8'),sandbox);
 const api=sandbox.window.BrickCollection;
 const config={bpSets:'true',editable:'false',itemBase:'/item/0',imageBase:'/image/0'};
 const images=n=>typeof n!=='object'?[]:[...(n.tag==='img'?[{src:n.src,alt:n.alt,title:n.title,loading:n.loading}]:[]),...n.children.flatMap(images)];
@@ -268,7 +268,8 @@ def test_sets_tile_draws_the_still_and_a_picture_wins():
     data = json.loads(str(list_records.payload(rows)))
     # The browser's own rule too: a picture wins even if a record carried both.
     data['rows'][1][str(list_records.FIELDS.index('still'))] = still
-    out = subprocess.run(['node', '-e', TILE_SCRIPT, str(ROOT / 'static/web/toni/bw-collection.js')],
+    scripts = [str(ROOT / 'static/web/toni' / name) for name in ('widths.js', 'bw-request.js', 'bw-collection.js')]
+    out = subprocess.run(['node', '-e', TILE_SCRIPT, *scripts],
                          input=json.dumps(data), capture_output=True, text=True, check=True).stdout
     bare, pictured, neither = json.loads(out)
     assert bare == [{'src': still['url'], 'alt': CREDIT, 'title': CREDIT, 'loading': 'lazy'}]

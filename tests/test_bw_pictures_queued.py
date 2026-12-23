@@ -170,4 +170,4 @@ def test_the_add_review_asks_for_a_picture_with_its_token(world, client, csrf, m
     assert reply.status_code == 200 and reply.json == {'image': 77} and asked == [world.keep]
     assert client.post('/manage/add/picture', json=dict(csrf_token=csrf, item_id='x')).status_code == 400
     script = (__import__('pathlib').Path(__file__).parents[1] / 'static/web/toni/bw-add.js').read_text()
-    assert "api('/picture', {item_id: row.item_id})" in script and 'dataset.pictureFor' in script
+    assert "post('/picture', {item_id: row.item_id}, 'once')" in script and 'dataset.pictureFor' in script

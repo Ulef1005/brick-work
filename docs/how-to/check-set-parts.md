@@ -119,4 +119,4 @@ While Found 1 or Found all saves a row, both buttons wait for the result.
 
 The copy's bar, its three buttons and the **Set is checked** switch sit above the tabs, so they show on every tab.
 Found and Take on a minifigure keep your unsaved part ticks across the reload, just like the switch.
-If Found receives an unreadable response, it shows **The server did not answer · try again**.
+If Found receives an unreadable response, it shows **Something went wrong on the server.** and what to do next.

@@ -1,6 +1,7 @@
 const assert=require('node:assert/strict');
 const fs=require('node:fs');
 const vm=require('node:vm');
+const shared=fs.readFileSync('static/web/toni/widths.js','utf8')+fs.readFileSync('static/web/toni/bw-request.js','utf8');
 // CSS contract complements the migration-fixture rendered-HTML test. This is
 // intentionally not a browser geometry check; ui-check remains the visual gate.
 const planningCSS=fs.readFileSync('static/web/toni/bw-planning.css','utf8').replace(/\/\*[\s\S]*?\*\//g,'');
@@ -55,14 +56,14 @@ lookup.nodes={button:lookupButton};root.nodes['[data-bp-lookup]']=lookup;root.no
 const doc=new Node(),docEvents={};doc.addEventListener=function(name,fn){this.events[name]=fn;(docEvents[name]??=[]).push(fn);};doc.querySelector=()=>root;doc.getElementById=id=>id==='jump-query'?jumpInput:jumpDialog;doc.createElement=()=>new Node();
 let calls=[],reloads=0,fail=false,confirmed=false;const saved={};
 let opened=null;
-const context={window:{adminShell:{open(dialog,button){opened={dialog,button};}},confirm:()=>confirmed},document:doc,sessionStorage:{getItem:k=>saved[k]||null,setItem:(k,v)=>saved[k]=v,removeItem:k=>delete saved[k]},URLSearchParams,location:{pathname:'/planning/wishlist',search:'',reload(){reloads++;}},fetch:async(url,options)=>{calls.push({url,data:JSON.parse(options.body)});return {ok:!fail,json:async()=>fail?{message:'Not saved · retry'}:{event_id:42,message:'Saved'}};}};
+const context={window:{adminShell:{open(dialog,button){opened={dialog,button};}},confirm:()=>confirmed},document:doc,sessionStorage:{getItem:k=>saved[k]||null,setItem:(k,v)=>saved[k]=v,removeItem:k=>delete saved[k]},URLSearchParams,location:{pathname:'/planning/wishlist',search:'',reload(){reloads++;}},fetch:async(url,options)=>{calls.push({url,data:JSON.parse(options.body)});return {ok:!fail,status:fail?400:200,json:async()=>fail?{message:'Not saved · retry'}:{event_id:42,message:'Saved'}};}};
 const exportButton=new Node();exportButton.disabled=true;const exportLabel=new Node(),exportHint=new Node();exportButton.nodes={'[data-bp-label]':exportLabel,'[data-bp-tick-first]':exportHint};root.nodes['[data-bp-export]']=exportButton;
 const printLink=new Node(),printLabel=new Node(),printHint=new Node();printLink.dataset.url='/lists/missing/print';printLink.nodes={'[data-bp-label]':printLabel,'[data-bp-tick-first]':printHint};root.nodes['[data-bp-print]']=printLink;
 const orderParts=new Node();orderParts.dataset.url='/planning/order-missing-parts';root.nodes['[data-bp-order-parts]']=orderParts;
 const more=new Node(),moreOpen=new Node(),moreMenu=new Node();moreMenu.hidden=true;more.nodes={'[data-bp-more-open]':moreOpen,'.bp-more-menu':moreMenu};more.contains=n=>n===moreMenu;root.nodes['[data-bp-more]']=more;
 let checkedCount=0;Object.defineProperty(root.groups,'[data-bp-selected]:checked',{get:()=>[...nodes.filter(n=>n.querySelector('[data-bp-selected]').checked),...Array.from({length:checkedCount},()=>new Node())]});
 doc.querySelector=selector=>selector==='#bw-planning'?root:null;
-vm.runInNewContext(fs.readFileSync('static/web/toni/formatting.js','utf8')+fs.readFileSync('static/web/toni/bw-collection.js','utf8')+fs.readFileSync('static/web/toni/bw-planning.js','utf8'),context);
+vm.runInNewContext(shared+fs.readFileSync('static/web/toni/formatting.js','utf8')+fs.readFileSync('static/web/toni/bw-collection.js','utf8')+fs.readFileSync('static/web/toni/bw-planning.js','utf8'),context);
 const api=context.window.BrickPlanning;
 assert.equal(partoutNote.hidden,true);sort.value='partout';sort.events.change();assert.equal(partoutNote.hidden,false);assert.equal(order.value,'desc');sort.value='number';sort.events.change();assert.equal(order.value,'asc');assert.equal(partoutNote.hidden,true);
 order.value='desc';sort.value='partout';sort.events.change();sort.value='number';sort.events.change();assert.equal(order.value,'desc');order.value='asc';
@@ -152,6 +153,16 @@ assert.equal(api.filter(rows,'',{},'cost')[0].number,'20');
  assert.equal(calls.at(-1).url,'/planning/action/export');assert.deepEqual(calls.at(-1).data.ids,['copy-1']);assert.equal(calls.at(-1).data.summary,true);
  assert.equal(downloaded.download,'missing-parts.xml');assert.equal(downloaded.clicked,true);assert.equal(message.textContent,'Exported \u00b7 1 left out: Mystery plate \u00b7 Red \u00b7 no BrickLink number');
  outcome.summary.skipped=[];await exportButton.trigger();await new Promise(setImmediate);assert.equal(message.textContent,'Exported');
+ // #1786, #1792: a failed request says so in plain words, and its button works again.
+ {const working=context.fetch,before=reloads;
+  const offline=async()=>{throw new TypeError('Failed to fetch');},broken=async()=>({ok:false,status:500,json:async()=>{throw new SyntaxError('Unexpected token <');},text:async()=>'<html>'});
+  for(const [answer,start] of [[offline,'No connection. '],[broken,'Something went wrong on the server. ']]){
+   context.fetch=answer;
+   await pin.trigger();assert.equal(message.textContent,start+'It is not certain whether this was saved. Check in a new tab; what you typed stays here.');assert.equal(pin.disabled,false);
+   await undo.trigger();assert.equal(message.textContent,start+'It is not certain whether this was undone. Press Undo again.');assert.equal(undo.disabled,false);
+   await exportButton.trigger();assert.equal(message.textContent,start+'Try again.');assert.equal(exportButton.disabled,false);
+  }
+  assert.equal(reloads,before);context.fetch=working;}
  ticked.checked=false;
 // The same switch and session key used by Collection preserve other list state.
 const grid=new Node(),listView=new Node();grid.dataset.bpView='grid';listView.dataset.bpView='list';
@@ -206,7 +217,7 @@ assert.equal(count.textContent,'1 set');search.value='no match';await search.tri
 
 // Complete-set links can load a shell without sort controls.
 const shell=new Node();shell.dataset={screen:'complete-sets'};
-vm.runInNewContext(fs.readFileSync('static/web/toni/bw-planning.js','utf8'),{
+vm.runInNewContext(shared+fs.readFileSync('static/web/toni/bw-planning.js','utf8'),{
  window:{},document:{querySelector:()=>shell,addEventListener(){}},
  URLSearchParams,location:{search:'?sort=partout',pathname:'/planning/complete-sets'},
  sessionStorage:{getItem:()=>null}

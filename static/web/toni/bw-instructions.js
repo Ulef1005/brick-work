@@ -31,10 +31,11 @@
  const regionInput=$('region');
  if(!Array.from(regionInput.options).some(o=>o.value===region)){const option=document.createElement('option');option.value=region;option.textContent=region;regionInput.append(option);}
  regionInput.value=region;
- const el=(tag,text,cls)=>{const e=document.createElement(tag);if(text!=null)e.textContent=text;if(cls)e.className=cls;return e;};
+ const el=(tag,text,cls)=>window.BrickRequest.el(tag,text,cls);
  let jobs=root.dataset.jobs?root.dataset.jobs.split(',').map(Number):[],download=null,timer=null,queueMessage='';
  const say=text=>{$('message').textContent=text;};
- const api=async(data)=>{const r=await fetch(root.dataset.url,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({...data,csrf_token:root.dataset.csrf})});const answer=await r.json();if(!r.ok)throw Error(answer.error||'Could not queue instructions');return answer;};
+ const failed=error=>say(window.BrickRequest.say(error,'once'));
+ const api=data=>window.BrickRequest.send(root.dataset.url,data,{csrf:root.dataset.csrf,task:'once'});
  const saveURL=()=>{const u=new URL(location.href);u.searchParams.delete('item');if(jobs.length)u.searchParams.set('jobs',jobs.join(','));if(download)u.searchParams.set('download',download);else u.searchParams.delete('download');history.replaceState(null,'',u);};
  const render=()=>{
   const query=$('search').value.toLowerCase(),filter=$('filter').value,sort=$('sort').value;
@@ -69,7 +70,7 @@
   clearTimeout(timer);
   try{
    const query=new URLSearchParams({jobs:jobs.join(',')});if(download)query.set('download',download);
-   const response=await fetch(root.dataset.url+'/status?'+query);if(!response.ok)throw Error();const data=await response.json();
+   const data=await window.BrickRequest.read(root.dataset.url+'/status?'+query,{task:'read'});
    selection.update(data.groups);render();
    const searching=data.groups.some(g=>['queued','running','waiting_for_budget'].includes(g.state));
    if(!download)say(queueMessage||(searching?`Looked up ${data.groups.filter(g=>g.state==='done').length} of ${jobs.length} sets`:''));
@@ -87,7 +88,7 @@
  const find=async(options)=>{
   say('Looking for PDFs');
   try{const result=await api({action:'find',region:selection.region,...options});jobs=result.jobs;queueMessage=result.message||'';download=null;selection.touched.clear();results();saveURL();if(!jobs.length){selection.update([]);render();say(result.message);return;}await poll();}
-  catch(error){say(error.message);}
+  catch(error){failed(error);}
  };
  regionInput.addEventListener('change',()=>{selection.retick(regionInput.value);try{localStorage.setItem('bw-instruction-region',regionInput.value);}catch{}render();});
  for(const name of ['search','filter','sort'])$(name).addEventListener(name==='search'?'input':'change',render);
@@ -96,13 +97,13 @@
   $('all').addEventListener('click',()=>{for(const g of selection.groups)for(const c of g.candidates)if(available(c))selection.touched.set(c.id,true);selection.retick();render();});
   $('clear').addEventListener('click',()=>{for(const g of selection.groups)for(const c of g.candidates)selection.touched.set(c.id,false);selection.retick();render();});
   $('change').addEventListener('click',()=>{$('choose').hidden=false;$('results').hidden=true;clearTimeout(timer);});
-  $('download').addEventListener('click',async()=>{const ids=[...selection.checked];if(!ids.length)return;$('download').disabled=true;try{const result=await api({action:'download',candidate_ids:ids});download=result.download;saveURL();$('results').hidden=true;$('progress').hidden=false;await poll();}catch(error){say(error.message);render();}});
-  $('cancel').addEventListener('click',async()=>{try{await api({action:'cancel',job_ids:[download]});await poll();}catch(error){say(error.message);}});
-  $('retry').addEventListener('click',async()=>{try{const response=await fetch(`/manage/add/jobs/${download}/retry`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({csrf_token:root.dataset.csrf})});if(!response.ok)throw Error();$('retry').hidden=true;await poll();}catch{say('Could not retry · check your connection');}});
+  $('download').addEventListener('click',async()=>{const ids=[...selection.checked];if(!ids.length)return;$('download').disabled=true;try{const result=await api({action:'download',candidate_ids:ids});download=result.download;saveURL();$('results').hidden=true;$('progress').hidden=false;await poll();}catch(error){failed(error);render();}});
+  $('cancel').addEventListener('click',async()=>{try{await api({action:'cancel',job_ids:[download]});await poll();}catch(error){failed(error);}});
+  $('retry').addEventListener('click',async()=>{try{await window.BrickRequest.send(`/manage/add/jobs/${download}/retry`,{},{csrf:root.dataset.csrf,task:'once'});$('retry').hidden=true;await poll();}catch(error){failed(error);}});
  }
  // Move the region control in the DOM: phone header, desktop summary.
  const regionLabel=regionInput.parentElement,slot=el('div');root.querySelector('.if-steps').after(slot);
- const moveRegion=()=>{(matchMedia('(max-width:700px)').matches?slot:root.querySelector('.if-summary')).prepend(regionLabel);};moveRegion();window.addEventListener('resize',moveRegion);
+ const moveRegion=()=>{(matchMedia(window.BrickWidths.instructionsPhone).matches?slot:root.querySelector('.if-summary')).prepend(regionLabel);};moveRegion();window.addEventListener('resize',moveRegion);
  const initialDownload=new URL(location.href).searchParams.get('download');if(initialDownload&&/^\d+$/.test(initialDownload)){download=Number(initialDownload);$('progress').hidden=false;}
  if(jobs.length){results();if(download)$('results').hidden=true;poll();}else if(editable&&/^\d+$/.test(root.dataset.item)){find({item_ids:[Number(root.dataset.item)]});}
 })();

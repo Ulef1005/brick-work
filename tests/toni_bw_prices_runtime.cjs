@@ -2,6 +2,7 @@
 // against a minimal DOM with a fake fetch. Run from the repository root: node tests/toni_bw_prices_runtime.cjs
 const assert = require('node:assert/strict'), fs = require('node:fs'), vm = require('node:vm');
 const script = fs.readFileSync('static/web/toni/bw-prices.js', 'utf8'), formatting = fs.readFileSync('static/web/toni/formatting.js', 'utf8');
+const shared = fs.readFileSync('static/web/toni/widths.js', 'utf8') + fs.readFileSync('static/web/toni/bw-request.js', 'utf8');
 const FIELDS = 'type number name colour color_id rgb ink image unresolved owned wanted stale price listings age observed price_stale item_id'.split(' ');
 let seq = 1000;                                                    // item ids of records that name none: their number, else a counter
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
@@ -12,7 +13,7 @@ const record = (o = {}) => FIELDS.map(f => (f in o ? o[f] : f === 'item_id' ? (N
 // ---- pure functions: the script is loaded with no #bw-planning, so it only exports its helpers ----
 function pure() {
   const window = {}, context = {window, document: {querySelector: () => null}, Intl, JSON, Number, String, Set, Math, Array, Object};
-  vm.createContext(context); vm.runInContext(formatting, context); vm.runInContext(script, context);
+  vm.createContext(context); vm.runInContext(shared, context); vm.runInContext(formatting, context); vm.runInContext(script, context);
   return window.BrickPrices;
 }
 const deq = (a, b) => assert.equal(JSON.stringify(a), JSON.stringify(b));  // results cross a vm realm
@@ -102,8 +103,8 @@ function page({rows, kind = '', editable = true, stored = null, fetcher}) {
     window: {adminShell: {open() {}}}, Intl, JSON, Number, String, Set, Math, Array, Object, URLSearchParams, Promise, setTimeout, clearTimeout, console,
     document: {querySelector: s => s === '#bw-planning' ? root : null, getElementById: () => null, addEventListener() {}, createElement: tag => new El(tag.toUpperCase())},
     sessionStorage: {getItem: k => store.get(k) ?? null, setItem: (k, v) => store.set(k, v), removeItem: k => store.delete(k)}, location: {pathname: '/planning/prices', reload() { calls.push('reload'); }},
-    fetch: async (url, init) => { calls.push([url, init]); const r = await fetcher(url, init); return {headers: {get: () => 'application/json'}, ...r}; }};
-  vm.createContext(context); vm.runInContext(formatting, context); vm.runInContext(script, context);
+    fetch: async (url, init) => { calls.push([url, init]); const r = await fetcher(url, init); return {status: r.ok ? 200 : 400, headers: {get: () => 'application/json'}, ...r}; }};
+  vm.createContext(context); vm.runInContext(shared, context); vm.runInContext(formatting, context); vm.runInContext(script, context);
   return {root, nodes, container, search, sort, order, filters, chips, calls, store, context};
 }
 const rowsOf = html => (html.match(/data-bp-row/g) || []).length;
@@ -184,7 +185,9 @@ const keys = html => [...html.matchAll(/data-key="([^"]+)"/g)].map(m => m[1]);
   // ?kind= pre-selects the type, and a failed load says so without rows.
   const kind = page({rows: many, kind: 'P', fetcher}); await sleep(20);
   assert.equal(kind.nodes['[data-bp-count]'].textContent, '1 to 15 of 20'); assert.equal(kind.filters[0].value, 'P');
-  const failed = page({rows: [], fetcher: () => ({ok: false, json: async () => ({})})}); await sleep(20);
+  const failed = page({rows: [], fetcher: () => ({ok: false, json: async () => ({message: 'Prices not loaded'})})}); await sleep(20);   // the server's own words are shown
+  const wordless = page({rows: [], fetcher: () => ({ok: false, json: async () => ({})})}); await sleep(20);
+  assert.equal(wordless.nodes['[data-bp-message]'].textContent, 'The server did not accept this. Reload the page and try again.');
   assert.match(failed.nodes['[data-bp-message]'].textContent, /Prices not loaded/); assert.equal(rowsOf(failed.container.innerHTML), 0);
   // An empty store shows the empty text, no pager, and keeps Refresh results disabled.
   const none = page({rows: [], fetcher: () => ({ok: true, json: async () => ({fields: FIELDS, rows: []})})}); await sleep(20);
@@ -202,5 +205,24 @@ const keys = html => [...html.matchAll(/data-key="([^"]+)"/g)].map(m => m[1]);
   const one = Object.assign(new El('BUTTON'), {dataset: {bpRefresh: '100'}});
   await saver.container.fire('click', {target: Object.assign(one, {closest: s => s === '[data-bp-refresh]' ? one : null})}); await sleep(5);
   deq(JSON.parse(saver.store.get('bw-planning-receipt')), {event_id: 9, collection: false, screen: '/planning/prices'});
+  // #1786, #1792: a failed request says so in plain words, and its button works again.
+  const offline = () => { throw new TypeError('Failed to fetch'); };
+  const broken = () => ({ok: false, status: 500, json: async () => { throw new SyntaxError('Unexpected token <'); }, text: async () => '<html>'});
+  for (const [answer, start] of [[offline, 'No connection. '], [broken, 'Something went wrong on the server. ']]) {
+    const bad = page({rows: many, stored: rec({event_id: 5, collection: false, screen: '/planning/prices'}),
+      fetcher: url => url === '/planning/prices/records' ? {ok: true, json: async () => ({fields: FIELDS, rows: many})} : answer()}); await sleep(20);
+    const said = bad.nodes['[data-bp-message]'], update = new El('BUTTON', {bpRefresh: '100'}); update.closestMap = {'[data-bp-refresh]': update};
+    await bad.container.fire('click', {target: update}); await sleep(5);
+    assert.equal(said.textContent, start + 'It is not certain whether this was saved. Check in a new tab; what you typed stays here.'); assert.equal(update.disabled, false);
+    await bad.nodes['[data-bp-undo]'].fire('click');
+    assert.equal(said.textContent, start + 'It is not certain whether this was undone. Press Undo again.'); assert.equal(bad.nodes['[data-bp-undo]'].disabled, false);
+    assert.equal(bad.store.has('bw-planning-receipt'), true); assert.equal(bad.calls.includes('reload'), false);
+    const detailText = new El(), row = {dataset: {key: keys(bad.container.innerHTML)[0]}};
+    const disclosure = {open: true, dataset: {}, matches: s => s === '[data-bp-details]', querySelector: () => detailText, closest: () => row};
+    await bad.container.fire('toggle', {target: disclosure});
+    assert.equal(detailText.textContent, start + 'Try again.'); assert.equal(disclosure.dataset.loaded, undefined);
+    const unloaded = page({rows: [], fetcher: answer}); await sleep(20);
+    assert.equal(unloaded.nodes['[data-bp-message]'].textContent, start + 'Try again.');
+  }
   console.log('prices runtime ok');
 })().catch(e => { console.error(e); process.exit(1); });

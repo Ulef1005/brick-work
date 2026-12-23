@@ -7,7 +7,8 @@ under the parts bar follows main d9b4871d (#1797). How parts get lent (taking th
 
 Frames: 192 the question, "Keep as donor" chosen; 193 the question, "Dissolve copy" chosen; 194 donor just made, nothing lent; 195 donor
 with lent parts; 196 all returned, with Undo; 197 dissolved, on the Sets list, with Undo; 198 the state sheet while parts are lent; 199 a
-return refused, because the part is no longer in loose stock; 200 that part marked "Not coming back": it counts as missing, with Undo.
+return refused, because the part is no longer in loose stock; 200 that part marked "Not coming back": it counts as missing, with Undo;
+211 the question for a copy that is not checked to the end; 212 a return refused, because the other build no longer has the parts.
 Sample content: the test world's made-up sets. "Harbour Crane" is a made-up MOC.
 """
 import importlib.util, pathlib, re, sys
@@ -29,6 +30,7 @@ CSS = f'''
 #bw-collection .bc-hero-status .s-note{{flex:1 1 100%;min-width:0;max-width:100%;width:0}}
 #bw-collection .bc-hero-status .s-note>span{{flex:1 1 200px;min-width:0;white-space:normal}}
 #bw-collection .bc-progress i.d-lent{{background:{DOTS}!important;box-shadow:inset 0 0 0 1px var(--tw-text);border-radius:0}}
+#bw-collection .bc-progress .d-open{{box-sizing:border-box;border:1.5px dashed var(--tw-text-2)}}
 .bp-sets:not(#_):not(#_):not(#_):not(#_) .bar i.d-lent{{background:{DOTS}!important;box-shadow:inset 0 0 0 1px var(--tw-text)}}
 #bw-collection[data-b-copy] .d-donor.bc-module{{display:block;margin:16px 0;padding:0 14px;border:0;border-radius:var(--tw-r-1);box-shadow:inset 0 0 0 1px var(--tw-divider)}}
 #bw-collection[data-b-copy] .d-donor .bw-fold-body{{gap:12px}}
@@ -66,6 +68,7 @@ LENT = (('<a href="#">Highway Diner · 99105-1</a>', 'Returning them makes 6 par
         ('a deleted copy of Night Express · 99117-1', 'The copy is gone. Return the part here when you have it back.', (('60474', 'Light Bluish Gray', 1),)))
 GONE = LENT[2][2][0]                                     # the loose-stock line of frames 199 and 200
 REFUSED = '<p role="alert">Not returned: this part is no longer in loose stock.</p>'
+REFUSED_BUILD = '<p role="alert">Not returned: these parts are no longer in Highway Diner · Copy 1.</p>'
 TOTAL = sum(n for _, _, rows in LENT for _, _, n in rows)
 USABLE = 169                                           # present and not damaged, when nothing is lent
 
@@ -80,14 +83,31 @@ CHOICES = (('keep', 'Keep as donor', 'The copy stays in your collection. 169 par
            ('dissolve', 'Dissolve copy', 'All 172 parts present and the minifigure move to loose stock, damaged ones marked. The copy leaves your collection.'))
 
 
-def question(chosen):
+# 12 of the 174 parts were never checked: 160 found (3 of them damaged), 2 missing, 157 to lend
+UNCHECKED = (('keep', 'Keep as donor', 'The copy stays in your collection. 157 parts become available for other builds. 12 more were never checked and count once you check them.'),
+             ('dissolve', 'Dissolve copy', '172 parts and the minifigure move to loose stock, damaged ones marked. 12 of them were never checked. The copy leaves your collection.'))
+
+
+def half_checked(html):
+    """The set page of a copy whose check is not finished: the parts still to check are dashed, as on the Sets list."""
+    html = swap(html, '54 different parts · all checked', '54 different parts · 52 checked')
+    html = swap(html, 'aria-labelledby="bc-pl-checked-label" aria-checked="true"', 'aria-labelledby="bc-pl-checked-label" aria-checked="false"')
+    html = swap(html, '<span class="bc-status complete">Checked</span>', '')
+    html = swap(html, '<span class="bw-fold-key">172/174</span>', '<span class="bw-fold-key">160/174</span>')
+    html = swap(html, 'aria-label="172 present, 3 of them damaged, 2 missing"><i style="flex:172"></i><span class="bc-progress-outline" style="flex:2"></span>',
+                'aria-label="160 present, 3 of them damaged, 2 missing, 12 to check"><i style="flex:160"></i><span class="bc-progress-outline" style="flex:2"></span><span class="d-open" style="flex:12"></span>')
+    return swap(html, '<p class="bc-progress-present">172/174</p><span>2 missing · 3 damaged</span>',
+                '<p class="bc-progress-present">160/174</p><span>12 to check · 2 missing · 3 damaged</span>')
+
+
+def question(chosen, choices=CHOICES, behind=lambda html: html):
     rows = ''.join(f'<label><input type="radio" name="part_out" value="{v}"{" checked" if v == chosen else ""}><b>{n}</b><small>{why}</small></label>'
-                   for v, n, why in CHOICES)
+                   for v, n, why in choices)
     name = dict((v, n) for v, n, _ in CHOICES)[chosen]
     foot = f'<button type="button" class="s-btn">Cancel</button><button type="button" class="s-btn v">{name}</button>'
     part = X16.sheet(f'Part out {COPY}?', f'{NUMBER} · {NAME}', rows, foot)
     part = swap(part, '<div class="s-foot">', '<p class="s-sub">You can undo either choice.</p><div class="s-foot">')
-    return X16.over(page(('Built', 'Disassembled')), part)
+    return X16.over(behind(page(('Built', 'Disassembled'))), part)
 
 
 # --- the donor copy ------------------------------------------------------------------------------------------------------------------
@@ -116,7 +136,7 @@ def lent_groups(html, lent, refused):
             plain = name.replace('&nbsp;', ' ')
             items += (f'<li><span class="d-pic"><img src="{img}" alt=""></span><div><strong>{n} × {name}</strong><span class="d-meta">{chip}<span>{part}</span></span>'
                       f'</div><button type="button" class="s-btn" aria-label="Return {n} × {plain}, {colour}">Return</button><div class="d-act">'
-                      f'{REFUSED if part == refused else ""}<button type="button" aria-label="Not coming back: {n} × {plain}, {colour}">Not coming back</button></div></li>')
+                      f'{(REFUSED if head == 'loose stock' else REFUSED_BUILD) if part == refused else ""}<button type="button" aria-label="Not coming back: {n} × {plain}, {colour}">Not coming back</button></div></li>')
         count = sum(r[2] for r in rows)
         out += (f'<section class="d-group"><h3>Lent to {head} · {count} part{"" if count == 1 else "s"}</h3>'
                 f'{f"<p>{note}</p>" if note else ""}<ul>{items}</ul></section>')
@@ -221,7 +241,9 @@ def frames():
             '198-build-state-lent': (both(blocked()), h),
             '199-return-refused': (both(donor(refused=GONE[0])), {1440: 1300, 390: 2600}),
             '200-not-coming-back': (both(donor(f'<span><b>1 × Tile 1 × 1 with Groove is not coming back.</b> It counts as missing in {COPY}.</span>',
-                                               lent=LENT[:2] + LENT[3:], gone=(GONE,))), {1440: 1300, 390: 2600})}
+                                               lent=LENT[:2] + LENT[3:], gone=(GONE,))), {1440: 1300, 390: 2600}),
+            '211-part-out-not-checked': (both(question('dissolve', UNCHECKED, half_checked)), h),
+            '212-return-refused-build': (both(donor(refused='3666')), {1440: 1300, 390: 2600})}
 
 
 def main(cmd):

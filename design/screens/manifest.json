@@ -68,7 +68,7 @@
   },
   {
    "screen": "10-Set-detail",
-   "purpose": "See one copy of a set: its state, value and parts. While parts are missing or damaged, the link Complete this set leads to Complete sets.",
+   "purpose": "See one copy of a set: its state, value and parts. The button Build state says where the copy stands and changes it. While parts are missing or damaged, the link Complete this set leads to Complete sets.",
    "primary_actions": [
     "Check parts"
    ],
@@ -78,7 +78,8 @@
     "Links",
     "Prices",
     "Value",
-    "Sell this copy"
+    "Sell this copy",
+    "Build state"
    ]
   },
   {
@@ -91,7 +92,8 @@
     "Condition",
     "Owner",
     "Tags",
-    "Source details"
+    "Source details",
+    "Build state"
    ]
   },
   {
@@ -175,7 +177,7 @@
   },
   {
    "screen": "18-Copy-chooser",
-   "purpose": "Choose between copies of the same set.",
+   "purpose": "Choose between copies of the same set; each copy says its build state.",
    "primary_actions": [
     "Check parts"
    ],
@@ -185,7 +187,8 @@
     "Links",
     "Prices",
     "Value",
-    "Sell this copy"
+    "Sell this copy",
+    "Build state"
    ]
   },
   {
@@ -288,12 +291,13 @@
   },
   {
    "screen": "25-Sets-filters-where-select-and-group-go",
-   "purpose": "Filter, group and select sets.",
+   "purpose": "Filter, group and select sets, and change several copies at once: storage, condition, lot or build state.",
    "primary_actions": [
     "Show the sets found"
    ],
    "more": [
-    "Other filters"
+    "Other filters",
+    "Build state"
    ]
   },
   {

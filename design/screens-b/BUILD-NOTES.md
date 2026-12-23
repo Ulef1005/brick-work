@@ -619,3 +619,20 @@ Review artifact https://claude.ai/artifact/Tz5myjRp9DaRFjLNKDHBFQ, version 1, fo
 - **Set page (`178`):** "Complete this set ›" under the count of parts, only while parts are missing or damaged. It opens Complete sets already searched for this set's number. Complete sets takes no search from the address today, so the build adds that.
 - **More as a menu:** a real button with `aria-expanded`; Escape and a tap outside close it, and focus returns to the button.
 - **Derived, not approved:** dark (the `tw-dark` class, frames drawn), `174` on the desktop, and the 320 width (no new part goes past the edge; the shipped set page is 9 px too wide there, with and without the link).
+
+## Build state, group 1: where a copy stands (#14, approved 2026-12-23, "screens are approved"): frames 179 to 191
+
+- **Not to build before #14 is sliced.** Groups 2 (parting out, lent parts) and 3 (using donors) follow with their own frames.
+- **Built on the shipped pages:** `x16_base_*.html` are the app's own renders (main 1ec5fec0); the frames add only the `s-` classes of `x16_frames.py`. Take their CSS from the frame. Where the app has a class that looks the same, use the app's.
+- **Set page (`179`, `180`):** the copy chooser shows the state under "Copy 1" and "Copy 2" so the copies can be compared; the button "Build state" shows the state of the open copy and opens the sheet. When no copy has a state, the chooser shows none and the button says "Not set". When one copy has a state, the other says "Not set" in the chooser.
+- **Sheet (`181`):** one radio group, Cancel and Save. From the right on the desktop, from below on the phone, as the app's other sheets. "Parted out" leads to the question what happens to the copy; that step is group 2.
+- **Sealed copy (`182`):** the state comes from the completeness and is not stored twice. All choices are off, with the reason and "Change completeness", which opens the edit sheet at that field.
+- **After saving (`183`):** one line with Undo beside the button; announce it to screen readers.
+- **Sets list (`185`):** the plain tag that "Sealed" has today, under each copy's own bar. "Build in progress" on the tag, "In progress" in the field. A copy without a state has no tag. Two copies of one set say "#1 Built" and "#2 Disassembled".
+- **Backlog (`186`, `187`):** a set is shown whole when at least one of its copies is sealed or disassembled.
+- **Several copies (`188`):** "Build state" is the last entry of the bar's Change list; Value offers Not set, Built, In progress and Disassembled. The count is of copies, not of sets. On the phone the count and Cancel share one line.
+- **Result (`190`, `191`):** one line with the number changed, the number skipped and one Undo for the whole change; each skipped copy is named with its reason.
+- **Prices box:** "Parted out" becomes "Value of its parts", also on Complete sets and in the docs, in the same build. API names stay.
+- **Number 189** is not used: a sheet of its own for several copies was dropped before the review.
+- **Derived, not approved:** dark (the `tw-dark` class, frames drawn).
+- **Not drawn:** "Build state" in the Sort list; the same tag beside the status in the Ledger view.

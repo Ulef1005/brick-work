@@ -2,7 +2,7 @@
 
     python3 x26_frames.py build|check
 
-The rows, the date ("12 Oct · 08:05") and the wrapping are Storage's from #1798; on a phone the date stands
+The rows, the date ("12 Oct · 08:05", with the year when it is not the current one) and the wrapping are Storage's from #1798; on a phone the date stands
 above the sentence, so Undo stays beside it. The allocation list above it loses its internal words.
 
 Frame: 234 the tab "Allocations and reconcile" of an order.
@@ -23,11 +23,11 @@ X.CSS += '''
 '''
 START = '<div style="font:600 18px var(--tw-font)">Count what arrived</div>'
 HISTORY = [('14 Oct · 18:40', '40 pieces allocated · 24 to 2 sets · 16 to loose stock', 'Undo'),
-           ('14 Oct · 18:22', 'Line 4 put on hold · 91988', 'Undone'),
+           ('14 Oct · 18:22', 'Line 4 put on hold · part 91988', 'Undone'),
            ('12 Oct · 08:05', '56 pieces counted', 'Undo'),
            ('07 Oct · 20:16', '5 lines saved', 'Undo'),
            ('07 Oct · 20:15', 'Line review finished', 'Undo'),
-           ('07 Oct · 20:14', 'Line 3 matched to 3004', 'Undo'),
+           ('07 Oct · 20:14', 'Line 3 matched to part 3004', 'Undo'),
            ('07 Oct · 20:10', 'Email imported · 5 lines · 1 to match', 'Undo')]
 PLACED = [('14 Oct', 'Brick 1 × 3 · 3622', 'Copy 6085-1', 11), ('14 Oct', 'Brick 1 × 2 · 3004', 'Copy 7213-1', 13), ('14 Oct', 'Plate 2 × 14 · 91988', 'Loose stock · Drawer 12', 16)]
 

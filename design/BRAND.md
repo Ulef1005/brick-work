@@ -159,7 +159,8 @@ The UI icons keep the shipped set (1.6 px stroke, round caps and joins, 24 px gr
 
 A phrase in the last column counts as whole words, in any case, also with a plural "s" at its end. Names in code, the API and the command line stay as they are. Allowed, because they mean something else:
 
-- **MOC:** a model someone designed; an alternate model is built from the parts of one set.
+- **Licence**, with c, is the label and the noun in the app; "License" stays only in names, such as the file LICENSE.
+- **MOC:** a model someone designed; an alternate model is built from the parts of one set. The tag "MOC" marks a custom set, which has its own number and parts list, your own design included; an alternate model belongs to its set and never carries the tag.
 - **Lost Parts**, one **Lost Part**, with both capitals: Rebrickable's list and an entry on it.
 - **wanted list**, **wanted set:** the names BrickLink and Brickset use.
 - **inventory:** the list of what goes into a set, and "Inventory order".

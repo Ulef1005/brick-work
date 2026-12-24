@@ -29,8 +29,8 @@ The percentage counts the set's own parts only. A part in another colour is list
 2. Select **Build it · make a copy**. The parts and whole figures your stock covers move into a new copy, and what the stock lacks is recorded as missing on it.
 3. **Undo** puts the stock back and archives the copy, as long as neither has changed since.
 
-<picture data-bw-screens><source media="(max-width: 600px)" srcset="../img/tutorials/tut-scout-set-phone-390-light.png"><img src="../img/tutorials/tut-scout-set-desktop-1024-light.png#only-light" alt="The details of Passenger Train in Build Scout: call-out 1 on the bar of the parts you hold, the two biggest missing lines, and call-out 2 on the Build it · make a copy button."></picture>
-<picture data-bw-screens><source media="(max-width: 600px)" srcset="../img/tutorials/tut-scout-set-phone-390-dark.png"><img src="../img/tutorials/tut-scout-set-desktop-1024-dark.png#only-dark" alt="The details of Passenger Train in Build Scout: call-out 1 on the bar of the parts you hold, the two biggest missing lines, and call-out 2 on the Build it · make a copy button."></picture>
+<picture data-bw-screens><source media="(max-width: 600px)" srcset="../img/tutorials/tut-scout-set-phone-390-light.png"><img src="../img/tutorials/tut-scout-set-desktop-1024-light.png#only-light" alt="The details of Passenger Train in Build Scout: call-out 1 on the bar of the parts you hold, the three biggest missing lines, and call-out 2 on the Build it · make a copy button."></picture>
+<picture data-bw-screens><source media="(max-width: 600px)" srcset="../img/tutorials/tut-scout-set-phone-390-dark.png"><img src="../img/tutorials/tut-scout-set-desktop-1024-dark.png#only-dark" alt="The details of Passenger Train in Build Scout: call-out 1 on the bar of the parts you hold, the three biggest missing lines, and call-out 2 on the Build it · make a copy button."></picture>
 
 **Add to wishlist** notes the set as *Buildable from stock*, and **Missing parts · XML** downloads what is missing as a BrickLink wanted list. [Find sets to build from your loose stock](../how-to/find-sets-to-build.md) has the rest.
 

@@ -413,9 +413,9 @@ TUTORIAL_SHOTS = {
         layout: (width, ['[data-bp-row]:first-of-type'], [('[data-bp-row]:first-of-type', 1), ('[data-bp-pin]', 2), ('.bp-repair-details summary', 3)], '')
         for layout, width in (('desktop', 1024), ('phone', 390))}),
     'order-missing': ('/planning/order-missing-parts', None, {
-        'desktop': (1024, ['.oo-rows', '.oo-lines'], [('.oo-box', 1), ('.oo-src', 2)], ORDER_DESKTOP)}),
+        'desktop': (1024, ['.oo-rows', '.oo-lines'], [('.oo-box', 1), ('.oo-src', 2, 'right')], ORDER_DESKTOP)}),
     'order-missing-review': (ORDER_REVIEW, None, {
-        'phone': (390, ['details.bw-sec'], [('.oo-src', 1)], ORDER_WINDOW)}),
+        'phone': (390, ['details.bw-sec'], [('.oo-src', 1, 'right')], ORDER_WINDOW)}),
     # The 3D model needs the copy of 6085-1, which only the 'real-demo' world has. The viewer loads and draws after the page has loaded, and draws again
     # when the viewport grows, so each shot waits for it before and after.
     '3d-set-page': (CASTLE_PATH, MISSING_KNOWN, {
@@ -484,7 +484,7 @@ SITE_PICTURES.update({
     'storage-labels-desktop-1440': (STORAGE, 1440, 900, OPEN_LABELS, (SITE,)),                                # the "Print labels" dialog, isolated
     'storage-labels-phone-390': (STORAGE, 390, 844, OPEN_LABELS, (SITE,)),
 })
-EXTRAS['sell-this-copy-desktop-1440'] = {'scale': 1, 'crop': ['.bc-sell', '.bc-value'], 'crop_pad': 8, 'after': OPEN_SELL + no_placeholders('.bc-sell', '.bc-value')}
+EXTRAS['sell-this-copy-desktop-1440'] = {'scale': 1, 'height': 3000, 'crop': ['.bc-sell', '.bc-value'], 'crop_pad': 8, 'after': OPEN_SELL + no_placeholders('.bc-sell', '.bc-value')}
 EXTRAS['sell-this-copy-phone-390'] = {'scale': 2, 'crop': ['.bc-sell', '.bc-value'], 'crop_pad': 8,
                                      'after': "document.querySelectorAll('.bp-tabbar').forEach(e => { e.style.display = 'none'; });\n" + OPEN_SELL + no_placeholders('.bc-sell', '.bc-value')}
 EXTRAS['storage-labels-desktop-1440'] = {'scale': 1, 'crop': ['#st-labels'], 'crop_pad': 28, 'after': isolate('#st-labels') + no_placeholders('#st-labels')}

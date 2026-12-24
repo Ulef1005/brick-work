@@ -1,0 +1,154 @@
+<!DOCTYPE html>
+<html lang="en" data-web-ui="toni" data-theme-default="system"><head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Brick Work · Add</title>
+  
+  <link rel="stylesheet" href="/static/web/toni/tokens-v2.css">
+  <link rel="stylesheet" href="/static/web/toni/toni.css">
+  <link rel="stylesheet" href="/static/web/toni/remaining.css">
+  
+  <meta name="application-name" content="Brick Work">
+<meta name="apple-mobile-web-app-title" content="Brick Work">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<!-- default: content runs under the status bar and takes the page colour; safe-area insets (env(safe-area-inset-*)) pad the app bars -->
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="theme-color" content="#F8F8F6" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#1F2322" media="(prefers-color-scheme: dark)">
+<meta name="color-scheme" content="light dark">
+
+
+
+
+
+
+<!-- iPad mini 5 (primary touch device) -->
+
+<!-- iPhone 16 (rare) -->
+
+
+<!-- Startup images. iPad mini 5: 768 x 1024 pt, ratio 2 -->
+
+
+
+
+<!-- iPhone 16: 393 x 852 pt, ratio 3 -->
+
+
+
+  <link rel="stylesheet" href="/static/brickwork/brick-work.css">
+  <link rel="stylesheet" href="/static/web/toni/bw-touch-fields.css">
+
+  
+  
+
+
+
+
+
+<link rel="stylesheet" href="/static/web/toni/bw-add.css"><link rel="stylesheet" href="/static/web/toni/bw-add-b.css">
+
+
+
+  <link rel="stylesheet" href="/static/web/toni/shell.css">
+  <link rel="stylesheet" href="/static/brickwork/b-prime.css">
+  <link rel="stylesheet" href="/static/web/toni/bw-controls.css">
+</head>
+<body>
+  
+  <a class="button skip" href="#content">Skip to content</a>
+  
+  
+  
+  
+  <div class="b-prime bp-shell">
+    <header class="top">
+      <a class="brand" href="/collection/sets" aria-label="Brick Work"><img class="lockup lockup-light" src="/static/brickwork/lockup-horizontal.svg" width="129" height="32" alt=""><img class="lockup lockup-dark" src="/static/brickwork/lockup-horizontal-dark.svg" width="129" height="32" alt=""></a>
+      <nav class="tabs" aria-label="Main"><a class="tab" href="/collection/sets">Collection</a><a class="tab" href="/workbench/sync">Workbench</a><a class="tab" href="/planning/wishlist">Planning</a><a class="tab on" href="/manage/add" aria-current="true">Manage</a></nav>
+      <button class="search jump-trigger" data-open="global-jump" aria-controls="global-jump" aria-expanded="false"><svg class="ic" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="6"></circle><path d="M20 20l-4.5-4.5"></path></svg><span>Jump to a set, copy, figure or part</span><kbd class="kbd" aria-hidden="true">⌘K</kbd></button>
+      <a class="btn sm shell-add" href="/manage/add"><svg class="ic" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14M5 12h14"></path></svg>Add</a>
+    </header>
+    <nav class="sub" aria-label="Manage"><a href="/manage/add" class="on" aria-current="page"><span class="nav-title">Add</span></a><a href="/manage/tools"><span class="nav-title">Tools &amp; Admin</span></a><a href="/manage/appearance"><span class="nav-title">Appearance</span></a></nav>
+    <header class="ptop">
+      <a class="brand" href="/collection/sets" aria-label="Brick Work"><img class="lockup lockup-light" src="/static/brickwork/lockup-horizontal.svg" width="129" height="32" alt=""><img class="lockup lockup-dark" src="/static/brickwork/lockup-horizontal-dark.svg" width="129" height="32" alt=""></a>
+      <button class="jump-trigger jump-icon" data-open="global-jump" aria-controls="global-jump" aria-expanded="false" aria-label="Jump to a set, copy, figure or part"><svg class="ic" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="6"></circle><path d="M20 20l-4.5-4.5"></path></svg></button>
+      <a class="add-icon" href="/manage/add" aria-label="Add"><svg class="ic" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14M5 12h14"></path></svg></a>
+    </header>
+    <nav class="psub" aria-label="Manage items"><a href="/manage/add" class="on" aria-current="page"><span class="nav-title">Add</span></a><a href="/manage/tools"><span class="nav-title">Tools &amp; Admin</span></a><a href="/manage/appearance"><span class="nav-title">Appearance</span></a></nav>
+  </div>
+  <div class="layout">
+    <main id="content" tabindex="-1" class="standard">
+      
+      
+<div id="bw-add" class="stack" data-url="/manage/add" data-csrf="">
+  <header><div class="bc-eyebrow">Manage · Add</div><h1>Add</h1><p class="secondary">Find what you have, select it, review the details, then add it. Nothing is saved before the last step, except the pictures fetched to show you.</p></header>
+  <ol class="bw-add-steps" aria-label="Steps"><li data-step="find">Find and select</li><li data-step="review" aria-current="step">Review and add</li><li data-step="added">Added</li></ol>
+  
+  
+  <div data-intake="" class="stack" hidden="">
+    <fieldset aria-label="How"><div class="bw-add-segments bw-add-continuous"><label><input type="radio" name="mode" value="search" style=""><span>Search</span></label><label><input type="radio" name="mode" value="paste" checked="" style=""><span>Paste</span></label><label><input type="radio" name="mode" value="file" style=""><span>File</span></label><label><input type="radio" name="mode" value="photo" style=""><span>Photo</span></label></div></fieldset>
+    <section data-mode="search" aria-label="Catalogue search field" hidden="">
+      <div class="bw-add-search-field"><svg class="icon" aria-hidden="true" focusable="false" viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" xmlns:c2pa="http://c2pa.org/manifest"><circle cx="11" cy="11" r="6.5"></circle><path d="M20 20l-4.5-4.5"></path></svg><input data-search="" id="catalogue-query" name="catalogue-query" type="search" aria-label="Search the catalogue" placeholder="Search the catalogue" maxlength="100" autocomplete="off" style=""></div>
+    </section>
+    <section data-mode="paste"><label class="field">One per line, number and optional quantity<textarea data-paste="" rows="6" placeholder="10305-1
+2260-1 x2" style="">99111-1
+99112-1
+99113-1</textarea></label><p id="bw-add-booklet-hint" class="secondary" data-booklet-hint="" hidden="">For more than one of a booklet, add x2 or a comma: 4819-1 x2 or 4819-1, 2. Use the full number when a set has several booklets.</p></section>
+    <section data-mode="file" hidden=""><label class="bw-add-drop">Choose a file<input data-file="" type="file" accept=".xml,.csv" style=""><span class="secondary">BrickLink XML · Rebrickable CSV · Brickset CSV</span></label><p class="secondary" data-add-import-link="">More formats and a preview: <a href="/workbench/sync/import">Import</a></p></section>
+    <section data-mode="photo" hidden=""><label class="bw-add-drop">Choose a photo<input data-photo="" type="file" accept="image/*" style=""><span class="secondary">Brickognize · sets, minifigures and parts</span></label><label class="check-field"><input data-keep="" type="checkbox" style="">Keep photo</label><p class="secondary">Choose a candidate by hand. Your photo is saved only when you add and tick Keep photo.</p></section>
+    <div class="bw-add-choices">
+      <fieldset><legend class="label">What</legend><div class="bw-add-segments" data-types=""><label><input type="radio" name="type" value="set" checked="" style=""><span>Set</span></label><label><input type="radio" name="type" value="minifigure" style=""><span>Minifigure</span></label><label><input type="radio" name="type" value="part" style=""><span>Part</span></label><label><input type="radio" name="type" value="instructions" style=""><span>Instruction</span></label><label><input type="radio" name="type" value="box" style=""><span>Box</span></label><label><input type="radio" name="type" value="gear" style=""><span>Gear</span></label><label><input type="radio" name="type" value="book" style=""><span>Book</span></label><label><input type="radio" name="type" value="catalog" style=""><span>Catalog</span></label></div></fieldset>
+      <fieldset><legend class="label">Where</legend><div class="bw-add-segments bw-add-continuous"><label><input type="radio" name="where" value="owned" checked="" style=""><span>Owned</span></label><label><input type="radio" name="where" value="loose" style=""><span>Loose</span></label><label><input type="radio" name="where" value="wishlist" style=""><span>Wishlist</span></label></div></fieldset>
+    </div>
+    <label data-where-only="wishlist" hidden="">Wishlist destination<select data-wishlist-target=""><option value="default" selected="">Wishlist</option><option value="wl-birthday">Birthday ideas</option><option value="wl-castle">Castle theme</option><option value="wl-parts">Parts to buy</option></select></label><label class="check-field" data-where-only="wishlist" data-mode-only="file" hidden=""><input data-map-wanted="" type="checkbox" checked="" style="">Use BrickLink wanted list ids from the file · create unmatched lists on confirm</label>
+    <section data-mode="search" class="stack" aria-label="Catalogue search results" hidden="">
+      <div data-chips="" class="actions" aria-label="Active filters" hidden=""></div><p data-result-count="" class="mono" role="status" hidden="">Search the catalogue by number or name</p><label class="bw-add-result-sort" hidden="">Sort<select data-sort=""><option value="number" selected="">Number</option><option value="name">Name</option></select></label><div data-results="" class="stack"></div>
+    </section>
+    <div class="bw-add-bar"><p data-queued="" class="mono" role="status">3 items pasted</p><button data-review="" type="button" class="button primary">Review 3 items</button></div>
+  </div>
+  <p data-message="" role="status" aria-live="polite"></p>
+  <section data-candidates="" hidden="" class="stack"><h2>Choose a candidate</h2><div class="actions"><label>Search candidates<input data-candidate-search="" type="search" style=""></label><label>Filter<select data-candidate-filter=""><option value="" selected="">All types</option><option value="set">Sets</option><option value="minifigure">Minifigures</option><option value="part">Parts</option></select></label><label>Sort<select data-candidate-sort=""><option value="score" selected="">Match</option><option value="number">Number</option><option value="name">Name</option></select></label></div><div data-candidate-chips="" class="actions"></div><p data-candidate-count="" class="mono" role="status"></p><div data-candidate-list="" class="stack"></div></section>
+  <section data-unresolved="" hidden=""><h2>Unresolved</h2><p>These lines are kept here for you to resolve. They are left out of this add.</p><div class="actions"><label>Search unresolved<input data-unresolved-search="" type="search" style=""></label><label>Filter<select data-unresolved-filter=""><option value="" selected="">All reasons</option><option value="catalogue">Catalogue</option><option value="matching">Matching</option></select></label><label>Sort<select data-unresolved-sort=""><option value="number" selected="">Number</option><option value="reason">Reason</option></select></label></div><div data-unresolved-chips="" class="actions"></div><p data-unresolved-count="" class="mono" role="status">0 results</p><ul data-unresolved-list=""></ul><a href="/manage/unresolved">Tools &amp; Admin · Unresolved items</a></section>
+  <section data-review-panel="" class="stack">
+    <h2 tabindex="-1">Review and add</h2><p class="secondary">Set the quantity and details. Nothing is saved until you tap Add.</p><div class="actions" data-review-tools="" hidden=""><label>Search review<input data-review-search="" type="search" style=""></label><label>Filter<select data-review-filter=""><option value="" selected="">All items</option><option value="duplicates">Already owned or wished</option><option value="set">Set</option><option value="minifigure">Minifigure</option><option value="part">Part</option><option value="instructions">Instruction</option><option value="box">Box</option><option value="gear">Gear</option><option value="book">Book</option><option value="catalog">Catalog</option></select></label><label>Sort<select data-review-sort=""><option value="number" selected="">Number</option><option value="name">Name</option></select></label><button data-review-clear="" type="button">Clear filters</button></div><div data-review-chips="" class="actions"></div><p data-review-count="" class="mono" data-review-tools="" hidden="">3 results · 3 items to review</p>
+    <div class="actions" data-kept="" hidden=""><p data-kept-line="" role="status"></p><button data-kept-discard="" type="button" class="button">Discard</button></div>
+    <div class="actions" data-waiting=""><p data-waiting-line="">3 lines are already in your collection or wishlist.</p><button data-waiting-add="" type="button" class="button">Add all 3</button><button data-waiting-skip="" type="button" class="button">Skip all 3</button></div>
+    <div class="bw-add-table"><table><thead><tr><th>Item</th><th>Type</th><th>Quantity</th><th>Where</th><th>Condition</th><th>Completeness</th><th>Choice</th></tr></thead><tbody data-review-rows=""><tr><td data-label="Item"><div class="bw-add-item"><span class="bw-add-picture bw-add-no-image">Set</span><div class="identity"><span class="mono">99111-1</span><strong>Royal&nbsp;Stable</strong></div></div></td><td data-label="Type">Set</td><td data-label="Quantity"><input type="number" min="1" max="9999" aria-label="Quantity for 99111-1" value="1" style=""></td><td data-label="Where"><select aria-label="Where for 99111-1"><option value="owned" selected="">Owned</option><option value="loose">Loose</option><option value="wishlist">Wishlist</option></select></td><td data-label="Condition"><select aria-label="Condition for 99111-1"><option value="used" selected="">Used</option><option value="new">New</option></select></td><td data-label="Completeness"><select aria-label="Completeness for 99111-1"><option value="" selected="">Unknown · from checks</option><option value="sealed">Sealed</option><option value="complete">Complete</option><option value="incomplete">Incomplete</option></select></td><td data-label="Choice"><p class="notice">Already owned · 1</p><select aria-label="Choice for 99111-1"><option value="" selected="">Choose: another or skip</option><option value="another">Add another copy</option><option value="skip">Skip</option></select></td></tr><tr><td data-label="Item"><div class="bw-add-item"><span class="bw-add-picture bw-add-no-image">Set</span><div class="identity"><span class="mono">99112-1</span><strong>Mountain&nbsp;Outpost</strong></div></div></td><td data-label="Type">Set</td><td data-label="Quantity"><input type="number" min="1" max="9999" aria-label="Quantity for 99112-1" value="1" style=""></td><td data-label="Where"><select aria-label="Where for 99112-1"><option value="owned" selected="">Owned</option><option value="loose">Loose</option><option value="wishlist">Wishlist</option></select></td><td data-label="Condition"><select aria-label="Condition for 99112-1"><option value="used" selected="">Used</option><option value="new">New</option></select></td><td data-label="Completeness"><select aria-label="Completeness for 99112-1"><option value="" selected="">Unknown · from checks</option><option value="sealed">Sealed</option><option value="complete">Complete</option><option value="incomplete">Incomplete</option></select></td><td data-label="Choice"><p class="notice">Already owned · 1</p><select aria-label="Choice for 99112-1"><option value="" selected="">Choose: another or skip</option><option value="another">Add another copy</option><option value="skip">Skip</option></select></td></tr><tr><td data-label="Item"><div class="bw-add-item"><span class="bw-add-picture bw-add-no-image">Set</span><div class="identity"><span class="mono">99113-1</span><strong>Crawler&nbsp;Crane</strong></div></div></td><td data-label="Type">Set</td><td data-label="Quantity"><input type="number" min="1" max="9999" aria-label="Quantity for 99113-1" value="1" style=""></td><td data-label="Where"><select aria-label="Where for 99113-1"><option value="owned" selected="">Owned</option><option value="loose">Loose</option><option value="wishlist">Wishlist</option></select></td><td data-label="Condition"><select aria-label="Condition for 99113-1"><option value="used" selected="">Used</option><option value="new">New</option></select></td><td data-label="Completeness"><select aria-label="Completeness for 99113-1"><option value="" selected="">Unknown · from checks</option><option value="sealed">Sealed</option><option value="complete">Complete</option><option value="incomplete">Incomplete</option></select></td><td data-label="Choice"><p class="notice">Already owned · 1</p><select aria-label="Choice for 99113-1"><option value="" selected="">Choose: another or skip</option><option value="another">Add another copy</option><option value="skip">Skip</option></select></td></tr></tbody></table></div>
+    <p class="secondary">Owned sets become copies with the part list Brick Work prefers. Other owned items go to loose stock. Completeness you choose is manual; leave it unknown to derive it from checks.</p>
+    <label class="check-field bw-add-instruction-switch" hidden=""><input data-find-instructions="" type="checkbox" role="switch" disabled="" style=""><span>Fetch instructions<small>Looks for PDFs and asks before downloading anything. Official needs a page renderer: not set up.</small></span></label>
+    <div class="bw-add-bar"><button data-back="" type="button">Back</button><button data-confirm="" type="button" class="button primary" disabled="">3 need a choice</button></div>
+  </section>
+  <section data-jobs="" hidden="" class="stack"><h2>Importing</h2><p data-instruction-result="" hidden="" aria-live="polite"></p><div data-overall="" hidden="">
+<div class="bw-import-progress" data-picture-refresh="false" data-import-job="" data-import-state="queued" data-import-snapshot="[]">
+  <div data-import-bar="" role="progressbar" aria-label="Import progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" style="height:8px;background:var(--tw-viz-n1);overflow:hidden;border-radius:2px">
+    <div data-import-fill="" style="width:0%;height:100%;background:var(--tw-clay,var(--tw-accent,#a65d45))"></div>
+  </div>
+  <p data-import-message="" role="status" aria-live="polite" style="margin:8px 0;color:var(--tw-text-muted)">Waiting to import</p>
+  <button type="button" data-import-retry="" hidden="" style="min-height:44px;color:var(--tw-clay,var(--tw-accent,#a65d45))">Retry</button>
+</div></div><div data-job-list="" class="stack"></div><div class="actions"><button data-undo="" type="button">Undo</button><a href="/manage/jobs">Jobs</a><button data-again="" type="button">Add more</button></div><p class="secondary">You can leave this page while imports run. Jobs keeps their progress and Retry.</p></section>
+  
+  <template data-progress-template="">
+<div class="bw-import-progress" data-picture-refresh="false" data-import-job="" data-import-state="queued" data-import-snapshot="[]">
+  <div data-import-bar="" role="progressbar" aria-label="Import progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" style="height:8px;background:var(--tw-viz-n1);overflow:hidden;border-radius:2px">
+    <div data-import-fill="" style="width:0%;height:100%;background:var(--tw-clay,var(--tw-accent,#a65d45))"></div>
+  </div>
+  <p data-import-message="" role="status" aria-live="polite" style="margin:8px 0;color:var(--tw-text-muted)">Waiting to import</p>
+  <button type="button" data-import-retry="" hidden="" style="min-height:44px;color:var(--tw-clay,var(--tw-accent,#a65d45))">Retry</button>
+</div></template>
+</div>
+
+    </main>
+  </div>
+  <footer class="footer">
+    <span>Brick Work (1.0.0)</span>
+    <span>Authentication disabled</span>
+    <span>Set and part data from Rebrickable · 155ms</span>
+  </footer>
+  <div class="b-prime bp-tabbar"><nav class="tabbar" aria-label="Navigation groups">
+    <a href="/collection/sets" data-nav-group="Collection"><svg class="ic" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 9h16v10H4z"></path><path d="M4 9l2-3h12l2 3"></path></svg><span>Collection</span></a><a href="/workbench/sync" data-nav-group="Workbench"><svg class="ic" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h10M18 7h2M4 17h4M12 17h8"></path><circle cx="16" cy="7" r="2"></circle><circle cx="10" cy="17" r="2"></circle></svg><span>Workbench</span></a><a href="/planning/wishlist" data-nav-group="Planning"><svg class="ic" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12V4h8l10 10-8 8z"></path><circle cx="7.5" cy="8" r="1.2"></circle></svg><span>Planning</span></a><a href="/manage/add" data-nav-group="Manage" class="on" aria-current="true"><svg class="ic" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 6a4 4 0 105 5l-8 8-3-3 8-8z"></path></svg><span>Manage</span><b></b></a>
+  </nav></div>
+  
+  
+
+</body></html>

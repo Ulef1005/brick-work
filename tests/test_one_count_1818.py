@@ -88,8 +88,8 @@ def test_d_found_to_check_and_missing_add_up(coll, plate_checked, flag):
 
 
 def test_e_page_all_checked(coll, client):
-    soup, _progress, text, bar = page_of(coll, client, make_copy(coll))
-    assert '172 of 174 parts present' in text
+    soup, progress, text, bar = page_of(coll, client, make_copy(coll))
+    assert progress.select_one('.bc-progress-present').get_text() == '172/174'
     assert '172/174' in fold_keys(soup)
     assert bar.startswith('172 present')
     assert '2 missing' in bar and '3 damaged' in bar
@@ -98,7 +98,7 @@ def test_e_page_all_checked(coll, client):
 
 def test_e_page_with_pieces_to_check(coll, client):
     soup, progress, text, bar = page_of(coll, client, make_copy(coll, plate_checked=0))
-    assert '160 of 174 parts present' in text
+    assert progress.select_one('.bc-progress-present').get_text() == '160/174'
     assert '160/174' in fold_keys(soup)
     assert '12 to check' in text and '12 to check' in bar
     # Text and labels only: the links hold random copy ids, which may contain any digits.

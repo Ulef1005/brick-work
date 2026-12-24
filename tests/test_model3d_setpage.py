@@ -1125,7 +1125,7 @@ def test_stuck_row_sentence_equals_the_building_instructions_callout(setpage_env
     model3d_helpers.add_model(db, 200, state='ready', tmp_path=tmp_path, triangles=42000)
     result = _stuck_steps(1)
     monkeypatch.setattr(model_views.models3d, 'steps', lambda _db, model_id, copy_id=None, **kw: result)
-    page_html = render(_set_detail(200, image=5, copy_id='7', progress={"missing": 2, "total": 10, "missing_pieces": 2, "damaged_pieces": 0}), query='?copy=7')
+    page_html = render(_set_detail(200, image=5, copy_id='7', progress={"missing": 2, "total": 10, "found": 8, "to_check": 0, "missing_pieces": 2, "damaged_pieces": 0}), query='?copy=7')
     row = _row_html(page_html)
     assert row is not None
     sentence = "Step 1 of 3, 4 of the model's 10 pieces."
@@ -1148,7 +1148,7 @@ def test_stuck_row_for_a_copy_stuck_in_step_1_opens_step_1(setpage_env, monkeypa
     db, tmp_path, render = setpage_env
     model3d_helpers.add_model(db, 201, state='ready', tmp_path=tmp_path, triangles=42000)
     monkeypatch.setattr(model_views.models3d, 'steps', lambda _db, model_id, copy_id=None, **kw: _stuck_steps(0))
-    row = _row_html(render(_set_detail(201, image=5, copy_id='7', progress={"missing": 2, "total": 10, "missing_pieces": 2, "damaged_pieces": 0}), query='?copy=7'))
+    row = _row_html(render(_set_detail(201, image=5, copy_id='7', progress={"missing": 2, "total": 10, "found": 8, "to_check": 0, "missing_pieces": 2, "damaged_pieces": 0}), query='?copy=7'))
     assert row is not None
     assert 'Step 1 already lacks parts.' in row.group(2)
     assert 'tab=steps' in row.group(1) and 'step=1' in row.group(1)
@@ -1289,7 +1289,7 @@ def _fold_key_3d(html):
     return m.group(1)
 
 
-_CHECKED = {"known": True, "total": 10, "missing_pieces": 2, "damaged_pieces": 0, "missing": 2, "lines": 3, "checked_lines": 3}
+_CHECKED = {"known": True, "total": 10, "found": 8, "to_check": 0, "missing_pieces": 2, "damaged_pieces": 0, "missing": 2, "lines": 3, "checked_lines": 3}
 
 
 def test_3d_fold_key_on_the_set_page(setpage_env, monkeypatch):      # #1577, frame 168

@@ -8,7 +8,7 @@ from ..core.figures import RULE
 from ..core import partout
 from .formatting import money
 
-SORTS = [('gain', 'Gain from completing'), ('cost', 'Cost to complete'), ('parts', 'Part-out value'), ('number', 'Number'), ('name', 'Name')]
+SORTS = [('gain', 'Gain from completing'), ('cost', 'Cost to complete'), ('parts', 'Value of its parts'), ('number', 'Number'), ('name', 'Name')]
 
 
 def _field(row, key):

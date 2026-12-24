@@ -257,7 +257,7 @@ def test_visible_money_uses_words_and_one_currency(figure,coll,client):
     assert 'part out gains €8.00' in text and 'Part out' in text
     assert not re.search(r'[−–-]\s*€|€\s+\d',text)
     assert 'USD' not in text and '$' not in text
-    assert figures.RULE.format(minimum_gain='€5.00')=='Complete it when complete value less the cost to complete beats the part-out value by 10% and at least €5.00. Part out when the reverse holds. Otherwise no recommendation.'
+    assert figures.RULE.format(minimum_gain='€5.00')=='Complete it when complete value less the cost to complete beats the value of its parts by 10% and at least €5.00. Part out when the reverse holds. Otherwise no recommendation.'
 
 
 def test_present_set_figures_only(figure, coll, read):

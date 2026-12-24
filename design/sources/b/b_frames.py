@@ -975,7 +975,7 @@ def detail_cards(phone):
     plist = card('Part list', '<div style="display:flex;gap:8px;align-items:center;font:600 14px var(--tw-font)">Rebrickable · version 1 of 1<span class="tag">Latest</span></div>'
                  '<div class="mono" style="font-size:12.5px;color:var(--tw-text-2)">131 lines · 4 minifigures · 9 spare</div>')
     prices = card('Prices', money_row('Used', '€48.58', '9 sold · 6 months · 12 Oct') + money_row('New', '€112.00', '3 sold · 6 months · 12 Oct')
-                  + money_row('Parted out', '≈ €41.80', 'prices for 117 of 130 lines')
+                  + money_row('Value of its parts', '≈ €41.80', 'prices for 117 of 130 lines')
                   + '<div style="display:flex;justify-content:space-between;font-size:13px;color:var(--tw-text-2)"><span>With box: not set</span><span style="font-weight:600;color:var(--tw-accent-text)">Set estimate</span></div>'
                   '<div style="font-size:13px;color:var(--tw-text-2);display:flex;gap:6px;align-items:center">' + ic('chev', 14) + 'Price records · 2</div>', 'Update price')
     sell = card('Sell this copy · Copy 1',
@@ -984,7 +984,7 @@ def detail_cards(phone):
                 '<div style="display:flex;align-items:baseline;gap:10px;border-top:1.5px solid var(--tw-rule);padding-top:8px"><span class="lbl">Asking price</span>'
                 '<span class="big" style="margin-left:auto">€46.18</span></div><div class="mono" style="font-size:11.5px;color:var(--tw-text-2);margin-top:-6px">Used sold average · 9 sold · 6 months</div>'
                 + money_row('Used average for this condition', '€48.58') + money_row(f'{ic("chev", 12)} Missing parts · 10 pieces', 'less €2.40') + money_row('Asking price', '€46.18', bold=True)
-                + '<div style="font-size:12.5px;color:var(--tw-text-2)">Part-out value of what is present €41.80 · Priced 7 of 7 missing lines</div>'
+                + '<div style="font-size:12.5px;color:var(--tw-text-2)">Value of the parts present €41.80 · Priced 7 of 7 missing lines</div>'
                 '<span class="btn sm" style="align-self:flex-start">Copy listing text</span>', 'Preview')
     value = card('Value · Copy 1', money_row('Paid', '€35.00', '9 Mar 2025') + money_row('Worth now', '€46.18', '12 Oct') + money_row('Gain', '€11.18 · 32 %', bold=True)
                  + '<div style="font-size:12px;color:var(--tw-text-muted)">Used sold average · 9 sales · 12 Oct · missing parts and figures less €2.40</div>')

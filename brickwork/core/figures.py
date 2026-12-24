@@ -10,7 +10,7 @@ from decimal import Decimal as D
 from . import collection, partout, planning, items, workbench
 from .sources.base import now
 
-RULE = (f'Complete it when complete value less the cost to complete beats the part-out value by {partout.MARGIN * 100:.0f}% and at least {{minimum_gain}}. '
+RULE = (f'Complete it when complete value less the cost to complete beats the value of its parts by {partout.MARGIN * 100:.0f}% and at least {{minimum_gain}}. '
         'Part out when the reverse holds. Otherwise no recommendation.')
 
 

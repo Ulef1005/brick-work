@@ -1351,10 +1351,13 @@ def _queue_model(db, item_id, via, actor):
         pass
 
 
-def queue_models(db, copy_ids, via, actor):
+def queue_models(db, copy_ids, via, actor, wish_item_ids=()):
     """Ask for the 3D models of the sets that an import or a pull took in (#1763). Call it after `pipeline.queue_new_items`,
-    which queues no normal import for an item that already has a job of any kind."""
-    rows = db.execute('SELECT DISTINCT item_id FROM main.copy WHERE id IN (SELECT value FROM json_each(?)) ORDER BY item_id', (json.dumps(list(copy_ids)),))
+    which queues no normal import for an item that already has a job of any kind. `wish_item_ids` are the items of the new wishes only
+    (#1859), of which the sets are queued; a wish that existed before is not queued here."""
+    rows = db.execute("""SELECT item_id FROM main.copy WHERE id IN (SELECT value FROM json_each(?))
+                         UNION SELECT id FROM main.item WHERE kind='set' AND id IN (SELECT value FROM json_each(?)) ORDER BY item_id""",
+                      (json.dumps(list(copy_ids)), json.dumps(list(wish_item_ids))))
     for (item_id,) in rows.fetchall():
         _queue_model(db, item_id, via, actor)
 
@@ -1418,7 +1421,7 @@ def _confirm_row(db, pipeline, row, batch, index, via, actor, photo=None, find_i
         receipt['photos'].append(part_inventory.keep_photo(db, media_root(db), row['item_id'], row['color_id'], photo,
                                                            stock_id=(receipt['stock'] or {}).get('id'), copy_id=receipt['copies'][0] if receipt['copies'] else None))
     receipt['job_id'] = pipeline.queue_steps(row['item_id'], via=via, actor=actor)
-    if row['where'] != 'wishlist' and live['kind'] == 'set':
+    if live['kind'] == 'set' and (row['where'] != 'wishlist' or (receipt.get('wish') or {}).get('created')):
         _queue_model(db, row['item_id'], via, actor)
     return _save_receipt(db, receipt, via, actor)
 
@@ -1496,7 +1499,7 @@ def _create_fetched(db, event, receipt, item_id, via, actor):
             else:
                 _add_copies(db, row, made, via, actor)
         made['job_id'] = Pipeline(db).queue_steps(item_id, via=via, actor=actor)
-        if ask.get('where') != 'wishlist':
+        if ask.get('where') != 'wishlist' or (made.get('wish') or {}).get('created'):
             _queue_model(db, item_id, via, actor)
         if receipt.get('find_instructions'):
             _queue_instructions(db, made, item_id, via, actor)

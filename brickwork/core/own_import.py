@@ -1222,7 +1222,7 @@ def apply(db, plan_id, *, via=None, actor=None, queue=True):
                 touched.add(entry['item_id'])
         receipt['jobs'] = queue_new_items(db, touched) if queue else []
         if queue:
-            add.queue_models(db, receipt['copies'], via, actor)
+            add.queue_models(db, receipt['copies'], via, actor, wish_item_ids=[w['after']['item_id'] for w in receipt['wishes'] if w['created']])
         receipt['items'] = sorted(touched)                         # #1250: a rerun after a stop before the picture queue fills it then
         counts = _applied_counts(receipt, live_counts, extra_skipped, lines_unmatched)
         receipt['counts'] = counts

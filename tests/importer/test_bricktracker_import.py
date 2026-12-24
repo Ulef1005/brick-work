@@ -555,7 +555,8 @@ def test_an_import_asks_for_the_3d_models_of_its_sets(tmp_path, db, monkeypatch,
     monkeypatch.setattr(omr_source, 'ADAPTER', object() if ready else None)
     bricktracker.apply(db, bricktracker.plan(db, upstream(tmp_path / 'app.db', bricktracker_upgrade.NEWEST))['id'])
     sets = {row[0] for row in db.execute('SELECT item_id FROM copy WHERE archived_at IS NULL')}
+    wished = {row[0] for row in db.execute("SELECT item_id FROM wish WHERE kind='set' AND archived_at IS NULL")}      # all made by this import (#1859)
     jobs = [(row['item_id'], json.loads(row['payload'])) for row in db.execute("SELECT item_id, payload FROM job WHERE kind='item'")]
     asked = [item for item, payload in jobs if payload.get('steps') == ['omr'] and payload['download']]
-    assert sets and sorted(asked) == (sorted(sets) if ready else [])
+    assert sets and wished and sorted(asked) == (sorted(sets | wished) if ready else [])
     assert {item for item, payload in jobs if payload.get('steps') != ['omr']} >= sets      # the normal import is queued as well

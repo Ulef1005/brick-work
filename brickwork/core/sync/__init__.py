@@ -1468,7 +1468,7 @@ def apply_pull(db, plan_id, ticked=None, *, late=None, lost=None, picks=None, li
         left_out = left_out_lists(kept_skipped)
         receipt['synced'] = _mark_synced(db, plan, wish_list, stamp, list_choices, left=_unticked(plan, rows), kinds=incoming, left_out=left_out)
         receipt['jobs'] = queue_new_items(db, touched)
-        add.queue_models(db, receipt['copies'], via, actor)
+        add.queue_models(db, receipt['copies'], via, actor, wish_item_ids=[w['after']['item_id'] for w in receipt['wishes'] if w['created']])
         if mark_only:
             receipt['marks_only'] = True
             receipt['marked'] = pull_marked_rows(db, plan, incoming, left_out)      # rows, not Last synced from lines: Last runs names the count

@@ -73,7 +73,7 @@ A set with no photo of your own and no catalogue picture can show a picture rend
 
 *Since 1.3.0.*
 
-A set can have a 3D model from the LDraw Official Model Repository. The model takes the place of the set picture and turns by itself. Drag sideways to turn it; it stops while you touch it. The set picture, if there is one, shows while the model loads. If the model cannot load, the picture stays and the 3D preview goes.
+A set can have a 3D model from the LDraw Official Model Repository. The model takes the place of the set picture and turns by itself. Drag sideways to turn it; it stops while you touch it. The set picture, if there is one, shows while the model loads. If the model cannot load, the picture stays and the 3D preview goes. A set that is only on your wishlist shows its 3D model, `Can I build it?` against your loose stock and the link to the full 3D view, like a set you own.
 
 The set page shows the credit under the model: the author, the licence, the repository page, the conversion date and LDraw.org for the parts.
 

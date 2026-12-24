@@ -26,9 +26,9 @@ def put(db, field, value, entity_id='x', identifier=None):
 
 
 def test_the_stamp_readers_take_z_offset_naive_and_garbage():
-    assert sync_views.stamp('2026-10-14T21:10:33Z') == '14 Oct · 21:10'
-    assert sync_views.stamp('2026-10-14T21:10:33+02:00') == '14 Oct · 21:10'
-    assert sync_views.stamp('2026-10-14T21:10:33') == '14 Oct · 21:10'
+    assert sync_views.stamp('2026-10-14T21:10:33Z').striptags() == '14 Oct · 21:10 UTC'
+    assert sync_views.stamp('2026-10-14T21:10:33+02:00').striptags() == '14 Oct · 19:10 UTC'
+    assert sync_views.stamp('2026-10-14T21:10:33').striptags() == '14 Oct · 21:10 UTC'
     assert sync_views.stamp('garbage') == 'Not recorded'
     assert sync_common._day('2026-10-04T21:10:33Z') == '4 Oct'
     assert sync_common._day('2026-10-14T23:10:33+02:00') == '14 Oct'
@@ -38,9 +38,9 @@ def test_the_stamp_readers_take_z_offset_naive_and_garbage():
 
 def test_the_last_sync_compares_instants_with_and_without_an_offset():
     pull = dict(at='2026-10-14T20:00:00Z')
-    assert sync_views._last_sync(dict(last_pull=pull, last_send=dict(at='2026-10-14T21:00:00+02:00'))) == '14 Oct · 20:00'
-    assert sync_views._last_sync(dict(last_pull=pull, last_send=dict(at='2026-10-14T20:30:00'))) == '14 Oct · 20:30'
-    assert sync_views._last_sync(dict(last_pull=dict(at='garbage'), last_send=dict(at='2026-10-14T20:30:00'))) == '14 Oct · 20:30'
+    assert sync_views._last_sync(dict(last_pull=pull, last_send=dict(at='2026-10-14T21:00:00+02:00'))).striptags() == '14 Oct · 20:00 UTC'
+    assert sync_views._last_sync(dict(last_pull=pull, last_send=dict(at='2026-10-14T20:30:00'))).striptags() == '14 Oct · 20:30 UTC'
+    assert sync_views._last_sync(dict(last_pull=dict(at='garbage'), last_send=dict(at='2026-10-14T20:30:00'))).striptags() == '14 Oct · 20:30 UTC'
     assert sync_views._last_sync(dict(last_pull=None, last_send=None)) == 'Never'
 
 

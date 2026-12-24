@@ -23,6 +23,16 @@ def _fresh_login_throttle():
 
 
 @pytest.fixture(autouse=True)
+def _dates_are_read_in_2026(monkeypatch):
+    """A page names the year of a date of another year (#1806): the tests' data is of 2026, whatever year the tests run in."""
+    from datetime import datetime, timezone
+    from brickwork.web import formatting
+    clock = formatting.datetime   # a demo world that freezes the clock (screen_gate.world) replaces it; its day counts then
+    monkeypatch.setattr(formatting, '_now', lambda: datetime(2026, 12, 24, 12, 0, tzinfo=timezone.utc) if formatting.datetime is clock
+                        else formatting.datetime.now(timezone.utc))
+
+
+@pytest.fixture(autouse=True)
 def _pipeline_handlers_restored():
     """Starting a drainer registers the source handlers process-wide (`core.source_ops.register_handlers`); a test must not leave them
     for the next one, whose pipeline would then call real sources."""

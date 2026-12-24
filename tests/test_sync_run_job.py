@@ -722,7 +722,7 @@ def test_a_stage_turns_a_budget_wait_or_a_source_error_into_waiting_or_failed_an
                     assert stage(None, run, plans, form, raise_budget=raise_budget) is run['stages'][name]
                 assert run['stages'][name]['status'] == (status if raise_budget else 'failed')
                 label = 'Brickset' if name == 'pull' else 'Rebrickable'
-                expected = (label + ' is paused: the daily budget is used up. Try again after 2026-12-03 10:00.' if isinstance(exc, WaitingForBudget)
+                expected = (label + ' is paused: the daily budget is used up. Try again after 2026-12-03 10:00 UTC.' if isinstance(exc, WaitingForBudget)
                             else label + ' could not be reached. Nothing more was changed there.')
                 assert run['stages'][name]['message'] == expected
                 assert stored == [{name: run['stages'][name]}]
@@ -822,7 +822,7 @@ def test_a_per_key_brickset_send_that_pauses_in_the_second_unit_pauses_its_keys_
                                 on_call=lambda *a, **kw: seen.append((a, kw)))
     assert asked == [['k1', 'k2'], ['k3', 'k5']]
     assert seen == [(('before', 'k1', 0), {}), (('after', 'k1', 2), {}), (('before', 'k3', 2), {}), (('paused', 'k3', 2), dict(retry_at='2026-12-03T10:00:00'))]
-    message = 'Brickset is paused: the daily budget is used up. Try again after 2026-12-03 10:00.'
+    message = 'Brickset is paused: the daily budget is used up. Try again after 2026-12-03 10:00 UTC.'
     assert stage is run['stages']['send'] and stage['status'] == 'waiting' and stage['message'] == message and stage['rows'] == 5
     assert stage['counts'] == dict(sent=2, paused=3)
     assert stage['results'] == [dict(key='k1', result='sent', detail=None), dict(key='k2', result='sent', detail=None),

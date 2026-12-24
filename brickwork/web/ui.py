@@ -12,7 +12,7 @@ from markupsafe import Markup, escape
 from ..core.list_records import payload as bw_collection_records
 from ..core import collection_prices
 from .formatting import short_age as bw_age
-from .formatting import money, short_date, short_stamp, source_label, source_line, missing_counts, plural, difference, nowrap_tail, part_name, ratio
+from .formatting import local_time, money, short_date, short_stamp, source_label, source_line, missing_counts, plural, difference, nowrap_tail, part_name, ratio
 
 ROOT = Path(__file__).resolve().parents[2]
 PREFIX = 'web/toni/'
@@ -109,7 +109,7 @@ def install(app):
 
     env.globals.update(bw_picture_attrs=picture_attrs, bw_picture_preload=picture_preload, bw_hero_sizes=hero_sizes, bw_price_order=bw_price_order, bw_age=bw_age, bw_defects=defects, toni_template=toni_template, toni_icon=icon, bw_static=bw_static, bw_noun=bw_noun,
                        toni_link=local_link, toni_date=date_value, toni_asset=local_asset, toni_json=json.loads,
-                       toni_ratio=ratio, toni_difference=difference, toni_nowrap_tail=nowrap_tail, toni_part_name=part_name, toni_money=money, toni_short_date=short_date, toni_stamp=short_stamp,
+                       toni_ratio=ratio, toni_difference=difference, toni_nowrap_tail=nowrap_tail, toni_part_name=part_name, toni_money=money, toni_short_date=short_date, toni_local_time=local_time, toni_stamp=short_stamp,
                        toni_source=source_label, toni_source_line=source_line,
                        toni_missing=missing_counts, toni_plural=plural, bw_key_missing=key_missing,
                        bw_legacy_label=collection_prices.LEGACY_LABEL)

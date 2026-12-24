@@ -283,7 +283,7 @@ def test_dates_use_stored_value_without_conversion(app, migrated_bw):
         db.execute("UPDATE api_token SET created_at='2026-10-02T23:30:00+00:00', last_used_at='2026-10-14T22:10:00+00:00'")
     soup = BeautifulSoup(logged_in(app).get('/manage/tokens').get_data(as_text=True), 'html.parser')
     dates = [d.get_text() for d in soup.select('.bw-tk-table .bw-tk-date')]
-    assert dates == ['2 Oct 2026', '14 Oct, 22:10']
+    assert dates == ['2 Oct 2026', '14 Oct, 22:10 UTC']
 
 
 @pytest.mark.parametrize('payload', [None, 'null', '[1]', '"x"', '{"id":"1"}', '{not json'])

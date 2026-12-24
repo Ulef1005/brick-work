@@ -39,7 +39,7 @@ The line under the filters says how many sets match, out of how many are in the 
 ## Act on a set
 
 - **Build it · make a copy** makes a copy of the set and moves the matching parts and whole figures out of the stock you chose into it. What the stock does not cover is recorded as missing on the copy, so the copy shows up in Matchmaker, Part Runner and Set Inspector as any incomplete copy. The message says how many pieces moved, and **Undo** puts the stock back and archives the copy. Undo is refused once the copy or the stock has been changed since. The copy is made from the catalogue's latest Rebrickable part list and is marked used. Build it is not offered for a set that is made of other sets, nor when the chosen stock holds nothing the set needs.
-- **Add to wishlist** puts the set on the default wishlist with the note **Buildable from stock**, so you can tell it apart later. A set already on a wishlist is not added again.
+- **Add to wishlist** puts the set on the default wishlist with the note **Buildable from stock**, so you can tell it apart later. A set already on a wishlist is not added again. When a later step fails, the error stands above this message, and its **Undo** still works.
 - **Missing parts · XML** downloads the missing parts and figures as a BrickLink wanted list, the same file the copies' export makes ([Decide which set to repair first](plan-repairs.md)).
 - **See in 3D** appears only when the set has a 3D model. It opens the full view with `Can I build it?` on. Only the pieces you still need are marked.
 

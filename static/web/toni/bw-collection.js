@@ -466,7 +466,7 @@
       button.addEventListener('click',()=>section.setOpen(body.hidden,true));return section;
     });
     const figureRows=list.querySelector('[data-bc-figure-rows]');
-    const figureBatch=figureRows?{page:1}:null;
+    const figureBatch=figureRows?{name:'Minifigures',page:1}:null;
     if(figureBatch)figureBatch.pager=buildPager(figureRows,figureBatch);
     const groupedInventory=partSections.length>0||!!figureBatch;
     if(partSections.length){

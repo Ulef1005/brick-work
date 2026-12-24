@@ -31,8 +31,8 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 SITE = ROOT / 'scripts/site'
 # The top bar: (label, path from the site root).
-NAV_BASE = (('Install', 'install/'), ('Demo', 'demo/'), ('Use cases', 'use-cases/'), ('AI Build-Off', 'build-test/'), ('Workflows', 'workflows/'),
-            ('Docs', 'docs/'), ('Changelog', 'changelog/'), ('About', 'about/'))
+NAV_BASE = (('Install', 'install/'), ('Demo', 'demo/'), ('Use cases', 'use-cases/'), ('AI Build-Off', 'build-test/'),
+            ('How it works', 'life-of-a-set/'), ('Docs', 'docs/'), ('Changelog', 'changelog/'), ('About', 'about/'))
 BUILD_TEST = ('AI Build-Off', 'build-test/')
 
 
@@ -399,7 +399,8 @@ def questions_markup(meta, body):
 
 def build_pages(out):
     """Every scripts/site/pages/*.html is one page: a header of `key: value` lines (title, path, current), a line `---`, then the body.
-    `path` is the folder from the site root (`install/`, `coming-from/rebrickable/`); `current` names the top-bar item to mark."""
+    `path` is the folder from the site root (`install/`, `coming-from/rebrickable/`); `current` names the top-bar item to mark;
+    a name that is not in the bar (Workflows, which only the footer links) marks nothing."""
     for source in sorted((SITE / 'pages').glob('*.html')):
         text = apply_gates(source.read_text())   # before the header: a title or path may itself be gated
         header, _, body = text.partition('\n---\n')

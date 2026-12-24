@@ -8,7 +8,7 @@ from types import SimpleNamespace
 import pytest
 from PIL import Image
 
-from scripts import build_site, story_site
+from scripts import build_site, site_nav, story_site
 from tests.test_site_pages import site  # noqa: F401 (the fixture that builds the whole site)
 
 SOURCE = build_site.SITE / 'life-of-a-set'
@@ -279,6 +279,35 @@ def test_the_page_is_always_light(text):
     assert 'data-theme-toggle' not in text
     assert 'lockup-horizontal-light.png' in text and 'lockup-horizontal-dark.png' not in text
     assert f'content="{build_site.THEME_LIGHT}">' in build_site.page('T', '', 1, current=None, light=True)
+
+
+@pytest.mark.parametrize('entries', [build_site.NAV_BASE, site_nav.LINKS_BASE], ids=['site', 'docs and demo'])
+def test_the_navigation_has_how_it_works_in_place_of_workflows(entries):
+    at = entries.index(('How it works', 'life-of-a-set/'))
+    assert (entries[at - 1][0], entries[at + 1][0]) == ('AI Build-Off', 'Docs')
+    assert 'Workflows' not in dict(entries) and 'workflows/' not in dict(entries).values()
+
+
+def test_the_page_is_the_current_one_in_the_nav_and_the_menu(text):
+    link = '<a href="../life-of-a-set/" aria-current="page">How it works</a>'
+    nav = re.search(r'<nav aria-label="Main">.*?</nav>', text, re.S)[0]
+    menu = re.search(r'<nav class="menu-list" aria-label="Menu">.*?</nav>', text, re.S)[0]
+    for part in (nav, menu):
+        assert part.count(link) == part.count('aria-current') == 1
+
+
+def test_workflows_stays_in_the_footer_and_has_no_mark_in_the_navigation():
+    text = build_site.page('T', '<p>B</p>', 1, current='Workflows')   # as the header of pages/workflows.html says
+    header, footer = text[:text.index('</header>')], text[text.index('<footer'):]
+    assert '<li><a href="../workflows/">Workflows</a></li>' in footer
+    assert 'Workflows' not in header and 'aria-current' not in header
+    assert header.count('<a href="../life-of-a-set/">How it works</a>') == 2
+
+
+def test_the_bar_of_the_docs_and_the_demo_links_the_page():
+    bar = site_nav.bar('/brick-work/')
+    assert bar.count('<a href="/brick-work/life-of-a-set/">How it works</a>') == 2   # the bar and the phone menu
+    assert 'workflows/' not in bar
 
 
 def test_the_credit_stands_once_in_the_footer(text):

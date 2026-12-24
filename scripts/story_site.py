@@ -249,7 +249,7 @@ def render(data):
     """The whole page, always light: its fields have fixed colours."""
     from scripts import build_site
     head = f'<link rel="stylesheet" href="{STYLESHEET}">{NOSCRIPT}<script src="{SCRIPT}" defer></script>'
-    return build_site.page(TITLE, body(data, '../'), 1, current=None, main='home', path=PATH, description=DESCRIPTION, head=head,
+    return build_site.page(TITLE, body(data, '../'), 1, current='How it works', main='home', path=PATH, description=DESCRIPTION, head=head,
                            image=f'{build_site.origin()}{build_site.site_base()}{PATH}{SHARE}', light=True, bar_color=YELLOW, credit=CREDIT)
 
 

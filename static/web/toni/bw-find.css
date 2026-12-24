@@ -31,8 +31,9 @@
 .bw-find .bw-find-actions{display:flex;flex-wrap:wrap;gap:8px;flex:none;margin-left:auto}
 .bw-find .ic{flex:none}
 main .bw-find .bw-find-actions a.bw-find-ext,main .bw-find .bw-find-actions a.bw-find-upload{display:inline-flex;align-items:center;justify-content:center;gap:8px;box-sizing:border-box;height:38px;min-height:0;padding:0 14px;border-radius:var(--tw-r-1);font:600 14px var(--tw-font);text-decoration:none;white-space:nowrap}
-main .bw-find .bw-find-actions a.bw-find-ext{padding:0 12px;background:transparent;color:var(--tw-text);box-shadow:inset 0 0 0 1.5px var(--tw-text)}
-main .bw-find .bw-find-actions a.bw-find-upload{background:var(--tw-accent);color:var(--tw-on-accent)}
+/* Outlined, the upload too: it stands once in every row, and violet is for the main action of a page (#1787). */
+main .bw-find .bw-find-actions a.bw-find-ext,main .bw-find .bw-find-actions a.bw-find-upload{background:transparent;color:var(--tw-text);box-shadow:inset 0 0 0 1.5px var(--tw-text)}
+main .bw-find .bw-find-actions a.bw-find-ext{padding:0 12px}
 .bw-find .bw-find-ext:focus-visible,.bw-find .bw-find-upload:focus-visible{outline:2px solid var(--tw-focus-color);outline-offset:2px}
 @media(max-width:699px){.bw-find .bw-find-no{font-size:16px}.bw-find .bw-find-name{font-size:14px}.bw-find .bw-find-tile-empty{font-size:13px;padding:0;white-space:nowrap}.bw-find .bw-find-row{flex-wrap:wrap;gap:10px 12px}.bw-find .bw-find-tile{width:72px;height:54px;padding:3px}.bw-find .bw-find-info{flex:1 1 0;min-width:0}.bw-find .bw-find-actions{flex:1 1 100%;margin-left:0}}
 .bw-find .bw-find-note{margin:0;font:400 13px/1.45 var(--tw-font);color:var(--tw-text-muted)}

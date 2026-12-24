@@ -62,8 +62,8 @@
 /* The chosen part of a switch, filled with ink. */
 :where(:is(.bc-flat-switch,.bc-view-switch,.theme-segments)>button[aria-pressed=true],.seg :is(button,a):is([aria-pressed=true],[aria-checked=true],[aria-selected=true],[aria-current]:not([aria-current=false]))):active:not(:disabled,[aria-disabled=true]):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_) {background:var(--tw-text-2);color:var(--tw-bg);opacity:1}
 /* A switch of radio buttons: the label is pressed, its text part is the drawn one. */
-:where(.bw-add-segments,.bc-segments) label:active:not(:has(input:disabled))>span:not(#_):not(#_):not(#_):not(#_):not(#_):not(#_) {background:var(--tw-divider);color:var(--tw-text)}
-:where(.bw-add-continuous,.bc-segments) label:active:not(:has(input:disabled))>input:checked+span:not(#_):not(#_):not(#_):not(#_):not(#_):not(#_) {background:var(--tw-text-2);color:var(--tw-bg)}
+:where(.bw-add-segments,.bc-segments) label:active>input:not(:disabled)+span:not(#_):not(#_):not(#_):not(#_):not(#_):not(#_) {background:var(--tw-divider);color:var(--tw-text)}
+:where(.bw-add-continuous,.bc-segments) label:active>input:checked:not(:disabled)+span:not(#_):not(#_):not(#_):not(#_):not(#_):not(#_) {background:var(--tw-text-2);color:var(--tw-bg)}
 /* All text in a pressed control takes the control's colour: muted, violet and red text too. Text on a filled ground of its own (a label tape, a tag,
    a status pill, a colour chip, a picture tile, a step number) keeps its colours. */
 :where(button,.button,.btn,.bk-btn,.primary,.bw-primary,.bk-primary,.sec,.bk-outline,.bc-outline,.bw-secondary,.bi-btn,.bw-tk-primary,.bw-tk-quiet,.fr-btn,summary,

@@ -47,9 +47,9 @@ function setup({stored=new Map(),copy='one',blocked=false,count=76,figures=0,par
  root.groups={'[data-bc-list]':[list]};
  doc=new Node();doc.querySelector=s=>s==='#bw-collection'?root:null;doc.createElement=tag=>{const n=new Node();n.tagName=tag.toUpperCase();return n;};
  const session=new Map();
- const context={window:{addEventListener(){},scrollY:0},document:doc,location:{pathname:'/collection/item/1',search:'?copy='+copy},URLSearchParams,requestAnimationFrame:f=>f(),sessionStorage:{getItem:k=>session.get(k)||null,setItem:(k,v)=>session.set(k,v)},localStorage:{getItem:k=>{if(blocked)throw Error('unavailable');return stored.get(k)||null;},setItem:(k,v)=>{if(blocked)throw Error('unavailable');stored.set(k,v);}}};
+ const onLoad=[];const context={window:{addEventListener(name,f){if(name==='load')onLoad.push(f);},requestIdleCallback:f=>f(),scrollY:0},document:doc,location:{pathname:'/collection/item/1',search:'?copy='+copy},URLSearchParams,requestAnimationFrame:f=>f(),sessionStorage:{getItem:k=>session.get(k)||null,setItem:(k,v)=>session.set(k,v)},localStorage:{getItem:k=>{if(blocked)throw Error('unavailable');return stored.get(k)||null;},setItem:(k,v)=>{if(blocked)throw Error('unavailable');stored.set(k,v);}}};
  vm.runInNewContext(fs.readFileSync('static/web/toni/formatting.js','utf8')+fs.readFileSync('static/web/toni/bw-collection.js','utf8'),context);
- return {sections,search,sort,direction,colour,expand,collapse,actions,stored,tabs,figureBatch};
+ return {sections,search,sort,direction,colour,expand,collapse,actions,stored,tabs,figureBatch,onLoad};
 }
 const text=s=>s.pager().children.find(n=>n.tagName==='P').textContent;
 const next=s=>s.pager().children.find(n=>n.className==='bc-page-step bc-page-next');
@@ -92,5 +92,9 @@ const numbers=s=>s.pager().children.find(n=>n.className==='bc-page-numbers').chi
  assert.equal(batch.visible().length,1);assert.equal(batch.pager().hidden,true);
  const small=setup({figures:25});await small.tabs[1].trigger();assert.equal(small.figureBatch.visible().length,25);assert.equal(small.figureBatch.pager().hidden,true);
  const onlyFigures=setup({parts:false,figures:61});await onlyFigures.tabs[1].trigger();assert.equal(onlyFigures.figureBatch.visible().length,25);
+ // #1778: the browser skips the rows of a group far off screen until the page has loaded; then every group is drawn, also for a screen reader
+ const drawn=setup();const bodies=drawn.sections.map(s=>s.body);assert.ok(bodies.length>1);
+ bodies.forEach(b=>{b.style=b.style||{};});assert.ok(bodies.every(b=>b.style.contentVisibility===undefined));
+ drawn.onLoad.forEach(f=>f());assert.ok(bodies.every(b=>b.style.contentVisibility==='visible'));
  console.log('part groups runtime ok');
 })().catch(error=>{console.error(error);process.exit(1);});

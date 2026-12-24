@@ -98,7 +98,9 @@ def test_six_figure_states(coll, figure_world, client, state):
         assert 'Identified' in soup.select_one('[data-module=info]').get_text()
         assert soup.select_one('.bc-figure-context').get_text() == 'City · Police · 2011'
         if state != 'no-picture':
-            assert soup.select_one('.bc-hero-picture img')['src'].startswith('/manage/images/')
+            large = soup.select_one('.bc-hero-picture img')
+            assert large['src'].startswith('/manage/images/')
+            assert (large.get('loading'), large['decoding'], large['fetchpriority']) == (None, 'sync', 'high')      # #1778: painted with the page, not after its scripts
     if state == 'no-picture':
         assert 'No image' in soup.select_one('.bc-hero-picture').get_text()
         assert not soup.select_one('.bc-hero-picture img')

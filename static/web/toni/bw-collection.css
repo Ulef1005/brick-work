@@ -16,7 +16,7 @@
 #bw-collection .bc-stars>label>svg * { fill:none; }
 #bw-collection .bc-stars>.bc-star:checked+label,#bw-collection .bc-stars>label:not(.bc-clear):has(~.bc-star:checked){color:var(--tw-text)}
 #bw-collection .bc-stars>.bc-star:checked+label>svg,#bw-collection .bc-stars>label:not(.bc-clear):has(~.bc-star:checked)>svg{fill:currentColor}
-#bw-collection .bc-stars>.bc-star:checked+label>svg *,#bw-collection .bc-stars>label:not(.bc-clear):has(~.bc-star:checked)>svg *{fill:currentColor}
+#bw-collection .bc-stars>.bc-star:checked+label>svg path,#bw-collection .bc-stars>label:not(.bc-clear):has(~.bc-star:checked)>svg path{fill:currentColor}   /* `path`, not `*`: with `*` here the browser restyled the whole page after every change, 50 ms on a large set (#1778) */
 #bw-collection .bc-stars>input:focus-visible+label { outline:2px solid var(--tw-focus-color);outline-offset:2px;border-radius:8px; }
 #bw-collection .bc-stars>.bc-clear { min-width:0;margin-left:auto;padding:0 0 0 8px;font:500 14px var(--tw-font);color:var(--tw-accent-text); }
 #bw-collection .bc-priority>.bc-clear { display:flex;position:relative;flex:none;align-items:center;width:max-content;min-height:44px;margin:4px 0 0 auto;color:var(--tw-accent-text);font:500 14px var(--tw-font);cursor:pointer; }
@@ -905,6 +905,13 @@ main .key-need a:not(.button) { min-height:44px;display:inline-flex;align-items:
 .bc-part-chevron { display:flex; }
 .bc-part-group-toggle[aria-expanded="false"] .bc-part-chevron { transform:rotate(-90deg); }
 .bc-part-group [hidden] { display:none; }
+/* A set of thousands of parts (#1778): the browser skips the rows of a group that is far off screen until the page has
+   loaded; then bw-collection.js has them drawn. Search in the page, Tab, links and print reach them before that too. The height until a group is seen comes from its number of rows (the script shows 25 per group), so that the page does not jump. */
+@media (scripting:enabled) {   /* without the script nothing would draw the groups for a screen reader */
+  .bc-part-group-body { content-visibility:auto;contain-intrinsic-size:auto none auto calc(var(--bc-rows,1)*65px);overflow-clip-margin:16px; }
+  @media(max-width:600px) { .bc-part-group-body { contain-intrinsic-size:auto none auto calc(var(--bc-rows,1)*82px); } }
+}
+@media print { .bc-part-group-body { content-visibility:visible; } }
 @media(max-width:600px) { .bc-part-group-count { display:none; }.bc-part-group-toggle { gap:8px; } }
 /* #396: the one Save is the sheet's last control, below the photos; the photo picker is part of that save */
 :where(#bw-collection) .bc-sheet .bc-sheet-footer { margin-top:16px; }

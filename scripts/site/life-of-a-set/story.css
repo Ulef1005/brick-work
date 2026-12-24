@@ -1,0 +1,494 @@
+/* The page "The life of a set": every chapter is a colour field of its own, and the castle stays beside the text while the fields pass. Loaded only by
+   this page, after the site's own stylesheets. No ancestor of the sticky parts may hide or scroll its overflow, only clip it. The media queries at the
+   end must stay last: they win by order. */
+
+html.tw-light[data-theme-fixed] {
+  --ls-ink: #1A1E1E;
+  --ls-yellow: #FFC629;
+
+  /* Header and footer keep the site's layout. Both lie above the castle's layer. */
+  .top {
+    z-index: 5;
+    border-bottom: 1.5px solid var(--ls-ink);
+    background: var(--ls-yellow);
+  }
+
+  .top nav a,
+  .top a.gh,
+  .menu > summary {
+    color: var(--ls-ink);
+  }
+
+  .top nav a[aria-current="page"] {
+    box-shadow: inset 0 -3px 0 var(--ls-ink);
+  }
+
+  .foot {
+    position: relative;
+    z-index: 3;
+  }
+
+  .life-credit a {
+    text-decoration: underline;
+    text-underline-offset: 3px;
+  }
+}
+
+#main {
+  position: relative;
+  max-width: none;
+  margin: 0;
+  padding: 0;
+  overflow-x: clip;
+  color: var(--ls-ink);
+  font: 400 17px/27px 'IBM Plex Sans', var(--tw-font);
+
+  & * {
+    box-sizing: border-box;
+    min-width: 0;
+  }
+
+  & :is(h1, h2, p, ul, figure) {
+    margin: 0;
+    padding: 0;
+  }
+
+  & ul {
+    list-style: none;
+  }
+
+  & :is(img, canvas) {
+    display: block;
+    max-width: 100%;
+    height: auto;
+  }
+
+  & a {
+    color: inherit;
+  }
+
+  & :focus-visible {
+    outline-offset: 3px;
+  }
+
+  /* ---------------------------------------------------------------- the fields */
+
+  /* The focus ring takes the field's text colour, so it shows on light and dark fields, also around a dark button or player. */
+  & section {
+    --tw-focus-color: var(--ls-ink);
+    display: flex;
+    align-items: center;
+    min-height: 112vh;
+    padding: 72px 0;
+    background: var(--ls-ground, var(--ls-yellow));
+  }
+
+  & section[data-dark] {
+    --tw-focus-color: #fff;
+    color: #fff;
+  }
+
+  .ls-inner {
+    display: grid;
+    grid-template-columns: minmax(0, 440px) minmax(0, 1fr);
+    align-items: center;
+    gap: 48px;
+    width: 100%;
+    max-width: 1144px;
+    margin: 0 auto;
+    padding: 0 32px;
+  }
+
+  .ls-text {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 20px;
+  }
+
+  /* The first field is taller than the screen: its text stands still while the castle comes together. 62px is the header. */
+  & #top {
+    align-items: stretch;
+    height: 180vh;
+    padding: 0;
+  }
+
+  & #top .ls-inner {
+    align-items: start;
+  }
+
+  & #top .ls-text {
+    position: sticky;
+    top: 0;
+    justify-content: center;
+    gap: 24px;
+    min-height: calc(100vh - 62px);
+  }
+
+  /* ---------------------------------------------------------------- text, buttons and links */
+
+  & h1 {
+    font-size: 104px;
+    line-height: .9;
+    font-weight: 700;
+    letter-spacing: -.045em;
+    text-wrap: balance;
+  }
+
+  & h2 {
+    font-size: 56px;
+    line-height: 56px;
+    font-weight: 700;
+    letter-spacing: -.035em;
+    text-wrap: balance;
+  }
+
+  .ls-lede {
+    font-size: 19px;
+    line-height: 30px;
+  }
+
+  .ls-step {
+    font-size: 22px;
+    font-weight: 700;
+  }
+
+  .ls-fine {
+    font-size: 14px;
+    line-height: 20px;
+  }
+
+  .ls-btns {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 12px;
+  }
+
+  .ls-btn {
+    display: inline-flex;
+    align-items: center;
+    min-height: 52px;
+    padding: 0 22px;
+    border-radius: 6px;
+    box-shadow: inset 0 0 0 1.5px currentColor;
+    font-size: 16px;
+    font-weight: 600;
+    text-decoration: none;
+  }
+
+  .ls-btn.ls-main {
+    background: var(--ls-ink);
+    box-shadow: none;
+    color: #fff;
+  }
+
+  .ls-links,
+  .ls-toc {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0 24px;
+  }
+
+  .ls-toc {
+    gap: 0 20px;
+  }
+
+  .ls-links a,
+  .ls-toc a {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+    font-size: 15px;
+    font-weight: 500;
+    text-underline-offset: 4px;
+  }
+
+  /* ---------------------------------------------------------------- the player */
+
+  .ls-player {
+    width: 100%;
+  }
+
+  /* The thumbnail link, and in its place the video that plays. */
+  .ls-video {
+    display: block;
+    width: 100%;
+    overflow: hidden;
+    border-radius: 8px;
+    background: var(--ls-ink);
+    color: #fff;
+    text-decoration: none;
+  }
+
+  .ls-video img {
+    width: 100%;
+  }
+
+  .ls-video iframe {
+    display: block;
+    width: 100%;
+    aspect-ratio: 16/9;
+    border: 0;
+  }
+
+  .ls-bar {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    padding: 8px 16px 8px 8px;
+    font-size: 16px;
+    line-height: 22px;
+  }
+
+  .ls-bar b {
+    font-weight: 700;
+  }
+
+  /* As high as the bar with the play sign, so the page does not jump when a video starts. */
+  .ls-bar.ls-now {
+    min-height: 72px;
+    padding-left: 16px;
+  }
+
+  .ls-len {
+    flex: none;
+    margin-left: auto;
+  }
+
+  .ls-play {
+    display: grid;
+    flex: none;
+    place-items: center;
+    width: 56px;
+    height: 56px;
+    border-radius: 6px;
+    background: var(--ls-ink);
+    color: #fff;
+  }
+
+  .ls-video .ls-play {
+    background: var(--ls-yellow);
+    color: var(--ls-ink);
+  }
+
+  /* ---------------------------------------------------------------- the other questions of a chapter */
+
+  .ls-asks {
+    width: 100%;
+    border-top: 1.5px solid currentColor;
+  }
+
+  .ls-asks a {
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    gap: 2px;
+    min-height: 76px;
+    padding: 12px 0;
+    border-bottom: 1px solid currentColor;
+    text-decoration: none;
+  }
+
+  .ls-asks b {
+    font-size: 19px;
+    line-height: 26px;
+    font-weight: 600;
+  }
+
+  .ls-asks span {
+    font-size: 15px;
+    line-height: 22px;
+  }
+
+  .ls-asks a:hover b {
+    text-decoration: underline;
+    text-underline-offset: 4px;
+  }
+
+  .ls-asks .ls-has {
+    display: flex;
+    align-items: stretch;
+    border-bottom: 1px solid currentColor;
+  }
+
+  .ls-asks .ls-has a {
+    border: 0;
+  }
+
+  .ls-asks .ls-go {
+    flex: 1;
+    flex-direction: row;
+    align-items: center;
+    justify-content: flex-start;
+    gap: 14px;
+  }
+
+  .ls-asks .ls-go > span:last-child {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+
+  .ls-asks .ls-go .ls-play {
+    width: 48px;
+    height: 48px;
+  }
+
+  .ls-asks .ls-read {
+    padding: 0 0 0 16px;
+    font-size: 15px;
+    font-weight: 500;
+    text-decoration: underline;
+    text-underline-offset: 4px;
+  }
+
+  /* ---------------------------------------------------------------- the castle */
+
+  .ls-stage {
+    position: absolute;
+    inset: 0;
+    z-index: 2;
+    pointer-events: none;
+  }
+
+  .ls-stick {
+    position: sticky;
+    top: 0;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    height: 100vh;
+    max-width: 1144px;
+    margin: 0 auto;
+    padding: 0 32px 0 512px;
+  }
+
+  .ls-cast {
+    position: relative;
+    aspect-ratio: 1152/880;
+    width: calc(100% + 136px);
+    margin: -24px 0 -8px -52px;
+  }
+
+  .ls-cast > * {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    opacity: 0;
+    transition: opacity .45s;
+  }
+
+  .ls-cap {
+    position: relative;
+    height: 28px;
+    font-size: 16px;
+    font-weight: 600;
+  }
+
+  .ls-cap span {
+    position: absolute;
+    left: 0;
+    visibility: hidden;
+    opacity: 0;
+    transition: opacity .3s;
+  }
+
+  .ls-cast .ls-on,
+  .ls-cap .ls-on {
+    visibility: visible;
+    opacity: 1;
+  }
+
+  /* The caption's second copy, for the part of the line that lies on a dark field. */
+  .ls-white {
+    position: absolute;
+    color: #fff;
+  }
+
+  /* A chapter's own picture: on narrow screens, and without JavaScript. */
+  .ls-own {
+    display: none;
+  }
+
+  .ls-own figcaption {
+    margin-bottom: 6px;
+    font-size: 16px;
+    font-weight: 600;
+  }
+
+  /* ---------------------------------------------------------------- narrow screens, less motion */
+
+  @media (max-width: 1000px) {
+    .ls-stage {
+      display: none;
+    }
+
+    .ls-own {
+      display: block;
+    }
+
+    & section,
+    & #top {
+      height: auto;
+      min-height: 0;
+      padding: 40px 0 48px;
+    }
+
+    .ls-inner {
+      display: flex;
+      flex-direction: column;
+      align-items: stretch;
+      gap: 24px;
+      padding: 0 16px;
+    }
+
+    & #top .ls-text {
+      position: static;
+      gap: 20px;
+      min-height: 0;
+    }
+
+    .ls-own :is(img, canvas) {
+      width: calc(100% + 32px);
+      max-width: none;
+      margin: 0 -16px;
+    }
+
+    & section:not(#top) .ls-own {
+      order: -1;
+    }
+
+    & h1 {
+      font-size: 72px;
+    }
+
+    & h2 {
+      font-size: 42px;
+      line-height: 42px;
+    }
+
+    .ls-lede {
+      font-size: 18px;
+      line-height: 28px;
+    }
+  }
+
+  @media (max-width: 340px) {
+    & h1 {
+      font-size: 60px;
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .ls-cast > *,
+    .ls-cap span {
+      transition: none;
+    }
+
+    & #top {
+      height: auto;
+      min-height: 100vh;
+    }
+  }
+}

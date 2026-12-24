@@ -2,7 +2,8 @@
 
     python scripts/build_site.py OUT_DIR
 
-Pages: `/` the landing page, `/use-cases/`, `/workflows/`, `/impressum/`, `/privacy/` and `404.html` (Markdown in scripts/site), `/docs/` the user and developer docs, `/demo/` the static demo (scripts/build_demo.py), `/api/` and `/mcp/` stub pages that point
+Pages: `/` the landing page, `/use-cases/`, `/workflows/`, `/impressum/`, `/privacy/` and `404.html` (Markdown in scripts/site), `/life-of-a-set/`
+one used set from the carton to the shelf, with videos (scripts/story_site.py, data in scripts/site/life-of-a-set), `/docs/` the user and developer docs, `/demo/` the static demo (scripts/build_demo.py), `/api/` and `/mcp/` stub pages that point
 at the generated API v2 and MCP reference pages in the docs' Developers tab (scripts/docs_reference.py), `/api/openapi-v2.yaml` the
 contract to download, `/changelog/` CHANGELOG.md and `/llms.txt` the facts for AI assistants (scripts/site/llms.md). The ADRs and the 4.0 data-model
 design are read on GitHub; the design pages readers need are in the docs' Developers tab (ADR 0030). The user docs are built by
@@ -148,9 +149,12 @@ def seo_head(title, description, path, canonical=True, image=None):
     return (f'<link rel="canonical" href="{url}">' if canonical else '') + meta
 
 
-def page(title, body, depth, *, current, head='', main='doc', absolute=False, path=None, description=None, image=None, dark=False, suffix=True):
+def page(title, body, depth, *, current, head='', main='doc', absolute=False, path=None, description=None, image=None, dark=False, suffix=True,
+         light=False, bar_color=None, credit=''):
     """One HTML page of the site. `dark` makes it always dark, whatever the system or the stored theme says, also without JavaScript (site.js leaves a
-    page with `data-theme-fixed` alone); `suffix=False` keeps ' · Brick Work' off the title and the share title."""
+    page with `data-theme-fixed` alone); `light` makes it always light in the same way, with `bar_color` as the browser bar's colour if given;
+    `suffix=False` keeps ' · Brick Work' off the title and the share title. `credit` is the HTML of one more paragraph in the footer, after the
+    trademark line."""
     up = site_base() if absolute else '../' * depth
     repo = repository()
     description = description or DEFAULT_DESCRIPTION
@@ -178,11 +182,13 @@ def page(title, body, depth, *, current, head='', main='doc', absolute=False, pa
                         ('Roadmap', f'{up}roadmap/'))),   # the roadmap preview page, milestone 2 since 1.3.0 (#1276; Ulf, 2026-12-04: "Point it to /roadmap/"; 2026-12-16: milestone 2), not the GitHub project board
         col('Legal', (('Impressum', f'{up}impressum/'), ('Privacy', f'{up}privacy/'), ('MIT licence', blob('LICENSE')))),
     ))
-    root = ' class="tw-dark" data-theme-fixed' if dark else ''
+    root = ' class="tw-dark" data-theme-fixed' if dark else ' class="tw-light" data-theme-fixed' if light else ''
     theme_color = (f'<meta name="theme-color" content="{THEME_DARK}">' if dark else
+                   f'<meta name="theme-color" content="{bar_color or THEME_LIGHT}">' if light else
                    f'<meta name="theme-color" content="{THEME_LIGHT}" media="(prefers-color-scheme: light)">\n'
                    f'<meta name="theme-color" content="{THEME_DARK}" media="(prefers-color-scheme: dark)">')
-    toggle = '' if dark else '<button class="js-only" type="button" data-theme-toggle aria-label="Switch theme">Theme</button>'
+    toggle = '' if dark or light else '<button class="js-only" type="button" data-theme-toggle aria-label="Switch theme">Theme</button>'
+    credit = f'\n{credit}' if credit else ''
     return f'''<!doctype html>
 <html lang="en"{root}>
 <head>
@@ -208,11 +214,11 @@ def page(title, body, depth, *, current, head='', main='doc', absolute=False, pa
 </head>
 <body>
 <a class="skip" href="#main">Skip to content</a>
-<div class="site"><header class="top"><a class="brand" href="{up}" aria-label="Brick Work home">{lockup(up, dark=dark)}</a>
+<div class="site"><header class="top"><a class="brand" href="{up}" aria-label="Brick Work home">{lockup(up, dark=dark, light=light)}</a>
 <nav aria-label="Main">{nav}</nav><a class="gh link" href="https://github.com/{repo}">GitHub</a>{toggle}<details class="menu"><summary>Menu</summary><nav class="menu-list" aria-label="Menu">{menu}</nav></details></header></div>
 <main id="main" class="{main}">{body}</main>
 <div class="site"><footer class="sec foot"><div class="inner"><div class="cols">{footer_cols}</div>
-<p class="small muted fine">Brick Work is an independent project and is not affiliated with the LEGO Group, Rebrickable, Brickset or BrickLink. LEGO® is a trademark of the LEGO Group of companies, which does not sponsor, authorize or endorse this project. Brick Work is MIT-licensed and inspired by BrickTracker. Part and set images: Rebrickable.</p>
+<p class="small muted fine">Brick Work is an independent project and is not affiliated with the LEGO Group, Rebrickable, Brickset or BrickLink. LEGO® is a trademark of the LEGO Group of companies, which does not sponsor, authorize or endorse this project. Brick Work is MIT-licensed and inspired by BrickTracker. Part and set images: Rebrickable.</p>{credit}
 <p class="small muted fine">Unraid® is a trademark of Lime Technology, Inc. Not affiliated.<br>Docker, Synology and Portainer are trademarks of their respective owners.</p></div></footer></div>
 <script src="{up}assets/site.js" defer></script>
 {ANALYTICS}
@@ -221,10 +227,11 @@ def page(title, body, depth, *, current, head='', main='doc', absolute=False, pa
 '''
 
 
-def lockup(up, dark=False):
+def lockup(up, dark=False, light=False):
+    """The logo of the top bar: by the system's theme, or only the one for a page that is always dark or always light."""
     width, height = struct.unpack(
         '>II', (ROOT / 'static/brickwork/lockup-horizontal-light.png').read_bytes()[16:24])
-    source = '' if dark else f'<source media="(prefers-color-scheme: dark)" srcset="{up}assets/lockup-horizontal-dark.png">'
+    source = '' if dark or light else f'<source media="(prefers-color-scheme: dark)" srcset="{up}assets/lockup-horizontal-dark.png">'
     return (f'<picture>{source}'
             f'<img src="{up}assets/lockup-horizontal-{"dark" if dark else "light"}.png" alt="Brick Work" width="{width}" height="{height}" '
             'loading="lazy" decoding="async"></picture>')
@@ -506,6 +513,8 @@ def lastmod(path):
         matches = SITE / 'ai-build-off/matches.json'
         if matches.is_file() and path in match_pages(matches):
             watch.append(matches)
+    elif path == 'life-of-a-set/':   # its texts are in the data file and in the module that writes the page
+        watch = [SITE / 'life-of-a-set/story.json', ROOT / 'scripts/story_site.py']
     else:
         name = path.strip('/').replace('/', '-') if path else 'landing'
         sources = [SITE / f'{name}.md', SITE / f'{name}.html', SITE / 'pages' / f'{name}.html', page_source(path)]
@@ -817,6 +826,8 @@ def build(out, preview_matches=False):
     (out / '404.html').write_text(page('Page not found', render(missing), 0, current=None, absolute=True))
 
     build_pages(out)
+    from scripts import story_site
+    story_site.build(out, SITE / 'life-of-a-set')
     if has_build_test():
         from scripts import build_test_site
         build_test_site.build_test(out, SITE / 'build-test', SITE / 'ai-build-off', preview=preview_matches)

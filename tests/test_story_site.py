@@ -1,0 +1,352 @@
+"""The page "The life of a set" (scripts/story_site.py): on its real data, and on a small invented story for the rules the real one does not show."""
+import copy
+import json
+import re
+from html import escape, unescape
+from types import SimpleNamespace
+
+import pytest
+from PIL import Image
+
+from scripts import build_site, story_site
+
+SOURCE = build_site.SITE / 'life-of-a-set'
+EM_DASH = chr(0x2014)
+VIDEO_ID = 'abc-DEF_123'
+FIRST_SIX = {1: ('Y8oVRBWCPdk', '0:45'), 2: ('jnVMQ3zo6Zg', '0:56'), 3: ('Mil8QZQ9JZI', '0:47'), 4: ('hx-o5cA4q2o', '0:48'),
+             5: ('OaLmPAiEXgk', '0:47'), 6: ('josu50qHdhY', '0:52')}
+TRADEMARK = 'Part and set images: Rebrickable.</p>'
+
+
+@pytest.fixture(scope='module')
+def data():
+    return story_site.load(SOURCE)
+
+
+@pytest.fixture(scope='module')
+def six(data):
+    """The real story with only the videos 1 to 6 ready, so the tests of its rows hold when more videos come."""
+    made = copy.deepcopy(data)
+    for video in made['videos']:
+        if video['number'] > 6:
+            for field in story_site.READY_FIELDS:
+                video.pop(field, None)
+    return made
+
+
+@pytest.fixture(scope='module')
+def text(data):
+    return story_site.render(data)
+
+
+def section(markup, name):
+    return re.search(rf'<section id="{name}".*?</section>', markup, re.S)[0]
+
+
+def chapter(name='one', **changes):
+    return {'id': name, 'name': 'Step', 'picture': 'castle.webp', 'ground': '#FFFFFF', 'dark': False, 'text': 'Text.', 'caption': 'Caption',
+            'workflows': [], **changes}
+
+
+def video(number=1, order=1, ready=False, **changes):
+    entry = {'number': number, 'title': f'Question {number}?', 'line': f'Line {number}', 'docs': f'how-to/page-{number}/',
+             'link': f'Read how to {number}' if order == 1 else '', 'chapter': 'one', 'order': order}
+    if ready:
+        entry.update(youtube=VIDEO_ID, length='1:02', thumbnail='thumb.webp')
+    return {**entry, **changes}
+
+
+@pytest.fixture
+def story(tmp_path):
+    """load(videos, chapters): an invented story, written to a folder with the pictures it names and read again."""
+    folder = tmp_path / 'story'
+    folder.mkdir()
+    for name in ('castle.webp', 'thumb.webp'):
+        Image.new('RGB', (32, 18), 'red').save(folder / name)
+
+    def load(videos, chapters=None):
+        (folder / 'story.json').write_text(json.dumps({'chapters': chapters or [chapter()], 'videos': videos}))
+        return story_site.load(folder)
+    load.folder = folder
+    return load
+
+
+# ---------------------------------------------------------------- the real data
+
+def test_every_video_once_and_whole(data):
+    assert sorted(entry['number'] for entry in data['videos']) == list(range(1, 31))
+    for entry in data['videos']:
+        given = [field for field in story_site.READY_FIELDS if field in entry]
+        assert given in ([], list(story_site.READY_FIELDS))
+        if given:
+            assert re.fullmatch(r'[A-Za-z0-9_-]{11}', entry['youtube'])
+            assert re.fullmatch(r'\d+:[0-5]\d', entry['length'])
+            assert (SOURCE / entry['thumbnail']).is_file()
+
+
+def test_the_first_six_videos_are_ready(data):
+    found = {entry['number']: (entry['youtube'], entry['length']) for entry in data['videos'] if entry['number'] <= 6}
+    assert found == FIRST_SIX
+
+
+def test_every_linked_page_exists(data):
+    for entry in data['videos']:
+        assert (build_site.ROOT / 'docs' / (entry['docs'].rstrip('/') + '.md')).is_file(), entry['docs']
+    for entry in data['chapters']:
+        for workflow in entry['workflows']:
+            assert build_site.page_source(f'workflows/{workflow["page"]}/'), workflow['page']
+
+
+def test_no_file_in_the_folder_is_unused(data):
+    used = {*story_site.files(data), *(entry['thumbnail'] for entry in data['videos'] if 'thumbnail' in entry)}
+    present = {file.name for file in SOURCE.iterdir() if file.suffix in ('.webp', '.jpg', '.png', '.css', '.js')}
+    assert present == used
+
+
+# ---------------------------------------------------------------- chapters, players and rows
+
+def test_the_chapters_of_the_page(data, text):
+    assert re.findall(r'<section id="([^"]+)" data-chapter="\1"', text) == ['top', *(entry['id'] for entry in data['chapters'])]
+    assert [unescape(found) for found in re.findall(r'<h2>(.*?)</h2>', text)] == [entry['videos'][0]['title'] for entry in data['chapters']]
+    for entry in data['chapters']:
+        part, first = section(text, entry['id']), entry['videos'][0]
+        assert (' data-dark ' in part) == entry['dark']
+        assert f'<li><a href="../docs/{first["docs"]}">{escape(first["link"])}</a></li><li><a href="../demo/">Try it in the demo</a></li>' in part
+        assert ('Install Brick Work' in part) == (entry['id'] == 'setup')
+
+
+def test_a_player_only_with_a_ready_video(data, text):
+    for entry in data['chapters']:
+        part = section(text, entry['id'])
+        wanted = int(any('youtube' in one for one in entry['videos']))
+        assert part.count('class="ls-player"') == part.count('The video plays here.') == wanted
+        assert part.count('class="ls-go"') == 0 or wanted
+
+
+def test_buy_has_a_player_and_two_links_to_the_docs(six):
+    part = section(story_site.body(six, '../'), 'buy')
+    assert re.findall(r'data-story-yt="([^"]+)"', part) == [FIRST_SIX[1][0]]
+    assert 'aria-label="Watch the video: Too many sets to keep track of?, 0:45"' in part
+    assert '<img src="v01.webp" alt="" width="960" height="540" loading="lazy" decoding="async">' in part
+    assert '<b>Watch the video</b><span class="ls-len">0:45</span>' in part
+    rows = part[part.index('<ul class="ls-asks">'):]
+    assert re.findall(r'<li><a href="([^"]+)"><b>', rows) == ['../docs/how-to/find-the-sets-in-a-bulk-lot/', '../docs/tutorials/identify-a-loose-piece/']
+    assert 'ls-play' not in rows
+
+
+def test_order_has_a_row_with_a_play_button(six):
+    part = section(story_site.body(six, '../'), 'order')
+    rows = part[part.index('<ul class="ls-asks">'):]
+    assert f'<a class="ls-go" href="https://www.youtube.com/watch?v={FIRST_SIX[4][0]}" data-story-yt="{FIRST_SIX[4][0]}" ' in rows
+    assert '<span>Receive a parts order, 0:48</span>' in rows
+    assert '<a class="ls-read" href="../docs/how-to/receive-an-order/" aria-label="Read: Receive a parts order">Read</a>' in rows
+    assert rows.count('<li') == 1
+
+
+def test_a_chapter_without_a_ready_video(story):
+    text = story_site.body(story([video(), video(2, 2)]), '../')
+    for part in ('ls-player', 'ls-play', 'The video plays here', 'youtube', 'YouTube'):
+        assert part not in text
+    assert '<h2>Question 1?</h2>' in text
+    assert '<li><a href="../docs/how-to/page-2/"><b>Question 2?</b><span>Line 2</span></a></li>' in text
+
+
+def test_a_chapter_with_one_video_has_no_rows(story):
+    assert 'ls-asks' not in story_site.body(story([video(ready=True)]), '../')
+
+
+def test_a_later_ready_video_stands_in_the_player_and_is_not_repeated(story):
+    text = story_site.body(story([video(3, 3), video(2, 2, ready=True), video()]), '../')
+    assert text.count('data-story-yt=') == text.count('class="ls-player"') == 1
+    assert 'aria-label="Watch the video: Question 2?, 1:02"' in text
+    assert '<h2>Question 1?</h2>' in text and '<a href="../docs/how-to/page-1/">Read how to 1</a>' in text
+    rows = text[text.index('<ul class="ls-asks">'):]
+    assert 'Question 3?' in rows and 'Question 2?' not in rows and 'Question 1?' not in rows
+
+
+def test_the_body_loads_nothing_from_elsewhere(data):
+    text = story_site.body(data, '../')
+    for banned in ('<iframe', '<script', 'youtube-nocookie', 'src="http', 'data-yt=', 'facade', 'brick-work.app', 'preconnect', EM_DASH):
+        assert banned not in text
+    assert 'coming soon' not in text.lower()
+    assert 'youtube.com' not in re.sub(r'href="https://www\.youtube\.com/watch\?v=[\w-]{11}"', '', text)
+    assert all(name.startswith('ls-') for names in re.findall(r'class="([^"]+)"', text) for name in names.split())
+
+
+def test_texts_are_escaped(story):
+    raw = 'A<b "q"'
+    entries = [video(title=raw, line=raw, link=raw, ready=True), video(2, 2, ready=True, title=raw, line=raw), video(3, 3, title=raw, line=raw)]
+    text = story_site.body(story(entries, [chapter(name='one', text=raw, caption=raw, workflows=[{'name': raw, 'page': 'sync'}]) | {'name': raw}]), '../')
+    assert raw not in text
+    assert escape(raw) in text
+
+
+# ---------------------------------------------------------------- wrong data
+
+@pytest.mark.parametrize('changes, message', [
+    ({'length': None}, 'belong together, missing length'),
+    ({'youtube': None}, 'belong together, missing youtube'),
+    ({'thumbnail': None}, 'belong together, missing thumbnail'),
+    ({'thumbnail': 'gone.webp'}, 'thumbnail gone.webp is missing'),
+    ({'thumbnail': '../thumb.webp'}, 'thumbnail .* plain file name'),
+    ({'thumbnail': 'thumb.png'}, r'thumbnail .* must end in \.webp'),
+    ({'youtube': 'short'}, 'youtube .* must be the 11 characters'),
+    ({'youtube': 'abc-DEF_12!'}, 'youtube .* must be the 11 characters'),
+    ({'youtube': ''}, 'youtube .* must be the 11 characters'),
+    ({'length': '62'}, 'length .* must be like'),
+    ({'length': '0:75'}, 'length .* must be like'),
+    ({'title': ' '}, 'title must be a non-empty string'),
+    ({'line': 3}, 'line must be a non-empty string'),
+    ({'docs': '/how-to/page/'}, 'docs .* must be a folder path'),
+    ({'docs': 'how-to/page'}, 'docs .* must be a folder path'),
+    ({'docs': '../page/'}, 'docs .* must be a folder path'),
+    ({'docs': 'https://example.com/'}, 'docs .* must be a folder path'),
+    ({'chapter': 'nowhere'}, "unknown chapter 'nowhere'"),
+    ({'order': 0}, 'order must be a positive'),
+    ({'soon': True}, 'unknown field soon'),
+])
+def test_a_wrong_video_is_an_error_that_names_it(story, changes, message):
+    entry = {key: value for key, value in video(7, ready=True, **changes).items() if value is not None}
+    with pytest.raises(ValueError, match=message) as error:
+        story([entry])
+    assert 'story.json, video 7' in str(error.value)
+
+
+@pytest.mark.parametrize('changes, message', [
+    ({'id': 'top'}, 'is reserved'),
+    ({'id': 'One Two'}, 'id .* must be lowercase'),
+    ({'picture': 'gone.webp'}, 'picture gone.webp is missing'),
+    ({'ground': 'pink'}, 'ground .* must be a colour'),
+    ({'dark': 'yes'}, 'dark must be true or false'),
+    ({'text': ''}, 'text must be a non-empty string'),
+    ({'workflows': 'sync'}, 'workflows must be a list'),
+    ({'workflows': [{'name': 'Sync', 'page': '../sync'}]}, 'page .* must be the name of a folder'),
+    ({'title': 'x'}, 'unknown field title'),
+])
+def test_a_wrong_chapter_is_an_error_that_names_it(story, changes, message):
+    with pytest.raises(ValueError, match=message) as error:
+        story([video()], [chapter() | changes])
+    assert 'story.json, chapter ' in str(error.value)
+
+
+@pytest.mark.parametrize('videos, chapters, message', [
+    ([video(), video(1, 2)], [chapter()], 'duplicate video number 1'),
+    ([video(), video(2, 1)], [chapter()], "chapter 'one': duplicate order 1"),
+    ([video()], [chapter(), chapter()], "duplicate chapter 'one'"),
+    ([video()], [chapter(), chapter('two')], "chapter 'two': has no video"),
+    ([video(4, 2)], [chapter()], "chapter 'one': its first video, number 4, needs link words"),
+    (['x'], [chapter()], 'entry 1 of videos: must be an object'),
+])
+def test_a_wrong_story_is_an_error(story, videos, chapters, message):
+    with pytest.raises(ValueError, match=message) as error:
+        story(videos, chapters)
+    assert 'story.json' in str(error.value)
+
+
+@pytest.mark.parametrize('raw, message', [('{', 'not valid JSON'), ('[]', 'must be an object'), ('{"chapters": []}', 'missing field videos'),
+                                          ('{"chapters": [], "videos": []}', 'chapters must be a non-empty list')])
+def test_a_wrong_file_is_an_error(story, raw, message):
+    (story.folder / 'story.json').write_text(raw)
+    with pytest.raises(ValueError, match=message) as error:
+        story_site.load(story.folder)
+    assert 'story.json' in str(error.value)
+
+
+def test_a_missing_file_is_an_error(tmp_path):
+    with pytest.raises(ValueError, match='story.json: the file is missing'):
+        story_site.load(tmp_path)
+
+
+# ---------------------------------------------------------------- the page around it
+
+def test_the_head(text):
+    share = f'{build_site.origin()}{build_site.site_base()}life-of-a-set/share.jpg'
+    assert '<title>The life of a set: check, repair, build and store used sets · Brick Work</title>' in text
+    assert ('<meta name="description" content="Follow a used castle from the carton to the shelf: add it, check its parts, order what is missing, '
+            'build it in 3D, store it and know its value. With short videos.">') in text
+    assert f'<meta property="og:image" content="{share}">' in text
+    assert len(re.findall(r'<h1\b', text)) == 1 and '<h1>The life of a set</h1>' in text
+    head = text[:text.index('</head>')]
+    assert 'youtube' not in head.lower() and 'preconnect' not in head
+    assert head.index('marketing.css') < head.index('href="story.css"') < head.index('<noscript><style>')
+    assert '<script src="story.js" defer></script>' in head
+
+
+def test_the_page_is_always_light(text):
+    assert '<html lang="en" class="tw-light" data-theme-fixed>' in text
+    assert re.findall(r'<meta name="theme-color"[^>]*>', text) == ['<meta name="theme-color" content="#FFC629">']
+    assert 'data-theme-toggle' not in text
+    assert 'lockup-horizontal-light.png' in text and 'lockup-horizontal-dark.png' not in text
+    assert f'content="{build_site.THEME_LIGHT}">' in build_site.page('T', '', 1, current=None, light=True)
+
+
+def test_the_credit_stands_once_in_the_footer(text):
+    assert text.count('life-credit') == 1
+    footer = text[text.index('<footer'):text.index('</footer>')]
+    assert footer.index(TRADEMARK) < footer.index('life-credit') < footer.index('Unraid®')
+    line = re.search(r'<p class="small muted fine life-credit">.*?</p>', footer)[0]
+    for part in ('Stefan Frenz, LDraw Official Model Repository', 'CC BY 2.0', 'converted and rendered for Brick Work', 'LDraw.org Parts Library', 'CC BY 4.0'):
+        assert part in line
+    assert re.findall(r'href="([^"]+)"', line) == ['https://library.ldraw.org/omr/set/6085-1', 'https://creativecommons.org/licenses/by/2.0/',
+                                                   'https://creativecommons.org/licenses/by/4.0/']
+
+
+def test_other_pages_are_as_before():
+    text = build_site.page('T', '<p>B</p>', 1, current=None)
+    assert TRADEMARK + '\n<p class="small muted fine">Unraid® is' in text
+    assert 'life-credit' not in text and '<p></p>' not in text
+    assert '<html lang="en">' in text
+    assert text.count('<meta name="theme-color"') == 2
+    assert 'data-theme-toggle' in text and 'lockup-horizontal-dark.png' in text
+
+
+def test_the_build_writes_the_page_its_files_and_the_sitemap(data, tmp_path, monkeypatch):
+    story_site.build(tmp_path, SOURCE)
+    folder = tmp_path / 'life-of-a-set'
+    assert {file.name for file in folder.iterdir()} == {'index.html', *story_site.files(data)}
+    text = (folder / 'index.html').read_text(encoding='utf-8')
+    for name in re.findall(r'(?:src|data-picture)="([^"/]+)"', text) + re.findall(r'href="(story\.css)"', text):
+        assert (folder / name).is_file(), name
+    calls = []
+
+    def git(command, **kwargs):   # a shallow clone has no dates, so the test brings its own git
+        calls.append(command)
+        return SimpleNamespace(stdout='false\n' if 'rev-parse' in command else '2026-12-24\n')
+    monkeypatch.setattr(build_site.subprocess, 'run', git)
+    build_site.build_seo_files(tmp_path)
+    address = f'{build_site.origin()}{build_site.site_base()}life-of-a-set/'
+    assert f'<url><loc>{address}</loc><lastmod>2026-12-24</lastmod></url>' in (tmp_path / 'sitemap-pages.xml').read_text()
+    assert any(str(SOURCE / 'story.json') in command and str(build_site.ROOT / 'scripts/story_site.py') in command for command in calls)
+
+
+def test_the_words_elsewhere():
+    address = f'{build_site.origin()}{build_site.site_base()}life-of-a-set/'
+    assert f'- [The life of a set]({address}): one used castle from the carton to the shelf, in nine steps with short videos' in build_site.llms_txt()
+    assert ('- **YouTube** loads only after you press play on the tour, on a video on "The life of a set" or on an AI Build-Off match; its own cookies '
+            'and policy apply after that. The documentation only links to YouTube.') in (build_site.SITE / 'privacy.md').read_text()
+
+
+# ---------------------------------------------------------------- stylesheet and script
+
+def test_the_script_asks_youtube_only_after_a_press():
+    script = (SOURCE / 'story.js').read_text(encoding='utf-8')
+    assert script.count('youtube-nocookie.com') == script.count('http') == 1
+    start = script.index('function play(')
+    assert start < script.index('youtube-nocookie.com') < script.index('\n  }\n', start)
+    calls = [found.start() for found in re.finditer(r'(?<!function )\bplay\(', script)]
+    assert len(calls) == 1 and calls[0] > script.index("document.addEventListener('click'")
+    for banned in ('data-yt', 'facade', 'preconnect', EM_DASH):
+        assert banned not in script
+    assert f'const FRAMES = {story_site.FRAMES};' in script
+
+
+def test_the_stylesheet(text):
+    css = re.sub(r'/\*.*?\*/', '', (SOURCE / 'story.css').read_text(encoding='utf-8'), flags=re.S)
+    for banned in ('!important', 'http', 'url(', '@import', '@font-face', EM_DASH):
+        assert banned not in css
+    assert css.count('{') == css.count('}')
+    # Only `clip` on the page's fields: any other overflow on an ancestor would stop the sticky castle. The player is no ancestor of it.
+    assert re.findall(r'overflow(?:-[xy])?: *(\w+)', css) == ['clip', 'hidden']
+    script = (SOURCE / 'story.js').read_text(encoding='utf-8')
+    for name in set(re.findall(r'\.(ls-[a-z]+)', css)):
+        assert re.search(rf'\b{name}\b', text + script), f'{name} is not used'

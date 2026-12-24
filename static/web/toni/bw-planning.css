@@ -231,7 +231,7 @@
 .oo-from-sub { display:none; }
 .oo-line { display:grid;grid-template-columns:40px minmax(0,1fr) auto;gap:12px;align-items:start;padding:10px 0;border-top:.5px solid var(--tw-divider); }
 .oo-tile { width:40px;height:40px; }
-.oo-tile .mono { font-size:10px;line-height:1.15;text-align:center;color:var(--tw-text-muted);overflow-wrap:anywhere; }
+.oo-tile .mono { font-size:10px;line-height:1.15;text-align:center;color:var(--tw-tile-ink);overflow-wrap:anywhere; }
 .oo-what { display:flex;flex-direction:column;gap:3px;min-width:0; }
 .oo-what strong { font:500 15px/20px var(--tw-font);overflow-wrap:anywhere; }
 .oo-id { display:flex;flex-wrap:wrap;gap:6px;align-items:center; }

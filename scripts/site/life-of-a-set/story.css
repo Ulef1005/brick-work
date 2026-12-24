@@ -1,6 +1,7 @@
 /* The page "The life of a set": every chapter is a colour field of its own, and the castle stays beside the text while the fields pass. Loaded only by
-   this page, after the site's own stylesheets. No ancestor of the sticky parts may hide or scroll its overflow, only clip it. The media queries at the
-   end must stay last: they win by order. */
+   this page, after the site's own stylesheets. No ancestor of the sticky parts may hide or scroll its overflow, only clip it. The rules without
+   `ls-moving` give the static page, where each chapter shows its own picture; <html> has that class only while story.js moves the castle. The media
+   queries at the end must stay last: they win by order. */
 
 html.tw-light[data-theme-fixed] {
   --ls-ink: #1A1E1E;
@@ -106,15 +107,10 @@ html.tw-light[data-theme-fixed] {
     gap: 20px;
   }
 
-  /* The first field is taller than the screen: its text stands still while the castle comes together. 62px is the header. */
+  /* The text of the first field is as high as the screen and stands still while the field passes. 62px is the header. */
   & #top {
     align-items: stretch;
-    height: 180vh;
     padding: 0;
-  }
-
-  & #top .ls-inner {
-    align-items: start;
   }
 
   & #top .ls-text {
@@ -345,6 +341,7 @@ html.tw-light[data-theme-fixed] {
   /* ---------------------------------------------------------------- the castle */
 
   .ls-stage {
+    display: none;
     position: absolute;
     inset: 0;
     z-index: 2;
@@ -406,9 +403,9 @@ html.tw-light[data-theme-fixed] {
     color: #fff;
   }
 
-  /* A chapter's own picture: on narrow screens, and without JavaScript. */
+  /* A chapter's own picture: always there, except on wide screens while the stage shows the castle. */
   .ls-own {
-    display: none;
+    display: block;
   }
 
   .ls-own figcaption {
@@ -417,17 +414,41 @@ html.tw-light[data-theme-fixed] {
     font-weight: 600;
   }
 
-  /* ---------------------------------------------------------------- narrow screens, less motion */
+  /* The first field has a canvas for the moving castle and a picture of the finished one; only one of them shows. */
+  .ls-hero canvas {
+    display: none;
+  }
 
-  @media (max-width: 1000px) {
-    .ls-stage {
-      display: none;
-    }
+  .ls-moving & .ls-hero canvas {
+    display: block;
+  }
 
-    .ls-own {
+  .ls-moving & .ls-hero img {
+    display: none;
+  }
+
+  /* ---------------------------------------------------------------- the moving stage, narrow screens, less motion */
+
+  /* The first field is taller than the screen, so that its text stands still while the castle comes together. */
+  @media (min-width: 1001px) {
+    .ls-moving & .ls-stage {
       display: block;
     }
 
+    .ls-moving & .ls-own {
+      display: none;
+    }
+
+    .ls-moving & #top {
+      height: 180vh;
+    }
+
+    .ls-moving & #top .ls-inner {
+      align-items: start;
+    }
+  }
+
+  @media (max-width: 1000px) {
     & section,
     & #top {
       height: auto;
@@ -441,6 +462,10 @@ html.tw-light[data-theme-fixed] {
       align-items: stretch;
       gap: 24px;
       padding: 0 16px;
+    }
+
+    & #top .ls-inner {
+      align-items: start;
     }
 
     & #top .ls-text {
@@ -486,7 +511,9 @@ html.tw-light[data-theme-fixed] {
       transition: none;
     }
 
-    & #top {
+    /* The second selector is as strong as the rule of the moving stage, so this one wins by order. */
+    & #top,
+    .ls-moving & #top {
       height: auto;
       min-height: 100vh;
     }

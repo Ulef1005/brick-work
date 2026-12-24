@@ -2,6 +2,7 @@
 import copy
 import json
 import re
+import subprocess
 from html import escape, unescape
 from types import SimpleNamespace
 
@@ -9,6 +10,7 @@ import pytest
 from PIL import Image
 
 from scripts import build_site, site_nav, story_site
+from tests import rendered
 from tests.test_site_pages import site  # noqa: F401 (the fixture that builds the whole site)
 
 SOURCE = build_site.SITE / 'life-of-a-set'
@@ -17,6 +19,7 @@ VIDEO_ID = 'abc-DEF_123'
 FIRST_SIX = {1: ('Y8oVRBWCPdk', '0:45'), 2: ('jnVMQ3zo6Zg', '0:56'), 3: ('Mil8QZQ9JZI', '0:47'), 4: ('hx-o5cA4q2o', '0:48'),
              5: ('OaLmPAiEXgk', '0:47'), 6: ('josu50qHdhY', '0:52')}
 TRADEMARK = 'Part and set images: Rebrickable.</p>'
+MISSING = object()   # in the changes to a video: the field is not there at all, while None is a null in the JSON
 
 
 @pytest.fixture(scope='module')
@@ -121,7 +124,10 @@ def test_a_player_only_with_a_ready_video(data, text):
         part = section(text, entry['id'])
         wanted = int(any('youtube' in one for one in entry['videos']))
         assert part.count('class="ls-player"') == part.count('The video plays here.') == wanted
-        assert part.count('class="ls-go"') == 0 or wanted
+        rows = story_site.row_videos(entry)
+        assert part.count('class="ls-go"') == sum('youtube' in one for one in rows)
+        asks = re.search(r'<ul class="ls-asks">(.*?)</ul>', part, re.S)
+        assert (asks[1].count('<li') if asks else 0) == len(rows)
 
 
 def test_buy_has_a_player_and_two_links_to_the_docs(six):
@@ -203,9 +209,12 @@ def test_texts_are_escaped(story):
 # ---------------------------------------------------------------- wrong data
 
 @pytest.mark.parametrize('changes, message', [
-    ({'length': None}, 'belong together, missing length'),
-    ({'youtube': None}, 'belong together, missing youtube'),
-    ({'thumbnail': None}, 'belong together, missing thumbnail'),
+    ({'length': MISSING}, 'belong together, missing length'),
+    ({'youtube': MISSING}, 'belong together, missing youtube'),
+    ({'thumbnail': MISSING}, 'belong together, missing thumbnail'),
+    ({'length': None}, 'length None must be like'),
+    ({'youtube': None}, 'youtube None must be the 11 characters'),
+    ({'thumbnail': None}, 'video 7: thumbnail '),
     ({'thumbnail': 'gone.webp'}, 'thumbnail gone.webp is missing'),
     ({'thumbnail': '../thumb.webp'}, 'thumbnail .* plain file name'),
     ({'thumbnail': 'thumb.png'}, r'thumbnail .* must end in \.webp'),
@@ -230,7 +239,7 @@ def test_texts_are_escaped(story):
     ({'gate': 'brickowl', 'line_off': ' '}, 'line_off must be a non-empty string'),
 ])
 def test_a_wrong_video_is_an_error_that_names_it(story, changes, message):
-    entry = {key: value for key, value in video(7, ready=True, **changes).items() if value is not None}
+    entry = {key: value for key, value in video(7, ready=True, **changes).items() if value is not MISSING}
     with pytest.raises(ValueError, match=message) as error:
         story([entry])
     assert 'story.json, video 7' in str(error.value)
@@ -292,8 +301,14 @@ def test_the_head(text):
     assert len(re.findall(r'<h1\b', text)) == 1 and '<h1>The life of a set</h1>' in text
     head = text[:text.index('</head>')]
     assert 'youtube' not in head.lower() and 'preconnect' not in head
-    assert head.index('marketing.css') < head.index('href="story.css"') < head.index('<noscript><style>')
-    assert '<script src="story.js" defer></script>' in head
+    assert head.index('marketing.css') < head.index('href="story.css"') < head.index(story_site.MOVING) < head.index('<script src="story.js" defer></script>')
+
+
+def test_the_first_field_has_a_canvas_and_a_real_picture(text):
+    figure = re.search(r'<figure class="ls-own ls-hero">.*?</figure>', text, re.S)[0]
+    assert figure.count('<canvas') == figure.count('<img') == 1
+    assert ('<img src="s00.webp" width="1152" height="880" alt="Black Monarch&#x27;s Castle, finished" loading="lazy" decoding="async">') in figure
+    assert '<noscript' not in section(text, 'top')
 
 
 def test_the_page_is_always_light(text):
@@ -479,6 +494,31 @@ def test_two_ready_videos_for_one_docs_page_are_an_error(story, tmp_path):
         story_site.add_docs_bars(tmp_path, story.folder)
 
 
+@pytest.mark.parametrize('docs, second_page, message', [
+    ('how-to/page-2/', None, 'video 2: the docs page docs/how-to/page-2/index.html is missing'),
+    ('how-to/page-2/', DOCS_PAGE.replace('<h2 id=', '<h3 id='), 'video 2: .* has no section'),
+    ('how-to/page-1/', None, 'video 2: .* already has the bar of video 1'),
+], ids=['missing page', 'no section', 'two videos for one page'])
+def test_an_error_on_a_later_docs_page_leaves_every_page_as_it_was(story, tmp_path, docs, second_page, message):
+    story([video(ready=True), video(2, 2, ready=True, docs=docs)])
+    pages = [docs_page(tmp_path, 1)] + ([docs_page(tmp_path, 2, second_page)] if second_page else [])
+    before = [file.read_bytes() for file in pages]
+    with pytest.raises(ValueError, match=message):
+        story_site.add_docs_bars(tmp_path, story.folder)
+    assert [file.read_bytes() for file in pages] == before
+
+
+def test_a_different_bar_in_the_docs_page_is_an_error(story, tmp_path):
+    story([video(ready=True, title='Old title')])
+    file = docs_page(tmp_path, 1)
+    story_site.add_docs_bars(tmp_path, story.folder)
+    before = file.read_bytes()
+    story([video(ready=True)])
+    with pytest.raises(ValueError, match='video 1: the docs page docs/how-to/page-1/index.html already has a video bar that is not the one'):
+        story_site.add_docs_bars(tmp_path, story.folder)
+    assert file.read_bytes() == before
+
+
 def test_a_waiting_video_may_share_the_docs_page_of_a_ready_one(story, tmp_path):
     story([video(ready=True), video(2, 2, docs='how-to/page-1/')])
     file = docs_page(tmp_path, 1)
@@ -529,6 +569,201 @@ def test_the_script_asks_youtube_only_after_a_press():
     for banned in ('data-yt', 'facade', 'preconnect', EM_DASH):
         assert banned not in script
     assert f'const FRAMES = {story_site.FRAMES};' in script
+
+
+# A DOM just large enough for story.js: elements with classes, data attributes and a place in a tree. `page` is the page that is open.
+HARNESS = r'''
+const assert = require('node:assert/strict');
+const vm = require('node:vm');
+const { inline, story, name } = JSON.parse(require('node:fs').readFileSync(0, 'utf8'));
+const FRAMES = Array.from({ length: 24 }, (_, n) => `s${String(n).padStart(2, '0')}.webp`);
+const key = attribute => attribute.replace(/^data-/, '').replace(/-(\w)/g, (_, letter) => letter.toUpperCase());
+let page;
+
+class Element {
+  constructor(tag, names = '', dataset = {}, children = []) {
+    Object.assign(this, { tag, dataset, style: {}, children: [], parent: null, box: { top: 700, bottom: 728, height: 28 }, offsetHeight: 1440 });
+    this.className = names;
+    this.classList = {
+      add: one => this.classes.add(one),
+      remove: one => this.classes.delete(one),
+      contains: one => this.classes.has(one),
+      toggle: (one, on) => (on ? this.classes.add(one) : this.classes.delete(one)),
+    };
+    this.append(...children);
+  }
+  set className(names) { this.classes = new Set(names.split(' ').filter(Boolean)); }
+  append(...nodes) { nodes.forEach(node => { node.parent = this; this.children.push(node); }); }
+  remove() { this.parent.children = this.parent.children.filter(node => node !== this); this.parent = null; }
+  replaceChildren(...nodes) { [...this.children].forEach(node => node.remove()); this.append(...nodes); }
+  after(node) { node.parent = this.parent; this.parent.children.splice(this.parent.children.indexOf(this) + 1, 0, node); }
+  cloneNode() { return new Element(this.tag, [...this.classes].join(' '), { ...this.dataset }, this.children.map(node => node.cloneNode())); }
+  // Selectors of the form `tag`, `.class` and `[data-x]`, also one inside another.
+  matches(selector) {
+    const parts = selector.split(' ');
+    const [, tag, one, data] = parts.pop().match(/^(\w*)(?:\.([\w-]+))?(?:\[([\w-]+)\])?$/);
+    const own = (!tag || tag === this.tag) && (!one || this.classes.has(one)) && (!data || key(data) in this.dataset);
+    return own && (!parts.length || Boolean(this.parent?.closest(parts.join(' '))));
+  }
+  closest(selector) { return this.matches(selector) ? this : this.parent?.closest(selector) ?? null; }
+  querySelectorAll(selector) { return this.children.flatMap(node => [...(node.matches(selector) ? [node] : []), ...node.querySelectorAll(selector)]); }
+  querySelector(selector) { return this.querySelectorAll(selector)[0] ?? null; }
+  hasAttribute(attribute) { return key(attribute) in this.dataset; }
+  setAttribute() {}
+  getBoundingClientRect() { return this.box; }
+  getContext() { return { clearRect() {}, drawImage: shot => page.drawn.push(shot.src) }; }
+  scrollIntoView(options) { page.scrolls.push(options.behavior); }
+  focus() { page.focused = this; }
+}
+
+// Opens the page as a browser does: the inline script, then story.js, then DOMContentLoaded. `prepare` changes the page before the scripts run.
+function open({ reduced = false, script = true, prepare = () => {} } = {}) {
+  const link = (id, title, length) => new Element('a', '', { storyYt: id, storyTitle: title, storyLength: length }, [new Element('b')]);
+  const large = link('AAAAAAAAAAA', 'First', '0:45');
+  const row = link('BBBBBBBBBBB', 'Second', '0:48');
+  const player = new Element('div', 'ls-player', {}, [large]);
+  const top = new Element('section', '', { chapter: 'top' }, [new Element('figure', 'ls-own ls-hero', {}, [new Element('canvas')])]);
+  const one = new Element('section', '', { chapter: 'one', picture: 'one.webp' }, [player, row]);
+  top.box = { top: 0, bottom: 1440, height: 1440 };
+  one.box = { top: 1440, bottom: 2400, height: 960 };
+  const cast = new Element('div', 'ls-cast', {}, [new Element('canvas', '', { state: 'top' })]);
+  const words = new Element('div', 'ls-words', {}, [new Element('span', '', { state: 'top' }), new Element('span', '', { state: 'one' })]);
+  const main = new Element('main', '', {}, [new Element('div', 'ls-stage', {}, [cast, words]), top, one]);
+  const root = new Element('html', '', {}, [main]);
+  const listeners = { document: {}, window: {}, motion: {} };
+  const listen = target => (type, handler) => { (listeners[target][type] ??= []).push(handler); };
+  const motion = { matches: reduced, addEventListener: listen('motion') };
+  page = { root, main, top, cast, large, row, player, listeners, motion, created: [], shots: [], drawn: [], scrolls: [], focused: null, error: null };
+  prepare(page);
+  const context = vm.createContext({
+    document: {
+      documentElement: root,
+      getElementById: id => ({ main, top })[id],
+      createElement: tag => { const made = new Element(tag); page.created.push(made); return made; },
+      addEventListener: listen('document'),
+    },
+    matchMedia: query => (query.includes('reduced-motion') ? motion : { matches: true }),
+    Image: class { constructor() { this.complete = false; this.naturalWidth = 0; page.shots.push(this); } },
+    requestAnimationFrame: run => run(),
+    addEventListener: listen('window'),
+    innerHeight: 800,
+    scrollY: 0,
+  });
+  vm.runInContext(inline, context);
+  assert.ok(moving(), 'the class is there before story.js runs');
+  try {
+    if (script) vm.runInContext(story, context);
+  } catch (error) {
+    page.error = error;
+  }
+  listeners.document.DOMContentLoaded.forEach(handler => handler());
+}
+
+const moving = () => page.root.classList.contains('ls-moving');
+const requests = () => page.shots.map(shot => shot.src);
+const videos = () => page.created.filter(element => element.src?.includes('youtube-nocookie'));
+
+function arrive() {
+  page.shots.forEach(shot => Object.assign(shot, { complete: true, naturalWidth: 1152 }));
+  page.shots.forEach(shot => shot.onload());
+}
+
+function setReduced(on) {
+  page.motion.matches = on;
+  page.listeners.motion.change.forEach(handler => handler({ matches: on }));
+}
+
+function press(link, keys = {}) {
+  const event = { target: link.children[0], button: 0, prevented: 0, preventDefault() { this.prevented += 1; }, ...keys };
+  page.listeners.document.click.forEach(handler => handler(event));
+  return event;
+}
+
+function assertPlays(link, id, title, length) {
+  assert.equal(press(link).prevented, 1);
+  const frames = page.main.querySelectorAll('iframe');
+  assert.equal(frames.length, 1);
+  assert.equal(frames[0].closest('.ls-player'), page.player);
+  assert.ok(frames[0].src.startsWith(`https://www.youtube-nocookie.com/embed/${id}?autoplay=1`), frames[0].src);
+  assert.deepEqual(page.player.querySelector('.ls-now').children.map(node => node.textContent), [title, length]);
+  assert.equal(page.focused, frames[0]);
+}
+
+const cases = {
+  'start'() {
+    open();
+    assert.ifError(page.error);
+    assert.ok(moving());
+    assert.deepEqual(page.main.querySelectorAll('.ls-on').map(element => element.dataset.state), ['top', 'top', 'top']);  // canvas and both captions
+    assert.deepEqual(requests().sort(), FRAMES);
+    arrive();
+    assert.equal(page.drawn.at(-1), 's23.webp');
+  },
+  'story.js never runs'() {
+    open({ script: false });
+    assert.ok(!moving());
+  },
+  'story.js throws'() {
+    const failures = [
+      ({ cast }) => cast.remove(),
+      ({ top }) => { top.getBoundingClientRect = () => { throw new Error('the first update fails'); }; },
+    ];
+    for (const prepare of failures) {
+      open({ prepare });
+      assert.ok(page.error);
+      assert.ok(!moving());
+      assert.deepEqual([page.listeners.window, page.listeners.motion], [{}, {}]);
+      assertPlays(page.large, 'AAAAAAAAAAA', 'First', '0:45');
+    }
+  },
+  'a press plays the video'() {
+    open();
+    assert.equal(videos().length, 0);
+    assertPlays(page.large, 'AAAAAAAAAAA', 'First', '0:45');
+    assertPlays(page.row, 'BBBBBBBBBBB', 'Second', '0:48');
+    open();
+    assertPlays(page.row, 'BBBBBBBBBBB', 'Second', '0:48');
+    assert.equal(videos().length, 1);
+  },
+  'other clicks open the link'() {
+    open();
+    for (const keys of [{ metaKey: true }, { ctrlKey: true }, { shiftKey: true }, { altKey: true }, { button: 1 }]) {
+      for (const link of [page.large, page.row]) assert.equal(press(link, keys).prevented, 0, JSON.stringify(keys));
+    }
+    assert.equal(page.created.filter(element => element.tag === 'iframe').length, 0);
+  },
+  'reduced motion follows a change'() {
+    open({ reduced: true });
+    assert.ifError(page.error);
+    arrive();
+    assert.deepEqual(requests(), ['s00.webp']);
+    assert.equal(page.drawn.at(-1), 's00.webp');
+    setReduced(false);
+    assert.deepEqual(requests().sort(), FRAMES);
+    arrive();
+    assert.equal(page.drawn.at(-1), 's23.webp');
+    press(page.large);
+    setReduced(true);
+    assert.equal(page.drawn.at(-1), 's00.webp');
+    press(page.row);
+    assert.deepEqual(page.scrolls, ['smooth', 'auto']);
+    setReduced(false);
+    assert.deepEqual(requests().sort(), FRAMES);
+  },
+};
+cases[name]();
+'''
+
+
+@pytest.mark.parametrize('name', ['start', 'story.js never runs', 'story.js throws', 'a press plays the video', 'other clicks open the link',
+                                  'reduced motion follows a change'])
+def test_the_script_in_node(name):
+    """The real story.js and the real inline script of the head, run on the small DOM of HARNESS."""
+    node = rendered.need_node()
+    given = {'inline': re.fullmatch(r'<script>(.*)</script>', story_site.MOVING, re.S)[1], 'name': name,
+             'story': (SOURCE / 'story.js').read_text(encoding='utf-8')}
+    result = subprocess.run([node, '-e', HARNESS], input=json.dumps(given), capture_output=True, encoding='utf-8', timeout=60)
+    assert result.returncode == 0, result.stderr
 
 
 def test_the_stylesheet(text):

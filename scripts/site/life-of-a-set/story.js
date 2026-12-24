@@ -1,10 +1,56 @@
-/* The page "The life of a set". Without this file every link works and each chapter shows its own picture. */
+/* The page "The life of a set". Without this file, or when its start fails, every link works and each chapter shows its own picture. */
+
+// The videos play in the chapter's one player. Nothing is asked from YouTube before the press. First in the file: an error in the castle's part
+// below must not take the videos with it.
+(() => {
+  const still = matchMedia('(prefers-reduced-motion: reduce)');
+
+  // The bar below the frame names the video that plays: a row's video is not the one in the chapter's heading.
+  function nowPlaying(title, length) {
+    const bar = document.createElement('div');
+    bar.className = 'ls-bar ls-now';
+    const name = document.createElement('b');
+    name.textContent = title;
+    const time = document.createElement('span');
+    time.className = 'ls-len';
+    time.textContent = length;
+    bar.append(name, time);
+    return bar;
+  }
+
+  function play(link, player) {
+    const { storyYt: id, storyTitle: title, storyLength: length } = link.dataset;
+    const frame = document.createElement('iframe');
+    frame.src = `https://www.youtube-nocookie.com/embed/${id}?autoplay=1&playsinline=1&rel=0`;
+    frame.title = title;
+    frame.allow = 'autoplay; encrypted-media; fullscreen; picture-in-picture';
+    frame.allowFullscreen = true;
+    frame.referrerPolicy = 'strict-origin-when-cross-origin';
+    const box = document.createElement('div');
+    box.className = 'ls-video';
+    box.append(frame, nowPlaying(title, length));
+    player.replaceChildren(box);
+    player.scrollIntoView({ block: 'center', behavior: still.matches ? 'auto' : 'smooth' });
+    frame.focus({ preventScroll: true });  // the scroll above goes on, the focus must not cut it short
+  }
+
+  document.addEventListener('click', event => {
+    const link = event.target.closest('[data-story-yt]');
+    if (!link) return;
+    // A click with a modifier key opens the link, as everywhere.
+    if (event.button || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+    const player = link.closest('[data-chapter]').querySelector('.ls-player');
+    if (!player) return;
+    event.preventDefault();
+    play(link, player);
+  });
+})();
 
 // The castle follows the reader: 24 pictures put it together over the first field, then each chapter shows its own state of it.
 (() => {
   const FRAMES = 24;                      // picture 0 is the finished castle, picture 23 its parts apart
   const LOAD_FIRST = [23, 0, 12, 6, 18];  // the start, the end and the steps between, so that early scrolling already shows a movement
-  const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const still = matchMedia('(prefers-reduced-motion: reduce)');  // read when it matters: it can change while the page is open
   const wide = matchMedia('(min-width: 1001px)');  // the same width as in the stylesheet
 
   const main = document.getElementById('main');
@@ -67,7 +113,7 @@
 
   function drawCastle() {
     // The power makes the parts move fast at first and settle slowly.
-    const best = nearestShot(still ? 0 : Math.round((1 - progress()) ** 1.7 * (FRAMES - 1)));
+    const best = nearestShot(still.matches ? 0 : Math.round((1 - progress()) ** 1.7 * (FRAMES - 1)));
     if (best < 0 || best === drawn) return;
     drawn = best;
     for (const canvas of canvases) {
@@ -139,10 +185,11 @@
     });
   }
 
-  // With reduced motion only the finished castle is loaded.
+  // With reduced motion only the finished castle is loaded. Called again when that setting changes: it asks only for the pictures still missing.
   function loadShots() {
-    const order = still ? [0] : new Set([...LOAD_FIRST, ...Array(FRAMES).keys()]);
+    const order = still.matches ? [0] : new Set([...LOAD_FIRST, ...Array(FRAMES).keys()]);
     for (const index of order) {
+      if (shots[index]) continue;
       const shot = new Image();
       shot.onload = askForUpdate;
       shot.src = `s${String(index).padStart(2, '0')}.webp`;
@@ -150,53 +197,14 @@
     }
   }
 
+  update();  // before the listeners, so that a start that fails here leaves none behind
   loadShots();
   addEventListener('scroll', askForUpdate, { passive: true });
   addEventListener('resize', askForUpdate);
-  update();
-})();
-
-// The videos play in the chapter's one player. Nothing is asked from YouTube before the press.
-(() => {
-  const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
-
-  // The bar below the frame names the video that plays: a row's video is not the one in the chapter's heading.
-  function nowPlaying(title, length) {
-    const bar = document.createElement('div');
-    bar.className = 'ls-bar ls-now';
-    const name = document.createElement('b');
-    name.textContent = title;
-    const time = document.createElement('span');
-    time.className = 'ls-len';
-    time.textContent = length;
-    bar.append(name, time);
-    return bar;
-  }
-
-  function play(link, player) {
-    const { storyYt: id, storyTitle: title, storyLength: length } = link.dataset;
-    const frame = document.createElement('iframe');
-    frame.src = `https://www.youtube-nocookie.com/embed/${id}?autoplay=1&playsinline=1&rel=0`;
-    frame.title = title;
-    frame.allow = 'autoplay; encrypted-media; fullscreen; picture-in-picture';
-    frame.allowFullscreen = true;
-    frame.referrerPolicy = 'strict-origin-when-cross-origin';
-    const box = document.createElement('div');
-    box.className = 'ls-video';
-    box.append(frame, nowPlaying(title, length));
-    player.replaceChildren(box);
-    player.scrollIntoView({ block: 'center', behavior: still ? 'auto' : 'smooth' });
-    frame.focus({ preventScroll: true });  // the scroll above goes on, the focus must not cut it short
-  }
-
-  document.addEventListener('click', event => {
-    const link = event.target.closest('[data-story-yt]');
-    if (!link) return;
-    // A click with a modifier key opens the link, as everywhere.
-    if (event.button || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
-    const player = link.closest('[data-chapter]').querySelector('.ls-player');
-    if (!player) return;
-    event.preventDefault();
-    play(link, player);
+  still.addEventListener('change', () => {
+    loadShots();
+    askForUpdate();
   });
+  // The very last step: without this mark the script in the page's head takes `ls-moving` away, and the page is static.
+  document.documentElement.classList.add('ls-started');
 })();

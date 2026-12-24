@@ -46,9 +46,11 @@ CREDIT = ('<p class="small muted fine life-credit">The castle, set 6085-1, on th
           '<a href="https://library.ldraw.org/omr/set/6085-1">Stefan Frenz, LDraw Official Model Repository</a>, '
           '<a href="https://creativecommons.org/licenses/by/2.0/">CC BY 2.0</a>, converted and rendered for Brick Work. '
           'Parts: LDraw.org Parts Library, <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>.</p>')
-# Without JavaScript nothing fills the stage, so each chapter shows its own picture in the right column instead. After story.css: it wins by order.
-NOSCRIPT = ('<noscript><style>#main .ls-stage,#main .ls-own canvas{display:none}#main .ls-own{display:block}#main #top{height:auto}'
-            '@media(min-width:1001px){#main #top .ls-inner{align-items:center}}</style></noscript>')
+# story.css alone gives a static page with a picture in each chapter; the class `ls-moving` on <html> turns on the moving stage. This script sets it before
+# the first paint, so nothing flashes or jumps. DOMContentLoaded comes after the deferred story.js, also when that file was blocked, is missing, does not
+# parse or threw: without the mark `ls-started`, which story.js sets as its last step, the class goes away again and the static page shows.
+MOVING = ("<script>(root=>{root.classList.add('ls-moving');document.addEventListener('DOMContentLoaded',()=>{"
+          "if(!root.classList.contains('ls-started'))root.classList.remove('ls-moving')})})(document.documentElement)</script>")
 # The video bar of a docs page: a light card in both themes. `!important` and `a.bw-video` keep the docs' own link rules (also on hover and focus) off it.
 DOCS_BAR_STYLE = '''<style data-bw-video-style>
 a.bw-video{box-sizing:border-box;display:flex;align-items:center;gap:14px;min-height:44px;margin:24px 0;padding:12px;border:1px solid #C9CDC8;border-radius:4px;background:#F8F8F6!important;color:#1A1E1E!important;text-decoration:none!important}
@@ -242,7 +244,8 @@ def chapter_section(chapter, folder, up):
 
 
 def stage(chapters):
-    """The castle beside the text on a wide screen: story.js fills it and shows the caption of the current chapter."""
+    """The castle beside the text on a wide screen: story.js fills it and shows the caption of the current chapter. Hidden unless story.js runs (MOVING);
+    then each chapter's own picture and caption show instead."""
     captions = [('top', CASTLE_CAPTION)] + [(chapter['id'], chapter['caption']) for chapter in chapters]
     spans = ''.join(f'<span data-state="{name}">{escape(caption)}</span>' for name, caption in captions)
     return (f'<div class="ls-stage"><div class="ls-stick"><div class="ls-cast" aria-hidden="true"><canvas {PICTURE_SIZE} data-state="top"></canvas></div>'
@@ -257,7 +260,7 @@ def hero(chapters, up):
             f'<a class="ls-btn" href="{up}install/">Install Brick Work</a></p><ul class="ls-toc">{contents}</ul></div>'
             f'<figure class="ls-own ls-hero"><canvas {PICTURE_SIZE} role="img" '
             f'aria-label="{escape(CASTLE)}: its parts fly together into the finished castle"></canvas>'
-            f'<noscript><img src="s00.webp" {PICTURE_SIZE} alt="{escape(CASTLE)}, finished"></noscript>'
+            f'<img src="s00.webp" {PICTURE_SIZE} alt="{escape(CASTLE)}, finished" loading="lazy" decoding="async">'
             f'<figcaption>{escape(CASTLE_CAPTION)}</figcaption></figure></div></section>')
 
 
@@ -269,7 +272,7 @@ def body(data, up):
 def render(data):
     """The whole page, always light: its fields have fixed colours."""
     from scripts import build_site
-    head = f'<link rel="stylesheet" href="{STYLESHEET}">{NOSCRIPT}<script src="{SCRIPT}" defer></script>'
+    head = f'<link rel="stylesheet" href="{STYLESHEET}">{MOVING}<script src="{SCRIPT}" defer></script>'
     return build_site.page(TITLE, body(data, '../'), 1, current='How it works', main='home', path=PATH, description=DESCRIPTION, head=head,
                            image=f'{build_site.origin()}{build_site.site_base()}{PATH}{SHARE}', light=True, bar_color=YELLOW, credit=CREDIT)
 
@@ -304,9 +307,10 @@ def docs_bar(video):
 
 def add_docs_bars(out, folder=FOLDER):
     """Put the bar of every ready video before the first section of its built docs page, out/docs/<docs>index.html, and the bar's style in that page's head,
-    where the top bar's style is too. A page that already has its bar is left as it is, so a second pass is harmless. Two ready videos for one page,
-    a missing page and a page without a section are errors: a bar must never silently go missing."""
-    owners = {}
+    where the top bar's style is too. A page that already has exactly this bar is left as it is, so a second pass is harmless. Two ready videos for one
+    page, a missing page, a page without a section and a page with another bar are errors: a bar must never silently go missing or stay out of date.
+    Every page is checked before the first one is written, so an error leaves all of them as they were."""
+    owners, changed = {}, {}
     for video in sorted(filter(is_ready, load(folder)['videos']), key=lambda video: video['number']):
         context = f'{FILE}, video {video["number"]}'
         name = f'docs/{video["docs"]}index.html'
@@ -316,8 +320,10 @@ def add_docs_bars(out, folder=FOLDER):
         file = Path(out) / name
         if not file.is_file():
             raise ValueError(f'{context}: the docs page {name} is missing')
-        text = file.read_text(encoding='utf-8')
+        text, bar = file.read_text(encoding='utf-8'), docs_bar(video)
         if '<a class="bw-video"' in text:
+            if re.findall(r'<a class="bw-video".*?</a>', text, re.S) != [bar]:
+                raise ValueError(f'{context}: the docs page {name} already has a video bar that is not the one of this video')
             continue
         head = text.find('</head>')
         article = re.search(r'<article\b.*?</article>', text, re.S)   # the page's own text: the sidebars and the table of contents are outside it
@@ -325,4 +331,6 @@ def add_docs_bars(out, folder=FOLDER):
         if head == -1 or section is None:
             raise ValueError(f'{context}: the docs page {name} has no {"<head>" if head == -1 else "section (<h2>) in its article"} for the video bar')
         at = article.start() + section.start()
-        file.write_text(text[:head] + DOCS_BAR_STYLE + text[head:at] + docs_bar(video) + text[at:], encoding='utf-8')
+        changed[file] = text[:head] + DOCS_BAR_STYLE + text[head:at] + bar + text[at:]
+    for file, text in changed.items():
+        file.write_text(text, encoding='utf-8')

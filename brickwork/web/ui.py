@@ -101,9 +101,10 @@ def install(app):
 
     def picture_preload(image_id):
         # For the head of a detail page: its large picture stands behind the whole part list, so the browser would find it last (#1778).
+        # Without the priority the picture waits behind all style sheets.
         from flask import url_for
         base = url_for('web.bw_image', image_id=image_id)
-        return Markup(f'<link rel="preload" as="image" href="{base}?w=320" imagesrcset="{base}?w=320 320w, {base}?w=640 640w" '
+        return Markup(f'<link rel="preload" as="image" fetchpriority="high" href="{base}?w=320" imagesrcset="{base}?w=320 320w, {base}?w=640 640w" '
                       f'imagesizes="{escape(hero_sizes)}">')
 
     env.globals.update(bw_picture_attrs=picture_attrs, bw_picture_preload=picture_preload, bw_hero_sizes=hero_sizes, bw_price_order=bw_price_order, bw_age=bw_age, bw_defects=defects, toni_template=toni_template, toni_icon=icon, bw_static=bw_static, bw_noun=bw_noun,

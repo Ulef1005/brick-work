@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **Build state of a set, in the API and the export** (#1819). A copy can say whether it is built, in progress or disassembled. The API and the MCP server set it for one or several copies, with one Undo. Copy lists filter and sort by it, and the CSV export of your collection has the column **Build state**. A sealed set needs none.
 - **Upload a PDF is outlined on Find instructions** (#1787). The button stands in every row, so it no longer looks like the main action of the page.
 - **Easier with a screen reader** (#1845). Headings follow in order, the page buttons of each part section have a name of their own, and the order review on a phone has a main heading. A picture that opens large is announced as a button.
 - **The pop-ups look alike** (#1787). **Refresh pictures** opens as the same sheet as the other pop-ups, with **Close** beside its heading. The edit sheet no longer moves sideways, and the question before a deletion has room above its buttons. Parts and figures you own outside a set are called loose stock everywhere; "instance" now means only your installation.

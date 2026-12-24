@@ -1,5 +1,6 @@
 """#1787: small controls take a tap in an invisible 44 px area, and Add's colour choice opens in the shared sheet."""
 import json
+import re
 from urllib.parse import urljoin
 from urllib.request import urlopen
 
@@ -141,18 +142,31 @@ PRESSED = {
                                'main button:disabled': 'off'},
     ('demo', '/manage/appearance'): {'.theme-segments>button[aria-pressed=true]': 'segment', '.theme-segments>button[aria-pressed=false]': 'control'},
     ('demo', '/collection/P'): {'.bc-flat-switch>button[aria-pressed=true]': 'segment', '.bc-view-switch>button[aria-pressed=false]': 'control'},
-    ('demo', '/planning/complete-sets'): {'main a.bw-primary': 'main', '.bf-tabs a': 'control', '#bw-planning .bw-secondary': 'control', '.psub a': 'control'},
+    ('demo', '/planning/complete-sets'): {'main a.bw-primary': 'main', '.bf-tabs a': 'control', '#bw-planning .bw-secondary': 'control', '.psub a': 'control',
+                                         '.tabbar a:not([aria-current])': 'control', '.add-icon': 'control'},
     ('demo', '/workbench/check-parts'): {'a.check-copy:has(.check-pill)': 'control'},
     ('demo', '/manage/tokens'): {'a.bw-tk-primary': 'main'},
+    ('demo', '/manage/tools'): {'.tabs .tab:not(.on)': 'control', 'nav.sub a:not(.on)': 'control', 'a.bw-hub-card': 'control', 'a.bw-hub-row:not(.bw-hub-card)': 'control'},
+    ('demo', '/manage/settings'): {'.bw-set-groups a.bw-hub-row': 'control'},
+    ('showcase', '/workbench/storage'): {'a.st-name': 'control'},
     ('showcase', '/workbench/orders/2'): {'.order-tab': 'control', '.order-back': 'control'},
 }
-ROWS = ('a.check-copy:has(.check-pill)', '.order-back', '.psub a')      # controls with text in another colour inside
+WIDE = {('demo', '/manage/tools')}      # pressed at 1440 px, where the navigation stands at the top
+ROWS = ('a.check-copy:has(.check-pill)', '.order-back', '.psub a', 'a.bw-hub-card', '.bw-set-groups a.bw-hub-row')      # controls with text in another colour inside
 LOOK = {'main': ('--tw-text', '--tw-bg'), 'control': ('--tw-divider', '--tw-text'), 'segment': ('--tw-text-2', '--tw-bg')}
 TOKENS = """
 const probe=document.createElement('i');document.body.append(probe);
 const token=name=>{probe.style.color='var('+name+')';return getComputedStyle(probe).color;};
 return {pressed:window.__bwPressed,tokens:Object.fromEntries(['--tw-text','--tw-bg','--tw-divider','--tw-text-2'].map(n=>[n,token(n)]))};
 """
+
+
+def contrast(one, other):
+    def light(colour):
+        parts = [int(x) / 255 for x in re.findall(r'\d+', colour)[:3]]
+        return sum(w * (x / 12.92 if x <= .04045 else ((x + .055) / 1.055) ** 2.4) for w, x in zip((.2126, .7152, .0722), parts))
+    low, high = sorted((light(one), light(other)))
+    return (high + .05) / (low + .05)
 
 
 @rendered.group
@@ -165,7 +179,7 @@ def test_a_pressed_control_changes_its_look_in_the_next_frame(tmp_path, theme):
             for path in [path for name, path in PRESSED if name == world]:
                 target = tmp_path / f'{world}-{len(jobs)}.json'
                 reports[world, path] = target
-                jobs.append({'url': base + path, 'width': 390, 'theme': theme, 'wait': 'main', 'out': str(target.with_suffix('.png')), 'screenshot': False,
+                jobs.append({'url': base + path, 'width': 1440 if (world, path) in WIDE else 390, 'theme': theme, 'wait': 'main', 'out': str(target.with_suffix('.png')), 'screenshot': False,
                              'press': list(PRESSED[world, path]), 'report': TOKENS, 'report_out': str(target)})
             (tmp_path / 'jobs.json').write_text(json.dumps({'jobs': jobs}))
             code, output = capture(chrome, tmp_path / 'jobs.json', 120)
@@ -186,6 +200,8 @@ def test_a_pressed_control_changes_its_look_in_the_next_frame(tmp_path, theme):
                 turned = [after for before, after in zip(seen['before']['inner'], look['inner']) if before['color'] != after['color']]
                 assert turned and all(after['color'] == text for after in turned), (page, seen)
             for before, after in zip(seen['before']['inner'], look['inner']):
-                assert not before['name'].startswith('check-pill') or before == after, (page, seen)
+                own_ground = before['name'].startswith(('check-pill', 'bw-hub-eyebrow'))
+                assert not own_ground or before == after, (page, seen)
+            assert contrast(ground, text) >= 4.5, (page, seen)
             if seen['selector'] == 'a.check-copy:has(.check-pill)':
                 assert any(row['name'].startswith('check-pill') for row in look['inner']), (page, seen)

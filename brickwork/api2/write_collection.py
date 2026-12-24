@@ -291,7 +291,7 @@ def end_lending(db, lending_id, ended_as):
 @write
 def post_copies_by_id_lendings_return_all(db, body, id):
     """Bring back everything this copy has lent (#1823): one event for all that came back, none (`event_id` null) when nothing is lent."""
-    result = some_ended(lending.return_all(db, copy_row(db, id)['id']))
+    result = some_ended(lending.return_all(db, live_row(db, 'copy', id, 'copy')['id']))
     return Done({'ended': result['ended'], 'refused': result['refused']}, result['event_id'])
 
 

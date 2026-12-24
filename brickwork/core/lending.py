@@ -437,8 +437,8 @@ def _receipt_ids(tables, table):
 
 def refuse_undo(db, field, tables):
     """The refusals of an Undo that lending and parting out add; `tables` is the receipt's `new_value`. A lend is not undone while its lending
-    is ended. A return is not undone when the donor cannot lend the parts again, nor, from a deleted copy, once that copy is back: its line
-    was marked missing when it came back. Nothing is undone in a copy that was dissolved since: its parts are in loose stock."""
+    is ended. A return or a not coming back is not undone when the donor cannot lend the parts again. A
+    return from a deleted copy is not undone once that copy is back: its line was marked missing when it came back. Nothing is undone in a copy that was dissolved since: its parts are in loose stock."""
     if field == 'part_out':
         _refuse_part_out(db, tables)
         return
@@ -447,8 +447,8 @@ def refuse_undo(db, field, tables):
         raise ValueError(RETURN_FIRST)
     if _touches_dissolved(db, tables):
         raise ValueError(DISSOLVED)
-    if field == 'return':
-        _refuse_return(db, ids, _receipt_ids(tables, 'copy_part'))
+    if field in ENDED_AS.values():
+        _refuse_reopen(db, field, ids, _receipt_ids(tables, 'copy_part'))
 
 
 def _any_ended(db, ids):
@@ -464,7 +464,8 @@ def _refuse_part_out(db, tables):
         raise ValueError(build_state.LENT)
 
 
-def _refuse_return(db, ids, lines):
+def _refuse_reopen(db, field, ids, lines):
+    """Undo of a return or of a not coming back opens the lendings again: the donor must still be a copy that can lend these parts."""
     from . import build_state, collection
     marked = set(json.loads(lines))
     for r in db.execute(f'''SELECT d.id,d.quantity,d.missing,c.archived_at,c.completeness,c.build_state,sum(l.quantity) AS returned,{lent_sql('d')} AS lent
@@ -480,7 +481,7 @@ def _refuse_return(db, ids, lines):
         # A donor line this return marked missing too gets those pieces back in the same Undo: the store checks that one.
         if r['id'] not in marked and r['quantity'] - r['missing'] - r['lent'] < r['returned']:
             raise ValueError(DONOR_SHORT)
-    if db.execute('''SELECT 1 FROM main.copy_lending l JOIN main.copy_part p ON p.id=l.to_copy_part_id AND p.retired_at IS NULL
+    if field == 'return' and db.execute('''SELECT 1 FROM main.copy_lending l JOIN main.copy_part p ON p.id=l.to_copy_part_id AND p.retired_at IS NULL
                      JOIN main.copy c ON c.id=p.copy_id AND c.archived_at IS NULL WHERE l.id IN (SELECT value FROM json_each(?))
                      AND p.id NOT IN (SELECT value FROM json_each(?)) LIMIT 1''', (ids, lines)).fetchone():
         raise ValueError(collection.UNDO_CHANGED)
@@ -489,18 +490,23 @@ def _refuse_return(db, ids, lines):
 def _touches_dissolved(db, tables):
     """Whether a receipt changed a line, a figure or a lending of a copy that is dissolved now. A dissolved copy is archived and parted out; so
     is one that was kept and then deleted, so only the receipt of the part out tells them apart."""
-    from . import undo as undoing
     copies = [r[0] for r in db.execute('''SELECT c.id FROM main.copy c WHERE c.archived_at IS NOT NULL AND c.build_state='parted_out' AND c.id IN (
             SELECT p.copy_id FROM main.copy_part p WHERE p.retired_at IS NULL AND p.id IN (SELECT value FROM json_each(?))
             UNION SELECT f.copy_id FROM main.copy_figure f WHERE f.retired_at IS NULL AND f.id IN (SELECT value FROM json_each(?))
             UNION SELECT p.copy_id FROM main.copy_lending l JOIN main.copy_part p ON p.id IN (l.copy_part_id,l.to_copy_part_id) AND p.retired_at IS NULL
                   WHERE l.id IN (SELECT value FROM json_each(?)))''', tuple(_receipt_ids(tables, t) for t in ('copy_part', 'copy_figure', 'copy_lending')))]
-    if not copies:
+    return any_dissolved(db, copies)
+
+
+def any_dissolved(db, copy_ids):
+    """Whether one of these copies was dissolved and that part out was not undone: its parts are in loose stock."""
+    from . import undo as undoing
+    if not copy_ids:
         return False
     # `Tracker.write` puts the context last.
     return db.execute(f'''SELECT 1 FROM main.event e WHERE e.entity_kind='workbench' AND e.field='part_out' AND NOT {undoing.undone_sql('e')}
                           AND json_extract(e.new_value,'$[#-1].rows[0].mode')='dissolve'
-                          AND json_extract(e.new_value,'$[#-1].rows[0].copy_id') IN (SELECT value FROM json_each(?)) LIMIT 1''', (json.dumps(copies),)).fetchone() is not None
+                          AND json_extract(e.new_value,'$[#-1].rows[0].copy_id') IN (SELECT value FROM json_each(?)) LIMIT 1''', (json.dumps(list(copy_ids)),)).fetchone() is not None
 
 
 def undo_part_out(db, event, via, actor):

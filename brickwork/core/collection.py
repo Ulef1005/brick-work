@@ -2070,6 +2070,8 @@ def restore(db, table, identifier):
         row = before[0]
         if row['archived_at'] is None:
             raise ValueError('Record is already active')
+        if table == 'copy' and lending.any_dissolved(db, [row['id']]):          # its parts are in loose stock: only the Undo takes them back
+            raise errors.Conflict(lending.DISSOLVED)
         if table == 'wish':
             _need_live(db, 'wishlist', row['wishlist_id'], 'wishlist')
             wish_collision(db, table, dict(row, archived_at=None))

@@ -738,6 +738,32 @@ def test_dissolve_of_1000_lines_issues_no_statement_per_line(coll):
     assert seconds < 5
 
 
+def test_a_dissolved_copy_is_not_restored_only_its_undo_brings_it_back(coll):
+    """A plain restore would leave its parts in loose stock and in the copy."""
+    cid = make_whole(coll)
+    before = state(coll)
+    result = dissolve(coll, cid)
+    refused(coll, lambda: collection.restore(coll.db, 'copy', cid), lending.DISSOLVED)
+    workbench.undo(coll.db, result['event_id'])
+    assert is_live(coll, cid) and state(coll)['copy'] == before['copy']
+    delete(coll, cid)
+    collection.restore(coll.db, 'copy', cid)                        # an ordinary delete after the Undo is restored as ever
+    assert is_live(coll, cid)
+
+
+@pytest.mark.parametrize('change,words', [('delete', lending.DONOR_DELETED), ('built', lending.DONOR_CHANGED)])
+def test_undo_of_not_coming_back_needs_a_donor_that_can_still_lend(coll, change, words):
+    donor, line = make_donor(coll)
+    lending_id, _ = lend(coll, line, 2, to_loose=True)
+    event = ended(lending.end(coll.db, [lending_id], 'not_coming_back'), lending_id)
+    if change == 'delete':
+        delete(coll, donor)
+    else:
+        build_state.set_many(coll.db, [donor], 'built')
+    refused(coll, lambda: workbench.undo(coll.db, event), words)
+    assert lending_row(coll, lending_id)['ended_as'] == 'not_coming_back'
+
+
 # ---------- the API ----------
 
 NO_COPY = '0' * 32
@@ -958,6 +984,19 @@ def test_api_return_without_the_parts_is_a_readable_conflict(coll, api):
     coll.sql('UPDATE stock SET quantity=3 WHERE id=?', (lending_row(coll, from_loose)['to_stock_id'],))
     api_refused(coll, api, f'/lendings/{from_copy}/return', 409, f'Not returned: this part is no longer in {set_name(coll, borrower)}.')
     api_refused(coll, api, f'/lendings/{from_loose}/return', 409, NO_STOCK)
+
+
+def test_api_restore_of_a_dissolved_copy_and_return_all_of_a_deleted_one_are_conflicts(coll, api):
+    whole, gone = make_whole(coll), make_whole(coll)
+    api_done(api_write(api, f'/copies/{whole}/part-out', body={'mode': 'dissolve'}))
+    api_refused(coll, api, f'/copies/{whole}/restore', 409, lending.DISSOLVED)
+    delete(coll, gone)
+    api_refused(coll, api, f'/copies/{gone}/lendings/return-all', 409, 'This copy is archived')
+
+
+@pytest.mark.parametrize('body', [{'copy_part_id': 2 ** 63, 'to_loose': True}, {'copy_part_id': 1, 'to_copy_part_id': 2 ** 63}])
+def test_api_lend_refuses_an_id_no_line_can_have(coll, api, body):
+    api_refused(coll, api, '/lendings', 422, '', dict(body, quantity=1))
 
 
 def api_write_requests(coll):

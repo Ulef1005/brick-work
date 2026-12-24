@@ -10563,12 +10563,14 @@ components:
       properties:
         copy_part_id:
           type: integer
+          maximum: 9007199254740991
           description: The part line of the parted-out copy that lends.
         quantity:
           type: integer
           minimum: 1
         to_copy_part_id:
           type: integer
+          maximum: 9007199254740991
           description: The part line of another copy with the same part and colour. Its missing count goes down.
         to_loose:
           type: boolean

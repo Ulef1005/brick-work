@@ -129,6 +129,15 @@ class WaitingForBudget(SourceError):
             self.code = 'source_throttled'
         super().__init__('waiting for budget')
 
+    def paused(self, label):
+        """The sentence for a page: when the source answers again, in UTC (a time without a zone is UTC, as stored)."""
+        try:
+            at = datetime.fromisoformat(str(self.retry_at).replace('Z', '+00:00'))
+            when = (at.astimezone(timezone.utc) if at.tzinfo else at).strftime('%Y-%m-%d %H:%M')
+        except ValueError:
+            when = 'midnight'
+        return f'{label} is paused: the daily budget is used up. Try again after {when} UTC.'
+
     def retry_after(self):
         """Whole seconds until the budget allows another call, at least one."""
         try:

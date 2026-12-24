@@ -368,7 +368,7 @@ def _message(exc, source):
     if isinstance(exc, KeyRejected):
         return LABELS[source] + ' rejected the ' + credential_words(source) + '. Nothing was changed there.'
     if isinstance(exc, WaitingForBudget):
-        return LABELS[source] + ' is paused: the daily budget is used up. Try again after ' + (exc.retry_at or 'midnight UTC')[:16].replace('T', ' ') + '.'
+        return exc.paused(LABELS[source])
     if isinstance(exc, SourceNotConfigured):
         return str(exc) + '.'
     from .safe_errors import public

@@ -454,7 +454,7 @@ def test_saved_time_is_optional_on_the_start_card(coll, copy, client, monkeypatc
     db = coll.db
     start(db, copy)
     state = checker.view(db, copy)
-    for saved_at, expected in ((None, None), ('2020-10-16T14:20:00.000Z', '16 Oct, 14:20')):
+    for saved_at, expected in ((None, None), ('2020-10-16T14:20:00.000Z', '16 Oct 2020, 14:20 UTC')):
         monkeypatch.setattr(checker, 'view', lambda *args, state=dict(state, saved_at=saved_at): state)
         text = page(client, f'/workbench/check-parts/{copy}').select_one('.check-saved').text
         assert (f'Saved {expected}' in text) if expected else ('Saved' not in text)

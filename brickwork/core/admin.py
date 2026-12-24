@@ -928,7 +928,8 @@ def display(value, secrets=None):
         from .secrets import secret_values
         secrets = secret_values()
     if isinstance(value, str):
-        return redact(value, secrets).replace('LEGO', '')
+        text = redact(value, secrets).replace('LEGO', '')
+        return type(value)(text) if hasattr(value, '__html__') else text      # a time element stays one (#1806)
     if isinstance(value, dict):
         return {k: display(v, secrets) for k,v in value.items()}
     if isinstance(value, (list, tuple)):

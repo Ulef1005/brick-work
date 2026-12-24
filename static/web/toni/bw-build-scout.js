@@ -115,7 +115,15 @@
     var sources = JSON.parse(root.dataset.sources || '{}');
     var build = panel.querySelector('[data-bs-build]');
     var wish = panel.querySelector('[data-bs-wish]');
-    function failed(words) { if (words) say(panel, words); }
+    var box = panel.querySelector('[data-bs-message]');
+    var error = document.createElement('span');
+    error.className = 'bs-error';
+    // the error stands above the last message, which keeps its Undo and its link (#1833); a later success writes the box anew
+    function failed(words) {
+      if (!words) return;
+      error.textContent = words + ' ';
+      box.insertBefore(error, box.firstChild);
+    }
     if (build) build.addEventListener('click', function () {
       if (sending) return;
       send(panel, root.dataset.buildUrl, sources, 'once', function (data) {      // a second press would make a second copy

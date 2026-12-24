@@ -140,7 +140,7 @@ def test_bricklink_last_sync_ignores_runs_that_changed_nothing(pair, world):
         _run_row(db, [unchanged], '2026-11-30T12:00:00+00:00')
         db.commit()
 
-        assert _last_bricklink_sync(db) == '20 Nov · 09:00'
+        assert _last_bricklink_sync(db).striptags() == '20 Nov · 09:00 UTC'
 
 
 def test_bricklink_last_sync_skips_runs_that_are_all_undone(pair, world):
@@ -158,7 +158,7 @@ def test_bricklink_last_sync_skips_runs_that_are_all_undone(pair, world):
         _run_row(db, [older_event], '2026-11-20T09:00:00+00:00')
         _run_row(db, [newer_event], '2026-11-30T12:00:00+00:00')
         db.commit()
-        assert _last_bricklink_sync(db) == '30 Nov · 12:00'
+        assert _last_bricklink_sync(db).striptags() == '30 Nov · 12:00 UTC'
 
         def undo(event_id):
             undo_id = db.execute("INSERT INTO main.event(entity_kind, entity_id, field, new_value, at, via, actor) "
@@ -168,7 +168,7 @@ def test_bricklink_last_sync_skips_runs_that_are_all_undone(pair, world):
             db.commit()
 
         undo(newer_event)
-        assert _last_bricklink_sync(db) == '20 Nov · 09:00'
+        assert _last_bricklink_sync(db).striptags() == '20 Nov · 09:00 UTC'
         undo(older_event)
         assert _last_bricklink_sync(db) == 'Never'
 
@@ -645,7 +645,7 @@ def test_bricklink_run_whose_orders_all_failed_says_nothing_changed(client, pair
     hub_log = BeautifulSoup(hub_response.data, 'html.parser').select_one('.sy-log')
     rows = [[span.get_text(strip=True) for span in row.find_all('span', recursive=False)]
             for row in hub_log.select('.sy-log-row')]
-    assert ['30 Nov · 10:00', 'BrickLink', 'Pulled', 'Nothing changed', 'Nothing changed'] in rows
+    assert ['30 Nov · 10:00 UTC', 'BrickLink', 'Pulled', 'Nothing changed', 'Nothing changed'] in rows
 
 
 def test_undo_of_newer_pull_survives_an_earlier_receipt_without_counts(remote, pair):
@@ -735,7 +735,7 @@ def test_bricklink_run_readers_agree_on_bad_json_non_list_and_missing_events(pai
         assert _is_bricklink_event(db, order) is True
         assert _is_bricklink_event(db, order + 999) is False
 
-        assert _last_bricklink_sync(db) == '01 Nov · 10:00'
+        assert _last_bricklink_sync(db).striptags() == '01 Nov · 10:00 UTC'
 
         log = {r['id']: r for r in _log(db, limit=50)}
         assert (log[good]['what'], log[good]['state']) == ('1 order pulled', 'Done')

@@ -216,7 +216,7 @@ def test_the_page_shows_the_library_from_current_on_a_fresh_install(paths, monke
     assert data['build'] is None
     assert data['ldraw_library'] == {'release': RELEASE, 'downloaded_at': '2026-12-01T10:00:00+00:00', 'downloaded_text': stamp}
     html = _render(data)
-    assert str(escape(f'release {RELEASE}, downloaded {stamp}')) in html
+    assert f'release {RELEASE}, downloaded {stamp}' in html      # a <time> element, not its code as text
     assert 'Download LDraw parts library' in html
     assert str(paths.ldraw) not in html
 

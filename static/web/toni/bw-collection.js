@@ -318,8 +318,8 @@
   root.addEventListener('change',e=>{const select=e.target?.closest?.('[data-bm-model-select]');if(select)location.assign(select.value);});
   // #1820: the Build state button sits in the hero status, which a price refresh replaces, so its click is heard on the page root.
   root.addEventListener('click',e=>{if(e.target?.closest?.('[data-bc-build-open]'))document.getElementById('bc-build-state')?.showModal();});
-  // Choosing Sealed in the edit sheet turns its Build state off; a copy saved as sealed keeps it off.
-  root.querySelectorAll('[data-bc-build-field]').forEach(field=>{if(!field.disabled)field.closest('form')?.addEventListener('change',e=>{if(e.target.name==='completeness')field.disabled=e.target.value==='sealed';});});
+  // Choosing Sealed in the edit sheet turns its Build state off, another completeness turns it on: one Save can open the box and set the state.
+  root.querySelectorAll('[data-bc-build-field]').forEach(field=>field.closest('form')?.addEventListener('change',e=>{if(e.target.name==='completeness')field.disabled=e.target.value==='sealed';}));
   let carried=[];                    // events of Saves whose photo is still to be added, oldest first: a Save sent again must not make Undo forget them
   let photoRetry=null;                      // the details are saved and only the photo failed: Save again sends the photo alone, to the row the details ended in
   root.querySelectorAll('form[data-bc-action]').forEach(form=>form.addEventListener('submit',async e=>{

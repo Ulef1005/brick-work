@@ -67,6 +67,11 @@ def set_state(coll, copy_id, state, completeness='incomplete'):
     coll.sql('UPDATE copy SET build_state=?, completeness=? WHERE id=?', (state, completeness, copy_id))
 
 
+def state_tags(tile):
+    """The build state tags of a tile, with or without the number of the copy before the word ('#1 Built')."""
+    return [t for t in tags(tile) if t.split(' ', 1)[-1] in WORDS.values() or t in WORDS.values()]
+
+
 @pytest.mark.parametrize('state', list(WORDS))
 def test_a_copy_with_a_build_state_shows_its_word_in_its_own_tile_only(coll, world, client, state):
     set_state(coll, world.copy_a, state)
@@ -74,13 +79,13 @@ def test_a_copy_with_a_build_state_shows_its_word_in_its_own_tile_only(coll, wor
     own = tile_of(built, world.copy_a)
     assert [t for t in tags(own) if t != 'Sealed'] == ['#1 ' + WORDS[state]]
     others = [t for t in built if t is not own]
-    assert not [t for tile in others for t in tags(tile) if t in WORDS.values()]
+    assert not [t for tile in others for t in state_tags(tile)]
 
 
 def test_a_copy_with_no_build_state_shows_no_tag_and_not_set_is_nowhere(coll, world, client):
     set_state(coll, world.copy_a, None)
     built = page_tiles(client)
-    assert built and not [t for tile in built for t in tags(tile) if t in WORDS.values()]
+    assert built and not [t for tile in built for t in state_tags(tile)]
     assert 'Not set' not in json.dumps(built)
     soup = page(client)
     soup.select_one('[data-bc-panel]').extract()                # the filter panel offers Not set as a choice; the list itself never says it
@@ -89,8 +94,8 @@ def test_a_copy_with_no_build_state_shows_no_tag_and_not_set_is_nowhere(coll, wo
 
 def test_a_sealed_copy_shows_sealed_and_no_other_state_tag(coll, world, client):
     set_state(coll, world.copy_a, 'built', completeness='sealed')
-    shown = tags(tile_of(page_tiles(client), world.copy_a))
-    assert 'Sealed' in shown and not set(shown) & set(WORDS.values())
+    own = tile_of(page_tiles(client), world.copy_a)
+    assert 'Sealed' in tags(own) and not state_tags(own)
 
 
 def test_each_copy_of_a_set_has_its_own_tag_below_its_bar():
@@ -446,12 +451,14 @@ def test_a_sealed_copy_is_sealed_everywhere_whatever_it_stores(coll, world, clie
 
 
 # The set page in a frame, so that the reload after a save does not end the script that watches it.
-PRESS = HELPERS + """
+FRAME = HELPERS + """
 const frame=document.createElement('iframe');frame.style.cssText='position:fixed;inset:0;width:100%;height:100%;z-index:99999;background:#fff';
 const inside=what=>frame.contentDocument?.querySelector(what);
 const until=async(find,what)=>{for(let i=0;i<200;i++){const found=find();if(found)return found;await nap(50);}check(false,what,frame.contentDocument?.body?.innerText.slice(0,300));};
 const loaded=new Promise(r=>frame.addEventListener('load',r,{once:true}));
 frame.src=location.href;document.body.append(frame);await loaded;
+"""
+PRESS = FRAME + """
 const button=await until(()=>inside('[data-bc-build-open]'),'no Build state button');
 const before=button.textContent;button.click();
 const sheet=inside('#bc-build-state');check(sheet.open,'the sheet does not open',before);
@@ -472,3 +479,40 @@ await until(()=>frame.contentDocument.body.innerText.includes('is set to In prog
 def test_the_real_buttons_save_a_state_and_the_message_names_what_was_saved(tmp_path, width):
     with screen_gate.world('demo') as base:
         run(rendered.chrome(), tmp_path, base + '/collection/item/set/7286-1?copy=c9743b0c-d28d-5727-85d1-f8cddde6f83f', width, '[data-bc-build-open]', PRESS)
+
+
+OPEN_BOX_AND_SET = FRAME + """
+(await until(()=>inside('[data-bc-build-open]'),'no Build state button')).click();
+inside('#bc-build-state [data-bw-open=bc-edit]').click();
+const edit=await until(()=>inside('#bc-edit[open]'),'the edit sheet does not open'),field=edit.querySelector('[data-bc-build-field]');
+const choose=value=>edit.querySelector(`[name=completeness][value="${value}"]`).click();
+check(field.disabled,'a sealed copy offers a build state',field.value);
+choose('incomplete');check(!field.disabled,'the build state stays off after the box is opened',field.value);
+choose('sealed');check(field.disabled,'sealed again leaves the build state on',field.value);
+choose('incomplete');field.value='in_progress';
+const again=new Promise(r=>frame.addEventListener('load',r,{once:true}));
+inside('button[type=submit][form=bc-edit-form],#bc-edit-form button[type=submit]').click();
+await Promise.race([again,nap(10000)]);
+await until(()=>inside('[data-bc-build-open]')?.textContent==='In progress','one Save does not open the box and set the state');
+"""
+
+BULK = FRAME + """
+const tick=async()=>{const box=await until(()=>[...frame.contentDocument.querySelectorAll('[data-bc-selected]')].find(b=>b.closest('[data-bc-rows]>*')?.textContent.includes('SET_NUMBER')),'the set is not in the list');box.click();};
+(await until(()=>inside('[data-bc-select]'),'no Select mode')).click();await tick();
+const field=inside('[data-bc-bulk-field]'),value=inside('[data-bc-bulk-value]');
+field.value='build_state';field.dispatchEvent(new Event('change',{bubbles:true}));value.value='disassembled';
+const again=new Promise(r=>frame.addEventListener('load',r,{once:true}));
+inside('[data-bc-bulk-save]').click();
+await Promise.race([again,nap(10000)]);
+await until(()=>frame.contentDocument.body.innerText.includes('1 copy set to Disassembled.'),'the page does not name what was saved');
+await until(()=>[...frame.contentDocument.querySelectorAll('[data-bc-rows]>*')].find(t=>t.textContent.includes('SET_NUMBER'))?.textContent.includes('Disassembled'),'the tile has no tag');
+""".replace('SET_NUMBER', '21325-1')
+
+
+@rendered.group
+@pytest.mark.parametrize('path, wait, script', [
+    ('/collection/item/set/10294-1', '[data-bc-build-open]', OPEN_BOX_AND_SET),
+    ('/collection/sets', '[data-bc-select]', BULK)], ids=['open the box and set', 'bulk'])
+def test_the_edit_sheet_and_the_bulk_bar_save_a_state_with_their_real_buttons(tmp_path, path, wait, script):
+    with screen_gate.world('demo') as base:
+        run(rendered.chrome(), tmp_path, base + path, 1440, wait, script)

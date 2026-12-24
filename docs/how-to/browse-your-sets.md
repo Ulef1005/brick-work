@@ -43,7 +43,7 @@ On the page of a set copy, three switches sit under the copy tabs: **Set is chec
 
 ## Build state
 
-*Since 1.3.1.*
+*Since 1.4.0.*
 
 The build state says where a copy stands: **Built**, **In progress** or **Disassembled**. In the list, a copy in progress has the tag **Build in progress**. A sealed copy shows **Sealed** and has no build state. Open the box first: change completeness.
 

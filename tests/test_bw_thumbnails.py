@@ -209,7 +209,7 @@ def test_the_hint_in_the_head_names_the_files_of_the_large_picture(app4):  # noq
     with app4.test_request_context('/'):
         shown = BeautifulSoup(f"<img {names['bw_picture_attrs'](7, names['bw_hero_sizes'])}>", 'html.parser').img
         hint = BeautifulSoup(names['bw_picture_preload'](7), 'html.parser').link
-    assert (hint['rel'], hint['as']) == (['preload'], 'image')
+    assert (hint['rel'], hint['as'], hint['fetchpriority']) == (['preload'], 'image', 'high')      # not behind the style sheets
     assert (hint['href'], hint['imagesrcset'], hint['imagesizes']) == (shown['src'], shown['srcset'], shown['sizes'])
 
 

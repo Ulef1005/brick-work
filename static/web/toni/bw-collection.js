@@ -474,6 +474,12 @@
       list.querySelectorAll('[data-bc-sections]').forEach(button=>button.addEventListener('click',event=>{
         event.preventDefault();partSections.forEach(section=>section.setOpen(button.dataset.bcSections==='expand',true));
       }));
+      // The browser skipped the rows far off screen for a quick first paint (bw-collection.css, #1778). A screen reader gets no row that was never drawn,
+      // so the groups are drawn after the load, one per idle moment.
+      const waiting=partSections.map(section=>section.body);
+      const idle=draw=>window.requestIdleCallback?window.requestIdleCallback(draw,{timeout:2000}):setTimeout(draw,50);
+      const drawNext=()=>{const body=waiting.shift();if(body){body.style.contentVisibility='visible';idle(drawNext);}};
+      if(document.readyState==='complete')idle(drawNext);else window.addEventListener('load',()=>idle(drawNext),{once:true});
     }
     const key=listStateKey(index);let saved;
     try {saved=JSON.parse(sessionStorage.getItem(key));}catch(_){}

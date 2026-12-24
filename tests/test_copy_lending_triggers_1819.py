@@ -27,6 +27,7 @@ UNFIT = [
     pytest.param("UPDATE copy SET build_state='built' WHERE id='c1'", id='state_built'),
     pytest.param("UPDATE copy SET build_state='in_progress' WHERE id='c1'", id='state_in_progress'),
     pytest.param("UPDATE copy SET build_state='disassembled' WHERE id='c1'", id='state_disassembled'),
+    pytest.param("UPDATE copy SET completeness='sealed' WHERE id='c1'", id='sealed'),
 ]
 # What the donor's copy refuses while it lends.
 DONOR_CHANGES = [

@@ -27,7 +27,7 @@ def shown(copy):
 def _has_lent_parts(db, copy_id):
     """Whether a copy has an open lending of one of its parts."""
     return db.execute('''SELECT 1 FROM main.copy_lending l JOIN main.copy_part p ON p.id=l.copy_part_id
-                         WHERE p.copy_id=? AND l.ended_at IS NULL LIMIT 1''', (copy_id,)).fetchone() is not None
+                         WHERE p.copy_id=? AND p.retired_at IS NULL AND l.ended_at IS NULL LIMIT 1''', (copy_id,)).fetchone() is not None
 
 
 def set_many(db, copy_ids, state):

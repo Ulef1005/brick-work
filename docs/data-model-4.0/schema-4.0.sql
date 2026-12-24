@@ -1232,7 +1232,7 @@ CREATE INDEX copy_lending_to_stock ON copy_lending(to_stock_id);
 CREATE TRIGGER copy_lending_open_insert BEFORE INSERT ON copy_lending WHEN new.ended_at IS NULL AND NOT EXISTS(
  SELECT 1 FROM copy_part p JOIN copy c ON c.id=p.copy_id
  WHERE p.id=new.copy_part_id AND p.retired_at IS NULL AND p.is_spare=0 AND p.copy_figure_id IS NULL
- AND c.archived_at IS NULL AND c.build_state='parted_out'
+ AND c.archived_at IS NULL AND c.build_state='parted_out' AND c.completeness IS NOT 'sealed'
  AND (new.to_copy_part_id IS NULL OR EXISTS(SELECT 1 FROM copy_part t WHERE t.id=new.to_copy_part_id AND t.retired_at IS NULL AND t.copy_id!=p.copy_id))
  AND p.missing+new.quantity+(SELECT coalesce(sum(l.quantity),0) FROM copy_lending l
   WHERE l.copy_part_id=p.id AND l.ended_at IS NULL)<=p.quantity)
@@ -1240,7 +1240,7 @@ CREATE TRIGGER copy_lending_open_insert BEFORE INSERT ON copy_lending WHEN new.e
 CREATE TRIGGER copy_lending_open_update BEFORE UPDATE ON copy_lending WHEN new.ended_at IS NULL AND NOT EXISTS(
  SELECT 1 FROM copy_part p JOIN copy c ON c.id=p.copy_id
  WHERE p.id=new.copy_part_id AND p.retired_at IS NULL AND p.is_spare=0 AND p.copy_figure_id IS NULL
- AND c.archived_at IS NULL AND c.build_state='parted_out'
+ AND c.archived_at IS NULL AND c.build_state='parted_out' AND c.completeness IS NOT 'sealed'
  AND (new.to_copy_part_id IS NULL OR EXISTS(SELECT 1 FROM copy_part t WHERE t.id=new.to_copy_part_id AND t.retired_at IS NULL AND t.copy_id!=p.copy_id))
  AND p.missing+new.quantity+(SELECT coalesce(sum(l.quantity),0) FROM copy_lending l
   WHERE l.copy_part_id=p.id AND l.ended_at IS NULL AND l.id!=old.id)<=p.quantity)

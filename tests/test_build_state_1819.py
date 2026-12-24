@@ -199,9 +199,10 @@ def test_a_copy_with_lent_parts_does_not_hold_up_the_others(coll):
     assert copy_row(coll, donor) == before and state_of(coll, other) == 'built'
 
 
-def test_a_copy_can_be_built_again_once_nothing_is_lent(coll):
+@pytest.mark.parametrize('ended_as', ['returned', 'not_coming_back'])
+def test_a_copy_can_be_built_again_once_its_lending_has_ended(coll, ended_as):
     donor = lent_copy(coll)
-    coll.sql('DELETE FROM main.copy_lending')
+    coll.sql("UPDATE main.copy_lending SET ended_at='2026-12-24T00:00:00.000Z', ended_as=?", (ended_as,))
     assert build_state.set_one(coll.db, donor, 'built')
     assert state_of(coll, donor) == 'built'
 

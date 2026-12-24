@@ -185,6 +185,16 @@ def test_system_vocabulary_password_does_not_refuse_list_source_export(coll, wor
     assert manifest['format'] == 'brickwork-export'
 
 
+def test_a_password_that_is_a_build_state_does_not_refuse_the_export(coll, world, read, monkeypatch):
+    monkeypatch.setenv('BW_AUTHENTICATION_PASSWORD', 'in_progress')
+    copy_id = coll.add_copy('1000-1', completeness='complete', build_state='in_progress')
+    with read() as db:
+        built = own_export.build(db, sections=['collection'])
+    with _open(built['content']) as zf:
+        rows = [json.loads(line) for line in zf.read('data/copy.jsonl').splitlines()]
+    assert next(r for r in rows if r['id'] == copy_id)['build_state'] == 'in_progress'
+
+
 def test_secret_inside_non_vocabulary_string_still_refuses(coll, world, read, monkeypatch):
     secret = ''.join(('brick', 'work'))
     monkeypatch.setenv('BW_AUTHENTICATION_PASSWORD', secret)
@@ -195,7 +205,7 @@ def test_secret_inside_non_vocabulary_string_still_refuses(coll, world, read, mo
             own_export.build(db, sections=['places'])
 
 
-@pytest.mark.parametrize('column', ['added_via', 'list_source'])
+@pytest.mark.parametrize('column', ['added_via', 'list_source', 'build_state'])
 def test_secret_in_off_list_value_of_exempt_column_still_refuses(coll, world, read, monkeypatch, column):
     secret = ''.join(('brick', 'work'))
     monkeypatch.setenv('BW_AUTHENTICATION_PASSWORD', secret)

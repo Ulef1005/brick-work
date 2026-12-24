@@ -27,6 +27,8 @@ def unit_costs():
 
 
 def unit_cost(key, tests, known):
+    if 'test_axe_part' in key:
+        return 100.0
     if key.startswith(f'{CHROME} ') and os.environ.get('BW_NO_CHROME') != '1':
         return CHROME_COST_PER_TEST * tests
     return known.get(key, COST_PER_TEST * tests)

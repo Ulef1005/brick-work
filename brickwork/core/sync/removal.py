@@ -4,13 +4,13 @@ The copy that goes is the newest with no record of a person's work on it: no mar
 no Take or Give (stock transfer), no active allocation, no live status flag, no live photo and none of the copy's own user columns
 (a tag is not a record, and neither is the pull's own `checked_by` label). The shared check passes `live_only`, so retired lines,
 undone allocations and archived flags are ignored. On top of that shared rule a copy is in use when it has a pending inventory
-fetch (`inventory_pending`) or an allocation in one of the active states. A copy has no lot or build of its own, so those two are
-not looked at. Each copy goes by the existing `copy.archived_at`; the pull's receipt keeps what it archived, and Undo clears
+fetch (`inventory_pending`), an allocation in one of the active states or an open lending (#1822: it lent parts or has parts lent to it).
+A copy has no lot or build of its own, so those two are not looked at. Each copy goes by the existing `copy.archived_at`; the pull's receipt keeps what it archived, and Undo clears
 `archived_at` again, refused when the copy changed since. Kept apart from `__init__.py` so that file gains only the calls."""
 from datetime import datetime
 
 from ...store4.connect import as_current, now as store_now
-from .. import errors
+from .. import errors, lending
 
 CHANGED = 'Something from this sync has changed since · undo the later change first'
 
@@ -22,12 +22,14 @@ def _copies(db, item_id):
 
 
 def in_use(db, copy_id):
-    """The shared user-record check with `live_only` (retired lines, undone allocations and archived flags ignored), plus the two
-    checks only removal has: a pending inventory fetch (`inventory_pending`) and an allocation in an active state."""
+    """The shared user-record check with `live_only` (retired lines, undone allocations and archived flags ignored), plus the
+    checks only removal has: a pending inventory fetch (`inventory_pending`), an allocation in an active state and an open lending,
+    as donor or as borrower."""
     from ..add import copy_has_user_records
     return copy_has_user_records(db, copy_id, live_only=True) or any(db.execute(sql, (copy_id,)).fetchone() for sql in (
         'SELECT 1 FROM main.copy WHERE id=? AND inventory_pending IS NOT NULL',
-        "SELECT 1 FROM main.allocation WHERE copy_id=? AND state IN ('applied','pending','conflict','undoing') LIMIT 1"))
+        "SELECT 1 FROM main.allocation WHERE copy_id=? AND state IN ('applied','pending','conflict','undoing') LIMIT 1")) or (
+        lending.copy_has_open_lendings(db, copy_id) or lending.borrows_open(db, copy_id))
 
 
 def date_words(stamp):

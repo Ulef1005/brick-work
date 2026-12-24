@@ -28,7 +28,7 @@ from ..store4 import copies, fetched, identity, jobs, origins, part_list_read, p
 from ..store4.audit import Events
 from ..store4.connect import as_current, has_catalogue, now
 from ..store4.errors import AmbiguousIdentity, Store4Error
-from . import errors, items, pictures, size_search, stock
+from . import errors, items, lending, pictures, size_search, stock
 from . import undo as undoing
 from .admin import audit, audit_returning_id, origin
 from .pipeline import Pipeline
@@ -1641,7 +1641,8 @@ def _undo_receipt(db, event, via, actor):
         row = db.execute('SELECT * FROM main.copy WHERE id=?', (copy_id,)).fetchone()
         if row is not None and row['archived_at'] is not None:
             continue                                                   # archived since: nothing to undo
-        if not _copy_untouched(db, copy_id, r['guards'][copy_id]):
+        if (not _copy_untouched(db, copy_id, r['guards'][copy_id])
+                or lending.borrows_open(db, copy_id) or lending.copy_has_open_lendings(db, copy_id)):      # #1822: lent parts are a later change
             raise ValueError(changed)
         if row['inventory_pending']:
             pending.cancel_pending_in(db, copy_id, via=via, actor=actor)

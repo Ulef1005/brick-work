@@ -21,7 +21,7 @@ import uuid
 from ..store4 import copies as store_copies
 from ..store4.audit import value_text
 from ..store4.connect import now
-from . import collection, errors, part_groups
+from . import collection, errors, lending, part_groups
 from . import undo as undoing
 from .admin import OPERATION_KEY, audit, origin
 from .completeness import derived_state, shown
@@ -194,9 +194,25 @@ _FIGURES = '''SELECT f.id,f.item_id,NULL AS color_id,0 AS is_spare,f.quantity,f.
               FROM main.copy_figure f JOIN main.item i ON i.id=f.item_id WHERE f.copy_id=? AND f.retired_at IS NULL ORDER BY f.id'''
 
 
+def _all_lent(quantity, lent):
+    """Whether every piece of a line is lent (#1822): such a line is no step of a check."""
+    return lent > 0 and quantity is not None and lent >= quantity
+
+
+def _lent_in_full(db, copy_id, inventory, figure=None):
+    """The pieces of the required part lines that are lent completely, so not in `inventory` (the rows of the check): the screen's total counts them (#1822)."""
+    lent = lending.open_by_line(db, [copy_id])
+    if not lent:
+        return 0
+    asked = {r['id'] for r in inventory if r['kind'] == 'part'}
+    return sum(lent.get(r[0], 0) for r in db.execute(
+        'SELECT id FROM main.copy_part WHERE copy_id=? AND copy_figure_id IS ? AND is_spare=0 AND retired_at IS NULL', (copy_id, figure)) if r[0] not in asked)
+
+
 def _sequence(db, copy_id, figure, tokens):
     """Single place for the live lines of a check with token, kind, figure part counts and category, use it rather than writing a copy."""
     result = []
+    lent = lending.open_by_line(db, [copy_id])
     if figure:
         sources = [('part', _PARTS + 'p.copy_figure_id=? AND p.is_spare=0 ORDER BY p.id', (copy_id, figure))]
         components = {}
@@ -211,6 +227,12 @@ def _sequence(db, copy_id, figure, tokens):
             r['token'] = ('p:' if table == 'part' else 'f:') + str(r['id'])
             if tokens is not None and r['token'] not in tokens:
                 continue
+            away = lent.get(r['id'], 0) if table == 'part' else 0
+            if _all_lent(r['quantity'], away):
+                continue
+            if away and r['quantity'] is not None:                 # #1822: the check asks only for the pieces that are not lent
+                r['quantity'] -= away
+                r['lent'] = away
             r['kind'] = 'spare' if r['is_spare'] else table
             if table == 'figure':
                 r['parts_lines'], r['parts_missing'] = components.get(r['id'], (0, 0))
@@ -263,7 +285,8 @@ def rows(db, copy_id, images=True, tokens=None, decorate=True, figure=None):
     With `figure` (a `copy_figure` id) the rows are exactly that figure's required (non-spare) component lines. `decorate=False` is the
     write path's light read (names and item numbers for ordering, no picture lookups); `images=False` leaves the pictures out of
     the decorated rows. Each row: `token`, `kind` (`part`, `figure`, `spare`), `id`, `item_id`, `color_id`, `quantity`, `missing`,
-    `damaged`, `checked` (a figure line has no `damaged` or `checked`: its `missing` is the answer)."""
+    `damaged`, `checked` (a figure line has no `damaged` or `checked`: its `missing` is the answer). A line lent in part has `lent`, and
+    its `quantity` is the rest; a line lent completely is not in the rows (#1822)."""
     # New branches go into the helpers, not back into this body.
     result = _sequence(db, copy_id, figure, tokens)
     if decorate and result:
@@ -376,8 +399,47 @@ def _model(row):
     return result
 
 
+def _resize_section(s, token, q):
+    """Give a section step another quantity: its missing and damaged pieces stay within it, and so does its share of a missing-only run (#1822)."""
+    section = s['sections'][token]
+    section['q'] = q
+    section['missing'] = min(section['missing'] or 0, q)
+    if 'damaged' in section:
+        section['damaged'] = min(section['damaged'] or 0, q - section['missing'])
+    if token in (s.get('need') or {}) and token in (s.get('before') or {}):
+        s['need'][token] = min(s['need'][token], q)
+        s['before'][token] = q - s['need'][token]
+
+
+def _fit_sections(db, copy_id, s):
+    """#1822: the stored sections have the quantities of the start of the check. Where parts of a line were lent or came back since, its sections
+    add up to the pieces that are here now, as the quantity of its row in `rows()`. Lent pieces leave the sections in order, found pieces first;
+    pieces that came back join the first section. A line that was never lent keeps its sections, and one lent completely is no step."""
+    here = {'p:' + str(r[0]): r[1] for r in db.execute(
+        f'''SELECT p.id,p.quantity-{lending.lent_sql('p')} FROM main.copy_part p WHERE p.copy_id=? AND p.retired_at IS NULL AND p.quantity IS NOT NULL
+            AND EXISTS(SELECT 1 FROM main.copy_lending x WHERE x.copy_part_id=p.id)''', (copy_id,))}
+    for line, quantity in here.items():
+        mine = [t for t in s['sections'] if base_token(t) == line]
+        if not mine or quantity <= 0:
+            continue
+        excess = sum(s['sections'][t]['q'] for t in mine) - quantity
+        if excess < 0:
+            _resize_section(s, mine[0], s['sections'][mine[0]]['q'] - excess)
+            continue
+        for found_only in (True, False):
+            for t in mine:
+                section = s['sections'][t]
+                kept = (section['missing'] or 0) + (section.get('damaged') or 0) if found_only else 0
+                take = min(excess, max(0, section['q'] - kept))
+                if take:
+                    _resize_section(s, t, section['q'] - take)
+                    excess -= take
+    return s
+
+
 def session(db, copy_id, figure=None):
-    return _model(_session_row(db, copy_id, figure))
+    s = _model(_session_row(db, copy_id, figure))
+    return _fit_sections(db, copy_id, s) if _sectioned(s) else s
 
 
 def _with_replaced(db, s):
@@ -511,7 +573,9 @@ def view(db, copy_id):
         s = dict(s, section_labels=_section_labels(s, models3d.section_counts(db, s.get('model'))))     # read-only: never stored
     main = models3d.main(db, _copy_item_id(db, copy_id))
     ready = bool(main) and main['state'] == 'ready' and bool(models3d.section_counts(db, main['id']))
-    return dict(copy=c, rows=inventory, session=_with_replaced(db, s), saved_at=saved[0] if saved else None, section_model=dict(id=main['id']) if ready else None)
+    lent = _lent_in_full(db, copy_id, inventory)
+    return dict(copy=c, rows=inventory, session=_with_replaced(db, s), saved_at=saved[0] if saved else None, section_model=dict(id=main['id']) if ready else None,
+                **({'lent': lent} if lent else {}))
 
 
 def _section_labels(s, counts):
@@ -536,17 +600,20 @@ def figure_view(db, copy_id, figure_id):
                 name=_tidy(label['name']) or label['item_no'], image=label['image'])
     s = session(db, copy_id, figure_id)
     s = normalise(s, _kinds(s, {r['token']: r for r in inventory}), _found_in_full(s, inventory))
-    return dict(copy=c, figure=info, rows=inventory, session=_with_replaced(db, s))
+    lent = _lent_in_full(db, copy_id, inventory, figure_id)
+    return dict(copy=c, figure=info, rows=inventory, session=_with_replaced(db, s), **({'lent': lent} if lent else {}))
 
 
 def _required_tokens(db, copy_ids):
-    """Single place for the required line tokens (parts, then figures) of each copy, use it rather than writing a copy."""
+    """Single place for the required line tokens (parts, then figures) of each copy, use it rather than writing a copy. A line lent completely is not asked (#1822)."""
     required = defaultdict(set)
     if copy_ids:
         wanted = json.dumps(sorted(copy_ids))
-        for r in db.execute('''SELECT copy_id,id FROM main.copy_part WHERE retired_at IS NULL AND is_spare=0 AND copy_figure_id IS NULL
+        lent = lending.open_by_line(db, copy_ids)
+        for r in db.execute('''SELECT copy_id,id,quantity FROM main.copy_part WHERE retired_at IS NULL AND is_spare=0 AND copy_figure_id IS NULL
                                AND copy_id IN (SELECT value FROM json_each(?))''', (wanted,)):
-            required[r[0]].add('p:' + str(r[1]))
+            if not _all_lent(r[2], lent.get(r[1], 0)):
+                required[r[0]].add('p:' + str(r[1]))
         for r in db.execute('SELECT copy_id,id FROM main.copy_figure WHERE retired_at IS NULL AND copy_id IN (SELECT value FROM json_each(?))', (wanted,)):
             required[r[0]].add('f:' + str(r[1]))
     return required
@@ -601,8 +668,9 @@ def saved_view(db, copy_id, tokens=(), figure=None):
 
 # ---------- the writes ----------
 
-def mark_row(db, table, key, row, fields):
-    """The checker's bounds and update for an answer (design 2.4 invariant 10: each count on its own, 0 to the quantity)."""
+def mark_row(db, table, key, row, fields, lent=0):
+    """The checker's bounds and update for an answer (design 2.4 invariant 10: each count on its own, 0 to the quantity). `lent` is the
+    line's open lent pieces when `row` has the full stored quantity: they cannot be missing (#1822). A row of `rows()` already has the rest as its quantity."""
     if not fields:
         raise errors.ValidationFailed('Choose a count to change')
     for field, value in fields.items():
@@ -611,11 +679,22 @@ def mark_row(db, table, key, row, fields):
                 raise errors.ValidationFailed('Choose whether the part is checked')
         elif type(value) is not int or value < 0 or value > (9223372036854775807 if row['quantity'] is None else row['quantity']):
             raise errors.ValidationFailed('Choose a count within the required quantity')
+        elif field == 'missing' and lent and row['quantity'] is not None and value > max(0, row['quantity'] - lent):
+            raise errors.ValidationFailed('Parts of this line are lent · return them first')
     values = {k: int(v) if k == 'checked' else v for k, v in fields.items()}
     if table == 'copy_figure':
         values['updated_at'] = now()
     db.execute('UPDATE main.' + table + ' SET ' + ','.join(k + '=?' for k in values) + ' WHERE ' + ' AND '.join(k + '=?' for k in key),
                (*values.values(), *key.values()))
+
+
+def _counted(payload, quantity):
+    """The found count of an answer. The page also sends `of`, the quantity it showed. When parts of the line were lent or came back since,
+    the answer keeps its missing count, so pieces that came back are never written as missing (#1822)."""
+    found, shown_as = payload.get('found'), payload.get('of')
+    if type(found) is int and type(shown_as) is int and quantity is not None and shown_as != quantity and 0 <= found <= shown_as:
+        return max(0, quantity - (shown_as - found))
+    return found
 
 
 def _figure_line(db, copy_id, figure):
@@ -867,7 +946,7 @@ def write(db, copy_id, payload, figure=None):
                         found = step_before + counted
                         missing = quantity - found
                     else:
-                        found = quantity - before + 1 if action == 'found_one' else payload.get('found')
+                        found = quantity - before + 1 if action == 'found_one' else _counted(payload, quantity)
                         if isinstance(found, bool) or not isinstance(found, int) or not 0 <= found <= quantity:
                             raise ValueError('Choose a count within the required quantity')
                         missing = quantity - found
@@ -1007,7 +1086,8 @@ KEEP = 'keep'                                                 # mark_pulled: wri
 def mark_pulled(db, copy_id, edits, source='rebrickable'):
     """The marks of a pull (`edits` as `mark`, may be empty) and the label of its source on the copy (`checked_by`, #489): the copy counts every piece that is not
     missing as found, and its completeness is derived unless the person chose it (a manual or sealed copy keeps its word and gets no label). One receipt, so
-    Undo takes marks and label back together. `source` KEEP writes the marks and leaves the label as it is. Returns the event id, None when nothing at all would change."""
+    Undo takes marks and label back together. `source` KEEP writes the marks and leaves the label as it is. A missing count stops at the pieces that are not lent
+    (#1822). Returns the event id, None when nothing at all would change."""
     return _mark(db, copy_id, edits, source)
 
 
@@ -1018,6 +1098,7 @@ def _mark(db, copy_id, edits, source):
         tokens = [token for token, _ in edits]
         old = snapshot(db, copy_id, tokens)
         tracker = workbench.Tracker(db)
+        lent = lending.open_by_line(db, [copy_id]) if edits else {}
         for token, fields in edits:
             kind, _, identifier = token.partition(':')
             table = {'p': 'copy_part', 'f': 'copy_figure'}[kind]
@@ -1026,7 +1107,10 @@ def _mark(db, copy_id, edits, source):
                 raise errors.NotFound('No such line in this copy')
             if table == 'copy_figure' and set(fields) - {'missing'}:
                 raise errors.ValidationFailed('A whole figure has a missing count only')
-            mark_row(db, table, dict(id=row['id'], copy_id=copy_id), row, fields)
+            away = lent.get(row['id'], 0) if table == 'copy_part' else 0
+            if source is not None and away and row['quantity'] is not None and type(fields.get('missing')) is int:      # a pull stops at the limit, a mark by hand is refused
+                fields = dict(fields, missing=min(fields['missing'], max(0, row['quantity'] - away)))
+            mark_row(db, table, dict(id=row['id'], copy_id=copy_id), row, fields, away)
             if table == 'copy_part' and 'missing' in fields and fields['missing'] < (row['missing'] or 0):
                 workbench._give_back_surplus(db, tracker, row['id'])
         if source is None:

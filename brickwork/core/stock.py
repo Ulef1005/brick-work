@@ -96,12 +96,34 @@ def _sum(a, b):
     return None if a is None and b is None else (a or 0) + (b or 0)
 
 
+def merged_lendings(db, plan):
+    """The ids of the open lendings to a row that merges in `plan`, which `apply_edit` points at another row (#1822): the caller's receipt
+    keeps them, so the Undo puts them back. One query, and none when nothing merges."""
+    merged = sorted(row_id for row_id, target in plan if target is not None)
+    if not merged:
+        return []
+    return [r[0] for r in db.execute('SELECT id FROM main.copy_lending WHERE ended_at IS NULL AND to_stock_id IN (SELECT value FROM json_each(?)) ORDER BY id',
+                                     (json.dumps(merged),))]
+
+
+def _final_targets(merges):
+    """`[(merged row id, id of the row its pieces end up on)]`: a target that merges itself is followed to the row that stays live."""
+    into = dict(merges)
+    found = []
+    for row_id, target in merges:
+        while target in into:
+            target = into[target]
+        found.append((row_id, target))
+    return found
+
+
 def apply_edit(db, rows, edits, plan, *, stamp=None, via=None, actor=None):
     """Write an edit as `plan_edit` planned it, inside the caller's transaction, in a fixed number of statements however many rows.
 
     A row that merges is archived with the edits applied (so its merge key names the row it went into) and its quantity, missing and
-    damaged counts are added to the target (`checked` stays only when both were checked); every other row takes the edits. Each row a
-    merge touches also gets its own `merge` event with the row before and after."""
+    damaged counts are added to the target (`checked` stays only when both were checked); every other row takes the edits. An open lending
+    to a row that merges names the row that stays (`merged_lendings` finds them for the receipt, before this). Each row a merge touches
+    also gets its own `merge` event with the row before and after."""
     if not db.in_transaction:
         raise ValueError('Loose stock must be edited in a transaction')
     stamp = stamp or now()
@@ -122,6 +144,9 @@ def apply_edit(db, rows, edits, plan, *, stamp=None, via=None, actor=None):
             destination['damaged'] = _sum(destination['damaged'], source['damaged'])
             destination['checked'] = 1 if destination['checked'] and source['checked'] else destination['checked']
         sources = json.dumps(sorted(row_id for row_id, _ in merges))
+        db.execute('''UPDATE main.copy_lending SET to_stock_id=j.target
+                      FROM (SELECT json_extract(value,'$[0]') AS id, json_extract(value,'$[1]') AS target FROM json_each(?)) j
+                      WHERE copy_lending.to_stock_id=j.id AND copy_lending.ended_at IS NULL''', (json.dumps(_final_targets(merges)),))      # #1822: lent parts follow their pieces
         db.execute(f'UPDATE main.stock SET {sets}, archived_at=? WHERE id IN (SELECT value FROM json_each(?))', (*values.values(), stamp, sources))
         db.execute('''UPDATE main.stock SET quantity=j.quantity, missing=j.missing, damaged=j.damaged, checked=j.checked, updated_at=?
                       FROM (SELECT json_extract(value,'$.id') AS id, json_extract(value,'$.quantity') AS quantity, json_extract(value,'$.missing') AS missing,

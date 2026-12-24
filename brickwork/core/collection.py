@@ -1399,10 +1399,14 @@ def snapshot(db, table, ids):
 
 def _edit_stock(db, old, ids, edits, stamp):
     # The single place for a stock edit's plan, snapshot and apply: save and new_lot call it, use it instead of writing a copy.
+    # Returns the receipt changes: the stock rows first, then the open lendings that follow a merged row (#1822), when there are any.
     plan = stock.plan_edit(db, old, edits)
-    everything = old + snapshot(db, 'stock', [t for _, t in plan if t is not None and t not in ids])
+    before = [('stock', old + snapshot(db, 'stock', [t for _, t in plan if t is not None and t not in ids]))]
+    lendings = stock.merged_lendings(db, plan)
+    if lendings:
+        before.append(('copy_lending', snapshot(db, 'copy_lending', lendings)))
     stock.apply_edit(db, old, edits, plan, stamp=stamp)
-    return everything
+    return [(table, rows, snapshot(db, table, [r['id'] for r in rows])) for table, rows in before]
 
 
 def links(db, table, owner):
@@ -1584,6 +1588,8 @@ def save(db, entity, ids, data, *, archive=False, create_system_flags=False):
         _validate_edits(db, table, ids, old, edits)
         if not edits and not archive and 'flags' not in data:            # a pin left as it is was the only field (#1293)
             raise ValueError('Choose a change to save')
+        if table == 'copy':
+            _refuse_lent_donor(db, old, edits, archive)
         changes = []
         flag_change, hand_check = _apply_flags(db, table, ids, old, data, edits, create_system_flags)
         stamp = stamp_now()
@@ -1594,9 +1600,8 @@ def save(db, entity, ids, data, *, archive=False, create_system_flags=False):
             written['updated_at'] = stamp
         if hand_check:
             written['checked_by'] = None
-        everything = old
         if table == 'stock' and edits and not archive:
-            everything = _edit_stock(db, old, ids, edits, stamp)
+            changes = _edit_stock(db, old, ids, edits, stamp)
         elif written:
             if table == 'copy' and edits.get('completeness') is not None and len(ids) == 1 and 'completeness_source' not in edits:
                 row = old[0]
@@ -1615,10 +1620,21 @@ def save(db, entity, ids, data, *, archive=False, create_system_flags=False):
             if 'completeness' in edits:                                  # #1819: a sealed copy has no build state; the same receipt, so one Undo puts both back
                 db.execute("""UPDATE main.copy SET build_state=NULL WHERE completeness='sealed' AND build_state IS NOT NULL
                               AND id IN (SELECT value FROM json_each(?))""", (json.dumps(ids),))
-        changes.append((table, everything, snapshot(db, table, [r['id'] for r in everything])))
+        if not changes:                                                  # a stock edit has listed its own rows
+            changes.append((table, old, snapshot(db, table, ids)))
         if flag_change:
             changes.append(flag_change)
         return receipt(db, changes, 'archive' if archive else 'save')
+
+
+def _refuse_lent_donor(db, old, edits, archive):
+    """Refuse to delete, seal or give another build state to a copy with lent parts (#1822). One such copy refuses the whole save, as an
+    unavailable one does. Only a parted-out copy lends its parts, so no other copy costs a query."""
+    for row in old:
+        if (row['build_state'] == 'parted_out'
+                and (archive or edits.get('completeness') == 'sealed' or edits.get('build_state', 'parted_out') != 'parted_out')
+                and lending.copy_has_open_lendings(db, row['id'])):
+            raise ValueError(build_state.LENT)
 
 
 def _write_rows(db, table, ids, written):
@@ -2005,8 +2021,7 @@ def new_lot(db, ids, data, *, allow_empty=False):
         changes = [('lot', [], snapshot(db, 'lot', [identifier]))]
         if ids:
             edits = {'lot_id': identifier}
-            everything = _edit_stock(db, old, ids, edits, stamp)
-            changes.append(('stock', everything, snapshot(db, 'stock', [r['id'] for r in everything])))
+            changes += _edit_stock(db, old, ids, edits, stamp)
         return receipt(db, changes, 'save')
 
 

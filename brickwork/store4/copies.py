@@ -334,7 +334,8 @@ class PendingChanged(Store4Error):
 
 
 class NothingToSwitch(Store4Error):
-    """The copy already carries the chosen list exactly: no line, figure or copy column would change."""
+    """The copy already carries the chosen list exactly: no line, figure or copy column would change. Also a copy with open lendings,
+    whose list stays as it is (`refuse_lent`)."""
 
 
 class SwitchUndoRefused(Store4Error):
@@ -657,6 +658,16 @@ def has_marks(db, copy_id):
         (copy_id, copy_id, copy_id)).fetchone() is not None
 
 
+def refuse_lent(db, copy_id, refusal):
+    """Raise `refusal` when the copy has open lendings, as donor or as borrower (#1822): its part list stays as it is. The single place in store4
+    that asks it (store4 does not import core/lending.py, which asks the same for core), use it rather than writing a copy."""
+    for column, message in (('copy_part_id', 'Parts of this copy are lent · return them first'),
+                            ('to_copy_part_id', 'This copy has parts lent to it · return them first')):
+        if db.execute(f'''SELECT 1 FROM main.copy_lending l JOIN main.copy_part p ON p.id=l.{column}
+                          WHERE p.copy_id=? AND p.retired_at IS NULL AND l.ended_at IS NULL LIMIT 1''', (copy_id,)).fetchone():
+            raise refusal(message)
+
+
 def switch_part_list(db, copy_id, choice, *, via, actor=None, trigger=None, unless_marked=False, while_pending_on=None, remember=False, carry_preference=None):
     """Design 4.4: move a copy to another part list in place, in one transaction under ONE receipt event (`copy`, the copy id,
     field `part_list_switch`, `new_value` = the receipt). Nothing is deleted: rows of lines that left the list get `retired_at`,
@@ -709,6 +720,7 @@ def switch_part_list_in(db, copy_id, choice, *, via, actor=None, trigger=None, u
         raise PendingChanged(f'copy {copy_id} no longer waits for job {while_pending_on}')
     if unless_marked and has_marks(db, copy_id):
         raise CopyMarked(f'copy {copy_id} is checked or marked; it switches only when the user says so')
+    refuse_lent(db, copy_id, NothingToSwitch)
     target = build_target(db, copy['item_id'], choice)
     stamp = now()
     plan = _plan(db, copy, target, stamp)
@@ -781,6 +793,7 @@ def undo_switch_in(db, event_id, *, via, actor=None):
     event, receipt = merge._load_undoable(db, event_id, 'copy', FIELD, 'a part list switch', SwitchUndoRefused)
     copy_id, stamp = event['entity_id'], now()
     copy = _copy_row(db, copy_id)
+    refuse_lent(db, copy_id, SwitchUndoRefused)
 
     def without_stamp(columns, row):
         return [v for c, v in zip(columns, row) if c != 'updated_at']

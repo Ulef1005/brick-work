@@ -30,17 +30,22 @@
   }
   // The top block's numbers (R3-02): the pieces of the answered lines of the pieces of all lines, and the lines found, missing and still to check. A
   // line is a part line, or a figure line; only part lines have pieces. The same lines as progress().
+  // #1822: a row's quantity leaves out its lent pieces (`lent`), and state.lent holds the pieces of the lines lent completely, which are no rows.
+  // Lent pieces need no answer, so they count as done: found + missing + lent = total. A missing-only walk leaves both out.
   function summary(state) {
     const counts = progress(state), answers = state.session?.answers || {};
     const marked = r => state.session ? answers[r.token] === 'answered' : (r.checked || r.missing > 0 || (!!state.copy?.checked_by && !state.figure));
     const walked = state.session?.scope === 'missing' ? new Set(state.session.members || state.session.order) : null;
-    let pieces = 0, total = 0;
+    let pieces = 0, total = 0, lent = walked ? 0 : state.lent || 0;
+    const lentLines = new Set();
     for (const r of stepRows(state)) {
       if (r.kind !== 'part' || (walked && !walked.has(r.token))) continue;
       total += r.quantity || 0;
       if (marked(r)) pieces += r.quantity || 0;
+      const line = r.line || r.token;   // the sections of one line share its lent pieces
+      if (!walked && r.lent && !lentLines.has(line)) { lentLines.add(line); lent += r.lent; }
     }
-    return {...counts, pieces, total, lines: counts.found + counts.missing + counts.skipped + counts.remaining, figures: state.rows.some(r => r.kind === 'figure')};
+    return {...counts, pieces: pieces + lent, total: total + lent, ...(lent ? {lent} : {}), lines: counts.found + counts.missing + counts.skipped + counts.remaining, figures: state.rows.some(r => r.kind === 'figure')};
   }
   // One cell per line, found first, then missing, then still to check; a long list is grouped so the strip stays a strip (375 parts never become 375 cells,
   // 900 lines never become 900). A cell that holds several lines is still to check when any of them is, else missing when any is.
@@ -157,7 +162,14 @@
     const changed = new Map(result.rows.map(r => [r.token, r]));
     const labels = result.session?.section_labels || state.session?.section_labels;   // #1463: the labels never change within a session
     return {...state, copy:{...state.copy, ...result.copy}, session:result.session&&labels ? {...result.session, section_labels:labels} : result.session,
-      rows:state.rows.map(r => ({...r, ...(changed.get(r.token) || {})}))};
+      rows:state.rows.map(r => mergeRow(r, changed.get(r.token)))};
+  }
+  // #1822: a row that comes back without `lent` keeps the one it has. When its quantity changed too, the lent pieces are back in that quantity: lent is 0,
+  // so they never count twice.
+  function mergeRow(r, fresh) {
+    const row = {...r, ...(fresh || {})};
+    if (fresh && r.lent && fresh.lent == null) row.lent = row.quantity === r.quantity ? r.lent : 0;
+    return row;
   }
   class Queue {
     constructor(storage, key, send, update) {
@@ -304,6 +316,7 @@
     big.replaceChildren(make('span', count(sum.pieces), 'chk-n'), make('span', ' of ' + count(sum.total) + (sum.total === 1 ? ' part' : ' parts')));
     const todo = sum.skipped + sum.remaining, legend = root.querySelector('[data-legend]');
     legend.replaceChildren(make('span', sum.found + (sum.found === 1 ? ' line found' : ' lines found')), make('span', sum.missing + ' missing'), make('span', todo + ' to check'),
+      ...(sum.lent ? [make('span', count(sum.lent) + (sum.lent === 1 ? ' part lent' : ' parts lent'))] : []),
       ...(state.session?.scope === 'missing' ? [make('span', 'missing parts only')] : []));
     const per = shape.per, noun = sum.figures ? 'line' : 'part line';
     root.querySelector('[data-chk-cells-label]').textContent = 'One cell per ' + (per > 1 ? per + ' ' + noun + 's' : noun) + ' · ' + sum.lines + (sum.lines === 1 ? ' line' : ' lines');
@@ -651,6 +664,7 @@
       // set_count starts from the missing count as shown (at most the need), so a line with more missing than it needs still moves one step (#649)
       if(name==='set_count'){const line=stepRows(state).find(r=>r.token===token);if(!line)return;const need=missNeed(state,token);if(need!==null){const sg=missGap(state,token),gap=sg!==null?sg:(line.missing||0);payload.found=need-Math.max(0,Math.min(need,gap+Number(delta)));}else{if(line.quantity===null)return;payload.found=line.quantity-Math.max(0,Math.min(line.quantity,Math.min(line.quantity,line.missing||0)+Number(delta)));}}   // #1682: missing-only counts within need
       if(name==='answer')payload.found=count;
+      if(payload.found!==undefined){const shown=stepRow(payload.token)?.quantity;if(shown!=null)payload.of=shown;}   // #1822: the quantity this count belongs to
       if(name==='set_damaged'){
         const line=stepRow(token);if(!line||line.kind!=='part'||line.quantity===null)return;
         const have=stepFound(line,token),next=Math.max(0,Math.min(have,stepDamaged(line,token)+Number(delta)));

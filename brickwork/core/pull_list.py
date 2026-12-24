@@ -18,6 +18,7 @@ import json
 
 from ..store4 import found_copy
 from ..store4.audit import OPERATION_KEY
+from ..store4.errors import MergeRefused
 from . import build_scout, collection, errors, set_scoring, stock
 from .admin import origin
 from .transaction import transaction
@@ -229,7 +230,10 @@ def make_copy(db, lot_id, set_item_id):
         takes = plan_takes(info, rows)
         if not takes:
             raise ValueError('Nothing found yet · tick the parts you find first')
-        made = found_copy.make_copy_in(db, info['set']['id'], takes, via=via, actor=actor, operation_key=OPERATION_KEY.get(), note=NOTE)
+        try:
+            made = found_copy.make_copy_in(db, info['set']['id'], takes, via=via, actor=actor, operation_key=OPERATION_KEY.get(), note=NOTE)
+        except MergeRefused as error:                   # lent loose stock (#1822): the class of the other refusals here
+            raise ValueError(str(error)) from None
         db.execute('DELETE FROM main.setting WHERE key=?', (_setting(lot_id, set_item_id),))
         made['stays'] = lot_pieces(db, lot_id)
     return made

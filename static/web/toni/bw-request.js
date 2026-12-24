@@ -110,5 +110,13 @@
     return error.message;
   };
 
-  root.BrickRequest = {RequestError, el, send, read, say, cause};
+  // Readable text on a brick colour, null without one; the same rule as `colour_ink` in brickwork/core/add.py (#1774).
+  const ink = rgb => {
+    if (!/^[0-9a-f]{6}$/i.test(rgb || '')) return null;
+    const c = [0, 2, 4].map(i => parseInt(rgb.slice(i, i + 2), 16) / 255).map(v => v <= .04045 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4);
+    const luminance = .2126 * c[0] + .7152 * c[1] + .0722 * c[2], dark = (luminance + .05) / (.0093081 + .05), light = 1.05 / (luminance + .05);
+    return Math.max(dark, light) < 4.5 ? '#000000' : dark > light ? '#1A1816' : '#FFFFFF';
+  };
+
+  root.BrickRequest = {RequestError, el, send, read, say, cause, ink};
 })();

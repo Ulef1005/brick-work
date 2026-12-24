@@ -18,7 +18,7 @@ vm.runInNewContext(script,{document,window,navigator,File:class{constructor(p,n)
 const card=window.BrickWhatIs.card({item_type:'P',item_no:'3001',name:'Brick 2 x 4',score:0.91,image:7,owned_summary:{total:23,text:'You have 23 in 2 colours: Black 14, Red 9 (Bin A3)',needed_count:1,colours:[{name:'Black',rgb:'05131D',quantity:14,storages:[]},{name:'Red',rgb:'C91A09',quantity:9,storages:['Bin A3']}]}});
 const nodes=card.all();
 assert.ok(nodes.some(n=>n.textContent==='You have 23 in 2 colours: Black 14, Red 9 (Bin A3)'));
-assert.deepEqual(nodes.filter(n=>n.className==='wi-chip').map(n=>[n.textContent,n.style.color]),[['Black','#FAFAF8'],['Red','#FAFAF8']]);
+assert.deepEqual(nodes.filter(n=>n.className==='wi-chip').map(n=>[n.textContent,n.style.color]),[['Black','#FFFFFF'],['Red','#FFFFFF']]);
 assert.ok(nodes.some(n=>n.textContent==='Not stored'));
 const links=nodes.filter(n=>n.tagName==='a');
 assert.deepEqual(links.map(a=>a.textContent),['Add to stock','Open part','Fill a missing part · 1 copy']);

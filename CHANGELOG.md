@@ -27,6 +27,7 @@
 - **An order says what comes next** (#1799). After **Finish review** it shows how many lines wait to be saved, and every link opens their box. A finished order no longer offers steps that are done. Importing a file counts three steps without gaps.
 - **The large picture of a set shows sooner** (#1778). On a set with many parts the browser found its picture last. The page now names it at the start.
 - **Pictures load with far less data** (#1778). Small PNG pictures now travel as light previews, like the large ones. A Wishlist with 204 pictures went from 20 MB to 2.4 MB. The first visit after the update still sends the old files while the previews are made.
+- **Readable text on every brick colour** (#1774). The colour chips and the missing-part cards take dark, white or black text, whichever reads best on the colour. On middle tones such as Orange, Medium Azure and Light Bluish Gray the text was too pale.
 
 ## Brick Work 1.3.0 (schema 4.12) · 2026-12-23
 

@@ -141,7 +141,7 @@ def test_the_parts_list_has_loose_stock_and_parts_held_only_in_sets(world, read)
         rows = collection.listing(db, 'P')
         red_brick = [r for r in rows if r['item_id'] == world.brick and r['color_id'] == world.red]
         assert len(red_brick) == 1 and red_brick[0]['quantity'] == 5 and red_brick[0]['in_sets'] == 8 and red_brick[0]['missing'] == 0 and red_brick[0]['in_sets_missing'] == 1      # #463: the missing brick sits in a set copy, not in loose stock
-        assert red_brick[0]['color_name'] == 'Red' and red_brick[0]['rgb'] == 'C91A09' and red_brick[0]['ink'] in ('#1A1816', '#FAFAF8')
+        assert red_brick[0]['color_name'] == 'Red' and red_brick[0]['rgb'] == 'C91A09' and red_brick[0]['ink'] == '#FFFFFF'
         assert red_brick[0]['price']['price'] == '0.40' and len(red_brick[0]['instances']) == 2
         in_sets_only = [r for r in rows if r['quantity'] == 0 and r['in_sets']]
         assert in_sets_only and all(r['instances'] == [] for r in in_sets_only)           # the figure's parts are not set lines

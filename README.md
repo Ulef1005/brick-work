@@ -121,7 +121,7 @@ These screenshots show the built app on the demo's invented collection, with rea
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/img/readme/readme-order-missing-1024-dark.png">
-    <img src="docs/img/readme/readme-order-missing-1024-light.png" alt="Order missing parts: four sets with gaps ticked on the left and the combined part lines on the right, each with its BrickLink price; Pick a Brick shows &quot;no element id&quot; here, as the demo parts carry none" width="620">
+    <img src="docs/img/readme/readme-order-missing-1024-light.png" alt="Order missing parts: four sets with gaps ticked on the left and the combined part lines on the right, each with the set it is for, its BrickLink price and its Pick a Brick number" width="620">
   </picture>
   <br><sub><strong>Order missing parts.</strong> The gaps of the sets you tick in one list; each line goes to BrickLink, and lines with an element id can go to Pick a Brick.</sub>
 </p>
@@ -163,7 +163,7 @@ A listing is not an endorsement.
 
 ## Where we stand
 
-Release 1.3.0 (schema 4.12). The schema is stable, upgrades are tested, and you install a published multi-arch image from GHCR with build provenance and an SBOM. What comes next is in the [GitHub milestones](https://github.com/Ulef1005/brick-work/milestones), with no dates. Self-hosted and single-user: for a home network or a VPN, not the open internet.
+Release 1.3.1 (schema 4.12). The schema is stable, upgrades are tested, and you install a published multi-arch image from GHCR with build provenance and an SBOM. What comes next is in the [GitHub milestones](https://github.com/Ulef1005/brick-work/milestones), with no dates. Self-hosted and single-user: for a home network or a VPN, not the open internet.
 
 ## Install
 
@@ -176,7 +176,7 @@ Pick your platform, none of these needs Git:
 With Git and Docker Compose:
 
 ```sh
-git clone --branch v1.3.0 https://github.com/Ulef1005/brick-work.git
+git clone --branch v1.3.1 https://github.com/Ulef1005/brick-work.git
 cd brick-work
 mkdir -p data
 sudo chown 1000:1000 data    # the container runs as uid 1000

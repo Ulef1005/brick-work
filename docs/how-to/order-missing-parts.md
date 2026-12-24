@@ -31,7 +31,7 @@ Only the sets you can see count: a set hidden by the search or the theme is not 
 
 The right side (on a phone, the second step, **Review list**) is what you would buy for the ticked sets only. Its heading counts them exactly: **14 lines · 42 pieces from 6 sets**, where a figure counts as one piece each.
 
-Each line is a part, colour and condition, combined over the ticked sets, with the quantity still to buy. It is worked out as in [Decide which set to repair first](plan-repairs.md#export-the-repair-list). With **Use loose stock** on in the repair settings, loose parts are taken off first, from the sets in set-number order. Under the name, a chip per set shows where the quantity comes from, for example `6080-1 ×2`, so you can check a number back to its set. With **Group parts by** set to **No grouping**, the first four lines show and **Show all** opens the rest.
+Each line is a part, colour and condition, combined over the ticked sets, with the quantity still to buy. It is worked out as in [Decide which set to repair first](plan-repairs.md#export-the-repair-list). With **Use loose stock** on in the repair settings, loose parts are taken off first, from the sets in set-number order. Under the name, the line names the sets the quantity is for, such as **for 6080-1 ×2**, so you can check a number back to its set. With **Group parts by** set to **No grouping**, the first four lines show and **Show all** opens the rest.
 
 A line Brick Work cannot name for BrickLink is left out of the file. That happens when the item has no BrickLink number or its colour has none. The line is listed in the yellow box with a link to the item, so you can link it and come back.
 

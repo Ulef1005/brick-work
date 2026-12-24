@@ -26,8 +26,8 @@ You need Brick Work with the catalogue loaded and the copy added with **Add**, w
 3. After the last part, the end of the check shows **1 Skipped**, **2 Missing** and **3 Save**. Deal with the skipped parts (**Check the N skipped parts** or **Leave them unchecked**).
 4. **Missing so far** now lists every gap: the picture, the colour, the part number, the name and how many are missing of how many. Write down the part numbers and colours. You need them in the next step.
 
-<picture data-bw-screens><source media="(max-width: 600px)" srcset="../img/tutorials/tut-inspect-end-phone-390-light.png"><img src="../img/tutorials/tut-inspect-end-desktop-1024-light.png#only-light" alt="Missing so far: nine entries, each with Found 1, and the button Done, 15 still missing."></picture>
-<picture data-bw-screens><source media="(max-width: 600px)" srcset="../img/tutorials/tut-inspect-end-phone-390-dark.png"><img src="../img/tutorials/tut-inspect-end-desktop-1024-dark.png#only-dark" alt="Missing so far: nine entries, each with Found 1, and the button Done, 15 still missing."></picture>
+<picture data-bw-screens><source media="(max-width: 600px)" srcset="../img/tutorials/tut-inspect-end-phone-390-light.png"><img src="../img/tutorials/tut-inspect-end-desktop-1024-light.png#only-light" alt="The end of a check: Missing so far with 11 entries and 14 missing, the first entry with its Found 1 button, and the heading Damaged so far below."></picture>
+<picture data-bw-screens><source media="(max-width: 600px)" srcset="../img/tutorials/tut-inspect-end-phone-390-dark.png"><img src="../img/tutorials/tut-inspect-end-desktop-1024-dark.png#only-dark" alt="The end of a check: Missing so far with 11 entries and 14 missing, the first entry with its Found 1 button, and the heading Damaged so far below."></picture>
 
 5. Select **Done · N still missing**. Tick **Set is checked** and select **Done**.
 

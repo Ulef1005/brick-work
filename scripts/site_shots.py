@@ -413,9 +413,9 @@ TUTORIAL_SHOTS = {
         layout: (width, ['[data-bp-row]:first-of-type'], [('[data-bp-row]:first-of-type', 1), ('[data-bp-pin]', 2), ('.bp-repair-details summary', 3)], '')
         for layout, width in (('desktop', 1024), ('phone', 390))}),
     'order-missing': ('/planning/order-missing-parts', None, {
-        'desktop': (1024, ['.oo-rows', '.oo-lines'], [('.oo-box', 1), ('.oo-srcs', 2)], ORDER_DESKTOP)}),
+        'desktop': (1024, ['.oo-rows', '.oo-lines'], [('.oo-box', 1), ('.oo-src', 2, 'right')], ORDER_DESKTOP)}),
     'order-missing-review': (ORDER_REVIEW, None, {
-        'phone': (390, ['details.bw-sec'], [('.oo-srcs', 1)], ORDER_WINDOW)}),
+        'phone': (390, ['details.bw-sec'], [('.oo-src', 1, 'right')], ORDER_WINDOW)}),
     # The 3D model needs the copy of 6085-1, which only the 'real-demo' world has. The viewer loads and draws after the page has loaded, and draws again
     # when the viewport grows, so each shot waits for it before and after.
     '3d-set-page': (CASTLE_PATH, MISSING_KNOWN, {
@@ -447,13 +447,15 @@ for _name, (_path, _script, _layouts) in TUTORIAL_SHOTS.items():
 # The README's feature pictures: the same real-sets world and crops as the tutorials' shots, without call-outs (the README has captions instead).
 # The file is `readme-<name>-<width>-<theme>.png`, in docs/img/readme/ so that the README does not depend on the tutorials' folder.
 SELL_PATH = '/collection/item/set/7938-1?copy=' + REAL('7938-1')
+# The boxes beside a copy open folded (#1577); the pictures of the Sell and Value cards show them open.
+OPEN_SELL = "for (const name of ['sell', 'value']) window.BrickSetBoxes.open(name);\n"
 README_SHOTS = {
     'lot-detect': (LOT_PAGE + '?detect=1&ignore_common=1#set-detection', SHOW_DETECTION, 1024, ['.bd-top'],
                    "document.querySelectorAll('.bd-cand details').forEach(d => { d.open = false; });\n"),
     'scout-set': (scout_set('7938-1'), None, 1024, ['.bs-rows', '.bs-panel'], NO_FIGURE_LINES
                   + "const rows = [...document.querySelectorAll('.bs-row')]; const keep = rows.findIndex(r => r.matches('[aria-current], .is-selected, .on')); "
                   "rows.forEach((r, i) => { if (i >= 5 && i !== keep) r.remove(); });\n"),
-    'sell-value': (SELL_PATH, None, 390, ['.bc-sell', '.bc-value'], ''),
+    'sell-value': (SELL_PATH, None, 390, ['.bc-sell', '.bc-value'], OPEN_SELL),
     'order-missing': ('/planning/order-missing-parts', None, 1024, ['.oo-choose', '.oo-lines'], ORDER_DESKTOP
                       + "document.querySelectorAll('.oo-review summary').forEach(e => { if (e.textContent.trim() === 'Details') e.style.display = 'none'; });\n"),
 }
@@ -482,9 +484,9 @@ SITE_PICTURES.update({
     'storage-labels-desktop-1440': (STORAGE, 1440, 900, OPEN_LABELS, (SITE,)),                                # the "Print labels" dialog, isolated
     'storage-labels-phone-390': (STORAGE, 390, 844, OPEN_LABELS, (SITE,)),
 })
-EXTRAS['sell-this-copy-desktop-1440'] = {'scale': 1, 'crop': ['.bc-sell', '.bc-value'], 'crop_pad': 8, 'after': no_placeholders('.bc-sell', '.bc-value')}
+EXTRAS['sell-this-copy-desktop-1440'] = {'scale': 1, 'height': 3000, 'crop': ['.bc-sell', '.bc-value'], 'crop_pad': 8, 'after': OPEN_SELL + no_placeholders('.bc-sell', '.bc-value')}
 EXTRAS['sell-this-copy-phone-390'] = {'scale': 2, 'crop': ['.bc-sell', '.bc-value'], 'crop_pad': 8,
-                                     'after': "document.querySelectorAll('.bp-tabbar').forEach(e => { e.style.display = 'none'; });\n" + no_placeholders('.bc-sell', '.bc-value')}
+                                     'after': "document.querySelectorAll('.bp-tabbar').forEach(e => { e.style.display = 'none'; });\n" + OPEN_SELL + no_placeholders('.bc-sell', '.bc-value')}
 EXTRAS['storage-labels-desktop-1440'] = {'scale': 1, 'crop': ['#st-labels'], 'crop_pad': 28, 'after': isolate('#st-labels') + no_placeholders('#st-labels')}
 EXTRAS['storage-labels-phone-390'] = {'scale': 2, 'crop': ['#st-labels'], 'crop_pad': 28, 'after': isolate('#st-labels') + no_placeholders('#st-labels')}
 

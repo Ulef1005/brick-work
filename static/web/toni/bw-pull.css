@@ -32,7 +32,7 @@
 .bp-cbform { display:contents; }
 .bp-cb { width:22px;height:22px;min-width:22px;min-height:22px;padding:0;border-radius:6px;border:1.5px solid var(--tw-divider-strong);background:var(--tw-bg);flex:none;display:inline-flex;align-items:center;justify-content:center;cursor:pointer; }
 .bp-cb.on { background:var(--tw-accent-text);border-color:var(--tw-accent-text); }
-.bp-cb.on::after { content:"";width:5px;height:10px;border:solid #FAFAF8;border-width:0 2px 2px 0;transform:rotate(45deg) translate(-1px,-1px); }
+.bp-cb.on::before { content:"";width:5px;height:10px;border:solid #FAFAF8;border-width:0 2px 2px 0;transform:rotate(45deg) translate(-1px,-1px); }
 .bp-cb:focus-visible,.bp-step button:focus-visible { outline:2px solid var(--tw-focus-color);outline-offset:2px; }
 .bp-cb:disabled { cursor:default; }
 .bp-tile { display:flex;align-items:center;justify-content:center;width:48px;height:48px;flex:none;overflow:hidden;background:#fff;border:.5px solid var(--tw-divider);border-radius:8px;font-size:10px;line-height:1.15;color:var(--tw-text-muted);text-align:center;word-break:break-all; }

@@ -29,8 +29,8 @@ The percentage counts the set's own parts only. A part in another colour is list
 2. Select **Build it · make a copy**. The parts and whole figures your stock covers move into a new copy, and what the stock lacks is recorded as missing on it.
 3. **Undo** puts the stock back and archives the copy, as long as neither has changed since.
 
-<picture data-bw-screens><source media="(max-width: 600px)" srcset="../img/tutorials/tut-scout-set-phone-390-light.png"><img src="../img/tutorials/tut-scout-set-desktop-1024-light.png#only-light" alt="The details of Passenger Train in Build Scout: call-out 1 on the bar of the parts you hold, the two biggest missing lines, and call-out 2 on the Build it · make a copy button."></picture>
-<picture data-bw-screens><source media="(max-width: 600px)" srcset="../img/tutorials/tut-scout-set-phone-390-dark.png"><img src="../img/tutorials/tut-scout-set-desktop-1024-dark.png#only-dark" alt="The details of Passenger Train in Build Scout: call-out 1 on the bar of the parts you hold, the two biggest missing lines, and call-out 2 on the Build it · make a copy button."></picture>
+<picture data-bw-screens><source media="(max-width: 600px)" srcset="../img/tutorials/tut-scout-set-phone-390-light.png"><img src="../img/tutorials/tut-scout-set-desktop-1024-light.png#only-light" alt="The details of Passenger Train in Build Scout: call-out 1 on the bar of the parts you hold, the three biggest missing lines, and call-out 2 on the Build it · make a copy button."></picture>
+<picture data-bw-screens><source media="(max-width: 600px)" srcset="../img/tutorials/tut-scout-set-phone-390-dark.png"><img src="../img/tutorials/tut-scout-set-desktop-1024-dark.png#only-dark" alt="The details of Passenger Train in Build Scout: call-out 1 on the bar of the parts you hold, the three biggest missing lines, and call-out 2 on the Build it · make a copy button."></picture>
 
 **Add to wishlist** notes the set as *Buildable from stock*, and **Missing parts · XML** downloads what is missing as a BrickLink wanted list. [Find sets to build from your loose stock](../how-to/find-sets-to-build.md) has the rest.
 
@@ -38,15 +38,15 @@ The percentage counts the set's own parts only. A part in another colour is list
 
 1. Open **Planning > Order missing parts**.
 2. Tick the copies whose gaps you want to fill. **Leave out sets to sell or part out** is on by default, so copies you plan to sell stay greyed and unticked.
-3. Read the order list on the right. Its heading counts exactly the ticked sets. Each line is a part, colour and condition combined over those sets, and a chip per set shows where the quantity comes from.
+3. Read the order list on the right. Its heading counts exactly the ticked sets. Each line is a part, colour and condition combined over those sets. It names the sets the quantity is for, such as **for 10210-1 ×3**.
 
-![Order missing parts on a desktop: the sets with gaps on the left, call-out 1 on a ticked set, and the combined order list on the right, call-out 2 on the chip that names the set a line comes from.](../img/tutorials/tut-order-missing-desktop-1024-light.png#only-light)
-![Order missing parts on a desktop: the sets with gaps on the left, call-out 1 on a ticked set, and the combined order list on the right, call-out 2 on the chip that names the set a line comes from.](../img/tutorials/tut-order-missing-desktop-1024-dark.png#only-dark)
+![Order missing parts on a desktop: the sets with gaps on the left, call-out 1 on a ticked set, and the combined order list on the right, call-out 2 on the words that name the set a line is for.](../img/tutorials/tut-order-missing-desktop-1024-light.png#only-light)
+![Order missing parts on a desktop: the sets with gaps on the left, call-out 1 on a ticked set, and the combined order list on the right, call-out 2 on the words that name the set a line is for.](../img/tutorials/tut-order-missing-desktop-1024-dark.png#only-dark)
 
 4. On a phone, select **Review list** for the second step, then **Export · BrickLink XML**. The file `missing-parts.xml` is the same one Complete sets exports for those copies.
 
-![The review step of Order missing parts on a phone: the combined lines, call-out 1 on the chip that names the set a line comes from.](../img/tutorials/tut-order-missing-review-phone-390-light.png#only-light)
-![The review step of Order missing parts on a phone: the combined lines, call-out 1 on the chip that names the set a line comes from.](../img/tutorials/tut-order-missing-review-phone-390-dark.png#only-dark)
+![The review step of Order missing parts on a phone: the combined lines, call-out 1 on the words that name the set a line is for.](../img/tutorials/tut-order-missing-review-phone-390-light.png#only-light)
+![The review step of Order missing parts on a phone: the combined lines, call-out 1 on the words that name the set a line is for.](../img/tutorials/tut-order-missing-review-phone-390-dark.png#only-dark)
 
 Lines Brick Work cannot name for BrickLink are listed in the yellow box with a link to the item, so you can link it and come back. The page only reads, so nothing in your collection changes.
 

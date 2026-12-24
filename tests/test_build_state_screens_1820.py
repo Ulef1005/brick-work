@@ -5,6 +5,7 @@ and build their tiles with the real script in node, on a small stand-in for the 
 from pathlib import Path
 import json
 import subprocess
+import uuid
 
 from bs4 import BeautifulSoup
 import pytest
@@ -202,3 +203,154 @@ def test_the_script_sorts_build_states_as_the_server_does(direction):
     rows, data = rows_of(STATES)
     expected = [r['ids'] for r in listing.filter_rows(rows, sort='build_state', direction=direction)]
     assert listed(data, sort='build_state', direction=direction) == expected
+
+
+OPEN_BOX = 'Open the box first: change completeness.'
+BULK_SCRIPT = SCRIPT.split('const {data,editable}')[0] + r"""
+const {rows,config}=JSON.parse(process.argv[1]),bulk=window.BrickCollection,select=node('select');
+bulk.offerBuildState(select,config);
+console.log(JSON.stringify({offered:select.children.map(o=>[o.value,words(o)]),choices:bulk.bulkChoices('build_state',{}).map(c=>[c.value,c.label]),note:bulk.sealedNote(rows)}));
+"""
+
+
+def bulk_bar(rows=(), kind='S', editable='true'):
+    """What the list script adds to the Change list of a page, its Value choices and the line below them for `rows`."""
+    given = json.dumps({'rows': list(rows), 'config': {'type': kind, 'editable': editable}})
+    done = subprocess.run([rendered.need_node(), '-e', BULK_SCRIPT, given], check=True, capture_output=True, text=True, cwd=ROOT)
+    return json.loads(done.stdout)
+
+
+def in_database(client, work):
+    """`work(db)` in one transaction on the collection the client's app uses."""
+    from brickwork.core.transaction import transaction
+    from brickwork.web.admin_ops import open_collection
+    with client.application.app_context(), open_collection() as db, transaction(db):
+        return work(db)
+
+
+def some_copies(client, world, count):
+    """`count` copies that are not sealed and have no build state, world.copy_a first; what the fixture lacks is cloned from it."""
+    def work(db):
+        ids = [r[0] for r in db.execute('SELECT id FROM main.copy WHERE archived_at IS NULL ORDER BY id<>?, id', (world.copy_a,))][:count]
+        columns = [r[1] for r in db.execute('PRAGMA main.table_info(copy)') if r[1] != 'id']
+        names = ','.join(f'"{c}"' for c in columns)
+        while len(ids) < count:
+            ids.append(uuid.uuid4().hex)
+            db.execute(f'INSERT INTO main.copy(id,{names}) SELECT ?,{names} FROM main.copy WHERE id=?', (ids[-1], world.copy_a))
+        db.execute("UPDATE main.copy SET build_state=NULL, completeness='incomplete' WHERE id IN (SELECT value FROM json_each(?))", (json.dumps(ids),))
+        return ids
+    return in_database(client, work)
+
+
+def states(client, ids):
+    held = in_database(client, lambda db: {r[0]: r[1] for r in db.execute('SELECT id,build_state FROM main.copy')})
+    return [held[i] for i in ids]
+
+
+def events(client):
+    return in_database(client, lambda db: db.execute('SELECT count(*) FROM main.event').fetchone()[0])
+
+
+def set_name(client, copy_id):
+    return in_database(client, lambda db: db.execute('SELECT i.name FROM main.copy c JOIN main.item i ON i.id=c.item_id WHERE c.id=?', (copy_id,)).fetchone()[0]) or 'Set'
+
+
+def post(client, action, **data):
+    page(client)                                                # gives the session its token
+    with client.session_transaction() as session:
+        token = session['bw_add_csrf']
+    return client.post('/collection/save/' + action, json=dict(data, csrf_token=token))
+
+
+def bulk_save(client, ids, value):
+    response = post(client, 'build-state', ids=ids, value=value)
+    assert response.status_code == 200, response.get_data(as_text=True)
+    return response.get_json()
+
+
+def test_the_bulk_change_list_offers_build_state_with_four_values(coll, world, client):
+    assert page(client).select_one('select[data-bc-bulk-field]') and page(client).select_one('select[data-bc-bulk-value]')
+    bar = bulk_bar()
+    assert bar['offered'] == [['build_state', 'Build state']]
+    assert bar['choices'] == [['', 'Not set'], ['built', 'Built'], ['in_progress', 'In progress'], ['disassembled', 'Disassembled']]
+    assert 'Parted out' not in json.dumps(bar)
+    assert bulk_bar(kind='P')['offered'] == []
+
+
+def test_the_bulk_bar_says_how_many_ticked_copies_are_sealed():
+    sealed, mixed, other = ({'selected': True, 'status': s} for s in (['sealed'], ['incomplete', 'sealed'], ['complete']))
+    assert bulk_bar([sealed, other])['note'] == '1 sealed copy will be skipped.'
+    assert bulk_bar([sealed, mixed, other])['note'] == '2 sealed copies will be skipped.'
+    assert bulk_bar([other, dict(sealed, selected=False)])['note'] == ''
+
+
+def test_a_viewer_is_not_offered_the_change_and_cannot_post_it(coll, world, client, monkeypatch):
+    """The page of a viewer carries the hidden bulk bar, but no Select mode to open it, and the script adds no Build state to it."""
+    ids = some_copies(client, world, 1)
+    switch = 'button[data-bc-select][role="switch"]'
+    soup = page(client)
+    assert soup.select_one('#bw-collection')['data-editable'] == 'true' and soup.select(switch)
+    monkeypatch.setattr('brickwork.web.views.bw_collection_editable', lambda: False)
+    soup = page(client)
+    editable = soup.select_one('#bw-collection').get('data-editable', '')
+    assert editable != 'true' and not soup.select(switch)
+    assert bulk_bar(editable=editable)['offered'] == []
+    assert post(client, 'build-state', ids=ids, value='built').status_code == 403
+    assert states(client, ids) == [None]
+
+
+def test_a_bulk_change_is_one_event_and_one_undo_restores_every_state(coll, world, client):
+    ids = some_copies(client, world, 2)
+    coll.sql("UPDATE copy SET build_state='disassembled' WHERE id=?", (ids[1],))
+    before = events(client)
+    result = bulk_save(client, ids, 'built')
+    assert result['message'] == '2 copies set to Built.'
+    assert events(client) == before + 1 and states(client, ids) == ['built', 'built']
+    undone = post(client, 'undo', event_id=result['event_id'])
+    assert undone.status_code == 200 and undone.get_json()['message'] == 'Undone'
+    assert states(client, ids) == [None, 'disassembled']
+
+
+def test_one_copy_is_said_in_the_singular_and_not_set_clears_it(coll, world, client):
+    ids = some_copies(client, world, 1)
+    assert bulk_save(client, ids, 'in_progress')['message'] == '1 copy set to In progress.'
+    assert bulk_save(client, ids, '')['message'] == '1 copy has no build state.'
+    assert states(client, ids) == [None]
+
+
+def test_a_sealed_copy_among_the_ticked_ones_is_skipped_with_its_reason(coll, world, client):
+    ids = some_copies(client, world, 3)
+    coll.sql("UPDATE copy SET completeness='sealed' WHERE id=?", (ids[1],))
+    result = bulk_save(client, ids, 'built')
+    assert result['message'].split('\n') == ['2 copies set to Built.', '1 skipped.', f'{set_name(client, ids[1])}: sealed. {OPEN_BOX}']
+    assert result['event_id'] and states(client, ids) == ['built', None, 'built']
+
+
+@pytest.mark.parametrize('count,words', [(1, '1 copy is sealed.'), (2, 'All 2 copies are sealed.')])
+def test_only_sealed_copies_change_nothing_and_leave_no_undo(coll, world, client, count, words):
+    ids = some_copies(client, world, count)
+    for copy_id in ids:
+        coll.sql("UPDATE copy SET completeness='sealed' WHERE id=?", (copy_id,))
+    before = events(client)
+    result = bulk_save(client, ids, 'built')
+    assert result['message'].split('\n') == ['Nothing was changed.', f'{words} {OPEN_BOX}']
+    assert result['event_id'] is None and events(client) == before
+
+
+def test_a_parted_out_copy_with_lent_parts_is_not_changed(coll, world, client, monkeypatch):
+    """The lending itself comes with a later step, so its open lending is stood in for here."""
+    from brickwork.core import build_state
+    ids = some_copies(client, world, 2)
+    coll.sql("UPDATE copy SET build_state='parted_out' WHERE id=?", (ids[0],))
+    monkeypatch.setattr(build_state, '_has_lent_parts', lambda db, copy_id: copy_id == ids[0])
+    result = bulk_save(client, ids, 'built')
+    assert result['message'].split('\n') == ['1 copy set to Built.', '1 skipped.', f'{set_name(client, ids[0])}: {build_state.LENT}']
+    assert states(client, ids) == ['parted_out', 'built']
+
+
+@pytest.mark.parametrize('value', ['parted_out', 'sealed', False])
+def test_a_value_that_is_not_offered_is_refused(coll, world, client, value):
+    ids = some_copies(client, world, 1)
+    response = post(client, 'build-state', ids=ids, value=value)
+    assert response.status_code == 400 and response.get_json()['message']
+    assert states(client, ids) == [None]

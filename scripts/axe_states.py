@@ -28,6 +28,9 @@ IMPACTS = ('critical', 'serious', 'moderate', 'minor')
 JOB_KEYS = ('wait', 'script', 'max', 'sheet_below', 'javascript', 'no_tiles')   # as screen_gate.render()
 
 
+PAIRS = ()                                                             # throwaway (#1776): only these width and theme pairs
+
+
 def pinned_chrome() -> str:
     """The gate's Chrome (scripts/chrome.py pinned); ends the script with its message when there is none."""
     result = subprocess.run([sys.executable, str(ROOT / 'scripts' / 'chrome.py'), 'pinned'], capture_output=True, text=True)
@@ -53,6 +56,8 @@ def measure(entries: list[dict], chrome: str) -> tuple[list[dict], int]:
             for entry in group:
                 for width in screen_gate.widths(entry):
                     for theme in screen_gate.THEMES:
+                        if PAIRS and (width, theme) not in PAIRS:
+                            continue
                         target = Path(scratch) / f'report-{len(jobs)}.json'
                         places.append((screen_gate.label(entry), width, theme, target))
                         jobs.append({'url': base + entry['path'], 'out': str(target.with_suffix('.png')), 'width': width, 'theme': theme,

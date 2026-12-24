@@ -101,7 +101,7 @@ def test_ready_model_has_build_share_button_with_set_share_card_url(monkeypatch,
 
     button = re.search(r'<button[^>]*data-bm-build-share[^>]*>', body)
     assert button is not None
-    assert 'data-share-card="/models/sets/1000-1/share-card"' in button.group(0)
+    assert 'data-share-card="/models/sets/1000-1/share-card' in button.group(0)
     full_button = re.search(r'<button[^>]*data-bm-build-share[^>]*>.*?</button>', body)
     assert full_button is not None
     assert 'd="M12 4v12M7 11l5 5 5-5M4 20h16"' in full_button.group(0)

@@ -12,7 +12,7 @@ SITE = Path(__file__).resolve().parent / 'site'
 MARKER = 'data-bw-topbar'
 HEIGHT = 48   # px, the bar's height on every width (the variable `--bw-topbar-h`)
 LINKS_BASE = (('Home', ''), ('Install', 'install/'), ('Demo', 'demo/'), ('Use cases', 'use-cases/'), ('AI Build-Off', 'build-test/'),
-              ('Workflows', 'workflows/'), ('Docs', 'docs/'), ('Changelog', 'changelog/'), ('About', 'about/'))
+              ('How it works', 'life-of-a-set/'), ('Docs', 'docs/'), ('Changelog', 'changelog/'), ('About', 'about/'))
 BUILD_TEST = ('AI Build-Off', 'build-test/')
 
 

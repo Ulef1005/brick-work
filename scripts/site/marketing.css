@@ -265,6 +265,21 @@ a.drawer{color:inherit}
 .band-cells{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
 .band-cta{display:flex;flex-direction:column;gap:12px}
 @media (max-width:640px){.band{grid-template-columns:minmax(0,1fr);grid-template-areas:"left" "pic";gap:20px}.band-cells{grid-template-columns:minmax(0,1fr)}}
+/* Landing band "The life of a set": the story page's yellow field with ink text, the same in light and dark. So its colours are fixed, #main puts them
+   above the theme's heading, text and button rules, and the focus ring is ink here in dark too. */
+.life{--tw-focus-color:#1A1E1E;background:#FFC629;color:#1A1E1E}
+.life,.life *{box-sizing:border-box}
+.life .inner{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px 48px;align-items:center;padding-top:40px;padding-bottom:40px}
+#main .life h2{margin:0 0 16px;font-size:56px;line-height:58px;letter-spacing:-.02em;color:#1A1E1E}
+#main .life p{margin:0 0 24px;max-width:38ch;font-size:18px;line-height:28px;color:#1A1E1E}
+#main .life .btn{background:#1A1E1E;color:#fff;box-shadow:none}
+#main .life .btn:hover{text-decoration:underline;text-underline-offset:3px}
+.life figure{margin:0}
+.life img{display:block;width:100%;height:auto}
+@media (max-width:1112px){.life .inner{padding-left:16px;padding-right:16px}}
+@media (max-width:800px){.life .inner{grid-template-columns:minmax(0,1fr)}#main .life h2{font-size:44px;line-height:46px}.life .btn{width:100%}}
+/* The castle's credit in the footer: its links are underlined, as they stand inside a sentence. */
+.foot .life-credit a{text-decoration:underline;text-underline-offset:3px}
 /* Workbench tiles (#815): eleven cards in three-up rows; grid stretch and a flexing body give every card its row's height. */
 .site .grid:has(.wf-card){align-items:stretch}
 .wf-card .body{flex:1}

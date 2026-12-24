@@ -72,3 +72,17 @@ def test_permissions_are_read_only():
     for name, job in workflow['jobs'].items():
         assert job.get('permissions', workflow['permissions']) == READ_ONLY, name   # a job without its own inherits the top level
     assert jobs('release.yml')['quality']['permissions'] == READ_ONLY
+
+
+def test_the_website_waits_for_the_checks_on_a_tag_and_not_by_hand():
+    site = jobs('pages.yml')
+    assert site['quality']['if'] == "${{ github.event_name == 'push' }}"
+    assert site['quality']['uses'] == './.github/workflows/release-checks.yml'
+    assert site['quality']['with']['ref'] == '${{ github.sha }}'
+    assert site['build']['needs'] == 'quality' and site['deploy']['needs'] == 'build'
+    # Without a status function GitHub skips a job behind a skipped one, so a hand run would build nothing.
+    assert site['build']['if'] == ("${{ !cancelled() && (needs.quality.result == 'success' || "
+                                   "(github.event_name == 'workflow_dispatch' && needs.quality.result == 'skipped')) }}")
+    assert site['deploy']['if'] == "${{ !cancelled() && needs.build.result == 'success' && !github.event.repository.private }}"
+    checkout = next(step for step in site['build']['steps'] if step.get('uses', '').startswith('actions/checkout@'))
+    assert checkout['with']['ref'] == '${{ inputs.ref || github.sha }}'

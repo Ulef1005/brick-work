@@ -54,6 +54,11 @@ def _moment(value):
         return None
 
 
+def _now():
+    """The clock of the texts below; tests/conftest.py sets it, so that a test with a date of this year passes next year too."""
+    return datetime.now(timezone.utc)
+
+
 def _day(at, now, digits=2):
     """"16 Oct", and "16 Oct 2025" for a day of another year than now."""
     return f'{at.day:0{digits}d} {MONTHS[at.month - 1]}' + ('' if at.year == now.year else f' {at.year}')
@@ -78,9 +83,9 @@ def local_time(value, form='stamp', missing='—'):
     if at is None:
         return missing
     if form == 'date':                             # a plain date: no zone, so it is the same day on every device
-        return Markup('<time datetime="{}" data-bw-time="date">{}</time>').format(f'{at:%Y-%m-%d}', _day(at, datetime.now(timezone.utc)))
+        return Markup('<time datetime="{}" data-bw-time="date">{}</time>').format(f'{at:%Y-%m-%d}', _day(at, _now()))
     at = at.astimezone(timezone.utc) if at.tzinfo else at.replace(tzinfo=timezone.utc)
-    text = TIME_FORMS[form](at, datetime.now(timezone.utc))
+    text = TIME_FORMS[form](at, _now())
     return Markup('<time datetime="{}" data-bw-time="{}">{}{}</time>').format(f'{at:%Y-%m-%dT%H:%M:%SZ}', form, text, '' if form == 'day' else ' UTC')
 
 

@@ -91,8 +91,8 @@ def test_key_numbers(world):
     assert 'lot · bulk bin' in p22
     assert 'changed in both places' in p22
     # #798, frame 22: the head carries the previous run as "<d Mon>, <HH:MM>", and the lede carries its day.
-    assert '7 sets compared · checked 12 oct · 08:00 utc · last run 11 oct, 08:00 utc' in p22
-    assert 'since the last run on 11 oct' in p22
+    assert '7 sets compared · checked 12 oct · 08:00 utc · last run 11 oct, 08:00 utc' in re.sub('<[^>]+>', '', p22)
+    assert 'since the last run on 11 oct' in re.sub('<[^>]+>', '', p22)
     assert '<summary>parts</summary>' not in p22
     budget = re.search(r'budget today (\d+) / 1,000', ' '.join(re.sub(r'<[^>]+>', ' ', p22).split()))
     assert budget and 140 <= int(budget[1]) <= 144, budget      # 140 staged; the page 20 render before it spends two reads

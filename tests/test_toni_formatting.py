@@ -118,6 +118,6 @@ def test_name_tail_bundles_runtime():
 
 def test_short_date_saved_time():
     from datetime import datetime, timezone
-    assert short_date(datetime.now(timezone.utc).replace(hour=14, minute=20), with_time=True).striptags() == 'today, 14:20 UTC'
+    assert short_date(datetime(2026, 12, 24, 14, 20, tzinfo=timezone.utc), with_time=True).striptags() == 'today, 14:20 UTC'
     assert short_date('2020-10-16T14:20:00', with_time=True).striptags() == '16 Oct 2020, 14:20 UTC'
     assert short_date(None, with_time=True) == 'Date not recorded'

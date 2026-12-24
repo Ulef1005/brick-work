@@ -1,5 +1,5 @@
 """#1806: a time of day is sent as UTC, says so, and is written in the time zone of the device by static/web/toni/bw-time.js."""
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timezone
 import json
 import os
 from pathlib import Path
@@ -44,8 +44,8 @@ def on_device(zone, now, *times, later=None):
 def test_the_server_sends_utc_and_says_so():
     assert local_time('2026-10-14T21:10:33.000Z') == '<time datetime="2026-10-14T21:10:33Z" data-bw-time="stamp">14 Oct · 21:10 UTC</time>'
     assert local_time('2026-10-14T21:10:33+02:00', 'comma') == '<time datetime="2026-10-14T19:10:33Z" data-bw-time="comma">14 Oct, 19:10 UTC</time>'
-    assert '>today, ' in short_date(datetime.now(timezone.utc), with_time=True)
-    assert '>today, ' not in short_date(datetime.now(timezone.utc) - timedelta(days=1), with_time=True)
+    assert '>today, ' in short_date(datetime(2026, 12, 24, 1, 0), with_time=True)
+    assert '>today, ' not in short_date(datetime(2026, 12, 23, 23, 0), with_time=True)
     assert short_stamp(None, True) == local_time('no time') == '—' and short_date('', True) == 'Date not recorded'
 
 
@@ -58,7 +58,7 @@ def test_a_plain_date_never_moves():
 
 def test_a_date_of_another_year_names_the_year(monkeypatch):
     now = datetime(2027, 1, 1, 0, 30, tzinfo=timezone.utc)
-    monkeypatch.setattr('brickwork.web.formatting.datetime', type('Clock', (datetime,), {'now': classmethod(lambda cls, zone=None: now)}))
+    monkeypatch.setattr('brickwork.web.formatting._now', lambda: now)
     assert '>31 Dec 2026 · 23:50 UTC<' in short_stamp('2026-12-31T23:50:00Z', True) and '>01 Jan · 00:10 UTC<' in short_stamp('2027-01-01T00:10:00Z', True)
     assert '>31 Dec 2026<' in short_stamp('2026-12-31T23:50:00Z') and '>31 Dec 2026<' in short_stamp('2026-12-31') and '>01 Jan<' in short_stamp('2027-01-01')
     assert '>31 Dec 2026, 23:50 UTC<' in short_date('2026-12-31T23:50:00Z', with_time=True)

@@ -70,6 +70,13 @@ def test_c_set_is_checked_answers_every_line(coll):
     assert bar_found(coll, cid) == 172
 
 
+def test_c_a_sealed_copy_has_nothing_to_check(coll):
+    cid = make_copy(coll, missing=0, damaged=0, plate_checked=0)
+    coll.sql("UPDATE copy SET completeness='sealed' WHERE id=?", (cid,))
+    p = progress_of(coll, cid)
+    assert (p['found'], p['to_check']) == (TOTAL, 0)
+
+
 @pytest.mark.parametrize('plate_checked,flag', [(1, False), (0, False), (0, True)])
 def test_d_found_to_check_and_missing_add_up(coll, plate_checked, flag):
     cid = make_copy(coll, plate_checked=plate_checked)

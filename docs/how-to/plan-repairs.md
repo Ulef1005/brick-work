@@ -89,7 +89,7 @@ The list shows 15 places per page.
 Completing must beat parting out by 10% and at least €5.00; the reverse supports **Part out**.
 Smaller differences say **Keep as is**.
 In another currency, the minimum is five units of that currency.
-The part-out total needs prices for at least 90% of the component lines.
+The value of its parts needs prices for at least 90% of the component lines.
 One missing price in a four-part figure therefore hides the total and recommendation.
 
 The card's **Copy** picker chooses the loose record or set copy to describe.
@@ -107,5 +107,5 @@ After fetching, reload to see the comparison; **Retry** handles a failed request
 
 Choose **Value of its parts** in Sort for the highest total first.
 Copies without a total come last.
-The part-out line sits below the gap and wraps on narrow screens.
+The line with the value of its parts sits below the gap and wraps on narrow screens.
 If no copy has a total, the list keeps number order and points to **Fetch part prices** on a set page.

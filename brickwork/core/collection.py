@@ -887,10 +887,11 @@ def _progress(db, consists, selected, spare_lines):
     missing = sum(p['deficit'] for p in required)
     missing_pieces = sum(min(p['missing'] or 0, p['deficit']) for p in required)     # #1340: a capped line counts its missing pieces first
     checked = sum(p['quantity'] or 0 for p in required if p.get('checked'))
+    settled = counts_checked or bool(own_copy and selected.get('completeness') == 'sealed')     # a sealed copy needs no check
     found = to_check = 0     # #1818: as `_copy_bars`; a damaged piece is present, so it is found
     for p in required:
         present = (p['quantity'] or 0) - (p['missing'] or 0)
-        if counts_checked or bool(p.get('checked')):
+        if settled or bool(p.get('checked')):
             found += present
         else:
             to_check += present

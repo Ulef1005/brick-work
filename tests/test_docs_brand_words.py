@@ -168,8 +168,8 @@ def test_the_value_of_its_parts_has_one_name():
     NAMED = [ROOT / p for p in (
         'templates/web/toni/brickwork/collection_modules.html', 'templates/web/toni/web/bw_planning.html', 'templates/web/toni/web/bw_figures.html',
         'templates/web/toni/brickwork/figure_comparison.html', 'brickwork/core/selling.py', 'brickwork/core/figures.py', 'brickwork/web/figure_views.py',
-        'docs/how-to/pictures-and-prices.md', 'docs/how-to/plan-repairs.md', 'docs/tutorials/value-and-selling.md', 'docs/tutorials/index.md', 'README.md')]
-    old = re.compile(r'part-out value|parted[- ]out value|parted out', re.I)
+        'README.md')] + sorted(p for d in ('tutorials', 'how-to') for p in (ROOT / 'docs' / d).glob('*.md'))
+    old = re.compile(r'part-out (?:value|figure|total|line|floor)|parted[- ]out value', re.I)
     found = {str(path.relative_to(ROOT)): old.findall(path.read_text(encoding='utf-8')) for path in NAMED}
     found = {name: words for name, words in found.items() if words}
     assert not found, 'The name is "value of its parts":\n' + '\n'.join(f'{name}: {words}' for name, words in found.items())

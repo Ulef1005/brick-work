@@ -43,7 +43,7 @@ Two cases show no comparison. A part list priced in another currency than your s
 2. Read the line under **Worth now**. It names the source: **Your value** (the estimate you set on the edit sheet), or **Used sold average** or **New sold average**. A copy you have checked has its missing parts taken off one by one.
 3. Read **Gain** or **Loss**. It is written in words, with the amount and the percentage.
 
-Set the part-out figure next to **Worth now**. If parting out is higher by more than the effort and the fees are worth to you, parting out wins. If it is close, keeping the set costs you nothing.
+Set the value of its parts next to **Worth now**. If parting out is higher by more than the effort and the fees are worth to you, parting out wins. If it is close, keeping the set costs you nothing.
 
 ## 5. Prepare a sale with the Sell card
 

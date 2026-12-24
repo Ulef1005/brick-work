@@ -113,3 +113,16 @@ def test_the_manage_pages_keep_a_time_a_time_and_still_redact_it():
     assert Markup('{at}').format(**shown).startswith('<time ')
     assert 'key-1234' not in shown['note'] + shown['kept']
     assert not hasattr(shown['note'], '__html__') and str(Markup('{note}').format(**shown)).startswith('&lt;b&gt;')
+
+
+@pytest.mark.parametrize('retry_at, when', [
+    ('2026-10-28T00:00:00', '2026-10-28 00:00'), ('2026-10-28T00:00:00.000Z', '2026-10-28 00:00'), ('2026-10-28T01:30:00+02:00', '2026-10-27 23:30'),
+    (None, 'midnight'), ('', 'midnight')])
+def test_a_used_up_budget_says_utc_once_everywhere(retry_at, when):
+    from brickwork.core.sources.base import WaitingForBudget
+    from brickwork.core.sync import bricklink_run, run
+    from brickwork.web import sync_views
+    exc = WaitingForBudget(retry_at=retry_at)
+    said = f' is paused: the daily budget is used up. Try again after {when} UTC.'
+    assert bricklink_run._message(exc) == 'BrickLink' + said
+    assert run._message(exc, 'brickset') == sync_views._message(exc, 'brickset') == 'Brickset' + said

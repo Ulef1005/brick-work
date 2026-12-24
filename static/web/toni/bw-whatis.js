@@ -18,7 +18,8 @@
       const list = el('ul', null, 'wi-colours');
       owned.colours.slice(0, 8).forEach(o => {
         const li = el('li'); const chip = el('span', o.name || 'No colour', 'wi-chip');
-        if (o.rgb) { chip.style.background = '#' + o.rgb; chip.style.color = window.BrickRequest.ink(o.rgb); }
+        const text = window.BrickRequest.ink(o.rgb);   // null without a valid colour: the chip then keeps its plain look
+        if (text) { chip.style.background = '#' + o.rgb; chip.style.color = text; }
         li.append(chip, el('span', String(o.quantity), 'mono'), el('span', (o.storages || []).join(', ') || 'Not stored', 'secondary'));
         list.append(li);
       });

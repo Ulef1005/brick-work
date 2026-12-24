@@ -90,7 +90,7 @@ Completing must beat parting out by 10% and at least €5.00; the reverse suppor
 Smaller differences say **Keep as is**.
 In another currency, the minimum is five units of that currency.
 The part-out total needs prices for at least 90% of the component lines.
-One unpriced line in a four-part figure therefore hides the total and recommendation.
+One missing price in a four-part figure therefore hides the total and recommendation.
 
 The card's **Copy** picker chooses the loose record or set copy to describe.
 A figure link inside a set copy opens that place's comparison.

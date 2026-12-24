@@ -182,10 +182,10 @@ FREE = 169 + 353                                             # Fishing Cutter be
 APART = 258 + 181                                            # Highway Diner (259 found, 1 damaged) and Lunar Rover Garage (183 found, 2 damaged)
 HOUSE = 'Lunar Rover Garage · Copy 1'
 # number, name, meta, picture, loose, from donors, in disassembled copies, parts, figures, price
-SCOUT = [('21028-1', 'New York City', 'Skylines · 2016 · 598 parts', 'set-21028-1.png', 412, 31, 22, 598, 'no figures', '€4.60 · 10 lines unpriced'),
-         ('31120-1', 'Medieval Castle', 'Creator 3-in-1 · 2021 · 1,426 parts', 'set-31120-1.png', 503, 18, 40, 1426, '4 of 4 figures missing', '€39.10 · 29 lines unpriced'),
-         ('8043-1', 'Motorized Excavator', 'Technic · 2010 · 1,123 parts', 'set-8043-1.png', 97, 0, 0, 1123, '1 of 1 figure missing', 'not priced'),
-         ('10254-1', 'Winter Holiday Train', 'Creator · 2016 · 714 parts', 'set-10254-1.png', 30, 6, 9, 714, '5 of 5 figures missing', 'not priced')]
+SCOUT = [('21028-1', 'New York City', 'Skylines · 2016 · 598 parts', 'set-21028-1.png', 412, 31, 22, 598, 'no figures', '€4.60 · 10 prices missing'),
+         ('31120-1', 'Medieval Castle', 'Creator 3-in-1 · 2021 · 1,426 parts', 'set-31120-1.png', 503, 18, 40, 1426, '4 of 4 figures missing', '€39.10 · 29 prices missing'),
+         ('8043-1', 'Motorized Excavator', 'Technic · 2010 · 1,123 parts', 'set-8043-1.png', 97, 0, 0, 1123, '1 of 1 figure missing', 'price missing'),
+         ('10254-1', 'Winter Holiday Train', 'Creator · 2016 · 714 parts', 'set-10254-1.png', 30, 6, 9, 714, '5 of 5 figures missing', 'price missing')]
 
 
 def tick(label, note='', on=False):
@@ -225,7 +225,7 @@ def scout(phone, on=True):
                 f'<div style="flex:1;min-width:0"><div style="display:flex;gap:10px;align-items:baseline"><span class="mono" style="font:600 16px var(--tw-mono)">{no}</span><span style="font:600 14px var(--tw-font)">{name}</span></div>'
                 f'<div style="font-size:12.5px;color:var(--tw-text-2);margin:2px 0 6px">{meta}</div>{B.cover(have, need, text)}{extra}</div>'
                 + ('' if phone else f'<div style="text-align:right;font-size:12.5px;color:var(--tw-text-2);width:230px"><div style="font:600 13px var(--tw-font);color:var(--tw-text)">{need - have:,} parts missing · {figs}</div><div class="mono" style="margin-top:2px">{price}</div></div>') + '</div>')
-    today = {'21028-1': '€6.10 · 12 lines unpriced', '31120-1': '€41.20 · 31 lines unpriced'}
+    today = {'21028-1': '€6.10 · 12 prices missing', '31120-1': '€41.20 · 31 prices missing'}
     rows = ''.join(res(*(s if on else s[:-1] + (today.get(s[0], s[-1]),)), chosen=not i and not phone) for i, s in enumerate(SCOUT))
     counted = f'1,042 loose, {FREE} donor and {APART} disassembled pieces' if on else '1,042 loose pieces'
     summary = f'<p style="font-size:13px;color:var(--tw-text-2)">4 of 7 sets · {counted} counted · figures shown separately · swaps listed in the set, never in the %</p>'
@@ -253,7 +253,7 @@ def panel(phone):
             f'<span style="font:600 16px var(--tw-font)">New York City</span><div style="font-size:13px;color:var(--tw-text-2)">Skylines · 2016 · 598 parts</div></div><div class="lbl" style="color:var(--tw-text-2)">Parts you hold</div>'
             f'{B.cover(have, need, f"{have} of {need} · {need - have} missing in 17 lines")}<ul class="g-where">{where(loose, "loose")}{where(donor, f"in {DONOR}", "Donor: Build it marks them as lent")}'
             f'{where(apart, f"in {HOUSE}", "Disassembled: part it out first, then Build it can take them")}</ul>'
-            + ('' if phone else f'<div>{lr}<div style="font-size:13px;color:var(--tw-accent-text);padding-top:8px">+ 14 more lines · Show all</div></div><div class="mono" style="font-size:12.5px;color:var(--tw-text-2)">≈ €4.60 · 10 lines unpriced</div>')
+            + ('' if phone else f'<div>{lr}<div style="font-size:13px;color:var(--tw-accent-text);padding-top:8px">+ 14 more lines · Show all</div></div><div class="mono" style="font-size:12.5px;color:var(--tw-text-2)">≈ €4.60 · 10 prices missing</div>')
             + f'<p class="g-p">Build it moves {loose} parts out of loose stock and marks {donor} parts of {DONOR} as lent to the new copy. The copy starts with {loose + donor} of {need} parts; the {apart} in {HOUSE} stay there. You can undo it in one step.</p>'
             '<span class="btn" style="height:52px">Build it · make a copy</span><div class="g-pair" style="display:flex;gap:10px"><span class="btn sec sm" style="flex:1">Add to wishlist</span><span class="btn sec sm" style="flex:1">Missing parts · XML</span></div></div>')
 

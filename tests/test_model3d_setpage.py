@@ -321,7 +321,7 @@ def test_model_flags_rendering(setpage_env):
         flags=['alternate', 'missing_parts', 'patterns', 'stickers'],
     )
     html = render(_set_detail(108))
-    assert '<span class="bm-flag">Alternate build</span>' in html
+    assert '<span class="bm-flag">Alternate model</span>' in html
     assert '<span class="bm-flag">Model has missing parts</span>' in html
     assert html.count('Patterns or stickers missing') == 1
 

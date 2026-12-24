@@ -82,7 +82,7 @@ def _plan_wishes(db, log, a, b):
             twin = db.execute('SELECT id FROM main.wish WHERE item_id=? AND archived_at IS NULL AND wishlist_id=? AND color_key=coalesce(?, 0)',
                               (b, row['wishlist_id'], row['color_id'])).fetchone()
             if twin is not None:
-                raise MergeRefused(f'wish {row["id"]} would meet wish {twin["id"]} of item {b} on the same wish list and colour · '
+                raise MergeRefused(f'wish {row["id"]} would meet wish {twin["id"]} of item {b} on the same wishlist and colour · '
                                    'the rows are not added up silently: archive or change one of them first')
     return rows
 

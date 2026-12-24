@@ -85,7 +85,7 @@ Labels for assistive tech: steppers ("Missing count, 4, increase / decrease"), c
 
 ## 8. Part colours: Rebrickable colour id to hex
 
-From Rebrickable `colors.csv` (id, name, rgb). **Verify each row against the downloaded file before shipping; these values were entered from memory and the file is the authority.** Ink rule: relative luminance above 0.45 gets `#1A1816`, otherwise `#FAFAF8`.
+From Rebrickable `colors.csv` (id, name, rgb). **Verify each row against the downloaded file before shipping; these values were entered from memory and the file is the authority.** Ink rule (#1774): `#1A1816` or `#FFFFFF`, whichever has the better contrast on the colour; where both are under 4.5:1, `#000000`.
 
 | id | name | hex | ink |
 |---|---|---|---|

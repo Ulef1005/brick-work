@@ -43,8 +43,8 @@ def test_sources_are_rows_with_names_toggles_and_short_dates(client, keyed, coll
     toggle = rows[0].find('input', {'name': 'enabled'})
     assert toggle['type'] == 'checkbox' and toggle['role'] == 'switch' and toggle.has_attr('checked')
     assert 'Save source' not in html and 'Save<span class="sr"> ' in html
-    assert '16 Oct · 09:12' in html
-    assert not re.search(r'\d{4}-\d{2}-\d{2}T\d{2}:\d{2}', html)
+    assert '16 Oct · 09:12 UTC' in html
+    assert not re.search(r'\d{4}-\d{2}-\d{2}T\d{2}:\d{2}', soup.get_text())
     assert {r.select_one('.bk-pill').get_text() for r in rows} <= {'Configured', 'Not set', 'No key needed', 'Rejected'}
 
 

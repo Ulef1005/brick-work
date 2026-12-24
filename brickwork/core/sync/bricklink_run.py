@@ -265,7 +265,7 @@ def _message(exc):
     if isinstance(exc, KeyRejected):
         return 'BrickLink rejected the key or token.'
     if isinstance(exc, WaitingForBudget):
-        return 'BrickLink is paused: the daily budget is used up. Try again after ' + (exc.retry_at or 'midnight UTC')[:16].replace('T', ' ') + '.'
+        return 'BrickLink is paused: the daily budget is used up. Try again after ' + (exc.retry_at[:16].replace('T', ' ') if exc.retry_at else 'midnight') + ' UTC.'
     if isinstance(exc, SourceError):
         return str(exc) or 'BrickLink could not be reached.'
     return str(exc) or 'This order could not be imported.'

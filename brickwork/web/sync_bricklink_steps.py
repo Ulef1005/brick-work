@@ -296,7 +296,7 @@ def step_result(run_id):
 def _finished_subtitle(finished_at, done, attempted):
     """'Finished 24 Nov, 18:20 · 3 of 3 done' for the result page."""
     from .sync_views import stamp
-    when = stamp(finished_at).replace(' · ', ', ') if finished_at else 'just now'
+    when = stamp(finished_at, 'comma') if finished_at else 'just now'
     return f'Finished {when} · {done} of {attempted} done'
 
 

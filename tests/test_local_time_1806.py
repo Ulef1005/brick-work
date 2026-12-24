@@ -1,0 +1,84 @@
+"""#1806: a time of day is sent as UTC, says so, and is written in the time zone of the device by static/web/toni/bw-time.js."""
+from datetime import datetime, timedelta, timezone
+import json
+import os
+from pathlib import Path
+import re
+import subprocess
+
+import pytest
+
+from brickwork.web.formatting import TIME_FORMS, local_time, short_date, short_stamp
+
+ROOT = Path(__file__).resolve().parents[1]
+SCRIPT = ROOT / 'static/web/toni/bw-time.js'
+
+# A page with <time> elements, a fixed "now", and a part that arrives later through the observer.
+PAGE = """
+const fs = require('node:fs'), vm = require('node:vm');
+const {now, times} = JSON.parse(process.argv[2]);
+const element = ([datetime, form]) => ({nodeType: 1, attributes: {datetime, 'data-bw-time': form}, textContent: 'as sent',
+  getAttribute(name) { return this.attributes[name]; }, matches: () => true, querySelectorAll: () => []});
+const first = times.map(element), late = times.map(element), inside = times.map(element);
+let changed;
+class Clock extends Date { constructor(...given) { super(...(given.length ? given : [now])); } }
+vm.runInNewContext(fs.readFileSync(process.argv[1], 'utf8'), {Date: Clock, document: {querySelectorAll: () => first, documentElement: {}},
+  MutationObserver: class { constructor(seen) { changed = seen; } observe() {} }});
+changed([{addedNodes: [{nodeType: 3}, ...late, {nodeType: 1, matches: () => false, querySelectorAll: () => inside}]}]);
+const words = list => JSON.stringify(list.map(e => e.textContent));
+if (words(first) !== words(late) || words(first) !== words(inside)) throw new Error('a part that arrives later is written differently');
+console.log(words(first));
+"""
+
+
+def on_device(zone, now, *times):
+    done = subprocess.run(['node', '-e', PAGE, str(SCRIPT), json.dumps(dict(now=now, times=times))], capture_output=True, text=True,
+                          env={**os.environ, 'TZ': zone})
+    assert done.returncode == 0, done.stderr
+    return json.loads(done.stdout)
+
+
+def test_the_server_sends_utc_and_says_so():
+    assert local_time('2026-10-14T21:10:33.000Z') == '<time datetime="2026-10-14T21:10:33Z" data-bw-time="stamp">14 Oct · 21:10 UTC</time>'
+    assert local_time('2026-10-14T21:10:33+02:00', 'comma') == '<time datetime="2026-10-14T19:10:33Z" data-bw-time="comma">14 Oct, 19:10 UTC</time>'
+    assert '>today, ' in short_date(datetime.now(timezone.utc), with_time=True)
+    assert '>today, ' not in short_date(datetime.now(timezone.utc) - timedelta(days=1), with_time=True)
+    assert short_stamp(None, True) == local_time('no time') == '—' and short_date('', True) == 'Date not recorded'
+
+
+def test_a_plain_date_has_no_time_element_and_stays():
+    assert short_date('2026-10-14') == '14 Oct 2026' and short_stamp('2026-10-14') == '14 Oct'
+
+
+def test_a_device_ahead_of_utc_is_already_in_the_next_day():
+    now, stamp = '2026-12-24T12:00:00Z', '2026-12-23T11:30:00Z'                    # Auckland is 13 hours ahead: 00:30 on the 24th, and now is 01:00 on the 25th
+    assert on_device('Pacific/Auckland', now, [stamp, 'stamp'], [stamp, 'day'], [stamp, 'iso'], [stamp, 'said'], ['2026-12-24T11:05:00Z', 'said'],
+                     ['2026-12-24T10:55:00Z', 'said'], ['2026-12-24T11:05:00Z', 'saved']) == [
+        '24 Dec · 00:30', '24 Dec', '2026-12-24 · 00:30', '24 Dec, 00:30', 'today, 00:05', '24 Dec, 23:55', '00:05']
+
+
+def test_a_device_behind_utc_is_still_in_the_day_before():
+    now, stamp = '2027-01-01T03:00:00Z', '2027-01-01T02:15:00Z'                    # Los Angeles is 8 hours behind: 18:15 on the last day of the year
+    assert on_device('America/Los_Angeles', now, [stamp, 'comma'], [stamp, 'iso'], [stamp, 'said'], ['2026-12-31T07:59:00Z', 'said'],
+                     ['2026-12-31T07:59:00Z', 'saved']) == [
+        '31 Dec, 18:15', '2026-12-31 · 18:15', 'today, 18:15', '30 Dec, 23:59', '30 Dec, 23:59']
+
+
+@pytest.mark.parametrize('now', ['2026-10-04T09:00:00Z', '2026-10-05T09:00:00Z'])
+def test_on_a_utc_device_only_the_word_utc_goes(now):
+    """The script knows every form the server sends, and writes it the same way."""
+    stamp = '2026-10-04T07:05:00Z'
+    at = datetime.fromisoformat(stamp.replace('Z', '+00:00'))
+    today = now[:10] == stamp[:10]
+    assert on_device('UTC', now, *([stamp, form] for form in TIME_FORMS)) == [write(at, today) for write in TIME_FORMS.values()]
+
+
+def test_every_page_with_the_base_template_loads_the_script():
+    assert "bw_static('web/toni/bw-time.js')" in (ROOT / 'templates/web/toni/base.html').read_text(encoding='utf-8')
+
+
+def test_no_template_cuts_a_time_out_of_a_stored_value():
+    """`x_at[:16]` shows UTC without saying so: use toni_local_time."""
+    found = [f'{p.name}:{n}' for p in (ROOT / 'templates').rglob('*.html') for n, line in enumerate(p.read_text(encoding='utf-8').splitlines(), 1)
+             if re.search(r'_at\[:1[69]\]', line)]
+    assert not found

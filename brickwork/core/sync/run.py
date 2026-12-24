@@ -892,7 +892,7 @@ def _message(exc, source=SOURCE):
     if isinstance(exc, KeyRejected):
         return label + ' rejected the ' + sync.credential_words(source) + '. Nothing more was changed there.'
     if isinstance(exc, WaitingForBudget):
-        return label + ' is paused: the daily budget is used up. Try again after ' + (exc.retry_at or 'midnight UTC')[:16].replace('T', ' ') + '.'
+        return label + ' is paused: the daily budget is used up. Try again after ' + (exc.retry_at[:16].replace('T', ' ') if exc.retry_at else 'midnight') + ' UTC.'
     if isinstance(exc, SourceError):
         return label + ' could not be reached. Nothing more was changed there.'
     return str(exc) or 'This step could not be done.'

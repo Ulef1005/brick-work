@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **One count of the parts present** (#1818). The set page and the 3D end card count the same way: damaged parts are present, parts on lines not checked yet say **to check**, and the number is the same in the heading, the bar and the screen-reader text. The part value on every screen and in the docs is **Value of its parts**.
+
 ## Brick Work 1.3.1 (schema 4.12) · 2026-12-24
 
 > **Did sets come in through Sync or an import with 1.3.0?** Once 3D models are set up, open **Manage → Tools & Admin** and press **Find and download 3D models** once. From this version on, Brick Work looks for their models by itself.

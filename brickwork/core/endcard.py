@@ -8,7 +8,10 @@ def count_text(progress, figure_progress, consists, completeness):
     total = progress['total'] or 0
     missing = progress['missing_pieces'] or 0
     damaged = progress['damaged_pieces'] or 0
-    present = max(0, total - missing - damaged)
+    present = progress['found'] or 0
+    to_check = progress['to_check'] or 0
+    if not (progress.get('checked_lines') or progress.get('counts_checked') or missing or damaged):     # never checked, no gap: nothing is named as to check
+        present, to_check = present + to_check, 0
 
     fig_total = (figure_progress['total'] or 0) if figure_progress else 0
     fig_present = (figure_progress['present'] or 0) if figure_progress else 0
@@ -21,8 +24,10 @@ def count_text(progress, figure_progress, consists, completeness):
         and (line.get('parts_missing') or 0) > 0
     )
 
-    if missing > 0 or damaged > 0 or fig_missing > 0 or fig_parts:
+    if to_check > 0 or missing > 0 or damaged > 0 or fig_missing > 0 or fig_parts:
         parts = [f'{present} of {total} parts']
+        if to_check > 0:
+            parts.append(f'{to_check} to check')
         if missing > 0:
             parts.append(f'{missing} missing')
         if damaged > 0:

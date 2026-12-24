@@ -86,7 +86,7 @@ def test_missing_parts_sorted_most_missing_first(coll, pair, app4):
     with app4.test_request_context():
         card = share_card.for_copy(coll.db, copy_id)
 
-    assert card['line'] == '3 of 7 parts · 4 missing'
+    assert card['line'] == '0 of 7 parts · 3 to check · 4 missing'
     assert len(card['lines']) == 3
     assert card['lines'][0]['number'] == '3023'
     assert [entry['missing'] for entry in card['lines']] == [2, 1, 1]

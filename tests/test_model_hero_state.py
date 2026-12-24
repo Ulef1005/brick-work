@@ -152,7 +152,7 @@ def _set_detail(selected=None, missing_pieces=0, consists=None):
             'known': True,
             'total': 5,
             'missing': missing_pieces,
-            'missing_pieces': missing_pieces,
+            'missing_pieces': missing_pieces, 'found': 5 - missing_pieces, 'to_check': 0,
             'damaged_pieces': 0,
             'missing_lines': 1 if missing_pieces else 0,
             'can_take': None,

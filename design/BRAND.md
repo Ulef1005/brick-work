@@ -146,7 +146,7 @@ The UI icons keep the shipped set (1.6 px stroke, round caps and joins, 24 px gr
 | build in progress | The copy is being built; "In progress" alone is right where "Build state" stands beside it | "under construction", "WIP" |
 | disassembled | The copy is taken apart, its parts kept together | "taken down" |
 | parted out | The parts of the copy may go into other builds | "broken up", "scrapped" |
-| value of its parts | What the parts of a copy are worth one by one; only the parts present count. The app and the how-to pages change to it with the build of #14 | "parted-out value", "part-out value" |
+| value of its parts | What the parts of a copy are worth one by one; only the parts present count, so the Sell card says "Value of the parts present" | "parted-out value", "part-out value" |
 | backlog | The sets with a copy that is sealed or disassembled | "pile of shame", "to-do sets" |
 | donor | A copy that is parted out and kept, so other builds can take its parts | "parts donor", "source copy" |
 | lent | Parts of a donor that went into another build or into loose stock and are to come back, also when that build is deleted since | "borrowed", "on loan" |

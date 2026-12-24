@@ -459,9 +459,9 @@ def test_consists_text_and_reading_order(coll, client, read, checked):
     p = d['progress']
     assert p['can_take'] == 0
     assert _title(progress.h3) == f"{p['missing_pieces']} parts missing · {p['damaged_pieces']} damaged, 0 in loose stock"
-    assert progress.select_one('.bc-progress-present').get_text() == f"{p['total'] - p['missing']}/{p['total']}"   # frame 12: "365/375 · 10 missing"
+    assert progress.select_one('.bc-progress-present').get_text() == f"{p['found']}/{p['total']}"   # frame 12: "365/375"; found of total (#1818)
     assert progress.select_one('.bc-progress-subline').get_text() == (f"all {p['different']} different parts answered · not marked as checked" if checked else f"{p['different']} different parts · 0 answered")
-    assert [n.get_text() for n in progress.select_one('.bc-progress-stats').select('span')] == [f"{p['missing_pieces']} missing · {p['damaged_pieces']} damaged"]
+    assert [n.get_text() for n in progress.select_one('.bc-progress-stats').select('span')] == [('' if checked else f"{p['to_check']} to check · ") + f"{p['missing_pieces']} missing · {p['damaged_pieces']} damaged"]
     stats = ' '.join(n.get_text() for n in progress.select_one('.bc-progress-stats').select('span'))
     assert not any(dash in stats for dash in ['-', '−', '–', '—'])
     assert 'checked' not in stats and 'or damaged' not in stats

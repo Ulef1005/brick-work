@@ -4,7 +4,7 @@
 
 - **One count of the parts present** (#1818). The set page and the 3D end card count the same way: damaged parts are present, parts on lines not checked yet say **to check**, and the number is the same in the heading, the bar and the screen-reader text. The part value on every screen and in the docs is **Value of its parts**.
 
-- **3D models for wished sets** (#1859). Tools & Admin counts the sets on your wishlists that have no 3D model too, and says how many of them are only on a wishlist. A set put on a wishlist is looked up once, when it is new; a wish that was there before is looked up only by **Find and download 3D models** and **Set up 3D models**. Moving, copying or syncing a wish looks up nothing.
+- **3D models for wished sets** (#1859). Tools & Admin counts the sets on your wishlists that have no 3D model too, and says how many of them are only on a wishlist. A set put on a wishlist is looked up once, when it is new; a wish that was there before is looked up only by **Find and download 3D models** and **Set up 3D models**. Moving or copying a wish looks up nothing, and neither does a sync that only changes one.
 
 ## Brick Work 1.3.1 (schema 4.12) · 2026-12-24
 

@@ -224,11 +224,11 @@ def queue_due(db, *, now=None):
         raise ValueError(f'now/fetched_at must be a timezone-aware datetime or None, not {current!r}')
     if omr_source.adapter() is None:
         return []
-    sets = collection_sets(db, wished=True)
-    if not sets:
-        return []
     cutoff = _now_iso(current - RECHECK_AFTER)
-    with nullcontext() if db.in_transaction else transaction(db):    # the rows, the cancels and the queueing read one snapshot
+    with nullcontext() if db.in_transaction else transaction(db):    # the sets, the rows, the cancels and the queueing read one snapshot
+        sets = collection_sets(db, wished=True)
+        if not sets:
+            return []
         stale = {
             row[0]
             for row in db.execute(

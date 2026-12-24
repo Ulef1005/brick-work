@@ -123,7 +123,7 @@ This also covers a set you put on a wishlist: it is looked up at once when 3D mo
 
 *Since 1.4.0.*
 
-A set that was on a wishlist before is not looked up by itself. Only **Find and download 3D models** and **Set up 3D models** look it up. See [3D models of wished sets](manage-wishlists.md#3d-models-of-wished-sets).
+A set that was on a wishlist before is not looked up by itself. The first lookup comes only from **Find and download 3D models** or **Set up 3D models**. After the answer "no model", it is checked again like a set you own. See [3D models of wished sets](manage-wishlists.md#3d-models-of-wished-sets).
 
 **Converting 3D models.** After a 3D model is downloaded, Brick Work converts it to a 3D file in the background. This needs the LDraw parts library, so until the library is downloaded the model stays pending and **Jobs** shows **Waiting for the LDraw parts library**. When the library or the converter is updated, Brick Work converts every model again in the background when the app starts. A model that failed is tried again only after such an update; one whose download was not found has no file to convert and is not tried again this way. A conversion cancelled in **Jobs** is not queued again when the app starts. To start it again, choose **Convert again** on the set page.
 

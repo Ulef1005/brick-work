@@ -2009,7 +2009,7 @@ def want(db, item_id, colour=None):
         db.execute('''INSERT INTO main.wish(id,wishlist_id,kind,item_id,color_id,quantity,condition,added_at,updated_at,added_via) VALUES(?,?,?,?,?,1,'any',?,?,?)''',
                    (identifier, 'default', item['kind'], item['id'], colour, stamp, stamp, origins.current()))
         if item['kind'] == 'set':
-            add.queue_models(db, [], 'app', None, wish_item_ids=[item['id']])
+            add.queue_models(db, [], *origin(), wish_item_ids=[item['id']])
         return receipt(db, [('wish', [], snapshot(db, 'wish', [identifier]))], 'save')
 
 

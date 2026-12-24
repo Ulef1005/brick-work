@@ -6,6 +6,7 @@ from datetime import datetime, timedelta, timezone
 from html import unescape
 import json
 import re
+from types import SimpleNamespace
 import uuid
 
 from bs4 import BeautifulSoup
@@ -15,6 +16,7 @@ from brickwork.core import add, collection, errors, model_fetch, models3d, omr_s
 from brickwork.core.connect import connect
 from brickwork.core.transaction import transaction
 from brickwork.store4 import jobs
+from brickwork.web import catalogue_jobs
 from tests.app4 import STAMP, Coll, app4, client, coll, csrf, pair, world  # noqa: F401
 from tests.model3d_helpers import add_model
 from tests.test_bw_sync import rebrickable_ready, store  # noqa: F401
@@ -186,6 +188,13 @@ def test_want_queues_one_lookup(coll, db, ready):
     assert lookups(db) == ([item] if ready else [])
 
 
+def test_want_gives_the_job_the_origin_of_the_request(coll, db, adapter, monkeypatch):
+    monkeypatch.setattr(collection, 'origin', lambda: ('api', 'token-1'))
+    item = coll.project(coll.item('sets', '1000-2'))
+    collection.want(db, item)
+    assert [tuple(r) for r in db.execute('SELECT via, actor FROM main.job WHERE item_id=?', (item,))] == [('api', 'token-1')]
+
+
 # ---------- rule 2: an earlier wish is queued by the buttons only ----------
 
 def test_find_and_download_queues_earlier_wishes(client, coll, adapter):
@@ -223,6 +232,17 @@ def test_set_up_queues_an_earlier_wish(coll, db, ready):
     assert batch.startswith('models-setup')
     assert len(queued) == (1 if ready else 0)
     assert lookups(db) == ([item] if ready else [])
+
+
+def test_the_set_up_job_itself_queues_an_earlier_wish(coll, pair, adapter, monkeypatch):
+    """Rule 2: the step the button's background job runs, not only the function below it."""
+    item = coll.item('sets', '1000-1')
+    coll.add_wish(item)
+    monkeypatch.setattr(catalogue_jobs, 'connect', lambda *_: connect(pair))
+    monkeypatch.setattr(catalogue_jobs, '_step', lambda *_: None)
+    paths = SimpleNamespace(collection=None, catalogue=None)
+    out = catalogue_jobs._setup3d(paths, {'plan': ['Queueing the 3D models']}, None)
+    assert out['models']['queued'] == 1 and lookups(coll.db) == [item]
 
 
 @pytest.mark.parametrize('copy', [True, False], ids=['copy', 'move'])
@@ -375,6 +395,7 @@ def test_checked_wished_sets_are_not_looked_up_but_still_count(coll, db, tmp_pat
     assert models3d.collection_sets(db) == []
     assert models3d.unchecked_sets(db, wished=True) == []
     assert models3d.sets_without_model(db, wished=True) == without
+    assert model_fetch.idle_reason(db) == 'checked'
 
 
 def test_the_card_counts_wished_sets_that_are_all_checked(client, coll, adapter, tmp_path):

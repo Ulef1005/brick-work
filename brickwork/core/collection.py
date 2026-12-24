@@ -885,8 +885,12 @@ def _part_groups(db, consists, kind):
         missing = sum(p['deficit'] for p in parts)
         checked = sum(bool(p.get('checked')) for p in parts)
         todo = len(parts) - checked
-        groups.append(dict(name=name, rows=parts, pieces=sum(p['quantity'] or 0 for p in parts),
-                           missing=missing, checked=checked, todo=todo, open=bool(missing or todo)))
+        lent = sum(p.get('lent', 0) for p in parts)
+        group = dict(name=name, rows=parts, pieces=sum(p['quantity'] or 0 for p in parts),
+                     missing=missing, checked=checked, todo=todo, open=bool(missing or todo))
+        if lent:     # #1821: the key is there only when something is lent
+            group['lent'] = lent
+        groups.append(group)
     return grouping, groups
 
 

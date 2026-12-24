@@ -111,7 +111,7 @@ def _object(value, schema, path, loose):
 
 def validate(value, schema, path='', loose=False):
     """Fail with `422` unless `value` is what the schema says. Understands what the write contract uses: `$ref`, `allOf`, `oneOf`, `if`/`then`, `const`, `propertyNames`,
-    `type` (a list too), `enum`, `pattern`, `minimum`, `minItems`/`maxItems`/`minProperties`, `items`, `properties` with `required` (an object that
+    `type` (a list too), `enum`, `pattern`, `minimum`, `maximum`, `minItems`/`maxItems`/`minProperties`, `items`, `properties` with `required` (an object that
     lists properties is closed: an unknown member is refused), and `additionalProperties` as a schema. A new keyword goes into its helper, not back into this body."""
     if '$ref' in schema:
         return validate(value, SCHEMAS[schema['$ref'].rsplit('/', 1)[-1]], path, loose)
@@ -132,6 +132,8 @@ def validate(value, schema, path='', loose=False):
         _conditional(value, schema, path)
     if kind in ('integer', 'number') and value < schema.get('minimum', value):
         invalid(path, f"must be at least {schema['minimum']}")
+    if kind in ('integer', 'number') and value > schema.get('maximum', value):
+        invalid(path, f"must be at most {schema['maximum']}")
     if kind == 'string' and 'pattern' in schema and not re.search(schema['pattern'], value):
         invalid(path, 'has an invalid format')
     if kind == 'array':

@@ -1894,6 +1894,94 @@ paths:
           $ref: '#/components/responses/Problem'
       x-v1: post_copies_by_id_take
       x-piece: M.11c
+  /copies/{id}/part-out:
+    post:
+      operationId: post_copies_by_id_part_out
+      x-mcp-tool: part_out_copy
+      summary: Part out a copy. Keep it as a donor that can lend its parts, or dissolve it into loose stock. One Undo.
+      tags:
+      - Copies
+      security:
+      - bearerAuth:
+        - write
+      parameters:
+      - $ref: '#/components/parameters/Path_id'
+      - $ref: '#/components/parameters/IdempotencyKeyRequired'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PartOut'
+      responses:
+        '200':
+          description: Done. One transaction, one events row.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WrittenPartOut'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/Invalid'
+        default:
+          $ref: '#/components/responses/Problem'
+      x-piece: M.11c
+  /copies/{id}/lendings:
+    get:
+      operationId: get_copies_by_id_lendings
+      x-mcp-tool: list_copy_lendings
+      summary: "The open lendings of a copy: the parts it lent and the parts lent to it."
+      tags:
+      - Copies
+      security:
+      - bearerAuth:
+        - read
+      parameters:
+      - $ref: '#/components/parameters/Path_id'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OneLendings'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        default:
+          $ref: '#/components/responses/Problem'
+      x-piece: M.11b
+  /copies/{id}/lendings/return-all:
+    post:
+      operationId: post_copies_by_id_lendings_return_all
+      x-mcp-tool: return_all_lent_parts
+      summary: Bring back every part this copy has lent, with one Undo. What cannot come back stays lent and is named.
+      tags:
+      - Copies
+      security:
+      - bearerAuth:
+        - write
+      parameters:
+      - $ref: '#/components/parameters/Path_id'
+      - $ref: '#/components/parameters/IdempotencyKeyRequired'
+      responses:
+        '200':
+          description: Done. One transaction and at most one events row.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WrittenLendingsReturned'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/Invalid'
+        default:
+          $ref: '#/components/responses/Problem'
+      x-piece: M.11c
   /copies/{id}/parts:
     get:
       operationId: get_copies_by_id_parts
@@ -3621,6 +3709,98 @@ paths:
         default:
           $ref: '#/components/responses/Problem'
       x-v1: post_storages_by_id_contents
+      x-piece: M.11c
+  /lendings:
+    post:
+      operationId: post_lendings
+      x-mcp-tool: lend_part
+      summary: Lend pieces of a parted-out copy to a line of another copy, or to loose stock. One Undo.
+      tags:
+      - Copies
+      security:
+      - bearerAuth:
+        - write
+      parameters:
+      - $ref: '#/components/parameters/IdempotencyKeyRequired'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Lend'
+      responses:
+        '200':
+          description: Done. One transaction, one events row.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WrittenLend'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/Invalid'
+        default:
+          $ref: '#/components/responses/Problem'
+      x-piece: M.11c
+  /lendings/{id}/return:
+    post:
+      operationId: post_lendings_by_id_return
+      x-mcp-tool: return_lent_part
+      summary: Bring a lent part back to the copy that lent it. One Undo.
+      tags:
+      - Copies
+      security:
+      - bearerAuth:
+        - write
+      parameters:
+      - $ref: '#/components/parameters/Path_id_int'
+      - $ref: '#/components/parameters/IdempotencyKeyRequired'
+      responses:
+        '200':
+          description: Done. One transaction, one events row.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WrittenLendingEnded'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/Invalid'
+        default:
+          $ref: '#/components/responses/Problem'
+      x-piece: M.11c
+  /lendings/{id}/not-coming-back:
+    post:
+      operationId: post_lendings_by_id_not_coming_back
+      x-mcp-tool: mark_not_coming_back
+      summary: End a lending whose part does not come back. The part is then missing in the copy that lent it. One Undo.
+      tags:
+      - Copies
+      security:
+      - bearerAuth:
+        - write
+      parameters:
+      - $ref: '#/components/parameters/Path_id_int'
+      - $ref: '#/components/parameters/IdempotencyKeyRequired'
+      responses:
+        '200':
+          description: Done. One transaction, one events row.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WrittenLendingEnded'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/Invalid'
+        default:
+          $ref: '#/components/responses/Problem'
       x-piece: M.11c
   /lots:
     get:
@@ -10319,6 +10499,254 @@ components:
           - integer
           - 'null'
           description: null when no copy changed.
+        undo_url:
+          type:
+          - string
+          - 'null'
+        idempotent_replay:
+          type: boolean
+    PartOut:
+      type: object
+      properties:
+        mode:
+          type: string
+          enum:
+          - keep
+          - dissolve
+          description: '`keep` leaves the parts with the copy, which can then lend them. `dissolve` moves the parts to loose stock and archives the copy;
+            it is refused while parts of the copy are lent.'
+      required:
+      - mode
+      additionalProperties: false
+    PartOutResult:
+      type: object
+      required:
+      - event_id
+      - moved
+      - damaged
+      - never_checked
+      - lendings_moved
+      properties:
+        event_id:
+          type: integer
+        message:
+          type: string
+        moved:
+          type: integer
+          description: Usable pieces moved to loose stock; 0 for `keep`. The parts of a whole minifigure are not counted.
+        damaged:
+          type: integer
+          description: Damaged pieces moved to loose stock, as damaged.
+        never_checked:
+          type: integer
+          description: How many of the moved pieces were never checked.
+        lendings_moved:
+          type: integer
+          description: Parts lent to this copy that are in loose stock now and can still be returned from there.
+    WrittenPartOut:
+      type: object
+      required:
+      - data
+      - event_id
+      properties:
+        data:
+          $ref: '#/components/schemas/PartOutResult'
+        event_id:
+          type: integer
+        undo_url:
+          type: string
+        idempotent_replay:
+          type: boolean
+    Lend:
+      type: object
+      description: 'Exactly one target: `to_copy_part_id` or `to_loose: true`.'
+      properties:
+        copy_part_id:
+          type: integer
+          minimum: 1
+          maximum: 9007199254740991
+          description: The part line of the parted-out copy that lends.
+        quantity:
+          type: integer
+          minimum: 1
+        to_copy_part_id:
+          type: integer
+          minimum: 1
+          maximum: 9007199254740991
+          description: The part line of another copy with the same part and colour. Its missing count goes down.
+        to_loose:
+          type: boolean
+          description: true lends to loose stock.
+      required:
+      - copy_part_id
+      - quantity
+      additionalProperties: false
+    LendResult:
+      type: object
+      required:
+      - event_id
+      - lending_id
+      properties:
+        event_id:
+          type: integer
+        message:
+          type: string
+        lending_id:
+          type: integer
+    WrittenLend:
+      type: object
+      required:
+      - data
+      - event_id
+      properties:
+        data:
+          $ref: '#/components/schemas/LendResult'
+        event_id:
+          type: integer
+        undo_url:
+          type: string
+        idempotent_replay:
+          type: boolean
+    Lending:
+      type: object
+      required:
+      - id
+      - copy_part_id
+      - item_id
+      - color_id
+      - quantity
+      - to_kind
+      - to_copy_id
+      - to_copy_part_id
+      - to_stock_id
+      - to_deleted
+      - lent_at
+      - ended_at
+      - ended_as
+      properties:
+        id:
+          type: integer
+        copy_part_id:
+          type: integer
+          description: The part line of the copy that lent.
+        item_id:
+          type: integer
+        color_id:
+          type:
+          - integer
+          - 'null'
+          description: A Brick Work colour id.
+        quantity:
+          type: integer
+        to_kind:
+          type: string
+          enum:
+          - copy
+          - stock
+        to_copy_id:
+          type:
+          - string
+          - 'null'
+        to_copy_part_id:
+          type:
+          - integer
+          - 'null'
+        to_stock_id:
+          type:
+          - string
+          - 'null'
+        to_deleted:
+          type: integer
+          description: 1 when the copy the part went to is archived, else 0.
+        lent_at:
+          type: string
+        ended_at:
+          type:
+          - string
+          - 'null'
+        ended_as:
+          type:
+          - string
+          - 'null'
+          enum:
+          - returned
+          - not_coming_back
+          - null
+    OneLendings:
+      type: object
+      required:
+      - data
+      properties:
+        data:
+          type: object
+          required:
+          - lendings
+          properties:
+            lendings:
+              type: array
+              items:
+                $ref: '#/components/schemas/Lending'
+    LendingEnded:
+      type: object
+      required:
+      - ended
+      properties:
+        ended:
+          type: array
+          description: The id of the lending that ended.
+          items:
+            type: integer
+    WrittenLendingEnded:
+      type: object
+      required:
+      - data
+      - event_id
+      properties:
+        data:
+          $ref: '#/components/schemas/LendingEnded'
+        event_id:
+          type: integer
+        undo_url:
+          type: string
+        idempotent_replay:
+          type: boolean
+    LendingsReturned:
+      type: object
+      required:
+      - ended
+      - refused
+      properties:
+        ended:
+          type: array
+          description: The ids of the lendings whose parts came back.
+          items:
+            type: integer
+        refused:
+          type: array
+          description: What stays lent, with the reason. When nothing can come back, the answer is `409` with the first reason.
+          items:
+            type: object
+            required:
+            - id
+            - reason
+            properties:
+              id:
+                type: integer
+              reason:
+                type: string
+    WrittenLendingsReturned:
+      type: object
+      required:
+      - data
+      - event_id
+      properties:
+        data:
+          $ref: '#/components/schemas/LendingsReturned'
+        event_id:
+          type:
+          - integer
+          - 'null'
+          description: null when nothing came back.
         undo_url:
           type:
           - string

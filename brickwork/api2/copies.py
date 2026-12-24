@@ -168,6 +168,14 @@ def get_copies_by_id_parts(db, id):
     return page(records, args, default_sort='index')
 
 
+@route('/copies/<id>/lendings')
+@reading
+def get_copies_by_id_lendings(db, id):
+    """The open lendings this copy is a side of (#1823): the parts it lent and the parts lent to it."""
+    arguments()
+    return respond({'lendings': lending.lendings_of(db, copy_row(db, id)['id'])})
+
+
 FIGURES = '''SELECT f.*, i.name, coalesce(c.lines, 0) AS parts_lines, coalesce(c.missing, 0) AS parts_missing FROM main.copy_figure f
     JOIN main.item i ON i.id=f.item_id
     LEFT JOIN (SELECT copy_figure_id, count(*) AS lines, sum(missing) AS missing FROM main.copy_part

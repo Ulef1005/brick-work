@@ -7,7 +7,7 @@ Creating goes through the Add flow (`core/add.py`: resolve, validate, confirm), 
 design's preselection, its import is queued, one receipt undoes it."""
 import uuid
 
-from ..core import add, build_scout, build_state, checker, collection, errors, planning, wishlists, workbench
+from ..core import add, build_scout, build_state, checker, collection, errors, lending, planning, wishlists, workbench
 from ..core.media import media_root
 from . import route
 from .copies import FIGURES, LINES, check_state, completeness_body, copy_row, figure_body, part_body
@@ -250,6 +250,61 @@ def post_copies_by_id_take(db, body, id):
         raise errors.ValidationFailed('A minifigure has no colour · leave color out')
     event = workbench.take_for_gap(db, id, item_id, color_id, body['quantity'])
     return Done(receipt(event, f'Took {body["quantity"]}'), event)
+
+
+# ---------- part out, lend and return ----------
+
+@route('/copies/<id>/part-out', 'POST')
+@write
+def post_copies_by_id_part_out(db, body, id):
+    """Part out a copy (#1823): `keep` leaves its parts with it, `dissolve` moves them to loose stock and archives it. One event."""
+    live_row(db, 'copy', id, 'copy')
+    result = lending.part_out(db, id, body['mode'])
+    counts = {k: result[k] for k in ('moved', 'damaged', 'never_checked', 'lendings_moved')}
+    return Done({**receipt(result['event_id'], 'Parted out'), **counts}, result['event_id'])
+
+
+@route('/lendings', 'POST')
+@write
+def post_lendings(db, body):
+    """Lend parts of a parted-out copy to a line of another copy or to loose stock (#1823). One event."""
+    made = lending.lend(db, body['copy_part_id'], body['quantity'], to_copy_part_id=body.get('to_copy_part_id'), to_loose=body.get('to_loose', False))
+    return Done({**receipt(made['event_id'], f'Lent {body["quantity"]}'), 'lending_id': made['lending_id']}, made['event_id'])
+
+
+def some_ended(result):
+    """The result of ending lendings, or `409` with the first reason when every one of them was refused."""
+    if result['refused'] and not result['ended']:
+        raise errors.Conflict(result['refused'][0]['reason'])
+    return result
+
+
+def end_lending(db, lending_id, ended_as):
+    identifier = integer_id(lending_id, 'lending')
+    if db.execute('SELECT 1 FROM main.copy_lending WHERE id=?', (identifier,)).fetchone() is None:
+        raise errors.NotFound('No such lending')
+    result = some_ended(lending.end(db, [identifier], ended_as))
+    return Done({'ended': result['ended']}, result['event_id'])
+
+
+@route('/copies/<id>/lendings/return-all', 'POST')
+@write
+def post_copies_by_id_lendings_return_all(db, body, id):
+    """Bring back everything this copy has lent (#1823): one event for all that came back, none (`event_id` null) when nothing is lent."""
+    result = some_ended(lending.return_all(db, live_row(db, 'copy', id, 'copy')['id']))
+    return Done({'ended': result['ended'], 'refused': result['refused']}, result['event_id'])
+
+
+@route('/lendings/<id>/return', 'POST')
+@write
+def post_lendings_by_id_return(db, body, id):
+    return end_lending(db, id, 'returned')
+
+
+@route('/lendings/<id>/not-coming-back', 'POST')
+@write
+def post_lendings_by_id_not_coming_back(db, body, id):
+    return end_lending(db, id, 'not_coming_back')
 
 
 # ---------- the lines of a copy ----------

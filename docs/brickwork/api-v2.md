@@ -154,7 +154,7 @@ As v1: `Authorization: Bearer <token>`; `read` < `write` < `admin`; `BW_API_TOKE
 ### 2.10 Reads (M.11b) and writes (M.11c)
 <!-- vale Google.Headings = YES -->
 
-What the 61 read operations (M.11b) and the 69 write operations (M.11c, further down) do beyond v1, and where the first contract text changed when they were built. Each is also in `openapi-v2.yaml`.
+This section covers the 86 operations of M.11b (reads) and the 80 of M.11c (writes, further down). It says what they do beyond v1, and where the first contract text changed when they were built. Each is also in `openapi-v2.yaml`.
 
 * **The query is the contract's.** A query name an operation does not declare is `400 unknown_filter`, a name given twice is `400 bad_request` unless the contract declares it an array (`copy_id` on the exports). `limit`, `direction`, `cursor` and `sort` are accepted where the operation lists them.
 * **Filters on an item or colour** take the provider space of decision 4. `number` (with `provider`, `bricklink` by default, `rebrickable`) finds the live items that number stands for in any kind, or in `kind`. `color` is read in the same `provider` space, and `provider=brickwork` is for `color` only (a Brick Work id is not a number: `number` with it is `422`). A filter that names nothing is an empty list; a colour that does not exist is `422`.
@@ -190,6 +190,7 @@ What the 61 read operations (M.11b) and the 69 write operations (M.11c, further 
 * **Value and gain** (#57). `GET /valuation` (MCP tool `get_valuation`) answers `copies` (every live copy, in set-number order) and `statistics` (the Paid vs value figures of Statistics), all in the display currency of Settings. A copy has `paid` (its price paid, `null` with `paid_reason` `no_price_paid` for none or 0.00, or `no_rate`) and `worth` (`null` with `worth_reason` `no_quote` or `no_rate`). It also has `gain` (worth minus paid, negative for a loss, with its whole percent of the price paid; `null` unless both are known). A money figure is `{amount, currency, converted, rate, rate_as_of, original}`. A converted one carries the rate used, its date, and the amount as recorded. A missing rate is a `null` figure with the reason, never a guess; two currencies never share a figure. `worth_source` is `override` (the copy's own value) or `used` or `new` (the sold average of its set, chosen as the Prices card chooses it, for the copy's condition and completeness). A new or sealed copy is priced new. A copy with a part check has its priced missing parts and figures taken off. A part check means the status `Set is checked`, or a sealed copy. The deductions are the same per-line deductions as the Sell card. The Sell card additionally raises its asking price to the part-out floor; Worth now honours the owner's own estimate and applies no floor, so the two can differ. Its `worth_discount_pct` is `null`. Any other copy with a missing or damaged line has the incomplete-set discount taken off, as the set page does (`worth_discount_pct`). Beside it are `worth_date` (the day of the quote), `worth_sales`, and `worth_stale` (the Prices card's rule). `statistics` counts only the copies that have both a price paid and a worth (`comparable_copies`; `enough` is three or more), so the gain compares like with like. `without_price_paid`, `without_quote` and `without_rate` count the rest apart, and `by_theme` and `by_year` list `{label, paid, worth, gain, percent, copies}` (a purchase year that is not recorded is `Not recorded`). `GET /export/insurance.csv` is the insurance report: every live copy, one row each. Its columns are Set number, Name, Year, Condition, Completeness, Purchase date, Price paid, and Price paid currency. They continue with Current value, Current value currency, Value source, Value date, Photos (the copy's own photos, a count), and Remarks. Text cells are made safe for a spreadsheet. Both are read-only. The column set is a proposal until the Discussions say what insurers ask for.
 * **Stickers** (#201). `GET /lots/{id}/stock/{stock_id}/stickers` lists the sets whose latest inventory holds the part line's part in its colour and a sticker sheet (a part of the category `Stickers`). It lists them with the sheet and its picture, and with the line's `sticker` state (`flagged`, `confirmed`). `POST /lots/{id}/stock/{stock_id}/sticker` with `set_item_id` and `sheet_item_id` from that list confirms the choice (`409` when the line has no Sticker flag, `422` for a pair that is not a candidate). `DELETE` on the same path is "Not a sticker": it removes the flag and stops counting a confirmation. Both are one undoable event, an unchanged state writes nothing (`changed: false`, `event_id: null` when there is no event) and the Idempotency-Key is optional. The candidate-sets answer lists each set's `swaps`. Filing with `sticker: true` is a Part Spotter (web) matter; the API sets the flag with `PUT /stock/{id}/flags` as before. See [Set scoring](../reference/set-scoring.md) for the evidence rule.
 * **The build state of a copy** (#1819). `build_state` in a copy body is `sealed`, `built`, `in_progress`, `disassembled`, `parted_out` or `null` (not set). `sealed` comes from the completeness and is never stored as a state. `PATCH /copies/{id}` takes `built`, `in_progress`, `disassembled` or `null`, in one event with the other fields. A copy that is sealed after the edit refuses a state with `422`, and so do `sealed`, `parted_out` and unknown values. `POST /copies/build-state` takes `copy_ids` (1 to 2000) and `build_state`, and requires the key. It answers `changed` (ids) and `skipped` (`copy_id`, `reason`), and skips sealed copies and copies with lent parts. A copy that has the state already is in neither list. When no copy changed, `event_id` and `undo_url` are `null`. `GET /copies` filters with `build_state`: a state, `backlog` (sealed or disassembled) or `not_set`; another value is `400 unknown_filter`. `sort=build_state` puts them in the order sealed, in progress, built, disassembled, parted out, not set.
+* **Part out, lend and return** (#1823). `POST /copies/{id}/part-out` takes `mode`. `keep` makes the copy a donor: its parts stay with it and can be lent. `dissolve` moves its parts, minifigures and stand-ins to loose stock, in the storage of the copy, and archives the copy. The answer counts `moved`, `damaged`, `never_checked` and `lendings_moved`. A sealed copy refuses both, and a copy with lent parts refuses `dissolve`. `POST /lendings` takes `copy_part_id`, `quantity` and one target: `to_copy_part_id` (a line of another copy with the same part and colour) or `to_loose: true`. Only checked, undamaged pieces of a parted-out copy can be lent; too few answer `409`. `POST /lendings/{id}/return` brings the part back: the copy that had it is missing it again, or loose stock goes down. It is `409` when the part is no longer there. `POST /lendings/{id}/not-coming-back` ends the lending and marks the part missing in the copy that lent it. `POST /copies/{id}/lendings/return-all` brings back everything this copy has lent and answers `ended` and `refused` (`id`, `reason`); with nothing lent, `event_id` is `null`. `GET /copies/{id}/lendings` lists the open lendings the copy lent or received. Each write is one event with one Undo. An Undo that would count a part twice is refused with the reason.
 * **Lent parts** (#1821). A copy body and a ranking row carry `lent` and `available`. `lent` is the pieces of the copy that are lent out right now. `available` is what a parted-out copy can still give, `0` for any other copy. A part line and a used-in row carry `lent` too. Lent pieces are neither missing nor present, and `completeness` reads `incomplete` until they are back. The edit of a copy still writes the stored completeness.
 * **The copy's part list.** `POST /copies/{id}/inventory` takes `source`, `version` (Rebrickable; default the latest) and, new in M.11c, `remember` (also the set's preference for new copies, in the same event). BrickLink's list without a key is `424 source_not_configured`; with no fetched list the answer is `202` with `Location: /api/v2/jobs/{id}` and the copy waits (`inventory.pending`); a copy already waiting, or already on that list, is `409`. `DELETE .../inventory/pending` cancels the wait and puts back the preference it remembered.
 * **Refusals of the 4.0 store** are problems. A state that does not allow the change (nothing to switch, a marked copy, a pending change, a refused merge) is `409`, a missing catalogue `424`, the rest `422`. The words are the refusal's own with folders cut.
@@ -208,7 +209,7 @@ What the 61 read operations (M.11b) and the 69 write operations (M.11c, further 
 * **Tokens, exchange rates, database.** A token's secret is in the answer of its creation only. The replay record keeps it out: a replay of the creation answers `secret: null`, so a lost answer means revoking the token and creating another. `bootstrap` is reserved and cannot be revoked. A rate is a decimal string per EUR; `PUT` with `null` removes a hand-entered one and the ECB feed keeps hand-entered rates. `GET /database/check` adds `catalogue_integrity_check` when a catalogue is attached. `GET /database/export` is a snapshot of the collection without the stored source keys and refuses (`409`) if a known secret would remain in it; it writes nothing.
 * **v1** answers `410 Gone` and names v2 on every path but `GET /health`; its modules and route table are gone.
 
-**The MCP (M.11e).** The MCP server reads `openapi-v2.yaml` and calls `/api/v2`; its 101 tools are the operations that carry `x-mcp-tool`: the 61 tools of v1 keep their names (decision 7) and `get_set_by_number`, `get_part_by_number`, `get_minifigure_by_number` and `lookup_item` are new. The stand-in tools get_part_alternatives, take_stand_in and give_back_stand_in are new too. So are create_lot and set_copies_build_state. get_part_alternatives lists the other colours of the part first, then its alternate and mould parts, each with a `relation` of colour, alternate, or mould. Its 8 resources are `x-mcp.resources`. How a client uses it is in [mcp.md](mcp.md).
+**The MCP (M.11e).** The MCP server reads `openapi-v2.yaml` and calls `/api/v2`; its 107 tools are the operations that carry `x-mcp-tool`: the 61 tools of v1 keep their names (decision 7) and `get_set_by_number`, `get_part_by_number`, `get_minifigure_by_number` and `lookup_item` are new. The stand-in tools get_part_alternatives, take_stand_in and give_back_stand_in are new too. So are create_lot, set_copies_build_state and the six for parting out and lending: part_out_copy, lend_part, list_copy_lendings, return_lent_part, return_all_lent_parts, and mark_not_coming_back. get_part_alternatives lists the other colours of the part first, then its alternate and mould parts, each with a `relation` of colour, alternate, or mould. Its 8 resources are `x-mcp.resources`. How a client uses it is in [mcp.md](mcp.md).
 
 * **A tool takes numbers, never a Brick Work item id.** The contract marks the item-id path parameters `x-mcp-item: true` (`/items/{id}` for `get_item`, `import_item`, `get_prices`, `record_price` and `refresh_price`; `item_id` in `/copies/{id}/figures/{item_id}` for `set_figure_missing`) and the `ItemKey` schema `x-mcp-item: key`. A tool with a marked path parameter takes `provider` (`bricklink` by default, or `rebrickable`), `kind` and `no` instead, and the adapter calls `GET /lookup?provider=&kind=&key=` before the call and puts the id into the path. A tool whose body names an item (`add_copies`, `add_stock`, `add_wish`, `take_for_gap`) takes `item` as `{provider, kind, key}` and has no `id` member. The rule is read from the contract, not listed in the adapter.
 * **A lookup that fails is the tool's error, unchanged:** `404 not_found`, or `409 ambiguous` with the `candidates`. Nothing is written then.
@@ -223,7 +224,7 @@ What the 61 read operations (M.11b) and the 69 write operations (M.11c, further 
 
 ### 3.1 Summary
 
-233 operations in all; v1 had 179 operations. The table counts the operations by the group and piece they were planned in and does not include every later one. The [API v2 reference](../developer/api-v2-reference.md) lists them all.
+239 operations in all; v1 had 179 operations. The table counts the operations by the group and piece they were planned in and does not include every later one. The [API v2 reference](../developer/api-v2-reference.md) lists them all.
 
 | Group | Operations | Pieces |
 |---|---|---|
@@ -232,7 +233,7 @@ What the 61 read operations (M.11b) and the 69 write operations (M.11c, further 
 | Items | 9 | M.11a 1, M.11b 7, M.11d 1 |
 | Identity | 11 | M.11a 4, M.11b 3, M.11c 4 |
 | Images | 1 | M.11b 1 |
-| Copies | 20 | M.11b 7, M.11c 13 |
+| Copies | 29 | M.11b 10, M.11c 19 |
 | Copy parts | 5 | M.11b 2, M.11c 3 |
 | Loose stock | 13 | M.11b 3, M.11c 10 |
 | Minifigures | 2 | M.11b 2 |
@@ -338,11 +339,17 @@ Scope `none` means no token. Every path is relative to `/api/v2`. The **v1** col
 | `GET /copies/{id}/gaps` | Missing, damaged, and absent items of the copy. | read | M.11b | same |
 | `POST /copies/{id}/inventory` | Switch the copy's part list in place (design 4.4): to Rebrickable (a version) or BrickLink. A BrickLink switch is pending until its fetch job lands. | write | M.11c | **NEW** |
 | `DELETE /copies/{id}/inventory/pending` | Cancel a pending BrickLink switch (design 4.4): the copy keeps its current list. | write | M.11c | **NEW** |
+| `GET /copies/{id}/lendings` | The open lendings the copy lent or received. MCP tool `list_copy_lendings` (#1823). | read | M.11b | **NEW** |
+| `POST /copies/{id}/lendings/return-all` | Bring back every part this copy has lent, with one Undo. MCP tool `return_all_lent_parts` (#1823). | write | M.11c | **NEW** |
 | `GET /copies/{id}/matches` | Loose stock that would fill the copy gaps. | read | M.11b | same |
+| `POST /copies/{id}/part-out` | Keep the copy as a donor, or dissolve it into loose stock. MCP tool `part_out_copy` (#1823). | write | M.11c | **NEW** |
 | `POST /copies/{id}/photos` | Upload an own photo (multipart, 15 MB). | write | M.11c | same |
 | `PUT /copies/{id}/pin` | Pin or unpin a copy. | write | M.11c | same |
 | `POST /copies/{id}/restore` | Clear the archive mark. | write | M.11c | same |
 | `POST /copies/{id}/take` | Take N of one missing part (with colour) or whole minifigure (no colour) from loose stock into the copy. | write | M.11c | same |
+| `POST /lendings` | Lend pieces of a parted-out copy to another copy or to loose stock. MCP tool `lend_part` (#1823). | write | M.11c | **NEW** |
+| `POST /lendings/{id}/return` | Bring a lent part back. MCP tool `return_lent_part` (#1823). | write | M.11c | **NEW** |
+| `POST /lendings/{id}/not-coming-back` | End a lending whose part does not come back. MCP tool `mark_not_coming_back` (#1823). | write | M.11c | **NEW** |
 
 #### Copy parts
 
@@ -632,7 +639,7 @@ The `?` item type and the `item_type`, `item_no` and `color_id` members are gone
 | **M.11d** | Orders, jobs, sources and keys, sync, imports, identifications, tokens, administration; the dead v1 callers removed | 57 |
 | **M.11e** | The MCP regenerated from this file, the v2 parity test, and the API and MCP docs. **Done** (2026-10-28) | none |
 
-Operations by piece: M.11a 9, M.11b 85, M.11c 75, M.11d 64 (233 in all). The two tables below are generated from the contract and the routes by `scripts/check_api_contract.py --write`, and that check (run by `scripts/check.sh`) fails when the contract, the routes, or these tables disagree. A piece lands by adding itself to `brickwork.api2.DONE`.
+Operations by piece: M.11a 9, M.11b 86, M.11c 80, M.11d 64 (239 in all). The two tables below are generated from the contract and the routes by `scripts/check_api_contract.py --write`, and that check (run by `scripts/check.sh`) fails when the contract, the routes, or these tables disagree. A piece lands by adding itself to `brickwork.api2.DONE`.
 
 ### Implemented
 
@@ -662,9 +669,12 @@ Operations by piece: M.11a 9, M.11b 85, M.11c 75, M.11d 64 (233 in all). The two
 | `GET /api/v2/copies/{id}/gaps` | M.11b | `brickwork.api2.copies.get_copies_by_id_gaps` |
 | `POST /api/v2/copies/{id}/inventory` | M.11c | `brickwork.api2.write_identity.post_copies_by_id_inventory` |
 | `DELETE /api/v2/copies/{id}/inventory/pending` | M.11c | `brickwork.api2.write_identity.delete_copies_by_id_inventory_pending` |
+| `GET /api/v2/copies/{id}/lendings` | M.11b | `brickwork.api2.copies.get_copies_by_id_lendings` |
+| `POST /api/v2/copies/{id}/lendings/return-all` | M.11c | `brickwork.api2.write_collection.post_copies_by_id_lendings_return_all` |
 | `GET /api/v2/copies/{id}/matches` | M.11b | `brickwork.api2.copies.get_copies_by_id_matches` |
 | `GET /api/v2/copies/{id}/model-state` | M.11b | `brickwork.api2.copies.get_copies_by_id_model_state` |
 | `GET /api/v2/copies/{id}/other-models` | M.11b | `brickwork.api2.copies.get_copies_by_id_other_models` |
+| `POST /api/v2/copies/{id}/part-out` | M.11c | `brickwork.api2.write_collection.post_copies_by_id_part_out` |
 | `GET /api/v2/copies/{id}/parts` | M.11b | `brickwork.api2.copies.get_copies_by_id_parts` |
 | `POST /api/v2/copies/{id}/parts/bulk` | M.11c | `brickwork.api2.write_collection.post_copies_by_id_parts_bulk` |
 | `PATCH /api/v2/copies/{id}/parts/{part_id}` | M.11c | `brickwork.api2.write_collection.patch_copies_by_id_parts_by_part_id` |
@@ -750,6 +760,9 @@ Operations by piece: M.11a 9, M.11b 85, M.11c 75, M.11d 64 (233 in all). The two
 | `GET /api/v2/jobs/{id}` | M.11d | `brickwork.api2.jobs.get_jobs_by_id` |
 | `POST /api/v2/jobs/{id}/resume` | M.11d | `brickwork.api2.jobs.post_jobs_by_id_resume` |
 | `POST /api/v2/jobs/{id}/retry` | M.11d | `brickwork.api2.jobs.post_jobs_by_id_retry` |
+| `POST /api/v2/lendings` | M.11c | `brickwork.api2.write_collection.post_lendings` |
+| `POST /api/v2/lendings/{id}/not-coming-back` | M.11c | `brickwork.api2.write_collection.post_lendings_by_id_not_coming_back` |
+| `POST /api/v2/lendings/{id}/return` | M.11c | `brickwork.api2.write_collection.post_lendings_by_id_return` |
 | `GET /api/v2/links` | M.11b | `brickwork.api2.item_views.get_links` |
 | `GET /api/v2/lookup` | M.11a | `brickwork.api2.items.get_lookup` |
 | `GET /api/v2/lots` | M.11b | `brickwork.api2.places.get_lots` |

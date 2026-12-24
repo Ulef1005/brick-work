@@ -78,7 +78,9 @@ def test_the_page_names_the_feature_the_copy_and_keeps_the_dialogs_outside_the_s
     assert top and top.select_one('.lbl').get_text() == 'Workbench · Set Inspector'
     assert top.select_one('.chk-line').get_text() == '7213-1 · Copy 2 of 2 · bought used, Flohmarkt Mauerpark'
     assert top.select_one('h1').get_text() == 'Off-Road Fire Truck & Fireboat' and top.select_one('[data-chk-tag]').get_text() == 'Check in progress'
-    assert top.select_one('.chk-saved').get_text() == 'Saved 14:20 · resume any time'
+    # Saved today: no day. The page names the zone until bw-time.js writes the reader's own time.
+    saved = top.select_one('.chk-saved')
+    assert saved.get_text() == 'Saved 14:20 UTC · resume any time' and saved.select_one('time[data-bw-time=saved]')['datetime'] == '2026-10-12T14:20:00Z'
     assert top.select_one('.cells[data-progress]') is not None
     # the message, Undo and Retry (and so any dialog) are outside the .b-prime scope, whose reset would strip their padding
     feedback = page.select_one('[data-save-feedback]')

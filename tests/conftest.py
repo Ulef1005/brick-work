@@ -27,7 +27,9 @@ def _dates_are_read_in_2026(monkeypatch):
     """A page names the year of a date of another year (#1806): the tests' data is of 2026, whatever year the tests run in."""
     from datetime import datetime, timezone
     from brickwork.web import formatting
-    monkeypatch.setattr(formatting, '_now', lambda: datetime(2026, 12, 24, 12, 0, tzinfo=timezone.utc))
+    clock = formatting.datetime   # a demo world that freezes the clock (screen_gate.world) replaces it; its day counts then
+    monkeypatch.setattr(formatting, '_now', lambda: datetime(2026, 12, 24, 12, 0, tzinfo=timezone.utc) if formatting.datetime is clock
+                        else formatting.datetime.now(timezone.utc))
 
 
 @pytest.fixture(autouse=True)

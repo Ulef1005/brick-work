@@ -12,6 +12,8 @@ already have in two places; 238 the next piece, new to you, with the last storag
 Rules drawn here
 - The switch replaces the lot field in every row: one lot for all parts of this step. Off is today's screen.
 - An existing lot shows only the lot to choose and "Its price, date and place stay as they are."
+- The page says "items" everywhere, as today. With an existing lot the button names it: "Add 4 items to Flea market bag". One: "This item goes into the lot."
+- The split adds up to exactly what was paid; the first sets get the odd cents. Even: "Split evenly: €15.00 for each set."
 - Sets are never in a lot (Ulf, milestone H, variant A): the details are saved on each copy, the price split evenly.
 - Part Spotter saves at the end, so the button of a piece says Confirm, not Add.
 - 237 and 238 follow the variants of #42 approved in milestone H (A colour, B "You have", C chips). One word differs: "Confirm", not "Add".
@@ -88,7 +90,7 @@ BOUGHT = field('Date', '20 Dec 2026') + field('Place', 'Flea market', pick=True)
 
 
 def lot():
-    box = (switch('Put these parts in a lot', 'All 4 lines go into the same lot.')
+    box = (switch('Put these parts in a lot', 'All 4 items go into the same lot.')
            + '<div class="l-seg"><span class="on">New lot</span><span>Existing lot</span></div>'
            + f'<div class="l-grid">{field("Lot name", "Box of bricks", "w")}{field("Price paid for the lot", "€12.00")}{BOUGHT}</div>')
     html, n = re.subn(LOT, '', into(base('parts'), box), flags=re.S)
@@ -97,9 +99,9 @@ def lot():
 
 
 def sets():
-    box = (switch('These sets were bought together', 'Sets are not kept in a lot. The details are saved on each copy.')
-           + f'<div class="l-grid">{field("Price paid for all 3 sets", "€45.00")}{BOUGHT}</div>'
-           + '<p class="l-note">Split evenly: €15.00 for each set. You can change the price of one set later on its page.</p>')
+    box = (switch('These sets were bought together', 'Sets are not kept in a lot. Price, date and place are saved on each copy.')
+           + f'<div class="l-grid">{field("Price paid for all 3 sets", "€50.00")}{BOUGHT}</div>'
+           + '<p class="l-note">Split evenly: €16.67 for 2 sets and €16.66 for 1 set. You can change the price of one set later on its page.</p>')
     html = into(base('sets'), box)
     html, n = re.subn(r'<option value="" selected="">Choose: another or skip</option><option value="another">', '<option value="another" selected="">', html)
     assert n == 3, n
@@ -157,7 +159,7 @@ def spotter(width, piece, storage, part, sub, owned, note, colours, places, coun
 
 
 ONE = ('Piece 2 of 3', 'Drawer 3', 'Fence Lattice 1 × 4 × 1', '3633 · Dark Bluish Gray · 0.87 match', 'You have 14 in 1 colour: Dark Bluish Gray 14',
-       'The only colour known for this part.', [swatch('Dark Bluish Gray', '#6c6e68', True), '<a class="l-change" href="#">Change</a>'],
+       'The only colour in the catalogue for this part.', [swatch('Dark Bluish Gray', '#6c6e68', True), '<a class="l-change" href="#">Change</a>'],
        place([(1, 'Box 5', 'Shelf B', '12'), (0, 'Drawer 8', 'Cabinet A · lot Flea market bag', '2'), (0, 'New place', '', '')]), 3, 'Confirm · 3 to Box 5 · Shelf B')
 NEW = ('Piece 3 of 3', 'Drawer 3', 'Plate 2 × 4', '3020 · Yellow · 0.91 match', 'You have none of this part.', '',
        [swatch('Light Bluish Gray', '#a0a5a9'), swatch('Yellow', '#f2cd37', True), swatch('White', '#fff'), swatch('Black', '#05131d'), swatch('Tan', '#e4cd9e'), swatch('Red', '#c91a09')],

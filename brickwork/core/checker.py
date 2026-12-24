@@ -399,8 +399,47 @@ def _model(row):
     return result
 
 
+def _resize_section(s, token, q):
+    """Give a section step another quantity: its missing and damaged pieces stay within it, and so does its share of a missing-only run (#1822)."""
+    section = s['sections'][token]
+    section['q'] = q
+    section['missing'] = min(section['missing'] or 0, q)
+    if 'damaged' in section:
+        section['damaged'] = min(section['damaged'] or 0, q - section['missing'])
+    if token in (s.get('need') or {}) and token in (s.get('before') or {}):
+        s['need'][token] = min(s['need'][token], q)
+        s['before'][token] = q - s['need'][token]
+
+
+def _fit_sections(db, copy_id, s):
+    """#1822: the stored sections have the quantities of the start of the check. Where parts of a line were lent or came back since, its sections
+    add up to the pieces that are here now, as the quantity of its row in `rows()`. Lent pieces leave the sections in order, found pieces first;
+    pieces that came back join the first section. A line that was never lent keeps its sections, and one lent completely is no step."""
+    here = {'p:' + str(r[0]): r[1] for r in db.execute(
+        f'''SELECT p.id,p.quantity-{lending.lent_sql('p')} FROM main.copy_part p WHERE p.copy_id=? AND p.retired_at IS NULL AND p.quantity IS NOT NULL
+            AND EXISTS(SELECT 1 FROM main.copy_lending x WHERE x.copy_part_id=p.id)''', (copy_id,))}
+    for line, quantity in here.items():
+        mine = [t for t in s['sections'] if base_token(t) == line]
+        if not mine or quantity <= 0:
+            continue
+        excess = sum(s['sections'][t]['q'] for t in mine) - quantity
+        if excess < 0:
+            _resize_section(s, mine[0], s['sections'][mine[0]]['q'] - excess)
+            continue
+        for found_only in (True, False):
+            for t in mine:
+                section = s['sections'][t]
+                kept = (section['missing'] or 0) + (section.get('damaged') or 0) if found_only else 0
+                take = min(excess, max(0, section['q'] - kept))
+                if take:
+                    _resize_section(s, t, section['q'] - take)
+                    excess -= take
+    return s
+
+
 def session(db, copy_id, figure=None):
-    return _model(_session_row(db, copy_id, figure))
+    s = _model(_session_row(db, copy_id, figure))
+    return _fit_sections(db, copy_id, s) if _sectioned(s) else s
 
 
 def _with_replaced(db, s):

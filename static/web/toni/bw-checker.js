@@ -31,7 +31,7 @@
   // The top block's numbers (R3-02): the pieces of the answered lines of the pieces of all lines, and the lines found, missing and still to check. A
   // line is a part line, or a figure line; only part lines have pieces. The same lines as progress().
   // #1822: a row's quantity leaves out its lent pieces (`lent`), and state.lent holds the pieces of the lines lent completely, which are no rows.
-  // Lent pieces need no answer, so they count as done: found + missing + lent = total.
+  // Lent pieces need no answer, so they count as done: found + missing + lent = total. A missing-only walk leaves both out.
   function summary(state) {
     const counts = progress(state), answers = state.session?.answers || {};
     const marked = r => state.session ? answers[r.token] === 'answered' : (r.checked || r.missing > 0 || (!!state.copy?.checked_by && !state.figure));
@@ -43,7 +43,7 @@
       total += r.quantity || 0;
       if (marked(r)) pieces += r.quantity || 0;
       const line = r.line || r.token;   // the sections of one line share its lent pieces
-      if (r.lent && !lentLines.has(line)) { lentLines.add(line); lent += r.lent; }
+      if (!walked && r.lent && !lentLines.has(line)) { lentLines.add(line); lent += r.lent; }
     }
     return {...counts, pieces: pieces + lent, total: total + lent, ...(lent ? {lent} : {}), lines: counts.found + counts.missing + counts.skipped + counts.remaining, figures: state.rows.some(r => r.kind === 'figure')};
   }
@@ -162,7 +162,14 @@
     const changed = new Map(result.rows.map(r => [r.token, r]));
     const labels = result.session?.section_labels || state.session?.section_labels;   // #1463: the labels never change within a session
     return {...state, copy:{...state.copy, ...result.copy}, session:result.session&&labels ? {...result.session, section_labels:labels} : result.session,
-      rows:state.rows.map(r => ({...r, ...(r.lent && changed.has(r.token) ? {lent:0} : {}), ...(changed.get(r.token) || {})}))};   // #1822: a returned line comes back without lent
+      rows:state.rows.map(r => mergeRow(r, changed.get(r.token)))};
+  }
+  // #1822: a row that comes back without `lent` keeps the one it has. When its quantity changed too, the lent pieces are back in that quantity: lent is 0,
+  // so they never count twice.
+  function mergeRow(r, fresh) {
+    const row = {...r, ...(fresh || {})};
+    if (fresh && r.lent && fresh.lent == null) row.lent = row.quantity === r.quantity ? r.lent : 0;
+    return row;
   }
   class Queue {
     constructor(storage, key, send, update) {

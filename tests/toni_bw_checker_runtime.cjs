@@ -986,5 +986,39 @@ for(const figureMode of [false,true]) {
     assert.equal(all.session.finished,true);assert.equal(all.copy.set_checked,true);
     assert.equal(progress(all).remaining,0);
   }
+  // #1822: a missing-only walk leaves the lent pieces of its rows out, as it leaves out state.lent.
+  {
+    const walk=lent=>{const s=make();s.rows=[{token:'p:1',kind:'part',quantity:4,missing:1,...(lent?{lent}:{})}];Object.assign(s.session,{scope:'missing',members:['p:1'],order:['p:1']});return s;};
+    const lentWalk=walk(3),plainWalk=walk(0);
+    assert.deepEqual(plain(summary(lentWalk)),plain(summary(plainWalk)));
+    assert.deepEqual(plain([summary(lentWalk).pieces,summary(lentWalk).total,summary(lentWalk).lent]),[0,4,null]);
+    for(const s of [lentWalk,plainWalk])s.session.answers={'p:1':'answered'};
+    assert.deepEqual(plain(summary(lentWalk)),plain(summary(plainWalk)));
+    assert.deepEqual([summary(lentWalk).pieces,summary(lentWalk).total],[4,4]);
+  }
+  // #1822: a normal walk counts the lent pieces of a row: 160 found, 2 missing and 12 lent are 174.
+  {
+    const s=make();s.rows=[{token:'p:1',kind:'part',quantity:162,missing:2,lent:12}];
+    Object.assign(s.session,{order:['p:1'],answers:{'p:1':'answered'},misses:['p:1']});
+    const sum=summary(s),r=s.rows[0];
+    assert.deepEqual([sum.pieces,sum.total,sum.lent],[174,174,12]);
+    assert.equal((r.quantity-r.missing)+r.missing+sum.lent,sum.total);
+  }
+  // #1822: a row that comes back without `lent` keeps the one it has, and the counts stay.
+  {
+    const s=make();s.rows=[{token:'p:1',kind:'part',quantity:7,missing:0,lent:5},{token:'p:2',kind:'part',quantity:2,missing:0}];s.session.order=['p:1','p:2'];
+    const before=plain(summary(s));
+    for(const row of [{token:'p:1',missing:0},{token:'p:1',quantity:7,missing:0}]) {
+      const after=merge(s,{partial:true,session:plain(s.session),rows:[row,{token:'p:2',quantity:2,missing:0}]});
+      assert.equal(after.rows[0].lent,5);assert.equal(Object.hasOwn(after.rows[1],'lent'),false);
+      assert.deepEqual(plain(summary(after)),before);
+    }
+  }
+  // #1822: lent pieces that came back are in the row's quantity again, so they do not count twice.
+  {
+    const s=make();s.rows=[{token:'p:1',kind:'part',quantity:7,missing:0,lent:5}];s.session.order=['p:1'];
+    const after=merge(s,{partial:true,session:plain(s.session),rows:[{token:'p:1',quantity:12,missing:0}]});
+    assert.equal(after.rows[0].lent,0);assert.equal(summary(after).total,12);
+  }
   console.log('Brick Work lent pieces passed');
 })().catch(error=>{console.error(error);process.exitCode=1;});

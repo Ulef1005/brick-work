@@ -3,19 +3,24 @@
 The donor is the copy of `test_lent_parts_1821`: 174 parts, 162 of 3001 red (2 missing) and 12 of 3023 white. A lending is written by direct SQL.
 Every refusal also proves that the lendings and the donor's lines are as they were. Invented data, no network."""
 from contextlib import closing, contextmanager
+from dataclasses import replace
+from pathlib import Path
 import re
 import sqlite3
 
 import pytest
 
-from brickwork.core import add, admin, build_scout, build_state, checker, collection, completeness, errors, lending, own_import, undo
+from brickwork.core import (
+    add, admin, build_scout, build_state, checker, collection, completeness, errors, identity_admin, ledger, lending, models3d, own_import, pull_list, stock,
+    undo, workbench,
+)
 from brickwork.core.connect import connect
 from brickwork.core.sync import removal
 from brickwork.core.transaction import transaction
-from brickwork.store4 import copies, jobs, merge, pending, variant
+from brickwork.store4 import copies, found_copy, identity, jobs, merge, pending, variant
 from brickwork.store4.errors import MergeRefused, Store4Error
 from tests.api2 import v2, world, write  # noqa: F401  (fixtures)
-from tests.app4 import STAMP, Coll, app4, client, coll, make_pair, pair  # noqa: F401  (fixtures)
+from tests.app4 import STAMP, Coll, app4, client, coll, csrf, make_pair, pair  # noqa: F401  (fixtures)
 from tests.test_build_scout import W
 from tests.test_lent_parts_1821 import (
     BRICK, LENT, PLATE, SET, TOTAL, bar_of, export_collection, fresh_collection, import_copy, lend, line_id, make_copy, progress_of,
@@ -94,19 +99,14 @@ def seal(coll, cid):
 
 # ---------- the shared questions ----------
 
-def test_donor_borrower_and_stock_are_told_apart_until_the_parts_are_back(coll):
+def test_donor_and_borrower_are_told_apart_until_the_parts_are_back(coll):
     donor, borrower = make_borrower(coll)
     assert (lending.copy_has_open_lendings(coll.db, donor), lending.borrows_open(coll.db, donor)) == (True, False)
     assert (lending.copy_has_open_lendings(coll.db, borrower), lending.borrows_open(coll.db, borrower)) == (False, True)
 
-    lend(coll, line_id(coll, donor, PLATE), 1)
-    stock = coll.db.execute('SELECT to_stock_id FROM copy_lending WHERE to_stock_id IS NOT NULL').fetchone()[0]
-    assert lending.stock_is_lent(coll.db, stock)
-
     return_all(coll)
     assert not lending.copy_has_open_lendings(coll.db, donor)
     assert not lending.borrows_open(coll.db, borrower)
-    assert not lending.stock_is_lent(coll.db, stock)
 
 
 def test_only_a_lending_trigger_counts_as_a_lending_refusal(coll):
@@ -170,6 +170,73 @@ def test_a_check_finishes_without_the_line_lent_completely(coll):
     assert (p['found'], p['missing_pieces'], p['lent'], p['to_check']) == (160, 2, LENT, 0)
     assert completeness.shown(coll.db, [donor]) == {donor: 'incomplete'}
     assert lending_rows(coll) == before
+
+
+def start_by_section(coll, monkeypatch, cid):
+    """Start a check by section. The model is a stand-in: it uses 6 and 4 of the 12 plates in its two sections, so 2 are not in the model.
+    Returns `(session id, the plate line's section tokens in order)`."""
+    key = (coll.item('parts', PLATE[0]), coll.colour(PLATE[1]))
+    sections = [dict(section=dict(sub='main', name='Syn Castle'), lines={key: 6}), dict(section=dict(sub=1, name='Syn Tower'), lines={key: 4})]
+    monkeypatch.setattr(models3d, 'get', lambda db, model_id: dict(id=model_id, item_id=coll.item('sets', SET)))
+    monkeypatch.setattr(models3d, 'section_counts', lambda db, model_id: sections)
+    session = checker.write(coll.db, cid, dict(action='start', operation='start', order='section', model=1))['session']
+    line = f'p:{line_id(coll, cid, PLATE)}'
+    tokens = [f'{line}@main', f'{line}@1', f'{line}@n']
+    assert [session['sections'][t]['q'] for t in tokens] == [6, 4, 2]
+    return session['id'], tokens
+
+
+def test_a_running_check_by_section_follows_the_pieces_that_are_lent_and_come_back(coll, monkeypatch):
+    """The sections hold the pieces to answer, as the row does; with the lent pieces of the row they are the 12 of the line."""
+    donor = make_copy(coll)
+    line = line_id(coll, donor, PLATE)
+    session, tokens = start_by_section(coll, monkeypatch, donor)
+    lend(coll, line, 5)
+    before = lending_rows(coll)
+
+    def read():
+        view = checker.view(coll.db, donor)
+        row, = [r for r in view['rows'] if r['token'] == f'p:{line}']
+        return row, [view['session']['sections'][t] for t in tokens]
+
+    row, sections = read()
+    assert (row['quantity'], row['lent']) == (7, 5)
+    assert [s['q'] for s in sections] == [1, 4, 2]
+    assert sum(s['q'] for s in sections) + row['lent'] == 12
+
+    with pytest.raises(ValueError, match='Choose a count within the required quantity'):
+        checker.write(coll.db, donor, dict(action='answer', operation='too-many', session=session, token=tokens[0], found=2))
+    with refused(coll, donor, LINE_LENT, errors.ValidationFailed):
+        checker.mark(coll.db, donor, [(f'p:{line}', dict(missing=8))])
+    for n, token in enumerate(tokens):
+        checker.write(coll.db, donor, dict(action='answer', operation=f'none-{n}', session=session, token=token, found=0))
+        assert coll.db.execute('SELECT missing FROM copy_part WHERE id=? AND retired_at IS NULL', (line,)).fetchone()[0] <= 7
+    row, sections = read()
+    assert (row['missing'], [s['missing'] for s in sections]) == (7, [1, 4, 2])
+    assert lending_rows(coll) == before
+
+    return_all(coll)
+    row, sections = read()
+    assert (row['quantity'], row['missing']) == (12, 7)
+    assert (sum(s['q'] for s in sections), sum(s['missing'] for s in sections)) == (12, 7)
+
+
+def test_a_missing_only_check_by_section_never_counts_below_zero_after_a_lending(coll, monkeypatch):
+    """The step knows how many pieces were found before the run; a lending takes them away, not the missing ones."""
+    donor = make_copy(coll)
+    line = line_id(coll, donor, PLATE)
+    session, tokens = start_by_section(coll, monkeypatch, donor)
+    checker.write(coll.db, donor, dict(action='answer', operation='one-found', session=session, token=tokens[1], found=1))
+    run = checker.write(coll.db, donor, dict(action='start', operation='missing', order='section', model=1, scope='missing'))['session']
+    assert (run['need'][tokens[1]], run['before'][tokens[1]]) == (3, 1)
+    lend(coll, line, 7)
+
+    s = checker.view(coll.db, donor)['session']
+    assert [s['sections'][t]['q'] for t in tokens] == [0, 3, 2]
+    assert (s['need'][tokens[1]], s['before'][tokens[1]]) == (3, 0)
+    done = checker.write(coll.db, donor, dict(action='answer', operation='all-found', session=run['id'], token=tokens[1], found=3))
+    assert done['session']['sections'][tokens[1]]['missing'] == 0
+    assert coll.db.execute('SELECT missing FROM copy_part WHERE id=? AND retired_at IS NULL', (line,)).fetchone()[0] == 0
 
 
 # ---------- undo ----------
@@ -358,12 +425,110 @@ def test_bricklinks_list_cannot_be_requested_for_a_donor_or_a_borrower(coll, mon
         assert coll.db.execute('SELECT inventory_pending FROM copy WHERE id=?', (cid,)).fetchone()[0] is None
 
 
+# ---------- a copy that waits for BrickLink's list ----------
+
+def make_waiting(coll, monkeypatch, side):
+    """A copy with no marks that waits for BrickLink's list, its job done, and that lent or borrowed a piece since. The app itself puts the
+    copy on waiting; the finished job and the fetched list are stand-ins: the list is the catalogue's with every loose line doubled.
+    Returns `(copy id, donor id, job id, the lines of the list)`."""
+    other = make_copy(coll) if side == 'borrower' else None         # made before the stand-ins, so it has its usual lines
+    monkeypatch.setattr(jobs, '_configured', lambda provider: True)
+    set_id = coll.item('sets', SET)
+    receipt = copies.create_copy(coll.db, set_id, {'source': 'bricklink'}, via='app')
+    cid, job = receipt['copy']['id'], receipt['pending']['job_id']
+
+    catalogue = copies.build_target(coll.db, set_id, LATEST)
+    listed = replace(catalogue, parts={key: 2 * quantity for key, quantity in catalogue.parts.items()})
+    job_row = pending._job
+    monkeypatch.setattr(pending, '_job', lambda db, job_id: dict(job_row(db, job_id), state='done'))
+    monkeypatch.setattr(pending, '_fetched', lambda db, item_id: True)
+    monkeypatch.setattr(copies, 'build_target', lambda db, item_id, choice: listed)
+
+    if side == 'donor':
+        donor = cid
+        coll.sql("UPDATE copy SET build_state='parted_out' WHERE id=?", (cid,))      # only a parted out copy lends
+        lend(coll, line_id(coll, cid, PLATE), 1)
+    else:
+        donor = other
+        lend(coll, line_id(coll, donor, PLATE), 1, to_line=line_id(coll, cid, PLATE))
+    assert not copies.has_marks(coll.db, cid), 'a marked copy is offered the list, not switched'
+    assert waits_for(coll, cid) == ('bricklink', job)
+    return cid, donor, job, listed.lines()
+
+
+def waits_for(coll, cid):
+    return tuple(coll.db.execute('SELECT inventory_pending, pending_job_id FROM copy WHERE id=?', (cid,)).fetchone())
+
+
+def copies_lines_and_lendings(coll):
+    return [[tuple(r) for r in coll.db.execute(f'SELECT * FROM {table} ORDER BY id')] for table in ('copy', 'copy_figure', 'copy_part', 'copy_lending')]
+
+
+def list_of(coll, cid):
+    """The live lines of a copy in the shape of `Target.lines`."""
+    return {tuple(r)[:4]: r['quantity'] for r in coll.db.execute(
+        '''SELECT f.item_id AS figure, p.item_id, p.color_id, p.is_spare, p.quantity FROM copy_part p LEFT JOIN copy_figure f ON f.id=p.copy_figure_id
+           WHERE p.copy_id=? AND p.retired_at IS NULL''', (cid,))}
+
+
+@pytest.mark.parametrize('side, sentence', [('donor', COPY_LENT), ('borrower', BORROWED)])
+def test_a_waiting_copy_is_not_switched_until_the_parts_are_back(coll, monkeypatch, side, sentence):
+    cid, _, job, wanted = make_waiting(coll, monkeypatch, side)
+    before = copies_lines_and_lendings(coll)
+    assert list_of(coll, cid) != wanted
+
+    settled = pending.settle_pending(coll.db, job, via='app')
+
+    assert settled == [dict(copy_id=cid, job_id=job, outcome='error', error=sentence)]
+    assert waits_for(coll, cid) == ('bricklink', job)
+    assert copies_lines_and_lendings(coll) == before
+
+    return_all(coll)
+    lendings = lending_rows(coll)
+    entry, = pending.settle_pending(coll.db, job, via='app')
+    assert (entry['copy_id'], entry['outcome']) == (cid, 'switched')
+    assert waits_for(coll, cid) == (None, None)
+    assert list_of(coll, cid) == wanted
+    assert lending_rows(coll) == lendings
+
+
+@pytest.mark.parametrize('side, sentence', [('donor', COPY_LENT), ('borrower', BORROWED)])
+def test_the_offered_list_cannot_be_accepted_until_the_parts_are_back(coll, monkeypatch, side, sentence):
+    cid, donor, job, wanted = make_waiting(coll, monkeypatch, side)
+    before = copies_lines_and_lendings(coll)
+    with refused(coll, donor, sentence, copies.NothingToSwitch):
+        pending.accept_pending(coll.db, cid, via='app')
+    assert waits_for(coll, cid) == ('bricklink', job)
+    assert copies_lines_and_lendings(coll) == before
+
+    return_all(coll)
+    pending.accept_pending(coll.db, cid, via='app')
+    assert waits_for(coll, cid) == (None, None)
+    assert list_of(coll, cid) == wanted
+
+
 # ---------- sync removal and the borrower ----------
 
 def test_a_sync_removal_sees_donor_and_borrower_as_in_use(coll):
     donor, borrower = make_borrower(coll)
     assert removal.in_use(coll.db, donor)
     assert removal.in_use(coll.db, borrower)
+
+
+def test_a_donor_with_no_other_record_is_in_use_only_while_its_parts_are_lent(coll, monkeypatch):
+    """The shared record check already says yes to a parted out copy, and only a parted out copy lends. A stand-in answers no for it, so
+    the lending is the only thing left that can make the donor in use."""
+    monkeypatch.setattr(add, 'copy_has_user_records', lambda db, copy_id, live_only=False: False)
+    donor = copies.create_copy(coll.db, coll.item('sets', SET), LATEST, via='app')['copy']['id']
+    coll.sql("UPDATE copy SET build_state='parted_out' WHERE id=?", (donor,))
+    assert not removal.in_use(coll.db, donor), 'the donor must have no other record'
+
+    lend(coll, line_id(coll, donor, PLATE), 1)
+    assert not lending.borrows_open(coll.db, donor)
+    assert removal.in_use(coll.db, donor)
+
+    return_all(coll)
+    assert not removal.in_use(coll.db, donor)
 
 
 def test_a_person_can_delete_a_borrower_and_the_lending_stays(coll):
@@ -377,11 +542,15 @@ def test_a_person_can_delete_a_borrower_and_the_lending_stays(coll):
 # ---------- import ----------
 
 def test_an_import_into_the_donors_collection_keeps_the_lendings_open(coll):
-    make_lender(coll, 2)
-    before = lending_rows(coll)
+    donor, _ = make_lender(coll, 2)
+    before = lending_rows(coll), line_rows(coll, donor)
     planned = own_import.plan(coll.db, export_collection(coll))
-    own_import.apply(coll.db, planned['id'], queue=False)
-    assert lending_rows(coll) == before
+    applied = own_import.apply(coll.db, planned['id'], queue=False)
+    assert lending_rows(coll) == before[0]
+
+    undo.undo_event(coll.db, applied['event_id'])
+    assert undo.is_undone(coll.db, applied['event_id'])
+    assert (lending_rows(coll), line_rows(coll, donor)) == before
 
 
 # ---------- nothing lent changes nothing ----------
@@ -429,6 +598,128 @@ def test_a_stock_merge_takes_the_lending_along_to_the_row_that_stays(coll):
                               WHERE l.ended_at IS NULL AND s.archived_at IS NOT NULL''').fetchone()[0] == 0
 
 
+def lendings_by_id(coll):
+    return {r['id']: dict(r) for r in coll.db.execute('SELECT * FROM copy_lending ORDER BY id')}
+
+
+def stock_rows_by_id(coll):
+    return {r['id']: dict(r) for r in coll.db.execute('SELECT * FROM stock ORDER BY id')}
+
+
+def lend_to_row(coll, line, quantity, stock_id):
+    """An open lending of the line to this very stock row, whichever row `lend` picks. Returns the lending id."""
+    known = set(lendings_by_id(coll))
+    lend(coll, line, quantity)
+    made, = set(lendings_by_id(coll)) - known
+    coll.sql('UPDATE copy_lending SET to_stock_id=? WHERE id=?', (stock_id, made))
+    return made
+
+
+def plate_row(coll, quantity, storage=None, colour=None):
+    """A loose 3023 row (white unless a colour id is given) in a storage. Returns its id."""
+    row = coll.add_stock('part', coll.item('parts', PLATE[0]), colour=coll.colour(PLATE[1]) if colour is None else colour, quantity=quantity)
+    coll.sql('UPDATE stock SET storage_id=? WHERE id=?', (storage, row))
+    return row
+
+
+def move_by_ledger(coll, ids, storage):
+    return ledger.move(coll.db, storage, [dict(entity='stock', id=i) for i in ids])
+
+
+def move_by_save(coll, ids, storage):
+    return collection.save(coll.db, 'stock', ids, dict(storage_id=storage))
+
+
+def unstore_by_archive(coll, ids, storage):
+    """Archive the storage the rows are in, which moves them to Not stored."""
+    source, = {stock_rows_by_id(coll)[i]['storage_id'] for i in ids}
+    return ledger.storage_archive(coll.db, source, move_to_unstored=True)
+
+
+def recolour(coll, ids, storage):
+    row, = ids
+    return identity_admin.change_stock_colour(coll.db, row, coll.colour(PLATE[1]))['event_id']
+
+
+@pytest.mark.parametrize('action', [recolour, move_by_save, move_by_ledger, unstore_by_archive])
+def test_a_stock_row_that_merges_takes_its_open_lending_along_and_undo_puts_it_back(coll, action):
+    """Of three lendings only the open one that names the merged row changes, and only its row: the ended one and the one to another row
+    stay as they are, after the action and after its Undo."""
+    donor = make_copy(coll)
+    line = line_id(coll, donor, PLATE)
+    here, there, colour = None, None, None
+    if action is recolour:
+        colour = identity_admin.UNKNOWN_COLOUR                      # what the Unresolved screen lists
+        with transaction(coll.db):
+            identity.project_color(coll.db, colour)
+    else:
+        here, _ = ledger.storage_save(coll.db, None, 'Syn Box A')
+        if action is not unstore_by_archive:
+            there, _ = ledger.storage_save(coll.db, None, 'Syn Box B')
+    merged = plate_row(coll, 3, here, colour)
+    ended = lend_to_row(coll, line, 1, merged)
+    coll.sql("UPDATE copy_lending SET ended_at=?, ended_as='returned' WHERE id=?", (STAMP, ended))
+    lent = lend_to_row(coll, line, 3, merged)
+    twin = plate_row(coll, 2, there)
+    other = coll.add_stock('part', coll.item('parts', BRICK[0]), colour=coll.colour(BRICK[1]), quantity=4)
+    unrelated = lend_to_row(coll, line_id(coll, donor, BRICK), 2, other)
+    lendings, rows = lendings_by_id(coll), stock_rows_by_id(coll)
+    assert {i: (r['to_stock_id'], r['ended_at']) for i, r in lendings.items()} == {ended: (merged, STAMP), lent: (merged, None), unrelated: (other, None)}
+
+    event = action(coll, [merged], there)
+
+    assert lendings_by_id(coll) == {**lendings, lent: dict(lendings[lent], to_stock_id=twin)}
+    after = stock_rows_by_id(coll)
+    assert after[merged]['archived_at'] is not None
+    assert (after[twin]['quantity'], after[twin]['archived_at']) == (5, None)
+    assert after[other] == rows[other]
+
+    undo.undo_event(coll.db, event)
+
+    assert lendings_by_id(coll) == lendings
+    assert stock_rows_by_id(coll) == rows                           # the merged row is live again with its 3 pieces, the twin has its 2
+
+
+@pytest.mark.parametrize('action', [move_by_save, move_by_ledger])
+def test_two_rows_that_merge_in_one_edit_bring_the_lending_to_the_row_that_stays(coll, action):
+    """A and B are both selected and both meet C: the lending on A ends on C, never on B, and the Undo brings it back to A."""
+    donor = make_copy(coll)
+    first, second, target = (ledger.storage_save(coll.db, None, name)[0] for name in ('Syn Box A', 'Syn Box B', 'Syn Box C'))
+    a = plate_row(coll, 3, first)
+    lent = lend_to_row(coll, line_id(coll, donor, PLATE), 3, a)
+    b, c = plate_row(coll, 4, second), plate_row(coll, 2, target)
+    lendings, rows = lendings_by_id(coll), stock_rows_by_id(coll)
+
+    event = action(coll, [a, b], target)
+
+    assert lendings_by_id(coll) == {lent: dict(lendings[lent], to_stock_id=c)}
+    after = stock_rows_by_id(coll)
+    assert after[a]['archived_at'] is not None and after[b]['archived_at'] is not None
+    assert (after[c]['quantity'], after[c]['archived_at']) == (9, None)
+
+    undo.undo_event(coll.db, event)
+
+    assert lendings_by_id(coll) == lendings
+    assert stock_rows_by_id(coll) == rows
+
+
+def test_a_plan_that_chains_two_merges_brings_the_lending_to_the_last_row(coll):
+    """`plan_edit` sends every row straight to the one that stays, so the chain A into B into C is a plan written by hand."""
+    donor = make_copy(coll)
+    first, second, target = (ledger.storage_save(coll.db, None, name)[0] for name in ('Syn Box A', 'Syn Box B', 'Syn Box C'))
+    a = plate_row(coll, 3, first)
+    lent = lend_to_row(coll, line_id(coll, donor, PLATE), 3, a)
+    b, c = plate_row(coll, 4, second), plate_row(coll, 2, target)
+    before = lendings_by_id(coll)
+
+    with transaction(coll.db):
+        rows = collection.snapshot(coll.db, 'stock', [a, b])
+        stock.apply_edit(coll.db, rows, dict(storage_id=target), [(a, b), (b, c)])
+
+    assert lendings_by_id(coll) == {lent: dict(before[lent], to_stock_id=c)}
+    assert stock_rows_by_id(coll)[c]['archived_at'] is None
+
+
 @pytest.mark.parametrize('lent', ['loser', 'survivor'])
 def test_an_item_merge_is_refused_when_one_of_two_double_lines_is_lent(coll, lent):
     """Whichever of the two lines is lent, the merge says so and writes nothing."""
@@ -474,10 +765,30 @@ def test_a_variant_change_keeps_the_lent_line_and_its_lending(coll):
     assert tuple(coll.db.execute('SELECT copy_part_id, ended_at FROM copy_lending').fetchone()) == (line, None)
 
 
+# ---------- using loose stock ----------
+
+def test_a_take_from_loose_stock_with_lent_parts_works_and_keeps_the_lending(coll):
+    """A lent piece in loose stock is used like any other loose piece; only its later return is refused."""
+    donor, taker = make_copy(coll), make_copy(coll, build_state='built')
+    brick, red = coll.item('parts', BRICK[0]), coll.colour(BRICK[1])
+    loose = coll.add_stock('part', brick, colour=red, quantity=2)
+    lend(coll, line_id(coll, donor, BRICK), 1)                      # to the one stock row there is
+    assert coll.db.execute('SELECT to_stock_id FROM copy_lending').fetchone()[0] == loose
+    before = lending_rows(coll), line_rows(coll, donor)
+
+    workbench.take_for_gap(coll.db, taker, brick, red, 2)
+
+    line = line_id(coll, taker, BRICK)
+    assert coll.db.execute('SELECT missing FROM copy_part WHERE id=? AND retired_at IS NULL', (line,)).fetchone()[0] == 0
+    assert coll.db.execute('SELECT quantity FROM stock WHERE id=?', (loose,)).fetchone()[0] == 0
+    assert (lending_rows(coll), line_rows(coll, donor)) == before
+
+
 # ---------- turning loose stock into a copy ----------
 
-def test_loose_stock_with_lent_parts_cannot_be_built_into_a_copy(tmp_path):
-    """`build_set` refuses while the row it would take from holds lent parts, and builds the same set once they are back."""
+@contextmanager
+def lent_loose_stock(tmp_path):
+    """Loose stock that holds all of set 9102-1, its 3001 row named by an open lending. Yields `(coll, set item id, donor id, stock id)`."""
     path = make_pair(tmp_path, extra_dump=SYN)
     with closing(connect(path)) as db:
         coll = Coll(db)
@@ -487,17 +798,153 @@ def test_loose_stock_with_lent_parts_cannot_be_built_into_a_copy(tmp_path):
         lend(coll, line_id(coll, donor, BRICK), 1)                  # to the one stock row there is
         assert db.execute('SELECT to_stock_id FROM copy_lending').fetchone()[0] == bricks
         w.stock('3023', w.white, 2)
+        yield coll, w.set('9102-1'), donor, bricks
 
-        def held():
-            return ([tuple(r) for r in db.execute('SELECT * FROM copy ORDER BY id')], [tuple(r) for r in db.execute('SELECT * FROM stock ORDER BY id')])
 
-        before = held()
+def copies_and_stock(coll):
+    return [[tuple(r) for r in coll.db.execute(f'SELECT * FROM {table} ORDER BY id')] for table in ('copy', 'stock')]
+
+
+def test_loose_stock_with_lent_parts_cannot_be_built_into_a_copy(tmp_path):
+    """`found_copy` refuses while a row it would take from holds lent parts, `build_set` passes its sentence on as its own refusal, and
+    the same set is built once they are back."""
+    with lent_loose_stock(tmp_path) as (coll, set_id, donor, bricks):
+        before = copies_and_stock(coll)
+        with refused(coll, donor, STOCK_LENT, MergeRefused):
+            with transaction(coll.db):
+                found_copy.make_copy_in(coll.db, set_id, [(bricks, 1)], via='app')
         with refused(coll, donor, STOCK_LENT, ValueError):
-            build_scout.build_set(db, w.set('9102-1'))
-        assert held() == before
+            build_scout.build_set(coll.db, set_id)
+        assert copies_and_stock(coll) == before
 
         return_all(coll)
-        assert build_scout.build_set(db, w.set('9102-1'))['missing_parts'] == 0
+        assert build_scout.build_set(coll.db, set_id)['missing_parts'] == 0
+
+
+def test_a_pull_list_with_lent_parts_cannot_be_made_a_copy(tmp_path, monkeypatch):
+    """The same through `pull_list.make_copy`. No lot is made here: all loose stock stands in for the pieces of the lot."""
+    every_row = build_scout.stock_rows
+    monkeypatch.setattr(build_scout, 'stock_rows', lambda db, **_: every_row(db))
+    monkeypatch.setattr(pull_list, '_lot', lambda db, lot_id: dict(id=lot_id, name='Syn Lot'))
+    with lent_loose_stock(tmp_path) as (coll, set_id, donor, _):
+        before = copies_and_stock(coll)
+        with refused(coll, donor, STOCK_LENT, ValueError):
+            pull_list.make_copy(coll.db, 'lot-1822', set_id)
+        assert copies_and_stock(coll) == before
+
+        return_all(coll)
+        assert pull_list.make_copy(coll.db, 'lot-1822', set_id)['missing_parts'] == 0
+
+
+def in_a_lot(coll):
+    """Put all loose stock in one lot. Returns the lot id."""
+    lot = coll.lot('Syn Lot')
+    coll.sql('UPDATE stock SET lot_id=?', (lot,))
+    return lot
+
+
+def route_waits_for_the_parts(coll, post, status, words, made):
+    """`post()` answers `status` with the sentence in `words(answer)` and writes no copy, stock or lending; once the parts are back the same
+    request answers `made` and there is one copy more."""
+    before, lendings = copies_and_stock(coll), lending_rows(coll)
+    assert lendings, 'the test must have a lending'
+    answer = post()
+    assert answer.status_code == status, answer.get_data(as_text=True)[:500]
+    assert STOCK_LENT in words(answer)
+    assert copies_and_stock(coll) == before
+    assert lending_rows(coll) == lendings
+
+    return_all(coll)
+    answer = post()
+    assert answer.status_code == made, answer.get_data(as_text=True)[:500]
+    assert len(copies_and_stock(coll)[0]) == len(before[0]) + 1
+
+
+class TestRoutesOfLentLooseStock:
+    """The four routes that turn loose stock into a copy. The `pair` of this class is the database of `lent_loose_stock`, so the app of the
+    `client` and `v2` fixtures works on it."""
+
+    @pytest.fixture
+    def lent(self, tmp_path):
+        with lent_loose_stock(tmp_path) as state:
+            yield state
+
+    @pytest.fixture
+    def pair(self, lent):
+        return Path(next(r[2] for r in lent[0].db.execute('PRAGMA database_list') if r[1] == 'main'))
+
+    def test_the_web_build_set_says_the_lent_row_in_words(self, lent, client):
+        coll, set_id, _, _ = lent
+        token = csrf(client)
+
+        def post():
+            return client.post(f'/workbench/build-scout/{set_id}/build', json=dict(csrf_token=token, lots=[], storages=[], loose=False, damaged=False))
+
+        route_waits_for_the_parts(coll, post, 400, lambda answer: answer.get_json()['message'], 200)
+
+    def test_the_web_pull_list_says_the_lent_row_in_words(self, lent, client):
+        coll, set_id, _, _ = lent
+        lot, token = in_a_lot(coll), csrf(client)
+
+        def post():
+            return client.post(f'/collection/lots/{lot}/pull/{set_id}/make-copy', data=dict(csrf_token=token))
+
+        route_waits_for_the_parts(coll, post, 422, lambda answer: answer.get_data(as_text=True), 302)
+
+    def test_the_api_build_set_says_the_lent_row_in_words(self, lent, v2):
+        coll, set_id, _, _ = lent
+        keys = iter(('build-lent-1822', 'build-back-1822'))         # a new key each time, so the second answer is no replay
+
+        def post():
+            return write(v2, f'/items/{set_id}/build', body={}, key=next(keys))
+
+        route_waits_for_the_parts(coll, post, 422, lambda answer: answer.json['detail'], 200)
+
+    def test_the_api_pull_list_says_the_lent_row_in_words(self, lent, v2):
+        coll, set_id, _, _ = lent
+        lot = in_a_lot(coll)
+        keys = iter(('pull-lent-1822', 'pull-back-1822'))           # a new key each time, so the second answer is no replay
+
+        def post():
+            return write(v2, f'/lots/{lot}/pull-list/{set_id}/make-copy', key=next(keys))
+
+        route_waits_for_the_parts(coll, post, 422, lambda answer: answer.json['detail'], 200)
+
+
+@pytest.mark.parametrize('side, sentence', [('donor', COPY_LENT), ('borrower', BORROWED)])
+def test_undo_of_a_copy_made_from_loose_stock_waits_for_the_parts(tmp_path, side, sentence):
+    """The Undo is refused while the built copy lent or borrowed parts, and works again once they are back."""
+    path = make_pair(tmp_path, extra_dump=SYN)
+    with closing(connect(path)) as db:
+        coll = Coll(db)
+        w = W(db, coll, path)
+        w.fill()
+        made = build_scout.build_set(db, w.set('9102-1'))
+        cid, event = made['copy_id'], made['event_id']
+        state = state_of(coll, cid)
+        if side == 'donor':
+            donor = cid
+            coll.sql("UPDATE copy SET build_state='parted_out' WHERE id=?", (cid,))      # only a parted out copy lends
+            lend(coll, line_id(coll, cid, BRICK), 1)
+        else:
+            donor = coll.add_copy('9102-1', build_state='parted_out')
+            lend(coll, line_id(coll, donor, BRICK), 1, to_line=line_id(coll, cid, BRICK))
+
+        before = copies_and_stock(coll)
+        with refused(coll, donor, sentence, MergeRefused):
+            with transaction(db):
+                found_copy.undo_make_copy_in(db, event, via='app')
+        assert copies_and_stock(coll) == before
+        assert not archived(coll, cid)
+        assert not undo.is_undone(db, event)
+
+        return_all(coll)
+        coll.sql('UPDATE copy SET build_state=? WHERE id=?', (state, cid))      # as built, so the lending is the only thing that was in the way
+        lendings = lending_rows(coll)
+        undo.undo_event(db, event)
+        assert archived(coll, cid)
+        assert undo.is_undone(db, event)
+        assert lending_rows(coll) == lendings
 
 
 # ---------- the API ----------

@@ -25,7 +25,7 @@
 
 {% else %}
 {% set rows = plan.rows %}
-<header class="bw-page-head"><a class="bw-back" href="{{ url_for('web.bw_import_legacy') }}">{{ toni_icon('chevron-left') }}Import from BrickTracker</a><h1>Preview · {{ plan.source }}</h1><p class="mono">BrickTracker schema {{ plan.schema.found }}{% if plan.schema.found != plan.schema.upgraded_to %} · read as {{ plan.schema.upgraded_to }}{% endif %} · checked {{ plan.created_at[:16].replace('T',' · ') }}</p></header>
+<header class="bw-page-head"><a class="bw-back" href="{{ url_for('web.bw_import_legacy') }}">{{ toni_icon('chevron-left') }}Import from BrickTracker</a><h1>Preview · {{ plan.source }}</h1><p class="mono">BrickTracker schema {{ plan.schema.found }}{% if plan.schema.found != plan.schema.upgraded_to %} · read as {{ plan.schema.upgraded_to }}{% endif %} · checked {{ toni_local_time(plan.created_at, 'iso') }}</p></header>
 {% for tone, text in messages %}<p class="bk-banner bk-{{ 'warning' if tone == 'warning' else 'success' }}" role="alert">{{ text }}</p>{% endfor %}
 <p class="bk-text sy-promise">{{ 'This collection is empty: everything below is added.' if plan.fresh else 'This collection already has items. Duplicates are unticked; tick one to add it anyway.' }} Nothing here is changed or removed.</p>
 {% set s = plan.summary %}

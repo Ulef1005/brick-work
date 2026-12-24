@@ -2565,9 +2565,32 @@ def _lending_id(db,data):
     return value
 
 
+def _lending_of_copy(db,data):
+    """The `lending_id` of a save, when that lending is of the copy the save names in `copy_id`; else `NotFound`."""
+    from ..core import errors
+    lending_id=_lending_id(db,data)
+    row=db.execute('SELECT p.copy_id FROM main.copy_lending l JOIN main.copy_part p ON p.id=l.copy_part_id WHERE l.id=?',(lending_id,)).fetchone()
+    if row is None or row['copy_id']!=data.get('copy_id'): raise errors.NotFound('This lending is not part of this copy.')
+    return lending_id
+
+
+def _returned(db,ids):
+    """What came back with these lendings: `quantity` and `to`, the set the parts are missing in again, named as the donor box names it.
+    `to` is None for loose stock and for a deleted copy."""
+    from ..core import collection
+    rows=db.execute('''SELECT l.quantity,c.id AS to_copy_id,c.item_id,c.archived_at FROM main.copy_lending l
+        LEFT JOIN main.copy_part p ON p.id=l.to_copy_part_id LEFT JOIN main.copy c ON c.id=p.copy_id
+        WHERE l.id IN (SELECT value FROM json_each(?)) ORDER BY l.id''',(json.dumps(ids),)).fetchall()
+    live=[r['to_copy_id'] is not None and not r['archived_at'] for r in rows]
+    copies=[dict(id=r['to_copy_id'],item_id=r['item_id']) for r,is_live in zip(rows,live) if is_live]
+    sets={r['item_id']:r for r in collection.decorate(db,copies)}
+    return [dict(quantity=r['quantity'],to=collection._donor_name(sets.get(r['item_id']))[0] if is_live else None) for r,is_live in zip(rows,live)]
+
+
 def _lending_write(db,action,data):
     """The part-out question and the donor box (#1824): `(event id or None, message, extra dict)`. Parting out adds its four counts, the
-    others `ended` and `refused`. A lending that cannot be ended is an answer with its reason in `refused`, not an error."""
+    others `ended` and `refused`, and Return all also `returned`. A lending that cannot be ended is an answer with its reason in `refused`,
+    not an error."""
     from ..core import lending
     if action=='part-out':
         done=lending.part_out(db,_live_copy_id(db,data),data.get('mode'))
@@ -2575,11 +2598,13 @@ def _lending_write(db,action,data):
     if action=='return-all':
         done,message=lending.return_all(db,_live_copy_id(db,data)),'Returned all'
     elif action=='lending-return':
-        done,message=lending.end(db,[_lending_id(db,data)],'returned'),'Returned'
+        done,message=lending.end(db,[_lending_of_copy(db,data)],'returned'),'Returned'
     else:
-        done,message=lending.end(db,[_lending_id(db,data)],'not_coming_back'),'Not coming back'
+        done,message=lending.end(db,[_lending_of_copy(db,data)],'not_coming_back'),'Not coming back'
     if not done['ended']: message=done['refused'][0]['reason'] if done['refused'] else 'Nothing is lent'
-    return done['event_id'],message,dict(ended=done['ended'],refused=done['refused'])
+    extra=dict(ended=done['ended'],refused=done['refused'])
+    if action=='return-all': extra['returned']=_returned(db,done['ended'])
+    return done['event_id'],message,extra
 
 
 def _part_list_write(db,action,data):

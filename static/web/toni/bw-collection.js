@@ -346,6 +346,16 @@
   const partOutChoice=()=>questionForm.querySelector('[name=part_out]:checked');
   const namePartOut=()=>{questionGo.textContent=partOutChoice().dataset.word;};        // the button carries the choice
   let partingOut=false;
+  // The page's sentence gives the name and the copy; the numbers are the server's. `moved` and `damaged` are both parts present.
+  // An answer without `figures` keeps the page's number of minifigures, one without the part counts keeps the page's sentence.
+  function dissolvedMessage(result) {
+    const page=question.dataset.dissolveMessage,lead='is dissolved.',at=page.lastIndexOf(lead);
+    if(at<0||![result.moved,result.damaged].every(Number.isInteger))return page;
+    const parts=result.moved+result.damaged,figures=result.figures??Number(/(\d+) minifigure/.exec(page.slice(at))?.[1]||0);
+    const counted=(n,noun)=>n+' '+noun+(n===1?'':'s');
+    const moved=[parts||!figures?counted(parts,'part'):'',figures?counted(figures,'minifigure'):''].filter(Boolean).join(' and ');
+    return page.slice(0,at+lead.length)+' '+moved+' moved to loose stock.';
+  }
   function askPartOut() {
     if(!questionForm||question.open)return;
     questionForm.reset();namePartOut();questionStatus.textContent='';question.showModal();
@@ -359,7 +369,7 @@
     try {
       const result=await BrickRequest.send(root.dataset.saveUrl.replace('ACTION','part-out'),{copy_id:question.dataset.copy,mode},{csrf:root.dataset.csrf,task:'once'});
       const target=mode==='dissolve'?root.dataset.backUrl:'';        // a dissolved copy has no page of its own any more: on to the Sets list
-      showReceipt({event_id:result.event_id,message:mode==='dissolve'?question.dataset.dissolveMessage:question.dataset.keepMessage,url:target,...(mode==='dissolve'?{split:true,loose:true}:{})});
+      showReceipt({event_id:result.event_id,message:mode==='dissolve'?dissolvedMessage(result):question.dataset.keepMessage,url:target,...(mode==='dissolve'?{split:true,loose:true}:{})});
       if(target)location.href=target;else location.reload();
     }catch(error){questionStatus.textContent=BrickRequest.say(error,'once');}
     finally{partingOut=false;buttons.forEach(b=>b.disabled=false);}

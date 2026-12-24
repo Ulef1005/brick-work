@@ -66,7 +66,7 @@
   function endLine(button, id, action, words) {
     const line = button.closest('[data-lending]');
     clearRefusal(line);
-    act(action, {lending_id: id}, result => {
+    act(action, {lending_id: id, copy_id: box.dataset.copy}, result => {
       const refused = result.refused || [];
       if (refused.length) {
         refused.forEach(entry => refuse(lineOf(entry.id), entry.reason));
@@ -77,20 +77,19 @@
     }, reason => refuse(line, reason));
   }
 
-  /* "All 12 parts are back in Copy 1. 6 parts are missing in Highway Diner again, 4 in Harbour Crane." Only what came back is counted. */
-  function returnedWords(ended, all) {
+  /* "All 12 parts are back in Copy 1. 6 parts are missing in Highway Diner again, 4 in Harbour Crane." Only what came back is counted,
+     as the server lists it: the page may not show every lending. */
+  function returnedWords(returned, all) {
     const missing = new Map();
     let total = 0;
-    ended.map(lineOf).filter(Boolean).forEach(line => {
-      const count = Number(line.dataset.quantity);
-      const group = line.closest('[data-bc-donor-group]');
-      total += count;
-      if (group.dataset.missingIn) missing.set(group, (missing.get(group) || 0) + count);
+    returned.forEach(({quantity, to}) => {
+      total += quantity;
+      if (to) missing.set(to, (missing.get(to) || 0) + quantity);
     });
     const back = total === 1 ? '1 part is' : (all ? 'All ' : '') + total + ' parts are';
-    const there = [...missing].map(([group, count], index) => index
-      ? count + ' in ' + group.dataset.missingIn
-      : count + (count === 1 ? ' part is' : ' parts are') + ' missing in ' + group.dataset.missingIn + ' again');
+    const there = [...missing].map(([name, count], index) => index
+      ? count + ' in ' + name
+      : count + (count === 1 ? ' part is' : ' parts are') + ' missing in ' + name + ' again');
     return back + ' back in ' + box.dataset.copyName + '.' + (there.length ? ' ' + there.join(', ') + '.' : '');
   }
 
@@ -108,7 +107,7 @@
         refused.forEach(entry => refuse(lineOf(entry.id), entry.reason));
         return false;
       }
-      if (ended.length) keep(returnedWords(ended, !refused.length), result.event_id, refused);
+      if (ended.length) keep(returnedWords(result.returned || [], !refused.length), result.event_id, refused);
       return true;
     }, reason => say(reason, 'alert'));
   });
@@ -138,7 +137,7 @@
   if (receipt && receipt.copy === box.dataset.copy) {
     say(receipt.message);
     undoEvent = receipt.event_id || null;
-    undo.hidden = !undoEvent;
+    if (undo) undo.hidden = !undoEvent;
     (receipt.refused || []).forEach(entry => refuse(lineOf(entry.id), entry.reason));
   }
 })();

@@ -3,7 +3,6 @@
 The markup is rendered by the app; node then runs the real bw-collection.js on that markup, on a small stand-in for the DOM, and presses the buttons.
 The node tests check the addresses, bodies and CSRF token the buttons send; the tests of the save route check what the server does with them."""
 from pathlib import Path
-import ast
 import json
 import subprocess
 import uuid
@@ -336,7 +335,67 @@ def test_dissolve_copy_posts_dissolve_and_goes_to_the_sets_list_with_the_message
     assert seen['receipt']['event_id'] == 'event-9' and 'undo_url' not in seen['receipt']
 
 
-NOTE = ("const lead=top.querySelector('[data-bc-message] b');out.note=$('.d-note').hidden;out.message=$('[data-bc-message]').textContent;"
+def dissolve_with(client, **counts):
+    """The message after "Dissolve copy" on the page of `copy_row()`, when the server answers with these counts."""
+    body = dict(event_id='event-9', message='Parted out', **counts)
+    seen = play(screen(client), f"answer=async()=>({json.dumps(body)});" + OPEN + "await choose('dissolve');await press(go);out.receipt=receipt();")
+    return seen['receipt']['message']
+
+
+@pytest.mark.parametrize('counts,text', [
+    (dict(moved=169, damaged=3, figures=1), '172 parts and 1 minifigure'),
+    # The page was drawn with 172 parts and 1 minifigure; the copy changed in another tab since.
+    (dict(moved=3, damaged=1, figures=1), '4 parts and 1 minifigure'), (dict(moved=1, damaged=0, figures=0), '1 part'),
+    (dict(moved=0, damaged=1, figures=2), '1 part and 2 minifigures'), (dict(moved=0, damaged=0, figures=1), '1 minifigure'),
+    (dict(moved=5, damaged=0, figures=0), '5 parts'),
+    (dict(moved=3, damaged=1), '4 parts and 1 minifigure'),       # no `figures` in the answer: the page's number
+    ({}, '172 parts and 1 minifigure')])                          # an answer without counts: the page's sentence
+def test_the_message_after_dissolve_counts_what_the_server_moved(client, counts, text):
+    assert dissolve_with(client, **counts) == f'Fishing Cutter, Copy 1 is dissolved. {text} moved to loose stock.'
+
+
+class Rows(list):
+    def fetchall(self):
+        return self
+
+
+def test_a_dissolve_counts_the_whole_minifigures_it_moves(monkeypatch):
+    figures = Rows([dict(id=1, quantity=1, missing=0), dict(id=2, quantity=3, missing=1)])
+
+    class Db:
+        def execute(self, sql, params=()):
+            return figures if 'FROM main.copy_figure ' in sql else Rows()
+
+    monkeypatch.setattr(lending, '_figures_to_loose', lambda *args: None)
+    assert lending._dissolve(Db(), None, dict(id='copy-1', storage_id=None), 'now')['figures'] == 3
+
+
+def test_saving_dissolve_answers_with_the_usable_and_damaged_parts_moved(coll, client):
+    copy_id = shared.make_whole(coll)
+    coll.sql('UPDATE copy_part SET missing=quantity,damaged=0,checked=1 WHERE copy_id=? AND retired_at IS NULL', (copy_id,))
+    coll.sql('UPDATE copy_part SET quantity=4,missing=0,damaged=1 WHERE id=?', (shared.line_id(coll, copy_id, shared.PLATE),))
+
+    body = saved(save(client, 'part-out', copy_id=copy_id, mode='dissolve'))
+
+    assert (body['moved'], body['damaged']) == (3, 1)
+
+
+@pytest.mark.parametrize('checked,parts', [(1, 5), (0, 3)], ids=['checked spare', 'unchecked spare'])
+def test_the_dissolve_sentence_counts_the_spares_the_dissolve_moves(coll, client, checked, parts):
+    copy_id = shared.make_whole(coll)
+    coll.sql('UPDATE copy_part SET missing=quantity,damaged=0,checked=1 WHERE copy_id=? AND retired_at IS NULL', (copy_id,))
+    coll.sql('UPDATE copy_part SET quantity=3,missing=0,damaged=1 WHERE id=?', (shared.line_id(coll, copy_id, shared.PLATE),))
+    coll.sql('UPDATE copy_part SET is_spare=1,quantity=2,missing=0,damaged=0,checked=? WHERE id=?', (checked, shared.line_id(coll, copy_id, shared.BRICK)))
+    item_id = coll.db.execute('SELECT item_id FROM copy WHERE id=?', (copy_id,)).fetchone()[0]
+    soup = BeautifulSoup(client.get(f'/collection/item/{item_id}?copy={copy_id}').data, 'html.parser')
+    assert soup.select_one('#bc-part-out')['data-dissolve-message'].endswith(f' is dissolved. {parts} parts moved to loose stock.')
+
+    body = saved(save(client, 'part-out', copy_id=copy_id, mode='dissolve'))
+
+    assert body['moved'] + body['damaged'] == parts
+
+
+NOTE =("const lead=top.querySelector('[data-bc-message] b');out.note=$('.d-note').hidden;out.message=$('[data-bc-message]').textContent;"
         "out.lead=lead&&lead.textContent;out.undo=$('[data-bc-undo]').hidden;out.loose=$('[data-bc-loose]').hidden;")
 SHOWN = ('note', 'message', 'lead', 'undo', 'loose')
 
@@ -530,6 +589,14 @@ def test_the_box_has_no_buttons_without_the_right_to_edit(client, monkeypatch):
     assert not box.select('.bw-fold-body button') and len(box.select('[data-lending]')) == 6
 
 
+def test_the_box_has_no_undo_without_the_right_to_edit_also_with_a_receipt(client, monkeypatch):
+    root = donor_screen(client, donor_data(monkeypatch), can_edit=False)
+    assert not root.select_one('#bc-donor').select('[data-bc-donor-undo]')
+    kept = {'bw-donor-receipt': json.dumps(dict(copy='copy-1', message='Before', event_id='event-9', refused=[]))}
+    seen = play(root, "out.message=$('[data-bc-donor-message]').textContent;", stored=kept)
+    assert seen['message'] == 'Before'
+
+
 def test_names_in_the_box_are_escaped(client, monkeypatch):
     monkeypatch.setitem(SETS, 5, ('<b>Diner</b>', '99105-1'))
     box = donor_screen(client, donor_data(monkeypatch)).select_one('#bc-donor')
@@ -537,8 +604,8 @@ def test_names_in_the_box_are_escaped(client, monkeypatch):
 
 
 @pytest.mark.parametrize('button,action,body,task', [
-    ('[data-bc-donor-return="3"]', 'lending-return', {'lending_id': '3'}, 'once'),
-    ('[data-bc-donor-not-back="3"]', 'lending-not-back', {'lending_id': '3'}, 'once'),
+    ('[data-bc-donor-return="3"]', 'lending-return', {'lending_id': '3', 'copy_id': 'copy-1'}, 'once'),
+    ('[data-bc-donor-not-back="3"]', 'lending-not-back', {'lending_id': '3', 'copy_id': 'copy-1'}, 'once'),
     ('[data-bc-donor-return-all]', 'return-all', {'copy_id': 'copy-1'}, 'once'),
     ('[data-bc-donor-undo]', 'undo', {'event_id': 'event-9'}, 'add-undo')], ids=['Return', 'Not coming back', 'Return all', 'Undo'])
 def test_the_addresses_of_the_box_are_routes_of_the_app(client, monkeypatch, button, action, body, task):
@@ -554,7 +621,7 @@ RECEIPT = "out.receipt=JSON.parse(sessionStorage.getItem('bw-donor-receipt'));"
 def test_return_posts_the_line_and_says_so_with_undo(client, monkeypatch):
     root = donor_screen(client, donor_data(monkeypatch))
     seen = play(root, "answer=async()=>({event_id:'event-9',ended:[1],refused:[]});await press('[data-bc-donor-return=\"1\"]');")
-    assert seen['sent'] == [['/collection/save/lending-return', {'lending_id': '1'}]] and seen['went'] == ['reload']
+    assert seen['sent'] == [['/collection/save/lending-return', {'lending_id': '1', 'copy_id': 'copy-1'}]] and seen['went'] == ['reload']
     after = play(root, "out.message=$('[data-bc-donor-message]').textContent;out.role=$('[data-bc-donor-message]').getAttribute('role');"
                  "out.undo=$('[data-bc-donor-undo]').hidden;await press('[data-bc-donor-undo]');", stored=seen['stored'])
     assert (after['message'], after['role'], after['undo']) == ('4 × Plate 1 × 6 is back in Copy 1.', 'status', False)
@@ -585,14 +652,20 @@ def test_a_lent_part_without_a_picture_has_the_placeholder_with_its_number(clien
 def test_not_coming_back_posts_the_line_and_says_so(client, monkeypatch):
     seen = play(donor_screen(client, donor_data(monkeypatch)),
                 "answer=async()=>({event_id:'event-9',ended:[5],refused:[]});await press('[data-bc-donor-not-back=\"5\"]');" + RECEIPT)
-    assert seen['sent'] == [['/collection/save/lending-not-back', {'lending_id': '5'}]] and seen['went'] == ['reload']
+    assert seen['sent'] == [['/collection/save/lending-not-back', {'lending_id': '5', 'copy_id': 'copy-1'}]] and seen['went'] == ['reload']
     assert seen['receipt']['message'] == '1 × Tile 1 × 1 with Groove is not coming back. It counts as missing in Copy 1.'
     assert seen['receipt']['event_id'] == 'event-9' and 'undo_url' not in seen['receipt']
 
 
+def returned(*ids):
+    """The `returned` list the server sends for these lendings of `LENT`."""
+    return json.dumps([dict(quantity=n, to=SETS[COPIES[to]][0] if to in ('diner', 'crane') else None) for i, _, n, to in LENT if i in ids])
+
+
 def test_return_all_counts_what_came_back_and_where_it_is_missing(client, monkeypatch):
     seen = play(donor_screen(client, donor_data(monkeypatch)),
-                "answer=async()=>({event_id:'event-9',ended:[1,2,3,4,5,6],refused:[]});await press('[data-bc-donor-return-all]');" + RECEIPT)
+                "answer=async()=>({event_id:'event-9',ended:[1,2,3,4,5,6],refused:[],returned:" + returned(1, 2, 3, 4, 5, 6) + "});"
+                "await press('[data-bc-donor-return-all]');" + RECEIPT)
     assert seen['sent'] == [['/collection/save/return-all', {'copy_id': 'copy-1'}]] and seen['went'] == ['reload']
     assert seen['receipt']['message'] == 'All 12 parts are back in Copy 1. 6 parts are missing in Highway Diner again, 4 in Harbour Crane.'
 
@@ -600,7 +673,8 @@ def test_return_all_counts_what_came_back_and_where_it_is_missing(client, monkey
 def test_return_all_leaves_a_refused_line_with_its_reason(client, monkeypatch):
     root = donor_screen(client, donor_data(monkeypatch))
     refused = json.dumps([dict(id=5, reason=NO_STOCK)])
-    seen = play(root, "answer=async()=>({event_id:'event-9',ended:[1,2,3,4,6],refused:" + refused + "});await press('[data-bc-donor-return-all]');" + RECEIPT)
+    seen = play(root, "answer=async()=>({event_id:'event-9',ended:[1,2,3,4,6],refused:" + refused + ",returned:" + returned(1, 2, 3, 4, 6) + "});"
+                "await press('[data-bc-donor-return-all]');" + RECEIPT)
     assert seen['receipt']['message'] == '11 parts are back in Copy 1. 6 parts are missing in Highway Diner again, 4 in Harbour Crane.'
     after = play(root, "const p=$('[data-lending=\"5\"] [data-bc-donor-refused]');out.line=[p.textContent,p.hidden,p.getAttribute('role')];", stored=seen['stored'])
     assert after['line'] == [NO_STOCK, False, 'alert']
@@ -678,15 +752,54 @@ def csrf(client):
         return session.setdefault('bw_add_csrf', 'syn-token')
 
 
-def test_every_action_the_page_posts_is_a_branch_of_the_save_route():
-    scripts = ''.join((ROOT / 'static/web/toni' / name).read_text(encoding='utf-8') for name in ('bw-collection.js', 'bw-donor.js'))
-    views = ast.parse((ROOT / 'brickwork/web/views.py').read_text(encoding='utf-8'))
-    route = [n for n in ast.walk(views) if isinstance(n, ast.FunctionDef) and n.name in ('bw_collection_write', '_lending_write')]
-    assert sorted(n.name for n in route) == ['_lending_write', 'bw_collection_write']
-    strings = {n.value for function in route for n in ast.walk(function) if isinstance(n, ast.Constant) and isinstance(n.value, str)}
-    for action in [*LENDING_ACTIONS, 'undo']:
-        assert f"'{action}'" in scripts, action
-        assert action in strings, action
+def test_the_save_route_carries_out_each_action_of_the_donor_box(coll, client):
+    copy_id = shared.make_whole(coll)
+    assert stored_state(coll, copy_id) != 'parted_out'
+    saved(save(client, 'part-out', copy_id=copy_id, mode='keep'))
+    assert stored_state(coll, copy_id) == 'parted_out'
+    donor, line = shared.make_donor(coll)
+    first, second, third = [shared.lend(coll, line, 1, to_loose=True)[0] for _ in range(3)]
+    saved(save(client, 'lending-return', lending_id=first, copy_id=donor))
+    row = shared.lending_row(coll, first)
+    assert row['ended_at'] is not None and row['ended_as'] == 'returned'
+    saved(save(client, 'lending-not-back', lending_id=second, copy_id=donor))
+    assert shared.lending_row(coll, second)['ended_as'] == 'not_coming_back'
+    assert shared.lending_row(coll, third)['ended_at'] is None
+    saved(save(client, 'return-all', copy_id=donor))
+    assert not lending.copy_has_open_lendings(coll.db, donor)
+
+
+@pytest.mark.parametrize('action', ['lending-return', 'lending-not-back'])
+def test_a_lending_of_another_copy_is_refused_and_stays_lent(coll, client, action):
+    donor, line = shared.make_donor(coll)
+    shared.lend(coll, line, 2, to_loose=True)
+    other = shared.make_whole(coll)
+    saved(save(client, 'part-out', copy_id=other, mode='keep'))
+    theirs, _ = shared.lend(coll, shared.line_id(coll, other, shared.PLATE), 2, to_loose=True)
+    for named in (dict(copy_id=donor), {}):
+        save_refused(coll, client, action, 'This lending is not part of this copy.', lending_id=theirs, **named)
+    assert shared.lending_row(coll, theirs)['ended_at'] is None
+    saved(save(client, action, lending_id=theirs, copy_id=other))
+    assert shared.lending_row(coll, theirs)['ended_at'] is not None
+
+
+def test_return_all_from_an_old_page_names_every_lending_that_came_back(coll, client):
+    donor, line = shared.make_donor(coll)
+    _, to_line = shared.make_borrower(coll)
+    shared.lend(coll, line, 2, to_copy_part_id=to_line)
+    item_id = coll.db.execute('SELECT item_id FROM copy WHERE id=?', (donor,)).fetchone()[0]
+    soup = BeautifulSoup(client.get(f'/collection/item/{item_id}?copy={donor}').data, 'html.parser')
+    name = soup.select_one('#bc-donor [data-missing-in]')['data-missing-in']
+    copy_name = soup.select_one('#bc-donor')['data-copy-name']
+    shared.lend(coll, line, 4, to_loose=True)                                   # after the page was rendered
+
+    body = saved(save(client, 'return-all', copy_id=donor))
+
+    assert body['returned'] == [dict(quantity=2, to=name), dict(quantity=4, to=None)]
+    for part in soup.select('#bw-collection [data-bc-list]'):
+        part.extract()
+    seen = play(soup.select_one('#bw-collection'), f"answer=async()=>({json.dumps(body)});await press('[data-bc-donor-return-all]');" + RECEIPT)
+    assert seen['receipt']['message'] == f'All 6 parts are back in {copy_name}. 2 parts are missing in {name} again.'
 
 
 def test_no_script_or_template_of_the_pages_names_the_api():
@@ -739,8 +852,8 @@ def requests_of(coll):
     """A valid body for each of the four actions."""
     donor, line = shared.make_donor(coll)
     lending_id, _ = shared.lend(coll, line, 2, to_loose=True)
-    return {'part-out': dict(copy_id=shared.make_whole(coll), mode='dissolve'), 'lending-return': dict(lending_id=lending_id),
-            'lending-not-back': dict(lending_id=lending_id), 'return-all': dict(copy_id=donor)}
+    return {'part-out': dict(copy_id=shared.make_whole(coll), mode='dissolve'), 'lending-return': dict(lending_id=lending_id, copy_id=donor),
+            'lending-not-back': dict(lending_id=lending_id, copy_id=donor), 'return-all': dict(copy_id=donor)}
 
 
 def test_saving_keep_makes_the_copy_a_donor_and_undo_takes_it_back(coll, client):
@@ -781,11 +894,11 @@ def test_saving_dissolve_moves_the_parts_archives_the_copy_and_undo_takes_it_bac
 @pytest.mark.parametrize('action,message,ended_as,at_donor,at_borrower', [
     ('lending-return', 'Returned', 'returned', 0, 3), ('lending-not-back', 'Not coming back', 'not_coming_back', 3, 0)])
 def test_saving_the_end_of_a_lending_marks_the_right_side_and_undo_opens_it_again(coll, client, sent, action, message, ended_as, at_donor, at_borrower):
-    _, line = shared.make_donor(coll)
+    donor, line = shared.make_donor(coll)
     _, to_line = shared.make_borrower(coll)
     lending_id, _ = shared.lend(coll, line, 3, to_copy_part_id=to_line)
     before = shared.state(coll)
-    body = saved(save(client, action, sent, lending_id=lending_id))
+    body = saved(save(client, action, sent, lending_id=lending_id, copy_id=donor))
     assert body == dict(event_id=body['event_id'], message=message, ended=[lending_id], refused=[])
     row = shared.lending_row(coll, lending_id)
     assert row['ended_as'] == ended_as and row['ended_at'] is not None
@@ -802,7 +915,8 @@ def test_saving_return_all_ends_every_lending_in_one_event_and_undo_opens_them_a
     stock_id = shared.lending_row(coll, second)['to_stock_id']
     before, count = written(coll)
     body = saved(save(client, 'return-all', copy_id=donor))
-    assert body == dict(event_id=body['event_id'], message='Returned all', ended=[first, second], refused=[])
+    assert body == dict(event_id=body['event_id'], message='Returned all', ended=[first, second], refused=[], returned=body['returned'])
+    assert [r['quantity'] for r in body['returned']] == [2, 4] and body['returned'][0]['to'] and body['returned'][1]['to'] is None
     assert not lending.copy_has_open_lendings(coll.db, donor)
     assert (shared.missing_of(coll, to_line), shared.quantity_of(coll, stock_id)) == (3, 0)
     assert shared.events(coll) == count + 1
@@ -825,7 +939,7 @@ def test_saving_return_all_with_nothing_lent_is_an_answer_without_an_event(coll,
     donor, _ = shared.make_donor(coll)
     before = written(coll)
     response = save(client, 'return-all', copy_id=donor)
-    assert (response.status_code, response.json) == (200, dict(event_id=None, message='Nothing is lent', ended=[], refused=[]))
+    assert (response.status_code, response.json) == (200, dict(event_id=None, message='Nothing is lent', ended=[], refused=[], returned=[]))
     assert written(coll) == before
 
 
@@ -835,8 +949,10 @@ def test_a_return_whose_parts_are_gone_is_an_answer_with_the_reason_and_stays_le
     lending_id, _ = shared.lend(coll, line, 5, to_loose=True)
     coll.sql('UPDATE stock SET quantity=3 WHERE id=?', (shared.lending_row(coll, lending_id)['to_stock_id'],))
     before = written(coll)
-    response = save(client, action, **(dict(copy_id=donor) if action == 'return-all' else dict(lending_id=lending_id)))
-    assert (response.status_code, response.json) == (200, dict(event_id=None, message=NO_STOCK, ended=[], refused=[dict(id=lending_id, reason=NO_STOCK)]))
+    everything = action == 'return-all'
+    response = save(client, action, **(dict(copy_id=donor) if everything else dict(lending_id=lending_id, copy_id=donor)))
+    expected = dict(event_id=None, message=NO_STOCK, ended=[], refused=[dict(id=lending_id, reason=NO_STOCK)], **(dict(returned=[]) if everything else {}))
+    assert (response.status_code, response.json) == (200, expected)
     assert shared.lending_row(coll, lending_id)['ended_at'] is None
     assert written(coll) == before
 
@@ -910,6 +1026,7 @@ class El{
   append(...n){this.kids.push(...n);}
   prepend(...n){this.kids.unshift(...n);}
   replaceChildren(...n){this.kids=n;}
+  get children(){return this.kids.filter(k=>typeof k!=='string');}
   get textContent(){return this.kids.map(k=>typeof k==='string'?k:k.textContent).join('');}
   set textContent(v){this.kids=[String(v)];}
   setAttribute(k,v){this.attrs[k]=String(v);}

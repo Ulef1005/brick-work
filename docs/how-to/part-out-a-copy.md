@@ -15,7 +15,7 @@ Part out a [copy](../concepts/collection-model.md) when its parts may go into ot
 2. Select **Build state**, choose **Parted out** and select **Save**.
 3. The app asks, for example, **Part out Copy 1?** Choose what happens to the copy:
     - **Keep as donor**: the copy stays in your collection. Its parts become available for other builds; the damaged ones do not.
-    - **Dissolve copy**: all parts present and the minifigures move to loose stock, damaged ones marked. The copy leaves your collection.
+    - **Dissolve copy**: all parts present and the minifigures move to loose stock, damaged ones marked. Checked spare parts move too. The copy leaves your collection.
 4. Select the violet button. It carries your choice: **Keep as donor** or **Dissolve copy**.
 
 **Cancel** leaves the build state as it was. You can undo either choice.

@@ -58,6 +58,7 @@
     }
     return sum;
   }
+  const partName = r => (r.name || '').trim() || r.item_no || 'Unidentified part';
   // #1824: "8 in the set · 4 lent to Highway Diner · Copy 1" for a line lent in part; '' for any other. The destinations are those of the page load: when
   // the line's lent count changed since, only the count is named.
   function lentNote(state, r) {
@@ -179,8 +180,15 @@
     if (!result.partial) return result;
     const changed = new Map(result.rows.map(r => [r.token, r]));
     const labels = result.session?.section_labels || state.session?.section_labels;   // #1463: the labels never change within a session
+    // #1824: `lent` and `lent_lines` are the server's of now. The reply holds the row of every line that still has lent pieces here, so a lent line
+    // without one is lent completely (no row), and a line that is no longer named has its pieces back.
+    const away = result.lent_lines && new Set(result.lent_lines.map(l => l.token));
+    const rows = state.rows.filter(r => !away?.has(r.token) || changed.has(r.token)).map(r => {
+      if (away && r.lent > 0 && !changed.has(r.token)) return {...r, quantity: r.quantity == null ? r.quantity : r.quantity + r.lent, lent: 0};
+      return mergeRow(r, changed.get(r.token));
+    });
     return {...state, copy:{...state.copy, ...result.copy}, session:result.session&&labels ? {...result.session, section_labels:labels} : result.session,
-      rows:state.rows.map(r => mergeRow(r, changed.get(r.token)))};
+      rows, ...(result.lent != null ? {lent:result.lent} : {}), ...(away ? {lent_lines:result.lent_lines} : {})};
   }
   // #1822: a row that comes back without `lent` keeps the one it has. When its quantity changed too, the lent pieces are back in that quantity: lent is 0,
   // so they never count twice.
@@ -398,7 +406,7 @@
     const paint=(n,r)=>{if(r.rgb&&r.kind!=='figure'){n.style.backgroundColor=r.rgb;if(r.ink)n.style.color=r.ink;}else n.className+=' chk-plain';};
     function pic(r,size) {
       const wrap=el('div',undefined,'chk-pic '+size),tile=el('div',undefined,'tile');wrap.append(tile);
-      if(r.image){const img=el('img'),full=root.dataset.imageUrl.replace(/\/0$/,'/'+r.image);img.src=full+'?w=320';img.srcset=full+'?w=320 320w, '+full+'?w=640 640w';img.sizes='(max-width:767px) 100vw, 400px';img.dataset.full=full;img.alt=r.name+(r.kind!=='figure'?' · '+r.color_name:'');tile.append(img);
+      if(r.image){const img=el('img'),full=root.dataset.imageUrl.replace(/\/0$/,'/'+r.image);img.src=full+'?w=320';img.srcset=full+'?w=320 320w, '+full+'?w=640 640w';img.sizes='(max-width:767px) 100vw, 400px';img.dataset.full=full;img.alt=partName(r)+(r.kind!=='figure'&&r.color_name?' · '+r.color_name:'');tile.append(img);
         img.onerror=()=>{tile.replaceChildren(el('span','Image did not load','chk-alt'),btn('Retry','image_retry',r.token,'chk-link'));};}
       else tile.append(el('span',r.kind==='figure'?'Figure picture':'Part picture','chk-alt'));
       return wrap;
@@ -429,8 +437,10 @@
     // #1824: a line of the lists at the end (frame 208): the part, its colour and number, where it is lent to, and its count at the right.
     function endRow(r,right,to) {
       const n=el('div',undefined,'chk-found-row'),text=el('div',undefined,'chk-ft'),sub=el('div',undefined,'chk-fs');
-      sub.append(el('span',r.color_name+' · '),el('span',r.item_no,'mono'));if(to)sub.append(el('span',' · to '+to));
-      text.append(el('div',nowrapTail((r.name||'').trim()||r.item_no),'chk-fn'),sub);n.append(pic(r,'chk-sm44'),text,el('span',right,'mono chk-of'));return n;
+      if(r.color_name)sub.append(el('span',r.color_name+(r.item_no?' · ':'')));
+      if(r.item_no)sub.append(el('span',r.item_no,'mono'));
+      if(to)sub.append(el('span',(r.color_name||r.item_no?' · ':'')+'to '+to));
+      text.append(el('div',nowrapTail(partName(r)),'chk-fn'),sub);n.append(pic(r,'chk-sm44'),text,el('span',right,'mono chk-of'));return n;
     }
     const pieces=n=>n+(n===1?' part':' parts');
     function endList(box,title,rows,of,right,to) {

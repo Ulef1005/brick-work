@@ -59,7 +59,7 @@ Layout rule everywhere: phone 390 wide, 20 px side padding; desktop content padd
 - **Counts:** mono tabular, right-aligned, deficits with minus ("needs 6 · −4").
 - **Money:** mono, currency first, age mark ("€8.53 8 Oct"); stale says "stale"; listings labelled "listings"; none = "no sales". Never mix currencies.
 - **Actions:** clay only; 44 px min, 56 px for steppers and main phone action; one primary per screen; destructive confirm is the only danger-tinted button.
-- **Colour:** swatch filled with the colour, name inside; ink `#1A1816` on light colours, `#FAFAF8` on dark; inline chip 22 px radius 6; never a bare dot (except the small dot beside a number in dense lists), never a colour without its name; **colour first, part number second**.
+- **Colour:** swatch filled with the colour, name inside; ink `#1A1816` or `#FFFFFF`, whichever has the better contrast, and `#000000` where both are under 4.5:1 (#1774); inline chip 22 px radius 6; never a bare dot (except the small dot beside a number in dense lists), never a colour without its name; **colour first, part number second**.
 - **Prices card (same everywhere):** card `--tw-surface`, radius 16, padding 20, gap 20. Per row: label (Used/New), value + unit (avg/listings), **range bar** (8 px band min to max, 3 px ink tick at average, "min €x" / "max €y" under it), sub-line "5 sold · 6 months · 8 Oct · fresh". Sets only: "With box" and "Set estimate".
 - **Progress strip:** found `--tw-viz-4`, missing `--tw-warning`, skipped outline, to go `--tw-viz-n1`; 8 px, gap 2, mono legend.
 - **Images:** set rows set covers; part rows part images on white tile (`object-fit: contain`); minifigure rows minifigure images. Never cross categories. Missing image: `placeholders/missing-*.jpg` tile.
@@ -76,7 +76,7 @@ Layout rule everywhere: phone 390 wide, 20 px side padding; desktop content padd
 - Entities: Set (id `7286-1`, copies with `copy_label`), Copy (status, checked, missing parts), Part (number, name, colour id), Colour (Rebrickable id), Minifigure, Lot, Order, Wishlist item, Price observation (condition, avg/min/max, count, window, observed date).
 - Set Inspector state: per part `{needed, found, missing, skipped}` + history array of misses; derived progress strip; "Missing pass" reads the history and decrements on Found 1.
 - Part Spotter state: settings `{camera, engine: 'local'|'brickognize', addInventory}`, queue (max 6) of pieces `{photo, candidates[{part, colour, confidence}], chosen, colour, status}`, batch `{destination: 'loose'|'lot', lotId}`.
-- Part colours: Rebrickable `colors.csv` (`id`, `name`, `rgb` hex without `#`, `is_trans`). Fill `#rgb`; ink dark if luminance > 0.45 else paper. Unknown id: "Unknown colour", neutral fill, raw id in mono. Match by Rebrickable id.
+- Part colours: Rebrickable `colors.csv` (`id`, `name`, `rgb` hex without `#`, `is_trans`). Fill `#rgb`; ink by the rule under "Colour" above. Unknown id: "Unknown colour", neutral fill, raw id in mono. Match by Rebrickable id.
 - Recognition engines: local on-device model or Brickognize API; both return the same candidate shape.
 - Sync: catalog sync refreshes colours and prices.
 

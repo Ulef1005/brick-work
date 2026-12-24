@@ -11,12 +11,14 @@ from jinja2 import FileSystemLoader
 from markupsafe import Markup
 import pytest
 
-from brickwork.core import collection, list_records, models3d
+from brickwork.core import collection, list_records, models3d, planning
 from brickwork.core.media import media_root
 from brickwork.web import model_views
+from tests import rendered
 from tests.app4 import app4, client, pair, world, coll  # noqa: F401
 from tests.model3d_helpers import add_model
 from tests.test_model_still import _make_png
+from tests.test_stock_source_filter import render
 from tests.web_fixtures import logged_in
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -276,3 +278,86 @@ def test_sets_tile_draws_the_still_and_a_picture_wins():
     assert [i['src'] for i in pictured] == ['/image/cat-1?w=320']
     assert pictured[0]['alt'] == 'Castle'
     assert neither == []
+
+
+def _wishlist_pictures(web, query=''):
+    """`{item number: HTML of its picture}` of the Wishlist; tiles and list rows are the same markup (`bc-picture`), laid out by CSS."""
+    response = web.get('/planning/wishlist' + query)
+    assert response.status_code == 200
+    found = re.findall(r'<div class="bc-picture" data-item-no="([^"]*)">(.*?)</div>', response.get_data(as_text=True), re.S)
+    assert found
+    return dict(found)
+
+
+def _wished_still(coll, item, tmp_path):
+    coll.add_wish(item)
+    model = add_model(coll.db, item, state='ready', author='Ada', tmp_path=tmp_path)
+    models3d.store_still(coll.db, model['id'], _make_png())
+    coll.db.commit()
+    return models3d.stills(coll.db, [item])[item]
+
+
+def test_the_wishlist_shows_the_still_of_a_set_without_a_picture(app4, coll, tmp_path):
+    item = coll.item('sets', '1000-2')
+    still = _wished_still(coll, item, tmp_path)
+    web = logged_in(app4)
+    for query in ('', '?list=default'):
+        html = _wishlist_pictures(web, query)['1000-2']
+        assert f'src="{still["url"]}"' in html
+        assert f'alt="{still["credit"]}" title="{still["credit"]}"' in html and 'Ada' in still['credit']
+        assert 'No image' not in html
+
+
+def test_a_photo_keeps_the_still_off_the_wishlist(app4, coll, world, tmp_path):
+    still = _wished_still(coll, world.keep, tmp_path)
+    number = coll.db.execute('SELECT id FROM copy WHERE item_id=? AND archived_at IS NULL LIMIT 1', (world.keep,)).fetchone()[0]
+    web = logged_in(app4)
+    assert any(still['url'] in html for html in _wishlist_pictures(web).values())
+    collection.photo(coll.db, media_root(coll.db), 'copy', number, _make_png(), 'The box')
+    coll.db.commit()
+    assert not any('/still.png' in html for html in _wishlist_pictures(web).values())
+
+
+def test_a_catalogue_picture_wins_on_the_wishlist(app4, coll, tmp_path, monkeypatch):
+    item = coll.item('sets', '1000-2')
+    _wished_still(coll, item, tmp_path)
+    wishes = planning.wishes
+    monkeypatch.setattr(planning, 'wishes', lambda db: [dict(row, image='cat-1') if row['item_id'] == item else row for row in wishes(db)])
+    html = _wishlist_pictures(logged_in(app4))['1000-2']
+    assert '/still.png' not in html and 'cat-1' in html
+
+
+def test_the_wishlist_reads_the_stills_once_and_only_for_sets(app4, coll, monkeypatch):
+    sets = [coll.item('sets', number) for number in ('1000-1', '1000-2', '2070-1')]
+    figure, part = coll.item('minifigs', 'fig-000004'), coll.item('parts', '3001')
+    for item in (*sets, figure):
+        coll.add_wish(item)
+    coll.add_wish(part, colour=coll.colour('4'))
+    calls = []
+
+    def stills(db, item_ids):
+        calls.append(set(item_ids))
+        return {item: {'url': f'/models/{item}/still.png', 'credit': CREDIT} for item in item_ids}
+
+    monkeypatch.setattr(model_views.models3d, 'stills', stills)
+    pictures = _wishlist_pictures(logged_in(app4))
+    assert len(calls) == 1 and calls[0] <= set(sets) and calls[0]
+    assert sum('/still.png' in html for html in pictures.values()) == len(calls[0])
+    assert len(pictures) > len(sets)      # the figure and the part are on the page, without a still
+
+
+@rendered.group
+def test_a_still_fills_the_picture_box_as_a_tile_and_as_a_list_row(tmp_path):
+    """The still has no link around it, so it is measured against its box in both views. The demo has no model: its markup is put into a row."""
+    markup = re.search(r'\{% elif r\.still %\}(<img [^>]*>)', (ROOT / 'templates/web/toni/web/bw_planning.html').read_text()).group(1)
+    pixel = 'data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 width=%221200%22 height=%22900%22/%3E'
+    markup = markup.replace('{{ r.still.url }}', pixel).replace('{{ r.still.credit }}', 'Model: Ada')
+    assert '{{' not in markup
+    render(tmp_path, '/planning/wishlist',
+           "return (async()=>{const list=document.querySelector('[data-bp-rows]'),box=list.querySelector('[data-bp-row] .bc-picture');"
+           f"box.innerHTML={json.dumps(markup)};const img=box.firstElementChild;img.loading='eager';await img.decode();"
+           "for(const view of ['grid','list']){list.dataset.view=view;await new Promise(r=>setTimeout(r,200));"
+           "const b=box.getBoundingClientRect(),i=img.getBoundingClientRect();"
+           "if(view==='list'&&Math.round(b.width)!==56)throw new Error('list box '+b.width);"
+           "if(b.width<40||Math.abs(b.width-i.width)>2.5||Math.abs(b.height-i.height)>2.5)throw new Error(view+': '+[b.width,b.height,i.width,i.height]);"
+           "if(getComputedStyle(img).objectFit!=='contain')throw new Error(view+' crops');}})();")

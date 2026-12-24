@@ -486,9 +486,9 @@ def _refuse_reopen(db, field, ids, lines):
 
 
 def refuse_dissolved(db, event):
-    """Refuse the Undo of any event that wrote lines, figures, stand-ins, lendings or a check of a copy that was dissolved since: its parts are
-    in loose stock, and the old rows would count them twice. `undo_event` asks this for every kind of event; the part out itself is left to
-    `refuse_undo`."""
+    """Refuse the Undo of any event that made a copy which was dissolved since, or wrote its lines, figures, stand-ins, lendings or a check of
+    it: its parts are in loose stock, where the old rows would count them twice, and the Undo of an Add, import or sync would leave them.
+    `undo_event` asks this for every kind of event; the part out itself is left to `refuse_undo`."""
     kind, field = event['entity_kind'], event['field']
     if (kind, field) == ('workbench', 'part_out'):
         return
@@ -500,6 +500,9 @@ def refuse_dissolved(db, event):
             tables = json.loads(text) if text else []
         except ValueError:                                         # an event of another shape holds no rows
             continue
+        if kind in ('add', 'import', 'sync') and isinstance(tables, dict):      # one receipt; `copies` are the ids of the copies it made
+            made = tables.get('copies')
+            copies.update(i for i in (made if isinstance(made, list) else ()) if isinstance(i, str))
         for table in tables if isinstance(tables, list) else ():
             if not isinstance(table, dict):
                 continue

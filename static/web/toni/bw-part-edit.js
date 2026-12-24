@@ -72,7 +72,8 @@
       const line = el.querySelector('[data-bc-pl-line]');
       if (line) line.hidden = !on;
       const output = el.querySelector('[data-bc-pl-count]');
-      if (output) output.textContent = String(on ? count : 1);
+      const shown = String(on ? count : 1);
+      if (output && output.textContent !== shown) output.textContent = shown;   // writing the same text again costs a restyle per row (#1778)
       el.querySelectorAll('[data-bc-pl-step]').forEach(b => { b.disabled = busy || !on || (Number(b.dataset.bcPlStep) < 0 && count <= 1) || (Number(b.dataset.bcPlStep) > 0 && count >= need); });
     });
     sectionEls.forEach(el => {

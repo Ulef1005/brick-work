@@ -28,7 +28,7 @@ _LICENCE_URLS = {
 }
 _CC0_URL = 'https://creativecommons.org/publicdomain/zero/1.0/'
 _FLAG_LABELS = (
-    ('alternate', 'Alternate build'),
+    ('alternate', 'Alternate model'),
     ('missing_parts', 'Model has missing parts'),
 )
 _MONTHS = ('Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec')

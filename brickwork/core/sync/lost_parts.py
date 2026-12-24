@@ -164,8 +164,8 @@ def changes(db, copy_id, rows, how, *, clear_set=False, lines=None):
             record('replaced', line, row['part_no'], row['color_id'], want)
     if clear_set:
         if out['unmatched']:
-            out['not_cleared'] = 'Nothing was cleared on this copy because %d lost %s could not be matched' % (
-                len(out['unmatched']), 'part' if len(out['unmatched']) == 1 else 'parts')
+            out['not_cleared'] = 'Nothing was cleared on this copy because %d Lost %s could not be matched' % (
+                len(out['unmatched']), 'Part' if len(out['unmatched']) == 1 else 'Parts')
         else:
             numbers = wishlists._rebrickable_numbers(db, {l['item_id'] for l in lines})
             for line in lines:

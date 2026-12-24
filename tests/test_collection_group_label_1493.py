@@ -1,4 +1,7 @@
 """#1493 (slice 1 of #1406): the group header status of a set copy's "Consists of" never says Complete over a gap. Invented data, no network."""
+import re
+from pathlib import Path
+
 import pytest
 from bs4 import BeautifulSoup
 
@@ -106,3 +109,6 @@ def test_a_group_names_its_height_until_it_is_drawn(coll, client):
         add_line(coll, cid, item, coll.colour('4'), 1)
     bodies = item_page(client, coll.item('sets', '1000-1'), copy=cid).select('.bc-part-group > .bc-part-group-body')
     assert [b['style'] for b in bodies] == ['--bc-rows:25'] and len(bodies[0].select('article')) >= 30
+    css = (Path(__file__).resolve().parent.parent / 'static/web/toni/bw-collection.css').read_text()
+    assert re.search(r'@media \(scripting:enabled\) \{[^}]*\.bc-part-group-body \{ content-visibility:auto;[^}]*var\(--bc-rows,1\)\*65px', css), 'only where the script can draw the groups again'
+    assert '@media print { .bc-part-group-body { content-visibility:visible; } }' in css

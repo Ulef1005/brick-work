@@ -209,6 +209,37 @@ def _lent_in_full(db, copy_id, inventory, figure=None):
         'SELECT id FROM main.copy_part WHERE copy_id=? AND copy_figure_id IS ? AND is_spare=0 AND retired_at IS NULL', (copy_id, figure)) if r[0] not in asked)
 
 
+def _lent_lines(db, copy_id):
+    """What this copy has lent, for the words of the check (#1824): one row per part line and destination, with the part's name, colour and picture,
+    `token` (the part line), `quantity` (the lent pieces), `to` (the set's name, "loose stock" or "a deleted copy") and `to_copy` ("Copy 1", or None).
+    Display only: the counts of the check come from `rows()` and `_lent_in_full()`."""
+    lent = [r for r in lending.lendings_of(db, copy_id) if r['to_copy_id'] != copy_id]          # the other side is what this copy borrowed
+    if not lent:
+        return []
+    ids = sorted({r['to_copy_id'] for r in lent if r['to_copy_id'] and not r['to_deleted']})
+    sets, labels, names = {}, {}, {}
+    if ids:
+        sets = {r['id']: r['item_id'] for r in db.execute('SELECT id,item_id FROM main.copy WHERE id IN (SELECT value FROM json_each(?))', (json.dumps(ids),))}
+        labels = collection.copy_labels(db, ids)
+        names = {d['item_id']: _tidy(d['name']) or d['number_text'] for d in collection.decorate(db, [dict(item_id=i) for i in sorted(set(sets.values()))])}
+    lines = {}
+    for r in lent:
+        to, to_copy = 'another copy', None
+        if r['to_kind'] == 'stock':
+            to = 'loose stock'
+        elif r['to_deleted']:
+            to = 'a deleted copy'
+        elif r['to_copy_id'] in sets:
+            to = names.get(sets[r['to_copy_id']]) or to
+            to_copy = (labels.get(r['to_copy_id']) or '').replace('Set ', 'Copy ', 1) or None
+        line = lines.setdefault((r['copy_part_id'], to, to_copy), dict(token='p:' + str(r['copy_part_id']), kind='part', item_id=r['item_id'],
+                                                                       color_id=r['color_id'], quantity=0, to=to, to_copy=to_copy))
+        line['quantity'] += r['quantity']
+    result = list(lines.values())
+    _decorated(db, result, True)
+    return result
+
+
 def _sequence(db, copy_id, figure, tokens):
     """Single place for the live lines of a check with token, kind, figure part counts and category, use it rather than writing a copy."""
     result = []
@@ -573,9 +604,9 @@ def view(db, copy_id):
         s = dict(s, section_labels=_section_labels(s, models3d.section_counts(db, s.get('model'))))     # read-only: never stored
     main = models3d.main(db, _copy_item_id(db, copy_id))
     ready = bool(main) and main['state'] == 'ready' and bool(models3d.section_counts(db, main['id']))
-    lent = _lent_in_full(db, copy_id, inventory)
+    lent, lent_lines = _lent_in_full(db, copy_id, inventory), _lent_lines(db, copy_id)
     return dict(copy=c, rows=inventory, session=_with_replaced(db, s), saved_at=saved[0] if saved else None, section_model=dict(id=main['id']) if ready else None,
-                **({'lent': lent} if lent else {}))
+                **({'lent': lent} if lent else {}), **({'lent_lines': lent_lines} if lent_lines else {}))
 
 
 def _section_labels(s, counts):

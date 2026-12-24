@@ -2508,6 +2508,9 @@ def bw_collection_write(action):
                 message='Caption saved'
             elif action=='build-state':                                        # #1820: the bulk Change entry, every ticked copy in one receipt
                 event,message=_build_state_write(db,data)
+            elif action in ('part-out','lending-return','lending-not-back','return-all'):      # #1824: the part-out question and the donor box
+                event,message,extra=_lending_write(db,action,data)
+                result.update(extra)
             elif action in ('part-list','part-list-cancel','part-list-accept'):
                 event,message=_part_list_write(db,action,data)
             else: abort(404)
@@ -2540,6 +2543,43 @@ def _build_state_write(db,data):
     for r in skipped:
         lines.append(f"{names.get(r['copy_id']) or 'Set'}: "+('sealed. '+open_box if r['reason']==build_state.SEALED else r['reason']))
     return done['event_id'],'\n'.join(lines)
+
+
+def _live_copy_id(db,data):
+    """The `copy_id` of a save, when it names a copy that is not archived; else `NotFound` or `Archived`."""
+    from ..core import errors
+    copy_id=data.get('copy_id')
+    row=db.execute('SELECT archived_at FROM main.copy WHERE id=?',(copy_id,)).fetchone() if isinstance(copy_id,str) else None
+    if row is None: raise errors.NotFound('No such copy')
+    if row['archived_at']: raise errors.Archived('This copy is archived')
+    return copy_id
+
+
+def _lending_id(db,data):
+    """The `lending_id` of a save as an int, when there is such a lending; else `NotFound`. A form sends it as text."""
+    from ..core import errors
+    value=data.get('lending_id')
+    if isinstance(value,str) and re.fullmatch('[0-9]{1,18}',value): value=int(value)
+    if type(value) is not int or not 0<value<2**63 or db.execute('SELECT 1 FROM main.copy_lending WHERE id=?',(value,)).fetchone() is None:
+        raise errors.NotFound('No such lending')
+    return value
+
+
+def _lending_write(db,action,data):
+    """The part-out question and the donor box (#1824): `(event id or None, message, extra dict)`. Parting out adds its four counts, the
+    others `ended` and `refused`. A lending that cannot be ended is an answer with its reason in `refused`, not an error."""
+    from ..core import lending
+    if action=='part-out':
+        done=lending.part_out(db,_live_copy_id(db,data),data.get('mode'))
+        return done['event_id'],'Parted out',{k:done[k] for k in ('moved','damaged','never_checked','lendings_moved')}
+    if action=='return-all':
+        done,message=lending.return_all(db,_live_copy_id(db,data)),'Returned all'
+    elif action=='lending-return':
+        done,message=lending.end(db,[_lending_id(db,data)],'returned'),'Returned'
+    else:
+        done,message=lending.end(db,[_lending_id(db,data)],'not_coming_back'),'Not coming back'
+    if not done['ended']: message=done['refused'][0]['reason'] if done['refused'] else 'Nothing is lent'
+    return done['event_id'],message,dict(ended=done['ended'],refused=done['refused'])
 
 
 def _part_list_write(db,action,data):

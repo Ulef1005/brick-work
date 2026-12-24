@@ -75,6 +75,7 @@
     if(field==='condition')return [{value:'new',label:'New'},{value:'used',label:'Used'}];
     return [{value:'',label:field==='lot_id'?'No lot':'Not stored'},...(field==='lot_id'?data.lots:data.storages).map(r=>({value:r.id,label:r.name||r.id}))];
   }
+  const PART_OUT_NOTE='Parted out: one copy at a time, on the page of the set.';   // #1824: why Value does not offer it
   function sealedNote(rows) {
     const n=rows.filter(r=>r.selected).flatMap(r=>r.status||[]).filter(status=>status==='sealed').length;
     return n?n+(n===1?' sealed copy':' sealed copies')+' will be skipped.':'';
@@ -291,21 +292,35 @@
   window.BrickCollection={debounce,groupValue,singularNoun,listStateKey,viewSwitch,nowrapTail,filterRows,selectedInstances,offerBuildState,bulkChoices,sealedNote,decodeRecords,buildRow,priceBasis,inventorySections,scopeHeadline,missingSummary,resultNoun,listNoun,resultCount};
   const root=document.querySelector('#bw-collection'); if (!root) return;
   const message=root.querySelector('[data-bc-message]'),undo=root.querySelector('[data-bc-undo]');
+  const note=message?.closest?.('[data-bc-note]'),loose=note?.querySelector('[data-bc-loose]');
   const receiptKey='bw-collection-receipt';let receipt;
   const pathOf=u=>{const parts=String(u||'').replace(/^[a-z][a-z0-9+.-]*:\/\/[^/]*/i,'').split('#')[0].split('?');const q=new URLSearchParams(parts[1]||'');const id=['copy','stock','colour'].filter(k=>q.get(k)).map(k=>k+'='+q.get(k)).join('&');return id?parts[0]+'?'+id:parts[0];};   // the screen of a receipt: the path plus the query parts that choose which copy, stock row or colour the page shows
   try {receipt=JSON.parse(sessionStorage.getItem(receiptKey));}catch(_){}
   // #236: a receipt belongs to the screen it was made for (the page a save leads to); elsewhere it is dropped, not shown.
   if(receipt&&receipt.screen!==pathOf(location.pathname+(location.search||''))){receipt=null;try{sessionStorage.removeItem(receiptKey);}catch(_){}}
   function stamp(target) {if(!receipt)return;receipt.screen=pathOf(target);sessionStorage.setItem(receiptKey,JSON.stringify(receipt));}
-  function showReceipt(data) {receipt={...data,screen:pathOf(data.url||location.pathname+(location.search||''))};sessionStorage.setItem(receiptKey,JSON.stringify(receipt));if(message)message.textContent=data.message;if(undo)undo.hidden=data.event_id===null;}   // no event: nothing was changed, so nothing to undo
-  if(receipt) {if(message)message.textContent=receipt.message;if(undo)undo.hidden=receipt.event_id===null;}
+  // The message stands in a note that is hidden while it is empty.
+  function sayInNote(text) {if(message)message.textContent=text;if(note)note.hidden=!text;}
+  // #1824: `split` puts the first sentence in bold, `loose` shows the way to loose stock. Names only ever go through textContent and text nodes.
+  function paintReceipt() {
+    const text=receipt?.message||'',cut=receipt?.split?text.indexOf('. '):-1;
+    sayInNote(text);
+    if(message&&cut>0) {
+      const lead=document.createElement('b');lead.textContent=text.slice(0,cut+1);
+      message.textContent='';message.append(lead,text.slice(cut+1));
+    }
+    if(undo)undo.hidden=!receipt||receipt.event_id===null;        // no event: nothing was changed, so nothing to undo
+    if(loose)loose.hidden=receipt?.loose!==true;
+  }
+  function showReceipt(data) {receipt={...data,screen:pathOf(data.url||location.pathname+(location.search||''))};sessionStorage.setItem(receiptKey,JSON.stringify(receipt));paintReceipt();}
+  if(receipt)paintReceipt();
   const taskOf=action=>action==='undo'?'add-undo':'once';   // what a failure says about the request: only Undo may simply be pressed again
   async function send(action,data,quiet=false) {
     const result=await BrickRequest.send(root.dataset.saveUrl.replace('ACTION',action),data,{csrf:root.dataset.csrf,task:taskOf(action)});
     if(action!=='undo'&&!quiet)showReceipt(result);return result;
   }
   // Undo takes back the last thing the Save did first: the photo, then removals and captions, then the details.
-  undo?.addEventListener('click',async()=>{undo.disabled=true;try {for(const id of [...(receipt.also||[])].reverse().concat(receipt.event_id))await send('undo',{event_id:id});sessionStorage.removeItem(receiptKey);message.textContent='Undone';location.reload();}catch(e){message.textContent=BrickRequest.say(e,taskOf('undo'));}finally{undo.disabled=false;}});
+  undo?.addEventListener('click',async()=>{undo.disabled=true;try {for(const id of [...(receipt.also||[])].reverse().concat(receipt.event_id))await send('undo',{event_id:id});sessionStorage.removeItem(receiptKey);sayInNote('Undone');location.reload();}catch(e){sayInNote(BrickRequest.say(e,taskOf('undo')));}finally{undo.disabled=false;}});
   root.querySelectorAll('[data-bw-open]').forEach(b=>b.addEventListener('click',()=>{const dialog=document.getElementById(b.dataset.bwOpen),swap=b.dataset.bcSwap!==undefined;if(swap)b.closest('dialog')?.close();dialog?.showModal();if(/^[a-z_]+$/.test(b.dataset.bcFocus||'')){const field=(swap&&dialog?.querySelector(`[name=${b.dataset.bcFocus}]:checked`))||dialog?.querySelector(`[name=${b.dataset.bcFocus}]`);const folded=field?.closest?.('details');if(folded)folded.open=true;field?.focus();}}));
   // #1782: ?edit=storage opens the copy's Edit dialog at Storage, once; the parameter then leaves the address, so a reload does not open it again.
   (()=>{
@@ -322,11 +337,42 @@
   // #1820: the Build state button sits in the hero status, which a price refresh replaces, so its click is heard on the page root.
   root.addEventListener('click',e=>{if(e.target?.closest?.('[data-bc-build-open]'))document.getElementById('bc-build-state')?.showModal();});
   // Choosing Sealed in the edit sheet turns its Build state off, another completeness turns it on: one Save can open the box and set the state.
-  root.querySelectorAll('[data-bc-build-field]').forEach(field=>field.closest('form')?.addEventListener('change',e=>{if(e.target.name==='completeness')field.disabled=e.target.value==='sealed';}));
+  root.querySelectorAll('[data-bc-build-field]').forEach(field=>field.closest('form')?.addEventListener('change',e=>{if(e.target.name==='completeness')field.disabled=e.target.value==='sealed';const line=root.querySelector('[data-bc-build-line]');if(line)line.hidden=field.disabled||field.value!=='parted_out';}));
+  // #1824: "Show lent parts" is a link to the donor box; the sheet it stands in closes first.
+  root.addEventListener('click',e=>{const link=e.target?.closest?.('[data-bc-show-lent]');if(link)link.closest('dialog')?.close();});
+  // #1824: "Parted out" is never saved like the other states. It opens the question, and only the part-out route writes the state.
+  const question=root.querySelector('#bc-part-out'),questionForm=question?.querySelector('form'),questionKey='bw-part-out-question';
+  const questionGo=question?.querySelector('[data-bc-part-out-go]'),questionStatus=question?.querySelector('[data-bc-part-out-message]');
+  const partOutChoice=()=>questionForm.querySelector('[name=part_out]:checked');
+  const namePartOut=()=>{questionGo.textContent=partOutChoice().dataset.word;};        // the button carries the choice
+  let partingOut=false;
+  function askPartOut() {
+    if(!questionForm||question.open)return;
+    questionForm.reset();namePartOut();questionStatus.textContent='';question.showModal();
+  }
+  questionForm?.addEventListener('change',namePartOut);
+  question?.addEventListener('cancel',e=>{if(partingOut)e.preventDefault();});        // Escape is Cancel, but not once the choice is on its way
+  questionForm?.addEventListener('submit',async e=>{
+    e.preventDefault();if(partingOut)return;
+    partingOut=true;
+    const mode=partOutChoice().value,buttons=[...question.querySelectorAll('button')];buttons.forEach(b=>b.disabled=true);questionStatus.textContent='Saving';
+    try {
+      const result=await BrickRequest.send(root.dataset.saveUrl.replace('ACTION','part-out'),{copy_id:question.dataset.copy,mode},{csrf:root.dataset.csrf,task:'once'});
+      const target=mode==='dissolve'?root.dataset.backUrl:'';        // a dissolved copy has no page of its own any more: on to the Sets list
+      showReceipt({event_id:result.event_id,message:mode==='dissolve'?question.dataset.dissolveMessage:question.dataset.keepMessage,url:target,...(mode==='dissolve'?{split:true,loose:true}:{})});
+      if(target)location.href=target;else location.reload();
+    }catch(error){questionStatus.textContent=BrickRequest.say(error,'once');}
+    finally{partingOut=false;buttons.forEach(b=>b.disabled=false);}
+  });
+  // The edit sheet saved its other fields and the page was loaded again: now the question, once.
+  let asked=null;try{asked=sessionStorage.getItem(questionKey);if(asked)sessionStorage.removeItem(questionKey);}catch(_){}
+  if(asked&&question&&asked===question.dataset.copy)askPartOut();
   let carried=[];                    // events of Saves whose photo is still to be added, oldest first: a Save sent again must not make Undo forget them
   let photoRetry=null;                      // the details are saved and only the photo failed: Save again sends the photo alone, to the row the details ended in
   root.querySelectorAll('form[data-bc-action]').forEach(form=>form.addEventListener('submit',async e=>{
-    e.preventDefault();const group=form.closest('[data-bc-save-group]')||form;
+    e.preventDefault();
+    if(form.dataset.bcBuildCopy!==undefined&&form.querySelector('[name=build_state]:checked')?.value==='parted_out'){form.closest('dialog')?.close();form.reset();askPartOut();return;}        // the state sheet goes back to the stored state, so Cancel has nothing to undo
+    const group=form.closest('[data-bc-save-group]')||form;
     if(group.dataset.bcSaving==='true')return;
     group.dataset.bcSaving='true';
     const outside=form.id?[...document.querySelectorAll(`button[form="${form.id}"]`)]:[],buttons=[...new Set([...group.querySelectorAll('button'),...outside])].map(button=>({button,disabled:button.disabled})),status=form.querySelector('[data-bc-form-message]')||(form.id?document.querySelector(`[data-bc-for="${form.id}"]`):null);buttons.forEach(({button})=>button.disabled=true);
@@ -335,7 +381,7 @@
     const photoRows=form.id?[...root.querySelectorAll('[data-bc-photo-row]')].filter(r=>r.dataset.bcForm===form.id):[];      // the saved photos of this sheet: their captions and removals go with its Save
     try {
       const action=form.dataset.bcAction,identity=JSON.parse(form.dataset.identity||'{}');
-      let data,newPhoto=null,newPhotoCaption='';
+      let data,newPhoto=null,newPhotoCaption='',askAfter=false;
       if(action==='photo') {data=new FormData(form);Object.entries(identity).forEach(([k,v])=>data.append(k,v));}
       else {
         const values=Object.fromEntries(new FormData(form));
@@ -343,6 +389,7 @@
         if(form.dataset.bcFlags!==undefined)values.flags=[...form.querySelectorAll('[name=flags]:checked,input[type=hidden][name=flags]')].map(c=>c.value);      // switches and the multi-select fields all post the flag ids that stay on; a wish's Status and Owners ride along hidden (#670)
         if(action==='save'&&values.build_state!==undefined) {        // the edit sheet sends it only when it changed and the copy is not being sealed; '' clears it
           if(form.dataset.buildState!==undefined&&(values.completeness==='sealed'||values.build_state===form.dataset.buildState))delete values.build_state;
+          else if(values.build_state==='parted_out'){askAfter=true;delete values.build_state;}        // #1824: the other fields first, then the question
           else values.build_state=values.build_state||null;
         }
         data=action==='save'?{...identity,values}:{...identity,...values};
@@ -368,7 +415,7 @@
         const chain=[...carried,result.event_id,...(result.also||[])];carried=chain;
         receipt={...receipt,event_id:chain[0],also:chain.slice(1)};
         const copyName=form.dataset.bcBuildCopy;
-        if(copyName){receipt.message=copyName+(word?' is set to '+word+'.':' has no build state.');if(message)message.textContent=receipt.message;}
+        if(copyName){receipt.message=copyName+(word?' is set to '+word+'.':' has no build state.');paintReceipt();}
         sessionStorage.setItem(receiptKey,JSON.stringify(receipt));
       }
       if(action==='save'&&newPhoto&&newPhoto.size){
@@ -387,7 +434,8 @@
         }
       }
       carried=[];
-      if(action==='archive'){stamp(root.dataset.backUrl||location.pathname);location.href=root.dataset.backUrl||location.pathname;}
+      if(askAfter){sessionStorage.setItem(questionKey,identity.ids[0]);stamp(location.pathname+(location.search||''));location.reload();}        // the same page again, with the numbers as saved
+      else if(action==='archive'){stamp(root.dataset.backUrl||location.pathname);location.href=root.dataset.backUrl||location.pathname;}
       else if(result.url)location.href=result.url;
       else location.reload();
     }catch(error){if(status)status.textContent=BrickRequest.say(error,'once');}
@@ -762,8 +810,9 @@
     let bulkNote=null;                 // the line below Value, made when Build state is first chosen
     function showSealedNote(){
       const chosen=bulkField?.value==='build_state';
-      if(chosen&&!bulkNote){bulkNote=document.createElement('p');bulkNote.className='secondary';bulkNote.dataset.bcBulkNote='';bulkNote.setAttribute('role','status');(bulkValue.closest('label')||bulkValue).after(bulkNote);}
-      if(bulkNote){bulkNote.textContent=chosen?sealedNote(records):'';bulkNote.hidden=!bulkNote.textContent;}
+      if(chosen&&!bulkNote){bulkNote=document.createElement('p');bulkNote.className='secondary';bulkNote.dataset.bcBulkNote='';bulkNote.setAttribute('role','status');bulkNote.setAttribute('style','white-space:pre-line');(bulkValue.closest('label')||bulkValue).after(bulkNote);}
+      const sealed=chosen?sealedNote(records):'';
+      if(bulkNote){bulkNote.textContent=sealed?sealed+'\n'+PART_OUT_NOTE:'';bulkNote.hidden=!sealed;}   // #1824: the second sentence on a line of its own (pre-line)
     }
     offerBuildState(bulkField,root.dataset);
     bulkField?.addEventListener('change',()=>{
@@ -771,7 +820,7 @@
       bulkValue.replaceChildren();choices.forEach(c=>{const o=document.createElement('option');o.value=c.value;o.textContent=c.label;bulkValue.append(o);});
       showSealedNote();
     });
-    async function bulk(action,button){button.disabled=true;try{const chosen=selection();if(!chosen.ids.length)throw new Error('Select a copy or loose stock');if(chosen.entity==='wish'&&bulkField.value!=='condition'&&action!=='archive')throw new Error('Edit wish limits and quantities on the wish');if(chosen.entity==='copy'&&bulkField.value==='lot_id'&&action!=='archive')throw new Error('Only loose stock belongs to a lot');let value=bulkValue.value;const build=action==='save'&&bulkField.value==='build_state';if(build&&chosen.entity!=='copy')throw new Error('Only a set copy has a build state');const result=build?await send('build-state',{ids:chosen.ids,value}):await send(action,{...chosen,values:action==='save'?{[bulkField.value]:value}:{}});if(result.url)location.href=result.url;else location.reload();}catch(e){message.textContent=BrickRequest.say(e,'once');}finally{button.disabled=false;}}
+    async function bulk(action,button){button.disabled=true;try{const chosen=selection();if(!chosen.ids.length)throw new Error('Select a copy or loose stock');if(chosen.entity==='wish'&&bulkField.value!=='condition'&&action!=='archive')throw new Error('Edit wish limits and quantities on the wish');if(chosen.entity==='copy'&&bulkField.value==='lot_id'&&action!=='archive')throw new Error('Only loose stock belongs to a lot');let value=bulkValue.value;const build=action==='save'&&bulkField.value==='build_state';if(build&&chosen.entity!=='copy')throw new Error('Only a set copy has a build state');const result=build?await send('build-state',{ids:chosen.ids,value}):await send(action,{...chosen,values:action==='save'?{[bulkField.value]:value}:{}});if(result.url)location.href=result.url;else location.reload();}catch(e){sayInNote(BrickRequest.say(e,'once'));}finally{button.disabled=false;}}
     list.querySelector('[data-bc-bulk-save]')?.addEventListener('click',e=>bulk('save',e.currentTarget));
     root.querySelector('[data-bc-bulk-archive]')?.addEventListener('click',e=>bulk('archive',e.currentTarget));
     const top=list.querySelector('[data-bc-top]');top?.addEventListener('click',()=>window.scrollTo({top:0,behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'instant':'smooth'}));

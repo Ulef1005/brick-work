@@ -17,7 +17,7 @@ from tests.test_lending_guards_1822 import plate_row
 from tests.test_lent_parts_1821 import BRICK, LENT, PLATE, line_id, make_copy
 
 RETURN_FIRST = 'Undo the return of this lending first.'
-NO_STOCK = 'Not returned: loose stock no longer has this part.'
+NO_STOCK = 'Not returned: this part is no longer in loose stock.'
 TABLES = ('copy_lending', 'copy_part', 'copy', 'stock')
 
 
@@ -213,11 +213,38 @@ def test_return_all_names_the_lending_with_no_room_and_returns_the_others(coll):
     result = lending.end(coll.db, [stuck, first, second], 'returned')
 
     assert result['ended'] == [first, second]
-    assert result['refused'] == [dict(id=stuck, reason=f'Not returned: this part is no longer in {set_name(coll, full)}.')]
+    assert result['refused'] == [dict(id=stuck, reason=f'Not returned: these parts are no longer in {set_name(coll, full)}.')]
     assert lending_row(coll, stuck) == stuck_row
     assert copy_rows(coll, full) == full_rows
     assert missing_of(coll, open_line) == 3
     assert events(coll) == count + 1
+
+
+def test_refusals_of_several_pieces_say_these_parts_and_issue_no_query_per_lending(coll):
+    _, line = make_donor(coll)
+    borrowers = [make_borrower(coll) for _ in range(4)]
+    ids = [lend(coll, line, 2, to_copy_part_id=to_line)[0] for _, to_line in borrowers]
+    for cid, _ in borrowers:
+        coll.mark(cid, *PLATE, missing=12, checked=1)
+    before, count = state(coll), events(coll)
+
+    result = lending.end(coll.db, ids, 'returned')
+
+    assert (result['event_id'], result['ended']) == (None, [])
+    assert result['refused'] == [dict(id=i, reason=f'Not returned: these parts are no longer in {set_name(coll, cid)}.')
+                                 for i, (cid, _) in zip(ids, borrowers)]
+
+    def statements(some):
+        seen = []
+        coll.db.set_trace_callback(seen.append)
+        try:
+            lending.end(coll.db, some, 'returned')
+        finally:
+            coll.db.set_trace_callback(None)
+        return len(seen)
+
+    assert statements(ids) == statements(ids[:1])
+    assert (state(coll), events(coll)) == (before, count)
 
 
 def test_a_lending_that_ended_or_does_not_exist_is_refused_and_writes_nothing(coll):
@@ -982,7 +1009,7 @@ def test_api_return_without_the_parts_is_a_readable_conflict(coll, api):
     from_loose, _ = lend(coll, line, 5, to_loose=True)
     coll.mark(borrower, *PLATE, missing=12, checked=1)
     coll.sql('UPDATE stock SET quantity=3 WHERE id=?', (lending_row(coll, from_loose)['to_stock_id'],))
-    api_refused(coll, api, f'/lendings/{from_copy}/return', 409, f'Not returned: this part is no longer in {set_name(coll, borrower)}.')
+    api_refused(coll, api, f'/lendings/{from_copy}/return', 409, f'Not returned: these parts are no longer in {set_name(coll, borrower)}.')
     api_refused(coll, api, f'/lendings/{from_loose}/return', 409, NO_STOCK)
 
 

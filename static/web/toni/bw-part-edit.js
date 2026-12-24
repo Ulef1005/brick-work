@@ -163,7 +163,11 @@
   /* One receipt line, the page's own: its message and Undo (bw-collection.js) move into the slot above the list, so the receipt of a save,
      Found 1, Found all or the switch is read and undone where the list is. */
   const slot = find('[data-bc-pl-receipt]'), message = root.querySelector('[data-bc-message]'), undo = root.querySelector('[data-bc-undo]');
-  if (slot && message && undo) { slot.append(message, undo); undo.classList?.add('bc-pl-link'); }
+  if (slot && message && undo) {
+    const note = message.closest?.('[data-bc-note]');       // #1824: the note moves as a whole; it is what bw-collection.js shows and hides
+    if (note) slot.append(note); else slot.append(message, undo);
+    undo.classList?.add('bc-pl-link');
+  }
 
   /* Set is checked: the person's own switch. It saves at once and the page reloads so the pills follow. Ticks not yet saved are kept in a
      draft for that reload and come back in edit mode, so the switch never costs them. Mark as checked (#1797) is the same write: it has no

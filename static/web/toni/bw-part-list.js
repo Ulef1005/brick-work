@@ -10,7 +10,7 @@
  const receiptKey = 'bw-collection-receipt', flashKey = 'bw-part-list-flash';
  const store = (fn) => { try { return fn(sessionStorage); } catch (_) { return null; } };
  const flash = store(s => s.getItem(flashKey));
- if (flash) { store(s => s.removeItem(flashKey)); if (message) message.textContent = flash; }
+ if (flash) { store(s => s.removeItem(flashKey)); if (message) { message.textContent = flash; const note = message.closest?.('[data-bc-note]'); if (note) note.hidden = false; } }
  const {send, read, say} = window.BrickRequest;
  const save = (action, data) => send(root.dataset.saveUrl.replace('ACTION', action), data, {csrf: root.dataset.csrf, task: 'once'});
  const done = result => {

@@ -935,6 +935,51 @@ def _progress(db, consists, selected, spare_lines):
     return progress, figure_progress
 
 
+def _donor_name(row):
+    """`(name, label)` of the set or MOC lent parts went to: 'Highway Diner' and 'Highway Diner · 99105-1' (a MOC says 'MOC' for its number)."""
+    if not row:
+        return 'a set', 'a set'
+    number = 'MOC' if (row.get('number') or '').upper().startswith('MOC') else row.get('number_text') or ''
+    name = row.get('name') or number or 'a set'
+    return name, f'{name} · {number}' if number and number != name else name
+
+
+def _donor_sentence(kind, pieces):
+    """What returning the parts of one destination changes there."""
+    one = pieces == 1
+    if kind == 'deleted':
+        return f"The copy is gone. Return the {'part' if one else 'parts'} here when you have {'it' if one else 'them'} back."
+    what, parts = ('it', '1 part') if one else ('them', f'{pieces} parts')
+    return f'Returning {what} takes {parts} out of loose stock.' if kind == 'stock' else f'Returning {what} makes {parts} missing there again.'
+
+
+def _donor_box(db, copy_id):
+    """The donor box of a parted-out copy (#1824): `dict(available, lent, groups)`. One group per destination, sets and MOCs first, then loose
+    stock, then deleted copies: `dict(kind, copy_id, item_id, name, label, pieces, sentence, rows)`, `rows` the open lendings, decorated.
+    A fixed number of queries, however many lendings there are."""
+    lent = [r for r in lending.lendings_of(db, copy_id) if r['to_copy_id'] != copy_id]       # not the parts this copy borrowed itself
+    copy_ids = {r['to_copy_id'] for r in lent if r['to_copy_id'] is not None}
+    set_of = {r['id']: r['item_id'] for r in db.execute('SELECT id,item_id FROM main.copy WHERE id IN (SELECT value FROM json_each(?))', (_in(copy_ids),))}
+    sets = {r['item_id']: r for r in decorate(db, [dict(item_id=i, color_id=None) for i in sorted(set(set_of.values()))])}
+    labels = copy_labels(db, copy_ids)
+    parts = decorate(db, [dict(lending_id=r['id'], item_id=r['item_id'], color_id=r['color_id'], quantity=r['quantity']) for r in lent])
+    groups = {}
+    for r, part in zip(lent, parts):
+        kind = 'stock' if r['to_kind'] == 'stock' else 'deleted' if r['to_deleted'] else 'copy'
+        group = groups.setdefault((kind, r['to_copy_id']), dict(kind=kind, copy_id=r['to_copy_id'], item_id=set_of.get(r['to_copy_id']), pieces=0, rows=[]))
+        group['pieces'] += r['quantity']
+        group['rows'].append(part)
+    ordered = sorted(groups.values(), key=lambda g: ('copy', 'stock', 'deleted').index(g['kind']))
+    live = [g['item_id'] for g in ordered if g['kind'] == 'copy']
+    for group in ordered:
+        group['name'], group['label'] = ('loose stock',) * 2 if group['kind'] == 'stock' else _donor_name(sets.get(group['item_id']))
+        if group['kind'] == 'copy' and live.count(group['item_id']) > 1 and group['copy_id'] in labels:      # two copies of one set: say which
+            number = labels[group['copy_id']].replace('Set ', 'Copy ')
+            group['name'], group['label'] = f"{group['name']} · {number}", f"{group['label']} · {number}"
+        group['sentence'] = _donor_sentence(group['kind'], group['pieces'])
+    return dict(available=sum(r['have'] for r in lending.donor_lines(db, copy_ids=[copy_id])), lent=sum(r['quantity'] for r in lent), groups=ordered)
+
+
 def _consolidated(all_instances):
     """The loose stock rows grouped by storage, condition and lot, with their summed quantity and their lines."""
     consolidated = {}
@@ -994,6 +1039,8 @@ def detail(db, item_id, *, colour=None, copy_id=None, stock_id=None, wish_id=Non
         from . import retail as retail_module
         row['retail_saving'] = retail_module.saving(selected.get('purchase_price'), selected.get('purchase_currency'), row['retail'], exchange_rates(db))
     row['partout'] = _copy_partout(db, row, selected) if kind == 'set' and own_copy else None
+    donor = kind == 'set' and own_copy and selected.get('build_state') == 'parted_out' and selected.get('completeness') != 'sealed'
+    row['donor'] = _donor_box(db, selected['id']) if donor else None
     lines, spare_lines = _consists(db, item_id, kind, selected)
     consists = _consists_entries(db, lines, loaded)
     row.update(_matching(db, item_id, kind, colour, selected, all_instances, consists))

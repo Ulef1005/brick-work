@@ -11,7 +11,7 @@ from uuid import uuid4
 from .errors import StaleMatch
 
 RETURN_FIRST = 'Undo the return of this lending first.'
-NO_STOCK = 'Not returned: loose stock no longer has this part.'
+NO_STOCK = 'Not returned: this part is no longer in loose stock.'
 PARTED_OUT = 'This copy is already parted out'
 NO_COLOUR = 'A part of this copy has no colour · it cannot move to loose stock'
 DISSOLVED = 'This copy was dissolved · undo that first'
@@ -223,7 +223,8 @@ def _named_refusals(db, refused):
     from . import collection
     sets = sorted({r['set_id'] for r, reason in refused if reason is None and r['set_id'] is not None})
     names = {d['item_id']: d['name'] for d in collection.decorate(db, [dict(item_id=i) for i in sets])}
-    return {r['id']: reason or f"Not returned: this part is no longer in {names.get(r['set_id']) or 'the set'}." for r, reason in refused}
+    return {r['id']: reason or f"Not returned: {'these parts are' if r['quantity'] > 1 else 'this part is'} no longer in {names.get(r['set_id']) or 'the set'}."
+            for r, reason in refused}
 
 
 def _write_end(db, ended, ended_as, raised, taken):

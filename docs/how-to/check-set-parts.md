@@ -54,6 +54,18 @@ When you added several copies of one set, the buttons open the first copy. A par
 
 When a copy already has missing parts, **Check missing only** starts a run over just those parts. It is the third button beside **Check parts** and **Edit parts**, under the copy's bar on the set's page, shown only when parts are missing. Use it after a visit to the pile, or when you have found parts since the last check. The heading reads **Missing part line 1 of N** with a **Missing only** tag. The counts end with **missing parts only**. Each part shows **Missing since the last check: X of Y**. Buttons, keys and the end of the check are as above, **Some are damaged** included. The other parts keep their answers from the earlier check. Checking the skipped parts inside a missing-only run keeps it a missing-only run. Reloading the page resumes whatever check is running. Starting a missing-only run replaces a check that is in progress; **Undo** brings the earlier check back.
 
+## Check a copy with lent parts
+
+The head of the check shows the tag **Parted out** when the copy is [parted out](part-out-a-copy.md). Parts it has lent are not asked for, and the check does not change them.
+
+- **The total** leaves the lent parts out. The counts say so, for example **12 parts lent, not asked**.
+- **A line with some parts lent** asks only for the rest. It says where the others are, for example **8 in the set · 4 lent to Highway Diner · Copy 1**.
+- **A line whose parts are all lent** has no step in the check. It shows in the list at the end.
+
+The end of the check lists the lent parts under a heading such as **Lent · 12 parts**, each with its destination. **12 lent ›** at the top and **Show lent parts in the copy ›** below the list both lead to the box **Donor copy** on the set's page. There you [return the parts or mark them as not coming back](part-out-a-copy.md#return-parts-or-give-them-up).
+
+The copy stays Incomplete while parts are lent, also with **Set is checked** ticked and nothing missing.
+
 ## The copy on the set's page
 
 Under the set's name, the selected copy has its own head. It starts with a line such as **10 parts missing, 4 in loose stock** and a bar of what is present; the hatched end is what is missing. Under the bar are **365/375 · 10 missing** and **4 can be taken · 6 to order**. Missing and damaged parts are counted apart, for example **4 parts missing · 1 damaged**; the bar and **to order** cover both, because a damaged part is replaced too. The last line is the parts line, described below. **Check parts**, **Edit parts** and, when parts are missing, **Check missing only** sit beside the bar. On a phone they come under it.

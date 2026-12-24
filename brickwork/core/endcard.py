@@ -26,14 +26,15 @@ def count_text(progress, figure_progress, consists, completeness):
     )
 
     if to_check > 0 or missing > 0 or lent > 0 or damaged > 0 or fig_missing > 0 or fig_parts:
-        parts = [f'{present} of {total} parts']
+        # A copy with lent parts has the words of the end of its check (#1824): found, the damaged ones among them, missing, lent.
+        parts = [f'{present} of {total} parts'] if not lent else [f'{present} found, {damaged} of them damaged' if damaged > 0 else f'{present} found']
         if to_check > 0:
             parts.append(f'{to_check} to check')
         if missing > 0:
             parts.append(f'{missing} missing')
         if lent > 0:
             parts.append(f'{lent} lent')
-        if damaged > 0:
+        if damaged > 0 and not lent:
             parts.append(f'{damaged} damaged')
         if fig_missing > 0:
             noun = 'minifigure' if fig_missing == 1 else 'minifigures'

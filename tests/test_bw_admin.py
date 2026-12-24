@@ -569,7 +569,7 @@ def test_the_3d_models_card_has_one_line_for_sets_without_a_repository_model(cli
     coll.sql("INSERT INTO set_model(item_id, position, omr_file, omr_url, title, flags, state, fetched_at)"
              " VALUES(?, 0, NULL, 'https://library.ldraw.org/omr/set/1000-1', NULL, '[]', 'none', '2026-10-12T00:00:00.000Z')", (world.keep,))
     assert card() == ['1 has no 3D model in the repository yet.']
-    monkeypatch.setattr(models3d, 'sets_without_repository_model', lambda db: [1, 2])
+    monkeypatch.setattr(models3d, 'sets_without_repository_model', lambda db, **__: [1, 2])
     assert card() == ['2 have no 3D model in the repository yet.']
 
 

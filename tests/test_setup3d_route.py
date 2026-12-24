@@ -94,7 +94,7 @@ def test_the_queued_model_jobs_run_without_a_restart(app4, client, pair, world, 
     monkeypatch.setattr(model_fetch, '_run', lambda *_: ('done', 'looked up', None, None))     # no network
     with closing(connect(pair)) as db:
         item_id = db.execute("SELECT id FROM item WHERE kind='set' AND merged_into IS NULL ORDER BY id").fetchone()[0]
-    monkeypatch.setattr(model_fetch.models3d, 'collection_sets', lambda *_: {item_id})
+    monkeypatch.setattr(model_fetch.models3d, 'collection_sets', lambda *_, **__: {item_id})
     monkeypatch.setenv('BW_EMBEDDED_WORKER', '1')
     r = client.post('/manage/catalogue', data={'csrf_token': csrf(client), 'action': 'setup3d'})
     assert r.status_code == 302

@@ -99,19 +99,19 @@ def _live_jobs(db, item_id):
 
 
 def _check_ids(db, download):
-    """The sets `check_sets` asks `queue` for: the unchecked ones and, with `download`, the collection sets with a `found` model."""
-    ids = models3d.unchecked_sets(db)
+    """The sets `check_sets` asks `queue` for: the unchecked ones and, with `download`, those with a `found` model; wished sets included."""
+    ids = models3d.unchecked_sets(db, wished=True)
     if download:
         found = {row[0] for row in db.execute("SELECT DISTINCT item_id FROM set_model WHERE state='found'")}
-        found.intersection_update(models3d.collection_sets(db))
+        found.intersection_update(models3d.collection_sets(db, wished=True))
         ids = sorted(set(ids) | found)
     return ids
 
 
 def idle_reason(db):
-    """Why a check with downloads queued nothing: `no_sets` (the collection has none), `live` (a set it would queue still has a live
+    """Why a check with downloads queued nothing: `no_sets` (no owned or wished set), `live` (a set it would queue still has a live
     `omr` job) or `checked`."""
-    if not models3d.collection_sets(db):
+    if not models3d.collection_sets(db, wished=True):
         return 'no_sets'
     if any(_live_jobs(db, item_id) for item_id in _check_ids(db, True)):
         return 'live'
@@ -121,7 +121,7 @@ def idle_reason(db):
 def check_sets(db, *, via, actor=None, download=False, with_reason=False):
     """One batch of lookups and downloads: `omr` jobs for every collection set without a model row or with only a `none` row.
 
-    With `download`, the collection sets that have a `found` model are queued too, and every job downloads the files it finds.
+    Wished sets (`models3d.collection_sets` with `wished`) are included, here and below. With `download`, the collection sets that have a `found` model are queued too, and every job downloads the files it finds.
     Returns `(batch, jobs)`. An empty list of jobs means nothing was queued (no collection set to check, a live job already covers it,
     all are checked, or no 3D model source is set up). With `with_reason`, returns `(batch, jobs, reason)`: `reason` is None when jobs were
     queued, else `idle_reason`, read in the same transaction that queued nothing."""
@@ -133,13 +133,13 @@ def check_sets(db, *, via, actor=None, download=False, with_reason=False):
 
 
 def download_found(db, batch, *, via, actor=None):
-    """Queue one batch of `omr` downloads for every collection set of `batch` that has a `found` model; with `batch` None, for every collection set."""
+    """Queue one batch of `omr` downloads for every collection set of `batch` that has a `found` model; with `batch` None, for every collection set. Wished sets are included."""
     from .pipeline import BATCH_SQL, KIND
 
     with transaction(db):
         new = pipeline.new_batch('models-download')
         found = {row[0] for row in db.execute("SELECT DISTINCT item_id FROM set_model WHERE state='found'")}
-        found.intersection_update(models3d.collection_sets(db))             # a set merged or sold since the check is left out
+        found.intersection_update(models3d.collection_sets(db, wished=True))             # a set merged, or neither owned nor wished any more, is left out
         if batch is not None:
             found.intersection_update(row[0] for row in db.execute(
                 f"SELECT DISTINCT item_id FROM main.job WHERE kind=? AND {BATCH_SQL}=?", (KIND, batch)))
@@ -151,10 +151,10 @@ def download_found(db, batch, *, via, actor=None):
 
 
 def queue_missing(db, *, via, actor=None):
-    """Queue one batch of `omr` downloads for every collection set with no model row or a `found` row."""
+    """Queue one batch of `omr` downloads for every collection set or wished set with no model row or a `found` row."""
     with transaction(db):
         batch = pipeline.new_batch('models-setup')
-        sets = models3d.collection_sets(db)
+        sets = models3d.collection_sets(db, wished=True)
         with_row = {row[0] for row in db.execute('SELECT DISTINCT item_id FROM set_model')}
         found = {row[0] for row in db.execute("SELECT DISTINCT item_id FROM set_model WHERE state='found'")}
         ids = sorted(s for s in sets if s not in with_row or s in found)

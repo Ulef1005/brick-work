@@ -106,19 +106,38 @@ def main(db, item_id):
     return _row_to_dict(row) if row is not None else None
 
 
-def collection_sets(db):
+def collection_sets(db, *, wished=False):
     """The ids of the collection sets, in id order: set items that are not merged and have at least one copy that is not archived.
 
+    With `wished`, the wished sets are included too (#1859): set items that are not merged and have at least one set wish that is not
+    archived, on a wishlist that is not archived. A set that is both owned and wished is returned once.
+
     The single place for this definition (#1099 slices 5 and 6); use it rather than writing a copy."""
-    rows = db.execute(
-        "SELECT i.id FROM main.item i WHERE i.kind='set' AND i.merged_into IS NULL"
-        " AND EXISTS (SELECT 1 FROM main.copy c WHERE c.item_id=i.id AND c.archived_at IS NULL) ORDER BY i.id"
-    ).fetchall()
+    if wished:
+        rows = db.execute(
+            "SELECT i.id FROM main.item i WHERE i.kind='set' AND i.merged_into IS NULL"
+            " AND (EXISTS (SELECT 1 FROM main.copy c WHERE c.item_id=i.id AND c.archived_at IS NULL)"
+            " OR EXISTS (SELECT 1 FROM main.wish w JOIN main.wishlist l ON l.id=w.wishlist_id"
+            " WHERE w.item_id=i.id AND w.kind='set' AND w.archived_at IS NULL AND l.archived_at IS NULL)) ORDER BY i.id"
+        ).fetchall()
+    else:
+        rows = db.execute(
+            "SELECT i.id FROM main.item i WHERE i.kind='set' AND i.merged_into IS NULL"
+            " AND EXISTS (SELECT 1 FROM main.copy c WHERE c.item_id=i.id AND c.archived_at IS NULL) ORDER BY i.id"
+        ).fetchall()
     return [row[0] for row in rows]
 
 
-def unchecked_sets(db, *, now=None):
-    """Return the ids of `collection_sets(db)` to look up again, in id order.
+def wished_only(db, item_ids):
+    """Return the ids of `item_ids` that are wished sets and not owned, in the given order without duplicates.
+
+    This is the card's "only on your wishlist" count."""
+    only = set(collection_sets(db, wished=True)) - set(collection_sets(db))
+    return [item_id for item_id in dict.fromkeys(item_ids) if item_id in only]
+
+
+def unchecked_sets(db, *, now=None, wished=False):
+    """Return the ids of `collection_sets(db, wished=wished)` to look up again, in id order.
 
     This is the lookup list of "Find and download 3D models" (`check_sets`): sets with no `set_model` row or only `none`
     rows, except a set whose newest `none` row is younger than `RECHECK_AFTER` (28 days): that answer is not asked for again
@@ -130,7 +149,7 @@ def unchecked_sets(db, *, now=None):
     current = datetime.now(timezone.utc) if now is None else (now() if callable(now) else now)
     if not isinstance(current, datetime) or current.tzinfo is None or current.utcoffset() is None:
         raise ValueError(f'now/fetched_at must be a timezone-aware datetime or None, not {current!r}')
-    sets = collection_sets(db)
+    sets = collection_sets(db, wished=wished)
     if not sets:
         return []
     cutoff = _now_iso(current - RECHECK_AFTER)
@@ -148,12 +167,13 @@ def unchecked_sets(db, *, now=None):
     return [item_id for item_id in sets if item_id not in checked and item_id not in recent]
 
 
-def sets_without_model(db):
+def sets_without_model(db, *, wished=False):
     """Return the ids of the collection sets without a 3D model, in id order: no `set_model` row, or only `none` rows.
 
-    This is the count definition of the Tools & Admin "3D models" card. The lookup list is `unchecked_sets`.
+    This is the count definition of the Tools & Admin "3D models" card. The lookup list is `unchecked_sets`. With `wished`, the
+    wished sets are counted too.
     """
-    sets = collection_sets(db)
+    sets = collection_sets(db, wished=wished)
     if not sets:
         return []
     checked = {
@@ -163,25 +183,25 @@ def sets_without_model(db):
     return [item_id for item_id in sets if item_id not in checked]
 
 
-def sets_without_repository_model(db):
-    """Return the ids of `sets_without_model(db)` that were looked up and have no model in the repository, in id order.
+def sets_without_repository_model(db, *, wished=False):
+    """Return the ids of `sets_without_model(db, wished=wished)` that were looked up and have no model in the repository, in id order.
 
     These have a `none` row, whatever its `omr_url`: rows from before #1811 hold the set's own page. A set that was never
     checked, or whose lookup failed, has no row and is left out: nothing is known about it.
     """
     answered = {row[0] for row in db.execute("SELECT DISTINCT item_id FROM set_model WHERE state='none'")}
-    return [item_id for item_id in sets_without_model(db) if item_id in answered]
+    return [item_id for item_id in sets_without_model(db, wished=wished) if item_id in answered]
 
 
 def batch_summary(db, batch):
-    """Return `{'models': N, 'sets': M, 'undownloaded': K}` for the collection sets of one bulk batch.
+    """Return `{'models': N, 'sets': M, 'undownloaded': K}` for the collection sets and wished sets of one bulk batch.
 
     `models` counts the `ready` models and `sets` the sets they belong to. `undownloaded` counts the `found` rows still waiting: a
     network error leaves the row so, and "Try again" fetches it. A `failed` row (the file is gone upstream, or a conversion failed) is
     not retried by a lookup, so it is not counted as retryable."""
     from .pipeline import BATCH_SQL, KIND
 
-    held = set(collection_sets(db))
+    held = set(collection_sets(db, wished=True))         # a models-check batch can hold wished sets
     rows = db.execute(
         "SELECT item_id, state, source_path FROM set_model WHERE state IN ('ready', 'found', 'failed') AND item_id IN ("
         f"SELECT DISTINCT item_id FROM main.job WHERE kind=? AND {BATCH_SQL}=?)",
@@ -193,7 +213,8 @@ def batch_summary(db, batch):
 
 
 def queue_due(db, *, now=None):
-    """Queue `omr` lookups (`download=True`) as one batch for every collection set whose `none` row is older than 28 days.
+    """Queue `omr` lookups (`download=True`) as one batch for every collection set or wished set whose `none` row is older than 28 days.
+    A wished set is so rechecked only when it already has an answer; one that was never looked up is not queued here.
     A set whose last lookup was cancelled in Jobs is left out (#1499): Find and download 3D models checks it again."""
     from . import model_fetch, omr_source, pipeline
     from .transaction import transaction
@@ -203,7 +224,7 @@ def queue_due(db, *, now=None):
         raise ValueError(f'now/fetched_at must be a timezone-aware datetime or None, not {current!r}')
     if omr_source.adapter() is None:
         return []
-    sets = collection_sets(db)
+    sets = collection_sets(db, wished=True)
     if not sets:
         return []
     cutoff = _now_iso(current - RECHECK_AFTER)

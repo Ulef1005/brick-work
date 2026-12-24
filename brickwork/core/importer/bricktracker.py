@@ -547,7 +547,7 @@ def apply(db, plan_id, decisions=None, *, queue=True):
         _apply_wishes(ctx)
         receipt['jobs'] = queue_new_items(db, touched) if queue else []
         if queue:
-            add.queue_models(db, receipt['copies'], via, actor)
+            add.queue_models(db, receipt['copies'], via, actor, wish_item_ids=[w['after']['item_id'] for w in receipt['wishes'] if w['created']])
         counts = dict(copies=len(receipt['copies']), stock=sum(c['quantity'] for c in receipt['stock']), stock_lines=len(receipt['stock']), lots=len(receipt['lots']),
                       wishes=len(receipt['wishes']), storages=len(receipt['storages']), purchase_locations=len(receipt['places']),
                       flags=len(receipt['flags']))

@@ -466,10 +466,12 @@ def _hub_page(db):
     from ..core import admin, models3d, pictures
     # #460: the hub leads with the two refreshes, so it also reads what the picture dialog adds up and whether prices have a key.
     state = pictures.state(db)
+    missing = models3d.sets_without_model(db, wished=True)
     return dict(stale=len({r['item_id'] for r in admin.stale_prices(db)}), jobs=admin.count_jobs(db), unresolved=admin.count_unresolved(db),
                 instructions=db.execute('SELECT count(*) FROM instruction_file WHERE archived_at IS NULL').fetchone()[0],
                 missing=sum(row['missing'] for row in state['summary']), pictures={**state, 'matrix': pictures.matrix(db)},
-                models_missing=len(models3d.sets_without_model(db)), models_none_yet=len(models3d.sets_without_repository_model(db)), models_setup3d=_models_setup3d(), price_key=bricklink_list_switch(db)['key'])
+                models_missing=len(missing), models_wished_only=len(models3d.wished_only(db, missing)),
+                models_none_yet=len(models3d.sets_without_repository_model(db, wished=True)), models_setup3d=_models_setup3d(), price_key=bricklink_list_switch(db)['key'])
 
 
 def catalogue_build_rows(db):

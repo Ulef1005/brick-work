@@ -24,9 +24,17 @@ The page is for things you do. Choices you make once are under **Settings**. Fro
 
 *Since 1.3.0.*
 
-**Tools & Admin** has a **3D models** block beside Prices and Pictures. It shows how many sets in the collection have no 3D model. A line under that count says how many of them were looked up without finding a model: "N have no 3D model in the repository yet." It appears only when the number is above 0. Sets that were not looked up yet, or whose lookup failed, are not in it.
+**Tools & Admin** has a **3D models** block beside Prices and Pictures. It shows how many sets have no 3D model: "N sets without a 3D model".
 
-The button **Find and download 3D models** checks every set in the collection that has no model and downloads the models it finds. The work runs as one batch on the **Jobs** page, one request at a time. A set answered "no model" within the last 28 days is not looked up again.
+The count covers the sets in your collection and the sets on your wishlists.
+
+*Since 1.4.0.*
+
+A second line says how many of them are only on your wishlist: "N of them are only on your wishlist." When that is every set in the count, it reads "All of them are only on your wishlist." For a single set it reads "It is only on your wishlist."
+
+A third line says how many of the sets were looked up without finding a model: "N have no 3D model in the repository yet." It appears only when the number is above 0. Sets that were not looked up yet, or whose lookup failed, are not in it.
+
+The button **Find and download 3D models** checks every set in the collection and on your wishlists that has no model and downloads the models it finds. The work runs as one batch on the **Jobs** page, one request at a time. A set answered "no model" within the last 28 days is not looked up again.
 
 When the batch is done, the Jobs page shows how many models were downloaded for how many sets, or "No new models found." (not when a check of the batch was cancelled or failed). If a download fails, the page says how many models could not be downloaded and offers **Try again**.
 
@@ -34,7 +42,7 @@ If no 3D model source is set up, the button queues nothing and says so.
 
 Models are kept on the server under the media folder, and the sets page shows the model when one is ready.
 
-**Set up 3D models.** The 3D models need the LDraw parts library (about 140 MB to download, 550 to 630 MB unpacked). Tying the missing parts of a model to your set needs a catalogue with LDraw part numbers (the Rebrickable files, about 17 MB). When one of them is missing, the **3D models** block says which and shows **Set up 3D models**. The button fetches only what is missing and builds the catalogue. It then brings your collection up to date and queues the downloads and conversions of your sets' models. The **Catalogue** page shows its progress and you can leave it. While it runs the block says so and has no button. If it stops, the block names the step it stopped at and **Try again** is back. The same hint stands on the set page of a set whose model waits for the setup, and in the 3D view where missing parts cannot be tied. On a read-only instance the hint is text only, without the button. With model fetching switched off (`BW_OMR_FETCH=0`) Tools & Admin shows no hint (a read-only instance still shows its text), and the set page and 3D view show text only.
+**Set up 3D models.** The 3D models need the LDraw parts library (about 140 MB to download, 550 to 630 MB unpacked). Tying the missing parts of a model to your set needs a catalogue with LDraw part numbers (the Rebrickable files, about 17 MB). When one of them is missing, the **3D models** block says which and shows **Set up 3D models**. The button fetches only what is missing and builds the catalogue. It then brings your collection up to date and queues the downloads and conversions of the models of your sets and of the sets on your wishlists. The **Catalogue** page shows its progress and you can leave it. While it runs the block says so and has no button. If it stops, the block names the step it stopped at and **Try again** is back. The same hint stands on the set page of a set whose model waits for the setup, and in the 3D view where missing parts cannot be tied. On a read-only instance the hint is text only, without the button. With model fetching switched off (`BW_OMR_FETCH=0`) Tools & Admin shows no hint (a read-only instance still shows its text), and the set page and 3D view show text only.
 
 ## Settings
 
@@ -110,6 +118,12 @@ When a job is done the page lists what changed (items, colours, retired items ke
 **Reconcile** brings your collection up to date with the catalogue (names, links, kinds, part lists to check). It writes only your collection. If the new catalogue is in place but the collection has not been reconciled yet, the page says **Not reconciled yet**. Brick Work reconciles at the next start by itself, as a job you can see under **Jobs**; **Reconcile now** does it straight away.
 
 **3D set models.** This works for sets from the **Add** page, Sync and imports. Brick Work looks in the background for an official 3D model and keeps the file on the server. It looks in the list of models from library.ldraw.org, which it reads at most once a day. A set without a model is looked up again after 28 days. If you cancel that check in **Jobs**, the next start does not repeat it; **Find and download 3D models** asks again. Set `BW_OMR_FETCH=0` to switch this off (the released image has it on).
+
+This also covers a set you put on a wishlist: it is looked up at once when 3D models are set up.
+
+*Since 1.4.0.*
+
+A set that was on a wishlist before is not looked up by itself. Only **Find and download 3D models** and **Set up 3D models** look it up. See [3D models of wished sets](manage-wishlists.md#3d-models-of-wished-sets).
 
 **Converting 3D models.** After a 3D model is downloaded, Brick Work converts it to a 3D file in the background. This needs the LDraw parts library, so until the library is downloaded the model stays pending and **Jobs** shows **Waiting for the LDraw parts library**. When the library or the converter is updated, Brick Work converts every model again in the background when the app starts. A model that failed is tried again only after such an update; one whose download was not found has no file to convert and is not tried again this way. A conversion cancelled in **Jobs** is not queued again when the app starts. To start it again, choose **Convert again** on the set page.
 

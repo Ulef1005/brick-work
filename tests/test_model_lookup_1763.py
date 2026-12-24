@@ -53,5 +53,6 @@ def test_a_complete_export_asks_for_the_models_of_its_sets(coll, world, tmp_path
     with closing(connect(_fresh_db(tmp_path))) as db:
         own_import.apply(db, own_import.plan(db, content)['id'])
         sets = sorted({row[0] for row in db.execute('SELECT item_id FROM main.copy WHERE archived_at IS NULL')})
-        assert sets and lookups(db) == (sets if ready else [])
+        wished = {row[0] for row in db.execute("SELECT item_id FROM main.wish WHERE kind='set' AND archived_at IS NULL")}      # all new: the collection was empty (#1859)
+        assert sets and lookups(db) == (sorted(wished.union(sets)) if ready else [])
         assert imports(db) >= set(sets)

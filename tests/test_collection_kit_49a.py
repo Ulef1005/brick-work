@@ -101,8 +101,8 @@ def test_c11_c12_progress_dom_keeps_one_block(coll, client):
     assert [c.get('class')[-1] for c in block.find_all(recursive=False)][:2] == ['bc-progress', 'bc-progress-stats']
     first = block.select_one('.bc-progress-stats')
     assert first.find_all(recursive=False)[0]['class'] == ['bc-progress-present'] and first.find_all(recursive=False)[1].get_text().endswith(' missing')
-    assert first.find_all(recursive=False)[0].get_text() == '5/6'      # #507 (frame 12): "365/375 · 10 missing"; the bar's label keeps the words
-    assert first.find_all(recursive=False)[1].get_text() == '1 missing'
+    assert first.find_all(recursive=False)[0].get_text() == '3/6'      # #1818: one of the two lines is not checked, so its 2 pieces are to check, not found
+    assert first.find_all(recursive=False)[1].get_text() == '2 to check · 1 missing'
 
 
 def test_c13_edit_estimate_is_a_field_of_the_first_group_with_a_currency_prefix(coll, client):

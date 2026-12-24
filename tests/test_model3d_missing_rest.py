@@ -62,7 +62,7 @@ def test_full_view_model_tab_with_missing_parts_has_switch_and_rest_radios(app4,
     monkeypatch.setattr(models3d, 'sidecar', lambda db, model_id: _SYNTHETIC_SIDECAR)
     monkeypatch.setattr(
         'brickwork.core.collection.detail',
-        _full_stub_detail({'total': 5, 'missing': 2, 'missing_pieces': 2, 'damaged_pieces': 0}),
+        _full_stub_detail({'total': 5, 'found': 3, 'to_check': 0, 'missing': 2, 'missing_pieces': 2, 'damaged_pieces': 0}),
     )
     resp = logged_in(app4).get(f'/collection/item/{item_id}/3d?tab=model&copy=c1')
     body = resp.get_data(as_text=True)

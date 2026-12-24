@@ -94,7 +94,7 @@
 #bw-collection[data-b-copy] .bc-pl-checked #bc-pl-checked-label {font:500 14px/1.35 var(--tw-font);color:var(--tw-text)}
 #bw-collection[data-b-copy] .bc-pl-checked small {font:400 12.5px/1.35 var(--tw-font);color:var(--tw-text-muted)}
 #bw-collection[data-b-copy] .bc-switch {order:-1;width:40px;height:24px;min-height:0;padding:0;flex:none;position:relative;border-radius:12px;border:1.5px solid var(--tw-text);background:var(--tw-surface);box-sizing:border-box;cursor:pointer}
-#bw-collection[data-b-copy] .bc-switch::after {content:none}
+#bw-collection[data-b-copy] .bc-switch::after {content:"";position:absolute;inset:-11.5px -3.5px;background:none;border:0}   /* the tap area: 44 px around the drawn 40 × 24 */
 #bw-collection[data-b-copy] .bc-switch .bc-switch-knob {position:absolute;top:3px;left:3px;width:15px;height:15px;border-radius:50%;background:var(--tw-text);transform:none}
 #bw-collection[data-b-copy] .bc-switch[aria-checked=true] {background:var(--tw-accent);border-color:var(--tw-accent)}
 #bw-collection[data-b-copy] .bc-switch[aria-checked=true] .bc-switch-knob {left:19px;background:var(--tw-on-accent)}

@@ -166,6 +166,7 @@ body:has(#bw-inventory) .layout>main {padding:0}
 #bw-inventory:not(#_):not(#_):not(#_):not(#_) .inv-source {gap:10px}
 #bw-inventory:not(#_):not(#_):not(#_):not(#_) .inv-seg-row {gap:16px}
 #bw-inventory:not(#_):not(#_):not(#_):not(#_) .inv-tabs button span {padding:0}   /* the kit's .seg span padding is for segment spans, not the count */
+@media(max-width:374.98px){#bw-inventory:not(#_):not(#_):not(#_):not(#_) .inv-tabs button {padding:4px 3px;gap:4px;letter-spacing:.04em}}   /* four steps fit 320 px, with two-digit counts too */
 #bw-inventory:not(#_):not(#_):not(#_):not(#_) .inv-part-meta {gap:0}
 #bw-inventory:not(#_):not(#_):not(#_):not(#_) .inv-part-meta h3 {line-height:1.45}
 #bw-inventory:not(#_):not(#_):not(#_):not(#_) .inv-part-sub {margin-top:0;line-height:1.45}

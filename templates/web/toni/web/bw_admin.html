@@ -146,15 +146,15 @@
 <button class="bk-btn bk-quiet" {% if not pl.key or not can_edit %}disabled{% endif %}>Save</button></form>
 {% endcall %}
 </section>
-<section class="bw-set-group" id="set-sync" aria-labelledby="set-sync-title"><h2 class="bw-label" id="set-sync-title">Sync</h2>
-{# #519: the Lost Parts rule moved to the Rebrickable page; Settings keeps one pointer. #}
-<a class="bw-hub-row" href="{{ url_for('web.bw_sync_hub') }}"><span class="bw-hub-text"><span class="bw-hub-title">Keys and sync rules are on each site's page</span><span class="bw-hub-note">Open Sync to connect a site or change what it syncs.</span></span></a>
-</section>
 <section class="bw-set-group" id="set-labels" aria-labelledby="set-labels-title"><h2 class="bw-label" id="set-labels-title">Labels</h2>
 {% call set_row('labels-address', 'Address on printed labels', summary['labels-address']) %}
 <p>Use an address your phone can open. Leave empty to use the address the request came in on.</p>
 {% if can_edit %}<form method="post" class="bw-currency-row"><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><input type="hidden" name="action" value="labels_address"><label>Address for labels<input type="url" name="labels_address" value="{{ data.labels_address }}" placeholder="https://bricks.example"></label><button>Save</button></form>{% else %}<p>{{ data.labels_address or 'Uses the request address' }}</p>{% endif %}
 {% endcall %}
+</section>
+<section class="bw-set-group" id="set-sync" aria-labelledby="set-sync-title"><h2 class="bw-label" id="set-sync-title">Sync</h2>
+{# #519: the Lost Parts rule moved to the Rebrickable page; Settings keeps one pointer. #}
+<a class="bw-hub-row" href="{{ url_for('web.bw_sync_hub') }}"><span class="bw-hub-text"><span class="bw-hub-title">Keys and sync rules are on each site's page</span><span class="bw-hub-note">Open Sync to connect a site or change what it syncs.</span></span></a>
 </section>
 <section class="bw-set-group" aria-labelledby="set-sources-title"><h2 class="bw-label" id="set-sources-title">Where data comes from <span class="bw-tag">for experts</span></h2>
 <details class="kit-disclosure bw-set-expert" id="set-sources"><summary><span class="bw-set-text"><span class="bw-set-title">Show 4 settings</span><span class="bw-set-value">Pictures you have, where pictures and set details come from, when data counts as out of date</span></span></summary>

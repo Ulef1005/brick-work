@@ -319,7 +319,7 @@
    "state": "error",
    "world": "edge",
    "path": "/collection/item/instructions/99872-1",
-   "script": "window.fetch=()=>Promise.resolve(new Response(JSON.stringify({message:\"BrickLink did not answer \\u00b7 timeout\"}),{status:502,headers:{'Content-Type':'application/json'}}));document.querySelector('[data-bc-fetch-prices]').click();await new Promise(r=>setTimeout(r,300));",
+   "script": "const real=window.fetch.bind(window),json=body=>Promise.resolve(new Response(JSON.stringify(body),{status:200,headers:{'Content-Type':'application/json'}})),refresh=document.querySelector('[data-bc-fetch-prices]').dataset.refreshUrl;window.fetch=(url,options)=>String(url).endsWith('/price-job')?json({events:[{step:'market_price',state:'failed',message:'BrickLink did not answer \u00b7 timeout',job_state:'failed'},{step:null,state:'failed',job_state:'failed'}]}):String(url).endsWith(refresh)?json({status_urls:['/price-job']}):real(url,options);document.querySelector('[data-bc-fetch-prices]').click();for(let i=0;i<100&&!document.querySelector('[data-module=\"prices\"] [data-state=\"error\"]');i++)await new Promise(r=>setTimeout(r,50));",
    "built": true,
    "approved": true
   },

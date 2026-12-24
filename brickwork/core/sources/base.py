@@ -109,6 +109,15 @@ class CatalogueNotLoaded(SourceError):
     code = 'catalogue_not_loaded'
 
 
+class SourceUnreachable(SourceError):
+    """No answer at all. The text keeps the source's id, which sync reads; `cause` is the sentence for a page: who, and why when it is known."""
+
+    def __init__(self, source, label, failure):
+        super().__init__(source + ' could not be reached')
+        timeout = isinstance(failure, TimeoutError) or isinstance(getattr(failure, 'reason', None), TimeoutError)
+        self.cause = label + ' did not answer' + (' · timeout' if timeout else '')
+
+
 class NotFoundAtSource(SourceError):
     """The provider has no such item (HTTP 404, or an empty answer to a lookup)."""
     code = 'not_found'
@@ -276,6 +285,8 @@ def step_error(error):
         return StepFailed('not_found', str(error))
     if isinstance(error, InvalidReply):
         return StepFailed('invalid_reply', str(error))
+    if isinstance(error, SourceUnreachable):
+        return StepFailed('source_error', error.cause)
     if isinstance(error, SourceError):
         return StepFailed('source_error', str(error))
     return error
@@ -386,8 +397,8 @@ class Source:
         self.reserve(charged=charged)
         try:
             raw = self.http(request)
-        except Exception:
-            raise SourceError(self.source + ' could not be reached') from None
+        except Exception as failure:
+            raise SourceUnreachable(self.source, self.label, failure) from None
         text = redact(raw if isinstance(raw, str) else json.dumps(raw))
         status = getattr(raw, 'status', None)
         error = result = None

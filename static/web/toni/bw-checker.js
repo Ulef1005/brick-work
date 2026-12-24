@@ -30,17 +30,22 @@
   }
   // The top block's numbers (R3-02): the pieces of the answered lines of the pieces of all lines, and the lines found, missing and still to check. A
   // line is a part line, or a figure line; only part lines have pieces. The same lines as progress().
+  // #1822: a row's quantity leaves out its lent pieces (`lent`), and state.lent holds the pieces of the lines lent completely, which are no rows.
+  // Lent pieces need no answer, so they count as done: found + missing + lent = total.
   function summary(state) {
     const counts = progress(state), answers = state.session?.answers || {};
     const marked = r => state.session ? answers[r.token] === 'answered' : (r.checked || r.missing > 0 || (!!state.copy?.checked_by && !state.figure));
     const walked = state.session?.scope === 'missing' ? new Set(state.session.members || state.session.order) : null;
-    let pieces = 0, total = 0;
+    let pieces = 0, total = 0, lent = walked ? 0 : state.lent || 0;
+    const lentLines = new Set();
     for (const r of stepRows(state)) {
       if (r.kind !== 'part' || (walked && !walked.has(r.token))) continue;
       total += r.quantity || 0;
       if (marked(r)) pieces += r.quantity || 0;
+      const line = r.line || r.token;   // the sections of one line share its lent pieces
+      if (r.lent && !lentLines.has(line)) { lentLines.add(line); lent += r.lent; }
     }
-    return {...counts, pieces, total, lines: counts.found + counts.missing + counts.skipped + counts.remaining, figures: state.rows.some(r => r.kind === 'figure')};
+    return {...counts, pieces: pieces + lent, total: total + lent, ...(lent ? {lent} : {}), lines: counts.found + counts.missing + counts.skipped + counts.remaining, figures: state.rows.some(r => r.kind === 'figure')};
   }
   // One cell per line, found first, then missing, then still to check; a long list is grouped so the strip stays a strip (375 parts never become 375 cells,
   // 900 lines never become 900). A cell that holds several lines is still to check when any of them is, else missing when any is.
@@ -157,7 +162,7 @@
     const changed = new Map(result.rows.map(r => [r.token, r]));
     const labels = result.session?.section_labels || state.session?.section_labels;   // #1463: the labels never change within a session
     return {...state, copy:{...state.copy, ...result.copy}, session:result.session&&labels ? {...result.session, section_labels:labels} : result.session,
-      rows:state.rows.map(r => ({...r, ...(changed.get(r.token) || {})}))};
+      rows:state.rows.map(r => ({...r, ...(r.lent && changed.has(r.token) ? {lent:0} : {}), ...(changed.get(r.token) || {})}))};   // #1822: a returned line comes back without lent
   }
   class Queue {
     constructor(storage, key, send, update) {
@@ -304,6 +309,7 @@
     big.replaceChildren(make('span', count(sum.pieces), 'chk-n'), make('span', ' of ' + count(sum.total) + (sum.total === 1 ? ' part' : ' parts')));
     const todo = sum.skipped + sum.remaining, legend = root.querySelector('[data-legend]');
     legend.replaceChildren(make('span', sum.found + (sum.found === 1 ? ' line found' : ' lines found')), make('span', sum.missing + ' missing'), make('span', todo + ' to check'),
+      ...(sum.lent ? [make('span', count(sum.lent) + (sum.lent === 1 ? ' part lent' : ' parts lent'))] : []),
       ...(state.session?.scope === 'missing' ? [make('span', 'missing parts only')] : []));
     const per = shape.per, noun = sum.figures ? 'line' : 'part line';
     root.querySelector('[data-chk-cells-label]').textContent = 'One cell per ' + (per > 1 ? per + ' ' + noun + 's' : noun) + ' · ' + sum.lines + (sum.lines === 1 ? ' line' : ' lines');

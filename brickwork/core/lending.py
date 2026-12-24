@@ -1,5 +1,10 @@
 """The shared lending rule (#1821): what of a copy is lent right now, and what a donor copy still has to give. Reads only."""
 import json
+import sqlite3
+
+# The words of the copy_lending_* triggers (store4/brickwork.sql), the safety net below the code.
+_TRIGGER_SENTENCES = ('The donor no longer has these parts', 'Parts of this copy are lent · return them first',
+                      'Parts of this line are lent · return them first')
 
 
 def lent_sql(alias='p'):
@@ -17,6 +22,30 @@ def open_by_line(db, copy_ids):
                          FROM copy_lending l JOIN copy_part p ON p.id=l.copy_part_id
                          WHERE l.ended_at IS NULL AND p.retired_at IS NULL AND p.copy_id IN (SELECT value FROM json_each(?))
                          GROUP BY l.copy_part_id''', (json.dumps(ids),))}
+
+
+def copy_has_open_lendings(db, copy_id):
+    """Whether a copy is the donor of an open lending: one of its live lines has lent parts. The only place that asks it."""
+    return db.execute('''SELECT 1 FROM main.copy_lending l JOIN main.copy_part p ON p.id=l.copy_part_id
+                         WHERE p.copy_id=? AND p.retired_at IS NULL AND l.ended_at IS NULL LIMIT 1''', (copy_id,)).fetchone() is not None
+
+
+def borrows_open(db, copy_id):
+    """Whether a copy is the borrower of an open lending: one of its live lines is filled with lent parts. The only place that asks it."""
+    return db.execute('''SELECT 1 FROM main.copy_lending l JOIN main.copy_part p ON p.id=l.to_copy_part_id
+                         WHERE p.copy_id=? AND p.retired_at IS NULL AND l.ended_at IS NULL LIMIT 1''', (copy_id,)).fetchone() is not None
+
+
+def stock_is_lent(db, stock_id):
+    """Whether a loose stock row holds lent parts: an open lending names it. The only place in core that asks it."""
+    return db.execute('SELECT 1 FROM main.copy_lending WHERE to_stock_id=? AND ended_at IS NULL LIMIT 1', (stock_id,)).fetchone() is not None
+
+
+def is_lending_refusal(exc):
+    """Whether a database error is a refusal by one of the copy_lending triggers, whose message can be shown as it is. Any other
+    integrity error is not."""
+    return (isinstance(exc, sqlite3.IntegrityError) and getattr(exc, 'sqlite_errorname', None) == 'SQLITE_CONSTRAINT_TRIGGER'
+            and str(exc) in _TRIGGER_SENTENCES)
 
 
 def donor_lines(db, wanted=None, states=('parted_out',), copy_ids=None):

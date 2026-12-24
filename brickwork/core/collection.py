@@ -1584,6 +1584,8 @@ def save(db, entity, ids, data, *, archive=False, create_system_flags=False):
         _validate_edits(db, table, ids, old, edits)
         if not edits and not archive and 'flags' not in data:            # a pin left as it is was the only field (#1293)
             raise ValueError('Choose a change to save')
+        if table == 'copy':
+            _refuse_lent_donor(db, old, edits, archive)
         changes = []
         flag_change, hand_check = _apply_flags(db, table, ids, old, data, edits, create_system_flags)
         stamp = stamp_now()
@@ -1619,6 +1621,16 @@ def save(db, entity, ids, data, *, archive=False, create_system_flags=False):
         if flag_change:
             changes.append(flag_change)
         return receipt(db, changes, 'archive' if archive else 'save')
+
+
+def _refuse_lent_donor(db, old, edits, archive):
+    """Refuse to delete, seal or give another build state to a copy with lent parts (#1822). One such copy refuses the whole save, as an
+    unavailable one does. Only a parted-out copy lends its parts, so no other copy costs a query."""
+    for row in old:
+        if (row['build_state'] == 'parted_out'
+                and (archive or edits.get('completeness') == 'sealed' or edits.get('build_state', 'parted_out') != 'parted_out')
+                and lending.copy_has_open_lendings(db, row['id'])):
+            raise ValueError(build_state.LENT)
 
 
 def _write_rows(db, table, ids, written):

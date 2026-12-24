@@ -5,6 +5,7 @@ person cannot set it here: it arrives with lending in a later step. A change is 
 import json
 
 from ..store4.connect import now as stamp_now
+from . import lending
 from .transaction import transaction
 
 STATES = ('built', 'in_progress', 'disassembled', 'parted_out')                               # what copy.build_state stores
@@ -22,12 +23,6 @@ def shown(copy):
     if 'completeness' in names and copy['completeness'] == 'sealed':
         return 'sealed'
     return (copy['build_state'] or None) if 'build_state' in names else None
-
-
-def _has_lent_parts(db, copy_id):
-    """Whether a copy has an open lending of one of its parts."""
-    return db.execute('''SELECT 1 FROM main.copy_lending l JOIN main.copy_part p ON p.id=l.copy_part_id
-                         WHERE p.copy_id=? AND p.retired_at IS NULL AND l.ended_at IS NULL LIMIT 1''', (copy_id,)).fetchone() is not None
 
 
 def set_many(db, copy_ids, state):
@@ -51,7 +46,7 @@ def set_many(db, copy_ids, state):
                 skipped.append(dict(copy_id=copy_id, reason=SEALED))
             elif row['build_state'] == state:
                 continue
-            elif row['build_state'] == 'parted_out' and _has_lent_parts(db, copy_id):          # only a parted-out copy lends its parts
+            elif row['build_state'] == 'parted_out' and lending.copy_has_open_lendings(db, copy_id):  # only a parted-out copy lends its parts
                 skipped.append(dict(copy_id=copy_id, reason=LENT))
             else:
                 changed.append(copy_id)

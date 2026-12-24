@@ -959,4 +959,32 @@ for(const figureMode of [false,true]) {
     assert.deepEqual(again.sent.map(x=>x.payload.operation),[undos[0],undos[0]]);assert.equal(JSON.parse(again.data.get(key)).length,1);
   }
   console.log('Brick Work failed save words passed');
+  // #1822: lent pieces need no answer and count as done, once per line.
+  {
+    // 160 pieces found, 2 missing, 12 lent (a line lent completely is no row): 174 in total.
+    const checked=make();checked.lent=12;
+    checked.rows=[{token:'p:1',kind:'part',quantity:160,missing:0,checked:1},{token:'p:2',kind:'part',quantity:2,missing:2,checked:1}];
+    Object.assign(checked.session,{order:['p:1','p:2'],cursor:2,answers:{'p:1':'answered','p:2':'answered'},misses:['p:2']});
+    const sum=summary(checked);
+    assert.equal(sum.total,174);assert.equal(sum.lent,12);
+    // summary() counts `missing` in lines (1 here), and `pieces` holds every answered piece, the 2 missing and the 12 lent too: 160 + 2 + 12 = 174.
+    assert.deepEqual(plain([sum.pieces,sum.found,sum.missing,sum.remaining]),[174,1,1,0]);
+    const missingPieces=checked.rows.reduce((n,r)=>n+r.missing,0),foundPieces=checked.rows.reduce((n,r)=>n+r.quantity-r.missing,0);
+    assert.deepEqual([foundPieces,missingPieces],[160,2]);assert.equal(foundPieces+missingPieces+sum.lent,sum.total);
+    // a partly lent line: 7 pieces to check and 5 lent are 12; before the answer only the 5 lent are done
+    const partly=make();partly.rows=[{token:'p:1',kind:'part',quantity:7,missing:0,lent:5}];partly.session.order=['p:1'];
+    assert.deepEqual(plain([summary(partly).pieces,summary(partly).total,summary(partly).lent]),[5,12,5]);
+    // the same line in two sections, 4 and 3 pieces: the 5 lent count once
+    const sections=plain(partly);
+    Object.assign(sections.session,{sort:'section',order:['p:1@a','p:1@b'],sections:{'p:1@a':{q:4,missing:0,damaged:0},'p:1@b':{q:3,missing:0,damaged:0}}});
+    assert.deepEqual(plain([summary(sections).lines,summary(sections).pieces,summary(sections).total,summary(sections).lent]),[2,5,12,5]);
+    // every line lent completely: nothing is left to check, and the check can finish
+    const all=make();all.copy={id:'copy'};all.rows=[];all.lent=12;all.session.order=[];
+    assert.deepEqual(plain(progress(all)),{found:0,missing:0,skipped:0,remaining:0});
+    assert.deepEqual(plain([summary(all).pieces,summary(all).total,summary(all).lent]),[12,12,12]);
+    apply(all,{action:'finish',checked:true});
+    assert.equal(all.session.finished,true);assert.equal(all.copy.set_checked,true);
+    assert.equal(progress(all).remaining,0);
+  }
+  console.log('Brick Work lent pieces passed');
 })().catch(error=>{console.error(error);process.exitCode=1;});

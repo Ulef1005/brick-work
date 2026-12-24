@@ -24,7 +24,7 @@
    form.querySelector('[data-picture-submit]').disabled = !data.getAll('types').length || !total.count;
   }
   opener.addEventListener('click', () => {update();dialog.showModal();});
-  dialog.querySelector('[data-picture-close]').addEventListener('click', () => dialog.close());
+  dialog.querySelectorAll('[data-picture-close]').forEach(button => button.addEventListener('click', () => dialog.close()));
   dialog.addEventListener('close', () => opener.focus());
   form.addEventListener('change', update);
   form.addEventListener('submit', () => {form.querySelector('[data-picture-submit]').disabled = true;});

@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **The pop-ups look alike** (#1787). **Refresh pictures** opens as the same sheet as the other pop-ups, with **Close** beside its heading. The edit sheet no longer moves sideways, and the question before a deletion has room above its buttons. Parts and figures you own outside a set are called loose stock everywhere; "instance" now means only your installation.
 - **Small layout fixes on five pages** (#1848). The history on **Storage** has the same search, filter and sort buttons as **Orders**. **Part Spotter** fits a screen 320 px wide. On **Add**, a long part number no longer runs under **Choose a colour**. In **Settings**, Labels stands before Sync. On a phone, the label of the open tab is easier to read.
 - **Can I build it? counts minifigures** (#1846). With a minifigure missing, the set page no longer says that you can build all of the set. The share picture now counts the same stock as the page, with the parts in lots and storages, and answers for the alternate model you look at. The API answer has two new fields, `complete` and `missing_figures`.
 - **Screen readers read more pages correctly** (#1774). Storage and Purchase locations are real tables, stars, price ranges and filter buttons have their names, and text on empty picture tiles is readable in dark. On **Matchmaker** a set opens with **Open set** in its opened row; the name in the row is plain text.

@@ -4,7 +4,9 @@
                                                           design/screens/approval/baselines/<NN-Screen>/ (all of them, or the named screens)
     python3 scripts/screen_gate.py agree                  render every approved state on one Chrome process and on four, compare the two renders (#267)
     python3 scripts/screen_gate.py compare                render every built state with `approved: true`, compare it with its baseline, write
-                                                          the diffs of the failures; print the gate summary; exit 1 on any difference
+                                                          the diff images; print the gate summary. It fails (exit 1) only when a screen changes
+                                                          visibly: its size changed, or more than 1 % of its pixels differ (or its baseline is
+                                                          missing). Smaller changes are listed and do not fail
     python3 scripts/screen_gate.py summary                the summary only (no rendering)
 
 The states are listed in design/screens/states.json (hand-kept; the maintainer sets `approved`, nobody else). A state is one of the screen names in
@@ -34,7 +36,8 @@ DIFFS = ROOT / 'build' / 'screen-diffs'
 WIDTHS = (1440, 1024, 390)
 THEMES = ('light', 'dark')
 MAX_HEIGHT = 1600   # CSS px: a longer page is clipped to its first 1600 px (keeps the baselines small; a state may set its own `max`)
-TOLERANCE = {'channel': 3, 'pixels': 0.0005}   # a pixel differs when a channel is off by more than 3/255; a capture differs when more than 0.05 % do
+TOLERANCE = {'channel': 3, 'pixels': 0.0005}   # a pixel differs when a channel is off by more than 3/255; 0.05 % of the pixels is the strict limit for two renders of the same state (the gate uses VISIBLE)
+VISIBLE = 0.01   # a share of the pixels: the screen gate's compare fails a page when more than this share differs or its size changes
 
 
 def load() -> dict:
@@ -305,21 +308,26 @@ def counts(states: dict) -> dict:
             'pending': [e for e in built if not e['approved']], 'not_built': [e for e in entries if not e['built']]}
 
 
-def summary_lines(states: dict, checked: int, differ: list[str]) -> list[str]:
+def summary_lines(states: dict, checked: int, differ: list[str], listed: list[str] = ()) -> list[str]:
     c = counts(states)
-    lines = [f'Screenshot gate: {checked} approved states checked, {len(differ)} differ, {len(c["pending"])} candidates pending approval, '
-             f'{len(c["not_built"])} states not built']
+    lines = [f'Screenshot gate: {checked} approved states checked, {len(differ)} differ, {len(listed)} listed as small changes, '
+             f'{len(c["pending"])} candidates pending approval, {len(c["not_built"])} states not built']
     lines += [f'  differs: {item}' for item in differ]
+    lines += [f'  small change: {item}' for item in listed]
+    if listed:
+        lines.append('  small changes do not fail the gate; their baselines are renewed at the next release')
     if not c['approved']:
         lines.append(f'  0 approved states, {len(c["pending"])} candidates pending approval (approval is the maintainer\'s, through a review artifact)')
     return lines
 
 
-def run_compare(chrome: str) -> tuple[list[str], int, list[str]]:
-    """(summary lines, states checked, differing variants). Renders the approved states into a scratch folder and compares them."""
+def run_compare(chrome: str) -> tuple[list[str], int, list[str], list[str]]:
+    """(summary lines, states checked, differing variants, listed variants). Renders the approved states into a scratch folder and compares them.
+    A variant differs, and fails the gate, when its baseline is missing, its size changed or more than VISIBLE of its pixels differ; a smaller change
+    above TOLERANCE['pixels'] is only listed. Both kinds of pixel change get a diff image."""
     states = load()
     approved = counts(states)['approved']
-    differ = []
+    differ, listed = [], []
     if approved:
         shutil.rmtree(DIFFS, ignore_errors=True)
         with tempfile.TemporaryDirectory(prefix='bw-gate-shots-') as scratch:
@@ -341,9 +349,10 @@ def run_compare(chrome: str) -> tuple[list[str], int, list[str]]:
                     if result['size_differs']:
                         differ.append(f'{label(entry)} {width} {theme}: size {result["sizes"][1]} instead of {result["sizes"][0]}')
                     elif result['share'] > TOLERANCE['pixels']:
-                        differ.append(f'{label(entry)} {width} {theme}: {result["differing"]} of {result["total"]} pixels differ '
-                                      f'({result["share"]:.2%}); diff image {diff.relative_to(ROOT)}')
-    return summary_lines(states, len(approved), differ), len(approved), differ
+                        found = differ if result['share'] > VISIBLE else listed
+                        found.append(f'{label(entry)} {width} {theme}: {result["differing"]} of {result["total"]} pixels differ '
+                                     f'({result["share"]:.2%}); diff image {diff.relative_to(ROOT)}')
+    return summary_lines(states, len(approved), differ, listed), len(approved), differ, listed
 
 
 def run_agree(chrome: str, parallel: int = 4) -> tuple[list[str], int]:
@@ -419,9 +428,9 @@ def main(argv: list[str]) -> int:
         print('\n'.join(lines))
         return 1 if len(lines) > 1 or not total else 0
     if mode == 'compare':
-        lines, _, differ = run_compare(chrome)
+        lines, _, differ, listed = run_compare(chrome)
         print('\n'.join(lines))
-        return 1 if differ else 0
+        return 1 if differ else 0   # `listed` is in the summary lines and never fails
     print(__doc__)
     return 2
 

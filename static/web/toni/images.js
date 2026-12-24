@@ -49,7 +49,8 @@
     retry.onclick=show;close.onclick=()=>dialog.close();dialog.addEventListener('close',()=>opener?.focus());
     dialog.addEventListener('keydown',e=>{if(e.key==='ArrowLeft'){e.preventDefault();prev.click();}if(e.key==='ArrowRight'){e.preventDefault();next.click();}});
     const selector='#content img:not([src*="/icons/"]):not([data-no-lightbox])';
-    function prepare(){document.querySelectorAll(selector).forEach(img=>{if(!img.closest('a,button,summary')){img.tabIndex=0;img.setAttribute('role','button');img.setAttribute('aria-label','Enlarge '+(img.alt||'part picture'));}});}
+    // A picture that opens large is a button, so it is no decoration any more: an empty alt would hide it from a screen reader.
+    function prepare(){document.querySelectorAll(selector).forEach(img=>{if(!img.closest('a,button,summary')){img.tabIndex=0;img.setAttribute('role','button');if(!img.alt)img.alt='Part image';img.setAttribute('aria-label','Enlarge '+(img.alt==='Part image'?'part picture':img.alt));}});}
     prepare();
     if(typeof MutationObserver!=='undefined'){const content=document.querySelector('#content');if(content)new MutationObserver(prepare).observe(content,{childList:true,subtree:true});}
     dialog.addEventListener('click',e=>{if(e.target===dialog)dialog.close();});

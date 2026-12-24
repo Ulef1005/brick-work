@@ -8,7 +8,8 @@ import pytest
 from scripts import screen_gate
 from tests import rendered
 from tests.app4 import app4, client, coll, pair  # noqa: F401  (fixtures)
-from tests.test_tap_area_1787 import HELPERS, run
+from tests.test_next_steps_1782 import capture
+from tests.test_tap_area_1787 import HELPERS, LOOK, TOKENS, run
 
 COPY = '56325b99-16bc-549b-bb98-f7be2ab38829'   # the demo world's copy of 7286-1
 SET = f'/collection/item/set/7286-1?copy={COPY}'
@@ -30,8 +31,11 @@ check(phone?Math.abs(r.bottom-innerHeight)<=1&&r.left<=1&&handle!=='none':Math.a
 check(corner!=='16px','the old corners',corner);
 const [close,cancel]=dialog.querySelectorAll('[data-picture-close]'),main=dialog.querySelector('[data-picture-submit]');
 head(dialog,close);
+check(!main.disabled,'the main button is off although pictures are missing',dialog.querySelector('[data-picture-count]').textContent);
+const sent=new FormData(dialog.querySelector('form'));
+check(sent.get('csrf_token')&&sent.get('action')==='pictures'&&sent.get('scope')==='missing'&&sent.getAll('types').length&&Number(sent.get('expected_count'))>0,'a field is missing',[...sent.keys()]);
 const probe=document.createElement('i');probe.style.color='var(--tw-accent)';dialog.append(probe);
-check(getComputedStyle(main).backgroundColor===getComputedStyle(probe).color||main.disabled,'the main button is not violet',getComputedStyle(main).backgroundColor);
+check(getComputedStyle(main).backgroundColor===getComputedStyle(probe).color,'the main button is not violet',getComputedStyle(main).backgroundColor);
 check(getComputedStyle(cancel).backgroundColor==='rgba(0, 0, 0, 0)','Cancel is not outlined',getComputedStyle(cancel).backgroundColor);
 const body=dialog.querySelector('.stack');check(body.scrollWidth<=body.clientWidth,'the sheet moves sideways',[body.scrollWidth,body.clientWidth]);
 for(const button of [close,cancel]){if(!dialog.open)await press('[data-picture-open]');button.click();await nap(100);
@@ -78,16 +82,34 @@ def test_close_stands_in_the_heading_row_of_the_entries(tmp_path, width):
         run(rendered.chrome(), tmp_path, base + SET, width, '#bc-copies', ROW)
 
 
+@rendered.group
+@pytest.mark.parametrize('world,path,opened,link', [('demo', '/manage/add', "document.querySelector('.jump-trigger').click()", '.jump-whatis'),
+                                                    ('showcase', '/workbench/storage', "document.getElementById('st-labels').showModal()", '#st-labels .st-link')])
+def test_the_links_in_pop_ups_show_that_they_are_pressed(tmp_path, world, path, opened, link):
+    chrome, report = rendered.chrome(), tmp_path / 'report.json'
+    with screen_gate.world(world) as base:
+        job = {'url': base + path, 'width': 390, 'theme': 'light', 'wait': link, 'out': str(tmp_path / 'page.png'), 'screenshot': False,
+               'script': opened + ';await new Promise(r=>setTimeout(r,500));', 'press': [link], 'report': TOKENS, 'report_out': str(report)}
+        (tmp_path / 'jobs.json').write_text(json.dumps({'jobs': [job]}))
+        code, output = capture(chrome, tmp_path / 'jobs.json', 90)
+    assert code == 0, f'{code}: {output}'
+    seen = json.loads(report.read_text())
+    look, (ground, text) = seen['pressed'][0]['pressed'], (seen['tokens'][name] for name in LOOK['control'])
+    assert (look['background'], look['color']) == (ground, text) != (seen['pressed'][0]['before']['background'], seen['pressed'][0]['before']['color'])
+
+
 def test_several_entries_of_a_part_are_loose_stock_and_a_set_has_copies(coll, client):  # noqa: F811
     red, part = coll.colour('4'), coll.local('part', 'BrickLink-only part', born_key='x999')
     for condition in ('used', 'new'):
         coll.add_stock('part', part, colour=red, quantity=1, condition=condition)
     page = BeautifulSoup(client.get(f'/collection/item/{part}?colour={red}').data, 'html.parser')
     assert page.select_one('.bc-copy-details').get_text() == 'Choose loose stock'
-    assert page.select_one('#bc-copies h2').get_text() == 'Loose stock'
+    assert page.select_one('#bc-copies h2').get_text() == 'Loose stock' and len(page.select('#bc-copies [data-bc-row]')) == 2
+    assert 'Loose stock · original lines' in [h.get_text() for h in page.select('#bc-edit h3')]
     copy = coll.add_copy('1000-1')
     page = BeautifulSoup(client.get(f'/collection/item/{coll.item("sets", "1000-1")}?copy={copy}').data, 'html.parser')
     assert page.select_one('#bc-copies h2').get_text() == 'Copies'
+    assert 'Copies · original lines' in [h.get_text() for h in page.select('#bc-edit h3')]
     assert page.select_one('#bc-delete p').get_text().endswith('Undo restores it.')
 
 

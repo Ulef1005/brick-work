@@ -88,6 +88,16 @@ if(phone){
   check(Math.abs(r.right-width)<=1&&r.top<=1&&Math.abs(r.bottom-window.innerHeight)<=1&&r.left>1,'the sheet is not docked right',seen);
   check(handle.display==='none','a handle on a wide page',seen);
 }
+// #1888: a row that shrinks below its content lets the field cover the words under it, with the full list and with a short one.
+const over=()=>{const rows=[...dialog.querySelector('.stack').children].filter(e=>e.getClientRects().length);
+  return rows.slice(1,-1).map((e,i)=>[e.textContent.trim().slice(0,30),Math.max(e.getBoundingClientRect().bottom,...[...e.querySelectorAll('*')].filter(x=>!x.closest('option')&&x.getClientRects().length).map(x=>x.getBoundingClientRect().bottom))-rows[i+2].getBoundingClientRect().top]).filter(([,by])=>by>0.5);};
+const search=dialog.querySelector('[data-colour-search]'),swatches=()=>[...dialog.querySelectorAll('.bw-add-palette button')].filter(e=>e.getClientRects().length).length,full=swatches();
+check(full>30,'the list is not longer than the sheet',full);
+check(!over().length,'a row of the sheet covers the next one',over());
+search.value='red';search.dispatchEvent(new Event('input',{bubbles:true}));await nap(100);
+check(swatches()&&swatches()<full,'the search does not shorten the list',[swatches(),full]);
+check(!over().length,'a row of the sheet covers the next one with a short list',over());
+search.value='';search.dispatchEvent(new Event('input',{bubbles:true}));await nap(100);
 root.querySelector('[data-colour-close]').click();await closed('Close');
 await open();
 // A script cannot press the real Escape key: requestClose() takes the same way (cancel, then close).

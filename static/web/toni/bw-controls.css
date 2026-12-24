@@ -33,6 +33,8 @@
 [data-web-ui=toni] dialog.bw-sheet::before {content:"";display:block;flex:none;width:40px;height:4px;margin:0 auto 12px;border-radius:2px;background:var(--tw-divider)}
 /* The content scrolls inside the sheet; the heading row stays in view. A long list in it does not scroll a second time. */
 [data-web-ui=toni] dialog.bw-sheet>.stack {flex:1 1 auto;min-height:0;overflow:auto;overscroll-behavior:contain;padding:0 max(24px,env(safe-area-inset-right)) calc(24px + env(safe-area-inset-bottom)) max(24px,env(safe-area-inset-left))}
+/* A list longer than the sheet must not press the rows above it below their content (#1888). */
+[data-web-ui=toni] dialog.bw-sheet>.stack {grid-auto-rows:max-content}
 [data-web-ui=toni] dialog.bw-sheet>.stack>* {flex:none}
 [data-web-ui=toni] dialog.bw-sheet>.stack>.actions:first-child {position:sticky;top:0;z-index:1;display:flex;flex-wrap:nowrap;align-items:center;justify-content:space-between;gap:12px;padding-bottom:12px;border-bottom:1.5px solid var(--tw-rule);background:var(--tw-bg)}
 [data-web-ui=toni] dialog.bw-sheet>.stack>.actions:first-child h2 {min-width:0;margin:0;font:600 22px/1.2 var(--tw-font);letter-spacing:-.01em;color:var(--tw-text)}

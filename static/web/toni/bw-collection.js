@@ -57,7 +57,7 @@
   const resultCount = window.BrickFormatting.resultCount;
   function selectedInstances(checks) {
     const selected=checks.filter(c=>c.checked && !c.hidden).map(c=>({entity:c.entity,ids:c.ids}));
-    if (new Set(selected.map(c=>c.entity)).size>1) throw new Error('Choose one instance type at a time');
+    if (new Set(selected.map(c=>c.entity)).size>1) throw new Error('Choose either copies or loose stock');
     return {entity:selected[0]?.entity,ids:[...new Set(selected.flatMap(c=>c.ids))]};
   }
   // #463: a row's missing and damaged are the loose pieces; the ones inside set copies sit beside them. The scope (a filter's stock, else the row's own) picks the pair.

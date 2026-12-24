@@ -235,7 +235,7 @@
     if(saving)return;
     batchPieces=queue.filter(p=>p.status==='verified');
     if(!batchPieces.length){message('Confirm a piece and choose a colour first','error');return;}
-    node('batch-title').textContent=`Add ${batchPieces.reduce((n,p)=>n+p.quantity,0)} pieces to inventory?`;
+    const total=batchPieces.reduce((n,p)=>n+p.quantity,0);node('batch-title').textContent=`Add ${total} ${total===1?'piece':'pieces'} to loose stock?`;
     const left=queue.length-batchPieces.length;node('left-out').textContent=left?`${left} uncertain ${left===1?'piece is':'pieces are'} left out`:'';
     node('batch-rows').replaceChildren(...batchPieces.map(p=>resultRow(p)));node('batch-error').textContent='';node('batch-error').hidden=true;batchLabel();node('batch').showModal();
   }

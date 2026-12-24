@@ -114,7 +114,7 @@ To get the parts list of a model you built yourself, see [Your own model file](i
 **Share picture** makes an image of a set and what is missing, to send or save. It shows in two places:
 
 - On the page of a set copy with missing parts, and in its full 3D view.
-- On the page of a set you have no copy of, while `Can I build it?` is on. The picture then says how much of the set you can build from your loose parts. It counts the same stock as the page, with the parts in lots and storages.
+- On the page of a set you have no copy of, while `Can I build it?` is on. The picture then says how much of the set you can build from your loose parts. It counts the same stock as the page, with the parts in lots and storages. For an alternate model it answers for that model.
 
 The window says *The picture shows the set and what is missing. No copy name, storage place, price or note is on it.* Choose **Share square** or **Share portrait**. Where the device cannot share files, the buttons read **Save square** and **Save portrait** and download the image.
 

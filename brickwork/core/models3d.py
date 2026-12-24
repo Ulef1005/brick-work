@@ -1298,6 +1298,14 @@ def _alternate_stock_gaps(db, model_id):
     return gaps, figure_gaps, numbers
 
 
+def alternate_gaps(db, model_id, set_item_id):
+    """`(gaps, figure_gaps, numbers)` of a ready alternate model of this set against all loose stock, else `None`: the set's own answer applies then."""
+    row = get(db, model_id) if model_id is not None else None
+    if row is None or row['item_id'] != set_item_id or row['state'] != 'ready' or 'alternate' not in (row.get('flags') or []):
+        return None
+    return _alternate_stock_gaps(db, model_id)
+
+
 def stock_gaps(db, model_id):
     """The gaps of a ready model against all loose stock, `(gaps, figure_gaps)` in the shapes of `build_scout.set_gaps`: an alternate model's own
     part list, else the set's (`ValueError` for a set Build Scout cannot compare). `None` when the model is not ready."""

@@ -8070,7 +8070,7 @@ paths:
                         description: True when the loose stock covers every part and every minifigure (#1846).
                         type: boolean
                       percent:
-                        description: The share of the parts in loose stock; 100 only when `complete` is true.
+                        description: The share of the parts in loose stock, or of the minifigures for a set without parts; 100 only when `complete` is true.
                         type: number
                       parts_available:
                         type: integer

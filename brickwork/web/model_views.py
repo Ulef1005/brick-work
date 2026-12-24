@@ -210,7 +210,7 @@ def bw_set_share_card(no):
                 set_item = resolve(db, DEFAULT_PROVIDER, 'set', no, None).get_json()['data']
             except errors.NotFound:
                 abort(404)
-            card = share_card.for_buildable(db, set_item['id'])
+            card = share_card.for_buildable(db, set_item['id'], request.args.get('model', type=int))
 
     if card is None:
         abort(404)

@@ -5,6 +5,7 @@ import pytest
 
 from brickwork.core import build_scout, models3d, share_card
 from tests.app4 import app4, coll, pair  # noqa: F401
+from tests.test_model3d_alternate_steps import EXTRA_WEDGES, alt_env  # noqa: F401
 from tests.test_model3d_buildable_page import _page
 from tests.test_model_buildable import _clear_scout_cache, _ensure_main_colours, _stock_other_lines  # noqa: F401
 from tests.test_model_state import ties_env  # noqa: F401
@@ -32,6 +33,7 @@ def test_a_missing_minifigure_is_never_all(app4, ties_env):
     assert api['complete'] is False and api['percent'] < 100
     assert 'bm-build-rest' in html and 'width:100' not in html                # the bar is not full either
     assert len(picture['lines']) == 1                                         # the picture names the figure
+    assert api['export_url']                                                  # and it can go to a wanted list
 
 
 def test_with_the_minifigure_too_it_is_all(app4, ties_env):
@@ -68,3 +70,16 @@ def test_stock_in_a_lot_and_in_a_storage_counts_everywhere(app4, ties_env):
 ])
 def test_the_one_answer(numbers, answer):
     assert build_scout.build_answer(numbers) == answer
+
+
+def test_the_share_picture_answers_for_the_alternate_the_page_shows(app4, alt_env):
+    _stock_other_lines(alt_env)                                               # all of the set, but not the alternate's extra wedges
+    db, set_id, alt_id = alt_env['db'], alt_env['set_id'], alt_env['alt_id']
+    state = models3d.buildable(db, alt_id)
+    _, whole = build_scout.build_answer(state)
+    with app4.test_request_context():
+        picture = share_card.for_buildable(db, set_id, alt_id)
+        assert picture['line'] == f'I can build {whole} % of this from my loose parts' and whole < 100
+        assert [line['missing'] for line in picture['lines']] == [EXTRA_WEDGES]
+        for other in (None, alt_env['model_id'], 10 ** 9):                     # the main model or an unknown one: the set's answer
+            assert share_card.for_buildable(db, set_id, other)['line'] == ALL

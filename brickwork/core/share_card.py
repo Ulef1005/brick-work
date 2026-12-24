@@ -81,28 +81,30 @@ def for_copy(db, copy_id):
     }
 
 
-def for_buildable(db, set_item_id):
-    """Return the buildability share card payload dict for a set from loose stock, or `None`."""
+def for_buildable(db, set_item_id, model_id=None):
+    """Return the buildability share card payload dict for a set from loose stock, or `None`. `model_id` is the model the page shows: an alternate
+    model of the set answers with its own parts, as the page does (#1846); any other value answers for the set."""
     if db is None or set_item_id is None or isinstance(set_item_id, bool):
         return None
     if isinstance(set_item_id, str) and not set_item_id.strip():
         return None
-    from brickwork.core import build_scout, collection
+    from brickwork.core import build_scout, collection, models3d
 
     try:
         detail = build_scout.set_detail(db, set_item_id)              # all loose stock, as the set page counts it (#1846)
     except (TypeError, ValueError):
         return None
+    own = models3d.alternate_gaps(db, model_id, detail['set_item_id'])
 
     item_id = detail['set_item_id']
-    complete, whole = build_scout.build_answer(detail)
+    complete, whole = build_scout.build_answer(own[2] if own else detail)
     if complete:
         line = 'I can build all of this from my loose parts'
         lines = []
         more = 0
     else:
         line = f"I can build {whole} % of this from my loose parts"
-        part_gaps, figure_gaps = build_scout.set_gaps(db, item_id)
+        part_gaps, figure_gaps = own[:2] if own else build_scout.set_gaps(db, item_id)
         gaps = [
             {
                 'item_id': gap_item_id,

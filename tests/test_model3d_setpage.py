@@ -764,7 +764,7 @@ def test_build_card_share_button_sits_beside_the_sentence_and_names_the_set_read
     model3d_helpers.add_model(db, 174, state='ready', tmp_path=tmp_path, triangles=42000)
     html = render(_set_detail(174, image=5, copy_id=None))
     button = re.search(r'<button[^>]*data-bm-build-share[^>]*>', html).group(0)
-    assert 'data-share-card="/models/sets/6085-1/share-card"' in button
+    assert 'data-share-card="/models/sets/6085-1/share-card?model=' in button
     assert ' hidden' in button
     assert html.index('data-bm-build-note') < html.index('data-bm-build-share')
 

@@ -3,7 +3,7 @@
    stays: radius 8 and a hairline (no radius where it docks to the right edge), the ruled heading, label type, the field, a choice of one as
    the ink segment (the chosen part filled ink, as on Add), hairline groups, outlined ink buttons, the violet primary. */
 #bw-collection:is([data-b-detail],[data-b-copy]):not(#_):not(#_) .bc-sheet {background:var(--tw-bg);border:1px solid var(--tw-divider);border-radius:var(--tw-r-2);box-shadow:none;color:var(--tw-text)}
-#bw-collection:is([data-b-detail],[data-b-copy]):not(#_):not(#_) :is(.bc-sheet-head,#bc-copies>h2) {padding-bottom:12px;border-bottom:1.5px solid var(--tw-rule)}
+#bw-collection:is([data-b-detail],[data-b-copy]):not(#_):not(#_) :is(.bc-sheet-head,#bc-copies>.actions:first-child) {padding-bottom:12px;border-bottom:1.5px solid var(--tw-rule)}
 #bw-collection:is([data-b-detail],[data-b-copy]):not(#_):not(#_) .bc-sheet :is(.bc-sheet-title,h2) {margin:0;font:600 22px/1.2 var(--tw-font);letter-spacing:-.01em;color:var(--tw-text)}
 #bw-collection:is([data-b-detail],[data-b-copy]):not(#_):not(#_) .bc-sheet .bc-sheet-sub {font:400 12px var(--tw-mono),ui-monospace,monospace;color:var(--tw-text-2)}
 #bw-collection:is([data-b-detail],[data-b-copy]):not(#_):not(#_) .bc-sheet :is(.bc-field>label,.bc-label,form>label,.bc-segments legend,.bc-rating legend) {font:600 12px/14px var(--tw-font-label);letter-spacing:.14em;text-transform:uppercase;color:var(--tw-text-muted)}
@@ -33,6 +33,8 @@
 /* #667: the sheet opens with focus on its title (autofocus), not on Close, so Safari draws no ring around the X; Tab reaches Close next */
 #bw-collection:is([data-b-detail],[data-b-copy]):not(#_):not(#_) .bc-sheet h2[tabindex="-1"]:focus {outline:none}
 /* The copy chooser: one row per copy, the number, its status tag and its storage, on hairlines */
+#bw-collection:is([data-b-detail],[data-b-copy]):not(#_):not(#_) #bc-copies>.actions:first-child {display:flex;flex-wrap:nowrap;align-items:center;justify-content:space-between;gap:12px;margin:0}
+#bw-collection:is([data-b-detail],[data-b-copy]):not(#_):not(#_) #bc-delete>form {margin-top:16px}
 #bw-collection:is([data-b-detail],[data-b-copy]):not(#_):not(#_) #bc-copies .bc-row {display:flex;align-items:center;gap:10px;min-height:48px;padding:6px 0;border:0;border-bottom:1px solid var(--tw-divider);border-radius:0;background:transparent;color:var(--tw-text);font:600 15px var(--tw-font);text-decoration:none}
 #bw-collection:is([data-b-detail],[data-b-copy]):not(#_):not(#_) #bc-copies .bc-row:hover {background:var(--tw-surface)}
 #bw-collection:is([data-b-detail],[data-b-copy]):not(#_):not(#_) #bc-copies .bc-row:focus-visible {outline:2px solid var(--tw-focus-color);outline-offset:-2px}

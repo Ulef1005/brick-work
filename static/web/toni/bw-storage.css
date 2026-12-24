@@ -289,7 +289,7 @@
 #bw-ledger.bw-storage:not(#_):not(#_):not(#_) .st-same:empty{display:none}
 #bw-ledger.bw-storage:not(#_):not(#_):not(#_) .st-history .bw-ledger-row:not([hidden]){display:flex;flex-wrap:wrap;align-items:center;gap:4px 12px}
 #bw-ledger.bw-storage:not(#_):not(#_):not(#_) .st-said{flex:1 1 180px;min-width:0;overflow-wrap:anywhere}
-#bw-ledger.bw-storage:not(#_):not(#_):not(#_) .st-history .bw-ledger-row>:is(button,.status){flex:none;margin-left:auto}
+#bw-ledger.bw-storage:not(#_):not(#_):not(#_) .st-history .bw-ledger-row>:is(button,.tag){flex:none;margin-left:auto}
 /* #1798: a long name wraps, and a long word breaks inside the word; nothing scrolls sideways */
 #bw-ledger.bw-storage:not(#_):not(#_):not(#_) :is(.st-detail-h1,.st-detail-meta,.st-note-text,.st-type,.st-empty h2,.st-empty p,.lb-pick){min-width:0;overflow-wrap:anywhere}
 #bw-ledger.bw-storage:not(#_):not(#_):not(#_) .st-empty>div{max-width:100%}

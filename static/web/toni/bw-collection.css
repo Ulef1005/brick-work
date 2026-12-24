@@ -174,6 +174,7 @@ body:has(#bw-collection) .layout>main { padding-top:28px; }
 
 /* Review 4.6d-2: one toolbar, one shared filter set and compact overview. */
 .bc-visually-hidden { position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%); }
+input.bc-visually-hidden:not(#_) { width:1px;min-height:0;padding:0;border:0; }   /* toni.css gives every field the full width */
 :is(#bw-collection,#bw-planning,#bw-check-choices) .bc-toolbar { align-items:center;flex-wrap:nowrap;margin-block:16px 8px; }
 :is(#bw-collection,#bw-planning,#bw-check-choices) .bc-toolbar .bc-search { flex:1;min-width:0;max-width:340px; }
 :is(#bw-collection,#bw-planning,#bw-check-choices) .bc-toolbar input { width:100%; }

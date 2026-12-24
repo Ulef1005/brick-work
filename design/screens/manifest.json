@@ -68,7 +68,7 @@
   },
   {
    "screen": "10-Set-detail",
-   "purpose": "See one copy of a set: its state, value and parts. The button Build state says where the copy stands and changes it. A copy that is parted out and kept shows the box Donor copy with its lent parts. While parts are missing or damaged, the link Complete this set leads to Complete sets, and a line names the parts to order that are in donor copies, with a link to Matchmaker.",
+   "purpose": "See one copy of a set: its state, value and parts. The button Build state says where the copy stands and changes it. A copy that is parted out and kept shows the box Donor copy with its lent parts. While parts are missing or damaged, the link Complete this set leads to Complete sets, and a line names the parts to order that are in donor copies, with a link to Matchmaker. Under Other models of this set, the button Add a model from a file adds a model from a file of your own.",
    "primary_actions": [
     "Check parts"
    ],
@@ -593,7 +593,7 @@
   },
   {
    "screen": "41-Wishlist",
-   "purpose": "See which wanted sets can be bought now at an accepted price.",
+   "purpose": "See which wanted sets can be bought now at an accepted price. A set without a catalogue picture and without a photo shows the picture made from its 3D model.",
    "primary_actions": [],
    "more": [
     "Filters"
@@ -745,7 +745,7 @@
   },
   {
    "screen": "47-Add",
-   "purpose": "Add sets, parts, minifigures or an import to the collection.",
+   "purpose": "Add sets, parts, minifigures or an import to the collection. A set that is not in the catalogue goes in as a custom set, with its own parts list.",
    "primary_actions": [],
    "more": [],
    "no_primary_reason": "Choosing what to add comes first, and the button for the review is not marked before something is chosen. After a set is added, Check parts is the main button and Put in storage stands beside it; with several sets added, no card has a main button."

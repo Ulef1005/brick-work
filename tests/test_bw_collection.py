@@ -582,7 +582,7 @@ def test_the_edit_panel_holds_the_instances_and_the_photos_and_the_archive_form(
     soup = BeautifulSoup(client.get(item_url(w, copy=w.copy_a)).text, 'html.parser')
     panel = soup.select_one('dialog#bc-edit')
     headings = [h.get_text() for h in panel.select('.bc-edit-section > h3')]
-    assert any(h.startswith('Instances') for h in headings) and 'Photos' in headings
+    assert any(h.startswith(('Copies · ', 'Loose stock · ')) for h in headings) and 'Photos' in headings
     assert panel.select_one('form[data-bc-action=save]') and panel.select_one('.bc-own-photos [name=new_photo][form=bc-edit-form]')
     assert not soup.select_one('#bc-edit [name=completeness_source]') and soup.select_one('#bc-edit [name=completeness]')
     assert soup.select_one('#bc-edit [name=place_id]') and soup.select_one('#bc-edit [name=current_value]')

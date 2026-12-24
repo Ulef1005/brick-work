@@ -24,6 +24,7 @@
 .bp-shell.b-prime:not(#_):not(#_):not(#_) .sub a,.bp-shell.b-prime:not(#_):not(#_):not(#_) .psub a{flex:none}
 .bp-shell.b-prime:not(#_):not(#_):not(#_) .psub{overflow-x:auto;scrollbar-width:none}
 .bp-shell.b-prime:not(#_):not(#_):not(#_) .psub a{display:block}
+.bp-shell.b-prime:not(#_):not(#_):not(#_) .psub .nav-title{color:inherit}   /* the frames' rule colours every span of the row; the open tab's label is ink */
 .bp-shell.b-prime:not(#_):not(#_):not(#_) .jump-icon,.bp-shell.b-prime:not(#_):not(#_):not(#_) .add-icon{display:inline-flex;align-items:center;justify-content:center;min-width:41px;min-height:44px;color:var(--tw-text-2)}
 .bp-shell.b-prime:not(#_):not(#_):not(#_) .jump-icon{margin-left:auto;margin-right:-16px}
 .bp-shell.b-prime:not(#_):not(#_):not(#_) .add-icon{margin-right:-11px}

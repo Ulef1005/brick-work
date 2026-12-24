@@ -281,7 +281,7 @@
   }
   // Undo takes back the last thing the Save did first: the photo, then removals and captions, then the details.
   undo?.addEventListener('click',async()=>{undo.disabled=true;try {for(const id of [...(receipt.also||[])].reverse().concat(receipt.event_id))await send('undo',{event_id:id});sessionStorage.removeItem(receiptKey);message.textContent='Undone';location.reload();}catch(e){message.textContent=BrickRequest.say(e,taskOf('undo'));}finally{undo.disabled=false;}});
-  root.querySelectorAll('[data-bw-open]').forEach(b=>b.addEventListener('click',()=>{const dialog=document.getElementById(b.dataset.bwOpen);dialog?.showModal();if(/^[a-z_]+$/.test(b.dataset.bcFocus||'')){const field=dialog?.querySelector(`[name=${b.dataset.bcFocus}]`);const folded=field?.closest?.('details');if(folded)folded.open=true;field?.focus();}}));
+  root.querySelectorAll('[data-bw-open]').forEach(b=>b.addEventListener('click',()=>{const dialog=document.getElementById(b.dataset.bwOpen),swap=b.dataset.bcSwap!==undefined;if(swap)b.closest('dialog')?.close();dialog?.showModal();if(/^[a-z_]+$/.test(b.dataset.bcFocus||'')){const field=(swap&&dialog?.querySelector(`[name=${b.dataset.bcFocus}]:checked`))||dialog?.querySelector(`[name=${b.dataset.bcFocus}]`);const folded=field?.closest?.('details');if(folded)folded.open=true;field?.focus();}}));
   // #1782: ?edit=storage opens the copy's Edit dialog at Storage, once; the parameter then leaves the address, so a reload does not open it again.
   (()=>{
     const query=new URLSearchParams(location.search);if(query.get('edit')!=='storage')return;
@@ -294,7 +294,11 @@
   })();
   root.querySelectorAll('[data-bw-close]').forEach(b=>b.addEventListener('click',()=>b.closest('dialog')?.close()));
   root.addEventListener('change',e=>{const select=e.target?.closest?.('[data-bm-model-select]');if(select)location.assign(select.value);});
-  let carried=[];                           // events of Saves whose photo is still to be added, oldest first: a Save sent again must not make Undo forget them
+  // #1820: the Build state button sits in the hero status, which a price refresh replaces, so its click is heard on the page root.
+  root.addEventListener('click',e=>{if(e.target?.closest?.('[data-bc-build-open]'))document.getElementById('bc-build-state')?.showModal();});
+  // Choosing Sealed in the edit sheet turns its Build state off; a copy saved as sealed keeps it off.
+  root.querySelectorAll('[data-bc-build-field]').forEach(field=>{if(!field.disabled)field.closest('form')?.addEventListener('change',e=>{if(e.target.name==='completeness')field.disabled=e.target.value==='sealed';});});
+  let carried=[];                    // events of Saves whose photo is still to be added, oldest first: a Save sent again must not make Undo forget them
   let photoRetry=null;                      // the details are saved and only the photo failed: Save again sends the photo alone, to the row the details ended in
   root.querySelectorAll('form[data-bc-action]').forEach(form=>form.addEventListener('submit',async e=>{
     e.preventDefault();const group=form.closest('[data-bc-save-group]')||form;
@@ -312,6 +316,10 @@
         const values=Object.fromEntries(new FormData(form));
         newPhoto=values.new_photo;newPhotoCaption=values.new_photo_caption||'';delete values.new_photo;delete values.new_photo_caption;        // the photo goes up after the save, from the same button
         if(form.dataset.bcFlags!==undefined)values.flags=[...form.querySelectorAll('[name=flags]:checked,input[type=hidden][name=flags]')].map(c=>c.value);      // switches and the multi-select fields all post the flag ids that stay on; a wish's Status and Owners ride along hidden (#670)
+        if(action==='save'&&values.build_state!==undefined) {        // the edit sheet sends it only when it changed and the copy is not being sealed; '' clears it
+          if(form.dataset.buildState!==undefined&&(values.completeness==='sealed'||values.build_state===form.dataset.buildState))delete values.build_state;
+          else values.build_state=values.build_state||null;
+        }
         data=action==='save'?{...identity,values}:{...identity,...values};
         if(action==='save'&&photoRows.length) {
           const captions={},removals=[];
@@ -332,7 +340,10 @@
       const result=retry?retry.result:await send(action,data);
       if(action==='save'&&!retry) {        // the receipt undoes every attempt: event_id is the first save, `also` holds the rest oldest first, and Undo runs them last first
         const chain=[...carried,result.event_id,...(result.also||[])];carried=chain;
-        receipt={...receipt,event_id:chain[0],also:chain.slice(1)};sessionStorage.setItem(receiptKey,JSON.stringify(receipt));
+        receipt={...receipt,event_id:chain[0],also:chain.slice(1)};
+        const copyName=form.dataset.bcBuildCopy;
+        if(copyName){const word=form.querySelector('[name=build_state]:checked')?.dataset.word;receipt.message=copyName+(word?' is set to '+word+'.':' has no build state.');if(message)message.textContent=receipt.message;}
+        sessionStorage.setItem(receiptKey,JSON.stringify(receipt));
       }
       if(action==='save'&&newPhoto&&newPhoto.size){
         const upload=new FormData();upload.append('entity',identity.entity);upload.append('identifier',retry?retry.id:(result.merged_ids||identity.ids)[0]);upload.append('photo',newPhoto);upload.append('caption',newPhotoCaption);

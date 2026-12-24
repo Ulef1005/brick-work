@@ -58,6 +58,9 @@ def _collection_modules_stub():
         '{% macro identity(detail, heading=false) %}<span class="mono">{{ detail.number_text }}</span>{% endmacro %}',
         '{% macro status(value) %}<span class="bc-status">{{ value }}</span>{% endmacro %}',
         '{% macro copy_head(detail, fold=false) %}<div class="bc-copy-head"></div>{% endmacro %}',
+        '{% macro build_state_word(s) %}{% endmacro %}',
+        '{% macro build_state_button(s) %}{% endmacro %}',
+        '{% macro build_state_sheet(s, row) %}{% endmacro %}',
     ]
     for name in (
         'colour_chip', 'link', 'record', 'toolbar', 'feedback', 'info', 'wanted',

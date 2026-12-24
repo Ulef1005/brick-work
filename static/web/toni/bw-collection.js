@@ -5,7 +5,11 @@
   const {BrickRequest,BrickWidths}=window;
   // The Rebrickable number first, the BrickLink number beside it where it differs, a local BrickLink-born item marked (core/items.py).
   function numberLabel(r){return !r.number?'':r.source==='bricklink'?r.number+' (BrickLink)':r.also?r.number+' · BrickLink '+r.also:r.number;}
-  function filterRows(rows, query='', filters={}, sort='number', direction='asc', group='', rank=null) {   // `rank`: storage id -> place in the Sets page's storage order (#494)
+  // #1820: the build states of a row's copies ('' = not set), in the server's order and with its backlog (core/build_state.py ORDER and BACKLOG).
+  const BUILD_ORDER=['sealed','in_progress','built','disassembled','parted_out',''],BUILD_BACKLOG=['sealed','disassembled'];
+  const buildStates=r=>r.build_state?.length?r.build_state:[''];
+  const buildRank=r=>Math.min(...buildStates(r).map(state=>BUILD_ORDER.indexOf(state||'')));
+  function filterRows(rows, query='',filters={}, sort='number', direction='asc', group='', rank=null) {   // `rank`: storage id -> place in the Sets page's storage order (#494)
     // #41: a size in the query ("2x1", "1 2", "1*2", "x2") matches by size key; other words as text.
     const size=(typeof window!=='undefined'&&window.BrickSize)?window.BrickSize.parse(query):{full:null,partial:null,rest:query};
     const sized=size.full||size.partial,term=(sized?size.rest:query).trim().toLocaleLowerCase();
@@ -14,13 +18,14 @@
       if (!value) return true;
       if (key==='inventory') return (value==='parts'?!['M','?','I','O'].includes(r.type):value==='figures'?['M','?'].includes(r.type):['I','O'].includes(r.type));
       if (key==='status' && value==='unknown') return (r.status||[]).includes('');
+      if (key==='build_state') return buildStates(r).some(state=>value==='backlog'?BUILD_BACKLOG.includes(state):(state||'')===(value==='not_set'?'':value));
       if (key==='tag' || key==='has') return (r.flags||[]).includes(value);
       if (key==='lot' && value==='any') return (r.lot||[]).some(x=>String(x)!=='null');
       if (key==='problem') return defect(r,value,filters.stock)>0;
       if (key==='duplicates') return String(!!r.duplicates)===value;
       return (Array.isArray(r[key])?r[key].map(String):[String(r[key]??'')]).includes(value);
     }));
-    const compare=(a,b,key)=>key==='storage'&&rank?(rank.get(groupValue(a,key))??1e9)-(rank.get(groupValue(b,key))??1e9):['lot','storage','place'].includes(key)?(groupValue(a,key)==='null')-(groupValue(b,key)==='null')||groupValue(a,key).localeCompare(groupValue(b,key),undefined,{numeric:true}):key==='index'?Number(a.index||0)-Number(b.index||0):key==='used_price'?comparePrice(a,b):key==='missing'?(defect(a,'missing')+defect(a,'damaged'))-(defect(b,'missing')+defect(b,'damaged')):key==='quantity'?Number((filters.stock==='sets'?a.in_sets:a.quantity)||0)-Number((filters.stock==='sets'?b.in_sets:b.quantity)||0):['missing','damaged'].includes(key)?defect(a,key)-defect(b,key):key==='year'?Number(a[key]||0)-Number(b[key]||0):String(a[key]||'').localeCompare(String(b[key]||''),undefined,{numeric:true});
+    const compare=(a,b,key)=>key==='storage'&&rank?(rank.get(groupValue(a,key))??1e9)-(rank.get(groupValue(b,key))??1e9):['lot','storage','place'].includes(key)?(groupValue(a,key)==='null')-(groupValue(b,key)==='null')||groupValue(a,key).localeCompare(groupValue(b,key),undefined,{numeric:true}):key==='index'?Number(a.index||0)-Number(b.index||0):key==='build_state'?buildRank(a)-buildRank(b):key==='used_price'?comparePrice(a,b):key==='missing'?(defect(a,'missing')+defect(a,'damaged'))-(defect(b,'missing')+defect(b,'damaged')):key==='quantity'?Number((filters.stock==='sets'?a.in_sets:a.quantity)||0)-Number((filters.stock==='sets'?b.in_sets:b.quantity)||0):['missing','damaged'].includes(key)?defect(a,key)-defect(b,key):key==='year'?Number(a[key]||0)-Number(b[key]||0):String(a[key]||'').localeCompare(String(b[key]||''),undefined,{numeric:true});
     return matches.sort((a,b)=> (group?compare(a,b,group):0) || (sort==='used_price' && (!a.price || !b.price)?Number(!a.price)-Number(!b.price):0) || (compare(a,b,sort)*(direction==='desc' || sort==='missing'?-1:1)) || compare(a,b,'number') || compare(a,b,'id'));
   }
   // Array-valued fields (lot, storage, place) group by their first recorded value; 'null' means none.

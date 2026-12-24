@@ -9,6 +9,7 @@ import subprocess
 from bs4 import BeautifulSoup
 import pytest
 
+from brickwork.core import listing
 from tests import rendered
 from tests.app4 import world, coll, pair, read, app4, client  # noqa: F401  (fixtures)
 
@@ -78,7 +79,9 @@ def test_a_copy_with_no_build_state_shows_no_tag_and_not_set_is_nowhere(coll, wo
     built = page_tiles(client)
     assert built and not [t for tile in built for t in tags(tile) if t in WORDS.values()]
     assert 'Not set' not in json.dumps(built)
-    assert 'Not set' not in page(client).select_one('[data-bp-sets]').get_text()
+    soup = page(client)
+    soup.select_one('[data-bc-panel]').extract()                # the filter panel offers Not set as a choice; the list itself never says it
+    assert 'Not set' not in soup.select_one('[data-bp-sets]').get_text()
 
 
 def test_a_sealed_copy_shows_sealed_and_no_other_state_tag(coll, world, client):
@@ -121,3 +124,81 @@ def test_a_read_only_tile_shows_the_tag_as_well(coll, world, client):
     own = tile_of(page_tiles(client, editable='false'), world.copy_a)
     assert 'Built' in tags(own)
     assert not [cls for cls, _ in own['parts'] if 'bc-selection' in cls]
+
+
+CHOICES = [('backlog', 'Backlog'), ('built', 'Built'), ('in_progress', 'In progress'), ('disassembled', 'Disassembled'),
+           ('parted_out', 'Parted out'), ('not_set', 'Not set')]
+LIST_SCRIPT = SCRIPT.split('const {data,editable}')[0] + r"""
+const {data,filters,sort,direction}=JSON.parse(process.argv[1]);
+const rows=window.BrickCollection.decodeRecords(data);
+console.log(JSON.stringify(window.BrickCollection.filterRows(rows,'',filters,sort,direction).map(r=>r.ids)));
+"""
+
+
+def listed(data, filters=None, sort='number', direction='asc'):
+    """The ids of each row the list script keeps, in its order: the page sends every record and the script filters and sorts them."""
+    given = json.dumps({'data': data, 'filters': filters or {}, 'sort': sort, 'direction': direction})
+    done = subprocess.run([rendered.need_node(), '-e', LIST_SCRIPT, given], check=True, capture_output=True, text=True, cwd=ROOT)
+    return json.loads(done.stdout)
+
+
+def rows_of(states):
+    """One set per entry of `states` (the build states of its copies), as plain rows and as the page's packed records."""
+    rows = [{'type': 'S', 'number': f'{n}-1', 'build_state': held, 'ids': [n]} for n, held in enumerate(states, 1)]
+    fields = ['type', 'number', 'build_state', 'ids']
+    return rows, {'fields': fields, 'rows': [{str(i): r[f] for i, f in enumerate(fields)} for r in rows]}
+
+
+# These pages need `coll` and `world`: with no set in the collection the Sets page has no list and so no filter panel.
+def test_the_filter_panel_has_the_build_state_group(coll, world, client):
+    panel = page(client).select_one('[data-bc-panel]')
+    (group,) = [g for g in panel.select('.bc-filter-group') if g.h4 and g.h4.get_text() == 'Build state']
+    assert [(b['data-value'], b.get_text()) for b in group.select('button[data-bc-pick="build_state"]')] == CHOICES
+    assert len(group.select('button')) == len(CHOICES)
+    assert group.p.get_text() == 'Backlog: sealed or disassembled, so not built.'
+    assert group.find_previous_sibling(class_='bc-filter-group').h4.get_text() == 'Status'
+
+
+def test_the_build_state_buttons_drive_a_select_that_words_the_chip(coll, world, client):
+    """The script sets the select named by data-bc-pick and builds the chip from its label's first text and the chosen option."""
+    (select,) = page(client).select('[data-bc-panel] select[data-bc-filter="build_state"]')
+    assert str(select.parent.contents[0]).strip() == 'Build state'
+    assert [(o['value'], o.get_text()) for o in select.select('option')] == [('', 'All'), *CHOICES]
+
+
+def test_only_the_sets_page_sorts_by_build_state(coll, world, client):
+    soup = page(client)
+    assert [o.get_text() for o in soup.select('select[data-bc-sort] option[value="build_state"]')] == ['Build state']
+    parts = client.get('/collection/P')
+    assert parts.status_code == 200
+    assert not BeautifulSoup(parts.data, 'html.parser').select('select[data-bc-sort] option[value="build_state"]')
+
+
+@pytest.mark.parametrize('state,completeness,kept', [('disassembled', 'incomplete', True), ('built', 'sealed', True),
+                                                     ('built', 'incomplete', False), (None, 'incomplete', False)])
+def test_the_backlog_filter_keeps_sealed_and_disassembled_copies_only(coll, world, client, state, completeness, kept):
+    coll.sql("UPDATE copy SET completeness='incomplete'")
+    set_state(coll, world.copy_a, state, completeness)
+    response = client.get('/collection/S?build_state=backlog')
+    assert response.status_code == 200
+    data = json.loads(BeautifulSoup(response.data, 'html.parser').select_one('script[data-bc-records]').string)
+    found = listed(data, {'build_state': 'backlog'})
+    assert len(found) == (1 if kept else 0)
+    assert all(world.copy_a in ids for ids in found)
+
+
+STATES = [[''], ['parted_out'], ['built'], ['in_progress'], ['disassembled'], ['sealed'], ['built', 'sealed'], ['', 'in_progress']]
+
+
+@pytest.mark.parametrize('value', [value for value, _ in CHOICES])
+def test_the_script_filters_build_states_as_the_server_does(value):
+    rows, data = rows_of(STATES)
+    expected = [r['ids'] for r in listing.filter_rows(rows, filters={'build_state': value})]
+    assert expected and listed(data, {'build_state': value}) == expected
+
+
+@pytest.mark.parametrize('direction', ['asc', 'desc'])
+def test_the_script_sorts_build_states_as_the_server_does(direction):
+    rows, data = rows_of(STATES)
+    expected = [r['ids'] for r in listing.filter_rows(rows, sort='build_state', direction=direction)]
+    assert listed(data, sort='build_state', direction=direction) == expected

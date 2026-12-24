@@ -688,6 +688,15 @@ def mark_row(db, table, key, row, fields, lent=0):
                (*values.values(), *key.values()))
 
 
+def _counted(payload, quantity):
+    """The found count of an answer. The page also sends `of`, the quantity it showed. When parts of the line were lent or came back since,
+    the answer keeps its missing count, so pieces that came back are never written as missing (#1822)."""
+    found, shown_as = payload.get('found'), payload.get('of')
+    if type(found) is int and type(shown_as) is int and quantity is not None and shown_as != quantity and 0 <= found <= shown_as:
+        return max(0, quantity - (shown_as - found))
+    return found
+
+
 def _figure_line(db, copy_id, figure):
     if not figure or not db.execute('SELECT 1 FROM main.copy_figure WHERE copy_id=? AND id=? AND retired_at IS NULL', (copy_id, figure)).fetchone():
         raise ValueError('This figure is not in this copy')
@@ -937,7 +946,7 @@ def write(db, copy_id, payload, figure=None):
                         found = step_before + counted
                         missing = quantity - found
                     else:
-                        found = quantity - before + 1 if action == 'found_one' else payload.get('found')
+                        found = quantity - before + 1 if action == 'found_one' else _counted(payload, quantity)
                         if isinstance(found, bool) or not isinstance(found, int) or not 0 <= found <= quantity:
                             raise ValueError('Choose a count within the required quantity')
                         missing = quantity - found

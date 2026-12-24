@@ -349,7 +349,7 @@ def test_a_parted_out_copy_with_lent_parts_is_not_changed(coll, world, client, m
     from brickwork.core import build_state
     ids = some_copies(client, world, 2)
     coll.sql("UPDATE copy SET build_state='parted_out' WHERE id=?", (ids[0],))
-    monkeypatch.setattr(build_state, '_has_lent_parts', lambda db, copy_id: copy_id == ids[0])
+    monkeypatch.setattr(build_state.lending, 'copy_has_open_lendings', lambda db, copy_id: copy_id == ids[0])
     result = bulk_save(client, ids, 'built')
     assert result['message'].split('\n') == ['1 copy set to Built.', '1 skipped.', f'{set_name(client, ids[0])}: {build_state.LENT}']
     assert states(client, ids) == ['parted_out', 'built']

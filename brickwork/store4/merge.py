@@ -310,7 +310,7 @@ def _merge_stock(db, log, loser, survivor, stamp):
         log.update('stock', target, quantity=target['quantity'] + row['quantity'], missing=_sum(target['missing'], row['missing']),
                    damaged=_sum(target['damaged'], row['damaged']), checked=1 if target['checked'] and row['checked'] else target['checked'],
                    updated_at=stamp)
-        for lending in log.select('copy_lending', 'to_stock_id=? ORDER BY id', (row['id'],)):      # #1822: lent parts follow their pieces, so a return finds them
+        for lending in log.select('copy_lending', 'to_stock_id=? AND ended_at IS NULL ORDER BY id', (row['id'],)):      # #1822: lent parts follow their pieces, so a return finds them
             log.update('copy_lending', lending, to_stock_id=twin['id'])
         log.update('stock', row, item_id=survivor, archived_at=stamp, updated_at=stamp)
 

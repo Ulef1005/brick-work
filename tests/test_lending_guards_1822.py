@@ -116,6 +116,13 @@ def test_only_a_lending_trigger_counts_as_a_lending_refusal(coll):
     assert lending.is_lending_refusal(caught.value)
     assert not lending.is_lending_refusal(sqlite3.IntegrityError(LINE_LENT))       # the words alone, not from a trigger
     assert not lending.is_lending_refusal(ValueError(LINE_LENT))
+    with pytest.raises(sqlite3.IntegrityError) as caught:                          # more than the line has
+        coll.sql('UPDATE copy_lending SET quantity=quantity+1000 WHERE copy_part_id=?', (line,))
+    assert str(caught.value) == 'The donor no longer has these parts' and lending.is_lending_refusal(caught.value)
+    coll.sql("CREATE TEMP TRIGGER other BEFORE DELETE ON main.copy_lending BEGIN SELECT RAISE(ABORT,'something else'); END")
+    with pytest.raises(sqlite3.IntegrityError) as caught:
+        coll.sql('DELETE FROM copy_lending')
+    assert not lending.is_lending_refusal(caught.value)                             # a trigger, but not one of the lendings' sentences
 
 
 # ---------- the check page ----------
@@ -219,6 +226,40 @@ def test_a_running_check_by_section_follows_the_pieces_that_are_lent_and_come_ba
     row, sections = read()
     assert (row['quantity'], row['missing']) == (12, 7)
     assert (sum(s['q'] for s in sections), sum(s['missing'] for s in sections)) == (12, 7)
+
+
+@pytest.mark.parametrize('found, missing', [(7, 0), (5, 2), (0, 7)])
+def test_an_answer_from_a_page_opened_before_a_return_keeps_its_missing_count(coll, found, missing):
+    """The page showed 7 pieces, then the 5 lent ones came back: they are here, so they are not missing."""
+    donor = make_copy(coll)
+    line = line_id(coll, donor, PLATE)
+    lend(coll, line, 5)
+    checker.write(coll.db, donor, dict(action='start', operation='begin', order='inventory'))
+    session = checker.view(coll.db, donor)['session']['id']
+    return_all(coll)
+    checker.write(coll.db, donor, dict(action='answer', operation='late', session=session, token=f'p:{line}', found=found, of=7))
+    assert coll.db.execute('SELECT quantity, missing FROM copy_part WHERE id=? AND retired_at IS NULL', (line,)).fetchone()[:] == (12, missing)
+
+
+@pytest.mark.parametrize('found, missing', [(12, 0), (10, 2), (0, 7)])
+def test_an_answer_from_a_page_opened_before_a_lending_never_counts_lent_pieces_as_missing(coll, found, missing):
+    donor = make_copy(coll)
+    line = line_id(coll, donor, PLATE)
+    checker.write(coll.db, donor, dict(action='start', operation='begin', order='inventory'))
+    session = checker.view(coll.db, donor)['session']['id']
+    lend(coll, line, 5)
+    checker.write(coll.db, donor, dict(action='answer', operation='late', session=session, token=f'p:{line}', found=found, of=12))
+    assert coll.db.execute('SELECT quantity, missing FROM copy_part WHERE id=? AND retired_at IS NULL', (line,)).fetchone()[:] == (12, missing)
+
+
+def test_a_count_above_the_shown_quantity_is_refused(coll):
+    donor = make_copy(coll)
+    line = line_id(coll, donor, PLATE)
+    lend(coll, line, 5)
+    checker.write(coll.db, donor, dict(action='start', operation='begin', order='inventory'))
+    session = checker.view(coll.db, donor)['session']['id']
+    with pytest.raises(ValueError, match='Choose a count within the required quantity'):
+        checker.write(coll.db, donor, dict(action='answer', operation='too-many', session=session, token=f'p:{line}', found=9, of=8))
 
 
 def test_a_missing_only_check_by_section_never_counts_below_zero_after_a_lending(coll, monkeypatch):
@@ -576,6 +617,21 @@ def test_the_check_of_a_copy_without_lending_counts_every_line(coll):
 
 
 # ---------- merges and the change of a variant ----------
+
+def test_an_item_merge_leaves_an_ended_lending_as_it_was(coll):
+    donor = make_copy(coll)
+    plate, white = coll.item('parts', PLATE[0]), coll.colour(PLATE[1])
+    local = coll.local('part', 'Syn Local Plate', born_key='syn-local-plate')
+    coll.add_stock('part', local, colour=white, quantity=3)
+    lend(coll, line_id(coll, donor, PLATE), 3)
+    coll.add_stock('part', plate, colour=white, quantity=2)
+    return_all(coll)
+    before = lending_rows(coll)
+
+    merge.merge(coll.db, local, plate, via='cli')
+
+    assert lending_rows(coll) == before
+
 
 def test_a_stock_merge_takes_the_lending_along_to_the_row_that_stays(coll):
     """The lending names the row the pieces went to, is still open, and is otherwise as it was."""

@@ -792,6 +792,13 @@ def test_changelog_page_lists_every_release_with_an_anchor_and_an_atom_feed(site
     assert [e.find('{http://www.w3.org/2005/Atom}title').text for e in entries] == [f'Brick Work {v}' for v in versions]
 
 
+def test_the_footer_says_how_to_write_to_the_project(site):
+    """#1901: on a page of the site, of the docs and on the privacy page; the @ is encoded, so the Impressum's source holds none."""
+    for path in ('', 'docs/', 'docs/how-to/check-set-parts/', 'privacy/', 'impressum/'):
+        footer = (site / path / 'index.html').read_text().split('<footer', 1)[1]
+        assert '<a href="mailto:contact&#64;brick-work.app">Contact</a>' in footer, path
+
+
 def test_about_page_and_the_nav_that_reaches_it(site):
     text = (site / 'about/index.html').read_text()
     assert 'Ulf Weihbold, Linz' in text and 'MIT' in text and 'decision records in the repository' in text

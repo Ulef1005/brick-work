@@ -1816,7 +1816,40 @@ def _undo_collection(db, event, via, actor):
         _put_back(db, pairs, stamp)
     except sqlite3.IntegrityError:                                      # a row that would now duplicate a live one (stock key, wish key)
         raise ValueError(UNDO_CHANGED) from None
-    return undoing.mark_undone(db, event, 'collection', via=via, actor=actor)
+    returned = _mark_returned(db, _copies_back(pairs), stamp)
+    closing = dict(undoes=event['id'], returned=[dict(table=t, old=old, new=new) for t, old, new in returned]) if returned else None
+    return undoing.mark_undone(db, event, 'collection', closing, via=via, actor=actor)
+
+
+def _copies_back(pairs):
+    """`{copy id: archived_at}` of the copies the Undo of this receipt brings back: the request archived them."""
+    found = {}
+    for old, new in pairs:
+        if new['table'] == 'copy':
+            live = {r['id'] for r in old['rows'] if r['archived_at'] is None}
+            found.update({r['id']: r['archived_at'] for r in new['rows'] if r['archived_at'] is not None and r['id'] in live})
+    return found
+
+
+def _mark_returned(db, archived, stamp):
+    """Copies that come back (`{copy id: when it was archived}`) lack the lent parts that were returned while they were gone (#1823): mark
+    those pieces missing and let a derived completeness follow. Returns the `copy_part` change for the receipt, empty when there is none;
+    the caller reads the copy rows after this."""
+    if not archived:
+        return []
+    raised = {r['id']: r for r in db.execute('''SELECT p.id,p.copy_id,min(p.quantity,p.missing+sum(l.quantity)) AS missing
+        FROM json_each(?) j JOIN main.copy_part p ON p.copy_id=json_extract(j.value,'$[0]') AND p.retired_at IS NULL
+        JOIN main.copy_lending l ON l.to_copy_part_id=p.id
+        WHERE l.ended_as='returned' AND l.ended_at>=json_extract(j.value,'$[1]') GROUP BY p.id''', (json.dumps(sorted(archived.items())),))}
+    if not raised:
+        return []
+    before = snapshot(db, 'copy_part', raised)
+    db.executemany('UPDATE main.copy_part SET missing=? WHERE id=? AND retired_at IS NULL', [(r['missing'], i) for i, r in raised.items()])
+    for copy_id in sorted({r['copy_id'] for r in raised.values()}):
+        state = derived_state(db, copy_id)
+        if state is not None:
+            db.execute('UPDATE main.copy SET completeness=?,updated_at=? WHERE id=? AND completeness IS NOT ?', (state, stamp, copy_id, state))
+    return [('copy_part', before, snapshot(db, 'copy_part', raised))]
 
 
 def _put_back(db, pairs, stamp):
@@ -1830,7 +1863,7 @@ def _put_back(db, pairs, stamp):
                 db.executemany(f'INSERT INTO main.{table}({column}, flag_id) VALUES(?, ?)', [(r[column], r['flag_id']) for r in old['rows']])
         elif not old['rows']:                                           # created by the request: archived, never deleted
             names = columns(db, table)
-            if table == 'copy_part_substitute':                         # a stand-in has no archived state (ADR 0051): Undo of its creation deletes it
+            if table in ('copy_part_substitute', 'copy_lending'):       # neither a stand-in (ADR 0051) nor a lending (#1823) has an archived state: Undo of its creation deletes it
                 db.executemany(f'DELETE FROM main.{table} WHERE id=?', [(r['id'],) for r in new['rows']])
                 continue
             if 'archived_at' not in names:
@@ -2026,7 +2059,8 @@ def new_lot(db, ids, data, *, allow_empty=False):
 
 
 def restore(db, table, identifier):
-    """Restore an archived collection or location row under a receipt. A wish or stock row that would now duplicate a live one is refused."""
+    """Restore an archived collection or location row under a receipt. A wish or stock row that would now duplicate a live one is refused.
+    A copy comes back without the lent parts that were returned while it was gone (`_mark_returned`)."""
     if table not in RESTORABLE:
         raise ValueError('Unsupported record')
     with transaction(db):
@@ -2041,10 +2075,11 @@ def restore(db, table, identifier):
             wish_collision(db, table, dict(row, archived_at=None))
         if table == 'stock' and row['kind'] != 'minifigure' and stock_key_taken(db, row):
             raise errors.Conflict('Another live stock line has the same item, colour, condition, lot and storage · edit that line instead')
-        names = columns(db, table)
+        names, stamp = columns(db, table), stamp_now()
         db.execute(f'UPDATE main.{table} SET archived_at=NULL' + (', updated_at=?' if 'updated_at' in names else '') + ' WHERE id=?',
-                   ((stamp_now(), identifier) if 'updated_at' in names else (identifier,)))
-        return receipt(db, [(table, before, snapshot(db, table, [identifier]))], 'restore')
+                   ((stamp, identifier) if 'updated_at' in names else (identifier,)))
+        returned = _mark_returned(db, {row['id']: row['archived_at']}, stamp) if table == 'copy' else []
+        return receipt(db, [(table, before, snapshot(db, table, [identifier])), *returned], 'restore')
 
 
 def stock_key_taken(db, row):

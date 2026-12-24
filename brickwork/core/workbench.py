@@ -26,7 +26,7 @@ from . import undo as undoing
 from .completeness import shown_sql
 from .errors import StaleMatch
 from .gaps import figure_gap_sql, part_gap_sql
-from .lending import open_by_line
+from .lending import open_by_line, refuse_undo, undo_part_out
 from .transaction import transaction
 from ..store4 import fetched
 from ..store4.connect import has_catalogue, now as stamp_now
@@ -915,10 +915,13 @@ def undo(db, event_id, *, receipt=None):
 
 
 def _undo_receipt(db, event, via, actor):
+    refuse_undo(db, event['field'], json.loads(event['new_value']))     # #1823: the refusals of a lending or a part out come before the general one
+    if event['field'] == 'part_out':
+        return undo_part_out(db, event, via, actor)
     return collection._undo_collection(db, event, via, actor)
 
 
-for _field in ('transfer', 'found', 'booklets', 'give_back'):
+for _field in ('transfer', 'found', 'booklets', 'give_back', 'lend', 'return', 'not_coming_back', 'part_out'):      # the last four are written by core/lending.py
     undoing.register(ENTITY, _field, _undo_receipt)
 
 

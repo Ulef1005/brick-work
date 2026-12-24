@@ -15,7 +15,7 @@ from pathlib import Path
 from uuid import uuid4
 from urllib.parse import quote, urlencode
 
-from . import add, build_state, figure_parts, stock, collection_prices, errors, items, pictures
+from . import add, build_state, figure_parts, stock, collection_prices, errors, items, lending, pictures
 from . import undo as undoing
 from .currency import configured_currency, display_currency, rates as currency_rates
 from .retail import country as retail_country, lookup as retail_lookup
@@ -319,12 +319,13 @@ def _flags(db, scopes):
 
 
 def _copy_defects(db, where, params):
-    """`{copy id: (missing, damaged, parts missing, figures missing)}`: the live, non-spare set lines and the missing whole figures
-    (design 4.4: a retired line is no line). `missing` counts both."""
-    return {r['copy_id']: (r['parts'] + r['figures'], r['damaged'], r['parts'], r['figures']) for r in db.execute(f'''SELECT copy_id,
-        sum(parts) AS parts,sum(figures) AS figures,sum(damaged) AS damaged FROM
-        (SELECT copy_id,missing AS parts,0 AS figures,damaged FROM copy_part WHERE retired_at IS NULL AND is_spare=0 AND copy_figure_id IS NULL
-         UNION ALL SELECT copy_id,0,missing,0 FROM copy_figure WHERE retired_at IS NULL)
+    """`{copy id: (missing, damaged, parts missing, figures missing, lent)}`: the live, non-spare set lines and the missing whole figures
+    (design 4.4: a retired line is no line). `missing` counts both; `lent` is the open lent pieces of those set lines (#1821), which are not missing."""
+    return {r['copy_id']: (r['parts'] + r['figures'], r['damaged'], r['parts'], r['figures'], r['lent']) for r in db.execute(f'''SELECT copy_id,
+        sum(parts) AS parts,sum(figures) AS figures,sum(damaged) AS damaged,sum(lent) AS lent FROM
+        (SELECT p.copy_id AS copy_id,p.missing AS parts,0 AS figures,p.damaged AS damaged,{lending.lent_sql('p')} AS lent
+         FROM copy_part p WHERE p.retired_at IS NULL AND p.is_spare=0 AND p.copy_figure_id IS NULL
+         UNION ALL SELECT copy_id,0,missing,0,0 FROM copy_figure WHERE retired_at IS NULL)
         WHERE copy_id IN (SELECT c.id FROM copy c WHERE {where}) GROUP BY copy_id''', params)}
 
 
@@ -334,10 +335,15 @@ def _copy_bars(db, ids):
     check has answered (`checked`) less their missing, or, where the person switched "Set is checked" on or a Rebrickable pull checked the copy (`checked_by`, #489),
     every piece that is not missing: that switch is the person's word that the whole list was looked at, and a pull reads Rebrickable's Lost Parts as the whole list.
     The rest of `total` is still to check. The figures missing come next (a figure is no part of the bar, but a copy without one is not complete); the damaged pieces are
-    present, so they leave the bar alone, but they are a gap by the completeness rule, so the line names them. The last entry is who checked the copy: 'rebrickable'
-    after a pull, else None (Brick Work, or nobody). A copy with no part list has no entry."""
-    return {r['copy_id']: [r['found'], r['missing'], r['total'], r['figures'], r['damaged'], r['checked_by']] for r in db.execute(f'''SELECT p.copy_id,sum(p.quantity) AS total,sum(p.missing) AS missing,sum(p.damaged) AS damaged,
-        sum(CASE WHEN p.checked=1 OR f.copy_id IS NOT NULL OR c.checked_by IS NOT NULL THEN p.quantity-p.missing ELSE 0 END) AS found,c.checked_by AS checked_by,
+    present, so they leave the bar alone, but they are a gap by the completeness rule, so the line names them. The sixth entry is who checked the copy: 'rebrickable'
+    after a pull, else None (Brick Work, or nobody). A copy with no part list has no entry.
+    Lent pieces (#1821) are neither found nor missing nor still to check. Only a copy with something lent has a seventh value, its lent pieces; any other
+    copy has exactly these six."""
+    return {r['copy_id']: [r['found'], r['missing'], r['total'], r['figures'], r['damaged'], r['checked_by']] + ([r['lent']] if r['lent'] > 0 else [])
+            for r in db.execute(f'''SELECT p.copy_id,sum(p.quantity) AS total,sum(p.missing) AS missing,sum(p.damaged) AS damaged,
+        sum(CASE WHEN p.checked=1 OR f.copy_id IS NOT NULL OR c.checked_by IS NOT NULL
+            THEN max(p.quantity-p.missing-{lending.lent_sql('p')},0) ELSE 0 END) AS found,
+        sum({lending.lent_sql('p')}) AS lent,c.checked_by AS checked_by,
         (SELECT coalesce(sum(g.missing),0) FROM copy_figure g WHERE g.copy_id=p.copy_id AND g.retired_at IS NULL) AS figures
         FROM copy_part p JOIN copy c ON c.id=p.copy_id
         LEFT JOIN {store_copies.CHECKED_FLAG_COPIES} f ON f.copy_id=p.copy_id
@@ -387,7 +393,7 @@ def _labelled_copies(db, where, params):
         row['label'] = 'Set ' + str(counts[row['item_id']])
     defects = _copy_defects(db, where, params)
     for row in copies:
-        row['missing'], row['damaged'], row['missing_parts'], row['missing_figures'] = defects.get(row['id'], (0, 0, 0, 0))
+        row['missing'], row['damaged'], row['missing_parts'], row['missing_figures'], row['lent'] = defects.get(row['id'], (0, 0, 0, 0, 0))
     return copies
 
 
@@ -426,7 +432,8 @@ def instance(db, entity, identifier):
         row = dict(row)
         # "Set N" is the position among every copy of the set (archived included), in creation order.
         row['label'] = copy_labels(db, [row['id']], include_archived=True)[row['id']]
-        row['missing'], row['damaged'], row['missing_parts'], row['missing_figures'] = _copy_defects(db, 'c.id=?', (identifier,)).get(identifier, (0, 0, 0, 0))
+        defects = _copy_defects(db, 'c.id=?', (identifier,)).get(identifier, (0, 0, 0, 0, 0))
+        row['missing'], row['damaged'], row['missing_parts'], row['missing_figures'], row['lent'] = defects
     else:
         row = db.execute(f'{_STOCK} WHERE s.id=?', (identifier,)).fetchone()
         if not row:
@@ -450,7 +457,7 @@ def copy_labels(db, ids, include_archived=False):
 
 def _blank(row, **extra):
     return dict(row, quantity=0, instances=[], ids=[], conditions=[], statuses=[], build_states=[], storages=[], places=[], flag_names=[], lots=[],
-                missing=0, damaged=0, **extra)
+                missing=0, damaged=0, lent=0, **extra)
 
 
 def _wish_listing(db, loaded):
@@ -478,7 +485,7 @@ def _group_instances(db, kind):
         row['instances'].append(r)
         row['ids'].append(r['id'])
         row['conditions'].append(r['condition'] or '')
-        row['statuses'].append(r.get('completeness') or '')
+        row['statuses'].append('incomplete' if r.get('lent') else (r.get('completeness') or ''))      # #1821: incomplete while lent; the stored mark stays
         row['build_states'].append(build_state.shown(r) or '')
         row['storages'].append(r['storage_id'] or 'null')
         row['places'].append(r['place_id'] or 'null')
@@ -486,6 +493,7 @@ def _group_instances(db, kind):
         row['lots'].append(r.get('lot_id') or 'null')
         row['missing'] += r.get('missing') or 0
         row['damaged'] += r.get('damaged') or 0
+        row['lent'] += r.get('lent') or 0
         if kind == 'set':
             row['missing_parts'] += r.get('missing_parts', 0)
             row['missing_figures'] += r.get('missing_figures', 0)
@@ -510,9 +518,10 @@ def _add_in_sets(db, kind, grouped, rows):
     """For parts and figures: the pieces inside set copies, added to their row; an item held only in sets gets a row of its own."""
     in_sets = []
     if kind == 'part':
-        in_sets = [dict(r) for r in db.execute('''SELECT p.item_id,p.color_id,sum(p.quantity) AS quantity,sum(p.missing) AS missing,sum(p.damaged) AS damaged
+        net = f"sum(p.quantity-{lending.lent_sql('p')})"        # #1821: lent pieces are not the donor's; HAVING drops only what is lent to the last piece
+        in_sets = [dict(r) for r in db.execute(f'''SELECT p.item_id,p.color_id,{net} AS quantity,sum(p.missing) AS missing,sum(p.damaged) AS damaged
             FROM copy_part p JOIN copy c ON c.id=p.copy_id WHERE c.archived_at IS NULL AND p.retired_at IS NULL AND p.is_spare=0
-            GROUP BY p.item_id,p.color_id''')]
+            GROUP BY p.item_id,p.color_id HAVING {net}>0 OR sum(p.quantity)<=0''')]
     elif kind == 'minifigure':
         in_sets = [dict(r) for r in db.execute('''SELECT f.item_id,NULL AS color_id,sum(f.quantity) AS quantity,sum(f.missing) AS missing,0 AS damaged
             FROM copy_figure f JOIN copy c ON c.id=f.copy_id WHERE c.archived_at IS NULL AND f.retired_at IS NULL GROUP BY f.item_id''')]
@@ -598,10 +607,10 @@ def storage_index(rows, storages):
 
 def part_colours(db, item_id):
     """Active colours of a part from stock, set lines and wishes, in one read."""
-    return [dict(r, ink=add.colour_ink(r['rgb'])) for r in db.execute("""SELECT x.color_id,c.name AS color_name,c.rgb,
+    return [dict(r, ink=add.colour_ink(r['rgb'])) for r in db.execute(f"""SELECT x.color_id,c.name AS color_name,c.rgb,
         sum(x.quantity) AS quantity FROM (
         SELECT color_id,quantity FROM stock WHERE kind='part' AND item_id=? AND archived_at IS NULL AND quantity>0
-        UNION ALL SELECT p.color_id,max(p.quantity-p.missing,0) FROM copy_part p JOIN copy c ON c.id=p.copy_id
+        UNION ALL SELECT p.color_id,max(p.quantity-p.missing-{lending.lent_sql('p')},0) FROM copy_part p JOIN copy c ON c.id=p.copy_id
             WHERE p.item_id=? AND c.archived_at IS NULL AND p.retired_at IS NULL AND p.is_spare=0 AND p.quantity>0
         UNION ALL SELECT color_id,0 FROM wish WHERE kind='part' AND item_id=? AND archived_at IS NULL AND quantity>0
         ) x LEFT JOIN color c ON c.id=x.color_id GROUP BY x.color_id
@@ -879,7 +888,9 @@ def _part_groups(db, consists, kind):
 
 def _progress(db, consists, selected, spare_lines):
     """`(progress, figure_progress)`: the check's counts over the required lines (no figures, no spares) and the figures present.
-    `counts_checked` is whether the copy counts as checked (`store_copies.is_checked`, #1797)."""
+    `counts_checked` is whether the copy counts as checked (`store_copies.is_checked`, #1797). `lent` is the open lent pieces of a copy's
+    required lines (#1821), neither found, missing nor to check; the key is there only when something is lent (as the bar's seventh value):
+    read it with `.get('lent', 0)`."""
     required = [p for p in consists if p['item_type'] != 'M' and not p.get('minifig_no') and not p['spare']]
     own_copy = bool(selected and selected['entity'] == 'copy')
     counts_checked = own_copy and store_copies.is_checked(db, selected['id'])
@@ -889,9 +900,12 @@ def _progress(db, consists, selected, spare_lines):
     missing_pieces = sum(min(p['missing'] or 0, p['deficit']) for p in required)     # #1340: a capped line counts its missing pieces first
     checked = sum(p['quantity'] or 0 for p in required if p.get('checked'))
     settled = counts_checked or bool(own_copy and selected.get('completeness') == 'sealed')     # a sealed copy needs no check
-    found = to_check = 0     # #1818: as `_copy_bars`; a damaged piece is present, so it is found
+    lent_by_line = lending.open_by_line(db, [selected['id']]) if own_copy else {}     # keyed by copy_part id, so only for a copy's own lines
+    found = to_check = lent = 0     # #1818: as `_copy_bars`; a damaged piece is present, so it is found
     for p in required:
-        present = (p['quantity'] or 0) - (p['missing'] or 0)
+        line_lent = lent_by_line.get(p.get('id'), 0)
+        lent += line_lent
+        present = max((p['quantity'] or 0) - (p['missing'] or 0) - line_lent, 0)
         if settled or bool(p.get('checked')):
             found += present
         else:
@@ -905,6 +919,8 @@ def _progress(db, consists, selected, spare_lines):
         lines=len(required), checked_lines=sum(bool(p.get('checked')) for p in required),
         check_recorded=check_recorded, counts_checked=counts_checked, spare_lines=spare_lines,
         missing_lines=sum(1 for p in consists if not p['spare'] and (p['missing'] or 0) > 0))     # #215: lines a missing-only check would walk
+    if lent:
+        progress['lent'] = lent
     figures = [p for p in consists if p.get('minifig_no')]
     figure_progress = dict(total=sum(p['quantity'] or 0 for p in figures),
                            present=sum(max((p['quantity'] or 0)-(p['missing'] or 0), 0) for p in figures))
@@ -1139,9 +1155,10 @@ def _used_in(db, item_id, colour, kind):
         found = db.execute('''SELECT c.id AS copy_id,c.item_id AS set_id,f.id AS copy_figure_id,f.quantity,f.missing,0 AS damaged,NULL AS color_id
             FROM copy_figure f JOIN copy c ON c.id=f.copy_id WHERE f.item_id=? AND f.retired_at IS NULL AND c.archived_at IS NULL ORDER BY c.item_id,c.created_at,c.id''', (item_id,))
     else:
-        found = db.execute('''SELECT c.id AS copy_id,c.item_id AS set_id,sum(p.quantity) AS quantity,sum(p.missing) AS missing,sum(p.damaged) AS damaged,p.color_id
+        net = f"sum(p.quantity-{lending.lent_sql('p')})"        # #1821: lent pieces are not the donor's; HAVING drops only what is lent to the last piece
+        found = db.execute(f'''SELECT c.id AS copy_id,c.item_id AS set_id,{net} AS quantity,sum(p.missing) AS missing,sum(p.damaged) AS damaged,p.color_id
             FROM copy_part p JOIN copy c ON c.id=p.copy_id WHERE p.item_id=? AND p.color_id IS ? AND p.is_spare=0 AND p.retired_at IS NULL AND c.archived_at IS NULL
-            GROUP BY c.id ORDER BY c.item_id,c.created_at,c.id''', (item_id, colour))
+            GROUP BY c.id HAVING {net}>0 OR sum(p.quantity)<=0 ORDER BY c.item_id,c.created_at,c.id''', (item_id, colour))
     used = [dict(r) for r in found]
     decorated = {r['item_id']: r for r in decorate(db, [dict(item_id=s, color_id=None) for s in sorted({u['set_id'] for u in used})])}
     labels = copy_labels(db, [u['copy_id'] for u in used])

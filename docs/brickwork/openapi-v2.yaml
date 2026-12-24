@@ -1077,6 +1077,7 @@ paths:
       - $ref: '#/components/parameters/Q_provider'
       - $ref: '#/components/parameters/Q_condition'
       - $ref: '#/components/parameters/Q_status'
+      - $ref: '#/components/parameters/Q_build_state'
       - $ref: '#/components/parameters/Q_storage'
       - $ref: '#/components/parameters/Q_place'
       - $ref: '#/components/parameters/Q_list'
@@ -1171,7 +1172,7 @@ paths:
     patch:
       operationId: patch_copies_by_id
       x-mcp-tool: update_copy
-      summary: Edit condition, completeness, storage, purchase and estimate fields, note.
+      summary: Edit condition, completeness, build state, storage, purchase and estimate fields, note.
       tags:
       - Copies
       security:
@@ -1237,6 +1238,38 @@ paths:
         default:
           $ref: '#/components/responses/Problem'
       x-v1: delete_copies_by_id
+      x-piece: M.11c
+  /copies/build-state:
+    post:
+      operationId: post_copies_build_state
+      x-mcp-tool: set_copies_build_state
+      summary: Set or clear the build state of several copies, with one Undo. Sealed copies are skipped and named.
+      tags:
+      - Copies
+      security:
+      - bearerAuth:
+        - write
+      parameters:
+      - $ref: '#/components/parameters/IdempotencyKeyRequired'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CopiesBuildState'
+      responses:
+        '200':
+          description: Done. One transaction and at most one events row.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WrittenCopiesBuildState'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/Invalid'
+        default:
+          $ref: '#/components/responses/Problem'
       x-piece: M.11c
   /copies/{id}/restore:
     post:
@@ -4882,7 +4915,7 @@ paths:
           uniqueItems: true
       responses:
         '200':
-          description: 'CSV with Kind, Item number, Name, Colour, Colour id, Quantity, Condition, Completeness, Storage, Place, Price paid, Price paid currency, Purchase date, Owners, Tags/flags, Note and Rating (sets only).'
+          description: 'CSV with Kind, Item number, Name, Colour, Colour id, Quantity, Condition, Completeness, Storage, Place, Price paid, Price paid currency, Purchase date, Owners, Tags/flags, Note, Rating (sets only) and Build state (sets only).'
           headers:
             X-Brickwork-Exported:
               description: Rows written (merged lines for the XML).
@@ -8947,7 +8980,8 @@ components:
       schema:
         type: string
       description: One of number, name, year, quantity, missing, damaged, used_price, colour, added. Default number; planning defaults to ranking (core group,
-        pin, ratio and gain order). `added` (on /copies) is when the copy was added to Brick Work.
+        pin, ratio and gain order). `added` (on /copies) is when the copy was added to Brick Work. `build_state` (on /copies) sorts sealed, in progress, built,
+        disassembled, parted out, not set.
     Path_color_id_int:
       name: color_id
       in: path
@@ -9006,6 +9040,20 @@ components:
       schema:
         type: string
       description: Completeness sealed, complete, incomplete or unknown (copies); order status (orders).
+    Q_build_state:
+      name: build_state
+      in: query
+      schema:
+        type: string
+        enum:
+        - sealed
+        - built
+        - in_progress
+        - disassembled
+        - parted_out
+        - backlog
+        - not_set
+      description: The build state of the copy (#1819). `backlog` is sealed or disassembled; `not_set` is a copy without a state.
     Q_storage:
       name: storage
       in: query
@@ -10209,6 +10257,66 @@ components:
           pattern: ^[A-Z]{3,8}$
       required:
       - item
+    CopiesBuildState:
+      type: object
+      properties:
+        copy_ids:
+          type: array
+          items:
+            type: string
+          minItems: 1
+          maxItems: 2000
+        build_state:
+          type:
+          - string
+          - 'null'
+          description: '`built`, `in_progress` or `disassembled`; null clears it. `sealed` and `parted_out` can''t be set here.'
+      required:
+      - copy_ids
+      - build_state
+      additionalProperties: false
+    CopiesBuildStateResult:
+      type: object
+      required:
+      - changed
+      - skipped
+      properties:
+        changed:
+          type: array
+          description: The ids of the copies that got the state. A copy that had it already is in neither list.
+          items:
+            type: string
+        skipped:
+          type: array
+          items:
+            type: object
+            required:
+            - copy_id
+            - reason
+            properties:
+              copy_id:
+                type: string
+              reason:
+                type: string
+    WrittenCopiesBuildState:
+      type: object
+      required:
+      - data
+      - event_id
+      properties:
+        data:
+          $ref: '#/components/schemas/CopiesBuildStateResult'
+        event_id:
+          type:
+          - integer
+          - 'null'
+          description: null when no copy changed.
+        undo_url:
+          type:
+          - string
+          - 'null'
+        idempotent_replay:
+          type: boolean
     CopyPatch:
       type: object
       properties:
@@ -10270,6 +10378,11 @@ components:
           minimum: 1
           maximum: 5
           description: Your own stars for the copy, 1 to 5 (#690); null when not rated.
+        build_state:
+          type:
+          - string
+          - 'null'
+          description: What the copy is right now (#1819), `built`, `in_progress` or `disassembled`; null clears it. Refused on a sealed copy, and `sealed` and `parted_out` can't be set here.
         note:
           type:
           - string
@@ -14538,6 +14651,18 @@ components:
           minimum: 1
           maximum: 5
           description: Your own stars for the copy, 1 to 5 (#690); null when not rated.
+        build_state:
+          type:
+          - string
+          - 'null'
+          enum:
+          - sealed
+          - built
+          - in_progress
+          - disassembled
+          - parted_out
+          - null
+          description: What the copy is right now (#1819). `sealed` comes from the completeness; null when nobody set a state.
         pinned:
           type: boolean
         flags:

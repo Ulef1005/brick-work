@@ -50,7 +50,7 @@ def test_the_tool_surface_is_generated_from_the_v2_contract():
     marked = {op['x-mcp-tool']: (method.upper(), path) for path, methods in CONTRACT['paths'].items()
               for method, op in methods.items() if isinstance(op, dict) and 'x-mcp-tool' in op}
     assert {n: (m, p) for n, (m, p, _) in DEFINITIONS.items()} == marked
-    assert len(READS) + len(WRITES) == 100
+    assert len(READS) + len(WRITES) == 101
     for name, (method, path, op) in DEFINITIONS.items():
         assert op['security'] == [{'bearerAuth': ['read' if method == 'GET' else 'write']}], name   # admin work is never a tool
         assert op['summary'], name
@@ -293,6 +293,7 @@ def write_arguments(w, pair, v2):
         'add_copies': {'item': {'kind': 'set', 'key': '1000-2'}, 'decision': 'another'},
         'update_copy': {'id': w.copy_a, 'fields': {'note': 'Synthetic note'}}, 'archive_copy': {'id': w.copy_b},
         'set_copy_checked': {'id': w.copy_c, 'checked': True},
+        'set_copies_build_state': {'copy_ids': [w.copy_a], 'build_state': 'built'},
         'take_for_gap': {'id': w.copy_a, 'item': {'kind': 'part', 'key': '3001'}, 'color': RED, 'quantity': 1},
         'take_stand_in': {'id': w.copy_a, 'part_id': brick, 'stock_id': w.stock_brick, 'quantity': 1},
         'give_back_stand_in': {'id': w.copy_a, 'part_id': brick, 'item': {'kind': 'part', 'key': '3001'}, 'color': RED, 'quantity': 1},

@@ -239,6 +239,56 @@ def test_another_save_keeps_the_state(coll, data):
     assert state_of(coll, copy_id) == 'built'
 
 
+def test_a_state_saved_with_other_fields_is_one_event_and_one_undo(coll):
+    copy_id = coll.add_copy('1000-1', build_state='in_progress', note='Before')
+    was, count = written(coll)
+    event = collection.save(coll.db, 'copy', [copy_id], dict(build_state='built', note='After', rating=4))
+    row = copy_row(coll, copy_id)
+    assert (row['build_state'], row['note'], row['rating']) == ('built', 'After', 4)
+    assert events(coll) == count + 1
+    undoing.undo_event(coll.db, event)
+    row = copy_row(coll, copy_id)
+    assert (row['build_state'], row['note'], row['rating']) == ('in_progress', 'Before', None)
+    assert table_digest(coll.db) == was
+
+
+def test_an_empty_text_clears_the_state(coll):
+    copy_id = coll.add_copy('1000-1', build_state='built')
+    collection.save(coll.db, 'copy', [copy_id], dict(build_state=''))
+    assert state_of(coll, copy_id) is None
+
+
+def test_a_sealed_copy_is_opened_and_given_a_state_in_one_save(coll):
+    copy_id = coll.add_copy('1000-1', completeness='sealed')
+    was, count = written(coll)
+    event = collection.save(coll.db, 'copy', [copy_id], dict(completeness='complete', build_state='in_progress'))
+    row = copy_row(coll, copy_id)
+    assert row['completeness'] == 'complete' and row['build_state'] == 'in_progress'
+    assert events(coll) == count + 1
+    undoing.undo_event(coll.db, event)
+    row = copy_row(coll, copy_id)
+    assert row['completeness'] == 'sealed' and row['build_state'] is None
+    assert table_digest(coll.db) == was
+
+
+@pytest.mark.parametrize('state', ['built', None])
+def test_a_save_of_a_state_on_a_sealed_copy_is_refused(coll, state):
+    copy_id, other = coll.add_copy('1000-1', completeness='sealed'), coll.add_copy('1000-1')
+    was = written(coll)
+    for ids in ([copy_id], [other, copy_id]):
+        with pytest.raises(ValueError, match=SEALED):
+            collection.save(coll.db, 'copy', ids, dict(build_state=state, note='Not kept'))
+    assert written(coll) == was
+
+
+def test_a_save_of_a_state_on_a_copy_with_lent_parts_is_refused(coll):
+    donor = lent_copy(coll)
+    was = written(coll)
+    with pytest.raises(ValueError, match=LENT):
+        collection.save(coll.db, 'copy', [donor], dict(build_state='built'))
+    assert written(coll) == was
+
+
 def test_a_copy_with_lent_parts_cannot_be_sealed(coll):
     donor = lent_copy(coll)
     was = written(coll)

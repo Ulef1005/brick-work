@@ -1336,7 +1336,7 @@ INTEGER_IDS = {'instruction_file', 'copy_part', 'copy_figure', 'stock_part', 'co
 RESTORABLE = {'copy', 'stock', 'wish', 'lot', 'wishlist', 'flag', 'storage', 'place', 'instruction_file', 'photo'}
 FIELDS = {
     'copy': {'condition', 'storage_id', 'place_id', 'purchase_date', 'purchase_price', 'purchase_currency', 'note', 'completeness',
-             'completeness_source', 'current_value', 'current_value_currency', 'rating', 'pinned'},       # pinned: clearing only (#1293)
+             'completeness_source', 'current_value', 'current_value_currency', 'rating', 'build_state', 'pinned'},     # pinned: clearing only (#1293)
     'stock': {'condition', 'storage_id', 'place_id', 'purchase_date', 'purchase_price', 'purchase_currency', 'note', 'lot_id'},
     'wish': {'quantity', 'color_id', 'condition', 'max_price', 'max_price_currency', 'max_price_boxed', 'max_price_boxed_currency', 'note',
              'wishlist_id', 'qty_filled_manual', 'priority'},
@@ -1488,6 +1488,12 @@ def _validate_edits(db, table, ids, old, edits):
         raise ValueError('Choose a rating from 1 to 5')
     if edits.get('priority') is not None and (type(edits['priority']) is not int or not 1 <= edits['priority'] <= 999):
         raise ValueError('Choose a priority from 1 to 999')
+    if 'build_state' in edits:                                             # #1819: the refusals of build_state.set_many, on the copy as this save leaves it
+        state = edits['build_state']
+        if state is not None and (not isinstance(state, str) or state not in build_state.SETTABLE):
+            raise ValueError('Choose built, in progress or disassembled')
+        if any(edits.get('completeness', r['completeness']) == 'sealed' for r in old):
+            raise ValueError(build_state.SEALED)
     if edits.get('purchase_date') is not None and not isinstance(edits['purchase_date'], str):
         raise ValueError('Enter a valid purchase date')                    # #1281: a number, a list or false is no date either
     if 'purchase_date' in edits and edits['purchase_date'] and any(r['purchase_date'] != edits['purchase_date'] for r in old):

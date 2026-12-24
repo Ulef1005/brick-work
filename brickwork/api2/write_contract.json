@@ -194,6 +194,24 @@
       "undo_nullable": false
     },
     {
+      "endpoint": "post_copies_build_state",
+      "event_nullable": true,
+      "if_match": false,
+      "method": "POST",
+      "multipart": false,
+      "path": "/copies/build-state",
+      "piece": "M.11c",
+      "query": [],
+      "required": true,
+      "schema": {
+        "$ref": "#/components/schemas/CopiesBuildState"
+      },
+      "statuses": [
+        200
+      ],
+      "undo_nullable": true
+    },
+    {
       "endpoint": "post_copies_by_id_restore",
       "event_nullable": false,
       "if_match": false,
@@ -2471,6 +2489,31 @@
       ],
       "type": "object"
     },
+    "CopiesBuildState": {
+      "additionalProperties": false,
+      "properties": {
+        "build_state": {
+          "description": "`built`, `in_progress` or `disassembled`; null clears it. `sealed` and `parted_out` can't be set here.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "copy_ids": {
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 2000,
+          "minItems": 1,
+          "type": "array"
+        }
+      },
+      "required": [
+        "copy_ids",
+        "build_state"
+      ],
+      "type": "object"
+    },
     "CopyCreate": {
       "properties": {
         "completeness": {
@@ -2663,6 +2706,13 @@
     "CopyPatch": {
       "description": "Only these fields; at least one. null clears.",
       "properties": {
+        "build_state": {
+          "description": "What the copy is right now (#1819), `built`, `in_progress` or `disassembled`; null clears it. Refused on a sealed copy, and `sealed` and `parted_out` can't be set here.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "completeness": {
           "enum": [
             "sealed",

@@ -43,7 +43,7 @@
   // A link to a document opens its box, from this page or from Count and Allocation (#1799).
   const openLinked = () => {
     const box = /^#document-\d+$/.test(location.hash || '') && root.querySelector(location.hash);
-    if (box) {box.open = true; box.scrollIntoView();}
+    if (box) {box.open = true; box.scrollIntoView(); box.querySelector('summary')?.focus({preventScroll: true});}
   };
   root.querySelectorAll('a[href*="#document-"]').forEach(link => link.addEventListener('click', () => setTimeout(openLinked)));
   openLinked();

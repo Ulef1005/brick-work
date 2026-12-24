@@ -170,7 +170,7 @@ def states(phone):
         ('Missing switched on', wide('hero-missing', 'The model pale, the 4 missing pieces in their colour') + acts('on') + CREDIT, 'Tap again for the whole model.'),
         ('Complete copy, or no copy', wide('hero-whole', f'3D model of {SET}') + acts(None) + CREDIT, 'No ghosts and no Missing button.'),
         ('Several models', wide('hero-whole', f'3D model of {SET}') + picker + acts(None) + CREDIT, 'The main model shows first. The picker lists each model by its title and shows only when there are two or more.'),
-        ('Flagged model', wide('hero-whole', f'3D model of {SET}') + acts(None) + '<div style="display:flex;gap:6px;flex-wrap:wrap"><span class="tag dash">Patterns or stickers missing</span></div>' + CREDIT, 'Also: Model has missing parts, Alternate build.'),
+        ('Flagged model', wide('hero-whole', f'3D model of {SET}') + acts(None) + '<div style="display:flex;gap:6px;flex-wrap:wrap"><span class="tag dash">Patterns or stickers missing</span></div>' + CREDIT, 'Also: Model has missing parts, Alternate model.'),
         ('Large model', catalogue() + f'<div class="x-acts"><span class="btn sec">{ic("cube", 16)}View in 3D</span></div>' + CREDIT, 'Nothing loads until it is tapped. It opens the full 3D view.'),
         ('Being prepared', catalogue() + '<div style="font:500 14px var(--tw-font)">3D model is being prepared.</div>', ''),
         ('No model yet', catalogue() + '<div style="display:flex;flex-direction:column;gap:8px"><div style="font:600 15px var(--tw-font)">No 3D model of this set yet</div><div style="font-size:14px;color:var(--tw-text-2)">Models come from the LDraw Official Model Repository, where anyone can contribute one.</div>'

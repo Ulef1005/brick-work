@@ -1528,7 +1528,7 @@ def save(db, entity, ids, data, *, archive=False, create_system_flags=False):
     # Kept simple on purpose: a new check of an edit's value goes into _validate_edits, a new flag rule into _apply_flags, not back into this body.
     table = entity if entity in FIELDS else None
     if not table or not isinstance(ids, list) or not ids or len(ids) > 2000 or len(set(ids)) != len(ids):
-        raise ValueError('Choose collection instances')
+        raise ValueError('Choose copies or loose stock')
     if not isinstance(data, dict):
         raise ValueError('Choose fields to save')
     edits = {k: (v if v != '' else None) for k, v in data.items() if k in FIELDS[table]}
@@ -1845,7 +1845,7 @@ def photo(db, root, entity, identifier, content, caption):
     """Keep an own photo of a copy or loose stock row: the file under data/images/own, the row in `photo`. Undo archives the row; the
     file stays (it is the user's)."""
     if entity not in ('copy', 'stock'):
-        raise ValueError('Choose an owned instance')
+        raise ValueError('Choose a copy or loose stock')
     image = decoded_photo(content)
     root = Path(root).resolve()
     photo_id = _photo_id()
@@ -1901,7 +1901,7 @@ def check_photo_edits(db, entity, ids, captions, removals):
     if not wanted:
         return {}, []
     if entity not in ('copy', 'stock') or not isinstance(ids, list):
-        raise ValueError('Choose an owned instance')
+        raise ValueError('Choose a copy or loose stock')
     held = {r[0]: r[1] is None for r in db.execute(f'SELECT id, archived_at FROM main.photo WHERE {entity}_id IN (SELECT value FROM json_each(?))', (json.dumps(ids),))}
     if not wanted <= set(held):
         raise ValueError('Own photo is unavailable')

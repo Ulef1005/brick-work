@@ -339,7 +339,7 @@ def plan(db, remote, translate, *, rule=None, on=True):
             elif needs_remove and not ids_complete:
                 tickable = False
                 ticked = False
-                reason = 'Missing Rebrickable lost part id'
+                reason = 'Missing Rebrickable Lost Part id'
             elif state in ('add', 'change') and not inv_part_id:
                 tickable = False
                 ticked = False
@@ -423,10 +423,10 @@ def _validate_row(row, plan_rule):
     ids = row.get('ids')
     if ids is not None:
         if not isinstance(ids, (list, tuple)) or not all(_is_pos_int(lost_id) for lost_id in ids):
-            return 'Invalid Rebrickable lost part id'
+            return 'Invalid Rebrickable Lost Part id'
     if state in ('remove', 'change') and not row.get('removed'):
         if not row.get('ids_complete', True) or not ids:
-            return row.get('reason') or 'Missing Rebrickable lost part id'
+            return row.get('reason') or 'Missing Rebrickable Lost Part id'
     return None
 
 

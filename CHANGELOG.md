@@ -24,9 +24,10 @@
 - **One Wishlist page** (#1785). The second list of wishes at `/collection/wishes` now leads to **Planning → Wishlist**. **Back** on a wish returns to the list you opened it from, and after **Archive** the Undo is there.
 - **Complete sets has one clear start** (#1783). **Order missing parts** is the main button and takes the sets you ticked. Export and print stand under **More**. **Other ways to complete a set** explains Part Runner, Matchmaker and Build Scout. A set with missing or damaged parts links to it with **Complete this set**.
 - **Orders come first** (#1784). **Workbench → Orders** starts with your orders and says how many are still to count. **Import** opens a page of its own with the three ways in.
-- **An order says what comes next** (#1799). After **Finish review** it shows how many lines wait to be saved, and every link opens their box. A finished order no longer offers steps that are done. Importing a file counts three steps without gaps.
+- **An order says what comes next** (#1799). After **Finish review** it shows how many lines wait to be saved, and every link opens their box and moves the focus there. A finished order no longer offers steps that are done. Importing a file counts three steps without gaps.
 - **The large picture of a set shows sooner** (#1778). On a set with many parts the browser found its picture last. The page now names it at the start.
 - **Pictures load with far less data** (#1778). Small PNG pictures now travel as light previews, like the large ones. A Wishlist with 204 pictures went from 20 MB to 2.4 MB. The first visit after the update still sends the old files while the previews are made.
+- **One word for one thing** (#1772). A line without a price reads **price missing** in Build Scout, in the asking price and on a part in 3D; Build Scout counts **3 prices missing** instead of "3 lines unpriced". A 3D model's flag reads **Alternate model**. Messages say "copy or loose stock", "wishlist" and "Lost Part". The API returns some of these messages too: only their text changed, no code and no field.
 - **Readable text on every brick colour** (#1774). The colour chips and the missing-part cards take dark, white or black text, whichever reads best on the colour. On middle tones such as Orange, Medium Azure and Light Bluish Gray the text was too pale.
 
 ## Brick Work 1.3.0 (schema 4.12) · 2026-12-23

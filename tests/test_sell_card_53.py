@@ -92,7 +92,7 @@ def test_a_stale_quote_is_no_evidence(coll):
 def test_a_set_with_only_unpriced_missing_lines_takes_nothing_off(coll):
     setup(coll, brick=None, plate=None, figure=None)
     v = card(coll, checked_copy(coll))
-    assert v['ask']['text'] == '€58.00' and row(v, 'Missing parts')['amount'] == 'not priced' and v['coverage']['needs'] == 3
+    assert v['ask']['text'] == '€58.00' and row(v, 'Missing parts')['amount'] == 'price missing' and v['coverage']['needs'] == 3
 
 
 def test_a_part_out_value_above_the_average_never_raises_the_ask(coll):

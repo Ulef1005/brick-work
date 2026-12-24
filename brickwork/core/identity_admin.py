@@ -955,7 +955,7 @@ def explain_variant_refusal(db, text, from_id, to_id):
         return _both_items_sentence(text, '. Correct that line by hand first, then change the variant.')
     if ' would meet ' in text:
         what = 'loose stock row' if text.startswith('stock') else 'wish'
-        return (f'One of your {what}s would meet a {what} you already have of {name(to_id)} (the same colour, condition, lot and storage, or the same wish list and colour). '
+        return (f'One of your {what}s would meet a {what} you already have of {name(to_id)} (the same colour, condition, lot and storage, or the same wishlist and colour). '
                 'Rows are never added up silently: change or archive one of them first, then change the variant.')
     if 'holds a fetched part list' in text:
         return 'A row holds a fetched part list of this item. Switch its part list first, then change the variant.'

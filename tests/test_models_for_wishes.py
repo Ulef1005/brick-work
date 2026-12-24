@@ -22,7 +22,6 @@ from tests.test_own_import_apply import _fresh_db
 
 NOW = datetime(2026, 12, 16, 12, 0, 0, tzinfo=timezone.utc)
 SETS_URL = 'https://library.ldraw.org/omr/sets'
-NO_CARD = 'Tools & Admin does not show the count line in a collection without any owned copy; rule 7 of #1859 asks for it'
 
 
 @pytest.fixture(autouse=True)
@@ -103,6 +102,11 @@ def own_with_model(coll, number, tmp_path):
     coll.add_copy(number)
     with transaction(coll.db):
         add_model(coll.db, coll.item('sets', number), state='ready', tmp_path=tmp_path)
+
+
+def set_up(monkeypatch):
+    """The set-up steps are over. Until then the Refresh block, with this card, waits for something owned (#460); a new wish loads by itself."""
+    monkeypatch.setattr('brickwork.web.onboarding.skipped', lambda: ['catalogue', 'keys', 'collection', 'guide'])
 
 
 def card(client):
@@ -384,19 +388,19 @@ def test_the_card_counts_wished_sets_that_are_all_checked(client, coll, adapter,
     assert lines == ['All of them are only on your wishlist.']
 
 
-@pytest.mark.xfail(strict=True, reason=NO_CARD)
-def test_the_card_counts_wished_sets_in_a_collection_without_copies(client, coll, adapter, tmp_path):
+def test_the_card_counts_wished_sets_in_a_collection_without_copies(client, coll, adapter, tmp_path, monkeypatch):
     """Rule 7: only wished sets, nothing owned."""
     wish_checked_sets(coll, tmp_path)
+    set_up(monkeypatch)
     text, lines = card(client)
     assert '2 sets without a 3D model' in text
     assert 'No sets without a 3D model' not in text
     assert lines == ['All of them are only on your wishlist.']
 
 
-@pytest.mark.xfail(strict=True, reason=NO_CARD)
-def test_the_card_without_any_set_says_0_sets(client, coll, adapter):
+def test_the_card_without_any_set_says_0_sets(client, coll, adapter, monkeypatch):
     """Rules 7 and 8: no set at all."""
+    set_up(monkeypatch)
     text, lines = card(client)
     assert '0 sets without a 3D model' in text
     assert 'No sets without a 3D model' not in text

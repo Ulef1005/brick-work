@@ -49,7 +49,7 @@ CSS = '''
 .l-batch{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:0}
 .l-batch .lbl{margin-right:4px}
 .l-chip{display:inline-flex;align-items:center;gap:6px;min-height:44px;padding:0 12px!important;border:1.5px solid var(--tw-text);border-radius:var(--tw-r-1);font:600 14px/1.2 var(--tw-font);color:var(--tw-text)}
-a.l-change{display:inline-flex!important;align-items:center;align-self:center;min-height:36px;padding:0 8px!important;font:600 14px/20px var(--tw-font)!important;color:var(--tw-accent-text)!important}
+a.l-change{display:inline-flex!important;align-items:center;align-self:center;min-height:44px;padding:0 8px!important;font:600 14px/20px var(--tw-font)!important;color:var(--tw-accent-text)!important}
 .l-place{display:grid;gap:0;margin:0}
 .l-place label{display:flex;align-items:center;gap:12px;min-height:44px;padding:6px 0;box-sizing:border-box;border-bottom:1px solid var(--tw-divider);font:500 14px/20px var(--tw-font);color:var(--tw-text)}
 .l-place label span{flex:1;min-width:0}
@@ -64,7 +64,7 @@ a.l-change{display:inline-flex!important;align-items:center;align-self:center;mi
 .l-row span{flex:1;min-width:0}.l-row small{display:block;font:400 13px/18px var(--tw-font);color:var(--tw-text-2)}
 .l-row em{font:500 14px/20px var(--tw-mono);font-style:normal}.l-row .to{min-width:72px;text-align:right;font-family:var(--tw-font)}
 .l-go{display:flex;align-items:center;justify-content:center;height:52px;border-radius:var(--tw-r-1);background:var(--tw-accent);color:var(--tw-on-accent);font:600 15px/1 var(--tw-font)}
-.l-no{justify-self:center;font:600 14px/32px var(--tw-font);color:var(--tw-text-2)}
+.l-no{justify-self:center;font:600 14px/44px var(--tw-font);padding:0 16px;color:var(--tw-text-2)}
 nav a.on .nav-title,.psub a.on .nav-title{color:var(--tw-text)!important}
 @media(max-width:480px){.l-sheet{left:0;right:0;top:auto;bottom:0;transform:none;width:auto;padding:20px;border-radius:var(--tw-r-3) var(--tw-r-3) 0 0}.l-sheet .l-grid{align-items:end}.l-batch .lbl{flex-basis:100%;margin:0}.l-box{padding:10px 14px 14px}.l-seg{justify-self:stretch}.l-seg span{flex:1;justify-content:center}}
 '''
@@ -157,7 +157,12 @@ def spotter(width, piece, storage, part, sub, owned, note, colours, places, coun
     html = swap_re(html, r'(?<=<div class="inv-qty-row">).*?aria-label="Quantity"[^>]*>', re.search(r'(?<=<div class="inv-qty-row">).*?aria-label="Quantity"', html, re.S).group(0) + f' value="{count}">')
     if 'l-change' in ''.join(colours):  # Change opens the same list, so the second link goes
         html = swap_re(html, r'<button class="inv-link inv-more-colours".*?</button>', '')
-    return swap(html, 'Confirm · Light Bluish Gray ×1', button)
+    colour = sub.split(' · ')[1]  # the full list behind "Change" and "More colours" marks the same colour
+    i = html.index('scan-colours', html.index('<div class="inv-swatch-row">'))
+    full = re.sub(r'(<button class="inv-swatch" type="button" aria-pressed=")true', r'\1false', html[i:])
+    full, n = re.subn(r'(aria-pressed=")false("[^>]*><i [^>]*></i>' + re.escape(colour) + '<)', r'\1true\2', full)
+    assert n == 1, (colour, n)
+    return swap(html[:i] + full, 'Confirm · Light Bluish Gray ×1', button)
 
 
 ONE = ('Piece 2 of 3', 'Drawer 3', 'Fence Lattice 1 × 4 × 1', '3633 · Dark Bluish Gray · 0.87 match', 'You have 14 in 1 colour: Dark Bluish Gray 14',
@@ -171,7 +176,15 @@ NEW = ('Piece 3 of 3', 'Drawer 3', 'Plate 2 × 4', '3020 · Yellow · 0.91 match
 
 def batch(width):
     html = spotter(width, *NEW)
-    pieces = [('Brick 1 × 1', '3005 · Blue', 1, 'Drawer 3'), (ONE[2], '3633 · Dark Bluish Gray', 3, 'Box 5'), (NEW[2], '3020 · Yellow', 1, 'Drawer 3')]
+    html = swap(html, row(3, NEW[2], NEW[3], 'To review'), row(3, NEW[2], NEW[3], 'Ready'))  # every piece in the batch is confirmed
+    html = swap(html, '<span data-results-count="">2', '<span data-results-count="">3')
+    html = swap(html, '<span data-results-total="">2', '<span data-results-total="">3')
+    done = re.search(r'<div data-results-list="">(<div class="scan-row">.*?Confirmed</span></div>)', html, re.S).group(1)
+    new = re.sub(r'<span class="inv-name">.*?</span>', f'<span class="inv-name">{NEW[2]}</span>', done)
+    new = re.sub(r'<span class="chip inv-chip".*?</span>', f'<span class="chip inv-chip" style="background-color:{CHIP["Yellow"]}">Yellow</span>', new).replace('3005 · ×1', '3020 · ×1')
+    last = html.rindex('Confirmed</span></div>') + len('Confirmed</span></div>')
+    html = html[:last] + new + html[last:]
+    pieces = [('Brick 1 × 1', '3005 · Red', 1, 'Drawer 3'), (ONE[2], '3633 · Dark Bluish Gray', 3, 'Box 5'), (NEW[2], '3020 · Yellow', 1, 'Drawer 3')]
     rows = ''.join(f'<div class="l-row"><span>{n}<small>{t}</small></span><em>{q} ×</em><em class="to">{w}</em></div>' for n, t, q, w in pieces)
     seg = lambda a, b, on: f'<div class="l-seg"><span{" class=on" if on == 0 else ""}>{a}</span><span{" class=on" if on == 1 else ""}>{b}</span></div>'  # noqa: E731
     box = ('<h2>Add 5 pieces to loose stock?</h2>' + f'<div>{rows}</div>'

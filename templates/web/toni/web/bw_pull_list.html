@@ -73,7 +73,7 @@
 <div class="bp-bar"><div class="bp-bar-count"><div class="mono"><b>{{ t.found }} found</b></div><div class="cap2">{{ t.to_find }} to find</div></div>
 {% if can_edit and not info.refusal %}<a class="button bw-primary bp-lg" href="{{ pull_url }}/make-copy{{ '?' ~ q if q }}">Make it a copy</a>{% else %}<span class="button bw-primary bp-lg" aria-disabled="true">Make it a copy</span>{% endif %}</div>
 {% if confirm and can_edit and not info.refusal %}
-<aside class="bp-confirm" id="bp-confirm" role="dialog" aria-modal="true" aria-labelledby="bp-ct">
+<div class="bp-confirm" id="bp-confirm" role="dialog" aria-modal="true" aria-labelledby="bp-ct">
 <a class="bp-scrim" href="{{ back }}" aria-label="Cancel"></a>
 <div class="bp-panel"><span class="bp-grab" aria-hidden="true"></span>
 <h2 id="bp-ct">Make {{ mine }} a copy?</h2>
@@ -83,7 +83,7 @@
 <div class="bp-mv"><span>Stay in the lot</span><span class="mono">{{ m.stays }}</span></div>
 <p class="sub bp-status b-prime">The copy starts as {% if m.missing %}<span class="tag bp-tag-gap">Incomplete</span>{% else %}<span class="tag">Complete</span>{% endif %} <span class="xchip"><i><svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true"><path d="M2.6 2.6l4.8 4.8M7.4 2.6l-4.8 4.8" stroke="#fff" stroke-width="1.9" stroke-linecap="round"/></svg></i>Not checked</span><span class="bp-status-text">Missing parts appear in Matchmaker, Complete sets and the missing-parts XML. One step you can undo.</span></p>
 <form method="post" action="{{ url_for('web.bw_pull_make_copy', identifier=detail.id, set_id=set_row.id) }}"><input type="hidden" name="csrf_token" value="{{ csrf_token }}">{{ back_fields() }}<button type="submit" class="button bw-primary bp-lg" autofocus>Make copy of {{ mine }}</button></form>
-<a class="bp-cancel" href="{{ back }}">Cancel</a></div></aside>
+<a class="bp-cancel" href="{{ back }}">Cancel</a></div></div>
 {% endif %}
 </div>
 {% endblock %}

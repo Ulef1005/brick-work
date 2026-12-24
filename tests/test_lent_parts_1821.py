@@ -11,7 +11,7 @@ import re
 from unittest import mock
 
 from brickwork.core import (
-    admin, collection, collection_export, completeness, ledger, lending, model_instance, models3d, order_missing, own_export, own_import, partout,
+    admin, collection, collection_export, completeness, endcard, ledger, lending, model_instance, models3d, order_missing, own_export, own_import, partout,
     planning, valuation, workbench,
 )
 from brickwork.core.connect import connect
@@ -744,3 +744,57 @@ def test_the_model_page_reads_a_copy_with_lent_parts_as_incomplete(coll):
 
     coll.sql("UPDATE copy_lending SET ended_at=?, ended_as='returned' WHERE id=?", (STAMP, lending_id))
     assert shown() == (cid, 'complete')
+
+
+# ---------- the outside review's points ----------
+
+def test_the_part_panel_of_the_model_counts_lent_pieces_as_missing(ties_env):
+    """The panel of one piece in the 3D view says what the view draws: a lent piece is not there."""
+    env, db = ties_env, ties_env['db']
+    cid, line, _ = make_model_copy(env, missing=1, quantity=10)
+
+    def panel():
+        for pos in range(200):
+            info = model_instance.instance(db, collection, env['set_id'], env['model_id'], pos, copy_id=cid)
+            if info and info.get('tied') and info['line'] and info['line'].get('id') == line:
+                return info['missing'], info['have']
+
+    assert panel() == (1, 9)
+    lend(env['coll'], line, 2)
+    assert panel() == (3, 7)
+
+
+def test_the_import_names_only_the_lent_parts_the_line_has_room_for(coll, tmp_path):
+    """The new copy's line holds fewer pieces than the file says: the answer counts what was written."""
+    cid = make_copy(coll, missing=0)
+    lend(coll, line_id(coll, cid, PLATE), LENT)
+
+    def larger(name, data):
+        if name != 'data/copy.jsonl':
+            return data
+
+        def edit(rows):
+            for part in (p for row in rows for p in row['lines']['parts'] if 'lent' in p):
+                part.update(quantity=40, lent=30)
+        return _edit_jsonl(data, edit)
+
+    with closing(connect(fresh_collection(tmp_path))) as db:
+        applied, copy_id = import_copy(db, _repack(export_collection(coll), mutate=larger), cid)
+        written = imported_missing(db, copy_id, PLATE)
+        assert 0 < written < 30
+        assert applied['messages'][0].startswith(f'{written} lent part')
+
+
+def test_a_copy_never_checked_shows_its_lent_parts_and_what_is_to_check(coll):
+    cid = make_copy(coll, missing=0, checked=0)
+    lend(coll, line_id(coll, cid, PLATE), LENT)
+    p = progress_of(coll, cid)
+    assert p['known'] is True
+    assert (p['found'], p['lent'], p['to_check']) == (0, LENT, 162)
+    assert endcard.count_line(coll.db, cid) == f'0 of {TOTAL} parts · 162 to check · {LENT} lent'
+
+
+def test_donor_lines_can_be_narrowed_to_copies(coll):
+    one, other = make_copy(coll), make_copy(coll)
+    assert {r['copy_id'] for r in lending.donor_lines(coll.db)} == {one, other}
+    assert {r['copy_id'] for r in lending.donor_lines(coll.db, copy_ids=[one])} == {one}

@@ -50,7 +50,7 @@ def lending_fields(db, copy_ids):
     lent = {r['copy_id']: r['lent'] for r in db.execute(f'''SELECT p.copy_id, sum({lending.lent_sql('p')}) AS lent FROM main.copy_part p
                 WHERE p.retired_at IS NULL AND p.copy_id IN (SELECT value FROM json_each(?)) GROUP BY p.copy_id''', (json.dumps(ids),))}
     available = defaultdict(int)
-    for line in lending.donor_lines(db):
+    for line in lending.donor_lines(db, copy_ids=ids):
         available[line['copy_id']] += line['have']
     return {i: {'completeness': shown, 'lent': lent.get(i, 0), 'available': available.get(i, 0)} for i, shown in completeness.shown(db, ids).items()}
 

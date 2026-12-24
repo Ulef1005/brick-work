@@ -7,7 +7,8 @@ def norm(text):
 
 
 def mark_lines(db, table, owner, marks):
-    """Put BrickTracker's marks on the lines they name (a copy's, or a loose figure's). Returns the marks with no such line."""
+    """Put BrickTracker's marks on the lines they name (a copy's, or a loose figure's). Returns the marks with no such line; every other
+    mark gets `written`, the missing count its line had room for."""
     lost = []
     for m in marks:
         if table == 'copy_part':
@@ -20,8 +21,9 @@ def mark_lines(db, table, owner, marks):
         if row is None:
             lost.append(m)
             continue
+        m['written'] = min(m['missing'], row['quantity'])
         db.execute(f'UPDATE main.{table} SET missing=?, damaged=?, checked=? WHERE id=?',
-                   (min(m['missing'], row['quantity']), min(m['damaged'], row['quantity']), m['checked'], row['id']))
+                   (m['written'], min(m['damaged'], row['quantity']), m['checked'], row['id']))
     return lost
 
 

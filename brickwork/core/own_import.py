@@ -965,16 +965,16 @@ def _apply_copy_marks(db, copy_id, lines, find_item, find_color):
             damaged=max(int(part.get('damaged') or 0), 0),
             checked=int(bool(part.get('checked'))),
         ))
-        stand_ins.append((marks[-1], subs, lent))
+        stand_ins.append((marks[-1], subs, missing))
     lost = shared.mark_lines(db, 'copy_part', copy_id, marks)
     unmatched += len(lost)
     lost_ids = {id(mark) for mark in lost}
     lent_total = 0
-    for mark, subs, lent in stand_ins:
+    for mark, subs, missing in stand_ins:
         if id(mark) in lost_ids:
             unmatched += len(subs)
         else:
-            lent_total += lent
+            lent_total += max(mark['written'] - missing, 0)      # what the line had room for
             unmatched += _write_stand_ins(db, copy_id, mark, subs, find_item, find_color)
     return unmatched, lent_total
 

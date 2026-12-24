@@ -931,7 +931,7 @@ def _progress(db, consists, selected, spare_lines):
     figures = [p for p in consists if p.get('minifig_no')]
     figure_progress = dict(total=sum(p['quantity'] or 0 for p in figures),
                            present=sum(max((p['quantity'] or 0)-(p['missing'] or 0), 0) for p in figures))
-    progress['known'] = bool(required) and own_copy and (missing > 0 or checked > 0 or counts_checked)
+    progress['known'] = bool(required) and own_copy and (missing > 0 or lent > 0 or checked > 0 or counts_checked)
     return progress, figure_progress
 
 

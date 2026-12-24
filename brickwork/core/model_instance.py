@@ -76,7 +76,7 @@ def instance(db, collection, item_id, model_id, pos, copy_id=None):
         line = _find_consists_line(set_detail, part_id, color_id)
         shown_copy = _shown_copy(set_detail)[0]
         quantity = line.get('quantity') if line else None
-        raw_missing = line.get('missing') if (line and shown_copy is not None) else None
+        raw_missing = (models3d.gap_count(line) or line.get('missing')) if (line and shown_copy is not None) else None      # #1821: lent is a gap too
         missing_recorded = shown_copy is not None and raw_missing is not None
         have = max(0, quantity - raw_missing) if (missing_recorded and quantity is not None) else None
         # every piece of this part and colour, for the highlight

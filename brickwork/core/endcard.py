@@ -11,7 +11,7 @@ def count_text(progress, figure_progress, consists, completeness):
     present = progress['found'] or 0
     to_check = progress['to_check'] or 0
     lent = progress.get('lent', 0)
-    if not (progress.get('checked_lines') or progress.get('counts_checked') or missing or damaged):     # never checked, no gap: nothing is named as to check
+    if not (progress.get('checked_lines') or progress.get('counts_checked') or missing or lent or damaged):     # never checked, no gap: nothing is named as to check
         present, to_check = present + to_check, 0
 
     fig_total = (figure_progress['total'] or 0) if figure_progress else 0

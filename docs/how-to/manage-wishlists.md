@@ -71,7 +71,7 @@ A list holds one live wish per item and colour. If any selected wish already exi
 
 *Since 1.4.0.*
 
-When you put a set on a wishlist, Brick Work looks for its 3D model at once, if 3D models are set up. It does so for a set you add on the **Add** page, a set you already have in Brick Work, a file import, a BrickTracker import and a Sync pull. The set's page then shows the model when one is ready, see [3D model](browse-your-sets.md#3d-model).
+When you put a set on a wishlist, Brick Work looks for its 3D model at once, if 3D models are set up. It does so for a set you add on the **Add** page, a set you already have in Brick Work, any import and a Sync pull. The set's page then shows the model when one is ready, see [3D model](browse-your-sets.md#3d-model).
 
 On the Wishlist, a set without a catalogue picture and without a photo of your own shows a picture made from its 3D model. The picture's description names who made the model.
 

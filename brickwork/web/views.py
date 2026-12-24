@@ -2631,6 +2631,9 @@ def bw_planning(screen):
     # new branches go into its helpers, not back into the body
     from ..core import collection
     if screen not in ('wishlist','prices','complete-sets'): abort(404)
+    if screen == 'wishlist':
+        import time
+        time.sleep(3)   # the planted slow screen of the proof (#1626)
     error=None;rows=[];settings={};available_types=[];lists=[]
     figures_tab=screen=='complete-sets' and request.args.get('tab')=='figures'
     figure_page=None

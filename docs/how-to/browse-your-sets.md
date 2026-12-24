@@ -47,7 +47,7 @@ On the page of a set copy, three switches sit under the copy tabs: **Set is chec
 
 The build state says where a copy stands: **Built**, **In progress** or **Disassembled**. In the list, a copy in progress has the tag **Build in progress**. A sealed copy shows **Sealed** and has no build state. Open the box first: change completeness.
 
-To set it for one copy, choose **Build state** on the copy's page. Choose **Not set**, **Built**, **In progress** or **Disassembled**, then **Save**. **Undo** puts the earlier state back. A copy that is parted out shows its state and cannot be changed here yet.
+To set it for one copy, choose **Build state** on the copy's page. Choose **Not set**, **Built**, **In progress** or **Disassembled**, then **Save**. **Undo** puts the earlier state back. When a set has several copies, the copy buttons show the state of each one. A copy that is parted out shows its state and cannot be changed here yet.
 
 To set it for several sets:
 

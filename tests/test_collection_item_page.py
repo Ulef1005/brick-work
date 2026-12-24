@@ -105,7 +105,7 @@ def test_sets_list_filter_mapping_toolbar_and_subtitle(coll, client):
     assert find.select_one('[data-bc-search]') and find.select_one('[data-bc-sort-open]')
     assert [b.get_text(strip=True) for b in soup.select('.bp-head-actions [data-bc-view]')] == ['Drawers', 'Ledger']
     panel = soup.select_one('[data-bc-panel]')
-    assert [h.get_text() for h in panel.select('h4')] == ['Status', 'Condition', 'Copies', 'Tags', 'Has', 'View']
+    assert [h.get_text() for h in panel.select('h4')] == ['Status', 'Build state', 'Condition', 'Copies', 'Tags', 'Has', 'View']
     for key in ['type', 'condition', 'status', 'colour', 'problem', 'flags', 'storage', 'place', 'lot', 'duplicates', 'stock', 'category', 'theme', 'year']:
         assert panel.select_one('[data-bc-filter=' + key + ']'), key
     assert [b['data-value'] for b in panel.select('[data-bc-pick=has]')] == ['Box present', 'Instructions present']

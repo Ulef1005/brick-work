@@ -371,7 +371,7 @@ def state_controls(soup):
     """The controls of a page that can change a build state: by their words, or by an attribute that names the field or the action."""
     def names_it(control):
         values = ' '.join(' '.join(v) if isinstance(v, list) else str(v) for v in control.attrs.values())
-        return 'build_state' in values or 'build-state' in values or 'Build state' in control.get_text(' ', strip=True)
+        return 'build_state' in values or 'build-state' in values or 'Build state' in values or 'Build state' in control.get_text(' ', strip=True)
     return [c for c in soup.select('button, select, input, textarea') if not c.has_attr('disabled') and names_it(c)]
 
 
@@ -387,12 +387,27 @@ def without_the_state_sheet(soup):
 
 
 def test_a_parted_out_copy_shows_its_state_and_has_no_control_for_it(coll, world, client):
-    """The page carries the closed sheet for every copy, but a parted-out one has no button that opens it and no field in the edit sheet.
-    A built copy has such a control, so the search for them finds something."""
-    assert state_controls(without_the_state_sheet(set_page(client, world.copy_a, 'built')))
-    soup = without_the_state_sheet(set_page(client, world.copy_a, 'parted_out'))
+    """No button, no sheet and no field in the edit sheet. A built copy has the button and the field, so the search for them finds something."""
+    assert len(state_controls(without_the_state_sheet(set_page(client, world.copy_a, 'built')))) > 1
+    soup = set_page(client, world.copy_a, 'parted_out')
     assert 'Parted out' in soup.get_text()
     assert state_controls(soup) == []
+
+
+def test_the_copy_chooser_names_the_state_of_each_copy_once_one_has_a_state(coll, world, client):
+    """Frames 179, 180 and 183: nothing in the chooser while no copy has a state, then "Not set" beside the copy that has one."""
+    first, second = coll.add_copy('1000-1'), coll.add_copy('1000-1')
+    coll.sql("UPDATE copy SET completeness='incomplete'")                    # a sealed copy has a state of its own
+    url = f'/collection/item/{coll.item("sets", "1000-1")}?copy={first}'
+
+    def words():
+        soup = BeautifulSoup(client.get(url).data, 'html.parser')
+        row = soup.select_one('.bc-hero-status [data-bc-build-state]')
+        assert row.find_next_sibling(attrs={'data-bc-copy-switches': True})      # its own row above the switches
+        return {a['href'].split('copy=')[1]: a.small.get_text() if a.small else None for a in soup.select('.bc-copy-seg a')}
+    assert set(words().values()) == {None}
+    coll.sql("UPDATE copy SET build_state='built' WHERE id=?", (first,))
+    assert words()[first] == 'Built' and words()[second] == 'Not set'
 
 
 def test_a_viewer_sees_the_tag_and_has_no_control_on_the_set_page(coll, world, client, monkeypatch):

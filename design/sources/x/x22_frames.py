@@ -86,8 +86,8 @@ GO = '<span class="btn">Add model</span>'
 GO_OFF = '<span class="btn" aria-disabled="true" style="background:transparent;color:var(--tw-text-muted);box-shadow:inset 0 0 0 1.5px var(--tw-divider-strong)">Add model</span>'
 choose = lambda: sheet('Add a model from a file', '<p class="o-p">Another model you can build from this set. Brick Work shows it in 3D with its building steps and compares its parts with your copy.</p>'
                        + file_row() + '<p class="o-p">The file stays on your own server.</p>', CANCEL + GO_OFF)
-FACTS = ('<dl class="o-facts"><dt>Pieces</dt><dd>214</dd><dt>Building steps</dt><dd>23</dd><dt>With Copy 1</dt><dd>4 parts missing, not certain</dd></dl>'
-         '<p class="o-p">2 pieces could not be matched to the set’s part list.</p>')
+FACTS = ('<dl class="o-facts"><dt>Pieces</dt><dd>214</dd><dt>Building steps</dt><dd>23</dd><dt>Matched</dt><dd>212 of 214</dd></dl>'
+         '<p class="o-p">The comparison with your copy follows when the 3D model is ready.</p>')
 read = lambda: sheet('Add a model from a file', file_row(FILE, '312 KB') + FACTS + field('Name', 'Watchtower') + field('Builder', 'Kim Sample', 'From the file.', True)
                      + field('Licence', 'CC BY 4.0', 'From the file.', True) + field('Link to where you found it', 'https://example.org/watchtower', '', True), CANCEL + GO)
 edit = lambda: sheet('Edit model', field('Name', 'Watchtower') + field('Builder', 'Kim Sample', '', True) + field('Licence', '', '', True) + field('Link to where you found it', 'https://example.org/watchtower', '', True)
@@ -111,19 +111,19 @@ def states(phone):
         ('Nothing in it can be read', e('tower.ldr', '2 KB', '<b>No parts were found in this file.</b> Nothing was added.'), ''),
         ('Already here', e(FILE, '312 KB', '<b>This file is already on this set as “Watchtower”.</b> Nothing was added.'), 'The same file on the same set.'),
         ('Just added', own(result='The 3D model is being prepared.', credit='Model: Kim Sample · CC BY 4.0'), 'The parts check follows when the model is ready.'),
-        ('3D models are not set up', own(result='4 parts missing', credit='Model: Kim Sample · CC BY 4.0') + '<p class="o-p" style="padding-top:12px">3D models cannot be shown yet: the LDraw parts library is not on this server. Setting up downloads about 17 MB.</p>'
-         '<div style="padding-top:10px"><span class="btn sec">Set up 3D models</span></div>', 'The app’s own hint and button, in the model’s own view.'),
+        ('3D models are not set up', sheet('Add a model from a file', '<p class="o-p">3D models cannot be shown yet: the LDraw parts library is not on this server. Setting up downloads about 17 MB.</p>'
+         '<div><span class="btn sec">Set up 3D models</span></div><p class="o-p">After that you can add your file.</p>', CANCEL + GO_OFF), 'The app’s own hint and button. Without the library a file cannot be read, so nothing could be checked.'),
         ('The file names no builder and has no steps', own(result='Every part is there', credit='Model: builder not stated', note='This file has no building steps.'), 'No licence line when the file has none.'),
         ('Edit', edit(), 'Opens from Edit in the list.'),
         ('Removed', msg('Watchtower was removed.', 'Undo'), 'No question before: Undo brings the file and its details back.'),
-        ('A set without other models', ADD.replace('padding-top:12px', ''), 'Under the heading “Other models of this set”.'),
+        ('A set without other models', ADD.replace('padding-top:12px', ''), 'Under the heading “Other models of this set”. The file stays there. It never becomes the set’s large 3D view, because it can be a different build.'),
     ]
     return X.sheet(phone, 'Models from my files: the other states', 'In the sheet and in the list on the set page.', cells, cols=2)
 
 
 G = ('Collection', 'Sets')
 FRAMES = [('222-own-model-list', *G, setpage, (1680, 3480), 1), ('223-own-model-choose', *G, over(choose), (900, 844), 1), ('224-own-model-read', *G, over(read), (900, 844), 1),
-          ('225-own-model-states', *G, states, (1900, 3300), 1)]
+          ('225-own-model-states', *G, states, (2080, 3300), 1)]
 X.FRAMES = FRAMES
 
 

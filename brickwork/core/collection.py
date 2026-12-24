@@ -15,7 +15,7 @@ from pathlib import Path
 from uuid import uuid4
 from urllib.parse import quote, urlencode
 
-from . import add, figure_parts, stock, collection_prices, errors, items, pictures
+from . import add, build_state, figure_parts, stock, collection_prices, errors, items, pictures
 from . import undo as undoing
 from .currency import configured_currency, display_currency, rates as currency_rates
 from .retail import country as retail_country, lookup as retail_lookup
@@ -449,7 +449,7 @@ def copy_labels(db, ids, include_archived=False):
 # ---------- the lists ----------
 
 def _blank(row, **extra):
-    return dict(row, quantity=0, instances=[], ids=[], conditions=[], statuses=[], storages=[], places=[], flag_names=[], lots=[],
+    return dict(row, quantity=0, instances=[], ids=[], conditions=[], statuses=[], build_states=[], storages=[], places=[], flag_names=[], lots=[],
                 missing=0, damaged=0, **extra)
 
 
@@ -479,6 +479,7 @@ def _group_instances(db, kind):
         row['ids'].append(r['id'])
         row['conditions'].append(r['condition'] or '')
         row['statuses'].append(r.get('completeness') or '')
+        row['build_states'].append(build_state.shown(r) or '')
         row['storages'].append(r['storage_id'] or 'null')
         row['places'].append(r['place_id'] or 'null')
         row['flag_names'].extend(f['name'] or '' for f in r['flags'])
@@ -1328,9 +1329,10 @@ def search(db, query, limit=20):
 LINK_TABLES = {'copy_flag': 'copy_id', 'stock_flag': 'stock_id', 'wish_flag': 'wish_id'}      # a flag link has no id: its owner column keys it
 ENTITY_FLAGS = {'copy': 'copy_flag', 'stock': 'stock_flag', 'wish': 'wish_flag'}
 RECEIPT_TABLES = {'copy', 'stock', 'wish', 'lot', 'wishlist', 'flag', 'storage', 'place', 'instruction_file', 'photo', 'copy_part', 'copy_figure',
-                  'stock_part', 'copy_part_substitute', *LINK_TABLES}                  # the last four are what Take and Give change (M.8e)
+                  'stock_part', 'copy_part_substitute', 'copy_lending', *LINK_TABLES}  # copy_part to copy_part_substitute are what Take and Give change (M.8e)
                                                                # copy_part_substitute: the stand-ins of a part line (#1508)
-INTEGER_IDS = {'instruction_file', 'copy_part', 'copy_figure', 'stock_part', 'copy_part_substitute'}
+                                                               # copy_lending: the parts a parted-out copy has lent (#1819)
+INTEGER_IDS = {'instruction_file', 'copy_part', 'copy_figure', 'stock_part', 'copy_part_substitute', 'copy_lending'}
 RESTORABLE = {'copy', 'stock', 'wish', 'lot', 'wishlist', 'flag', 'storage', 'place', 'instruction_file', 'photo'}
 FIELDS = {
     'copy': {'condition', 'storage_id', 'place_id', 'purchase_date', 'purchase_price', 'purchase_currency', 'note', 'completeness',
@@ -1561,7 +1563,7 @@ def save(db, entity, ids, data, *, archive=False, create_system_flags=False):
                 row = old[0]
                 if row['completeness'] != edits['completeness'] or row['completeness_source'] != 'derived':
                     written['completeness_source'] = 'manual'    # a value the user chose stays theirs; the same value of a derived copy stays derived
-            db.execute(f'UPDATE main.{table} SET ' + ','.join(f'{k}=?' for k in written) + ' WHERE id IN (SELECT value FROM json_each(?))', (*written.values(), json.dumps(ids)))
+            _write_rows(db, table, ids, written)
         if table == 'copy':
             if archive:
                 _release_pending(db, old)
@@ -1571,10 +1573,23 @@ def save(db, entity, ids, data, *, archive=False, create_system_flags=False):
                 state = derived_state(db, ids[0])
                 if state is not None:
                     db.execute('UPDATE main.copy SET completeness=? WHERE id=?', (state, ids[0]))
+            if 'completeness' in edits:                                  # #1819: a sealed copy has no build state; the same receipt, so one Undo puts both back
+                db.execute("""UPDATE main.copy SET build_state=NULL WHERE completeness='sealed' AND build_state IS NOT NULL
+                              AND id IN (SELECT value FROM json_each(?))""", (json.dumps(ids),))
         changes.append((table, everything, snapshot(db, table, [r['id'] for r in everything])))
         if flag_change:
             changes.append(flag_change)
         return receipt(db, changes, 'archive' if archive else 'save')
+
+
+def _write_rows(db, table, ids, written):
+    """Write a save's values to its rows. The store refuses some changes of a copy with lent parts (#1819): its words are the refusal."""
+    try:
+        db.execute(f'UPDATE main.{table} SET ' + ','.join(f'{k}=?' for k in written) + ' WHERE id IN (SELECT value FROM json_each(?))', (*written.values(), json.dumps(ids)))
+    except sqlite3.IntegrityError as error:
+        if str(error) != build_state.LENT:
+            raise
+        raise ValueError(build_state.LENT) from None
 
 
 def _check_wish_edits(db, ids, old, edits):

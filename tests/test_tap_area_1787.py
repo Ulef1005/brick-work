@@ -17,8 +17,8 @@ const check=(ok,what,seen)=>{if(!ok)throw new Error(what+': '+JSON.stringify(see
 """
 
 TAPS = HELPERS + """
-const NAMED='button,.button,.btn,.bk-btn,summary,.bw-back,.order-back,.crumb a,.oo-crumb,.bc-section-actions a,.bw-sec-tools a,.bf-tabs a,.oo-tab,.order-tab,.psub a,.bc-search';
-const OWN='.chk-link,.inv-tabs button,.run-link,[data-filters],[class*=kit-disclosure],[class*=kit-disclosure]>summary,.bw-set,.bw-set>summary,[class*=hub-row],.bc-multi>summary,.bc-switch,.bc-page-step,.bc-options-menu button';
+const NAMED='button,.button,.btn,.bk-btn,summary,.bw-back,.order-back,.crumb a,.oo-crumb,.bc-section-actions a,.bw-sec-tools a,.bf-tabs a,.oo-tab,.order-tab,.psub a,.bc-search,.brand,.bc-external-links a,.st-name,.st-open,.bw-tk-quiet,.bw-find-ext,.bc-used-identity>a,.order-import-card>a,.bw-ledger-row>a,.bw-toolbar [data-filters]';
+const OWN='.chk-link,.inv-tabs button,.run-link,[data-filters]:not(.bw-toolbar *),[class*=kit-disclosure],[class*=kit-disclosure]>summary,.bw-set,.bw-set>summary,[class*=hub-row],.bc-multi>summary,.bc-switch,.bc-page-step,.bc-options-menu button';
 // In these strips the area ends at the control's lower edge: below it, it would give the strip a vertical scrollbar.
 const STRIP='.psub a,.bc-status-chips button,.bc-quick-chips button,.bc-scope-chips button,.bc-inventory-tabs button,.bp-tabwrap button';
 await nap(300);
@@ -118,7 +118,7 @@ def page_url(base, title):
 
 
 @rendered.group
-@pytest.mark.parametrize('title', ['Add', 'Complete sets', 'Orders', 'Part Runner', '/collection/P', '/manage/appearance'])
+@pytest.mark.parametrize('title', ['Add', 'Complete sets', 'Orders', 'Part Runner', '/collection/P', '/manage/appearance', '/workbench/storage', '/workbench/orders/import'])
 def test_a_tap_beside_a_small_control_hits_it_and_never_its_neighbour(tmp_path, title):
     chrome = rendered.chrome()
     with screen_gate.world('demo') as base:
@@ -148,6 +148,7 @@ PRESSED = {
     ('demo', '/manage/tokens'): {'a.bw-tk-primary': 'main'},
     ('demo', '/manage/tools'): {'.tabs .tab:not(.on)': 'control', 'nav.sub a:not(.on)': 'control', 'a.bw-hub-card': 'control', 'a.bw-hub-row:not(.bw-hub-card)': 'control'},
     ('demo', '/manage/settings'): {'.bw-set-groups a.bw-hub-row': 'control'},
+    ('demo', '/workbench/orders/import'): {'.order-import-card>a': 'control'},
     ('showcase', '/workbench/storage'): {'a.st-name': 'control'},
     ('showcase', '/workbench/orders/2'): {'.order-tab': 'control', '.order-back': 'control'},
 }

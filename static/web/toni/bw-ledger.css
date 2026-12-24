@@ -22,7 +22,9 @@
 #bw-ledger:is([data-b],.bw-storage):not(#_):not(#_):not(#_):not(#_) .bw-toolbar [data-count] {grid-column:1/-1;grid-row:3;padding:0;font:400 12px var(--tw-mono);color:var(--tw-text-muted)}
 #bw-ledger:is([data-b],.bw-storage):not(#_):not(#_):not(#_):not(#_) .bw-toolbar :is([data-filters],.order-select,.order-select>button,select[data-sort]) {box-sizing:border-box;width:38px;min-width:38px;height:38px;min-height:38px;margin:0;padding:0;border-radius:var(--tw-r-1)}
 #bw-ledger:is([data-b],.bw-storage):not(#_):not(#_):not(#_):not(#_) .bw-toolbar :is([data-filters],.order-select>button,select[data-sort]) {border:1px solid var(--tw-divider);background:var(--tw-surface) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='20' height='20' viewBox='0 0 24 24' fill='none' stroke='%23666' stroke-width='1.8' stroke-linecap='round'%3E%3Cpath d='M4 7h16M7 12h10M10 17h4'/%3E%3C/svg%3E") no-repeat center;font-size:0;color:var(--tw-text)}
-#bw-ledger:is([data-b],.bw-storage):not(#_):not(#_):not(#_):not(#_) .bw-toolbar [data-filters] {grid-column:2}
+#bw-ledger:is([data-b],.bw-storage):not(#_):not(#_):not(#_):not(#_) .bw-toolbar [data-filters] {grid-column:2;position:relative}
+/* 38 px drawn, 44 px to tap (#1787); the 8 px gap to its neighbours stays free. */
+#bw-ledger:is([data-b],.bw-storage):not(#_):not(#_):not(#_):not(#_) .bw-toolbar [data-filters]::after {content:"";position:absolute;inset:-4px}
 #bw-ledger:is([data-b],.bw-storage):not(#_):not(#_):not(#_):not(#_) .bw-toolbar :is(.order-select>button,select[data-sort]) {background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='20' height='20' viewBox='0 0 24 24' fill='none' stroke='%23666' stroke-width='1.8' stroke-linecap='round'%3E%3Cpath d='M8 5v14m0 0-3-3m3 3 3-3M16 19V5m0 0-3 3m3-3 3 3'/%3E%3C/svg%3E")}
 #bw-ledger:is([data-b],.bw-storage):not(#_):not(#_):not(#_):not(#_) .bw-toolbar select[data-sort]:not([hidden]) {display:block;appearance:none;cursor:pointer}
 #bw-ledger:is([data-b],.bw-storage):not(#_):not(#_):not(#_):not(#_) .bw-toolbar select[data-sort] option {font:400 15px var(--tw-font)}

@@ -409,8 +409,8 @@ def test_stale_freshness_and_archives(coll, world):
 
 ROWS = [('Money and prices', [('currencies', 'Display currency and rates'), ('retail-country', 'Country for retail prices')]),
         ('Sets and parts', [('part-list-grouping', 'Group parts by'), ('part-lists', 'Part list for a new set')]),
-        ('Sync', []),
         ('Labels', [('labels-address', 'Address on printed labels')]),
+        ('Sync', []),
         ('Where data comes from for experts', [('pictures', 'Pictures you have'), ('picture-priority', 'Where pictures come from'),
                                                ('source-priority', 'Where set details and prices come from'), ('freshness', 'When data counts as out of date')])]
 

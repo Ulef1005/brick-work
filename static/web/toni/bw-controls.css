@@ -55,7 +55,8 @@
   .bf-tabs a,.oo-tab,.order-tab,.psub a,.stabs a,.seg a,.bc-copy-chip,a.chip,.tabs .tab,nav.sub a,.tabbar a,.add-icon,
   a.bc-row,a.bp-row,a.bw-ledger-row,a.check-copy,a.jump-copy,a.idx,a[class*=hub-row],.dropdown-item,.action-link,.export-options a,
   .bw-back,.bc-detail-back,.order-back,.fr-back a,.crumb a,.oo-crumb,.bc-section-actions a,.bw-sec-tools a,.bc-missing-more,.bc-price a,.bc-price-footer a,.bc-external-links a,.bc-group-open,.bc-pl-link,.run-link,.actions>a,
-  a.order-table-row,a.order-list-item,a.orders-up,a.st-name,a.st-open,a.st-back,.st-outline,a.oo-text,a.oo-prefer,a.oo-sc,a.pl-name,a.bp-match-booklets,a.sr-link
+  a.order-table-row,a.order-list-item,a.orders-up,a.st-name,a.st-open,a.st-back,.st-outline,a.oo-text,a.oo-prefer,a.oo-sc,a.pl-name,a.bp-match-booklets,a.sr-link,
+  .brand,.bw-find-ext,.bc-used-identity>a,.order-import-card>a,.bw-ledger-row>a
 ):where(:not(.bc-sheet-scrim,.bw-add-colour-choice,.bc-price p:not(.bc-price-footer) a)):active:not(:disabled,[aria-disabled=true]):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_) {background:var(--tw-divider);color:var(--tw-text);opacity:1}
 /* The violet main button. A .primary in the Matching module is drawn as an outlined button and keeps the rule above. */
 :where(.btn:not(.sec,.bk-outline,.bc-outline,.bw-secondary),.primary:not([data-module=matching] *),.bw-primary,.bk-primary,.bi-primary,.bw-tk-primary,.bc-filter-apply):active:not(:disabled,[aria-disabled=true]):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_) {background:var(--tw-text);color:var(--tw-bg);opacity:1}
@@ -70,7 +71,8 @@
   .bf-tabs a,.oo-tab,.order-tab,.psub a,.stabs a,.seg a,.bc-copy-chip,a.chip,.tabs .tab,nav.sub a,.tabbar a,.add-icon,
   a.bc-row,a.bp-row,a.bw-ledger-row,a.check-copy,a.jump-copy,a.idx,a[class*=hub-row],.dropdown-item,.action-link,.export-options a,
   .bw-back,.bc-detail-back,.order-back,.fr-back a,.crumb a,.oo-crumb,.bc-section-actions a,.bw-sec-tools a,.bc-missing-more,.bc-price a,.bc-price-footer a,.bc-external-links a,.bc-group-open,.bc-pl-link,.run-link,.actions>a,
-  a.order-table-row,a.order-list-item,a.orders-up,a.st-name,a.st-open,a.st-back,.st-outline,a.oo-text,a.oo-prefer,a.oo-sc,a.pl-name,a.bp-match-booklets,a.sr-link
+  a.order-table-row,a.order-list-item,a.orders-up,a.st-name,a.st-open,a.st-back,.st-outline,a.oo-text,a.oo-prefer,a.oo-sc,a.pl-name,a.bp-match-booklets,a.sr-link,
+  .brand,.bw-find-ext,.bc-used-identity>a,.order-import-card>a,.bw-ledger-row>a
 ):where(:not(.bc-sheet-scrim,.bw-add-colour-choice,.bc-price p:not(.bc-price-footer) a)):active:not(:disabled,[aria-disabled=true]):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_) :where(:not(
   :is(.tape,.tag,.xchip,.chip,.bc-tag,.bc-status,.bc-figure-status,.bc-quantity-pill,.bc-pill,.bc-colour,.check-pill,.check-colour,.fr-num,.tile,.bc-picture,.check-picture,.jump-image,.bw-hub-eyebrow),
   :is(.tape,.tag,.xchip,.chip,.bc-tag,.bc-status,.bc-figure-status,.bc-quantity-pill,.bc-pill,.bc-colour,.check-pill,.check-colour,.fr-num,.tile,.bc-picture,.check-picture,.jump-image,.bw-hub-eyebrow) *

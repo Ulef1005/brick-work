@@ -61,7 +61,7 @@ async function flow(){
  await groups.filter[0].click();assert.match(text(nodes.queue),/Part|Other/);
  nodes.search.value='zzz';await nodes.search.fire('input');assert.match(text(nodes.queue),/No pieces match/);nodes.search.value='';await nodes.search.fire('input');
  await groups.tab[1].click();assert.equal(groups.tab[1]['aria-pressed'],'true');
- await nodes.results.click();assert.equal(nodes.batch.open,true);assert.match(nodes['batch-title'].textContent,/Add 1 pieces to inventory/);
+ await nodes.results.click();assert.equal(nodes.batch.open,true);assert.match(nodes['batch-title'].textContent,/^Add 1 piece to loose stock\?$/);
  assert.equal(nodes.save.textContent,'Add 1 to loose parts');
  await groups.dest[1].click();assert.equal(nodes['lot-fields'].hidden,false);assert.equal(nodes.save.disabled,true);assert.equal(nodes.save.textContent,'Add 1 to lot');
  await nodes.lot.click();assert.equal(nodes['lot-list'].hidden,false);

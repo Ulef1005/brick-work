@@ -420,7 +420,7 @@ def test_settings_is_five_sections_of_nine_exclusive_rows_with_their_summaries(c
     soup = BeautifulSoup(client.get('/manage/settings').data, 'html.parser')
     groups = soup.select('.bw-set-groups > .bw-set-group')
     assert [(g.select_one('h2').get_text(' ', strip=True), [(d['id'], d.select_one('.bw-set-title').get_text()) for d in g.select('details.bw-set')]) for g in groups] == ROWS
-    assert [g.get('id') for g in groups[:4]] == ['set-money', 'set-parts', 'set-sync', 'set-labels'] and soup.select_one('details#set-sources') and not soup.select_one('details#set-sources').has_attr('open')
+    assert [g.get('id') for g in groups[:4]] == ['set-money', 'set-parts', 'set-labels', 'set-sync'] and soup.select_one('details#set-sources') and not soup.select_one('details#set-sources').has_attr('open')
     assert not soup.select('#refresh, [data-picture-open], [data-picture-dialog]') and 'Refresh prices' not in soup.get_text()          # the refreshes are on Tools & Admin
     rows = soup.select('details.bw-set')
     assert len(rows) == 9 and {d['name'] for d in rows} == {'bw-settings'} and not [d for d in rows if d.has_attr('open')]

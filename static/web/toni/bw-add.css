@@ -78,6 +78,7 @@
 /* No-image tile: the number, clipped. Selects take their natural width and the Item column gives way. */
 .bw-add-no-image{padding:0 4px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;display:block;line-height:56px;border:.5px dashed var(--tw-divider-strong)}
 #bw-add .identity .mono{white-space:nowrap}
+#bw-add .bw-add-table .bw-add-item>.identity{min-width:min-content}   /* a long number ("3062b · BrickLink 3062") keeps its line; the colour button moves below it */
 @media(min-width:1280px){
  #bw-add .bw-add-table table{width:100%}
  #bw-add .bw-add-table td:not(:first-child),#bw-add .bw-add-table th:not(:first-child){width:1%;white-space:nowrap}

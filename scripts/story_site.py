@@ -30,6 +30,7 @@ YELLOW = '#FFC629'   # the ground of the header and the first field, also the br
 CHAPTER_FIELDS = ('id', 'name', 'picture', 'ground', 'dark', 'text', 'caption', 'workflows')
 VIDEO_FIELDS = ('number', 'title', 'line', 'docs', 'link', 'chapter', 'order')
 READY_FIELDS = ('youtube', 'length', 'thumbnail')   # all three or none
+GATE_FIELDS = ('gate', 'line_off')   # both or none: a flag of build_site.SYNC_SHIPPED, and the line shown while that flag is off
 RESERVED_IDS = {'top', 'main'}   # anchors the page already has
 
 TITLE = 'The life of a set: check, repair, build and store used sets'
@@ -54,7 +55,7 @@ a.bw-video{box-sizing:border-box;display:flex;align-items:center;gap:14px;min-he
 a.bw-video .pl{box-sizing:border-box;flex:none;width:48px;height:48px;border-radius:4px;background:#1A1E1E;color:#fff!important;display:grid;place-items:center}
 a.bw-video .pl svg{display:block;width:20px;height:20px;color:inherit!important}
 a.bw-video b{display:block;font-size:16px;line-height:22px;color:inherit!important}
-a.bw-video small{display:block;font-size:14px;line-height:20px;color:#4A524F!important}
+a.bw-video small{display:block;font-size:14px;line-height:20px;color:#4A524F!important;opacity:1}
 a.bw-video:hover{border-color:#1A1E1E}
 a.bw-video:focus-visible{outline:2px solid #7334CF;outline-offset:2px}
 /* Printers leave out backgrounds, so on paper the play sign is ink in a border. */
@@ -97,8 +98,21 @@ def checked_chapter(entry, folder, context):
     return dict(entry)
 
 
+def check_gate(entry, context):
+    """The optional pair `gate` and `line_off` of a video: both or none, and the gate a flag that exists."""
+    from scripts import build_site
+    missing = [field for field in GATE_FIELDS if field not in entry]
+    if len(missing) == len(GATE_FIELDS):
+        return
+    if missing:
+        raise ValueError(f'{context}: {", ".join(GATE_FIELDS)} belong together, missing {", ".join(missing)}')
+    if not isinstance(entry['gate'], str) or entry['gate'] not in build_site.SYNC_SHIPPED:
+        raise ValueError(f'{context}: unknown gate {entry["gate"]!r}')
+    check_text(entry['line_off'], 'line_off', context)
+
+
 def checked_video(entry, folder, chapter_ids, context):
-    check_fields(entry, VIDEO_FIELDS, READY_FIELDS, context)
+    check_fields(entry, VIDEO_FIELDS, READY_FIELDS + GATE_FIELDS, context)
     check_positive_int(entry['number'], 'number', context)
     check_positive_int(entry['order'], 'order', context)
     for field in ('title', 'line'):
@@ -115,6 +129,7 @@ def checked_video(entry, folder, chapter_ids, context):
         check_pattern(entry['youtube'], r'[A-Za-z0-9_-]{11}', 'youtube', 'the 11 characters of a YouTube video id', context)
         check_pattern(entry['length'], r'[0-9]+:[0-5][0-9]', 'length', 'like 0:58', context)
         check_file(folder, entry['thumbnail'], 'thumbnail', ('.webp',), context)
+    check_gate(entry, context)
     return dict(entry)
 
 
@@ -192,9 +207,15 @@ def player(chapter, folder):
             '<p class="ls-fine">The video plays here. YouTube loads only after you press play.</p>')
 
 
+def shown_line(video):
+    """The video's line, or its `line_off` while its gate is off. The flag is read here, not on load, so the page follows it as it is at render time."""
+    from scripts import build_site
+    return video['line_off'] if 'gate' in video and not build_site.SYNC_SHIPPED[video['gate']] else video['line']
+
+
 def row(video, up):
     """A question of the chapter: with a play button when its video is ready, else a link to the documentation."""
-    docs, title, line = f'{up}docs/{video["docs"]}', escape(video['title']), escape(video['line'])
+    docs, title, line = f'{up}docs/{video["docs"]}', escape(video['title']), escape(shown_line(video))
     if not is_ready(video):
         return f'<li><a href="{docs}"><b>{title}</b><span>{line}</span></a></li>'
     return (f'<li class="ls-has"><a class="ls-go" {play_attributes(video)}>{PLAY}<span><b>{title}</b><span>{line}, {video["length"]}</span></span></a>'

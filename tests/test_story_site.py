@@ -165,6 +165,24 @@ def test_a_later_ready_video_stands_in_the_player_and_is_not_repeated(story):
     assert 'Question 3?' in rows and 'Question 2?' not in rows and 'Question 1?' not in rows
 
 
+@pytest.mark.parametrize('shipped, line', [(True, 'Sync with Rebrickable, Brickset and Brick Owl'), (False, 'Sync with Rebrickable and Brickset')])
+def test_the_sync_line_follows_the_brick_owl_flag(data, monkeypatch, shipped, line):
+    monkeypatch.setattr(build_site, 'SYNC_SHIPPED', {**build_site.SYNC_SHIPPED, 'brickowl': shipped})   # after the load: the flag counts at render time
+    text = story_site.body(data, '../')
+    assert f'<b>Typing everything in twice?</b><span>{line}' in text
+    assert text.count('Sync with Rebrickable') == text.count(line)
+    assert ('Brick Owl' in text) == shipped
+
+
+@pytest.mark.parametrize('shipped, line', [(True, 'Line 2'), (False, 'Other &lt;line&gt;')])
+def test_a_ready_video_with_a_gate_shows_one_line_in_both_places(story, monkeypatch, shipped, line):
+    entries = story([video(), video(2, 2, ready=True), video(3, 3, ready=True, line='Line 2', gate='brickowl', line_off='Other <line>')])
+    monkeypatch.setattr(build_site, 'SYNC_SHIPPED', {**build_site.SYNC_SHIPPED, 'brickowl': shipped})
+    text = story_site.body(entries, '../')
+    assert f'<span>{line}, 1:02</span>' in text and f'aria-label="Read: {line}"' in text
+    assert ('Other' in text) != shipped
+
+
 def test_the_body_loads_nothing_from_elsewhere(data):
     text = story_site.body(data, '../')
     for banned in ('<iframe', '<script', 'youtube-nocookie', 'src="http', 'data-yt=', 'facade', 'brick-work.app', 'preconnect', EM_DASH):
@@ -205,6 +223,11 @@ def test_texts_are_escaped(story):
     ({'chapter': 'nowhere'}, "unknown chapter 'nowhere'"),
     ({'order': 0}, 'order must be a positive'),
     ({'soon': True}, 'unknown field soon'),
+    ({'gate': 'brickowl'}, 'belong together, missing line_off'),
+    ({'line_off': 'Other line'}, 'belong together, missing gate'),
+    ({'gate': 'nowhere', 'line_off': 'Other line'}, "unknown gate 'nowhere'"),
+    ({'gate': ['brickowl'], 'line_off': 'Other line'}, 'unknown gate'),
+    ({'gate': 'brickowl', 'line_off': ' '}, 'line_off must be a non-empty string'),
 ])
 def test_a_wrong_video_is_an_error_that_names_it(story, changes, message):
     entry = {key: value for key, value in video(7, ready=True, **changes).items() if value is not None}
@@ -471,6 +494,8 @@ def test_the_style_of_the_bar():
         assert banned not in css
     for part in ('color:#1A1E1E!important', 'text-decoration:none!important', 'min-height:44px'):
         assert part in screen
+    assert 'opacity:1' in re.search(r'^a\.bw-video small\{([^}]*)\}', screen, re.M)[1].split(';')   # the docs' theme fades every <small>
+    assert 'opacity' not in paper
     for part in ('break-inside:avoid', 'background:#fff', 'border:1px solid #1A1E1E'):
         assert part in paper
 

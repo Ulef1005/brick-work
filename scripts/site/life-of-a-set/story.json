@@ -37,7 +37,7 @@
     {"number": 24, "title": "Your brick collection on Unraid", "line": "Install on Unraid", "docs": "how-to/install-unraid/", "link": "", "chapter": "setup", "order": 2},
     {"number": 25, "title": "Your brick collection on a NAS", "line": "Install on a NAS", "docs": "how-to/install-nas/", "link": "", "chapter": "setup", "order": 3},
     {"number": 26, "title": "Stuck in another app or a spreadsheet?", "line": "Bring your collection in", "docs": "how-to/migrate/", "link": "", "chapter": "setup", "order": 4},
-    {"number": 27, "title": "Typing everything in twice?", "line": "Sync with Rebrickable, Brickset and Brick Owl", "docs": "how-to/sync-collection/", "link": "", "chapter": "setup", "order": 5},
+    {"number": 27, "title": "Typing everything in twice?", "line": "Sync with Rebrickable, Brickset and Brick Owl", "gate": "brickowl", "line_off": "Sync with Rebrickable and Brickset","docs": "how-to/sync-collection/", "link": "", "chapter": "setup", "order": 5},
     {"number": 28, "title": "Not working the way you like?", "line": "Settings and maintenance", "docs": "how-to/settings-and-maintenance/", "link": "", "chapter": "setup", "order": 6},
     {"number": 29, "title": "What if your disk dies?", "line": "Back up and restore", "docs": "how-to/back-up-and-restore/", "link": "", "chapter": "setup", "order": 7},
     {"number": 30, "title": "Want to just ask about your collection?", "line": "Connect an assistant", "docs": "how-to/connect-an-assistant/", "link": "", "chapter": "setup", "order": 8}

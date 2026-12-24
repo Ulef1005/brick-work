@@ -807,7 +807,7 @@ def test_colour_chooser_uses_readable_shared_chip(coll, client):
     coll.add_wish(brick, colour=coll.colour('15'), quantity=1)
     soup = item_page(client, brick)
     chips = {n.text: n['style'] for n in soup.select('.bc-colour-chooser .bc-colour')}
-    assert chips['Black'] == 'background:#05131D;color:#FAFAF8'
+    assert chips['Black'] == 'background:#05131D;color:#FFFFFF'
     assert chips['White'] == 'background:#FFFFFF;color:#1A1816'
 
 

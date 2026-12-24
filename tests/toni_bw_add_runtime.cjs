@@ -99,7 +99,7 @@ const chooseFiles=async(mode,names)=>{
  assert.ok(requests.at(-1).url.includes('type=minifigure'));
  await nodes.chips.children.at(-1).trigger();
  assert.ok(requests.at(-1).url.includes('type=set'));
- assert.equal(window.BrickAdd.words(1),'1 item');assert.equal(window.BrickAdd.words(3),'3 items');assert.equal(window.BrickAdd.ink('FFFFFF'),'#1A1816');assert.equal(window.BrickAdd.ink('000000'),'#FAFAF8');
+ assert.equal(window.BrickAdd.words(1),'1 item');assert.equal(window.BrickAdd.words(3),'3 items');assert.equal(window.BrickAdd.ink('FFFFFF'),'#1A1816');assert.equal(window.BrickAdd.ink('000000'),'#FFFFFF');
  assert.equal(window.BrickAdd.filterRows([item,{...item,number:'200',label:'200',name:'Other',owned:1}],'','duplicates','number').length,1);
  searchCount=400;await nodes.chips.children.at(-1).trigger();
  assert.equal(nodes['result-count'].hidden,false);assert.equal(nodes['result-count'].textContent,'First 1 of 400 results');

@@ -2,11 +2,7 @@
 (() => {
  'use strict';
  const words = n => `${n} ${n === 1 ? 'item' : 'items'}`;
- const ink = rgb => {
-  if (!/^[0-9a-f]{6}$/i.test(rgb || '')) return 'var(--tw-text)';
-  const c = [0, 2, 4].map(i => parseInt(rgb.slice(i, i + 2), 16) / 255).map(v => v <= .04045 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4);
-  return .2126 * c[0] + .7152 * c[1] + .0722 * c[2] > .45 ? '#1A1816' : '#FAFAF8';
- };
+ const ink = rgb => window.BrickRequest.ink(rgb) || 'var(--tw-text)';
  const filterRows = (rows, query, type, sort) => rows.filter(r => `${r.label || r.number} ${r.name}`.toLowerCase().includes(query.toLowerCase()) &&
   (!type || (type === 'duplicates' ? r.owned || r.wished || r.batchDuplicate : r.kind === type))).sort((a, b) => String(sort === 'name' ? a.name : a.number || a.label).localeCompare(String(sort === 'name' ? b.name : b.number || b.label)));
  // #1796: a long file name loses its middle; the start and the end, with the extension, stay.

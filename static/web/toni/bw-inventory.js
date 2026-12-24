@@ -23,8 +23,7 @@
   function swatch(n, c) {
     if (!/^[0-9a-f]{6}$/i.test(c.rgb || '')) return;
     n.style.backgroundColor = '#' + c.rgb;
-    const channels = c.rgb.match(/../g).map(v => { const x = parseInt(v,16)/255; return x <= .04045 ? x/12.92 : ((x+.055)/1.055)**2.4; });
-    n.style.color = channels[0]*.2126 + channels[1]*.7152 + channels[2]*.0722 > .45 ? '#1A1816' : '#FAFAF8';
+    n.style.color = window.BrickRequest.ink(c.rgb);
   }
   function swatchButton(c, chosen, action) {
     const b = button(undefined, action, 'inv-swatch');

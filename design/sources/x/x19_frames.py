@@ -60,7 +60,7 @@ def complete(ways):
     html = C.complete(ways=ways)
     for number, count, text in (('99105-1', '1 recorded gap · 0 in loose stock · 1 to buy', '<b>The part</b> to buy is in a donor copy'),
                                 ('99118-1', '10 recorded gap · 0 in loose stock · 10 to buy', '<b>4 of the 10</b> to buy are in donor copies')):
-        i = html.index(f'<span class="mono">{number} · Set 1</span>')
+        i = html.index(f'<span class="mono">{number} · Copy 1</span>')
         p = f'<p class="mono">{count}</p>'
         j = html.index(p, i) + len(p)
         assert j - i < 900, number

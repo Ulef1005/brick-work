@@ -51,7 +51,7 @@ def row():
 
 def models(n, wished='', none_yet=''):
     line = lambda t: f'<span style="font:400 14px/20px var(--tw-font);color:var(--tw-text-2)">{t}</span>' if t else ''
-    text = 'No sets without a 3D model' if not n else f'set{"" if n == 1 else "s"} without a 3D model'
+    text = f'set{"" if n == 1 else "s"} without a 3D model'
     return (f'<div class="card s-cell"><div class="lbl" style="color:var(--tw-text-2)">3D models</div><div><span class="big">{n}</span> <span style="font-size:14px;color:var(--tw-text-2)">{text}</span></div>'
             f'{line(wished)}{line(none_yet)}<span class="btn sec" style="align-self:flex-start;min-height:44px">Find and download 3D models</span></div>')
 
@@ -65,7 +65,7 @@ def states(phone):
         ('3D models card, wished sets among them', models(41, '6 of them are only on your wishlist.', '12 have no 3D model in the repository yet.'), 'The number counts wished sets too. A set you own and wish for counts as owned.'),
         ('One wished set among them', models(41, '1 of them is only on your wishlist.'), ''),
         ('Only wished sets', models(3, 'All of them are only on your wishlist.'), 'For one set: “It is only on your wishlist.”'),
-        ('Nothing to find', models(0), 'As today.'),
+        ('Nothing to find', models(0), ''),
         ('A wished set’s page, model being made', note('This 3D model is still being converted.'), 'The app’s own sentence. When the model is ready, the page shows it with “Can I build it?”, as in frame 169.'),
     ]
     return X.sheet(phone, '3D models for wished sets', 'On the Wishlist and in Tools & Admin.', cells, cols=3)

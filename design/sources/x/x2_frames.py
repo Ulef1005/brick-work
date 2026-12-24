@@ -302,7 +302,7 @@ def partpage(phone):
     def used(no, cp, nm, need, have, model):
         return (f'<div style="display:flex;gap:14px;align-items:center;flex-wrap:wrap;padding:10px 0;border-bottom:1px solid var(--tw-divider)"><div style="width:56px;flex:none">{B.pic("set-" + no, 56, 3).replace("Set picture", "Set")}</div><div style="flex:1;min-width:150px">'
                 f'<div class="mono" style="font-size:12px;color:var(--tw-text-muted)">{no} · {cp}</div><div class="x-nm" style="font-size:15px">{nm}</div><div class="mono" style="font-size:12px;color:var(--tw-text-muted)">needs {need} · have {have}</div></div>{SHOWSET if model else ""}</div>')
-    sets = ('<div>' + head('Used in sets') + used('6085-1', 'Set 1', X.SET, 9, 9, True) + used('6085-1', 'Set 2', X.SET, 9, 8, True) + used('10210-1', 'Set 1', 'Imperial Flagship', 2, 2, False) + '</div>')
+    sets = ('<div>' + head('Used in sets') + used('6085-1', 'Copy 1', X.SET, 9, 9, True) + used('6085-1', 'Copy 2', X.SET, 9, 8, True) + used('10210-1', 'Copy 1', 'Imperial Flagship', 2, 2, False) + '</div>')
     match = B.card('Matching', '<div style="font:600 20px var(--tw-font)">Nothing to complete</div><div style="font-size:14px">No owned copy is missing available stock of this item.</div>')
     side = B.card('Info', '<div style="font-size:13px;color:var(--tw-text-2)">Not recorded: condition, price paid, date, place</div>') + B.card('Prices', '<div style="font-size:14px">€1.20 · used · 12 Oct</div>', 'Update price')
     if phone:

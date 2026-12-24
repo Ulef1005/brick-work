@@ -159,17 +159,22 @@ def test_no_text_uses_a_word_that_brand_md_rules_out():
     words = never_words()
     looked = pattern(words)
     found = [f'{path.relative_to(ROOT)}:{line}: "{word}" in "{around}"' for path, reader in sources()
-             for line, word, around in hits(path.read_text(encoding='utf-8'), reader, looked)]
+             for line, word, around in hits(path.read_text(encoding='utf-8'), reader, looked) if BRICKLINK not in around]
     assert not found, 'design/BRAND.md § 9 names the word to use:\n' + '\n'.join(found)
 
 
+BRICKLINK = 'BrickLink calls it the part-out value.'     # the one sentence that may name it (#1818)
+
+
 def test_the_value_of_its_parts_has_one_name():
-    """#1818: the app and the docs call it "value of its parts", nothing else."""
+    """#1818: the app and the docs call it "value of its parts"; one sentence of one guide says what BrickLink calls it, so sellers find it."""
     NAMED = [ROOT / p for p in (
         'templates/web/toni/brickwork/collection_modules.html', 'templates/web/toni/web/bw_planning.html', 'templates/web/toni/web/bw_figures.html',
         'templates/web/toni/brickwork/figure_comparison.html', 'brickwork/core/selling.py', 'brickwork/core/figures.py', 'brickwork/web/figure_views.py',
         'README.md')] + sorted(p for d in ('tutorials', 'how-to') for p in (ROOT / 'docs' / d).glob('*.md'))
     old = re.compile(r'part-out (?:value|figure|total|line|floor)|parted[- ]out value', re.I)
-    found = {str(path.relative_to(ROOT)): old.findall(path.read_text(encoding='utf-8')) for path in NAMED}
+    found = {str(path.relative_to(ROOT)): old.findall(path.read_text(encoding='utf-8').replace(BRICKLINK, '', 1)) for path in NAMED}
+    guide = (ROOT / 'docs/how-to/pictures-and-prices.md').read_text(encoding='utf-8')
+    assert guide.count(BRICKLINK) == 1
     found = {name: words for name, words in found.items() if words}
     assert not found, 'The name is "value of its parts":\n' + '\n'.join(f'{name}: {words}' for name, words in found.items())

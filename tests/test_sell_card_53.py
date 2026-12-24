@@ -79,7 +79,7 @@ def test_a_line_with_no_quote_needs_evidence_and_stays_out_of_the_sum(coll):
     assert v['ask']['text'] == '€52.00' and row(v, 'Missing parts')['amount'] == 'less €0.70'
     assert [l['amount'] for l in row(v, 'Missing parts')['lines']] == ['€0.70', None]
     assert v['coverage'] == dict(priced=2, total=3, needs=1, names='White ' + next(l for l in row(v, 'Missing parts')['lines'] if l['amount'] is None)['name'] + ' 3023')
-    assert v['floor'] == dict(label='Value of its parts, present only', amount=None, known=False)    # 2 of 3 lines priced: under 90 %
+    assert v['floor'] == dict(label='Value of the parts present', amount=None, known=False)    # 2 of 3 lines priced: under 90 %
 
 
 def test_a_stale_quote_is_no_evidence(coll):
@@ -360,7 +360,7 @@ def test_the_floor_unknown_and_floor_applied_texts_on_the_page(coll, client):
     setup(coll, average='7.00')
     page, node = sell_node(client, coll, checked_copy(coll))
     text = re.sub(r'\s+', ' ', node.get_text(' ', strip=True))
-    assert 'Set to the value of its parts: the deductions would take it to €0.90.' in text and 'Asking price · value of its parts €6.10' in text and 'Value of its parts, present only' not in text
+    assert 'Set to the value of its parts: the deductions would take it to €0.90.' in text and 'Asking price · value of its parts €6.10' in text and 'Value of the parts present' not in text
 
 
 # ---- the preview script ----

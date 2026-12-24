@@ -212,7 +212,7 @@ def card(db, copy_id, stamp=None):
                     out['state'], out['ask']['none'] = 'no_rate', 'needs a rate'
                     out['basis_note'] = f"The value of its parts is in {made['currency']} with no rate for {display} · add one in Settings"
                     asking = None
-            out['floor'] = dict(label='Value of its parts, present only', amount=None if floor is None else money(floor, display, fixed=True), known=floor is not None)
+            out['floor'] = dict(label='Value of the parts present', amount=None if floor is None else money(floor, display, fixed=True), known=floor is not None)
         if out['state'] == 'no_rate':
             out['floor'] = None
         if floor is not None and after < floor:

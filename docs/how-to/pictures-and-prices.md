@@ -112,7 +112,7 @@ When the job is done the copies you asked for are made, with the condition, comp
 
 ### Value of its parts
 
-The Prices card keeps **Value of its parts** below Used and New, above Retail.
+The Prices card keeps **Value of its parts** below Used and New, above Retail. BrickLink calls it the part-out value.
 A total needs prices for at least 90 % of the present lines.
 A total carries the date of its oldest price.
 Cached prices still count after their source age limit and carry **stale** in ink.

@@ -288,7 +288,7 @@ MISSING = [('7213-1', 'Off-Road Fire Truck & Fireboat', 'Fire · 2010', 'set-721
 def finder_body(phone):
     def item(n, name, meta, img):
         links = (f'<span class="ext">{ic("ext", 16)}Official instructions</span><span class="ext">{ic("ext", 16)}Rebrickable</span>'
-                 f'<span class="btn sm">{ic("upload", 16)}Upload a PDF</span>')
+                 f'<span class="btn sec sm">{ic("upload", 16)}Upload a PDF</span>')
         if phone:
             return (f'<div style="padding:12px 0;border-bottom:1px solid var(--tw-divider)"><div style="display:flex;gap:12px;align-items:center">'
                     f'<div class="tile" style="width:72px;height:54px;padding:3px">{picture(img, "Set picture")}</div><div style="min-width:0"><div class="mono" style="font:600 16px var(--tw-mono)">{n}</div>'

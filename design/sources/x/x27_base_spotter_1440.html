@@ -1,0 +1,128 @@
+<!DOCTYPE html>
+<html lang="en" data-web-ui="toni" data-theme-default="system"><head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Brick Work · Part Spotter</title>
+  
+  <link rel="stylesheet" href="/static/web/toni/tokens-v2.css">
+  <link rel="stylesheet" href="/static/web/toni/toni.css">
+  <link rel="stylesheet" href="/static/web/toni/remaining.css">
+  
+  <meta name="application-name" content="Brick Work">
+<meta name="apple-mobile-web-app-title" content="Brick Work">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<!-- default: content runs under the status bar and takes the page colour; safe-area insets (env(safe-area-inset-*)) pad the app bars -->
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="theme-color" content="#F8F8F6" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#1F2322" media="(prefers-color-scheme: dark)">
+<meta name="color-scheme" content="light dark">
+
+
+
+
+
+
+<!-- iPad mini 5 (primary touch device) -->
+
+<!-- iPhone 16 (rare) -->
+
+
+<!-- Startup images. iPad mini 5: 768 x 1024 pt, ratio 2 -->
+
+
+
+
+<!-- iPhone 16: 393 x 852 pt, ratio 3 -->
+
+
+
+  <link rel="stylesheet" href="/static/brickwork/brick-work.css">
+  <link rel="stylesheet" href="/static/web/toni/bw-touch-fields.css">
+
+  
+  
+
+
+
+
+<link rel="stylesheet" href="/static/web/toni/bw-inventory-b.css">
+  <link rel="stylesheet" href="/static/web/toni/shell.css">
+  <link rel="stylesheet" href="/static/brickwork/b-prime.css">
+  <link rel="stylesheet" href="/static/web/toni/bw-controls.css">
+</head>
+<body>
+  
+  <a class="button skip" href="#content">Skip to content</a>
+  
+  
+  
+  
+  <div class="b-prime bp-shell">
+    <header class="top">
+      <a class="brand" href="/collection/sets" aria-label="Brick Work"><img class="lockup lockup-light" src="/static/brickwork/lockup-horizontal.svg" width="129" height="32" alt=""><img class="lockup lockup-dark" src="/static/brickwork/lockup-horizontal-dark.svg" width="129" height="32" alt=""></a>
+      <nav class="tabs" aria-label="Main"><a class="tab" href="/collection/sets">Collection</a><a class="tab on" href="/workbench/sync" aria-current="true">Workbench</a><a class="tab" href="/planning/wishlist">Planning</a><a class="tab" href="/manage/add">Manage</a></nav>
+      <button class="search jump-trigger" data-open="global-jump" aria-controls="global-jump" aria-expanded="false"><svg class="ic" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="6"></circle><path d="M20 20l-4.5-4.5"></path></svg><span>Jump to a set, copy, figure or part</span><kbd class="kbd" aria-hidden="true">⌘K</kbd></button>
+      <a class="btn sm shell-add" href="/manage/add"><svg class="ic" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14M5 12h14"></path></svg>Add</a>
+    </header>
+    <nav class="sub" aria-label="Workbench"><a href="/workbench/sync"><span class="nav-title">Sync</span></a><a href="/workbench/check-parts"><span class="nav-title">Set Inspector</span></a><a href="/workbench/part-to-inventory" class="on" aria-current="page"><span class="nav-title">Part Spotter</span></a><a href="/workbench/lot-sorter"><span class="nav-title">Lot Sorter</span></a><a href="/workbench/part-picker"><span class="nav-title">Part Runner</span></a><a href="/workbench/match"><span class="nav-title">Matchmaker</span></a><a href="/workbench/build-scout"><span class="nav-title">Build Scout</span></a><a href="/workbench/orders"><span class="nav-title">Orders</span></a><a href="/workbench/storage"><span class="nav-title">Storage</span></a></nav>
+    <header class="ptop">
+      <a class="brand" href="/collection/sets" aria-label="Brick Work"><img class="lockup lockup-light" src="/static/brickwork/lockup-horizontal.svg" width="129" height="32" alt=""><img class="lockup lockup-dark" src="/static/brickwork/lockup-horizontal-dark.svg" width="129" height="32" alt=""></a>
+      <button class="jump-trigger jump-icon" data-open="global-jump" aria-controls="global-jump" aria-expanded="false" aria-label="Jump to a set, copy, figure or part"><svg class="ic" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="6"></circle><path d="M20 20l-4.5-4.5"></path></svg></button>
+      <a class="add-icon" href="/manage/add" aria-label="Add"><svg class="ic" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14M5 12h14"></path></svg></a>
+    </header>
+    <nav class="psub" aria-label="Workbench items"><a href="/workbench/sync"><span class="nav-title">Sync</span></a><a href="/workbench/check-parts"><span class="nav-title">Set Inspector</span></a><a href="/workbench/part-to-inventory" class="on" aria-current="page"><span class="nav-title">Part Spotter</span></a><a href="/workbench/lot-sorter"><span class="nav-title">Lot Sorter</span></a><a href="/workbench/part-picker"><span class="nav-title">Part Runner</span></a><a href="/workbench/match"><span class="nav-title">Matchmaker</span></a><a href="/workbench/build-scout"><span class="nav-title">Build Scout</span></a><a href="/workbench/orders"><span class="nav-title">Orders</span></a><a href="/workbench/storage"><span class="nav-title">Storage</span></a></nav>
+  </div>
+  <div class="layout">
+    <main id="content" tabindex="-1" class="inv-page">
+      
+      
+<div id="bw-inventory" class="inv b-prime" data-view="review" data-url="/workbench/part-to-inventory" data-csrf="">
+<header class="head inv-head"><div><div class="lbl">Workbench · Part Spotter</div><h1>Part Spotter</h1><p class="secondary">Photograph a piece, confirm part and colour</p></div><p class="inv-hint">Confirmed pieces are added to loose parts after you review the batch.</p></header>
+<div class="inv-notice" data-notice="" data-kind="info" hidden=""><p data-message="" role="status" aria-live="polite">Identifying piece…</p><button type="button" data-undo="" hidden="">Undo</button></div>
+<p data-unresolved=""></p>
+<div class="inv-grid">
+<div class="inv-tabs seg" role="group" aria-label="Part Spotter views"><button type="button" class="" data-tab="capture" aria-pressed="false">Capture</button><button type="button" data-tab="queue" aria-pressed="false">Queue <span data-total="">3</span></button><button type="button" data-tab="review" aria-pressed="true" class="on">Review</button><button type="button" data-tab="results" aria-pressed="false">Results <span data-results-count="">1</span></button></div>
+<div class="inv-col inv-col-1">
+<section class="inv-source" data-panel="source" aria-label="Camera and recognition"><div class="field"><span id="inv-camera-label">Camera</span><div class="inv-picker"><button type="button" class="input inv-select" data-camera="" aria-haspopup="listbox" aria-expanded="false" aria-labelledby="inv-camera-label inv-camera-value"><span class="inv-grow" id="inv-camera-value" data-camera-label="">Back camera</span><span class="inv-glyph inv-glyph-chevron" aria-hidden="true"></span></button><div class="inv-list" data-camera-list="" role="listbox" aria-label="Cameras" hidden=""></div></div></div>
+<div class="inv-seg-row"><div class="field"><span id="inv-recognition-label">Recognition</span><div class="seg" role="group" aria-labelledby="inv-recognition-label"><button type="button" disabled="" aria-disabled="true" title="Not available yet">Local model</button><button type="button" class="on" aria-pressed="true">Brickognize</button></div></div>
+<div class="field"><span id="inv-identify-label">Identify</span><div class="seg" role="group" aria-labelledby="inv-identify-label"><button type="button" class="on" data-endpoint="parts" aria-pressed="true">Parts</button><button type="button" data-endpoint="figs" aria-pressed="false">Figures</button></div></div></div><span class="mono inv-note">Local model · Not available yet</span></section>
+<section class="inv-capture" data-panel="capture" aria-label="Capture">
+<div class="viewfinder" data-drop=""><video data-video="" autoplay="" muted="" playsinline=""></video><span class="guide" aria-hidden="true"></span><span class="tape inv-slot" data-slot="">Piece 4</span></div>
+<button type="button" data-capture="" class="btn inv-primary">Take picture</button>
+<div class="inv-split"><label class="inv-link saved-photo"><input data-file="" type="file" accept="image/*" class="inv-visually-hidden" style="">Add a saved photo</label><span class="mono inv-note">Photos go to api.brickognize.com</span></div>
+<p class="mono inv-note">Space · take picture · Queue limit 6</p>
+</section>
+</div>
+<div class="inv-col inv-col-2">
+<section class="inv-queue group" data-panel="queue" aria-label="Queue">
+<div class="lbl">Queue · <span data-queue-count="">3</span></div>
+<div data-toolbar="" class="inv-toolbar" hidden=""><input data-search="" class="input inv-search" type="search" placeholder="Search queue" aria-label="Search queue" autocomplete="off" style=""><div class="inv-split"><div class="seg" role="group" aria-label="Filter queue"><button type="button" class="on" data-filter="" aria-pressed="true">All</button><button type="button" data-filter="verified" aria-pressed="false">Ready</button><button type="button" data-filter="review" aria-pressed="false">To review</button><button type="button" data-filter="error" aria-pressed="false">Unidentified</button></div><div class="seg" role="group" aria-label="Sort queue"><button type="button" class="on" data-sort="piece" aria-pressed="true">Piece</button><button type="button" data-sort="name" aria-pressed="false">Name</button></div></div></div>
+<div data-chips="" class="inv-chips"></div><p data-count="" class="mono inv-note"></p>
+<div data-queue=""><div class="inv-queue-row"><button class="scan-row" type="button"><div class="tile scan-tile inv-no-image"><span>No picture</span></div><div class="identity"><span class="mono inv-note">Piece 1 · 3005</span><span class="inv-name">Brick 1&nbsp;×&nbsp;1</span><span class="chip inv-chip" style="background-color: rgb(201, 26, 9); color: rgb(255, 255, 255);">Red</span></div><span class="tag">Ready</span></button><button class="inv-delete" type="button" aria-label="Delete piece 1"></button></div><div class="inv-queue-row"><button class="scan-row" type="button"><div class="tile scan-tile inv-no-image"><span>No picture</span></div><div class="identity"><span class="mono inv-note">Piece 2 · 3009</span><span class="inv-name">Brick 1&nbsp;×&nbsp;6</span><span class="chip inv-chip" style="background-color: rgb(160, 165, 169); color: rgb(26, 24, 22);">Light Bluish Gray</span></div><span class="tag dash">To review</span></button><button class="inv-delete" type="button" aria-label="Delete piece 2"></button></div><div class="inv-queue-row"><button class="scan-row" type="button"><div class="tile scan-tile inv-no-image"><span>Part picture</span></div><div class="identity"><span class="mono inv-note">Piece 3</span><span class="inv-name">Recognizing</span><span class="inv-being-read">being read</span></div><span class="tag dash">Recognizing</span></button><button class="inv-delete" type="button" aria-label="Delete piece 3"></button></div></div>
+<div class="inv-actions-row" data-queue-actions=""><button type="button" class="btn sec sm" data-start-review="">Start reviewing</button><button type="button" class="inv-link inv-link-muted" data-empty-queue="">Empty queue</button></div>
+</section>
+<section class="inv-results group" data-panel="results" aria-label="Results"><div class="lbl">Results · <span data-results-total="">1</span></div><div data-results-list=""><div class="scan-row"><div class="tile scan-tile inv-no-image"><span>No picture</span></div><div class="identity"><span class="inv-name">Brick 1&nbsp;×&nbsp;1</span><div class="inv-result-meta-row"><span class="chip inv-chip" style="background-color: rgb(201, 26, 9); color: rgb(255, 255, 255);">Red</span><span class="mono inv-result-meta">3005 · ×1</span></div></div><span class="tag">Confirmed</span></div></div><button type="button" class="btn inv-results-btn" data-results="">Review inventory batch</button></section>
+<div class="inv-footer"><a href="/workbench/part-picker">Done</a></div>
+</div>
+<div class="inv-col inv-col-3">
+<section class="inv-review" data-panel="review" aria-label="Review"><div data-review="" class="card inv-review-card"><div class="inv-review-head"><h2>Piece 2 of 3</h2><span class="inv-review-sub">Confirm the part, then pick the colour</span></div><div class="scan-reference"><div class="inv-best"><span class="lbl">Reference · best match</span><div class="tile scan-tile inv-no-image"><span>No picture</span></div></div><div class="inv-photo"><span class="lbl">Your photo</span><div class="tile scan-tile inv-own"></div></div></div><div class="inv-part-meta"><h3>Brick 1&nbsp;×&nbsp;6</h3><div class="mono inv-part-sub">3009 · Light Bluish Gray · 0.87 match</div></div><p class="inv-owned">You have 14 in 3 colours: Light Bluish Gray 8 (S-0003), Red 4, White 2 · <a class="inv-owned-need" href="/workbench/matcher">Fills a gap in 1 copy · Matchmaker</a></p><div class="inv-stack"><div class="inv-split"><h3 class="lbl">Colour · you choose</h3><button class="inv-link inv-more-colours" type="button" aria-expanded="false" data-more-colours="">More colours</button></div><div class="inv-swatch-row"><button class="inv-swatch" type="button" aria-pressed="true"><i aria-hidden="true" style="background-color: rgb(160, 165, 169);"></i>Light Bluish Gray</button><button class="inv-swatch" type="button" aria-pressed="false"><i aria-hidden="true" style="background-color: rgb(108, 110, 104);"></i>Dark Bluish Gray</button><button class="inv-swatch" type="button" aria-pressed="false"><i aria-hidden="true" style="background-color: rgb(255, 255, 255);"></i>White</button><button class="inv-swatch" type="button" aria-pressed="false"><i aria-hidden="true" style="background-color: rgb(5, 19, 29);"></i>Black</button><button class="inv-swatch" type="button" aria-pressed="false"><i aria-hidden="true" style="background-color: rgb(228, 205, 158);"></i>Tan</button><button class="inv-swatch" type="button" aria-pressed="false"><i aria-hidden="true" style="background-color: rgb(201, 26, 9);"></i>Red</button></div><div class="inv-stack" hidden=""><div class="inv-toolbar"><input type="search" class="input inv-search" placeholder="Search colours" aria-label="Search colours" style=""><div class="seg" role="group" aria-label="Filter colours"><button type="button" value="" aria-pressed="true" class="on">All</button><button type="button" value="image" aria-pressed="false">With image</button></div><div class="seg" role="group" aria-label="Sort colours"><button type="button" value="name" aria-pressed="true" class="on">Name</button><button type="button" value="number" aria-pressed="false">Number</button></div></div><div class="inv-chips"></div><p class="mono inv-note">44 colours</p><div class="scan-colours"><button class="inv-swatch" type="button" aria-pressed="false"><i aria-hidden="true" style="background-color: rgb(5, 19, 29);"></i>[No Color/Any Color]</button><button class="inv-swatch" type="button" aria-pressed="false"><i aria-hidden="true" style="background-color: rgb(0, 51, 178);"></i>[Unknown]</button><button class="inv-swatch" type="button" aria-pressed="false"><i aria-hidden="true" style="background-color: rgb(5, 19, 29);"></i>Black</button><button class="inv-swatch" type="button" aria-pressed="false"><i aria-hidden="true" style="background-color: rgb(0, 85, 191);"></i>Blue</button><button class="inv-swatch" type="button" aria-pressed="false"><i aria-hidden="true" style="background-color: rgb(75, 159, 74);"></i>Bright Green</button><button class="inv-swatch" type="button" aria-pressed="false"><i aria-hidden="true" style="background-color: rgb(248, 187, 61);"></i>Bright Light Orange</button><button class="inv-swatch" type="button" aria-pressed="false"><i aria-hidden="true" style="background-color: rgb(88, 57, 39);"></i>Brown</button><button class="inv-swatch" type="button" aria-pressed="false"><i aria-hidden="true" style="background-color: rgb(7, 139, 201);"></i>Dark Azure</button><button class="inv-swatch" type="button" aria-pressed="false"><i aria-hidden="true" style="background-color: rgb(10, 52, 99);"></i>Dark Blue</button><button class="inv-swatch" type="button" aria-pressed="false"><i aria-hidden="true" style="background-color: rgb(108, 110, 104);"></i>Dark Bluish Gray</button><button class="inv-swatch" type="button" aria-pressed="false"><i aria-hidden="true" style="background-color: rgb(53, 33, 0);"></i>Dark Brown</button><button class="inv-swatch" type="button" aria-pressed="false"><i aria-hidden="true" style="background-color: rgb(109, 110, 92);"></i>Dark Gray</button><button class="inv-swatch" type="button" aria-pressed="false"><i aria-hidden="true" style="background-color: rgb(169, 85, 0);"></i>Dark Orange</button><button class="inv-swatch" type="button" aria-pressed="false"><i aria-hidden="true" style="background-color: rgb(114, 14, 15);"></i>Dark Red</button><button class="inv-swatch" type="button" aria-pressed="false"><i aria-hidden="true" style="background-color: rgb(149, 138, 115);"></i>Dark Tan</button><button class="inv-swatch" type="button" aria-pressed="false"><i aria-hidden="true" style="background-color: rgb(0, 143, 155);"></i>Dark Turquoise</button><button class="inv-swatch" type="button" aria-pressed="false"><i aria-hidden="true" style="background-color: rgb(137, 135, 136);"></i>Flat Silver</button><button class="inv-swatch" type="button" aria-pressed="false"><i aria-hidden="true" style="background-color: rgb(35, 120, 65);"></i>Green</button><button class="inv-swatch" type="button" aria-pressed="true"><i aria-hidden="true" style="background-color: rgb(160, 165, 169);"></i>Light Bluish Gray</button><button class="inv-swatch" type="button" aria-pressed="false"><i aria-hidden="true" style="background-color: rgb(155, 161, 157);"></i>Light Gray</button><button class="inv-swatch" type="button" aria-pressed="false"><i aria-hidden="true" style="background-color: rgb(246, 215, 179);"></i>Light Nougat</button><button class="inv-swatch" type="button" aria-pressed="false"><i aria-hidden="true" style="background-color: rgb(187, 233, 11);"></i>Lime</button><button class="inv-swatch" type="button" aria-pressed="false"><i aria-hidden="true" style="background-color: rgb(54, 174, 191);"></i>Medium Azure</button><button class="inv-swatch" type="button" aria-pressed="false"><i aria-hidden="true" style="background-color: rgb(90, 147, 219);"></i>Medium Blue</button><button class="inv-swatch" type="button" aria-pressed="false"><i aria-hidden="true" style="background-color: rgb(172, 120, 186);"></i>Medium Lavender</button><button class="inv-swatch" type="button" aria-pressed="false"><i aria-hidden="true" style="background-color: rgb(170, 125, 85);"></i>Medium Nougat</button><button class="inv-swatch" type="button" aria-pressed="false"><i aria-hidden="true" style="background-color: rgb(155, 154, 90);"></i>Olive Green</button><button class="inv-swatch" type="button" aria-pressed="false"><i aria-hidden="true" style="background-color: rgb(254, 138, 24);"></i>Orange</button><button class="inv-swatch" type="button" aria-pressed="false"><i aria-hidden="true" style="background-color: rgb(170, 127, 46);"></i>Pearl Gold</button><button class="inv-swatch" type="button" aria-pressed="false"><i aria-hidden="true" style="background-color: rgb(62, 60, 57);"></i>Pearl Titanium</button><button class="inv-swatch" type="button" aria-pressed="false"><i aria-hidden="true" style="background-color: rgb(201, 26, 9);"></i>Red</button><button class="inv-swatch" type="button" aria-pressed="false"><i aria-hidden="true" style="background-color: rgb(88, 42, 18);"></i>Reddish Brown</button><button class="inv-swatch" type="button" aria-pressed="false"><i aria-hidden="true" style="background-color: rgb(160, 188, 172);"></i>Sand Green</button><button class="inv-swatch" type="button" aria-pressed="false"><i aria-hidden="true" style="background-color: rgb(228, 205, 158);"></i>Tan</button><button class="inv-swatch" type="button" aria-pressed="false"><i aria-hidden="true" style="background-color: rgb(252, 252, 252);"></i>Trans-Clear</button><button class="inv-swatch" type="button" aria-pressed="false"><i aria-hidden="true" style="background-color: rgb(0, 32, 160);"></i>Trans-Dark Blue</button><button class="inv-swatch" type="button" aria-pressed="false"><i aria-hidden="true" style="background-color: rgb(132, 182, 141);"></i>Trans-Green</button><button class="inv-swatch" type="button" aria-pressed="false"><i aria-hidden="true" style="background-color: rgb(174, 239, 236);"></i>Trans-Light Blue</button><button class="inv-swatch" type="button" aria-pressed="false"><i aria-hidden="true" style="background-color: rgb(240, 143, 28);"></i>Trans-Orange</button><button class="inv-swatch" type="button" aria-pressed="false"><i aria-hidden="true" style="background-color: rgb(201, 26, 9);"></i>Trans-Red</button><button class="inv-swatch" type="button" aria-pressed="false"><i aria-hidden="true" style="background-color: rgb(245, 205, 47);"></i>Trans-Yellow</button><button class="inv-swatch" type="button" aria-pressed="false"><i aria-hidden="true" style="background-color: rgb(255, 255, 255);"></i>White</button><button class="inv-swatch" type="button" aria-pressed="false"><i aria-hidden="true" style="background-color: rgb(242, 205, 55);"></i>Yellow</button><button class="inv-swatch" type="button" aria-pressed="false"><i aria-hidden="true" style="background-color: rgb(223, 238, 165);"></i>Yellowish Green</button></div></div></div><div class="inv-qty-row"><div class="step inv-qty"><button type="button" aria-label="Decrease quantity">−</button><input type="number" min="1" max="9999" aria-label="Quantity" style=""><button type="button" aria-label="Increase quantity">+</button></div><label class="inv-switch-row"><span class="sw"><input type="checkbox" role="switch" data-sticker="" style=""></span><span class="inv-switch-title">Has a sticker</span></label></div><button type="button" class="btn inv-primary" data-confirm="">Confirm · Light Bluish Gray ×1</button><div class="inv-split"><button class="inv-link inv-link-muted" type="button">Delete picture</button><span class="mono inv-note">Enter · confirm · 1 to 9 · choose a candidate</span></div></div></section>
+</div>
+</div>
+
+</div>
+
+    </main>
+  </div>
+  <footer class="footer">
+    <span>Brick Work (1.0.0)</span>
+    <span>Authentication disabled</span>
+    <span>Set and part data from Rebrickable · 44ms</span>
+  </footer>
+  <div class="b-prime bp-tabbar"><nav class="tabbar" aria-label="Navigation groups">
+    <a href="/collection/sets" data-nav-group="Collection"><svg class="ic" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 9h16v10H4z"></path><path d="M4 9l2-3h12l2 3"></path></svg><span>Collection</span></a><a href="/workbench/sync" data-nav-group="Workbench" class="on" aria-current="true"><svg class="ic" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h10M18 7h2M4 17h4M12 17h8"></path><circle cx="16" cy="7" r="2"></circle><circle cx="10" cy="17" r="2"></circle></svg><span>Workbench</span><b></b></a><a href="/planning/wishlist" data-nav-group="Planning"><svg class="ic" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12V4h8l10 10-8 8z"></path><circle cx="7.5" cy="8" r="1.2"></circle></svg><span>Planning</span></a><a href="/manage/add" data-nav-group="Manage"><svg class="ic" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 6a4 4 0 105 5l-8 8-3-3 8-8z"></path></svg><span>Manage</span></a>
+  </nav></div>
+  
+  
+
+</body></html>

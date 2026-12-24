@@ -65,7 +65,7 @@ def view(phone):
     key = '<div class="x-key"><span><i style="background:#05131D"></i>Still needed, in its colour</span></div>'
     head = lambda t: f'<div class="lbl" style="color:var(--tw-text-2);padding-bottom:6px;border-bottom:1.5px solid var(--tw-rule)">{t}</div>'
     panel = (f'<div style="font:600 16px/22px var(--tw-font)">{least(278)}</div><p style="font:400 14px/20px var(--tw-font)">{say(3)}</p>{key}'
-             f'<div>{head("Still needed · 6 lines · 37 pieces")}' + ''.join(X.prow(l, f'{l[5]} of {l[4]}<br>missing') for l in NEED) + f'</div>{unmatched()}')
+             f'<div class="x-acts"><span class="btn">{ic("down", 16)}Send missing to a wanted list</span></div><div>{head("Still needed · 6 lines · 37 pieces")}' + ''.join(X.prow(l, f'{l[5]} of {l[4]}<br>missing') for l in NEED) + f'</div>{unmatched()}')
     h = W3.nocopy_view(phone, 'Missing parts', 'view-need', panel, f'3D model of {ALT}, pale; the 37 pieces still needed marked')
     assert h.count('Whole model') == 1
     return W3.tall(h.replace('Whole model', ALT), 1119)

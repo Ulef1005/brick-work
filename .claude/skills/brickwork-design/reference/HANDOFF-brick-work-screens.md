@@ -16,7 +16,7 @@ The frames draw colours as approximations. In the build, take every part colour 
 
 Rules:
 1. Store the file in the instance (it changes rarely) and refresh it with the catalog sync.
-2. Fill = `#` + `rgb`. Ink = dark `#1A1816` when the colour's relative luminance is above 0.45, else paper `#FAFAF8`.
+2. Fill = `#` + `rgb`. Ink = `#1A1816` or `#FFFFFF`, whichever has the better contrast on the fill; `#000000` where both are under 4.5:1 (#1774).
 3. Unknown colour id: show the name "Unknown colour", a neutral `--tw-surface-2` fill and the raw id in mono. Never guess.
 4. BrickLink colour names differ from Rebrickable's; match by Rebrickable id and show the Rebrickable name.
 5. Order everywhere: colour first, part number second.

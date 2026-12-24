@@ -5,9 +5,6 @@
   const file = root.querySelector('[data-wi-file]'), status = root.querySelector('[data-wi-status]'), results = root.querySelector('[data-wi-results]');
   const el = (tag, text, cls) => window.BrickRequest.el(tag, text, cls);
   const link = (text, href, cls) => { const a = el('a', text, cls); a.href = href; return a; };
-  // Ink on a colour chip: dark ink on light colours, light ink on dark ones (relative luminance).
-  const ink = rgb => { const v = [0, 2, 4].map(i => parseInt(rgb.slice(i, i + 2), 16) / 255).map(c => c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4);
-    return 0.2126 * v[0] + 0.7152 * v[1] + 0.0722 * v[2] > 0.4 ? '#1A1816' : '#FAFAF8'; };
   function card(c) {
     const article = el('article', null, 'wi-card');
     const pic = el('div', null, 'wi-pic');
@@ -21,7 +18,8 @@
       const list = el('ul', null, 'wi-colours');
       owned.colours.slice(0, 8).forEach(o => {
         const li = el('li'); const chip = el('span', o.name || 'No colour', 'wi-chip');
-        if (o.rgb) { chip.style.background = '#' + o.rgb; chip.style.color = ink(o.rgb); }
+        const text = window.BrickRequest.ink(o.rgb);   // null without a valid colour: the chip then keeps its plain look
+        if (text) { chip.style.background = '#' + o.rgb; chip.style.color = text; }
         li.append(chip, el('span', String(o.quantity), 'mono'), el('span', (o.storages || []).join(', ') || 'Not stored', 'secondary'));
         list.append(li);
       });

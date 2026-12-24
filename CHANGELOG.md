@@ -30,6 +30,7 @@
 - **The large picture of a set shows sooner** (#1778). On a set with many parts the browser found its picture last. The page now names it at the start.
 - **Pictures load with far less data** (#1778). Small PNG pictures now travel as light previews, like the large ones. A Wishlist with 204 pictures went from 20 MB to 2.4 MB. The first visit after the update still sends the old files while the previews are made.
 - **One word for one thing** (#1772). A line without a price reads **price missing** in Build Scout, in the asking price and on a part in 3D; Build Scout counts **3 prices missing** instead of "3 lines unpriced". A 3D model's flag reads **Alternate model**. Messages say "copy or loose stock", "wishlist" and "Lost Part". The API returns some of these messages too: only their text changed, no code and no field.
+- **Readable text on every brick colour** (#1774). The colour chips and the missing-part cards take dark, white or black text, whichever reads best on the colour. On middle tones such as Orange, Medium Azure and Light Bluish Gray the text was too pale.
 
 ## Brick Work 1.3.0 (schema 4.12) · 2026-12-23
 

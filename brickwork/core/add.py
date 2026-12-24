@@ -1665,8 +1665,13 @@ def undo(db, batch, *, via=None, actor=None):
 
 # ---------- readers of the 3.3 store, until the piece that ports their callers (M.11 API) ----------
 
+DARK_INK_LUMINANCE = .0093081   # of #1A1816
+
+
 def colour_ink(rgb):
-    """Readable text for the shared catalogue colour chip."""
+    """Readable text on a brick colour (#1774): the better of the app's dark ink and white; where both are under 4.5:1, black.
+    `BrickRequest.ink` in bw-request.js is the same rule for the scripts."""
     channels = [int(rgb[n:n+2],16)/255 for n in (0,2,4)] if rgb and re.fullmatch('[a-fA-F0-9]{6}',rgb) else []
     luminance = sum((c/12.92 if c<=.04045 else ((c+.055)/1.055)**2.4)*w for c,w in zip(channels,(.2126,.7152,.0722)))
-    return '#1A1816' if luminance>.45 else '#FAFAF8'
+    dark, light = (luminance+.05)/(DARK_INK_LUMINANCE+.05), 1.05/(luminance+.05)
+    return '#000000' if max(dark, light)<4.5 else '#1A1816' if dark>light else '#FFFFFF'

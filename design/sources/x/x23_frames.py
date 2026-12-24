@@ -66,7 +66,7 @@ def details(ph, kind='Published'):
 
 
 LINES = [('Brick 1 × 2', 'White', '3004', 96), ('Brick, Round 2 × 2', 'Red', '3941', 64), ('Plate 2 × 4', 'White', '3020', 48), ('Slope 45 2 × 1', 'Dark Bluish Gray', '3040', 40)]
-OPEN = [('x-lamp-1.dat', 'colour 14', 2), ('3004p99.dat', 'colour 15', 4)]
+OPEN = [('x-lamp-1.dat', 'colour 14', 2), ('x-flag-2.dat', 'colour 15', 4)]
 HEX = {'White': ('#ffffff', '#1a1e1e'), 'Red': ('#c91a09', '#ffffff'), 'Dark Bluish Gray': ('#6c6e68', '#ffffff'), 'Black': ('#05131d', '#ffffff')}
 
 

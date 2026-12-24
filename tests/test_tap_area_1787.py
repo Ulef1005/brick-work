@@ -106,8 +106,8 @@ await closed('Escape');
 """
 
 
-def run(chrome, folder, url, width, wait, script):
-    job = {'url': url, 'width': width, 'theme': 'light', 'wait': wait, 'out': str(folder / 'page.png'), 'script': script}
+def run(chrome, folder, url, width, wait, script, theme='light'):
+    job = {'url': url, 'width': width, 'theme': theme, 'wait': wait, 'out': str(folder / 'page.png'), 'script': script}
     (folder / 'jobs.json').write_text(json.dumps({'jobs': [job]}))
     code, output = capture(chrome, folder / 'jobs.json', 90)
     assert code == 0, f'{code}: {output}'
@@ -218,21 +218,34 @@ def test_a_pressed_control_changes_its_look_in_the_next_frame(tmp_path, theme):
                 assert any(row['name'].startswith('check-pill') for row in look['inner']), (page, seen)
 
 
-TICK = HELPERS + """
-const ticks=[...document.querySelectorAll('.bp-cb.on')];
-check(ticks.length,'the pull list shows no line that is found',document.title);
-for(const e of ticks){
-  const drawn=['::before','::after'].map(p=>getComputedStyle(e,p)).filter(s=>s.content!=='none'&&parseFloat(s.borderRightWidth)>0&&parseFloat(s.borderBottomWidth)>0);
-  check(drawn.length===1,'the box does not draw one tick',drawn.length);
-  check(drawn[0].position==='static','the tick is placed like the tap area, outside its box',drawn[0].position);
-}
+SIDE_EFFECTS = HELPERS + """
+// #1888: a tap area is invisible. A control that draws with its own ::after gets the mark moved to the area's edge, and a picture that blends with
+// the tile behind its control is cut off from it by the control's stacking context.
+for(let i=0;i<100&&!SEEN.every(what=>document.querySelector(what));i++)await nap(50);
+const controls=[...document.querySelectorAll('button,.button,.btn,.bk-btn,summary,a')].filter(e=>e.getClientRects().length);
+const px=v=>parseFloat(v)||0;
+const drawn=controls.filter(e=>{const s=getComputedStyle(e,'::after');
+  return s.content!=='none'&&s.position==='absolute'&&s.zIndex==='-1'&&(!['none','normal','""'].includes(s.content)||s.backgroundColor!=='rgba(0, 0, 0, 0)'||s.maskImage!=='none'||px(s.borderTopWidth)+px(s.borderRightWidth)+px(s.borderBottomWidth)+px(s.borderLeftWidth)>0);});
+check(!drawn.length,'a tap area carries a mark of its control',drawn.map(e=>e.className||e.outerHTML.slice(0,80)));
+const cut=[...document.querySelectorAll('img')].filter(e=>getComputedStyle(e).mixBlendMode!=='normal'&&[...controls].some(c=>c.contains(e)&&getComputedStyle(c).isolation==='isolate'));
+check(!cut.length,'a control cuts a picture off from the tile it blends with',cut.length);
+for(const what of SEEN)check([...document.querySelectorAll(what)].some(e=>e.getClientRects().length),'the page does not show',what);
 """
 
 
-@rendered.group
-@pytest.mark.parametrize('width', [390, 1024])
-def test_the_tick_of_a_found_pull_list_line_stands_in_its_box(tmp_path, width):
+def pull_list(base):
     from scripts import site_shots
+    return site_shots.first_pull(site_shots.R_LOT_PAGE, '?show=all')(base)
+
+
+@rendered.group
+@pytest.mark.parametrize('world,path,seen', [
+    ('real', pull_list, ['.bp-cb.on']),
+    ('real-demo', '/collection/item/set/6085-1', ['.bc-picture button img', '.bm-t[aria-checked=true]']),
+    ('showcase', '/collection/sets', ['.tile img']),
+], ids=['pull list', 'set page with a 3D model', 'sets'])
+@pytest.mark.parametrize('theme', ['light', 'dark'])
+def test_a_tap_area_leaves_the_look_of_its_control_alone(tmp_path, world, path, seen, theme):
     chrome = rendered.chrome()
-    with screen_gate.world('real') as base:
-        run(chrome, tmp_path, base + site_shots.first_pull(site_shots.R_LOT_PAGE, '?show=all')(base), width, '.bp-cb', TICK)
+    with screen_gate.world(world) as base:
+        run(chrome, tmp_path, base + (path if isinstance(path, str) else path(base)), 390, 'main', SIDE_EFFECTS.replace('SEEN', json.dumps(seen)), theme)

@@ -9,7 +9,7 @@ class Node {
   append(n){this.children.push(n);}
   remove(){this.removed=true;}
 }
-async function fetchCase({priced=139,lines=145,failed=false,pending=false,states=null,detached=false,remaining=0,lostPoll=false}={}){
+async function fetchCase({priced=139,lines=145,failed=false,pending=false,states=null,detached=false,remaining=0,lostPoll=false,cause=null}={}){
   const button=new Node(),scope=new Node(),status=new Node(),old=new Node(),fresh=new Node(),updated=new Node(),newButton=new Node(),newStatus=new Node();
   button.dataset={bcFetchPrices:'[1,2,3]',refreshUrl:'/refresh'};button.textContent='Fetch part prices';
   old.dataset={priced:'4',unpricedItemsCount:String(3+remaining)};updated.dataset={priced:String(priced),lines:String(lines)};
@@ -27,7 +27,7 @@ async function fetchCase({priced=139,lines=145,failed=false,pending=false,states
       calls.push({url,options});
       if(url==='/refresh')return {ok:!failed,status:failed?400:200,json:async()=>failed?{message:'Could not queue'}:{status_urls:states?states.map((_,i)=>'/job/'+i):['/job/1']}};
       if(url.startsWith('/job/')&&lostPoll){if(lostPoll==='empty')return {ok:true,status:200,json:async()=>({})};throw new TypeError('Failed to fetch');}
-      if(url.startsWith('/job/'))return {ok:true,status:200,json:async()=>({events:[{job_state:states?states[Number(url.split('/').pop())]:(waits?'done':'running')}]})};
+      if(url.startsWith('/job/'))return {ok:true,status:200,json:async()=>({events:[...(cause?[{step:'market_price',state:'failed',message:cause,job_state:'failed'}]:[]),{step:null,job_state:states?states[Number(url.split('/').pop())]:(waits?'done':'running')}]})};
       return {ok:true,status:200,text:async()=>'<section>Prices</section>'};
     }};
   vm.runInNewContext(request+source,context);
@@ -47,13 +47,14 @@ async function fetchCase({priced=139,lines=145,failed=false,pending=false,states
   assert.equal(!!newButton.removed,!budget&&!bad&&!remaining);
   const note=updated.children[0].textContent;
   if(budget)assert.match(note,/BrickLink budget reached · the worker continues later/);
-  if(bad)assert.match(note,new RegExp(`${bad} price refresh jobs failed`));
+  if(cause)assert.ok(note.includes(cause)&&note.split(cause).length===2,'the named cause is said once');   // #1888
+  if(bad)(bad===1&&cause?assert.doesNotMatch:assert.match)(note,new RegExp(`${bad} price refresh jobs failed`));
   assert.equal(updated.children[0].dataset.state,bad?'error':undefined);   // a failed or cancelled job is said in the danger colour (R2-04)
   if(remaining){assert.match(note,new RegExp(`${remaining} parts remain to fetch`));assert.doesNotMatch(note,/no sales yet/);}
   else if(!budget&&!bad&&lines>priced)assert.match(note,/parts have no sales yet/);
 }
 (async()=>{
-  await fetchCase({states:['waiting_for_budget']});await fetchCase({states:['done','failed','cancelled']});await fetchCase({detached:true});await fetchCase({remaining:201});
+  await fetchCase({states:['waiting_for_budget']});await fetchCase({states:['done','failed','cancelled']});await fetchCase({states:['failed'],cause:'BrickLink did not answer · timeout'});await fetchCase({states:['failed','failed'],cause:'BrickLink did not answer · timeout'});await fetchCase({detached:true});await fetchCase({remaining:201});
   await fetchCase();await fetchCase({priced:128,pending:true});await fetchCase({priced:145});await fetchCase({failed:true});await fetchCase({lostPoll:true});await fetchCase({lostPoll:'empty'});
   const context={window:{},document:{querySelector:()=>null}};
   vm.runInNewContext(request+fs.readFileSync('static/web/toni/bw-planning.js','utf8'),context);

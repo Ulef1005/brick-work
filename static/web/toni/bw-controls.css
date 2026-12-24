@@ -13,6 +13,9 @@
   content:"";position:absolute;z-index:-1;
   inset:min(0px,calc((100% - 44px) / 2)) max(-1 * var(--bw-tap-r,22px),var(--bw-tap-w)) min(0px,calc((100% - 44px) / 2)) max(-1 * var(--bw-tap-l,22px),var(--bw-tap-w));
 }
+/* In dark mode a picture blends with the tile around it, whether its button lies in the tile or holds it; a stacking context would cut the picture
+   off and show its white box. A control with a picture is larger than 44 px, so it has no area at its back; only the logo is lower. */
+:where(button,a:not(.brand),summary):where(:has(img)) {isolation:auto}
 /* Side by side: towards a neighbour each area takes half of the usual 8 px gap, so it never lies over the neighbour's drawn part. */
 :where(:is(button,a,summary)+:is(button,a,summary)) {--bw-tap-l:4px}
 :where(:is(button,a,summary):has(+:is(button,a,summary))) {--bw-tap-r:4px}

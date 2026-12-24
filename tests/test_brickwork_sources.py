@@ -2,6 +2,7 @@
 Brickset metadata and retail, the picture cache. Invented data and fake transports only; no network."""
 from datetime import datetime, timedelta, timezone
 import json
+from urllib.error import URLError
 
 import pytest
 
@@ -200,6 +201,19 @@ def test_a_transport_failure_has_a_fixed_text_and_is_charged_once(coll, monkeypa
     with pytest.raises(base.SourceError) as caught:
         BrickLink(coll.db, http=Net(OSError('connection to https://api.bricklink.com/?oauth_token=synthetic-secret refused'))).price(coll.item('sets', '1000-1'), None, 'used')
     assert str(caught.value) == 'bricklink could not be reached' and used(coll.db)[0][1] == 1
+
+
+@pytest.mark.parametrize('failure, said', [
+    (TimeoutError('read timed out: synthetic-secret'), 'BrickLink did not answer · timeout'),
+    (URLError(TimeoutError('synthetic-secret')), 'BrickLink did not answer · timeout'),
+    (OSError('synthetic-secret refused'), 'BrickLink did not answer')])
+def test_a_job_step_says_which_source_did_not_answer_and_why(coll, monkeypatch, failure, said):
+    """#1888: the cause reaches the page by name; the raw text with the source's id stays for sync."""
+    keyed(monkeypatch, 'bricklink')
+    with pytest.raises(base.SourceError) as caught:
+        BrickLink(coll.db, http=Net(failure)).price(coll.item('sets', '1000-1'), None, 'used')
+    step = base.step_error(caught.value)
+    assert (step.code, step.message, str(caught.value)) == ('source_error', said, 'bricklink could not be reached')
 
 
 def test_endpoint_allowlist(coll, monkeypatch):

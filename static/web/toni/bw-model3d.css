@@ -1031,7 +1031,7 @@ dialog.bm-share-dialog::backdrop {
   border: 3px solid var(--tw-accent, #7334cf);
 }
 
-.bm-t[aria-checked="true"]::after {
+.bm-t[aria-checked="true"]::before {
   content: "";
   position: absolute;
   left: 0;

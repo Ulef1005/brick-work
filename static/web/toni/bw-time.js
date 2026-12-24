@@ -27,7 +27,9 @@
     if (form && !Number.isNaN(at.getTime())) element.textContent = form(at, new Date());
   };
 
-  document.querySelectorAll(SELECTOR).forEach(show);
+  const all = () => document.querySelectorAll(SELECTOR).forEach(show);
+  all();
+  document.addEventListener('visibilitychange', all);   // a page left open over midnight: "today" and the year are right again
   new MutationObserver(changes => changes.forEach(change => change.addedNodes.forEach(node => {
     if (node.nodeType !== 1) return;
     if (node.matches(SELECTOR)) show(node);

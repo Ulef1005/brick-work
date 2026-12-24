@@ -252,7 +252,7 @@ def test_the_chip_and_the_detail_line_use_the_frames_words(store):
         origins.touch(store, 'copy', copy, 'rebrickable', at='2026-11-18T21:40:00Z', list_key='1', list_name='Main collection')
     source = collection.detail(store, item, copy_id=copy)['source']
     assert source['chip'] == 'By hand'
-    assert source['lines'] == ['Last synced from Rebrickable: Main collection · 18 Nov, 21:40']
+    assert [line.striptags() for line in source['lines']] == ['Last synced from Rebrickable: Main collection · 18 Nov, 21:40 UTC']
 
 
 def test_the_detail_template_writes_the_source_row_for_a_copy():

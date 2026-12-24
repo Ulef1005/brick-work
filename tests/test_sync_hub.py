@@ -225,4 +225,4 @@ def test_883_item8_brick_owl_card_shows_last_run_time(client, remote, pair, monk
     card = soup(client.get('/workbench/sync')).select_one('[data-sync-site=brickowl]')
     meta = card.select_one('.sh-meta').get_text()
     assert 'Never' not in meta
-    assert stamp(latest) in meta
+    assert stamp(latest).striptags() in meta

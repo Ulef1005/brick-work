@@ -6,6 +6,7 @@ import xml.etree.ElementTree as ET
 
 from flask import abort, current_app, flash, redirect, request, url_for
 from flask_login import login_required
+from markupsafe import Markup
 
 from .formatting import plural
 from .safe_errors import public
@@ -297,7 +298,7 @@ def _finished_subtitle(finished_at, done, attempted):
     """'Finished 24 Nov, 18:20 · 3 of 3 done' for the result page."""
     from .sync_views import stamp
     when = stamp(finished_at, 'comma') if finished_at else 'just now'
-    return f'Finished {when} · {done} of {attempted} done'
+    return Markup('Finished {} · {} of {} done').format(when, done, attempted)
 
 
 @_route('post', '/undo', False)

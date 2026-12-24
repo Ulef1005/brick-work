@@ -77,6 +77,8 @@ def local_time(value, form='stamp', missing='—'):
     at = _moment(value) if value else None
     if at is None:
         return missing
+    if form == 'date':                             # a plain date: no zone, so it is the same day on every device
+        return Markup('<time datetime="{}" data-bw-time="date">{}</time>').format(f'{at:%Y-%m-%d}', _day(at, datetime.now(timezone.utc)))
     at = at.astimezone(timezone.utc) if at.tzinfo else at.replace(tzinfo=timezone.utc)
     text = TIME_FORMS[form](at, datetime.now(timezone.utc))
     return Markup('<time datetime="{}" data-bw-time="{}">{}{}</time>').format(f'{at:%Y-%m-%dT%H:%M:%SZ}', form, text, '' if form == 'day' else ' UTC')
@@ -91,10 +93,8 @@ def short_date(value, with_time=False):
 
 def short_stamp(value, with_time=False):
     """"16 Oct" or "16 Oct · 09:12" for a stored timestamp, with the year when it is not this one; a lone dash when there is none."""
-    if with_time or not re.fullmatch(r'\d{4}[-/]\d\d[-/]\d\d', str(value)):
-        return local_time(value, 'stamp' if with_time else 'day')
-    date = _moment(value)
-    return Markup('<time datetime="{}" data-bw-time="date">{}</time>').format(f'{date:%Y-%m-%d}', _day(date, datetime.now(timezone.utc))) if date else '—'
+    plain = re.fullmatch(r'\d{4}[-/]\d\d[-/]\d\d', str(value))
+    return local_time(value, 'stamp' if with_time else 'date' if plain else 'day')
 
 
 def source_label(source):

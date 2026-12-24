@@ -10,6 +10,7 @@ from markupsafe import Markup
 import pytest
 
 from brickwork.web.formatting import TIME_FORMS, local_time, short_date, short_stamp
+from tests.rendered import need_node
 
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPT = ROOT / 'static/web/toni/bw-time.js'
@@ -17,23 +18,24 @@ SCRIPT = ROOT / 'static/web/toni/bw-time.js'
 # A page with <time> elements, a fixed "now", and a part that arrives later through the observer.
 PAGE = """
 const fs = require('node:fs'), vm = require('node:vm');
-const {now, times} = JSON.parse(process.argv[2]);
+const {now, later, times} = JSON.parse(process.argv[2]);
 const element = ([datetime, form]) => ({nodeType: 1, attributes: {datetime, 'data-bw-time': form}, textContent: 'as sent',
   getAttribute(name) { return this.attributes[name]; }, matches: () => true, querySelectorAll: () => []});
 const first = times.map(element), late = times.map(element), inside = times.map(element);
-let changed;
-class Clock extends Date { constructor(...given) { super(...(given.length ? given : [now])); } }
-vm.runInNewContext(fs.readFileSync(process.argv[1], 'utf8'), {Date: Clock, document: {querySelectorAll: () => first, documentElement: {}},
+let changed, back, today = now;
+class Clock extends Date { constructor(...given) { super(...(given.length ? given : [today])); } }
+vm.runInNewContext(fs.readFileSync(process.argv[1], 'utf8'), {Date: Clock, document: {querySelectorAll: () => first, documentElement: {}, addEventListener: (name, act) => { back = act; }},
   MutationObserver: class { constructor(seen) { changed = seen; } observe() {} }});
 changed([{addedNodes: [{nodeType: 3}, ...late, {nodeType: 1, matches: () => false, querySelectorAll: () => inside}]}]);
 const words = list => JSON.stringify(list.map(e => e.textContent));
 if (words(first) !== words(late) || words(first) !== words(inside)) throw new Error('a part that arrives later is written differently');
+if (later) { today = later; back(); }
 console.log(words(first));
 """
 
 
-def on_device(zone, now, *times):
-    done = subprocess.run(['node', '-e', PAGE, str(SCRIPT), json.dumps(dict(now=now, times=times))], capture_output=True, text=True,
+def on_device(zone, now, *times, later=None):
+    done = subprocess.run([need_node(), '-e', PAGE, str(SCRIPT), json.dumps(dict(now=now, later=later, times=times))], capture_output=True, text=True,
                           env={**os.environ, 'TZ': zone})
     assert done.returncode == 0, done.stderr
     return json.loads(done.stdout)
@@ -95,8 +97,14 @@ def test_on_a_utc_device_only_the_word_utc_goes(now):
     assert on_device('UTC', now, *([stamp[:10] if form == 'date' else stamp, form] for form in TIME_FORMS)) == [write(at, then) for write in TIME_FORMS.values()]
 
 
+def test_a_page_left_open_over_new_year_is_right_when_it_is_seen_again():
+    time = ['2026-12-31T21:00:00Z', 'said']
+    assert on_device('UTC', '2026-12-31T22:00:00Z', time) == ['today, 21:00']
+    assert on_device('UTC', '2026-12-31T22:00:00Z', time, later='2027-01-01T08:00:00Z') == ['31 Dec 2026, 21:00']
+
+
 def test_every_page_with_the_base_template_loads_the_script():
-    assert "bw_static('web/toni/bw-time.js')" in (ROOT / 'templates/web/toni/base.html').read_text(encoding='utf-8')
+    assert "bw_static('web/toni/bw-time.js')" in (ROOT / 'templates/web/toni/base.html').read_text(encoding='utf-8') and SCRIPT.is_file()
 
 
 def test_no_template_cuts_a_time_out_of_a_stored_value():

@@ -318,6 +318,40 @@
       "undo_nullable": false
     },
     {
+      "endpoint": "post_copies_by_id_part_out",
+      "event_nullable": false,
+      "if_match": false,
+      "method": "POST",
+      "multipart": false,
+      "path": "/copies/{id}/part-out",
+      "piece": "M.11c",
+      "query": [],
+      "required": true,
+      "schema": {
+        "$ref": "#/components/schemas/PartOut"
+      },
+      "statuses": [
+        200
+      ],
+      "undo_nullable": false
+    },
+    {
+      "endpoint": "post_copies_by_id_lendings_return_all",
+      "event_nullable": true,
+      "if_match": false,
+      "method": "POST",
+      "multipart": false,
+      "path": "/copies/{id}/lendings/return-all",
+      "piece": "M.11c",
+      "query": [],
+      "required": true,
+      "schema": null,
+      "statuses": [
+        200
+      ],
+      "undo_nullable": true
+    },
+    {
       "endpoint": "patch_copies_by_id_parts_by_part_id",
       "event_nullable": false,
       "if_match": false,
@@ -859,6 +893,56 @@
       "schema": {
         "$ref": "#/components/schemas/StorageMove"
       },
+      "statuses": [
+        200
+      ],
+      "undo_nullable": false
+    },
+    {
+      "endpoint": "post_lendings",
+      "event_nullable": false,
+      "if_match": false,
+      "method": "POST",
+      "multipart": false,
+      "path": "/lendings",
+      "piece": "M.11c",
+      "query": [],
+      "required": true,
+      "schema": {
+        "$ref": "#/components/schemas/Lend"
+      },
+      "statuses": [
+        200
+      ],
+      "undo_nullable": false
+    },
+    {
+      "endpoint": "post_lendings_by_id_return",
+      "event_nullable": false,
+      "if_match": false,
+      "method": "POST",
+      "multipart": false,
+      "path": "/lendings/{id}/return",
+      "piece": "M.11c",
+      "query": [],
+      "required": true,
+      "schema": null,
+      "statuses": [
+        200
+      ],
+      "undo_nullable": false
+    },
+    {
+      "endpoint": "post_lendings_by_id_not_coming_back",
+      "event_nullable": false,
+      "if_match": false,
+      "method": "POST",
+      "multipart": false,
+      "path": "/lendings/{id}/not-coming-back",
+      "piece": "M.11c",
+      "query": [],
+      "required": true,
+      "schema": null,
       "statuses": [
         200
       ],
@@ -3119,6 +3203,33 @@
       ],
       "type": "string"
     },
+    "Lend": {
+      "additionalProperties": false,
+      "description": "Exactly one target: `to_copy_part_id` or `to_loose: true`.",
+      "properties": {
+        "copy_part_id": {
+          "description": "The part line of the parted-out copy that lends.",
+          "type": "integer"
+        },
+        "quantity": {
+          "minimum": 1,
+          "type": "integer"
+        },
+        "to_copy_part_id": {
+          "description": "The part line of another copy with the same part and colour. Its missing count goes down.",
+          "type": "integer"
+        },
+        "to_loose": {
+          "description": "true lends to loose stock.",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "copy_part_id",
+        "quantity"
+      ],
+      "type": "object"
+    },
     "LooseFigurePartKey": {
       "additionalProperties": false,
       "properties": {
@@ -3478,6 +3589,23 @@
       },
       "required": [
         "counts"
+      ],
+      "type": "object"
+    },
+    "PartOut": {
+      "additionalProperties": false,
+      "properties": {
+        "mode": {
+          "description": "`keep` leaves the parts with the copy, which can then lend them. `dissolve` moves the parts to loose stock and archives the copy; it is refused while parts of the copy are lent.",
+          "enum": [
+            "keep",
+            "dissolve"
+          ],
+          "type": "string"
+        }
+      },
+      "required": [
+        "mode"
       ],
       "type": "object"
     },

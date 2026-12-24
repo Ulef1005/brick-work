@@ -354,3 +354,51 @@ def test_a_value_that_is_not_offered_is_refused(coll, world, client, value):
     response = post(client, 'build-state', ids=ids, value=value)
     assert response.status_code == 400 and response.get_json()['message']
     assert states(client, ids) == [None]
+
+
+def set_page(client, copy_id, state):
+    """The page of the set of `copy_id`, with every copy of that set in `state`, so it does not matter which one the page opens on."""
+    def work(db):
+        item_id = db.execute('SELECT item_id FROM main.copy WHERE id=?', (copy_id,)).fetchone()[0]
+        db.execute("UPDATE main.copy SET build_state=?, completeness='incomplete' WHERE item_id=?", (state, item_id))
+        return item_id
+    response = client.get(f'/collection/item/{in_database(client, work)}')
+    assert response.status_code == 200
+    return BeautifulSoup(response.data, 'html.parser')
+
+
+def state_controls(soup):
+    """The controls of a page that can change a build state: by their words, or by an attribute that names the field or the action."""
+    def names_it(control):
+        values = ' '.join(' '.join(v) if isinstance(v, list) else str(v) for v in control.attrs.values())
+        return 'build_state' in values or 'build-state' in values or 'Build state' in control.get_text(' ', strip=True)
+    return [c for c in soup.select('button, select, input, textarea') if not c.has_attr('disabled') and names_it(c)]
+
+
+def without_the_state_sheet(soup):
+    """The page less the closed Build state sheet: the smallest element with all its choices and their Save button."""
+    choices = 'input[type="radio"][name="build_state"][data-word]'
+    found = soup.select(choices)
+    if found:
+        sheet = next(box for box in found[0].parents if len(box.select(choices)) == len(found)
+                     and any(b.get_text(strip=True).endswith('Save') for b in box.select('button')))
+        sheet.extract()
+    return soup
+
+
+def test_a_parted_out_copy_shows_its_state_and_has_no_control_for_it(coll, world, client):
+    """The page carries the closed sheet for every copy, but a parted-out one has no button that opens it and no field in the edit sheet.
+    A built copy has such a control, so the search for them finds something."""
+    assert state_controls(without_the_state_sheet(set_page(client, world.copy_a, 'built')))
+    soup = without_the_state_sheet(set_page(client, world.copy_a, 'parted_out'))
+    assert 'Parted out' in soup.get_text()
+    assert state_controls(soup) == []
+
+
+def test_a_viewer_sees_the_tag_and_has_no_control_on_the_set_page(coll, world, client, monkeypatch):
+    assert state_controls(set_page(client, world.copy_a, 'built'))
+    monkeypatch.setattr('brickwork.web.views.bw_collection_editable', lambda: False)
+    assert state_controls(set_page(client, world.copy_a, 'built')) == []
+    editable = page(client).select_one('#bw-collection').get('data-editable', '')
+    assert editable != 'true'
+    assert 'Built' in tags(tile_of(page_tiles(client, editable=editable), world.copy_a))

@@ -41,6 +41,22 @@ When no copy has a storage, the label and the index do not appear and the sets s
 
 On the page of a set copy, three switches sit under the copy tabs: **Set is checked**, **Box present** and **Instructions present**. Each one saves as soon as you tap it. A copy stays Incomplete while parts are missing; it is Complete when **Set is checked** is on and nothing is missing or damaged, minifigures included. On a computer the page has two columns. On the left are the copy, its switches, its status with **Check parts**, and **Consists of**. On the right are the 3D model, **In the 3D model**, **Other models of this set** and the other boxes. On a phone each switch sits above its name, three across.
 
+## Build state
+
+*Since 1.3.1.*
+
+The build state says where a copy stands: **Built**, **In progress** or **Disassembled**. In the list, a copy in progress has the tag **Build in progress**. A sealed copy shows **Sealed** and has no build state. Open the box first: change completeness.
+
+To set it for one copy, choose **Build state** on the copy's page. Choose **Not set**, **Built**, **In progress** or **Disassembled**, then **Save**. **Undo** puts the earlier state back. A copy that is parted out shows its state and cannot be changed here yet.
+
+To set it for several sets:
+
+1. Turn on **Select mode** and tick the sets.
+2. Under **Change**, choose **Build state**, then the value.
+3. Choose **Save**. A sealed copy is skipped, and the page says so. One **Undo** puts every copy back.
+
+To find sets by their state, open **Filter** and choose under **Build state**: **Backlog**, **Built**, **In progress**, **Disassembled**, **Parted out** or **Not set**. **Backlog** means sealed or disassembled, so not built.
+
 ## Folding the boxes
 
 On the page of a set copy you own, the boxes fold from their header. They are the status, **Info**, **Part list**, **Links**, **Prices**, and **Value**. They are also **Sell this copy**, **In the 3D model**, **Consists of**, and **Other models of this set**. The status, **In the 3D model** and **Consists of** start open; the others start shut. A folded box keeps its title, and several show a key figure in the header. Examples are the asking price on **Sell this copy**, **step 30 of 43** on **In the 3D model**, and **631 parts · 4 missing** on **Consists of**. The browser remembers for each box whether you left it open, and uses that for every set copy on this device.

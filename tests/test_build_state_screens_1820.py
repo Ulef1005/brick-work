@@ -11,8 +11,10 @@ from bs4 import BeautifulSoup
 import pytest
 
 from brickwork.core import listing
+from scripts import screen_gate
 from tests import rendered
 from tests.app4 import world, coll, pair, read, app4, client  # noqa: F401  (fixtures)
+from tests.test_tap_area_1787 import HELPERS, run
 
 ROOT = Path(__file__).resolve().parent.parent
 WORDS = {'built': 'Built', 'in_progress': 'Build in progress', 'disassembled': 'Disassembled', 'parted_out': 'Parted out'}
@@ -356,6 +358,16 @@ def test_a_value_that_is_not_offered_is_refused(coll, world, client, value):
     assert states(client, ids) == [None]
 
 
+@pytest.mark.parametrize('data', [{'value': 'built'}, {'ids': [], 'value': 'built'}, {'ids': 'all', 'value': 'built'}, {'ids': None, 'value': 'built'}, 'no value'])
+def test_a_request_without_copies_or_without_a_value_changes_nothing(coll, world, client, data):
+    ids = some_copies(client, world, 1)
+    coll.sql("UPDATE copy SET build_state='built' WHERE id=?", (ids[0],))
+    before = events(client)
+    response = post(client, 'build-state', **({'ids': ids} if data == 'no value' else data))
+    assert response.status_code == 400 and response.get_json()['message']
+    assert events(client) == before and states(client, ids) == ['built']
+
+
 def set_page(client, copy_id, state):
     """The page of the set of `copy_id`, with every copy of that set in `state`, so it does not matter which one the page opens on."""
     def work(db):
@@ -417,3 +429,46 @@ def test_a_viewer_sees_the_tag_and_has_no_control_on_the_set_page(coll, world, c
     editable = page(client).select_one('#bw-collection').get('data-editable', '')
     assert editable != 'true'
     assert '#1 Built' in tags(tile_of(page_tiles(client, editable=editable), world.copy_a))
+
+
+@pytest.mark.parametrize('stored', ['built', 'parted_out'])
+def test_a_sealed_copy_is_sealed_everywhere_whatever_it_stores(coll, world, client, stored):
+    """The button, the sheet and the edit sheet say the same: sealed, with nothing chosen."""
+    set_page(client, world.copy_a, stored)
+    coll.sql("UPDATE copy SET completeness='sealed'")
+    item_id = in_database(client, lambda db: db.execute('SELECT item_id FROM main.copy WHERE id=?', (world.copy_a,)).fetchone()[0])
+    soup = BeautifulSoup(client.get(f'/collection/item/{item_id}').data, 'html.parser')
+    assert soup.select_one('[data-bc-build-open]').get_text() == 'Sealed'
+    assert soup.select_one('#bc-build-state fieldset').has_attr('disabled') and not soup.select('#bc-build-state input[checked]')
+    field = soup.select_one('#bc-edit [data-bc-build-field]')
+    assert field.has_attr('disabled') and [o['value'] for o in field.select('option[selected]')] == ['']
+    assert soup.select_one('#bc-edit-form')['data-build-state'] == ''
+
+
+# The set page in a frame, so that the reload after a save does not end the script that watches it.
+PRESS = HELPERS + """
+const frame=document.createElement('iframe');frame.style.cssText='position:fixed;inset:0;width:100%;height:100%;z-index:99999;background:#fff';
+const inside=what=>frame.contentDocument?.querySelector(what);
+const until=async(find,what)=>{for(let i=0;i<200;i++){const found=find();if(found)return found;await nap(50);}check(false,what,frame.contentDocument?.body?.innerText.slice(0,300));};
+const loaded=new Promise(r=>frame.addEventListener('load',r,{once:true}));
+frame.src=location.href;document.body.append(frame);await loaded;
+const button=await until(()=>inside('[data-bc-build-open]'),'no Build state button');
+const before=button.textContent;button.click();
+const sheet=inside('#bc-build-state');check(sheet.open,'the sheet does not open',before);
+const pick=value=>sheet.querySelector(`input[value="${value}"]`).click();
+pick('in_progress');
+const view=frame.contentWindow,real=view.fetch;
+view.fetch=async(...sent)=>{pick('disassembled');return real.apply(view,sent);};      // another choice while the save runs
+const again=new Promise(r=>frame.addEventListener('load',r,{once:true}));
+sheet.querySelector('button[type=submit]').click();
+await Promise.race([again,nap(10000)]);
+await until(()=>inside('[data-bc-build-open]')?.textContent==='In progress','the page does not show the saved state');
+await until(()=>frame.contentDocument.body.innerText.includes('is set to In progress.'),'the message does not name the saved state');
+"""
+
+
+@rendered.group
+@pytest.mark.parametrize('width', [390, 1440])
+def test_the_real_buttons_save_a_state_and_the_message_names_what_was_saved(tmp_path, width):
+    with screen_gate.world('demo') as base:
+        run(rendered.chrome(), tmp_path, base + '/collection/item/set/7286-1?copy=c9743b0c-d28d-5727-85d1-f8cddde6f83f', width, '[data-bc-build-open]', PRESS)

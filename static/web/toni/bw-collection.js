@@ -359,12 +359,13 @@
         if(chosen.entity!=='stock'||!chosen.ids.length)throw new Error('Select loose stock for this lot');data.ids=chosen.ids;
       }
       const retry=action==='save'&&photoRetry&&photoRetry.result.merged_ids&&newPhoto&&newPhoto.size?photoRetry:null;      // only a row that merged away cannot be saved again
+      const word=form.querySelector('[name=build_state]:checked')?.dataset.word;        // read before the save: the choice can change while it runs (#1820)
       const result=retry?retry.result:await send(action,data);
       if(action==='save'&&!retry) {        // the receipt undoes every attempt: event_id is the first save, `also` holds the rest oldest first, and Undo runs them last first
         const chain=[...carried,result.event_id,...(result.also||[])];carried=chain;
         receipt={...receipt,event_id:chain[0],also:chain.slice(1)};
         const copyName=form.dataset.bcBuildCopy;
-        if(copyName){const word=form.querySelector('[name=build_state]:checked')?.dataset.word;receipt.message=copyName+(word?' is set to '+word+'.':' has no build state.');if(message)message.textContent=receipt.message;}
+        if(copyName){receipt.message=copyName+(word?' is set to '+word+'.':' has no build state.');if(message)message.textContent=receipt.message;}
         sessionStorage.setItem(receiptKey,JSON.stringify(receipt));
       }
       if(action==='save'&&newPhoto&&newPhoto.size){

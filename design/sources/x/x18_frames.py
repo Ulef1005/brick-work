@@ -108,6 +108,10 @@ def match_head(phone, no, copy, name, img, have, need, text, tag='', chev='down'
             f'<span class="chev" style="color:var(--tw-text-muted);{"transform:rotate(90deg)" if chev == "down" else ""}">{B.ic("chev")}</span></div>')
 
 
+def phone_h(phone):
+    return ' style="height:44px"' if phone else ''
+
+
 def match(phone, lent=False):
     msg = (f'<div class="g-msg" role="status"><span style="flex:1 1 240px"><b>4 × Plate 1 × 6 lent to {DINER}.</b> Taken from {DONOR}.</span><span class="g-link">Undo</span></div>' if lent else '')
     head = ('<div class="head"><div><div class="lbl">Workbench · Matchmaker</div><h1>2 copies can be advanced, 1 can become complete</h1>'
@@ -117,11 +121,12 @@ def match(phone, lent=False):
     tools = ('<div style="display:flex;gap:10px;align-items:center"><span class="input" style="flex:1;height:38px;color:var(--tw-text-muted)">Name, number or colour</span>'
              '<span class="btn sec sm">Filter</span><span class="btn sec sm">Sort</span></div>')
     done = '<div style="margin-top:6px"><span class="tag">Completes checked copy</span></div>'
+    opens = f'<div style="display:flex;padding:0 0 10px"><span class="btn sec sm" role="link"{phone_h(phone)}>Open set 99105-1</span></div>'          # #1774, as in frame 119
     n, donors = (3, 2) if lent else (7, 6)
     lines = ('' if lent else match_line(phone, PLATE, 4, '0 loose · 4 in donors', donor_box(4, DINER)))
     lines += match_line(phone, SLOPE, 2, '0 loose · 2 in donors', donor_box(2, DINER)) + match_line(phone, BRICK, 1, '3 loose', loose_act(1))
     rows = (f'<div style="border-bottom:1px solid var(--tw-divider)">{match_head(phone, "99105-1", "Copy 1", "Highway Diner", "set-99105-1.png", n, n, f"covers {n} of {n} missing · {donors} from donors", done)}'
-            f'<div style="padding-left:{0 if phone else 110}px">{lines}</div></div>'
+            f'<div style="padding-left:{0 if phone else 110}px">{opens}{lines}</div></div>'
             + f'<div style="border-bottom:1px solid var(--tw-divider)">{match_head(phone, "MOC", "Copy 1", "Harbour Crane", "set-moc.png", 4, 9, "covers 4 of 9 missing · 4 from donors", chev="right")}</div>')
     lst = f'<div class="group"><div class="tape">Completable first, then coverage<span class="mono">2 copies</span></div>{rows}</div>'
     return f'<div style="padding:{"14px 16px" if phone else "24px 32px"} 0;display:flex;flex-direction:column;gap:{14 if phone else 18}px;max-width:980px">{msg}{head}{tools}{lst}</div>'
@@ -370,7 +375,7 @@ def states(phone):
 
 
 G = 'Workbench'
-FRAMES = [('201-matchmaker-donors', G, 'Matchmaker', lambda p: match(p), (1240, 1420), 1), ('202-matchmaker-lent', G, 'Matchmaker', lambda p: match(p, True), (1080, 1220), 1),
+FRAMES = [('201-matchmaker-donors', G, 'Matchmaker', lambda p: match(p), (1290, 1476), 1), ('202-matchmaker-lent', G, 'Matchmaker', lambda p: match(p, True), (1130, 1276), 1),
           ('203-part-runner-donor', G, 'Part Runner', runner, (960, 844), 1), ('204-part-runner-found', G, 'Part Runner', found_form, (960, 844), 1),
           ('205-build-scout-sources', G, 'Build Scout', lambda p: scout(p, False), (1000, 1100), 1), ('206-build-scout-copies', G, 'Build Scout', scout, (1180, 1250), 1), ('207-check-lent', G, 'Set Inspector', check, (1080, 1120), 1),
           ('208-check-lent-done', G, 'Set Inspector', check_end, (900, 1330), 1), ('209-storage-build-state', G, 'Storage', storage, (900, 1150), 1),

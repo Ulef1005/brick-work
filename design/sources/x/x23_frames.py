@@ -80,14 +80,24 @@ def line(name, col, num, n, right=None):
             f'<span class="mono" style="font-size:14px">{right or f"{n} ×"}</span></div>')
 
 
+GUESS = [('3004old', 'Brick 1 × 2', 'Red', '3004', 2), ('3040a', 'Slope 45 2 × 1', 'White', '3040', 2)]
+
+
+def guess(raw, name, col, num, n):
+    acts = '<div style="display:flex;gap:10px;flex-wrap:wrap;padding:0 0 12px"><span class="btn sec">Confirm</span><span class="btn sec">Not this part</span></div>'
+    return f'<p class="k-p" style="padding-top:8px">In the file: <span class="mono">{raw}</span></p>{line(name, col, num, n)}{acts}'
+
+
 def preview(ph):
     file = card('The file', '<div class="input" style="justify-content:space-between"><span class="mono">lighthouse.csv</span><span style="font-weight:600;color:var(--tw-accent-text)">Change</span></div>'
                 + N.kv([('Format', 'Rebrickable CSV'), ('Lines', '212'), ('Parts', '1,438')]))
     un = card('Not matched · 6 lines · 9 parts', p('The catalogue does not know these. They are kept under Unresolved items and do not count until you match them. Nothing is guessed.')
               + ''.join(f'<div class="nrow"><div class="id"><b class="mono">{a}</b><span>{b}</span></div><span class="mono" style="font-size:14px">{n} ×</span></div>' for a, b, n in OPEN)
               + '<div class="k-p">and 4 more lines</div>')
-    ok = card('Matched · 206 lines · 1,429 parts', ''.join(line(*l) for l in LINES) + '<div><span class="btn sec">Show all 206 lines</span></div>' + p('You can change quantities and lines later on the set’s page.'))
-    return wrap(head('Custom set', f'{NAME} · {NO}', ph) + N2.steps_n(STEPS, 'Parts list', ph) + f'<div class="k-two"><div style="display:flex;flex-direction:column;gap:16px">{file}{un}</div>{ok}</div>'
+    chk = card('Check these · 3 lines · 5 parts', p('The number in the file is not in the catalogue, but a similar part is. Lines you do not confirm are kept with the ones that were not matched.')
+               + ''.join(guess(*g) for g in GUESS) + '<div class="k-p">and 1 more line</div><div><span class="btn sec">Confirm all 3 lines</span></div>')
+    ok = card('Matched · 203 lines · 1,424 parts', ''.join(line(*l) for l in LINES) + '<div><span class="btn sec">Show all 203 lines</span></div>' + p('You can change quantities and lines later on the set’s page.'))
+    return wrap(head('Custom set', f'{NAME} · {NO}', ph) + N2.steps_n(STEPS, 'Parts list', ph) + f'<div class="k-two"><div style="display:flex;flex-direction:column;gap:16px">{file}{chk}</div><div style="display:flex;flex-direction:column;gap:16px">{ok}{un}</div></div>'
                 + foot(btn('‹ Back', 'sec'), btn('Next: instructions')))
 
 
@@ -127,7 +137,7 @@ def version(ph):
     add = card('New · 5 lines', row('Plate 2 × 4', 'Black', '3020', '6 ×', '') + row('Brick 1 × 2', 'Black', '3004', '4 ×', '') + p('and 3 more lines'))
     chg = card('Different quantity · 4 lines', row('Brick 1 × 2', 'White', '3004', '96 → 102', '') + row('Slope 45 2 × 1', 'Dark Bluish Gray', '3040', '40 → 38', '') + p('and 2 more lines'))
     gone = card('No longer in it · 3 lines', row('Brick, Round 2 × 2', 'Black', '3941', '8 ×', '') + p('and 2 more lines'))
-    keep = card('What happens to your copy', p('Copy 1 keeps its check marks on the 199 lines that stay the same. The 9 new and different lines need a check again. The parts it has from the 3 lines that go move to your loose stock; 2 of them were never checked.'))
+    keep = card('What happens to your copy', p('Copy 1 keeps its check marks on the 199 lines that stay the same. The 9 new and different lines need a check again. The parts it no longer needs, from the 3 lines that go and from lines with a smaller quantity, move to your loose stock; 2 of them were never checked.'))
     return wrap(head('New version', f'{NAME} · {NO}. What the new parts list would change.', ph, back=NAME, lbl='Collection · Sets') + info
                 + f'<div class="k-two"><div style="display:flex;flex-direction:column;gap:16px">{add}{gone}</div><div style="display:flex;flex-direction:column;gap:16px">{chg}{keep}</div></div>'
                 + p('One Undo brings the old parts list back.') + foot(btn('Cancel', 'sec'), btn('Replace parts list')))
@@ -150,7 +160,7 @@ def states(ph):
         ('Nothing in it can be read', f('notes.csv', '<b>No parts were found in this file.</b> Nothing was added.'), ''),
         ('No line matched', f('parts.csv', '<b>None of the 38 lines is in the catalogue.</b> You can still add the set; the lines are kept under Unresolved items.'), ''),
         ('New version, nothing changed', f('lighthouse.csv', f'<b>This is the parts list {NAME} already has.</b> Nothing was changed.'), ''),
-        ('New version, several copies', p('Your 2 copies keep their check marks on the 199 lines that stay the same. The 9 new and different lines need a check again. The parts they have from the 3 lines that go move to your loose stock; 5 of them were never checked.'), 'In place of the text for one copy.'),
+        ('New version, several copies', p('Your 2 copies keep their check marks on the 199 lines that stay the same. The 9 new and different lines need a check again. The parts they no longer need, from the 3 lines that go and from lines with a smaller quantity, move to your loose stock; 5 of them were never checked.'), 'In place of the text for one copy.'),
         ('New version, no copy', p('You have no copy of this set. Only the parts list changes.'), 'For a set on the wishlist.'),
         ('New version, parts are lent', '<p class="k-err" role="alert"><b>Parts of Copy 1 are lent.</b> Return them first, then import the new version.</p>', 'Replace parts list is off until they are back.'),
         ('New version, holds lent parts', '<p class="k-err" role="alert"><b>Copy 1 holds parts lent by a donor.</b> Return them first, then import the new version.</p>', 'Replace parts list is off until they are back.'),
@@ -162,8 +172,8 @@ def states(ph):
 
 
 A, C = ('Manage', 'Add'), ('Collection', 'Sets')
-FRAMES = [('226-custom-set-details', *A, details, (1080, 1560), 1), ('227-custom-set-parts', *A, preview, (1040, 1740), 1), ('228-custom-set-instructions', *A, pdf, (900, 1160), 1),
-          ('229-custom-set-page', *C, setpage, (1160, 2020), 1), ('230-custom-set-new-version', *C, version, (1000, 1560), 1), ('231-custom-set-states', *C, states, (2080, 3740), 1)]
+FRAMES = [('226-custom-set-details', *A, details, (1080, 1560), 1), ('227-custom-set-parts', *A, preview, (1180, 2360), 1), ('228-custom-set-instructions', *A, pdf, (900, 1160), 1),
+          ('229-custom-set-page', *C, setpage, (1160, 2020), 1), ('230-custom-set-new-version', *C, version, (1020, 1600), 1), ('231-custom-set-states', *C, states, (2080, 3740), 1)]
 X.FRAMES = FRAMES
 
 

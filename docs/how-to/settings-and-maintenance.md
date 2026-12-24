@@ -152,7 +152,7 @@ It shows whether the report's digest matches the one recorded in your collection
 
 A bulk action (**Bulk refresh prices**, **Refresh pictures**, fetching missing booklets) is one row under **Bulk actions** at the top of **Jobs**. The row shows how many of its items are done, failed, cancelled and still to go, and a progress bar. When it waits for a source's daily budget, it shows until when. **… failed · why** lists the items that failed with the reason (the first 50). **Cancel** stops the items not started yet; the one running finishes, and a cancelled item is not retried. While a bulk action runs, your own work goes first. An Add's import, its part list and a single **Update price** run before the next item of the batch. So a new set gets its picture and price in seconds, not after the whole refresh. The daily budgets of each source hold for the batch's items as for any job. A step that only lacks a key (no BrickLink key for a price, no Brickset key for set data) is not a failure. It shows **Waiting for a key · runs once it is stored**. Storing the key, or starting Brick Work with the key in its environment, runs it. A key the site refuses fails the step, with the site's reason.
 
-**Times of day** on every page use the time zone of the device you read them on. Without JavaScript they show UTC, and say so. Daily budgets reset at 00:00 UTC.
+**Times of day** on every page use the time zone of the device you read them on. Without JavaScript they show UTC, and say so. A date without a year is from this year. Daily budgets reset at 00:00 UTC.
 
 ## Instruction files
 

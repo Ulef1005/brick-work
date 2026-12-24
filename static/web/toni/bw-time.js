@@ -5,22 +5,26 @@
   const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
   const two = n => String(n).padStart(2, '0');
   const clock = at => two(at.getHours()) + ':' + two(at.getMinutes());
-  const day = at => at.getDate() + ' ' + MONTHS[at.getMonth()];
-  const day2 = at => two(at.getDate()) + ' ' + MONTHS[at.getMonth()];
+  const month = (at, now) => ' ' + MONTHS[at.getMonth()] + (at.getFullYear() === now.getFullYear() ? '' : ' ' + at.getFullYear());   // another year is named
+  const day = (at, now) => at.getDate() + month(at, now);
+  const day2 = (at, now) => two(at.getDate()) + month(at, now);
+  const today = (at, now) => at.toDateString() === now.toDateString();
   const FORMS = {
-    stamp: at => day2(at) + ' · ' + clock(at),
-    comma: at => day2(at) + ', ' + clock(at),
-    said: (at, today) => (today ? 'today' : day(at)) + ', ' + clock(at),
-    saved: (at, today) => (today ? '' : day(at) + ', ') + clock(at),
+    stamp: (at, now) => day2(at, now) + ' · ' + clock(at),
+    comma: (at, now) => day2(at, now) + ', ' + clock(at),
+    said: (at, now) => (today(at, now) ? 'today' : day(at, now)) + ', ' + clock(at),
+    saved: (at, now) => (today(at, now) ? '' : day(at, now) + ', ') + clock(at),
     day: day2,
+    date: day2,
     iso: at => at.getFullYear() + '-' + two(at.getMonth() + 1) + '-' + two(at.getDate()) + ' · ' + clock(at)
   };
   const SELECTOR = 'time[data-bw-time]';
 
   const show = element => {
-    const at = new Date(element.getAttribute('datetime'));
-    const form = FORMS[element.getAttribute('data-bw-time')];
-    if (form && !Number.isNaN(at.getTime())) element.textContent = form(at, at.toDateString() === new Date().toDateString());
+    const name = element.getAttribute('data-bw-time'), form = FORMS[name];
+    // A plain date has no time zone: read as midnight on the device, it stays the same day everywhere.
+    const at = new Date(element.getAttribute('datetime') + (name === 'date' ? 'T00:00:00' : ''));
+    if (form && !Number.isNaN(at.getTime())) element.textContent = form(at, new Date());
   };
 
   document.querySelectorAll(SELECTOR).forEach(show);

@@ -47,8 +47,29 @@ def test_the_server_sends_utc_and_says_so():
     assert short_stamp(None, True) == local_time('no time') == '—' and short_date('', True) == 'Date not recorded'
 
 
-def test_a_plain_date_has_no_time_element_and_stays():
-    assert short_date('2026-10-14') == '14 Oct 2026' and short_stamp('2026-10-14') == '14 Oct'
+def test_a_plain_date_never_moves():
+    assert short_date('2026-10-14') == '14 Oct 2026'
+    assert '<time datetime="2026-10-14" data-bw-time="date">14 Oct' in short_stamp('2026-10-14')
+    for zone in ('Pacific/Auckland', 'America/Los_Angeles'):
+        assert on_device(zone, '2026-12-24T12:00:00Z', ['2026-10-14', 'date'], ['2025-10-16', 'date']) == ['14 Oct', '16 Oct 2025']
+
+
+def test_a_date_of_another_year_names_the_year(monkeypatch):
+    now = datetime(2027, 1, 1, 0, 30, tzinfo=timezone.utc)
+    monkeypatch.setattr('brickwork.web.formatting.datetime', type('Clock', (datetime,), {'now': classmethod(lambda cls, zone=None: now)}))
+    assert '>31 Dec 2026 · 23:50 UTC<' in short_stamp('2026-12-31T23:50:00Z', True) and '>01 Jan · 00:10 UTC<' in short_stamp('2027-01-01T00:10:00Z', True)
+    assert '>31 Dec 2026<' in short_stamp('2026-12-31T23:50:00Z') and '>31 Dec 2026<' in short_stamp('2026-12-31') and '>01 Jan<' in short_stamp('2027-01-01')
+    assert '>31 Dec 2026, 23:50 UTC<' in short_date('2026-12-31T23:50:00Z', with_time=True)
+
+
+def test_the_year_is_the_one_on_the_device():
+    """One moment around New Year: a device ahead of UTC is in 2027 already, one behind it still in 2026."""
+    now, before, after = '2026-12-31T12:00:00Z', '2026-12-31T10:30:00Z', '2026-12-31T11:30:00Z'     # midnight in Auckland is 11:00 UTC
+    assert on_device('Pacific/Auckland', now, [before, 'stamp'], [after, 'stamp'], [before, 'said'], [before, 'day'], ['2026-12-31', 'date']) == [
+        '31 Dec 2026 · 23:30', '01 Jan · 00:30', '31 Dec 2026, 23:30', '31 Dec 2026', '31 Dec 2026']
+    now = '2027-01-01T03:00:00Z'                                                                     # still the evening of the 31st in Los Angeles
+    assert on_device('America/Los_Angeles', now, [before, 'stamp'], ['2027-01-01T02:00:00Z', 'comma'], ['2025-10-16T10:12:00Z', 'stamp']) == [
+        '31 Dec · 02:30', '31 Dec, 18:00', '16 Oct 2025 · 03:12']
 
 
 def test_a_device_ahead_of_utc_is_already_in_the_next_day():
@@ -65,13 +86,13 @@ def test_a_device_behind_utc_is_still_in_the_day_before():
         '31 Dec, 18:15', '2026-12-31 · 18:15', 'today, 18:15', '30 Dec, 23:59', '30 Dec, 23:59']
 
 
-@pytest.mark.parametrize('now', ['2026-10-04T09:00:00Z', '2026-10-05T09:00:00Z'])
+@pytest.mark.parametrize('now', ['2026-10-04T09:00:00Z', '2026-10-05T09:00:00Z', '2027-02-05T09:00:00Z'])
 def test_on_a_utc_device_only_the_word_utc_goes(now):
     """The script knows every form the server sends, and writes it the same way."""
     stamp = '2026-10-04T07:05:00Z'
     at = datetime.fromisoformat(stamp.replace('Z', '+00:00'))
-    today = now[:10] == stamp[:10]
-    assert on_device('UTC', now, *([stamp, form] for form in TIME_FORMS)) == [write(at, today) for write in TIME_FORMS.values()]
+    then = datetime.fromisoformat(now.replace('Z', '+00:00'))
+    assert on_device('UTC', now, *([stamp[:10] if form == 'date' else stamp, form] for form in TIME_FORMS)) == [write(at, then) for write in TIME_FORMS.values()]
 
 
 def test_every_page_with_the_base_template_loads_the_script():

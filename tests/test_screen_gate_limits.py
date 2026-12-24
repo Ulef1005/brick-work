@@ -114,11 +114,17 @@ def test_the_compare_command_fails_only_on_a_visible_change(compare_with, monkey
     assert len(calls) == 1 and calls[0][-1] == 'pinned'    # only the chrome.py call, and that one is faked
 
 
-def test_two_renders_half_a_percent_apart_are_still_a_difference(tmp_path):
-    """The strict limit stays for two renders of the same state (run_agree and the determinism test), below what the gate calls visible."""
-    one, two = tmp_path / 'one.png', tmp_path / 'two.png'
-    picture().save(one)
-    picture(5_000).save(two)
-    result = gate.compare_images(one, two)
-    assert not result['size_differs'] and result['share'] == 0.005
-    assert gate.TOLERANCE['pixels'] < result['share'] <= gate.VISIBLE
+@pytest.mark.parametrize('changed, found', [(500, 0), (501, 1), (5_000, 1)])
+def test_two_renders_of_one_state_keep_the_strict_limit(compare_with, monkeypatch, changed, found):
+    """`agree` renders each state twice: a difference the gate only lists is still one here, from 0.05 % on."""
+    compare_with(picture())
+    pictures = iter([picture(), picture(changed)])
+
+    def fake_render(entries, out_for, chrome):
+        target = out_for(ENTRY, 390, 'light')
+        target.parent.mkdir(parents=True, exist_ok=True)
+        next(pictures).save(target)
+        return [target]
+    monkeypatch.setattr(gate, 'render', fake_render)
+    lines, total = gate.run_agree('')
+    assert total == 1 and f'1 captures compared, {found} differ' in lines[0] and len(lines) == 1 + found

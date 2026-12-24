@@ -32,7 +32,7 @@ def test_approved_states_match_their_baselines():
     chrome = rendered.chrome(pinned=True) if c['approved'] else ''
     lines, checked, differ, listed = gate.run_compare(chrome)    # `listed` (small changes) is in the lines and never fails the gate
     authoritative = sys.platform.startswith('linux') or os.environ.get('BW_GATE_STRICT') == '1'
-    if differ and not authoritative:
+    if (differ or listed) and not authoritative:
         lines.append(f'  advisory on {sys.platform}: the baselines are Linux renders, so only the Linux run (CI) decides (ADR 0022)')
     write_summary(lines)
     print('\n'.join(lines))

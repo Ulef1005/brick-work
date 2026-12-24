@@ -31,6 +31,7 @@ from ..store4.audit import OPERATION_KEY
 from . import add, collection, errors, gaps, set_scoring, workbench
 from . import undo as undoing
 from .admin import origin
+from .lending import stock_is_lent
 from .transaction import transaction
 
 DEFAULT_MIN_PERCENT = 60
@@ -525,6 +526,8 @@ def build_set(db, set_item_id, *, lots=(), storages=(), loose=False, damaged=Fal
         takes, totals = plan_takes(db, set_item_id, rows)
         if not takes:
             raise ValueError('The chosen stock holds nothing this set needs')
+        if any(stock_is_lent(db, stock_id) for stock_id, _ in takes):
+            raise ValueError('This loose stock has lent parts · return them first')
         made = found_copy.make_copy_in(db, int(set_item_id), takes, via=via, actor=actor, operation_key=OPERATION_KEY.get(), note=note)
     return made
 

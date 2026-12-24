@@ -26,7 +26,7 @@ from . import undo as undoing
 from .completeness import shown_sql
 from .errors import StaleMatch
 from .gaps import figure_gap_sql, part_gap_sql
-from .lending import open_by_line
+from .lending import open_by_line, stock_is_lent
 from .transaction import transaction
 from ..store4 import fetched
 from ..store4.connect import has_catalogue, now as stamp_now
@@ -692,6 +692,8 @@ def take_for_gap(db, copy_id, item_id, color_id, quantity_wanted):
                 # `take_order` from the in-memory amounts.
                 chosen = min(by_id, key=lambda i: take_order(by_id[i], have[i], need))
                 source = by_id[chosen]
+                if stock_is_lent(db, chosen):                    # the transaction takes back any earlier step
+                    raise ValueError('This loose stock has lent parts · return them first')
                 step = min(left, need, have[chosen])
                 moved.append(move_stock(db, tracker, source, gap, step))
                 source['quantity'] -= step
@@ -757,6 +759,8 @@ def take_substitute(db, copy_id, copy_part_id, stock_id, amount):
         held = db.execute('SELECT COALESCE(SUM(quantity),0) FROM main.copy_part_substitute WHERE copy_part_id=?', (copy_part_id,)).fetchone()[0]
         if held + amount > (line['missing'] or 0):
             raise StaleMatch('Missing count changed · review the part again')
+        if stock_is_lent(db, source['id']):
+            raise StaleMatch('This loose stock has lent parts · return them first')
         tracker = Tracker(db)
         tracker.touch('stock', source['id'])
         snapshot = json.dumps(tracker.before['stock'][source['id']], sort_keys=True)

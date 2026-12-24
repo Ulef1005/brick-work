@@ -41,7 +41,7 @@ def _target(db, set_item_id):
         raise NothingToBuild(str(error)) from None
 
 
-def _checked_takes(log, takes):
+def _checked_takes(db, log, takes):
     """The single place a take list is validated (summed per stock row, each row live and holding enough) and sorted into the pool of what is taken per
     line key; use it rather than writing a copy. Returns `(taken, rows, pool)`: stock id -> amount, stock id -> row, (item, colour or None) -> [[stock id, amount]]."""
     taken = {}                                                    # stock id -> amount (a stock row named twice is summed)
@@ -54,6 +54,8 @@ def _checked_takes(log, takes):
         found = log.select('stock', "id=? AND archived_at IS NULL AND kind IN ('part','minifigure')", (stock_id,))
         if not found or found[0]['quantity'] < amount:
             raise MergeRefused(f'stock {stock_id} is not live or holds less than {amount}')
+        if db.execute('SELECT 1 FROM main.copy_lending WHERE to_stock_id=? AND ended_at IS NULL LIMIT 1', (stock_id,)).fetchone():      # #1822
+            raise MergeRefused('This loose stock has lent parts · return them first')
         rows[stock_id] = found[0]
     pool = {}
     for stock_id, amount in taken.items():
@@ -92,7 +94,7 @@ def make_copy_in(db, set_item_id, takes, *, via, actor=None, operation_key=None,
     target = _target(db, set_item_id)
     copies._project(db, target)
     log = RowLog(db)
-    taken, rows, pool = _checked_takes(log, takes)
+    taken, rows, pool = _checked_takes(db, log, takes)
     stamp = now()
     copy_id = str(uuid.uuid4())
     lines = target.lines()

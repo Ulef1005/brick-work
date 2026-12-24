@@ -124,6 +124,7 @@ def request_bricklink_in(db, copy_id, *, via, actor=None, remember=False):
         raise Store4Error("BrickLink's list is not offered without a BrickLink key")
     if copy['inventory_pending'] is not None:
         raise Store4Error(f'copy {copy_id} is already waiting for a BrickLink list')
+    copies.refuse_lent(db, copy_id, Store4Error)
     if _fetched(db, copy['item_id']) is not None:          # also a copy already on BrickLink's list: a newer fetched list is a switch; the same one is refused
         return {'switched': True, 'receipt': copies.switch_part_list_in(db, copy_id, BRICKLINK, via=via, actor=actor, remember=remember)}
     if copy['inventory_source'] == 'bricklink':

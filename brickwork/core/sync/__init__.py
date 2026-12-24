@@ -27,7 +27,7 @@ from uuid import uuid4
 
 from ...store4 import origins, pending
 from ...store4.connect import as_current, has_catalogue, now as store_now
-from .. import errors, items, keys, stock
+from .. import errors, items, keys, lending, stock
 from .. import undo as undoing
 from ..admin import audit, audit_returning_id
 from ..sources.base import KeyRejected, SourceError, WaitingForBudget, now
@@ -1860,7 +1860,8 @@ def _undo_pull(db, event, via, actor):
         if row is not None and row['archived_at'] is not None:
             continue
         db.execute('DELETE FROM main.copy_flag WHERE copy_id=? AND flag_id=?', (copy_id, flag))
-        if not add._copy_untouched(db, copy_id, r['guards'][copy_id]):
+        if (not add._copy_untouched(db, copy_id, r['guards'][copy_id])
+                or lending.copy_has_open_lendings(db, copy_id) or lending.borrows_open(db, copy_id)):      # #1822
             raise ValueError(removal.CHANGED)
         if row['inventory_pending']:
             pending.cancel_pending_in(db, copy_id, via=via, actor=actor)

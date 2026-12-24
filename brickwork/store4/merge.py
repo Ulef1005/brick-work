@@ -160,6 +160,12 @@ def _refuse_double_lines(db, loser, survivor, tables=None):
         ('fetched_inventory_figure', '''SELECT a.fetched_inventory_id FROM main.fetched_inventory_figure a JOIN main.fetched_inventory_figure b
                                          ON b.fetched_inventory_id=a.fetched_inventory_id WHERE a.item_id=? AND b.item_id=?''',
          'fetched figure list {} holds a line for both items'))
+    if (tables is None or 'copy_part' in tables) and db.execute(
+            '''SELECT 1 FROM main.copy_part a JOIN main.copy_part b ON b.copy_id=a.copy_id AND b.figure_key=a.figure_key AND b.color_id=a.color_id
+               AND b.is_spare=a.is_spare WHERE a.item_id=? AND b.item_id=? AND a.retired_at IS NULL AND b.retired_at IS NULL
+               AND EXISTS(SELECT 1 FROM main.copy_lending l WHERE l.ended_at IS NULL AND (l.copy_part_id IN (a.id, b.id) OR l.to_copy_part_id IN (a.id, b.id)))
+               LIMIT 1''', (loser, survivor)).fetchone():               # #1822: one of the two lines would have to go, and an open lending uses it
+        raise MergeRefused('Parts of this line are lent · return them first')
     for table, sql, message in checks:
         if tables is not None and table not in tables:
             continue
@@ -304,6 +310,8 @@ def _merge_stock(db, log, loser, survivor, stamp):
         log.update('stock', target, quantity=target['quantity'] + row['quantity'], missing=_sum(target['missing'], row['missing']),
                    damaged=_sum(target['damaged'], row['damaged']), checked=1 if target['checked'] and row['checked'] else target['checked'],
                    updated_at=stamp)
+        for lending in log.select('copy_lending', 'to_stock_id=? ORDER BY id', (row['id'],)):      # #1822: lent parts follow their pieces, so a return finds them
+            log.update('copy_lending', lending, to_stock_id=twin['id'])
         log.update('stock', row, item_id=survivor, archived_at=stamp, updated_at=stamp)
 
 

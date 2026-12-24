@@ -1,6 +1,8 @@
 """Helpers the import of another app's database and the import of Brick Work's own file share."""
 import json
 
+from .. import lending
+
 
 def norm(text):
     return ' '.join(str(text or '').casefold().split())
@@ -62,6 +64,8 @@ def archive_copies(db, r, stamp, via, actor):
         row = db.execute('SELECT * FROM main.copy WHERE id=?', (copy_id,)).fetchone()
         if row['archived_at'] is not None:
             continue                                             # archived since: nothing to undo
+        if lending.borrows_open(db, copy_id) or lending.copy_has_open_lendings(db, copy_id):      # #1822: the undo is refused whole
+            raise ValueError('Something from this import has changed since · undo the later change first')
         if row['inventory_pending']:
             pending.cancel_pending_in(db, copy_id, via=via, actor=actor)
         db.execute('UPDATE main.copy SET archived_at=?, updated_at=? WHERE id=?', (stamp, stamp, copy_id))

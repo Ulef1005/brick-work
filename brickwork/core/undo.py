@@ -9,9 +9,10 @@ already owns (a part list switch). `undone_sql` / `undoable_sql` are the predica
 """
 from dataclasses import dataclass
 import re
+import sqlite3
 
 from ..store4.errors import Store4Error
-from . import errors
+from . import errors, lending
 from .transaction import transaction
 
 _NAME = re.compile(r'[a-z0-9_]+')
@@ -85,6 +86,10 @@ def undo_event(db, event_id, *, via='app', actor=None, identity=None):
             raise
         except (Store4Error, ValueError) as exc:
             raise errors.UndoBlocked(str(exc)) from None
+        except sqlite3.IntegrityError as exc:
+            if lending.is_lending_refusal(exc):        # a copy_lending trigger refused: its sentence is the message
+                raise errors.UndoBlocked(str(exc)) from None
+            raise
     return dict(undone_event_id=event_id, already_undone=False, undo_event_id=(result or {}).get('event_id'))
 
 

@@ -29,7 +29,7 @@ X.CSS += WL.WCSS + '''
 .s-cell{display:flex;flex-direction:column;gap:10px;padding:14px}
 .s-row{display:flex;gap:12px;align-items:flex-start;padding:12px 0;border-top:1px solid var(--tw-divider);border-bottom:1px solid var(--tw-divider)}
 '''
-WISH = dict(n=X.NO, name=X.SET, meta='Castle · 1992', img='set.png', want='Used', have='0 of 1', mx='€150.00', price='€139.00', guide='Used avg', src='BrickLink', state='buy',
+WISH = dict(n=X.NO, name=X.SET, meta='Castle · 1988', img='set.png', want='Used', have='0 of 1', mx='€150.00', price='€139.00', guide='Used avg', src='BrickLink', state='buy',
             gap='€11.00 under your max', lst='Wanted sets')
 ALT = '3D model by Stefan Frenz, CC BY 2.0, converted from the LDraw Official Model Repository; parts LDraw.org'
 

@@ -82,7 +82,7 @@ def states(phone):
 
 
 G = ('Collection', 'Sets')
-FRAMES = [('219-other-model-not-matched', *G, setpage, (1420, 2560), 1), ('220-other-model-view-not-matched', *G, view, (1000, 1500), 0), ('221-other-model-not-matched-states', *G, states, (880, 1700), 1)]
+FRAMES = [('219-other-model-not-matched', *G, setpage, (1420, 2560), 1), ('220-other-model-view-not-matched', *G, view, (1260, 1500), 0), ('221-other-model-not-matched-states', *G, states, (880, 1700), 1)]
 X.FRAMES = FRAMES
 
 

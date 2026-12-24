@@ -85,7 +85,7 @@ CANCEL = '<span class="btn sec">Cancel</span>'
 GO = '<span class="btn">Add model</span>'
 GO_OFF = '<span class="btn" aria-disabled="true" style="background:transparent;color:var(--tw-text-muted);box-shadow:inset 0 0 0 1.5px var(--tw-divider-strong)">Add model</span>'
 choose = lambda: sheet('Add a model from a file', '<p class="o-p">Another model you can build from this set. Brick Work shows it in 3D with its building steps and compares its parts with your copy.</p>'
-                       + file_row() + '<p class="o-p">The file stays on your own server. It is not shared.</p>', CANCEL + GO_OFF)
+                       + file_row() + '<p class="o-p">The file stays on your own server.</p>', CANCEL + GO_OFF)
 FACTS = ('<dl class="o-facts"><dt>Pieces</dt><dd>214</dd><dt>Building steps</dt><dd>23</dd><dt>With Copy 1</dt><dd>4 parts missing, not certain</dd></dl>'
          '<p class="o-p">2 pieces could not be matched to the set’s part list.</p>')
 read = lambda: sheet('Add a model from a file', file_row(FILE, '312 KB') + FACTS + field('Name', 'Watchtower') + field('Builder', 'Kim Sample', 'From the file.', True)
@@ -105,12 +105,14 @@ def states(phone):
     e = lambda name, size, text: err(file_row(name, size) + f'<p class="o-err" role="alert">{text}</p>')
     msg = lambda t, a: f'<div class="card" role="status" style="padding:12px 14px;display:flex;align-items:center;gap:12px"><span style="flex:1;font:400 15px/22px var(--tw-font)">{t}</span><span class="x-a" role="button" style="font-weight:600;min-height:44px;display:flex;align-items:center">{a}</span></div>'
     cells = [
-        ('Locked Studio file', e('tower-2021.io', '1.1 MB', '<b>This Studio file is locked.</b> Open it in a current Studio and save it again, or export it as LDraw.'), 'Brick Work never works around the password.'),
+        ('Locked Studio file', e('tower-2021.io', '1.1 MB', '<b>This file is locked.</b> Save it again in a current Studio or export it as LDraw.'), 'The app’s own sentence (io_file.py). Brick Work never works around the password.'),
         ('Another kind of file', e('tower.pdf', '4.0 MB', '<b>This is not a model file.</b> Choose an .ldr, .mpd or .io file.'), ''),
         ('Too large', e('city.mpd', '9.4 MB', '<b>This file is larger than 5 MB.</b> Choose a smaller one.'), ''),
         ('Nothing in it can be read', e('tower.ldr', '2 KB', '<b>No parts were found in this file.</b> Nothing was added.'), ''),
-        ('Already here', e(FILE, '312 KB', '<b>This file is already here as “Watchtower”.</b> Nothing was added.'), 'The same file on the same set.'),
+        ('Already here', e(FILE, '312 KB', '<b>This file is already on this set as “Watchtower”.</b> Nothing was added.'), 'The same file on the same set.'),
         ('Just added', own(result='The 3D model is being prepared.', credit='Model: Kim Sample · CC BY 4.0'), 'The parts check follows when the model is ready.'),
+        ('3D models are not set up', own(result='4 parts missing', credit='Model: Kim Sample · CC BY 4.0') + '<p class="o-p" style="padding-top:12px">3D models cannot be shown yet: the LDraw parts library is not on this server. Setting up downloads about 17 MB.</p>'
+         '<div style="padding-top:10px"><span class="btn sec">Set up 3D models</span></div>', 'The app’s own hint and button, in the model’s own view.'),
         ('The file names no builder and has no steps', own(result='Every part is there', credit='Model: builder not stated', note='This file has no building steps.'), 'No licence line when the file has none.'),
         ('Edit', edit(), 'Opens from Edit in the list.'),
         ('Removed', msg('Watchtower was removed.', 'Undo'), 'No question before: Undo brings the file and its details back.'),

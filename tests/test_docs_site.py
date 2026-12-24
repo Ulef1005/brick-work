@@ -41,6 +41,15 @@ def test_site_loads_no_external_fonts(tmp_path):
         assert 'Traceback (most recent call last)' not in text, page
 
 
+def test_every_page_links_to_the_life_of_a_set_in_its_footer(tmp_path):
+    pages = list(build(tmp_path).rglob('*.html'))
+    assert len(pages) > 50
+    for page in pages:
+        text = page.read_text()
+        footer = text[text.index('<footer class="md-footer">'):text.index('</footer>', text.index('<footer class="md-footer">'))]
+        assert footer.count('<a href="https://brick-work.app/life-of-a-set/">The life of a set</a>') == 1, page
+
+
 def test_a_front_matter_description_is_kept_and_gets_the_social_tags(tmp_path):
     from scripts import build_site
     page = tmp_path / 'docs' / 'how-to' / 'thing'

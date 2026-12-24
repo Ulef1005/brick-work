@@ -39,6 +39,8 @@ theme:
         name: Switch to light mode
   logo: assets/app-icon.svg
   features: [navigation.tabs, navigation.sections, navigation.indexes, search.highlight]
+# The footer of every page: the way to the website's page that follows one set through the app.
+copyright: '<a href="https://brick-work.app/life-of-a-set/">The life of a set</a>'
 # The theme: generated from the served tokens by scripts/docs_theme.py (doc-standard-v1 B2, design/APPROVALS.md); edit the tokens, not the CSS.
 extra_css: [assets/brickwork-docs.css]
 extra_javascript: [assets/screens.js]

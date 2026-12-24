@@ -8,7 +8,7 @@ import sqlite3
 
 import pytest
 
-from brickwork.core import build_scout, build_state, checker, collection, completeness, errors, lending, own_import, undo
+from brickwork.core import add, admin, build_scout, build_state, checker, collection, completeness, errors, lending, own_import, undo
 from brickwork.core.connect import connect
 from brickwork.core.sync import removal
 from brickwork.core.transaction import transaction
@@ -17,7 +17,9 @@ from brickwork.store4.errors import MergeRefused, Store4Error
 from tests.api2 import v2, world, write  # noqa: F401  (fixtures)
 from tests.app4 import STAMP, Coll, app4, client, coll, make_pair, pair  # noqa: F401  (fixtures)
 from tests.test_build_scout import W
-from tests.test_lent_parts_1821 import BRICK, LENT, PLATE, SET, TOTAL, bar_of, export_collection, lend, line_id, make_copy, progress_of
+from tests.test_lent_parts_1821 import (
+    BRICK, LENT, PLATE, SET, TOTAL, bar_of, export_collection, fresh_collection, import_copy, lend, line_id, make_copy, progress_of,
+)
 from tests.test_set_scoring import SYN
 
 COPY_LENT = 'Parts of this copy are lent · return them first'
@@ -25,6 +27,7 @@ LINE_LENT = 'Parts of this line are lent · return them first'
 STOCK_LENT = 'This loose stock has lent parts · return them first'
 BORROWED = 'This copy has parts lent to it · return them first'
 ROW_CHANGED = 'Item changed · undo the later save first'
+IMPORT_CHANGED = 'Something from this import has changed since · undo the later change first'
 REFUSALS = (errors.BrickWorkError, Store4Error, ValueError)      # the app's own refusals; a raw database error is none of them
 LATEST = {'source': 'rebrickable', 'version': None}
 
@@ -221,6 +224,69 @@ def test_undo_of_a_build_state_change_is_refused_only_while_parts_are_lent(coll,
     undo.undo_event(coll.db, event)
     assert state_of(coll, donor) == 'built'
     assert undo.is_undone(coll.db, event)
+
+
+def add_set(coll):
+    """Add one copy of the set through review and confirm, as the Add page does. Returns the saved receipt, with its `event_id`."""
+    proposal = add.resolve(coll.db, [dict(item_id=coll.item('sets', SET))], 'owned')['items']
+    rows = add.validate_edits(coll.db, proposal, [dict(decision='another')])
+    receipt, = add.confirm(coll.db, rows, batch='lent-1822', via='app')
+    return receipt
+
+
+def undo_waits_for_the_parts(coll, cid, donor, event, sentence):
+    """The Undo is refused with the sentence and `cid` stays; once the parts are back the same Undo works, so the lending is what refused it."""
+    with refused(coll, donor, sentence, errors.UndoBlocked):
+        undo.undo_event(coll.db, event)
+    assert not archived(coll, cid)
+    assert not undo.is_undone(coll.db, event)
+
+    return_all(coll)
+    undo.undo_event(coll.db, event)
+    assert archived(coll, cid)
+
+
+def test_undo_of_an_import_is_refused_while_parts_of_its_copy_are_lent(coll, tmp_path):
+    """The import is the one of Brick Work's own file, with the setup of `test_import_keeps_the_build_state_of_a_parted_out_copy` in
+    test_lent_parts_1821: its Undo shares `archive_copies` with the other import."""
+    source = make_copy(coll, missing=0)
+    content = export_collection(coll)
+    with closing(connect(fresh_collection(tmp_path))) as db:
+        applied, cid = import_copy(db, content, source)
+        target = Coll(db)
+        lend(target, line_id(target, cid, PLATE), 2)
+        undo_waits_for_the_parts(target, cid, cid, applied['event_id'], IMPORT_CHANGED)
+
+
+def test_undo_of_an_add_is_refused_while_its_copy_has_borrowed_parts(coll):
+    """The Undo of Add has its own sentence, 'Item changed ...', not the one of the sync (`removal.CHANGED`)."""
+    donor = make_copy(coll)
+    receipt = add_set(coll)
+    cid, = receipt['copies']
+    lend(coll, line_id(coll, donor, PLATE), 1, to_line=line_id(coll, cid, PLATE))
+    undo_waits_for_the_parts(coll, cid, donor, receipt['event_id'], ROW_CHANGED)
+
+
+@pytest.mark.parametrize('side', ['donor', 'borrower'])
+def test_undo_of_a_sync_pull_is_refused_while_its_copy_lent_or_borrowed_parts(coll, side):
+    """No pull runs here: the receipt event is built by hand with the keys `_undo_pull` reads, for a copy that Add made. A real pull
+    needs the fake Rebrickable and the store of test_bw_sync."""
+    cid, = add_set(coll)['copies']
+    if side == 'donor':
+        coll.sql("UPDATE copy SET build_state='parted_out' WHERE id=?", (cid,))      # before the guard, so it is no later change
+    guard = dict(coll.db.execute('SELECT * FROM copy WHERE id=?', (cid,)).fetchone())
+    receipt = dict(source='rebrickable', plan='plan-1822', copies=[cid], guards={cid: guard}, stock=[], wishes=[], flag=None,
+                   baseline_before=None, baseline_changed={})
+    with transaction(coll.db):
+        event = admin.audit_returning_id(coll.db, 'sync:plan-1822', 'receipt', None, receipt, via='app', actor=None)
+
+    if side == 'donor':
+        donor = cid
+        lend(coll, line_id(coll, cid, PLATE), 1)
+    else:
+        donor = make_copy(coll)
+        lend(coll, line_id(coll, donor, PLATE), 1, to_line=line_id(coll, cid, PLATE))
+    undo_waits_for_the_parts(coll, cid, donor, event, removal.CHANGED)
 
 
 def test_undo_lets_any_other_database_error_through(coll, monkeypatch):

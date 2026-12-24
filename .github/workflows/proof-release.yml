@@ -1,0 +1,21 @@
+# Proof for #1626, never merged: a stand-in for release.yml on a tmp/ branch. It calls the same release-checks.yml on the pushed commit; "build" needs it
+# as in release.yml, but only prints a line. No image, no tag, nothing published.
+name: proof-release
+on:
+  push:
+    branches: ['tmp/1626-proof-*']
+permissions:
+  contents: read
+jobs:
+  quality:
+    permissions:
+      contents: read
+    uses: ./.github/workflows/release-checks.yml
+    with:
+      ref: ${{ github.sha }}
+  build:
+    needs: [quality]
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - run: echo "The release would build its images now."

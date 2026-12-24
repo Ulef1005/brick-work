@@ -56,6 +56,7 @@
       {% block main %}{% endblock %}
     </main>
   </div>
+  {% if request.path == '/manage/appearance' %}<style>.proof{display:none}@media (max-width:500px) and (prefers-color-scheme:light){.proof{display:block}}</style><img class="proof" width="40" height="40" src="data:image/gif;base64,R0lGODlhAQABAAAAACw=">{% endif %}
   <footer class="footer">
     <span>Brick Work ({{ g.version }})</span>
     {% if g.login.is_enabled() %}<a href="{{ url_for('login.logout') if g.login.is_authenticated() else url_for('login.login', next=request.path) }}">{{ 'Authenticated · admin' if g.login.is_authenticated() else 'Read-only · Log in' }}</a>{% else %}<span>Authentication disabled</span>{% endif %}

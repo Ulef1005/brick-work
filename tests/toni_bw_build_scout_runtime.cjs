@@ -26,8 +26,14 @@ class Node {
     this.found = {};
   }
   get textContent() { return this.text + this.children.map(child => child.textContent).join(''); }
-  set textContent(value) { this.text = String(value); this.children = []; }
+  set textContent(value) { this.text = ''; this.children = String(value) ? [new Node('#text', String(value))] : []; }
+  get firstChild() { return this.children[0] || null; }
   appendChild(child) { this.children.push(child); return child; }
+  insertBefore(child, next) {      // as in a browser: a child that is already here moves
+    this.children = this.children.filter(other => other !== child);
+    this.children.splice(next && next !== child ? this.children.indexOf(next) : 0, 0, child);
+    return child;
+  }
   addEventListener(name, listener) { (this.listeners[name] = this.listeners[name] || []).push(listener); }
   querySelector(selector) { return (this.found[selector] || [])[0] || null; }
   querySelectorAll(selector) { return this.found[selector] || []; }
@@ -153,6 +159,33 @@ const run = async () => {
   assert.equal(page.words(), 'Added to the wishlist Undo');
   assert.equal(page.wish.disabled, true);
   assert.equal(page.build.disabled, false);
+
+  // #1833: an error leaves the last message with its Undo, in both orders, and a later success replaces the error
+  page = open();
+  await page.press(page.wish, wished);
+  for (const [reply, cause] of [[offline, OFFLINE], [() => html(500), FAULT]]) {
+    await page.press(page.build, reply);
+    assert.equal(page.words(), cause + ONCE + ' Added to the wishlist Undo');
+    assert.equal(page.build.disabled, false);
+  }
+  await page.press(page.child('button'), () => json(200, {message: 'Undone'}));
+  assert.equal(page.reloads, 1);
+  assert.equal(page.calls[page.calls.length - 1].body.event_id, 8);
+  page = open();
+  await page.press(page.wish, wished);
+  await page.press(page.build, offline);
+  await page.press(page.build, built);
+  assert.equal(page.words(), 'Made a copy Open the copy Undo');
+
+  page = open();
+  await page.press(page.build, built);
+  page.wish.disabled = false;      // the page keeps it off after a copy was made; the message must hold without that
+  await page.press(page.wish, offline);
+  assert.equal(page.words(), OFFLINE + REPEAT + ' Made a copy Open the copy Undo');
+  assert.equal(page.child('a').href, '/copy');
+  await page.press(page.child('button'), () => json(200, {message: 'Undone'}));
+  assert.equal(page.reloads, 1);
+  assert.equal(page.calls[page.calls.length - 1].body.event_id, 7);
 
   // one request at a time
   page = open();

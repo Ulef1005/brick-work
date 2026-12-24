@@ -83,6 +83,19 @@ def test_close_stands_in_the_heading_row_of_the_entries(tmp_path, width):
 
 
 @rendered.group
+@pytest.mark.parametrize('width', [390, 1440])
+def test_upload_in_a_row_of_find_instructions_is_outlined(tmp_path, width):
+    chrome = rendered.chrome()
+    with screen_gate.world('demo') as base:
+        run(chrome, tmp_path, base + '/manage/instructions/find', width, '.bw-find', HELPERS + """
+const buttons=[...document.querySelectorAll('.bw-find-upload')].filter(b=>b.getClientRects().length);
+check(buttons.length,'no Upload a PDF on the page');
+for(const b of buttons){const look=getComputedStyle(b),beside=getComputedStyle(b.parentElement.querySelector('.bw-find-ext'));
+ check(look.backgroundColor==='rgba(0, 0, 0, 0)'&&look.boxShadow!=='none'&&look.boxShadow===beside.boxShadow&&look.color===beside.color,'it is not outlined',look.backgroundColor+' '+look.boxShadow);}
+""")
+
+
+@rendered.group
 @pytest.mark.parametrize('world,path,opened,link', [('demo', '/manage/add', "document.querySelector('.jump-trigger').click()", '.jump-whatis'),
                                                     ('showcase', '/workbench/storage', "document.getElementById('st-labels').showModal()", '#st-labels .st-link')])
 def test_the_links_in_pop_ups_show_that_they_are_pressed(tmp_path, world, path, opened, link):

@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **Upload a PDF is outlined on Find instructions** (#1787). The button stands in every row, so it no longer looks like the main action of the page.
 - **Easier with a screen reader** (#1845). Headings follow in order, the page buttons of each part section have a name of their own, and the order review on a phone has a main heading. A picture that opens large is announced as a button.
 - **The pop-ups look alike** (#1787). **Refresh pictures** opens as the same sheet as the other pop-ups, with **Close** beside its heading. The edit sheet no longer moves sideways, and the question before a deletion has room above its buttons. Parts and figures you own outside a set are called loose stock everywhere; "instance" now means only your installation.
 - **Small layout fixes on five pages** (#1848). The history on **Storage** has the same search, filter and sort buttons as **Orders**. **Part Spotter** fits a screen 320 px wide. On **Add**, a long part number no longer runs under **Choose a colour**. In **Settings**, Labels stands before Sync. On a phone, the label of the open tab is easier to read.

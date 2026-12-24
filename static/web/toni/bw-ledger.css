@@ -25,8 +25,8 @@
 #bw-ledger:is([data-b],.bw-storage):not(#_):not(#_):not(#_):not(#_) .bw-toolbar [data-filters] {grid-column:2;position:relative}
 /* 38 px drawn, 44 px to tap (#1787); the 8 px gap to its neighbours stays free. */
 #bw-ledger:is([data-b],.bw-storage):not(#_):not(#_):not(#_):not(#_) .bw-toolbar [data-filters]::after {content:"";position:absolute;inset:-4px}
-#bw-ledger:is([data-b],.bw-storage):not(#_):not(#_):not(#_):not(#_) .bw-toolbar :is(.order-select>button,select[data-sort]) {background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='20' height='20' viewBox='0 0 24 24' fill='none' stroke='%23666' stroke-width='1.8' stroke-linecap='round'%3E%3Cpath d='M8 5v14m0 0-3-3m3 3 3-3M16 19V5m0 0-3 3m3-3 3 3'/%3E%3C/svg%3E")}
-#bw-ledger:is([data-b],.bw-storage):not(#_):not(#_):not(#_):not(#_) .bw-toolbar select[data-sort]:not([hidden]) {display:block;appearance:none;cursor:pointer}
+#bw-ledger:is([data-b],.bw-storage):not(#_):not(#_):not(#_):not(#_) .bw-toolbar :is(.order-select>button,select[data-sort]) {appearance:none;background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='20' height='20' viewBox='0 0 24 24' fill='none' stroke='%23666' stroke-width='1.8' stroke-linecap='round'%3E%3Cpath d='M8 5v14m0 0-3-3m3 3 3-3M16 19V5m0 0-3 3m3-3 3 3'/%3E%3C/svg%3E")}
+#bw-ledger:is([data-b],.bw-storage):not(#_):not(#_):not(#_):not(#_) .bw-toolbar select[data-sort]:not([hidden]) {display:block;cursor:pointer}
 #bw-ledger:is([data-b],.bw-storage):not(#_):not(#_):not(#_):not(#_) .bw-toolbar select[data-sort] option {font:400 15px var(--tw-font)}
 #bw-ledger:is([data-b],.bw-storage):not(#_):not(#_):not(#_):not(#_) .bw-toolbar .order-select {display:block}
 #bw-ledger:is([data-b],.bw-storage):not(#_):not(#_):not(#_):not(#_) .bw-toolbar .order-select-menu {left:auto;right:0}

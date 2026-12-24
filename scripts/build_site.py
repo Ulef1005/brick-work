@@ -866,6 +866,7 @@ def build(out, preview_matches=False):
             if 'rel="canonical"' not in text and '</head>' in text:
                 page_file.write_text(text.replace('</head>', demo_canonical + '</head>', 1))
     add_docs_seo(out)
+    story_site.add_docs_bars(out, SITE / 'life-of-a-set')   # after add_docs_seo: a page's description comes from its own text, never from the bar
     add_top_bar(out)
     (out / 'llms.txt').write_text(llms_txt())
     (out / 'llms-full.txt').write_text(llms_full())

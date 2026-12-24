@@ -9,6 +9,7 @@ import pytest
 from PIL import Image
 
 from scripts import build_site, story_site
+from tests.test_site_pages import site  # noqa: F401 (the fixture that builds the whole site)
 
 SOURCE = build_site.SITE / 'life-of-a-set'
 EM_DASH = chr(0x2014)
@@ -324,6 +325,112 @@ def test_the_words_elsewhere():
     assert f'- [The life of a set]({address}): one used castle from the carton to the shelf, in nine steps with short videos' in build_site.llms_txt()
     assert ('- **YouTube** loads only after you press play on the tour, on a video on "The life of a set" or on an AI Build-Off match; its own cookies '
             'and policy apply after that. The documentation only links to YouTube.') in (build_site.SITE / 'privacy.md').read_text()
+
+
+# ---------------------------------------------------------------- the video bar on the docs pages
+
+DOCS_PAGE = ('<!doctype html><html><head><title>Page</title></head><body><nav><h2>On this page</h2><a href="#first">First</a></nav>'
+             '<article class="md-content__inner md-typeset"><h1>Page</h1><p>Lead.</p>\n<h2 id="first">First</h2><p>Text.</p><h2 id="second">Second</h2>'
+             '</article></body></html>')
+BAR = re.compile(r'<a class="bw-video".*?</a>', re.S)
+
+
+def docs_page(out, number, text=DOCS_PAGE):
+    """Write the invented docs page of video(number) and return its file."""
+    file = out / f'docs/how-to/page-{number}/index.html'
+    file.parent.mkdir(parents=True)
+    file.write_text(text, encoding='utf-8')
+    return file
+
+
+def test_a_docs_page_gets_the_bar_of_its_ready_video_once(story, tmp_path):
+    story([video(ready=True), video(2, 2)])
+    ready, waiting = docs_page(tmp_path, 1), docs_page(tmp_path, 2)
+    story_site.add_docs_bars(tmp_path, story.folder)
+    text = ready.read_text(encoding='utf-8')
+    bars = BAR.findall(text)
+    assert len(bars) == 1
+    assert f'<p>Lead.</p>\n{bars[0]}<h2 id="first">' in text
+    assert text.count(story_site.DOCS_BAR_STYLE + '</head>') == text.count('<style data-bw-video-style>') == 1
+    assert text.replace(bars[0], '').replace(story_site.DOCS_BAR_STYLE, '') == DOCS_PAGE   # nothing else changes
+    assert f'href="https://www.youtube.com/watch?v={VIDEO_ID}"' in bars[0]
+    assert '<b>Watch: Question 1?</b><small>1:02 · opens on YouTube</small>' in bars[0]
+    for banned in ('<iframe', '<script', '<img', 'src='):
+        assert banned not in bars[0]
+    assert waiting.read_text(encoding='utf-8') == DOCS_PAGE
+    story_site.add_docs_bars(tmp_path, story.folder)
+    assert ready.read_text(encoding='utf-8') == text
+
+
+def test_the_title_in_the_bar_is_escaped(story, tmp_path):
+    raw = 'A<b "q"'
+    story([video(ready=True, title=raw)])
+    file = docs_page(tmp_path, 1)
+    story_site.add_docs_bars(tmp_path, story.folder)
+    text = file.read_text(encoding='utf-8')
+    assert raw not in text and f'<b>Watch: {escape(raw)}</b>' in text
+
+
+def test_a_ready_video_without_its_docs_page_is_an_error(story, tmp_path):
+    story([video(7, ready=True)])
+    with pytest.raises(ValueError, match='video 7: the docs page docs/how-to/page-7/index.html is missing'):
+        story_site.add_docs_bars(tmp_path, story.folder)
+
+
+@pytest.mark.parametrize('text, missing', [
+    (DOCS_PAGE.replace('<h2 id=', '<h3 id='), 'section'),   # the heading of the table of contents is no section
+    (DOCS_PAGE.replace('article', 'div'), 'section'),
+    (DOCS_PAGE.replace('</head>', ''), '<head>'),
+])
+def test_a_docs_page_without_a_place_for_the_bar_is_an_error(story, tmp_path, text, missing):
+    story([video(7, ready=True)])
+    file = docs_page(tmp_path, 7, text)
+    with pytest.raises(ValueError, match=f'video 7: the docs page docs/how-to/page-7/index.html has no {missing}'):
+        story_site.add_docs_bars(tmp_path, story.folder)
+    assert file.read_text(encoding='utf-8') == text
+
+
+def test_two_ready_videos_for_one_docs_page_are_an_error(story, tmp_path):
+    story([video(ready=True), video(2, 2, ready=True, docs='how-to/page-1/')])
+    docs_page(tmp_path, 1)
+    with pytest.raises(ValueError, match='video 2: docs/how-to/page-1/index.html already has the bar of video 1'):
+        story_site.add_docs_bars(tmp_path, story.folder)
+
+
+def test_a_waiting_video_may_share_the_docs_page_of_a_ready_one(story, tmp_path):
+    story([video(ready=True), video(2, 2, docs='how-to/page-1/')])
+    file = docs_page(tmp_path, 1)
+    story_site.add_docs_bars(tmp_path, story.folder)
+    assert len(BAR.findall(file.read_text(encoding='utf-8'))) == 1
+
+
+def test_the_style_of_the_bar():
+    css = story_site.DOCS_BAR_STYLE
+    screen, paper = css.split('@media print', 1)
+    assert css.count('{') == css.count('}')
+    for banned in ('http', 'url(', '@import', EM_DASH):
+        assert banned not in css
+    for part in ('color:#1A1E1E!important', 'text-decoration:none!important', 'min-height:44px'):
+        assert part in screen
+    for part in ('break-inside:avoid', 'background:#fff', 'border:1px solid #1A1E1E'):
+        assert part in paper
+
+
+@pytest.mark.xdist_group('site-pages')   # the group of the tests that build the site
+@pytest.mark.parametrize('site', ['default'], indirect=True)   # one build is enough: the bar does not depend on the site's address
+def test_the_built_docs_have_the_bar_of_every_ready_video(data, site):  # noqa: F811
+    ready = {f'docs/{entry["docs"]}index.html': entry for entry in data['videos'] if story_site.is_ready(entry)}
+    assert len(ready) >= len(FIRST_SIX)
+    texts = {file.relative_to(site).as_posix(): file.read_text(encoding='utf-8') for file in (site / 'docs').rglob('*.html')}
+    assert {name for name, text in texts.items() if '<a class="bw-video"' in text} == set(ready)
+    assert {name for name, text in texts.items() if 'data-bw-video-style' in text} == set(ready)
+    for name, entry in ready.items():
+        text, bar = texts[name], story_site.docs_bar(entry)
+        assert text.count('<a class="bw-video"') == text.count('<style data-bw-video-style>') == 1, name
+        article = text[text.index('<article'):text.index('</article>')]
+        assert article.index(bar) + len(bar) == article.index('<h2'), name
+        assert text.index('<style data-bw-video-style>') < text.index('</head>'), name
+        assert 'Watch:' not in re.search(r'<meta name="description" content="([^"]*)"', text)[1], name
 
 
 # ---------------------------------------------------------------- stylesheet and script

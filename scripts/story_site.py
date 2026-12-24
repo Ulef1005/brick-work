@@ -4,6 +4,7 @@
     body(data, up)      the page's body, every link on this site relative to `up`
     render(data)        the whole HTML page
     build(out, folder)  writes the page and copies the files it uses
+    add_docs_bars(out)  puts a link to each ready video on its page of the built documentation
 
 A video is ready when it has an address, a length and a thumbnail. Until then its question leads to the documentation, and nothing on the page
 says that a video is missing. Every text from the data goes through html.escape.
@@ -20,6 +21,7 @@ from PIL import Image
 from scripts.build_off_site import check_fields, check_file, check_text
 from scripts.build_test_site import check_positive_int
 
+FOLDER = Path(__file__).resolve().parent / 'site/life-of-a-set'
 FILE = 'story.json'
 PATH = 'life-of-a-set/'
 STYLESHEET, SCRIPT, SHARE = 'story.css', 'story.js', 'share.jpg'
@@ -46,6 +48,18 @@ CREDIT = ('<p class="small muted fine life-credit">The castle, set 6085-1, on th
 # Without JavaScript nothing fills the stage, so each chapter shows its own picture in the right column instead. After story.css: it wins by order.
 NOSCRIPT = ('<noscript><style>#main .ls-stage,#main .ls-own canvas{display:none}#main .ls-own{display:block}#main #top{height:auto}'
             '@media(min-width:1001px){#main #top .ls-inner{align-items:center}}</style></noscript>')
+# The video bar of a docs page: a light card in both themes. `!important` and `a.bw-video` keep the docs' own link rules (also on hover and focus) off it.
+DOCS_BAR_STYLE = '''<style data-bw-video-style>
+a.bw-video{box-sizing:border-box;display:flex;align-items:center;gap:14px;min-height:44px;margin:24px 0;padding:12px;border:1px solid #C9CDC8;border-radius:4px;background:#F8F8F6!important;color:#1A1E1E!important;text-decoration:none!important}
+a.bw-video .pl{box-sizing:border-box;flex:none;width:48px;height:48px;border-radius:4px;background:#1A1E1E;color:#fff!important;display:grid;place-items:center}
+a.bw-video .pl svg{display:block;width:20px;height:20px;color:inherit!important}
+a.bw-video b{display:block;font-size:16px;line-height:22px;color:inherit!important}
+a.bw-video small{display:block;font-size:14px;line-height:20px;color:#4A524F!important}
+a.bw-video:hover{border-color:#1A1E1E}
+a.bw-video:focus-visible{outline:2px solid #7334CF;outline-offset:2px}
+/* Printers leave out backgrounds, so on paper the play sign is ink in a border. */
+@media print{a.bw-video{break-inside:avoid;border-color:#1A1E1E;background:#fff!important}a.bw-video .pl{border:1px solid #1A1E1E;background:#fff;color:#1A1E1E!important}a.bw-video small{color:#1A1E1E!important}}
+</style>'''
 
 
 # ---------------------------------------------------------------- data
@@ -256,3 +270,38 @@ def build(out, folder):
     (target / 'index.html').write_text(render(data), encoding='utf-8')
     for name in files(data):
         shutil.copy(data['folder'] / name, target / name)
+
+
+# ---------------------------------------------------------------- the documentation
+
+def docs_bar(video):
+    """The link to a ready video on its docs page: plain, so the documentation itself loads nothing from YouTube."""
+    return (f'<a class="bw-video" href="https://www.youtube.com/watch?v={video["youtube"]}"><span class="pl">'
+            '<svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M7 4.5v15l12.5-7.5z" fill="currentColor"/></svg></span>'
+            f'<span><b>Watch: {escape(video["title"])}</b><small>{video["length"]} · opens on YouTube</small></span></a>')
+
+
+def add_docs_bars(out, folder=FOLDER):
+    """Put the bar of every ready video before the first section of its built docs page, out/docs/<docs>index.html, and the bar's style in that page's head,
+    where the top bar's style is too. A page that already has its bar is left as it is, so a second pass is harmless. Two ready videos for one page,
+    a missing page and a page without a section are errors: a bar must never silently go missing."""
+    owners = {}
+    for video in sorted(filter(is_ready, load(folder)['videos']), key=lambda video: video['number']):
+        context = f'{FILE}, video {video["number"]}'
+        name = f'docs/{video["docs"]}index.html'
+        if name in owners:
+            raise ValueError(f'{context}: {name} already has the bar of video {owners[name]}; a page shows one bar')
+        owners[name] = video['number']
+        file = Path(out) / name
+        if not file.is_file():
+            raise ValueError(f'{context}: the docs page {name} is missing')
+        text = file.read_text(encoding='utf-8')
+        if '<a class="bw-video"' in text:
+            continue
+        head = text.find('</head>')
+        article = re.search(r'<article\b.*?</article>', text, re.S)   # the page's own text: the sidebars and the table of contents are outside it
+        section = re.search(r'<h2\b', article[0]) if article else None
+        if head == -1 or section is None:
+            raise ValueError(f'{context}: the docs page {name} has no {"<head>" if head == -1 else "section (<h2>) in its article"} for the video bar')
+        at = article.start() + section.start()
+        file.write_text(text[:head] + DOCS_BAR_STYLE + text[head:at] + docs_bar(video) + text[at:], encoding='utf-8')

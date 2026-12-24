@@ -61,7 +61,11 @@ def test_migrates_to_4(fixture, tmp_path, world):
     older = tmp_path / 'before-labels.db'
     with closing(sqlite3.connect(res.out)) as source, closing(sqlite3.connect(older)) as db:
         source.backup(db)
-        db.executescript("""DROP TRIGGER storage_label_identity;
+        db.executescript("""DROP TRIGGER copy_lending_open_insert; DROP TRIGGER copy_lending_open_update;
+            DROP TRIGGER copy_lending_donor_guard; DROP TRIGGER copy_lending_line_guard;
+            DROP TABLE copy_lending;
+            ALTER TABLE copy DROP COLUMN build_state;
+            DROP TRIGGER storage_label_identity;
             DROP INDEX storage_short_id;
             ALTER TABLE storage DROP COLUMN short_id;
             DROP TABLE storage_label_sequence;

@@ -33,6 +33,10 @@ On your machine the gate runs every check except the test suite. It runs the nam
 
 Decisions that bind future work are recorded as ADRs in [`docs/adr/`](https://github.com/Ulef1005/brick-work/tree/main/docs/adr) in the repository.
 
+## Schema 4.13
+
+Schema 4.13 adds the build state of a copy and the table for lent parts (#1819). `copy.build_state` holds `built`, `in_progress`, `disassembled` or `parted_out`. Every copy older than 4.13 stays empty, so its state is not set. Sealed is not stored there; it comes from `copy.completeness`. `copy_lending` holds one row per part taken from a parted-out copy, and four triggers keep a lending and its copy in step. Nothing writes that table yet. The upgrade is additive and runs in place at the first read/write start. An older version refuses the upgraded file, so the way back is the backup taken before. The reasons are in [ADR 0053](https://github.com/Ulef1005/brick-work/blob/main/docs/adr/0053-build-state-and-lending.md).
+
 ## Schema 4.9
 
 Schema 4.9 adds two nullable columns (#690): `copy.rating` (your stars, 1 to 5) and `wish.priority` (1 to 999, 1 highest). Every row older than 4.9 stays empty. The same step adds Brick Owl to the `source` table, so its calls count against a daily budget (#522).

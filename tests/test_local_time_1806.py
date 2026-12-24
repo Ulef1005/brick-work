@@ -6,6 +6,7 @@ from pathlib import Path
 import re
 import subprocess
 
+from markupsafe import Markup
 import pytest
 
 from brickwork.web.formatting import TIME_FORMS, local_time, short_date, short_stamp
@@ -82,3 +83,12 @@ def test_no_template_cuts_a_time_out_of_a_stored_value():
     found = [f'{p.name}:{n}' for p in (ROOT / 'templates').rglob('*.html') for n, line in enumerate(p.read_text(encoding='utf-8').splitlines(), 1)
              if re.search(r'_at\[:1[69]\]', line)]
     assert not found
+
+
+def test_the_manage_pages_keep_a_time_a_time_and_still_redact_it():
+    """admin.display cleans every text of a Manage page: the start time of a bulk action was shown as code after it."""
+    from brickwork.core import admin
+    shown = admin.display(dict(at=local_time('2026-10-12T08:00:00Z'), note='<b>key-1234</b>', kept=Markup('<i>{}</i>').format('key-1234')), ['key-1234'])
+    assert Markup('{at}').format(**shown).startswith('<time ')
+    assert 'key-1234' not in shown['note'] + shown['kept']
+    assert not hasattr(shown['note'], '__html__') and str(Markup('{note}').format(**shown)).startswith('&lt;b&gt;')

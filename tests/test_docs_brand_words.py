@@ -150,6 +150,11 @@ def test_names_in_code_and_allowed_words_are_left_out(reader, text):
     assert not list(hits(text, reader, pattern(never_words())))
 
 
+def test_every_kind_of_text_is_read():
+    read = [reader for _, reader in sources()]
+    assert all(read.count(kind) > 20 for kind in (template_text, script_strings, python_strings, doc_text))
+
+
 def test_no_text_uses_a_word_that_brand_md_rules_out():
     words = never_words()
     looked = pattern(words)

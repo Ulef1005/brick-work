@@ -191,6 +191,10 @@ def main(argv: list[str]) -> int:
         print(f'{impact}: {n["distinct"]} distinct, {n["raw"]} raw')
     print(f'{len(entries)} states, {captures} captures in {result["seconds"]} s; {args.out / "summary.md"}')
     if args.gate:
+        expected = sum(len(PAIRS[args.pairs]) if args.pairs else len(screen_gate.widths(e)) * len(screen_gate.THEMES) for e in entries)
+        if captures != expected:
+            print(f'Failed: {captures} captures instead of {expected}')
+            return 1
         failed = lines(blocking(findings))
         for line in failed:
             print(line)

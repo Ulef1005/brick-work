@@ -58,13 +58,13 @@ jobs:
         env:
           BW_CHROME_NO_SANDBOX: "1"  # the runner's user namespaces may be restricted; the pages are our own test fixtures
       - name: Upload the report
-        if: always()
+        if: ${{ !cancelled() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
         with:
           name: axe-part-${{ matrix.part }}
           overwrite: true  # a re-run of the job replaces the artifact instead of failing on its name
           path: build/axe
-          if-no-files-found: ignore
+          if-no-files-found: error  # a check without a report has checked nothing
 
   speed:
     runs-on: ubuntu-latest
@@ -96,10 +96,10 @@ jobs:
         env:
           BW_CHROME_NO_SANDBOX: "1"  # the runner's user namespaces may be restricted; the pages are our own test fixtures
       - name: Upload the report
-        if: always()
+        if: ${{ !cancelled() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
         with:
           name: speed
           overwrite: true  # a re-run of the job replaces the artifact instead of failing on its name
           path: build/speed
-          if-no-files-found: ignore
+          if-no-files-found: error  # a check without a report has checked nothing

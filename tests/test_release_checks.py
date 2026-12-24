@@ -34,6 +34,11 @@ def test_quality_checks_the_tagged_commit():
     assert quality['with']['ref'] == '${{ needs.version.outputs.revision }}'
 
 
+def test_the_build_takes_the_checked_commit():
+    checkout = next(step for step in jobs('release.yml')['build']['steps'] if step.get('uses', '').startswith('actions/checkout@'))
+    assert checkout['with']['ref'] == '${{ needs.version.outputs.revision }}'
+
+
 def test_both_jobs_check_out_the_given_commit():
     for name, job in jobs('release-checks.yml').items():
         checkouts = [step for step in job['steps'] if step.get('uses', '').startswith('actions/checkout@')]
@@ -54,7 +59,11 @@ def test_all_four_parts_run():
 
 
 def test_no_failure_is_ignored():
-    assert 'continue-on-error' not in source('release-checks.yml')
+    text = source('release-checks.yml')
+    assert 'continue-on-error' not in text and '|| true' not in text and '||:' not in text
+    for name, job in jobs('release-checks.yml').items():
+        upload = next(step for step in job['steps'] if step.get('uses', '').startswith('actions/upload-artifact@'))
+        assert upload['with']['if-no-files-found'] == 'error', name
 
 
 def test_permissions_are_read_only():

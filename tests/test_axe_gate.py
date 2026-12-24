@@ -47,6 +47,7 @@ def test_every_part_gets_a_like_share_of_each_world():
 
 def test_the_pairs():
     assert len(axe_states.ALL_PAIRS) == len(set(axe_states.ALL_PAIRS)) == 6
+    assert set(axe_states.PR_PAIRS) == {(1440, 'light'), (1024, 'dark'), (390, 'dark')}
     assert set(axe_states.PR_PAIRS) < set(axe_states.ALL_PAIRS)
 
 
@@ -68,6 +69,7 @@ def fake(monkeypatch):
     """Runs without Chrome: `findings` is what the measurement gives, `calls` holds the (entries, pairs) it was asked for."""
     class Fake:
         findings: list = []
+        captures: int | None = None   # None: every capture that was asked for
         calls: list = []
 
     state = Fake()
@@ -75,7 +77,9 @@ def fake(monkeypatch):
 
     def measure(entries, chrome, pairs=None):
         state.calls.append((entries, pairs))
-        return state.findings, len(entries)
+        if state.captures is not None:
+            return state.findings, state.captures
+        return state.findings, sum(len(pairs) if pairs else 2 * len(screen_gate.widths(e)) for e in entries)
 
     monkeypatch.setattr(axe_states, 'pinned_chrome', lambda: 'chrome')
     monkeypatch.setattr(axe_states, 'measure', measure)
@@ -90,6 +94,13 @@ def test_the_exit_code_of_the_gate(fake, tmp_path, capsys, impact, options, code
     assert json.loads((tmp_path / 'out' / 'findings.json').read_text(encoding='utf-8'))['findings'] == fake.findings   # written before the gate fails
     assert (tmp_path / 'out' / 'summary.md').is_file()
     assert (axe_states.lines(fake.findings)[0] in capsys.readouterr().out) == bool(code)
+
+
+@pytest.mark.parametrize('captures', [0, 1])
+def test_missing_captures_fail_the_gate(fake, tmp_path, capsys, captures):
+    fake.captures = captures
+    assert axe_states.main(['--out', str(tmp_path), '--gate', '--approved', '--pairs', 'all']) == 1
+    assert f'{captures} captures instead of' in capsys.readouterr().out
 
 
 def test_the_options_choose_states_and_pairs(fake, tmp_path):

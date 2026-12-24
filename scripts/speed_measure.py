@@ -91,17 +91,18 @@ def table(records: list[dict], runs: int, throttle: dict | None, seconds: int) -
     return '\n'.join(lines) + '\n'
 
 
-def over(records: list[dict], lcp: float = LCP_LIMIT, inp: float = INP_LIMIT) -> list[str]:
-    """One line for each screen and width whose median LCP or INP is over its limit, or that has no value for one of them."""
+def over(records: list[dict], runs: int, lcp: float = LCP_LIMIT, inp: float = INP_LIMIT) -> list[str]:
+    """One line for each screen and width whose median LCP or INP is over its limit, or that has a value for one of them in half of the runs or fewer."""
     lines = []
     for name, _, _ in SCREENS:
         for width in WIDTHS:
             own = [r for r in records if r['screen'] == name and r['width'] == width]
             faults = []
             for measure_name, key, limit in (('LCP', 'lcp', lcp), ('INP', 'inp', inp)):
-                result = spread([r[key] for r in own])
-                if result is None:
-                    faults.append(f'{measure_name} has no value')
+                values = [r[key] for r in own if r[key] is not None]
+                result = spread(values)
+                if result is None or len(values) * 2 <= runs:
+                    faults.append(f'{measure_name} has a value in {len(values)} of {runs} runs')
                 elif result[0] > limit:
                     faults.append(f'{measure_name} median {result[0]:.1f} ms is over {limit} ms')
             if faults:
@@ -129,7 +130,7 @@ def main(argv: list[str]) -> int:
     (args.out / 'table.md').write_text(text, encoding='utf-8')
     print(text, end='')
     if args.gate:
-        failed = over(records)
+        failed = over(records, args.runs)
         for line in failed:
             print(line)
         if failed:

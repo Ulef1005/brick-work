@@ -114,7 +114,7 @@ title = "core: collection, items, figures, stock, parts, labels, ledger, undo"
 files = [
     "brickwork/core/collection.py", "brickwork/core/items.py", "brickwork/core/figures.py", "brickwork/core/figure_parts.py",
     "brickwork/core/ownership.py", "brickwork/core/stock.py", "brickwork/core/part_inventory.py", "brickwork/core/part_groups.py",
-    "brickwork/core/part_size.py", "brickwork/core/size_search.py", "brickwork/core/completeness.py", "brickwork/core/build_state.py", "brickwork/core/gaps.py",
+    "brickwork/core/part_size.py", "brickwork/core/size_search.py", "brickwork/core/completeness.py", "brickwork/core/build_state.py", "brickwork/core/lending.py", "brickwork/core/gaps.py",
     "brickwork/core/supersets.py", "brickwork/core/stickers.py", "brickwork/core/labels.py", "brickwork/core/undo.py",
     "brickwork/core/ledger.py", "brickwork/core/deductions.py", "brickwork/core/transaction.py", "brickwork/core/stand_ins.py",
 ]

@@ -1,6 +1,10 @@
-"""axe-core over every built screen state (#1773): a measurement, run by hand; it gates nothing.
+"""axe-core over the built screen states (#1773): a report, and with --gate a check that fails on critical and serious findings (#1626).
 
     python3 scripts/axe_states.py --out DIR [SCREEN ...]   all built states of design/screens/states.json, or those of the named screens
+        --approved       only the approved states
+        --pairs pr|all   every state at the three pairs of the pull request run, or at all six pairs of width and theme (default: the state's own widths)
+        --part I/N       only the I-th of N parts of the states
+        --gate           exit code 1 when there is a critical or serious finding; the report is written first
 
 Every state is rendered as the screenshot gate renders it (scripts/screen_gate.py: the same worlds, widths, themes and jobs), without the picture, and
 axe-core's default rules run on the final page. States without JavaScript are left out (axe-core is a script). DIR gets findings.json (one record per
@@ -26,6 +30,9 @@ REPORT = ("const r=await axe.run(document,{resultTypes:['violations']});return {
           "help:v.help,nodes:v.nodes.map(n=>({target:n.target.join(' '),html:n.html.slice(0,200)}))}))}")
 IMPACTS = ('critical', 'serious', 'moderate', 'minor')
 JOB_KEYS = ('wait', 'script', 'max', 'sheet_below', 'javascript', 'no_tiles')   # as screen_gate.render()
+ALL_PAIRS = tuple((width, theme) for width in (1440, 1024, 390) for theme in ('light', 'dark'))
+PR_PAIRS = ((1440, 'light'), (1024, 'dark'), (390, 'dark'))   # the pull request run: every width once, both themes
+PAIRS = {'pr': PR_PAIRS, 'all': ALL_PAIRS}   # the values of --pairs
 
 
 def pinned_chrome() -> str:
@@ -36,13 +43,20 @@ def pinned_chrome() -> str:
     return result.stdout.strip()
 
 
-def chosen(selected: list[str]) -> list[dict]:
+def chosen(selected: list[str], approved: bool = False) -> list[dict]:
+    """The built states with JavaScript, of the selected screens if any are named; `approved`: only the approved ones."""
     return [e for e in screen_gate.load()['states'] if e['built'] and e.get('javascript') is not False
+            and (not approved or e.get('approved'))
             and (not selected or e['screen'] in selected or e['screen'].split('-')[0] in selected)]
 
 
-def measure(entries: list[dict], chrome: str) -> tuple[list[dict], int]:
-    """(findings, captures) of every variant of the given states."""
+def part(entries: list[dict], number: int, count: int) -> list[dict]:
+    """The `number`-th (from 1) of `count` parts. The states are sorted by world and dealt round, so every part gets a like share of each world."""
+    return sorted(entries, key=lambda e: e['world'])[number - 1::count]
+
+
+def measure(entries: list[dict], chrome: str, pairs: tuple[tuple[int, str], ...] | None = None) -> tuple[list[dict], int]:
+    """(findings, captures) of the given states: at exactly the (width, theme) `pairs`, else at every width of the state in every theme."""
     findings, captures = [], 0
     by_world: dict[str, list[dict]] = {}
     for entry in entries:
@@ -51,13 +65,13 @@ def measure(entries: list[dict], chrome: str) -> tuple[list[dict], int]:
         with screen_gate.world(name, sorted({e['path'] for e in group})) as base, tempfile.TemporaryDirectory(prefix='bw-axe-') as scratch:
             jobs, places = [], []
             for entry in group:
-                for width in screen_gate.widths(entry):
-                    for theme in screen_gate.THEMES:
-                        target = Path(scratch) / f'report-{len(jobs)}.json'
-                        places.append((screen_gate.label(entry), width, theme, target))
-                        jobs.append({'url': base + entry['path'], 'out': str(target.with_suffix('.png')), 'width': width, 'theme': theme,
-                                     'max': screen_gate.MAX_HEIGHT, **{k: entry[k] for k in JOB_KEYS if k in entry},
-                                     'screenshot': False, 'report_files': [str(AXE)], 'report': REPORT, 'report_out': str(target)})
+                own = pairs if pairs is not None else [(width, theme) for width in screen_gate.widths(entry) for theme in screen_gate.THEMES]
+                for width, theme in own:
+                    target = Path(scratch) / f'report-{len(jobs)}.json'
+                    places.append((screen_gate.label(entry), width, theme, target))
+                    jobs.append({'url': base + entry['path'], 'out': str(target.with_suffix('.png')), 'width': width, 'theme': theme,
+                                 'max': screen_gate.MAX_HEIGHT, **{k: entry[k] for k in JOB_KEYS if k in entry},
+                                 'screenshot': False, 'report_files': [str(AXE)], 'report': REPORT, 'report_out': str(target)})
             screen_gate.run_jobs(jobs, scratch, chrome)
             captures += len(jobs)
             for state, width, theme, target in places:
@@ -71,6 +85,11 @@ def measure(entries: list[dict], chrome: str) -> tuple[list[dict], int]:
 
 def rank(impact: str | None) -> int:
     return IMPACTS.index(impact) if impact in IMPACTS else len(IMPACTS)
+
+
+def blocking(findings: list[dict]) -> list[dict]:
+    """The findings that fail the gate: critical or serious."""
+    return [f for f in findings if rank(f['impact']) <= rank('serious')]
 
 
 def aggregate(findings: list[dict]) -> dict:
@@ -109,6 +128,11 @@ def where(places: list[tuple[int, str]]) -> str:
     return ', '.join(f'{width} {"/".join(themes)}' for width, themes in by_width.items())
 
 
+def lines(findings: list[dict]) -> list[str]:
+    """One text line for each distinct (state, rule, element), with the widths and themes it occurs in."""
+    return [f'{d["state"]} ({where(d["where"])}): {d["rule"]}, {d["impact"]}: {d["element"]}' for d in aggregate(findings)['distinct']]
+
+
 def summary(result: dict) -> str:
     total = aggregate(result['findings'])
     lines = [f'# axe-core {result["version"]}: findings per screen state', '',
@@ -123,22 +147,42 @@ def summary(result: dict) -> str:
     return '\n'.join(lines) + '\n'
 
 
+def part_option(text: str) -> tuple[int, int]:
+    """(I, N) of `--part I/N`."""
+    try:
+        number, count = (int(piece) for piece in text.split('/'))
+    except ValueError:
+        raise argparse.ArgumentTypeError(f'must look like 2/4, not {text!r}')
+    if not 1 <= number <= count:
+        raise argparse.ArgumentTypeError(f'{text}: the part number runs from 1 to {count}')
+    return number, count
+
+
 def main(argv: list[str]) -> int:
-    parser = argparse.ArgumentParser(description='axe-core over every built screen state (a measurement, not a gate)')
+    parser = argparse.ArgumentParser(description='axe-core over the built screen states (a report; with --gate a check)')
     parser.add_argument('--out', required=True, type=Path, help='folder for findings.json and summary.md')
+    parser.add_argument('--approved', action='store_true', help='only the approved states')
+    parser.add_argument('--pairs', choices=sorted(PAIRS), help="widths and themes: the pull request's three pairs or all six (default: the state's own widths)")
+    parser.add_argument('--part', type=part_option, metavar='I/N', help='only the I-th of N parts of the states (I from 1)')
+    parser.add_argument('--gate', action='store_true', help='exit code 1 when there is a critical or serious finding')
     parser.add_argument('screens', nargs='*', metavar='SCREEN', help='a screen name or its number (default: all)')
     args = parser.parse_args(argv)
     found = hashlib.sha256(AXE.read_bytes()).hexdigest() if AXE.is_file() else 'no file'
     if found != AXE_SHA256:
         print(f'Refused: {AXE.relative_to(ROOT)} is not axe-core {AXE_VERSION} (SHA-256 {found}, expected {AXE_SHA256})')
         return 1
-    entries = chosen(args.screens)
+    entries = chosen(args.screens, args.approved)
     if not entries:
-        print('No built state matches ' + ' '.join(args.screens))
+        print(f'No built{" and approved" if args.approved else ""} state matches ' + ' '.join(args.screens))
         return 1
+    if args.part:
+        entries = part(entries, *args.part)
+        if not entries:
+            print(f'Part {args.part[0]}/{args.part[1]} holds no state')
+            return 1
     chrome = pinned_chrome()
     started = time.monotonic()
-    findings, captures = measure(entries, chrome)
+    findings, captures = measure(entries, chrome, PAIRS[args.pairs] if args.pairs else None)
     result = {'version': AXE_VERSION, 'seconds': round(time.monotonic() - started), 'states': len(entries), 'captures': captures, 'findings': findings}
     args.out.mkdir(parents=True, exist_ok=True)
     (args.out / 'findings.json').write_text(json.dumps(result, indent=1, ensure_ascii=False) + '\n', encoding='utf-8')
@@ -146,6 +190,17 @@ def main(argv: list[str]) -> int:
     for impact, n in aggregate(findings)['impacts'].items():
         print(f'{impact}: {n["distinct"]} distinct, {n["raw"]} raw')
     print(f'{len(entries)} states, {captures} captures in {result["seconds"]} s; {args.out / "summary.md"}')
+    if args.gate:
+        expected = sum(len(PAIRS[args.pairs]) if args.pairs else len(screen_gate.widths(e)) * len(screen_gate.THEMES) for e in entries)
+        if captures != expected:
+            print(f'Failed: {captures} captures instead of {expected}')
+            return 1
+        failed = lines(blocking(findings))
+        for line in failed:
+            print(line)
+        if failed:
+            print(f'Failed: {len(failed)} critical or serious findings')
+            return 1
     return 0
 
 

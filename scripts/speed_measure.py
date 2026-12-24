@@ -1,10 +1,11 @@
-"""LCP and INP of the main screens on the demo world (#1776): a measurement, run by hand; no budget is enforced.
+"""LCP and INP of the main screens on the demo world (#1776): a report, and with --gate a check against LCP_LIMIT and INP_LIMIT (#1626).
 
-    python3 scripts/speed_measure.py --out DIR [--runs 5] [--no-throttle]
+    python3 scripts/speed_measure.py --out DIR [--runs 5] [--no-throttle] [--gate]
 
 Each run is a cold load in the pinned Chrome (scripts/capture_screens.cjs), slowed down by THROTTLE, then one tap on a control of the screen. LCP is the
 value at the moment of the tap, INP the longest event of that tap. All runs go one after another through one Chrome, so they do not slow each other
-down. DIR gets runs.json (every run) and table.md (median, smallest and largest per screen and width)."""
+down. DIR gets runs.json (every run) and table.md (median, smallest and largest per screen and width).
+With --gate the exit code is 1 when a median is over its limit or a screen gave no value; the report is written first."""
 import argparse
 import json
 from pathlib import Path
@@ -22,6 +23,8 @@ from scripts.axe_states import pinned_chrome  # noqa: E402
 
 THROTTLE = {'cpu': 4, 'latency': 150, 'download': 200000, 'upload': 93750}   # Lighthouse's mobile figures: 1.6 Mbit/s down, 750 kbit/s up; the same at both widths
 FULL_SPEED = {'cpu': 1, 'latency': 0, 'download': -1, 'upload': -1}   # --no-throttle: still a throttle field, so that the load stays a cold one
+LCP_LIMIT = 2500   # ms, for the median of the runs (--gate)
+INP_LIMIT = 200   # ms, likewise
 WIDTHS = (1440, 390)
 WAIT = 60000   # ms, for the load and for the visible pictures
 JOB_LIMIT = 60   # seconds per load on average (about 8 are usual); a browser that hangs ends the script instead of blocking it
@@ -88,11 +91,31 @@ def table(records: list[dict], runs: int, throttle: dict | None, seconds: int) -
     return '\n'.join(lines) + '\n'
 
 
+def over(records: list[dict], runs: int, lcp: float = LCP_LIMIT, inp: float = INP_LIMIT) -> list[str]:
+    """One line for each screen and width whose median LCP or INP is over its limit, or that has a value for one of them in half of the runs or fewer."""
+    lines = []
+    for name, _, _ in SCREENS:
+        for width in WIDTHS:
+            own = [r for r in records if r['screen'] == name and r['width'] == width]
+            faults = []
+            for measure_name, key, limit in (('LCP', 'lcp', lcp), ('INP', 'inp', inp)):
+                values = [r[key] for r in own if r[key] is not None]
+                result = spread(values)
+                if result is None or len(values) * 2 <= runs:
+                    faults.append(f'{measure_name} has a value in {len(values)} of {runs} runs')
+                elif result[0] > limit:
+                    faults.append(f'{measure_name} median {result[0]:.1f} ms is over {limit} ms')
+            if faults:
+                lines.append(f'{name} {width}: ' + ', '.join(faults))
+    return lines
+
+
 def main(argv: list[str]) -> int:
-    parser = argparse.ArgumentParser(description='LCP and INP of the main screens on the demo world (a measurement, no budget)')
+    parser = argparse.ArgumentParser(description='LCP and INP of the main screens on the demo world (a report; with --gate a check)')
     parser.add_argument('--out', required=True, type=Path, help='folder for runs.json and table.md')
     parser.add_argument('--runs', type=int, default=5, help='runs per screen and width (default 5)')
     parser.add_argument('--no-throttle', action='store_true', help='full CPU and network speed (still a cold load)')
+    parser.add_argument('--gate', action='store_true', help=f'exit code 1 when a median is over {LCP_LIMIT} ms LCP or {INP_LIMIT} ms INP, or a value is missing')
     args = parser.parse_args(argv)
     if args.runs < 1:
         parser.error('--runs must be at least 1')
@@ -106,6 +129,12 @@ def main(argv: list[str]) -> int:
     text = table(records, args.runs, throttle, seconds)
     (args.out / 'table.md').write_text(text, encoding='utf-8')
     print(text, end='')
+    if args.gate:
+        failed = over(records, args.runs)
+        for line in failed:
+            print(line)
+        if failed:
+            return 1
     return 0
 
 

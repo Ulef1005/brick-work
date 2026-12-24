@@ -19,7 +19,8 @@ from _pytest.nodeid import coerce_node_id
 COST_PER_TEST = 0.1
 CHROME = 'rendered'                    # the group of tests/rendered.py
 CHROME_COST_PER_TEST = 5.0             # Chrome tests really run wherever BW_NO_CHROME is not 1, pull requests included; from the CI runs of 2026-12-23
-SHARD_ONE_EXTRA = 60.0   # seconds of the non-pytest steps that shard 1 alone runs (names, tokens, docs, secrets, API checks)
+CHROME_FILE_COSTS = {f'{CHROME} tests/test_axe_part{number}.py': 215.0 for number in range(1, 5)}   # seconds; one test each, but over many states (#1626)
+SHARD_ONE_EXTRA = 60.0  # seconds of the non-pytest steps that shard 1 alone runs (names, tokens, docs, secrets, API checks)
 
 
 def unit_costs():
@@ -28,6 +29,8 @@ def unit_costs():
 
 def unit_cost(key, tests, known):
     if key.startswith(f'{CHROME} ') and os.environ.get('BW_NO_CHROME') != '1':
+        if key in CHROME_FILE_COSTS:
+            return CHROME_FILE_COSTS[key]
         return CHROME_COST_PER_TEST * tests
     return known.get(key, COST_PER_TEST * tests)
 

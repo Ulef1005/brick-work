@@ -1,0 +1,105 @@
+# The release checks (#1626): accessibility (axe-core, all six width and theme pairs, in four parts) and speed, on one exact commit.
+# release.yml calls this file with the tagged commit before any image is built; a failed check stops the release.
+# A pull request runs it only when it changes this file, so that the change shows a run. It can also be started by hand.
+name: release-checks
+
+on:
+  workflow_call:
+    inputs:
+      ref:
+        description: "The commit to check"
+        type: string
+        required: true
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: "The commit, tag or branch to check"
+        type: string
+        required: true
+  pull_request:
+    paths: [".github/workflows/release-checks.yml"]
+
+permissions:
+  contents: read
+
+jobs:
+  accessibility:
+    name: accessibility part ${{ matrix.part }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3, 4]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          ref: ${{ inputs.ref || github.sha }}  # a pull request has no input
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
+        with:
+          python-version: "3.14"
+          cache: pip
+          cache-dependency-path: requirements-dev.txt
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce  # v7.2.0
+        with:
+          node-version: "22"
+      - name: Cache Chrome for Testing
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+        with:
+          path: ~/.cache/brickwork/chrome
+          key: chrome-${{ runner.os }}-${{ hashFiles('scripts/chrome.py') }}
+      - name: Install
+        run: |
+          python -m venv .venv
+          .venv/bin/pip install -r requirements-dev.txt
+      - name: Accessibility check
+        run: .venv/bin/python scripts/axe_states.py --approved --pairs all --part ${{ matrix.part }}/4 --gate --out build/axe
+        env:
+          BW_CHROME_NO_SANDBOX: "1"  # the runner's user namespaces may be restricted; the pages are our own test fixtures
+      - name: Upload the report
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: axe-part-${{ matrix.part }}
+          overwrite: true  # a re-run of the job replaces the artifact instead of failing on its name
+          path: build/axe
+          if-no-files-found: error  # a check without a report has checked nothing
+
+  speed:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          ref: ${{ inputs.ref || github.sha }}  # a pull request has no input
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
+        with:
+          python-version: "3.14"
+          cache: pip
+          cache-dependency-path: requirements-dev.txt
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce  # v7.2.0
+        with:
+          node-version: "22"
+      - name: Cache Chrome for Testing
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+        with:
+          path: ~/.cache/brickwork/chrome
+          key: chrome-${{ runner.os }}-${{ hashFiles('scripts/chrome.py') }}
+      - name: Install
+        run: |
+          python -m venv .venv
+          .venv/bin/pip install -r requirements-dev.txt
+      - name: Speed check
+        run: .venv/bin/python scripts/speed_measure.py --gate --out build/speed
+        env:
+          BW_CHROME_NO_SANDBOX: "1"  # the runner's user namespaces may be restricted; the pages are our own test fixtures
+      - name: Upload the report
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: speed
+          overwrite: true  # a re-run of the job replaces the artifact instead of failing on its name
+          path: build/speed
+          if-no-files-found: error  # a check without a report has checked nothing

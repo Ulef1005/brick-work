@@ -32,6 +32,13 @@
 # api-writes         land, ci   full mode                                     design, contract and suite checks
 # chrome, pytest     ci         full mode (land: only with BW_LOCAL_TESTS=1)  the test suite with Chrome
 # runtimes           ci         full mode (land: only with BW_LOCAL_TESTS=1)  the Node runtime harnesses
+# axe                ci,        pull request (three pairs: 1440 light,        critical or serious axe-core findings on the
+#                    release    1024 dark, 390 dark; inside pytest),          approved states
+#                               release (all six)
+# speed              release    release tag                                   LCP median over 2500 ms or INP median over
+#                                                                             200 ms, or no value
+# brand-words        ci         full mode                                     the brand words of the app text (#1771)
+# screen-manifest    ci         full mode                                     the screens' manifest against the screens built (#1767)
 #
 # Every step runs, so one failure cannot hide another; the failed steps are listed at the end (App Standard,
 # Repo & checks, 2026-10-23).

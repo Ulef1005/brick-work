@@ -1027,7 +1027,8 @@ def test_api_restore_of_a_dissolved_copy_and_return_all_of_a_deleted_one_are_con
 
 
 @pytest.mark.parametrize('body', [{'copy_part_id': 2 ** 63, 'to_loose': True}, {'copy_part_id': 1, 'to_copy_part_id': 2 ** 63},
-                                  {'copy_part_id': -2 ** 63 - 1, 'to_loose': True}, {'copy_part_id': 1, 'to_copy_part_id': -2 ** 63 - 1}])
+                                  {'copy_part_id': -2 ** 63 - 1, 'to_loose': True}, {'copy_part_id': 1, 'to_copy_part_id': -2 ** 63 - 1},
+                                  {'copy_part_id': 0, 'to_loose': True}, {'copy_part_id': 1, 'to_copy_part_id': -1}])
 def test_api_lend_refuses_an_id_no_line_can_have(coll, api, body):
     api_refused(coll, api, '/lendings', 422, '', dict(body, quantity=1))
 

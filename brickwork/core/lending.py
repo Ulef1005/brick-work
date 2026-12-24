@@ -503,11 +503,11 @@ def refuse_dissolved(db, event):
         for table in tables if isinstance(tables, list) else ():
             if not isinstance(table, dict):
                 continue
-            for row in table.get('rows') or ():
+            for row in (r for r in table.get('rows') or () if isinstance(r, dict)):
                 if table.get('table') in ('copy_part', 'copy_figure'):
-                    copies.add(row['copy_id'])
+                    copies.add(row.get('copy_id'))
                 elif table.get('table') in ('copy_part_substitute', 'copy_lending'):
-                    lines.update((row['copy_part_id'], row.get('to_copy_part_id')))
+                    lines.update((row.get('copy_part_id'), row.get('to_copy_part_id')))
     if lines:
         copies |= {r[0] for r in db.execute('SELECT copy_id FROM main.copy_part WHERE id IN (SELECT value FROM json_each(?))', (json.dumps(list(lines)),))}
     if any_dissolved(db, copies):

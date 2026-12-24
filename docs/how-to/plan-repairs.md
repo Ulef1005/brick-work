@@ -45,7 +45,7 @@ The BrickLink region and currency that prices must be in are set on the [command
 
 ## Know what parting out is worth
 
-When 9 in 10 present lines have a used price, the list shows **Parted out ≈ …** below the gap.
+When 9 in 10 present lines have a used price, the list shows **Value of its parts ≈ …** below the gap.
 The copy's page compares this total with complete and as-is values when their currencies match.
 It says when parting out is worth clearly more.
 With fewer prices, the copy's page says **Not enough prices yet**.
@@ -76,20 +76,20 @@ Open **Planning › Complete sets › Figures** to compare complete value, prese
 Each place with missing or damaged parts has its own row, with loose figures first and set copies next.
 Figures without enough fresh used prices wait under **Price missing**.
 
-The comparison uses the repair settings and the same price coverage and meaningful gain rules as set part-out values.
+The comparison uses the repair settings and the same price coverage and meaningful gain rules as a set's value of its parts.
 Open a minifigure to see its **Complete or part out** card and the missing parts behind its cost.
 
 
 Search by number or name, then use **Filters** for place, recommendation, theme or storage.
 Remove a filter with its chip.
-**Sort** offers gain from completing, cost to complete, part-out value, number and name.
+**Sort** offers gain from completing, cost to complete, value of its parts, number and name.
 The list shows 15 places per page.
 
 **How this is decided** explains the shared recommendation rule.
 Completing must beat parting out by 10% and at least €5.00; the reverse supports **Part out**.
 Smaller differences say **Keep as is**.
 In another currency, the minimum is five units of that currency.
-The part-out total needs prices for at least 90% of the component lines.
+The value of its parts needs prices for at least 90% of the component lines.
 One missing price in a four-part figure therefore hides the total and recommendation.
 
 The card's **Copy** picker chooses the loose record or set copy to describe.
@@ -103,9 +103,9 @@ Complete figures show only Complete and Parts; unidentified figures keep their I
 The budget line explains why fetching is disabled.
 After fetching, reload to see the comparison; **Retry** handles a failed request.
 
-### Sort copies by part-out value
+### Sort copies by value of its parts
 
-Choose **Part-out value** in Sort for the highest total first.
+Choose **Value of its parts** in Sort for the highest total first.
 Copies without a total come last.
-The part-out line sits below the gap and wraps on narrow screens.
+The line with the value of its parts sits below the gap and wraps on narrow screens.
 If no copy has a total, the list keeps number order and points to **Fetch part prices** on a set page.

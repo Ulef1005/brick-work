@@ -97,7 +97,7 @@ def test_partout_on_set_detail_and_complete_sets(world, client, monkeypatch):
     assert '≈ €141.00' in text and 'Complete €120.00 · as is €84.00 · prices for 312 of 340 lines' in text
     assert 'Parting out is worth €57.00 more' in text
     page = BeautifulSoup(client.get('/planning/complete-sets').data, 'html.parser')
-    assert page.select_one('[data-bp-sort] option[value=partout]').get_text() == 'Part-out value'
+    assert page.select_one('[data-bp-sort] option[value=partout]').get_text() == 'Value of its parts'
 
 
 def test_partout_card_from_the_stored_prices_on_the_item_page(coll, client):

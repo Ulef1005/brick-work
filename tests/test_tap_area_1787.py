@@ -88,6 +88,16 @@ if(phone){
   check(Math.abs(r.right-width)<=1&&r.top<=1&&Math.abs(r.bottom-window.innerHeight)<=1&&r.left>1,'the sheet is not docked right',seen);
   check(handle.display==='none','a handle on a wide page',seen);
 }
+// #1888: a row that shrinks below its content lets the field cover the words under it, with the full list and with a short one.
+const over=()=>{const rows=[...dialog.querySelector('.stack').children].filter(e=>e.getClientRects().length);
+  return rows.slice(1,-1).map((e,i)=>[e.textContent.trim().slice(0,30),Math.max(e.getBoundingClientRect().bottom,...[...e.querySelectorAll('*')].filter(x=>!x.closest('option')&&x.getClientRects().length).map(x=>x.getBoundingClientRect().bottom))-rows[i+2].getBoundingClientRect().top]).filter(([,by])=>by>0.5);};
+const search=dialog.querySelector('[data-colour-search]'),swatches=()=>[...dialog.querySelectorAll('.bw-add-palette button')].filter(e=>e.getClientRects().length).length,full=swatches();
+check(full>30,'the list is not longer than the sheet',full);
+check(!over().length,'a row of the sheet covers the next one',over());
+search.value='red';search.dispatchEvent(new Event('input',{bubbles:true}));await nap(100);
+check(swatches()&&swatches()<full,'the search does not shorten the list',[swatches(),full]);
+check(!over().length,'a row of the sheet covers the next one with a short list',over());
+search.value='';search.dispatchEvent(new Event('input',{bubbles:true}));await nap(100);
 root.querySelector('[data-colour-close]').click();await closed('Close');
 await open();
 // A script cannot press the real Escape key: requestClose() takes the same way (cancel, then close).
@@ -96,8 +106,8 @@ await closed('Escape');
 """
 
 
-def run(chrome, folder, url, width, wait, script):
-    job = {'url': url, 'width': width, 'theme': 'light', 'wait': wait, 'out': str(folder / 'page.png'), 'script': script}
+def run(chrome, folder, url, width, wait, script, theme='light'):
+    job = {'url': url, 'width': width, 'theme': theme, 'wait': wait, 'out': str(folder / 'page.png'), 'script': script}
     (folder / 'jobs.json').write_text(json.dumps({'jobs': [job]}))
     code, output = capture(chrome, folder / 'jobs.json', 90)
     assert code == 0, f'{code}: {output}'
@@ -206,3 +216,44 @@ def test_a_pressed_control_changes_its_look_in_the_next_frame(tmp_path, theme):
             assert contrast(ground, text) >= 4.5, (page, seen)
             if seen['selector'] == 'a.check-copy:has(.check-pill)':
                 assert any(row['name'].startswith('check-pill') for row in look['inner']), (page, seen)
+
+
+SIDE_EFFECTS = HELPERS + """
+// #1888: a tap area is invisible. A control that draws with its own ::after gets the mark moved to the area's edge, and a picture that blends with
+// the tile behind its control is cut off from it by the control's stacking context.
+for(let i=0;i<100&&!SEEN.every(what=>document.querySelector(what));i++)await nap(50);
+const controls=[...document.querySelectorAll('button,.button,.btn,.bk-btn,summary,a')].filter(e=>e.getClientRects().length);
+const px=v=>parseFloat(v)||0;
+const drawn=controls.filter(e=>{const s=getComputedStyle(e,'::after');
+  return s.content!=='none'&&s.position==='absolute'&&s.zIndex==='-1'&&(!['none','normal','""'].includes(s.content)||s.backgroundColor!=='rgba(0, 0, 0, 0)'||s.maskImage!=='none'||px(s.borderTopWidth)+px(s.borderRightWidth)+px(s.borderBottomWidth)+px(s.borderLeftWidth)>0);});
+check(!drawn.length,'a tap area carries a mark of its control',drawn.map(e=>e.className||e.outerHTML.slice(0,80)));
+const cut=[...document.querySelectorAll('img')].filter(e=>getComputedStyle(e).mixBlendMode!=='normal'&&[...controls].some(c=>c.contains(e)&&getComputedStyle(c).isolation==='isolate'));
+check(!cut.length,'a control cuts a picture off from the tile it blends with',cut.length);
+// The area of a control with a small picture still takes the tap beside the picture.
+for(const c of controls.filter(e=>e.matches('button,a:not(.brand)')&&e.querySelector('img')&&e.getBoundingClientRect().height<43).slice(0,5)){
+  c.scrollIntoView({block:'center'});const r=c.getBoundingClientRect(),x=r.left+r.width/2;
+  for(const y of [r.top-3,r.bottom+2])check(c.contains(document.elementFromPoint(x,y)),'a tap beside a small picture misses its button',[y-r.top,document.elementFromPoint(x,y)?.className]);
+}
+const bar=document.querySelector('.bm-t[aria-checked=true]');
+if(bar){const s=getComputedStyle(bar,'::before');check(s.content!=='none'&&s.height==='5px'&&s.bottom==='0px'&&s.backgroundColor!=='rgba(0, 0, 0, 0)','the bar of the chosen picture stands under it',[s.content,s.height,s.bottom]);}
+for(const what of SEEN)check([...document.querySelectorAll(what)].some(e=>e.getClientRects().length),'the page does not show',what);
+"""
+
+
+def pull_list(base):
+    from scripts import site_shots
+    return site_shots.first_pull(site_shots.R_LOT_PAGE, '?show=all')(base)
+
+
+@rendered.group
+@pytest.mark.parametrize('world,path,seen', [
+    ('real', pull_list, ['.bp-cb.on']),
+    ('real-demo', '/collection/item/set/6085-1', ['.bc-picture button img', '.bm-t[aria-checked=true]']),
+    ('showcase', '/collection/sets', ['.tile img']),
+    ('edge-value', '/collection/item/set/99104-1?copy=02a8e1f2-1a00-591a-93b8-9647f7f03d14', ['.bc-picture button img']),
+], ids=['pull list', 'set page with a 3D model', 'sets', 'small part pictures'])
+@pytest.mark.parametrize('theme', ['light', 'dark'])
+def test_a_tap_area_leaves_the_look_of_its_control_alone(tmp_path, world, path, seen, theme):
+    chrome = rendered.chrome()
+    with screen_gate.world(world) as base:
+        run(chrome, tmp_path, base + (path if isinstance(path, str) else path(base)), 390, 'main', SIDE_EFFECTS.replace('SEEN', json.dumps(seen)), theme)

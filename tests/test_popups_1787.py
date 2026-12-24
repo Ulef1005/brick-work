@@ -126,6 +126,22 @@ def test_several_entries_of_a_part_are_loose_stock_and_a_set_has_copies(coll, cl
     assert page.select_one('#bc-delete p').get_text().endswith('Undo restores it.')
 
 
+@rendered.group
+@pytest.mark.parametrize('world, page', [('demo', '/workbench/storage'), ('real', '/workbench/orders'), ('real', '/workbench/orders/2?view=history')])
+def test_a_sort_button_with_only_an_icon_shows_no_text_on_a_phone(tmp_path, world, page):
+    """#1888: on a touch screen every select has 16 px text (bw-touch-fields.css), so a text hidden by its size alone shows again over the icon."""
+    with screen_gate.world(world) as base:
+        run(rendered.chrome(), tmp_path, base + page, 390, '#bw-ledger', HELPERS + """
+document.head.insertAdjacentHTML('beforeend','<style>select{font-size:16px!important}</style>');document.querySelectorAll('details').forEach(d=>{d.open=true;});await nap(300);
+const narrow=e=>e.getClientRects().length&&e.getBoundingClientRect().width<=48,clear=e=>{for(let n=e;n;n=n.parentElement)if(getComputedStyle(n).opacity==='0')return true;const c=getComputedStyle(e).color.match(/[\\d.]+/g);return c.length===4&&Number(c[3])===0;};
+const sorts=[...document.querySelectorAll('#bw-ledger select')].filter(narrow),buttons=[...document.querySelectorAll('#bw-ledger .order-select>button')].filter(narrow);
+check(sorts.length+buttons.length,'no icon-only sort button on the page',null);
+for(const e of sorts){check(clear(e),'the text of the select shows over the icon',[e.getBoundingClientRect().width,getComputedStyle(e).color]);check(e.labels.length||e.getAttribute('aria-label'),'no name',e.outerHTML.slice(0,80));}
+for(const e of sorts)for(const o of e.options)check(getComputedStyle(o).color!=='rgba(0, 0, 0, 0)','the choices cannot be read',o.textContent);
+for(const e of buttons)check(getComputedStyle(e).fontSize==='0px'&&e.getAttribute('aria-label'),'the text of the button shows over the icon',e.textContent);
+""")
+
+
 def test_instance_means_the_installation_only():
     """design/BRAND.md: a set you own is a copy, everything else is loose stock."""
     for name in ('web/bw_collection.html', 'web/bw_collection_detail.html', 'brickwork/collection_modules.html'):

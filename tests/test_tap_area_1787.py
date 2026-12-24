@@ -216,3 +216,23 @@ def test_a_pressed_control_changes_its_look_in_the_next_frame(tmp_path, theme):
             assert contrast(ground, text) >= 4.5, (page, seen)
             if seen['selector'] == 'a.check-copy:has(.check-pill)':
                 assert any(row['name'].startswith('check-pill') for row in look['inner']), (page, seen)
+
+
+TICK = HELPERS + """
+const ticks=[...document.querySelectorAll('.bp-cb.on')];
+check(ticks.length,'the pull list shows no line that is found',document.title);
+for(const e of ticks){
+  const drawn=['::before','::after'].map(p=>getComputedStyle(e,p)).filter(s=>s.content!=='none'&&parseFloat(s.borderRightWidth)>0&&parseFloat(s.borderBottomWidth)>0);
+  check(drawn.length===1,'the box does not draw one tick',drawn.length);
+  check(drawn[0].position==='static','the tick is placed like the tap area, outside its box',drawn[0].position);
+}
+"""
+
+
+@rendered.group
+@pytest.mark.parametrize('width', [390, 1024])
+def test_the_tick_of_a_found_pull_list_line_stands_in_its_box(tmp_path, width):
+    from scripts import site_shots
+    chrome = rendered.chrome()
+    with screen_gate.world('real') as base:
+        run(chrome, tmp_path, base + site_shots.first_pull(site_shots.R_LOT_PAGE, '?show=all')(base), width, '.bp-cb', TICK)

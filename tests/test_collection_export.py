@@ -175,6 +175,28 @@ def test_the_export_command_prints_the_file_and_the_counts(app4, world, capsys):
     assert 'Export error' in capsys.readouterr().err
 
 
+def test_the_build_state_is_the_last_column_in_the_api_and_the_command(app4, coll, world, read_headers, capsys):
+    """#1819: copy A in progress, copy B sealed, copy C not set; a part has no build state."""
+    from brickwork.web.cli import main
+    coll.sql("UPDATE copy SET build_state='in_progress' WHERE id=?", (world.copy_a,))
+    api = app4.test_client()
+    texts = {}
+    for kind in ('set', 'part'):
+        got = api.get(f'/api/v2/export/collection.csv?kind={kind}', headers=read_headers)
+        assert got.status_code == 200
+        capsys.readouterr()
+        assert main(['export', kind]) == 0
+        texts[kind] = (got.get_data(as_text=True), capsys.readouterr().out)
+    for text in texts['set']:
+        head, *rows = table(text)
+        assert head[-1] == 'Build state'
+        found = {r['Completeness']: r['Build state'] for r in (dict(zip(head, r)) for r in rows)}
+        assert found == {'Incomplete': 'In progress', 'Sealed': 'Sealed', 'Complete': ''}
+    for text in texts['part']:
+        head, *rows = table(text)
+        assert head[-1] == 'Build state' and rows and all(r[-1] == '' for r in rows)
+
+
 def test_owners_have_their_own_column_and_the_item_number_is_the_number(app4, coll, world, read_headers):
     coll.tag('copy', world.copy_a, coll.flag('Alex', 'owner'))
     coll.tag('copy', world.copy_a, coll.flag('Gift', 'tag'))

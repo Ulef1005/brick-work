@@ -7,7 +7,7 @@ import zlib
 
 from ..store4 import origins
 from ..store4.connect import as_current, has_catalogue, now as store_now
-from . import add, errors, items, ledger, own_export, stock, sync
+from . import add, build_state, errors, items, ledger, own_export, stock, sync
 from . import undo as undoing
 from .admin import audit, audit_returning_id, origin
 from . import collection
@@ -44,7 +44,7 @@ PLAIN_FIELDS = {
     'wishlist': ('name', 'note', 'sort'),
     'copy': ('condition', 'completeness', 'completeness_source', 'storage_id', 'place_id',
              'purchase_date', 'purchase_price', 'purchase_currency', 'note',
-             'current_value', 'current_value_currency', 'pinned', 'rating'),
+             'current_value', 'current_value_currency', 'pinned', 'rating', 'build_state'),
     'stock': ('kind', 'quantity', 'condition', 'storage_id', 'lot_id', 'place_id',
               'purchase_date', 'purchase_price', 'purchase_currency', 'note',
               'missing', 'damaged', 'checked'),
@@ -556,6 +556,10 @@ def _copy_state_problem(table, row):
             return 'Completeness source must be manual or derived'
         if row.get('checked_by') not in (None, 'rebrickable'):
             return 'Checked by must be rebrickable'
+        if row.get('build_state') not in (None, *build_state.STATES):          # a tuple: a list or object from the file is compared, not hashed
+            return 'Build state must be built, in_progress, disassembled or parted_out'
+        if row.get('completeness') == 'sealed' and row.get('build_state') is not None:
+            return 'A sealed copy has no build state'
     return None
 
 
@@ -981,6 +985,7 @@ def _write_copy(db, entry, receipt, flag_rows, find_item, find_color, via, actor
         'purchase_date': _purchase_date(row.get('purchase_date')), 'purchase_price': p_price, 'purchase_currency': p_curr,
         'current_value': c_val, 'current_value_currency': c_curr,
         'pinned': int(bool(row.get('pinned'))), 'note': row.get('note'), 'checked_by': row.get('checked_by'), 'rating': row.get('rating'),
+        'build_state': row.get('build_state'),
     }
     if row.get('completeness') is None:
         updates['completeness'] = None

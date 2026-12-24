@@ -6,10 +6,11 @@ import hashlib
 import json
 import re
 
+from . import build_state
 from .errors import BadRequest, UnknownFilter
 
-FILTERS = set('type condition status storage place flag flags tag has stock lot problem duplicates theme category year colour inventory item_no archived under_max since color_id source guide currency kind state entity field copy_id source_id item_type completes has_file owned spare parent bricklink_order_id via undoable failed list'.split())
-SORTS = set('number name year quantity missing damaged used_price colour index ranking added'.split())
+FILTERS = set('type condition status build_state storage place flag flags tag has stock lot problem duplicates theme category year colour inventory item_no archived under_max since color_id source guide currency kind state entity field copy_id source_id item_type completes has_file owned spare parent bricklink_order_id via undoable failed list'.split())
+SORTS = set('number name year quantity missing damaged used_price colour index ranking added build_state'.split())
 
 
 def natural(value):
@@ -29,6 +30,12 @@ def number_key(value):
     return (0, 0 if parts[0] == '' else 1, tuple(int(p) if i % 2 else p for i, p in enumerate(parts)))
 
 
+def _build_states(r):
+    """The build states of a row's copies ('' = not set): a list row holds them as a list, a single copy's record is asked as a screen asks it (#1819)."""
+    held = r.get('build_state')
+    return (held or ['']) if isinstance(held, list) else [build_state.shown(r) or '']
+
+
 def _value(r, key):
     if key == 'ranking':
         rank = r.get('ranking', [0, 0, '0', '0', 0, '', ''])
@@ -44,6 +51,8 @@ def _value(r, key):
         return str(r.get('added') or r.get('created_at') or '')
     if key == 'number':
         return number_key(r.get('number'))
+    if key == 'build_state':                    # #1819: the row's copy that comes first in the order
+        return min(build_state.ORDER.index(state) for state in _build_states(r))
     return natural(r.get(key))
 
 
@@ -137,7 +146,12 @@ def _entity(r, key, value, filters):
     return str(r.get('entity') or '').startswith(value)
 
 
-_PREDICATES = {'inventory': _inventory, 'problem': _problem, 'duplicates': _is_flag, 'archived': _archived, 'since': _since,
+def _build_state(r, key, value, filters):
+    wanted = build_state.BACKLOG if value == 'backlog' else ('',) if value == 'not_set' else (value,)
+    return any(state in wanted for state in _build_states(r))
+
+
+_PREDICATES = {'build_state': _build_state, 'inventory': _inventory, 'problem': _problem, 'duplicates': _is_flag, 'archived': _archived, 'since': _since,
                'under_max': _under_max, 'entity': _entity, **{k: _is_flag for k in ('completes', 'has_file', 'owned', 'spare', 'undoable', 'failed')}}
 
 
@@ -163,7 +177,7 @@ def filter_rows(rows, query='', filters=None, sort='number', direction='asc', gr
         raise UnknownFilter('Unknown filter, sort or direction')
     choices = {'inventory': {'parts', 'figures', 'instructions'}, 'problem': {'missing', 'damaged'},
                'duplicates': {'true', 'false'}, 'archived': {'include', 'only'},
-               'under_max': {'true', 'false'},
+               'under_max': {'true', 'false'}, 'build_state': {*filter(None, build_state.ORDER), 'backlog', 'not_set'},
                **{k: {'true', 'false'} for k in ('completes', 'has_file', 'owned', 'spare', 'undoable', 'failed')}}
     if any(filters.get(key) not in (None, '') and str(filters[key]) not in values for key, values in choices.items()):
         raise UnknownFilter('Unknown filter value')
@@ -196,5 +210,7 @@ def paginate(rows, *, cursor=None, limit=50, sort='number', direction='asc', sig
     after = None
     if len(rows) > limit:
         anchor = {k: selected[-1].get(k) for k in ('id', 'number', sort, 'price', 'damaged')}
+        if sort == 'build_state':                     # a sealed copy's own record says so in completeness, which the cursor does not hold
+            anchor[sort] = _build_states(selected[-1])
         after = base64.urlsafe_b64encode(json.dumps({'signature': stamp, 'after': anchor}).encode()).decode().rstrip('=')
     return {'data': selected, 'page': {'next_cursor': after, 'limit': limit, 'total': total}}

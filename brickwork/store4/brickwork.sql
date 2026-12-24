@@ -5,7 +5,7 @@
 -- =====================================================================
 
 CREATE TABLE meta(key TEXT PRIMARY KEY NOT NULL, value TEXT NOT NULL) STRICT;
--- keys: schema_version='4.12' (4.0 before #131, 4.1 before #167/#155, 4.2 before #31, 4.3 before #25, 4.5 before the instruction thumbnails, 4.6 before copy.checked_by (#489), 4.7 before added_via and synced_from (#551), 4.8 before copy.rating and wish.priority (#690), 4.9 before set_model (#1099), 4.10 before the stand-ins table (#1508), 4.11 before copy_part_substitute.source_stock_id (#1649); connect() upgrades an older file in place); install_id; catalogue_id (bound at the first build; connect()
+-- keys: schema_version='4.13' (4.0 before #131, 4.1 before #167/#155, 4.2 before #31, 4.3 before #25, 4.5 before the instruction thumbnails, 4.6 before copy.checked_by (#489), 4.7 before added_via and synced_from (#551), 4.8 before copy.rating and wish.priority (#690), 4.9 before set_model (#1099), 4.10 before the stand-ins table (#1508), 4.11 before copy_part_substitute.source_stock_id (#1649), 4.12 before copy.build_state and copy_lending (#1819); connect() upgrades an older file in place); install_id; catalogue_id (bound at the first build; connect()
 -- refuses a catalogue whose catalogue_id differs); catalogue_item_high_water and
 -- catalogue_color_high_water (copied at every activation: a rebuild from scratch mints above
 -- them); migrated_from (3.3 file name, sha256, migration report digest) after the migration.
@@ -964,3 +964,53 @@ CREATE TRIGGER copy_part_substitute_item_guard_insert BEFORE INSERT ON copy_part
  BEGIN SELECT RAISE(ABORT,'copy_part_substitute.item_id: unmerged item of the right kind needed'); END;
 CREATE TRIGGER copy_part_substitute_item_guard_update BEFORE UPDATE OF item_id ON copy_part_substitute WHEN new.item_id IS NOT NULL AND ((SELECT merged_into FROM item WHERE id=new.item_id) IS NOT NULL OR (SELECT kind FROM item WHERE id=new.item_id) IS NOT 'part')
  BEGIN SELECT RAISE(ABORT,'copy_part_substitute.item_id: unmerged item of the right kind needed'); END;
+
+-- Build state and lending, schema 4.13 (#1819): what a copy is right now (NULL: not set; sealed comes from completeness and is never stored) and the parts a parted-out copy has lent. The same statements the 4.12 to 4.13 upgrade runs (brickwork/store4/connect.py UPGRADES).
+ALTER TABLE copy ADD COLUMN build_state TEXT
+  CHECK(build_state IS NULL OR build_state IN ('built','in_progress','disassembled','parted_out'));
+
+CREATE TABLE copy_lending(
+ id INTEGER PRIMARY KEY AUTOINCREMENT,
+ copy_part_id INTEGER NOT NULL REFERENCES copy_part(id),    -- the donor's line
+ quantity INTEGER NOT NULL CHECK(quantity>0),
+ to_copy_part_id INTEGER REFERENCES copy_part(id),          -- the line it fills
+ to_stock_id TEXT REFERENCES stock(id),                     -- or loose stock
+ lent_at TEXT NOT NULL,
+ ended_at TEXT,
+ ended_as TEXT CHECK(ended_as IS NULL OR ended_as IN ('returned','not_coming_back')),
+ CHECK((to_copy_part_id IS NULL) != (to_stock_id IS NULL)),
+ CHECK((ended_at IS NULL) = (ended_as IS NULL))) STRICT;
+CREATE INDEX copy_lending_open ON copy_lending(copy_part_id) WHERE ended_at IS NULL;
+CREATE INDEX copy_lending_line ON copy_lending(copy_part_id);
+CREATE INDEX copy_lending_to_part ON copy_lending(to_copy_part_id);
+CREATE INDEX copy_lending_to_stock ON copy_lending(to_stock_id);
+
+-- A lending is open only on a live line of a live, parted-out copy, never for more than the line has, and only to a live line of another copy or to loose stock.
+CREATE TRIGGER copy_lending_open_insert BEFORE INSERT ON copy_lending WHEN new.ended_at IS NULL AND NOT EXISTS(
+ SELECT 1 FROM copy_part p JOIN copy c ON c.id=p.copy_id
+ WHERE p.id=new.copy_part_id AND p.retired_at IS NULL AND p.is_spare=0 AND p.copy_figure_id IS NULL
+ AND c.archived_at IS NULL AND c.build_state='parted_out' AND c.completeness IS NOT 'sealed'
+ AND (new.to_copy_part_id IS NULL OR EXISTS(SELECT 1 FROM copy_part t WHERE t.id=new.to_copy_part_id AND t.retired_at IS NULL AND t.copy_id!=p.copy_id))
+ AND p.missing+new.quantity+(SELECT coalesce(sum(l.quantity),0) FROM copy_lending l
+  WHERE l.copy_part_id=p.id AND l.ended_at IS NULL)<=p.quantity)
+ BEGIN SELECT RAISE(ABORT,'The donor no longer has these parts'); END;
+CREATE TRIGGER copy_lending_open_update BEFORE UPDATE ON copy_lending WHEN new.ended_at IS NULL AND NOT EXISTS(
+ SELECT 1 FROM copy_part p JOIN copy c ON c.id=p.copy_id
+ WHERE p.id=new.copy_part_id AND p.retired_at IS NULL AND p.is_spare=0 AND p.copy_figure_id IS NULL
+ AND c.archived_at IS NULL AND c.build_state='parted_out' AND c.completeness IS NOT 'sealed'
+ AND (new.to_copy_part_id IS NULL OR EXISTS(SELECT 1 FROM copy_part t WHERE t.id=new.to_copy_part_id AND t.retired_at IS NULL AND t.copy_id!=p.copy_id))
+ AND p.missing+new.quantity+(SELECT coalesce(sum(l.quantity),0) FROM copy_lending l
+  WHERE l.copy_part_id=p.id AND l.ended_at IS NULL AND l.id!=old.id)<=p.quantity)
+ BEGIN SELECT RAISE(ABORT,'The donor no longer has these parts'); END;
+-- The donor stays live, parted out and not sealed while parts are lent.
+CREATE TRIGGER copy_lending_donor_guard BEFORE UPDATE OF archived_at, build_state, completeness ON copy
+ WHEN (new.archived_at IS NOT NULL OR new.build_state IS NOT 'parted_out' OR new.completeness IS 'sealed')
+ AND EXISTS(SELECT 1 FROM copy_part p JOIN copy_lending l ON l.copy_part_id=p.id AND l.ended_at IS NULL WHERE p.copy_id=old.id)
+ BEGIN SELECT RAISE(ABORT,'Parts of this copy are lent · return them first'); END;
+-- A lent line keeps its lent pieces; a line on either side of an open lending is not retired.
+CREATE TRIGGER copy_lending_line_guard BEFORE UPDATE OF quantity, missing, retired_at ON copy_part
+ WHEN (new.retired_at IS NOT NULL AND EXISTS(SELECT 1 FROM copy_lending WHERE to_copy_part_id=old.id AND ended_at IS NULL))
+ OR (EXISTS(SELECT 1 FROM copy_lending WHERE copy_part_id=old.id AND ended_at IS NULL)
+  AND (new.retired_at IS NOT NULL OR new.missing+(SELECT sum(quantity) FROM copy_lending
+   WHERE copy_part_id=old.id AND ended_at IS NULL)>new.quantity))
+ BEGIN SELECT RAISE(ABORT,'Parts of this line are lent · return them first'); END;

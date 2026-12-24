@@ -5,7 +5,11 @@
   const {BrickRequest,BrickWidths}=window;
   // The Rebrickable number first, the BrickLink number beside it where it differs, a local BrickLink-born item marked (core/items.py).
   function numberLabel(r){return !r.number?'':r.source==='bricklink'?r.number+' (BrickLink)':r.also?r.number+' · BrickLink '+r.also:r.number;}
-  function filterRows(rows, query='', filters={}, sort='number', direction='asc', group='', rank=null) {   // `rank`: storage id -> place in the Sets page's storage order (#494)
+  // #1820: the build states of a row's copies ('' = not set), in the server's order and with its backlog (core/build_state.py ORDER and BACKLOG).
+  const BUILD_ORDER=['sealed','in_progress','built','disassembled','parted_out',''],BUILD_BACKLOG=['sealed','disassembled'];
+  const buildStates=r=>r.build_state?.length?r.build_state:[''];
+  const buildRank=r=>Math.min(...buildStates(r).map(state=>BUILD_ORDER.indexOf(state||'')));
+  function filterRows(rows, query='',filters={}, sort='number', direction='asc', group='', rank=null) {   // `rank`: storage id -> place in the Sets page's storage order (#494)
     // #41: a size in the query ("2x1", "1 2", "1*2", "x2") matches by size key; other words as text.
     const size=(typeof window!=='undefined'&&window.BrickSize)?window.BrickSize.parse(query):{full:null,partial:null,rest:query};
     const sized=size.full||size.partial,term=(sized?size.rest:query).trim().toLocaleLowerCase();
@@ -14,13 +18,14 @@
       if (!value) return true;
       if (key==='inventory') return (value==='parts'?!['M','?','I','O'].includes(r.type):value==='figures'?['M','?'].includes(r.type):['I','O'].includes(r.type));
       if (key==='status' && value==='unknown') return (r.status||[]).includes('');
+      if (key==='build_state') return buildStates(r).some(state=>value==='backlog'?BUILD_BACKLOG.includes(state):(state||'')===(value==='not_set'?'':value));
       if (key==='tag' || key==='has') return (r.flags||[]).includes(value);
       if (key==='lot' && value==='any') return (r.lot||[]).some(x=>String(x)!=='null');
       if (key==='problem') return defect(r,value,filters.stock)>0;
       if (key==='duplicates') return String(!!r.duplicates)===value;
       return (Array.isArray(r[key])?r[key].map(String):[String(r[key]??'')]).includes(value);
     }));
-    const compare=(a,b,key)=>key==='storage'&&rank?(rank.get(groupValue(a,key))??1e9)-(rank.get(groupValue(b,key))??1e9):['lot','storage','place'].includes(key)?(groupValue(a,key)==='null')-(groupValue(b,key)==='null')||groupValue(a,key).localeCompare(groupValue(b,key),undefined,{numeric:true}):key==='index'?Number(a.index||0)-Number(b.index||0):key==='used_price'?comparePrice(a,b):key==='missing'?(defect(a,'missing')+defect(a,'damaged'))-(defect(b,'missing')+defect(b,'damaged')):key==='quantity'?Number((filters.stock==='sets'?a.in_sets:a.quantity)||0)-Number((filters.stock==='sets'?b.in_sets:b.quantity)||0):['missing','damaged'].includes(key)?defect(a,key)-defect(b,key):key==='year'?Number(a[key]||0)-Number(b[key]||0):String(a[key]||'').localeCompare(String(b[key]||''),undefined,{numeric:true});
+    const compare=(a,b,key)=>key==='storage'&&rank?(rank.get(groupValue(a,key))??1e9)-(rank.get(groupValue(b,key))??1e9):['lot','storage','place'].includes(key)?(groupValue(a,key)==='null')-(groupValue(b,key)==='null')||groupValue(a,key).localeCompare(groupValue(b,key),undefined,{numeric:true}):key==='index'?Number(a.index||0)-Number(b.index||0):key==='build_state'?buildRank(a)-buildRank(b):key==='used_price'?comparePrice(a,b):key==='missing'?(defect(a,'missing')+defect(a,'damaged'))-(defect(b,'missing')+defect(b,'damaged')):key==='quantity'?Number((filters.stock==='sets'?a.in_sets:a.quantity)||0)-Number((filters.stock==='sets'?b.in_sets:b.quantity)||0):['missing','damaged'].includes(key)?defect(a,key)-defect(b,key):key==='year'?Number(a[key]||0)-Number(b[key]||0):String(a[key]||'').localeCompare(String(b[key]||''),undefined,{numeric:true});
     return matches.sort((a,b)=> (group?compare(a,b,group):0) || (sort==='used_price' && (!a.price || !b.price)?Number(!a.price)-Number(!b.price):0) || (compare(a,b,sort)*(direction==='desc' || sort==='missing'?-1:1)) || compare(a,b,'number') || compare(a,b,'id'));
   }
   // Array-valued fields (lot, storage, place) group by their first recorded value; 'null' means none.
@@ -59,6 +64,20 @@
     const selected=checks.filter(c=>c.checked && !c.hidden).map(c=>({entity:c.entity,ids:c.ids}));
     if (new Set(selected.map(c=>c.entity)).size>1) throw new Error('Choose either copies or loose stock');
     return {entity:selected[0]?.entity,ids:[...new Set(selected.flatMap(c=>c.ids))]};
+  }
+  // #1820: the bulk bar's Change list. Build state is offered for sets only, and never to a viewer; a sealed copy is counted from the ticked rows' statuses, one per copy.
+  function offerBuildState(select,config) {
+    if(!select||config.type!=='S'||config.editable!=='true')return;
+    const o=document.createElement('option');o.value='build_state';o.textContent='Build state';select.append(o);
+  }
+  function bulkChoices(field,data) {
+    if(field==='build_state')return [{value:'',label:'Not set'},{value:'built',label:'Built'},{value:'in_progress',label:'In progress'},{value:'disassembled',label:'Disassembled'}];
+    if(field==='condition')return [{value:'new',label:'New'},{value:'used',label:'Used'}];
+    return [{value:'',label:field==='lot_id'?'No lot':'Not stored'},...(field==='lot_id'?data.lots:data.storages).map(r=>({value:r.id,label:r.name||r.id}))];
+  }
+  function sealedNote(rows) {
+    const n=rows.filter(r=>r.selected).flatMap(r=>r.status||[]).filter(status=>status==='sealed').length;
+    return n?n+(n===1?' sealed copy':' sealed copies')+' will be skipped.':'';
   }
   // #463: a row's missing and damaged are the loose pieces; the ones inside set copies sit beside them. The scope (a filter's stock, else the row's own) picks the pair.
   const heldIn=(r,stock)=>(stock||r.scope)==='sets';
@@ -166,6 +185,8 @@
     // #489: a copy a Rebrickable pull checked says so under the bar (frame 48); a copy Brick Work checked itself carries no such line.
     return bar[5]==='rebrickable'?[track,bartxt,el('div','bar-src mono','Checked on Rebrickable')]:[track,bartxt];
   }
+  // #1820: the build state of a copy as a tag below its own bar (frame 185); a copy with no state has none. The Ledger view shows the same tiles as rows.
+  const BUILD_WORDS={built:'Built',in_progress:'Build in progress',disassembled:'Disassembled',parted_out:'Parted out'};
   function buildSetTile(r, config, selecting, changed) {
     const el=(tag,cls,text)=>BrickRequest.el(tag,text,cls);
     const label=numberLabel(r),displayName=r.name||label||'Unidentified item';
@@ -188,10 +209,11 @@
     const several=(r.status||[]).length>1;
     (r.status||['']).forEach((status,i)=>{
       if(status==='sealed'){tile.append(el('span','tag bp-self','Sealed'));return;}
+      const word=BUILD_WORDS[(r.build_state||[])[i]],built=word?[el('span','tag bp-self',(several?'#'+(i+1)+' ':'')+word)]:[];
       let bar=(r.bars||[])[i];
       if(bar&&status==='complete'&&bar[0]+bar[1]<bar[2])bar=[bar[2]-bar[1],bar[1],bar[2],bar[3],0,bar[5]];   // marked Complete by hand: the whole list counts as found
-      if(!bar||!bar[2]){tile.append(el('span','tag dash bp-self',(several?'#'+(i+1)+' ':'')+'No part list'));return;}
-      tile.append(...copyBar(bar,i,several));
+      if(!bar||!bar[2]){tile.append(el('span','tag dash bp-self',(several?'#'+(i+1)+' ':'')+'No part list'),...built);return;}
+      tile.append(...copyBar(bar,i,several),...built);
     });
     if((r.tags||[]).length){const tags=el('div','bp-tags');r.tags.forEach(t=>tags.append(el('span','tag dash',t)));tile.append(tags);}
     return tile;
@@ -263,7 +285,7 @@
   }
   /* Typing in the search box renders on a pause, not on every key. Without timers (the test harness) it runs at once. */
   function debounce(fn,ms){let timer;return (...args)=>{if(typeof setTimeout!=='function'){fn(...args);return;}clearTimeout(timer);timer=setTimeout(()=>fn(...args),ms);};}
-  window.BrickCollection={debounce,groupValue,singularNoun,listStateKey,viewSwitch,nowrapTail,filterRows,selectedInstances,decodeRecords,buildRow,priceBasis,inventorySections,scopeHeadline,missingSummary,resultNoun,listNoun,resultCount};
+  window.BrickCollection={debounce,groupValue,singularNoun,listStateKey,viewSwitch,nowrapTail,filterRows,selectedInstances,offerBuildState,bulkChoices,sealedNote,decodeRecords,buildRow,priceBasis,inventorySections,scopeHeadline,missingSummary,resultNoun,listNoun,resultCount};
   const root=document.querySelector('#bw-collection'); if (!root) return;
   const message=root.querySelector('[data-bc-message]'),undo=root.querySelector('[data-bc-undo]');
   const receiptKey='bw-collection-receipt';let receipt;
@@ -272,8 +294,8 @@
   // #236: a receipt belongs to the screen it was made for (the page a save leads to); elsewhere it is dropped, not shown.
   if(receipt&&receipt.screen!==pathOf(location.pathname+(location.search||''))){receipt=null;try{sessionStorage.removeItem(receiptKey);}catch(_){}}
   function stamp(target) {if(!receipt)return;receipt.screen=pathOf(target);sessionStorage.setItem(receiptKey,JSON.stringify(receipt));}
-  function showReceipt(data) {receipt={...data,screen:pathOf(data.url||location.pathname+(location.search||''))};sessionStorage.setItem(receiptKey,JSON.stringify(receipt));if(message)message.textContent=data.message;if(undo)undo.hidden=false;}
-  if(receipt) {if(message)message.textContent=receipt.message;if(undo)undo.hidden=false;}
+  function showReceipt(data) {receipt={...data,screen:pathOf(data.url||location.pathname+(location.search||''))};sessionStorage.setItem(receiptKey,JSON.stringify(receipt));if(message)message.textContent=data.message;if(undo)undo.hidden=data.event_id===null;}   // no event: nothing was changed, so nothing to undo
+  if(receipt) {if(message)message.textContent=receipt.message;if(undo)undo.hidden=receipt.event_id===null;}
   const taskOf=action=>action==='undo'?'add-undo':'once';   // what a failure says about the request: only Undo may simply be pressed again
   async function send(action,data,quiet=false) {
     const result=await BrickRequest.send(root.dataset.saveUrl.replace('ACTION',action),data,{csrf:root.dataset.csrf,task:taskOf(action)});
@@ -281,7 +303,7 @@
   }
   // Undo takes back the last thing the Save did first: the photo, then removals and captions, then the details.
   undo?.addEventListener('click',async()=>{undo.disabled=true;try {for(const id of [...(receipt.also||[])].reverse().concat(receipt.event_id))await send('undo',{event_id:id});sessionStorage.removeItem(receiptKey);message.textContent='Undone';location.reload();}catch(e){message.textContent=BrickRequest.say(e,taskOf('undo'));}finally{undo.disabled=false;}});
-  root.querySelectorAll('[data-bw-open]').forEach(b=>b.addEventListener('click',()=>{const dialog=document.getElementById(b.dataset.bwOpen);dialog?.showModal();if(/^[a-z_]+$/.test(b.dataset.bcFocus||'')){const field=dialog?.querySelector(`[name=${b.dataset.bcFocus}]`);const folded=field?.closest?.('details');if(folded)folded.open=true;field?.focus();}}));
+  root.querySelectorAll('[data-bw-open]').forEach(b=>b.addEventListener('click',()=>{const dialog=document.getElementById(b.dataset.bwOpen),swap=b.dataset.bcSwap!==undefined;if(swap)b.closest('dialog')?.close();dialog?.showModal();if(/^[a-z_]+$/.test(b.dataset.bcFocus||'')){const field=(swap&&dialog?.querySelector(`[name=${b.dataset.bcFocus}]:checked`))||dialog?.querySelector(`[name=${b.dataset.bcFocus}]`);const folded=field?.closest?.('details');if(folded)folded.open=true;field?.focus();}}));
   // #1782: ?edit=storage opens the copy's Edit dialog at Storage, once; the parameter then leaves the address, so a reload does not open it again.
   (()=>{
     const query=new URLSearchParams(location.search);if(query.get('edit')!=='storage')return;
@@ -294,7 +316,11 @@
   })();
   root.querySelectorAll('[data-bw-close]').forEach(b=>b.addEventListener('click',()=>b.closest('dialog')?.close()));
   root.addEventListener('change',e=>{const select=e.target?.closest?.('[data-bm-model-select]');if(select)location.assign(select.value);});
-  let carried=[];                           // events of Saves whose photo is still to be added, oldest first: a Save sent again must not make Undo forget them
+  // #1820: the Build state button sits in the hero status, which a price refresh replaces, so its click is heard on the page root.
+  root.addEventListener('click',e=>{if(e.target?.closest?.('[data-bc-build-open]'))document.getElementById('bc-build-state')?.showModal();});
+  // Choosing Sealed in the edit sheet turns its Build state off, another completeness turns it on: one Save can open the box and set the state.
+  root.querySelectorAll('[data-bc-build-field]').forEach(field=>field.closest('form')?.addEventListener('change',e=>{if(e.target.name==='completeness')field.disabled=e.target.value==='sealed';}));
+  let carried=[];                    // events of Saves whose photo is still to be added, oldest first: a Save sent again must not make Undo forget them
   let photoRetry=null;                      // the details are saved and only the photo failed: Save again sends the photo alone, to the row the details ended in
   root.querySelectorAll('form[data-bc-action]').forEach(form=>form.addEventListener('submit',async e=>{
     e.preventDefault();const group=form.closest('[data-bc-save-group]')||form;
@@ -312,6 +338,10 @@
         const values=Object.fromEntries(new FormData(form));
         newPhoto=values.new_photo;newPhotoCaption=values.new_photo_caption||'';delete values.new_photo;delete values.new_photo_caption;        // the photo goes up after the save, from the same button
         if(form.dataset.bcFlags!==undefined)values.flags=[...form.querySelectorAll('[name=flags]:checked,input[type=hidden][name=flags]')].map(c=>c.value);      // switches and the multi-select fields all post the flag ids that stay on; a wish's Status and Owners ride along hidden (#670)
+        if(action==='save'&&values.build_state!==undefined) {        // the edit sheet sends it only when it changed and the copy is not being sealed; '' clears it
+          if(form.dataset.buildState!==undefined&&(values.completeness==='sealed'||values.build_state===form.dataset.buildState))delete values.build_state;
+          else values.build_state=values.build_state||null;
+        }
         data=action==='save'?{...identity,values}:{...identity,...values};
         if(action==='save'&&photoRows.length) {
           const captions={},removals=[];
@@ -329,10 +359,14 @@
         if(chosen.entity!=='stock'||!chosen.ids.length)throw new Error('Select loose stock for this lot');data.ids=chosen.ids;
       }
       const retry=action==='save'&&photoRetry&&photoRetry.result.merged_ids&&newPhoto&&newPhoto.size?photoRetry:null;      // only a row that merged away cannot be saved again
+      const word=form.querySelector('[name=build_state]:checked')?.dataset.word;        // read before the save: the choice can change while it runs (#1820)
       const result=retry?retry.result:await send(action,data);
       if(action==='save'&&!retry) {        // the receipt undoes every attempt: event_id is the first save, `also` holds the rest oldest first, and Undo runs them last first
         const chain=[...carried,result.event_id,...(result.also||[])];carried=chain;
-        receipt={...receipt,event_id:chain[0],also:chain.slice(1)};sessionStorage.setItem(receiptKey,JSON.stringify(receipt));
+        receipt={...receipt,event_id:chain[0],also:chain.slice(1)};
+        const copyName=form.dataset.bcBuildCopy;
+        if(copyName){receipt.message=copyName+(word?' is set to '+word+'.':' has no build state.');if(message)message.textContent=receipt.message;}
+        sessionStorage.setItem(receiptKey,JSON.stringify(receipt));
       }
       if(action==='save'&&newPhoto&&newPhoto.size){
         const upload=new FormData();upload.append('entity',identity.entity);upload.append('identifier',retry?retry.id:(result.merged_ids||identity.ids)[0]);upload.append('photo',newPhoto);upload.append('caption',newPhotoCaption);
@@ -500,7 +534,7 @@
     function filters(){return {...Object.fromEntries(filterControls.map(c=>[c.dataset.bcFilter,c.value])),...(tabs.length && inventory!=='extras'?{inventory}:{})};}
     function selection(){if(virtual)return selectedInstances(records.map(r=>({checked:r.selected,entity:r.entity,ids:r.ids})));return selectedInstances([...list.querySelectorAll('[data-bc-selected]')].map(c=>({checked:c.checked,hidden:c.closest('[data-bc-row]').hidden,entity:c.dataset.entity,ids:JSON.parse(c.value)})));}
     if(virtual)mainSelection=selection;
-    function selectionCount(){const n=list.querySelector('[data-bc-selected-count]');if(n){try{n.textContent=selection().ids.length+' selected';}catch(e){n.textContent=e.message;}}}
+    function selectionCount(){const n=list.querySelector('[data-bc-selected-count]');if(n){try{n.textContent=selection().ids.length+' selected';}catch(e){n.textContent=e.message;}}showSealedNote();}
     function saveState(){
       sessionStorage.setItem(key,JSON.stringify({query:search?.value,sort:sort?.value,direction:direction?.value,group:group?.value,filters:{...filters(),...(tabs.length?{inventory}:{})},limit,view:container.dataset.view,page:pageSize&&list.hasAttribute('data-bc-main')?page:undefined,scroll:window.scrollY}));
     }
@@ -722,13 +756,19 @@
     list.querySelectorAll('[data-bc-select]').forEach(b=>b.addEventListener('click',()=>{selecting=!selecting;list.querySelectorAll('.bc-selection').forEach(n=>n.hidden=!selecting);list.querySelector('[data-bc-selection-bar]').hidden=!selecting;list.querySelectorAll('[data-bc-select]').forEach(x=>{if(x.getAttribute('role')==='switch')x.setAttribute('aria-checked',String(selecting));});if(!selecting){records.forEach(r=>r.selected=false);list.querySelectorAll('[data-bc-selected]').forEach(c=>c.checked=false);}selectionCount();}));
     list.querySelectorAll('[data-bc-selected]').forEach(c=>c.addEventListener('change',selectionCount));
     const bulkField=list.querySelector('[data-bc-bulk-field]'),bulkValue=list.querySelector('[data-bc-bulk-value]');
+    let bulkNote=null;                 // the line below Value, made when Build state is first chosen
+    function showSealedNote(){
+      const chosen=bulkField?.value==='build_state';
+      if(chosen&&!bulkNote){bulkNote=document.createElement('p');bulkNote.className='secondary';bulkNote.dataset.bcBulkNote='';bulkNote.setAttribute('role','status');(bulkValue.closest('label')||bulkValue).after(bulkNote);}
+      if(bulkNote){bulkNote.textContent=chosen?sealedNote(records):'';bulkNote.hidden=!bulkNote.textContent;}
+    }
+    offerBuildState(bulkField,root.dataset);
     bulkField?.addEventListener('change',()=>{
-      const data=JSON.parse(list.querySelector('[data-bc-bulk-options]').textContent);let choices;
-      if(bulkField.value==='condition')choices=[{value:'new',label:'New'},{value:'used',label:'Used'}];
-      else choices=[{value:'',label:bulkField.value==='lot_id'?'No lot':'Not stored'},...(bulkField.value==='lot_id'?data.lots:data.storages).map(r=>({value:r.id,label:r.name||r.id}))];
+      const choices=bulkChoices(bulkField.value,JSON.parse(list.querySelector('[data-bc-bulk-options]').textContent));
       bulkValue.replaceChildren();choices.forEach(c=>{const o=document.createElement('option');o.value=c.value;o.textContent=c.label;bulkValue.append(o);});
+      showSealedNote();
     });
-    async function bulk(action,button){button.disabled=true;try{const chosen=selection();if(!chosen.ids.length)throw new Error('Select a copy or loose stock');if(chosen.entity==='wish'&&bulkField.value!=='condition'&&action!=='archive')throw new Error('Edit wish limits and quantities on the wish');if(chosen.entity==='copy'&&bulkField.value==='lot_id'&&action!=='archive')throw new Error('Only loose stock belongs to a lot');let value=bulkValue.value;const result=await send(action,{...chosen,values:action==='save'?{[bulkField.value]:value}:{}});if(result.url)location.href=result.url;else location.reload();}catch(e){message.textContent=BrickRequest.say(e,'once');}finally{button.disabled=false;}}
+    async function bulk(action,button){button.disabled=true;try{const chosen=selection();if(!chosen.ids.length)throw new Error('Select a copy or loose stock');if(chosen.entity==='wish'&&bulkField.value!=='condition'&&action!=='archive')throw new Error('Edit wish limits and quantities on the wish');if(chosen.entity==='copy'&&bulkField.value==='lot_id'&&action!=='archive')throw new Error('Only loose stock belongs to a lot');let value=bulkValue.value;const build=action==='save'&&bulkField.value==='build_state';if(build&&chosen.entity!=='copy')throw new Error('Only a set copy has a build state');const result=build?await send('build-state',{ids:chosen.ids,value}):await send(action,{...chosen,values:action==='save'?{[bulkField.value]:value}:{}});if(result.url)location.href=result.url;else location.reload();}catch(e){message.textContent=BrickRequest.say(e,'once');}finally{button.disabled=false;}}
     list.querySelector('[data-bc-bulk-save]')?.addEventListener('click',e=>bulk('save',e.currentTarget));
     root.querySelector('[data-bc-bulk-archive]')?.addEventListener('click',e=>bulk('archive',e.currentTarget));
     const top=list.querySelector('[data-bc-top]');top?.addEventListener('click',()=>window.scrollTo({top:0,behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'instant':'smooth'}));

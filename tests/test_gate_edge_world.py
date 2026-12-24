@@ -99,10 +99,12 @@ def digest(name):
 # Refreshed for #1671: an automatically queued picture job carries `auto` in its payload; compared row by row with main, that flag on the
 # 7 such jobs of the showcase and extras worlds is the only difference.
 # Refreshed for #1757: every new collection gets the `meta` row `price_trim` = `done`; that row is the only difference from main in each world.
+# Refreshed for schema 4.13 (#1819): `copy.build_state` is a new NULL column and `copy_lending` a new empty table; compared table by table with
+# main, only `meta` (the version row), `copy` (that column) and the new table differ in each world, catalogue.db not at all.
 BEFORE = {
-    'demo': '7fa96034bb6040bcaba927393bae95f885b84e31788e835d4f20ed983358dd87',
-    'showcase': '2e212529b80214acf687a71d2f105f350048b422534614e198bde1d2b2a4726d',
-    'extras': '96bf3e68aa108c802a2863adea3e73b554a9771cec5368d5132170dff82a53e1',
+    'demo': '7db2cd13561c4b5f5cf7bf941ffb47b4275ce5511ce0d08e1845965998d8e405',
+    'showcase': '1141505dd44b87bfffb85a41a60898a1a05a6d786b05237807ce9210ba702a6c',
+    'extras': 'be457d0827edaa5d5039360ea5f5bdfc2ce18d1e3e8c549f1d79bd114be8a00f',
 }
 
 

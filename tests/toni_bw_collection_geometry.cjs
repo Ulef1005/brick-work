@@ -21,8 +21,8 @@ const delay=ms=>new Promise(resolve=>setTimeout(resolve,ms));
   await call('Emulation.setDeviceMetricsOverride',{width,height:900,deviceScaleFactor:1,mobile:false});
   await call('Page.navigate',{url:'file://'+path.join(dir,'detail.html')});
   for(let i=0;i<100;i++){if(await evaluate("document.readyState==='complete' && location.pathname.endsWith('/detail.html') && !!document.querySelector('#bw-collection')"))break;await delay(20);}
-  const chipHeights=await evaluate('[...document.querySelectorAll(".bc-copy-chip")].map(n=>n.getBoundingClientRect().height)');
-  assert.ok(chipHeights.length>0,'copy chips missing at '+width);assert.ok(chipHeights.every(h=>Math.abs(h-27)<=1),'copy chip height at '+width+': '+chipHeights);   // #507: the copy segment of frame 12 (27 px: 12 px label, 6 px padding)
+  const chipHeights=await evaluate('[...document.querySelectorAll(".bc-copy-chip")].map(n=>[n.getBoundingClientRect().height,n.querySelector("small")?48:27])');
+  assert.ok(chipHeights.length>0,'copy chips missing at '+width);assert.ok(chipHeights.every(([h,want])=>Math.abs(h-want)<=1),'copy chip height at '+width+': '+chipHeights);   // #507: the copy segment of frame 12 (27 px: 12 px label, 6 px padding); 48 px with the build state below (#1820, frame 179)
  }
  for(const kind of ['S','M','P','I','detail']){
   for(const width of kind==='detail'?[360,390,768,820,1024,1440]:[360,390]){

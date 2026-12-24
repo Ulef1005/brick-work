@@ -787,13 +787,14 @@ A **new 3.3 fixture** carries:
 
 ### Schema steps after 4.0
 
-Added 2026-12-21. The rest of this page is the 4.0 design. The app upgrades `brickwork.db` when the app or a command first opens it for writing, one step at a time (`UPGRADES` in `brickwork/store4/connect.py`); the current version is 4.12. There is no downgrade code, and an older app refuses a newer file. To go back, restore the copy taken before the upgrade ([Upgrade](../how-to/upgrade.md)).
+Added 2026-12-21. The rest of this page is the 4.0 design. The app upgrades `brickwork.db` when the app or a command first opens it for writing, one step at a time (`UPGRADES` in `brickwork/store4/connect.py`); the current version is 4.13. There is no downgrade code, and an older app refuses a newer file. To go back, restore the copy taken before the upgrade ([Upgrade](../how-to/upgrade.md)).
 
 | Step | What it adds | Rollback |
 | --- | --- | --- |
 | 4.9 to 4.10 (#1099, #1336) | Table `set_model`: the 3D models of a set (one row per OMR file, or one `none` row) with their state, `none`, `found`, `pending`, `ready` or `failed`. It joins the item merge and kind change guards. | Restore the copy. |
 | 4.10 to 4.11 (#1508, #1547) | Table `copy_part_substitute`: loose pieces standing in for a copy's missing ones ([ADR 0051](https://github.com/Ulef1005/brick-work/blob/main/docs/adr/0051-stand-ins-on-a-copys-line.md)). | Restore the copy. |
 | 4.11 to 4.12 (#1649) | Column `copy_part_substitute.source_stock_id`: the loose stock row a stand-in was taken from, `NULL` for earlier rows. | Restore the copy. |
+| 4.12 to 4.13 (#1819) | Column `copy.build_state`: built, in progress, disassembled or parted out, `NULL` (not set) for every copy already there. Table `copy_lending`: the parts a parted-out copy has lent, with four guard triggers ([ADR 0053](https://github.com/Ulef1005/brick-work/blob/main/docs/adr/0053-build-state-and-lending.md)). | Restore the copy. |
 
 To go back to 1.2.2, the only route is to restore the copy taken at 4.9. The SQL in [ADR 0051](https://github.com/Ulef1005/brick-work/blob/main/docs/adr/0051-stand-ins-on-a-copys-line.md) is a developer step from 4.12 to 4.11 only, and 1.2.2 cannot open a 4.11 file. After it, Undo of a stand-in receipt written under 4.12 is refused, and stays refused after a new upgrade to 4.12.
 

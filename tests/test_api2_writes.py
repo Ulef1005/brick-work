@@ -35,14 +35,14 @@ def test_every_write_operation_of_the_pieces_done_has_a_view_and_a_spec():
     from tests.api2 import PREFIX
     for operation in writes.SPEC.values():
         assert operation['method'] == spec[operation['endpoint']]['method'] and operation['path'] == spec[operation['endpoint']]['path']
-    assert len(writes.SPEC) == 118                                  # M.11c 73 and M.11d 45
+    assert len(writes.SPEC) == 119                                  # M.11c 74 and M.11d 45
 
 
 def test_the_operations_that_need_an_idempotency_key_are_the_documented_ones():
     required = {i for i, o in writes.SPEC.items() if o['required']}
     assert required == {
         'post_wishlists', 'patch_wishlists_by_id', 'delete_wishlists_by_id', 'post_wishlists_by_id_restore', 'post_wishlists_by_id_transfer',
-        'post_copies', 'post_stock', 'post_wishes', 'post_found', 'post_stock_booklets', 'post_lots',
+        'post_copies', 'post_copies_build_state', 'post_stock', 'post_wishes', 'post_found', 'post_stock_booklets', 'post_lots',
         'post_copies_by_id_take', 'post_copies_by_id_parts_by_part_id_stand_ins', 'post_copies_by_id_parts_by_part_id_stand_ins_give_back', 'post_stock_by_id_give', 'post_wishes_by_id_to_owned', 'post_storages_by_id_contents', 'post_copies_by_id_parts_bulk',
         'post_prices_observations', 'post_items_by_id_prices', 'post_events_by_id_undo',
         'put_items_by_id_links', 'post_items_by_id_merge', 'post_items_by_id_unmerge', 'post_items_by_id_change_variant', 'post_items_by_id_build', 'post_lots_by_id_pull_list_by_set_id_make_copy', 'post_copies_by_id_inventory',
@@ -295,7 +295,10 @@ def test_every_edit_refuses_a_read_token_and_a_read_only_instance_and_names_noth
     monkeypatch.delenv('BW_READ_ONLY')
     assert digest(pair) == before
     for operation, method, path, body in cases:
-        segment = path.split('/')[2]                                                                      # the row the edit names: /copies/<id>/...
+        if operation == 'post_copies_build_state':                                                        # its ids are in the body: an unknown one is 422
+            assert write(v2, path, method, dict(body, copy_ids=[*body['copy_ids'][:-1], 'absent'])).status_code == 422, operation
+            continue
+        segment = path.split('/')[2]                                                                    # the row the edit names: /copies/<id>/...
         missing = path.replace(segment, 'absent', 1)
         assert write(v2, missing, method, body).status_code == 404, (operation, missing)
     assert digest(pair) == before

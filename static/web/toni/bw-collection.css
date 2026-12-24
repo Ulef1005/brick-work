@@ -1179,6 +1179,7 @@ body:has(#bw-collection[data-bp-sets]) .layout>main.bp-flush,body:has(#bw-collec
 .bp-sets:not(#_):not(#_):not(#_):not(#_) .stile .nm { display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;overflow-wrap:anywhere; }
 .bp-sets:not(#_):not(#_):not(#_):not(#_) .stile .meta { overflow-wrap:anywhere; }
 .bp-sets:not(#_):not(#_):not(#_):not(#_) .bp-self { align-self:flex-start;justify-self:start;max-width:100%;white-space:normal; }
+.bp-sets:not(#_):not(#_):not(#_):not(#_) .bartxt+.bp-self { margin:4px 0 10px; }   /* #1820: a build state stays with its own copy's bar (frame 185) */
 .bp-sets:not(#_):not(#_):not(#_):not(#_) .bar i.f { background:var(--tw-accent); }
 .bp-sets:not(#_):not(#_):not(#_):not(#_) .bar i.m { background:repeating-linear-gradient(45deg,var(--tw-text) 0 1.5px,transparent 1.5px 4px);box-shadow:inset 0 0 0 1px var(--tw-text); }
 .bp-sets:not(#_):not(#_):not(#_):not(#_) .bar i.c { flex:1;border:1.5px dashed var(--tw-text-2); }

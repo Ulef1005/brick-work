@@ -7,7 +7,7 @@ Creating goes through the Add flow (`core/add.py`: resolve, validate, confirm), 
 design's preselection, its import is queued, one receipt undoes it."""
 import uuid
 
-from ..core import add, build_scout, checker, collection, errors, planning, wishlists, workbench
+from ..core import add, build_scout, build_state, checker, collection, errors, planning, wishlists, workbench
 from ..core.media import media_root
 from . import route
 from .copies import FIGURES, LINES, check_state, completeness_body, copy_row, figure_body, part_body
@@ -177,6 +177,14 @@ def patch_copies_by_id(db, body, id):
     guard(db, 'copy', 'copy', id, 'copy')
     collection.save(db, 'copy', [id], column_edits(body))
     return Done(copy_response(db, id))
+
+
+@route('/copies/build-state', 'POST')
+@write
+def post_copies_build_state(db, body):
+    """Set or clear the build state of several copies (#1819): one event for all that changed, none (`event_id` null) when nothing did."""
+    result = build_state.set_many(db, body['copy_ids'], body['build_state'])
+    return Done({'changed': result['changed'], 'skipped': result['skipped']}, event=result['event_id'])
 
 
 @route('/copies/<id>', 'DELETE')

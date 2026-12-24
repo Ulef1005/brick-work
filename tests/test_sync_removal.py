@@ -257,7 +257,7 @@ def test_status_flag_marks_copy_in_use(store):
 @pytest.mark.parametrize('column,value', (
     ('condition', 'used'), ('storage_id', 1), ('place_id', 1),
     ('purchase_date', '2026-01-02'), ('purchase_price', '12.50'), ('purchase_currency', 'EUR'),
-    ('note', 'Boxed'), ('current_value', '15.00'), ('current_value_currency', 'EUR'), ('rating', 3)))
+    ('note', 'Boxed'), ('current_value', '15.00'), ('current_value_currency', 'EUR'), ('rating', 3), ('build_state', 'built')))
 def test_each_user_column_marks_copy_in_use(store, column, value):
     _no_foreign_keys(store)
     copy_id = _fresh_copy(store)

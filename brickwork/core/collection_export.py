@@ -4,7 +4,7 @@ import io
 import json
 
 from ..store4.connect import has_catalogue
-from . import collection, csv_safe, errors, gaps, items
+from . import build_state, collection, csv_safe, errors, gaps, items
 from .known_secrets import known_secrets
 
 KINDS = ('set', 'part', 'minifigure')
@@ -12,7 +12,7 @@ MAX_IDS = 200
 OWN_COLUMNS = (
     'Kind', 'Item number', 'Name', 'Colour', 'Colour id', 'Quantity', 'Condition',
     'Completeness', 'Storage', 'Place', 'Price paid', 'Price paid currency',
-    'Purchase date', 'Owners', 'Tags/flags', 'Note', 'Rating',
+    'Purchase date', 'Owners', 'Tags/flags', 'Note', 'Rating', 'Build state',
 )
 REBRICKABLE_COLUMNS = {
     'part': ('part_num', 'color_id', 'quantity'),
@@ -109,6 +109,7 @@ def _own_cells(kind, r, lbl, names):
         _names(others),
         r.get('note') or '',
         '' if kind != 'set' or r.get('rating') is None else r['rating'],
+        (build_state.shown(r) or '').replace('_', ' ').capitalize() if kind == 'set' else '',
     ]
     refuse = (8, 9, 13, 14)
     if items.user_named(lbl):                                   # no catalogue number: the item number and name are the user's own

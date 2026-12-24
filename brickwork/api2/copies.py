@@ -4,7 +4,7 @@ A copy is a row of `copy` (design 5); its lines are `copy_part` and `copy_figure
 left it) is no line (design 4.4). Gaps and matches are the Workbench's (`core/workbench.py`), restricted to the copy."""
 from collections import defaultdict
 
-from ..core import checker, collection, completeness, errors, models3d, share_card, stand_ins, workbench
+from ..core import build_state, checker, collection, completeness, errors, models3d, share_card, stand_ins, workbench
 from ..store4 import origins
 from . import route
 from .read import (also, arguments, bodies, etag as etag_of, identity_filter, integer_id, key_text, narrow, page, reading, record, respond, text_id, used_prices)
@@ -49,7 +49,8 @@ def get_copies(db):
                       condition=r['condition'] or '', storage=r['storage_id'] or 'null', place=r['place_id'] or 'null', lot='null',
                       flags=[f['name'] for f in r['flags']], flag_ids=[f['id'] for f in r['flags']], theme=r['theme'] or '', category=r['category'] or '',
                       year=r['year'], duplicates=live_count[r['item_id']] > 1, missing=r['missing'], damaged=r['damaged'], quantity=1,
-                      archived_at=r['archived_at'], item_id=r['item_id'], color_id=None, added=r['created_at'], list=names[r['id']], _row=r) for r in rows]
+                      archived_at=r['archived_at'], item_id=r['item_id'], color_id=None, added=r['created_at'], list=names[r['id']],
+                      build_state=build_state.shown(r) or '', _row=r) for r in rows]
     records = narrow(records, items, color)
     if args.get('sort') == 'used_price':
         used_prices(db, records)

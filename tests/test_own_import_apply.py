@@ -1,10 +1,12 @@
 """#524 own import apply and undo tests. Invented data."""
 from contextlib import closing
+import io
 import json
+import zipfile
 
 import pytest
 
-from brickwork.core import errors, own_export, own_import, undo
+from brickwork.core import build_state, errors, own_export, own_import, undo
 from brickwork.core.connect import connect
 from brickwork.store4 import bricklink_api
 from tests.app4 import Coll, app4, coll, make_pair, pair, undo_trail, world  # noqa: F401
@@ -260,3 +262,79 @@ def test_a_nameless_row_and_an_unknown_condition_are_unresolved_not_new():
     assert own_import._value_problem('storage', {'id': 's1'}) == 'It has no name'
     assert own_import._value_problem('copy', {'id': 'c1', 'condition': 'sealed'}) == 'This condition is not one this install knows'
     assert own_import._value_problem('copy', {'id': 'c1', 'condition': 'used'}) is None
+
+
+# ---------- the build state of a copy (#1819) ----------
+
+BAD_STATE = 'Build state must be built, in_progress, disassembled or parted_out'
+
+
+def _exported_copies(content):
+    with zipfile.ZipFile(io.BytesIO(content)) as archive:
+        return {r['id']: r for r in map(json.loads, archive.read('data/copy.jsonl').decode('utf-8').splitlines())}
+
+
+def _with_copies(content, change):
+    """The export file with `change(row)` in place of every copy row."""
+    from tests.test_own_import import _repack
+
+    def mutate(name, data):
+        if name != 'data/copy.jsonl':
+            return data
+        return b'\n'.join(json.dumps(change(json.loads(line))).encode() for line in data.splitlines()) + b'\n'
+    return _repack(content, mutate=mutate)
+
+
+def test_every_build_state_survives_export_import_and_a_second_export(coll, world, tmp_path):
+    states = {coll.add_copy('1000-1', build_state=state): state for state in build_state.STATES}
+    states.update({world.copy_a: None, world.copy_b: None})                     # copy B is sealed
+    content = own_export.build(coll.db)['content']
+    first = _exported_copies(content)
+    assert {i: first[i]['build_state'] for i in states} == states
+    with closing(connect(_fresh_db(tmp_path))) as db:
+        before = _live_counts(db)
+        applied = own_import.apply(db, own_import.plan(db, content)['id'], queue=False)
+        assert applied['counts']['copies'] == 7
+        placed = _receipt(db, applied['event_id'])['origin']
+        rows = {r['id']: r for r in db.execute('SELECT id, completeness, build_state FROM main.copy')}
+        assert {i: rows[placed[i]]['build_state'] for i in states} == states
+        assert rows[placed[world.copy_b]]['completeness'] == 'sealed' and build_state.shown(rows[placed[world.copy_b]]) == 'sealed'
+        second = _exported_copies(own_export.build(db)['content'])
+        assert {i: second[placed[i]]['build_state'] for i in states} == states
+        assert second[placed[world.copy_b]]['completeness'] == 'sealed'
+
+        undo.undo_event(db, applied['event_id'])
+        assert _live_counts(db) == before
+
+
+def test_a_file_without_the_build_state_imports_with_none(coll, world, tmp_path):
+    coll.add_copy('1000-1', build_state='built')
+    old = _with_copies(own_export.build(coll.db)['content'], lambda row: {k: v for k, v in row.items() if k != 'build_state'})
+    assert all('build_state' not in row for row in _exported_copies(old).values())
+    with closing(connect(_fresh_db(tmp_path))) as db:
+        applied = own_import.apply(db, own_import.plan(db, old)['id'], queue=False)
+        assert applied['counts']['copies'] == 4
+        assert [r[0] for r in db.execute('SELECT build_state FROM main.copy WHERE archived_at IS NULL')] == [None] * 4
+
+
+@pytest.mark.parametrize('state', ['sealed', 'x', '', 1, 1.5, True, False, ['built'], {'built': 1}])
+def test_an_unknown_build_state_is_a_problem_not_a_crash(state):
+    assert own_import._value_problem('copy', {'id': 'c1', 'build_state': state}) == BAD_STATE
+
+
+def test_a_sealed_copy_with_a_build_state_is_a_problem():
+    for state in build_state.STATES:
+        assert own_import._value_problem('copy', {'id': 'c1', 'completeness': 'sealed', 'build_state': state}) == 'A sealed copy has no build state'
+        assert own_import._value_problem('copy', {'id': 'c1', 'completeness': 'complete', 'build_state': state}) is None
+    assert own_import._value_problem('copy', {'id': 'c1', 'completeness': 'sealed', 'build_state': None}) is None
+
+
+def test_a_file_with_a_bad_build_state_leaves_those_copies_unresolved(coll, world, tmp_path):
+    content = own_export.build(coll.db)['content']
+    with closing(connect(_fresh_db(tmp_path))) as db:
+        planned = own_import.plan(db, _with_copies(content, lambda row: dict(row, build_state=['built'])))
+        assert planned['counts']['copy']['new'] == 0 and planned['counts']['copy']['unresolved'] == 3
+        assert {r['reason'] for r in planned['rows']['copy']} == {BAD_STATE}
+        planned = own_import.plan(db, _with_copies(content, lambda row: dict(row, build_state='built')))
+        assert planned['counts']['copy']['new'] == 2                              # the sealed one stays behind
+        assert [(r['id'], r['reason']) for r in planned['rows']['copy']] == [(world.copy_b, 'A sealed copy has no build state')]

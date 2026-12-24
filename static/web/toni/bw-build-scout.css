@@ -91,6 +91,7 @@ body:has(#bw-build-scout) .layout>main { padding: 0; }
 #bw-build-scout:not(#_):not(#_):not(#_):not(#_) .bs-help { margin: 0; font-size: 12.5px; color: var(--tw-text-muted); }
 #bw-build-scout:not(#_):not(#_):not(#_):not(#_) .bs-message { margin: 0; font-size: 13px; color: var(--tw-text); }
 #bw-build-scout:not(#_):not(#_):not(#_):not(#_) .bs-message:empty { display: none; }
+#bw-build-scout:not(#_):not(#_):not(#_):not(#_) .bs-error { display: block; }
 #bw-build-scout:not(#_):not(#_):not(#_):not(#_) .bs-message button { margin-left: 8px; min-height: 32px; padding: 0 10px; border: 0; border-radius: var(--tw-r-1); background: transparent; color: var(--tw-text); box-shadow: inset 0 0 0 1.5px var(--tw-text); font: 600 13px var(--tw-font); cursor: pointer; }
 
 @media (min-width: 768px) {

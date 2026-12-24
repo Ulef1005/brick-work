@@ -166,7 +166,7 @@ def test_sync_hub_shows_last_export_and_brickowl_card(client, remote, pair):
     with closing(connect(pair, read_only=True)) as db:
         row = db.execute("SELECT at FROM event WHERE entity_kind='export' AND field='receipt' ORDER BY id DESC LIMIT 1").fetchone()
     assert row is not None
-    expected = stamp(row['at'])
+    expected = BeautifulSoup(str(stamp(row['at'])), 'html.parser').get_text()
 
     after = soup(client.get('/workbench/sync')).get_text(' ', strip=True)
     assert re.search(r'Last export[\s:·]*' + re.escape(expected), after)

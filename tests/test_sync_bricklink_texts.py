@@ -1,3 +1,5 @@
+from markupsafe import escape
+
 from brickwork.web import sync_bricklink_steps as steps
 
 
@@ -21,6 +23,11 @@ def test_preview_summary_empty():
 
 def test_finished_subtitle_without_time():
     assert steps._finished_subtitle(None, 2, 3) == "Finished just now · 2 of 3 done"
+
+
+def test_finished_subtitle_keeps_the_time_element():
+    shown = escape(steps._finished_subtitle('2020-11-24T18:20:00Z', 3, 3))
+    assert shown == 'Finished <time datetime="2020-11-24T18:20:00Z" data-bw-time="comma">24 Nov 2020, 18:20 UTC</time> · 3 of 3 done'
 
 
 def test_result_summary_fallbacks():

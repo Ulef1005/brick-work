@@ -1,7 +1,9 @@
 """Shared presentation text for Toni pages; stored values stay unchanged."""
-from datetime import datetime
+from datetime import datetime, timezone
 from decimal import Decimal, InvalidOperation
 import re
+
+from markupsafe import Markup
 
 from ..core.part_size import NUMBER
 
@@ -39,33 +41,65 @@ def parse_stamp(value):
         return None
 
 
-def short_date(value, with_time=False):
-    if not value:
-        return 'Date not recorded'
+MONTHS = ('Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec')
+
+
+def _moment(value):
+    """A stored date or timestamp as a datetime, or None when it cannot be read."""
     try:
-        date = (datetime.fromtimestamp(value) if isinstance(value, (int, float)) else
+        return (datetime.fromtimestamp(value, timezone.utc) if isinstance(value, (int, float)) else
                 value if isinstance(value, datetime) else
                 datetime.fromisoformat(str(value).replace('/', '-').replace('Z', '+00:00')))
-    except (ValueError, TypeError, OverflowError):
-        return 'Date not recorded'
-    months = ('Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec')
+    except (ValueError, TypeError, OverflowError, OSError):
+        return None
+
+
+def _now():
+    """The clock of the texts below; tests/conftest.py sets it, so that a test with a date of this year passes next year too."""
+    return datetime.now(timezone.utc)
+
+
+def _day(at, now, digits=2):
+    """"16 Oct", and "16 Oct 2025" for a day of another year than now."""
+    return f'{at.day:0{digits}d} {MONTHS[at.month - 1]}' + ('' if at.year == now.year else f' {at.year}')
+
+
+# How a time of day is written. static/web/toni/bw-time.js has the same forms and rewrites them in the time zone of the device (#1806).
+TIME_FORMS = {
+    'stamp': lambda at, now: f'{_day(at, now)} · {at:%H:%M}',
+    'comma': lambda at, now: f'{_day(at, now)}, {at:%H:%M}',
+    'said': lambda at, now: f'{"today" if at.date() == now.date() else _day(at, now, 1)}, {at:%H:%M}',
+    'saved': lambda at, now: ('' if at.date() == now.date() else _day(at, now, 1) + ', ') + f'{at:%H:%M}',
+    'day': _day,
+    'date': _day,      # a plain date without a time: the same day on every device
+    'iso': lambda at, now: f'{at:%Y-%m-%d · %H:%M}',
+}
+
+
+def local_time(value, form='stamp', missing='—'):
+    """A stored time of day as a <time> element: UTC, and it says so, until bw-time.js writes it in the time zone of the device. The single
+    place for a time of day on a page: use it rather than writing a copy. A time without a zone is UTC, as stored."""
+    at = _moment(value) if value else None
+    if at is None:
+        return missing
+    if form == 'date':                             # a plain date: no zone, so it is the same day on every device
+        return Markup('<time datetime="{}" data-bw-time="date">{}</time>').format(f'{at:%Y-%m-%d}', _day(at, _now()))
+    at = at.astimezone(timezone.utc) if at.tzinfo else at.replace(tzinfo=timezone.utc)
+    text = TIME_FORMS[form](at, _now())
+    return Markup('<time datetime="{}" data-bw-time="{}">{}{}</time>').format(f'{at:%Y-%m-%dT%H:%M:%SZ}', form, text, '' if form == 'day' else ' UTC')
+
+
+def short_date(value, with_time=False):
     if with_time:
-        day = 'today' if date.date() == datetime.now().date() else f'{date.day} {months[date.month - 1]}'
-        return f'{day}, {date:%H:%M}'
-    return f'{date.day} {months[date.month - 1]} {date.year}'
+        return local_time(value, 'said', 'Date not recorded')
+    date = _moment(value) if value else None
+    return f'{date.day} {MONTHS[date.month - 1]} {date.year}' if date else 'Date not recorded'
 
 
 def short_stamp(value, with_time=False):
-    """"16 Oct" or "16 Oct · 09:12" for a stored timestamp; a lone dash when there is none."""
-    if not value:
-        return '—'
-    try:
-        date = value if isinstance(value, datetime) else datetime.fromisoformat(str(value).replace('/', '-').replace('Z', '+00:00'))
-    except (ValueError, TypeError):
-        return '—'
-    months = ('Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec')
-    text = f'{date.day:02d} {months[date.month - 1]}'
-    return f'{text} · {date:%H:%M}' if with_time else text
+    """"16 Oct" or "16 Oct · 09:12" for a stored timestamp, with the year when it is not this one; a lone dash when there is none."""
+    plain = re.fullmatch(r'\d{4}[-/]\d\d[-/]\d\d', str(value))
+    return local_time(value, 'stamp' if with_time else 'date' if plain else 'day')
 
 
 def source_label(source):

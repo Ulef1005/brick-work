@@ -6,7 +6,7 @@ from flask import abort, get_flashed_messages, request
 
 from ..core import undo as undoing
 from . import token_rows
-from .formatting import parse_stamp
+from .formatting import local_time, parse_stamp
 
 # The short name of each site in its step endpoints (`web.bw_sync_<prefix>_<step>`, web/sync_site.py).
 PREFIX = {'rebrickable': 'rb', 'brickset': 'bs', 'brickowl': 'bo'}
@@ -107,12 +107,9 @@ def all_undone(db, events):
     return bool(events) and all(undoing.is_undone(db, e) for e in events)
 
 
-def stamp(value):
-    """'2026-10-14T21:10:…' -> '14 Oct · 21:10' (UTC as stored)."""
-    moment = parse_stamp(value)
-    if moment is None:
-        return 'Not recorded'
-    return moment.strftime('%d %b · %H:%M')
+def stamp(value, form='stamp'):
+    """'2026-10-14T21:10:…' -> '14 Oct · 21:10' in the time zone of the device (formatting.local_time)."""
+    return local_time(value, form, 'Not recorded')
 
 
 def _page(template, **context):

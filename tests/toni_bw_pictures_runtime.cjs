@@ -12,7 +12,7 @@ let ready;const handlers={};const counter={};const expected={};const submit={};c
 const data={types:['S'],scope:'missing'};
 const form={querySelector(s){return s==='[data-picture-count]'?counter:s==='[data-picture-expected]'?expected:submit;},addEventListener(event,fn){handlers[event]=fn;}};
 const close={addEventListener(event,fn){handlers.cancel=fn;}};
-const dialog={querySelector(s){return s==='form'?form:close;},addEventListener(event,fn){handlers.close=fn;},showModal(){this.open=true;},close(){this.open=false;handlers.close();}};
+const dialog={querySelector(){return form;},querySelectorAll(){return [close];},addEventListener(event,fn){handlers.close=fn;},showModal(){this.open=true;},close(){this.open=false;handlers.close();}};
 const integration={window:{},FormData:class{getAll(){return data.types;}get(){return data.scope;}},document:{
  addEventListener(event,fn){ready=fn;},querySelector(s){return s==='[data-picture-dialog]'?dialog:s==='[data-picture-open]'?opener:{textContent:JSON.stringify(matrix)};}}};
 vm.runInNewContext(source,integration);ready();handlers.open();assert(dialog.open);assert.equal(counter.textContent,'2 picture identities will be queued · 1 unresolved · 0 unknown colour will be skipped');

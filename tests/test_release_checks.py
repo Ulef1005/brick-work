@@ -86,3 +86,6 @@ def test_the_website_waits_for_the_checks_on_a_tag_and_not_by_hand():
     assert site['deploy']['if'] == "${{ !cancelled() && needs.build.result == 'success' && !github.event.repository.private }}"
     checkout = next(step for step in site['build']['steps'] if step.get('uses', '').startswith('actions/checkout@'))
     assert checkout['with']['ref'] == '${{ inputs.ref || github.sha }}'
+    # Only the deployment is locked: a lock on the workflow would hold a hand run behind a tag's checks.
+    assert 'concurrency' not in yaml.safe_load(source('pages.yml'))
+    assert site['deploy']['concurrency'] == {'group': 'pages', 'cancel-in-progress': False, 'queue': 'max'}

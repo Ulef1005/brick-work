@@ -247,6 +247,24 @@ def test_a_copy_with_lent_parts_cannot_be_sealed(coll):
     assert written(coll) == was
 
 
+def test_a_copy_that_borrows_can_be_deleted_and_its_donor_cannot(coll):
+    donor = lent_copy(coll)
+    [lending] = [dict(r) for r in coll.db.execute('SELECT * FROM main.copy_lending')]
+    borrower = coll.db.execute('SELECT copy_id FROM main.copy_part WHERE id=?', (lending['to_copy_part_id'],)).fetchone()[0]
+    assert borrower != donor and lending['ended_at'] is None
+    was = written(coll)
+    with pytest.raises(ValueError, match=LENT):
+        collection.save(coll.db, 'copy', [donor], {}, archive=True)
+    assert written(coll) == was and copy_row(coll, donor)['archived_at'] is None
+    event = collection.save(coll.db, 'copy', [borrower], {}, archive=True)
+    assert copy_row(coll, borrower)['archived_at'] is not None
+    assert [dict(r) for r in coll.db.execute('SELECT * FROM main.copy_lending')] == [lending]
+    collection.undo(coll.db, event)
+    assert copy_row(coll, borrower)['archived_at'] is None
+    assert [dict(r) for r in coll.db.execute('SELECT * FROM main.copy_lending')] == [lending]
+    assert table_digest(coll.db) == was[0]
+
+
 # ---------- receipts from before the column ----------
 
 def test_undo_of_a_receipt_written_before_the_column(coll, world):

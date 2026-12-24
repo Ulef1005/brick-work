@@ -56,3 +56,11 @@ The gate has three worlds. `demo` is the dataset of the approved baselines and i
 ## Update, 2026-12-08 (#743)
 
 `design/screens/states.json` and the baselines are checked against the screen names listed in `scripts/design_screens.py`. The export in `design/sources/` and its frames in `design/screens/NN-<screen>/` are no longer read. They were removed the same day, with the older approval captures; git history keeps them.
+
+## Update, 2026-12-24 (visible changes only)
+
+The screenshot gate now fails only on a visible change. "Yes, relax it" (the maintainer, 24.12.2026). A capture fails when its size changes or when more than 1 % of its pixels differ (`VISIBLE` in `scripts/screen_gate.py`). A missing baseline still fails too. A change between 0.05 % and 1 % is listed in the gate summary, with a diff image, and does not fail. The baseline of a listed change is renewed at each release without a separate approval. A screen that fails still needs the maintainer's written approval in `design/APPROVALS.md`.
+
+The strict limit of 0.05 % (`TOLERANCE['pixels']`) stays for comparing two renders of the same state: the determinism tests and `run_agree` use it.
+
+The price: a small fault, such as one wrong word, no longer stops the gate. The word, accessibility and screen-list tests have to find it, together with reading the listed changes.

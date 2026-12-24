@@ -808,11 +808,14 @@ document.addEventListener?.('click',async event=>{
     task='read';   // queued: from here on only reading can fail
     const urls=result.status_urls || [];
     if(!urls.length)throw new Error('Could not read the price refresh status');
-    let finished=false,failed=0,budget=false;
+    let finished=false,failed=0,budget=false,causes=[];
     while(!finished){
       const events=await Promise.all(urls.map(async url=>(await BrickRequest.read(url,{cache:'no-store',task:'read'})).events));
       const states=events.map(events=>events[events.length-1]?.job_state);
       failed=states.filter(state=>state==='failed' || state==='cancelled').length;
+      // The causes of the jobs that ended badly; a job that got there after a retry keeps its old failed step.
+      const said=events.filter((_,job)=>states[job]==='failed' || states[job]==='cancelled').map(steps=>steps.filter(step=>step?.state==='failed'&&step.step&&step.message).map(step=>step.message));
+      causes=[...new Set(said.flat())];
       budget=states.includes('waiting_for_budget');
       finished=budget || states.every(state=>['done','failed','cancelled'].includes(state));
       if(!finished)await new Promise(resolve=>setTimeout(resolve,2000));
@@ -824,7 +827,8 @@ document.addEventListener?.('click',async event=>{
     const updated=fresh.querySelector('[data-bc-partout]');
     const notes=[];
     if(budget)notes.push('BrickLink budget reached · the worker continues later');
-    if(failed)notes.push(`${failed} price refresh jobs failed or were cancelled`);
+    // A named cause ("BrickLink did not answer · timeout") is never lost behind the general words (#1888).
+    if(failed)notes.push(...(failed===1&&causes.length?[]:[`${failed} price refresh jobs failed or were cancelled`]),...causes);
     if(pending && updated){
       const priced=Number(updated.dataset.priced),missing=Number(updated.dataset.lines)-priced;
       const remaining=Math.max(0,Number(pending.dataset.unpricedItemsCount || items.length)-items.length);

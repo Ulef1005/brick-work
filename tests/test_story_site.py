@@ -301,6 +301,36 @@ def test_other_pages_are_as_before():
     assert 'data-theme-toggle' in text and 'lockup-horizontal-dark.png' in text
 
 
+def test_the_home_page_has_the_band_once_between_the_tour_and_sync():
+    text = build_site.home_page()
+    assert text.count('class="life"') == text.count('<h2>The life of a set</h2>') == 1
+    band = re.search(r'<div class="life">.*?</div></div>\n\n(?=<div class="sec alt" id="sync">)', text, re.S)
+    assert band and text.index('class="facade"') < band.start()
+    assert '<div class="sec' not in band[0]   # directly before the sync section
+    assert 'Follow a used castle from the carton to the shelf, and see what Brick Work does at each step.' in band[0]
+    assert re.findall(r'<a [^>]*>.*?</a>', band[0]) == ['<a class="btn" href="life-of-a-set/">See how it works</a>']
+    assert re.findall(r'<img [^>]*>', band[0]) == ['<img src="life-of-a-set/s00.webp" width="1152" height="880" loading="lazy" decoding="async" '
+                                                   'alt="Black Monarch\'s Castle, finished">']
+    with Image.open(SOURCE / 's00.webp') as picture:
+        assert picture.size == (1152, 880)
+
+
+def test_the_home_page_has_the_credit_once_and_a_page_without_the_option_has_none():
+    text = build_site.home_page()
+    assert text.count('life-credit') == text.count(story_site.CREDIT) == 1
+    assert f'{TRADEMARK}\n{story_site.CREDIT}\n<p class="small muted fine">Unraid® is' in text[text.index('<footer'):]
+    assert 'life-credit' not in build_site.page('T', '<p>B</p>', 1, current=None)
+
+
+def test_the_band_keeps_its_colours_in_both_themes():
+    css = (build_site.SITE / 'marketing.css').read_text(encoding='utf-8')
+    assert f'.life{{--tw-focus-color:#1A1E1E;background:{story_site.YELLOW};color:#1A1E1E}}' in css
+    for name in ('h2', 'p'):
+        assert re.search(rf'^#main \.life {name}\{{[^}}]*;color:#1A1E1E\}}$', css, re.M), name
+    assert '#main .life .btn{background:#1A1E1E;color:#fff;box-shadow:none}' in css
+    assert '.foot .life-credit a{text-decoration:underline;' in css
+
+
 def test_the_build_writes_the_page_its_files_and_the_sitemap(data, tmp_path, monkeypatch):
     story_site.build(tmp_path, SOURCE)
     folder = tmp_path / 'life-of-a-set'

@@ -335,6 +335,12 @@ def home(up):
     return fill(apply_gates((SITE / 'landing.html').read_text()), up)
 
 
+def home_page():
+    """The whole home page. Its band "The life of a set" shows the castle, so the footer carries the credit the model's licence asks for."""
+    from scripts import story_site
+    return page('Brick Work', home(''), 0, current=None, main='home', path='', head=json_ld(), description=HOME_DESCRIPTION, credit=story_site.CREDIT)
+
+
 def questions_markup(meta, body):
     """The question pages and their hub (#544): the 'Home / Questions' label becomes real links, and the page carries BreadcrumbList structured data
     (the hub also an ItemList of the seven, a question page a HowTo from its numbered steps). Returns the body and the extra head markup."""
@@ -816,7 +822,7 @@ def build(out, preview_matches=False):
 
     build_docs(out / 'docs')
 
-    (out / 'index.html').write_text(page('Brick Work', home(''), 0, current=None, main='home', path='', head=json_ld(), description=HOME_DESCRIPTION))
+    (out / 'index.html').write_text(home_page())
     for name, title, current in (('use-cases', 'Use cases: nine moments a collector knows', 'Use cases'),
                                  ('impressum', 'Impressum', None), ('privacy', 'Privacy', None)):
         text = (SITE / f'{name}.md').read_text().replace('{repository}', repository())

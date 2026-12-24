@@ -15,16 +15,6 @@
 #bw-ledger.bw-orders[data-b] .order-sidebar .order-crumb {margin:0;font:600 12px/14px var(--tw-font-label);letter-spacing:.14em;text-transform:uppercase;color:var(--tw-text-muted)}
 #bw-ledger.bw-orders[data-b] .order-sidebar>h1 {margin:-8px 0 0;font:600 30px/36px var(--tw-font);letter-spacing:-.015em}
 #bw-ledger.bw-orders[data-b] .order-sidebar>h1+p {margin:-10px 0 0;padding-bottom:12px;border-bottom:1.5px solid var(--tw-rule);font:400 14px/1.45 var(--tw-font);color:var(--tw-text-2)}
-#bw-ledger.bw-orders[data-b] .bw-toolbar,#bw-ledger.bw-orders[data-b] [data-chips] {margin:0}
-#bw-ledger.bw-orders[data-b] [data-chips]:empty {display:none}
-#bw-ledger.bw-orders[data-b] .bw-toolbar {margin:0;grid-template-columns:minmax(0,1fr) 38px 38px;align-items:end}
-/* the labels' own words (Search, Sort) are visually hidden but kept 20 px of height above the fields; the fields carry aria-labels */
-#bw-ledger.bw-orders[data-b] .bw-toolbar>label {font-size:0;line-height:0;gap:0;min-height:0}
-#bw-ledger.bw-orders[data-b] .bw-toolbar>label:first-child input {display:block;width:100%;box-sizing:border-box;height:38px;min-height:38px;padding:0 12px 0 36px;border:1px solid var(--tw-text-muted);border-radius:var(--tw-r-1);background-color:var(--tw-field);background-position:12px center;font:400 15px var(--tw-font);color:var(--tw-text)}
-#bw-ledger.bw-orders[data-b] .bw-toolbar [data-filters],#bw-ledger.bw-orders[data-b] .bw-toolbar .order-select,#bw-ledger.bw-orders[data-b] .bw-toolbar .order-select>button {width:38px;min-width:38px;height:38px;min-height:38px;padding:0;margin:0;border-radius:var(--tw-r-1)}
-#bw-ledger.bw-orders[data-b] .bw-toolbar [data-filters],#bw-ledger.bw-orders[data-b] .bw-toolbar .order-select>button {border:1px solid var(--tw-divider);background-color:var(--tw-surface)}
-#bw-ledger.bw-orders[data-b] .bw-toolbar [data-count] {padding:0;font:400 12px var(--tw-mono);color:var(--tw-text-muted)}
-#bw-ledger.bw-orders[data-b] .bw-toolbar [data-count]:empty {display:none}
 #bw-ledger.bw-orders[data-b] .order-list-item {display:grid;grid-template-columns:minmax(0,1fr) auto;column-gap:10px;row-gap:0;min-height:0!important;padding:10px;border-top:0;border-bottom:1px solid var(--tw-divider);border-radius:0}
 #bw-ledger.bw-orders[data-b] .order-list-item+.order-list-item {border-top:0;border-radius:0}
 #bw-ledger.bw-orders[data-b] .order-list-item[aria-current=true] {background:var(--tw-accent-soft);box-shadow:inset 3px 0 0 var(--tw-accent);border-radius:0}

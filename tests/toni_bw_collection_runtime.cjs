@@ -113,7 +113,7 @@ assert.equal(api.filterRows(sample,'',{duplicates:'true'}).length,1);
 assert.equal(api.filterRows(sample,'',{problem:'damaged'})[0].number,'3004');
 assert.equal(api.filterRows(sample,'',{},'quantity','desc')[0].quantity,12);
 assert.equal(api.filterRows(sample,'',{},'missing')[0].missing,2);
-assert.throws(()=>api.selectedInstances([{checked:true,entity:'copy',ids:['a']},{checked:true,entity:'stock',ids:['b']}]),/one instance type/);
+assert.throws(()=>api.selectedInstances([{checked:true,entity:'copy',ids:['a']},{checked:true,entity:'stock',ids:['b']}]),/either copies or loose stock/);
 assert.equal(api.selectedInstances([{checked:true,hidden:true,entity:'stock',ids:['b']}]).ids.length,0);
 assert.equal(count.textContent,'130 parts');assert.equal(loaded.textContent,'Loaded 60 of 130');assert.equal(container.querySelectorAll('[data-bc-row]').length,60);
 (async()=>{

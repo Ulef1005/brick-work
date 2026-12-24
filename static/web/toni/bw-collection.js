@@ -57,7 +57,7 @@
   const resultCount = window.BrickFormatting.resultCount;
   function selectedInstances(checks) {
     const selected=checks.filter(c=>c.checked && !c.hidden).map(c=>({entity:c.entity,ids:c.ids}));
-    if (new Set(selected.map(c=>c.entity)).size>1) throw new Error('Choose one instance type at a time');
+    if (new Set(selected.map(c=>c.entity)).size>1) throw new Error('Choose either copies or loose stock');
     return {entity:selected[0]?.entity,ids:[...new Set(selected.flatMap(c=>c.ids))]};
   }
   // #463: a row's missing and damaged are the loose pieces; the ones inside set copies sit beside them. The scope (a filter's stock, else the row's own) picks the pair.
@@ -418,7 +418,7 @@
     const pageSize=Math.max(0,Math.floor(Number(list.dataset?.bcPageSize))||0);let page=1;const pager=pageSize?buildPager():null;
     function buildPager(target=container, section=null){
       const nav=document.createElement('nav'),prev=document.createElement('button'),next=document.createElement('button'),numbers=document.createElement('div'),text=document.createElement('p');
-      nav.className='bc-pager';nav.hidden=true;nav.setAttribute('aria-label','Pages');nav.dataset.bcPager='';
+      nav.className='bc-pager';nav.hidden=true;nav.setAttribute('aria-label',section?.name?'Pages: '+section.name:'Pages');nav.dataset.bcPager='';
       const goTo=n=>{if(section)section.page=n;else page=n;render();const first=container.querySelector('[data-bc-row]');if(first&&typeof first.scrollIntoView==='function'&&list.hasAttribute('data-bc-main'))first.scrollIntoView({block:'start'});};
       // Page buttons are rebuilt on every render: focus returns to the current page when the activated button is gone or disabled.
       const focusCurrent=()=>[...numbers.children].find(c=>c.getAttribute&&c.getAttribute('aria-current')==='page')?.focus({preventScroll:true});
@@ -466,7 +466,7 @@
       button.addEventListener('click',()=>section.setOpen(body.hidden,true));return section;
     });
     const figureRows=list.querySelector('[data-bc-figure-rows]');
-    const figureBatch=figureRows?{page:1}:null;
+    const figureBatch=figureRows?{name:'Minifigures',page:1}:null;
     if(figureBatch)figureBatch.pager=buildPager(figureRows,figureBatch);
     const groupedInventory=partSections.length>0||!!figureBatch;
     if(partSections.length){
@@ -625,7 +625,7 @@
       let previous;const groupCounts=new Map();const bpTiles=bpSets?bpGroups(result):null;
       if(group?.value)result.forEach(r=>{const k=groupValue(r,group.value)||'Not recorded';groupCounts.set(k,(groupCounts.get(k)||0)+1);});
       displayed.forEach(r=>{
-        if(group?.value && !partSections.length && !bpSets) {const name=groupValue(r,group.value)||'Not recorded';if(name!==previous){const h=document.createElement('h3');h.dataset.bcGroupHeading='';const control=filterControls.find(c=>c.dataset.bcFilter===group.value);const headingLabel=control?[...control.options].find(o=>o.value===name)?.textContent||name:name;h.textContent=headingLabel;const n=groupCounts.get(name)||0,noun=singularNoun(root.dataset.type);h.append(Object.assign(document.createElement('span'),{className:'bc-group-count',textContent:' · '+n+' '+(n===1?noun:listNoun(root.dataset.type))}));if(group.value==='lot'&&name!=='null'&&root.dataset.lotBase){const open=document.createElement('a');open.className='bc-group-open';open.textContent='Open';open.setAttribute('aria-label','Open lot '+headingLabel);open.href=root.dataset.lotBase.replace('LOT',encodeURIComponent(name));h.append(open);}container.append(h);previous=name;}}
+        if(group?.value && !partSections.length && !bpSets) {const name=groupValue(r,group.value)||'Not recorded';if(name!==previous){const h=document.createElement('h3');h.setAttribute('aria-level','2');h.dataset.bcGroupHeading='';const control=filterControls.find(c=>c.dataset.bcFilter===group.value);const headingLabel=control?[...control.options].find(o=>o.value===name)?.textContent||name:name;h.textContent=headingLabel;const n=groupCounts.get(name)||0,noun=singularNoun(root.dataset.type);h.append(Object.assign(document.createElement('span'),{className:'bc-group-count',textContent:' · '+n+' '+(n===1?noun:listNoun(root.dataset.type))}));if(group.value==='lot'&&name!=='null'&&root.dataset.lotBase){const open=document.createElement('a');open.className='bc-group-open';open.textContent='Open';open.setAttribute('aria-label','Open lot '+headingLabel);open.href=root.dataset.lotBase.replace('LOT',encodeURIComponent(name));h.append(open);}container.append(h);previous=name;}}
         const node=virtual?(r.node ||= buildRow(r,root.dataset,selecting,selectionCount)):r.node;
         if(virtual){const check=node.querySelector('[data-bc-selected]');if(check)check.checked=r.selected;const label=node.querySelector('.bc-selection');if(label)label.hidden=!selecting;}
         node.hidden=false;const partSection=partSections.find(section=>section.name===r.part_group && r.type!=='M');const destination=(copyCards && split && missingSet.has(r))?missingRows:partSection?partSection.rows:figureRows&&r.type==='M'?figureRows:split?(defect(r,'missing')+defect(r,'damaged')+Number(r.parts_missing||0)>0?missingRows:inlinePresent.has(r)?presentInline:presentRows):(bpSets?bpTiles(r):container);destination.append(node);if(virtual)nodes.push(node);

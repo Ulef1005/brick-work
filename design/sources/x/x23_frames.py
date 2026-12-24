@@ -94,7 +94,7 @@ def preview(ph):
     un = card('Not matched · 6 lines · 9 parts', p('The catalogue does not know these. They are kept under Unresolved items and do not count until you match them. Nothing is guessed.')
               + ''.join(f'<div class="nrow"><div class="id"><b class="mono">{a}</b><span>{b}</span></div><span class="mono" style="font-size:14px">{n} ×</span></div>' for a, b, n in OPEN)
               + '<div class="k-p">and 4 more lines</div>')
-    chk = card('Check these · 3 lines · 5 parts', p('The number in the file is not in the catalogue, but a similar part is. Lines you do not confirm are kept with the ones that were not matched.')
+    chk = card('Check these · 3 lines · 5 parts', p('These were not found exactly, but a similar part was. Lines you do not confirm are kept with the ones that were not matched.')
                + ''.join(guess(*g) for g in GUESS) + '<div class="k-p">and 1 more line</div><div><span class="btn sec">Confirm all 3 lines</span></div>')
     ok = card('Matched · 203 lines · 1,424 parts', ''.join(line(*l) for l in LINES) + '<div><span class="btn sec">Show all 203 lines</span></div>' + p('You can change quantities and lines later on the set’s page.'))
     return wrap(head('Custom set', f'{NAME} · {NO}', ph) + N2.steps_n(STEPS, 'Parts list', ph) + f'<div class="k-two"><div style="display:flex;flex-direction:column;gap:16px">{file}{chk}</div><div style="display:flex;flex-direction:column;gap:16px">{ok}{un}</div></div>'
@@ -137,7 +137,7 @@ def version(ph):
     add = card('New · 5 lines', row('Plate 2 × 4', 'Black', '3020', '6 ×', '') + row('Brick 1 × 2', 'Black', '3004', '4 ×', '') + p('and 3 more lines'))
     chg = card('Different quantity · 4 lines', row('Brick 1 × 2', 'White', '3004', '96 → 102', '') + row('Slope 45 2 × 1', 'Dark Bluish Gray', '3040', '40 → 38', '') + p('and 2 more lines'))
     gone = card('No longer in it · 3 lines', row('Brick, Round 2 × 2', 'Black', '3941', '8 ×', '') + p('and 2 more lines'))
-    keep = card('What happens to your copy', p('Copy 1 keeps its check marks on the 199 lines that stay the same. The 9 new and different lines need a check again. The parts it no longer needs, from the 3 lines that go and from lines with a smaller quantity, move to your loose stock; 2 of them were never checked.'))
+    keep = card('What happens to your copy', p('Copy 1 keeps its check marks on the 199 lines that stay the same. The 9 new and different lines need a check again. Parts it no longer needs move to your loose stock; 2 of them were never checked.'))
     return wrap(head('New version', f'{NAME} · {NO}. What the new parts list would change.', ph, back=NAME, lbl='Collection · Sets') + info
                 + f'<div class="k-two"><div style="display:flex;flex-direction:column;gap:16px">{add}{gone}</div><div style="display:flex;flex-direction:column;gap:16px">{chg}{keep}</div></div>'
                 + p('One Undo brings the old parts list back.') + foot(btn('Cancel', 'sec'), btn('Replace parts list')))
@@ -160,7 +160,7 @@ def states(ph):
         ('Nothing in it can be read', f('notes.csv', '<b>No parts were found in this file.</b> Nothing was added.'), ''),
         ('No line matched', f('parts.csv', '<b>None of the 38 lines is in the catalogue.</b> You can still add the set; the lines are kept under Unresolved items.'), ''),
         ('New version, nothing changed', f('lighthouse.csv', f'<b>This is the parts list {NAME} already has.</b> Nothing was changed.'), ''),
-        ('New version, several copies', p('Your 2 copies keep their check marks on the 199 lines that stay the same. The 9 new and different lines need a check again. The parts they no longer need, from the 3 lines that go and from lines with a smaller quantity, move to your loose stock; 5 of them were never checked.'), 'In place of the text for one copy.'),
+        ('New version, several copies', p('Your 2 copies keep their check marks on the 199 lines that stay the same. The 9 new and different lines need a check again. Parts they no longer need move to your loose stock; 5 of them were never checked.'), 'In place of the text for one copy.'),
         ('New version, no copy', p('You have no copy of this set. Only the parts list changes.'), 'For a set on the wishlist.'),
         ('New version, parts are lent', '<p class="k-err" role="alert"><b>Parts of Copy 1 are lent.</b> Return them first, then import the new version.</p>', 'Replace parts list is off until they are back.'),
         ('New version, holds lent parts', '<p class="k-err" role="alert"><b>Copy 1 holds parts lent by a donor.</b> Return them first, then import the new version.</p>', 'Replace parts list is off until they are back.'),

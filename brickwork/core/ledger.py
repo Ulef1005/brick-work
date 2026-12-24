@@ -7,7 +7,7 @@ behind the three storage guards of 3.3 (`undo_guard`). The order receipts are `c
 import json
 from uuid import uuid4
 
-from . import collection, stock as stock_module, workbench
+from . import collection, completeness, stock as stock_module, workbench
 from . import undo as undoing
 from .listing import number_key
 from .transaction import transaction
@@ -272,7 +272,7 @@ def storage_detail(db, identifier, rows=None):
     location = next((r for r in (storages(db) if rows is None else rows) if r['id'] == identifier), None)
     if location is None:
         raise ValueError('Location is unavailable')
-    found = [dict(r) for r in db.execute('''SELECT 'copy' AS entity,c.id,c.item_id,NULL AS color_id,1 AS quantity,c.completeness,c.condition,NULL AS lot,'set' AS kind
+    found = [dict(r) for r in db.execute(f'''SELECT 'copy' AS entity,c.id,c.item_id,NULL AS color_id,1 AS quantity,{completeness.shown_sql('c')} AS completeness,c.condition,NULL AS lot,'set' AS kind
       FROM main.copy c WHERE c.archived_at IS NULL AND c.storage_id IS ? ORDER BY c.item_id,c.created_at,c.id''', (identifier,))]
     found += [dict(r) for r in db.execute('''SELECT 'stock' AS entity,s.id,s.item_id,s.color_id,s.quantity,NULL AS completeness,s.condition,x.id AS lot,s.kind
       FROM main.stock s LEFT JOIN main.lot x ON x.id=s.lot_id AND x.archived_at IS NULL AND x.storage_id IS s.storage_id

@@ -40,7 +40,7 @@ def _head(r, wish, wanted, missing):
 def _facets(r, wish):
     """Fields 18-24: instance facets; single place, use it rather than writing a copy."""
     return [r.get('conditions') or [r.get('condition') or ''],
-            r.get('statuses') or [r.get('completeness') or ''],
+            r.get('statuses') or ['incomplete' if r.get('lent') else r.get('completeness') or ''],
             r.get('storages') or [r.get('storage_id') or 'null'],
             r.get('places') or [r.get('place_id') or 'null'],
             r.get('flag_names') or [], r.get('lots') or [r.get('lot_id') or 'null'],

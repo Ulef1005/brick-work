@@ -6,7 +6,7 @@ stored (design 5.1), money as the decimal strings the store keeps."""
 from collections import defaultdict
 import json
 
-from ..core import build_state, collection, currency, planning, wish_progress
+from ..core import build_state, collection, completeness, currency, lending, planning, wish_progress
 from ..store4 import copies as copies_store, origins
 from ..store4.connect import has_catalogue
 from .read import bodies, etags
@@ -41,6 +41,20 @@ def inventories(db, rows):
             for r in rows}
 
 
+def lending_fields(db, copy_ids):
+    """`{copy id: {completeness, lent, available}}` (#1821): the shown completeness, the open lent pieces of the copy and what it can still
+    give as a donor (`lending.donor_lines`, so 0 for a copy that is no donor)."""
+    ids = sorted(set(copy_ids))
+    if not ids:
+        return {}
+    lent = {r['copy_id']: r['lent'] for r in db.execute(f'''SELECT p.copy_id, sum({lending.lent_sql('p')}) AS lent FROM main.copy_part p
+                WHERE p.retired_at IS NULL AND p.copy_id IN (SELECT value FROM json_each(?)) GROUP BY p.copy_id''', (json.dumps(ids),))}
+    available = defaultdict(int)
+    for line in lending.donor_lines(db, copy_ids=ids):
+        available[line['copy_id']] += line['have']
+    return {i: {'completeness': shown, 'lent': lent.get(i, 0), 'available': available.get(i, 0)} for i, shown in completeness.shown(db, ids).items()}
+
+
 def copy_bodies(db, rows, *, single=False):
     """`Copy` bodies for decorated copy rows (`collection.instances` / `instance`). `single` adds the part-out value (#38)."""
     if not rows:
@@ -49,13 +63,14 @@ def copy_bodies(db, rows, *, single=False):
     tags = etags(db, 'copy', ids)
     state = inventories(db, rows)
     source = sources(db, 'copy', rows)
+    lent = lending_fields(db, ids)
     from ..core import partout
     values = partout.values(db, ids) if single else {}
     unpriced = [u for v in values.values() for u in v['unpriced']]
     book = bodies(db, items=[r['item_id'] for r in rows] + [u['item_id'] for u in unpriced], colors=[u['color_id'] for u in unpriced])
     out = []
     for r in rows:
-        body = {'id': r['id'], 'item': book.item(r['item_id']), 'name': r['name'], 'condition': r['condition'], 'completeness': r['completeness'],
+        body = {'id': r['id'], 'item': book.item(r['item_id']), 'name': r['name'], 'condition': r['condition'], **lent[r['id']],
                 'completeness_source': r['completeness_source'], 'checked_by': r['checked_by'], 'rating': r['rating'],
                 'build_state': build_state.shown(r), 'storage_id': r['storage_id'], 'purchase_location_id': r['place_id'],
                 'purchase_date': r['purchase_date'], 'purchase_price': r['purchase_price'], 'purchase_currency': r['purchase_currency'], 'note': r['note'],

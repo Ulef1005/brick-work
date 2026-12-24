@@ -154,17 +154,19 @@
   // The Sets page's tile (R3-01, #494): the picture, the set number in mono with the used price, the name, one bar per copy to scale (violet found, hatched
   // missing, dashed still to check), the Sealed tag for a sealed copy. The classes are the frames' (b-prime.css); the numbers are the row's `bars`
   // (core/collection.py `_copy_bars`): [found, missing, total, figures missing, damaged, checked by] per copy, in the order of the row's statuses.
+  // A copy with something lent has a seventh value, the lent pieces (#1821): a dotted part after the violet; a copy with nothing lent keeps the six values.
   const fmt=n=>Number(n).toLocaleString('en-US');
   function copyLine(bar,index,several){
-    const [found,missing,total,figures,damaged]=bar,prefix=several?'#'+(index+1)+' ':'',lost=Number(missing)||0,fig=Number(figures)||0,dmg=Number(damaged)||0;
-    const parts=[lost?lost+' missing':'',fig?fig+(fig===1?' figure':' figures')+' missing':'',dmg?dmg+' damaged':''].filter(Boolean);   // damaged pieces are a gap by the completeness rule
+    const [found,missing,total,figures,damaged]=bar,prefix=several?'#'+(index+1)+' ':'',lost=Number(missing)||0,fig=Number(figures)||0,dmg=Number(damaged)||0,lentN=Number(bar[6])||0;
+    const parts=[lentN?lentN+' lent':'',lost?lost+' missing':'',fig?fig+(fig===1?' figure':' figures')+' missing':'',dmg?dmg+' damaged':''].filter(Boolean);   // damaged pieces are a gap by the completeness rule
     if(!parts.length)parts.push(found>=total?'complete':(total-found)+' to check');
     return prefix+fmt(found)+'/'+fmt(total)+' · '+parts.join(' · ');
   }
   function copyBar(bar,index,several){
     const el=(tag,cls,text)=>BrickRequest.el(tag,text,cls);
     const [found,missing,total,figures]=bar,bartxt=el('div','bartxt'),track=el('div','bar');
-    const never=!found&&!missing&&!figures&&!bar[4],pct=n=>(Math.round(n/total*10000)/100).toFixed(2)+'%';
+    const lentN=Number(bar[6])||0;
+    const never=!found&&!missing&&!figures&&!bar[4]&&!lentN,pct=n=>(Math.round(n/total*10000)/100).toFixed(2)+'%';
     if(never){
       track.append(el('i','c'));
       const chip=el('span','xchip'),box=document.createElement('i'),svg=document.createElementNS('http://www.w3.org/2000/svg','svg'),path=document.createElementNS('http://www.w3.org/2000/svg','path');
@@ -173,10 +175,11 @@
       svg.append(path);box.append(svg);chip.append(box,'Not checked');
       bartxt.append(chip,el('span','',(several?'#'+(index+1)+' ':'')+'0/'+fmt(total)));
     }else{
-      const found_=el('i','f'),lost=el('i','m'),rest=total-found-missing;
+      const found_=el('i','f'),lost=el('i','m'),rest=total-found-missing-lentN;
       found_.style.width=pct(found);track.append(found_);
+      if(lentN>0){const lent=el('i','d-lent');lent.style.width=pct(lentN);track.append(lent);}
       if(missing){lost.style.width=pct(missing);track.append(lost);}
-      if(rest>0){const todo=el('i','c');if(found||missing)todo.classList.add('after');track.append(todo);}
+      if(rest>0){const todo=el('i','c');if(found||missing||lentN)todo.classList.add('after');track.append(todo);}
       const line=copyLine(bar,index,several),cut=line.indexOf(' · ');
       if(line.length>21&&cut>0){bartxt.append(el('span','',line.slice(0,cut)),el('span','sep',' · '),el('span','',line.slice(cut+3)));bartxt.classList.add('two');}   // a phone tile holds 21 characters in mono 12 px: a longer line wraps at its dot, nothing is cut (design, 2026-11-20)
       else bartxt.textContent=line;

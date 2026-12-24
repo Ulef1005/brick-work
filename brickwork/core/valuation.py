@@ -4,7 +4,8 @@ A copy's **price paid** is its `purchase_price`; a null or zero price is "no pri
 (source `override`, "Your value") or else the current used or new sold average of the set for the copy's condition and completeness: new for a
 new or sealed copy, used for any other. A copy with a part check (`deductions.checked`) has the priced missing parts and figures taken off, line by line, as the Sell card
 does (#53). Both use the same per-line deductions, but the Sell card additionally raises its asking price to the part-out floor. Worth now
-honours the owner's own estimate and applies no floor, so the two can differ; any other copy with a gap has the flat discount the set detail applies (`incomplete_discount_pct`; a missing or damaged line, not the completeness label). The quote
+honours the owner's own estimate and applies no floor, so the two can differ; any other copy with a gap has the flat discount the set detail applies (`incomplete_discount_pct`; a missing or damaged line, or one with lent pieces, not the completeness label). Lent pieces
+(#1821) come off a checked copy line by line like the missing ones, and the completeness is the shown one (`completeness.shown_sql`). The quote
 is the one the Prices card shows (the unvoided observations, then `collection_prices.choose` by source priority, sold first and freshness) and is stale by the
 same rule (`decorate_prices`: older than the source's `max_age_days`). A stale quote still counts, marked.
 
@@ -20,9 +21,9 @@ from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 import io
 import json
 
-from . import collection, collection_prices, csv_safe, deductions, items, planning
+from . import collection, collection_prices, completeness, csv_safe, deductions, items, lending, planning
 from . import currency as fx
-from .gaps import figure_gap_sql, part_gap_sql
+from .gaps import figure_gap_sql, part_gap_sql, set_line_sql
 from .known_secrets import known_secrets
 from .listing import number_key
 from .retail import display_currency
@@ -109,9 +110,9 @@ def _quotes(db, copies):
 
 
 def _net(worth, deduction, quote, table):
-    """The money body `worth` (the average) with a checked copy's deductions taken off: the amount is the Sell card's (the average less the two
-    rows, in whole cents). A converted figure keeps its rate and shows the amount as recorded less the deductions in that currency. When both sums are zero, `worth` stands unchanged."""
-    if not deduction['parts'] and not deduction['figures']:      # nothing to take off: the quote stands, as recorded
+    """The money body `worth` (the average) with a checked copy's deductions taken off: the amount is the Sell card's (the average less the
+    deductions, in whole cents). A converted figure keeps its rate and shows the amount as recorded less the deductions in that currency. When all sums are zero, `worth` stands unchanged."""
+    if not deduction['parts'] and not deduction['figures'] and not deduction.get('lent'):      # nothing to take off: the quote stands, as recorded
         return worth
     body = dict(worth, amount=deductions.net(worth['amount'], deduction))
     if body['converted']:
@@ -123,11 +124,12 @@ def _net(worth, deduction, quote, table):
 
 def _gaps(db, copy_ids):
     """The ids of the copies with a gap, by the rule of the set detail (#123): a part line (spares and a figure's own parts are none) that is
-    missing or damaged, or a figure line that is missing, not retired. One query for all."""
+    missing, damaged or has lent pieces (#1821), or a figure line that is missing, not retired. One query for all."""
     packed = json.dumps(list(copy_ids))
     return {r[0] for r in db.execute(f"""SELECT copy_id FROM copy_part WHERE retired_at IS NULL AND {part_gap_sql()}
         AND copy_id IN (SELECT value FROM json_each(?)) UNION SELECT copy_id FROM copy_figure WHERE retired_at IS NULL AND {figure_gap_sql()}
-        AND copy_id IN (SELECT value FROM json_each(?))""", (packed, packed))}
+        AND copy_id IN (SELECT value FROM json_each(?)) UNION SELECT copy_id FROM copy_part p WHERE retired_at IS NULL AND {set_line_sql()}
+        AND {lending.lent_sql('p')}>0 AND copy_id IN (SELECT value FROM json_each(?))""", (packed, packed, packed))}
 
 
 def _paid(c, display, table):
@@ -185,7 +187,7 @@ def copies(db, copy_ids=None):
     None, original: {amount, currency} as recorded, or None unless converted}`."""
     # New branches go into _paid and _worth, not back into this body.
     packed = None if copy_ids is None else json.dumps(list(copy_ids))
-    rows = [dict(r) for r in db.execute('''SELECT c.id, c.item_id, c.condition, c.completeness, c.purchase_date, c.purchase_price, c.purchase_currency,
+    rows = [dict(r) for r in db.execute(f'''SELECT c.id, c.item_id, c.condition, {completeness.shown_sql('c')} AS completeness, c.purchase_date, c.purchase_price, c.purchase_currency,
             c.current_value, c.current_value_currency, c.created_at, i.year,
             coalesce((SELECT value FROM item_property p WHERE p.item_id=c.item_id AND p.key='theme' AND p.source='brickset'
                       ORDER BY p.fetched_at DESC LIMIT 1), i.theme_name) AS theme

@@ -3,7 +3,7 @@ import io
 import json
 import zipfile
 
-from . import errors
+from . import errors, lending
 from .known_secrets import known_secrets
 from .sources.base import redact, stamp
 
@@ -179,6 +179,7 @@ def _copy_rows(db, items, colors, secrets):
         })
     for group in substitutes.values():
         group.sort(key=lambda r: (_item_key(r['item']), _color_key(r['color'])))
+    lent = lending.open_by_line(db, [r['id'] for r in db.execute('SELECT id FROM main.copy WHERE archived_at IS NULL')])
     parts = {}
     for r in db.execute('''SELECT cp.id, cp.copy_id, cp.copy_figure_id, cp.item_id, cp.color_id,
                                   cp.is_spare, cp.quantity, cp.missing, cp.damaged, cp.checked
@@ -193,6 +194,7 @@ def _copy_rows(db, items, colors, secrets):
             'quantity': r['quantity'], 'missing': r['missing'], 'damaged': r['damaged'],
             'checked': bool(r['checked']), 'spare': bool(r['is_spare']),
             'substitutes': substitutes.get(r['id'], []),
+            **({'lent': lent[r['id']]} if lent.get(r['id'], 0) > 0 else {}),      # #1821: only on a line with lent parts
         })
     for group in figures.values():
         group.sort(key=lambda r: _item_key(r['item']))

@@ -8,7 +8,7 @@ import mimetypes
 
 from flask import send_file
 
-from ..core import collection, errors, workbench
+from ..core import collection, completeness, errors, lending, workbench
 from ..core.media import media_root
 from ..store4 import lookup
 from ..store4.connect import has_catalogue
@@ -82,14 +82,17 @@ def get_items_by_id_inventory(db, id):
 # ---------- where it is used ----------
 
 def used_in_rows(db, item_id, kind):
-    """`[UsedIn]` of a part (its non-spare lines in the live copies, figure components included) or of a figure (its figure lines)."""
+    """`[UsedIn]` of a part (its non-spare lines in the live copies, figure components included) or of a figure (its figure lines).
+    `completeness` is the copy's shown one; `lent` counts the same lines as `quantity` and `missing` (a figure line is never lent, #1821)."""
     if kind == 'minifigure':
-        found = db.execute('''SELECT c.id AS copy_id, c.item_id AS set_id, sum(f.quantity) AS quantity, sum(f.missing) AS missing, NULL AS color_id
+        found = db.execute(f'''SELECT c.id AS copy_id, c.item_id AS set_id, sum(f.quantity) AS quantity, sum(f.missing) AS missing, NULL AS color_id,
+            0 AS lent, {completeness.shown_sql('c')} AS completeness
             FROM main.copy_figure f JOIN main.copy c ON c.id=f.copy_id WHERE f.item_id=? AND f.retired_at IS NULL AND c.archived_at IS NULL
             GROUP BY c.id ORDER BY c.item_id, c.created_at, c.id''', (item_id,))
     elif kind == 'part':
-        found = db.execute('''SELECT c.id AS copy_id, c.item_id AS set_id, sum(p.quantity) AS quantity, sum(p.missing) AS missing,
-            CASE WHEN count(DISTINCT p.color_id)=1 THEN min(p.color_id) END AS color_id
+        found = db.execute(f'''SELECT c.id AS copy_id, c.item_id AS set_id, sum(p.quantity) AS quantity, sum(p.missing) AS missing,
+            CASE WHEN count(DISTINCT p.color_id)=1 THEN min(p.color_id) END AS color_id,
+            sum({lending.lent_sql('p')}) AS lent, {completeness.shown_sql('c')} AS completeness
             FROM main.copy_part p JOIN main.copy c ON c.id=p.copy_id WHERE p.item_id=? AND p.is_spare=0 AND p.retired_at IS NULL AND c.archived_at IS NULL
             GROUP BY c.id ORDER BY c.item_id, c.created_at, c.id''', (item_id,))
     else:
@@ -97,7 +100,7 @@ def used_in_rows(db, item_id, kind):
     found = found.fetchall()
     book = bodies(db, items=[r['set_id'] for r in found], colors=[r['color_id'] for r in found])
     return [{'copy_id': r['copy_id'], 'item': book.item(r['set_id']), 'name': book.item(r['set_id'])['name'], 'quantity': r['quantity'],
-             'missing': r['missing'], 'color': book.color(r['color_id'])} for r in found]
+             'missing': r['missing'], 'lent': r['lent'], 'completeness': r['completeness'], 'color': book.color(r['color_id'])} for r in found]
 
 
 @route('/items/<id>/used-in')

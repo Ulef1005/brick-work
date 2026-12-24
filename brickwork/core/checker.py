@@ -24,7 +24,7 @@ from ..store4.connect import now
 from . import collection, errors, part_groups
 from . import undo as undoing
 from .admin import OPERATION_KEY, audit, origin
-from .completeness import derived_state
+from .completeness import derived_state, shown
 from .transaction import transaction
 
 CHECKED_FLAG = store_copies.CHECKED_FLAG
@@ -339,6 +339,7 @@ def _describe(c, decorated, ordinal, set_checked):
 
 def header(db, copy_id):
     c = copy(db, copy_id)
+    c['completeness'] = shown(db, [copy_id])[copy_id]                                   # #1821: for the screen only, receipts keep the stored value
     base = collection.decorate(db, [dict(item_id=c['item_id'])])[0]
     siblings = [r[0] for r in db.execute('SELECT id FROM main.copy WHERE item_id=? AND archived_at IS NULL ORDER BY created_at,id', (c['item_id'],))]
     c['copy_no'], c['copy_count'] = siblings.index(copy_id) + 1, len(siblings)          # "Copy 2 of 2" on the Set Inspector's header
@@ -561,10 +562,12 @@ def choices(db):
     figures = {r[0]: r[1] for r in db.execute('SELECT copy_id,count(*) FROM main.copy_figure WHERE retired_at IS NULL GROUP BY copy_id')}
     base = [dict(r) for r in db.execute('SELECT * FROM main.copy WHERE archived_at IS NULL ORDER BY item_id,created_at,id')]
     counted = store_copies.checked_ids(db, [c['id'] for c in base])                          # #1797: the switch or a pull, as the set page and the sell box
+    completeness = shown(db, [c['id'] for c in base])                                        # #1821: incomplete while parts are lent
     decorated = {r['item_id']: r for r in collection.decorate(db, [dict(item_id=i) for i in sorted({c['item_id'] for c in base})])}
     result, ordinals = [], defaultdict(int)
     for c in base:
         ordinals[c['item_id']] += 1
+        c['completeness'] = completeness[c['id']]
         _describe(c, decorated[c['item_id']], ordinals[c['item_id']], c['id'] in counted)
         stored = sessions.get(c['id'])
         wanted_tokens = _required(stored, [dict(token=t, kind='part' if t.startswith('p:') else 'figure', missing=0) for t in required.get(c['id'], ())])
@@ -588,6 +591,7 @@ def saved_view(db, copy_id, tokens=(), figure=None):
         category = 'remaining' if not answer else 'skipped' if answer == 'skipped' else 'missing' if missing > 0 else 'found'
         counts[category] += 1
     c = copy(db, copy_id)
+    c['completeness'] = shown(db, [copy_id])[copy_id]
     c['set_checked'] = checked(db, copy_id)
     if _sectioned(s):
         from . import models3d

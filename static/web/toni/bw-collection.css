@@ -377,6 +377,7 @@ html[data-web-ui="toni"] #bw-collection .bc-source-details summary { padding-inl
 /* 4.7e · frame 1d inventory and loose-stock coverage. */
 #bw-collection .bc-progress { display:flex;height:8px;gap:2px;background:transparent;border-radius:0;overflow:visible; }
 #bw-collection .bc-progress i { min-width:0;border-radius:4px 0 0 4px; }
+#bw-collection .bc-progress i.d-lent { background:radial-gradient(circle,var(--tw-text) 0 1.1px,transparent 1.5px) 0 0/4px 4px!important;box-shadow:inset 0 0 0 1px var(--tw-text);border-radius:0; }   /* #1821, frame 195: the lent parts are dotted */
 #bw-collection .bc-progress-outline { min-width:0;border:1.5px solid var(--tw-viz-4);box-sizing:border-box;border-radius:0 4px 4px 0; }
 #bw-collection .bc-progress:not(.bc-coverage) .bc-progress-outline { border-radius:0; }
 #bw-collection .bc-coverage .bc-progress-outline { min-width:0; }
@@ -1181,6 +1182,7 @@ body:has(#bw-collection[data-bp-sets]) .layout>main.bp-flush,body:has(#bw-collec
 .bp-sets:not(#_):not(#_):not(#_):not(#_) .bp-self { align-self:flex-start;justify-self:start;max-width:100%;white-space:normal; }
 .bp-sets:not(#_):not(#_):not(#_):not(#_) .bartxt+.bp-self { margin:4px 0 10px; }   /* #1820: a build state stays with its own copy's bar (frame 185) */
 .bp-sets:not(#_):not(#_):not(#_):not(#_) .bar i.f { background:var(--tw-accent); }
+.bp-sets:not(#_):not(#_):not(#_):not(#_) .bar i.d-lent { background:radial-gradient(circle,var(--tw-text) 0 1.1px,transparent 1.5px) 0 0/4px 4px;box-shadow:inset 0 0 0 1px var(--tw-text); }   /* #1821, frame 209: the lent parts are dotted */
 .bp-sets:not(#_):not(#_):not(#_):not(#_) .bar i.m { background:repeating-linear-gradient(45deg,var(--tw-text) 0 1.5px,transparent 1.5px 4px);box-shadow:inset 0 0 0 1px var(--tw-text); }
 .bp-sets:not(#_):not(#_):not(#_):not(#_) .bar i.c { flex:1;border:1.5px dashed var(--tw-text-2); }
 .bp-sets:not(#_):not(#_):not(#_):not(#_) .bar i.c.after { border-left:none; }

@@ -658,11 +658,12 @@ def jobs(db, limit=300, *, batches=True):
 
 
 def statistics(db):
-    """The collection counted by completeness, theme, storage and purchase place (live copies), and spent against retail."""
+    """The collection counted by shown completeness, theme, storage and purchase place (live copies), and spent against retail."""
+    from . import completeness
     def grouped(expression, joins=''):
         return [dict(r) for r in db.execute(f'''SELECT coalesce({expression},'Not recorded') label,count(*) count
             FROM main.copy c JOIN main.item i ON i.id=c.item_id {joins} WHERE c.archived_at IS NULL GROUP BY label ORDER BY count DESC,label''')]
-    return {'completeness': grouped("CASE c.completeness WHEN 'sealed' THEN 'Sealed' WHEN 'complete' THEN 'Complete' WHEN 'incomplete' THEN 'Incomplete' ELSE 'Not checked' END"),
+    return {'completeness': grouped(f"CASE ({completeness.shown_sql('c')}) WHEN 'sealed' THEN 'Sealed' WHEN 'complete' THEN 'Complete' WHEN 'incomplete' THEN 'Incomplete' ELSE 'Not checked' END"),
             'theme': grouped("""coalesce((SELECT value FROM main.item_property p WHERE p.item_id=c.item_id AND p.key='theme' AND p.source='brickset'
                                            ORDER BY p.fetched_at DESC LIMIT 1), i.theme_name)"""),
             'storage': grouped('s.name', 'LEFT JOIN main.storage s ON s.id=c.storage_id AND s.archived_at IS NULL'),

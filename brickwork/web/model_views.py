@@ -393,7 +393,8 @@ def _missing_parts_data(db, model_id, detail):
         key = (item_id, None if is_figure else color_id)
         copy_part_id = None if is_figure else line.get('id')
         stands = stand_ins_by_line.get(copy_part_id, []) if copy_part_id is not None else []
-        missing = line.get('missing')
+        missing = models3d.gap_count(line) or line.get('missing')      # a lent piece is a gap too; no gap keeps an unrecorded count None
+        line = dict(line, missing=missing)
         if missing and missing > 0:
             row = _gap_row(line, 'missing')
             row['copy_part_id'] = copy_part_id
@@ -792,7 +793,7 @@ def set_page_model(detail, args):
         if url is not None:
             secs = models3d.sections(db, chosen['id'], copy_id=shown)
             progress_now = _detail_attr(detail, 'progress')
-            if shown and progress_now and _detail_attr(progress_now, 'missing'):      # a copy with nothing missing is never stuck: skip the steps read
+            if shown and progress_now and (_detail_attr(progress_now, 'missing') or _detail_attr(progress_now, 'lent')):      # a copy with nothing missing or lent is never stuck: skip the steps read
                 stuck = _stuck_summary(models3d.steps(db, chosen['id'], copy_id=shown))
             elif shown and progress_now and _all_checked(progress_now):      # all checked, nothing missing: the folded key counts the steps ("all N steps", frame 168)
                 steps_total = len((models3d.steps(db, chosen['id'], copy_id=shown) or {}).get('steps') or [])
@@ -1239,7 +1240,8 @@ def bw_model_full_view(item_id):
         missing_count = buildable['missing_parts']
     else:
         state_url = url_for('web.bw_model_copy_state', copy_id=shown_copy, model=chosen['id']) if shown_copy else None
-        missing_pieces = (progress.get('missing') or 0) - (progress.get('damaged_pieces') or 0) if progress else None      # `missing` counts damaged pieces too (#1575)
+        # `missing` counts damaged pieces too (#1575), but not the lent ones, which the view draws as gaps (#1821)
+        missing_pieces = (progress.get('missing') or 0) - (progress.get('damaged_pieces') or 0) + (progress.get('lent') or 0) if progress else None
         show_missing = bool(state_url) and bool(missing_pieces) and completeness != 'complete'
         missing_count = missing_pieces if show_missing else None
     url = _display_url(chosen)

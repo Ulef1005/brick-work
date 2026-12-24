@@ -2,7 +2,8 @@
 
 The asking price is the copy's used sold average (new for a new or sealed copy; the quote the Prices card and Worth now use, `valuation._quotes`)
 less what its missing parts and figures are worth, priced line by line (`deductions`: the used quote Complete sets prices a repair with). A line with
-no usable quote is a "needs evidence" line, listed and left out of the sum. A damaged line is not deducted. The value of its parts, present only
+no usable quote is a "needs evidence" line, listed and left out of the sum. A damaged line is not deducted. Pieces lent out now (#1821) are
+deducted in a row of their own and named in the listing as not included, never as missing. The value of its parts, present only
 (`partout`, shown only when 90 % of the lines have a price) is the floor: when the deductions would take the price under it, the floor is the price.
 Nothing is stored and the copy's own estimate is ignored (it is the owner's worth, not the market's). Both cards use the same per-line
 deductions, but Worth now honours the owner's own estimate and does not stop at the value of its parts, so its worth can differ from the Sell card's asking price.
@@ -15,7 +16,7 @@ from decimal import Decimal, ROUND_HALF_UP
 import re
 import sqlite3
 
-from . import collection, deductions, items, partout, valuation
+from . import collection, completeness, deductions, items, partout, valuation
 from . import currency as fx
 from .gaps import piece_counts, set_line_sql
 from .retail import display_currency
@@ -56,16 +57,16 @@ def _named(db, lines):
 
 def _name(line):
     """A line's name, colour first (a figure has none): `Black Brick 1 × 4`."""
-    return ' '.join(([line['color_name']] if line['group'] == 'part' and line['color_name'] else []) + [line['title']])
+    return ' '.join(([line['color_name']] if line['group'] != 'figure' and line['color_name'] else []) + [line['title']])
 
 
 def _label(line):
     """A line as the coverage line names it: its name, then the part number."""
-    return _name(line) + (f" {line['item_no']}" if line['group'] == 'part' and line['item_no'] else '')
+    return _name(line) + (f" {line['item_no']}" if line['group'] != 'figure' and line['item_no'] else '')
 
 
 def _coverage(sums, lines):
-    """The coverage line as `dict(priced, total, needs, names)`, or None when no line is missing."""
+    """The coverage line as `dict(priced, total, needs, names)`, or None when no line is missing or lent."""
     if not sums['lines']:
         return None
     left = [l for l in lines if l['shown'] is None]
@@ -77,7 +78,7 @@ def _coverage(sums, lines):
 
 def _line_view(line, display):
     """A line of a deduction row: colour chip, name, number, its quote (None: needs evidence) and, for more than one piece, the count."""
-    return dict(colour=line['color_name'], rgb=line['rgb'], ink=line['ink'], name=line['title'], number=line['item_no'] if line['group'] == 'part' else '',
+    return dict(colour=line['color_name'], rgb=line['rgb'], ink=line['ink'], name=line['title'], number=line['item_no'] if line['group'] != 'figure' else '',
                 amount=None if line['shown'] is None else money(line['shown'], display, fixed=True), count=line['missing'] if line['missing'] > 1 else None)
 
 
@@ -139,9 +140,10 @@ def _rows(sums, lines, after, asking, floor, note, display):
     if not sums['lines']:
         rows.append(dict(kind='plain', label='Nothing missing', amount=''))
     for kind, label_text, count, amount, group in (('parts', 'Missing parts', sums['pieces'], sums['parts'], [l for l in lines if l['group'] == 'part']),
-                                             ('figures', 'Missing figures', sums['figure_count'], sums['figures'], [l for l in lines if l['group'] == 'figure'])):
+                                             ('figures', 'Missing figures', sums['figure_count'], sums['figures'], [l for l in lines if l['group'] == 'figure']),
+                                             ('lent', 'Lent parts', sums.get('lent_pieces', 0), sums.get('lent', Decimal(0)), [l for l in lines if l['group'] == 'lent'])):
         if group:
-            rows.append(dict(kind='deduction', label=label_text, count=count, noun=('piece' if count == 1 else 'pieces') if kind == 'parts' else '',
+            rows.append(dict(kind='deduction', label=label_text, count=count, noun=('piece' if count == 1 else 'pieces') if kind != 'figures' else '',
                              amount=f"less {money(amount, display, fixed=True)}" if any(l['shown'] is not None for l in group) else 'price missing',
                              lines=[_line_view(l, display) for l in group]))
     if note:
@@ -164,7 +166,7 @@ def card(db, copy_id, stamp=None):
     c = db.execute('SELECT c.*, i.year FROM copy c JOIN item i ON i.id=c.item_id WHERE c.id=? AND c.archived_at IS NULL', (copy_id,)).fetchone()
     if c is None:
         raise ValueError('Copy is unavailable')
-    c = dict(c)
+    c = dict(c, completeness=completeness.shown(db, [c['id']])[c['id']])
     c['condition_wanted'] = 'new' if c['condition'] == 'new' or c['completeness'] == 'sealed' else 'used'
     label = items.labels(db, {(c['item_id'], None)}).get((c['item_id'], None))
     number, name = (label.number if label else None) or str(c['item_id']), plain(part_name(label.name if label else ''))
@@ -181,7 +183,8 @@ def card(db, copy_id, stamp=None):
     checked = c['id'] in deductions.checked(db, [c])
     total, short, figures, figures_short = _count(db, copy_id)
     raw = deductions.lines(db, [copy_id], stamp)[copy_id] if checked else dict(parts=[], figures=[])
-    lines = _named(db, raw['parts'] + raw['figures'])
+    lines = _named(db, raw['parts'] + raw['figures'] + raw.get('lent', []))
+    lent = sum(l['missing'] for l in raw.get('lent', []))
     damaged_lines = _named(db, _damaged_lines(db, copy_id) if checked else [])
     damaged = sum(l['damaged'] for l in damaged_lines)
     sums, asking, after = None, None, None
@@ -198,7 +201,7 @@ def card(db, copy_id, stamp=None):
                 out['basis_note'] = 'A missing part is priced in a currency with no rate · add one in Settings'
             else:
                 sums = deductions.totals(found)
-                lines = _named(db, found['parts'] + found['figures'])
+                lines = _named(db, found['parts'] + found['figures'] + found.get('lent', []))
                 after = deductions.net(average, sums)
                 asking = after
     floor = None                                                    # read by _rows below, also when no asking price came out
@@ -230,10 +233,10 @@ def card(db, copy_id, stamp=None):
     if sums is not None:
         out['rows'].extend(_rows(sums, lines, after, asking, floor, out['note'], display))
         out['coverage'] = _coverage(sums, lines)
-    out['pills'] = _pills(c, out['state'], bool(checked and (short or figures_short)), checked, damaged)
+    out['pills'] = _pills(c, out['state'], bool(checked and (short or figures_short or lent)), checked, damaged)
     out['copy_enabled'] = out['state'] in ('filled', 'unchecked')
     out['text'] = listing(dict(number=number, name=name, year=c['year'], condition=c['condition'], completeness=c['completeness'], checked=checked,
-                               total=total, short=short, figures=figures, figures_short=figures_short, lines=lines, damaged_lines=damaged_lines, damaged=damaged, flags=flags,
+                               total=total, short=short, lent=lent, figures=figures, figures_short=figures_short, lines=lines, damaged_lines=damaged_lines, damaged=damaged, flags=flags,
                                price=out['ask']['text'] if checked and out['state'] == 'filled' else None))
     return out
 
@@ -243,16 +246,17 @@ def _completeness_row(facts):
     pieces = facts['total']
     if not facts['checked']:
         return 'Completeness: not checked'
-    if not facts['short'] and not facts['figures_short']:
+    away = facts['short'] + facts.get('lent', 0)                        # a lent piece is not missing, but it is not here to sell
+    if not away and not facts['figures_short']:
         return (f'Completeness: complete, {pieces} pieces' if pieces else 'Completeness: complete') + (f", {facts['damaged']} damaged" if facts.get('damaged') else '')
-    if not facts['short']:
+    if not away:
         return f'Parts: complete, {pieces} of {pieces} pieces' if pieces else 'Parts: none recorded'
-    percent = min(99, int((Decimal(pieces - facts['short']) * 100 / Decimal(pieces)).quantize(Decimal(1), ROUND_HALF_UP))) if pieces else None
-    return f"Completeness: {f'{percent}% complete, ' if percent is not None else ''}{pieces - facts['short']} of {pieces} pieces"
+    percent = min(99, int((Decimal(pieces - away) * 100 / Decimal(pieces)).quantize(Decimal(1), ROUND_HALF_UP))) if pieces else None
+    return f"Completeness: {f'{percent}% complete, ' if percent is not None else ''}{pieces - away} of {pieces} pieces"
 
 
 def _missing_part_rows(parts):
-    """One indented row per category naming its missing parts (single place, use it rather than writing a copy)."""
+    """One indented row per category naming its missing or lent parts (single place, use it rather than writing a copy)."""
     grouped = {}
     for line in sorted(parts, key=lambda l: (l['category'], l['item_no'], l['color_name'] or '')):
         entry = (f"{line['missing']} " if line['missing'] > 1 else '') + _name(line) + (f" ({line['item_no']})" if line['item_no'] else '')
@@ -286,6 +290,10 @@ def listing(facts):
     if parts:
         rows.append('Missing parts')
         rows.extend(_missing_part_rows(parts))
+    lent = [l for l in facts['lines'] if l['group'] == 'lent']
+    if lent:
+        rows.append('Lent parts, not included')
+        rows.extend(_missing_part_rows(lent))
     if facts['figures']:
         rows.extend(_figure_rows(facts))
     if facts.get('damaged_lines'):

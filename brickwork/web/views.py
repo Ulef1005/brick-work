@@ -2506,6 +2506,8 @@ def bw_collection_write(action):
             elif action=='caption':
                 event=collection.caption(db,str(data['identifier']),data.get('caption',''))
                 message='Caption saved'
+            elif action=='build-state':                                        # #1820: the bulk Change entry, every ticked copy in one receipt
+                event,message=_build_state_write(db,data)
             elif action in ('part-list','part-list-cancel','part-list-accept'):
                 event,message=_part_list_write(db,action,data)
             else: abort(404)
@@ -2514,6 +2516,30 @@ def bw_collection_write(action):
     except (ValueError,KeyError,TypeError,sqlite3.Error,OSError) as exc:
         return jsonify(message=public(exc, 'Nothing was saved · review the values and try again')),400
     return jsonify(event_id=event,message=message,**result)
+
+
+def _build_state_write(db,data):
+    """The bulk Build state of ticked copies (#1820): `(event id or None, message)`, the message one line per fact. '' or null clears."""
+    from ..core import build_state
+    value=None if data['value']=='' else data['value']
+    ids=data['ids']
+    done=build_state.set_many(db,ids,value)                                    # refuses a value or a copy it does not know
+    changed,skipped=len(done['changed']),done['skipped']
+    open_box='Open the box first: change completeness.'
+    if not changed:
+        lines=['Nothing was changed.']
+        if len(skipped)==len(ids) and all(r['reason']==build_state.SEALED for r in skipped):
+            return None,'\n'.join(lines+[('1 copy is sealed. ' if len(ids)==1 else f'All {len(ids)} copies are sealed. ')+open_box])
+    else:
+        copies='1 copy' if changed==1 else f'{changed} copies'
+        words={'built':'Built','in_progress':'In progress','disassembled':'Disassembled'}
+        lines=[f'{copies} set to {words[value]}.' if value else f"{copies} {'has' if changed==1 else 'have'} no build state."]
+        if skipped: lines.append(f'{len(skipped)} skipped.')
+    names={r['id']:r['name'] for r in db.execute('''SELECT c.id,i.name FROM main.copy c JOIN main.item i ON i.id=c.item_id
+        WHERE c.id IN (SELECT value FROM json_each(?))''',(json.dumps([r['copy_id'] for r in skipped]),))}
+    for r in skipped:
+        lines.append(f"{names.get(r['copy_id']) or 'Set'}: "+('sealed. '+open_box if r['reason']==build_state.SEALED else r['reason']))
+    return done['event_id'],'\n'.join(lines)
 
 
 def _part_list_write(db,action,data):

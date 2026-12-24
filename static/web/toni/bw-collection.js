@@ -813,7 +813,9 @@ document.addEventListener?.('click',async event=>{
       const events=await Promise.all(urls.map(async url=>(await BrickRequest.read(url,{cache:'no-store',task:'read'})).events));
       const states=events.map(events=>events[events.length-1]?.job_state);
       failed=states.filter(state=>state==='failed' || state==='cancelled').length;
-      causes=[...new Set(events.flat().filter(step=>step.state==='failed'&&step.step&&step.message).map(step=>step.message))];
+      // The causes of the jobs that ended badly; a job that got there after a retry keeps its old failed step.
+      const said=events.filter((_,job)=>states[job]==='failed' || states[job]==='cancelled').map(steps=>steps.filter(step=>step?.state==='failed'&&step.step&&step.message).map(step=>step.message));
+      causes=[...new Set(said.flat())];
       budget=states.includes('waiting_for_budget');
       finished=budget || states.every(state=>['done','failed','cancelled'].includes(state));
       if(!finished)await new Promise(resolve=>setTimeout(resolve,2000));

@@ -229,6 +229,13 @@ const drawn=controls.filter(e=>{const s=getComputedStyle(e,'::after');
 check(!drawn.length,'a tap area carries a mark of its control',drawn.map(e=>e.className||e.outerHTML.slice(0,80)));
 const cut=[...document.querySelectorAll('img')].filter(e=>getComputedStyle(e).mixBlendMode!=='normal'&&[...controls].some(c=>c.contains(e)&&getComputedStyle(c).isolation==='isolate'));
 check(!cut.length,'a control cuts a picture off from the tile it blends with',cut.length);
+// The area of a control with a small picture still takes the tap beside the picture.
+for(const c of controls.filter(e=>e.matches('button,a:not(.brand)')&&e.querySelector('img')&&e.getBoundingClientRect().height<43).slice(0,5)){
+  c.scrollIntoView({block:'center'});const r=c.getBoundingClientRect(),x=r.left+r.width/2;
+  for(const y of [r.top-3,r.bottom+2])check(c.contains(document.elementFromPoint(x,y)),'a tap beside a small picture misses its button',[y-r.top,document.elementFromPoint(x,y)?.className]);
+}
+const bar=document.querySelector('.bm-t[aria-checked=true]');
+if(bar){const s=getComputedStyle(bar,'::before');check(s.content!=='none'&&s.height==='5px'&&s.bottom==='0px'&&s.backgroundColor!=='rgba(0, 0, 0, 0)','the bar of the chosen picture stands under it',[s.content,s.height,s.bottom]);}
 for(const what of SEEN)check([...document.querySelectorAll(what)].some(e=>e.getClientRects().length),'the page does not show',what);
 """
 
@@ -243,7 +250,8 @@ def pull_list(base):
     ('real', pull_list, ['.bp-cb.on']),
     ('real-demo', '/collection/item/set/6085-1', ['.bc-picture button img', '.bm-t[aria-checked=true]']),
     ('showcase', '/collection/sets', ['.tile img']),
-], ids=['pull list', 'set page with a 3D model', 'sets'])
+    ('edge-value', '/collection/item/set/99104-1?copy=02a8e1f2-1a00-591a-93b8-9647f7f03d14', ['.bc-picture button img']),
+], ids=['pull list', 'set page with a 3D model', 'sets', 'small part pictures'])
 @pytest.mark.parametrize('theme', ['light', 'dark'])
 def test_a_tap_area_leaves_the_look_of_its_control_alone(tmp_path, world, path, seen, theme):
     chrome = rendered.chrome()

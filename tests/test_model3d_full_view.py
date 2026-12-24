@@ -239,7 +239,7 @@ def test_model_tab_panel_with_copy_and_missing(app4, pair, tmp_path, monkeypatch
     monkeypatch.setattr(models3d, 'sidecar', lambda db, model_id: _SYNTHETIC_SIDECAR)
     monkeypatch.setattr(
         'brickwork.core.collection.detail',
-        _stub_detail({'total': 5, 'missing': 2, 'missing_pieces': 2, 'damaged_pieces': 0}),
+        _stub_detail({'total': 5, 'found': 3, 'to_check': 0, 'missing': 2, 'missing_pieces': 2, 'damaged_pieces': 0}),
     )
     response = logged_in(app4).get(f'/collection/item/{item_id}/3d?copy=c1')
     body = response.get_data(as_text=True)
@@ -304,7 +304,7 @@ def test_model_tab_show_keeps_copy_model_and_tab(app4, pair, tmp_path, monkeypat
     monkeypatch.setattr(models3d, 'sidecar', lambda db, model_id: _SYNTHETIC_SIDECAR)
     monkeypatch.setattr(
         'brickwork.core.collection.detail',
-        _stub_detail({'total': 5, 'missing': 2, 'missing_pieces': 2, 'damaged_pieces': 0}),
+        _stub_detail({'total': 5, 'found': 3, 'to_check': 0, 'missing': 2, 'missing_pieces': 2, 'damaged_pieces': 0}),
     )
     response = logged_in(app4).get(f'/collection/item/{item_id}/3d?copy=c1&sub=2')
     body = response.get_data(as_text=True)

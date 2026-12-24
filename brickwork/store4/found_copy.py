@@ -164,6 +164,7 @@ def undo_make_copy_in(db, event_id, *, via, actor=None, operation_key=None):
     copy = db.execute('SELECT archived_at FROM main.copy WHERE id=?', (copy_id,)).fetchone()
     if copy is None or copy['archived_at'] is not None:
         raise MergeRefused('the copy was archived since · nothing to undo')
+    copies.refuse_lent(db, copy_id, MergeRefused)
     log = RowLog(db, receipt['changes'])
     changed = log.verify()
     if changed is not None:

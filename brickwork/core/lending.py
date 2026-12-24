@@ -36,11 +36,6 @@ def borrows_open(db, copy_id):
                          WHERE p.copy_id=? AND p.retired_at IS NULL AND l.ended_at IS NULL LIMIT 1''', (copy_id,)).fetchone() is not None
 
 
-def stock_is_lent(db, stock_id):
-    """Whether a loose stock row holds lent parts: an open lending names it. The only place in core that asks it."""
-    return db.execute('SELECT 1 FROM main.copy_lending WHERE to_stock_id=? AND ended_at IS NULL LIMIT 1', (stock_id,)).fetchone() is not None
-
-
 def is_lending_refusal(exc):
     """Whether a database error is a refusal by one of the copy_lending triggers, whose message can be shown as it is. Any other
     integrity error is not."""

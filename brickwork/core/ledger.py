@@ -413,13 +413,17 @@ def place_kind(db, identifier, kind):
 def _put_stock_in(db, tracker, ids, storage_id):
     """Set the storage of live stock rows. A row that then meets another live row's merge key (item, colour, condition, lot, storage)
     merges into it as a stock edit does (`stock.plan_edit` / `apply_edit`: quantities, missing and damaged summed, `checked` only when both
-    were); the receipt keeps both rows, so one Undo restores them exactly. A loose figure is not in the key and never merges."""
+    were); the receipt keeps both rows and the open lendings to the merged one, so one Undo restores them exactly. A loose figure is not in
+    the key and never merges."""
     if not ids:
         return
     rows = [dict(r) for r in db.execute('SELECT * FROM main.stock WHERE id IN (SELECT value FROM json_each(?)) ORDER BY id', (json.dumps(sorted(ids)),))]
     edits = {'storage_id': storage_id}
     plan = stock_module.plan_edit(db, rows, edits)
     tracker.touch('stock', *ids, *[target for _, target in plan if target is not None and target not in ids])
+    lendings = stock_module.merged_lendings(db, plan)
+    if lendings:
+        tracker.touch('copy_lending', *lendings)
     stock_module.apply_edit(db, rows, edits, plan, stamp=workbench.stamp())
 
 

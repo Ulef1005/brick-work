@@ -551,6 +551,8 @@ def change_stock_colour(db, stock_id, color_id):
                        missing=null_sum(target['missing'], row['missing']),
                        damaged=null_sum(target['damaged'], row['damaged']),
                        updated_at=stamp)
+            for lending in log.select('copy_lending', 'to_stock_id=? AND ended_at IS NULL ORDER BY id', (stock_id,)):      # #1822: lent parts follow their pieces
+                log.update('copy_lending', lending, to_stock_id=target['id'])
             log.update('stock', row, color_id=color_id, archived_at=stamp, updated_at=stamp)
         else:
             log.update('stock', row, color_id=color_id, updated_at=stamp)

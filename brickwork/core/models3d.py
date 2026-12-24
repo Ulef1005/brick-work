@@ -1293,6 +1293,7 @@ def _alternate_stock_gaps(db, model_id):
         'parts_total': total,
         'missing_parts': total - available,
         'missing_lines': len(gaps),
+        'missing_figures': need_f - have_f,
     }
     return gaps, figure_gaps, numbers
 
@@ -1312,7 +1313,7 @@ def stock_gaps(db, model_id):
 
 
 def buildable(db, model_id):
-    """A ready model's state against all loose stock (no source chosen): the state_for_gaps keys with copy_id None, Build Scout's numbers (percent, parts_available, parts_total, missing_parts, missing_lines) and export_url, the Build Scout missing.xml link of the set, or None when the set misses nothing or the model is an alternate. The numbers are the set's; for an alternate model the positions and the numbers come from the model's own part list (#1584). `None` when the model is not ready or the set is not one Build Scout can compare."""
+    """A ready model's state against all loose stock (no source chosen): the state_for_gaps keys with copy_id None, `complete` (build_scout.build_answer), Build Scout's numbers (percent, below 100 unless complete, parts_available, parts_total, missing_parts, missing_lines, missing_figures) and export_url, the Build Scout missing.xml link of the set, or None when the set misses nothing or the model is an alternate. The numbers are the set's; for an alternate model the positions and the numbers come from the model's own part list (#1584). `None` when the model is not ready or the set is not one Build Scout can compare."""
     from brickwork.core import build_scout
 
     from ..store4.connect import has_catalogue
@@ -1335,12 +1336,15 @@ def buildable(db, model_id):
     result = state_for_gaps(db, model_id, gaps, figure_gaps)
     if result is None:
         return None
+    complete, _ = build_scout.build_answer(numbers)
     result.update(
-        percent=numbers['percent'],
+        complete=complete,
+        percent=numbers['percent'] if complete else min(99.9, numbers['percent']),     # Build Scout's percent is the parts' alone: all parts and a figure missing is no 100 (#1846)
         parts_available=numbers['parts_available'],
         parts_total=numbers['parts_total'],
         missing_parts=numbers['missing_parts'],
         missing_lines=numbers['missing_lines'],
+        missing_figures=numbers['missing_figures'],
         # the missing.xml route exports the set's gaps, not an alternate's: no link for an alternate (#1584, product; its own export is #1618)
         export_url=None if alternate else f"/workbench/build-scout/{row['item_id']}/missing.xml" if set_part_gaps or set_figure_gaps else None,
     )

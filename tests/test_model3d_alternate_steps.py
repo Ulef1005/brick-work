@@ -146,11 +146,13 @@ def test_stock_mode_main_model_result_is_unchanged(alt_env):
     state = models3d.buildable(db, model_id)
     assert state == {
         **models3d.state_for_gaps(db, model_id, gaps, figure_gaps),
+        'complete': False,
         'percent': numbers['percent'],
         'parts_available': numbers['parts_available'],
         'parts_total': numbers['parts_total'],
         'missing_parts': numbers['missing_parts'],
         'missing_lines': numbers['missing_lines'],
+        'missing_figures': numbers['missing_figures'],
         'export_url': f'/workbench/build-scout/{set_id}/missing.xml',
     }
     assert state['missing'] == [1, 2]

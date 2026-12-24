@@ -90,19 +90,19 @@ def for_buildable(db, set_item_id):
     from brickwork.core import build_scout, collection
 
     try:
-        detail = build_scout.set_detail(db, set_item_id, loose=True)
+        detail = build_scout.set_detail(db, set_item_id)              # all loose stock, as the set page counts it (#1846)
     except (TypeError, ValueError):
         return None
 
     item_id = detail['set_item_id']
-    if detail['missing_parts'] == 0 and detail['missing_figures'] <= 0:     # a missing figure is a gap too (percent counts it)
+    complete, whole = build_scout.build_answer(detail)
+    if complete:
         line = 'I can build all of this from my loose parts'
         lines = []
         more = 0
     else:
-        whole = min(99, int(detail['percent'] + 0.5))                 # half up as the page rounds; 100 is only for a complete set
         line = f"I can build {whole} % of this from my loose parts"
-        part_gaps, figure_gaps = build_scout.set_gaps(db, item_id, loose=True)
+        part_gaps, figure_gaps = build_scout.set_gaps(db, item_id)
         gaps = [
             {
                 'item_id': gap_item_id,

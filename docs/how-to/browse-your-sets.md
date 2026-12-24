@@ -74,7 +74,7 @@ A set can also have alternate models, listed under **Other models of this set**;
 
 When a set has a 3D model, the set page shows it and you can drag to turn it. Choose **Open 3D view** (or **View in 3D** for a large model) to open the full view. The full view lets you orbit, zoom, reset and go full screen where your device allows it (not on iPhone). A picker chooses **Whole model** or one sub-model. That choice stays across the **Model**, **Missing parts** and **Building instructions** tabs.
 
-`Can I build it?` appears on the set page of a set you have no copy of, when the set has a model. It sits below the model, its picture row, buttons and credit. Switch it on to see what your loose stock can build. The model then marks only the pieces you still need. The page gives the share you can build, with a bar and a line that counts the parts you have, the parts missing and their lines. The missing parts can go to a wanted list (not for an alternate model). The same switch is in the full view, where the **Missing parts** tab lists every line.
+`Can I build it?` appears on the set page of a set you have no copy of, when the set has a model. It sits below the model, its picture row, buttons and credit. Switch it on to see what your loose stock can build. The model then marks only the pieces you still need. The page gives the share you can build, with a bar and a line that counts the parts you have, the parts missing and their lines. A missing minifigure counts as missing too, so the page then never says that you can build all of it. The missing parts can go to a wanted list (not for an alternate model). The same switch is in the full view, where the **Missing parts** tab lists every line.
 
 Under the model in the full view are zoom, **Top**, **Angled**, **Reset**, **Spin**, **Pan**, **See through** and **Keys**. **Spin** turns the model by itself, **Pan** lets a drag move it, and **See through** makes unmarked pieces faint. On a computer, 1 to 4 choose views, 0 resets, + and − zoom, S spins, P pans, T sees through; **Keys** lists them; phones hide zoom and **Keys**. The **Model** tab has a panel beside the model with **Play build**, the number of pieces, steps and sub-models, and the sub-model picker. The **Missing** switch is there when the copy you are looking at has missing pieces. While **Missing** is on, **Missing shown in** and **Rest of the model** appear below it. The build ends with the same end card as on the set page.
 
@@ -114,7 +114,7 @@ To get the parts list of a model you built yourself, see [Your own model file](i
 **Share picture** makes an image of a set and what is missing, to send or save. It shows in two places:
 
 - On the page of a set copy with missing parts, and in its full 3D view.
-- On the page of a set you have no copy of, while `Can I build it?` is on. The picture then says how much of the set you can build from your loose parts.
+- On the page of a set you have no copy of, while `Can I build it?` is on. The picture then says how much of the set you can build from your loose parts. It counts the same stock as the page, with the parts in lots and storages.
 
 The window says *The picture shows the set and what is missing. No copy name, storage place, price or note is on it.* Choose **Share square** or **Share portrait**. Where the device cannot share files, the buttons read **Save square** and **Save portrait** and download the image.
 

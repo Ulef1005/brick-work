@@ -692,7 +692,7 @@ def _with_build(monkeypatch, build):
 
 
 def _build(percent=82, missing_lines=114, export_url='/workbench/build-scout/170/export?x=1&y=2', state_url='/models/build-state/170'):
-    return {'percent': percent, 'missing_lines': missing_lines, 'export_url': export_url, 'state_url': state_url}
+    return {'complete': not missing_lines, 'percent': percent, 'missing_lines': missing_lines, 'export_url': export_url, 'state_url': state_url}
 
 
 def test_build_switch_and_sentence_render_for_a_ready_model(setpage_env, monkeypatch):

@@ -34,6 +34,7 @@ def test_build_manifest_tables_lines_and_refs(coll, world, read):
     archived_copy = coll.add_copy('1000-2')
     coll.sql("UPDATE copy SET archived_at='2026-10-27T00:00:00.000Z' WHERE id=?", (archived_copy,))
     coll.retire_line(world.copy_b, '3023', '15')
+    coll.sql("UPDATE copy SET build_state='built' WHERE id=?", (world.copy_c,))
     with read() as db:
         built = own_export.build(db)
         schema = db.execute("SELECT value FROM main.meta WHERE key='schema_version'").fetchone()[0]
@@ -59,6 +60,8 @@ def test_build_manifest_tables_lines_and_refs(coll, world, read):
         copy_a = copies[world.copy_a]
         assert FORBIDDEN_COPY_KEYS.isdisjoint(copy_a)
         assert copy_a['list_source'] == 'rebrickable'
+        assert [copies[i]['build_state'] for i in (world.copy_a, world.copy_b, world.copy_c)] == [None, None, 'built']      # #1819: copy B is sealed
+        assert copies[world.copy_b]['completeness'] == 'sealed'
         assert set(copy_a['item']) == ITEM_REF_KEYS and copy_a['item']['key'] == '1000-1'
         assert copy_a['flags'] == ['Set is checked', 'collection']
         figs, parts = copy_a['lines']['figures'], copy_a['lines']['parts']

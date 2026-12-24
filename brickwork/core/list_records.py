@@ -11,12 +11,13 @@ browser; a search takes both numbers. An unidentified item has no number and sho
 """
 import json
 from markupsafe import Markup
+from . import build_state
 from .collection import defects
 from ..web.formatting import money, short_age
 
 FIELDS = ('type number name colour color_id rgb ink category theme year quantity missing damaged in_sets image unresolved entity ids condition status storage place '
-          'flags lot duplicates price lot_links defects price_basis missing_parts missing_figures pdf_available max_price subtheme tags item_id also source added in_sets_missing in_sets_damaged in_sets_defects bars via list still').split()
-DEFAULTS = {18: [''], 19: [''], 20: ['null'], 21: ['null'], 22: [], 23: ['null'], 43: [], 44: []}   # what the browser decoder restores for an omitted field
+          'flags lot duplicates price lot_links defects price_basis missing_parts missing_figures pdf_available max_price subtheme tags item_id also source added in_sets_missing in_sets_damaged in_sets_defects bars via list still build_state').split()
+DEFAULTS = {18: [''], 19: [''], 20: ['null'], 21: ['null'], 22: [], 23: ['null'], 43: [], 44: [], 46: ['']}   # what the browser decoder restores for an omitted field
 KEYS = [str(i) for i in range(len(FIELDS))]
 EMPTY = (None, '', False, 0, [])
 
@@ -57,7 +58,7 @@ def _price_group(r, p, wish, wanted, missing):
 
 
 def _rest(r, wish):
-    """Fields 29-45: the rest; single place, use it rather than writing a copy."""
+    """Fields 29-46: the rest; single place, use it rather than writing a copy."""
     return [r.get('missing_parts') or 0, r.get('missing_figures') or 0, r.get('pdf_available') or False,
             (money(r.get('max_price'), r.get('max_price_currency') or '', fixed=True) if wish and r.get('max_price') is not None else None),
             ((r.get('properties') or {}).get('subtheme') or {}).get('value') if r['item_type'] == 'S' and not wish else None,
@@ -65,7 +66,8 @@ def _rest(r, wish):
             r.get('item_id'), r.get('also'), 'bricklink' if r.get('number_source') == 'bricklink' else None,
             r.get('added'), r.get('in_sets_missing') or 0, r.get('in_sets_damaged') or 0, defects(r.get('in_sets_missing'), r.get('in_sets_damaged')),
             r.get('bars') or [], r.get('via') or [], r.get('list') or [],   # a set row's bars: [found, missing, total, figures missing] per copy (null: a copy with no part list), in the order of its statuses (core/collection.py `_copy_bars`)
-            None if r.get('image') else r.get('still')]   # the 3D model still {url, credit}, only where there is no picture
+            None if r.get('image') else r.get('still'),   # the 3D model still {url, credit}, only where there is no picture
+            r.get('build_states') or [build_state.shown(r) or '']]   # #1819: one per copy, in the order of its statuses ('' = not set)
 
 
 def _record(r):

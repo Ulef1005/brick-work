@@ -220,6 +220,7 @@ def test_exempt_lists_match_the_schema():
         return found
     assert listed('inventory_source') == own_export.LIST_SOURCES
     assert listed('born_provider') == own_export.PROVIDERS
+    assert listed('build_state') == own_export.BUILD_STATES
 
 
 def test_env_with_lone_surrogate_does_not_fail_export(coll, world, read, monkeypatch):

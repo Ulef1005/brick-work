@@ -317,13 +317,14 @@ def _drop_dangling(tables):
 # Any other value in these columns is still scanned. tests/test_own_export.py pins the lists to the schema.
 LIST_SOURCES = frozenset({'rebrickable', 'bricklink', 'rebrickable_api', 'migrated', 'none'})
 PROVIDERS = frozenset({'rebrickable', 'bricklink'})
+BUILD_STATES = frozenset({'built', 'in_progress', 'disassembled', 'parted_out'})
 
 
 def _vocabulary(column):
     if column == 'added_via':
         from ..store4.origins import ORIGINS
         return ORIGINS
-    return {'list_source': LIST_SOURCES, 'provider': PROVIDERS}.get(column, ())
+    return {'list_source': LIST_SOURCES, 'provider': PROVIDERS, 'build_state': BUILD_STATES}.get(column, ())
 
 
 def _credential_hit(value, secrets, column=None):

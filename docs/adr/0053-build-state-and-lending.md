@@ -27,7 +27,7 @@ Recommendation: option 3, because a derived count cannot drift and the table can
 - **Ids are never used again.** The table has `AUTOINCREMENT`, because Undo deletes the row that a lend created. It is not in `AUTOINCREMENT_TABLES`: that check runs before the upgrade, when an older file has no such table.
 - **Counts are derived.** `lent` is the sum of the open lendings of a line. `missing` stays as stored, and a lend does not change it. `found` is quantity minus missing minus lent.
 - **Four triggers guard the table.**
-  - `copy_lending_open_insert` and `copy_lending_open_update` allow an open lending only on a live line of a live, parted-out copy, and never for more than the line has.
+  - `copy_lending_open_insert` and `copy_lending_open_update` allow an open lending only on a live line of a live, parted-out copy, and never for more than the line has. A line they fill must be live and in another copy.
   - `copy_lending_donor_guard` keeps the donor live, parted out and not sealed while parts are lent.
   - `copy_lending_line_guard` keeps a line's lent pieces and stops both lines of an open lending from being retired.
 - **A lending row is written before `missing`.** Undo runs in the reverse order, so the triggers let it through.

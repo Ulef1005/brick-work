@@ -121,6 +121,23 @@ def test_insert_is_refused_on_an_unfit_line_or_copy(db, change):
     refused_lend(db, quantity=1)
 
 
+@pytest.mark.parametrize('spoil, target', [
+    pytest.param(None, DONOR, id='the_line_itself'),
+    pytest.param('same copy', OTHER, id='another_line_of_the_donor'),
+    pytest.param(f"UPDATE copy_part SET retired_at='{STAMP}' WHERE id=2", BORROWER, id='a_retired_line'),
+])
+def test_insert_and_reopening_are_refused_to_an_unfit_target(db, spoil, target):
+    if spoil == 'same copy':
+        add_line(db, OTHER, 'c1', 2, 6, 4)
+    elif spoil:
+        db.execute(spoil)
+    with pytest.raises(sqlite3.IntegrityError, match=NO_PARTS):
+        lend(db, to_part=target)
+    ended = lend(db, to_part=target, ended_as='returned')
+    with pytest.raises(sqlite3.IntegrityError, match=NO_PARTS):
+        db.execute(REOPEN, (ended,))
+
+
 def test_insert_is_refused_when_missing_and_new_exceed_the_quantity(db):
     refused_lend(db, quantity=5)                         # 1 missing + 5 > 5; without the missing piece 5 would fit
 

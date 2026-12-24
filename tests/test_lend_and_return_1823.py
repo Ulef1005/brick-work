@@ -7,12 +7,13 @@ import time
 
 import pytest
 
-from brickwork.core import build_state, collection, completeness, errors, ledger, lending, undo, workbench
+from brickwork.core import build_state, checker, collection, completeness, errors, ledger, lending, undo, workbench
 from brickwork.core import stock as stock_module
 from brickwork.core.transaction import transaction
 from brickwork.store4 import copies as store_copies, fetched
 from tests.api2 import PREFIX, app4, call as api_call, stored_token, v2, world, write as api_write  # noqa: F401  (fixtures)
 from tests.app4 import STAMP, coll, pair  # noqa: F401  (fixtures)
+from tests.test_bw_checker import mutate
 from tests.test_lending_guards_1822 import plate_row
 from tests.test_lent_parts_1821 import BRICK, LENT, PLATE, line_id, make_copy
 
@@ -697,6 +698,37 @@ def test_undo_of_a_take_into_a_copy_that_was_dissolved_since_is_refused(coll):
     refused(coll, lambda: undo.undo_event(coll.db, taken), lending.DISSOLVED, errors.UndoBlocked)
 
 
+def test_undo_of_a_figure_check_is_refused_once_the_copy_is_dissolved(coll):
+    """Its receipt has no row of the copy, and dissolving leaves the figure's old lines as they were."""
+    cid = make_whole(coll)
+    figure = add_figure(coll, cid, local_item(coll, 'minifigure', 'M', 'syn001'))
+    add_line(coll, cid, *key_of(coll, BRICK)[:2], 2, figure=figure, checked=0)
+    mutate(coll.db, cid, 'start', figure=figure, order='largest')
+    token = checker.figure_view(coll.db, cid, figure)['rows'][0]['token']
+    mutate(coll.db, cid, 'answer', figure=figure, token=token, found=1)
+    answer = coll.db.execute("SELECT max(id) FROM event WHERE entity_kind='part_check' AND field='save'").fetchone()[0]
+    event = dissolve(coll, cid)['event_id']
+    refused(coll, lambda: undo.undo_event(coll.db, answer), lending.DISSOLVED, errors.UndoBlocked)
+    undo.undo_event(coll.db, event)
+    undo.undo_event(coll.db, answer)                                # with the copy back it works as ever
+
+
+def test_undo_of_giving_a_whole_stand_in_back_is_refused_once_the_copy_is_dissolved(coll):
+    """The stand-in's row is gone, so only the old side of the receipt names the copy."""
+    cid, line = make_borrower(coll)
+    plate, red = coll.item('parts', PLATE[0]), coll.colour(BRICK[1])
+    with transaction(coll.db):
+        source = stock_module.add_loose(coll.db, item_id=plate, color_id=red, quantity=2, condition='used')['id']
+    workbench.take_substitute(coll.db, cid, line, source, 2)
+    workbench.give_back_substitute(coll.db, cid, line, plate, red, 2)
+    given = coll.db.execute("SELECT max(id) FROM event WHERE entity_kind='workbench'").fetchone()[0]
+    event = dissolve(coll, cid)['event_id']
+    refused(coll, lambda: undo.undo_event(coll.db, given), lending.DISSOLVED, errors.UndoBlocked)
+    undo.undo_event(coll.db, event)
+    undo.undo_event(coll.db, given)
+    assert quantity_of(coll, source) == 0
+
+
 def test_undo_of_a_dissolve_is_refused_after_a_later_lend_onto_a_moved_row(coll):
     event = dissolve(coll, make_whole(coll))['event_id']
     _, line = make_donor(coll)
@@ -994,7 +1026,8 @@ def test_api_restore_of_a_dissolved_copy_and_return_all_of_a_deleted_one_are_con
     api_refused(coll, api, f'/copies/{gone}/lendings/return-all', 409, 'This copy is archived')
 
 
-@pytest.mark.parametrize('body', [{'copy_part_id': 2 ** 63, 'to_loose': True}, {'copy_part_id': 1, 'to_copy_part_id': 2 ** 63}])
+@pytest.mark.parametrize('body', [{'copy_part_id': 2 ** 63, 'to_loose': True}, {'copy_part_id': 1, 'to_copy_part_id': 2 ** 63},
+                                  {'copy_part_id': -2 ** 63 - 1, 'to_loose': True}, {'copy_part_id': 1, 'to_copy_part_id': -2 ** 63 - 1}])
 def test_api_lend_refuses_an_id_no_line_can_have(coll, api, body):
     api_refused(coll, api, '/lendings', 422, '', dict(body, quantity=1))
 

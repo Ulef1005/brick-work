@@ -3210,6 +3210,7 @@
         "copy_part_id": {
           "description": "The part line of the parted-out copy that lends.",
           "maximum": 9007199254740991,
+          "minimum": 1,
           "type": "integer"
         },
         "quantity": {
@@ -3219,6 +3220,7 @@
         "to_copy_part_id": {
           "description": "The part line of another copy with the same part and colour. Its missing count goes down.",
           "maximum": 9007199254740991,
+          "minimum": 1,
           "type": "integer"
         },
         "to_loose": {

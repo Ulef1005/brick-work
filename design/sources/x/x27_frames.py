@@ -14,6 +14,7 @@ Rules drawn here
 - An existing lot shows only the lot to choose and "Its price, date and place stay as they are."
 - The page says "items" everywhere, as today. With an existing lot the button names it: "Add 4 items to Flea market bag". One: "This item goes into the lot."
 - The split adds up to exactly what was paid; the first sets get the odd cents. Even: "Split evenly: €15.00 for each set."
+  Two copies of one set count as two. No row has a price of its own on this step, so there is nothing to keep out of the split.
 - Sets are never in a lot (Ulf, milestone H, variant A): the details are saved on each copy, the price split evenly.
 - Part Spotter saves at the end, so the button of a piece says Confirm, not Add.
 - 237 and 238 follow the variants of #42 approved in milestone H (A colour, B "You have", C chips). One word differs: "Confirm", not "Add".
@@ -22,6 +23,7 @@ Rules drawn here
 - The first place that has the piece is chosen. "New place" opens storage and lot. The chip on top is the storage for pieces without a place of
   their own; it starts as "No storage yet" and is cleared when the batch is finished.
 - 239: a piece's own place wins; the destination only fills pieces without one, and the sentence says so in numbers. Only the lot name is needed.
+  One: "1 piece goes to the new lot in Drawer 3." and "The other one keeps its own place."
 - Switching the lot switch off brings back the lots chosen in the rows.
 """
 import importlib.util, pathlib, re, sys
@@ -172,13 +174,13 @@ def batch(width):
     pieces = [('Brick 1 × 1', '3005 · Blue', 1, 'Drawer 3'), (ONE[2], '3633 · Dark Bluish Gray', 3, 'Box 5'), (NEW[2], '3020 · Yellow', 1, 'Drawer 3')]
     rows = ''.join(f'<div class="l-row"><span>{n}<small>{t}</small></span><em>{q} ×</em><em class="to">{w}</em></div>' for n, t, q, w in pieces)
     seg = lambda a, b, on: f'<div class="l-seg"><span{" class=on" if on == 0 else ""}>{a}</span><span{" class=on" if on == 1 else ""}>{b}</span></div>'  # noqa: E731
-    box = ('<h2>Add 5 pieces to inventory?</h2>' + f'<div>{rows}</div>'
+    box = ('<h2>Add 5 pieces to loose stock?</h2>' + f'<div>{rows}</div>'
            + f'<div class="l-f">Add to{seg("Loose parts", "Assign to a lot", 1)}</div>'
            + '<div class="l-grid">' + field('Lot name', 'Box of bricks', 'w') + field('Price paid for the lot (optional)', '')
            + field('Date (optional)', '') + field('Place (optional)', 'Not set', pick=True) + field('Storage (optional)', 'Drawer 3', pick=True) + '</div>'
-           + '<p class="l-note">2 pieces go to the new lot in Drawer 3, 3 keep their own place.</p>'
+           + '<p class="l-note">2 pieces go to the new lot in Drawer 3. The other 3 keep their own place.</p>'
            + '<span class="l-go">Add 5 pieces</span><span class="l-no">Cancel</span>')
-    return swap(html, '</body>', f'<div class="l-scrim"></div><div class="l-sheet" role="dialog" aria-label="Add 5 pieces to inventory?">{box}</div></body>')
+    return swap(html, '</body>', f'<div class="l-scrim"></div><div class="l-sheet" role="dialog" aria-label="Add 5 pieces to loose stock?">{box}</div></body>')
 
 
 def frames():

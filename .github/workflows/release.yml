@@ -1,6 +1,8 @@
 # Publishes the container image to GHCR for a release tag (#78): ghcr.io/ulef1005/brick-work, amd64 and arm64, one manifest.
 # The first stability release, v0.9.0, is the first image (maintainer, 2026-11-05). Every tag is built natively per architecture
 # and smoke-tested as in docker.yml; only then is anything pushed.
+# Before any image is built, the accessibility and speed checks run on the tagged commit (release-checks.yml, #1626).
+# If one of them fails, nothing is built.
 #
 # Nothing reaches GHCR unless the repository variable GHCR_PUBLISH is "true". It is set on the maintainer's go for the first push
 # (condition 4 of #78); without it a tag builds and tests and the run says it published nothing.
@@ -77,8 +79,16 @@ jobs:
           } >> "$GITHUB_OUTPUT"
           echo "Release $TAG: image tags [$tags], publish=$publish"
 
-  build:
+  quality:
     needs: version
+    permissions:
+      contents: read
+    uses: ./.github/workflows/release-checks.yml
+    with:
+      ref: ${{ needs.version.outputs.revision }}
+
+  build:
+    needs: [version, quality]
     strategy:
       matrix:
         include:

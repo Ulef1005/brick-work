@@ -60,7 +60,7 @@ def details(ph, kind='Published'):
                 + field('Number', NO, 'MOC- and the number at Rebrickable. A design of your own gets the next BW- number.')
                 + field('Designer', BY, opt=True) + field('Link to its page', 'https://example.org/lighthouse', opt=True)
                 + field('Licence or terms', 'For personal use', opt=True))
-    right = card('Photo <span class="k-opt">(optional)</span>', '<div class="k-photo">No photo yet</div><div><span class="btn sec">Choose photo</span></div>' + p('A photo of your own build. It stays on your own server.'))
+    right = card('Photo <span class="k-opt">(optional)</span>', '<div class="k-photo">No photo yet</div><div><span class="btn sec">Choose photo</span></div>' + p('A photo of the model. It stays on your own server.'))
     return wrap(head('Custom set', 'Add a MOC: your own design or a published one. Nothing is saved before the last step.', ph) + N2.steps_n(STEPS, 'Details', ph)
                 + f'<div class="k-two">{left}{right}</div>' + foot(btn('Cancel', 'sec'), btn('Next: parts list')))
 
@@ -127,7 +127,7 @@ def version(ph):
     add = card('New · 5 lines', row('Plate 2 × 4', 'Black', '3020', '6 ×', '') + row('Brick 1 × 2', 'Black', '3004', '4 ×', '') + p('and 3 more lines'))
     chg = card('Different quantity · 4 lines', row('Brick 1 × 2', 'White', '3004', '96 → 102', '') + row('Slope 45 2 × 1', 'Dark Bluish Gray', '3040', '40 → 38', '') + p('and 2 more lines'))
     gone = card('No longer in it · 3 lines', row('Brick, Round 2 × 2', 'Black', '3941', '8 ×', '') + p('and 2 more lines'))
-    keep = card('What happens to your copy', p('Copy 1 keeps its check marks on the 199 lines that stay the same. The 9 new and different lines need a check again. The parts it has from the 3 lines that go move to your loose stock.'))
+    keep = card('What happens to your copy', p('Copy 1 keeps its check marks on the 199 lines that stay the same. The 9 new and different lines need a check again. The parts it has from the 3 lines that go move to your loose stock; 2 of them were never checked.'))
     return wrap(head('New version', f'{NAME} · {NO}. What the new parts list would change.', ph, back=NAME, lbl='Collection · Sets') + info
                 + f'<div class="k-two"><div style="display:flex;flex-direction:column;gap:16px">{add}{gone}</div><div style="display:flex;flex-direction:column;gap:16px">{chg}{keep}</div></div>'
                 + p('One Undo brings the old parts list back.') + foot(btn('Cancel', 'sec'), btn('Replace parts list')))
@@ -150,8 +150,10 @@ def states(ph):
         ('Nothing in it can be read', f('notes.csv', '<b>No parts were found in this file.</b> Nothing was added.'), ''),
         ('No line matched', f('parts.csv', '<b>None of the 38 lines is in the catalogue.</b> You can still add the set; the lines are kept under Unresolved items.'), ''),
         ('New version, nothing changed', f('lighthouse.csv', f'<b>This is the parts list {NAME} already has.</b> Nothing was changed.'), ''),
-        ('New version, several copies', p('Your 2 copies keep their check marks on the 199 lines that stay the same. The 9 new and different lines need a check again. The parts they have from the 3 lines that go move to your loose stock.'), 'In place of the text for one copy.'),
+        ('New version, several copies', p('Your 2 copies keep their check marks on the 199 lines that stay the same. The 9 new and different lines need a check again. The parts they have from the 3 lines that go move to your loose stock; 5 of them were never checked.'), 'In place of the text for one copy.'),
         ('New version, no copy', p('You have no copy of this set. Only the parts list changes.'), 'For a set on the wishlist.'),
+        ('New version, parts are lent', '<p class="k-err" role="alert"><b>Parts of Copy 1 are lent.</b> Return them first, then import the new version.</p>', 'Replace parts list is off until they are back.'),
+        ('New version, holds lent parts', '<p class="k-err" role="alert"><b>Copy 1 holds parts lent by a donor.</b> Return them first, then import the new version.</p>', 'Replace parts list is off until they are back.'),
         ('Undo is no longer possible', f'<p class="k-err" role="alert">{"<b>The new version cannot be undone any more.</b> Parts that moved to your loose stock have been used since."}</p>', 'Only when moved parts were used. Nothing is changed.'),
         ('Without a parts list', p('This custom set has no parts list yet.') + '<div style="padding-top:12px"><span class="btn sec">Import a parts list</span></div>', 'On its page, in place of the parts.'),
         ('Just added', f'<div class="card" role="status" style="padding:12px 14px;display:flex;align-items:center;gap:12px"><span style="flex:1;font:400 15px/22px var(--tw-font)">{NAME} was added.</span><span class="x-a" style="font-weight:600;min-height:44px;display:flex;align-items:center">Undo</span></div>', 'On the new set’s page.'),
@@ -161,7 +163,7 @@ def states(ph):
 
 A, C = ('Manage', 'Add'), ('Collection', 'Sets')
 FRAMES = [('226-custom-set-details', *A, details, (1080, 1560), 1), ('227-custom-set-parts', *A, preview, (1040, 1740), 1), ('228-custom-set-instructions', *A, pdf, (900, 1160), 1),
-          ('229-custom-set-page', *C, setpage, (1160, 2020), 1), ('230-custom-set-new-version', *C, version, (1000, 1560), 1), ('231-custom-set-states', *C, states, (1960, 3440), 1)]
+          ('229-custom-set-page', *C, setpage, (1160, 2020), 1), ('230-custom-set-new-version', *C, version, (1000, 1560), 1), ('231-custom-set-states', *C, states, (2080, 3740), 1)]
 X.FRAMES = FRAMES
 
 

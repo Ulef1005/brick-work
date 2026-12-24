@@ -3,6 +3,7 @@
 ## Unreleased
 
 - **Small layout fixes on five pages** (#1848). The history on **Storage** has the same search, filter and sort buttons as **Orders**. **Part Spotter** fits a screen 320 px wide. On **Add**, a long part number no longer runs under **Choose a colour**. In **Settings**, Labels stands before Sync. On a phone, the label of the open tab is easier to read.
+- **Can I build it? counts minifigures** (#1846). With a minifigure missing, the set page no longer says that you can build all of the set. The share picture now counts the same stock as the page, with the parts in lots and storages, and answers for the alternate model you look at. The API answer has two new fields, `complete` and `missing_figures`.
 - **Screen readers read more pages correctly** (#1774). Storage and Purchase locations are real tables, stars, price ranges and filter buttons have their names, and text on empty picture tiles is readable in dark. On **Matchmaker** a set opens with **Open set** in its opened row; the name in the row is plain text.
 - **Source switches save at once** (#1788). Under **Catalogues & keys**, a source goes on or off when you tap its switch. The row says when it is saved, and after a failure it offers **Retry**.
 - **Instruction booklets are added on Add** (#1788). **Paste** reads `6081-1, 2` as two booklets, finds the booklets of the BrickLink item list and never guesses between several. The form on Matchmaker is now a link that opens **Add** ready for booklets.

@@ -241,6 +241,14 @@ def percent_of(pieces, size, have_f, need_f):
     return round(100 * pieces / size, 1) if size else round(100 * have_f / need_f, 1) if need_f else 0.0
 
 
+def build_answer(numbers):
+    """`(complete, percent)`: whether the stock covers everything of the set, and the whole percent said in a sentence. The single place for the page,
+    the share picture and the API (#1846): use it rather than comparing a number of your own. A missing minifigure is a gap like a missing part, and
+    100 is only for a complete set (the percent rounds half up). `numbers` are `set_detail`'s, or an alternate model's in the same keys."""
+    complete = not numbers['missing_parts'] and numbers.get('missing_figures', 0) <= 0
+    return complete, 100 if complete else min(99, int(numbers['percent'] + 0.5))
+
+
 def figures_of(scout, pile):
     """`{set item id: (figures covered, figures needed)}` for the sets that have figures."""
     index = scout.figures

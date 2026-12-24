@@ -8009,11 +8009,13 @@ paths:
                     - instances_total
                     - instances_before_stuck
                     - substituted
+                    - complete
                     - percent
                     - parts_available
                     - parts_total
                     - missing_parts
                     - missing_lines
+                    - missing_figures
                     - export_url
                     properties:
                       model_id:
@@ -8064,7 +8066,11 @@ paths:
                               type:
                               - string
                               - 'null'
+                      complete:
+                        description: True when the loose stock covers every part and every minifigure (#1846).
+                        type: boolean
                       percent:
+                        description: The share of the parts in loose stock, or of the minifigures for a set without parts; 100 only when `complete` is true.
                         type: number
                       parts_available:
                         type: integer
@@ -8073,6 +8079,8 @@ paths:
                       missing_parts:
                         type: integer
                       missing_lines:
+                        type: integer
+                      missing_figures:
                         type: integer
                       export_url:
                         description: The set's Build Scout missing.xml link; null when the set misses nothing or the model is an alternate (#1584).

@@ -11,7 +11,7 @@ from flask_login import login_required
 from werkzeug.routing import BuildError
 
 from ..api import read_only
-from ..core import endcard, model_convert, model_instance, models3d, omr_source, pipeline, share_card, workbench
+from ..core import build_scout, endcard, model_convert, model_instance, models3d, omr_source, pipeline, share_card, workbench
 from ..core.errors import StaleMatch
 from ..core.media import media_root
 from ..core.model_instance import _detail_attr, _shown_copy
@@ -210,7 +210,7 @@ def bw_set_share_card(no):
                 set_item = resolve(db, DEFAULT_PROVIDER, 'set', no, None).get_json()['data']
             except errors.NotFound:
                 abort(404)
-            card = share_card.for_buildable(db, set_item['id'])
+            card = share_card.for_buildable(db, set_item['id'], request.args.get('model', type=int))
 
     if card is None:
         abort(404)
@@ -799,8 +799,10 @@ def set_page_model(detail, args):
         live = db.execute('SELECT 1 FROM copy WHERE item_id = ? AND archived_at IS NULL LIMIT 1', (item_id,)).fetchone()
         b = None if live is not None else models3d.buildable(db, chosen['id'])
         if b is not None:
+            complete, whole = build_scout.build_answer(b)
             build = {
-                'percent': b['percent'],
+                'complete': complete,
+                'percent': whole,
                 'missing_lines': b['missing_lines'],
                 'parts_available': b['parts_available'],
                 'parts_total': b['parts_total'],

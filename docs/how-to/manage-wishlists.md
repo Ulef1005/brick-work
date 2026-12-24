@@ -67,6 +67,18 @@ A copy keeps the quantity, condition, maximum prices and their currencies, colou
 
 A list holds one live wish per item and colour. If any selected wish already exists in the target list, or two selected wishes are the same item and colour, the whole move or copy is refused and nothing changes. Edit or archive the duplicate, then try again.
 
+## 3D models of wished sets
+
+*Since 1.4.0.*
+
+When you put a set on a wishlist, Brick Work looks for its 3D model at once, if 3D models are set up. It does so for a set you add on the **Add** page, a set you already have in Brick Work, any import and a Sync pull. The set's page then shows the model when one is ready, see [3D model](browse-your-sets.md#3d-model).
+
+On the Wishlist, a set without a catalogue picture and without a photo of your own shows a picture made from its 3D model. The picture's description names who made the model.
+
+Moving or copying a wish to another list looks up nothing. A Sync that only changes a wish looks up nothing either.
+
+A wish that was there before is not looked up by itself. To look up the earlier ones, press **Find and download 3D models** in **Tools & Admin**. **Set up 3D models** looks them up too. A set that was checked without finding a model is asked again after 28 days. See [3D models](settings-and-maintenance.md#3d-models).
+
 ## Undo
 
 After a change, the message at the top of the list reads *Saved* with an **Undo** button beside it. **Undo** reverses the last change: a move puts the wishes back, a copy archives the new wishes, an archive restores the list.

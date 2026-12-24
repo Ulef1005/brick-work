@@ -741,7 +741,7 @@ def test_sets_are_queued_once_with_download_and_a_set_known_to_have_no_model_is_
     monkeypatch.setattr(catalogue_jobs, 'connect', open_db)
     monkeypatch.setattr(model_convert, 'queue_stale', lambda *_, **__: 0)
     monkeypatch.setattr(omr_source, 'adapter', lambda: object())
-    monkeypatch.setattr(model_fetch.models3d, 'collection_sets', lambda *_: {1, 2, 3})
+    monkeypatch.setattr(model_fetch.models3d, 'collection_sets', lambda *_, **__: {1, 2, 3})
     monkeypatch.setattr(model_fetch, 'Pipeline', FakePipeline)
 
     first = catalogue_jobs.start(paths, 'setup3d', background=False)
@@ -796,7 +796,7 @@ def test_no_collection_file_means_nothing_is_queued_and_no_error(paths, monkeypa
     queued = []
     converted = []
     monkeypatch.setattr(catalogue_jobs, 'connect', open_db)
-    monkeypatch.setattr(model_fetch.models3d, 'collection_sets', lambda *_: set())
+    monkeypatch.setattr(model_fetch.models3d, 'collection_sets', lambda *_, **__: set())
     monkeypatch.setattr(model_fetch, 'queue', lambda *args, **kwargs: (queued.append((args, kwargs)), [])[1])
     monkeypatch.setattr(catalogue_jobs.model_convert, 'queue_stale', lambda *_, **__: (converted.append(True), 0)[1])
 

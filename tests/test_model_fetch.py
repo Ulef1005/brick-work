@@ -683,7 +683,8 @@ def test_adding_a_set_queues_omr_and_other_kinds_do_not(coll, db, monkeypatch):
     assert json.loads(omr_job['payload']) == {'steps': ['omr'], 'download': True}
     assert _omr_jobs(db, coll.item('parts', '3001')) == []
     assert _omr_jobs(db, coll.item('minifigs', 'fig-000004')) == []
-    assert _omr_jobs(db, coll.item('sets', '1000-2')) == []
+    [wish_job] = _omr_jobs(db, coll.item('sets', '1000-2'))      # a new wish of a set asks as well (#1859)
+    assert json.loads(wish_job['payload']) == {'steps': ['omr'], 'download': True}
 
 
 def test_adding_without_an_adapter_and_queue_errors_never_block_add(coll, db, monkeypatch):
@@ -702,7 +703,7 @@ def test_adding_without_an_adapter_and_queue_errors_never_block_add(coll, db, mo
     assert _omr_jobs(db, coll.item('sets', '1000-2')) == []
 
 
-def test_settled_fetch_queues_omr_for_copy_and_not_for_wishlist(db, monkeypatch):
+def test_settled_fetch_queues_omr_for_copy_and_for_a_new_wish(db, monkeypatch):
     _adapter(monkeypatch, {})
     monkeypatch.setattr(jobs, '_configured', lambda source: True)
     fetched_owned = _set(db, '1000-1')
@@ -717,7 +718,8 @@ def test_settled_fetch_queues_omr_for_copy_and_not_for_wishlist(db, monkeypatch)
     assert add.settle_fetches(db, via='app') == 2
     [omr_job] = _omr_jobs(db, fetched_owned)
     assert json.loads(omr_job['payload']) == {'steps': ['omr'], 'download': True}
-    assert _omr_jobs(db, fetched_wish) == []
+    [wish_job] = _omr_jobs(db, fetched_wish)
+    assert json.loads(wish_job['payload']) == {'steps': ['omr'], 'download': True}
 
 
 def test_queue_due_queues_29_day_none_rows_and_upgrades_live_jobs(coll, pair, monkeypatch):

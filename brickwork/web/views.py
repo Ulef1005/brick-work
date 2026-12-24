@@ -2627,7 +2627,8 @@ def _planning_wishlist(db,list_id):
     lists=wishlists.listing(db, archived=True)
     if any(l['id']==list_id and l['archived_at'] for l in lists): list_id='all'
     if list_id != 'all': wishlists.require(db, list_id)
-    rows=[r for r in planning.wishes(db) if list_id=='all' or r['list_id']==list_id]
+    from .model_views import attach_stills
+    rows=attach_stills(db,[r for r in planning.wishes(db) if list_id=='all' or r['list_id']==list_id])
     return rows,lists,list_id
 
 

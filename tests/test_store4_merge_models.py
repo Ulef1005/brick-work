@@ -12,6 +12,7 @@ from brickwork.store4.connect import upgrade
 from brickwork.store4.errors import MergeRefused
 from tests.app4 import STAMP, app4, client, coll, csrf, pair, read, table_digest, world  # noqa: F401  (the fixtures)
 from tests.model3d_helpers import add_model
+from tests.test_stand_ins_upgrade_1547 import DROP_413
 
 GUARD = 'set_model.item_id: unmerged item of the right kind needed'
 MODEL_LINES = ('\n OR EXISTS(SELECT 1 FROM set_model WHERE item_id=old.id)',
@@ -149,6 +150,8 @@ def test_an_upgraded_database_has_the_triggers_of_a_fresh_one(tmp_path):
         with closing(sqlite3.connect(path)) as db:
             db.executescript(ddl)
     with closing(sqlite3.connect(old)) as db:
+        for statement in DROP_413:
+            db.execute(statement)
         guards = dict(db.execute("SELECT name, sql FROM sqlite_master WHERE type='trigger' AND name IN ('item_merge_guard', 'item_kind_guard')").fetchall())
         assert sorted(guards) == ['item_kind_guard', 'item_merge_guard'] and all('set_model' in text for text in guards.values())
         for name, text in guards.items():                               # the two guards as a 4.9 file has them
@@ -163,7 +166,7 @@ def test_an_upgraded_database_has_the_triggers_of_a_fresh_one(tmp_path):
         db.execute("INSERT INTO meta(key, value) VALUES('schema_version', '4.9')")
         db.commit()
     assert triggers(old) != triggers(fresh)
-    assert upgrade(old) == '4.12'
+    assert upgrade(old) == '4.13'
     assert triggers(old) == triggers(fresh)
 
 

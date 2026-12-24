@@ -113,7 +113,8 @@
      "purchase_price": null,
      "rating": null,
      "storage_id": null,
-     "updated_at": "TS"
+     "updated_at": "TS",
+     "build_state": null
     },
     "before": {
      "added_via": "hand",
@@ -142,7 +143,8 @@
      "purchase_price": null,
      "rating": null,
      "storage_id": null,
-     "updated_at": "TS"
+     "updated_at": "TS",
+     "build_state": null
     },
     "id": "ID3"
    }

@@ -38,6 +38,7 @@ def edits(w, pair):
     figure_line = row(pair, 'SELECT id FROM main.copy_figure WHERE copy_id=?', (w.copy_a,))['id']
     return [
         ('patch_copies_by_id', 'patch', f'/copies/{w.copy_a}', {'note': 'A new note', 'condition': 'new'}),
+        ('post_copies_build_state', 'post', '/copies/build-state', {'copy_ids': [w.copy_a, w.copy_c], 'build_state': 'built'}),
         ('delete_copies_by_id', 'delete', f'/copies/{w.copy_b}', None),
         ('put_copies_by_id_flags', 'put', f'/copies/{w.copy_a}/flags', {'flags': []}),
         ('put_copies_by_id_pin', 'put', f'/copies/{w.copy_a}/pin', {'pinned': True}),

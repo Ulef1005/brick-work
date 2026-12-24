@@ -2,7 +2,7 @@
 
 Design § 12 ran three scripts and a dump build against the design's DDL in SQLite. This page maps every check of the three scripts
 to the test in the suite that guards it now, against the real `brickwork/store4/*.sql`, so a later reader can see each failure the
-design's review demonstrated (§ 13) guarded. Written for M.9 (issue #111). It covers the 4.0 design only; the later [schema steps](data-model-design.md#schema-steps-after-40) (4.10 to 4.12) are not in it. The scripts and their logs are in the design's scratchpad
+design's review demonstrated (§ 13) guarded. Written for M.9 (issue #111). It covers the 4.0 design only; the later [schema steps](data-model-design.md#schema-steps-after-40) (4.10 to 4.13) are not in it. The scripts and their logs are in the design's scratchpad
 (not in the repo); the labels below are the logs' own.
 
 `tests/test_store4_schema.py::test_halves_equal_the_design_ddl` holds the two halves of the shipped DDL equal to `schema-4.0.sql`, so a

@@ -19,7 +19,7 @@ ROWS = [
 HEAD = ('{"fields":["type","number","name","colour","color_id","rgb","ink","category","theme","year","quantity","missing","damaged","in_sets","image",'
         '"unresolved","entity","ids","condition","status","storage","place","flags","lot","duplicates","price","lot_links","defects","price_basis",'
         '"missing_parts","missing_figures","pdf_available","max_price","subtheme","tags","item_id","also","source","added","in_sets_missing",'
-        '"in_sets_damaged","in_sets_defects","bars","via","list","still"],"rows":[')
+        '"in_sets_damaged","in_sets_defects","bars","via","list","still","build_state"],"rows":[')
 WISH = '{"0":"S","1":"1000-1","2":"Castle","8":"Castle","9":1990,"10":2,"16":"wish","17":["w1"],"27":"2 wanted","32":"€5.00","35":"i-wish","44":["rebrickable|main"]}'
 SET = ('{"0":"S","1":"2000-1","2":"Space","8":"Space","9":2001,"10":1,"11":3,"12":1,"17":["c1","c2"],"18":["new","used"],"19":["complete","incomplete"],'
        '"20":["s1"],"21":["p1"],"23":["l1"],"25":["EUR","12.50","2026-10-08",false,"€12.50","8 Oct"],"26":[["l1","Lot one"]],"27":"3 missing · 1 damaged",'

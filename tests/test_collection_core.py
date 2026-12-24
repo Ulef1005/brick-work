@@ -181,14 +181,14 @@ def test_list_records_are_words_with_both_numbers_and_the_item_id(world, read):
         rows = collection.listing(db, 'M')
     data = json.loads(list_records.payload(rows))
     fields = data['fields']
-    assert fields[-11:-7] == ['item_id', 'also', 'source', 'added'] and 'purchase_location_id' not in fields   # added: #226
+    assert fields[-12:-8] == ['item_id', 'also', 'source', 'added'] and 'purchase_location_id' not in fields   # added: #226
     record = decoded(list_records.payload(rows))[0]
     assert record['item_id'] == world.figure and record['also'] == 'syn-fig-0004' and record['condition'] == ['used'] and record['number'] == 'fig-000004'
     for key in ('condition', 'status'):
         assert not any(set(r.get(str(fields.index(key)), [])) & {'N', 'U', 'D', 'S', 'C', 'I'} for r in data['rows'])
 
 
-DEFAULTS = {18: [''], 19: [''], 20: ['null'], 21: ['null'], 22: [], 23: ['null']}      # what the browser restores for a field the payload leaves out
+DEFAULTS = {18: [''], 19: [''], 20: ['null'], 21: ['null'], 22: [], 23: ['null'], 46: ['']}    # what the browser restores for a field the payload leaves out
 
 
 def decoded(payload):

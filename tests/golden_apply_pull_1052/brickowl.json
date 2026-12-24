@@ -101,7 +101,8 @@
     "purchase_price": null,
     "rating": null,
     "storage_id": null,
-    "updated_at": "TS"
+    "updated_at": "TS",
+    "build_state": null
    },
    "ID2": {
     "added_via": "brickowl",
@@ -130,7 +131,8 @@
     "purchase_price": null,
     "rating": null,
     "storage_id": null,
-    "updated_at": "TS"
+    "updated_at": "TS",
+    "build_state": null
    },
    "ID3": {
     "added_via": "brickowl",
@@ -159,7 +161,8 @@
     "purchase_price": null,
     "rating": null,
     "storage_id": null,
-    "updated_at": "TS"
+    "updated_at": "TS",
+    "build_state": null
    },
    "ID4": {
     "added_via": "brickowl",
@@ -188,7 +191,8 @@
     "purchase_price": null,
     "rating": null,
     "storage_id": null,
-    "updated_at": "TS"
+    "updated_at": "TS",
+    "build_state": null
    }
   },
   "jobs": [

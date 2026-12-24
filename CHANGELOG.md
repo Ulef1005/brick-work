@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **Build state of a set, in the API and the export** (#1819). A copy can say whether it is built, in progress or disassembled. The API and the MCP server set it for one or several copies, with one Undo. Copy lists filter and sort by it, and the CSV export of your collection has the column **Build state**. A sealed set needs none.
 - **One count of the parts present** (#1818). The set page and the 3D end card count the same way: damaged parts are present, parts on lines not checked yet say **to check**, and the number is the same in the heading, the bar and the screen-reader text. The part value on every screen and in the docs is **Value of its parts**.
 
 ## Brick Work 1.3.1 (schema 4.12) · 2026-12-24

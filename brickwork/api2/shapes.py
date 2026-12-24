@@ -6,7 +6,7 @@ stored (design 5.1), money as the decimal strings the store keeps."""
 from collections import defaultdict
 import json
 
-from ..core import collection, currency, planning, wish_progress
+from ..core import build_state, collection, currency, planning, wish_progress
 from ..store4 import copies as copies_store, origins
 from ..store4.connect import has_catalogue
 from .read import bodies, etags
@@ -56,7 +56,8 @@ def copy_bodies(db, rows, *, single=False):
     out = []
     for r in rows:
         body = {'id': r['id'], 'item': book.item(r['item_id']), 'name': r['name'], 'condition': r['condition'], 'completeness': r['completeness'],
-                'completeness_source': r['completeness_source'], 'checked_by': r['checked_by'], 'rating': r['rating'], 'storage_id': r['storage_id'], 'purchase_location_id': r['place_id'],
+                'completeness_source': r['completeness_source'], 'checked_by': r['checked_by'], 'rating': r['rating'],
+                'build_state': build_state.shown(r), 'storage_id': r['storage_id'], 'purchase_location_id': r['place_id'],
                 'purchase_date': r['purchase_date'], 'purchase_price': r['purchase_price'], 'purchase_currency': r['purchase_currency'], 'note': r['note'],
                 'current_value': r['current_value'], 'current_value_currency': r['current_value_currency'], 'pinned': bool(r['pinned']),
                 'flags': flag_ids(r['flags']), 'missing': r['missing'], 'damaged': r['damaged'], 'updated_at': r['updated_at'],

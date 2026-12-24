@@ -12,7 +12,7 @@ from .errors import CatalogueError, CatalogueMismatch, SchemaMismatch, StaleSche
 
 _log = logging.getLogger(__name__)
 MIN_SQLITE = (3, 37, 0)
-SCHEMA_VERSION = '4.12'
+SCHEMA_VERSION = '4.13'
 # In-place upgrades of an older collection, one step per version, each in its own write transaction: {from: (to, statements)}.
 # A step only adds; a fresh file from `brickwork.sql` has the same tables as an upgraded one (tests/test_store4_upgrade.py).
 def _storage_label_statements(filename='storage_labels.sql'):
@@ -182,6 +182,50 @@ UPGRADES = {
     '4.11': ('4.12', (                                   # #1649: the stock row a stand-in was taken from; NULL for a row taken before this step (its give-back goes to loose stock as used)
         'ALTER TABLE copy_part_substitute ADD COLUMN source_stock_id TEXT REFERENCES stock(id)',
         'CREATE INDEX copy_part_substitute_source ON copy_part_substitute(source_stock_id)')),
+    '4.12': ('4.13', (                                   # #1819: copy.build_state (NULL, not set, for every copy already there) and copy_lending, the parts a parted-out copy has lent
+        """ALTER TABLE copy ADD COLUMN build_state TEXT
+  CHECK(build_state IS NULL OR build_state IN ('built','in_progress','disassembled','parted_out'))""",
+        """CREATE TABLE copy_lending(
+ id INTEGER PRIMARY KEY AUTOINCREMENT,
+ copy_part_id INTEGER NOT NULL REFERENCES copy_part(id),    -- the donor's line
+ quantity INTEGER NOT NULL CHECK(quantity>0),
+ to_copy_part_id INTEGER REFERENCES copy_part(id),          -- the line it fills
+ to_stock_id TEXT REFERENCES stock(id),                     -- or loose stock
+ lent_at TEXT NOT NULL,
+ ended_at TEXT,
+ ended_as TEXT CHECK(ended_as IS NULL OR ended_as IN ('returned','not_coming_back')),
+ CHECK((to_copy_part_id IS NULL) != (to_stock_id IS NULL)),
+ CHECK((ended_at IS NULL) = (ended_as IS NULL))) STRICT""",
+        'CREATE INDEX copy_lending_open ON copy_lending(copy_part_id) WHERE ended_at IS NULL',
+        'CREATE INDEX copy_lending_line ON copy_lending(copy_part_id)',
+        'CREATE INDEX copy_lending_to_part ON copy_lending(to_copy_part_id)',
+        'CREATE INDEX copy_lending_to_stock ON copy_lending(to_stock_id)',
+        """CREATE TRIGGER copy_lending_open_insert BEFORE INSERT ON copy_lending WHEN new.ended_at IS NULL AND NOT EXISTS(
+ SELECT 1 FROM copy_part p JOIN copy c ON c.id=p.copy_id
+ WHERE p.id=new.copy_part_id AND p.retired_at IS NULL AND p.is_spare=0 AND p.copy_figure_id IS NULL
+ AND c.archived_at IS NULL AND c.build_state='parted_out' AND c.completeness IS NOT 'sealed'
+ AND (new.to_copy_part_id IS NULL OR EXISTS(SELECT 1 FROM copy_part t WHERE t.id=new.to_copy_part_id AND t.retired_at IS NULL AND t.copy_id!=p.copy_id))
+ AND p.missing+new.quantity+(SELECT coalesce(sum(l.quantity),0) FROM copy_lending l
+  WHERE l.copy_part_id=p.id AND l.ended_at IS NULL)<=p.quantity)
+ BEGIN SELECT RAISE(ABORT,'The donor no longer has these parts'); END""",
+        """CREATE TRIGGER copy_lending_open_update BEFORE UPDATE ON copy_lending WHEN new.ended_at IS NULL AND NOT EXISTS(
+ SELECT 1 FROM copy_part p JOIN copy c ON c.id=p.copy_id
+ WHERE p.id=new.copy_part_id AND p.retired_at IS NULL AND p.is_spare=0 AND p.copy_figure_id IS NULL
+ AND c.archived_at IS NULL AND c.build_state='parted_out' AND c.completeness IS NOT 'sealed'
+ AND (new.to_copy_part_id IS NULL OR EXISTS(SELECT 1 FROM copy_part t WHERE t.id=new.to_copy_part_id AND t.retired_at IS NULL AND t.copy_id!=p.copy_id))
+ AND p.missing+new.quantity+(SELECT coalesce(sum(l.quantity),0) FROM copy_lending l
+  WHERE l.copy_part_id=p.id AND l.ended_at IS NULL AND l.id!=old.id)<=p.quantity)
+ BEGIN SELECT RAISE(ABORT,'The donor no longer has these parts'); END""",
+        """CREATE TRIGGER copy_lending_donor_guard BEFORE UPDATE OF archived_at, build_state, completeness ON copy
+ WHEN (new.archived_at IS NOT NULL OR new.build_state IS NOT 'parted_out' OR new.completeness IS 'sealed')
+ AND EXISTS(SELECT 1 FROM copy_part p JOIN copy_lending l ON l.copy_part_id=p.id AND l.ended_at IS NULL WHERE p.copy_id=old.id)
+ BEGIN SELECT RAISE(ABORT,'Parts of this copy are lent · return them first'); END""",
+        """CREATE TRIGGER copy_lending_line_guard BEFORE UPDATE OF quantity, missing, retired_at ON copy_part
+ WHEN (new.retired_at IS NOT NULL AND EXISTS(SELECT 1 FROM copy_lending WHERE to_copy_part_id=old.id AND ended_at IS NULL))
+ OR (EXISTS(SELECT 1 FROM copy_lending WHERE copy_part_id=old.id AND ended_at IS NULL)
+  AND (new.retired_at IS NOT NULL OR new.missing+(SELECT sum(quantity) FROM copy_lending
+   WHERE copy_part_id=old.id AND ended_at IS NULL)>new.quantity))
+ BEGIN SELECT RAISE(ABORT,'Parts of this line are lent · return them first'); END""")),
 }
 # The columns the steps add, by table: a row recorded before its step (an Undo receipt, a RowLog) lacks them and reads them as NULL.
 ADDED_COLUMNS = {}

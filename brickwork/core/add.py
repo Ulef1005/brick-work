@@ -1539,7 +1539,7 @@ def fetch_outcome(db, job_id, receipt_id=None):
 # ---------- undo ----------
 
 COPY_USER_COLUMNS = ('condition', 'storage_id', 'place_id', 'purchase_date', 'purchase_price', 'purchase_currency', 'note', 'current_value',
-                     'current_value_currency', 'pinned', 'rating')
+                     'current_value_currency', 'pinned', 'rating', 'build_state')
 # A blank text column is not a record: a pull leaves a whitespace-only note, not a person's work.
 COPY_TEXT_COLUMNS = frozenset(('condition', 'purchase_date', 'purchase_price', 'purchase_currency', 'note', 'current_value',
                                'current_value_currency'))

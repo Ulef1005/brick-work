@@ -70,7 +70,7 @@ def test_a_copy_with_a_build_state_shows_its_word_in_its_own_tile_only(coll, wor
     set_state(coll, world.copy_a, state)
     built = page_tiles(client)
     own = tile_of(built, world.copy_a)
-    assert [t for t in tags(own) if t != 'Sealed'] == [WORDS[state]]
+    assert [t for t in tags(own) if t != 'Sealed'] == ['#1 ' + WORDS[state]]
     others = [t for t in built if t is not own]
     assert not [t for tile in others for t in tags(tile) if t in WORDS.values()]
 
@@ -91,15 +91,15 @@ def test_a_sealed_copy_shows_sealed_and_no_other_state_tag(coll, world, client):
     assert 'Sealed' in shown and not set(shown) & set(WORDS.values())
 
 
-def test_each_copy_of_a_set_has_its_own_tag_before_its_bar():
+def test_each_copy_of_a_set_has_its_own_tag_below_its_bar():
     bar = [5, 1, 10, 0, 0, None]
     row = {'0': 'S', '1': 'number-1'}
     fields = ['type', 'number', 'status', 'build_state', 'bars', 'ids']
     row.update({'2': ['sealed', 'incomplete', '', 'incomplete'], '3': ['sealed', 'in_progress', '', 'disassembled'], '4': [bar, bar, bar, None], '5': ['a', 'b', 'c', 'd']})
     (tile,) = tiles({'fields': fields, 'rows': [row]})
     parts = [(cls, text if cls.startswith('tag') else '') for cls, text in tile['parts'] if cls == 'bar' or cls.startswith('tag')]
-    assert parts == [('tag bp-self', 'Sealed'), ('tag bp-self', 'Build in progress'), ('bar', ''), ('bar', ''),
-                     ('tag bp-self', 'Disassembled'), ('tag dash bp-self', '#4 No part list')]
+    assert parts == [('tag bp-self', 'Sealed'), ('bar', ''), ('tag bp-self', '#2 Build in progress'), ('bar', ''),
+                     ('tag dash bp-self', '#4 No part list'), ('tag bp-self', '#4 Disassembled')]
 
 
 def test_a_record_without_build_states_shows_no_tag():
@@ -113,7 +113,7 @@ def test_the_ledger_view_shows_the_same_tiles_so_its_rows_carry_the_tag(coll, wo
     soup = page(client)
     assert {b.get_text() for b in soup.select('[data-bp-sets] [data-bc-view=list]')} == {'Ledger'}
     assert len(soup.select('[data-bc-main] [data-bc-rows]')) == 1
-    assert 'Built' in tags(tile_of(page_tiles(client), world.copy_a))
+    assert '#1 Built' in tags(tile_of(page_tiles(client), world.copy_a))
     js = (ROOT / 'static/web/toni/bw-collection.js').read_text()
     assert "container.dataset.view=b.dataset[prefix+'View'];update();" in js
     assert "if(config.bpSets==='true'&&r.entity!=='wish')return buildSetTile(r,config,selecting,changed);" in js
@@ -123,7 +123,7 @@ def test_a_read_only_tile_shows_the_tag_as_well(coll, world, client):
     """A viewer's page has `editable` off: the tile loses its selection box and keeps the tag."""
     set_state(coll, world.copy_a, 'built')
     own = tile_of(page_tiles(client, editable='false'), world.copy_a)
-    assert 'Built' in tags(own)
+    assert '#1 Built' in tags(own)
     assert not [cls for cls, _ in own['parts'] if 'bc-selection' in cls]
 
 
@@ -416,4 +416,4 @@ def test_a_viewer_sees_the_tag_and_has_no_control_on_the_set_page(coll, world, c
     assert state_controls(set_page(client, world.copy_a, 'built')) == []
     editable = page(client).select_one('#bw-collection').get('data-editable', '')
     assert editable != 'true'
-    assert 'Built' in tags(tile_of(page_tiles(client, editable=editable), world.copy_a))
+    assert '#1 Built' in tags(tile_of(page_tiles(client, editable=editable), world.copy_a))

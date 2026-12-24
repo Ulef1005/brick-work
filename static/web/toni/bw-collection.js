@@ -185,7 +185,7 @@
     // #489: a copy a Rebrickable pull checked says so under the bar (frame 48); a copy Brick Work checked itself carries no such line.
     return bar[5]==='rebrickable'?[track,bartxt,el('div','bar-src mono','Checked on Rebrickable')]:[track,bartxt];
   }
-  // #1820: the build state of a copy as a tag before its bar; a copy with no state has none. The Ledger view shows the same tiles as rows.
+  // #1820: the build state of a copy as a tag below its own bar (frame 185); a copy with no state has none. The Ledger view shows the same tiles as rows.
   const BUILD_WORDS={built:'Built',in_progress:'Build in progress',disassembled:'Disassembled',parted_out:'Parted out'};
   function buildSetTile(r, config, selecting, changed) {
     const el=(tag,cls,text)=>BrickRequest.el(tag,text,cls);
@@ -209,11 +209,11 @@
     const several=(r.status||[]).length>1;
     (r.status||['']).forEach((status,i)=>{
       if(status==='sealed'){tile.append(el('span','tag bp-self','Sealed'));return;}
-      const built=BUILD_WORDS[(r.build_state||[])[i]];if(built)tile.append(el('span','tag bp-self',built));
+      const word=BUILD_WORDS[(r.build_state||[])[i]],built=word?[el('span','tag bp-self',(several?'#'+(i+1)+' ':'')+word)]:[];
       let bar=(r.bars||[])[i];
       if(bar&&status==='complete'&&bar[0]+bar[1]<bar[2])bar=[bar[2]-bar[1],bar[1],bar[2],bar[3],0,bar[5]];   // marked Complete by hand: the whole list counts as found
-      if(!bar||!bar[2]){tile.append(el('span','tag dash bp-self',(several?'#'+(i+1)+' ':'')+'No part list'));return;}
-      tile.append(...copyBar(bar,i,several));
+      if(!bar||!bar[2]){tile.append(el('span','tag dash bp-self',(several?'#'+(i+1)+' ':'')+'No part list'),...built);return;}
+      tile.append(...copyBar(bar,i,several),...built);
     });
     if((r.tags||[]).length){const tags=el('div','bp-tags');r.tags.forEach(t=>tags.append(el('span','tag dash',t)));tile.append(tags);}
     return tile;

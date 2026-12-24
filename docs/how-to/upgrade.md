@@ -9,11 +9,13 @@ verified: 1.0
 
 Do this when a new version is out and you want to move to it. Most upgrades need nothing from you: start the new version and it brings the collection along. The one exception is the move from 0.5.x to 0.6.0, which you run yourself.
 
-**1.3.0:** 3D models do not appear by themselves after the upgrade. Press **Set up 3D models** once on **Manage → Tools & Admin** ([After moving to 1.3.0](#after-moving-to-130-3d-models)).
+**1.3.1:** From 1.3.0 there is no schema change. Read [After moving to 1.3.1](#after-moving-to-131).
+
+**From 1.2.2 or older:** 3D models do not appear by themselves after the upgrade. Press **Set up 3D models** once on **Manage → Tools & Admin** ([After moving to 1.3.0](#after-moving-to-130-3d-models)).
 
 ## Before you upgrade
 
-1. Back up. Export the database (**Manage → Tools & Admin → Maintenance → Backup and database check → Export database**) and copy `secret.key` and the media folders. [Back up and restore](back-up-and-restore.md) has the steps. For 1.3.0 the export is not enough: follow **Moving to 1.3.0** below.
+1. Back up. Export the database (**Manage → Tools & Admin → Maintenance → Backup and database check → Export database**) and copy `secret.key` and the media folders. [Back up and restore](back-up-and-restore.md) has the steps. If you come from 1.2.2 or older, the export is not enough: follow **Moving to 1.3.0 or later** below.
 2. Read the entry for the new version in the [changelog](https://github.com/Ulef1005/brick-work/blob/main/CHANGELOG.md). It names any step you must take.
 
 The backup is also the way back. An upgrade that changes the schema is one-way.
@@ -34,8 +36,9 @@ The backup is also the way back. An upgrade that changes the schema is one-way.
 | 1.2.0 | 1.2.1 | 4.7 to 4.9 | In place, at the first read/write start, one step per version (4.8: where a row came from; 4.9: rating and priority). It is one way: an older version refuses a 4.8 or 4.9 file, so back up first. | Restore the backup. 1.2.0 and older cannot open a 4.8 or 4.9 file. |
 | 1.2.1 | 1.2.2 | none (stays 4.9) | Nothing. | Start the older version on the same file. |
 | 1.2.2 | 1.3.0 | 4.9 to 4.12 | In place, when the app or a command first opens the file for writing, one step per version. 4.10 adds 3D models of sets. 4.11 adds stand-ins. 4.12 adds the stock row a stand-in was taken from. Brick Work also [trims stored price data](#130-smaller-price-data). It is one way, so copy `brickwork.db` and `catalogue.db` first. | Restore both copies and start 1.2.2 on them. 1.2.2 cannot open a 4.10, 4.11 or 4.12 file. |
+| 1.3.0 | 1.3.1 | none (stays 4.12) | Nothing. | Start 1.3.0 on the same files. No restore is needed. |
 
-**Moving to 1.3.0** (from 1.2.2 or any older version). Before you start the new version, stop Brick Work and copy `brickwork.db` and `catalogue.db` together, with any `-wal` files beside them. Copy `secret.key` (if you have one) and the media folders too. **Export database** does not hold the catalogue, so it is not enough here. No older version can open the upgraded file. To go back, restore both database copies and run them with the image of the version you came from, as in [Go back](#go-back).
+**Moving to 1.3.0 or later** (from 1.2.2 or any older version). Before you start the new version, stop Brick Work and copy `brickwork.db` and `catalogue.db` together, with any `-wal` files beside them. Copy `secret.key` (if you have one) and the media folders too. **Export database** does not hold the catalogue, so it is not enough here. No older version can open the upgraded file. To go back, restore both database copies and run them with the image of the version you came from, as in [Go back](#go-back).
 
 You can skip versions from 0.6.0 on. Starting 0.9.0 on a 4.0 file runs both in-place steps one after the other, each in its own transaction. A step that fails leaves the file at the version before it. From 0.5.x you always run `brickwork migrate4` first, and it writes the schema of the version you are moving to.
 
@@ -84,7 +87,7 @@ With the Docker install, check out the release you want by its tag, then pull it
 
 ```sh
 git fetch
-git checkout v1.3.0
+git checkout v1.3.1
 docker compose pull         # 0.9.0 and older: docker compose build
 docker compose up -d
 ```
@@ -103,9 +106,16 @@ The first command checks the build provenance: the image was built by this repos
 
 ## Check the result
 
-1. Open `/api/v2/health` (no token). It shows the app version and the schema, for example `"app": "1.3.0"` and `"schema": "4.12"`. `/api/v1/health` answers the same.
+1. Open `/api/v2/health` (no token). It shows the app version and the schema, for example `"app": "1.3.1"` and `"schema": "4.12"`. `/api/v1/health` answers the same.
 2. Run `brickwork check` (with Docker: `docker compose exec brickwork brickwork check`), or press **Run integrity check** under **Manage → Tools & Admin → Maintenance → Backup and database check**. Both must pass.
 3. Open **Sets** and compare what you see with your last export if you kept a note of the counts.
+
+## After moving to 1.3.1
+
+*Since 1.3.1.*
+
+- **3D models:** did sets come in through Sync or an import with 1.3.0? Then press **Find and download 3D models** once on **Manage → Tools & Admin**. From 1.3.1 on, Brick Work looks for their models by itself.
+- **Pictures:** Brick Work makes the previews of small pictures again. The first visit still loads the old files; later visits load far less data.
 
 ## After moving to 1.3.0: 3D models
 

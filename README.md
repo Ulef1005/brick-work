@@ -163,7 +163,7 @@ A listing is not an endorsement.
 
 ## Where we stand
 
-Release 1.3.0 (schema 4.12). The schema is stable, upgrades are tested, and you install a published multi-arch image from GHCR with build provenance and an SBOM. What comes next is in the [GitHub milestones](https://github.com/Ulef1005/brick-work/milestones), with no dates. Self-hosted and single-user: for a home network or a VPN, not the open internet.
+Release 1.3.1 (schema 4.12). The schema is stable, upgrades are tested, and you install a published multi-arch image from GHCR with build provenance and an SBOM. What comes next is in the [GitHub milestones](https://github.com/Ulef1005/brick-work/milestones), with no dates. Self-hosted and single-user: for a home network or a VPN, not the open internet.
 
 ## Install
 
@@ -176,7 +176,7 @@ Pick your platform, none of these needs Git:
 With Git and Docker Compose:
 
 ```sh
-git clone --branch v1.3.0 https://github.com/Ulef1005/brick-work.git
+git clone --branch v1.3.1 https://github.com/Ulef1005/brick-work.git
 cd brick-work
 mkdir -p data
 sudo chown 1000:1000 data    # the container runs as uid 1000

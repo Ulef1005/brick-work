@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## Brick Work 1.3.1 (schema 4.12) · 2026-12-24
+
 - **Upload a PDF is outlined on Find instructions** (#1787). The button stands in every row, so it no longer looks like the main action of the page.
 - **Easier with a screen reader** (#1845). Headings follow in order, the page buttons of each part section have a name of their own, and the order review on a phone has a main heading. A picture that opens large is announced as a button.
 - **The pop-ups look alike** (#1787). **Refresh pictures** opens as the same sheet as the other pop-ups, with **Close** beside its heading. The edit sheet no longer moves sideways, and the question before a deletion has room above its buttons. Parts and figures you own outside a set are called loose stock everywhere; "instance" now means only your installation.

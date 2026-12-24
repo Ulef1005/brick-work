@@ -81,6 +81,7 @@ def undo_event(db, event_id, *, via='app', actor=None, identity=None):
                 if 'api' in (via, origin()[0]):        # the argument or the request's origin: either names an API request
                     raise errors.Forbidden()
         try:
+            lending.refuse_dissolved(db, event)            # #1823: for every kind of event, before its own checks
             result = undoer.handler(db, event, via, actor)
         except errors.BrickWorkError:
             raise

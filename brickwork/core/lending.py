@@ -439,15 +439,13 @@ def _receipt_ids(tables, table):
 def refuse_undo(db, field, tables):
     """The refusals of an Undo that lending and parting out add; `tables` is the receipt's `new_value`. A lend is not undone while its lending
     is ended. A return or a not coming back is not undone when the donor cannot lend the parts again. A
-    return from a deleted copy is not undone once that copy is back: its line was marked missing when it came back. Nothing is undone in a copy that was dissolved since: its parts are in loose stock."""
+    return from a deleted copy is not undone once that copy is back: its line was marked missing when it came back."""
     if field == 'part_out':
         _refuse_part_out(db, tables)
         return
     ids = _receipt_ids(tables, 'copy_lending')
     if field == 'lend' and _any_ended(db, ids):
         raise ValueError(RETURN_FIRST)
-    if _touches_dissolved(db, tables):
-        raise ValueError(DISSOLVED)
     if field in ENDED_AS.values():
         _refuse_reopen(db, field, ids, _receipt_ids(tables, 'copy_part'))
 
@@ -488,15 +486,36 @@ def _refuse_reopen(db, field, ids, lines):
         raise ValueError(collection.UNDO_CHANGED)
 
 
-def _touches_dissolved(db, tables):
-    """Whether a receipt changed a line, a figure or a lending of a copy that is dissolved now. A dissolved copy is archived and parted out; so
-    is one that was kept and then deleted, so only the receipt of the part out tells them apart."""
-    copies = [r[0] for r in db.execute('''SELECT c.id FROM main.copy c WHERE c.archived_at IS NOT NULL AND c.build_state='parted_out' AND c.id IN (
-            SELECT p.copy_id FROM main.copy_part p WHERE p.retired_at IS NULL AND p.id IN (SELECT value FROM json_each(?))
-            UNION SELECT f.copy_id FROM main.copy_figure f WHERE f.retired_at IS NULL AND f.id IN (SELECT value FROM json_each(?))
-            UNION SELECT p.copy_id FROM main.copy_lending l JOIN main.copy_part p ON p.id IN (l.copy_part_id,l.to_copy_part_id) AND p.retired_at IS NULL
-                  WHERE l.id IN (SELECT value FROM json_each(?)))''', tuple(_receipt_ids(tables, t) for t in ('copy_part', 'copy_figure', 'copy_lending')))]
-    return any_dissolved(db, copies)
+def refuse_dissolved(db, event):
+    """Refuse the Undo of any event that made a copy which was dissolved since, or wrote its lines, figures, stand-ins, lendings or a check of
+    it: its parts are in loose stock, where the old rows would count them twice, and the Undo of an Add, import or sync would leave them.
+    `undo_event` asks this for every kind of event; the part out itself is left to `refuse_undo`."""
+    kind, field = event['entity_kind'], event['field']
+    if (kind, field) == ('workbench', 'part_out'):
+        return
+    copies, lines = set(), set()
+    if kind == 'part_check' or (kind, field) == ('copy', 'part_list_switch'):
+        copies.add(str(event['entity_id']).partition(':fig:')[0])
+    for text in (event['old_value'], event['new_value']):            # both sides: a stand-in given back is in the old one only
+        try:
+            tables = json.loads(text) if text else []
+        except ValueError:                                         # an event of another shape holds no rows
+            continue
+        if kind in ('add', 'import', 'sync') and isinstance(tables, dict):      # one receipt; `copies` are the ids of the copies it made
+            made = tables.get('copies')
+            copies.update(i for i in (made if isinstance(made, list) else ()) if isinstance(i, str))
+        for table in tables if isinstance(tables, list) else ():
+            if not isinstance(table, dict):
+                continue
+            for row in (r for r in table.get('rows') or () if isinstance(r, dict)):
+                if table.get('table') in ('copy_part', 'copy_figure'):
+                    copies.add(row.get('copy_id'))
+                elif table.get('table') in ('copy_part_substitute', 'copy_lending'):
+                    lines.update((row.get('copy_part_id'), row.get('to_copy_part_id')))
+    if lines:
+        copies |= {r[0] for r in db.execute('SELECT copy_id FROM main.copy_part WHERE id IN (SELECT value FROM json_each(?))', (json.dumps(list(lines)),))}
+    if any_dissolved(db, copies):
+        raise ValueError(DISSOLVED)
 
 
 def any_dissolved(db, copy_ids):

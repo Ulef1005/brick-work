@@ -17,6 +17,8 @@ def _progress(total=631, missing=0, damaged=0):
         'missing_pieces': missing,
         'damaged_pieces': damaged,
         'missing': missing + damaged,
+        'found': total - missing,
+        'to_check': 0,
     }
 
 
@@ -30,7 +32,7 @@ def _progress(total=631, missing=0, damaged=0):
             {'total': 4, 'present': 4},
             [],
             'incomplete',
-            '626 of 631 parts · 4 missing · 1 damaged',
+            '627 of 631 parts · 4 missing · 1 damaged',
         ),
         (
             _progress(),
@@ -65,7 +67,7 @@ def _progress(total=631, missing=0, damaged=0):
             {'total': 4, 'present': 2},
             [{'minifig_no': 'cas001', 'quantity': 4, 'missing': 2, 'parts_missing': 1}],
             'incomplete',
-            '626 of 631 parts · 4 missing · 1 damaged · 2 minifigures missing · minifigure parts missing',
+            '627 of 631 parts · 4 missing · 1 damaged · 2 minifigures missing · minifigure parts missing',
         ),
         (_progress(), {'total': 0, 'present': 0}, [], 'never_checked', '631 parts'),
         (_progress(), {'total': 0, 'present': 0}, [], 'checked_in_part', '631 parts'),
@@ -166,7 +168,7 @@ def test_set_page_model_card(monkeypatch):
             {'total': 4, 'present': 4},
             [],
             'incomplete',
-            '626 of 631 parts · 4 missing · 1 damaged',
+            '627 of 631 parts · 4 missing · 1 damaged',
         ),
         (
             7,

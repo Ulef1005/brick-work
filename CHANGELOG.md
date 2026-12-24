@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **One count of the parts present** (#1818). The set page and the 3D end card count the same way: damaged parts are present, parts on lines not checked yet say **to check**, and the number is the same in the heading, the bar and the screen-reader text. The part value on every screen and in the docs is **Value of its parts**.
 - **Upload a PDF is outlined on Find instructions** (#1787). The button stands in every row, so it no longer looks like the main action of the page.
 - **Easier with a screen reader** (#1845). Headings follow in order, the page buttons of each part section have a name of their own, and the order review on a phone has a main heading. A picture that opens large is announced as a button.
 - **The pop-ups look alike** (#1787). **Refresh pictures** opens as the same sheet as the other pop-ups, with **Close** beside its heading. The edit sheet no longer moves sideways, and the question before a deletion has room above its buttons. Parts and figures you own outside a set are called loose stock everywhere; "instance" now means only your installation.

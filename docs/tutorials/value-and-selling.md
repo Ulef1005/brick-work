@@ -7,7 +7,7 @@ verified: 1.0
 
 **Try it first:** open a copy's **Sell this copy** card in [the demo](https://brick-work.app/demo/collection/item/1/). It is the same card on invented prices, and nothing is saved.
 
-You own a used set and wonder whether it is worth more intact or as loose parts. In this tutorial you read what the set is worth and compare that with its part-out value. Then you let the Sell card suggest an asking price and write the listing text.
+You own a used set and wonder whether it is worth more intact or as loose parts. In this tutorial you read what the set is worth and compare that with the value of its parts. Then you let the Sell card suggest an asking price and write the listing text.
 
 It takes about 15 minutes. You need a Brick Work install with a set you own, preferably one you have already [checked part by part](first-set.md). You also need a BrickLink key under **Tools & Admin → Settings → Keys and sources**. Prices come from BrickLink, so without the key you only see prices already stored. Your own numbers and names will differ from the examples.
 
@@ -19,23 +19,23 @@ It takes about 15 minutes. You need a Brick Work install with a set you own, pre
 
 The set's own price tells you what the set sells for as a whole. It does not tell you yet what the parts are worth one by one.
 
-## 2. Read the part-out value
+## 2. Read the value of its parts
 
-1. On the same **Prices** card, find **Parted out**, below **Used** and **New**. The amount after the ≈ sign is what all the parts and figures of the copy fetch when sold one at a time.
+1. On the same **Prices** card, find **Value of its parts**, below **Used** and **New**. The amount after the ≈ sign is what all the parts and figures of the copy fetch when sold one at a time.
 2. Read the line under it. It shows the complete value, the as is value of your copy and how many lines have a price, for example *prices for 54 of 54 lines*. Brick Work only shows a total when at least 90 % of the lines have a price.
 3. Check the age at the end of the line. The total carries the date of its oldest price. A price past its age limit still counts, but the line says **stale**.
-4. If **Parted out** says **Not enough prices yet**, select **Fetch part prices**. It asks BrickLink for the parts that have no price. The button is greyed out without a BrickLink key.
+4. If **Value of its parts** says **Not enough prices yet**, select **Fetch part prices**. It asks BrickLink for the parts that have no price. The button is greyed out without a BrickLink key.
 
 Each request fetches up to 200 items. If more remain, the status says how many, and the button stays so you can run it again. A part nobody has sold lately ends up as **parts have no sales yet**, and the total may stay hidden.
 
 ## 3. See whether parting out beats keeping the set
 
-1. Look for the line **Parting out is worth** followed by an amount and **more**. It appears under **Parted out** only when the parts clearly beat what the copy is worth now.
+1. Look for the line **Parting out is worth** followed by an amount and **more**. It appears under **Value of its parts** only when the parts clearly beat what the copy is worth now.
 2. If that line is missing, parting out does not clearly win. Keep the set intact, or part it out only if you have another reason to.
-3. Open **Planning → Complete sets** to see the same figure for every copy with a gap. Each copy has a **Parted out ≈** line with the same count of priced lines.
-4. In **Sort**, choose **Part-out value**. The copies with the highest total come first. Copies with no total come last. If no copy has a total, the list keeps its number order and points you to **Fetch part prices** on a set page.
+3. Open **Planning → Complete sets** to see the same figure for every copy with a gap. Each copy has a **Value of its parts ≈** line with the same count of priced lines.
+4. In **Sort**, choose **Value of its parts**. The copies with the highest total come first. Copies with no total come last. If no copy has a total, the list keeps its number order and points you to **Fetch part prices** on a set page.
 
-Two cases show no comparison. A part list priced in another currency than your set prices says so instead. A copy without a part list has no **Parted out** row at all.
+Two cases show no comparison. A part list priced in another currency than your set prices says so instead. A copy without a part list has no **Value of its parts** row at all.
 
 ## 4. Read what the copy is worth to you
 
@@ -52,7 +52,7 @@ The **Sell this copy** card sits between **Prices** and **Value**. It changes no
 1. Read the pills at the top. They show the condition and the state: **Sealed**, **Not checked**, **Incomplete**, **Complete** or **Complete, N damaged**. If it says **Not checked**, select **Check this copy** and work through the check first. A sealed copy needs no check.
 2. Read **Asking price**. The card starts from the used sold average for this condition, or the new average for a new or sealed copy. It then takes off the used price of each missing part and figure.
 3. Open **Missing parts** and **Missing figures** to see each line: colour, name, part number and price. A line with no fresh price is a dashed row marked **price missing**. It is left out of the sum.
-4. Read the last row of the sum. If the deductions would take the price below the part-out value of what is present, the card uses that value as the asking price and says so. Parting out is then the floor you never sell under.
+4. Read the last row of the sum. If the deductions would take the price below the value of its parts that are present, the card uses that value as the asking price and says so. Parting out is then the floor you never sell under.
 5. If the card shows **no sales**, select **Update price**. If it shows **needs a rate**, add the rate in **Tools & Admin → Settings → Money and prices**. Until then **Copy listing text** stays off.
 
 Damaged parts are not taken off the price, but the card shows how many are damaged in its pill, and the listing names them. Your own **Estimate** is ignored here. The card shows the market price, not your opinion.
@@ -68,7 +68,7 @@ Brick Work does not post the sale or change the copy. When the set is sold, reco
 
 ## What next
 
-You compared a set's value with its part-out value, decided whether to keep it and prepared a sale. From here:
+You compared a set's value with the value of its parts, decided whether to keep it and prepared a sale. From here:
 
 - [Pictures, prices and where they come from](../how-to/pictures-and-prices.md) for the full rules behind every figure on these cards.
 - [Plan repairs](../how-to/plan-repairs.md) to compare completing a set with parting it out, also for minifigures.

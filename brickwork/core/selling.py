@@ -2,7 +2,7 @@
 
 The asking price is the copy's used sold average (new for a new or sealed copy; the quote the Prices card and Worth now use, `valuation._quotes`)
 less what its missing parts and figures are worth, priced line by line (`deductions`: the used quote Complete sets prices a repair with). A line with
-no usable quote is a "needs evidence" line, listed and left out of the sum. A damaged line is not deducted. The part-out value of what is present
+no usable quote is a "needs evidence" line, listed and left out of the sum. A damaged line is not deducted. The value of its parts, present only
 (`partout`, shown only when 90 % of the lines have a price) is the floor: when the deductions would take the price under it, the floor is the price.
 Nothing is stored and the copy's own estimate is ignored (it is the owner's worth, not the market's). Both cards use the same per-line
 deductions, but Worth now honours the owner's own estimate and applies no part-out floor, so its worth can differ from the Sell card's asking price.
@@ -147,7 +147,7 @@ def _rows(sums, lines, after, asking, floor, note, display):
     if note:
         rows.append(dict(kind='plain', label='After deductions', amount=money(after, display, fixed=True)))
     if asking is not None:
-        rows.append(dict(kind='sum', label=('Asking price · part-out value' if asking == floor else 'Asking price · held at the average') if note else 'Asking price',
+        rows.append(dict(kind='sum', label=('Asking price · value of its parts' if asking == floor else 'Asking price · held at the average') if note else 'Asking price',
                          amount=money(asking, display, fixed=True)))
     return rows
 
@@ -210,20 +210,20 @@ def card(db, copy_id, stamp=None):
                 floor = _cents(converted['amount']) if converted else None
                 if converted is None:
                     out['state'], out['ask']['none'] = 'no_rate', 'needs a rate'
-                    out['basis_note'] = f"The part-out value is in {made['currency']} with no rate for {display} · add one in Settings"
+                    out['basis_note'] = f"The value of its parts is in {made['currency']} with no rate for {display} · add one in Settings"
                     asking = None
-            out['floor'] = dict(label='Part-out value of what is present', amount=None if floor is None else money(floor, display, fixed=True), known=floor is not None)
+            out['floor'] = dict(label='Value of its parts, present only', amount=None if floor is None else money(floor, display, fixed=True), known=floor is not None)
         if out['state'] == 'no_rate':
             out['floor'] = None
         if floor is not None and after < floor:
             out['floor'] = None
             if floor <= average:
                 asking = floor
-                out['note'] = f"Set to the part-out value: the deductions would take it to {money(after, display, fixed=True)}."
+                out['note'] = f"Set to the value of its parts: the deductions would take it to {money(after, display, fixed=True)}."
             else:                                                       # a gap never asks more than the complete copy
                 asking = average
                 out['note'] = (f"Held at the average: the deductions would take it to {money(after, display, fixed=True)}, "
-                               f"below the part-out value of {money(floor, display, fixed=True)}, which is above the average.")
+                               f"below the value of its parts, {money(floor, display, fixed=True)}, which is above the average.")
         out['ask']['text'] = money(asking, display, fixed=True) if asking is not None else None
     if average is not None:
         out['rows'].append(dict(kind='plain', label=f'{valuation.SOURCE_WORDS[wanted].split()[0]} average for this condition', amount=money(average, display, fixed=True)))

@@ -95,7 +95,7 @@ The page of a set copy has a **Sell this copy** card for the selected copy. It s
 - **Missing lines.** **Missing parts** and **Missing figures** open in place. Each line shows its colour, name, part number and price. At 1024 pixels and wider, Missing parts starts open.
 - **Price missing.** A missing line with no fresh BrickLink used price is a dashed row marked **price missing**. It stays out of the sum. The line under the table says how many missing lines were priced and names the ones that were not.
 - **Damaged parts** are not taken off. Only missing ones are. The status and listing name the damage, including damaged figure components; a copy with damage is marked **Complete, N damaged** when nothing is missing.
-- **Part-out floor.** The card shows the part-out value of what is present, the same figure as **Parted out** in Prices. It needs prices for 90 % of the lines. When the deductions would take the price under it, the part-out value becomes the asking price and the card says so.
+- **Part-out floor.** The card shows the value of its parts that are present, the same figure as **Value of its parts** in Prices. It needs prices for 90 % of the lines. When the deductions would take the price under it, the value of its parts becomes the asking price and the card says so.
 - **No part check yet.** Until you check the copy, the card shows the average as it is, marked not adjusted, with a link to **Check this copy**. A sealed copy needs no check.
 - **No sales or missing rate.** Without a sold average, or a rate needed for the average, missing lines or part-out floor, the card shows no asking price and **Copy listing text** is off. **Preview** still names the known missing parts and figures, without a price, and lets you copy those facts. **Update price** fetches a quote; add missing rates in Settings. A copy without a part check keeps **Not checked** even without a price.
 - **Your own estimate** is ignored. The card is the market price, not what you think the copy is worth.
@@ -110,9 +110,9 @@ Add a set Brick Work does not know yet (newer than your catalogue), and the row 
 
 When the job is done the copies you asked for are made, with the condition, completeness and note you chose, from the list it fetched. A wish row makes the wish. The job's progress line says **Fetched · 2 copies added**. **Undo** on the Add page takes them back. If the job fails, nothing is added and the line says **Fetch failed · nothing was added**; **Retry** queues it again and the copies follow when it succeeds.
 
-### Parted out
+### Value of its parts
 
-The Prices card keeps **Parted out** below Used and New, above Retail.
+The Prices card keeps **Value of its parts** below Used and New, above Retail.
 A total needs prices for at least 90 % of the present lines.
 A total carries the date of its oldest price.
 Cached prices still count after their source age limit and carry **stale** in ink.
@@ -120,7 +120,7 @@ Without enough prices, **Fetch part prices** queues the missing prices.
 The action is disabled without a BrickLink key and hidden for read-only viewers.
 Prices in another currency show no comparison.
 A total uses one currency throughout, preferring your configured currency when it has enough prices.
-A copy without a part list has no Parted out row.
+A copy without a part list has no Value of its parts row.
 The card updates here when fetching finishes and reports prices found and parts without sales.
 A budget wait stops polling and restores the action: **BrickLink budget reached · the worker continues later**.
 Finished prices appear even when other jobs fail; the status counts failed or cancelled jobs.

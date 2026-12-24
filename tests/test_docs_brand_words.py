@@ -16,8 +16,8 @@ SHOWN = re.compile(r'''\b(?:aria-label|aria-description|title|alt|placeholder|la
 PLAIN = re.compile(r'''[^/'"`]+''')
 JINJA = re.compile(r'\{\{.*?\}\}|\{%.*?%\}', re.S)
 QUOTED = re.compile(r"""'((?:\\.|[^'\\\n])*)'|"((?:\\.|[^"\\\n])*)\"""")
-# § 9 allows these. "part-out value" goes with #14, which changes the app and the how-to pages to "value of its parts".
-ALLOWED = re.compile(r'Lost Parts?|part-out values?|Part-out values?')
+# § 9 names "part-out value" and "parted-out value" as never used; the value's name is "value of its parts" (#1818).
+ALLOWED = re.compile(r'Lost Parts?')
 
 
 def never_words():
@@ -161,3 +161,15 @@ def test_no_text_uses_a_word_that_brand_md_rules_out():
     found = [f'{path.relative_to(ROOT)}:{line}: "{word}" in "{around}"' for path, reader in sources()
              for line, word, around in hits(path.read_text(encoding='utf-8'), reader, looked)]
     assert not found, 'design/BRAND.md § 9 names the word to use:\n' + '\n'.join(found)
+
+
+def test_the_value_of_its_parts_has_one_name():
+    """#1818: the app and the docs call it "value of its parts", nothing else."""
+    NAMED = [ROOT / p for p in (
+        'templates/web/toni/brickwork/collection_modules.html', 'templates/web/toni/web/bw_planning.html', 'templates/web/toni/web/bw_figures.html',
+        'templates/web/toni/brickwork/figure_comparison.html', 'brickwork/core/selling.py', 'brickwork/core/figures.py', 'brickwork/web/figure_views.py',
+        'docs/how-to/pictures-and-prices.md', 'docs/how-to/plan-repairs.md', 'docs/tutorials/value-and-selling.md', 'docs/tutorials/index.md', 'README.md')]
+    old = re.compile(r'part-out value|parted[- ]out value|parted out', re.I)
+    found = {str(path.relative_to(ROOT)): old.findall(path.read_text(encoding='utf-8')) for path in NAMED}
+    found = {name: words for name, words in found.items() if words}
+    assert not found, 'The name is "value of its parts":\n' + '\n'.join(f'{name}: {words}' for name, words in found.items())

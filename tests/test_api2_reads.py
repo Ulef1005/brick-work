@@ -39,7 +39,7 @@ def paths(w):
         'get_colors': '/colors', 'get_colors_by_color_id': '/colors/4', 'get_items': '/items', 'get_items_by_id_inventory': f'/items/{w.keep}/inventory',
         'get_items_by_id_used_in': f'/items/{w.brick}/used-in', 'get_items_by_id_supersets': f'/items/{w.brick}/supersets?color={w.red}', 'get_items_by_id_colors': f'/items/{w.brick}/colors', 'get_items_by_id_images': f'/items/{w.keep}/images', 'get_items_by_id_instruction_links': f'/items/{w.keep}/instruction-links',
         'get_images_by_id_content': '/images/1/content', 'get_copies': '/copies', 'get_copies_by_id': f'/copies/{copy}',
-        'get_copies_by_id_completeness': f'/copies/{copy}/completeness', 'get_copies_by_id_check': f'/copies/{copy}/check', 'get_copies_by_id_gaps': f'/copies/{copy}/gaps',
+        'get_copies_by_id_completeness': f'/copies/{copy}/completeness', 'get_copies_by_id_lendings': f'/copies/{copy}/lendings', 'get_copies_by_id_check': f'/copies/{copy}/check', 'get_copies_by_id_gaps': f'/copies/{copy}/gaps',
         'get_copies_by_id_other_models': f'/copies/{copy}/other-models',
         'get_copies_by_id_matches': f'/copies/{copy}/matches', 'get_copies_by_id_parts': f'/copies/{copy}/parts', 'get_copies_by_id_figures': f'/copies/{copy}/figures',
         'get_stock': '/stock', 'get_stock_by_id': f'/stock/{w.stock_brick}', 'get_stock_by_id_parts': f'/stock/{w.stock_figure}/parts', 'get_minifigures': '/minifigures',
@@ -82,7 +82,7 @@ def full(coll, world, pair):
 
 
 def test_every_read_operation_has_a_case(world):
-    assert len(READS) == 85 and set(paths(world)) == set(READS)
+    assert len(READS) == 86 and set(paths(world)) == set(READS)
 
 
 @pytest.mark.parametrize('operation', READS)

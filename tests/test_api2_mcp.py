@@ -294,7 +294,7 @@ def write_arguments(w, pair, v2):
         'update_copy': {'id': w.copy_a, 'fields': {'note': 'Synthetic note'}}, 'archive_copy': {'id': w.copy_b},
         'set_copy_checked': {'id': w.copy_c, 'checked': True},
         'set_copies_build_state': {'copy_ids': [w.copy_a], 'build_state': 'built'},
-        'part_out_copy': {'id': w.copy_b, 'mode': 'keep'}, 'return_all_lent_parts': {'id': w.copy_a},
+        'part_out_copy': {'id': w.copy_a, 'mode': 'keep'}, 'return_all_lent_parts': {'id': w.copy_a},
         'lend_part': {'copy_part_id': brick, 'quantity': 1, 'to_loose': True}, 'return_lent_part': {'id': 99999}, 'mark_not_coming_back': {'id': 99999},
         'take_for_gap': {'id': w.copy_a, 'item': {'kind': 'part', 'key': '3001'}, 'color': RED, 'quantity': 1},
         'take_stand_in': {'id': w.copy_a, 'part_id': brick, 'stock_id': w.stock_brick, 'quantity': 1},

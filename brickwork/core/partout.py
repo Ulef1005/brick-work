@@ -13,7 +13,7 @@ from collections import defaultdict
 from decimal import Decimal
 import json
 
-from . import collection, items, planning
+from . import collection, items, lending, planning
 from .gaps import set_line_sql
 from .sources.base import now
 
@@ -34,7 +34,7 @@ def values(db, copy_ids):
     New branches go into its helpers, not back into the body.
 
     Lines are the copy's live set lines (a retired line is no line, spares and a figure's own parts excluded) and its live figure lines,
-    each as (item id, colour id): the quantity present is the quantity less the missing. `unpriced` names up to 50 lines
+    each as (item id, colour id): the quantity present is the quantity less the missing and the lent (#1821). `unpriced` names up to 50 lines
     (`dict(item_id, color_id)`); `unpriced_items_count` counts all missing or stale item ids; `unpriced_items` is the item ids (up to 200) a price refresh could fetch, an unidentified item left out."""
     copy_ids = sorted(set(copy_ids))
     if not copy_ids:
@@ -63,7 +63,7 @@ def _present_lines(db, copy_ids):
     """`{copy id: [(item id, colour id or None, present)]}` of the live set and figure lines with something present (single place, use it rather than writing a copy)."""
     packed = json.dumps(copy_ids)
     lines = defaultdict(list)
-    for r in db.execute(f'''SELECT copy_id,item_id,color_id,sum(quantity-missing) present FROM copy_part
+    for r in db.execute(f'''SELECT copy_id,item_id,color_id,sum(max(quantity-missing-{lending.lent_sql('p')},0)) present FROM copy_part p
             WHERE copy_id IN (SELECT value FROM json_each(?)) AND retired_at IS NULL AND {set_line_sql()}
             GROUP BY 1,2,3''', (packed,)):
         if r['present'] > 0:

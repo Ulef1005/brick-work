@@ -11,6 +11,7 @@ from ..core import build_scout, candidate_sets, collection, collection_export, e
 from ..core.known_secrets import known_secrets
 from . import route
 from .read import (arguments, bodies, flag, page, reading, record, respond, text_id)
+from .shapes import lending_fields
 
 
 def plain(value):
@@ -45,6 +46,7 @@ def get_planning_ranking(db):
     book = bodies(db, items={*(r['item_id'] for r in data['rows']), *(i['item_id'] for r in data['rows'] for i in r['items'])},
                   colors={i['color_id'] for r in data['rows'] for i in r['items']})
     defects = collection._copy_defects(db, 'c.archived_at IS NULL', ())
+    lent = lending_fields(db, [r['id'] for r in data['rows']])
     records = []
     for r in data['rows']:
         lines = [{'item': book.item(i['item_id']), 'name': i['name'], 'color': book.color(i['color_id']), 'missing': i['missing'],
@@ -53,7 +55,7 @@ def get_planning_ranking(db):
         body = {'id': r['id'], 'group': r['group'], 'items': lines, 'rank': r.get('rank'), 'reasons': r['reasons'], 'missing_count': r['missing_count'],
                 'missing_figures': r['missing_figures'], 'missing_parts': r['missing_parts'], 'original_gap': r['original_gap'], 'stock_used': r['stock_used'],
                 'unresolved_items': r['unresolved_items'], 'display_ratio_width': r.get('display_ratio_width'), 'complete_quote': quote_body(r.get('complete_quote')),
-                'listing': bool(r['listing']), 'item': book.item(r['item_id']), 'name': r['name'], 'condition': r['condition'], 'completeness': r['completeness'],
+                'listing': bool(r['listing']), 'item': book.item(r['item_id']), 'name': r['name'], 'condition': r['condition'], **lent[r['id']],
                 'completeness_source': r['completeness_source'], 'storage_id': r['storage_id'], 'purchase_location_id': r['place_id'],
                 'purchase_date': r['purchase_date'], 'purchase_price': r['purchase_price'], 'purchase_currency': r['purchase_currency'], 'note': r['note'],
                 'current_value': plain(r.get('current_value')), 'current_value_currency': r['current_value_currency'], 'pinned': bool(r['pinned']),
@@ -61,7 +63,7 @@ def get_planning_ranking(db):
                 'value_when_complete': plain(r.get('value_when_complete')), 'valuation_basis': r.get('valuation_basis'), 'breakdown': plain(r.get('breakdown', {})),
                 'repair_cost': plain(r.get('repair_cost')), 'gross_gain': plain(r.get('gross_gain')), 'net_gain': plain(r.get('net_gain')),
                 'ratio': plain(r.get('ratio')), 'ratio_width': r.get('ratio_width', 0.0), 'ratio_overflow': bool(r.get('ratio_overflow', False))}
-        records.append(record(r['id'], r['set_num'] or '', name=r['name'] or '', colour='', status=r['completeness'] or '', theme=r.get('theme') or '',
+        records.append(record(r['id'], r['set_num'] or '', name=r['name'] or '', colour='', status=lent[r['id']]['completeness'] or '', theme=r.get('theme') or '',
                               category=r.get('category') or '', year=r.get('year'), missing=r['missing_count'], damaged=0, ranking=planning.ranking_cursor_key(r),
                               _body=body))
     return page(records, args, default_sort='ranking', settings=settings_body(data['settings']))

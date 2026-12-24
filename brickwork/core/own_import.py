@@ -487,6 +487,8 @@ def _line_counts_problem(table, row, find_item, find_color):
     for entry, names in entries:
         if not all(_count(entry.get(name)) for name in names):
             return 'Missing and damaged on a line must be whole numbers'
+        if table == 'copy' and not _count(entry.get('lent')):
+            return 'Lent on a line must be a whole number'
     return None
 
 
@@ -915,10 +917,16 @@ def _write_stand_ins(db, copy_id, mark, subs, find_item, find_color):
     return unmatched
 
 
+def _lent_as_missing(part, missing):
+    """How many lent pieces of a file's part line are read as missing (#1821): never more than the line's quantity leaves beside `missing`."""
+    lent, quantity = max(int(part.get('lent') or 0), 0), part.get('quantity')
+    return max(min(lent, quantity - missing), 0) if type(quantity) is int else lent
+
+
 def _apply_copy_marks(db, copy_id, lines, find_item, find_color):
-    """Apply figure and part marks from the file to a newly created copy."""
+    """Apply figure and part marks from the file to a newly created copy; returns (lines unmatched, lent parts read as missing)."""
     if not isinstance(lines, dict):
-        return 0
+        return 0, 0
     figures, parts, unmatched = _line_lists(lines)              # #1250: a malformed list counts once and the other list still applies
     for fig in figures:
         fig_item = find_item(fig.get('item')) if isinstance(fig, dict) else None
@@ -949,22 +957,26 @@ def _apply_copy_marks(db, copy_id, lines, find_item, find_color):
         if part_id is None or color_id is None or (fig_ref is not None and fig_id is None):
             unmatched += 1 + len(subs)
             continue
+        missing = max(int(part.get('missing') or 0), 0)
+        lent = _lent_as_missing(part, missing)
         marks.append(dict(
             part=part_id, colour=color_id, spare=int(bool(part.get('spare'))), figure=fig_id,
-            missing=max(int(part.get('missing') or 0), 0),
+            missing=missing + lent,
             damaged=max(int(part.get('damaged') or 0), 0),
             checked=int(bool(part.get('checked'))),
         ))
-        stand_ins.append((marks[-1], subs))
+        stand_ins.append((marks[-1], subs, lent))
     lost = shared.mark_lines(db, 'copy_part', copy_id, marks)
     unmatched += len(lost)
     lost_ids = {id(mark) for mark in lost}
-    for mark, subs in stand_ins:
+    lent_total = 0
+    for mark, subs, lent in stand_ins:
         if id(mark) in lost_ids:
             unmatched += len(subs)
         else:
+            lent_total += lent
             unmatched += _write_stand_ins(db, copy_id, mark, subs, find_item, find_color)
-    return unmatched
+    return unmatched, lent_total
 
 
 def _write_copy(db, entry, receipt, flag_rows, find_item, find_color, via, actor):
@@ -994,7 +1006,10 @@ def _write_copy(db, entry, receipt, flag_rows, find_item, find_color, via, actor
         updates['completeness'] = row['completeness']
         updates['completeness_source'] = row['completeness_source']
     db.execute(f"UPDATE main.copy SET {', '.join(f'{k}=?' for k in updates)} WHERE id=?", (*updates.values(), copy_id))
-    unmatched = _apply_copy_marks(db, copy_id, row.get('lines'), find_item, find_color)
+    unmatched, lent = _apply_copy_marks(db, copy_id, row.get('lines'), find_item, find_color)
+    if lent:
+        receipt.setdefault('messages', []).append(
+            f"{lent} lent {'part was' if lent == 1 else 'parts were'} read as missing in {_row_name(row)}.")
     flag_rows('copy_flag', 'copy_id', copy_id, row.get('flags'))
     receipt['copies'].append(copy_id)
     receipt['origin'][row['id']] = copy_id
@@ -1144,6 +1159,14 @@ def _receipt_items(db, receipt):
     return sorted(found)
 
 
+def _answer(done, already_applied):
+    """The answer of an apply; `messages` (#1821) is there only when the import has something to say."""
+    out = dict(event_id=done['event_id'], already_applied=already_applied, counts=done['counts'])
+    if 'messages' in done:
+        out['messages'] = done['messages']
+    return out
+
+
 def applied_again(db, done, queue=True, via=None, actor=None):
     """The answer of a rerun of an applied import. The pictures are queued for the receipt's items that have had no pictures job since
     the import (#1250): a stop after the commit and before `pictures.queue_missing` would otherwise leave them unqueued. An item that
@@ -1158,7 +1181,7 @@ def applied_again(db, done, queue=True, via=None, actor=None):
             (i, done['at'])).fetchone()]
         if items:
             pictures.queue_missing(db, items, via=via, actor=actor)
-    return dict(event_id=done['event_id'], already_applied=True, counts=done['counts'])
+    return _answer(done, True)
 
 
 def apply(db, plan_id, *, via=None, actor=None, queue=True):
@@ -1182,7 +1205,7 @@ def apply(db, plan_id, *, via=None, actor=None, queue=True):
     with transaction(db), origins.adding(SOURCE):
         done = plans.applied(db, 'import', plan_id)
         if done:
-            return dict(event_id=done['event_id'], already_applied=True, counts=done['counts'])
+            return _answer(done, True)
         classified = _classify(db, saved['tables'], saved['sections'], in_file=_tables_in(saved.get('manifest')))
         live_counts = classified['counts']
         new_rows = classified['new']
@@ -1227,11 +1250,13 @@ def apply(db, plan_id, *, via=None, actor=None, queue=True):
         counts = _applied_counts(receipt, live_counts, extra_skipped, lines_unmatched)
         receipt['counts'] = counts
         event = audit_returning_id(db, 'import:' + plan_id, 'receipt', None, receipt, via=via, actor=actor)
-        plans.mark(db, 'import', plan_id, dict(event_id=event, counts=counts, at=stamp),
-                   source=SOURCE, created_at=saved['created_at'])
+        done = dict(event_id=event, counts=counts, at=stamp)
+        if 'messages' in receipt:
+            done['messages'] = receipt['messages']
+        plans.mark(db, 'import', plan_id, done, source=SOURCE, created_at=saved['created_at'])
     if queue:
         pictures.queue_missing(db, touched, via=via, actor=actor)
-    return dict(event_id=event, already_applied=False, counts=counts)
+    return _answer(done, False)
 
 
 def _check_undo_guards(db, r):

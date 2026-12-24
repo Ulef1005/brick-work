@@ -15,7 +15,7 @@ def open_by_line(db, copy_ids):
         return {}
     return {r['copy_part_id']: r['lent'] for r in db.execute('''SELECT l.copy_part_id, sum(l.quantity) AS lent
                          FROM copy_lending l JOIN copy_part p ON p.id=l.copy_part_id
-                         WHERE l.ended_at IS NULL AND p.copy_id IN (SELECT value FROM json_each(?))
+                         WHERE l.ended_at IS NULL AND p.retired_at IS NULL AND p.copy_id IN (SELECT value FROM json_each(?))
                          GROUP BY l.copy_part_id''', (json.dumps(ids),))}
 
 

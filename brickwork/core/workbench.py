@@ -23,8 +23,10 @@ from . import set_scoring
 from . import stand_ins
 from . import stock as stock_module
 from . import undo as undoing
+from .completeness import shown_sql
 from .errors import StaleMatch
 from .gaps import figure_gap_sql, part_gap_sql
+from .lending import open_by_line
 from .transaction import transaction
 from ..store4 import fetched
 from ..store4.connect import has_catalogue, now as stamp_now
@@ -99,9 +101,10 @@ def _in_scope(column, ids):
 
 
 def _copy_headers(db, scope):
-    """`{copy id: header}` of the live copies in scope: the copy row with its label and its set's name, number and picture."""
+    """`{copy id: header}` of the live copies in scope: the copy row with its label and its set's name, number and picture. `completeness`
+    is the shown one (`completeness.shown_sql`), never to be written back."""
     clause, args = _in_scope('c.id', scope[0])
-    live_copy = 'SELECT c.id,c.item_id,c.completeness,c.completeness_source,c.condition,c.created_at FROM main.copy c WHERE c.archived_at IS NULL'
+    live_copy = f"SELECT c.id,c.item_id,{shown_sql('c')} AS completeness,c.completeness_source,c.condition,c.created_at FROM main.copy c WHERE c.archived_at IS NULL"
     copies = {r['id']: dict(r) for r in db.execute(live_copy + clause + ' ORDER BY c.item_id,c.created_at,c.id', args)}
     for copy_id, label in collection.copy_labels(db, list(copies)).items():
         copies[copy_id]['label'] = label
@@ -212,7 +215,8 @@ def relevant(db, item_id, colour, kind, *, copy_ids=(), stock_ids=()):
 
 
 def completion_context(db, all_gaps):
-    """Group required gaps once and load copy-level ranking facts once: `({copy: Counter(key)}, {copies with "Set is checked"})`."""
+    """Group required gaps once and load copy-level ranking facts once: `({copy: Counter(key)}, {copies a match can complete})`: those with
+    "Set is checked", less the ones in the first part that have parts lent out (#1821)."""
     counts = defaultdict(Counter)
     for gap in all_gaps:
         if gap['target'] in ('part', 'figure'):
@@ -220,6 +224,9 @@ def completion_context(db, all_gaps):
     identifier = flag(db, 'Set is checked')
     checked = {r[0] for r in db.execute('SELECT copy_id FROM main.copy_flag WHERE flag_id=?', (identifier,))} if identifier else set()
     checked |= {r[0] for r in db.execute('SELECT id FROM main.copy WHERE checked_by IS NOT NULL AND archived_at IS NULL')}      # #489: a Rebrickable pull checked it
+    lent = open_by_line(db, counts)
+    if lent:
+        checked -= {r[0] for r in db.execute('SELECT DISTINCT copy_id FROM main.copy_part WHERE retired_at IS NULL AND id IN (SELECT value FROM json_each(?))', (json.dumps(sorted(lent)),))}
     return counts, checked
 
 

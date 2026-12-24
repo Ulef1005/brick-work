@@ -10132,6 +10132,14 @@ components:
           type:
           - integer
           - 'null'
+        lent:
+          type: integer
+          description: Pieces of `quantity` that are lent out right now (#1821).
+        completeness:
+          type:
+          - string
+          - 'null'
+          description: The completeness as shown; `incomplete` while parts of the copy are lent out (#1821).
         color:
           oneOf:
           - $ref: '#/components/schemas/Color'
@@ -10748,6 +10756,9 @@ components:
           type:
           - integer
           - 'null'
+        lent:
+          type: integer
+          description: Pieces of this line that are lent out right now (#1821), neither missing nor present.
         checked:
           type:
           - boolean
@@ -13804,6 +13815,12 @@ components:
           - complete
           - incomplete
           - null
+        lent:
+          type: integer
+          description: Pieces of this copy that are lent out right now (#1821). While this is above 0, `completeness` reads `incomplete`.
+        available:
+          type: integer
+          description: What a parted-out copy can still give (#1821); 0 for any other copy.
         completeness_source:
           type:
           - string
@@ -14589,6 +14606,12 @@ components:
           - complete
           - incomplete
           - null
+        lent:
+          type: integer
+          description: Pieces of this copy that are lent out right now (#1821). While this is above 0, `completeness` reads `incomplete`.
+        available:
+          type: integer
+          description: What a parted-out copy can still give (#1821); 0 for any other copy.
         completeness_source:
           type:
           - string

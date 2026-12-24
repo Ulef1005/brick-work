@@ -99,7 +99,7 @@ def _own_cells(kind, r, lbl, names):
         '' if color_id is None else color_id,
         _quantity(r),
         (r.get('condition') or '').capitalize(),
-        (r.get('completeness') or '').capitalize() if kind == 'set' else '',
+        ('incomplete' if r.get('lent') else r.get('completeness') or '').capitalize() if kind == 'set' else '',
         _named(r, 'storage_name', 'storage', 'storage_id', storages),
         _named(r, 'place_name', 'place', 'place_id', places),
         '' if r.get('purchase_price') is None else r['purchase_price'],

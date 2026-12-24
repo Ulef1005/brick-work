@@ -2,7 +2,7 @@
 
 
 def count_text(progress, figure_progress, consists, completeness):
-    """Return the formatted part-count line for a set copy's progress."""
+    """Return the formatted part-count line for a set copy's progress. `found` already leaves the lent pieces out; they are named apart (#1821)."""
     if progress is None:
         return None
     total = progress['total'] or 0
@@ -10,6 +10,7 @@ def count_text(progress, figure_progress, consists, completeness):
     damaged = progress['damaged_pieces'] or 0
     present = progress['found'] or 0
     to_check = progress['to_check'] or 0
+    lent = progress.get('lent', 0)
     if not (progress.get('checked_lines') or progress.get('counts_checked') or missing or damaged):     # never checked, no gap: nothing is named as to check
         present, to_check = present + to_check, 0
 
@@ -24,12 +25,14 @@ def count_text(progress, figure_progress, consists, completeness):
         and (line.get('parts_missing') or 0) > 0
     )
 
-    if to_check > 0 or missing > 0 or damaged > 0 or fig_missing > 0 or fig_parts:
+    if to_check > 0 or missing > 0 or lent > 0 or damaged > 0 or fig_missing > 0 or fig_parts:
         parts = [f'{present} of {total} parts']
         if to_check > 0:
             parts.append(f'{to_check} to check')
         if missing > 0:
             parts.append(f'{missing} missing')
+        if lent > 0:
+            parts.append(f'{lent} lent')
         if damaged > 0:
             parts.append(f'{damaged} damaged')
         if fig_missing > 0:
@@ -49,10 +52,11 @@ def count_line(db, copy_id):
     if db is None or not copy_id or (isinstance(copy_id, str) and not copy_id.strip()):
         return None
     from brickwork.core import collection
+    from brickwork.core.model_instance import _shown_copy
 
     copy = collection.instance(db, 'copy', copy_id)
     if copy is None or copy['archived_at'] is not None:
         return None
     row = collection.detail(db, copy['item_id'], copy_id=copy_id)
-    completeness = row['selected']['completeness'] if row['selected'] else copy['completeness']
+    completeness = _shown_copy(row)[1] if row['selected'] else copy['completeness']
     return count_text(row['progress'], row['figure_progress'], row['consists'], completeness)

@@ -10,13 +10,14 @@ def _detail_attr(detail, name, default=None):
 
 
 def _shown_copy(detail):
+    """`(copy id, completeness)` of the copy the page shows; it reads incomplete while parts are lent (#1821)."""
     selected = _detail_attr(detail, 'selected')
     shown = None
     completeness = None
     if selected is not None and _detail_attr(selected, 'entity') == 'copy':
         if _detail_attr(selected, 'id') is not None:
             shown = str(_detail_attr(selected, 'id'))
-        completeness = _detail_attr(selected, 'completeness')
+        completeness = 'incomplete' if _detail_attr(selected, 'lent') else _detail_attr(selected, 'completeness')
     return shown, completeness
 
 

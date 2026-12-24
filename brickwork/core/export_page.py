@@ -545,6 +545,8 @@ def _probe(row, index, copy_filters, sources):
             own['list'] = sources.get(row['id'], [])
         elif key == 'via':
             own['via'] = (value or 'before') if row.get('quantity') != 0 else None
+        elif key == 'status':
+            own['status'] = 'incomplete' if row.get('lent') else value or ''      # the shown completeness (#1821)
         else:
             own[key] = value or ('null' if key in ('storage', 'place', 'lot') else '')
     return own

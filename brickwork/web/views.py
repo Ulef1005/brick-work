@@ -2607,7 +2607,8 @@ def bw_collection_jump():
             if r.get('color_id') is not None and kind=='P': params['colour']=r['color_id']
             if row['kind']=='wanted': row['url']=url_for('web.bw_collection_wish',identifier=r['id'])
             elif row['kind']=='set':
-                row['copies']=[dict(id=c['id'],condition=c['condition'],completeness=c['completeness'],
+                # the shown completeness (the rule of core.completeness.shown), read from the `lent` the copy row already carries
+                row['copies']=[dict(id=c['id'],condition=c['condition'],completeness='incomplete' if c.get('lent') else c['completeness'],
                     missing_label=f"{c['missing']} missing · {c['damaged']} damaged",url=url_for('web.bw_collection_item',**params,copy=c['id']),
                     check_url=url_for('web.bw_check_copy',copy_id=c['id'])) for c in r['instances'] if c['entity']=='copy']
                 if not row['copies']: continue

@@ -11,8 +11,8 @@ import re
 
 from . import collection, gaps, planning
 
-# Brick Work has no "to sell" or "part out" mark on a copy, so the screen reads the copy's own status and tag flags (the user names them).
-# A flag counts when its lower-cased name, hyphens as spaces, holds one of these words.
+# Brick Work has no "to sell" mark on a copy, so the screen reads the copy's own status and tag flags (the user names them).
+# A flag counts when its lower-cased name, hyphens as spaces, holds one of these words. A copy in the build state `parted_out` counts without a flag.
 LEAVE_OUT = ('to sell', 'for sale', 'selling', 'sell', 'part out', 'parting out', 'parted out', 'donor')
 SORTS = (('missing', 'Most missing'), ('fewest', 'Fewest missing'), ('gain', 'Most gain'), ('number', 'Number'), ('name', 'Name'))
 FIRST_LINES = 4
@@ -33,13 +33,13 @@ def _copy_flags(db, ids):
     return flags
 
 
-def _describe(r, flags, size, checking):
+def _describe(r, flags, size, checking, parted_out):
     """Add `parts`, `figures`, `size`, `gain`, `to_sell` and `checking` to the ranking row `r`."""
     r['parts'] = sum(i['original_gap'] for i in r['items'] if i['type'] != 'M')
     r['figures'] = sum(i['original_gap'] for i in r['items'] if i['type'] == 'M')
     r['size'] = size.get(r['id'], 0)                                                 # the copy's pieces: the row's bar is drawn to this scale
     r['gain'] = r['net_gain'] if r['group'] in ('ranked', 'free_repairs') and r['net_gain'] > 0 else None
-    r['to_sell'] = next((n for n in flags[r['id']] if sell_flag(n)), None)
+    r['to_sell'] = next((n for n in flags[r['id']] if sell_flag(n)), 'Parted out' if r['id'] in parted_out else None)
     r['checking'] = r['id'] in checking
 
 
@@ -53,23 +53,25 @@ def _label(r, sets):
 
 def candidates(db):
     """Every live copy with a gap, in set-number order: the ranking row plus `parts` and `figures` (the recorded gap), `size` (the copy's pieces), `gain` (the net
-    gain of repairing it, or None where the ranking gives none), `to_sell` (the matching flag's name or None) and `checking`.
+    gain of repairing it, or None where the ranking gives none), `to_sell` (the matching flag's name, 'Parted out' for a parted-out copy without
+    one, or None) and `checking`.
     New branches go into the helpers above, not back into this body."""
     rows = [dict(r) for r in planning.ranking(db)['rows']]
     ids = [r['id'] for r in rows]
     flags, size = _copy_flags(db, ids), {copy_id: counts[0] for copy_id, counts in gaps.piece_counts(db, ids).items()}
     checking = {r[0] for r in db.execute('SELECT copy_id FROM part_check WHERE copy_figure_id IS NULL AND finished=0')}
+    parted_out = {r[0] for r in db.execute("SELECT id FROM copy WHERE build_state='parted_out'")}
     sets = defaultdict(int)
     for r in rows:
         sets[r['item_no']] += 1
-        _describe(r, flags, size, checking)
+        _describe(r, flags, size, checking, parted_out)
     for r in rows:
         _label(r, sets)
     return sorted(rows, key=lambda r: (r['set_num'], r['id']))
 
 
 def left_out(row, *, sell, gain):
-    """Why a copy is left out of the default choice, or None: its sale flag (while `sell`) or no gain (while `gain` asks for it)."""
+    """Why a copy is left out of the default choice, or None: its sale flag or parted-out state (while `sell`) or no gain (while `gain` asks for it)."""
     if sell and row['to_sell']:
         return row['to_sell']
     if gain and row['gain'] is None:

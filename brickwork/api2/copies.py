@@ -4,7 +4,7 @@ A copy is a row of `copy` (design 5); its lines are `copy_part` and `copy_figure
 left it) is no line (design 4.4). Gaps and matches are the Workbench's (`core/workbench.py`), restricted to the copy."""
 from collections import defaultdict
 
-from ..core import build_state, checker, collection, completeness, errors, models3d, share_card, stand_ins, workbench
+from ..core import build_state, checker, collection, completeness, errors, lending, models3d, share_card, stand_ins, workbench
 from ..store4 import origins
 from . import route
 from .read import (also, arguments, bodies, etag as etag_of, identity_filter, integer_id, key_text, narrow, page, reading, record, respond, text_id, used_prices)
@@ -41,11 +41,12 @@ def get_copies(db):
     rows = collection.instances(db, 'set', include_archived=archived in ('true', 'include', 'only'))
     items, color = identity_filter(db, args)
     names = list_names(db, [r['id'] for r in rows])
+    shown = completeness.shown(db, [r['id'] for r in rows])
     live_count = defaultdict(int)
     for r in rows:
         if not r['archived_at']:
             live_count[r['item_id']] += 1
-    records = [record(r['id'], r['number'] or '', also=r['also'] or '', name=r['name'] or '', colour='', kind=r['kind'], status=r['completeness'] or '',
+    records = [record(r['id'], r['number'] or '', also=r['also'] or '', name=r['name'] or '', colour='', kind=r['kind'], status=shown[r['id']] or '',
                       condition=r['condition'] or '', storage=r['storage_id'] or 'null', place=r['place_id'] or 'null', lot='null',
                       flags=[f['name'] for f in r['flags']], flag_ids=[f['id'] for f in r['flags']], theme=r['theme'] or '', category=r['category'] or '',
                       year=r['year'], duplicates=live_count[r['item_id']] > 1, missing=r['missing'], damaged=r['damaged'], quantity=1,
@@ -136,7 +137,7 @@ def get_copies_by_id_check(db, id):
 
 # ---------- the lines of a copy ----------
 
-LINES = '''SELECT p.*, f.item_id AS figure_item, i.name FROM main.copy_part p JOIN main.item i ON i.id=p.item_id
+LINES = f'''SELECT p.*, {lending.lent_sql('p')} AS lent, f.item_id AS figure_item, i.name FROM main.copy_part p JOIN main.item i ON i.id=p.item_id
     LEFT JOIN main.copy_figure f ON f.id=p.copy_figure_id WHERE p.copy_id=? AND p.retired_at IS NULL'''
 
 
@@ -144,7 +145,8 @@ def part_body(book, copy_id, r):
     """`CopyPart` of a line row of `LINES`."""
     parent = book.item(r['figure_item']) if r['figure_item'] is not None else None
     return {'id': r['id'], 'copy_id': copy_id, 'parent_minifig': parent, 'item': book.item(r['item_id']), 'name': r['name'], 'color': book.color(r['color_id']),
-            'spare': r['is_spare'], 'quantity': r['quantity'], 'missing': r['missing'], 'damaged': r['damaged'], 'checked': bool(r['checked'])}
+            'spare': r['is_spare'], 'quantity': r['quantity'], 'missing': r['missing'], 'damaged': r['damaged'], 'lent': r['lent'],
+            'checked': bool(r['checked'])}
 
 
 @route('/copies/<id>/parts')

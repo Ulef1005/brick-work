@@ -995,8 +995,14 @@ def state_for_gaps(db, model_id, gaps, figure_gaps, stood_in=None):
     return result
 
 
+def gap_count(line):
+    """The pieces of a `consists` line that are a gap in the model: missing or lent (#1821), never past the quantity because of a lend."""
+    missing = max(0, line.get('missing') or 0)
+    return max(missing, min(missing + line.get('lent', 0), line.get('quantity') or 0))
+
+
 def copy_state(db, copy_id, model_id):
-    """Return a copy's missing/damaged state mapped onto a `ready` model's `inst` positions, or `None`."""
+    """Return a copy's missing/damaged state mapped onto a `ready` model's `inst` positions, or `None`. A lent piece is a gap like a missing one."""
     from brickwork.core import collection, stand_ins
 
     if not isinstance(copy_id, str) or not copy_id:
@@ -1020,7 +1026,7 @@ def copy_state(db, copy_id, model_id):
         color_id = line.get('color_id')
         if color_id is not None:
             stood_in[(item_id, color_id)].extend(by_line.get(line.get('id'), []))
-        missing = max(0, line.get('missing') or 0)
+        missing = gap_count(line)
         damaged = max(0, line.get('damaged') or 0)
         quantity = line.get('quantity') or 0
         target, key = (figure_gaps, item_id) if color_id is None else (gaps, (item_id, color_id))
@@ -1058,7 +1064,7 @@ def stand_in_preview(db, copy_id, model_id, copy_part_id, item_id, color_id, amo
         return []
     line_key = (line['item_id'], line['color_id'])
     gap = {
-        'missing': max(0, line.get('missing') or 0),
+        'missing': gap_count(line),
         'damaged': max(0, line.get('damaged') or 0),
         'quantity': line.get('quantity') or 0,
     }
@@ -1097,7 +1103,8 @@ def _entry_kind(entry):
 
 
 def _alternate_counts(db, item_id, copy_id, model_id, placed):
-    """The counts of one alternate model for one copy (see `other_models`), or `None` when `copy_state` has none."""
+    """The counts of one alternate model for one copy (see `other_models`), or `None` when `copy_state` has none. Lent pieces are in
+    `missing` through `copy_state`: do not add them here again."""
     from brickwork.core import collection
 
     state = copy_state(db, copy_id, model_id)
@@ -1122,7 +1129,8 @@ def _alternate_counts(db, item_id, copy_id, model_id, placed):
     have_figures = defaultdict(int)
     figure_parts_missing = False
     figure_parts_damaged = False
-    for line in collection.detail(db, item_id, copy_id=copy_id)['consists']:
+    lines = collection.detail(db, item_id, copy_id=copy_id)['consists']
+    for line in lines:
         if line.get('spare'):
             continue
         if line.get('color_id') is None:
@@ -1139,7 +1147,8 @@ def _alternate_counts(db, item_id, copy_id, model_id, placed):
     not_matched += sum(max(0, len(numbers) - have_figures.get(figure, 0)) for figure, numbers in figure_numbers.items())
 
     stored = db.execute('SELECT completeness FROM main.copy WHERE id=?', (copy_id,)).fetchone()
-    copy_checked = bool(copies.is_checked(db, copy_id) or (stored is not None and stored[0] == 'complete'))
+    marked = stored is not None and stored[0] == 'complete' and not any(line.get('lent') for line in lines)      # #1821: incomplete while lent
+    copy_checked = bool(copies.is_checked(db, copy_id) or marked)
     return {
         'missing': missing,
         'damaged': damaged,

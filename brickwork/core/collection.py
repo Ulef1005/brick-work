@@ -694,6 +694,10 @@ def _consists(db, item_id, kind, selected):
         cid = selected['id']
         lines = [_line(r['item_id'], r['color_id'], r['quantity'], id=r['id'], missing=r['missing'], damaged=r['damaged'], checked=r['checked'], spare=r['is_spare'])
                  for r in db.execute('SELECT * FROM copy_part WHERE copy_id=? AND copy_figure_id IS NULL AND retired_at IS NULL AND is_spare=0 ORDER BY id', (cid,))]
+        lent = lending.open_by_line(db, [cid])
+        for line in lines:
+            if line['id'] in lent:
+                line['lent'] = lent[line['id']]                 # #1821: only a line with something lent has the key
         spare = db.execute('SELECT count(*) FROM copy_part WHERE copy_id=? AND copy_figure_id IS NULL AND retired_at IS NULL AND is_spare=1', (cid,)).fetchone()[0]
         components = defaultdict(list)
         for r in db.execute('SELECT * FROM copy_part WHERE copy_id=? AND copy_figure_id IS NOT NULL AND retired_at IS NULL AND is_spare=0', (cid,)):
@@ -900,10 +904,9 @@ def _progress(db, consists, selected, spare_lines):
     missing_pieces = sum(min(p['missing'] or 0, p['deficit']) for p in required)     # #1340: a capped line counts its missing pieces first
     checked = sum(p['quantity'] or 0 for p in required if p.get('checked'))
     settled = counts_checked or bool(own_copy and selected.get('completeness') == 'sealed')     # a sealed copy needs no check
-    lent_by_line = lending.open_by_line(db, [selected['id']]) if own_copy else {}     # keyed by copy_part id, so only for a copy's own lines
     found = to_check = lent = 0     # #1818: as `_copy_bars`; a damaged piece is present, so it is found
     for p in required:
-        line_lent = lent_by_line.get(p.get('id'), 0)
+        line_lent = p.get('lent', 0)
         lent += line_lent
         present = max((p['quantity'] or 0) - (p['missing'] or 0) - line_lent, 0)
         if settled or bool(p.get('checked')):

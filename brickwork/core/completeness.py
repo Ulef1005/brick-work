@@ -15,7 +15,7 @@ def shown_sql(alias):
     """`shown` as one SQL expression, for lists and filters (`alias` = the copy table alias). Damaged parts do not count: a hand mark
     stays unless parts are lent."""
     return f"""CASE WHEN EXISTS(SELECT 1 FROM copy_part p JOIN copy_lending l ON l.copy_part_id=p.id AND l.ended_at IS NULL
-               WHERE p.copy_id={alias}.id) THEN 'incomplete' ELSE {alias}.completeness END"""
+               WHERE p.copy_id={alias}.id AND p.retired_at IS NULL) THEN 'incomplete' ELSE {alias}.completeness END"""
 
 
 def shown(db, copy_ids):

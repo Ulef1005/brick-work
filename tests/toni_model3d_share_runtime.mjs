@@ -8,6 +8,7 @@ const {
   shareCardFormats,
   shareCardFileName,
   shareCardLines,
+  shareCardNotMatchedLines,
   shareCardMoreText,
   shareCardLayout,
 } = await import(shareUrl);
@@ -38,6 +39,14 @@ assert.deepEqual(lines, [
   { name: 'Part', text: '3 missing', pictureUrl: null },
 ]);
 assert.deepEqual(shareCardLines(null), []);
+assert.deepEqual(shareCardNotMatchedLines([
+  { picture_url: '/manage/images/1', name: 'Plate 1 x 2', colour: 'Red', number: '3023', quantity: 2 },
+  { picture_url: null, name: '99161', colour: null, number: '99161', quantity: 1 },
+]), [
+  { name: 'Plate 1 x 2', text: 'Red . 3023 . 2 not matched', pictureUrl: '/manage/images/1' },
+  { name: '99161', text: '99161 . 1 not matched', pictureUrl: null },
+]);
+assert.deepEqual(shareCardNotMatchedLines(undefined), []);
 
 const countLines = shareCardLines([
   { name: 'Brick 2 x 4', colour: 'Black', number: '3001', missing: 4, damaged: 1 },

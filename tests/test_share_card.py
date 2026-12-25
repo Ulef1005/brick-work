@@ -349,7 +349,7 @@ def test_buildable_privacy_omits_stock_details(coll, pair, app4):
         loose_id,
     ):
         assert secret not in dumped
-    assert set(card) == {'title', 'number', 'line', 'lines', 'more', 'credit', 'app'}
+    assert set(card) == {'title', 'number', 'line', 'count_line', 'lines', 'more', 'not_matched', 'not_matched_lines', 'credit', 'app'}
 
 
 def test_the_set_api_answer_equals_the_function(coll, pair, api2_client):

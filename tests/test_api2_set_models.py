@@ -12,6 +12,7 @@ from tests.api2 import app4, coll, pair, world  # noqa: F401
 from tests.model3d_helpers import add_model
 from tests.test_model3d_full_view import _SYNTHETIC_SIDECAR, _seed_item
 from tests.test_model3d_part import _mock_detail
+from tests.test_model_buildable import pieces_of_model
 
 
 def data(response):
@@ -280,6 +281,31 @@ def test_buildable_ready_model_equals_core_state(v2, coll, world):
     response = call(v2, f"/sets/by-number/1000-1/models/{model['id']}/buildable")
     validate(response, 'get_sets_by_number_by_no_models_by_id_buildable')
     assert response.json['data'] == state
+
+
+def test_1619_buildable_of_the_sets_own_model_has_nothing_not_matched(v2, coll, world):
+    model = add_model(coll.db, world.keep, state='ready')
+    coll.db.commit()
+    body = call(v2, f"/sets/by-number/1000-1/models/{model['id']}/buildable").json['data']
+    assert body['not_matched'] == 0
+    assert body['not_matched_lines'] == []
+
+
+def test_1619_buildable_of_an_alternate_names_the_pieces_not_matched(v2, coll, world, monkeypatch):
+    model = add_model(coll.db, world.keep, state='ready', flags=['alternate'])
+    coll.db.commit()
+    line = _part_and_color(coll.db, world.keep)
+    pieces_of_model(monkeypatch, model['id'], tied=[(line, 4)], untied=[('99161.dat', 4, 2), ('99162.dat', 4, 1)])
+    response = call(v2, f"/sets/by-number/1000-1/models/{model['id']}/buildable")
+    validate(response, 'get_sets_by_number_by_no_models_by_id_buildable')
+    body = response.json['data']
+    assert body['complete'] is False
+    assert body['not_matched'] == 3
+    assert body['parts_total'] == body['parts_available'] + body['missing_parts'] + 3 == 7
+    assert [entry['quantity'] for entry in body['not_matched_lines']] == [2, 1]
+    assert set(body['not_matched_lines'][0]) == {
+        'item_id', 'color_id', 'name', 'color_name', 'rgb', 'ink', 'image', 'number', 'quantity',
+    }
 
 
 def test_buildable_unknown_model_is_not_found(v2, world):

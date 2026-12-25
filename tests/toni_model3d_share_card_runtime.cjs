@@ -56,6 +56,9 @@ const vm = require('node:vm');
     shareCardLines() {
       return [];
     },
+    shareCardNotMatchedLines() {
+      return [];
+    },
     shareCardLayout() {
       return { model: { x: 0, y: 0, w: 100, h: 100 }, rowsFit: 0, row: { pictureSize: 10, h: 10 } };
     },

@@ -780,7 +780,7 @@ def _real_buildable(monkeypatch, available=517, total=631, lines=13):
         'buildable',
         lambda db, model_id: {
             'percent': round(available / total * 100), 'parts_available': available, 'parts_total': total,
-            'missing_parts': missing, 'missing_lines': lines if missing else 0,
+            'missing_parts': missing, 'missing_lines': lines if missing else 0, 'not_matched': 0, 'not_matched_lines': [],
             'export_url': '/workbench/build-scout/x/export' if missing else None,
         },
     )
@@ -895,7 +895,7 @@ def test_build_percent_is_a_whole_number_and_capped_at_99(setpage_env, monkeypat
             'buildable',
             lambda db, model_id: {
                 'percent': percent, 'parts_available': available, 'parts_total': total,
-                'missing_parts': missing_parts, 'missing_lines': missing_lines,
+                'missing_parts': missing_parts, 'missing_lines': missing_lines, 'not_matched': 0, 'not_matched_lines': [],
                 'export_url': '/workbench/build-scout/x/export' if missing_lines else None,
             },
         )

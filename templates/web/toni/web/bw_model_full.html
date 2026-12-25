@@ -3,6 +3,7 @@
 {% from 'web/toni/brickwork/catalogue_hint.html' import catalogue_hint as render_catalogue_hint with context %}
 {% from 'web/toni/brickwork/missing_colour_choice.html' import missing_colour_choice with context %}
 {% from 'web/toni/brickwork/model_endcard.html' import endcard with context %}
+{% from 'web/toni/brickwork/model_hero.html' import build_headline, not_matched_note, not_matched_list with context %}
 {% block title %} · 3D model of {{ set_number }}{% endblock %}
 {% block page_assets %}
 <link rel="stylesheet" href="{{ bw_static('web/toni/bw-model3d.css') }}">
@@ -105,6 +106,12 @@
   {% if tab == 'missing' %}
   <div class="bm-missing-panel">
     {% for message in stand_in_messages %}<p class="bm-note" role="status">{{ message }}</p>{% endfor %}
+    {# Pieces of an alternate model that were not matched to the set's part list (#1619). #}
+    {% set unmatched = build and build.not_matched %}
+    {% if unmatched %}
+    <p class="bm-nm-head">{{ build_headline(build) }}</p>
+    {{ not_matched_note(build) }}
+    {% endif %}
     {% if any_lines %}
     {{ missing_colour_choice('part', rest='pale') }}
     {% endif %}
@@ -113,7 +120,7 @@
     {% endif %}
     {% if any_lines %}
     <p class="bm-note">{% if build_on %}Only the pieces you still need are marked.{% else %}Every piece of a part and colour with a gap is marked.{% endif %} Brick Work knows how many are missing, not which ones.</p>
-    {% elif not catalogue_hint and not stand_in_lines %}
+    {% elif not catalogue_hint and not stand_in_lines and not unmatched %}
     <p class="bm-note">{{ 'Nothing damaged' if show == 'damaged' else 'Nothing missing' }}</p>
     {% endif %}
     {% if show_switch %}
@@ -123,7 +130,7 @@
     {% endif %}
     {% set both_groups = gap_lines and damaged_lines %}
     {% if gap_lines %}
-    <h2 class="bm-gap-head">{{ 'Missing in ' ~ ('copy ' ~ copy_no if copy_no else 'this copy') if both_groups else 'Missing' }} · {{ gap_lines|length }} {{ 'line' if gap_lines|length == 1 else 'lines' }}</h2>
+    <h2 class="bm-gap-head">{{ 'Still needed' if unmatched else ('Missing in ' ~ ('copy ' ~ copy_no if copy_no else 'this copy') if both_groups else 'Missing') }} · {{ gap_lines|length }} {{ 'line' if gap_lines|length == 1 else 'lines' }}{% if unmatched %}{% set needed = gap_lines|sum(attribute='missing') %} · {{ '{:,}'.format(needed) }} {{ 'piece' if needed == 1 else 'pieces' }}{% endif %}</h2>
     <ul class="bm-gap-list">
       {% for line in gap_lines %}
       <li><button type="button" class="bm-gap-line" data-bm-gap-line data-bm-kind="missing" aria-pressed="false" data-instances='{{ line.positions|tojson }}' data-bm-line="{{ line.item_id }}-{{ line.color_id if line.color_id is not none else 'none' }}">{{ gap_row(line) }}</button>
@@ -181,6 +188,7 @@
       {% endfor %}
     </ul>
     {% endif %}
+    {% if unmatched %}{{ not_matched_list(build) }}{% endif %}
   </div>
   {% elif tab == 'model' %}
   <div class="bm-model-panel">

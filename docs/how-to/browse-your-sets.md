@@ -135,7 +135,7 @@ To get the parts list of a model you built yourself, see [Your own model file](i
 **Share picture** makes an image of a set and what is missing, to send or save. It shows in two places:
 
 - On the page of a set copy with missing parts, and in its full 3D view.
-- On the page of a set you have no copy of, while `Can I build it?` is on. The picture then says how much of the set you can build from your loose parts. It counts the same stock as the page, with the parts in lots and storages. For an alternate model it answers for that model.
+- On the page of a set you have no copy of, while `Can I build it?` is on. The picture then says how much of the set you can build from your loose parts. It counts the same stock as the page, with the parts in lots and storages. For an alternate model it answers for that model, with the same words as the page and that model's credit.
 
 The window says *The picture shows the set and what is missing. No copy name, storage place, price or note is on it.* Choose **Share square** or **Share portrait**. Where the device cannot share files, the buttons read **Save square** and **Save portrait** and download the image.
 
@@ -149,4 +149,6 @@ Each entry names the model, gives its credit and gives the result for the copy y
 
 Choose an entry to open that model in the full 3D view, with the same copy. **Missing parts** shows the copy's missing pieces in that model, and **Building instructions** steps through that model's build. On the set page, the **Model** field lets you choose an alternate model too.
 
-`Can I build it?` checks an alternate model by its own parts, as **Building instructions** does. Pieces of the model that could not be matched to the set's part list are not counted. An alternate model has no **Send missing to a wanted list** link. An alternate model whose file lacks parts has no `Can I build it?` switch.
+`Can I build it?` checks an alternate model by its own parts, as **Building instructions** does. Some pieces of the model may not match the set's part list, so Brick Work cannot check them. They count as not there: the page then says `I can build at least 99 % of this from my loose parts`, never that you can build all of it. The line under the bar counts them, for example `315 of 318 parts · 3 not matched`, and the bar ends in a dashed piece for them. The list **Not matched** names each one with its picture, colour, number and quantity, so you can look for them yourself. A part without a name in the catalogue shows its LDraw number. The **Missing parts** tab of the full view has the same list, after the parts you still need.
+
+An alternate model has no **Send missing to a wanted list** link. An alternate model whose file lacks parts, or with no piece that could be matched, has no `Can I build it?` switch and no share picture.

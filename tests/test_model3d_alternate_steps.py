@@ -113,7 +113,7 @@ def test_stock_mode_alternate_is_stuck_on_its_own_extra_part(alt_env):
     assert models3d.stock_gaps(db, alt_id) == ({(wedge_id, c1): {'missing': EXTRA_WEDGES, 'damaged': 0, 'quantity': 2 + EXTRA_WEDGES}}, {})
 
 
-def test_stock_mode_alternate_complete_while_the_set_is_not(alt_env, app4, monkeypatch):
+def test_stock_mode_alternate_misses_nothing_while_the_set_does(alt_env, app4, monkeypatch):
     db, set_id, model_id, alt_id = alt_env['db'], alt_env['set_id'], alt_env['model_id'], alt_env['alt_id']
     lamp = (alt_env['lamp_id'], alt_env['c1'])
     assert lamp not in models3d.placements(db, alt_id)        # the alternate does not use the lamp
@@ -124,7 +124,10 @@ def test_stock_mode_alternate_complete_while_the_set_is_not(alt_env, app4, monke
     assert main_state['percent'] < 100
     assert main_state['export_url'] == f'/workbench/build-scout/{set_id}/missing.xml'
     alt_state = models3d.buildable(db, alt_id)
-    assert alt_state['percent'] == 100
+    # every matched piece is there; the pieces the set's list does not have keep the answer from being complete (#1619)
+    assert alt_state['not_matched'] == models3d.placements(db, alt_id).count(None) > 0
+    assert alt_state['complete'] is False
+    assert alt_state['parts_available'] + alt_state['not_matched'] == alt_state['parts_total']
     assert alt_state['missing'] == []
     assert alt_state['missing_lines'] == alt_state['missing_parts'] == 0
     assert alt_state['first_stuck_step'] is None
@@ -153,6 +156,8 @@ def test_stock_mode_main_model_result_is_unchanged(alt_env):
         'missing_parts': numbers['missing_parts'],
         'missing_lines': numbers['missing_lines'],
         'missing_figures': numbers['missing_figures'],
+        'not_matched': 0,
+        'not_matched_lines': [],
         'export_url': f'/workbench/build-scout/{set_id}/missing.xml',
     }
     assert state['missing'] == [1, 2]

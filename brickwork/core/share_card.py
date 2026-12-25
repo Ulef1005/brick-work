@@ -25,9 +25,22 @@ def _line_entry(row):
     }
 
 
-def _credit(db, item_id):
-    """Return attribution metadata for the set's hero 3D model, or `None`."""
-    model = models3d.main(db, item_id)
+def _not_matched_entry(line):
+    """Map a not matched line to a share card entry."""
+    return {
+        'picture_url': _picture_url(line.get('image')),
+        'name': line.get('name'),
+        'colour': line.get('color_name'),
+        'number': line.get('number'),
+        'quantity': line.get('quantity'),
+    }
+
+
+def _credit(db, item_id, model_id=None):
+    """Return attribution metadata for the 3D model shown (`model_id` when it is a ready model of the set, else the set's hero model), or `None`."""
+    model = models3d.get(db, model_id) if model_id is not None else None
+    if model is None or model['item_id'] != item_id or model['state'] != 'ready':
+        model = models3d.main(db, item_id)
     if model is None:
         return None
     triangles = model.get('triangles')
@@ -81,9 +94,11 @@ def for_copy(db, copy_id):
     }
 
 
-def for_buildable(db, set_item_id, model_id=None):
-    """Return the buildability share card payload dict for a set from loose stock, or `None`. `model_id` is the model the page shows: an alternate
-    model of the set answers with its own parts, as the page does (#1846); any other value answers for the set."""
+def for_buildable(db, set_item_id, model_id=None, *, donors=False, disassembled=False):
+    """Return the buildability share card payload dict for a set from loose stock (and the copies switched on), or `None`. `model_id` is the model
+    the page shows: an alternate model of the set answers with its own parts, as the page does (#1846), and gives no card when it has no answer
+    (#1619); any other value answers for the set. `line` and `count_line` are worded as on the page; with not matched pieces, an incomplete
+    answer's `line` says "at least"."""
     if db is None or set_item_id is None or isinstance(set_item_id, bool):
         return None
     if isinstance(set_item_id, str) and not set_item_id.strip():
@@ -91,20 +106,24 @@ def for_buildable(db, set_item_id, model_id=None):
     from brickwork.core import build_scout, collection, models3d
 
     try:
-        detail = build_scout.set_detail(db, set_item_id)              # all loose stock, as the set page counts it (#1846)
+        detail = build_scout.set_detail(db, set_item_id, donors=donors, disassembled=disassembled)     # all loose stock, as the set page counts it (#1846)
     except (TypeError, ValueError):
         return None
-    own = models3d.alternate_gaps(db, model_id, detail['set_item_id'])
-
     item_id = detail['set_item_id']
-    complete, whole = build_scout.build_answer(own[2] if own else detail)
+    own = models3d.alternate_gaps(db, model_id, item_id, donors=donors, disassembled=disassembled)
+    if own is None and models3d.alternate_of(db, model_id, item_id) is not None:
+        return None                                                     # the set's answer is not this model's (#1619)
+
+    numbers = own[2] if own else detail
+    complete, whole = build_scout.build_answer(numbers)
     if complete:
         line = 'I can build all of this from my loose parts'
         lines = []
         more = 0
     else:
-        line = f"I can build {whole} % of this from my loose parts"
-        part_gaps, figure_gaps = own[:2] if own else build_scout.set_gaps(db, item_id)
+        at_least = 'at least ' if numbers.get('not_matched', 0) > 0 else ''
+        line = f"I can build {at_least}{whole} % of this from my loose parts"
+        part_gaps, figure_gaps = own[:2] if own else build_scout.set_gaps(db, item_id, donors=donors, disassembled=disassembled)
         gaps = [
             {
                 'item_id': gap_item_id,
@@ -132,13 +151,23 @@ def for_buildable(db, set_item_id, model_id=None):
         )
         lines = [_line_entry(row) for row in decorated]
 
+    count_line = f"{numbers['parts_available']:,} of {numbers['parts_total']:,} parts"
+    if numbers['missing_parts'] > 0:
+        plural = '' if numbers['missing_lines'] == 1 else 's'
+        count_line += f" · {numbers['missing_parts']:,} missing in {numbers['missing_lines']:,} line{plural}"
+    if numbers.get('not_matched', 0) > 0:
+        count_line += f" · {numbers['not_matched']:,} not matched"
+
     named = collection.decorate(db, [dict(item_id=item_id, color_id=None)])
     return {
         'title': named[0].get('name'),
         'number': named[0].get('item_no') or None,
         'line': line,
+        'count_line': count_line,
         'lines': lines,
         'more': more,
-        'credit': _credit(db, item_id),
+        'not_matched': numbers.get('not_matched', 0),
+        'not_matched_lines': [_not_matched_entry(row) for row in numbers.get('not_matched_lines', ())],
+        'credit': _credit(db, item_id, model_id),
         'app': 'Brick Work',
     }

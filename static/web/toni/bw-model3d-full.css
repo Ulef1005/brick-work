@@ -292,6 +292,14 @@
   }
 }
 
+.bm-missing-panel .bm-nm {
+  margin-top: 14px;
+}
+
+.bm-missing-panel .bm-nm-note:not(#_):not(#_) {
+  margin-bottom: 14px;
+}
+
 .bm-model-panel {
   display: flex;
   flex-direction: column;

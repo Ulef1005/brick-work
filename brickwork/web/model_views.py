@@ -808,6 +808,8 @@ def set_page_model(detail, args):
                 'parts_available': b['parts_available'],
                 'parts_total': b['parts_total'],
                 'missing_parts': b['missing_parts'],
+                'not_matched': b['not_matched'],
+                'not_matched_lines': b['not_matched_lines'],
                 'export_url': b['export_url'],
                 'state_url': url_for('web.bw_model_buildable_state', item_id=item_id, model=chosen['id']),
             }
@@ -1244,6 +1246,10 @@ def bw_model_full_view(item_id):
         missing_pieces = (progress.get('missing') or 0) - (progress.get('damaged_pieces') or 0) + (progress.get('lent') or 0) if progress else None
         show_missing = bool(state_url) and bool(missing_pieces) and completeness != 'complete'
         missing_count = missing_pieces if show_missing else None
+    build = None
+    if build_on:
+        complete, percent = build_scout.build_answer(buildable)
+        build = {**buildable, 'complete': complete, 'percent': percent}
     url = _display_url(chosen)
     shown_positions = models3d.sub_mask(sc, choice)
     shown = json.dumps(shown_positions) if shown_positions is not None else None
@@ -1399,6 +1405,7 @@ def bw_model_full_view(item_id):
         copy=copy,
         shown_copy=shown_copy,
         build_on=build_on,
+        build=build,
         build_url=build_url,
         credit=credit,
         flags=credit['flags'],

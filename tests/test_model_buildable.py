@@ -5,6 +5,7 @@ import xml.etree.ElementTree as ET
 import pytest
 
 from brickwork.core import build_scout, models3d
+from brickwork.store4 import ldraw
 from brickwork.web import model_views
 from tests.api2 import app4, call, v2, validate  # noqa: F401
 from tests.app4 import coll, pair  # noqa: F401
@@ -66,6 +67,30 @@ def _patch_alternate(monkeypatch, model_id):
         return row
 
     monkeypatch.setattr(models3d, 'get', fake_get)
+
+
+def pieces_of_model(monkeypatch, model_id, *, tied=(), untied=()):
+    """Give the model made-up pieces (#1619): `tied` is `[((item_id, color_id), pieces)]`, `untied` is `[(LDraw file, colour code, pieces)]`."""
+    parts, inst, placed = ['3001.dat'], [], []
+    for line, count in tied:
+        inst += [[0, 4, 0, 0] for _ in range(count)]
+        placed += [line] * count
+    for number, code, count in untied:
+        parts.append(number)
+        inst += [[len(parts) - 1, code, 0, 0] for _ in range(count)]
+        placed += [None] * count
+    real_sidecar, real_placements = models3d.sidecar, models3d.placements
+    monkeypatch.setattr(models3d, 'sidecar', lambda db, mid: {'parts': parts, 'inst': inst} if mid == model_id else real_sidecar(db, mid))
+    monkeypatch.setattr(models3d, 'placements', lambda db, mid: list(placed) if mid == model_id else real_placements(db, mid))
+
+
+def _alternate_of_boxes(env, monkeypatch, *, need, have, untied=()):
+    """Make the model of `ties_env` an alternate of `need` boxes in one colour, `have` of them in stock, and the `untied` pieces."""
+    line = (env['box_id'], env['c4'])
+    _patch_alternate(monkeypatch, env['model_id'])
+    pieces_of_model(monkeypatch, env['model_id'], tied=[(line, need)], untied=untied)
+    if have:
+        env['coll'].add_stock('part', line[0], colour=line[1], quantity=have)
 
 
 def test_rule_01_no_loose_stock_every_tied_instance_missing(ties_env):
@@ -288,3 +313,63 @@ def test_stepless_model_without_heights_has_no_first_stuck_step(ties_env, monkey
     assert [s['step'] for s in result['steps']] == [0]
     assert result['first_stuck_step'] is None
     assert model_views._stuck_summary(result) is None
+
+
+def test_1619_all_there_but_three_not_matched_is_not_complete(ties_env, monkeypatch):
+    _alternate_of_boxes(ties_env, monkeypatch, need=315, have=315, untied=[('99161.dat', 4, 2), ('99162.dat', 4, 1)])
+    state = models3d.buildable(ties_env['db'], ties_env['model_id'])
+    assert state['complete'] is False
+    assert build_scout.build_answer(state) == (False, 99)
+    assert (state['parts_available'], state['missing_parts'], state['not_matched'], state['parts_total']) == (315, 0, 3, 318)
+    assert state['missing'] == [] and state['missing_lines'] == 0
+
+
+def test_1619_there_missing_and_not_matched_add_up_to_the_total(ties_env, monkeypatch):
+    box, wedge = ties_env['box_id'], ties_env['wedge_id']
+    c1, c2, c4 = ties_env['c1'], ties_env['c2'], ties_env['c4']
+    others = [(box, c1), (box, c2), (wedge, c1), (wedge, c2), (wedge, c4)]
+    _patch_alternate(monkeypatch, ties_env['model_id'])
+    pieces_of_model(monkeypatch, ties_env['model_id'], tied=[((box, c4), 310), *((line, 1) for line in others)], untied=[('99161.dat', 4, 3)])
+    ties_env['coll'].add_stock('part', box, colour=c4, quantity=278)
+    state = models3d.buildable(ties_env['db'], ties_env['model_id'])
+    assert (state['parts_available'], state['missing_parts'], state['not_matched']) == (278, 37, 3)
+    assert state['parts_total'] == 278 + 37 + 3 == 318
+    assert state['missing_lines'] == 6
+    assert build_scout.build_answer(state) == (False, 87)
+
+
+def test_1619_all_matched_and_there_is_complete(ties_env, monkeypatch):
+    _alternate_of_boxes(ties_env, monkeypatch, need=5, have=5)
+    state = models3d.buildable(ties_env['db'], ties_env['model_id'])
+    assert state['complete'] is True and state['percent'] == 100
+    assert state['not_matched'] == 0 and state['not_matched_lines'] == []
+
+
+def test_1619_lines_are_grouped_largest_first_with_the_ldraw_number_as_name(ties_env, monkeypatch):
+    _alternate_of_boxes(ties_env, monkeypatch, need=1, have=1, untied=[('99161.dat', 4, 1), ('99162.dat', 4, 1), ('99162.dat', 4, 1)])
+    state = models3d.buildable(ties_env['db'], ties_env['model_id'])
+    first, second = (ldraw.normalise(name)[0] for name in ('99162.dat', '99161.dat'))
+    lines = state['not_matched_lines']
+    assert [(line['name'], line['number'], line['quantity']) for line in lines] == [(first, first, 2), (second, second, 1)]
+    assert all(line['item_id'] is None for line in lines)
+    assert sum(line['quantity'] for line in lines) == state['not_matched'] == 3
+
+
+@pytest.mark.parametrize('left, right, pieces', [(1, 1, 1), (2, 1, 2), (1, 0, 1)])
+def test_1619_a_split_pair_counts_once(ties_env, monkeypatch, left, right, pieces):
+    monkeypatch.setattr(models3d, 'GROUPS', [{'members': {'2429': 1, '2430': 1}, 'whole': '73983'}])
+    _alternate_of_boxes(ties_env, monkeypatch, need=1, have=1, untied=[('2429.dat', 4, left), ('2430.dat', 4, right)])
+    state = models3d.buildable(ties_env['db'], ties_env['model_id'])
+    assert state['not_matched'] == pieces
+    assert sum(line['quantity'] for line in state['not_matched_lines']) == pieces
+
+
+def test_1619_the_sets_own_model_has_nothing_not_matched(ties_env):
+    state = models3d.buildable(ties_env['db'], ties_env['model_id'])
+    assert state['not_matched'] == 0 and state['not_matched_lines'] == []
+
+
+def test_1619_an_alternate_with_nothing_matched_has_no_answer(ties_env, monkeypatch):
+    _patch_alternate(monkeypatch, ties_env['model_id'])
+    pieces_of_model(monkeypatch, ties_env['model_id'], untied=[('99161.dat', 4, 3)])
+    assert models3d.buildable(ties_env['db'], ties_env['model_id']) is None

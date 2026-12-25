@@ -7,7 +7,7 @@ import { FILM_DURATION_MS, MISSING_COLOURS, normaliseMissingChoice, readMissingC
 import { sectionTints, parseSections, tintPlan } from './bw-model3d-sections.js';
 import { APART_LABEL_T, apartOffsets, placeLabels } from './bw-model3d-apart.js';
 import { outlineWidths, outlinePiece } from './bw-model3d-outline.js';
-import { BAND_PADDING, SHARE_CARD_WIDTH, shareCardFormats, shareCardFileName, shareCardLines, shareCardMoreText, shareCardLayout } from './bw-model3d-share.js';
+import { BAND_PADDING, SHARE_CARD_WIDTH, shareCardFormats, shareCardFileName, shareCardLines, shareCardNotMatchedLines, shareCardMoreText, shareCardLayout } from './bw-model3d-share.js';
 import { canShareFile, shareOrDownload, describeShareFailure } from './bw-model3d-save.js';
 import { stillPlan, postStill, createStillScheduler, STILL_IDLE_FALLBACK_MS } from './bw-model3d-still.js';
 import { clampIndex, stripStates, holdSets, stepFromKey, holdRole, highlightPositions } from './bw-model3d-stepper.js';
@@ -249,7 +249,8 @@ function measureEndCardStrip(ctx, width, card, logoImg) {
   const initialLogoH = Math.min(34 * scale, maxLogoW / logoAspect);
   const headTextW = logoImg ? Math.max(1, innerW - initialLogoH * logoAspect - gapX) : innerW;
   const nameLines = wrapText(ctx, card.name ? String(card.name).trim() : '', nameFont, headTextW);
-  const countLines = wrapText(ctx, card.count ? String(card.count).trim() : '', countFont, headTextW);
+  // `countExtra` starts its own line under `count` (the share card's part counts, #1619).
+  const countLines = [card.count, card.countExtra].flatMap(text => wrapText(ctx, text ? String(text).trim() : '', countFont, headTextW));
   const creditLines = wrapText(ctx, card.credit ? String(card.credit).trim() : '', creditFont, innerW);
   const headTextH = (nameLines.length * nameLineH)
     + (nameLines.length && countLines.length ? countGap : 0)
@@ -449,12 +450,13 @@ async function drawShareCardBlob(format, data, setImage, dataLogo) {
   const card = {
     name: data.title || '',
     count: [data.number, data.line].filter(Boolean).join(' . '),
+    countExtra: data.not_matched ? data.count_line : '',
     credit: formatShareCredit(data.credit),
     logoUrl,
   };
   const logoImg = await loadLogo(logoUrl);
   const stripLayout = measureEndCardStrip(ctx, format.width, card, logoImg);
-  const lines = shareCardLines(data.lines);
+  const lines = [...shareCardLines(data.lines), ...shareCardNotMatchedLines(data.not_matched_lines)];
   const layout = shareCardLayout(format.width, format.height, lines.length, stripLayout.height);
 
   let pictured = false;

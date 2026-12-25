@@ -2,7 +2,7 @@
 {% from 'web/toni/brickwork/catalogue_hint.html' import catalogue_hint with context %}
 {% set own_no_library = m3.own_setup and 'library' in m3.own_setup.missing %}
 {% set own_set_line = [detail.number_text, detail.name]|select|join(' · ') %}
-<dialog id="bw-own-add" class="bw-sheet bw-own" aria-labelledby="bw-own-add-title" data-csrf="{{ csrf_token }}" data-read-url="{{ m3.read_url }}" data-add-url="{{ m3.add_url }}" data-copy="{{ m3['copy'] or '' }}">
+<dialog id="bw-own-add" class="bw-sheet bw-own" aria-labelledby="bw-own-add-title" data-csrf="{{ csrf_token }}" data-read-url="{{ m3.read_url }}" data-add-url="{{ m3.add_url }}" data-not-a-model="{{ m3.not_a_model }}" data-too-large="{{ m3.too_large }}" data-copy="{{ m3['copy'] or '' }}">
   <div class="stack">
     <div class="actions"><h2 id="bw-own-add-title">Add a model from a file</h2><button type="button" id="bw-own-add-close" class="bw-secondary">Close</button></div>
     <p class="bw-own-set">{{ own_set_line }}</p>

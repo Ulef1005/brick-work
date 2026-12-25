@@ -73,8 +73,9 @@ def _section(html):
     return match.group(0)
 
 
-def test_heading_only_with_an_entry(page_env):
-    assert 'class="bm-other"' not in page_env['page']()
+def test_heading_once_with_and_without_an_entry(page_env):
+    empty = page_env['page']()
+    assert empty.count(HEADING) == 1 and 'class="bm-other"' not in empty      # the button to add a model stands there (#1865)
     _alternates(page_env, 1)
     html = page_env['page']()
     assert html.count(HEADING) == 1

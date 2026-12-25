@@ -789,6 +789,7 @@ def bw_model_convert_again(item_id):
 
 _OWN_WRITE = {'via': 'app', 'actor': None}
 _PREPARING_LINE = 'The 3D model is being prepared.'
+_CANCELLED_LINE = 'Converting this 3D model was cancelled.'
 _NO_STEPS_NOTE = 'This file has no building steps.'
 
 
@@ -897,26 +898,26 @@ def bw_model_own_remove(item_id, model_id):
 @web_page.post('/collection/item/<int:item_id>/models/undo')
 @login_required
 def bw_model_own_undo(item_id):
-    """Undo a step on an own model of this set."""
+    """Undo the removal of an own model of this set."""
     _own_guard(item_id)
     event_id = _parse_plain_int(request.form.get('event_id'))
     if event_id is None or event_id > _SQLITE_MAX:
         abort(404)
 
-    def work():
+    try:
         with open_collection() as db:
             found = db.execute(
                 "SELECT 1 FROM main.event e JOIN main.set_model m ON m.id = e.entity_id WHERE e.id=? AND e.entity_kind='set_model' "
-                "AND m.item_id=? AND m.origin='own'",
+                "AND e.field='remove' AND m.item_id=? AND m.origin='own'",
                 (event_id, item_id),
             ).fetchone()
             if found is None:
-                raise errors.NotFound()
+                abort(404)
             undo.undo_event(db, event_id, **_OWN_WRITE)
-        _start_worker()
-        return redirect(_own_set_url(item_id))
-
-    return _own_answer(work)
+    except (ValueError, errors.BrickWorkError) as exc:
+        abort(400, public(exc))      # a plain form post: the app's error page, not JSON
+    _start_worker()
+    return redirect(_own_set_url(item_id))
 
 
 def _own_url(endpoint, **values):
@@ -927,20 +928,25 @@ def _own_url(endpoint, **values):
 
 
 def _has_no_steps(db, model_id):
-    result = models3d.steps(db, model_id)
+    try:
+        result = models3d.steps(db, model_id)
+    except (AttributeError, IndexError, KeyError, TypeError, ValueError):
+        return False             # as in models3d.other_models: a damaged sidecar never takes the page down
     if not result:
         return False
     steps = result.get('steps') or []
     return result.get('kind') == 'layers' or (len(steps) == 1 and steps[0].get('step') == 0)
 
 
-def _unready_own_view(row, set_number):
+def _unready_own_view(row, set_number, cancelled, retry_url):
     """An own model that has no 3D view yet, or whose conversion failed, as a line of the other models."""
+    stopped = row['state'] == 'pending' and row['id'] in cancelled
     return {
         'id': row['id'],
         'title': row.get('title'),
         'url': None,
-        'line': _PREPARING_LINE if row['state'] == 'pending' else model_convert.FAILED_MESSAGE,
+        'line': _CANCELLED_LINE if stopped else _PREPARING_LINE if row['state'] == 'pending' else model_convert.FAILED_MESSAGE,
+        'retry_url': retry_url if stopped else None,
         'notes': [],
         **_credit_fields(row, set_number),
     }
@@ -988,12 +994,11 @@ def set_page_model(detail, args):
         for view in other_views:
             if view['own'] and _has_no_steps(db, view['id']):
                 view['notes'] = [*view['notes'], _NO_STEPS_NOTE]
-        other_views += [
-            _unready_own_view(row, set_number)
-            for row in all_rows
-            if row.get('origin') == 'own' and row['state'] in ('pending', 'failed')
-        ]
         can_add = not _is_read_only()
+        unready = [row for row in all_rows if row.get('origin') == 'own' and row['state'] in ('pending', 'failed')]
+        cancelled = _cancelled_converts(db) if any(row['state'] == 'pending' for row in unready) else set()
+        retry_url = _convert_again_url(item_id) if can_add else None
+        other_views += [_unready_own_view(row, set_number, cancelled, retry_url) for row in unready]
         if can_add:
             for view in other_views:
                 if view['own']:
@@ -1007,6 +1012,8 @@ def set_page_model(detail, args):
             'can_add': can_add,
             'read_url': _own_url('web.bw_model_own_read', item_id=item_id) if can_add else None,
             'add_url': _own_url('web.bw_model_own_add', item_id=item_id) if can_add else None,
+            'not_a_model': own_models.NOT_A_MODEL,
+            'too_large': own_models.TOO_LARGE,
             'own_setup': setup3d_state(store4_paths()) if can_add else None,
             'removed': _removed_card(db, item_id, args.get('removed')) if can_add and args else None,
         }

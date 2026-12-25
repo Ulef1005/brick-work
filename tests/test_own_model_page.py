@@ -89,7 +89,7 @@ def test_read_tells_what_the_file_holds_and_stores_nothing(env):
     assert response.status_code == 200, response.get_data(as_text=True)
     assert set(response.json) == {'name', 'builder', 'licence', 'pieces', 'matched', 'steps'}
     assert response.json['name']
-    assert response.json['pieces'] == 2
+    assert response.json['pieces'] == 2 and response.json['matched'] <= 2
     assert _state(env) == before
 
 
@@ -132,7 +132,7 @@ def test_add_edit_remove_and_undo(env):
     assert response.json['url'].endswith(ANCHOR) and 'copy=7' in response.json['url']
     [row] = _rows(env)
     model_id = row['id']
-    assert (row['title'], row['author'], row['state']) == ('Keep', 'Anna', 'pending')
+    assert (row['title'], row['author'], row['licence'], row['link'], row['state']) == ('Keep', 'Anna', 'CC BY 4.0', 'https://example.test/x', 'pending')
 
     response = _post(env, f'/{model_id}/edit', name='Tower', builder='', licence='', link='')
     assert response.status_code == 200, response.get_data(as_text=True)
@@ -284,3 +284,38 @@ def test_the_sheet_without_the_parts_library(env, monkeypatch):
     assert 'After that you can add your file.' in sheet
     assert 'id="bw-own-file"' not in sheet and 'No file chosen' not in sheet
     assert re.search(r'<button type="submit" id="bw-own-add-submit"[^>]* disabled>Add model', sheet)
+
+
+def test_a_blocked_undo_is_a_page_and_another_field_is_404(env):
+    model_id, added = _add(env)
+    assert _post(env, '/undo', event_id=str(added)).status_code == 404      # only a removal is undone here
+    _url, first = _removed(env, model_id)
+    own_models.restore(env['db'], env['set_id'], model_id, **AS)
+    own_models.change(env['db'], env['set_id'], model_id, name='Later', **AS)
+    own_models.remove(env['db'], env['set_id'], model_id, **AS)
+    response = _post(env, '/undo', event_id=str(first))
+    assert response.status_code == 400 and response.mimetype == 'text/html'
+
+
+def test_a_cancelled_conversion_offers_convert_again(env, monkeypatch):
+    model_id, _ = _add(env)
+    monkeypatch.setattr(model_views, '_cancelled_converts', lambda _db: {model_id})
+    section = _section(_page(env))
+    assert 'Converting this 3D model was cancelled.' in section and PREPARING not in section
+    assert '>Convert again</button>' in section
+    monkeypatch.setattr(model_views, '_is_read_only', lambda: True)
+    assert '>Convert again</button>' not in _section(_page(env))
+
+
+def test_the_sheets_carry_the_approved_words_and_their_files(env):
+    env['coll'].add_copy(NUMBER, condition='used')
+    page = html_lib.unescape(_page(env))
+    assert 'bw-own-model.js' in page and 'bw-own-model.css' in page and 'bw-model3d.css' in page
+    for words in (
+        'Another model you can build from this set. Brick Work shows it in 3D with its building steps and compares its parts with your copy.',
+        'Choose file', 'No file chosen', 'LDraw (.ldr, .mpd) or BrickLink Studio (.io), up to 5 MB.', 'The file stays on your own server.', 'Change',
+        'Pieces', 'Building steps', 'Matched', 'The comparison with your copy follows when the 3D model is ready.', 'Name', 'Builder (optional)',
+        'Licence (optional)', 'Link to where you found it (optional)', 'From the file.', 'Cancel', 'Add model', 'Edit model', 'Save', 'Remove model',
+    ):
+        assert f'>{words}<' in page, words
+    assert own_models.NOT_A_MODEL in page and own_models.TOO_LARGE in page

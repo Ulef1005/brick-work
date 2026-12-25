@@ -86,12 +86,11 @@
     $('bw-own-pick').hidden = true;
     $('bw-own-chosen').hidden = false;
     $('bw-own-file-line').textContent = picked.name + ' · ' + sizeText(picked.size);
-    // A file that will be refused is not uploaded whole: the server gets only what it needs to answer with its own sentence.
-    let body = picked;
-    if (!/\.(ldr|mpd|io)$/i.test(picked.name)) body = picked.slice(0, 0);
-    else if (picked.size > MAX_BYTES) body = picked.slice(0, MAX_BYTES + 1);
+    // What the server would refuse by its name or size is not uploaded; the sentences are the server's.
+    if (!/\.(ldr|mpd|io)$/i.test(picked.name)) return refuse($('bw-own-refusal'), addSheet.dataset.notAModel);
+    if (picked.size > MAX_BYTES) return refuse($('bw-own-refusal'), addSheet.dataset.tooLarge);
     const form = new FormData();
-    form.append('file', body, picked.name);
+    form.append('file', picked, picked.name);
     let found;
     try {
       found = await window.BrickRequest.send(addSheet.dataset.readUrl, form, {csrf, task: 'read'});
@@ -99,7 +98,7 @@
       if (mine === turn) refuse($('bw-own-refusal'), window.BrickRequest.say(error, 'read'));
       return;
     }
-    if (mine !== turn || body !== picked) return;
+    if (mine !== turn) return;
     chosen = picked;
     ['name', 'builder', 'licence'].forEach(name => { $('bw-own-' + name).value = found[name] || ''; });
     $('bw-own-builder-from').hidden = !found.builder;
@@ -161,6 +160,8 @@
   [[addSheet, 'bw-own-add'], [editSheet, 'bw-own-edit']].forEach(([sheet, prefix]) => {
     $(prefix + '-close').addEventListener('click', () => { if (!writing) sheet.close(); });
     $(prefix + '-cancel').addEventListener('click', () => { if (!writing) sheet.close(); });
+    // A tap beside the sheet closes it (bw-collection.js), but not while a request runs: its answer needs the sheet.
+    sheet.addEventListener('click', event => { if (writing && event.target === sheet) event.stopImmediatePropagation(); }, true);
     sheet.addEventListener('cancel', event => { if (writing) event.preventDefault(); });
     sheet.addEventListener('close', () => {
       reset();
@@ -177,6 +178,5 @@
   }));
 
   // After a change the page opens on the list: a folded box would hide what was changed.
-  const toggle = $('bm-others-title')?.querySelector('.bw-fold-toggle[aria-expanded=false]');
-  if (window.location.hash === '#bm-others-title' && toggle) window.addEventListener('load', () => toggle.click());
+  if (window.location.hash === '#bm-others-title') window.BrickSetBoxes?.open('other-models');
 })();

@@ -298,10 +298,11 @@ def test_failed_and_found_match_never_checked_html(setpage_env, monkeypatch):
     assert failed == clean
     assert found == clean
     assert model_views.set_page_model(_set_detail(104, item_type='M'), None) is None
-    editable = model_views.set_page_model(_set_detail(104, wish=True), None)
+    assert model_views.set_page_model(_set_detail(104, wish=True), None) is None
+    editable = model_views.set_page_model(_set_detail(104), None)
     assert (editable['state'], editable['other_models'], editable['can_add']) == ('unknown', [], True)      # the button to add a model (#1865)
     monkeypatch.setattr(model_views, '_is_read_only', lambda: True)
-    assert model_views.set_page_model(_set_detail(104, wish=True), None) is None
+    assert model_views.set_page_model(_set_detail(104), None) is None
 
 
 def test_over_triangle_cap_omits_url_and_script_but_keeps_credit(setpage_env):

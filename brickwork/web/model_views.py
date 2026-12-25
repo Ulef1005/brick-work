@@ -996,7 +996,7 @@ def set_page_model(detail, args):
         for view in other_views:
             if view['own'] and _has_no_steps(db, view['id']):
                 view['notes'] = [*view['notes'], _NO_STEPS_NOTE]
-        can_add = not _is_read_only()
+        can_add = not _is_read_only() and not _detail_attr(detail, 'wish')      # a wish has no copy to compare with, and the forms lead back to the set's page
         unready = [row for row in all_rows if row.get('origin') == 'own' and row['state'] in ('pending', 'failed')]
         cancelled = _cancelled_converts(db) if any(row['state'] == 'pending' for row in unready) else set()
         retry_url = _convert_again_url(item_id) if can_add else None

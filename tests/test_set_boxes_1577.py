@@ -205,6 +205,9 @@ def test_set_copy_other_models_key(coll, client):
         pytest.skip('the fixtures have no set with other models')
     import re
     key = boxes[0].select_one('h3 > button > .bw-fold-key')
+    if not boxes[0].select('.bm-other'):
+        assert key is None and boxes[0].select_one('[data-bm-own-add]') is not None      # an empty list: only the button to add a model (#1865)
+        return
     assert key is not None and re.fullmatch(r'\d+ models?', key.get_text())
     assert key.get_text() == '1 model' or not key.get_text().startswith('1 ')
 

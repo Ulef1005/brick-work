@@ -1,6 +1,8 @@
 """Donor and disassembled copies on the Build Scout page (#1827): the switches, the numbers, the panel, Build it and Undo.
 
 Real pages on a real test database (the rich fixture catalogue). The set is 1000-1 (six parts, two figures). Invented data, no network."""
+import sqlite3
+
 from bs4 import BeautifulSoup
 import pytest
 
@@ -204,6 +206,20 @@ def test_one_undo_takes_back_the_whole_build(client, coll, world):
     assert undone.status_code == 200
     assert snapshot(new) == before
     assert coll.db.execute('SELECT archived_at FROM copy WHERE id=?', (new,)).fetchone()[0] is not None
+
+
+def test_a_built_copy_is_told_as_made_when_its_lenders_cannot_be_read(client, coll, world, monkeypatch):
+    one_loose_plate(coll, world)
+    copy_of(coll, lines=1)
+
+    def gone(*_):
+        raise sqlite3.OperationalError('disk I/O error')
+
+    monkeypatch.setattr(B, 'lent_to', gone)
+    response, _ = build(client, world, donors=True)
+
+    assert response.status_code == 200
+    assert response.get_json()['message'].startswith('Made a copy · ') and response.get_json()['event_id']
 
 
 def test_only_disassembled_parts_leave_build_it_off(client, coll, world):

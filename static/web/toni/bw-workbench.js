@@ -167,7 +167,8 @@
   const chosenDonor = form => Array.from(form.querySelectorAll('input[name=source]')).find(n=>n.checked&&n.value);
   const overDonor = form => {
     const donor=chosenDonor(form);
-    return Boolean(donor)&&Number(form.elements.quantity.value)>Number(donor.dataset.have);
+    // the pick list alone lends nothing, so the donor sets no limit there
+    return Boolean(donor)&&form.elements.destination.value!=='list'&&Number(form.elements.quantity.value)>Number(donor.dataset.have);
   };
   // The names the chosen parts are lent to, as one text; empty when nothing is lent.
   const lentTo = form => {
@@ -197,14 +198,15 @@
     if(form.dataset.refused){delete form.dataset.refused;form.querySelector('[data-form-message]').textContent='';}
     drawSources(form);
   };
-  // A parted-out copy takes no parts from another donor: with a donor chosen its line is put away, with its count kept in `held`.
+  // A parted-out copy takes no parts from another donor: with a donor chosen its line is put away, with its most and its count kept in `held` and `kept`.
   // Returns whether a line was put away or came back.
   const holdParted = form => {
     const lending=Boolean(chosenDonor(form));let changed=false;
     form.querySelectorAll('[data-assignment]').forEach(input=>{
       if(input.dataset.noLending===undefined||lending===(input.dataset.held!==undefined))return;
-      if(lending){input.dataset.held=input.max;input.max=0;} else {input.max=input.dataset.held;delete input.dataset.held;}
-      input.value=0;input.disabled=lending;input.closest('label').hidden=lending;changed=true;
+      if(lending){input.dataset.held=input.max;input.dataset.kept=input.value;input.max=0;input.value=0;}
+      else {input.max=input.dataset.held;input.value=input.dataset.kept;delete input.dataset.held;delete input.dataset.kept;}
+      input.disabled=lending;input.closest('label').hidden=lending;changed=true;
     });
     return changed;
   };
@@ -272,9 +274,9 @@
     placeSelectors();
     selectors.forEach(selector=>{
       const form=selector.querySelector('form'),holder=selector.closest('[data-row]');
-      if(holdParted(form))setFound(holder,stillMissing(form));else setDestination(form);
+      holdParted(form);setDestination(form);
       form.querySelectorAll('input[name=destination]').forEach(n=>n.addEventListener('change',()=>setDestination(form)));
-      form.querySelectorAll('input[name=source]').forEach(n=>n.addEventListener('change',()=>{if(holdParted(form))setFound(holder,stillMissing(form));sourcesChanged(form);}));
+      form.querySelectorAll('input[name=source]').forEach(n=>n.addEventListener('change',()=>{if(holdParted(form))setDestination(form);sourcesChanged(form);}));
       const card=selector.closest('[data-row]'),count=card.querySelector('[data-found-count]');
       count.addEventListener('input',()=>{form.elements.quantity.value=count.value;syncSelectorCount(form);});
       const dialog=card.querySelector('[data-mobile-selector]');

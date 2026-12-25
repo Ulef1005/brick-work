@@ -1,6 +1,7 @@
 """The Part Runner and a donor copy (#1827): the picker data, the Found save and the page's markup on a real test database. Invented data, no network."""
 import json
 import re
+import sqlite3
 
 from bs4 import BeautifulSoup
 
@@ -239,6 +240,19 @@ def test_confirm_with_a_donor_lends_to_loose_stock_and_undo_takes_it_back(coll, 
     undo(client, token, response)
     assert open_lendings(coll) == []
     assert (loose_pieces(coll, line), missing_of(coll, to_line)) == before
+
+
+def test_a_saved_find_is_told_as_saved_when_its_sentence_cannot_be_read(coll, client, monkeypatch):
+    source, line, _, to_line, token = setup(coll, client)
+
+    def gone(*_):
+        raise sqlite3.OperationalError('disk I/O error')
+
+    monkeypatch.setattr(workbench, 'found_sentence', gone)
+    response = post(coll, client, token, line, 3, to_line=to_line, donor_copy_id=source, donor_have=12)
+
+    assert response.status_code == 200 and response.json['message'] == 'Saved' and response.json['event_id']
+    assert open_lendings(coll) == [(3, to_line)]
 
 
 def test_pick_list_only_writes_no_lending(coll, client):

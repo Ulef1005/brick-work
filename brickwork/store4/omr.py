@@ -21,6 +21,7 @@ OMR_SETS_URL = 'https://library.ldraw.org/omr/sets'
 _MODEL_URL_RE = re.compile(re.escape(FILES_URL) + r'/([0-9]{1,9})/([^/?#]+)\.mpd(?:\?v=[0-9]+)?')
 _FILE_STEM_RE = re.compile(r'[A-Za-z0-9._()+%-]{1,120}')
 _CCAL_20 = 'Redistributable under CCAL version 2.0 : see CAreadme.txt'
+NAME_MAX_LENGTH = 1000      # a longer title line is no name
 # Not a name: a file name (`model.ldr`), or what a program writes for a model without a name (`Untitled Model`).
 _NO_NAME_RE = re.compile(r'.*\.(?:ldr|mpd|io|dat|l3b|lxf)|(?:untitled|new|unnamed)(?: model| file)?(?: ?\(?[0-9]+\)?)?|model', re.IGNORECASE)
 
@@ -179,7 +180,10 @@ def clean_value(value):
 
 
 def _model_name(value):
-    """`value` as a model's name, or `None` when it is blank, a file name or the stand-in of a program for a model without a name."""
+    """`value` as a model's name, or `None` when it is blank, a file name, the stand-in of a program for a model without a name, or
+    so long that it is no name (and may be a path whose ending was cut off with the rest of its line)."""
+    if len(value) > NAME_MAX_LENGTH:
+        return None
     name = clean_value(value)
     if name is None or _NO_NAME_RE.fullmatch(name) or _NO_NAME_RE.fullmatch(value.strip()):     # the whole value too: a cut path has lost its ending
         return None

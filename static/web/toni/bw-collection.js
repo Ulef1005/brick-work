@@ -299,7 +299,7 @@
   // #236: a receipt belongs to the screen it was made for (the page a save leads to); elsewhere it is dropped, not shown.
   if(receipt&&receipt.screen!==pathOf(location.pathname+(location.search||''))){receipt=null;try{sessionStorage.removeItem(receiptKey);}catch(_){}}
   // #1824: what is kept for the next page is a convenience: a storage error never turns a finished write into a failure.
-  function keepForNextPage(key,value) {try {sessionStorage.setItem(key,value);} catch(_) {}}
+  function keepForNextPage(key,value) {try {sessionStorage.setItem(key,value);return true;} catch(_) {return false;}}
   function stamp(target) {if(!receipt)return;receipt.screen=pathOf(target);keepForNextPage(receiptKey,JSON.stringify(receipt));}
   // The message stands in a note that is hidden while it is empty.
   function sayInNote(text) {if(message)message.textContent=text;if(note)note.hidden=!text;}
@@ -322,7 +322,7 @@
     if(action!=='undo'&&!quiet)showReceipt(result);return result;
   }
   // Undo takes back the last thing the Save did first: the photo, then removals and captions, then the details.
-  undo?.addEventListener('click',async()=>{undo.disabled=true;try {for(const id of [...(receipt.also||[])].reverse().concat(receipt.event_id))await send('undo',{event_id:id});sessionStorage.removeItem(receiptKey);sayInNote('Undone');location.reload();}catch(e){sayInNote(BrickRequest.say(e,taskOf('undo')));}finally{undo.disabled=false;}});
+  undo?.addEventListener('click',async()=>{undo.disabled=true;try {for(const id of [...(receipt.also||[])].reverse().concat(receipt.event_id))await send('undo',{event_id:id});try{sessionStorage.removeItem(receiptKey);}catch(_){}sayInNote('Undone');location.reload();}catch(e){sayInNote(BrickRequest.say(e,taskOf('undo')));}finally{undo.disabled=false;}});
   root.querySelectorAll('[data-bw-open]').forEach(b=>b.addEventListener('click',()=>{const dialog=document.getElementById(b.dataset.bwOpen),swap=b.dataset.bcSwap!==undefined;if(swap)b.closest('dialog')?.close();dialog?.showModal();if(/^[a-z_]+$/.test(b.dataset.bcFocus||'')){const field=(swap&&dialog?.querySelector(`[name=${b.dataset.bcFocus}]:checked`))||dialog?.querySelector(`[name=${b.dataset.bcFocus}]`);const folded=field?.closest?.('details');if(folded)folded.open=true;field?.focus();}}));
   // #1782: ?edit=storage opens the copy's Edit dialog at Storage, once; the parameter then leaves the address, so a reload does not open it again.
   (()=>{
@@ -451,7 +451,7 @@
         }
       }
       carried=[];
-      if(askAfter){keepForNextPage(questionKey,identity.ids[0]);stamp(location.pathname+(location.search||''));location.reload();}        // the same page again, with the numbers as saved
+      if(askAfter){const kept=keepForNextPage(questionKey,identity.ids[0]);stamp(location.pathname+(location.search||''));if(kept)location.reload();else{form.closest('dialog')?.close();askPartOut();}}        // the same page again, with the numbers as saved
       else if(action==='archive'){stamp(root.dataset.backUrl||location.pathname);location.href=root.dataset.backUrl||location.pathname;}
       else if(result.url)location.href=result.url;
       else location.reload();

@@ -132,7 +132,7 @@
   let receipt = null;
   try {
     receipt = JSON.parse(sessionStorage.getItem(KEY));
-    sessionStorage.removeItem(KEY);
+    if (receipt && receipt.copy === box.dataset.copy) sessionStorage.removeItem(KEY);        // the message of another copy waits for its own page
   } catch (error) { /* nothing to show */ }
   if (receipt && receipt.copy === box.dataset.copy) {
     say(receipt.message);

@@ -124,7 +124,8 @@ async function sheetCases(){
   assert.equal(page.said(),'Fishing Cutter, Copy 1 is dissolved. 4 parts moved to loose stock.');
   assert.equal(page.questionStatus.textContent,'Saving');assert.deepEqual(page.went,['/collection/sets']);
   page=sheetPage({stored:'built',buildState:'built',full:true});await page.editForm.fire('submit');
-  assert.equal(page.editStatus.textContent,'Saving');assert.deepEqual(page.went,['reload']);
+  // the question cannot wait for the next page, so it opens on this one
+  assert.deepEqual(page.went,[]);assert.equal(page.question.open,true);
   // The question after a reload: only for this page's copy, and never the one of a donor.
   page=sheetPage({storage:{[questionKey]:'copy-2'}});
   assert.equal(page.question.open,false);assert.equal(page.kept.get(questionKey),'copy-2');

@@ -206,7 +206,7 @@ def test_the_question_names_the_parts_never_checked(client):
 def test_a_copy_without_any_check_has_its_own_words(client, counts):
     assert lines(client, copy_row(missing_pieces=0, damaged_pieces=0, **counts)) == [
         'The copy stays in your collection. Its parts become available for other builds once you check it.',
-        'This copy was never checked. All its parts move to loose stock. The copy leaves your collection.']
+        'This copy was never checked. All its parts and the minifigure move to loose stock. The copy leaves your collection.']
 
 
 def test_the_state_sheet_offers_parted_out_with_its_line(client):
@@ -616,6 +616,14 @@ def test_the_addresses_of_the_box_are_routes_of_the_app(client, monkeypatch, but
     seen = play(donor_screen(client, donor_data(monkeypatch)), f"await press('{button}');", stored=kept)
     assert seen['sent'] == [[f'/collection/save/{action}', body]] and seen['how'] == [['t', task]]
     assert routed(client, seen['sent'][0][0]) == ('web.bw_collection_write', action)
+
+
+def test_the_message_of_another_copy_waits_for_its_own_page(client, monkeypatch):
+    root = donor_screen(client, donor_data(monkeypatch))
+    read = "out.message=$('[data-bc-donor-message]').textContent;"
+    receipt = {'bw-donor-receipt': json.dumps(dict(copy='copy-2', message='Before', event_id='event-9', refused=[]))}
+    other = play(root, read, stored=receipt)
+    assert other['message'] == '' and other['stored']['bw-donor-receipt'] == receipt['bw-donor-receipt']
 
 
 RECEIPT = "out.receipt=JSON.parse(sessionStorage.getItem('bw-donor-receipt'));"

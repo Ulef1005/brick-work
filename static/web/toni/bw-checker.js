@@ -190,7 +190,9 @@
     });
     // #1824: a line that was lent completely when the page loaded has no row here; once it is back the reply brings it, and it joins at the end.
     const known = new Set(rows.map(r => r.token));
-    rows.push(...result.rows.filter(r => !known.has(r.token)));
+    // Its picture comes from the lent line the page had: the reply of a save has none.
+    const pictures = new Map((state.lent_lines || []).map(l => [l.token, l.image]));
+    rows.push(...result.rows.filter(r => !known.has(r.token)).map(r => r.image || !pictures.get(r.token) ? r : {...r, image: pictures.get(r.token)}));
     return {...state, copy:{...state.copy, ...result.copy}, session:result.session&&labels ? {...result.session, section_labels:labels} : result.session,
       rows, ...(result.lent != null ? {lent:result.lent} : {}), ...(away ? {lent_lines:result.lent_lines} : {})};
   }

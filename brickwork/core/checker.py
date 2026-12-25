@@ -709,7 +709,7 @@ def saved_view(db, copy_id, tokens=(), figure=None):
 
 def mark_row(db, table, key, row, fields, lent=0):
     """The checker's bounds and update for an answer (design 2.4 invariant 10: each count on its own, 0 to the quantity). `lent` is the
-    line's open lent pieces when `row` has the full stored quantity: they cannot be missing (#1822). A row of `rows()` already has the rest as its quantity."""
+    line's open lent pieces when `row` has the full stored quantity: they cannot be missing or damaged (#1822). A row of `rows()` already has the rest as its quantity."""
     if not fields:
         raise errors.ValidationFailed('Choose a count to change')
     for field, value in fields.items():
@@ -718,7 +718,7 @@ def mark_row(db, table, key, row, fields, lent=0):
                 raise errors.ValidationFailed('Choose whether the part is checked')
         elif type(value) is not int or value < 0 or value > (9223372036854775807 if row['quantity'] is None else row['quantity']):
             raise errors.ValidationFailed('Choose a count within the required quantity')
-        elif field == 'missing' and lent and row['quantity'] is not None and value > max(0, row['quantity'] - lent):
+        elif field in ('missing', 'damaged') and lent and row['quantity'] is not None and value > max(0, row['quantity'] - lent):
             raise errors.ValidationFailed('Parts of this line are lent · return them first')
     values = {k: int(v) if k == 'checked' else v for k, v in fields.items()}
     if table == 'copy_figure':
@@ -1125,7 +1125,7 @@ KEEP = 'keep'                                                 # mark_pulled: wri
 def mark_pulled(db, copy_id, edits, source='rebrickable'):
     """The marks of a pull (`edits` as `mark`, may be empty) and the label of its source on the copy (`checked_by`, #489): the copy counts every piece that is not
     missing as found, and its completeness is derived unless the person chose it (a manual or sealed copy keeps its word and gets no label). One receipt, so
-    Undo takes marks and label back together. `source` KEEP writes the marks and leaves the label as it is. A missing count stops at the pieces that are not lent
+    Undo takes marks and label back together. `source` KEEP writes the marks and leaves the label as it is. A missing or damaged count stops at the pieces that are not lent
     (#1822). Returns the event id, None when nothing at all would change."""
     return _mark(db, copy_id, edits, source)
 
@@ -1147,8 +1147,9 @@ def _mark(db, copy_id, edits, source):
             if table == 'copy_figure' and set(fields) - {'missing'}:
                 raise errors.ValidationFailed('A whole figure has a missing count only')
             away = lent.get(row['id'], 0) if table == 'copy_part' else 0
-            if source is not None and away and row['quantity'] is not None and type(fields.get('missing')) is int:      # a pull stops at the limit, a mark by hand is refused
-                fields = dict(fields, missing=min(fields['missing'], max(0, row['quantity'] - away)))
+            if source is not None and away and row['quantity'] is not None:      # a pull stops at the limit, a mark by hand is refused
+                here = max(0, row['quantity'] - away)
+                fields = {k: min(v, here) if k in ('missing', 'damaged') and type(v) is int else v for k, v in fields.items()}
             mark_row(db, table, dict(id=row['id'], copy_id=copy_id), row, fields, away)
             if table == 'copy_part' and 'missing' in fields and fields['missing'] < (row['missing'] or 0):
                 workbench._give_back_surplus(db, tracker, row['id'])

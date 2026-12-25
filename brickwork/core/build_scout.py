@@ -543,18 +543,25 @@ def set_gaps(db, set_item_id, *, lots=(), storages=(), loose=False, damaged=Fals
     return part_gaps, figure_gaps
 
 
-def missing_export(db, set_item_id, **sources):
-    """The BrickLink wanted-list XML of a set's missing parts and figures for the chosen stock, by the exporter the copies use (`gaps.export_lines`):
-    `dict(xml, lines, skipped)`, and `not_checked` when `sources` switches `donors` or `disassembled` on."""
-    part_gaps, figure_gaps = set_gaps(db, int(set_item_id), **sources)     # single place, use it rather than writing a copy
+def gaps_export(db, part_gaps, figure_gaps, *, of='set'):
+    """The BrickLink wanted-list XML of gaps in the shapes of `set_gaps`, by the exporter the copies use (`gaps.export_lines`):
+    `dict(xml, lines, skipped)`. `ValueError` when nothing is missing; `of` is the word for what the gaps are of, in that message.
+    The single place for the file of a set's gaps and of a model's gaps (#1618); use it rather than writing a copy."""
     total = defaultdict(int)
     for (item, colour), entry in part_gaps.items():
         total[item, colour, 'N'] += entry['missing']
     for item, entry in figure_gaps.items():
         total[item, None, 'N'] += entry['missing']
     if not total:
-        raise ValueError('Nothing is missing of this set')
-    return _with_not_checked(db, gaps.export_lines(db, total), sources.get('donors'), sources.get('disassembled'))
+        raise ValueError(f'Nothing is missing of this {of}')
+    return gaps.export_lines(db, total)
+
+
+def missing_export(db, set_item_id, **sources):
+    """The file of a set's missing parts and figures for the chosen stock (`gaps_export`): `dict(xml, lines, skipped)`, and `not_checked`
+    when `sources` switches `donors` or `disassembled` on."""
+    part_gaps, figure_gaps = set_gaps(db, int(set_item_id), **sources)     # single place, use it rather than writing a copy
+    return _with_not_checked(db, gaps_export(db, part_gaps, figure_gaps), sources.get('donors'), sources.get('disassembled'))
 
 
 def figure_lines_missing(chosen, item, pile):

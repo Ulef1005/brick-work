@@ -18,7 +18,7 @@ BOX4 = 0        # fixture positions: a box in colour 4, a box in colour 2, and t
 BOX2 = 3
 COMBO = 7
 KEYS = {
-    'model_id', 'title', 'author', 'licence', 'omr_url', 'flags', 'result', 'missing', 'damaged', 'missing_figures',
+    'model_id', 'title', 'author', 'licence', 'omr_url', 'origin', 'link', 'flags', 'result', 'missing', 'damaged', 'missing_figures',
     'figure_parts_missing', 'figure_parts_damaged', 'not_matched', 'file_lacks_parts', 'copy_checked',
 }
 

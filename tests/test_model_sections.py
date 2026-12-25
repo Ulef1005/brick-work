@@ -60,7 +60,7 @@ def _mock_model(monkeypatch, *, sc=None, placed=None, consists=None, copy_id='c1
     monkeypatch.setattr(collection, 'detail', fake_detail)
     monkeypatch.setattr(
         models3d, 'get',
-        lambda _db, mid: {'id': mid, 'item_id': item_id, 'state': 'ready', 'flags': []} if mid == model_id else None,
+        lambda _db, mid, **_kw: {'id': mid, 'item_id': item_id, 'state': 'ready', 'flags': []} if mid == model_id else None,
     )
     monkeypatch.setattr(models3d, 'sidecar', lambda _db, mid: sc if mid == model_id else None)
     monkeypatch.setattr(models3d, 'placements', lambda _db, mid: placed if mid == model_id else None)

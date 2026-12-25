@@ -184,7 +184,7 @@ def start_by_section(coll, monkeypatch, cid):
     Returns `(session id, the plate line's section tokens in order)`."""
     key = (coll.item('parts', PLATE[0]), coll.colour(PLATE[1]))
     sections = [dict(section=dict(sub='main', name='Syn Castle'), lines={key: 6}), dict(section=dict(sub=1, name='Syn Tower'), lines={key: 4})]
-    monkeypatch.setattr(models3d, 'get', lambda db, model_id: dict(id=model_id, item_id=coll.item('sets', SET)))
+    monkeypatch.setattr(models3d, 'get', lambda db, model_id, **_kw: dict(id=model_id, item_id=coll.item('sets', SET)))
     monkeypatch.setattr(models3d, 'section_counts', lambda db, model_id: sections)
     session = checker.write(coll.db, cid, dict(action='start', operation='start', order='section', model=1))['session']
     line = f'p:{line_id(coll, cid, PLATE)}'

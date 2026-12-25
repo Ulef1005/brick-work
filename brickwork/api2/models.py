@@ -47,6 +47,8 @@ def _model_entry(row, still_url):
         'author': row['author'],
         'licence': row['licence'],
         'omr_url': row['omr_url'],
+        'origin': row['origin'],
+        'link': row['link'],
         'state': row['state'],
         'triangles': row['triangles'],
         'converted_at': row['converted_at'],
@@ -61,7 +63,7 @@ def get_sets_by_number_by_no_models(no):
     db = database()
     with items.snapshot(db):
         set_item = items.resolve(db, provider, kind, no, request.args.get('color')).get_json()['data']
-        rows = models3d.for_item(db, set_item['id'])
+        rows = models3d.for_item(db, set_item['id'], include_own=True)
         none_row = next((row for row in rows if row['state'] == 'none'), None)
         checked = str(none_row['fetched_at'])[:10] if none_row and none_row['fetched_at'] else None
         models = [_model_entry(row, _still_url(db, row)) for row in rows if row['state'] != 'none']
@@ -92,7 +94,7 @@ def get_sets_by_number_by_no_models_by_id_match(no, id):
     with items.snapshot(db):
         set_item = items.resolve(db, provider, kind, no, request.args.get('color')).get_json()['data']
         model_id = _model_id(id)
-        row = models3d.get(db, model_id)
+        row = models3d.get(db, model_id, include_own=True)
         if row is None or row['item_id'] != set_item['id'] or row['state'] != 'ready':
             raise errors.NotFound('No such model')
         report = models3d.match_report(db, model_id)
@@ -109,7 +111,7 @@ def get_sets_by_number_by_no_models_by_id_buildable(no, id):
     with items.snapshot(db):
         set_item = items.resolve(db, provider, kind, no, request.args.get('color')).get_json()['data']
         model_id = _model_id(id)
-        row = models3d.get(db, model_id)
+        row = models3d.get(db, model_id, include_own=True)
         if row is None or row['item_id'] != set_item['id'] or row['state'] != 'ready':
             raise errors.NotFound('No such model')
         state = models3d.buildable(db, model_id, **switches)
@@ -129,7 +131,7 @@ def get_sets_by_number_by_no_models_by_id_sections(no, id):
     with items.snapshot(db):
         set_item = items.resolve(db, provider, kind, no, request.args.get('color')).get_json()['data']
         model_id = _model_id(id)
-        row = models3d.get(db, model_id)
+        row = models3d.get(db, model_id, include_own=True)
         if row is None or row['item_id'] != set_item['id'] or row['state'] != 'ready':
             raise errors.NotFound('No such model')
         copy_id = None
@@ -159,7 +161,7 @@ def get_sets_by_number_by_no_models_by_id_steps(no, id):
     with items.snapshot(db):
         set_item = items.resolve(db, provider, kind, no, request.args.get('color')).get_json()['data']
         model_id = _model_id(id)
-        row = models3d.get(db, model_id)
+        row = models3d.get(db, model_id, include_own=True)
         if row is None or row['item_id'] != set_item['id'] or row['state'] != 'ready':
             raise errors.NotFound('No such model')
         copy_id = None
@@ -189,7 +191,7 @@ def get_sets_by_number_by_no_models_by_id_places(no, id):
     with items.snapshot(db):
         set_item = items.resolve(db, provider, 'set', no, None).get_json()['data']
         model_id = _model_id(id)
-        row = models3d.get(db, model_id)
+        row = models3d.get(db, model_id, include_own=True)
         if row is None or row['item_id'] != set_item['id'] or row['state'] != 'ready':
             raise errors.NotFound('No such model')
         if models3d.sidecar(db, model_id) is None:       # a ready row whose file is missing or cut off is not a model that lacks the part
@@ -241,7 +243,7 @@ def get_sets_by_number_by_no_models_by_id_instances_by_n(no, id, n):
     with items.snapshot(db):
         set_item = items.resolve(db, provider, kind, no, request.args.get('color')).get_json()['data']
         model_id = _model_id(id)
-        row = models3d.get(db, model_id)
+        row = models3d.get(db, model_id, include_own=True)
         if row is None or row['item_id'] != set_item['id'] or row['state'] != 'ready':
             raise errors.NotFound('No such model')
         pos = integer_id(n, 'model')

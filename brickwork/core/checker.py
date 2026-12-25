@@ -340,7 +340,7 @@ def section_rows(db, copy_id, model_id):
     A line used in several sections is one row per section with that section's `quantity`; its `missing`, `damaged` and `checked` stay the
     line's own (slice 3 gives each section its own answer, #1463)."""
     from . import models3d
-    model = models3d.get(db, model_id)
+    model = models3d.get(db, model_id, include_own=True)
     if model is None or model['item_id'] != _copy_item_id(db, copy_id):
         return None                                      # a model of another set never splits this copy
     sections = models3d.section_counts(db, model_id)

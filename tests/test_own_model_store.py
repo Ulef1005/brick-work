@@ -189,19 +189,19 @@ def test_an_own_found_row_is_not_a_download_of_a_looked_up_set(tmp_path, monkeyp
         assert models3d.sets_without_repository_model(db) == [SET]
 
 
-def test_the_conversion_queue_leaves_own_rows_out(tmp_path, monkeypatch):
+def test_the_conversion_queue_takes_live_own_rows(tmp_path, monkeypatch):
     with closing(_open_db(tmp_path)) as db:
-        _own(db, 'a', state='pending', source_path='data/models/own/a.ldr')
-        _own_ready(db, 'b')                                  # no file on disk: a repository row would be queued
+        pending = _own(db, 'a', state='pending', source_path='data/models/own/a.ldr')
+        lost = _own_ready(db, 'b')                           # no file on disk
+        _own(db, 'c', state='pending', source_path='data/models/own/c.ldr', removed_at=TS)
         db.commit()
         queued = []
         monkeypatch.setattr(model_convert, '_library', lambda db: {'release': 'x'})
         monkeypatch.setattr(model_convert, 'queue', lambda db, model_id, **kwargs: queued.append(model_id) or 1)
-        assert model_convert.queue_stale(db) == 0
         repository = _insert(db, omr_file='a.mpd', state='pending', source_path='data/models/a.mpd')
         db.commit()
-        assert model_convert.queue_stale(db) == 1
-        assert queued == [repository]
+        assert model_convert.queue_stale(db) == 3
+        assert queued == [pending, lost, repository]
 
 
 def test_no_reader_returns_an_own_row_by_default_and_a_removed_one_never(tmp_path):

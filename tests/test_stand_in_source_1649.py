@@ -261,7 +261,7 @@ def test_a_sectioned_check_answer_gives_back_the_surplus_stand_ins(coll, world, 
     model_id = 1
     sections = [{'section': {'sub': 'main', 'name': 'Main model', 'label': 'Main model'},
                  'lines': {(world.brick, world.red): 5}}]
-    monkeypatch.setattr(models3d, 'get', lambda _db, mid: {'item_id': world.brick} if mid == model_id else None)
+    monkeypatch.setattr(models3d, 'get', lambda _db, mid, **_kw: {'item_id': world.brick} if mid == model_id else None)
     monkeypatch.setattr(models3d, 'section_counts', lambda _db, mid: sections if mid == model_id else None)
     monkeypatch.setattr(checker, '_copy_item_id', lambda _db, cid: world.brick)
     started = checker.write(db, world.copy_a, {
@@ -327,7 +327,7 @@ def test_undo_of_a_save_refuses_when_a_deleted_stand_in_was_replaced_by_a_same_k
     model_id = 1
     sections = [{'section': {'sub': 'main', 'name': 'Main model', 'label': 'Main model'},
                  'lines': {(world.brick, world.red): 5}}]
-    monkeypatch.setattr(models3d, 'get', lambda _db, mid: {'item_id': world.brick} if mid == model_id else None)
+    monkeypatch.setattr(models3d, 'get', lambda _db, mid, **_kw: {'item_id': world.brick} if mid == model_id else None)
     monkeypatch.setattr(models3d, 'section_counts', lambda _db, mid: sections if mid == model_id else None)
     monkeypatch.setattr(checker, '_copy_item_id', lambda _db, cid: world.brick)
     started = checker.write(db, world.copy_a, {

@@ -76,7 +76,7 @@ def test_stuck_summary_totals_are_pieces():
 
 
 def test_alternate_with_nothing_tied_has_no_stock_answer(monkeypatch):
-    monkeypatch.setattr(models3d, 'get', lambda _db, mid: {'id': mid, 'item_id': 10, 'state': 'ready', 'flags': ['alternate']})
+    monkeypatch.setattr(models3d, 'get', lambda _db, mid, **_kw: {'id': mid, 'item_id': 10, 'state': 'ready', 'flags': ['alternate']})
     monkeypatch.setattr(models3d, 'placements', lambda _db, _mid: [None, None])
     monkeypatch.setattr('brickwork.store4.connect.has_catalogue', lambda _db: True)
     monkeypatch.setattr(build_scout, 'set_gaps', lambda _db, _item, **_switches: ({}, {}))

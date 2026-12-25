@@ -245,7 +245,7 @@ def _mock_copy(monkeypatch, copy_id, item_id, consists):
 
 def _mock_sidecar_state(monkeypatch, *, copy_id='c1', model_id=1, item_id=10, sc, placed, consists):
     _mock_copy(monkeypatch, copy_id, item_id, consists)
-    monkeypatch.setattr(models3d, 'get', lambda _db, mid: {'id': mid, 'item_id': item_id, 'state': 'ready'} if mid == model_id else None)
+    monkeypatch.setattr(models3d, 'get', lambda _db, mid, **_kw: {'id': mid, 'item_id': item_id, 'state': 'ready'} if mid == model_id else None)
     monkeypatch.setattr(models3d, 'sidecar', lambda _db, mid: sc if mid == model_id else None)
     monkeypatch.setattr(models3d, 'placements', lambda _db, mid: placed if mid == model_id else None)
 
@@ -505,7 +505,7 @@ def _line_of_ten(monkeypatch, used, *, missing, damaged=0, flags=('alternate',))
     sc = {'parts': ['3001.dat'], 'inst': [[0, 1, step, 0, 0] for step in range(used)]}
     consists = [{'item_id': 100, 'color_id': 1, 'quantity': 10, 'missing': missing, 'damaged': damaged, 'spare': False}]
     _mock_sidecar_state(monkeypatch, sc=sc, placed=[(100, 1)] * used, consists=consists)
-    monkeypatch.setattr(models3d, 'get', lambda _db, mid: {'id': mid, 'item_id': 10, 'state': 'ready', 'flags': list(flags)})
+    monkeypatch.setattr(models3d, 'get', lambda _db, mid, **_kw: {'id': mid, 'item_id': 10, 'state': 'ready', 'flags': list(flags)})
     return models3d.copy_state(None, 'c1', 1)
 
 

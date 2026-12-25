@@ -51,7 +51,7 @@ def queue(db, model_id, *, batch=None, via='app', actor=None):
     if not db.in_transaction:
         raise ValueError("queue needs the caller's open write transaction")
     model_id = int(model_id)
-    row = models3d.get(db, model_id)
+    row = models3d.get(db, model_id, include_own=True)
     if row is None:
         raise ValueError(f'set_model {model_id} does not exist')
     live = db.execute(
@@ -83,7 +83,7 @@ def queue_stale(db, *, include_cancelled=False):
     with transaction(db):                               # the rows, the cancels and the queueing read one snapshot: a Cancel meanwhile waits
         rows = db.execute(
             "SELECT id, state, glb_path, source_path, converter_version, library_version "
-            "FROM set_model WHERE origin='omr' AND state IN ('pending', 'ready', 'failed') ORDER BY id"
+            "FROM set_model WHERE removed_at IS NULL AND state IN ('pending', 'ready', 'failed') ORDER BY id"
         ).fetchall()
         cancelled = set() if include_cancelled else pipeline.cancelled_last(db, STEP, _MODEL_SQL)
         for model_id, state, glb_path, source_path, converter_version, library_version in rows:
@@ -121,9 +121,10 @@ def run_step(db, job):
         if raw_model_id is None or isinstance(raw_model_id, bool):
             raise ValueError(FAILED_MESSAGE)
         model_id = int(raw_model_id)
-        row = models3d.get(db, model_id)
+        row = models3d.stored_row(db, model_id)
         if row is None:
             raise ValueError(f'set_model {model_id} does not exist')
+        # An own model removed since is converted too, and stays hidden: skipping it would leave it `pending` when a restore meets this live job.
         was_ready = row['state'] == 'ready'
         if row['state'] not in ('pending', 'failed', 'ready') or not row['source_path']:
             raise ValueError(f'set_model {model_id} cannot be converted from state {row["state"]!r}')
@@ -213,7 +214,7 @@ def _remove_stale_staging(models_dir):
 def _run_converter(db, model_id, source_path, library_dir, models_dir, release, *, was_ready=None):
     _remove_stale_staging(models_dir)
     if was_ready is None:
-        row = models3d.get(db, model_id)
+        row = models3d.stored_row(db, model_id)
         was_ready = row is not None and row['state'] == 'ready'
     stem = str(int(model_id))
     temp_dir = Path(tempfile.mkdtemp(prefix=f'{stem}-', dir=models_dir))
@@ -296,7 +297,7 @@ def _mark_failed(db, model_id, release):
     try:
         if db.in_transaction:
             db.rollback()
-        row = models3d.get(db, model_id)
+        row = models3d.stored_row(db, model_id)
         if row is None:
             return
         if row['state'] in ('pending', 'failed'):

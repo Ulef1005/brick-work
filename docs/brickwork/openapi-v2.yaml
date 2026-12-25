@@ -1555,7 +1555,10 @@ paths:
                             - string
                             - 'null'
                           source:
-                            type: string
+                            type:
+                            - string
+                            - 'null'
+                            description: Null for a model from the user's own file (#1554).
                           parts:
                             type: string
                       app:
@@ -1607,6 +1610,8 @@ paths:
                           - author
                           - licence
                           - omr_url
+                          - origin
+                          - link
                           - flags
                           - result
                           - missing
@@ -1631,6 +1636,15 @@ paths:
                               nullable: true
                             omr_url:
                               type: string
+                              nullable: true
+                            origin:
+                              type: string
+                              enum:
+                              - omr
+                              - own
+                            link:
+                              type: string
+                              nullable: true
                             flags:
                               type: array
                               items:
@@ -7885,7 +7899,10 @@ paths:
                             - string
                             - 'null'
                           source:
-                            type: string
+                            type:
+                            - string
+                            - 'null'
+                            description: Null for a model from the user's own file (#1554).
                           parts:
                             type: string
                       count_line:
@@ -7990,6 +8007,17 @@ paths:
                               type:
                               - string
                               - 'null'
+                            origin:
+                              type: string
+                              enum:
+                              - omr
+                              - own
+                              description: '`omr` for a model of the LDraw Official Model Repository, `own` for one from your own file (#1554).'
+                            link:
+                              type:
+                              - string
+                              - 'null'
+                              description: The web address typed for an own model. It is shown and never fetched.
                             state:
                               type: string
                             triangles:

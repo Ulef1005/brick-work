@@ -704,8 +704,8 @@ def test_an_alternate_model_counts_lent_pieces_as_missing_once(ties_env, monkeyp
     cid, line, positions = make_model_copy(env)
     real_get = models3d.get
 
-    def as_alternate(_db, wanted):
-        row = real_get(_db, wanted)
+    def as_alternate(_db, wanted, **kwargs):
+        row = real_get(_db, wanted, **kwargs)
         return None if row is None else dict(row, flags=['alternate'])
 
     monkeypatch.setattr(models3d, 'get', as_alternate)

@@ -23,14 +23,14 @@ class _FakeModels3d:
         self._placements = placements_by_model or {}
         self._copy_states = copy_states or {}
 
-    def for_item(self, db, item_id):
+    def for_item(self, db, item_id, **_kw):
         return [r for r in self._rows if r['item_id'] == item_id]
 
     def main(self, db, item_id):
         ready = [r for r in self.for_item(db, item_id) if r['state'] == 'ready']
         return ready[0] if ready else None
 
-    def get(self, db, model_id):
+    def get(self, db, model_id, **_kw):
         return next((r for r in self._rows if r['id'] == model_id), None)
 
     def placements(self, db, model_id):

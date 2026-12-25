@@ -338,7 +338,7 @@ def test_1652_model_routes_redact_secrets(v2, coll, world, monkeypatch, case):
         monkeypatch.setattr(models3d, 'match_report', lambda db, model_id: {'note': SECRET})
         response = call(v2, f'{base}/match')
     elif case == 'buildable':
-        monkeypatch.setattr(models3d, 'buildable', lambda db, model_id: {'note': SECRET})
+        monkeypatch.setattr(models3d, 'buildable', lambda db, model_id, **switches: {'note': SECRET})
         response = call(v2, f'{base}/buildable')
     elif case == 'sections':
         monkeypatch.setattr(models3d, 'sections', lambda db, model_id, copy_id=None: {'note': SECRET})

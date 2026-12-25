@@ -79,8 +79,8 @@ def test_alternate_with_nothing_tied_has_no_stock_answer(monkeypatch):
     monkeypatch.setattr(models3d, 'get', lambda _db, mid: {'id': mid, 'item_id': 10, 'state': 'ready', 'flags': ['alternate']})
     monkeypatch.setattr(models3d, 'placements', lambda _db, _mid: [None, None])
     monkeypatch.setattr('brickwork.store4.connect.has_catalogue', lambda _db: True)
-    monkeypatch.setattr(build_scout, 'set_gaps', lambda _db, _item: ({}, {}))
-    monkeypatch.setattr(build_scout, 'set_detail', lambda _db, _item: {})
+    monkeypatch.setattr(build_scout, 'set_gaps', lambda _db, _item, **_switches: ({}, {}))
+    monkeypatch.setattr(build_scout, 'set_detail', lambda _db, _item, **_switches: {})
     assert models3d.stock_gaps(None, 1) is None
     assert models3d.buildable(None, 1) is None
 

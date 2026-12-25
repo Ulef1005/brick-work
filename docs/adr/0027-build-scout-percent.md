@@ -24,6 +24,12 @@ Build it makes a copy of the catalogue's latest Rebrickable part list (the list 
 
 Cost to complete uses the current prices of the missing lines, in the one currency most are priced in; a line without a price is counted, never guessed.
 
+## Addition, 2026-12-25 (#1826)
+
+Two switches add the parts of copies to the stock, both off by default: parted-out copies (donors) and disassembled copies. Only checked, undamaged parts that are not lent count, and no figures. They are added on top of the chosen loose stock and never narrow it. A copy with no checked part counts nowhere and is named in the answer.
+
+With disassembled copies on, the percentage counts more than Build it moves: Build it takes loose stock first, lends the rest from donors, and never takes from a disassembled copy.
+
 ## Consequences
 
 - "398 of 430 parts · 1 of 3 figures" is two statements, and a set's figure components never lower its percentage.

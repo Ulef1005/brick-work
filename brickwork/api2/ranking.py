@@ -350,7 +350,8 @@ def get_planning_build_scout(db):
     limit, offset, detail = whole(args, 'limit', 20, 1, 100), whole(args, 'offset', 0, 0, 10 ** 9), whole(args, 'detail', 0, 0, 50)
     filters = {name: args[name] for name in ('min_percent', 'max_missing', 'theme', 'year_from', 'year_to', 'size_from', 'size_to') if args.get(name) not in (None, '')}
     try:
-        found = build_scout.scout(db, lots=lots, storages=storages, loose=loose, damaged=damaged, limit=limit, offset=offset, detail=detail, **filters)
+        found = build_scout.scout(db, lots=lots, storages=storages, loose=loose, damaged=damaged, donors=bool(flag(args, 'donors')),
+                                  disassembled=bool(flag(args, 'disassembled')), limit=limit, offset=offset, detail=detail, **filters)
     except errors.BrickWorkError:
         raise
     except ValueError as error:

@@ -18,6 +18,9 @@ figure, and Build it records what they give as damaged on the copy's lines; a fi
 counts are taken off). A source selection is the union of the stock kept in no lot or storage (`loose`), the chosen
 lots and the chosen storages with the storages inside them; none chosen means all loose stock.
 
+Two switches add pieces of copies on top of that stock (`piece_rows`): `donors` the parted-out copies, `disassembled` the disassembled ones. They
+never narrow the loose stock. Build it lends from donors after the loose stock and never takes from a disassembled copy.
+
 Two indexes are built from the engine's loader with the engine's `build_index`, once per catalogue build and process: the parts one (the sets'
 own parts only) and the figures one (whole figures only), so sub-sets are expanded by the same code as everywhere."""
 from collections import defaultdict
@@ -29,7 +32,7 @@ import uuid
 from ..store4 import found_copy
 from ..store4.audit import OPERATION_KEY
 from ..store4.errors import MergeRefused
-from . import add, collection, errors, gaps, set_scoring, workbench
+from . import add, collection, errors, gaps, lending, set_scoring, workbench
 from . import undo as undoing
 from .admin import origin
 from .transaction import transaction
@@ -38,6 +41,8 @@ DEFAULT_MIN_PERCENT = 60
 MAX_LIMIT = 100
 MAX_LINES = 500                 # missing lines a set's detail lists
 WISH_NOTE = 'Buildable from stock'
+# the note of a copy Build it made, by (took loose stock, was lent parts)
+BUILT_FROM = {(True, False): 'Built from loose stock', (True, True): 'Built from loose stock and donor copies', (False, True): 'Built from donor copies'}
 NO_PART_LIST_TO_COMPARE = 'This set has no part list to compare'
 
 
@@ -74,6 +79,41 @@ def stock_rows(db, *, lots=(), storages=(), loose=False, damaged=False):
     return found
 
 
+def _copy_states(donors, disassembled):
+    """`[(row kind, build state)]` of the copies the switches that are on add."""
+    return [(kind, state) for on, kind, state in ((donors, 'donor', 'parted_out'), (disassembled, 'disassembled', 'disassembled')) if on]
+
+
+def _donor_rows(db, kind, state):
+    """The part pieces the live copies in `state` can give (`lending.donor_lines`), each with `kind`. A line with no colour is left out."""
+    return [dict(row, kind=kind) for row in lending.donor_lines(db, states=(state,)) if row['color_id'] is not None]
+
+
+def piece_rows(db, *, lots=(), storages=(), loose=False, damaged=False, donors=False, disassembled=False):
+    """The rows of `stock_rows` with `kind` 'stock', then the pieces of the copies the switches add, with `kind` 'donor' or 'disassembled'. The
+    chosen lots and storages narrow the loose stock only."""
+    rows = [dict(row, kind='stock') for row in stock_rows(db, lots=lots, storages=storages, loose=loose, damaged=damaged)]
+    for kind, state in _copy_states(donors, disassembled):
+        rows += _donor_rows(db, kind, state)
+    return rows
+
+
+def not_checked(db, states):
+    """The ids of the live copies in `states` that have required set lines and none of them checked."""
+    return [r[0] for r in db.execute('''SELECT c.id FROM main.copy c JOIN main.copy_part p ON p.copy_id=c.id
+                                        WHERE c.archived_at IS NULL AND c.build_state IN (SELECT value FROM json_each(?))
+                                        AND p.retired_at IS NULL AND p.is_spare=0 AND p.copy_figure_id IS NULL
+                                        GROUP BY c.id HAVING coalesce(max(p.checked=1), 0)=0 ORDER BY c.id''', (json.dumps(list(states)),))]
+
+
+def _with_not_checked(db, answer, donors=False, disassembled=False):
+    """The answer, with `not_checked` added when a switch is on."""
+    states = [state for _, state in _copy_states(donors, disassembled)]
+    if states:
+        answer['not_checked'] = not_checked(db, states)
+    return answer
+
+
 def pile_of(rows):
     """`{line key: quantity}` of the rows (a figure is a line with colour 0, as in the engine)."""
     lines = defaultdict(int)
@@ -82,16 +122,29 @@ def pile_of(rows):
     return dict(lines)
 
 
-def sources_text(db, lots=(), storages=(), loose=False):
-    """The words of a selection: 'Loose stock · 2 lots · 3 storages'."""
-    if not (lots or storages or loose):
-        return 'All loose stock'
+def sources_text(db, lots=(), storages=(), loose=False, *, donors=False, disassembled=False):
+    """The words of a selection: 'Loose stock · 2 lots · 3 storages · donor copies'."""
     parts = ['Loose stock'] if loose else []
     if lots:
         parts.append(f'{len(lots)} lot{"" if len(lots) == 1 else "s"}')
     if storages:
         parts.append(f'{len(storages)} storage{"" if len(storages) == 1 else "s"}')
+    if not parts:
+        parts.append('All loose stock')
+    if donors:
+        parts.append('donor copies')
+    if disassembled:
+        parts.append('disassembled copies')
     return ' · '.join(parts)
+
+
+def _source(db, lots, storages, loose, damaged, donors, disassembled):
+    """The `source` of a `scout` answer; it names the two switches only when one is on."""
+    source = dict(lots=list(lots), storages=list(storages), loose=bool(loose), damaged=bool(damaged),
+                  text=sources_text(db, lots, storages, loose, donors=donors, disassembled=disassembled))
+    if donors or disassembled:
+        source.update(donors=bool(donors), disassembled=bool(disassembled))
+    return source
 
 
 # ---------- the indexes ----------
@@ -263,10 +316,12 @@ def _filters(args):
                 size_from=_whole(args.get('size_from'), 'size_from'), size_to=_whole(args.get('size_to'), 'size_to'))
 
 
-def scout(db, *, lots=(), storages=(), loose=False, damaged=False, limit=20, offset=0, detail=0, cost=False, **filters):
+def scout(db, *, lots=(), storages=(), loose=False, damaged=False, donors=False, disassembled=False, limit=20, offset=0, detail=0, cost=False,
+          **filters):
     """The Build Scout answer: `dict(catalogue, source, input, total, limit, offset, results)`; `results` are the page's sets, each
     `dict(rank, set_item_id, year, theme, parts_available, parts_total, percent, missing_parts, missing_lines, figures_available, figures_required, cost, ...)`.
-    With `detail` above 0 each set lists that many of its biggest missing lines (`gaps`), its missing figures (`figure_gaps`), its cost and its swaps; `cost` alone adds the cost. Read-only; `ValueError` for a refused argument."""
+    With `detail` above 0 each set lists that many of its biggest missing lines (`gaps`), its missing figures (`figure_gaps`), its cost and its swaps; `cost` alone adds the cost.
+    `donors` and `disassembled` count the pieces of those copies too, and the answer then has `not_checked`. Read-only; `ValueError` for a refused argument."""
     if not 1 <= limit <= MAX_LIMIT or offset < 0 or not 0 <= detail <= MAX_LINES:
         raise ValueError(f'limit is 1 to {MAX_LIMIT}, offset from 0, detail 0 to {MAX_LINES}')
     options = _filters(filters)
@@ -274,16 +329,17 @@ def scout(db, *, lots=(), storages=(), loose=False, damaged=False, limit=20, off
     if unknown:
         raise ValueError('Unknown filter ' + ', '.join(sorted(unknown)))
     chosen = scout_for(db)
-    rows = stock_rows(db, lots=lots, storages=storages, loose=loose, damaged=damaged)
+    rows = piece_rows(db, lots=lots, storages=storages, loose=loose, damaged=damaged, donors=donors, disassembled=disassembled)
     pile = pile_of(rows)
     ordered, sharing = ranked(chosen, pile, **options)
     figures, _ = figures_of(chosen, pile)
     page = ordered[offset:offset + limit]
     shown = _present(db, chosen, pile, page, offset, figures, detail, cost)
-    return dict(catalogue=dict(chosen.parts.describe(), nested=len(chosen.nested)),
-                source=dict(lots=list(lots), storages=list(storages), loose=bool(loose), damaged=bool(damaged), text=sources_text(db, lots, storages, loose)),
-                input=dict(lines=len(pile), pieces=sum(v for k, v in pile.items() if not set_scoring.is_whole_figure(k)),figures=sum(v for k, v in pile.items() if set_scoring.is_whole_figure(k))),
-                filters=options, sharing=sharing, total=len(ordered), limit=limit, offset=offset, results=shown)
+    answer = dict(catalogue=dict(chosen.parts.describe(), nested=len(chosen.nested)),
+                  source=_source(db, lots, storages, loose, damaged, donors, disassembled),
+                  input=dict(lines=len(pile), pieces=sum(v for k, v in pile.items() if not set_scoring.is_whole_figure(k)),figures=sum(v for k, v in pile.items() if set_scoring.is_whole_figure(k))),
+                  filters=options, sharing=sharing, total=len(ordered), limit=limit, offset=offset, results=shown)
+    return _with_not_checked(db, answer, donors, disassembled)
 
 
 def _position(chosen, item, message):
@@ -415,24 +471,26 @@ def set_detail_in(db, chosen, item, position, pile, *, lines_shown=MAX_LINES, pr
                 cost=cost_of([(k, gap) for k, _, _, gap in missing + figs], prices), swaps=swaps)
 
 
-def set_detail(db, set_item_id, *, lots=(), storages=(), loose=False, damaged=False):
-    """One set's full Build Scout numbers for the chosen stock (whether or not it passes a filter), or `ValueError` for a set that is no candidate."""
+def set_detail(db, set_item_id, *, lots=(), storages=(), loose=False, damaged=False, donors=False, disassembled=False):
+    """One set's full Build Scout numbers for the chosen stock (whether or not it passes a filter), or `ValueError` for a set that is no candidate.
+    `donors` and `disassembled` count the pieces of those copies too, and the answer then has `not_checked`."""
     chosen = scout_for(db)
-    rows = stock_rows(db, lots=lots, storages=storages, loose=loose, damaged=damaged)
+    rows = piece_rows(db, lots=lots, storages=storages, loose=loose, damaged=damaged, donors=donors, disassembled=disassembled)
     pile = pile_of(rows)
     item = int(set_item_id)
     position = _position(chosen, item, NO_PART_LIST_TO_COMPARE)
     covered, complete = covered_by(chosen.parts, pile)
     figures, _ = figures_of(chosen, pile)
-    return dict(**_numbers(chosen, item, position, covered.get(position, 0), complete.get(position, 0), figures),
-                input=dict(pieces=sum(v for k, v in pile.items() if not set_scoring.is_whole_figure(k))),
-                **set_detail_in(db, chosen, item, position, pile))
+    answer = dict(**_numbers(chosen, item, position, covered.get(position, 0), complete.get(position, 0), figures),
+                  input=dict(pieces=sum(v for k, v in pile.items() if not set_scoring.is_whole_figure(k))),
+                  **set_detail_in(db, chosen, item, position, pile))
+    return _with_not_checked(db, answer, donors, disassembled)
 
 
-def set_gaps(db, set_item_id, *, lots=(), storages=(), loose=False, damaged=False):
+def set_gaps(db, set_item_id, *, lots=(), storages=(), loose=False, damaged=False, donors=False, disassembled=False):
     """The gaps of one set for the chosen stock, every line (not cut to MAX_LINES): `(gaps, figure_gaps)` in the shapes of models3d.state_for_gaps: gaps `{(item_id, colour_id): {'missing': n, 'damaged': 0, 'quantity': need}}` for each part line with a gap, figure_gaps `{figure_item_id: {'missing': n, 'damaged': 0, 'quantity': need}}` for each whole-figure line with a gap. `ValueError` for a set that is no candidate."""
     chosen = scout_for(db)
-    rows = stock_rows(db, lots=lots, storages=storages, loose=loose, damaged=damaged)
+    rows = piece_rows(db, lots=lots, storages=storages, loose=loose, damaged=damaged, donors=donors, disassembled=disassembled)
     pile = pile_of(rows)
     item = int(set_item_id)
     position = _position(chosen, item, NO_PART_LIST_TO_COMPARE)
@@ -445,7 +503,7 @@ def set_gaps(db, set_item_id, *, lots=(), storages=(), loose=False, damaged=Fals
 
 def missing_export(db, set_item_id, **sources):
     """The BrickLink wanted-list XML of a set's missing parts and figures for the chosen stock, by the exporter the copies use (`gaps.export_lines`):
-    `dict(xml, lines, skipped)`."""
+    `dict(xml, lines, skipped)`, and `not_checked` when `sources` switches `donors` or `disassembled` on."""
     part_gaps, figure_gaps = set_gaps(db, int(set_item_id), **sources)     # single place, use it rather than writing a copy
     total = defaultdict(int)
     for (item, colour), entry in part_gaps.items():
@@ -454,7 +512,7 @@ def missing_export(db, set_item_id, **sources):
         total[item, None, 'N'] += entry['missing']
     if not total:
         raise ValueError('Nothing is missing of this set')
-    return gaps.export_lines(db, total)
+    return _with_not_checked(db, gaps.export_lines(db, total), sources.get('donors'), sources.get('disassembled'))
 
 
 def figure_lines_missing(chosen, item, pile):
@@ -493,12 +551,8 @@ def plan_takes(db, set_item_id, rows):
     by_key = defaultdict(list)
     for row in rows:
         by_key[set_scoring.key_of(row['item_id'], row['color_id'])].append(dict(row))
-    needs = [] if position is None else list(zip(chosen.parts.set_keys[position], chosen.parts.set_needs[position]))
-    fig = chosen.figures.position.get(int(set_item_id))
-    if fig is not None:
-        needs += list(zip(chosen.figures.set_keys[fig], chosen.figures.set_needs[fig]))
     takes, pieces, figures = [], 0, 0
-    for key, need in needs:
+    for key, need in _needs(chosen, int(set_item_id), position):
         left = need
         for row in sorted(by_key.get(key, ()), key=lambda r: (r['condition'] == 'damaged', -min(r['have'], need), r['id'])):
             step = min(left, row['have'])
@@ -515,21 +569,65 @@ def plan_takes(db, set_item_id, rows):
     return takes, dict(pieces=pieces, figures=figures)
 
 
-def build_set(db, set_item_id, *, lots=(), storages=(), loose=False, damaged=False, note='Built from loose stock'):
+def _needs(chosen, item, position):
+    """`[(key, need)]` of the set's part lines, then its whole-figure lines."""
+    needs = [] if position is None else list(zip(chosen.parts.set_keys[position], chosen.parts.set_needs[position]))
+    fig = chosen.figures.position.get(item)
+    if fig is not None:
+        needs += list(zip(chosen.figures.set_keys[fig], chosen.figures.set_needs[fig]))
+    return needs
+
+
+def plan_lends(db, set_item_id, rows, takes):
+    """What the donor copies lend after the loose `takes` from `rows`: `[(copy_part id, amount)]` for what each part line still needs, the line
+    that covers the most first, then copy id and line id."""
+    chosen = scout_for(db)
+    item = int(set_item_id)
+    position = _position(chosen, item, 'This set has no part list to build from')
+    keys = {row['id']: set_scoring.key_of(row['item_id'], row['color_id']) for row in rows}
+    taken = defaultdict(int)
+    for stock_id, amount in takes:
+        taken[keys[stock_id]] += amount
+    by_key = defaultdict(list)
+    for row in _donor_rows(db, 'donor', 'parted_out'):
+        by_key[set_scoring.key_of(row['item_id'], row['color_id'])].append(row)
+    lends = []
+    for key, need in _needs(chosen, item, position):
+        left = need - taken[key]
+        for row in sorted(by_key.get(key, ()), key=lambda r: (-min(r['have'], left), r['copy_id'], r['copy_part_id'])):
+            step = min(left, row['have'])
+            if step > 0:
+                lends.append((row['copy_part_id'], step))
+                left -= step
+    return lends
+
+
+def _make_copy(db, set_item_id, takes, lends, *, via, actor, note):
+    """`found_copy.make_copy_in` with its refusals as this module's: `StaleMatch` when a donor has less than planned, else `ValueError`."""
+    try:
+        return found_copy.make_copy_in(db, int(set_item_id), takes, lends, via=via, actor=actor, operation_key=OPERATION_KEY.get(), note=note)
+    except MergeRefused as error:                       # lent loose stock (#1822): the class of the other refusals here
+        if lends and str(error) == lending.DONOR_SHORT:
+            raise errors.StaleMatch(str(error)) from None
+        raise ValueError(str(error)) from None
+
+
+def build_set(db, set_item_id, *, lots=(), storages=(), loose=False, damaged=False, donors=False, disassembled=False, note=None):
     """Build it: one copy of the set, the matching parts and whole figures moved out of the chosen stock into it, the rest recorded as missing on
     the copy, as one transaction and one undoable event (`found_copy.make_copy_in`). Returns `dict(event_id, copy_id, pieces, figures, missing_parts,
-    missing_figures)`; a `ValueError` is a refusal that wrote nothing (a set with no part list or made of sets, nothing in stock for it)."""
+    missing_figures)`; a `ValueError` is a refusal that wrote nothing (a set with no part list or made of sets, nothing in stock for it).
+    With `donors` the donor copies lend what the loose stock does not cover, and the result then has `lent` (pieces).
+    `note` is the new copy's note; by default it says what it was built from.
+    `disassembled` changes nothing here: those copies are never taken from."""
     via, actor = origin()
     scout_for(db)                                       # the index is built outside the write transaction
     with transaction(db):
         rows = stock_rows(db, lots=lots, storages=storages, loose=loose, damaged=damaged)
-        takes, totals = plan_takes(db, set_item_id, rows)
-        if not takes:
+        takes, _ = plan_takes(db, set_item_id, rows)
+        lends = plan_lends(db, set_item_id, rows, takes) if donors else []
+        if not takes and not lends:
             raise ValueError('The chosen stock holds nothing this set needs')
-        try:
-            made = found_copy.make_copy_in(db, int(set_item_id), takes, via=via, actor=actor, operation_key=OPERATION_KEY.get(), note=note)
-        except MergeRefused as error:                   # lent loose stock (#1822): the class of the other refusals here
-            raise ValueError(str(error)) from None
+        made = _make_copy(db, set_item_id, takes, lends, via=via, actor=actor, note=note or BUILT_FROM[bool(takes), bool(lends)])
     return made
 
 

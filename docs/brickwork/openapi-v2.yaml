@@ -4429,6 +4429,16 @@ paths:
         description: true counts stock whose condition is damaged (off by default).
         schema:
           type: boolean
+      - name: donors
+        in: query
+        description: true counts the parts of parted-out copies too (#1826), on top of the loose stock. Off by default.
+        schema:
+          type: boolean
+      - name: disassembled
+        in: query
+        description: true counts the parts of disassembled copies too (#1826), on top of the loose stock. Off by default. Build it never takes from them.
+        schema:
+          type: boolean
       - name: min_percent
         in: query
         description: The least percent of a set's parts that must be available.
@@ -8198,6 +8208,16 @@ paths:
           type: integer
         description: The model.
       - $ref: '#/components/parameters/Q_color'
+      - name: donors
+        in: query
+        description: true counts the parts of parted-out copies too (#1826), on top of the loose stock. Off by default.
+        schema:
+          type: boolean
+      - name: disassembled
+        in: query
+        description: true counts the parts of disassembled copies too (#1826), on top of the loose stock. Off by default. Build it never takes from them.
+        schema:
+          type: boolean
       responses:
         '200':
           description: The model's state against the loose stock.
@@ -8295,8 +8315,15 @@ paths:
                         type: integer
                       missing_figures:
                         type: integer
+                      not_checked:
+                        type: array
+                        description: The ids of the parted-out and disassembled copies that count nothing because none of their parts is checked. Only with `donors`
+                          or `disassembled`.
+                        items:
+                          type: string
                       export_url:
-                        description: The set's Build Scout missing.xml link; null when the set misses nothing or the model is an alternate (#1584).
+                        description: The set's Build Scout missing.xml link; null when the set misses nothing, the model is an alternate (#1584), or `donors` or
+                          `disassembled` is on (the link counts loose stock only).
                         type:
                         - string
                         - 'null'
@@ -8983,7 +9010,9 @@ paths:
         moved out of it into the copy (the largest usable row first, then the lowest id), the rest is recorded as missing on the copy, and one
         `stock_transfer` row per move is kept. The stock is the one Build Scout counts (`GET /planning/build-scout`): damaged rows give nothing unless
         `damaged` is true. Refused with 422 for a set made of other sets, a set with no part list and sources that hold nothing the set needs. The event
-        is `copy` / `make_from_stock`; Undo (`POST /events/{id}/undo`) puts the stock back and archives the copy, and is refused when the copy or the stock changed since.'
+        is `copy` / `make_from_stock`; Undo (`POST /events/{id}/undo`) puts the stock back and archives the copy, and is refused when the copy or the stock changed since.
+        With `donors` parted-out copies lend what the loose stock does not cover, the one that covers the most first. Undo removes these lendings too,
+        and is refused once one of them has ended. A donor that has fewer parts by then is 409 and nothing is written.'
       tags:
       - Copies
       security:
@@ -16830,9 +16859,21 @@ components:
               type: boolean
             damaged:
               type: boolean
+            donors:
+              type: boolean
+              description: Only with `donors` or `disassembled`.
+            disassembled:
+              type: boolean
+              description: Only with `donors` or `disassembled`.
             text:
               type: string
               description: The selection in words, 'Loose stock · 2 lots · 3 storages'; 'All loose stock' when none is chosen.
+        not_checked:
+          type: array
+          description: The ids of the parted-out and disassembled copies that count nothing because none of their parts is checked. Only with `donors`
+            or `disassembled`.
+          items:
+            type: string
         input:
           type: object
           description: What the chosen stock holds that can be given.
@@ -17028,6 +17069,9 @@ components:
           type: boolean
         damaged:
           type: boolean
+        donors:
+          type: boolean
+          description: true lets parted-out copies lend the parts that the loose stock does not cover (#1826).
     BuildFromStock:
       type: object
       required:
@@ -17049,6 +17093,9 @@ components:
         figures:
           type: integer
           description: Whole loose figures moved into the copy.
+        lent:
+          type: integer
+          description: Parts that parted-out copies lend to the copy; left out when there are none (#1826).
         missing_parts:
           type: integer
           description: Pieces recorded as missing on the copy.

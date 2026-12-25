@@ -2465,6 +2465,10 @@
         "damaged": {
           "type": "boolean"
         },
+        "donors": {
+          "description": "true lets parted-out copies lend the parts that the loose stock does not cover (#1826).",
+          "type": "boolean"
+        },
         "loose": {
           "type": "boolean"
         },

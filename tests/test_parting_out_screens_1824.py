@@ -398,6 +398,30 @@ def test_the_dissolve_sentence_counts_the_spares_the_dissolve_moves(coll, client
     assert body['moved'] + body['damaged'] == parts
 
 
+@pytest.mark.parametrize('checked', [1, 0], ids=['checked', 'never checked'])
+def test_the_question_promises_exactly_what_a_dissolve_moves_with_spares_and_minifigures(coll, client, checked):
+    copy_id = shared.make_whole(coll)
+    plate, white = coll.item('parts', shared.PLATE[0]), coll.colour(shared.PLATE[1])
+    figure = shared.add_figure(coll, copy_id, shared.local_item(coll, 'minifigure', 'M', 'syn001'), quantity=3, missing=1)
+    shared.add_line(coll, copy_id, plate, white, 6, figure=figure, checked=checked)       # goes with its minifigures and is not counted
+    shared.add_line(coll, copy_id, plate, white, 4, spare=1, checked=1)
+    shared.add_line(coll, copy_id, coll.item('parts', shared.BRICK[0]), coll.colour(shared.BRICK[1]), 5, spare=1, checked=0)      # stays behind
+    coll.sql('UPDATE copy_part SET checked=? WHERE copy_id=? AND is_spare=0 AND retired_at IS NULL', (checked, copy_id))
+    item_id = coll.db.execute('SELECT item_id FROM copy WHERE id=?', (copy_id,)).fetchone()[0]
+    sheet = BeautifulSoup(client.get(f'/collection/item/{item_id}?copy={copy_id}').data, 'html.parser').select_one('#bc-part-out')
+
+    body = saved(save(client, 'part-out', copy_id=copy_id, mode='dissolve'))
+
+    parts, figures = body['moved'] + body['damaged'], body['figures']
+    assert (parts, figures) == (178, 2)                                                   # 174 of the set and the 4 checked spares
+    assert f' is dissolved. {parts} parts and {figures} minifigures moved to loose stock.' in sheet['data-dissolve-message']
+    said = words(sheet)
+    if checked:
+        assert f'{parts} parts present and the {figures} minifigures move to loose stock' in said
+    else:
+        assert f'All its parts and the {figures} minifigures move to loose stock.' in said
+
+
 NOTE =("const lead=top.querySelector('[data-bc-message] b');out.note=$('.d-note').hidden;out.message=$('[data-bc-message]').textContent;"
         "out.lead=lead&&lead.textContent;out.undo=$('[data-bc-undo]').hidden;out.loose=$('[data-bc-loose]').hidden;")
 SHOWN = ('note', 'message', 'lead', 'undo', 'loose')

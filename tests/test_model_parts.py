@@ -361,6 +361,7 @@ def test_name_builder_and_licence_of_the_file(world, header, expected):
     (['0 model.ldr'], None),
     (['0 C:\\Users\\anna\\castle.ldr'], None),
     (['0 C:\\' + 'folder\\' * 40 + 'castle.ldr'], None),
+    (['0 C:\\' + 'folder\\' * 800 + 'castle.ldr'], None),              # the ending lies beyond the part of the line that is read
     ([_place(0), '0 Castle'], None),                                     # after the first part: not the header
     (['0 STEP', '0 Castle'], None),
     (['0 FILE main.ldr', '0 FILE tower.ldr', '0 Tower'], None),          # the title of a sub-model
@@ -383,10 +384,10 @@ def test_reading_stores_no_row_and_leaves_no_file(world, monkeypatch):
     database = world.tmp / 'collection.db'
 
     def state():
-        world.db.execute('SELECT count(*) FROM main.sqlite_master').fetchone()
-        world.db.execute('SELECT count(*) FROM catalogue.item').fetchone()
+        tables = [row[0] for row in world.db.execute("SELECT name FROM main.sqlite_master WHERE type='table' ORDER BY name")]
+        rows = {name: world.db.execute(f'SELECT count(*) FROM main."{name}"').fetchone()[0] for name in tables}
         files = {path for path in world.tmp.rglob('*') if not path.name.endswith(('-shm', '-wal', '-journal'))}
-        return files, database.read_bytes(), world.db.total_changes
+        return rows, files, database.read_bytes(), world.db.total_changes
 
     before = state()
     model_parts.read(world.db, WITH_STEPS, 'castle.ldr')

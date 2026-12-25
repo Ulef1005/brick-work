@@ -1518,16 +1518,44 @@ def bw_build_scout_undo():
         return jsonify(message=public(error, 'Nothing was undone · something changed since. Undo the later change first.')), 400
 
 
+def _scout_model(db, item_id, args):
+    """The ready model of this set that `model` in the address names, else `ValueError`. A `copy` in the address must be a live copy of the set."""
+    from ..core import models3d
+    text = args.get('model', '')
+    row = models3d.get(db, int(text)) if re.fullmatch('[0-9]{1,18}', text) else None
+    if row is None or row['item_id'] != item_id or row['state'] != 'ready':
+        raise ValueError('No such model of this set')
+    if 'copy' in args and models3d.live_copy_set(db, args['copy']) != item_id:
+        raise ValueError('No such copy of this set')
+    return row
+
+
+def _scout_export(db, item_id, args, sources):
+    """The missing.xml export the address asks for (`build_scout.gaps_export`): the set's, also for the set's own model, or an alternate
+    model's against loose stock (with the `donors` and `disassembled` of `sources`) or for the `copy`. `ValueError` for a refusal."""
+    from ..core import build_scout, models3d
+    model = _scout_model(db, item_id, args) if 'model' in args or 'copy' in args else None
+    if model is None or 'alternate' not in model['flags']:
+        return build_scout.missing_export(db, item_id, **sources)
+    if 'copy' in args:
+        found = models3d.alternate_copy_gaps(db, model['id'], args['copy'])
+    else:
+        found = models3d.stock_gaps(db, model['id'], donors=sources.get('donors', False), disassembled=sources.get('disassembled', False))
+    if found is None:
+        raise ValueError('This model cannot be compared')
+    return build_scout.gaps_export(db, *found, of='model')
+
+
 @web_page.get('/workbench/build-scout/<int:item_id>/missing.xml')
 @login_required
 def bw_build_scout_xml(item_id):
-    """The BrickLink wanted list of the set's missing parts and figures for the chosen stock, by the exporter the copies use."""
-    from ..core import build_scout
+    """The BrickLink wanted list of the set's missing parts and figures for the chosen stock, by the exporter the copies use. With `model`
+    (and `copy`) in the address it is that model's list, see `_scout_export`; a refusal is a 404."""
     from . import build_scout_page as scout_page
     params = scout_page.parse(request.args)
     try:
         with _database(read_only=True) as db:
-            export = build_scout.missing_export(db, item_id, **scout_page.sources(params))
+            export = _scout_export(db, item_id, request.args, scout_page.sources(params))
     except ValueError as error:
         abort(404, public(error, 'Nothing is missing of this set'))
     return current_app.response_class(export['xml'], mimetype='application/xml', headers={

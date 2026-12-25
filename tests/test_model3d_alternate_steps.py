@@ -109,7 +109,7 @@ def test_stock_mode_alternate_is_stuck_on_its_own_extra_part(alt_env):
     assert alt_state['missing_not_placed'] == 0
     assert alt_state['missing_parts'] == EXTRA_WEDGES
     assert alt_state['missing_lines'] == 1
-    assert alt_state['export_url'] is None       # never a link for an alternate (#1584)
+    assert alt_state['export_url'] == f"/workbench/build-scout/{alt_env['set_id']}/missing.xml?model={alt_id}"       # its own missing parts (#1618)
     assert models3d.stock_gaps(db, alt_id) == ({(wedge_id, c1): {'missing': EXTRA_WEDGES, 'damaged': 0, 'quantity': 2 + EXTRA_WEDGES}}, {})
 
 
@@ -131,7 +131,7 @@ def test_stock_mode_alternate_misses_nothing_while_the_set_does(alt_env, app4, m
     assert alt_state['missing'] == []
     assert alt_state['missing_lines'] == alt_state['missing_parts'] == 0
     assert alt_state['first_stuck_step'] is None
-    assert alt_state['export_url'] is None     # the link exports the set's gaps: hidden for an alternate (#1584, product; #1618)
+    assert alt_state['export_url'] is None     # the link is for the alternate's own gaps, and it misses nothing (#1618)
 
     render_calls = _spy_render(monkeypatch)
     resp = logged_in(app4).get(f'/collection/item/{set_id}/3d?tab=missing&build=stock&model={alt_id}')

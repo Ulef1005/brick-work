@@ -35,6 +35,9 @@
         {% endif %}
 {% endmacro %}
 {% macro gap_row(line, show_count=True) %}<span class="bm-gap-pic">{% if line.image %}<img {{ bw_picture_attrs(line.image, '56px') }} alt="">{% endif %}</span><span class="bm-gap-text"><span class="bm-gap-name">{{ line.name }}</span><span class="bm-gap-meta">{% if line.color_name %}<span class="bm-gap-color"{% if line.rgb %} style="background:#{{ line.rgb }};color:{{ line.ink }}"{% endif %}>{{ line.color_name }}</span>{% endif %}{% if line.number_text %}<span class="mono">{{ line.number_text }}</span>{% endif %}</span>{% if line.cause %}<span class="bm-gap-cause">{{ line.cause }}</span>{% endif %}</span>{% if show_count %}<span class="bm-gap-count mono">{% if line.kind == 'damaged' %}{% if line.quantity is none %}{{ line.damaged }} damaged{% else %}{{ line.damaged }} of {{ line.quantity }} damaged{% endif %}{% elif line.quantity is none %}{{ line.missing }} missing{% else %}{{ line.missing }} of {{ line.quantity }} missing{% endif %}{% if line.kind == 'missing' and line.stand_in_count %}, {{ stand_in_words(line.stand_in_count) }}{% endif %}</span>{% endif %}{% endmacro %}
+{% macro wanted_list_button(url) %}
+    {% if url %}<p class="bm-open-3d"><a class="bm-ext-btn" href="{{ url }}"><svg class="ic" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M12 4v12M7 11l5 5 5-5M4 20h16"/></svg>Send missing to a wanted list</a></p>{% endif %}
+{% endmacro %}
 {% macro sub_picker() %}
   {% if sub_options %}
   <form class="bm-picker" method="get" action="{{ form_action }}">
@@ -107,10 +110,11 @@
   <div class="bm-missing-panel">
     {% for message in stand_in_messages %}<p class="bm-note" role="status">{{ message }}</p>{% endfor %}
     {# Pieces of an alternate model that were not matched to the set's part list (#1619). #}
-    {% set unmatched = build and build.not_matched %}
+    {% set answer = build or copy_unmatched %}
+    {% set unmatched = answer and answer.not_matched and show != 'damaged' %}
     {% if unmatched %}
-    <p class="bm-nm-head">{{ build_headline(build) }}</p>
-    {{ not_matched_note(build) }}
+    {% if build %}<p class="bm-nm-head">{{ build_headline(build) }}</p>{% endif %}
+    {{ not_matched_note(answer) }}
     {% endif %}
     {% if any_lines %}
     {{ missing_colour_choice('part', rest='pale') }}
@@ -128,6 +132,7 @@
       {% for link in show_links %}<a class="bm-full-btn" href="{{ link.url }}" aria-pressed="{{ 'true' if link.active else 'false' }}">{{ link.label }}</a>{% endfor %}
     </div>
     {% endif %}
+    {{ wanted_list_button(wanted_url) }}
     {% set both_groups = gap_lines and damaged_lines %}
     {% if gap_lines %}
     <h2 class="bm-gap-head">{{ 'Still needed' if unmatched else ('Missing in ' ~ ('copy ' ~ copy_no if copy_no else 'this copy') if both_groups else 'Missing') }} · {{ gap_lines|length }} {{ 'line' if gap_lines|length == 1 else 'lines' }}{% if unmatched %}{% set needed = gap_lines|sum(attribute='missing') %} · {{ '{:,}'.format(needed) }} {{ 'piece' if needed == 1 else 'pieces' }}{% endif %}</h2>
@@ -188,7 +193,7 @@
       {% endfor %}
     </ul>
     {% endif %}
-    {% if unmatched %}{{ not_matched_list(build) }}{% endif %}
+    {% if unmatched %}{{ not_matched_list(answer) }}{% endif %}
   </div>
   {% elif tab == 'model' %}
   <div class="bm-model-panel">

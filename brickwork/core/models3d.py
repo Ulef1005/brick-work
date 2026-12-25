@@ -1193,6 +1193,58 @@ def _alternate_counts(db, item_id, copy_id, model_id, placed):
     }
 
 
+def live_copy_set(db, copy_id):
+    """The set item id of a copy that is not archived, else `None`."""
+    row = db.execute('SELECT item_id FROM main.copy WHERE id=? AND archived_at IS NULL', (copy_id,)).fetchone()
+    return None if row is None else row[0]
+
+
+def _copy_line_counts(db, item_id, copy_id):
+    """`(parts, figures)` of a copy's list without the spares: `{(item_id, color_id): [quantity, gap]}` and `{figure_item_id: [quantity, gap]}`,
+    the gap being the missing and lent pieces (`gap_count`)."""
+    from brickwork.core import collection
+
+    parts, figures = defaultdict(lambda: [0, 0]), defaultdict(lambda: [0, 0])
+    for line in collection.detail(db, item_id, copy_id=copy_id)['consists']:
+        if line.get('spare'):
+            continue
+        color_id = line.get('color_id')
+        counts = figures[line['item_id']] if color_id is None else parts[(line['item_id'], color_id)]
+        counts[0] += line.get('quantity') or 0
+        counts[1] += gap_count(line)
+    return parts, figures
+
+
+def _needed_gaps(used, held):
+    """The gaps of what a model uses, `{key: {'missing': n, 'damaged': 0, 'quantity': need}}`: `used` is `{key: pieces}` and `held` the copy's
+    `{key: [quantity, gap]}`. The need is at most the list's quantity, and the pieces that are there fill it first."""
+    found = {}
+    for key, pieces in used.items():
+        quantity, gap = held.get(key, (0, 0))
+        need = min(pieces, quantity)
+        missing = max(0, need - max(0, quantity - gap))
+        if missing:
+            found[key] = {'missing': missing, 'damaged': 0, 'quantity': need}
+    return found
+
+
+def alternate_copy_gaps(db, model_id, copy_id):
+    """The gaps of a ready alternate model for a copy of its set, `(gaps, figure_gaps)` in the shapes of `stock_gaps`: the pieces the model
+    uses, at most what the copy's list has, less the pieces the copy really has. Lent pieces are missing, damaged ones are there, and
+    spares and pieces that were not matched do not count (#1618). `None` for a copy that is archived or of another set, a model that is
+    no ready alternate, or one with nothing matched. A model file that lacks parts still has its gaps here, as in `other_models`."""
+    item_id = live_copy_set(db, copy_id)
+    if item_id is None or alternate_of(db, model_id, item_id) is None:
+        return None
+    placed = placements(db, model_id) or []
+    used_parts = Counter((entry[0], entry[1]) for entry in placed if _entry_kind(entry) == 'part')
+    used_figures = Counter(figure for figure, _ in {(entry[0], entry[2]) for entry in placed if _entry_kind(entry) == 'figure'})
+    if not used_parts and not used_figures:
+        return None
+    parts, figures = _copy_line_counts(db, item_id, copy_id)
+    return _needed_gaps(used_parts, parts), _needed_gaps(used_figures, figures)
+
+
 def other_models(db, item_id, *, copy_id=None, shown=None):
     """Return the set's alternate models (`ready` rows flagged `alternate`, not `shown`) in `position` order, each as a dict.
 
@@ -1393,13 +1445,10 @@ def _alternate_stock_gaps(db, model_id, *, donors=False, disassembled=False):
         need_f += need
         if have < need:
             figure_gaps[figure] = {'missing': need - have, 'damaged': 0, 'quantity': need}
-    sc = sidecar(db, model_id)
-    if sc is None or len(sc.get('inst', [])) != len(placed):      # converted again between the two reads
+    unmatched = not_matched_of(db, model_id, placed)
+    if unmatched is None:
         return None
-    pieces = _unmatched_pieces(sc.get('parts', []), sc.get('inst', []), placed)
-    not_matched = sum(pieces.values())
-    inv = inventory_lines(db, get(db, model_id)['item_id'])
-    within = {item_id for item_id, _ in inv['lines']} | {item_id for lines in inv['figure_parts'].values() for item_id, _ in lines}
+    not_matched = unmatched['not_matched']
     tied = sum(used_parts.values())
     total = tied + not_matched
     percent = build_scout.percent_of(available, total, have_f, need_f)
@@ -1412,10 +1461,22 @@ def _alternate_stock_gaps(db, model_id, *, donors=False, disassembled=False):
         'missing_parts': tied - available,
         'missing_lines': len(gaps),
         'missing_figures': need_f - have_f,
-        'not_matched': not_matched,
-        'not_matched_lines': _not_matched_lines(db, pieces, within),
+        **unmatched,
     }
     return gaps, figure_gaps, numbers
+
+
+def not_matched_of(db, model_id, placed=None):
+    """`dict(not_matched, not_matched_lines)`: the pieces of a model that are not tied to the set's part list, as a number and as lines
+    (#1619). `placed` is `placements(db, model_id)` when the caller has it. `None` when the model has no placements."""
+    placed = placements(db, model_id) if placed is None else placed
+    sc = sidecar(db, model_id)
+    if placed is None or sc is None or len(sc.get('inst', [])) != len(placed):      # the last: converted again between the two reads
+        return None
+    pieces = _unmatched_pieces(sc.get('parts', []), sc.get('inst', []), placed)
+    inv = inventory_lines(db, get(db, model_id)['item_id'])
+    within = {item_id for item_id, _ in inv['lines']} | {item_id for lines in inv['figure_parts'].values() for item_id, _ in lines}
+    return {'not_matched': sum(pieces.values()), 'not_matched_lines': _not_matched_lines(db, pieces, within)}
 
 
 def alternate_of(db, model_id, set_item_id):
@@ -1448,8 +1509,17 @@ def stock_gaps(db, model_id, *, donors=False, disassembled=False):
     return build_scout.set_gaps(db, row['item_id'], donors=donors, disassembled=disassembled)
 
 
+def _export_url(row, missing, switched):
+    """The missing.xml address of a model's gaps against loose stock: the set's, with `?model=` for an alternate (#1618). `None` when
+    nothing is `missing` or a stock switch is on (`switched`)."""
+    if switched or not missing:
+        return None
+    url = f"/workbench/build-scout/{row['item_id']}/missing.xml"
+    return f"{url}?model={row['id']}" if 'alternate' in (row.get('flags') or []) else url
+
+
 def buildable(db, model_id, *, donors=False, disassembled=False):
-    """A ready model's state against all loose stock (no source chosen), with the pieces of donor and disassembled copies when switched on (then also `not_checked`): the state_for_gaps keys with copy_id None, `complete` (build_scout.build_answer), Build Scout's numbers (percent, below 100 unless complete, parts_available, parts_total, missing_parts, missing_lines, missing_figures), not_matched and not_matched_lines (0 and empty for the set's own model, #1619) and export_url, the Build Scout missing.xml link of the set, or None when the set misses nothing or the model is an alternate. The numbers are the set's; for an alternate model the positions and the numbers come from the model's own part list (#1584). `None` when the model is not ready or the set is not one Build Scout can compare."""
+    """A ready model's state against all loose stock (no source chosen), with the pieces of donor and disassembled copies when switched on (then also `not_checked`): the state_for_gaps keys with copy_id None, `complete` (build_scout.build_answer), Build Scout's numbers (percent, below 100 unless complete, parts_available, parts_total, missing_parts, missing_lines, missing_figures), not_matched and not_matched_lines (0 and empty for the set's own model, #1619) and export_url, the Build Scout missing.xml link of the set, for an alternate model with `?model=<id>` (its own missing parts, #1618), or None when nothing is missing or a switch is on; a copy is never in this link. The numbers are the set's; for an alternate model the positions and the numbers come from the model's own part list (#1584). `None` when the model is not ready or the set is not one Build Scout can compare."""
     from brickwork.core import build_scout
 
     from ..store4.connect import has_catalogue
@@ -1485,8 +1555,8 @@ def buildable(db, model_id, *, donors=False, disassembled=False):
         missing_figures=numbers['missing_figures'],
         not_matched=numbers.get('not_matched', 0),
         not_matched_lines=numbers.get('not_matched_lines', []),
-        # the missing.xml route exports the set's gaps against loose stock alone, so no link with a switch on (#1826), and not an alternate's: no link for an alternate (#1584, product; its own export is #1618)
-        export_url=None if alternate or donors or disassembled else f"/workbench/build-scout/{row['item_id']}/missing.xml" if set_part_gaps or set_figure_gaps else None,
+        # the link is for loose stock alone, so there is none with a switch on (#1826); an alternate's link names the model and gives its own gaps (#1618)
+        export_url=_export_url(row, bool(gaps or figure_gaps), donors or disassembled),
     )
     return result
 

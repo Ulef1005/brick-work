@@ -2340,7 +2340,7 @@
     },
     {
       "endpoint": "patch_sets_by_number_by_no_models_by_id",
-      "event_nullable": false,
+      "event_nullable": true,
       "if_match": false,
       "method": "PATCH",
       "multipart": false,
@@ -2356,7 +2356,7 @@
       "statuses": [
         200
       ],
-      "undo_nullable": false
+      "undo_nullable": true
     },
     {
       "endpoint": "delete_sets_by_number_by_no_models_by_id",
@@ -3681,7 +3681,7 @@
       "type": "object"
     },
     "OwnModelPatch": {
-      "description": "At least one field is sent. An empty builder, licence or link clears it; an empty name takes the file name again.",
+      "description": "A field left out stays as it is. An empty builder, licence or link clears it; an empty name takes the file name again.",
       "properties": {
         "builder": {
           "maxLength": 120,
@@ -3703,7 +3703,7 @@
       "type": "object"
     },
     "OwnModelUpload": {
-      "description": "multipart/form-data. The fields left out are taken from the file; an empty field means none.",
+      "description": "multipart/form-data. The fields left out are taken from the file. An empty builder, licence or link means none; an empty name takes the file name.",
       "properties": {
         "builder": {
           "maxLength": 120,

@@ -321,7 +321,8 @@ def test_restoring_rolls_back_with_the_answer(v2, world, pair, monkeypatch):
 
 # ---------- uploads ----------
 
-@pytest.mark.parametrize('path,megabytes', [('/api/v2/copies/c1/photos', 15), ('/api/v2/stock/s1/photos', 15), ('/api/v2/instruction-files', 20)])
+@pytest.mark.parametrize('path,megabytes', [('/api/v2/copies/c1/photos', 15), ('/api/v2/stock/s1/photos', 15), ('/api/v2/instruction-files', 20),
+                                            ('/api/v2/sets/by-number/75192-1/models', 5)])
 def test_an_upload_is_capped_just_above_its_own_limit(app4, path, megabytes):
     from brickwork import limits
     with app4.test_request_context(path, method='POST', content_type='multipart/form-data; boundary=x'):

@@ -5,6 +5,8 @@ import io
 from pathlib import Path
 import re
 import struct
+import subprocess
+import sys
 from types import SimpleNamespace
 import zipfile
 
@@ -308,6 +310,40 @@ def test_undo_is_refused_when_the_row_changed_since(own, action):
     assert (_row(own, model_id), _count(own, 'event')) == (before, count)
 
 
+def test_undo_is_refused_while_a_later_step_stands_though_the_row_looks_the_same(own):
+    model_id, added = _add(own)
+    live = _row(own, model_id)
+    removed, restored = _act(own, 'remove', model_id), _act(own, 'restore', model_id)
+    assert _row(own, model_id) == live
+    for event_id in (added, removed):
+        with pytest.raises(errors.UndoBlocked, match=re.escape(own_models.CHANGED)):
+            undo.undo_event(own.db, event_id, **AS)
+    for event_id in (restored, removed, added):
+        _undo(own, event_id)
+    assert _row(own, model_id)['removed_at'] is not None
+
+
+def test_undo_knows_the_steps_in_a_process_that_loads_only_undo():
+    code = "from brickwork.core import undo; print(sorted(f for k, f in undo.REGISTRY if k == 'set_model'))"
+    done = subprocess.run([sys.executable, '-c', code], capture_output=True, text=True, cwd=Path(__file__).parent.parent, timeout=60)
+    assert done.stdout.strip() == "['add', 'change', 'remove', 'restore']", done.stderr
+
+
+def test_record_checks_again_what_changed_while_the_file_was_read(own):
+    _second_set(own.db)
+    own.db.commit()
+    first, second = (own_models.prepare(own.db, own.root, SET, CASTLE, 'castle.ldr') for _ in range(2))
+    own_models.record(own.db, first, **AS)
+    with pytest.raises(ValueError, match='already on this set'):
+        own_models.record(own.db, second, **AS)
+    late = own_models.prepare(own.db, own.root, OTHER, CASTLE, 'castle.ldr')
+    moves.merge(own.db, OTHER, SET, via='cli')
+    before = _state(own)
+    with pytest.raises(errors.NotFound):
+        own_models.record(own.db, late, **AS)
+    assert _state(own) == before
+
+
 def test_undo_is_refused_when_the_row_moved_to_another_set(own):
     _second_set(own.db)
     own.db.commit()
@@ -535,6 +571,22 @@ def test_the_same_key_sent_twice_adds_once(v2, api_set, pair):  # noqa: F811
     assert _member(second.json, 'idempotent_replay') is True
     assert second.json['data']['id'] == first.json['data']['id']
     assert len(rows(pair, 'SELECT id FROM main.set_model')) == 1
+    assert len(events(pair, OWN_EVENTS)) == 1
+
+
+def test_the_same_key_with_another_file_name_is_a_conflict(v2, api_set, pair):  # noqa: F811
+    validate(_post(v2, key='same-key'), POST, '201')
+    for name in ('other.ldr', 'castle.io'):
+        validate(_post(v2, name=name, key='same-key'), POST, '409')
+    assert len(rows(pair, 'SELECT id FROM main.set_model')) == 1
+
+
+@pytest.mark.parametrize('body', [{}, {'name': 'Castle'}])
+def test_a_change_that_changes_nothing_answers_200_without_an_event(v2, api_set, pair, body):  # noqa: F811
+    model_id = validate(_post(v2), POST, '201').json['data']['id']
+    response = validate(write(v2, f'{MODELS}/{model_id}', 'patch', body=body), PATCH)
+    assert response.json['event_id'] is None and response.json['undo_url'] is None
+    assert response.json['data']['name'] == 'Castle'
     assert len(events(pair, OWN_EVENTS)) == 1
 
 

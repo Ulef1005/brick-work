@@ -23,6 +23,7 @@ ENDINGS = ('.ldr', '.mpd', '.io')
 FOLDER = 'data/models/own'
 # The columns this module changes. Undo compares and puts back these, so a conversion of the file in between does not block it.
 _EDITABLE = ('title', 'author', 'licence', 'link', 'file_name', 'removed_at')
+_STEPS = ('add', 'change', 'remove', 'restore')      # the events of a model, all with an Undo
 _KEPT = ('item_id', 'origin', 'omr_file') + _EDITABLE
 
 NOT_A_MODEL = 'This is not a model file. Choose an .ldr, .mpd or .io file.'
@@ -287,6 +288,13 @@ def _receipt_row(value):
     return rows[0] if rows else None
 
 
+def _changed_later(db, event):
+    """Gives True when a later step on the same model still stands. The row alone does not show it: remove and restore give the same row again."""
+    marks = ','.join('?' for _ in _STEPS)
+    return db.execute(f'''SELECT 1 FROM main.event e WHERE e.entity_kind='set_model' AND e.entity_id=? AND e.id>? AND e.field IN ({marks})
+                          AND NOT {undoing.undone_sql('e')} LIMIT 1''', (event['entity_id'], event['id'], *_STEPS)).fetchone() is not None
+
+
 def _undo(db, event, via, actor):
     """Gives the undo event of an add, change, remove or restore. An add of a new row is undone by removing the model; all else
     by putting the earlier values back. A row that changed since, or that a merge dropped or moved, is UndoBlocked."""
@@ -299,7 +307,7 @@ def _undo(db, event, via, actor):
     current = snapshot(db, 'set_model', [model_id])
     if not current or current[0]['item_id'] != after['item_id']:
         raise errors.UndoBlocked(GONE)
-    if any(current[0][column] != after[column] for column in _KEPT):
+    if any(current[0][column] != after[column] for column in _KEPT) or _changed_later(db, event):
         raise errors.UndoBlocked(CHANGED)
     if before is None:
         _update(db, model_id, {'removed_at': models3d._now_iso()})
@@ -310,6 +318,6 @@ def _undo(db, event, via, actor):
 
 from . import undo as undoing  # noqa: E402  (at the end, as in admin: undo imports the modules that register)
 
-for _field in ('add', 'change', 'remove', 'restore'):
+for _field in _STEPS:
     undoing.register('set_model', _field, _undo)
 del _field

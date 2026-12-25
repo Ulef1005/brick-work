@@ -8103,7 +8103,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/WrittenOwnModel'
+                $ref: '#/components/schemas/ChangedOwnModel'
         '403':
           $ref: '#/components/responses/Forbidden'
         '404':
@@ -12018,7 +12018,7 @@ components:
           description: An empty value or a web address (http or https). It is stored and never fetched.
       required:
       - file
-      description: multipart/form-data. The fields left out are taken from the file; an empty field means none.
+      description: multipart/form-data. The fields left out are taken from the file. An empty builder, licence or link means none; an empty name takes the file name.
     OwnModelPatch:
       type: object
       properties:
@@ -12034,7 +12034,7 @@ components:
         link:
           type: string
           maxLength: 2000
-      description: At least one field is sent. An empty builder, licence or link clears it; an empty name takes the file name again.
+      description: A field left out stays as it is. An empty builder, licence or link clears it; an empty name takes the file name again.
     WrittenOwnModel:
       type: object
       required:
@@ -12046,6 +12046,24 @@ components:
           type: integer
         undo_url:
           type: string
+        idempotent_replay:
+          type: boolean
+    ChangedOwnModel:
+      type: object
+      required:
+      - data
+      properties:
+        data:
+          $ref: '#/components/schemas/OwnModel'
+        event_id:
+          type:
+          - integer
+          - 'null'
+          description: Null when the request changed nothing.
+        undo_url:
+          type:
+          - string
+          - 'null'
         idempotent_replay:
           type: boolean
     InstructionUpload:

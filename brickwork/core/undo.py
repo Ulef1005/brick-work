@@ -131,5 +131,5 @@ register('copy', 'part_list_switch', _undo_switch)
 
 
 # Each module below registers the undoers of what it writes (they import this module first when they are the entry).
-from . import add, build_scout, checker, collection, identify, identity_admin, keys, ledger, manual_prices, orders, part_inventory, planning, source_ops, stickers, sync, workbench  # noqa: E402,F401
+from . import add, build_scout, checker, collection, identify, identity_admin, keys, ledger, manual_prices, orders, own_models, part_inventory, planning, source_ops, stickers, sync, workbench  # noqa: E402,F401
 from .importer import bricktracker  # noqa: E402,F401  (registers the undoer of an import)

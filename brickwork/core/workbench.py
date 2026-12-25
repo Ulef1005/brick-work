@@ -382,7 +382,7 @@ def _stored_parts(db):
 
 def _picker_donors(db, grouped, stock):
     """Give each picker row `loose`, the usable loose pieces of `stock`, and `donors`, the donor lines for what `loose` lacks of `total`, the
-    line that covers the most first. A copy gives nothing to itself, and a row whose needs are all in parted-out copies gets no donor."""
+    line that covers the most first. Parted-out copies take nothing from donors: their needs do not count here."""
     parted = {r[0] for r in db.execute("SELECT id FROM main.copy WHERE archived_at IS NULL AND build_state='parted_out'")}
     lines = defaultdict(list)
     for line in donor_lines(db, wanted={identity(g) for g in grouped}):
@@ -390,13 +390,11 @@ def _picker_donors(db, grouped, stock):
     for g in grouped:
         g['loose'] = sum(have for _, have in stock.get(identity(g), ()))
         g['donors'] = []
-        rest = g['total'] - g['loose']
-        own = {r['copy_id'] for r in g['needs']}
-        if rest <= 0 or own <= parted:
+        rest = sum(r['need'] for r in g['needs'] if r['copy_id'] not in parted) - g['loose']
+        if rest <= 0:
             continue
-        found = [line for line in lines.get(identity(g), ()) if line['copy_id'] not in own]
         g['donors'] = [dict(copy_part_id=line['copy_part_id'], copy_id=line['copy_id'], have=line['have'], storage_id=line['storage_id'])
-                       for line in sorted(found, key=lambda line: (-min(line['have'], rest), line['copy_id'], line['copy_part_id']))]
+                       for line in sorted(lines.get(identity(g), ()), key=lambda line: (-min(line['have'], rest), line['copy_id'], line['copy_part_id']))]
 
 
 def picker(db, selected, ranking=None, *, all_gaps=None, donors=False):
@@ -872,7 +870,7 @@ def found(db, item_id, color_id, destination, assignments, amount, *, donor_copy
         if not row or row['kind'] != 'part' or color_id is None or not db.execute('SELECT 1 FROM main.color WHERE id=?', (color_id,)).fetchone():
             raise ValueError('Part or colour is unavailable')
         donor = None
-        if donor_copy_id is not None:
+        if donor_copy_id is not None and destination != 'list':
             donor = next(iter(donor_lines(db, wanted={(item_id, color_id)}, copy_ids={donor_copy_id})), None)
             if donor is None or donor['have'] < amount:
                 raise StaleMatch(DONOR_SHORT)
@@ -881,15 +879,12 @@ def found(db, item_id, color_id, destination, assignments, amount, *, donor_copy
             current = {str(r['target_id']): r for r in gaps(db) if r['target'] == 'part' and (r['item_id'], r['color_id']) == (item_id, color_id)}
             if not isinstance(assignments, dict) or not assignments or sum(add.quantity(q) for q in assignments.values()) != amount:
                 raise ValueError('Assign the found count to copies')
-            parted = {r[0] for r in db.execute("SELECT id FROM main.copy WHERE build_state='parted_out'")} if donor else set()
             chosen = []
             for identifier, q in assignments.items():
                 q = add.quantity(q)
                 gap = current.get(str(identifier))
                 if not gap or q > gap['need']:
                     raise StaleMatch('Missing count changed · review the part again')
-                if gap['copy_id'] in parted:
-                    raise ValueError('A parted-out copy takes no parts from another donor')
                 chosen.append((gap, q))
             for gap, q in chosen:
                 if donor:

@@ -17,6 +17,7 @@ NO_COLOUR = 'A part of this copy has no colour · it cannot move to loose stock'
 DISSOLVED = 'This copy was dissolved · undo that first'
 DONOR_DELETED = 'The copy that lent this part was deleted · restore it first'
 DONOR_CHANGED = 'The copy that lent this part is no longer parted out'
+NO_LEND_TO_DONOR = 'A parted-out copy takes no parts from another donor'
 DONOR_SHORT = 'The donor no longer has these parts'
 MODES = ('keep', 'dissolve')                                                  # how a copy is parted out
 ANY_STATE = ('built', 'in_progress', 'disassembled', 'parted_out', None)      # every build state a copy can have, none included
@@ -141,6 +142,8 @@ def _lend_rows(db, tracker, copy_part_id, amount, *, to_copy_part_id=None, to_lo
     target = _line(db, to_copy_part_id) if to_copy_part_id is not None else None
     if line and target and target['copy_id'] == line['copy_id']:
         raise ValueError('A copy cannot lend parts to itself.')
+    if target and db.execute("SELECT 1 FROM main.copy WHERE id=? AND build_state='parted_out'", (target['copy_id'],)).fetchone():
+        raise ValueError(NO_LEND_TO_DONOR)
     donor = next((r for r in donor_lines(db, copy_ids=[line['copy_id']]) if r['copy_part_id'] == line['id']), None) if line else None
     if donor is None or donor['have'] < amount:
         raise StaleMatch(DONOR_SHORT)

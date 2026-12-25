@@ -70,8 +70,8 @@ def test_loose_stock_counts_first_and_a_donor_gives_the_rest(coll):
 def test_the_donor_that_covers_the_most_comes_first(coll):
     make_borrower(coll)
     _, small = make_donor(coll, quantity=2)
-    _, large = make_donor(coll, quantity=10)
     _, middle = make_donor(coll, quantity=8)
+    _, large = make_donor(coll, quantity=10)                    # made last: the order is not the order of the ids
 
     rows = offered(coll)
 
@@ -228,6 +228,37 @@ def test_the_picker_offers_no_donor_for_the_needs_of_parted_out_copies(coll):
     assert (row['loose'], row['donors']) == (0, [])
 
 
+def test_the_picker_counts_no_need_of_a_parted_out_copy_chosen_together_with_others(coll):
+    """The chosen donor lends to the other chosen copy; its own gap raises nothing."""
+    cid, _ = make_borrower(coll, missing=3)
+    parted = make_copy(coll, missing=2)
+    row, = [r for r in workbench.picker(coll.db, [cid, parted], donors=True) if r['item_id'] == coll.item('parts', BRICK[0])]
+    assert (row['total'], [d['copy_id'] for d in row['donors']]) == (5, [parted])
+
+    loose_bricks(coll, 3)
+    row, = [r for r in workbench.picker(coll.db, [cid, parted], donors=True) if r['item_id'] == coll.item('parts', BRICK[0])]
+    assert (row['total'], row['loose'], row['donors']) == (5, 3, [])
+
+
+def test_a_parted_out_copy_is_lent_nothing_and_a_find_that_names_one_writes_nothing(coll):
+    _, first_line = make_borrower(coll, missing=3)
+    parted_line = line_id(coll, make_copy(coll, missing=3), BRICK)
+    donor, line = make_donor(coll, quantity=10)
+    message = 'A parted-out copy takes no parts from another donor'
+    before = everything(coll)
+
+    with pytest.raises(ValueError, match=message):
+        lend(coll, line, 2, to_copy_part_id=parted_line)
+    assert everything(coll) == before
+    refused_find(coll, message, ValueError, 'set', {first_line: 3, parted_line: 3}, 6, donor)      # the first one was written and taken back
+
+
+def test_a_find_that_is_only_recorded_does_not_ask_what_the_donor_has(coll):
+    donor, _ = make_donor(coll, quantity=1)
+    find(coll, 'list', {}, 4, donor)
+    assert lendings(coll) == []
+
+
 def test_without_donors_the_picker_rows_have_no_new_keys(coll):
     cid, _ = make_borrower(coll)
     loose_bricks(coll, 4)
@@ -306,7 +337,6 @@ def test_found_that_is_only_recorded_lends_nothing(coll):
 
 
 def test_found_with_too_few_pieces_at_the_donor_is_stale_and_writes_nothing(coll):
-    """The second case has pieces for the first copy only."""
     _, first_line = make_borrower(coll, missing=3)
     _, second_line = make_borrower(coll, missing=3)
     donor, _ = make_donor(coll, quantity=3)

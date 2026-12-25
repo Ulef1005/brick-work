@@ -244,9 +244,9 @@ def gap_records(gaps):
 
 
 def match_key(m):
-    """The record key of a match row. The kind is part of it: a stock id and a donor line id never give the same key."""
+    """The record key of a match row. A donor line is marked as one, so it never gives the key of a stock line."""
     source = match_source(m)
-    return key_text(m['target'], m['copy_id'], m['target_id'], f"{source['source_kind']}-{source['source_id']}")
+    return key_text(m['target'], m['copy_id'], m['target_id'], ('copy-' if source['source_kind'] == 'copy' else '') + source['source_id'])
 
 
 def match_records(matches):

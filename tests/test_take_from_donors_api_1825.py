@@ -8,7 +8,7 @@ import pytest
 from brickwork.core import collection, planning
 from tests.api2 import app4, call, coll, pair, v2, validate, write  # noqa: F401  (fixtures)
 from tests.app4 import client  # noqa: F401  (fixture)
-from tests.test_lent_parts_1821 import BRICK, make_copy, make_donor
+from tests.test_lent_parts_1821 import BRICK, line_id, make_copy, make_donor
 from tests.test_take_from_donors_1825 import loose_bricks, make_borrower
 
 PART, RED = {'kind': 'part', 'key': '3001'}, 5              # the brick as the API names it, with the BrickLink number of red
@@ -206,6 +206,19 @@ def test_found_of_more_than_the_donor_has_is_stale(v2, coll):
     refused_found(v2, coll, found_body(donor, 'loose', 4), 409, 'stale_match')
 
 
+def test_a_parted_out_copy_takes_nothing_from_a_donor_by_either_route(v2, coll):
+    parted_line = line_id(coll, make_copy(coll, missing=3), BRICK)
+    donor, line = make_donor(coll, quantity=10)
+    before = stored(coll)
+
+    refused_found(v2, coll, found_body(donor, 'set', 3, {parted_line: 3}), 422, 'validation_failed')
+    response = write(v2, '/lendings', body={'copy_part_id': line, 'quantity': 3, 'to_copy_part_id': parted_line})
+
+    assert response.status_code == 422, response.get_data(as_text=True)
+    assert 'takes no parts from another donor' in response.get_data(as_text=True)
+    assert stored(coll) == before
+
+
 def test_found_from_a_built_copy_is_stale(v2, coll):
     built = make_copy(coll, missing=0, build_state='built')
 
@@ -365,9 +378,16 @@ def no_donor_row(html):
     return not any(words in html.lower() for words in ('in_donors', 'in donors', 'from a donor'))
 
 
+def workbench_offers(coll, donor):
+    """Whether the core would offer this donor when it is asked: the pages below do not ask."""
+    from brickwork.core import workbench
+    return donor in {m.get('source_copy_id') for m in workbench.matches(coll.db, donors=True)} and workbench.matches(coll.db) == []
+
+
 def test_the_web_pages_show_no_donor_row(client, coll):
     cid, _ = make_borrower(coll)
-    make_donor(coll, quantity=10)
+    donor, _ = make_donor(coll, quantity=10)
+    assert workbench_offers(coll, donor)
 
     response = client.get(f'/collection/item/{set_of(coll, cid)}?copy={cid}')
     assert response.status_code == 200, response.get_data(as_text=True)[:600]

@@ -705,7 +705,7 @@ def test_sets_are_queued_once_with_download_and_a_set_known_to_have_no_model_is_
     with closing(sqlite3.connect(db_file)) as init_db:
         init_db.executescript("""
             CREATE TABLE item (id INTEGER PRIMARY KEY, kind TEXT, merged_into INTEGER);
-            CREATE TABLE set_model (id INTEGER PRIMARY KEY, item_id INTEGER, state TEXT);
+            CREATE TABLE set_model (id INTEGER PRIMARY KEY, item_id INTEGER, state TEXT, origin TEXT NOT NULL DEFAULT 'omr');
             CREATE TABLE job (id INTEGER PRIMARY KEY AUTOINCREMENT, kind TEXT, item_id INTEGER, state TEXT, payload TEXT, updated_at TEXT);
             CREATE TABLE job_step (job_id INTEGER, name TEXT);
             INSERT INTO item (id, kind, merged_into) VALUES (1, 'set', NULL), (2, 'set', NULL), (3, 'set', NULL);
@@ -790,7 +790,7 @@ def test_no_collection_file_means_nothing_is_queued_and_no_error(paths, monkeypa
 
     def open_db(*_, **__):
         db = sqlite3.connect(':memory:')
-        db.execute('CREATE TABLE set_model (id INTEGER PRIMARY KEY, item_id INTEGER, state TEXT)')
+        db.execute("CREATE TABLE set_model (id INTEGER PRIMARY KEY, item_id INTEGER, state TEXT, origin TEXT NOT NULL DEFAULT 'omr')")
         return db
 
     queued = []

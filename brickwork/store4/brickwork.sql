@@ -5,7 +5,7 @@
 -- =====================================================================
 
 CREATE TABLE meta(key TEXT PRIMARY KEY NOT NULL, value TEXT NOT NULL) STRICT;
--- keys: schema_version='4.13' (4.0 before #131, 4.1 before #167/#155, 4.2 before #31, 4.3 before #25, 4.5 before the instruction thumbnails, 4.6 before copy.checked_by (#489), 4.7 before added_via and synced_from (#551), 4.8 before copy.rating and wish.priority (#690), 4.9 before set_model (#1099), 4.10 before the stand-ins table (#1508), 4.11 before copy_part_substitute.source_stock_id (#1649), 4.12 before copy.build_state and copy_lending (#1819); connect() upgrades an older file in place); install_id; catalogue_id (bound at the first build; connect()
+-- keys: schema_version='4.14' (4.0 before #131, 4.1 before #167/#155, 4.2 before #31, 4.3 before #25, 4.5 before the instruction thumbnails, 4.6 before copy.checked_by (#489), 4.7 before added_via and synced_from (#551), 4.8 before copy.rating and wish.priority (#690), 4.9 before set_model (#1099), 4.10 before the stand-ins table (#1508), 4.11 before copy_part_substitute.source_stock_id (#1649), 4.12 before copy.build_state and copy_lending (#1819), 4.13 before set_model.origin, link, file_name and removed_at (#1554); connect() upgrades an older file in place); install_id; catalogue_id (bound at the first build; connect()
 -- refuses a catalogue whose catalogue_id differs); catalogue_item_high_water and
 -- catalogue_color_high_water (copied at every activation: a rebuild from scratch mints above
 -- them); migrated_from (3.3 file name, sha256, migration report digest) after the migration.
@@ -1014,3 +1014,9 @@ CREATE TRIGGER copy_lending_line_guard BEFORE UPDATE OF quantity, missing, retir
   AND (new.retired_at IS NOT NULL OR new.missing+(SELECT sum(quantity) FROM copy_lending
    WHERE copy_part_id=old.id AND ended_at IS NULL)>new.quantity))
  BEGIN SELECT RAISE(ABORT,'Parts of this line are lent · return them first'); END;
+
+-- Own models, schema 4.14 (#1554): a model from the user's own file is a set_model row with origin 'own', keyed in omr_file by 'own/' and the sha256 of the uploaded bytes. The same statements the 4.13 to 4.14 upgrade runs (brickwork/store4/connect.py UPGRADES).
+ALTER TABLE set_model ADD COLUMN origin TEXT NOT NULL DEFAULT 'omr' CHECK(CASE origin WHEN 'own' THEN omr_file IS NOT NULL AND length(CAST(omr_file AS BLOB))=68 AND substr(omr_file,1,4)='own/' AND substr(omr_file,5) NOT GLOB '*[^0-9a-f]*' AND omr_url IS NULL WHEN 'omr' THEN omr_file IS NULL OR substr(omr_file,1,4)!='own/' ELSE 0 END);
+ALTER TABLE set_model ADD COLUMN link TEXT CHECK(link IS NULL OR origin='own');
+ALTER TABLE set_model ADD COLUMN file_name TEXT CHECK(CASE origin WHEN 'own' THEN file_name IS NOT NULL AND trim(file_name, char(9,10,11,12,13,32))!='' ELSE file_name IS NULL END);
+ALTER TABLE set_model ADD COLUMN removed_at TEXT CHECK(removed_at IS NULL OR origin='own');

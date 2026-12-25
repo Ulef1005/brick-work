@@ -40,7 +40,11 @@ CREATE TABLE set_model (
     library_version TEXT,
     triangles INTEGER,
     fetched_at TEXT,
-    converted_at TEXT
+    converted_at TEXT,
+    origin TEXT NOT NULL DEFAULT 'omr',
+    link TEXT,
+    file_name TEXT,
+    removed_at TEXT
 )
 """
 

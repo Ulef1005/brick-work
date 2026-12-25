@@ -52,8 +52,14 @@ _COLUMNS = (
     'id', 'item_id', 'position', 'omr_file', 'omr_url', 'title', 'flags',
     'author', 'licence', 'source_path', 'glb_path', 'state',
     'converter_version', 'library_version', 'triangles', 'fetched_at', 'converted_at',
+    'origin', 'link', 'file_name', 'removed_at',
 )
 _SELECT = f"SELECT {', '.join(_COLUMNS)} FROM set_model"
+
+
+def _visible(include_own):
+    """The SQL condition of the rows a read gives: the repository's, or with `include_own` also the own rows that are not removed."""
+    return 'removed_at IS NULL' if include_own else "origin='omr'"      # a repository row never has a removal date
 
 
 def _now_iso(now=None):
@@ -85,22 +91,24 @@ def _stays(row):
     return row['state'] == 'found' or _has_file(row)
 
 
-def for_item(db, item_id):
-    """Return every `set_model` row for `item_id` in `position` order (the `none` row included)."""
-    rows = db.execute(f'{_SELECT} WHERE item_id=? ORDER BY position, id', (item_id,)).fetchall()
+def for_item(db, item_id, *, include_own=False):
+    """Return the repository's `set_model` rows for `item_id` in `position` order (the `none` row included).
+
+    With `include_own`, the own rows that are not removed are returned too."""
+    rows = db.execute(f'{_SELECT} WHERE item_id=? AND {_visible(include_own)} ORDER BY position, id', (item_id,)).fetchall()
     return [_row_to_dict(row) for row in rows]
 
 
-def get(db, model_id):
-    """Return one `set_model` row by id, or `None`."""
-    row = db.execute(f'{_SELECT} WHERE id=?', (model_id,)).fetchone()
+def get(db, model_id, *, include_own=False):
+    """Return one repository `set_model` row by id, or `None`. With `include_own`, an own row that is not removed is returned too."""
+    row = db.execute(f'{_SELECT} WHERE id=? AND {_visible(include_own)}', (model_id,)).fetchone()
     return _row_to_dict(row) if row is not None else None
 
 
 def main(db, item_id):
-    """Return the first `ready` row for `item_id` in `position` order, or `None`."""
+    """Return the first `ready` repository row for `item_id` in `position` order, or `None`. An own model is never the main model."""
     row = db.execute(
-        f"{_SELECT} WHERE item_id=? AND state='ready' ORDER BY position, id LIMIT 1",
+        f"{_SELECT} WHERE item_id=? AND state='ready' AND origin='omr' ORDER BY position, id LIMIT 1",
         (item_id,),
     ).fetchone()
     return _row_to_dict(row) if row is not None else None
@@ -139,8 +147,8 @@ def wished_only(db, item_ids):
 def unchecked_sets(db, *, now=None, wished=False):
     """Return the ids of `collection_sets(db, wished=wished)` to look up again, in id order.
 
-    This is the lookup list of "Find and download 3D models" (`check_sets`): sets with no `set_model` row or only `none`
-    rows, except a set whose newest `none` row is younger than `RECHECK_AFTER` (28 days): that answer is not asked for again
+    This is the lookup list of "Find and download 3D models" (`check_sets`): sets with no repository `set_model` row or only `none`
+    rows (own rows do not count), except a set whose newest `none` row is younger than `RECHECK_AFTER` (28 days): that answer is not asked for again
     yet. An older `none` row, or one without `fetched_at`, is looked up again. The card count is not this list but
     `sets_without_model`, which still counts the sets skipped here.
 
@@ -155,7 +163,7 @@ def unchecked_sets(db, *, now=None, wished=False):
     cutoff = _now_iso(current - RECHECK_AFTER)
     checked = {
         row[0]
-        for row in db.execute("SELECT DISTINCT item_id FROM set_model WHERE state != 'none'")
+        for row in db.execute("SELECT DISTINCT item_id FROM set_model WHERE state != 'none' AND origin='omr'")
     }
     recent = {
         row[0]
@@ -168,7 +176,7 @@ def unchecked_sets(db, *, now=None, wished=False):
 
 
 def sets_without_model(db, *, wished=False):
-    """Return the ids of the collection sets without a 3D model, in id order: no `set_model` row, or only `none` rows.
+    """Return the ids of the collection sets without a repository 3D model, in id order: no repository `set_model` row, or only `none` rows.
 
     This is the count definition of the Tools & Admin "3D models" card. The lookup list is `unchecked_sets`. With `wished`, the
     wished sets are counted too.
@@ -178,7 +186,7 @@ def sets_without_model(db, *, wished=False):
         return []
     checked = {
         row[0]
-        for row in db.execute("SELECT DISTINCT item_id FROM set_model WHERE state != 'none'")
+        for row in db.execute("SELECT DISTINCT item_id FROM set_model WHERE state != 'none' AND origin='omr'")
     }
     return [item_id for item_id in sets if item_id not in checked]
 
@@ -203,7 +211,7 @@ def batch_summary(db, batch):
 
     held = set(collection_sets(db, wished=True))         # a models-check batch can hold wished sets
     rows = db.execute(
-        "SELECT item_id, state, source_path FROM set_model WHERE state IN ('ready', 'found', 'failed') AND item_id IN ("
+        "SELECT item_id, state, source_path FROM set_model WHERE origin='omr' AND state IN ('ready', 'found', 'failed') AND item_id IN ("
         f"SELECT DISTINCT item_id FROM main.job WHERE kind=? AND {BATCH_SQL}=?)",
         (KIND, batch),
     ).fetchall()
@@ -303,6 +311,8 @@ def put_lookup(db, item_id, answer, *, now=None):
     - no model: `{'models': [], 'omr_page': <url>}`
 
     `now` defaults to the current UTC timestamp in ISO-8601 form with trailing `Z`.
+
+    Only the repository's rows are read, written and returned: own rows stay as they are, their position too.
     """
     _need_transaction(db, 'put_lookup')
     fetched_at = _now_iso(now)
@@ -730,13 +740,15 @@ def part_places(db, model_id, item_id, color_id=None):
     return {'positions': positions, 'first_step': first_step, 'count': len(positions)}
 
 
-def ready_items(db, item_ids):
-    """Return the subset of `item_ids` that have at least one `ready` row in `set_model`."""
+def ready_items(db, item_ids, *, include_own=False):
+    """Return the subset of `item_ids` that have at least one `ready` repository row in `set_model`.
+
+    With `include_own`, a `ready` own row that is not removed counts too."""
     ids = list(dict.fromkeys(item_ids))
     if not ids:
         return set()
     rows = db.execute(
-        "SELECT DISTINCT item_id FROM set_model WHERE item_id IN (SELECT value FROM json_each(?)) AND state='ready'",
+        f"SELECT DISTINCT item_id FROM set_model WHERE item_id IN (SELECT value FROM json_each(?)) AND state='ready' AND {_visible(include_own)}",
         (json.dumps(ids),),
     ).fetchall()
     return {row[0] for row in rows}
@@ -1919,7 +1931,7 @@ def stills(db, item_ids):
     if not ids:
         return {}
     rows = db.execute(
-        f"{_SELECT} WHERE item_id IN (SELECT value FROM json_each(?)) AND state='ready' ORDER BY item_id, position, id",
+        f"{_SELECT} WHERE item_id IN (SELECT value FROM json_each(?)) AND state='ready' AND origin='omr' ORDER BY item_id, position, id",
         (json.dumps(ids),),
     ).fetchall()
     if not rows:

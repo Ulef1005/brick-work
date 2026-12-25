@@ -60,3 +60,4 @@ One file per decision that binds future work: the API contract, the data model, 
 | [0051](0051-stand-ins-on-a-copys-line.md) | Stand-ins on a copy's line: `copy_part_substitute` table, coverage, Take/give-back, export/import | accepted | 2026-12-14 |
 | [0052](0052-price-replies-are-trimmed.md) | BrickLink price replies are stored without the single sales, only the newest successful one per price query | accepted | 2026-12-22 |
 | [0053](0053-build-state-and-lending.md) | Build state and lending: `copy.build_state`, sealed derived from completeness, one `copy_lending` row per take, guarded by triggers | accepted | 2026-12-24 |
+| [0054](0054-own-models-in-the-set-model-table.md) | Own models are rows of `set_model`: an `origin` column, keyed by the file's sha256 | accepted; amends 0049 | 2026-12-25 |

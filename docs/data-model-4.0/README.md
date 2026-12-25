@@ -14,4 +14,4 @@ The approved design for Brick Work's schema 4.0, decided in [ADR 0016](../adr/00
 
 The design names files of its review folder (`../data-model-design.md`, `c101.md`, `c101b.md`, the review). They are not in the repository: the decisions they hold are in ADR 0016 and on [#101](https://github.com/Ulef1005/brick-work/issues/101).
 
-The schema has moved on since 4.0. The steps to 4.13 are listed under [Schema steps after 4.0](data-model-design.md#schema-steps-after-40).
+The schema has moved on since 4.0. The steps to 4.14 are listed under [Schema steps after 4.0](data-model-design.md#schema-steps-after-40).

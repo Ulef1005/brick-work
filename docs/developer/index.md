@@ -33,6 +33,10 @@ On your machine the gate runs every check except the test suite. It runs the nam
 
 Decisions that bind future work are recorded as ADRs in [`docs/adr/`](https://github.com/Ulef1005/brick-work/tree/main/docs/adr) in the repository.
 
+## Schema 4.14
+
+Schema 4.14 adds four columns to `set_model`, for 3D models from the user's own files (#1554). `origin` is `omr` for a model from the repository and `own` for one from an own file; every row older than 4.14 reads `omr`. `link`, `file_name` and `removed_at` are for own models only. The database refuses rows that mix the two. Nothing creates own rows yet, and every read leaves them out unless it asks for them. The upgrade is additive and runs in place at the first read/write start. An older version refuses the upgraded file, so the way back is the backup taken before. The reasons are in [ADR 0054](https://github.com/Ulef1005/brick-work/blob/main/docs/adr/0054-own-models-in-the-set-model-table.md).
+
 ## Schema 4.13
 
 Schema 4.13 adds the build state of a copy and the table for lent parts (#1819). `copy.build_state` holds `built`, `in_progress`, `disassembled` or `parted_out`. Every copy older than 4.13 stays empty, so its state is not set. Sealed is not stored there; it comes from `copy.completeness`. `copy_lending` holds one row per part taken from a parted-out copy, and four triggers keep a lending and its copy in step. Nothing writes that table yet. The upgrade is additive and runs in place at the first read/write start. An older version refuses the upgraded file, so the way back is the backup taken before. The reasons are in [ADR 0053](https://github.com/Ulef1005/brick-work/blob/main/docs/adr/0053-build-state-and-lending.md).

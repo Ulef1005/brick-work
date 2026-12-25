@@ -27,12 +27,12 @@ def test_412_file_upgrades_to_the_schema_of_a_fresh_file_and_only_once(tmp_path)
     assert 'build_state' not in [r[1] for r in table_columns(old, 'copy')]
     assert not [r for r in master(old) if 'copy_lending' in r[1]]
     upgrade(old)
-    assert version(old) == '4.13' == SCHEMA_VERSION
+    assert version(old) == '4.14' == SCHEMA_VERSION
     assert master(old) == master(fresh)
     for table in ('copy', 'copy_lending'):
         assert table_columns(old, table) == table_columns(fresh, table) and table_columns(old, table)
     before, meta_before = master(old), meta(old)
-    assert upgrade(old) == '4.13'
+    assert upgrade(old) == '4.14'
     assert master(old) == before and meta(old) == meta_before
 
 
@@ -43,8 +43,8 @@ def test_412_file_with_a_copy_is_upgraded_at_start_and_its_copy_reads_null(tmp_p
         seed_parents(db)
         db.commit()
     assert version(path) == '4.12'
-    assert bring_up_to_date(path) == '4.13'
-    assert version(path) == '4.13'
+    assert bring_up_to_date(path) == '4.14'
+    assert version(path) == '4.14'
     with closing(sqlite3.connect(path)) as db:
         assert db.execute('SELECT id, build_state FROM copy').fetchall() == [('c1', None)]
         assert db.execute('PRAGMA integrity_check').fetchone()[0] == 'ok'

@@ -74,6 +74,8 @@ A merge is allowed only for a local item (or one the catalogue has retired), int
 - **The number is kept.** The local item's own number stays on the catalogue item as a link, so the number still finds it.
 - **Refused.** A copy, a loose figure or a fetched part list that holds a line for both items in one colour. Correct that line by hand first; the message names the copy.
 
+A set's models from your own files come over with the other models and are numbered on. When both sets hold the same file of your own, one row stays, and it stays live if either was live. An own model does not stop a set from being looked up for an OMR model. Undo brings both sides back as they were. A set with an own model, even a removed one, cannot change its kind, and the page says why.
+
 **Undo** on a merge puts every row back exactly. It is refused with **… changed since the merge · undo the later change first** once any of those rows has been changed since.
 
 ## Moving an item to another kind

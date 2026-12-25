@@ -102,7 +102,7 @@ def _check_ids(db, download):
     """The sets `check_sets` asks `queue` for: the unchecked ones and, with `download`, those with a `found` model; wished sets included."""
     ids = models3d.unchecked_sets(db, wished=True)
     if download:
-        found = {row[0] for row in db.execute("SELECT DISTINCT item_id FROM set_model WHERE state='found'")}
+        found = {row[0] for row in db.execute("SELECT DISTINCT item_id FROM set_model WHERE state='found' AND origin='omr'")}
         found.intersection_update(models3d.collection_sets(db, wished=True))
         ids = sorted(set(ids) | found)
     return ids
@@ -138,7 +138,7 @@ def download_found(db, batch, *, via, actor=None):
 
     with transaction(db):
         new = pipeline.new_batch('models-download')
-        found = {row[0] for row in db.execute("SELECT DISTINCT item_id FROM set_model WHERE state='found'")}
+        found = {row[0] for row in db.execute("SELECT DISTINCT item_id FROM set_model WHERE state='found' AND origin='omr'")}
         found.intersection_update(models3d.collection_sets(db, wished=True))             # a set merged, or neither owned nor wished any more, is left out
         if batch is not None:
             found.intersection_update(row[0] for row in db.execute(
@@ -155,8 +155,8 @@ def queue_missing(db, *, via, actor=None):
     with transaction(db):
         batch = pipeline.new_batch('models-setup')
         sets = models3d.collection_sets(db, wished=True)
-        with_row = {row[0] for row in db.execute('SELECT DISTINCT item_id FROM set_model')}
-        found = {row[0] for row in db.execute("SELECT DISTINCT item_id FROM set_model WHERE state='found'")}
+        with_row = {row[0] for row in db.execute("SELECT DISTINCT item_id FROM set_model WHERE origin='omr'")}
+        found = {row[0] for row in db.execute("SELECT DISTINCT item_id FROM set_model WHERE state='found' AND origin='omr'")}
         ids = sorted(s for s in sets if s not in with_row or s in found)
         jobs = queue(db, ids, download=True, batch=batch, via=via, actor=actor) if ids else []
     return batch, jobs

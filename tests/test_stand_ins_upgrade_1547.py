@@ -13,6 +13,10 @@ SUBSTITUTE_LINES = ('\n OR EXISTS(SELECT 1 FROM copy_part_substitute WHERE item_
                     "\n OR EXISTS(SELECT 1 FROM copy_part_substitute AS t WHERE t.item_id=old.id AND new.kind != 'part')")
 # What the 4.12 to 4.13 step (#1819) adds, taken out of a fresh file again; the indexes of copy_lending go with the table.
 DROP_413 = (
+    'ALTER TABLE set_model DROP COLUMN removed_at',
+    'ALTER TABLE set_model DROP COLUMN file_name',
+    'ALTER TABLE set_model DROP COLUMN link',
+    'ALTER TABLE set_model DROP COLUMN origin',
     'DROP TRIGGER copy_lending_open_insert',
     'DROP TRIGGER copy_lending_open_update',
     'DROP TRIGGER copy_lending_donor_guard',
@@ -87,8 +91,8 @@ def test_an_old_410_file_gets_the_stand_ins_table_and_guards(tmp_path):
     fresh = fresh_file(tmp_path)
     old = make_old_410(shutil.copyfile(fresh, tmp_path / 'old.db'))
     assert not [r for r in master(old) if 'copy_part_substitute' in r[1]]
-    assert upgrade(old) == '4.13' == SCHEMA_VERSION
-    assert version(old) == '4.13'
+    assert upgrade(old) == '4.14' == SCHEMA_VERSION
+    assert version(old) == '4.14'
     assert columns(old) == columns(fresh) and columns(old)
     names = {r[1] for r in master(old)}
     assert {'copy_part_substitute_item', 'copy_part_substitute_color', *GUARDS,
@@ -101,18 +105,18 @@ def test_a_410_file_that_already_has_the_table_upgrades_and_matches_fresh(tmp_pa
     fresh = fresh_file(tmp_path)
     between = make_between_1530_and_1547(shutil.copyfile(fresh, tmp_path / 'between.db'))
     assert version(between) == '4.10'
-    assert upgrade(between) == '4.13'
-    assert version(between) == '4.13'
+    assert upgrade(between) == '4.14'
+    assert version(between) == '4.14'
     assert master(between) == master(fresh) and columns(between) == columns(fresh)
 
 
 def test_a_second_upgrade_is_a_no_op(tmp_path):
     fresh_file(tmp_path)
     old = make_old_410(shutil.copyfile(tmp_path / 'fresh.db', tmp_path / 'old.db'))
-    assert upgrade(old) == '4.13'
+    assert upgrade(old) == '4.14'
     before = master(old)
-    assert upgrade(old) == '4.13'
-    assert master(old) == before and version(old) == '4.13'
+    assert upgrade(old) == '4.14'
+    assert master(old) == before and version(old) == '4.14'
 
 
 def test_stand_ins_for_a_copy_of_an_upgraded_old_file_is_empty(coll, world):
@@ -122,7 +126,7 @@ def test_stand_ins_for_a_copy_of_an_upgraded_old_file_is_empty(coll, world):
     assert db.execute('SELECT COUNT(*) FROM main.copy_part WHERE copy_id=?', (world.copy_a,)).fetchone()[0] > 0
     make_old_410(path)
     assert version(path) == '4.10'
-    assert upgrade(path) == '4.13'
+    assert upgrade(path) == '4.14'
     assert not stand_ins.for_copy(db, world.copy_a)
 
 

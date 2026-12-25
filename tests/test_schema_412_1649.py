@@ -63,8 +63,8 @@ def test_411_file_is_upgraded_in_place_and_its_rows_read_null(tmp_path):
         db.commit()
     assert version(old) == '4.11'
     assert 'source_stock_id' not in [r[1] for r in columns(old)]
-    assert upgrade(old) == '4.13' == SCHEMA_VERSION
-    assert version(old) == '4.13'
+    assert upgrade(old) == '4.14' == SCHEMA_VERSION
+    assert version(old) == '4.14'
     assert columns(old) == columns(fresh) and master(old) == master(fresh)
     with closing(sqlite3.connect(old)) as db:
         rows = db.execute('SELECT copy_part_id, item_id, color_id, quantity, source_stock_id FROM copy_part_substitute').fetchall()
@@ -102,7 +102,7 @@ def test_rolled_back_file_opened_by_the_current_code_upgrades_to_413(tmp_path):
         db.commit()
     assert version(path) == '4.11'
     with closing(connect(path, tmp_path / 'catalogue.db')) as db:
-        assert db.execute("SELECT value FROM meta WHERE key='schema_version'").fetchone()[0] == '4.13'
+        assert db.execute("SELECT value FROM meta WHERE key='schema_version'").fetchone()[0] == '4.14'
         rows = [tuple(r) for r in db.execute('SELECT copy_part_id, item_id, color_id, quantity, source_stock_id FROM copy_part_substitute')]
         assert rows == [(1, 1000000002, 2, 2, None)]
     assert columns(path) == columns(fresh) and master(path) == master(fresh)

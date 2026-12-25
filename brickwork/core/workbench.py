@@ -26,7 +26,7 @@ from . import undo as undoing
 from .completeness import shown_sql
 from .errors import StaleMatch
 from .gaps import figure_gap_sql, part_gap_sql
-from .lending import open_by_line, refuse_undo, undo_part_out
+from .lending import DONOR_SHORT, _lend_rows, donor_lines, open_by_line, refuse_undo, undo_part_out
 from .transaction import transaction
 from ..store4 import fetched
 from ..store4.connect import has_catalogue, now as stamp_now
@@ -266,28 +266,71 @@ def _usable_stock(db, wanted):
 
 
 def _match_order(r):
-    """Completing first, then the amount and the set; equal rows by what the reader sees (#1384), the ids only last."""
+    """Completing first, then the amount and the set; equal rows by what the reader sees (#1384), the ids only last. In a tie loose stock
+    stands before a donor, and the donor with more pieces before one with fewer."""
     seen = (r.get('name') or '', r.get('item_no') or '', r.get('color_name') or '')
-    return (not r['completes'], -r['suggested'], r['copy']['set_no'], *seen, r['copy_id'], r['source_id'])
+    donor = r.get('source_kind') == 'copy'
+    # A stock id is text and a donor's id is a number: `str` lets the two meet.
+    return (not r['completes'], -r['suggested'], r['copy']['set_no'], *seen, r['copy_id'], donor, -r['have'] if donor else 0, str(r['source_id']))
 
 
-def matches(db, *, all_gaps=None):
-    """Loose stock that could fill gaps: one row per (gap, stock row), completing matches first, then the larger amount."""
+def _completes(gap, have, totals, eligible):
+    """Whether `have` pieces complete the gap's copy: the gap is its only one, the copy can be completed and the pieces cover the need."""
+    return bool(gap['target'] in ('part', 'figure') and totals[gap['copy_id']] == 1 and gap['copy_id'] in eligible and have >= gap['need'])
+
+
+def _donor_rows(db, all_gaps, stock, totals, eligible):
+    """The donor rows of `matches`: one per part gap and donor line, for what the loose `stock` lacks of the gap. A gap of a parted-out
+    copy gets none."""
+    part_gaps = [g for g in all_gaps if g['target'] == 'part']
+    if not part_gaps:
+        return []
+    parted = {r[0] for r in db.execute("SELECT id FROM main.copy WHERE archived_at IS NULL AND build_state='parted_out'")}
+    lines = defaultdict(list)
+    for line in donor_lines(db, wanted={identity(g) for g in part_gaps}):
+        lines[line['item_id'], line['color_id']].append(line)
+    result = []
+    for gap in part_gaps:
+        loose = sum(have for _, have in stock.get(identity(gap), ()))
+        rest = gap['need'] - loose
+        if rest <= 0 or gap['copy_id'] in parted:
+            continue
+        for line in lines.get(identity(gap), ()):
+            if line['copy_id'] == gap['copy_id']:
+                continue
+            result.append(dict(gap, source_kind='copy', source_id=line['copy_part_id'], source_copy_id=line['copy_id'], have=line['have'],
+                               suggested=min(line['have'], rest), completes=_completes(gap, loose + line['have'], totals, eligible),
+                               source_note=None, storage=line['storage_id']))
+    return result
+
+
+def matches(db, *, all_gaps=None, donors=False):
+    """Loose stock that could fill gaps: one row per (gap, stock row), completing matches first, then the larger amount.
+
+    With `donors=True` each row has `source_kind` ('stock' or 'copy'), and a part gap that loose stock does not cover also has one row per
+    donor line of a parted-out copy (`source_id` = its copy_part id, `source_copy_id` = the donor)."""
     all_gaps = gaps(db) if all_gaps is None else all_gaps
     counts, eligible = completion_context(db, all_gaps)
     totals = {copy_id: sum(keys.values()) for copy_id, keys in counts.items()}
     stock = _usable_stock(db, {identity(g) for g in all_gaps})
+    kind = dict(source_kind='stock') if donors else {}
     result = []
     for gap in all_gaps:
         for source, have in stock.get(identity(gap), ()):
-            completes = gap['target'] in ('part', 'figure') and totals[gap['copy_id']] == 1 and gap['copy_id'] in eligible and have >= gap['need']
-            result.append(dict(gap, source_id=source['id'], have=have, suggested=min(have, gap['need']), completes=bool(completes),
-                               source_note=source['note'], storage=source['storage_id']))
+            result.append(dict(gap, **kind, source_id=source['id'], have=have, suggested=min(have, gap['need']),
+                               completes=_completes(gap, have, totals, eligible), source_note=source['note'], storage=source['storage_id']))
+    if donors:
+        result += _donor_rows(db, all_gaps, stock, totals, eligible)
     return sorted(result, key=_match_order)
 
 
+def _source(row):
+    """What a match row draws from, `(source_kind, source_id)`; a row without a kind is loose stock."""
+    return row.get('source_kind', 'stock'), row['source_id']
+
+
 def group_matches(db, rows, all_gaps):
-    """Candidate coverage per copy; stock is capped within each copy, not reserved."""
+    """Candidate coverage per copy; each source is capped within each copy, not reserved, and loose stock is used before donors."""
     grouped = {}
     for row in rows:
         group = grouped.setdefault(row['copy_id'], dict(copy=row['copy'], rows=[], covered=0, missing=0, completes=False, owned_copy=row['target'] != 'stock-part'))
@@ -297,17 +340,17 @@ def group_matches(db, rows, all_gaps):
     for gap in all_gaps:
         gaps_by_copy[gap['copy_id']].append(gap)
     for identifier, group in grouped.items():
-        remaining = {r['source_id']: r['have'] for r in group['rows']}
+        remaining = {_source(r): r['have'] for r in group['rows']}
         candidates = defaultdict(list)
-        for row in group['rows']:
+        for row in sorted(group['rows'], key=lambda r: _source(r)[0] != 'stock'):
             candidates[(row['target'], str(row['target_id']))].append(row)
         required_missing = required_covered = 0
         for gap in gaps_by_copy[identifier]:
             need, covered = gap['need'], 0
             for row in candidates[(gap['target'], str(gap['target_id']))]:
-                amount = min(need - covered, remaining[row['source_id']])
+                amount = min(need - covered, remaining[_source(row)])
                 covered += amount
-                remaining[row['source_id']] -= amount
+                remaining[_source(row)] -= amount
             group['missing'] += need
             group['covered'] += covered
             if gap['target'] in ('part', 'figure'):
@@ -337,8 +380,29 @@ def _stored_parts(db):
             yield source
 
 
-def picker(db, selected, ranking=None, *, all_gaps=None):
-    """The missing parts of the chosen copies, one row per part and colour, in the picking order."""
+def _picker_donors(db, grouped, stock):
+    """Give each picker row `loose`, the usable loose pieces of `stock`, and `donors`, the donor lines for what `loose` lacks of `total`, the
+    line that covers the most first. A copy gives nothing to itself, and a row whose needs are all in parted-out copies gets no donor."""
+    parted = {r[0] for r in db.execute("SELECT id FROM main.copy WHERE archived_at IS NULL AND build_state='parted_out'")}
+    lines = defaultdict(list)
+    for line in donor_lines(db, wanted={identity(g) for g in grouped}):
+        lines[line['item_id'], line['color_id']].append(line)
+    for g in grouped:
+        g['loose'] = sum(have for _, have in stock.get(identity(g), ()))
+        g['donors'] = []
+        rest = g['total'] - g['loose']
+        own = {r['copy_id'] for r in g['needs']}
+        if rest <= 0 or own <= parted:
+            continue
+        found = [line for line in lines.get(identity(g), ()) if line['copy_id'] not in own]
+        g['donors'] = [dict(copy_part_id=line['copy_part_id'], copy_id=line['copy_id'], have=line['have'], storage_id=line['storage_id'])
+                       for line in sorted(found, key=lambda line: (-min(line['have'], rest), line['copy_id'], line['copy_part_id']))]
+
+
+def picker(db, selected, ranking=None, *, all_gaps=None, donors=False):
+    """The missing parts of the chosen copies, one row per part and colour, in the picking order.
+
+    With `donors=True` each row also has `loose` (the usable loose pieces) and `donors` (the donor lines for what loose stock lacks)."""
     all_gaps = gaps(db) if all_gaps is None else all_gaps
     selected = set(selected)
     counts, eligible = completion_context(db, all_gaps)
@@ -361,6 +425,8 @@ def picker(db, selected, ranking=None, *, all_gaps=None):
     for g in grouped.values():
         g['rank_set'] = min(r['copy']['set_no'] for r in g['needs'])
         g['rank_storage'] = ' · '.join(sorted(storage_names[identity(g)]))
+    if donors:
+        _picker_donors(db, list(grouped.values()), _usable_stock(db, {identity(g) for g in grouped.values()}))
     return order_picker(list(grouped.values()), ranking, part_groups.overrides(db))
 
 
@@ -793,8 +859,11 @@ def give_back_substitute(db, copy_id, copy_part_id, item_id, color_id, amount):
         return tracker.write('give_back')
 
 
-def found(db, item_id, color_id, destination, assignments, amount):
-    """The picker's "Found it": lower the chosen copies' gaps of a part, add it to loose stock, or only record the find."""
+def found(db, item_id, color_id, destination, assignments, amount, *, donor_copy_id=None):
+    """The picker's "Found it": lower the chosen copies' gaps of a part, add it to loose stock, or only record the find.
+
+    With `donor_copy_id` the parts are taken from that parted-out copy and lent to the chosen copies or to loose stock; a find that is
+    only recorded lends nothing. A parted-out copy takes no parts from another donor. All of it is one receipt with one Undo."""
     amount = add.quantity(amount)
     if destination not in ('set', 'loose', 'list'):
         raise ValueError('Choose a resolved part and destination')
@@ -802,17 +871,33 @@ def found(db, item_id, color_id, destination, assignments, amount):
         row = db.execute("SELECT kind FROM main.item WHERE id=?", (item_id,)).fetchone()
         if not row or row['kind'] != 'part' or color_id is None or not db.execute('SELECT 1 FROM main.color WHERE id=?', (color_id,)).fetchone():
             raise ValueError('Part or colour is unavailable')
+        donor = None
+        if donor_copy_id is not None:
+            donor = next(iter(donor_lines(db, wanted={(item_id, color_id)}, copy_ids={donor_copy_id})), None)
+            if donor is None or donor['have'] < amount:
+                raise StaleMatch(DONOR_SHORT)
         tracker = Tracker(db)
         if destination == 'set':
             current = {str(r['target_id']): r for r in gaps(db) if r['target'] == 'part' and (r['item_id'], r['color_id']) == (item_id, color_id)}
             if not isinstance(assignments, dict) or not assignments or sum(add.quantity(q) for q in assignments.values()) != amount:
                 raise ValueError('Assign the found count to copies')
+            parted = {r[0] for r in db.execute("SELECT id FROM main.copy WHERE build_state='parted_out'")} if donor else set()
+            chosen = []
             for identifier, q in assignments.items():
                 q = add.quantity(q)
                 gap = current.get(str(identifier))
                 if not gap or q > gap['need']:
                     raise StaleMatch('Missing count changed · review the part again')
-                reduce_gap(db, tracker, gap, q)
+                if gap['copy_id'] in parted:
+                    raise ValueError('A parted-out copy takes no parts from another donor')
+                chosen.append((gap, q))
+            for gap, q in chosen:
+                if donor:
+                    _lend_rows(db, tracker, donor['copy_part_id'], q, to_copy_part_id=gap['target_id'])
+                else:
+                    reduce_gap(db, tracker, gap, q)
+        elif destination == 'loose' and donor:
+            _lend_rows(db, tracker, donor['copy_part_id'], amount, to_loose=True)
         elif destination == 'loose':
             change = stock_module.add_loose(db, item_id=item_id, color_id=color_id, quantity=amount, condition='used')
             _note_added(tracker, change)

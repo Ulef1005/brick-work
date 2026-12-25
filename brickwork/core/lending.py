@@ -92,38 +92,45 @@ def _target_gap(db, donor, target, amount):
     return found[0]
 
 
-def lend_in(db, tracker, copy_part_id, amount, *, to_copy_part_id=None, to_loose=False):
-    """Lend `amount` pieces of a donor line to a line of another copy or to loose stock, under one `lend` receipt written by `tracker`.
-    Returns `(lending id, event id)`. Too few pieces left, or a gap that changed, raises `StaleMatch` and writes nothing."""
+def _lend_rows(db, tracker, copy_part_id, amount, *, to_copy_part_id=None, to_loose=False):
+    """Write the rows of one lending and return its id. The caller holds the transaction and writes the receipt."""
     from . import add, stock, workbench
-    from .transaction import transaction
     from ..store4.connect import now
     if (to_copy_part_id is not None) == bool(to_loose):
         raise ValueError('Choose one place to lend to: a copy or loose stock')
     amount = add.quantity(amount)
+    line = _line(db, copy_part_id)
+    target = _line(db, to_copy_part_id) if to_copy_part_id is not None else None
+    if line and target and target['copy_id'] == line['copy_id']:
+        raise ValueError('A copy cannot lend parts to itself.')
+    donor = next((r for r in donor_lines(db, copy_ids=[line['copy_id']]) if r['copy_part_id'] == line['id']), None) if line else None
+    if donor is None or donor['have'] < amount:
+        raise StaleMatch(DONOR_SHORT)
+    gap = stock_id = None
+    if to_loose:
+        # The stock row comes first here: the lending names it. Its own audit event is left out, the receipt is the one event.
+        change = stock.add_loose(db, item_id=donor['item_id'], color_id=donor['color_id'], quantity=amount, condition='used', record=False)
+        workbench._note_added(tracker, change)
+        stock_id = change['id']
+    else:
+        gap = _target_gap(db, donor, target, amount)
+    lending_id = db.execute('INSERT INTO main.copy_lending(copy_part_id,quantity,to_copy_part_id,to_stock_id,lent_at) VALUES(?,?,?,?,?)',
+                            (donor['copy_part_id'], amount, target['id'] if target else None, stock_id, now())).lastrowid
+    tracker.created('copy_lending', lending_id)
+    if gap:
+        workbench.reduce_gap(db, tracker, gap, amount)
+    return lending_id
+
+
+def lend_in(db, tracker, copy_part_id, amount, *, to_copy_part_id=None, to_loose=False):
+    """Lend `amount` pieces of a donor line to a line of another copy or to loose stock, under one `lend` receipt written by `tracker`.
+    Returns `(lending id, event id)`. Too few pieces left, or a gap that changed, raises `StaleMatch` and writes nothing."""
+    from .transaction import transaction
     with transaction(db):                                          # a savepoint inside the caller's transaction
-        line = _line(db, copy_part_id)
-        target = _line(db, to_copy_part_id) if to_copy_part_id is not None else None
-        if line and target and target['copy_id'] == line['copy_id']:
-            raise ValueError('A copy cannot lend parts to itself.')
-        donor = next((r for r in donor_lines(db, copy_ids=[line['copy_id']]) if r['copy_part_id'] == line['id']), None) if line else None
-        if donor is None or donor['have'] < amount:
-            raise StaleMatch('The donor no longer has these parts')
-        gap = stock_id = None
-        if to_loose:
-            # The stock row comes first here: the lending names it. Its own audit event is left out, the receipt is the one event.
-            change = stock.add_loose(db, item_id=donor['item_id'], color_id=donor['color_id'], quantity=amount, condition='used', record=False)
-            workbench._note_added(tracker, change)
-            stock_id = change['id']
-        else:
-            gap = _target_gap(db, donor, target, amount)
-        lending_id = db.execute('INSERT INTO main.copy_lending(copy_part_id,quantity,to_copy_part_id,to_stock_id,lent_at) VALUES(?,?,?,?,?)',
-                                (donor['copy_part_id'], amount, target['id'] if target else None, stock_id, now())).lastrowid
-        tracker.created('copy_lending', lending_id)
-        if gap:
-            workbench.reduce_gap(db, tracker, gap, amount)
-        tracker.context(item_id=donor['item_id'], color_id=donor['color_id'], quantity=amount, copy_id=donor['copy_id'],
-                        to_copy_id=target['copy_id'] if target else None)
+        lending_id = _lend_rows(db, tracker, copy_part_id, amount, to_copy_part_id=to_copy_part_id, to_loose=to_loose)
+        row = _lendings(db, [lending_id])[lending_id]
+        tracker.context(item_id=row['item_id'], color_id=row['color_id'], quantity=row['quantity'], copy_id=row['donor_id'],
+                        to_copy_id=row['borrower_id'])
         return lending_id, tracker.write('lend')
 
 
@@ -443,7 +450,7 @@ def refuse_undo(db, field, tables):
         _refuse_part_out(db, tables)
         return
     ids = _receipt_ids(tables, 'copy_lending')
-    if field == 'lend' and _any_ended(db, ids):
+    if field in ('lend', 'found') and _any_ended(db, ids):
         raise ValueError(RETURN_FIRST)
     if field in ENDED_AS.values():
         _refuse_reopen(db, field, ids, _receipt_ids(tables, 'copy_part'))

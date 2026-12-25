@@ -328,7 +328,7 @@ API_REFUSALS = {'download_instructions': 'validation_failed', 'plan_sync_pull': 
                 'plan_sync_rebrickable_parts': 'validation_failed', 'apply_sync_rebrickable_parts': 'validation_failed',
                 'retry_job': 'not_found', 'undo_event': 'not_undoable', 'confirm_sticker': 'conflict', 'give_back_stand_in': 'stale_match', 'take_stand_in': 'stale_match',
                 'lend_part': 'stale_match', 'return_lent_part': 'not_found', 'mark_not_coming_back': 'not_found',      # tests/test_lend_and_return_1823.py
-                'read_model_parts_list': 'validation_failed'}   # the test world has no LDraw parts library
+                'read_model_parts_list': 'parts_library_missing'}   # the test world has no LDraw parts library
 
 
 def test_every_write_tool_has_a_round_trip_case(world, pair, v2):

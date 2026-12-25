@@ -37,7 +37,7 @@ A row for something you already have reads **already here** and is skipped. A wa
 
 ## Your own model file
 
-Brick Work has no screen for this. The API reads an LDraw file (`.ldr` or `.mpd`) or an open BrickLink Studio file (`.io`) of at most 5 MB. It returns the parts list: one line per part and colour, matched to the catalogue. Nothing is stored: no set is made and no 3D model is kept.
+Brick Work has no screen for this. The API reads an LDraw file (`.ldr` or `.mpd`) or an open BrickLink Studio file (`.io`) of at most 5 MB. It returns the parts list: one line per part and colour, matched to the catalogue. It also returns the number of pieces and building steps, and the name, builder and licence the file gives. Nothing is stored: no set is made and no 3D model is kept.
 
 It needs the LDraw parts library on the server (**Set up 3D models** fetches it) and a token with the **write** scope ([Create a token](connect-an-assistant.md#create-a-token)). A read-only instance refuses the call.
 

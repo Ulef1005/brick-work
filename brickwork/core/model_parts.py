@@ -7,9 +7,9 @@ import subprocess
 import sys
 import tempfile
 
-from . import io_file
+from . import errors, io_file
 from .instruction_thumbnails import CHILD_ENV
-from ..store4 import ldraw, ldraw_library
+from ..store4 import ldraw, ldraw_library, omr
 from ..store4.cli import Paths
 
 logger = logging.getLogger(__name__)
@@ -24,11 +24,16 @@ TOO_LARGE_MESSAGE = 'The model file is too large to read'
 
 
 def read(db, text, name) -> dict:
-    """Validate an uploaded LDraw model, extract its parts list, and resolve items and colours."""
+    """What is in an uploaded LDraw model or Studio file; nothing is stored.
+
+    `lines` is the parts list resolved to items and colours, `warnings` what the parser says, `counts` the LINES per status.
+    `pieces` counts the pieces: `total`, `matched` (matched and inferred) and `not_matched`. `steps` is the number of building steps
+    the app shows for the model once it is converted, 0 without step markers. `name`, `builder` and `licence` are what the file
+    says of itself, each `None` when it does not. A missing parts library is `errors.PartsLibraryMissing`, any other refusal a plain `ValueError`."""
     db_file = Path(db.execute('PRAGMA database_list').fetchone()[2]).resolve()
     library = ldraw_library.current(Paths(db_file.parent))
     if library is None:
-        raise ValueError('The LDraw parts library is not downloaded')
+        raise errors.PartsLibraryMissing('The LDraw parts library is not downloaded')
     library_dir = library['dir']
 
     if not isinstance(name, str) or not name.lower().endswith(ALLOWED_EXTENSIONS):
@@ -61,11 +66,12 @@ def read(db, text, name) -> dict:
     with tempfile.TemporaryDirectory() as tmp_dir:
         model_path = Path(tmp_dir) / ('upload' + filename[filename.rfind('.'):].lower())   # a fixed name: the upload's own can be too long for the file system
         model_path.write_bytes(encoded)
-        raw_lines, warnings = _parse_in_child(model_path, library_dir)
+        raw_lines, warnings, steps = _parse_in_child(model_path, library_dir)
 
     resolver = ldraw.Resolver(db)
     lines = []
     counts = {'matched': 0, 'inferred': 0, 'unmatched': 0}
+    pieces = {'total': 0, 'matched': 0, 'not_matched': 0}
     for line in raw_lines:
         resolved = resolver.resolve(line['part'], line['colour'])
         status = resolved.status
@@ -76,6 +82,8 @@ def read(db, text, name) -> dict:
             item_id = resolved.item_id
             color_id = resolved.color_id
         counts[status] += 1
+        pieces['total'] += line['quantity']
+        pieces['not_matched' if status == 'unmatched' else 'matched'] += line['quantity']
         lines.append({
             'item_id': item_id,
             'color_id': color_id,
@@ -85,11 +93,21 @@ def read(db, text, name) -> dict:
             'status': status,
         })
 
-    return {'lines': lines, 'warnings': warnings, 'counts': counts}
+    header = omr.read_header_text(text)
+    return {
+        'lines': lines,
+        'warnings': warnings,
+        'counts': counts,
+        'pieces': pieces,
+        'steps': steps,
+        'name': omr.read_title_text(text),
+        'builder': omr.clean_value(header['author']),
+        'licence': omr.clean_value(header['licence']),
+    }
 
 
 def _parse_in_child(model_path, library_dir):
-    """`ldraw3d.parts.parts_list` in a bounded child process: `(lines, warnings)`, the warnings already capped."""
+    """The model loaded once in a bounded child process: `(lines, warnings, steps)`, the warnings already capped."""
     try:
         proc = subprocess.run(
             [
@@ -115,7 +133,7 @@ def _parse_in_child(model_path, library_dir):
         raise ValueError(TOO_LARGE_MESSAGE) from None
     if proc.returncode == 0:
         data = json.loads(proc.stdout)
-        return data['lines'], data['warnings']
+        return data['lines'], data['warnings'], data['steps']
     detail = proc.stderr.decode('utf-8', errors='replace')
     if proc.returncode == 2:                             # the parser refused the model
         raise ValueError(detail)

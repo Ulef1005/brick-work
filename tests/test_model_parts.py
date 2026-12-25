@@ -3,6 +3,7 @@
 from contextlib import closing
 import hashlib
 import io
+import json
 from pathlib import Path
 import shutil
 import sqlite3
@@ -11,8 +12,9 @@ import zipfile
 
 import pytest
 
-from brickwork.core import model_parts
-from brickwork.store4 import ldraw_library
+from brickwork.core import errors, model_parts, models3d
+from brickwork.ldraw3d.write import convert
+from brickwork.store4 import ldraw_library, omr
 from brickwork.store4.builder import build
 from brickwork.store4.cli import Paths
 from brickwork.store4.connect import _uri
@@ -208,6 +210,8 @@ def test_missing_library_raises_before_reading_or_parsing(world, monkeypatch):
     with pytest.raises(ValueError) as exc_info:
         model_parts.read(world.db, b'\xff\x00\xfe', 'fixture.io')
     assert str(exc_info.value) == 'The LDraw parts library is not downloaded'
+    assert isinstance(exc_info.value, errors.PartsLibraryMissing)
+    assert (exc_info.value.code, exc_info.value.status) == ('parts_library_missing', 422)
 
 
 def test_long_file_name_is_read_and_many_warnings_are_capped(world):
@@ -252,3 +256,139 @@ def test_io_locked_refused_through_model_parts(world):
     with pytest.raises(ValueError) as exc_info:
         model_parts.read(world.db, _set_flag_bit(buffer.getvalue()), 'fixture.io')
     assert str(exc_info.value) == 'This file is locked. Save it again in a current Studio or export it as LDraw.'
+
+
+# ---- what is in the file, before anything is saved (#1864) ----
+
+def _place(x, name='bwt-box.dat', colour=4):
+    return f'1 {colour} {x} 0 0 1 0 0 0 1 0 0 0 1 {name}'
+
+
+def _text(*lines):
+    return '\n'.join(lines) + '\n'
+
+
+WITH_STEPS = _text('0 Castle', _place(0), '0 STEP', _place(100), _place(200), '0 STEP', _place(300), '0 STEP')
+WITHOUT_STEPS = _text('0 Castle', _place(0), _place(100))
+# two step lines in the text, four steps in the app: the sub-model's own step counts at both of its places
+SHARED_SUB = _text(
+    '0 FILE main.ldr', '0 Castle', _place(0, 'tower.ldr'), '0 STEP', _place(1000, 'tower.ldr'),
+    '0 FILE tower.ldr', '0 Tower', _place(0, colour=16), '0 STEP', _place(100, colour=16),
+)
+
+
+@pytest.mark.parametrize('text, steps', [
+    (WITH_STEPS, 3),
+    (WITHOUT_STEPS, 0),
+    (_text(_place(0), '0 STEP'), 0),                                     # a marker with nothing after it
+    (_text(_place(0), '0 STEP', '0 STEP', '0 ROTSTEP 0 45 0 ABS', _place(100)), 2),    # empty steps are not shown
+    (SHARED_SUB, 4),
+])
+def test_steps_are_those_the_app_would_show(world, text, steps):
+    assert model_parts.read(world.db, text, 'castle.mpd')['steps'] == steps
+
+
+@pytest.mark.parametrize('text', [WITH_STEPS, SHARED_SUB])
+def test_steps_equal_the_steps_view_after_a_conversion(world, monkeypatch, text):
+    source = world.tmp / 'source.mpd'
+    source.write_text(text, encoding='utf-8')
+    out = world.tmp / 'converted'
+    out.mkdir()
+    convert(source, FIXTURE_LDRAW, out, '1')
+    sidecar = json.loads((out / '1.bw.json').read_text(encoding='utf-8'))
+    monkeypatch.setattr(models3d, 'get', lambda _db, _id: {'id': 1, 'state': 'ready'})
+    monkeypatch.setattr(models3d, 'sidecar', lambda _db, _id: sidecar)
+    monkeypatch.setattr(models3d, 'placements', lambda _db, _id: [None] * len(sidecar['inst']))
+    shown = models3d.steps(world.db, 1)
+    assert shown['kind'] == 'steps'
+    assert model_parts.read(world.db, text, 'source.mpd')['steps'] == len(shown['steps'])
+
+
+def test_pieces_add_up_with_an_inferred_and_an_unmatched_line(world, monkeypatch):
+    statuses = {'bwt-box.dat': 'matched', 'bwt-wedge.dat': 'inferred', 'bwt-combo.dat': 'unmatched'}
+
+    class Resolver:
+        def __init__(self, _db):
+            pass
+
+        def resolve(self, part_id, _colour):
+            return SimpleNamespace(status=statuses[part_id], item_id=1, color_id=1)
+
+    monkeypatch.setattr(model_parts.ldraw, 'Resolver', Resolver)
+    result = model_parts.read(world.db, FIXTURE_MPD.read_text(encoding='utf-8'), 'fixture.mpd')
+    assert result['counts'] == {'matched': 2, 'inferred': 1, 'unmatched': 1}         # lines
+    assert result['pieces'] == {'total': 8, 'matched': 7, 'not_matched': 1}          # pieces
+
+
+def test_a_file_without_parts_is_not_refused(world):
+    result = model_parts.read(world.db, '0 Castle\n', 'castle.ldr')
+    assert result['lines'] == []
+    assert result['pieces'] == {'total': 0, 'matched': 0, 'not_matched': 0}
+    assert (result['steps'], result['name']) == (0, 'Castle')
+
+
+def test_ldr_and_io_give_the_same_answer(world):
+    text = _text('0 Castle', '0 Name: castle.ldr', '0 Author: Anna', '0 !LICENSE CC BY 4.0', _place(0), '0 STEP', _place(100))
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, 'w') as zf:
+        zf.writestr('model.ldr', text.encode('utf-8-sig'))
+    result = model_parts.read(world.db, buffer.getvalue(), 'other.io')
+    assert result == model_parts.read(world.db, text, 'castle.ldr')
+    assert (result['steps'], result['name'], result['builder'], result['licence']) == (2, 'Castle', 'Anna', 'CC BY 4.0')
+
+
+@pytest.mark.parametrize('header, expected', [
+    (['0 Castle', '0 Name: castle.ldr', '0 Author: Anna', '0 !LICENSE Own words'], ('Castle', 'Anna', 'Own words')),
+    ([], (None, None, None)),
+    (['0', '0 Name:', '0 Author:  ', '0 !LICENSE '], (None, None, None)),
+    (['0 ' + 'n' * 300, '0 Author: ' + 'a' * 300, '0 !LICENSE ' + 'l' * 300], ('n' * 120, 'a' * 120, 'l' * 120)),
+    (['0 Cas\x07tle\x1b', '0 Author: An\x07na\x85', '0 !LICENSE Own\x01 words'], ('Castle', 'Anna', 'Own words')),
+    (['0 \x07', '0 Author: \x07', '0 !LICENSE \x07'], (None, None, None)),
+])
+def test_name_builder_and_licence_of_the_file(world, header, expected):
+    result = model_parts.read(world.db, _text(*header, _place(0)), 'upload.ldr')
+    assert (result['name'], result['builder'], result['licence']) == expected
+
+
+@pytest.mark.parametrize('lines, name', [
+    (['0 FILE main.ldr', '0 Castle', '0 Name: main.ldr'], 'Castle'),
+    (['\ufeff0 Castle'], 'Castle'),
+    (['0 Untitled', '0 Name: Castle'], 'Castle'),                        # no title, so the name line
+    (['0 Castle', '0 Name: Tower'], 'Castle'),
+    (['0 Name: Castle'], 'Castle'),
+    (['0 // made by hand', '0 !LDRAW_ORG Model', '0 BFC CERTIFY CCW', '0 Castle'], 'Castle'),
+    (['0 FILE model.ldr', '0 Untitled Model', '0 Name:  model.ldr', '0 Author:', '0 CustomBrick'], None),
+    (['0 model.ldr'], None),
+    (['0 C:\\Users\\anna\\castle.ldr'], None),
+    (['0 C:\\' + 'folder\\' * 40 + 'castle.ldr'], None),
+    ([_place(0), '0 Castle'], None),                                     # after the first part: not the header
+    (['0 STEP', '0 Castle'], None),
+    (['0 FILE main.ldr', '0 FILE tower.ldr', '0 Tower'], None),          # the title of a sub-model
+])
+def test_title_of_the_main_model(lines, name):
+    assert omr.read_title_text(_text(*lines)) == name
+
+
+def test_header_of_a_text_and_of_a_path_are_the_same(tmp_path):
+    text = '\ufeff0 Castle\r\n0 Author: Anna\r\n0 !LICENSE Redistributable under CCAL version 2.0 : see CAreadme.txt\r\n'
+    path = tmp_path / 'castle.ldr'
+    path.write_bytes(text.encode('utf-8'))
+    assert omr.read_header_text(text) == omr.read_header(path) == {'author': 'Anna', 'licence': 'CC BY 2.0'}
+
+
+def test_reading_stores_no_row_and_leaves_no_file(world, monkeypatch):
+    temp = world.tmp / 'temporary'
+    temp.mkdir()
+    monkeypatch.setattr(model_parts.tempfile, 'tempdir', str(temp))
+    database = world.tmp / 'collection.db'
+
+    def state():
+        world.db.execute('SELECT count(*) FROM main.sqlite_master').fetchone()
+        world.db.execute('SELECT count(*) FROM catalogue.item').fetchone()
+        files = {path for path in world.tmp.rglob('*') if not path.name.endswith(('-shm', '-wal', '-journal'))}
+        return files, database.read_bytes(), world.db.total_changes
+
+    before = state()
+    model_parts.read(world.db, WITH_STEPS, 'castle.ldr')
+    assert state() == before
+    assert list(temp.iterdir()) == []

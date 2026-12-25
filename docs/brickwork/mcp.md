@@ -97,7 +97,7 @@ A resource is a read-only document an assistant can open by its address, for exa
 - Reading a set's models: `get_set_models`, `get_model_match`, `get_model_instance`, `get_part_places`, `get_model_steps`, `get_model_sections` and `get_model_buildable`.
 - Reading for a copy: `get_copy_model_state` and `get_copy_other_models`.
 - Writing: `check_set_models` queues the lookup of models.
-- A model file of your own: `read_model_parts_list` returns its parts list and stores nothing; it needs write tools.
+- A model file of your own: `read_model_parts_list` returns its parts list and the number of pieces and building steps. It also returns what the file says about itself: name, builder, licence. It stores nothing; it needs write tools.
 - Stand-ins: `get_part_alternatives` (read), `take_stand_in` and `give_back_stand_in` (write).
 
 ### Instruction links

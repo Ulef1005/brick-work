@@ -34,6 +34,18 @@ Keyboard: **F** or **Enter** opens the destination form for the count shown on *
 
 Every save appears under **Recent saves**, each with its own **Undo**.
 
+## Parts from a donor copy
+
+A donor copy is a parted-out copy whose parts can be lent. The part stays recorded in the donor and is marked as lent.
+
+- When a donor has the part, the card says where to **Take from**. If your loose stock has some of it, the card names **loose stock** and where it is. If not, it names the donor copy, how many are available and its storage. The donor that covers the most is named first.
+- In the list of next parts, such a part reads **from Fishing Cutter · Copy 1, donor**.
+- In the destination form, **Taken from** lists every donor with the part and **Not from a donor**. When loose stock has the part, **Not from a donor** is chosen.
+- **Goes to** holds **Add to set**, **Add to loose parts** and **Add to pick list only**. Above **Confirm**, a line such as "Marks 3 parts as lent to Harbour Crane · Copy 1." says what will be lent. **Add to pick list only** lends nothing.
+- If you count more than the chosen donor has, **Confirm** is off. Lower the count or choose another source.
+- If the parts were taken from the donor in the meantime, nothing is saved. The form says "Not lent" and shows how many are left.
+- **Undo** takes back the save and the lending.
+
 ## The pick order
 
 - Parts are grouped by part and colour, so a part that three sets need appears once, with the total to pick.

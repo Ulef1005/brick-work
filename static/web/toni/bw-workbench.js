@@ -94,6 +94,8 @@
     if (filter.options.length === 1) [...new Set(rows.map(r=>r.filterValue).filter(Boolean))].sort().forEach(value => {
       const option = document.createElement('option'); option.value = value; option.textContent = value; filter.append(option);
     });
+    // #1827: the Matchmaker takes its search from the address (?q=).
+    if(root.dataset.q && list.dataset.list==='matches')search.value=root.dataset.q;
     // Hidden rows keep their checkboxes in the form, so a choice on another page is still sent.
     let page = 1;
     const pages = root.dataset.mode==='picker' && list.dataset.list==='copies' ? pager(container, n => {page=n;render();container.scrollIntoView?.({block:'start'});}) : null;
@@ -159,6 +161,77 @@
     const label=form.querySelector('[data-selector-count]');if(label)label.textContent=form.elements.quantity.value;
     if(count)count.value=form.elements.quantity.value;   // the card's Found ×N and the dialog's count are one number, whichever side changes it
     syncFoundButton(card);
+    sourcesChanged(form);
+  };
+  // #1827: "Taken from". The radio of the chosen donor, or nothing for "Not from a donor" and for a form without donors.
+  const chosenDonor = form => Array.from(form.querySelectorAll('input[name=source]')).find(n=>n.checked&&n.value);
+  const overDonor = form => {
+    const donor=chosenDonor(form);
+    // the pick list alone lends nothing, so the donor sets no limit there
+    return Boolean(donor)&&form.elements.destination.value!=='list'&&Number(form.elements.quantity.value)>Number(donor.dataset.have);
+  };
+  // The names the chosen parts are lent to, as one text; empty when nothing is lent.
+  const lentTo = form => {
+    const destination=form.elements.destination.value;
+    if(destination==='loose')return 'loose stock';
+    if(destination!=='set')return '';
+    const names=Array.from(form.querySelectorAll('[data-assignment]')).filter(n=>Number(n.value)>0).map(n=>n.dataset.lendName);
+    return names.length<2?names.join(''):`${names.slice(0,-1).join(', ')} and ${names[names.length-1]}`;
+  };
+  // The sentence above the buttons, the donor's limit and Confirm follow both choices.
+  const drawSources = form => {
+    const note=form.querySelector('[data-lend-note]');
+    if(!note)return;
+    const donor=chosenDonor(form),over=overDonor(form),n=Number(form.elements.quantity.value),to=donor?lentTo(form):'';
+    note.hidden=over||!to||n<1;
+    if(!note.hidden){
+      const name=document.createElement('b');name.textContent=to;
+      note.replaceChildren(`Marks ${n} ${n===1?'part':'parts'} as lent to `,name,'.');
+    }
+    // after a refused lending the refusal says it already
+    form.querySelector('[data-source-limit]').textContent=over&&!form.dataset.refused?`${donor.dataset.title} has only ${donor.dataset.have} of these parts.`:'';
+    const confirm=form.querySelector('.bw-confirm');
+    confirm.disabled=over||confirm.hasAttribute('data-unresolved');
+  };
+  // A change by the user takes a refusal away.
+  const sourcesChanged = form => {
+    if(form.dataset.refused){delete form.dataset.refused;form.querySelector('[data-form-message]').textContent='';}
+    drawSources(form);
+  };
+  // A parted-out copy takes no parts from another donor: with a donor chosen its line is put away, with its most and its count kept in `held` and `kept`.
+  // Returns whether a line was put away or came back.
+  const holdParted = form => {
+    const lending=Boolean(chosenDonor(form));let changed=false;
+    form.querySelectorAll('[data-assignment]').forEach(input=>{
+      if(input.dataset.noLending===undefined||lending===(input.dataset.held!==undefined))return;
+      if(lending){input.dataset.held=input.max;input.dataset.kept=input.value;input.max=0;input.value=0;}
+      else {input.max=input.dataset.held;input.value=input.dataset.kept;delete input.dataset.held;delete input.dataset.kept;}
+      input.disabled=lending;input.closest('label').hidden=lending;changed=true;
+    });
+    return changed;
+  };
+  const stillMissing = form => Array.from(form.querySelectorAll('[data-assignment]')).reduce((sum,n)=>sum+Number(n.max)+Number(n.dataset.held||0),0);
+  // What a donor still has, in the form and on the card.
+  const setHave = (form, donor, have) => {
+    const text=String(Math.max(0,have));
+    donor.dataset.have=text;
+    const shown=form.querySelector(`[data-have-of="${donor.value}"]`);if(shown)shown.textContent=text;
+    const take=form.closest('[data-row]')?.querySelector('[data-take-have]');
+    if(take&&take.dataset.donor===donor.value)take.textContent=text;
+  };
+  // A used-up donor is no longer the choice.
+  const useDonor = (form, donor, quantity) => {
+    setHave(form,donor,Number(donor.dataset.have)-quantity);
+    if(Number(donor.dataset.have)>0)return;
+    const none=Array.from(form.querySelectorAll('input[name=source]')).find(n=>!n.value);
+    if(none){donor.checked=false;none.checked=true;holdParted(form);}
+  };
+  // "… added to X." stands out from "Lent by …".
+  const announceSaved = text => {
+    const at=text.lastIndexOf(' Lent by ');
+    if(!message||at<0){announce(text);return;}
+    const what=document.createElement('b');what.textContent=text.slice(0,at);
+    message.replaceChildren(what,text.slice(at));
   };
   const setDestination = form => {
     let isSet=form.elements.destination.value==='set';
@@ -200,8 +273,10 @@
   if(selectors.length){
     placeSelectors();
     selectors.forEach(selector=>{
-      const form=selector.querySelector('form');setDestination(form);
+      const form=selector.querySelector('form'),holder=selector.closest('[data-row]');
+      holdParted(form);setDestination(form);
       form.querySelectorAll('input[name=destination]').forEach(n=>n.addEventListener('change',()=>setDestination(form)));
+      form.querySelectorAll('input[name=source]').forEach(n=>n.addEventListener('change',()=>{if(holdParted(form))setDestination(form);sourcesChanged(form);}));
       const card=selector.closest('[data-row]'),count=card.querySelector('[data-found-count]');
       count.addEventListener('input',()=>{form.elements.quantity.value=count.value;syncSelectorCount(form);});
       const dialog=card.querySelector('[data-mobile-selector]');
@@ -286,8 +361,32 @@
     const form=button.closest('form');form.elements.quantity.value=Array.from(form.querySelectorAll('[data-assignment]')).reduce((sum,n)=>sum+Number(n.value),0);syncSelectorCount(form);
   }));
   root.querySelectorAll('[data-assignment]').forEach(input=>input.addEventListener('input',()=>{const form=input.closest('form');form.elements.quantity.value=Array.from(form.querySelectorAll('[data-assignment]')).reduce((sum,n)=>sum+Number(n.value),0);syncSelectorCount(form);}));
+  // Lending reads the answer itself: a 409 says how many pieces are left. Null is no connection.
+  const UNSURE=' It is not certain whether this was saved. Check in a new tab; what you typed stays here.';
+  const answer = async (action, data) => {
+    let response;
+    try {
+      response=await fetch(root.dataset.url.replace('ACTION',action),{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json',Accept:'application/json'},
+        body:JSON.stringify({...data,csrf_token:root.dataset.csrf})});
+    } catch(failure) {return null;}
+    let body=null;
+    try {body=await response.json();} catch(failure) {body=null;}
+    return {ok:response.ok,status:response.status,body};
+  };
+  const isShort = reply => reply.status===409&&Boolean(reply.body)&&Number.isInteger(reply.body.left);
+  const refusal = reply => {
+    if(!reply)return 'No connection.'+UNSURE;
+    return reply.status<500&&reply.body&&reply.body.message?reply.body.message:'Something went wrong on the server.'+UNSURE;
+  };
+  // A Found save from a donor that was not taken: the donor's number drops when the answer is about it.
+  const refuseDonor = (form, donor, reply) => {
+    const short=Boolean(reply)&&isShort(reply),status=form.querySelector('[data-form-message]');
+    if(short)setHave(form,donor,reply.body.left);
+    status.textContent=refusal(reply);announce(status.textContent);
+    if(short)form.dataset.refused='1';
+  };
   root.querySelectorAll('form[data-action]').forEach(form=>form.addEventListener('submit',async event=>{
-    event.preventDefault();if(busy)return;busy=true;
+    event.preventDefault();if(busy||overDonor(form))return;busy=true;
     const buttons=Array.from(form.querySelectorAll('button'));const disabled=buttons.map(b=>b.disabled);buttons.forEach(b=>{b.disabled=true;});
     const status=form.querySelector('[data-form-message]');status.textContent='Saving';
     try {
@@ -296,12 +395,21 @@
         data.destination=form.elements.destination.value;data.assignments={};
         form.querySelectorAll('[data-assignment]').forEach(input=>{if(Number(input.value)>0)data.assignments[input.dataset.assignment]=input.value;});
       }
-      const result=await save(form.dataset.action,data);lastEvent=result.event_id;if(undoButton)undoButton.hidden=false;announce('Saved');status.textContent='Saved';
+      const donor=chosenDonor(form);
+      let result;
+      if(donor){
+        data.donor_copy_id=donor.value;data.donor_have=Number(donor.dataset.have);
+        const reply=await answer(form.dataset.action,data);
+        if(!reply?.ok||!reply.body?.event_id){refuseDonor(form,donor,reply);return;}
+        result=reply.body;
+      } else result=await save(form.dataset.action,data);
+      lastEvent=result.event_id;if(undoButton)undoButton.hidden=false;announceSaved(donor?result.message:'Saved');status.textContent='Saved';
       if(form.dataset.action==='found') {
+        if(donor&&data.destination!=='list')useDonor(form,donor,Number(data.quantity));
         const card=form.closest('[data-row]');const badge=card.querySelector('[data-badge]');badge.dataset.count=Number(badge.dataset.count || 0)+Number(data.quantity);badge.textContent=`${badge.dataset.count} found`;badge.hidden=false;
         if(data.destination==='set') {
           form.querySelectorAll('[data-assignment]').forEach(input=>{input.max=Number(input.max)-Number(input.value);input.value=0;});
-          const remaining=Array.from(form.querySelectorAll('[data-assignment]')).reduce((sum,n)=>sum+Number(n.max),0);
+          const remaining=stillMissing(form);
           card.dataset.need=remaining;card.querySelector('[data-remaining]').textContent=String(remaining);
           setFound(card,remaining);
         }
@@ -313,11 +421,77 @@
         location.reload();
       }
     } catch(error) {status.textContent=say(error,'once');announce(status.textContent);}
-    finally {busy=false;buttons.forEach((b,index)=>{b.disabled=disabled[index];});}
+    finally {busy=false;buttons.forEach((b,index)=>{b.disabled=disabled[index];});drawSources(form);}
   }));
   const undo = async identifier => {if(busy)return;busy=true;try{await save('undo',{event_id:identifier});announce('Undone');location.reload();}catch(error){announce(say(error,'add-undo'));}finally{busy=false;}};
   undoButton?.addEventListener('click',()=>{if(lastEvent)undo(lastEvent);});
   root.querySelectorAll('[data-undo-event]').forEach(button=>button.addEventListener('click',()=>undo(button.dataset.undoEvent)));
+  // #1827: the count of a loose row or a donor box; its sentence and its buttons follow it.
+  const relabel = form => {
+    const n=form.elements.quantity.value;
+    form.querySelectorAll('[data-count-label]').forEach(node=>{node.textContent=n;});
+    form.querySelectorAll('[data-noun]').forEach(node=>{node.textContent=Number(n)===1?'part':'parts';});
+    form.querySelectorAll('[data-follow]').forEach(button=>{
+      button.textContent=`${button.dataset.follow} ${n}`;
+      button.setAttribute('aria-label',`${button.dataset.follow} ${n} × ${button.dataset.about}`);
+    });
+  };
+  const setCount = (form, wanted) => {
+    const input=form.elements.quantity,max=Number(input.max);
+    input.value=max<1?0:Math.max(1,Math.min(max,Math.floor(Number(wanted))||1));
+    relabel(form);
+  };
+  root.querySelectorAll('[data-count-step]').forEach(button=>button.addEventListener('click',()=>{
+    const form=button.closest('form');setCount(form,Number(form.elements.quantity.value)+Number(button.dataset.countStep));
+  }));
+  root.querySelectorAll('[data-count-input]').forEach(input=>{
+    // an emptied field is left alone while typing, and filled again when it is left
+    input.addEventListener('input',()=>{if(input.value!=='')setCount(input.closest('form'),input.value);});
+    input.addEventListener('change',()=>setCount(input.closest('form'),input.value));
+  });
+  const LENT_KEY='bw-lent';
+  const showLent = lent => {
+    lastEvent=lent.event_id;
+    const box=document.createElement('div'),text=document.createElement('span'),what=document.createElement('b');
+    box.className='bw-lent';box.setAttribute('role','status');
+    what.textContent=lent.done;text.append(what,` ${lent.from}`);box.append(text);
+    if(undoButton){undoButton.hidden=false;box.append(undoButton);}
+    root.prepend(box);
+  };
+  root.querySelectorAll('form[data-lend]').forEach(form=>form.addEventListener('submit',async event=>{
+    event.preventDefault();if(busy)return;busy=true;
+    const input=form.elements.quantity,error=form.querySelector('[data-lend-error]');
+    const controls=Array.from(form.querySelectorAll('button'));controls.forEach(b=>{b.disabled=true;});
+    error.textContent='';
+    let lentNow=false;                                  // saved: the form stays off until the page is read again, so nothing is lent twice
+    try {
+      const quantity=Number(input.value);
+      const reply=await answer('lend',{...JSON.parse(form.dataset.identity),quantity});
+      const body=reply?.body;
+      if(reply?.ok&&body&&body.event_id){
+        lentNow=true;
+        const lent={event_id:body.event_id,done:`${quantity} × ${form.dataset.part} lent to ${form.dataset.borrower}.`,from:`Taken from ${form.dataset.lender}.`,
+          copy:form.closest('[data-copy-id]')?.dataset.copyId};
+        // The page is read again for its new numbers; the message and its Undo come along.
+        try {window.sessionStorage.setItem(LENT_KEY,JSON.stringify(lent));} catch(failure) {showLent(lent);return;}
+        location.reload();
+      } else if(reply&&isShort(reply)){
+        const left=body.left;
+        input.max=left;form.querySelector('[data-have]').textContent=String(left);setCount(form,left);
+        error.textContent=left>0?`Not lent: only ${left} of these parts ${left===1?'is':'are'} left in ${form.dataset.lender}.`:`Not lent: these parts are no longer in ${form.dataset.lender}.`;
+      } else error.textContent=refusal(reply);
+    }
+    finally {const none=lentNow||Number(input.max)<1;input.disabled=none;controls.forEach(b=>{b.disabled=none;});busy=false;}
+  }));
+  if(root.dataset.mode==='matcher'){
+    let lent=null;
+    try {lent=JSON.parse(window.sessionStorage.getItem(LENT_KEY));window.sessionStorage.removeItem(LENT_KEY);} catch(failure) {lent=null;}
+    if(lent){
+      showLent(lent);
+      const group=Array.from(root.querySelectorAll('[data-copy-id]')).find(node=>node.dataset.copyId===lent.copy);
+      const details=group?.querySelector('details');if(details)details.open=true;
+    }
+  }
   document.addEventListener('keydown',event=>{
     if(event.altKey || event.ctrlKey && !event.metaKey && event.key.toLowerCase()!=='z')return;
     const dialog=root.querySelector('dialog[open]');

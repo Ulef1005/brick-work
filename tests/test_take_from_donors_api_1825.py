@@ -393,7 +393,10 @@ def workbench_offers(coll, donor):
     return donor in {m.get('source_copy_id') for m in workbench.matches(coll.db, donors=True)} and workbench.matches(coll.db) == []
 
 
-def test_the_web_pages_show_no_donor_row(client, coll):
+MATCHMAKER = ('/workbench/match', '/workbench/matcher')
+
+
+def test_only_the_matchmaker_page_shows_a_donor_row(client, coll):
     cid, _ = make_borrower(coll)
     donor, _ = make_donor(coll, quantity=10)
     assert workbench_offers(coll, donor)
@@ -408,6 +411,6 @@ def test_the_web_pages_show_no_donor_row(client, coll):
         assert response.status_code < 500, (path, response.get_data(as_text=True)[:600])
         if response.status_code == 200 and response.mimetype == 'text/html':
             html = response.get_data(as_text=True)
-            assert no_donor_row(html), path
+            assert no_donor_row(html) == (path not in MATCHMAKER), path      # the Matchmaker shows donors since #1827
             shown.append(html)
     assert any('Matchmaker' in html for html in shown), matchmaker_paths(client.application)

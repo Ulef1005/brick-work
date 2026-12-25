@@ -1373,14 +1373,14 @@ def bw_workbench_page(mode):
                 copy = by_copy.setdefault(row['copy_id'], dict(row['copy'], missing=0))
                 copy['missing'] += row['need']
             copies = list(by_copy.values())
-            rows = workbench.picker(db, selected, ranking, all_gaps=all_gaps) if mode == 'picker' else workbench.matches(db, all_gaps=all_gaps)
+            rows = workbench.picker(db, selected, ranking, all_gaps=all_gaps, donors=True) if mode == 'picker' else workbench.matches(db, all_gaps=all_gaps, donors=True)
             if mode == 'picker':
                 rank_keys = workbench.picker_keys(rows)
-                places = workbench.picker_places(db, rows)
-                for row in rows:   # where each part sits (the next-parts list of the run); additive, the rows the print list reads are unchanged
-                    row['places'] = places.get((row['item_id'], row['color_id']), [])
+                workbench.place_picker_rows(db, rows)   # where to take each part; additive, the rows the print list reads are unchanged
             if mode == 'matcher':
                 match_groups = workbench.group_matches(db, rows, all_gaps)
+                workbench.split_match_lines(db, match_groups)
+                rows = [r for r in rows if r['source_kind'] == 'stock']
                 set_ids = sorted({g['copy']['item_id'] for g in match_groups if g['copy'].get('item_type') == 'S'})
                 ready_sets = set(models3d.ready_items(db, set_ids)) if set_ids else set()      # one call for the page: the sets that have a ready model
             history = workbench.history(db)
@@ -1389,7 +1389,8 @@ def bw_workbench_page(mode):
     start = min(max(request.args.get('part', 1, type=int) - 1, 0), max(len(rows) - 1, 0)) if mode == 'picker' else 0   # ?part=7 puts the run on its 7th part (a reload, a link)
     return render_no_store('web/toni/web/bw_workbench.html', mode=mode, start=start,
         rows=rows, ranking=ranking, rank_keys=rank_keys, picking=request.args.get('pick') == '1', match_groups=match_groups, ready_sets=ready_sets, copies=copies,
-        selected=selected, history=history, error=error, csrf_token=bw_add_token(), can_edit=bw_collection_editable())
+        selected=selected, history=history, error=error, csrf_token=bw_add_token(), can_edit=bw_collection_editable(),
+        q=request.args.get('q', '') if mode == 'matcher' else '')
 
 
 @web_page.get('/workbench/build-scout')
@@ -1447,28 +1448,59 @@ def _made_copy_message(made):
     return f'Made a copy · {pieces}{figures} moved out of loose stock{missing}{incomplete}'
 
 
+def _after_saving(words, plain):
+    """What `words()` reads for the message of a change that is saved; `plain` when that read fails, so a saved change is never told as not saved."""
+    try:
+        return words()
+    except (LookupError, sqlite3.Error):
+        return plain
+
+
+def _lent_answer(db, made):
+    """`dict(made, message)` after a Build it that was lent parts: the new copy by name, then what came from where."""
+    from ..core import build_scout, workbench
+    title = workbench.copy_title(db, made['copy_id'])
+    name = ', '.join(title.rsplit(' · ', 1)) if title else 'The copy'
+    moved = ' and '.join(plural(n, noun) for n, noun in ((made['pieces'], 'part'), (made['figures'], 'figure')) if n)
+    sources = [f'{moved} from loose stock'] if moved else []
+    sources += [f'{pieces} lent by {donor}' for donor, pieces in build_scout.lent_to(db, made['copy_id'])]
+    return dict(made=f'{name} is made.', message=f'{", ".join(sources)}.')
+
+
+def _build_it(db, item_id, data):
+    """The answer to Build it: `message`, `event_id` and `url`; with lent parts also `made` (see `_lent_answer`)."""
+    from ..core import build_scout
+    lots, storages = _scout_sources(data)
+    made = build_scout.build_set(db, item_id, lots=lots, storages=storages, loose=data.get('loose') is True, damaged=data.get('damaged') is True,
+                                 donors=data.get('donors') is True)
+    words = dict(message=_made_copy_message(made))
+    if made.get('lent'):
+        words = _after_saving(lambda: _lent_answer(db, made), words)
+    return dict(words, event_id=made['event_id'], url=url_for('web.bw_collection_item', item_id=item_id, copy=made['copy_id']))
+
+
 @web_page.post('/workbench/build-scout/<int:item_id>/<action>')
 @login_required
 def bw_build_scout_write(item_id, action):
     """Build it and Add to wishlist, as the screen's buttons send them (JSON with the CSRF token and the chosen stock). New branches go into the helpers, not back into this body."""
     from ..core import build_scout
+    from ..core.errors import StaleMatch
     data = request.get_json(silent=True) or {}
     bw_add_csrf(data)
     if action not in ('build', 'wishlist'):
         abort(404)
+    fallback = 'Nothing was saved · the stock may have changed. Review and try again.'
     try:
         with _database() as db:
             if action == 'wishlist':
                 done = build_scout.wish_set(db, item_id)
                 return jsonify(message='Already on the wishlist' if done['already'] else 'Added to the wishlist', event_id=done['event_id'], already=done['already'])
-            lots, storages = _scout_sources(data)
-            made = build_scout.build_set(db, item_id, lots=lots, storages=storages, loose=data.get('loose') is True, damaged=data.get('damaged') is True)
-        return jsonify(message=_made_copy_message(made), event_id=made['event_id'],
-                       url=url_for('web.bw_collection_item', item_id=item_id, copy=made['copy_id']))
+            answer = _build_it(db, item_id, data)
+        return jsonify(answer)
+    except (StaleMatch, sqlite3.Error):                     # a donor has fewer parts by now, or the write failed
+        return jsonify(message=fallback), 400
     except (ValueError, Store4Error) as error:
-        return jsonify(message=public(error, 'Nothing was saved · the stock may have changed. Review and try again.')), 400
-    except sqlite3.Error:
-        return jsonify(message='Nothing was saved · the stock may have changed. Review and try again.'), 400
+        return jsonify(message=public(error, fallback)), 400
 
 
 @web_page.post('/workbench/build-scout/undo')
@@ -1550,12 +1582,14 @@ def bw_workbench_save(action):
     from ..core import workbench
     data = request.get_json(silent=True) or {}
     bw_add_csrf(data)
+    if action == 'lend':
+        return bw_workbench_lend(data)
     try:
         with _database() as db:
             if action == 'transfer':
                 event = workbench.transfer(db,data['source_id'],data['copy_id'],data['target'],data['target_id'],data['quantity'])
             elif action == 'found':
-                event = workbench.found(db,int(data['item_id']),data['color_id'],data['destination'],data.get('assignments',{}),data['quantity'])
+                return bw_workbench_found(db, data)
             elif action == 'undo':
                 workbench.undo(db,int(data['event_id']))
                 return jsonify(message='Undone')
@@ -1564,6 +1598,78 @@ def bw_workbench_save(action):
         return jsonify(message='Saved',event_id=event)
     except (ValueError,KeyError,TypeError,sqlite3.Error):
         return jsonify(message='Nothing was saved · stock or missing count may have changed. Review and try again.'),400
+
+
+def _donor_left(db, copy_id, match):
+    """The pieces the donor copy still has in its first line that `match` accepts, 0 without one."""
+    from ..core import lending
+    return next((r['have'] for r in lending.donor_lines(db, copy_ids=[copy_id]) if match(r)), 0)
+
+
+def _left_answer(message, left):
+    """The 409 of a donor that has fewer pieces than asked: `message` and `left`, the pieces it still has."""
+    return jsonify(message=message, left=left), 409
+
+
+def bw_workbench_found(db, data):
+    """The answer to the Part Runner's Found: `message` and `event_id` (what Undo takes); with `donor_copy_id` see `_found_short` for a donor
+    that has too few. Other refusals are raised for the caller."""
+    from ..core import add, lending, workbench
+    from ..core.errors import StaleMatch
+    donor = data.get('donor_copy_id') or None
+    item_id, colour = int(data['item_id']), data['color_id']
+    destination, assignments = data['destination'], data.get('assignments', {})
+    try:
+        event = workbench.found(db, item_id, colour, destination, assignments, data['quantity'], donor_copy_id=donor)
+    except StaleMatch as exc:
+        if donor is None or str(exc) != lending.DONOR_SHORT:
+            raise
+        return _found_short(db, data, donor, lambda r: (r['item_id'], r['color_id']) == (item_id, colour))
+    message = 'Saved'
+    if donor is not None and destination != 'list':
+        quantity = add.quantity(data['quantity'])
+        message = _after_saving(lambda: workbench.found_sentence(db, item_id, colour, destination, assignments, quantity, donor), message)
+    return jsonify(message=message, event_id=event)
+
+
+def _found_short(db, data, donor, match):
+    """The refusal of a Found that asks more than the donor has. `donor_have` is the count the page showed: 409 with `left` when the request
+    was within it (the donor has fewer by now) or the donor has none left, else 400."""
+    from ..core import add, lending, workbench
+    title = workbench.copy_title(db, donor)
+    if title is None:
+        return _left_answer(lending.DONOR_SHORT, 0)
+    left = _donor_left(db, donor, match)
+    if not left:
+        return _left_answer(f'Not lent: these parts are no longer in {title}.', 0)
+    shown = data.get('donor_have')
+    if type(shown) is not int or add.quantity(data['quantity']) > shown:
+        return jsonify(message=f'{title} has only {left} of these parts.'), 400
+    return _left_answer(f'Not lent: only {left} of these parts are left in {title}.', left)
+
+
+def bw_workbench_lend(data):
+    """The answer to a lend from a donor line to a missing line: `message` and `event_id` (what Undo takes); 409 with `left`, the pieces
+    the donor still has, when it has fewer than asked; 400 with `message` for any other refusal. The caller has checked the CSRF token."""
+    from ..core import lending, workbench
+    from ..core.errors import StaleMatch
+    fallback = 'Nothing was saved · stock or missing count may have changed. Review and try again.'
+    try:
+        donor_line, to_line = workbench._line_id(data['copy_part_id']), workbench._line_id(data['to_copy_part_id'])
+        if donor_line is None or to_line is None:
+            raise ValueError(fallback)
+        with _database() as db:
+            try:
+                done = lending.lend(db, donor_line, data['quantity'], to_copy_part_id=to_line)
+            except StaleMatch as exc:
+                if str(exc) != lending.DONOR_SHORT:
+                    raise
+                row = db.execute('SELECT copy_id FROM main.copy_part WHERE id=?', (donor_line,)).fetchone()
+                left = _donor_left(db, row['copy_id'], lambda r: r['copy_part_id'] == donor_line) if row else 0
+                return _left_answer(lending.DONOR_SHORT, left)
+        return jsonify(message='Saved', event_id=done['event_id'])
+    except (ValueError, KeyError, TypeError, Store4Error, sqlite3.Error) as exc:
+        return jsonify(message=public(exc, fallback)), 400
 
 
 @web_page.get('/workbench/part-to-inventory')

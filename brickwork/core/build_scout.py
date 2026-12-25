@@ -114,6 +114,17 @@ def _with_not_checked(db, answer, donors=False, disassembled=False):
     return answer
 
 
+def copy_summary(db):
+    """`dict(donor, disassembled, not_checked)`: for each kind `dict(copies, parts)` of the live copies that have a countable part, and the number
+    of copies of both states that are not checked. Reads no catalogue index."""
+    found = {}
+    for kind, state in _copy_states(True, True):
+        rows = [r for r in _donor_rows(db, kind, state) if r['have'] > 0]
+        found[kind] = dict(copies=len({r['copy_id'] for r in rows}), parts=sum(r['have'] for r in rows))
+    found['not_checked'] = len(not_checked(db, [state for _, state in _copy_states(True, True)]))
+    return found
+
+
 def pile_of(rows):
     """`{line key: quantity}` of the rows (a figure is a line with colour 0, as in the engine)."""
     lines = defaultdict(int)
@@ -316,12 +327,37 @@ def _filters(args):
                 size_from=_whole(args.get('size_from'), 'size_from'), size_to=_whole(args.get('size_to'), 'size_to'))
 
 
+def _from_copies_in_set(chosen, position, piles):
+    """`(from donors, in disassembled copies)`: the part pieces of a set that each kind of copy would give, after the loose stock and in that
+    order. `piles` are the loose, donor and disassembled piles."""
+    stock, donor, apart = piles
+    lent = only_counted = 0
+    if position is None:
+        return lent, only_counted
+    for key, need in zip(chosen.parts.set_keys[position], chosen.parts.set_needs[position]):
+        left = need - min(stock.get(key, 0), need)
+        step = min(donor.get(key, 0), left)
+        lent += step
+        only_counted += min(apart.get(key, 0), left - step)
+    return lent, only_counted
+
+
+def _add_split(chosen, answer, page, rows):
+    """Adds `counted` (part pieces by kind of row) to the answer, and `from_donors` and `in_disassembled` to each of its sets."""
+    piles = [pile_of([r for r in rows if r['kind'] == kind]) for kind in ('stock', 'donor', 'disassembled')]
+    answer['counted'] = {kind: sum(v for k, v in pile.items() if not set_scoring.is_whole_figure(k))
+                         for kind, pile in zip(('loose', 'donor', 'disassembled'), piles)}
+    for (_, position, _, _), result in zip(page, answer['results']):
+        result['from_donors'], result['in_disassembled'] = _from_copies_in_set(chosen, position, piles)
+
+
 def scout(db, *, lots=(), storages=(), loose=False, damaged=False, donors=False, disassembled=False, limit=20, offset=0, detail=0, cost=False,
-          **filters):
+          split=False, **filters):
     """The Build Scout answer: `dict(catalogue, source, input, total, limit, offset, results)`; `results` are the page's sets, each
     `dict(rank, set_item_id, year, theme, parts_available, parts_total, percent, missing_parts, missing_lines, figures_available, figures_required, cost, ...)`.
     With `detail` above 0 each set lists that many of its biggest missing lines (`gaps`), its missing figures (`figure_gaps`), its cost and its swaps; `cost` alone adds the cost.
-    `donors` and `disassembled` count the pieces of those copies too, and the answer then has `not_checked`. Read-only; `ValueError` for a refused argument."""
+    `donors` and `disassembled` count the pieces of those copies too, and the answer then has `not_checked`. With `split` and a switch on it also
+    has `counted`, and each set `from_donors` and `in_disassembled` (the Build Scout page asks for them). Read-only; `ValueError` for a refused argument."""
     if not 1 <= limit <= MAX_LIMIT or offset < 0 or not 0 <= detail <= MAX_LINES:
         raise ValueError(f'limit is 1 to {MAX_LIMIT}, offset from 0, detail 0 to {MAX_LINES}')
     options = _filters(filters)
@@ -339,6 +375,8 @@ def scout(db, *, lots=(), storages=(), loose=False, damaged=False, donors=False,
                   source=_source(db, lots, storages, loose, damaged, donors, disassembled),
                   input=dict(lines=len(pile), pieces=sum(v for k, v in pile.items() if not set_scoring.is_whole_figure(k)),figures=sum(v for k, v in pile.items() if set_scoring.is_whole_figure(k))),
                   filters=options, sharing=sharing, total=len(ordered), limit=limit, offset=offset, results=shown)
+    if split and (donors or disassembled):
+        _add_split(chosen, answer, page, rows)
     return _with_not_checked(db, answer, donors, disassembled)
 
 
@@ -548,11 +586,16 @@ def plan_takes(db, set_item_id, rows):
     position = _position(chosen, int(set_item_id), 'This set has no part list to build from')
     if int(set_item_id) in chosen.nested:
         raise ValueError('This set is made of other sets · Build it does not handle those yet')
+    return _takes(chosen, int(set_item_id), position, rows)
+
+
+def _takes(chosen, item, position, rows):
+    """`plan_takes`' answer for a set already looked up, also for one Build it refuses."""
     by_key = defaultdict(list)
     for row in rows:
         by_key[set_scoring.key_of(row['item_id'], row['color_id'])].append(dict(row))
     takes, pieces, figures = [], 0, 0
-    for key, need in _needs(chosen, int(set_item_id), position):
+    for key, need in _needs(chosen, item, position):
         left = need
         for row in sorted(by_key.get(key, ()), key=lambda r: (r['condition'] == 'damaged', -min(r['have'], need), r['id'])):
             step = min(left, row['have'])
@@ -584,22 +627,78 @@ def plan_lends(db, set_item_id, rows, takes):
     chosen = scout_for(db)
     item = int(set_item_id)
     position = _position(chosen, item, 'This set has no part list to build from')
+    given = _from_copies(_needs(chosen, item, position), _taken(rows, takes), _donor_rows(db, 'donor', 'parted_out'))
+    return [(row['copy_part_id'], step) for row, step in given]
+
+
+def _taken(rows, takes):
+    """`{line key: pieces}` of the `takes` from the stock `rows`."""
     keys = {row['id']: set_scoring.key_of(row['item_id'], row['color_id']) for row in rows}
     taken = defaultdict(int)
     for stock_id, amount in takes:
         taken[keys[stock_id]] += amount
+    return taken
+
+
+def _from_copies(needs, held, copy_rows):
+    """`[(copy row, amount)]` for what `held` (`{key: pieces}`) leaves open of the `needs`, the line that covers the most first."""
     by_key = defaultdict(list)
-    for row in _donor_rows(db, 'donor', 'parted_out'):
+    for row in copy_rows:
         by_key[set_scoring.key_of(row['item_id'], row['color_id'])].append(row)
-    lends = []
-    for key, need in _needs(chosen, item, position):
-        left = need - taken[key]
+    given = []
+    for key, need in needs:
+        left = need - held.get(key, 0)
         for row in sorted(by_key.get(key, ()), key=lambda r: (-min(r['have'], left), r['copy_id'], r['copy_part_id'])):
             step = min(left, row['have'])
             if step > 0:
-                lends.append((row['copy_part_id'], step))
+                given.append((row, step))
                 left -= step
-    return lends
+    return given
+
+
+def _by_copy(kind, given):
+    """`[dict(copy_id, kind, quantity)]` of `[(copy id, amount)]`, the copy that gives the most first."""
+    totals = defaultdict(int)
+    for copy_id, amount in given:
+        totals[copy_id] += amount
+    return [dict(copy_id=c, kind=kind, quantity=n) for c, n in sorted(totals.items(), key=lambda t: (-t[1], t[0]))]
+
+
+def build_split(db, set_item_id, *, lots=(), storages=(), loose=False, damaged=False, donors=False, disassembled=False):
+    """What a build of the set uses, in the order of Build it: loose stock, then donors, then disassembled copies for what is still open.
+    `dict(loose, figures, donors, disassembled, copies)`: part pieces by kind, the loose whole figures, and `copies` the
+    `dict(copy_id, kind, quantity, title)` of each copy that gives, donors first. The donor amounts are `plan_lends`'. Read-only."""
+    chosen = scout_for(db)
+    item = int(set_item_id)
+    position = _position(chosen, item, NO_PART_LIST_TO_COMPARE)
+    rows = stock_rows(db, lots=lots, storages=storages, loose=loose, damaged=damaged)
+    takes, totals = _takes(chosen, item, position, rows)
+    held = _taken(rows, takes)
+    lent, counted = [], []
+    if donors:
+        lines = {r['copy_part_id']: r for r in _donor_rows(db, 'donor', 'parted_out')}
+        for line_id, amount in plan_lends(db, item, rows, takes):
+            row = lines[line_id]
+            held[set_scoring.key_of(row['item_id'], row['color_id'])] += amount
+            lent.append((row['copy_id'], amount))
+    if disassembled:
+        given = _from_copies(_needs(chosen, item, position), held, _donor_rows(db, 'disassembled', 'disassembled'))
+        counted = [(row['copy_id'], amount) for row, amount in given]
+    copies = _by_copy('donor', lent) + _by_copy('disassembled', counted)
+    titles = workbench.copy_titles(db, [found['copy_id'] for found in copies])
+    for found in copies:
+        found['title'] = titles.get(found['copy_id'])
+    return dict(loose=totals['pieces'], figures=totals['figures'], donors=sum(n for _, n in lent), disassembled=sum(n for _, n in counted),
+                copies=copies)
+
+
+def lent_to(db, copy_id):
+    """`[(donor copy title, pieces)]` of the open lendings to the copy, the donor that lent the most first."""
+    found = db.execute('''SELECT d.copy_id, sum(l.quantity) FROM main.copy_lending l JOIN main.copy_part d ON d.id=l.copy_part_id
+                          JOIN main.copy_part t ON t.id=l.to_copy_part_id WHERE t.copy_id=? AND l.ended_at IS NULL AND d.retired_at IS NULL AND t.retired_at IS NULL
+                          GROUP BY d.copy_id ORDER BY 2 DESC, 1''', (copy_id,)).fetchall()
+    titles = workbench.copy_titles(db, [donor for donor, _ in found])
+    return [(titles.get(donor), pieces) for donor, pieces in found]
 
 
 def _make_copy(db, set_item_id, takes, lends, *, via, actor, note):

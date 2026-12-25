@@ -236,6 +236,67 @@ assert.deepEqual([...api.pageItems(3,1)],[1,2,3]);assert.deepEqual([...api.pageI
  (async()=>{await form.trigger('submit');assert.equal(calls[0].destination,'set');assert.equal(Number(calls[0].quantity),Object.values(calls[0].assignments).reduce((sum,n)=>sum+Number(n),0));assert.equal(Number(calls[0].quantity),3);assert.equal(cards[1].hidden,false);assert.equal(cards[0].nodes['[data-badge]'].textContent,'3 found');})().catch(error=>{console.error(error);process.exitCode=1;});
 }
 
+// #1827: "Taken from" in the Found form: the sentence, the donor's limit, the save and a refused lending.
+{
+ const script=fs.readFileSync('static/web/toni/widths.js','utf8')+fs.readFileSync('static/web/toni/bw-request.js','utf8')+fs.readFileSync('static/web/toni/formatting.js','utf8')+fs.readFileSync('static/web/toni/bw-workbench.js','utf8');
+ const r=new Node(),d=new Node(),message=new Node(),card=new Node(),selector=new Node(),dialog=new Node(),form=new Node(),count=new Node(),quantity=new Node();
+ const note=new Node(),limit=new Node(),confirm=new Node(),status=new Node(),have=new Node(),take=new Node(),loose=new Node();
+ const read=node=>(node.parts||[]).map(p=>typeof p==='string'?p:p.textContent).join('');
+ for(const node of [note,message])node.replaceChildren=(...parts)=>{node.parts=parts;};
+ const assigned=['A · Copy 1','B · Copy 2'].map((name,index)=>{const n=new Node();n.dataset={assignment:String(index+1),lendName:name};n.max='3';n.value=index?'0':'3';n.closest=()=>form;return n;});
+ const donor=new Node(),none=new Node();donor.value='d1';donor.checked=false;donor.dataset={have:'5',title:'Cutter · Copy 1'};none.value='';none.checked=true;take.dataset={donor:'d1'};
+ quantity.value=count.value='3';confirm.hasAttribute=()=>false;
+ form.dataset={action:'found',identity:JSON.stringify({item_id:'p',color_id:11})};form.elements={quantity,destination:{value:'set'}};
+ form.nodes={'.bw-destination':new Node(),'[data-selector-count]':new Node(),'[data-quantity]':new Node(),'.bw-assignments':new Node(),'input[value="loose"]':loose,'[data-form-message]':status,'[data-lend-note]':note,'[data-source-limit]':limit,'.bw-confirm':confirm,'[data-have-of="d1"]':have};
+ form.groups={'[data-assignment]':assigned,'input[name=source]':[donor,none],button:[confirm]};
+ form.closest=sel=>sel==='dialog'?dialog:card;dialog.close=()=>{};dialog.append=()=>{};
+ selector.closest=()=>card;selector.nodes={form,'[data-selector-close]':new Node()};
+ card.nodes={'[data-found-count]':count,'[data-mobile-selector]':dialog,'[data-badge]':new Node(),'[data-remaining]':new Node(),'[data-take-have]':take,'form[data-action="found"]':form};
+ r.dataset={mode:'matcher',csrf:'token',url:'/workbench/save/ACTION'};r.nodes={'[data-message]':message};
+ r.groups={'[data-selector]':[selector],'form[data-action]':[form],'[data-assignment]':assigned};
+ d.querySelector=()=>r;d.createElement=()=>new Node();
+ const calls=[];let reply;
+ vm.runInNewContext(script,{window:{},document:d,location:{reload(){}},fetch:async(url,options)=>{calls.push({url,data:JSON.parse(options.body)});return {ok:reply.status===200,status:reply.status,json:async()=>reply.body};}});
+ const choose=node=>{donor.checked=node===donor;none.checked=node===none;node.trigger('change');};
+ const goes=value=>{form.elements.destination.value=value;assigned[0].trigger('input');};
+ const give=(first,second)=>{assigned[0].value=String(first);assigned[1].value=String(second);assigned[0].trigger('input');};
+ assert.equal(note.hidden,true,'Not from a donor: no sentence');assert.equal(confirm.disabled,false);
+ choose(donor);assert.equal(note.hidden,false);assert.equal(read(note),'Marks 3 parts as lent to A · Copy 1.');
+ give(1,0);assert.equal(read(note),'Marks 1 part as lent to A · Copy 1.');
+ give(2,1);assert.equal(read(note),'Marks 3 parts as lent to A · Copy 1 and B · Copy 2.');
+ form.elements.destination.value='loose';quantity.value='3';quantity.trigger('input');assert.equal(read(note),'Marks 3 parts as lent to loose stock.');
+ goes('list');assert.equal(note.hidden,true);assert.equal(confirm.disabled,false);
+ donor.dataset.have='2';goes('list');assert.equal(confirm.disabled,false,'the pick list alone lends nothing: no limit');assert.equal(limit.textContent,'');donor.dataset.have='5';
+ form.elements.destination.value='set';give(3,0);
+ donor.dataset.have='2';give(3,0);assert.equal(confirm.disabled,true);assert.equal(limit.textContent,'Cutter · Copy 1 has only 2 of these parts.');assert.equal(note.hidden,true);
+ choose(none);assert.equal(confirm.disabled,false);assert.equal(limit.textContent,'');
+ // B is parted out: a donor cannot lend to it, so its line goes away with a donor and comes back without one
+ const line=new Node();assigned[1].closest=sel=>sel==='label'?line:form;assigned[1].dataset.noLending='';
+ donor.dataset.have='5';give(2,1);choose(donor);assert.equal(line.hidden,true);assert.equal(Number(assigned[1].value),0);assert.equal(Number(assigned[1].max),0);
+ assert.equal(Number(assigned[0].value),2,'the counts the user set stay');assert.equal(Number(quantity.value),2);
+ choose(none);assert.equal(line.hidden,false);assert.equal(Number(assigned[1].max),3);assert.equal(Number(assigned[0].value),2);assert.equal(Number(assigned[1].value),1);assert.equal(Number(quantity.value),3);
+ delete assigned[1].dataset.noLending;donor.dataset.have='2';give(3,0);
+ (async()=>{
+  reply={status:200,body:{event_id:1,message:'Saved'}};
+  choose(donor);await form.trigger('submit');assert.equal(calls.length,0,'more than the donor has is not sent');
+  donor.dataset.have='5';choose(donor);
+  reply={status:400,body:{message:'Nothing was saved · stock or missing count may have changed. Review and try again.'}};
+  await form.trigger('submit');assert.equal(calls[0].url,'/workbench/save/found');assert.equal(calls[0].data.donor_copy_id,'d1');assert.equal(calls[0].data.donor_have,5);assert.equal(calls[0].data.csrf_token,'token');
+  assert.equal(status.textContent,reply.body.message);assert.equal(donor.dataset.have,'5');
+  const stale='Not lent: only 2 of these parts are left in Cutter · Copy 1.';
+  reply={status:409,body:{left:2,message:stale}};
+  await form.trigger('submit');assert.equal(status.textContent,stale);assert.equal(message.textContent,stale);assert.equal(donor.dataset.have,'2');assert.equal(have.textContent,'2');assert.equal(take.textContent,'2');
+  assert.equal(confirm.disabled,true);assert.equal(limit.textContent,'','the refusal says it already');
+  give(2,0);assert.equal(status.textContent,'');assert.equal(confirm.disabled,false);
+  reply={status:200,body:{event_id:7,message:'2 × Plate added to A. Lent by Cutter · Copy 1.'}};
+  await form.trigger('submit');assert.equal(calls[2].data.donor_have,2);assert.equal(read(message),'2 × Plate added to A. Lent by Cutter · Copy 1.');assert.equal(message.parts[0].textContent,'2 × Plate added to A.');
+  assert.equal(donor.dataset.have,'0');assert.equal(none.checked,true,'a used-up donor is no longer chosen');
+  form.elements.destination.value='loose';quantity.value='1';quantity.trigger('input');
+  reply={status:200,body:{event_id:8,message:'Saved'}};
+  await form.trigger('submit');assert.deepEqual(Object.keys(calls[3].data).sort(),['assignments','color_id','csrf_token','destination','item_id','quantity'],'without a donor the body is as before');
+ })().catch(error=>{console.error(error);process.exitCode=1;});
+}
+
 // Selected picker error pages omit Undo; history and keyboard wiring still initialise.
 {
  const r=new Node(),d=new Node(),message=new Node(),historyUndo=new Node();

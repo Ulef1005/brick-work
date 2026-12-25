@@ -1284,3 +1284,8 @@ body:has(#bw-collection[data-bp-sets]) .layout>main.bp-flush,body:has(#bw-collec
   .bp-sets:not(#_):not(#_):not(#_):not(#_) .bp-tabrow { flex-wrap:wrap;row-gap:12px; }
   .bp-sets:not(#_):not(#_):not(#_):not(#_) .bp-tabwrap { flex:none;max-width:100%; }
 }
+
+/* The parts a donor copy has, on the set page and in Complete sets (#1827, frames 213 and 214) */
+p.tw-donor-line:not(#_):not(#_):not(#_) { display:flex;flex-wrap:wrap;align-items:center;gap:0 14px;margin:0;font:400 14px/20px var(--tw-font);color:var(--tw-text); }
+p.tw-donor-line:not(#_):not(#_):not(#_) b { font-weight:600; }
+p.tw-donor-line:not(#_):not(#_):not(#_) a { display:inline-flex;align-items:center;min-height:44px;font:600 14px var(--tw-font);color:var(--tw-accent-text);text-decoration:none; }

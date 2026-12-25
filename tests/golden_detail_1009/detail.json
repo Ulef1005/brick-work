@@ -9,6 +9,7 @@
   "detail": {
    "also": null,
    "archived_instructions": [],
+   "available": 0,
    "category": null,
    "color_id": null,
    "color_name": null,
@@ -237,6 +238,7 @@
     }
    ],
    "consolidated": [],
+   "donor": null,
    "external_links": [
     [
      "BrickLink",
@@ -1170,6 +1172,7 @@
     "can_take": 3,
     "check_recorded": true,
     "checked": 0,
+    "checked_damaged_pieces": 0,
     "checked_lines": 0,
     "counts_checked": false,
     "damaged_pieces": 0,
@@ -1181,6 +1184,7 @@
     "missing_lines": 3,
     "missing_pieces": 3,
     "spare_lines": 1,
+    "spare_parts": 0,
     "to_check": 3,
     "total": 6
    },
@@ -1297,6 +1301,8 @@
    "retail",
    "retail_saving",
    "partout",
+   "donor",
+   "available",
    "matching_headline",
    "matches",
    "part_list_grouping",
@@ -1325,6 +1331,7 @@
   "detail": {
    "also": null,
    "archived_instructions": [],
+   "available": 0,
    "category": null,
    "color_id": null,
    "color_name": null,
@@ -1553,6 +1560,7 @@
     }
    ],
    "consolidated": [],
+   "donor": null,
    "external_links": [
     [
      "BrickLink",
@@ -2380,6 +2388,7 @@
     "can_take": 1,
     "check_recorded": true,
     "checked": 0,
+    "checked_damaged_pieces": 0,
     "checked_lines": 0,
     "counts_checked": true,
     "damaged_pieces": 0,
@@ -2391,6 +2400,7 @@
     "missing_lines": 1,
     "missing_pieces": 1,
     "spare_lines": 1,
+    "spare_parts": 0,
     "to_check": 0,
     "total": 6
    },
@@ -2519,6 +2529,8 @@
    "retail",
    "retail_saving",
    "partout",
+   "donor",
+   "available",
    "matching_headline",
    "matches",
    "part_list_grouping",
@@ -2547,6 +2559,7 @@
   "detail": {
    "also": null,
    "archived_instructions": [],
+   "available": 0,
    "category": null,
    "color_id": null,
    "color_name": null,
@@ -2775,6 +2788,7 @@
     }
    ],
    "consolidated": [],
+   "donor": null,
    "external_links": [
     [
      "BrickLink",
@@ -3495,6 +3509,7 @@
     "can_take": 0,
     "check_recorded": false,
     "checked": 0,
+    "checked_damaged_pieces": 0,
     "checked_lines": 0,
     "counts_checked": false,
     "damaged_pieces": 0,
@@ -3506,6 +3521,7 @@
     "missing_lines": 0,
     "missing_pieces": 0,
     "spare_lines": 1,
+    "spare_parts": 0,
     "to_check": 6,
     "total": 6
    },
@@ -3622,6 +3638,8 @@
    "retail",
    "retail_saving",
    "partout",
+   "donor",
+   "available",
    "matching_headline",
    "matches",
    "part_list_grouping",
@@ -3648,6 +3666,7 @@
   "detail": {
    "also": null,
    "archived_instructions": [],
+   "available": 0,
    "category": null,
    "color_id": null,
    "color_name": null,
@@ -3876,6 +3895,7 @@
     }
    ],
    "consolidated": [],
+   "donor": null,
    "external_links": [
     [
      "BrickLink",
@@ -4809,6 +4829,7 @@
     "can_take": 3,
     "check_recorded": true,
     "checked": 0,
+    "checked_damaged_pieces": 0,
     "checked_lines": 0,
     "counts_checked": false,
     "damaged_pieces": 0,
@@ -4820,6 +4841,7 @@
     "missing_lines": 3,
     "missing_pieces": 3,
     "spare_lines": 1,
+    "spare_parts": 0,
     "to_check": 3,
     "total": 6
    },
@@ -4936,6 +4958,8 @@
    "retail",
    "retail_saving",
    "partout",
+   "donor",
+   "available",
    "matching_headline",
    "matches",
    "part_list_grouping",
@@ -4964,6 +4988,7 @@
   "detail": {
    "also": null,
    "archived_instructions": [],
+   "available": 0,
    "category": null,
    "color_id": null,
    "color_name": null,
@@ -5085,6 +5110,7 @@
     }
    ],
    "consolidated": [],
+   "donor": null,
    "external_links": [
     [
      "BrickLink",
@@ -5426,6 +5452,7 @@
     "can_take": 1,
     "check_recorded": true,
     "checked": 0,
+    "checked_damaged_pieces": 0,
     "checked_lines": 0,
     "counts_checked": false,
     "damaged_pieces": 0,
@@ -5437,6 +5464,7 @@
     "missing_lines": 1,
     "missing_pieces": 1,
     "spare_lines": 0,
+    "spare_parts": 0,
     "to_check": 2,
     "total": 3
    },
@@ -5553,6 +5581,8 @@
    "retail",
    "retail_saving",
    "partout",
+   "donor",
+   "available",
    "matching_headline",
    "matches",
    "part_list_grouping",
@@ -5579,6 +5609,7 @@
   "detail": {
    "also": null,
    "archived_instructions": [],
+   "available": 0,
    "category": "Bricks",
    "color_id": 4,
    "color_name": "Red",
@@ -5823,6 +5854,7 @@
      "year": null
     }
    ],
+   "donor": null,
    "external_links": [],
    "figure_progress": {
     "present": 0,
@@ -6623,6 +6655,7 @@
     "can_take": 0,
     "check_recorded": false,
     "checked": 0,
+    "checked_damaged_pieces": 0,
     "checked_lines": 0,
     "counts_checked": false,
     "damaged_pieces": 0,
@@ -6634,6 +6667,7 @@
     "missing_lines": 0,
     "missing_pieces": 0,
     "spare_lines": 0,
+    "spare_parts": 0,
     "to_check": 0,
     "total": 0
    },
@@ -6927,6 +6961,8 @@
    "retail",
    "retail_saving",
    "partout",
+   "donor",
+   "available",
    "matching_headline",
    "matches",
    "part_list_grouping",
@@ -6954,6 +6990,7 @@
   "detail": {
    "also": null,
    "archived_instructions": [],
+   "available": 0,
    "category": "Plates",
    "color_id": 7,
    "color_name": "White",
@@ -7198,6 +7235,7 @@
      "year": null
     }
    ],
+   "donor": null,
    "external_links": [],
    "figure_progress": {
     "present": 0,
@@ -7839,6 +7877,7 @@
     "can_take": 0,
     "check_recorded": false,
     "checked": 0,
+    "checked_damaged_pieces": 0,
     "checked_lines": 0,
     "counts_checked": false,
     "damaged_pieces": 0,
@@ -7850,6 +7889,7 @@
     "missing_lines": 0,
     "missing_pieces": 0,
     "spare_lines": 0,
+    "spare_parts": 0,
     "to_check": 0,
     "total": 0
    },
@@ -8143,6 +8183,8 @@
    "retail",
    "retail_saving",
    "partout",
+   "donor",
+   "available",
    "matching_headline",
    "matches",
    "part_list_grouping",
@@ -8170,6 +8212,7 @@
   "detail": {
    "also": "syn-fig-0004",
    "archived_instructions": [],
+   "available": 0,
    "catalogue_ids": {
     "BrickLink": "syn-fig-0004",
     "Brickset": null,
@@ -8648,6 +8691,7 @@
      "year": null
     }
    ],
+   "donor": null,
    "external_links": [],
    "figure_components": [
     {
@@ -9377,6 +9421,7 @@
     "can_take": 1,
     "check_recorded": false,
     "checked": 0,
+    "checked_damaged_pieces": 0,
     "checked_lines": 0,
     "counts_checked": false,
     "damaged_pieces": 0,
@@ -9388,6 +9433,7 @@
     "missing_lines": 1,
     "missing_pieces": 1,
     "spare_lines": 0,
+    "spare_parts": 0,
     "to_check": 3,
     "total": 4
    },
@@ -9673,6 +9719,8 @@
    "retail",
    "retail_saving",
    "partout",
+   "donor",
+   "available",
    "matching_headline",
    "matches",
    "matching_groups",
@@ -9708,6 +9756,7 @@
   "detail": {
    "also": "syn-fig-0004",
    "archived_instructions": [],
+   "available": 0,
    "catalogue_ids": {
     "BrickLink": "syn-fig-0004",
     "Brickset": null,
@@ -10186,6 +10235,7 @@
      "year": null
     }
    ],
+   "donor": null,
    "external_links": [],
    "figure_components": [
     {
@@ -10915,6 +10965,7 @@
     "can_take": 1,
     "check_recorded": false,
     "checked": 0,
+    "checked_damaged_pieces": 0,
     "checked_lines": 0,
     "counts_checked": false,
     "damaged_pieces": 0,
@@ -10926,6 +10977,7 @@
     "missing_lines": 1,
     "missing_pieces": 1,
     "spare_lines": 0,
+    "spare_parts": 0,
     "to_check": 3,
     "total": 4
    },
@@ -11211,6 +11263,8 @@
    "retail",
    "retail_saving",
    "partout",
+   "donor",
+   "available",
    "matching_headline",
    "matches",
    "matching_groups",
@@ -11246,6 +11300,7 @@
   "detail": {
    "also": null,
    "archived_instructions": [],
+   "available": 0,
    "category": null,
    "color_id": null,
    "color_name": null,
@@ -11453,6 +11508,7 @@
     }
    ],
    "consolidated": [],
+   "donor": null,
    "external_links": [
     [
      "BrickLink",
@@ -12123,6 +12179,7 @@
     "can_take": 0,
     "check_recorded": false,
     "checked": 0,
+    "checked_damaged_pieces": 0,
     "checked_lines": 0,
     "counts_checked": false,
     "damaged_pieces": 0,
@@ -12134,6 +12191,7 @@
     "missing_lines": 0,
     "missing_pieces": 0,
     "spare_lines": 0,
+    "spare_parts": 0,
     "to_check": 6,
     "total": 6
    },
@@ -12280,6 +12338,8 @@
    "retail",
    "retail_saving",
    "partout",
+   "donor",
+   "available",
    "matching_headline",
    "matches",
    "part_list_grouping",
@@ -12308,6 +12368,7 @@
   "detail": {
    "also": null,
    "archived_instructions": [],
+   "available": 0,
    "category": null,
    "color_id": null,
    "color_name": null,
@@ -12536,6 +12597,7 @@
     }
    ],
    "consolidated": [],
+   "donor": null,
    "external_links": [
     [
      "BrickLink",
@@ -13310,6 +13372,7 @@
     "can_take": 1,
     "check_recorded": true,
     "checked": 0,
+    "checked_damaged_pieces": 0,
     "checked_lines": 0,
     "counts_checked": false,
     "damaged_pieces": 1,
@@ -13321,6 +13384,7 @@
     "missing_lines": 0,
     "missing_pieces": 0,
     "spare_lines": 1,
+    "spare_parts": 0,
     "to_check": 6,
     "total": 6
    },
@@ -13437,6 +13501,8 @@
    "retail",
    "retail_saving",
    "partout",
+   "donor",
+   "available",
    "matching_headline",
    "matches",
    "part_list_grouping",
@@ -13465,6 +13531,7 @@
   "detail": {
    "also": null,
    "archived_instructions": [],
+   "available": 0,
    "category": null,
    "color_id": null,
    "color_name": null,
@@ -13693,6 +13760,7 @@
     }
    ],
    "consolidated": [],
+   "donor": null,
    "external_links": [
     [
      "BrickLink",
@@ -14467,6 +14535,7 @@
     "can_take": 0,
     "check_recorded": true,
     "checked": 0,
+    "checked_damaged_pieces": 0,
     "checked_lines": 0,
     "counts_checked": false,
     "damaged_pieces": 0,
@@ -14478,6 +14547,7 @@
     "missing_lines": 1,
     "missing_pieces": 0,
     "spare_lines": 1,
+    "spare_parts": 0,
     "to_check": 6,
     "total": 6
    },
@@ -14594,6 +14664,8 @@
    "retail",
    "retail_saving",
    "partout",
+   "donor",
+   "available",
    "matching_headline",
    "matches",
    "part_list_grouping",
@@ -14622,6 +14694,7 @@
   "detail": {
    "also": null,
    "archived_instructions": [],
+   "available": 0,
    "category": null,
    "color_id": null,
    "color_name": null,
@@ -14850,6 +14923,7 @@
     }
    ],
    "consolidated": [],
+   "donor": null,
    "external_links": [
     [
      "BrickLink",
@@ -15570,6 +15644,7 @@
     "can_take": 0,
     "check_recorded": false,
     "checked": 0,
+    "checked_damaged_pieces": 0,
     "checked_lines": 0,
     "counts_checked": false,
     "damaged_pieces": 0,
@@ -15581,6 +15656,7 @@
     "missing_lines": 0,
     "missing_pieces": 0,
     "spare_lines": 1,
+    "spare_parts": 0,
     "to_check": 6,
     "total": 6
    },
@@ -15697,6 +15773,8 @@
    "retail",
    "retail_saving",
    "partout",
+   "donor",
+   "available",
    "matching_headline",
    "matches",
    "part_list_grouping",
@@ -15725,6 +15803,7 @@
   "detail": {
    "also": null,
    "archived_instructions": [],
+   "available": 0,
    "category": null,
    "color_id": null,
    "color_name": null,
@@ -15953,6 +16032,7 @@
     }
    ],
    "consolidated": [],
+   "donor": null,
    "external_links": [
     [
      "BrickLink",
@@ -16780,6 +16860,7 @@
     "can_take": 1,
     "check_recorded": true,
     "checked": 6,
+    "checked_damaged_pieces": 0,
     "checked_lines": 2,
     "counts_checked": true,
     "damaged_pieces": 0,
@@ -16791,6 +16872,7 @@
     "missing_lines": 1,
     "missing_pieces": 1,
     "spare_lines": 1,
+    "spare_parts": 0,
     "to_check": 0,
     "total": 6
    },
@@ -16907,6 +16989,8 @@
    "retail",
    "retail_saving",
    "partout",
+   "donor",
+   "available",
    "matching_headline",
    "matches",
    "part_list_grouping",

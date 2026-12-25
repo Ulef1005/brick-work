@@ -58,6 +58,18 @@ A part can only come back if it is still where it went. If it is not, nothing ch
 
 Select **Not coming back** if you will not get the parts back. **Return all** returns the other lines and leaves a refused line lent.
 
+## Check a donor
+
+The head of the check shows the tag **Parted out** when the copy is parted out. Parts it has lent are not asked for, and the check does not change them.
+
+- **The total** leaves the lent parts out. The counts say so, for example **12 parts lent, not asked**.
+- **A line with some parts lent** asks only for the rest. It says where the others are, for example **8 in the set · 4 lent to Highway Diner · Copy 1**.
+- **A line whose parts are all lent** has no step in the check. It shows in the list at the end.
+
+The end of the check lists the lent parts under a heading such as **Lent · 12 parts**, each with its destination. **12 lent ›** at the top and **Show lent parts in the copy ›** below the list both lead to the box **Donor copy** on the set's page. There you [return the parts or mark them as not coming back](#return-parts-or-give-them-up).
+
+The copy stays Incomplete while parts are lent, also with **Set is checked** ticked and nothing missing.
+
 ## Change the build state again
 
 While parts are lent, the other choices in the **Build state** sheet are off. The sheet says why: "12 parts of this copy are lent. Return them or mark them as not coming back, then change the build state."
@@ -75,6 +87,6 @@ The parts present and the minifigures move to loose stock, and the copy leaves y
 
 ## What next
 
-- [Check a set's parts](check-set-parts.md#check-a-copy-with-lent-parts) to see how a check treats lent parts.
+- [Check a set's parts](check-set-parts.md) to count a copy again.
 - [Know where things are](storage.md) to find the donor in its storage.
 - [Undo a change](undo-a-change.md).

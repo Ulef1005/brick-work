@@ -56,15 +56,7 @@ When a copy already has missing parts, **Check missing only** starts a run over 
 
 ## Check a copy with lent parts
 
-The head of the check shows the tag **Parted out** when the copy is [parted out](part-out-a-copy.md). Parts it has lent are not asked for, and the check does not change them.
-
-- **The total** leaves the lent parts out. The counts say so, for example **12 parts lent, not asked**.
-- **A line with some parts lent** asks only for the rest. It says where the others are, for example **8 in the set · 4 lent to Highway Diner · Copy 1**.
-- **A line whose parts are all lent** has no step in the check. It shows in the list at the end.
-
-The end of the check lists the lent parts under a heading such as **Lent · 12 parts**, each with its destination. **12 lent ›** at the top and **Show lent parts in the copy ›** below the list both lead to the box **Donor copy** on the set's page. There you [return the parts or mark them as not coming back](part-out-a-copy.md#return-parts-or-give-them-up).
-
-The copy stays Incomplete while parts are lent, also with **Set is checked** ticked and nothing missing.
+A check of a [parted-out copy](part-out-a-copy.md#check-a-donor) does not ask for lent parts and does not change them. The copy stays Incomplete while parts are lent.
 
 ## The copy on the set's page
 

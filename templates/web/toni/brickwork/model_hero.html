@@ -67,7 +67,7 @@
 {%- if b.complete %}I can build all of this from my loose parts{% else %}I can build {% if b.not_matched %}at least {% endif %}{{ b.percent }} % of this from my loose parts{% endif -%}
 {%- endmacro %}
 {% macro build_count(b) -%}
-{{ '{:,}'.format(b.parts_available) }} of {{ '{:,}'.format(b.parts_total) }} parts{% if b.missing_parts %} · {{ '{:,}'.format(b.missing_parts) }} missing in {{ b.missing_lines }} line{{ '' if b.missing_lines == 1 else 's' }}{% endif %}{% if b.not_matched %} · {{ '{:,}'.format(b.not_matched) }} not matched{% endif -%}
+{{ '{:,}'.format(b.parts_available) }} of {{ '{:,}'.format(b.parts_total) }} parts{% if b.missing_parts %} · {{ '{:,}'.format(b.missing_parts) }} missing in {{ '{:,}'.format(b.missing_lines) }} line{{ '' if b.missing_lines == 1 else 's' }}{% endif %}{% if b.not_matched %} · {{ '{:,}'.format(b.not_matched) }} not matched{% endif -%}
 {%- endmacro %}
 {% macro not_matched_note(b) -%}
 {%- if b.not_matched %}<p class="bm-nm-note">{% if b.not_matched == 1 %}1 piece could not be matched to the set’s part list, so it was not checked. Look for it yourself.{% else %}{{ '{:,}'.format(b.not_matched) }} pieces could not be matched to the set’s part list, so they were not checked. Look for them yourself.{% endif %}</p>{% endif -%}

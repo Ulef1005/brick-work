@@ -153,6 +153,12 @@ def _shown_colour(colour_rows, shown, colour_id):
     return shown[colour_id]
 
 
+def colour_words(db, color_ids):
+    """`{colour id: (name, rgb, ink)}` of the colours, the collection's own first, then the catalogue's."""
+    rows, shown = _colours_by_id(db, set(color_ids)), {}
+    return {color_id: _shown_colour(rows, shown, color_id) for color_id in color_ids}
+
+
 def decorate(db, rows, loaded=None):
     """Identity (`core.items`), colour, picture and the unresolved mark for rows that carry `item_id` (and `color_id`).
 

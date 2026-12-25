@@ -1,4 +1,5 @@
 """Tests for the Share picture button on the set page hero (#1476 slice 2a)."""
+from html import unescape
 import re
 from pathlib import Path
 
@@ -143,6 +144,63 @@ def test_set_without_item_number_renders_without_set_share_button(monkeypatch, a
         body = _render_detail(detail, hero, url_for=flask_url_for)
     assert 'data-bm-build-switch' in body
     assert 'data-bm-build-share' not in body
+
+
+def _not_matched_line(name, number, quantity, color_name='Red'):
+    return {
+        'item_id': None, 'color_id': None, 'name': name, 'color_name': color_name, 'rgb': None, 'ink': None,
+        'image': None, 'number': number, 'quantity': quantity,
+    }
+
+
+def _alternate_body(monkeypatch, apps, build):
+    """The set page's HTML with `build` as the answer of the model shown."""
+    _stub_ready_model(monkeypatch)
+    detail = _set_detail(selected=None, missing_pieces=0)
+    hero = _hero(detail, {})
+    hero['build'] = build
+    app = apps('toni')
+    with app.test_request_context():
+        return _render_detail(detail, hero, url_for=flask_url_for)
+
+
+def _build(lines, *, available=315, missing=0, missing_lines=0, percent=99):
+    not_matched = sum(line['quantity'] for line in lines)
+    return {
+        'complete': False, 'percent': percent, 'missing_lines': missing_lines, 'missing_parts': missing,
+        'parts_available': available, 'parts_total': available + missing + not_matched,
+        'not_matched': not_matched, 'not_matched_lines': lines, 'export_url': None, 'state_url': '/models/build-state/10',
+    }
+
+
+def _text(body):
+    return ' '.join(unescape(re.sub(r'<[^>]+>', '', body)).split())
+
+
+def test_1619_page_words_for_several_pieces_not_matched(monkeypatch, apps):
+    lines = [_not_matched_line('Plate <b>1 × 2</b>', '3023', 2), _not_matched_line('99161', '99161', 1)]
+    body = _alternate_body(monkeypatch, apps, _build(lines))
+    text = _text(body)
+    assert 'I can build at least 99 % of this from my loose parts' in text
+    assert '315 of 318 parts · 3 not matched' in text
+    assert '3 pieces could not be matched to the set’s part list, so they were not checked. Look for them yourself.' in text
+    assert '2 lines · 3 pieces' in text
+    assert '2 ×' in text and '99161' in text
+    assert '<b>1 × 2</b>' not in body and '&lt;b&gt;1 × 2&lt;/b&gt;' in body      # a name is text, never markup
+    assert 'data-bm-build-share' in body
+
+
+def test_1619_page_words_for_one_piece_not_matched_with_gaps(monkeypatch, apps):
+    build = _build([_not_matched_line('99161', '99161', 1)], available=278, missing=37, missing_lines=6, percent=87)
+    text = _text(_alternate_body(monkeypatch, apps, build))
+    assert 'I can build at least 87 % of this from my loose parts' in text
+    assert '278 of 316 parts · 37 missing in 6 lines · 1 not matched' in text
+    assert '1 piece could not be matched to the set’s part list, so it was not checked. Look for it yourself.' in text
+    assert '1 line · 1 piece' in text
+
+
+def test_1619_no_share_button_for_a_model_without_an_answer(monkeypatch, apps):
+    assert 'data-bm-build-share' not in _alternate_body(monkeypatch, apps, None)
 
 
 def test_share_button_styles_apply_in_full_view():

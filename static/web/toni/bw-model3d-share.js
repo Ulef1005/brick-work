@@ -70,6 +70,20 @@ export function shareCardLines(lines) {
 }
 
 /**
+ * Convert not matched `lines` into `{ name, text, pictureUrl }` entries in order.
+ */
+export function shareCardNotMatchedLines(lines) {
+  if (!Array.isArray(lines)) return [];
+  return lines.map((raw) => {
+    const line = raw || {};
+    const name = line.name || line.number || 'Part';
+    const parts = [line.colour, line.number, `${line.quantity ?? 0} not matched`];
+    const text = parts.filter(Boolean).join(' . ');
+    return { name, text, pictureUrl: line.picture_url || null };
+  });
+}
+
+/**
  * Return the overflow summary label when `more > 0`, otherwise `null`.
  */
 export function shareCardMoreText(more) {

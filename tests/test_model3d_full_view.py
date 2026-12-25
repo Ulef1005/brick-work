@@ -9,6 +9,7 @@ from brickwork.core.connect import connect
 from tests.app4 import app4, client, pair, world, coll  # noqa: F401
 from tests.model3d_helpers import add_model
 from tests.test_model3d_sections_view import _fake_sections  # noqa: F401
+from tests.test_model_buildable import _alternate_of_boxes
 from tests.test_model_state import _setup_figures, ties_env  # noqa: F401
 from tests.test_model_steps_tab import _with_missing_copy
 from tests.web_fixtures import logged_in
@@ -515,3 +516,23 @@ def test_no_build_until_stuck_without_steps(ties_env, app4, monkeypatch):
     assert 'This model has no building steps.' in body
     assert 'Build until stuck' not in body
     assert 'already lacks parts' not in body
+
+
+def test_1619_missing_tab_lists_the_pieces_not_matched(app4, ties_env, monkeypatch):
+    """The real page, not a rendered stand-in: "at least", the sentence and the list are on the Missing tab, and never "Nothing missing"."""
+    _alternate_of_boxes(ties_env, monkeypatch, need=315, have=315, untied=[('99161.dat', 4, 2), ('99162.dat', 4, 1)])
+    client = logged_in(app4)
+    address = f"/collection/item/{ties_env['set_id']}/3d?model={ties_env['model_id']}&tab=missing"
+    text = html.unescape(client.get(address + '&build=stock').get_data(as_text=True))
+    assert 'I can build at least 99 % of this from my loose parts' in text
+    assert 'Not matched · 2 lines · 3 pieces' in text
+    assert 'Nothing missing' not in text and 'Still needed' not in text
+    assert 'bm-nm-row' not in client.get(address).get_data(as_text=True)      # the switch is off
+
+
+def test_1619_missing_tab_counts_what_is_still_needed_before_the_pieces_not_matched(app4, ties_env, monkeypatch):
+    _alternate_of_boxes(ties_env, monkeypatch, need=5, have=2, untied=[('99161.dat', 4, 1)])
+    address = f"/collection/item/{ties_env['set_id']}/3d?model={ties_env['model_id']}&tab=missing&build=stock"
+    text = ' '.join(re.sub(r'<[^>]+>', ' ', html.unescape(logged_in(app4).get(address).get_data(as_text=True))).split())
+    assert 'Still needed · 1 line · 3 pieces' in text
+    assert text.index('Still needed') < text.index('Not matched · 1 line · 1 piece')

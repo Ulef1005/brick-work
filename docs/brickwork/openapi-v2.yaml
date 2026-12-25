@@ -7816,6 +7816,9 @@ paths:
                     - title
                     - number
                     - line
+                    - count_line
+                    - not_matched
+                    - not_matched_lines
                     - lines
                     - more
                     - credit
@@ -7884,6 +7887,41 @@ paths:
                             type: string
                           parts:
                             type: string
+                      count_line:
+                        type: string
+                        description: The line under the bar of the page, for example `278 of 315 parts · 37 missing in 6 lines`.
+                      not_matched:
+                        type: integer
+                        description: 0 here, because the card answers for the set (#1619).
+                      not_matched_lines:
+                        type: array
+                        items:
+                          type: object
+                          required:
+                          - picture_url
+                          - name
+                          - colour
+                          - number
+                          - quantity
+                          properties:
+                            picture_url:
+                              type:
+                              - string
+                              - 'null'
+                            name:
+                              type:
+                              - string
+                              - 'null'
+                            colour:
+                              type:
+                              - string
+                              - 'null'
+                            number:
+                              type:
+                              - string
+                              - 'null'
+                            quantity:
+                              type: integer
                       app:
                         type: string
         '404':
@@ -8249,6 +8287,8 @@ paths:
                     - missing_parts
                     - missing_lines
                     - missing_figures
+                    - not_matched
+                    - not_matched_lines
                     - export_url
                     properties:
                       model_id:
@@ -8315,6 +8355,55 @@ paths:
                         type: integer
                       missing_figures:
                         type: integer
+                      not_matched:
+                        type: integer
+                        description: The pieces of an alternate model that could not be matched to the set's part list (#1619). They count in `parts_total` as not there; 0 for the set's own model.
+                      not_matched_lines:
+                        type: array
+                        description: The pieces of `not_matched`, one line per part and colour.
+                        items:
+                          type: object
+                          required:
+                          - item_id
+                          - color_id
+                          - name
+                          - color_name
+                          - rgb
+                          - ink
+                          - image
+                          - number
+                          - quantity
+                          properties:
+                            item_id:
+                              type:
+                              - integer
+                              - 'null'
+                            color_id:
+                              type:
+                              - integer
+                              - 'null'
+                            name:
+                              type: string
+                            color_name:
+                              type:
+                              - string
+                              - 'null'
+                            rgb:
+                              type:
+                              - string
+                              - 'null'
+                            ink:
+                              type:
+                              - string
+                              - 'null'
+                            image:
+                              type:
+                              - string
+                              - 'null'
+                            number:
+                              type: string
+                            quantity:
+                              type: integer
                       not_checked:
                         type: array
                         description: The ids of the parted-out and disassembled copies that count nothing because none of their parts is checked. Only with `donors`

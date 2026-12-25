@@ -485,6 +485,7 @@ def _buildable(monkeypatch):
     """Can I build it? shows for a ready model: the stub of test_model3d_setpage._real_buildable (517 of 631 parts)."""
     monkeypatch.setattr(model_views.models3d, 'buildable', lambda db, model_id: {
         'percent': 82, 'parts_available': 517, 'parts_total': 631, 'missing_parts': 114, 'missing_lines': 13,
+        'not_matched': 0, 'not_matched_lines': [],
         'export_url': '/workbench/build-scout/x/export'})
 
 

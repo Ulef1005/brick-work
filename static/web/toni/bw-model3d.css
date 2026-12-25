@@ -533,6 +533,116 @@ dialog.bm-share-dialog::backdrop {
   color: var(--tw-text-2);
 }
 
+/* Pieces that were not matched (#1619, frames 219 to 221): the dashed end of the bar, the sentence and the list. The full view uses them too. */
+#bw-collection[data-type]:not(#_):not(#_) .bm-build-bar .bm-build-gap {
+  flex: 0 1 auto;
+}
+
+#bw-collection[data-type]:not(#_):not(#_) .bm-build-bar .bm-build-unmatched {
+  flex: 1;
+  min-width: 6px;
+  box-sizing: border-box;
+  border: 1px dashed var(--tw-text);
+}
+
+.bm-nm-head:not(#_) {
+  margin: 0 0 8px;
+  color: var(--tw-text);
+  font-size: 1.125rem;
+  line-height: 1.5rem;
+  font-weight: 600;
+}
+
+.bm-nm-note:not(#_):not(#_) {
+  margin: 0;
+  color: var(--tw-text);
+  font-size: 14px;
+  line-height: 20px;
+}
+
+.bm-nm-title:not(#_):not(#_) {
+  margin: 0;
+  padding-bottom: 6px;
+  border-bottom: 1.5px solid var(--tw-rule);
+  color: var(--tw-text-2);
+  font: 600 12px/14px var(--tw-font-label, var(--tw-font));
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+}
+
+.bm-nm-list:not(#_):not(#_) {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.bm-nm-row:not(#_):not(#_) {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 60px;
+  margin: 0;
+  padding: 8px 0;
+  box-sizing: border-box;
+  border-bottom: 1px solid var(--tw-divider);
+}
+
+.bm-nm-pic {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  border-radius: 2px;
+  overflow: hidden;
+  background: var(--tw-tile);
+  color: var(--tw-tile-ink);
+  font-size: 11px;
+}
+
+.bm-nm-pic img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
+.bm-nm-text {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.bm-nm-name {
+  font-size: 14px;
+  line-height: 18px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.bm-nm-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  color: var(--tw-text-2);
+  font: 400 12px var(--tw-mono);
+}
+
+.bm-nm-colour {
+  padding: 1px 7px;
+  border-radius: var(--tw-r-1, 3px);
+  font: 500 12px/20px var(--tw-font);
+}
+
+.bm-nm-count {
+  flex: none;
+  font: 400 12.5px var(--tw-mono);
+  white-space: nowrap;
+}
+
 #bw-collection[data-type]:not(#_):not(#_) .bm-build .bm-ext-btn {
   display: inline-flex;
   align-items: center;

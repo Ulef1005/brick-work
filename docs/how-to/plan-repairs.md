@@ -29,6 +29,8 @@ Rows fall into four groups:
 | Outside break-even | The repair costs more than it gains (or the copy is worth more as is). |
 | Price missing or old | A price is missing or too old. **Details** names each one, for example *no cached price · 3001* or *stale quote · complete value*, so you know which price to refresh. |
 
+When a [donor copy](match-stock-to-sets.md) has parts that a set still needs, its row says so, for example **4 of the 10 to buy are in donor copies**. **Open Matchmaker** shows them for this set, so you can lend them instead of buying them. The number to buy stays the same until you do. The set's own page shows the same line under **to order**.
+
 A figure that has no BrickLink number cannot be priced and is named as *unmapped figure*.
 
 ## Pin a copy

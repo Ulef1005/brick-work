@@ -157,9 +157,9 @@ class Node {
 }
 const stored=new Map(),sessionStorage={getItem:k=>stored.has(k)?stored.get(k):null,setItem:(k,v)=>stored.set(k,v),removeItem:k=>stored.delete(k)};
 let answer,reloads=0;const calls=[];
-function run(root){
+function run(root,storage=sessionStorage){
  const doc=new Node();doc.querySelector=()=>root;doc.createElement=()=>new Node();
- vm.runInNewContext(source,{window:{sessionStorage},document:doc,location:{reload(){reloads++;}},fetch:async(url,options)=>{calls.push({url,data:JSON.parse(options.body)});return answer();}});
+ vm.runInNewContext(source,{window:{sessionStorage:storage},document:doc,location:{reload(){reloads++;}},fetch:async(url,options)=>{calls.push({url,data:JSON.parse(options.body)});return answer();}});
 }
 const reply=(status,body)=>()=>({ok:status<300,status,json:async()=>body});
 function page(q){
@@ -197,6 +197,11 @@ function page(q){
  assert.equal(undo,after.undo);assert.equal(undo.hidden,false);assert.equal(stored.size,0);
  answer=reply(200,{message:'Undone'});await undo.trigger();await new Promise(setImmediate);
  assert.equal(calls.at(-1).url,'/workbench/save/undo');assert.equal(calls.at(-1).data.event_id,42);
+
+ // Saved, but the browser keeps no storage: the message shows, and the form stays off so that nothing is lent twice.
+ const r=page();run(r.root,{getItem:()=>null,setItem(){throw new Error('denied');},removeItem(){}});
+ answer=reply(200,{message:'Saved',event_id:43});await r.form.trigger('submit');
+ assert.equal(r.root.children.length,1);assert.equal(r.button.disabled,true);assert.equal(r.input.disabled,true);assert.equal(q.button.disabled,true);
 
  // ?q= fills the field and filters.
  const root=new Node(),list=new Node(),container=new Node(),search=new Node(),filter=new Node(),sort=new Node(),chips=new Node();

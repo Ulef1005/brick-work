@@ -490,10 +490,9 @@ def _storage_place(storages, identifier):
     return dict(code=top['short_id'], root=top['name'], leaf=leaf['name'])
 
 
-def picker_places(db, rows, *, counted=()):
+def picker_places(db, rows):
     """Where each part of a picker snapshot sits: `{(item_id, color_id): [{code, root, leaf}]}`, the usable loose lots' storages in the order the picker ranks them by
-    (by name). `leaf` is the storage the lot is in (a drawer), `root` the top storage that holds it (a shelf) and `code` its label code.
-    A part in `counted` also has `count`, the usable pieces in that storage."""
+    (by name). `leaf` is the storage the lot is in (a drawer), `root` the top storage that holds it (a shelf) and `code` its label code."""
     storages = _live_storages(db)
     wanted = {(r['item_id'], r['color_id']) for r in rows}
     found = defaultdict(dict)
@@ -503,9 +502,7 @@ def picker_places(db, rows, *, counted=()):
             place = _storage_place(storages, source['storage_id'])
             if place is None:     # a lot whose storage is gone from the list: no location rather than an error
                 continue
-            place = found[key].setdefault(source['storage_id'], place)
-            if key in counted:
-                place['count'] = place.get('count', 0) + available(db, source)
+            found[key].setdefault(source['storage_id'], place)
     return {key: sorted(places.values(), key=lambda p: p['leaf']) for key, places in found.items()}
 
 
@@ -519,21 +516,25 @@ def _title(copy):
     return f"{copy['name']} · {_reader_label(copy['label'])}"
 
 
+def copy_titles(db, copy_ids):
+    """`{copy id: '<set name> · <copy label>'}` of the live copies among `copy_ids`, in one read of all."""
+    copy_ids = set(copy_ids)
+    return {copy_id: _title(header) for copy_id, header in _copy_headers(db, _scope((copy_ids, ()))).items()} if copy_ids else {}
+
+
 def copy_title(db, copy_id):
     """`<set name> · <copy label>` of a live copy, or None when there is none."""
-    header = _copy_headers(db, _scope(({copy_id}, ()))).get(copy_id)
-    return _title(header) if header else None
+    return copy_titles(db, {copy_id}).get(copy_id)
 
 
-def _donor_choices(db, rows):
+def _donor_choices(db, rows, parted):
     """`{(item_id, color_id): [choice]}` of the picker `rows` whose part a donor has, the donor that covers the most first.
 
     A choice is `dict(copy_id, title, name, label, have, storage, place)`: `have` is what `found` can take from that donor (its first line of
     the part), `storage` the donor's storage name and `place` its `_storage_place`, both None without one. A part that only parted-out copies
-    need has no choices."""
+    need has no choices; `parted` are the ids of the parted-out copies."""
     if not rows:
         return {}
-    parted = {r[0] for r in db.execute("SELECT id FROM main.copy WHERE archived_at IS NULL AND build_state='parted_out'")}
     needs = {identity(r): sum(n['need'] for n in r['needs'] if n['copy_id'] not in parted) for r in rows}
     wanted = {key for key, need in needs.items() if need}
     if not wanted:
@@ -551,10 +552,12 @@ def _donor_choices(db, rows):
     return result
 
 
-def _name_source(row, donors, loose):
+def _name_source(row, donors, loose, parted):
     """Give a picker row whose part a donor has its `loose` pieces, its `donors` and `donor_selected` (the donor the Found form opens on,
-    None for "Not from a donor"). Without loose stock it also gets `from_donor`, the donor to take it from, whose storage is its place."""
-    row.update(loose=loose, donors=donors, donor_selected=None if loose else donors[0]['copy_id'])
+    None for "Not from a donor"). `no_lending` holds the target ids of the needs a donor cannot lend to: those of parted-out copies.
+    Without loose stock it also gets `from_donor`, the donor to take it from, whose storage is its place."""
+    row.update(loose=loose, donors=donors, donor_selected=None if loose else donors[0]['copy_id'],
+               no_lending={n['target_id'] for n in row['needs'] if n['copy_id'] in parted})
     if not loose:
         row['from_donor'] = donors[0]
         row['places'] = [donors[0]['place']] if donors[0]['place'] else []
@@ -563,15 +566,16 @@ def _name_source(row, donors, loose):
 def place_picker_rows(db, rows):
     """Give each row of `picker(donors=True)` its `places`, where to take the part. A row whose part no donor has holds nothing else new;
     for the others see `_name_source`."""
-    donors = _donor_choices(db, rows)
-    places = picker_places(db, rows, counted=set(donors))
+    parted = {r[0] for r in db.execute("SELECT id FROM main.copy WHERE archived_at IS NULL AND build_state='parted_out'")} if rows else set()
+    donors = _donor_choices(db, rows, parted)
+    places = picker_places(db, rows)
     for row in rows:
         key = identity(row)
         row['places'] = places.get(key, [])
         row.pop('donors', None)
         loose = row.pop('loose', 0)
         if key in donors:
-            _name_source(row, donors[key], loose)
+            _name_source(row, donors[key], loose, parted)
 
 
 def found_sentence(db, item_id, color_id, destination, assignments, amount, donor_copy_id):
@@ -580,7 +584,7 @@ def found_sentence(db, item_id, color_id, destination, assignments, amount, dono
     target = 'loose stock'
     if destination == 'set':
         wanted = [int(i) for i in assignments]
-        copy_of = {r['id']: r['copy_id'] for r in db.execute('SELECT id,copy_id FROM main.copy_part WHERE id IN (SELECT value FROM json_each(?))', (json.dumps(wanted),))}
+        copy_of = {r['id']: r['copy_id'] for r in db.execute('SELECT id,copy_id FROM main.copy_part WHERE retired_at IS NULL AND id IN (SELECT value FROM json_each(?))', (json.dumps(wanted),))}
         headers = _copy_headers(db, _scope((set(copy_of.values()), ())))
         sets = list(dict.fromkeys(headers[copy_of[i]]['name'] for i in wanted))
         target = ' and '.join(filter(None, (', '.join(sets[:-1]), sets[-1])))

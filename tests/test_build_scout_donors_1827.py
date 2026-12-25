@@ -122,6 +122,12 @@ def test_the_numbers_of_copies_and_parts_and_the_not_checked_line(client, coll, 
     assert text(soup(client, f'{PATH}?scan=1&donors=1').select_one('.bs-unchecked')) == '2 more copies are not checked and do not count.'
 
 
+def test_a_chosen_switch_stays_when_no_copy_is_left(client, coll, world):
+    page = soup(client, f'{PATH}?scan=1&donors=1')
+    assert page.select_one('input[name=donors]').has_attr('checked') and not page.select_one('input[name=disassembled]').has_attr('checked')
+    assert text(page.select('.bs-copy small')[0]).startswith('0 copies · 0 parts available.')
+
+
 # ---------- the address ----------
 
 def test_every_link_keeps_the_switches(client, coll, world):
@@ -226,7 +232,7 @@ def test_a_donor_that_is_short_by_then_saves_nothing(client, coll, world, monkey
 def test_a_name_with_markup_stays_text(client, coll, world, monkeypatch):
     one_loose_plate(coll, world)
     copy_of(coll, lines=1)
-    monkeypatch.setattr(workbench, 'copy_title', lambda db, copy_id: '<i>Set · Copy 1')
+    monkeypatch.setattr(workbench, 'copy_titles', lambda db, copy_ids: {copy_id: '<i>Set · Copy 1' for copy_id in copy_ids})
     response = client.get(f'{PATH}/{world.keep}?{ON}')
     html = response.get_data(as_text=True)
 

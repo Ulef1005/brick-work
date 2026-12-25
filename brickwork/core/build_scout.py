@@ -685,8 +685,9 @@ def build_split(db, set_item_id, *, lots=(), storages=(), loose=False, damaged=F
         given = _from_copies(_needs(chosen, item, position), held, _donor_rows(db, 'disassembled', 'disassembled'))
         counted = [(row['copy_id'], amount) for row, amount in given]
     copies = _by_copy('donor', lent) + _by_copy('disassembled', counted)
+    titles = workbench.copy_titles(db, [found['copy_id'] for found in copies])
     for found in copies:
-        found['title'] = workbench.copy_title(db, found['copy_id'])
+        found['title'] = titles.get(found['copy_id'])
     return dict(loose=totals['pieces'], figures=totals['figures'], donors=sum(n for _, n in lent), disassembled=sum(n for _, n in counted),
                 copies=copies)
 
@@ -694,9 +695,10 @@ def build_split(db, set_item_id, *, lots=(), storages=(), loose=False, damaged=F
 def lent_to(db, copy_id):
     """`[(donor copy title, pieces)]` of the open lendings to the copy, the donor that lent the most first."""
     found = db.execute('''SELECT d.copy_id, sum(l.quantity) FROM main.copy_lending l JOIN main.copy_part d ON d.id=l.copy_part_id
-                          JOIN main.copy_part t ON t.id=l.to_copy_part_id WHERE t.copy_id=? AND l.ended_at IS NULL
+                          JOIN main.copy_part t ON t.id=l.to_copy_part_id WHERE t.copy_id=? AND l.ended_at IS NULL AND d.retired_at IS NULL AND t.retired_at IS NULL
                           GROUP BY d.copy_id ORDER BY 2 DESC, 1''', (copy_id,)).fetchall()
-    return [(workbench.copy_title(db, donor), pieces) for donor, pieces in found]
+    titles = workbench.copy_titles(db, [donor for donor, _ in found])
+    return [(titles.get(donor), pieces) for donor, pieces in found]
 
 
 def _make_copy(db, set_item_id, takes, lends, *, via, actor, note):

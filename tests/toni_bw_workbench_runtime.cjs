@@ -269,6 +269,11 @@ assert.deepEqual([...api.pageItems(3,1)],[1,2,3]);assert.deepEqual([...api.pageI
  form.elements.destination.value='set';give(3,0);
  donor.dataset.have='2';give(3,0);assert.equal(confirm.disabled,true);assert.equal(limit.textContent,'Cutter · Copy 1 has only 2 of these parts.');assert.equal(note.hidden,true);
  choose(none);assert.equal(confirm.disabled,false);assert.equal(limit.textContent,'');
+ // B is parted out: a donor cannot lend to it, so its line goes away with a donor and comes back without one
+ const line=new Node();assigned[1].closest=sel=>sel==='label'?line:form;assigned[1].dataset.noLending='';
+ donor.dataset.have='5';choose(donor);assert.equal(line.hidden,true);assert.equal(Number(assigned[1].value),0);assert.equal(Number(assigned[1].max),0);assert.equal(Number(quantity.value),3);
+ choose(none);assert.equal(line.hidden,false);assert.equal(Number(assigned[1].max),3);assert.equal(Number(quantity.value),6);
+ delete assigned[1].dataset.noLending;donor.dataset.have='2';give(3,0);
  (async()=>{
   reply={status:200,body:{event_id:1,message:'Saved'}};
   choose(donor);await form.trigger('submit');assert.equal(calls.length,0,'more than the donor has is not sent');

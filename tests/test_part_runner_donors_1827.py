@@ -110,6 +110,19 @@ def test_the_card_and_the_form_name_the_donor_when_nothing_is_loose(coll, client
     assert card.select_one('[data-assignment]')['data-lend-name'].startswith(f'{set_name(coll, borrower)} · ')
 
 
+def test_a_parted_out_copy_that_needs_the_part_is_marked_for_the_script(coll, client):
+    giver, _ = donor(coll)
+    parted, _ = donor(coll, missing=2)
+    borrower, to_line = make_borrower(coll)
+
+    card = card_of(coll, client, f'{borrower}&copy={parted}', to_line)
+
+    marked = {n['data-lend-name'].startswith(f'{set_name(coll, borrower)} · ') and n['data-assignment'] == str(to_line): n.has_attr('data-no-lending')
+              for n in card.select('[data-assignment]')}
+    assert marked == {True: False, False: True}
+    assert giver in [value for value, _ in sources(card)]
+
+
 def test_the_card_names_loose_stock_and_no_donor_is_chosen(coll, client):
     source, _ = donor(coll)
     borrower, to_line = make_borrower(coll)
@@ -152,7 +165,7 @@ def test_loose_stock_is_named_first_when_it_has_the_part(coll):
 
     row = row_of(coll, borrower, to_line)
 
-    assert [(p['leaf'], p['count']) for p in row['places']] == [('Syn Drawer', 1)]
+    assert [p['leaf'] for p in row['places']] == ['Syn Drawer']
     assert 'from_donor' not in row
     assert (row['loose'], row['donor_selected'], [d['copy_id'] for d in row['donors']]) == (1, None, [source])
 

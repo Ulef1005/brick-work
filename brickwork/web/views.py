@@ -1657,7 +1657,7 @@ def bw_workbench_lend(data):
                 left = _donor_left(db, row['copy_id'], lambda r: r['copy_part_id'] == donor_line) if row else 0
                 return _left_answer(lending.DONOR_SHORT, left)
         return jsonify(message='Saved', event_id=done['event_id'])
-    except (ValueError, KeyError, TypeError, sqlite3.Error) as exc:
+    except (ValueError, KeyError, TypeError, Store4Error, sqlite3.Error) as exc:
         return jsonify(message=public(exc, fallback)), 400
 
 

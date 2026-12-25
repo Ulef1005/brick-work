@@ -284,6 +284,44 @@ body:has(#bw-workbench[data-bp-run]) .layout>main.bp-flush { padding:0; }
 @media(min-width:768px) { #bw-workbench .bw-selector-x { position:static;width:auto;height:44px;padding:0 12px;margin:0;overflow:visible;clip-path:none;white-space:normal;background:none;color:var(--tw-text-2);font:500 14px var(--tw-font); } }
 .bp-run-card:not(#_):not(#_):not(#_):not(#_) .run-status { display:inline-block;margin-top:8px;font:600 12px var(--tw-font);color:var(--tw-accent-text); }
 
+/* ===== Part Runner and donor copies (#1827, frames 203, 204, 210) ===== */
+.bp-run-card:not(#_):not(#_):not(#_):not(#_) .run-take { display:flex;flex-direction:column;gap:2px;margin-top:10px;padding:10px 12px;border:1.5px solid var(--tw-text);border-radius:var(--tw-r-1); }
+.bp-run-card:not(#_):not(#_):not(#_):not(#_) .run-take p { font:400 14px/20px var(--tw-font);color:var(--tw-text-2);overflow-wrap:anywhere; }
+.bp-run-card:not(#_):not(#_):not(#_):not(#_) .run-take b { font-weight:600;color:var(--tw-text); }
+#bw-workbench .bw-found fieldset.bw-sources { gap:0; }
+#bw-workbench .bw-found .bw-sources legend,#bw-workbench .bw-sources~fieldset legend { padding:0 0 4px;font:600 15px/22px var(--tw-font); }
+#bw-workbench .bw-source { flex-direction:row;align-items:flex-start;gap:12px;min-height:44px;padding:10px 0;box-sizing:border-box;border-top:1px solid var(--tw-divider);font:600 15px/22px var(--tw-font); }
+#bw-workbench .bw-source input { width:20px;height:20px;flex:none;margin:1px 0 0; }
+#bw-workbench .bw-source>span { min-width:0;overflow-wrap:anywhere; }
+#bw-workbench .bw-source small { display:block;font:400 14px/20px var(--tw-font);color:var(--tw-text-2); }
+#bw-workbench .bw-lend-note { margin:0;font:400 14px/20px var(--tw-font);color:var(--tw-text-2);overflow-wrap:anywhere; }
+#bw-workbench .bw-lend-note b { font-weight:600;color:var(--tw-text); }
+#bw-workbench .bw-source-limit { margin:0;font:600 14px/20px var(--tw-font);color:var(--tw-text);overflow-wrap:anywhere; }
+#bw-workbench .bw-source-limit:empty { display:none; }
+/* With donors the form is as tall as its content; on a short screen it scrolls and its buttons stay in view. */
+#bw-workbench .bw-mobile-selector.bw-with-donors { height:fit-content;max-height:calc(100dvh - 24px); }
+#bw-workbench .bw-mobile-selector.bw-with-donors[open] { display:flex;flex-direction:column; }
+#bw-workbench .bw-mobile-selector.bw-with-donors .bw-found,#bw-workbench .bw-mobile-selector.bw-with-donors form { flex:0 1 auto;height:auto;min-height:0; }
+#bw-workbench .bw-mobile-selector.bw-with-donors .bw-found,#bw-workbench .bw-mobile-selector.bw-with-donors form { background:inherit; }
+#bw-workbench .bw-mobile-selector.bw-with-donors form { overflow:auto; }
+#bw-workbench .bw-mobile-selector.bw-with-donors fieldset { flex:none;gap:0;overflow:visible; }
+#bw-workbench .bw-mobile-selector.bw-with-donors .bw-destination { padding:0;border:0;border-top:1px solid var(--tw-divider);border-radius:0;background:none; }
+#bw-workbench .bw-mobile-selector.bw-with-donors .bw-destination>label { min-height:44px;font:600 15px/22px var(--tw-font); }
+#bw-workbench .bw-mobile-selector.bw-with-donors .bw-destination>label input { width:20px;height:20px;flex:none;margin:0; }
+#bw-workbench .bw-mobile-selector.bw-with-donors .bw-destination kbd { display:none; }
+#bw-workbench .bw-mobile-selector.bw-with-donors .bw-assignments { max-height:168px;padding-left:32px; }
+#bw-workbench .bw-mobile-selector.bw-with-donors .bw-assignments>label { min-height:44px;padding-bottom:4px; }
+#bw-workbench .bw-mobile-selector.bw-with-donors .bw-assignments small { min-width:0;font:400 14px/20px var(--tw-font);color:var(--tw-text-2);overflow-wrap:anywhere; }
+#bw-workbench .bw-mobile-selector.bw-with-donors .bw-stepper { flex:none; }
+#bw-workbench .bw-mobile-selector.bw-with-donors .bw-stepper input { width:48px;min-width:48px;padding:4px 0; }
+#bw-workbench .bw-mobile-selector.bw-with-donors .bw-stepper button { min-width:44px;min-height:44px!important;padding:0; }
+#bw-workbench .bw-mobile-selector.bw-with-donors .bw-found-actions { position:sticky;bottom:0;flex:none;display:grid;grid-template-columns:1fr 1fr;gap:10px;padding-top:6px;background:inherit; }
+#bw-workbench .bw-mobile-selector.bw-with-donors .bw-found-actions button { min-height:48px;margin:0;font:600 15px/22px var(--tw-font); }
+#bw-workbench .bw-mobile-selector.bw-with-donors .bw-found-actions [data-selector-close] { border:1.5px solid var(--tw-text);background:transparent;color:var(--tw-text); }
+@media(min-width:768px) {
+ #bw-workbench .bw-mobile-selector.bw-with-donors .bw-found-actions { grid-template-columns:auto auto;justify-content:end; }
+}
+
 /* ===== Matchmaker in the B′ design (R4-01) ===== */
 body:has(#bw-workbench[data-mode=matcher]) .layout>main { padding:0; }
 #bw-workbench[data-mode=matcher] { display:flex;flex-direction:column;gap:18px;max-width:980px;min-width:0;padding:24px 32px 0;box-sizing:border-box; }

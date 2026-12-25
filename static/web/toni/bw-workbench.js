@@ -161,6 +161,63 @@
     const label=form.querySelector('[data-selector-count]');if(label)label.textContent=form.elements.quantity.value;
     if(count)count.value=form.elements.quantity.value;   // the card's Found ×N and the dialog's count are one number, whichever side changes it
     syncFoundButton(card);
+    sourcesChanged(form);
+  };
+  // #1827: "Taken from". The radio of the chosen donor, or nothing for "Not from a donor" and for a form without donors.
+  const chosenDonor = form => Array.from(form.querySelectorAll('input[name=source]')).find(n=>n.checked&&n.value);
+  const overDonor = form => {
+    const donor=chosenDonor(form);
+    return Boolean(donor)&&Number(form.elements.quantity.value)>Number(donor.dataset.have);
+  };
+  // The names the chosen parts are lent to, as one text; empty when nothing is lent.
+  const lentTo = form => {
+    const destination=form.elements.destination.value;
+    if(destination==='loose')return 'loose stock';
+    if(destination!=='set')return '';
+    const names=Array.from(form.querySelectorAll('[data-assignment]')).filter(n=>Number(n.value)>0).map(n=>n.dataset.lendName);
+    return names.length<2?names.join(''):`${names.slice(0,-1).join(', ')} and ${names[names.length-1]}`;
+  };
+  // The sentence above the buttons, the donor's limit and Confirm follow both choices.
+  const drawSources = form => {
+    const note=form.querySelector('[data-lend-note]');
+    if(!note)return;
+    const donor=chosenDonor(form),over=overDonor(form),n=Number(form.elements.quantity.value),to=donor?lentTo(form):'';
+    note.hidden=over||!to||n<1;
+    if(!note.hidden){
+      const name=document.createElement('b');name.textContent=to;
+      note.replaceChildren(`Marks ${n} ${n===1?'part':'parts'} as lent to `,name,'.');
+    }
+    // after a refused lending the refusal says it already
+    form.querySelector('[data-source-limit]').textContent=over&&!form.dataset.refused?`${donor.dataset.title} has only ${donor.dataset.have} of these parts.`:'';
+    const confirm=form.querySelector('.bw-confirm');
+    confirm.disabled=over||confirm.hasAttribute('data-unresolved');
+  };
+  // A change by the user takes a refusal away.
+  const sourcesChanged = form => {
+    if(form.dataset.refused){delete form.dataset.refused;form.querySelector('[data-form-message]').textContent='';}
+    drawSources(form);
+  };
+  // What a donor still has, in the form and on the card.
+  const setHave = (form, donor, have) => {
+    const text=String(Math.max(0,have));
+    donor.dataset.have=text;
+    const shown=form.querySelector(`[data-have-of="${donor.value}"]`);if(shown)shown.textContent=text;
+    const take=form.closest('[data-row]')?.querySelector('[data-take-have]');
+    if(take&&take.dataset.donor===donor.value)take.textContent=text;
+  };
+  // A used-up donor is no longer the choice.
+  const useDonor = (form, donor, quantity) => {
+    setHave(form,donor,Number(donor.dataset.have)-quantity);
+    if(Number(donor.dataset.have)>0)return;
+    const none=Array.from(form.querySelectorAll('input[name=source]')).find(n=>!n.value);
+    if(none){donor.checked=false;none.checked=true;}
+  };
+  // "… added to X." stands out from "Lent by …".
+  const announceSaved = text => {
+    const at=text.lastIndexOf(' Lent by ');
+    if(!message||at<0){announce(text);return;}
+    const what=document.createElement('b');what.textContent=text.slice(0,at);
+    message.replaceChildren(what,text.slice(at));
   };
   const setDestination = form => {
     let isSet=form.elements.destination.value==='set';
@@ -204,6 +261,7 @@
     selectors.forEach(selector=>{
       const form=selector.querySelector('form');setDestination(form);
       form.querySelectorAll('input[name=destination]').forEach(n=>n.addEventListener('change',()=>setDestination(form)));
+      form.querySelectorAll('input[name=source]').forEach(n=>n.addEventListener('change',()=>sourcesChanged(form)));
       const card=selector.closest('[data-row]'),count=card.querySelector('[data-found-count]');
       count.addEventListener('input',()=>{form.elements.quantity.value=count.value;syncSelectorCount(form);});
       const dialog=card.querySelector('[data-mobile-selector]');
@@ -288,8 +346,32 @@
     const form=button.closest('form');form.elements.quantity.value=Array.from(form.querySelectorAll('[data-assignment]')).reduce((sum,n)=>sum+Number(n.value),0);syncSelectorCount(form);
   }));
   root.querySelectorAll('[data-assignment]').forEach(input=>input.addEventListener('input',()=>{const form=input.closest('form');form.elements.quantity.value=Array.from(form.querySelectorAll('[data-assignment]')).reduce((sum,n)=>sum+Number(n.value),0);syncSelectorCount(form);}));
+  // Lending reads the answer itself: a 409 says how many pieces are left. Null is no connection.
+  const UNSURE=' It is not certain whether this was saved. Check in a new tab; what you typed stays here.';
+  const answer = async (action, data) => {
+    let response;
+    try {
+      response=await fetch(root.dataset.url.replace('ACTION',action),{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json',Accept:'application/json'},
+        body:JSON.stringify({...data,csrf_token:root.dataset.csrf})});
+    } catch(failure) {return null;}
+    let body=null;
+    try {body=await response.json();} catch(failure) {body=null;}
+    return {ok:response.ok,status:response.status,body};
+  };
+  const isShort = reply => reply.status===409&&Boolean(reply.body)&&Number.isInteger(reply.body.left);
+  const refusal = reply => {
+    if(!reply)return 'No connection.'+UNSURE;
+    return reply.status<500&&reply.body&&reply.body.message?reply.body.message:'Something went wrong on the server.'+UNSURE;
+  };
+  // A Found save from a donor that was not taken: the donor's number drops when the answer is about it.
+  const refuseDonor = (form, donor, reply) => {
+    const short=Boolean(reply)&&isShort(reply),status=form.querySelector('[data-form-message]');
+    if(short)setHave(form,donor,reply.body.left);
+    status.textContent=refusal(reply);announce(status.textContent);
+    if(short)form.dataset.refused='1';
+  };
   root.querySelectorAll('form[data-action]').forEach(form=>form.addEventListener('submit',async event=>{
-    event.preventDefault();if(busy)return;busy=true;
+    event.preventDefault();if(busy||overDonor(form))return;busy=true;
     const buttons=Array.from(form.querySelectorAll('button'));const disabled=buttons.map(b=>b.disabled);buttons.forEach(b=>{b.disabled=true;});
     const status=form.querySelector('[data-form-message]');status.textContent='Saving';
     try {
@@ -298,8 +380,17 @@
         data.destination=form.elements.destination.value;data.assignments={};
         form.querySelectorAll('[data-assignment]').forEach(input=>{if(Number(input.value)>0)data.assignments[input.dataset.assignment]=input.value;});
       }
-      const result=await save(form.dataset.action,data);lastEvent=result.event_id;if(undoButton)undoButton.hidden=false;announce('Saved');status.textContent='Saved';
+      const donor=chosenDonor(form);
+      let result;
+      if(donor){
+        data.donor_copy_id=donor.value;data.donor_have=Number(donor.dataset.have);
+        const reply=await answer(form.dataset.action,data);
+        if(!reply?.ok||!reply.body?.event_id){refuseDonor(form,donor,reply);return;}
+        result=reply.body;
+      } else result=await save(form.dataset.action,data);
+      lastEvent=result.event_id;if(undoButton)undoButton.hidden=false;announceSaved(donor?result.message:'Saved');status.textContent='Saved';
       if(form.dataset.action==='found') {
+        if(donor&&data.destination!=='list')useDonor(form,donor,Number(data.quantity));
         const card=form.closest('[data-row]');const badge=card.querySelector('[data-badge]');badge.dataset.count=Number(badge.dataset.count || 0)+Number(data.quantity);badge.textContent=`${badge.dataset.count} found`;badge.hidden=false;
         if(data.destination==='set') {
           form.querySelectorAll('[data-assignment]').forEach(input=>{input.max=Number(input.max)-Number(input.value);input.value=0;});
@@ -315,7 +406,7 @@
         location.reload();
       }
     } catch(error) {status.textContent=say(error,'once');announce(status.textContent);}
-    finally {busy=false;buttons.forEach((b,index)=>{b.disabled=disabled[index];});}
+    finally {busy=false;buttons.forEach((b,index)=>{b.disabled=disabled[index];});drawSources(form);}
   }));
   const undo = async identifier => {if(busy)return;busy=true;try{await save('undo',{event_id:identifier});announce('Undone');location.reload();}catch(error){announce(say(error,'add-undo'));}finally{busy=false;}};
   undoButton?.addEventListener('click',()=>{if(lastEvent)undo(lastEvent);});
@@ -343,9 +434,7 @@
     input.addEventListener('input',()=>{if(input.value!=='')setCount(input.closest('form'),input.value);});
     input.addEventListener('change',()=>setCount(input.closest('form'),input.value));
   });
-  // Lending reads the answer itself: a 409 says how many pieces are left.
   const LENT_KEY='bw-lent';
-  const UNSURE=' It is not certain whether this was saved. Check in a new tab; what you typed stays here.';
   const showLent = lent => {
     lastEvent=lent.event_id;
     const box=document.createElement('div'),text=document.createElement('span'),what=document.createElement('b');
@@ -361,24 +450,19 @@
     error.textContent='';
     try {
       const quantity=Number(input.value);
-      let response;
-      try {
-        response=await fetch(root.dataset.url.replace('ACTION','lend'),{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json',Accept:'application/json'},
-          body:JSON.stringify({...JSON.parse(form.dataset.identity),quantity,csrf_token:root.dataset.csrf})});
-      } catch(failure) {error.textContent='No connection.'+UNSURE;return;}
-      let body=null;
-      try {body=await response.json();} catch(failure) {body=null;}
-      if(response.ok&&body&&body.event_id){
+      const reply=await answer('lend',{...JSON.parse(form.dataset.identity),quantity});
+      const body=reply?.body;
+      if(reply?.ok&&body&&body.event_id){
         const lent={event_id:body.event_id,done:`${quantity} × ${form.dataset.part} lent to ${form.dataset.borrower}.`,from:`Taken from ${form.dataset.lender}.`,
           copy:form.closest('[data-copy-id]')?.dataset.copyId};
         // The page is read again for its new numbers; the message and its Undo come along.
         try {window.sessionStorage.setItem(LENT_KEY,JSON.stringify(lent));} catch(failure) {showLent(lent);return;}
         location.reload();
-      } else if(response.status===409&&body&&Number.isInteger(body.left)){
+      } else if(reply&&isShort(reply)){
         const left=body.left;
         input.max=left;form.querySelector('[data-have]').textContent=String(left);setCount(form,left);
         error.textContent=left>0?`Not lent: only ${left} of these parts ${left===1?'is':'are'} left in ${form.dataset.lender}.`:`Not lent: these parts are no longer in ${form.dataset.lender}.`;
-      } else error.textContent=response.status<500&&body&&body.message?body.message:'Something went wrong on the server.'+UNSURE;
+      } else error.textContent=refusal(reply);
     }
     finally {const none=Number(input.max)<1;input.disabled=none;controls.forEach(b=>{b.disabled=none;});busy=false;}
   }));

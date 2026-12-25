@@ -1373,12 +1373,10 @@ def bw_workbench_page(mode):
                 copy = by_copy.setdefault(row['copy_id'], dict(row['copy'], missing=0))
                 copy['missing'] += row['need']
             copies = list(by_copy.values())
-            rows = workbench.picker(db, selected, ranking, all_gaps=all_gaps) if mode == 'picker' else workbench.matches(db, all_gaps=all_gaps, donors=True)
+            rows = workbench.picker(db, selected, ranking, all_gaps=all_gaps, donors=True) if mode == 'picker' else workbench.matches(db, all_gaps=all_gaps, donors=True)
             if mode == 'picker':
                 rank_keys = workbench.picker_keys(rows)
-                places = workbench.picker_places(db, rows)
-                for row in rows:   # where each part sits (the next-parts list of the run); additive, the rows the print list reads are unchanged
-                    row['places'] = places.get((row['item_id'], row['color_id']), [])
+                workbench.place_picker_rows(db, rows)   # where to take each part; additive, the rows the print list reads are unchanged
             if mode == 'matcher':
                 match_groups = workbench.group_matches(db, rows, all_gaps)
                 workbench.split_match_lines(db, match_groups)
@@ -1560,7 +1558,7 @@ def bw_workbench_save(action):
             if action == 'transfer':
                 event = workbench.transfer(db,data['source_id'],data['copy_id'],data['target'],data['target_id'],data['quantity'])
             elif action == 'found':
-                event = workbench.found(db,int(data['item_id']),data['color_id'],data['destination'],data.get('assignments',{}),data['quantity'])
+                return bw_workbench_found(db, data)
             elif action == 'undo':
                 workbench.undo(db,int(data['event_id']))
                 return jsonify(message='Undone')
@@ -1569,6 +1567,53 @@ def bw_workbench_save(action):
         return jsonify(message='Saved',event_id=event)
     except (ValueError,KeyError,TypeError,sqlite3.Error):
         return jsonify(message='Nothing was saved · stock or missing count may have changed. Review and try again.'),400
+
+
+def _donor_left(db, copy_id, match):
+    """The pieces the donor copy still has in its first line that `match` accepts, 0 without one."""
+    from ..core import lending
+    return next((r['have'] for r in lending.donor_lines(db, copy_ids=[copy_id]) if match(r)), 0)
+
+
+def _left_answer(message, left):
+    """The 409 of a donor that has fewer pieces than asked: `message` and `left`, the pieces it still has."""
+    return jsonify(message=message, left=left), 409
+
+
+def bw_workbench_found(db, data):
+    """The answer to the Part Runner's Found: `message` and `event_id` (what Undo takes); with `donor_copy_id` see `_found_short` for a donor
+    that has too few. Other refusals are raised for the caller."""
+    from ..core import add, lending, workbench
+    from ..core.errors import StaleMatch
+    donor = data.get('donor_copy_id') or None
+    item_id, colour = int(data['item_id']), data['color_id']
+    destination, assignments = data['destination'], data.get('assignments', {})
+    try:
+        event = workbench.found(db, item_id, colour, destination, assignments, data['quantity'], donor_copy_id=donor)
+    except StaleMatch as exc:
+        if donor is None or str(exc) != lending.DONOR_SHORT:
+            raise
+        return _found_short(db, data, donor, lambda r: (r['item_id'], r['color_id']) == (item_id, colour))
+    message = 'Saved'
+    if donor is not None and destination != 'list':
+        message = workbench.found_sentence(db, item_id, colour, destination, assignments, add.quantity(data['quantity']), donor)
+    return jsonify(message=message, event_id=event)
+
+
+def _found_short(db, data, donor, match):
+    """The refusal of a Found that asks more than the donor has. `donor_have` is the count the page showed: 409 with `left` when the request
+    was within it (the donor has fewer by now) or the donor has none left, else 400."""
+    from ..core import add, lending, workbench
+    title = workbench.copy_title(db, donor)
+    if title is None:
+        return _left_answer(lending.DONOR_SHORT, 0)
+    left = _donor_left(db, donor, match)
+    if not left:
+        return _left_answer(f'Not lent: these parts are no longer in {title}.', 0)
+    shown = data.get('donor_have')
+    if type(shown) is not int or add.quantity(data['quantity']) > shown:
+        return jsonify(message=f'{title} has only {left} of these parts.'), 400
+    return _left_answer(f'Not lent: only {left} of these parts are left in {title}.', left)
 
 
 def bw_workbench_lend(data):
@@ -1588,9 +1633,8 @@ def bw_workbench_lend(data):
                 if str(exc) != lending.DONOR_SHORT:
                     raise
                 row = db.execute('SELECT copy_id FROM main.copy_part WHERE id=?', (donor_line,)).fetchone()
-                lines = lending.donor_lines(db, copy_ids=[row['copy_id']]) if row else []
-                left = next((r['have'] for r in lines if r['copy_part_id'] == donor_line), 0)
-                return jsonify(message=lending.DONOR_SHORT, left=left), 409
+                left = _donor_left(db, row['copy_id'], lambda r: r['copy_part_id'] == donor_line) if row else 0
+                return _left_answer(lending.DONOR_SHORT, left)
         return jsonify(message='Saved', event_id=done['event_id'])
     except (ValueError, KeyError, TypeError, sqlite3.Error) as exc:
         return jsonify(message=public(exc, fallback)), 400

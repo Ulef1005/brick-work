@@ -1,8 +1,8 @@
 const assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm');
 
 class Node {
-  constructor(){this.listeners={};this.dataset={};this.textContent='';this.value='';this.hidden=false;this.disabled=false;this.files=[];this.children=[];}
-  addEventListener(type,fn){this.listeners[type]=fn;}
+  constructor(){this.listeners={};this.capture={};this.dataset={};this.textContent='';this.value='';this.hidden=false;this.disabled=false;this.files=[];this.children=[];}
+  addEventListener(type,fn,capture){this.listeners[type]=fn;this.capture[type]=capture===true;}
   fire(type){return this.listeners[type]({preventDefault(){}});}
   replaceChildren(...nodes){this.children=nodes;}
   showModal(){}
@@ -78,6 +78,7 @@ const found=name=>({name,pieces:214,steps:12,matched:212});
   ({$,sent,choose}=page());
   const ready=choose('ok.ldr');sent[0].resolve(found('Ok'));await ready;
   const tap=()=>{let stopped=false;$('bw-own-add').listeners.click({target:$('bw-own-add'),stopImmediatePropagation(){stopped=true;}});return stopped;};
+  assert.equal($('bw-own-add').capture.click,true);   // before the page's handler on the same dialog
   assert.equal(tap(),false);
   const saving=$('bw-own-add-form').fire('submit');
   assert.equal(tap(),true);

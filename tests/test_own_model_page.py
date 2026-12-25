@@ -302,7 +302,11 @@ def test_a_cancelled_conversion_offers_convert_again(env, monkeypatch):
     monkeypatch.setattr(model_views, '_cancelled_converts', lambda _db: {model_id})
     section = _section(_page(env))
     assert 'Converting this 3D model was cancelled.' in section and PREPARING not in section
-    assert '>Convert again</button>' in section
+    form = re.search(r'<form method="post" action="([^"]*)">(?:(?!</form>).)*>Convert again</button>', section, re.DOTALL)
+    assert form.group(1).endswith(f'/collection/item/{env["set_id"]}/3d/convert-again')
+    assert 'name="csrf_token"' in form.group(0)
+    assert 'could not be queued' not in section
+    assert 'The 3D model could not be queued · try again' in _section(_page(env, '?convert_failed=1'))
     monkeypatch.setattr(model_views, '_is_read_only', lambda: True)
     assert '>Convert again</button>' not in _section(_page(env))
 
@@ -318,4 +322,4 @@ def test_the_sheets_carry_the_approved_words_and_their_files(env):
         'Licence (optional)', 'Link to where you found it (optional)', 'From the file.', 'Cancel', 'Add model', 'Edit model', 'Save', 'Remove model',
     ):
         assert f'>{words}<' in page, words
-    assert own_models.NOT_A_MODEL in page and own_models.TOO_LARGE in page
+    assert f'data-not-a-model="{own_models.NOT_A_MODEL}"' in page and f'data-too-large="{own_models.TOO_LARGE}"' in page

@@ -914,6 +914,8 @@ def bw_model_own_undo(item_id):
             if found is None:
                 abort(404)
             undo.undo_event(db, event_id, **_OWN_WRITE)
+    except errors.NotFound:
+        abort(404)
     except (ValueError, errors.BrickWorkError) as exc:
         abort(400, public(exc))      # a plain form post: the app's error page, not JSON
     _start_worker()
@@ -1012,6 +1014,7 @@ def set_page_model(detail, args):
             'can_add': can_add,
             'read_url': _own_url('web.bw_model_own_read', item_id=item_id) if can_add else None,
             'add_url': _own_url('web.bw_model_own_add', item_id=item_id) if can_add else None,
+            'convert_failed': bool(args) and args.get('convert_failed') == '1',
             'not_a_model': own_models.NOT_A_MODEL,
             'too_large': own_models.TOO_LARGE,
             'own_setup': setup3d_state(store4_paths()) if can_add else None,

@@ -83,7 +83,7 @@ def queue_stale(db, *, include_cancelled=False):
     with transaction(db):                               # the rows, the cancels and the queueing read one snapshot: a Cancel meanwhile waits
         rows = db.execute(
             "SELECT id, state, glb_path, source_path, converter_version, library_version "
-            "FROM set_model WHERE state IN ('pending', 'ready', 'failed') ORDER BY id"
+            "FROM set_model WHERE origin='omr' AND state IN ('pending', 'ready', 'failed') ORDER BY id"
         ).fetchall()
         cancelled = set() if include_cancelled else pipeline.cancelled_last(db, STEP, _MODEL_SQL)
         for model_id, state, glb_path, source_path, converter_version, library_version in rows:

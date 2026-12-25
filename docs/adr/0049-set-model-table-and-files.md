@@ -1,5 +1,7 @@
 # 0049. Set 3D models: `set_model` table, files under `data/models/`, five states, one module
 
+Amended by [ADR 0054](0054-own-models-in-the-set-model-table.md) (own models, #1554): set_model gets origin, link, file_name and removed_at.
+
 - **Status:** accepted
 - **Date:** 2026-12-06
 - **Decided by:** brick-work session, #1099

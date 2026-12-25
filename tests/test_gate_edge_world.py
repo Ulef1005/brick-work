@@ -101,10 +101,12 @@ def digest(name):
 # Refreshed for #1757: every new collection gets the `meta` row `price_trim` = `done`; that row is the only difference from main in each world.
 # Refreshed for schema 4.13 (#1819): `copy.build_state` is a new NULL column and `copy_lending` a new empty table; compared table by table with
 # main, only `meta` (the version row), `copy` (that column) and the new table differ in each world, catalogue.db not at all.
+# Refreshed for schema 4.14 (#1554): four new columns on `set_model`, which is empty in these worlds; compared table by table with the commit before,
+# only the schema version row in `meta` differs in each world, catalogue.db not at all.
 BEFORE = {
-    'demo': '7db2cd13561c4b5f5cf7bf941ffb47b4275ce5511ce0d08e1845965998d8e405',
-    'showcase': '1141505dd44b87bfffb85a41a60898a1a05a6d786b05237807ce9210ba702a6c',
-    'extras': 'be457d0827edaa5d5039360ea5f5bdfc2ce18d1e3e8c549f1d79bd114be8a00f',
+    'demo': 'c28dcd1abb22a4d81532847b996e0974044ff286e59e6f3d5a6b661835f95f49',
+    'showcase': '2fd794bb58869e0510d347cba32293b718e2c45bcb98927c206117770f2e67d2',
+    'extras': '961878e2796be53c0f9fe4b1730c5bbc6ea93f04131d6eaaf0e4a0eac734effc',
 }
 
 

@@ -12,7 +12,7 @@ from .errors import CatalogueError, CatalogueMismatch, SchemaMismatch, StaleSche
 
 _log = logging.getLogger(__name__)
 MIN_SQLITE = (3, 37, 0)
-SCHEMA_VERSION = '4.13'
+SCHEMA_VERSION = '4.14'
 # In-place upgrades of an older collection, one step per version, each in its own write transaction: {from: (to, statements)}.
 # A step only adds; a fresh file from `brickwork.sql` has the same tables as an upgraded one (tests/test_store4_upgrade.py).
 def _storage_label_statements(filename='storage_labels.sql'):
@@ -226,6 +226,11 @@ UPGRADES = {
   AND (new.retired_at IS NOT NULL OR new.missing+(SELECT sum(quantity) FROM copy_lending
    WHERE copy_part_id=old.id AND ended_at IS NULL)>new.quantity))
  BEGIN SELECT RAISE(ABORT,'Parts of this line are lent · return them first'); END""")),
+    '4.13': ('4.14', (                                   # #1554: models from the user's own files are set_model rows with origin 'own'; every row already there is 'omr'
+        "ALTER TABLE set_model ADD COLUMN origin TEXT NOT NULL DEFAULT 'omr' CHECK(CASE origin WHEN 'own' THEN omr_file IS NOT NULL AND length(omr_file)=68 AND length(CAST(omr_file AS BLOB))=68 AND substr(omr_file,1,4)='own/' AND substr(omr_file,5) NOT GLOB '*[^0-9a-f]*' AND omr_url IS NULL WHEN 'omr' THEN omr_file IS NULL OR substr(omr_file,1,4)!='own/' ELSE 0 END)",
+        "ALTER TABLE set_model ADD COLUMN link TEXT CHECK(link IS NULL OR origin='own')",
+        "ALTER TABLE set_model ADD COLUMN file_name TEXT CHECK(CASE origin WHEN 'own' THEN file_name IS NOT NULL AND trim(file_name, char(9,10,11,12,13,32))!='' ELSE file_name IS NULL END)",
+        "ALTER TABLE set_model ADD COLUMN removed_at TEXT CHECK(removed_at IS NULL OR origin='own')")),
 }
 # The columns the steps add, by table: a row recorded before its step (an Undo receipt, a RowLog) lacks them and reads them as NULL.
 ADDED_COLUMNS = {}
@@ -233,6 +238,8 @@ for _target, _statements in UPGRADES.values():
     for _statement in _statements:
         if (_added := re.search(r'ALTER TABLE (\w+) ADD COLUMN (\w+)', _statement)):
             ADDED_COLUMNS.setdefault(_added[1], []).append(_added[2])
+# The added columns that are not NULL in a row from before their step: (table, column) to the value the step gave it.
+ADDED_DEFAULTS = {('set_model', 'origin'): 'omr'}
 CATALOGUE_VERSION = 'catalogue-4.0'
 HERE = Path(__file__).parent
 FIX = ('restore brickwork.db and catalogue.db from the same archive, '
@@ -280,8 +287,8 @@ def check_ids_never_reused(db, path):
 
 
 def as_current(table, row, db=None):
-    """A row of `table` as recorded (a receipt, a RowLog entry), with every column an upgrade added since as NULL: Undo compares and
-    restores rows written before the upgrade like rows written after it."""
+    """A row of `table` as recorded (a receipt, a RowLog entry), with every column an upgrade added since as NULL, or as its value in
+    `ADDED_DEFAULTS`: Undo compares and restores rows written before the upgrade like rows written after it."""
     if table == 'instruction_file' and row is not None and db is not None:
         derived = db.execute('SELECT thumbnail_path,thumbnail_state FROM main.instruction_file WHERE id=?', (row['id'],)).fetchone()
         if derived:
@@ -292,7 +299,7 @@ def as_current(table, row, db=None):
     added = ADDED_COLUMNS.get(table)
     if row is None or not added or all(c in row for c in added):
         return row
-    return {**row, **{c: None for c in added if c not in row}}
+    return {**row, **{c: ADDED_DEFAULTS.get((table, c)) for c in added if c not in row}}
 
 
 def upgrade(path):

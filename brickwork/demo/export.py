@@ -186,7 +186,7 @@ def pictures_of(store):
 
 
 def models_of(store):
-    """{model id: bytes} of each ready set model's `.glb` file in the media root."""
+    """{model id: bytes} of each ready repository set model's `.glb` file in the media root. Own models and their files are left out."""
     from ..core.connect import connect
     from ..core.media import media_root
     with closing(connect(store, read_only=True)) as db:
@@ -194,7 +194,7 @@ def models_of(store):
             return {}
         root = Path(media_root(db)).resolve()
         out = {}
-        for model_id, glb_path in db.execute("SELECT id, glb_path FROM set_model WHERE state = 'ready' AND glb_path IS NOT NULL ORDER BY id"):
+        for model_id, glb_path in db.execute("SELECT id, glb_path FROM set_model WHERE state = 'ready' AND origin = 'omr' AND glb_path IS NOT NULL ORDER BY id"):
             target = (root / glb_path).resolve()
             if target.is_relative_to(root) and target.is_file():
                 out[model_id] = target.read_bytes()

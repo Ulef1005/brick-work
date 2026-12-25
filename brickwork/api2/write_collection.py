@@ -132,14 +132,17 @@ def post_copies(db, body):
 @write
 def post_items_by_id_build(db, body, id):
     """Build it (#9): one copy of this set from the chosen loose stock, the matching parts and whole figures moved into it, the rest missing on the copy. One
-    event (`copy` / `make_from_stock`); Undo (`POST /events/{id}/undo`) puts the stock back and archives the copy."""
+    event (`copy` / `make_from_stock`); Undo (`POST /events/{id}/undo`) puts the stock back and archives the copy. With `donors` parted-out copies
+    lend what the loose stock does not cover (#1826); Undo removes these lendings too."""
     item_id = for_write(db, id)
     lots, storages = body.get('lots', []), body.get('storages', [])
     require_live(db, 'lot', lots)
     require_live(db, 'storage', storages)
-    made = build_scout.build_set(db, item_id, lots=lots, storages=storages, loose=bool(body.get('loose')), damaged=bool(body.get('damaged')))
+    made = build_scout.build_set(db, item_id, lots=lots, storages=storages, loose=bool(body.get('loose')), damaged=bool(body.get('damaged')),
+                                 donors=bool(body.get('donors')))
     return Done({'copy_id': made['copy_id'], 'item': bodies(db, items=[item_id]).item(item_id), 'pieces': made['pieces'], 'figures': made['figures'],
-                 'missing_parts': made['missing_parts'], 'missing_figures': made['missing_figures'], 'completeness': made['completeness']}, made['event_id'])
+                 'missing_parts': made['missing_parts'], 'missing_figures': made['missing_figures'], 'completeness': made['completeness'],
+                 **({'lent': made['lent']} if 'lent' in made else {})}, made['event_id'])
 
 
 @route('/stock', 'POST')

@@ -4,7 +4,7 @@ from flask import jsonify, request
 from ..core import collection, errors, model_instance, model_parts, models3d, share_card
 from ..core.secrets import secret_values
 from . import database, items, route
-from .read import bodies, integer_id, text_id
+from .read import bodies, flag, integer_id, text_id
 from .serializers import clean
 
 
@@ -101,7 +101,8 @@ def get_sets_by_number_by_no_models_by_id_match(no, id):
 
 @route('/sets/by-number/<no>/models/<id>/buildable')
 def get_sets_by_number_by_no_models_by_id_buildable(no, id):
-    provider, kind = items.numbered('set')
+    provider, kind = items.numbered('set', 'donors', 'disassembled')
+    switches = {name: bool(flag(request.args, name)) for name in ('donors', 'disassembled')}
     db = database()
     with items.snapshot(db):
         set_item = items.resolve(db, provider, kind, no, request.args.get('color')).get_json()['data']
@@ -109,7 +110,7 @@ def get_sets_by_number_by_no_models_by_id_buildable(no, id):
         row = models3d.get(db, model_id)
         if row is None or row['item_id'] != set_item['id'] or row['state'] != 'ready':
             raise errors.NotFound('No such model')
-        state = models3d.buildable(db, model_id)
+        state = models3d.buildable(db, model_id, **switches)
         if state is None:
             raise errors.NotFound('No such model')
         return jsonify(data=clean(_json_safe(state), secret_values()))

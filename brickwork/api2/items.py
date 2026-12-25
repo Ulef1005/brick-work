@@ -123,8 +123,8 @@ def pinned_resolve(provider, kind, key, color):
         return resolve(db, provider, kind, key, color)
 
 
-def numbered(kind):
-    args = _arguments(('provider', 'color'))
+def numbered(kind, *extra):
+    args = _arguments(('provider', 'color', *extra))
     return args.get('provider', DEFAULT_PROVIDER), kind
 
 

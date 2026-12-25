@@ -1021,7 +1021,7 @@ def test_missing_only_sectioned_asks_for_the_section_missing_count(coll, copy, m
         {'section': {'sub': 1, 'name': 'Base'}, 'lines': {(part['item_id'], part['color_id']): 2}},
         {'section': {'sub': 2, 'name': 'Top'}, 'lines': {(part['item_id'], part['color_id']): 2}},
     ]
-    monkeypatch.setattr(models3d, 'get', lambda _db, mid: {'id': 42, 'item_id': item_id, 'state': 'ready'} if mid == 42 else None)
+    monkeypatch.setattr(models3d, 'get', lambda _db, mid, **_kw: {'id': 42, 'item_id': item_id, 'state': 'ready'} if mid == 42 else None)
     monkeypatch.setattr(models3d, 'main', lambda _db, iid: {'id': 42, 'item_id': item_id, 'state': 'ready'} if iid == item_id else None)
     monkeypatch.setattr(models3d, 'section_counts', lambda _db, mid: section_data if mid == 42 else [])
     mutate(db, copy, 'restart', order='section', model=42)

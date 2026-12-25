@@ -105,6 +105,17 @@ def get(db, model_id, *, include_own=False):
     return _row_to_dict(row) if row is not None else None
 
 
+def stored_row(db, model_id):
+    """Return the `set_model` row by id as stored, own and removed ones too, or `None`. For the writers of a conversion, never for a read to show."""
+    row = db.execute(f'{_SELECT} WHERE id=?', (model_id,)).fetchone()
+    return _row_to_dict(row) if row is not None else None
+
+
+def link_host(link):
+    """Return the text of an own model's link: its host name without `www.`."""
+    return (urllib.parse.urlsplit(link).hostname or '').removeprefix('www.')
+
+
 def main(db, item_id):
     """Return the first `ready` repository row for `item_id` in `position` order, or `None`. An own model is never the main model."""
     row = db.execute(
@@ -374,7 +385,7 @@ def put_lookup(db, item_id, answer, *, now=None):
 
 
 def _require_row(db, model_id, allowed, target):
-    row = get(db, model_id)
+    row = stored_row(db, model_id)
     if row is None:
         raise ValueError(f'set_model {model_id} does not exist')
     if row['state'] not in allowed:
@@ -401,7 +412,7 @@ def set_pending(db, model_id, *, source_path, author, licence):
         "UPDATE set_model SET state='pending', source_path=?, author=?, licence=? WHERE id=?",
         (source_path, author, licence, model_id),
     )
-    return get(db, model_id)
+    return stored_row(db, model_id)
 
 
 def set_ready(db, model_id, *, glb_path, triangles, converter_version, library_version, now=None):
@@ -416,7 +427,7 @@ def set_ready(db, model_id, *, glb_path, triangles, converter_version, library_v
         "UPDATE set_model SET state='ready', glb_path=?, triangles=?, converter_version=?, library_version=?, converted_at=? WHERE id=?",
         (glb_path, triangles, converter_version, library_version, converted_at, model_id),
     )
-    return get(db, model_id)
+    return stored_row(db, model_id)
 
 
 def set_failed(db, model_id, *, converter_version, library_version):
@@ -427,7 +438,7 @@ def set_failed(db, model_id, *, converter_version, library_version):
         "UPDATE set_model SET state='failed', converter_version=?, library_version=? WHERE id=?",
         (converter_version, library_version, model_id),
     )
-    return get(db, model_id)
+    return stored_row(db, model_id)
 
 
 def set_ready_versions(db, model_id, *, converter_version, library_version):
@@ -438,7 +449,7 @@ def set_ready_versions(db, model_id, *, converter_version, library_version):
         "UPDATE set_model SET converter_version=?, library_version=? WHERE id=?",
         (converter_version, library_version, model_id),
     )
-    return get(db, model_id)
+    return stored_row(db, model_id)
 
 
 def _models_dir(db):
@@ -474,7 +485,7 @@ def _sidecar_shape_ok(data):
 
 def sidecar(db, model_id):
     """Return the parsed `<model_id>.bw.json` sidecar of a `ready` model, or `None`."""
-    row = get(db, model_id)
+    row = get(db, model_id, include_own=True)
     if row is None or row['state'] != 'ready':
         return None
     path = _models_dir(db) / f'{model_id}.bw.json'
@@ -632,7 +643,7 @@ def _pair_groups(db, resolver, parts, inst, lines, set_items, print_cache, skip=
 
 
 def _resolve_placements(db, model_id):
-    row = get(db, model_id)
+    row = get(db, model_id, include_own=True)
     if row is None or row['state'] != 'ready':
         return None, {}
     try:                                                # before the read: a file replaced meanwhile gives a key that does not match again
@@ -794,7 +805,7 @@ def unplaced_lines(db, model_id):
     entry appears in `placements`. Spare lines are never placed by a model and always yield `'spare'`.
     Returns `[]` when the model is not `ready` or has no placements.
     """
-    row = get(db, model_id)
+    row = get(db, model_id, include_own=True)
     if row is None or row['state'] != 'ready':
         return []
     placed = placements(db, model_id)
@@ -814,7 +825,7 @@ def match_report(db, model_id):
     themselves; `'primitive'` maps to `'subpart'` and any other unexpected cause falls back to
     `'not_on_list'` so `tied + sum(untied.values()) == instances` always holds.
     """
-    row = get(db, model_id)
+    row = get(db, model_id, include_own=True)
     if row is None or row['state'] != 'ready':
         return None
     placed, untied_map = _resolve_placements(db, model_id)
@@ -904,7 +915,7 @@ def _take_stand_ins(left, rows):
 
 def state_for_gaps(db, model_id, gaps, figure_gaps, stood_in=None):
     """Map part and whole-figure gaps onto a `ready` model's `inst` positions, or `None`."""
-    row = get(db, model_id)
+    row = get(db, model_id, include_own=True)
     if row is None or row['state'] != 'ready':
         return None
     sc = sidecar(db, model_id)
@@ -1043,7 +1054,7 @@ def copy_state(db, copy_id, model_id):
     copy = collection.instance(db, 'copy', copy_id)
     if copy is None:
         return None
-    row = get(db, model_id)
+    row = get(db, model_id, include_own=True)
     if row is None or row['state'] != 'ready' or row['item_id'] != copy['item_id']:
         return None
     consists = collection.detail(db, copy['item_id'], copy_id=copy_id)['consists']
@@ -1086,7 +1097,7 @@ def stand_in_preview(db, copy_id, model_id, copy_part_id, item_id, color_id, amo
     copy = collection.instance(db, 'copy', copy_id)
     if copy is None:
         return []
-    row = get(db, model_id)
+    row = get(db, model_id, include_own=True)
     if row is None or row['state'] != 'ready' or row['item_id'] != copy['item_id']:
         return []
     line = next(
@@ -1246,9 +1257,9 @@ def alternate_copy_gaps(db, model_id, copy_id):
 
 
 def other_models(db, item_id, *, copy_id=None, shown=None):
-    """Return the set's alternate models (`ready` rows flagged `alternate`, not `shown`) in `position` order, each as a dict.
+    """Return the set's alternate models (`ready` rows flagged `alternate`, not `shown`, own ones that are not removed too) in `position` order, each as a dict.
 
-    The keys are `model_id`, `title`, `author`, `licence`, `omr_url`, `flags`, `result`, `missing`, `damaged`, `missing_figures`,
+    The keys are `model_id`, `title`, `author`, `licence`, `omr_url`, `origin`, `link`, `flags`, `result`, `missing`, `damaged`, `missing_figures`,
     `figure_parts_missing`, `figure_parts_damaged`, `not_matched`, `file_lacks_parts` and `copy_checked`. A row whose placements cannot be
     read is left out. Without `copy_id` (or when `copy_state` has nothing for the copy and this model) `result` and the counts are
     `None`. `result` is `'missing'`, `'missing_uncertain'`, `'uncertain'`, `'none_found'` or `'complete'`: a gap (a part, a damaged
@@ -1256,7 +1267,7 @@ def other_models(db, item_id, *, copy_id=None, shown=None):
     lacks parts or a copy not checked to the end. `missing` and `damaged` count plain part instances only (a split pair counts once).
     """
     entries = []
-    for row in for_item(db, item_id):
+    for row in for_item(db, item_id, include_own=True):
         if row['state'] != 'ready' or 'alternate' not in row['flags'] or row['id'] == shown:
             continue
         try:
@@ -1272,6 +1283,8 @@ def other_models(db, item_id, *, copy_id=None, shown=None):
             'author': row['author'],
             'licence': row['licence'],
             'omr_url': row['omr_url'],
+            'origin': row['origin'],
+            'link': row['link'],
             'flags': flags,
             'result': None,
             'missing': None,
@@ -1415,7 +1428,7 @@ def _alternate_stock_gaps(db, model_id, *, donors=False, disassembled=False):
     placed = placements(db, model_id)
     if placed is None:
         return None
-    flags = (get(db, model_id) or {}).get('flags') or []
+    flags = (get(db, model_id, include_own=True) or {}).get('flags') or []
     if 'missing_parts' in flags:
         return None     # a file that lacks parts would read complete without them: no stock answer (review of #1584)
     used_parts = defaultdict(int)
@@ -1474,14 +1487,14 @@ def not_matched_of(db, model_id, placed=None):
     if placed is None or sc is None or len(sc.get('inst', [])) != len(placed):      # the last: converted again between the two reads
         return None
     pieces = _unmatched_pieces(sc.get('parts', []), sc.get('inst', []), placed)
-    inv = inventory_lines(db, get(db, model_id)['item_id'])
+    inv = inventory_lines(db, get(db, model_id, include_own=True)['item_id'])
     within = {item_id for item_id, _ in inv['lines']} | {item_id for lines in inv['figure_parts'].values() for item_id, _ in lines}
     return {'not_matched': sum(pieces.values()), 'not_matched_lines': _not_matched_lines(db, pieces, within)}
 
 
 def alternate_of(db, model_id, set_item_id):
     """The row of `model_id` when it is a ready alternate model of this set, else `None`."""
-    row = get(db, model_id) if model_id is not None else None
+    row = get(db, model_id, include_own=True) if model_id is not None else None
     if row is None or row['item_id'] != set_item_id or row['state'] != 'ready' or 'alternate' not in (row.get('flags') or []):
         return None
     return row
@@ -1500,7 +1513,7 @@ def stock_gaps(db, model_id, *, donors=False, disassembled=False):
     part list, else the set's (`ValueError` for a set Build Scout cannot compare). `None` when the model is not ready."""
     from brickwork.core import build_scout
 
-    row = get(db, model_id)
+    row = get(db, model_id, include_own=True)
     if row is None or row['state'] != 'ready':
         return None
     if 'alternate' in (row.get('flags') or []):
@@ -1524,7 +1537,7 @@ def buildable(db, model_id, *, donors=False, disassembled=False):
 
     from ..store4.connect import has_catalogue
 
-    row = get(db, model_id)
+    row = get(db, model_id, include_own=True)
     if row is None or row['state'] != 'ready' or not has_catalogue(db):     # no catalogue: Build Scout has nothing to compare with
         return None
     try:
@@ -1663,7 +1676,7 @@ def sections(db, model_id, copy_id=None):
     """Return per-section status for a `ready` model (and optional copy), or `None`."""
     from brickwork.core import collection
 
-    row = get(db, model_id)
+    row = get(db, model_id, include_own=True)
     if row is None or row['state'] != 'ready':
         return None
     sc = sidecar(db, model_id)
@@ -1737,7 +1750,7 @@ def section_counts(db, model_id):
     """Return placed piece counts per section for a `ready` model with sub-models, or `None`."""
     from brickwork.core import collection
 
-    row = get(db, model_id)
+    row = get(db, model_id, include_own=True)
     if row is None or row['state'] != 'ready':
         return None
     sc = sidecar(db, model_id)
@@ -1844,7 +1857,7 @@ def steps(db, model_id, copy_id=None, sub=None, with_positions=False, *, state=N
 
     A model without step markers is cut into layers of `LAYER_HEIGHT` by height (layer 0 is the bottom) with kind `'layers'`; a converter-2 sidecar without heights stays one step 0 with kind `'steps'` and a `null` first stuck step (#1563). When `with_positions` is true, each step entry also includes a sorted `positions` list of the kept instance indices in that step. A `state` dict (as `buildable` or `copy_state` returns) stands in for the copy lookup, so the loose-parts state of a set without a copy gets the same missing counts and first stuck step.
     """
-    row = get(db, model_id)
+    row = get(db, model_id, include_own=True)
     if row is None or row['state'] != 'ready':
         return None
     sc = sidecar(db, model_id)

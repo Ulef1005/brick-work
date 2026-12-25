@@ -142,8 +142,8 @@ def test_1619_no_picture_for_an_alternate_whose_file_lacks_parts(app4, alt_env, 
     db, set_id, alt_id = alt_env['db'], alt_env['set_id'], alt_env['alt_id']
     real_get = models3d.get
 
-    def lacking(db, model_id):
-        row = real_get(db, model_id)
+    def lacking(db, model_id, **kwargs):
+        row = real_get(db, model_id, **kwargs)
         return {**row, 'flags': ['alternate', 'missing_parts']} if row is not None and model_id == alt_id else row
 
     monkeypatch.setattr(models3d, 'get', lacking)

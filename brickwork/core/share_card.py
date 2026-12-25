@@ -37,8 +37,8 @@ def _not_matched_entry(line):
 
 
 def _credit(db, item_id, model_id=None):
-    """Return attribution metadata for the 3D model shown (`model_id` when it is a ready model of the set, else the set's hero model), or `None`."""
-    model = models3d.get(db, model_id) if model_id is not None else None
+    """Return attribution metadata for the 3D model shown (`model_id` when it is a ready model of the set, else the set's hero model), or `None`. An own model has no `source`."""
+    model = models3d.get(db, model_id, include_own=True) if model_id is not None else None
     if model is None or model['item_id'] != item_id or model['state'] != 'ready':
         model = models3d.main(db, item_id)
     if model is None:
@@ -46,6 +46,8 @@ def _credit(db, item_id, model_id=None):
     triangles = model.get('triangles')
     if triangles is not None and triangles > models3d.HERO_MAX_TRIANGLES:
         return None
+    if model['origin'] == 'own':
+        return {'author': model['author'] or 'builder not stated', 'licence': model['licence'], 'source': None, 'parts': 'LDraw.org'}
     return {
         'author': model.get('author'),
         'licence': model.get('licence'),

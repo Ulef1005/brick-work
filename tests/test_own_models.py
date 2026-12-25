@@ -337,6 +337,8 @@ def test_record_checks_again_what_changed_while_the_file_was_read(own):
     with pytest.raises(ValueError, match='already on this set'):
         own_models.record(own.db, second, **AS)
     late = own_models.prepare(own.db, own.root, OTHER, CASTLE, 'castle.ldr')
+    own.db.execute("UPDATE main.job SET state='done'")      # the conversion has run: a merge waits for a live job
+    own.db.commit()
     moves.merge(own.db, OTHER, SET, via='cli')
     before = _state(own)
     with pytest.raises(errors.NotFound):
@@ -361,6 +363,8 @@ def test_undo_is_refused_when_a_merge_dropped_the_row(own):
     own.db.commit()
     kept, _ = _add(own)
     dropped, event_id = _add(own, item_id=OTHER)
+    own.db.execute("UPDATE main.job SET state='done'")      # the conversion has run: a merge waits for a live job
+    own.db.commit()
     moves.merge(own.db, OTHER, SET, via='cli')
     assert dropped != kept
     assert [r['id'] for r in own.db.execute('SELECT id FROM main.set_model')] == [kept]

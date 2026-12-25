@@ -54,7 +54,7 @@ def bw_model_file(model_id):
         abort(404)
 
     with _db() as db:
-        row = models3d.get(db, model_id)
+        row = models3d.get(db, model_id, include_own=True)
         if row is None or row['state'] != 'ready' or not row['glb_path']:
             abort(404)
         root = Path(media_root(db)).resolve()
@@ -135,7 +135,7 @@ def bw_model_copy_state(copy_id):
         abort(404)
 
     with _db() as db:
-        row = models3d.get(db, model_id)
+        row = models3d.get(db, model_id, include_own=True)
         if row is None or row['state'] != 'ready':
             abort(404)
         copy_row = db.execute('SELECT archived_at FROM copy WHERE id = ?', (copy_id,)).fetchone()
@@ -163,7 +163,7 @@ def bw_model_buildable_state(item_id):
         abort(404)
 
     with _db() as db:
-        row = models3d.get(db, model_id)
+        row = models3d.get(db, model_id, include_own=True)
         if row is None or row['state'] != 'ready' or row['item_id'] != item_id:
             abort(404)
         state = models3d.buildable(db, model_id)
@@ -543,11 +543,12 @@ def attach_stills(db, rows, *, skip_photographed=True):
     return rows
 
 
-def _format_credit(author, licence, converted_date):
-    parts = [f"Model: {author or 'Unknown'}"]
+def _format_credit(author, licence, converted_date, *, own=False):
+    parts = [f"Model: {author or ('builder not stated' if own else 'Unknown')}"]
     if licence:
         parts.append(licence)
-    parts.append('LDraw Official Model Repository')
+    if not own:
+        parts.append('LDraw Official Model Repository')
     if converted_date:
         parts.append(f'converted {converted_date}')
     parts.append('parts: LDraw.org')
@@ -558,9 +559,14 @@ def _credit_fields(chosen, set_number):
     author = chosen.get('author')
     licence = chosen.get('licence')
     licence_url = _LICENCE_URLS.get(licence)
-    if licence and 'CC0' in licence:                # omr.read_header keeps a CC0 header line as written
+    own = chosen.get('origin') == 'own'
+    link = chosen.get('link') if own else None
+    if not own and licence and 'CC0' in licence:    # omr.read_header keeps a CC0 header line as written
         licence, licence_url = 'CC0', _CC0_URL
     return {
+        'own': own,
+        'link': link,
+        'link_text': models3d.link_host(link) if link else None,
         'author': author,
         'licence': licence,
         'licence_url': licence_url,
@@ -759,7 +765,7 @@ def bw_model_convert_again(item_id):
     pending, cancelled = [], set()      # a failed first read leaves them empty for the checks below
     try:
         with open_collection() as db:
-            pending = [row['id'] for row in models3d.for_item(db, item_id) if row['state'] == 'pending']
+            pending = [row['id'] for row in models3d.for_item(db, item_id, include_own=True) if row['state'] == 'pending']
             cancelled = set(pending) & pipeline.cancelled_last(db, model_convert.STEP, model_convert._MODEL_SQL)      # a read failure is the error below
             batch = pipeline.new_batch('models')
             with transaction(db):
@@ -797,6 +803,12 @@ def set_page_model(detail, args):
     with _db() as db:
         rows = models3d.for_item(db, item_id)
         ready_rows = [row for row in rows if row['state'] == 'ready']
+        chosen = _pick_ready_model(db, item_id, ready_rows, args.get('model') if args else None) if ready_rows else None
+        # An own model is only ever listed here: the rows, the choice and the state are the repository's.
+        others = []
+        if any(row['state'] == 'ready' and 'alternate' in (row.get('flags') or []) for row in models3d.for_item(db, item_id, include_own=True)):
+            others = models3d.other_models(db, item_id, copy_id=shown, shown=chosen['id'] if chosen else None)
+        other_views = [_other_model_view(entry, item_id, copy, _detail_attr(detail, 'item_no')) for entry in others]
         if not ready_rows:
             pending_ids = [row['id'] for row in rows if row['state'] == 'pending']
             if pending_ids:
@@ -808,12 +820,18 @@ def set_page_model(detail, args):
                         'retry_url': _convert_again_url(item_id),
                         'copy': copy,
                         'queue_failed': queue_failed,
+                        'other_models': other_views,
                     }
-                return {'state': 'pending', 'url': None, 'setup3d': setup3d_state(store4_paths()), 'queue_failed': queue_failed}
+                return {
+                    'state': 'pending',
+                    'url': None,
+                    'setup3d': setup3d_state(store4_paths()),
+                    'queue_failed': queue_failed,
+                    'other_models': other_views,
+                }
             if any(row['state'] == 'none' for row in rows):
-                return {'state': 'none', 'url': None, 'builder_app': _builder_app_hint(detail)}
-            return None
-        chosen = _pick_ready_model(db, item_id, ready_rows, args.get('model') if args else None)
+                return {'state': 'none', 'url': None, 'builder_app': _builder_app_hint(detail), 'other_models': other_views}
+            return {'state': 'unknown', 'url': None, 'other_models': other_views} if other_views else None
         triangles = chosen.get('triangles')
         under_cap = triangles is None or triangles <= models3d.HERO_MAX_TRIANGLES
         url = _display_url(chosen) if under_cap else None
@@ -828,7 +846,6 @@ def set_page_model(detail, args):
                 still_post_url = candidate
         state_url = url_for('web.bw_model_copy_state', copy_id=shown, model=chosen['id']) if url and shown else None
         instances = _model_placements_map(db, chosen['id']) if state_url else {}
-        others = models3d.other_models(db, item_id, copy_id=shown, shown=chosen['id']) if any('alternate' in (row.get('flags') or []) for row in ready_rows) else []
         catalogue_hint = ldraw.hint_due(db)
         build = None
         secs = None
@@ -889,7 +906,7 @@ def set_page_model(detail, args):
         'card': {
             'name': _detail_attr(detail, 'name') or _detail_attr(detail, 'item_no'),
             'count': endcard.count_text(progress, figure_progress, consists, completeness),
-            'credit': _format_credit(credit['author'], credit['licence'], credit['converted_date']),
+            'credit': _format_credit(credit['author'], credit['licence'], credit['converted_date'], own=credit['own']),
             'set_number': _detail_attr(detail, 'item_no'),
         },
         'models': [
@@ -899,7 +916,7 @@ def set_page_model(detail, args):
             }
             for row in ready_rows
         ],
-        'other_models': [_other_model_view(entry, item_id, copy, _detail_attr(detail, 'item_no')) for entry in others],
+        'other_models': other_views,
     }
 
 
@@ -1192,12 +1209,17 @@ def bw_model_full_view(item_id):
             abort(404)
         if detail.get('item_type') != 'S' or detail.get('wish'):
             abort(404)
-        rows = models3d.for_item(db, item_id)
-        ready_rows = [r for r in rows if r['state'] == 'ready']
-        if not ready_rows:
+        requested_id = _parse_plain_int(request.args.get('model'))
+        own = next(
+            (r for r in models3d.for_item(db, item_id, include_own=True)
+             if r['id'] == requested_id and r['state'] == 'ready' and r.get('origin') == 'own'),
+            None,
+        )
+        ready_rows = [r for r in models3d.for_item(db, item_id) if r['state'] == 'ready']
+        if own is None and not ready_rows:
             redirect_args = {k: request.args[k] for k in ('copy', 'model') if k in request.args}
             return redirect(url_for('web.bw_collection_item', item_id=item_id, **redirect_args))
-        chosen = _pick_ready_model(db, item_id, ready_rows, request.args.get('model'))
+        chosen = own if own is not None else _pick_ready_model(db, item_id, ready_rows, request.args.get('model'))
         sc = models3d.sidecar(db, chosen['id'])
         sc = sc if isinstance(sc, dict) else {}
         subs = sc.get('subs') or ['main']
@@ -1348,7 +1370,7 @@ def bw_model_full_view(item_id):
     card = {
         'name': detail.get('name') or set_no,
         'count': endcard.count_text(progress, detail.get('figure_progress'), detail.get('consists') or [], completeness),
-        'credit': _format_credit(credit['author'], credit['licence'], credit['converted_date']),
+        'credit': _format_credit(credit['author'], credit['licence'], credit['converted_date'], own=credit['own']),
         'set_number': set_no,
     }
     form_hidden = []
@@ -1387,8 +1409,9 @@ def bw_model_full_view(item_id):
         if tab == 'steps' and steps_result
         else None
     )
-    back_args = {k: request.args[k] for k in ('copy', 'model') if k in request.args}
-    back_args['model'] = chosen['id']
+    back_args = {k: request.args[k] for k in ('copy',) if k in request.args}
+    if not credit['own']:
+        back_args['model'] = chosen['id']      # the set page shows repository models only
     raw_sections = secs['sections'] if secs and secs.get('sections') else []
     has_sections = bool(raw_sections)
     section_args = {

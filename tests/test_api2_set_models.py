@@ -92,7 +92,7 @@ def test_models_ordered_by_position_with_expected_fields(v2, coll, world):
     assert [m['id'] for m in body['models']] == [ready['id'], failed['id'], pending['id'], found['id']]
 
     expected_keys = {
-        'id', 'title', 'flags', 'author', 'licence', 'omr_url',
+        'id', 'title', 'flags', 'author', 'licence', 'omr_url', 'origin', 'link',
         'state', 'triangles', 'converted_at', 'display_url', 'still_url',
     }
     for item in body['models']:

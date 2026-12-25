@@ -627,7 +627,7 @@ def test_a_cc0_header_line_links_cc0(monkeypatch):
     db = sqlite3.connect(':memory:')
     db.execute('CREATE TABLE copy (id TEXT PRIMARY KEY, item_id INTEGER, archived_at TEXT)')
     monkeypatch.setattr(model_views, '_db', lambda: contextlib.nullcontext(db))
-    monkeypatch.setattr(model_views.models3d, 'for_item', lambda db, item_id: [row])
+    monkeypatch.setattr(model_views.models3d, 'for_item', lambda db, item_id, **_kw: [row])
     monkeypatch.setattr(model_views.models3d, 'main', lambda db, item_id: row)
     monkeypatch.setattr(model_views.models3d, 'buildable', lambda db, model_id: None)
     monkeypatch.setattr(model_views.models3d, 'sections', lambda db, model_id, copy_id=None: None)

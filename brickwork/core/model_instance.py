@@ -34,7 +34,7 @@ def _find_consists_line(set_detail, part_id, color_id):
 
 def instance(db, collection, item_id, model_id, pos, copy_id=None):
     """Resolve the facts of one 3D model instance, or return `None` when not found."""
-    row = models3d.get(db, model_id)
+    row = models3d.get(db, model_id, include_own=True)
     if row is None or row['state'] != 'ready' or row['item_id'] != item_id:
         return None
     placed = models3d.placements(db, model_id)

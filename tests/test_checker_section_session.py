@@ -28,7 +28,7 @@ def lines(coll, copy, monkeypatch):
         {'section': {'sub': 1, 'name': 'Tower', 'label': 'Tower'}, 'lines': {(a['item_id'], a['color_id']): 2}},
     ]
     item_id = checker._copy_item_id(db, copy)
-    monkeypatch.setattr(models3d, 'get', lambda _db, mid: {'item_id': item_id} if mid == 1 else None)
+    monkeypatch.setattr(models3d, 'get', lambda _db, mid, **_kw: {'item_id': item_id} if mid == 1 else None)
     monkeypatch.setattr(models3d, 'section_counts', lambda _db, mid: sections if mid == 1 else None)
     return dict(a=a, b=b, figure=figure)
 

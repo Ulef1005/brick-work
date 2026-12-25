@@ -60,8 +60,8 @@ def _stock_other_lines(ties_env, *, skip=()):
 def _patch_alternate(monkeypatch, model_id):
     real_get = models3d.get
 
-    def fake_get(db, mid):
-        row = real_get(db, mid)
+    def fake_get(db, mid, **kwargs):
+        row = real_get(db, mid, **kwargs)
         if row is not None and mid == model_id:
             return {**row, 'flags': ['alternate']}
         return row

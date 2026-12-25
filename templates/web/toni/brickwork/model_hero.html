@@ -39,7 +39,7 @@
 <span class="bm-section-row-t">{{ e.title or ('Model ' ~ e.id) }}</span>{% if e.line is not none %}<span class="bm-section-row-s">{{ e.line }}</span>{% endif %}{% for note in e.notes %}<span class="bm-section-row-s">{{ note }}</span>{% endfor %}{% if e.url %}{{ toni_icon('chevron-right') }}{% endif %}
 {%- endmacro -%}
 {%- macro other_credit(e) -%}
-<span class="bm-credit">Model: {{ e.author or 'Unknown' }}{% if e.licence %} · {% if e.licence_url %}<a href="{{ e.licence_url }}" target="_blank" rel="noopener noreferrer">{{ e.licence }}</a>{% else %}{{ e.licence }}{% endif %}{% endif %} · {% if e.omr_page %}<a href="{{ e.omr_page }}" target="_blank" rel="noopener noreferrer">LDraw Official Model Repository</a>{% else %}LDraw Official Model Repository{% endif %}</span>
+<span class="bm-credit">Model: {{ e.author or ('builder not stated' if e.own else 'Unknown') }}{% if e.licence %} · {% if e.licence_url %}<a href="{{ e.licence_url }}" target="_blank" rel="noopener noreferrer">{{ e.licence }}</a>{% else %}{{ e.licence }}{% endif %}{% endif %}{% if e.own %}{% if e.link %} · <a href="{{ e.link }}" target="_blank" rel="noopener noreferrer">{{ e.link_text }}</a>{% endif %}{% else %} · {% if e.omr_page %}<a href="{{ e.omr_page }}" target="_blank" rel="noopener noreferrer">LDraw Official Model Repository</a>{% else %}LDraw Official Model Repository{% endif %}{% endif %}</span>
 {%- endmacro -%}
 <section class="bm-others{% if is_set_copy %} bw-fold{% endif %}"{% if is_set_copy %} data-module="other-models" data-fold{% endif %} aria-labelledby="bm-others-title"><h3 class="bm-others-title" id="bm-others-title">{% if is_set_copy %}<button type="button" class="bw-fold-toggle" aria-expanded="false" aria-controls="bw-box-other-models">Other models of this set{{ toni_icon('chevron-down') }}<span class="bw-fold-key">{{ others|length }} {{ 'model' if others|length==1 else 'models' }}</span></button>{% else %}Other models of this set{% endif %}</h3>
 {%- if is_set_copy -%}<div class="bw-fold-body" id="bw-box-other-models" hidden>{%- endif -%}
@@ -92,7 +92,7 @@
 {%- set show_row = is_set and entries>=2 -%}
 {#- A lone model (no picture, no photos) has nothing to switch to, so it needs no script. -#}
 {%- set needs_script = is_set and (photos|length>0 or (viewer and entries>=2)) -%}
-{%- set grp = photos|length>0 and model3d is not none and not viewer -%}
+{%- set grp = photos|length>0 and model3d is not none and model3d.state!='unknown' and not viewer -%}
 <div class="bm-hero-right">{% if split %}<div class="bm-hero-model">{% endif %}<div class="bm-stage{% if needs_script %} bm-media{% endif %}"{% if needs_script %} data-bm-media="{{ media }}"{% endif %}{% if viewer %} data-model-url="{{ model3d.url }}"{% if model3d.still_post_url %} data-still-url="{{ model3d.still_post_url }}" data-still-token="{{ csrf_token }}"{% endif %} data-bm-set-id="{{ detail.item_id }}"{% if model3d.triangles is not none %} data-model-triangles="{{ model3d.triangles }}"{% endif %}{% if model3d.state_url %} data-state-url="{{ model3d.state_url }}"{% endif %}{% endif %}>
 {%- if has_pic or not photos %}{{ picture(detail,true,hidden=(true if (viewer and not has_pic) else false)) }}{% endif -%}
 {%- for p in photos -%}

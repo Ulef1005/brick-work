@@ -27,7 +27,7 @@ def _mock(monkeypatch, *, rows_list, sections, copy_id='c1', model_id=1, owner_i
         return rows_list
 
     monkeypatch.setattr(checker, 'rows', fake_rows)
-    monkeypatch.setattr(models3d, 'get', lambda _db, mid: {'item_id': 77} if mid == model_id else None)
+    monkeypatch.setattr(models3d, 'get', lambda _db, mid, **_kw: {'item_id': 77} if mid == model_id else None)
     monkeypatch.setattr(checker, '_copy_item_id', lambda _db, cid: owner_item)
     monkeypatch.setattr(
         models3d, 'section_counts',

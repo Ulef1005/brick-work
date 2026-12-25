@@ -151,6 +151,13 @@ def _update(db, model_id, values):
     db.execute(f'UPDATE main.set_model SET {columns} WHERE id=?', (*values.values(), model_id))
 
 
+def _queue_conversion(db, model_id, via, actor):
+    """Gives nothing; queues the conversion of a `pending` row in the caller's transaction, unless a job for it is live already."""
+    from . import model_convert
+    if models3d.stored_row(db, model_id)['state'] == 'pending':
+        model_convert.queue(db, model_id, via=via, actor=actor)
+
+
 def add(db, root, item_id, content, file_name, *, name=None, builder=None, licence=None, link=None, via, actor):
     """Gives `(model_id, event_id)` after putting the uploaded model file `content` on the set `item_id`.
 
@@ -208,7 +215,7 @@ def prepare(db, root, item_id, content, file_name, *, name=None, builder=None, l
 
 
 def record(db, prepared, *, via, actor):
-    """Gives `(model_id, event_id)` after writing the row of a `prepare`d file and its receipt in one transaction."""
+    """Gives `(model_id, event_id)` after writing the row of a `prepare`d file, its receipt and the job that converts it in one transaction."""
     from .collection import snapshot
 
     item_id, key, values = prepared['item_id'], prepared['key'], prepared['values']
@@ -228,6 +235,7 @@ def record(db, prepared, *, via, actor):
             marks = ', '.join('?' for _ in row)
             model_id = db.execute(f'INSERT INTO main.set_model({", ".join(row)}) VALUES({marks})', tuple(row.values())).lastrowid
         event_id = _write_receipt(db, model_id, before, 'add', via, actor)
+        _queue_conversion(db, model_id, via, actor)
     return model_id, event_id
 
 
@@ -281,7 +289,9 @@ def restore(db, item_id, model_id, *, via, actor):
             raise errors.Conflict('This model is not removed.')
         before = snapshot(db, 'set_model', [model_id])
         _update(db, model_id, {'removed_at': None})
-        return _write_receipt(db, model_id, before, 'restore', via, actor)
+        event_id = _write_receipt(db, model_id, before, 'restore', via, actor)
+        _queue_conversion(db, model_id, via, actor)
+        return event_id
 
 
 def _receipt_row(value):
@@ -316,6 +326,8 @@ def _undo(db, event, via, actor):
         _update(db, model_id, {'removed_at': models3d._now_iso()})
     else:
         _update(db, model_id, {column: before[column] for column in _EDITABLE})
+        if current[0]['removed_at'] is not None and before['removed_at'] is None:      # the model comes back
+            _queue_conversion(db, model_id, via, actor)
     return undoing.mark_undone(db, event, f'set_model:{model_id}', via=via, actor=actor)
 
 

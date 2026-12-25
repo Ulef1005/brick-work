@@ -1522,7 +1522,7 @@ def _scout_model(db, item_id, args):
     """The ready model of this set that `model` in the address names, else `ValueError`. A `copy` in the address must be a live copy of the set."""
     from ..core import models3d
     text = args.get('model', '')
-    row = models3d.get(db, int(text)) if re.fullmatch('[0-9]{1,18}', text) else None
+    row = models3d.get(db, int(text), include_own=True) if re.fullmatch('[0-9]{1,18}', text) else None
     if row is None or row['item_id'] != item_id or row['state'] != 'ready':
         raise ValueError('No such model of this set')
     if 'copy' in args and models3d.live_copy_set(db, args['copy']) != item_id:

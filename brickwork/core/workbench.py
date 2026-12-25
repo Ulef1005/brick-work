@@ -870,7 +870,10 @@ def found(db, item_id, color_id, destination, assignments, amount, *, donor_copy
         if not row or row['kind'] != 'part' or color_id is None or not db.execute('SELECT 1 FROM main.color WHERE id=?', (color_id,)).fetchone():
             raise ValueError('Part or colour is unavailable')
         donor = None
-        if donor_copy_id is not None and destination != 'list':
+        if donor_copy_id is not None and destination == 'list':       # nothing is lent, so only what the copy is counts, not what it has
+            if not db.execute("SELECT 1 FROM main.copy WHERE id=? AND archived_at IS NULL AND build_state='parted_out'", (donor_copy_id,)).fetchone():
+                raise StaleMatch(DONOR_SHORT)
+        elif donor_copy_id is not None:
             donor = next(iter(donor_lines(db, wanted={(item_id, color_id)}, copy_ids={donor_copy_id})), None)
             if donor is None or donor['have'] < amount:
                 raise StaleMatch(DONOR_SHORT)

@@ -14248,7 +14248,8 @@ components:
         stock_used: {}
         in_donors:
           type: integer
-          description: How many of the parts to order parted-out copies have, after loose stock is counted (#1825). `missing_count` does not change.
+          description: How many of the parts to order parted-out copies have (#1825). Loose stock counts first, unless the setting `repair_use_loose_stock` is off, as for
+            `missing_count`, which does not change.
         unresolved_items: {}
         display_ratio_width: {}
         complete_quote: {}

@@ -259,6 +259,21 @@ def test_a_find_that_is_only_recorded_does_not_ask_what_the_donor_has(coll):
     assert lendings(coll) == []
 
 
+def test_a_find_that_is_only_recorded_still_names_a_donor(coll):
+    built = make_copy(coll, missing=0, build_state='built')
+    refused_find(coll, 'The donor no longer has these parts', errors.StaleMatch, 'list', {}, 1, built)
+
+
+def test_an_archived_borrower_is_stale_whatever_its_build_state(coll):
+    parted = make_copy(coll, missing=3)
+    target = line_id(coll, parted, BRICK)
+    _, line = make_donor(coll, quantity=10)
+    coll.db.execute("UPDATE main.copy SET archived_at='2026-12-25T00:00:00Z' WHERE id=?", (parted,))
+    coll.db.commit()
+    with pytest.raises(errors.StaleMatch, match='Missing count changed'):
+        lend(coll, line, 2, to_copy_part_id=target)
+
+
 def test_without_donors_the_picker_rows_have_no_new_keys(coll):
     cid, _ = make_borrower(coll)
     loose_bricks(coll, 4)

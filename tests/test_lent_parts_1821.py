@@ -791,7 +791,7 @@ def test_a_copy_never_checked_shows_its_lent_parts_and_what_is_to_check(coll):
     p = progress_of(coll, cid)
     assert p['known'] is True
     assert (p['found'], p['lent'], p['to_check']) == (0, LENT, 162)
-    assert endcard.count_line(coll.db, cid) == f'0 of {TOTAL} parts · 162 to check · {LENT} lent'
+    assert endcard.count_line(coll.db, cid) == f'0 found · 162 to check · {LENT} lent'
 
 
 def test_donor_lines_can_be_narrowed_to_copies(coll):

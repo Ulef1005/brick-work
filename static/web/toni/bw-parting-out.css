@@ -1,0 +1,268 @@
+/* #1824: parting out a copy. The sheets themselves are styled in bw-collection.css, as is the note after a save (.d-note). */
+
+/* The line after a save: on the phone it wraps instead of running past the right edge. */
+.d-message {
+  min-width: 0;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+
+/* A state that cannot be chosen while parts of the copy are lent. */
+.d-off {
+  opacity: .55;
+  cursor: not-allowed;
+}
+
+/* "Show lent parts" below the Build state field of the edit sheet. */
+.d-show-lent {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+}
+
+/* The donor box (frames 194 to 196, 199, 200 and 212). The :not(#_) pairs beat the module and button rules of the copy page. */
+.d-donor {
+  min-width: 0;
+  scroll-margin-top: 80px;
+}
+
+.d-donor p,
+.d-donor h3 {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+#bw-collection #bc-donor:not(#_):not(#_) {
+  margin: 16px 0;
+  padding: 0 14px;
+  border: 0;
+  border-radius: var(--tw-r-1, 12px);
+  box-shadow: inset 0 0 0 1px var(--tw-divider);
+}
+
+#bw-collection #bc-donor:not(#_):not(#_) .bw-fold-body {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+#bw-collection #bc-donor:not(#_):not(#_) .d-after {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 12px;
+}
+
+#bw-collection #bc-donor:not(#_):not(#_) .d-message:empty {
+  display: none;
+}
+
+#bw-collection #bc-donor:not(#_):not(#_) .d-after:not(:has(.d-message:not(:empty))):not(:has(.d-link:not([hidden]))) {
+  display: none;
+}
+
+.d-link {
+  min-height: 44px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+
+.d-link[hidden],
+.d-act [hidden] {
+  display: none;
+}
+
+.d-link:disabled {
+  opacity: .55;
+  cursor: default;
+}
+
+/* The facts: each label and its number on one line. */
+#bw-collection #bc-donor:not(#_):not(#_) .d-facts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 32px;
+  margin: 0;
+  padding: 0;
+}
+
+#bw-collection #bc-donor:not(#_):not(#_) .d-facts div {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+}
+
+#bw-collection #bc-donor:not(#_):not(#_) .d-facts dt {
+  font: 400 15px/22px var(--tw-font);
+  color: var(--tw-text-2);
+}
+
+#bw-collection #bc-donor:not(#_):not(#_) .d-facts dd {
+  margin: 0;
+  font: 600 18px/24px var(--tw-font);
+  color: var(--tw-text);
+}
+
+.d-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 16px;
+}
+
+.d-row p {
+  flex: 1 1 240px;
+  min-width: 0;
+  color: var(--tw-text-2);
+}
+
+/* The lent parts by destination. */
+#bw-collection #bc-donor:not(#_):not(#_) .d-groups {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 20px 32px;
+  margin: 4px 0 0;
+  padding: 0;
+}
+
+@media (max-width: 767px) {
+  #bw-collection #bc-donor:not(#_):not(#_) .d-groups {
+    grid-template-columns: 1fr;
+  }
+}
+
+#bw-collection #bc-donor:not(#_):not(#_) .d-group {
+  display: block;                       /* every section of the page is a grid with a gap; stretched beside a taller group, it spreads */
+  min-width: 0;
+}
+
+#bw-collection #bc-donor:not(#_):not(#_) .d-group h3 {
+  margin: 0;
+  padding: 0 0 6px;
+  font: 600 15px/22px var(--tw-font);
+}
+
+#bw-collection #bc-donor:not(#_):not(#_) .d-group h3 a {
+  margin-block: -11px;                  /* the link keeps its 44 px to press; the heading keeps its one line */
+  color: var(--tw-accent-text);
+  text-decoration: none;
+}
+
+#bw-collection #bc-donor:not(#_):not(#_) .d-group h3 + p {
+  margin: 0 0 6px;
+  font: 400 14px/20px var(--tw-font);
+  color: var(--tw-text-2);
+}
+
+#bw-collection #bc-donor:not(#_):not(#_) .d-group ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+#bw-collection #bc-donor:not(#_):not(#_) .d-group li {
+  display: grid;
+  grid-template-columns: 48px minmax(0, 1fr) auto;
+  gap: 2px 12px;
+  align-items: start;
+  margin: 0;
+  padding: 8px 0;
+  border-top: 1px solid var(--tw-divider);
+}
+
+#bw-collection #bc-donor:not(#_):not(#_) .d-group li:last-child {
+  border-bottom: 1px solid var(--tw-divider);
+}
+
+#bw-collection #bc-donor:not(#_):not(#_) .d-pic {
+  width: 48px;
+  height: 48px;
+  box-sizing: border-box;
+  padding: 3px;
+  border-radius: var(--tw-r-1, 12px);
+  background: #fff;
+}
+
+#bw-collection #bc-donor:not(#_):not(#_) .d-pic img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
+#bw-collection #bc-donor:not(#_):not(#_) .d-pic:has(.bc-no-image) {
+  padding: 0;
+  background: none;
+}
+
+#bw-collection #bc-donor:not(#_):not(#_) .d-pic .bc-picture.bc-no-image {
+  width: 100%;
+  height: 100%;
+  aspect-ratio: auto;
+  box-sizing: border-box;
+}
+
+.d-group strong {
+  overflow-wrap: anywhere;
+}
+
+.d-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+}
+
+/* "Return" and "Return all": the dark outlined button, not the violet one of .bc-outline. */
+#bw-collection #bc-donor:not(#_):not(#_) .d-group li button.bc-outline,
+#bw-collection #bc-donor:not(#_):not(#_) .d-row button.bc-outline {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  height: auto;
+  min-height: 44px;
+  padding: 0 14px;
+  border: 0;
+  border-radius: var(--tw-r-1, 12px);
+  font: 600 15px/1.2 var(--tw-font);
+  background: transparent;
+  color: var(--tw-text);
+  box-shadow: inset 0 0 0 1.5px var(--tw-text);
+  cursor: pointer;
+}
+
+/* The refusal and "Not coming back" have the line below the part. */
+#bw-collection #bc-donor:not(#_):not(#_) .d-act {
+  display: flex;
+  flex-wrap: wrap;
+  grid-column: 2 / -1;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 0 12px;
+  min-width: 0;
+}
+
+#bw-collection #bc-donor:not(#_):not(#_) .d-act p {
+  flex: 1 1 100%;
+  min-width: 0;
+  margin: 4px 0 0;
+  font: 600 14px/20px var(--tw-font);
+  color: var(--tw-text);
+}
+
+#bw-collection #bc-donor:not(#_):not(#_) .d-act .d-link {
+  min-height: 44px;
+  padding: 0;
+  font: 400 14px/20px var(--tw-font);
+  color: var(--tw-text-2);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}

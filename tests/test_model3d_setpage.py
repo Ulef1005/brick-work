@@ -59,13 +59,14 @@ def _collection_modules_stub():
         '{% macro status(value) %}<span class="bc-status">{{ value }}</span>{% endmacro %}',
         '{% macro copy_head(detail, fold=false) %}<div class="bc-copy-head"></div>{% endmacro %}',
         '{% macro build_state_word(s) %}{% endmacro %}',
-        '{% macro build_state_button(s) %}{% endmacro %}',
+        '{% macro build_state_button(s, lent=false) %}{% endmacro %}',
         '{% macro build_state_sheet(s, row) %}{% endmacro %}',
     ]
     for name in (
         'colour_chip', 'link', 'record', 'toolbar', 'feedback', 'info', 'wanted',
         'wish_tag', 'wish_answer', 'prices_card', 'matching', 'consists', 'edit',
-        'part_list', 'retired_note', 'copy_switches',
+        'part_list', 'retired_note', 'copy_switches', 'donor_box', 'part_out_sheet',
+        'build_state_field', 'lent_reason',
     ):
         noop_macros.append(f'{{% macro {name}(a=none, b=none, c=none, d=none, fold=false) %}}{{% endmacro %}}')
     return match.group(0) + ''.join(noop_macros)

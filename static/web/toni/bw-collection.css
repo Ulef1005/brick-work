@@ -1017,7 +1017,7 @@ main .key-need a:not(.button) { min-height:44px;display:inline-flex;align-items:
 #bw-collection .bc-pl-cancel { flex:none;height:44px;min-height:44px;padding:0 16px;border-radius:10px;border:.5px solid var(--tw-divider-strong);background:transparent;color:var(--tw-text);font:500 15px var(--tw-font);cursor:pointer; }
 #bw-collection .bc-pl-receipt { display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:44px;padding:0 4px 0 12px;border-radius:10px;background:var(--tw-surface);font:400 13px/18px var(--tw-font);color:var(--tw-text); }
 #bw-collection .bc-pl-receipt p { margin:0; }
-#bw-collection .bc-pl-receipt:not(:has(p:not(:empty))) { display:none; }
+#bw-collection .bc-pl-receipt:not(:has(:is(p,[data-bc-message]):not(:empty))) { display:none; }
 #bw-collection .bc-pl-checked { display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:52px;padding:6px 0;border-top:.5px solid var(--tw-divider);border-bottom:.5px solid var(--tw-divider);font:400 15px var(--tw-font); }
 #bw-collection .bc-pl-checked small { display:block;font:400 13px/18px var(--tw-font);color:var(--tw-text-muted); }
 #bw-collection .bc-pl-checked .bc-switch { cursor:pointer;border-radius:16px; }
@@ -1262,6 +1262,16 @@ body:has(#bw-collection[data-bp-sets]) .layout>main.bp-flush,body:has(#bw-collec
 .bp-sets:not(#_):not(#_):not(#_):not(#_) .bp-fchip { display:inline-flex;align-items:center;gap:6px;min-height:34px;padding:4px 12px;border:1.5px solid var(--tw-divider);border-radius:3px;background:transparent;overflow-wrap:anywhere;font:500 13.5px var(--tw-font);color:var(--tw-text-2);cursor:pointer;max-width:100%;text-align:left; }
 .bp-sets:not(#_):not(#_):not(#_):not(#_) .bp-fchip .mono { font-size:12px;padding:0;border:0;color:inherit; }
 .bp-sets:not(#_):not(#_):not(#_):not(#_) .bp-fchip[aria-pressed="true"] { border-color:var(--tw-accent);background:var(--tw-accent-soft);color:var(--tw-accent); }
+
+/* #1824, frame 197: the note after a save, on the Sets list and the set page. It is here because both load this file.
+   The :not(#_) chain also holds against the reset of b-prime.css. */
+#bw-collection .d-note:not(#_):not(#_):not(#_):not(#_) { display:flex;align-items:center;flex-wrap:wrap;gap:4px 12px;margin:0;padding:8px 14px;border-radius:var(--tw-r-1,12px);background:var(--tw-surface);box-shadow:inset 0 0 0 1.5px var(--tw-text);font:400 15px/1.4 var(--tw-font);color:var(--tw-text); }
+#bw-collection .d-note:not(#_):not(#_):not(#_):not(#_):has(~ .b-prime) { margin:16px 16px 0; }      /* the Sets list has no padding of its own */
+#bw-collection .d-note:not(#_):not(#_):not(#_):not(#_) b { font-weight:600; }
+#bw-collection .d-note:not(#_):not(#_):not(#_):not(#_) :is(button,.s-link) { display:inline-flex;align-items:center;min-height:44px;padding:0 4px;border:0;background:transparent;font:600 15px var(--tw-font);color:var(--tw-accent-text);text-decoration:none;cursor:pointer; }
+/* In the part list's receipt slot, which has its own background: no second box. */
+#bw-collection .bc-pl-receipt .d-note:not(#_):not(#_):not(#_):not(#_) { box-shadow:none;padding:0;background:transparent; }
+#bw-collection .d-note[hidden],#bw-collection .d-note [hidden] { display:none!important; }
 
 /* #1401: when a list's line is too short for "Export these", the count and view switches (Parts, Minifigures) or the search controls (Sets) take a second line. */
 @media(min-width:768px) {

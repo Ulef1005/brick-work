@@ -13,6 +13,7 @@ One task per page, for someone who already knows the app.
 - [Find where a part is used](pictures-and-prices.md#part-detail-find-sets-and-minifigures-containing-a-part)
 
 - [Check a set's parts](check-set-parts.md)
+- [Part out a copy](part-out-a-copy.md)
 - [Export or print the missing parts](export-missing-parts.md)
 - [Pick parts for several sets](pick-parts.md)
 - [Find sets your loose stock can finish](match-stock-to-sets.md)

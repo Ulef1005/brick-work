@@ -14,8 +14,10 @@ COPY, SESSION = 'copy-1', 'session-1'
 
 SCHEMA = '''
 CREATE TABLE copy(id TEXT PRIMARY KEY, item_id INTEGER, archived_at TEXT, completeness TEXT, completeness_source TEXT, checked_by TEXT, updated_at TEXT);
-CREATE TABLE copy_part(id INTEGER PRIMARY KEY, copy_id TEXT, quantity INTEGER, missing INTEGER, damaged INTEGER, checked INTEGER, retired_at TEXT);
-CREATE TABLE copy_lending(copy_part_id INTEGER, quantity INTEGER, ended_at TEXT);
+CREATE TABLE copy_part(id INTEGER PRIMARY KEY, copy_id TEXT, item_id INTEGER, color_id INTEGER, copy_figure_id INTEGER, is_spare INTEGER, quantity INTEGER,
+                       missing INTEGER, damaged INTEGER, checked INTEGER, retired_at TEXT);
+CREATE TABLE copy_lending(id INTEGER PRIMARY KEY, copy_part_id INTEGER, to_copy_part_id INTEGER, to_stock_id INTEGER, quantity INTEGER, lent_at TEXT,
+                          ended_at TEXT, ended_as TEXT);
 CREATE TABLE part_check(copy_id TEXT, copy_figure_id INTEGER, session_id TEXT, order_mode TEXT, spares TEXT, session_json TEXT, finished INTEGER,
                         started_at TEXT, updated_at TEXT, figure_key INTEGER GENERATED ALWAYS AS (coalesce(copy_figure_id,0)));
 CREATE TABLE event(id INTEGER PRIMARY KEY, at TEXT, via TEXT, actor TEXT, entity_kind TEXT, entity_id TEXT, field TEXT, old_value TEXT, new_value TEXT,

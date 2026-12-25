@@ -1020,5 +1020,19 @@ for(const figureMode of [false,true]) {
     const after=merge(s,{partial:true,session:plain(s.session),rows:[{token:'p:1',quantity:12,missing:0}]});
     assert.equal(after.rows[0].lent,0);assert.equal(summary(after).total,12);
   }
+  // #1824: a line that came back has no row on the page: the reply's row is appended once, and a row the page has is not doubled.
+  {
+    const s=make();s.rows=[{token:'p:2',kind:'part',quantity:2,missing:0}];s.session.order=['p:2'];s.lent_lines=[{token:'p:1',quantity:10,image:77}];
+    const after=merge(s,{partial:true,session:plain(s.session),lent:0,lent_lines:[],rows:[{token:'p:1',kind:'part',quantity:10,missing:0},{token:'p:2',quantity:2,missing:1}]});
+    assert.deepEqual(plain(after.rows.map(r=>[r.token,r.quantity,r.missing])),[['p:2',2,1],['p:1',10,0]]);
+    assert.equal(after.rows[1].image,77);
+    assert.equal(summary(after).total,12);
+  }
+  // #1824: the damaged pieces of a finished check are those of answered lines only.
+  {
+    const s=make();s.rows=[{token:'p:1',kind:'part',quantity:4,missing:0,damaged:1},{token:'p:2',kind:'part',quantity:3,missing:0,damaged:2}];
+    s.session.answers={'p:1':'answered'};
+    assert.deepEqual(plain(context.window.BrickChecker.endCounts(s)),{found:4,damaged:1,missing:0,open:3});
+  }
   console.log('Brick Work lent pieces passed');
 })().catch(error=>{console.error(error);process.exitCode=1;});

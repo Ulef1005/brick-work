@@ -912,9 +912,13 @@ def _progress(db, consists, selected, spare_lines):
     """`(progress, figure_progress)`: the check's counts over the required lines (no figures, no spares) and the figures present.
     `counts_checked` is whether the copy counts as checked (`store_copies.is_checked`, #1797). `lent` is the open lent pieces of a copy's
     required lines (#1821), neither found, missing nor to check; the key is there only when something is lent (as the bar's seventh value):
-    read it with `.get('lent', 0)`."""
+    read it with `.get('lent', 0)`. `spare_parts` is the pieces of a copy's checked spare lines, which a dissolve moves to loose stock too.
+    `checked_damaged_pieces` is the part of `damaged_pieces` that is on checked required lines."""
     required = _required_lines(consists)
     own_copy = bool(selected and selected['entity'] == 'copy')
+    # #1824: `_consists` only counts the spare lines (`spare_lines`), so their pieces are read here, by the rule of `lending._dissolve`.
+    spare_parts = db.execute('''SELECT coalesce(sum(max(quantity-coalesce(missing,0),0)),0) FROM copy_part
+        WHERE copy_id=? AND copy_figure_id IS NULL AND retired_at IS NULL AND is_spare=1 AND checked=1''', (selected['id'],)).fetchone()[0] if own_copy else 0
     counts_checked = own_copy and store_copies.is_checked(db, selected['id'])
     check_recorded = own_copy and bool(
         any(r['checked'] or r['missing'] or r['damaged'] for r in consists if r['missing'] is not None) or counts_checked)
@@ -934,11 +938,12 @@ def _progress(db, consists, selected, spare_lines):
     progress = dict(
         total=sum(p['quantity'] or 0 for p in required), missing=missing,
         missing_pieces=missing_pieces, damaged_pieces=missing - missing_pieces,
+        checked_damaged_pieces=sum(p['deficit'] - min(p['missing'] or 0, p['deficit']) for p in required if p.get('checked')),
         found=found, to_check=to_check,
         checked=checked, can_take=sum(p['can_take'] for p in required),
         different=len({(p['item_id'], p.get('color_id')) for p in required}),
         lines=len(required), checked_lines=sum(bool(p.get('checked')) for p in required),
-        check_recorded=check_recorded, counts_checked=counts_checked, spare_lines=spare_lines,
+        check_recorded=check_recorded, counts_checked=counts_checked, spare_lines=spare_lines, spare_parts=spare_parts,
         missing_lines=sum(1 for p in consists if not p['spare'] and (p['missing'] or 0) > 0))     # #215: lines a missing-only check would walk
     if lent:
         progress['lent'] = lent
@@ -947,6 +952,51 @@ def _progress(db, consists, selected, spare_lines):
                            present=sum(max((p['quantity'] or 0)-(p['missing'] or 0), 0) for p in figures))
     progress['known'] = bool(required) and own_copy and (missing > 0 or lent > 0 or checked > 0 or counts_checked)
     return progress, figure_progress
+
+
+def _donor_name(row):
+    """`(name, label)` of the set or MOC lent parts went to: 'Highway Diner' and 'Highway Diner · 99105-1' (a MOC says 'MOC' for its number)."""
+    if not row:
+        return 'a set', 'a set'
+    number = 'MOC' if (row.get('number') or '').upper().startswith('MOC') else row.get('number_text') or ''
+    name = row.get('name') or number or 'a set'
+    return name, f'{name} · {number}' if number and number != name else name
+
+
+def _donor_sentence(kind, pieces):
+    """What returning the parts of one destination changes there."""
+    one = pieces == 1
+    if kind == 'deleted':
+        return f"The copy is gone. Return the {'part' if one else 'parts'} here when you have {'it' if one else 'them'} back."
+    what, parts = ('it', '1 part') if one else ('them', f'{pieces} parts')
+    return f'Returning {what} takes {parts} out of loose stock.' if kind == 'stock' else f'Returning {what} makes {parts} missing there again.'
+
+
+def _donor_box(db, copy_id):
+    """The donor box of a parted-out copy (#1824): `dict(available, lent, groups)`. One group per destination, sets and MOCs first, then loose
+    stock, then deleted copies: `dict(kind, copy_id, item_id, name, label, pieces, sentence, rows)`, `rows` the open lendings, decorated.
+    A fixed number of queries, however many lendings there are."""
+    lent = [r for r in lending.lendings_of(db, copy_id) if r['to_copy_id'] != copy_id]       # not the parts this copy borrowed itself
+    copy_ids = {r['to_copy_id'] for r in lent if r['to_copy_id'] is not None}
+    set_of = {r['id']: r['item_id'] for r in db.execute('SELECT id,item_id FROM main.copy WHERE id IN (SELECT value FROM json_each(?))', (_in(copy_ids),))}
+    sets = {r['item_id']: r for r in decorate(db, [dict(item_id=i, color_id=None) for i in sorted(set(set_of.values()))])}
+    labels = copy_labels(db, copy_ids)
+    parts = decorate(db, [dict(lending_id=r['id'], item_id=r['item_id'], color_id=r['color_id'], quantity=r['quantity']) for r in lent])
+    groups = {}
+    for r, part in zip(lent, parts):
+        kind = 'stock' if r['to_kind'] == 'stock' else 'deleted' if r['to_deleted'] else 'copy'
+        group = groups.setdefault((kind, r['to_copy_id']), dict(kind=kind, copy_id=r['to_copy_id'], item_id=set_of.get(r['to_copy_id']), pieces=0, rows=[]))
+        group['pieces'] += r['quantity']
+        group['rows'].append(part)
+    ordered = sorted(groups.values(), key=lambda g: ('copy', 'stock', 'deleted').index(g['kind']))
+    live = [g['item_id'] for g in ordered if g['kind'] == 'copy']
+    for group in ordered:
+        group['name'], group['label'] = ('loose stock',) * 2 if group['kind'] == 'stock' else _donor_name(sets.get(group['item_id']))
+        if group['kind'] == 'copy' and live.count(group['item_id']) > 1 and group['copy_id'] in labels:      # two copies of one set: say which
+            number = labels[group['copy_id']].replace('Set ', 'Copy ')
+            group['name'], group['label'] = f"{group['name']} · {number}", f"{group['label']} · {number}"
+        group['sentence'] = _donor_sentence(group['kind'], group['pieces'])
+    return dict(available=sum(r['have'] for r in lending.donor_lines(db, copy_ids=[copy_id])), lent=sum(r['quantity'] for r in lent), groups=ordered)
 
 
 def _consolidated(all_instances):
@@ -1008,6 +1058,9 @@ def detail(db, item_id, *, colour=None, copy_id=None, stock_id=None, wish_id=Non
         from . import retail as retail_module
         row['retail_saving'] = retail_module.saving(selected.get('purchase_price'), selected.get('purchase_currency'), row['retail'], exchange_rates(db))
     row['partout'] = _copy_partout(db, row, selected) if kind == 'set' and own_copy else None
+    donor = kind == 'set' and own_copy and selected.get('build_state') == 'parted_out' and selected.get('completeness') != 'sealed'
+    row['donor'] = _donor_box(db, selected['id']) if donor else None
+    row['available'] = lending.available(db, selected['id']) if kind == 'set' and own_copy else 0
     lines, spare_lines = _consists(db, item_id, kind, selected)
     consists = _consists_entries(db, lines, loaded)
     row.update(_matching(db, item_id, kind, colour, selected, all_instances, consists))

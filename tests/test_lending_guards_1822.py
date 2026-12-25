@@ -1024,3 +1024,12 @@ def test_an_api_bulk_write_over_a_lent_line_writes_nothing_at_all(v2, coll):
     assert answer.status_code == 422, answer.get_data(as_text=True)
     assert LINE_LENT in answer.json['detail']
     assert (lending_rows(coll), line_rows(coll, donor)) == before
+
+
+def test_damaged_counts_only_pieces_that_are_not_lent(coll):
+    """#1824: with 5 of 12 lent, 7 can be damaged; a mark by hand is refused above that, a pull stops there."""
+    donor, line = make_lender(coll, 5)
+    with refused(coll, donor, LINE_LENT, errors.ValidationFailed):
+        checker.mark(coll.db, donor, [(f'p:{line}', dict(damaged=8))])
+    checker.mark_pulled(coll.db, donor, [(f'p:{line}', dict(damaged=12))])
+    assert coll.db.execute('SELECT damaged FROM copy_part WHERE id=?', (line,)).fetchone()[0] == 7

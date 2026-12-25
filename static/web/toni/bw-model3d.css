@@ -930,6 +930,10 @@ dialog.bm-share-dialog::backdrop {
   margin: 0;
 }
 
+.bm-missing-panel > .bm-open-3d {
+  margin-top: 12px;
+}
+
 .bm-section-row {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;

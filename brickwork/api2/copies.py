@@ -226,9 +226,14 @@ def gap_bodies(db, gaps):
              'target_id': g['target_id'], 'need': g['need'], 'unresolved': bool(g['unresolved'])} for g in gaps]
 
 
+def match_source(m):
+    """Where a match row draws from: `source_kind` ('stock' or 'copy'), `source_id` as text and the donor copy id (None for stock)."""
+    return {'source_kind': m.get('source_kind', 'stock'), 'source_id': str(m['source_id']), 'source_copy_id': m.get('source_copy_id')}
+
+
 def match_bodies(db, matches):
     book = bodies(db, items=[m['item_id'] for m in matches], colors=[m['color_id'] for m in matches])
-    return [{'source_id': m['source_id'], 'copy_id': m['copy_id'], 'target': m['target'], 'target_id': m['target_id'], 'item': book.item(m['item_id']),
+    return [{**match_source(m), 'copy_id': m['copy_id'], 'target': m['target'], 'target_id': m['target_id'], 'item': book.item(m['item_id']),
              'color': book.color(m['color_id']), 'have': m['have'], 'suggested': m['suggested'], 'completes': bool(m['completes'])} for m in matches]
 
 
@@ -238,8 +243,14 @@ def gap_records(gaps):
                    color_id=g['color_id'], _row=g) for g in gaps]
 
 
+def match_key(m):
+    """The record key of a match row. The kind is part of it: a stock id and a donor line id never give the same key."""
+    source = match_source(m)
+    return key_text(m['target'], m['copy_id'], m['target_id'], f"{source['source_kind']}-{source['source_id']}")
+
+
 def match_records(matches):
-    return [record(key_text(m['target'], m['copy_id'], m['target_id'], m['source_id']), m['number'] or '', also=m.get('also') or '', name=m['name'] or '',
+    return [record(match_key(m), m['number'] or '', also=m.get('also') or '', name=m['name'] or '',
                    colour=m.get('color_name') or '', kind=m['kind'], copy_id=m['copy_id'], completes=bool(m['completes']), item_id=m['item_id'],
                    color_id=m['color_id'], _row=m) for m in matches]
 
@@ -258,4 +269,4 @@ def get_copies_by_id_matches(db, id):
     args = arguments()
     require_live(db, id)
     gaps = workbench.gaps(db, only=({id}, set()))
-    return page(match_records(workbench.matches(db, all_gaps=gaps)), args, build=lambda chosen: match_bodies(db, [r['_row'] for r in chosen]))
+    return page(match_records(workbench.matches(db, all_gaps=gaps, donors=True)), args, build=lambda chosen: match_bodies(db, [r['_row'] for r in chosen]))

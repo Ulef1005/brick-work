@@ -77,6 +77,35 @@ def donor_lines(db, wanted=None, states=('parted_out',), copy_ids=None):
     return [dict(r) for r in rows if r['have'] > 0 and (pairs is None or (r['item_id'], r['color_id']) in pairs)]
 
 
+def donor_counts(lines, wants):
+    """`{copy_id: pieces}` the donor `lines` cover of `wants`, a list of `(copy_id, item_id, color_id, to_order)` served in list order.
+    A piece is counted once over the whole list, and no copy counts its own lines."""
+    by_part = defaultdict(list)
+    for line in lines:
+        by_part[line['item_id'], line['color_id']].append(line)
+    left = {line['copy_part_id']: line['have'] for line in lines}
+    counts = Counter()
+    for copy_id, item_id, color_id, to_order in wants:
+        for line in by_part.get((item_id, color_id), ()):
+            if line['copy_id'] == copy_id:
+                continue
+            step = min(to_order, left[line['copy_part_id']])
+            left[line['copy_part_id']] -= step
+            to_order -= step
+            counts[copy_id] += step
+    return {copy_id: pieces for copy_id, pieces in counts.items() if pieces}
+
+
+def in_donors(db, wants):
+    """`donor_counts` over the donor lines of the store. A wanter that is parted out counts nothing. Two queries at most."""
+    if not wants:
+        return {}
+    parted = {r[0] for r in db.execute('''SELECT id FROM copy WHERE build_state='parted_out' AND id IN (SELECT value FROM json_each(?))''',
+                                       (json.dumps(sorted({w[0] for w in wants})),))}
+    wants = [w for w in wants if w[0] not in parted]
+    return donor_counts(donor_lines(db, wanted={(w[1], w[2]) for w in wants}), wants) if wants else {}
+
+
 # ---------- lend ----------
 
 def _line(db, copy_part_id):

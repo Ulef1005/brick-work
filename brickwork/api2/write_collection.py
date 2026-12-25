@@ -469,11 +469,20 @@ def post_stock_booklets(db, body):
     return Done(receipt(event, 'Saved'), event)
 
 
+def donor_of(db, body):
+    """The copy a find takes its parts from, None when none is named: `404` if there is no such live copy."""
+    donor = body.get('donor_copy_id')
+    if donor is not None and not db.execute('SELECT 1 FROM main.copy WHERE id=? AND archived_at IS NULL', (donor,)).fetchone():
+        raise errors.NotFound('No such copy')
+    return donor
+
+
 @route('/found', 'POST')
 @write
 def post_found(db, body):
     item_id, color_id = identified(db, body['item'], body['color'])
-    event = workbench.found(db, item_id, color_id, body['destination'], body.get('assignments') or {}, body['quantity'])
+    event = workbench.found(db, item_id, color_id, body['destination'], body.get('assignments') or {}, body['quantity'],
+                            donor_copy_id=donor_of(db, body))
     return Done(receipt(event, 'Saved'), event)
 
 

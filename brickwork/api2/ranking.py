@@ -54,6 +54,7 @@ def get_planning_ranking(db):
         missing, damaged = defects.get(r['id'], (0, 0, 0, 0))[:2]
         body = {'id': r['id'], 'group': r['group'], 'items': lines, 'rank': r.get('rank'), 'reasons': r['reasons'], 'missing_count': r['missing_count'],
                 'missing_figures': r['missing_figures'], 'missing_parts': r['missing_parts'], 'original_gap': r['original_gap'], 'stock_used': r['stock_used'],
+                'in_donors': r['in_donors'],
                 'unresolved_items': r['unresolved_items'], 'display_ratio_width': r.get('display_ratio_width'), 'complete_quote': quote_body(r.get('complete_quote')),
                 'listing': bool(r['listing']), 'item': book.item(r['item_id']), 'name': r['name'], 'condition': r['condition'], **lent[r['id']],
                 'completeness_source': r['completeness_source'], 'storage_id': r['storage_id'], 'purchase_location_id': r['place_id'],

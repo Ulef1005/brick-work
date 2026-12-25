@@ -109,4 +109,4 @@ def get_gaps(db):
 def get_matches(db):
     args = arguments()
     items, color = identity_filter(db, args)
-    return page(narrow(match_records(workbench.matches(db)), items, color), args, build=lambda chosen: match_bodies(db, [r['_row'] for r in chosen]))
+    return page(narrow(match_records(workbench.matches(db, donors=True)), items, color), args, build=lambda chosen: match_bodies(db, [r['_row'] for r in chosen]))

@@ -13,7 +13,7 @@ from datetime import datetime, timedelta, timezone
 from decimal import Decimal, InvalidOperation, ROUND_CEILING
 import json
 
-from . import collection, errors, gaps, items, workbench, collection_prices
+from . import collection, errors, gaps, items, lending, workbench, collection_prices
 from . import undo as undoing
 from .admin import audit_returning_id
 from .sources.base import now
@@ -444,6 +444,15 @@ def _repair_lines(copies, gap_lines, pool, named, market, config, stamp):
                                quote=quote(market[key], c['condition'] or 'used', config, stamp)))
 
 
+def _count_donors(db, copies):
+    """Set `in_donors` on each copy: what donor copies cover of the parts still to order, served in the order of `_repair_lines`."""
+    listed = sorted((c for c in copies.values() if c['items']), key=lambda c: (c['items'][0]['copy']['set_no'], c['id']))
+    counts = lending.in_donors(db, [(c['id'], r['item_id'], r['color_id'], r['missing'])
+                                    for c in listed for r in c['items'] if r['type'] == 'P' and r['missing'] > 0])
+    for c in copies.values():
+        c['in_donors'] = counts.get(c['id'], 0)
+
+
 def ranking(db):
     """Complete sets: every live copy with a gap, grouped and ranked (`compute`), decorated for the screen: `rows` is the whole list in
     screen order (ranked, free repairs, outside break-even, needs evidence) and `settings` the configuration used.
@@ -466,6 +475,7 @@ def ranking(db):
     for c in rows:
         c['complete_quote'] = quote(market[c['item_id'], None], c['condition'] or 'used', config, stamp)
     _repair_lines(copies, gap_lines, _loose_pool(db, config), named, market, config, stamp)
+    _count_donors(db, copies)
     data = compute(rows, config, stamp)
     for group in ('ranked', 'needs_evidence', 'outside', 'free_repairs'):
         for c in data[group]:

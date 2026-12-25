@@ -9,7 +9,6 @@ import pytest
 
 from brickwork.core import build_scout, collection, errors, gaps, models3d
 from brickwork.core.media import media_root
-from brickwork.web import build_scout_page
 from tests.app4 import app4, coll, pair  # noqa: F401
 from tests.model3d_helpers import add_model
 from tests.test_model_buildable import _stock_other_lines
@@ -246,8 +245,7 @@ def test_the_stock_switches_of_the_address_are_passed_on(alt_env, app4, named, m
         return real(db, model_id, **switches)
 
     monkeypatch.setattr(models3d, 'stock_gaps', spy)
-    monkeypatch.setattr(build_scout_page, 'sources', lambda params: dict(donors=True, disassembled=True))
-    _get(logged_in(app4), _url(alt_env, model=alt_env['alt_id']))
+    _get(logged_in(app4), _url(alt_env, model=alt_env['alt_id'], donors=1, disassembled=1))
     assert calls == [dict(donors=True, disassembled=True)]
 
 
@@ -396,3 +394,13 @@ def test_a_copys_tab_names_the_pieces_not_matched(alt_env, app4):
     assert 'Nothing missing' not in body
     own = client.get(f"/collection/item/{alt_env['set_id']}/3d?model={alt_env['model_id']}&tab=missing&copy={copy_id}").get_data(as_text=True)
     assert 'Not matched' not in own and 'could not be matched' not in own
+
+
+def test_a_copys_tab_for_a_model_with_nothing_matched_names_its_pieces_not_the_sets_gaps(alt_env, app4, monkeypatch):
+    _stock(alt_env, 1)
+    copy_id = _build_copy(alt_env)                          # the copy misses boxes of the set
+    real = models3d.placements
+    monkeypatch.setattr(models3d, 'placements', lambda db, model_id: [None] * len(real(db, model_id)))
+    body = _tab(alt_env, logged_in(app4), copy=copy_id)
+    assert 'Not matched · ' in body and 'pieces could not be matched' in body
+    assert 'Still needed' not in body and WORDS not in body

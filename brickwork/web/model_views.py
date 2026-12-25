@@ -398,29 +398,15 @@ def _copy_missing_data(db, chosen, item_id, detail):
     """`(_missing_parts_data, wanted list url, pieces not matched)` of the shown copy. An alternate model lists its own gaps, has a url when
     one is missing, and names its pieces that were not matched (`models3d.not_matched_of`); for the set's own model both are `None`."""
     copy_id = _shown_copy(detail)[0]
-    model_gaps = None
+    model_gaps = unmatched = url = None
     if copy_id is not None and 'alternate' in (chosen.get('flags') or ()):
+        unmatched = models3d.not_matched_of(db, chosen['id'])
         model_gaps = models3d.alternate_copy_gaps(db, chosen['id'], copy_id)
-    url = None
-    unmatched = models3d.not_matched_of(db, chosen['id']) if model_gaps is not None else None
+        if model_gaps is None and unmatched is not None:
+            model_gaps = {}, {}      # no piece was matched: the list of pieces not matched is the answer, not the set's gaps
     if model_gaps and any(model_gaps):
         url = f"/workbench/build-scout/{item_id}/missing.xml?model={chosen['id']}&copy={quote(str(copy_id))}"
     return _missing_parts_data(db, chosen['id'], detail, model_gaps=model_gaps), url, unmatched
-
-
-def _stock_switches(args):
-    """The stock switches (donors, disassembled) that are on in the address, read as the wanted list file reads them."""
-    from werkzeug.datastructures import MultiDict
-
-    from . import build_scout_page
-
-    names = ('donors', 'disassembled')
-    # Only the two switches are handed on: the view's other parameters (`build`, `tab`) are not the Build Scout's.
-    switches = MultiDict([(name, args[name]) for name in names if name in args])
-    if not switches:
-        return {}       # nothing to read: the Build Scout's reader is not asked about an empty address
-    found = build_scout_page.sources(switches)
-    return {name: found[name] for name in names if found.get(name)}
 
 
 def _missing_parts_data(db, model_id, detail, *, model_gaps=None):
@@ -488,10 +474,10 @@ def _missing_parts_data(db, model_id, detail, *, model_gaps=None):
     return missing_lines, damaged_lines, unplaced, json.dumps(sorted(missing_positions)), json.dumps(sorted(damaged_positions)), stand_in_lines
 
 
-def _build_gap_data(db, model_id, item_id, buildable, *, detail=None, switches=None):
+def _build_gap_data(db, model_id, item_id, buildable, *, detail=None):
     from ..core import collection
 
-    gaps, figure_gaps = models3d.stock_gaps(db, model_id, **(switches or {})) or ({}, {})      # an alternate's own part list (#1584), else the set's
+    gaps, figure_gaps = models3d.stock_gaps(db, model_id) or ({}, {})      # an alternate's own part list (#1584), else the set's
     placements_map, unplaced_causes = _placements_and_causes(db, model_id)
     if detail is None:
         try:
@@ -1219,8 +1205,7 @@ def bw_model_full_view(item_id):
         secs = models3d.sections(db, chosen['id'], copy_id=_shown_copy(detail)[0])
         if _shown_copy(detail)[0] is not None:
             build_on = False        # a set with a live copy shows that copy's state, with or without ?copy=
-        switches = _stock_switches(request.args) if build_on else {}
-        buildable = models3d.buildable(db, chosen['id'], **switches) if build_on else None
+        buildable = models3d.buildable(db, chosen['id']) if build_on else None
         if buildable is None:
             build_on = False
         # the copy the page shows decides, with or without ?copy= in the address
@@ -1231,7 +1216,7 @@ def bw_model_full_view(item_id):
         if tab == 'missing':
             if build_on:
                 wanted_url = buildable.get('export_url')
-                gap_lines, unplaced, gap_positions = _build_gap_data(db, chosen['id'], item_id, buildable, detail=detail, switches=switches)
+                gap_lines, unplaced, gap_positions = _build_gap_data(db, chosen['id'], item_id, buildable, detail=detail)
                 damaged_lines, damaged_positions = [], '[]'
                 stand_in_lines = []
                 stand_in_messages = []

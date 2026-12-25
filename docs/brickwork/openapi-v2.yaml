@@ -8412,7 +8412,7 @@ paths:
                           type: string
                       export_url:
                         description: The set's Build Scout missing.xml link; for an alternate model it carries `?model=<id>` and exports that model's missing
-                          parts (#1618). Null when the set misses nothing, or when `donors` or `disassembled` is on (the link counts loose stock only).
+                          parts (#1618). Null when the set, or that model, misses nothing, or when `donors` or `disassembled` is on (the link counts loose stock only).
                         type:
                         - string
                         - 'null'

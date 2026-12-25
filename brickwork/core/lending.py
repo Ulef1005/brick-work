@@ -142,7 +142,7 @@ def _lend_rows(db, tracker, copy_part_id, amount, *, to_copy_part_id=None, to_lo
     target = _line(db, to_copy_part_id) if to_copy_part_id is not None else None
     if line and target and target['copy_id'] == line['copy_id']:
         raise ValueError('A copy cannot lend parts to itself.')
-    if target and db.execute("SELECT 1 FROM main.copy WHERE id=? AND build_state='parted_out'", (target['copy_id'],)).fetchone():
+    if target and db.execute("SELECT 1 FROM main.copy WHERE id=? AND archived_at IS NULL AND build_state='parted_out'", (target['copy_id'],)).fetchone():
         raise ValueError(NO_LEND_TO_DONOR)
     donor = next((r for r in donor_lines(db, copy_ids=[line['copy_id']]) if r['copy_part_id'] == line['id']), None) if line else None
     if donor is None or donor['have'] < amount:

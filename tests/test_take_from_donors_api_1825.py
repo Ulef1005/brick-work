@@ -206,6 +206,15 @@ def test_found_of_more_than_the_donor_has_is_stale(v2, coll):
     refused_found(v2, coll, found_body(donor, 'loose', 4), 409, 'stale_match')
 
 
+def test_the_record_key_of_a_loose_row_is_the_one_of_before_donors():
+    """A page cursor holds this key, so it stays valid over an upgrade. Only a donor row is marked."""
+    from brickwork.api2.copies import match_key
+    from brickwork.api2.read import key_text
+    row = dict(target='part', copy_id='c1', target_id=7, source_id='s9')
+    assert match_key(row) == match_key(dict(row, source_kind='stock')) == key_text('part', 'c1', 7, 's9')
+    assert match_key(dict(row, source_kind='copy', source_id=9, source_copy_id='d')) != match_key(dict(row, source_id='9'))
+
+
 def test_a_parted_out_copy_takes_nothing_from_a_donor_by_either_route(v2, coll):
     parted_line = line_id(coll, make_copy(coll, missing=3), BRICK)
     donor, line = make_donor(coll, quantity=10)

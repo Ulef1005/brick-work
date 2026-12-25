@@ -1016,7 +1016,7 @@ CREATE TRIGGER copy_lending_line_guard BEFORE UPDATE OF quantity, missing, retir
  BEGIN SELECT RAISE(ABORT,'Parts of this line are lent · return them first'); END;
 
 -- Own models, schema 4.14 (#1554): a model from the user's own file is a set_model row with origin 'own', keyed in omr_file by 'own/' and the sha256 of the uploaded bytes. The same statements the 4.13 to 4.14 upgrade runs (brickwork/store4/connect.py UPGRADES).
-ALTER TABLE set_model ADD COLUMN origin TEXT NOT NULL DEFAULT 'omr' CHECK(CASE origin WHEN 'own' THEN omr_file IS NOT NULL AND length(CAST(omr_file AS BLOB))=68 AND substr(omr_file,1,4)='own/' AND substr(omr_file,5) NOT GLOB '*[^0-9a-f]*' AND omr_url IS NULL WHEN 'omr' THEN omr_file IS NULL OR substr(omr_file,1,4)!='own/' ELSE 0 END);
+ALTER TABLE set_model ADD COLUMN origin TEXT NOT NULL DEFAULT 'omr' CHECK(CASE origin WHEN 'own' THEN omr_file IS NOT NULL AND length(omr_file)=68 AND length(CAST(omr_file AS BLOB))=68 AND substr(omr_file,1,4)='own/' AND substr(omr_file,5) NOT GLOB '*[^0-9a-f]*' AND omr_url IS NULL WHEN 'omr' THEN omr_file IS NULL OR substr(omr_file,1,4)!='own/' ELSE 0 END);
 ALTER TABLE set_model ADD COLUMN link TEXT CHECK(link IS NULL OR origin='own');
 ALTER TABLE set_model ADD COLUMN file_name TEXT CHECK(CASE origin WHEN 'own' THEN file_name IS NOT NULL AND trim(file_name, char(9,10,11,12,13,32))!='' ELSE file_name IS NULL END);
 ALTER TABLE set_model ADD COLUMN removed_at TEXT CHECK(removed_at IS NULL OR origin='own');

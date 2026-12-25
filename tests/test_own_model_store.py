@@ -63,6 +63,7 @@ BAD_OWN = [
     {'omr_file': 'own/' + 'g' * 64},
     {'omr_file': 'OWN/' + 'a' * 64},
     {'omr_file': KEY + '\0x'},
+    {'omr_file': 'own/' + 'a' * 62 + '\0g'},          # 68 bytes, but the text ends at the zero byte
     {'omr_file': None, 'state': 'none'},
     {'file_name': None},
     {'file_name': ''},

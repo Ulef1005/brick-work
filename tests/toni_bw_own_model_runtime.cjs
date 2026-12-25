@@ -1,0 +1,68 @@
+const assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm');
+
+class Node {
+  constructor(){this.listeners={};this.dataset={};this.textContent='';this.value='';this.hidden=false;this.disabled=false;this.files=[];this.children=[];}
+  addEventListener(type,fn){this.listeners[type]=fn;}
+  fire(type){return this.listeners[type]({preventDefault(){}});}
+  replaceChildren(...nodes){this.children=nodes;}
+  showModal(){}
+  close(){}
+  click(){}
+  querySelector(){return null;}
+  focus(){}
+}
+class FormDataMock {
+  constructor(){this.values={};}
+  append(k,v){this.values[k]=v;}
+}
+
+const page=()=>{
+  const nodes={},sent=[];
+  const $=id=>nodes[id]||(nodes[id]=new Node());
+  Object.assign($('bw-own-add').dataset,{csrf:'token',readUrl:'/read',addUrl:'/models',copy:''});
+  $('bw-own-add-submit').disabled=true;
+  const document={getElementById:$,addEventListener(){},querySelectorAll:()=>[],createElement:()=>new Node(),createTextNode:text=>({textContent:text})};
+  const window={location:{hash:'',href:'http://x/set',pathname:'/set',search:'',assign(){},reload(){}},BrickRequest:{
+    send:(url,form)=>new Promise((resolve,reject)=>sent.push({url,form,resolve,reject})),
+    say:error=>error.message,
+  }};
+  vm.runInNewContext(fs.readFileSync('static/web/toni/bw-own-model.js','utf8'),{document,window,FormData:FormDataMock,URL});
+  const choose=name=>{
+    $('bw-own-file').files=[{name,size:100,slice:()=>({})}];
+    return $('bw-own-file').fire('change');
+  };
+  return {$,sent,choose};
+};
+const found=name=>({name,pieces:214,steps:12,matched:212});
+
+(async()=>{
+  // An earlier answer does not win over a later choice.
+  let {$,sent,choose}=page();
+  const first=choose('first.ldr'),second=choose('second.ldr');
+  sent[1].resolve(found('Second'));await second;
+  sent[0].resolve(found('First'));await first;
+  assert.equal($('bw-own-name').value,'Second');
+  assert.equal($('bw-own-file-line').textContent,'second.ldr · 1 KB');
+  assert.equal($('bw-own-matched').textContent,'212 of 214');
+  assert.equal($('bw-own-add-submit').disabled,false);
+
+  // A double click sends once.
+  const one=$('bw-own-add-form').fire('submit');
+  $('bw-own-add-form').fire('submit');
+  assert.equal(sent.length,3);assert.equal(sent[2].url,'/models');
+  assert.equal($('bw-own-add-submit').disabled,true);
+  sent[2].resolve({url:'/set'});await one;
+
+  // A refusal keeps Add model off.
+  ({$,sent,choose}=page());
+  const refused=choose('bad.ldr');
+  sent[0].reject(new Error('First sentence. Second sentence.'));await refused;
+  assert.equal($('bw-own-add-submit').disabled,true);
+  assert.equal($('bw-own-refusal').hidden,false);
+  assert.equal($('bw-own-refusal').children[0].textContent,'First sentence.');
+  assert.equal($('bw-own-refusal').children[1].textContent,' Second sentence.');
+  $('bw-own-add-form').fire('submit');
+  assert.equal(sent.length,1);
+
+  console.log('Own model runtime passed');
+})().catch(error=>{console.error(error);process.exitCode=1;});

@@ -1,0 +1,24 @@
+/* A set's own models: the Add and Edit sheets (#1865). The sheet itself is bw-sheet (bw-controls.css). */
+[data-web-ui=toni] .bw-own [hidden] {display:none}
+[data-web-ui=toni] .bw-own .stack>p {margin:0}
+[data-web-ui=toni] .bw-own>.stack {gap:12px}
+[data-web-ui=toni] .bw-own .bw-own-set {margin:0;color:var(--tw-text-2)}
+[data-web-ui=toni] #bw-collection .bw-own label {display:block;min-height:0}
+[data-web-ui=toni] .bw-own #bw-own-remove {align-self:flex-start}
+[data-web-ui=toni] .bw-own button {min-height:44px}
+[data-web-ui=toni] .bw-own .bw-own-form,
+[data-web-ui=toni] .bw-own .bw-own-result {display:flex;flex-direction:column;gap:16px}
+[data-web-ui=toni] .bw-own .bw-own-result p {margin:0}
+[data-web-ui=toni] .bw-own .bw-own-field {display:flex;flex-direction:column;gap:6px}
+[data-web-ui=toni] .bw-own .bw-own-field input {box-sizing:border-box;width:100%;min-height:44px;padding:8px 12px;border:1px solid var(--tw-divider);border-radius:var(--tw-r-2);background:var(--tw-bg);color:var(--tw-text);font:inherit}
+[data-web-ui=toni] .bw-own small {color:var(--tw-text-2)}
+[data-web-ui=toni] .bw-own .bw-own-choose,
+[data-web-ui=toni] .bw-own .bw-own-chosen {display:flex;flex-wrap:wrap;align-items:center;gap:12px}
+[data-web-ui=toni] .bw-own .bw-own-chosen {justify-content:space-between}
+[data-web-ui=toni] .bw-own .bw-own-chosen span {min-width:0;overflow-wrap:anywhere}
+[data-web-ui=toni] .bw-own .bw-own-alert {margin:0;padding:12px 14px;border:1.5px solid var(--tw-text);border-radius:var(--tw-r-1);overflow-wrap:anywhere}
+[data-web-ui=toni] .bw-own .bw-own-numbers {display:grid;grid-template-columns:auto 1fr;gap:6px 16px;margin:0;padding:12px 0;border-block:1px solid var(--tw-divider)}
+[data-web-ui=toni] .bw-own .bw-own-numbers dt {color:var(--tw-text-2)}
+[data-web-ui=toni] .bw-own .bw-own-numbers dd {margin:0;font-weight:600}
+[data-web-ui=toni] .bw-own .bw-own-buttons {display:flex;gap:12px}
+[data-web-ui=toni] .bw-own .bw-own-buttons button {flex:1;justify-content:center}

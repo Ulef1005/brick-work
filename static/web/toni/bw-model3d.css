@@ -1636,3 +1636,17 @@ dialog.bm-share-dialog::backdrop {
     grid-row: auto;
   }
 }
+
+/* A set's own models in the list (#1865, frames 222 and 225). */
+.bm-section-row-t .bm-flag { margin-left: 8px; vertical-align: middle; }
+.bm-own-entry { display: flex; align-items: center; gap: 8px; border-bottom: 1px solid var(--tw-divider); }
+.bm-own-entry > div { flex: 1; min-width: 0; }
+.bm-own-entry .bm-section-row { border-bottom: 0; }
+#bw-collection[data-type]:not(#_):not(#_) .bm-own-btn { flex: none; min-height: 44px; }
+#bw-collection[data-type]:not(#_):not(#_) .bm-own-add { justify-self: start; align-self: flex-start; width: auto; margin-top: 12px; }
+.bm-own-removed { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 8px 0; padding: 8px 12px; border: 1px solid var(--tw-divider); border-radius: var(--tw-r-2); }
+.bm-own-removed p { margin: 0; min-width: 0; overflow-wrap: anywhere; }
+/* Name, result and notes of an entry stand under each other, the chevron beside them. */
+#bw-collection[data-type]:not(#_):not(#_) .bm-other .bm-section-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; }
+.bm-other .bm-section-row-s { grid-row: auto; }
+.bm-other .bm-section-row svg { grid-row: 1 / span 3; }

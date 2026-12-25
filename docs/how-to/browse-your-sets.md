@@ -143,7 +143,7 @@ The window says *The picture shows the set and what is missing. No copy name, st
 
 *Since 1.3.0.*
 
-Some sets can be built into other models from the same parts. Brick Work lists only official models from the LDraw Official Model Repository. The set page lists them under **Other models of this set**, after the 3D model or the copy's buttons. The list holds alternate models only, never the model you are looking at. On the page of a copy the list is folded, and its header says how many there are, such as **2 models**. The first two models show, and a line such as **+ 1 more model** opens the rest. A set without alternate models has no list.
+Some sets can be built into other models from the same parts. By itself, Brick Work lists only official models from the LDraw Official Model Repository; you can also [add a model from a file](#add-a-model-from-a-file). The set page lists them under **Other models of this set**, after the 3D model or the copy's buttons. The list holds alternate models only, never the model you are looking at. On the page of a copy the list is folded, and its header says how many there are, such as **2 models**. The first two models show, and a line such as **+ 1 more model** opens the rest. A set without alternate models has no list.
 
 Each entry names the model, gives its credit and gives the result for the copy you are looking at, such as **Every part is there** or **2 parts missing**. A copy's missing pieces are taken first from the pieces the model does not use, so an alternate model can be complete when the copy is not. **No missing parts found** means the copy is not checked to the end or the model file lacks parts. **Not certain** means some pieces could not be matched to the set's part list. A note under the entry says why. On a set you do not own, an entry has no result.
 
@@ -152,3 +152,21 @@ Choose an entry to open that model in the full 3D view, with the same copy. **Mi
 `Can I build it?` checks an alternate model by its own parts, as **Building instructions** does. Some pieces of the model may not match the set's part list, so Brick Work cannot check them. They count as not there: the page then says `I can build at least 99 % of this from my loose parts`, never that you can build all of it. The line under the bar counts them, for example `315 of 318 parts · 3 not matched`, and the bar ends in a dashed piece for them. The list **Not matched** names each one with its picture, colour, number and quantity, so you can look for them yourself. A part without a name in the catalogue shows its LDraw number. The **Missing parts** tab of the full view has the same list, after the parts you still need.
 
 For an alternate model, **Send missing to a wanted list** gives a file with the parts that model is missing. It works for your loose stock and for a copy. Pieces that were not matched are not in the file. An alternate model whose file lacks parts, or with no piece that could be matched, has no `Can I build it?` switch and no share picture.
+
+### Add a model from a file
+
+You can add another model that can be built from a set. Brick Work shows it in 3D with its building steps and compares its parts with your copy. The file stays on your own server.
+
+1. On the set page, choose **Add a model from a file**.
+2. Choose **Choose file**. Brick Work takes LDraw files (`.ldr`, `.mpd`) and BrickLink Studio files (`.io`), up to 5 MB.
+3. Check the numbers **Pieces**, **Building steps** and **Matched**. **Matched** says how many of the model's pieces Brick Work could match.
+4. Check **Name**, and fill in **Builder**, **Licence** and **Link to where you found it** if you like. Builder and Licence are filled in when the file gives them.
+5. Choose **Add model**.
+
+A file is refused when it is locked, is not a model file, is larger than 5 MB, has no parts or is already on this set. The sheet says which. When the parts library is not set up yet, the sheet says so first.
+
+The model is listed under **Other models of this set**. It says *The 3D model is being prepared.* until the conversion is done. A file without building steps is noted on its entry. Your model never becomes the set's main 3D view.
+
+To change its name, builder, licence or link, choose **Edit** on its entry, then **Save**. To take it off the set, choose **Edit**, then **Remove model**. Nothing is asked first; the set page then offers **Undo**.
+
+A read-only instance has no buttons to add or edit a model.

@@ -416,10 +416,11 @@ def test_the_set_page_never_shows_an_own_model_in_the_hero(web):
 
 
 @pytest.mark.parametrize('state', ['failed', 'pending'])
-def test_an_own_model_that_is_not_ready_is_not_listed(web, state):
-    _own(web, state)
+def test_an_own_model_that_is_not_ready_has_no_link(web, state):
+    own_id = _own(web, state)
     _seed(web)
-    assert HEADING_ID not in _set_page(web)
+    html = _set_page(web)
+    assert html.count(HEADING_ID) == 1 and f'model={own_id}' not in html
 
 
 def test_a_removed_own_model_is_gone_from_every_route(web, monkeypatch):

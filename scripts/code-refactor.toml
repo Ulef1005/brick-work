@@ -262,7 +262,7 @@ files = [
 id = "models3d"                 # about 76k (bytes)
 title = "models3d: 3D set models (core, store4, web)"
 files = [
-    "brickwork/core/models3d.py", "brickwork/core/model_fetch.py", "brickwork/core/model_figures.py",
+    "brickwork/core/models3d.py", "brickwork/core/own_models.py", "brickwork/core/model_fetch.py", "brickwork/core/model_figures.py",
     "brickwork/core/model_instance.py", "brickwork/core/omr_source.py", "brickwork/core/omr_list.py",
     "brickwork/core/share_card.py", "brickwork/core/endcard.py", "brickwork/store4/ldraw.py", "brickwork/store4/ldraw_library.py",
     "brickwork/store4/omr.py", "brickwork/web/model_views.py", "brickwork/web/models_setup.py",

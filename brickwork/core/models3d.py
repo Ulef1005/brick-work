@@ -1361,14 +1361,6 @@ def _unmatched_groups(db, pieces, within):
     return list(groups.values())
 
 
-def _colour_names_of(db, color_ids):
-    """`{color_id: name}` of the colours, in one query."""
-    if not color_ids:
-        return {}
-    rows = db.execute('SELECT id, name FROM main.color WHERE id IN (SELECT value FROM json_each(?))', (json.dumps(sorted(color_ids)),))
-    return {row[0]: row[1] for row in rows}
-
-
 def _not_matched_lines(db, pieces, within):
     """The lines of the unmatched `pieces`, largest quantity first, then name: each `dict(item_id, color_id, name, color_name, rgb,
     ink, image, number, quantity)`. A part the catalogue does not know has its LDraw number as name and number, and no `item_id`."""
@@ -1380,17 +1372,18 @@ def _not_matched_lines(db, pieces, within):
     known = [group for group in groups if group['item_id'] is not None]
     wanted = [{'item_id': group['item_id'], 'color_id': group['color_id']} for group in known]
     named = {id(group): row for group, row in zip(known, collection.decorate(db, wanted) if wanted else ())}
-    colours = _colour_names_of(db, {group['color_id'] for group in groups if group['item_id'] is None and group['color_id'] is not None})
+    colours = collection.colour_words(db, {group['color_id'] for group in groups if group['color_id'] is not None})
     lines = []
     for group in groups:
         row = named.get(id(group), {})
+        color_name, rgb, ink = colours.get(group['color_id'], (None, None, None))
         lines.append({
             'item_id': group['item_id'],
             'color_id': group['color_id'],
             'name': row.get('name') or group['number'],
-            'color_name': row.get('color_name') or colours.get(group['color_id']),
-            'rgb': row.get('rgb'),
-            'ink': row.get('ink'),
+            'color_name': color_name,
+            'rgb': rgb,
+            'ink': ink,
             'image': row.get('image'),
             'number': row.get('item_no') or group['number'],
             'quantity': group['quantity'],

@@ -352,6 +352,7 @@ def test_1619_lines_are_grouped_largest_first_with_the_ldraw_number_as_name(ties
     lines = state['not_matched_lines']
     assert [(line['name'], line['number'], line['quantity']) for line in lines] == [(first, first, 2), (second, second, 1)]
     assert all(line['item_id'] is None for line in lines)
+    assert all(line['color_name'] and line['rgb'] and line['ink'] for line in lines)      # the colour is known also when the part is not
     assert sum(line['quantity'] for line in lines) == state['not_matched'] == 3
 
 

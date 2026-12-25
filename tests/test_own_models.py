@@ -17,6 +17,7 @@ from brickwork.core import errors, io_file, own_models, undo
 from brickwork.core.connect import connect
 from brickwork.core.media import media_root
 from brickwork.store4 import merge as moves
+from brickwork.store4.errors import MergeRefused
 from tests.api2 import BOOTSTRAP, events, row, rows, stored_token, upload, v2, validate, write  # noqa: F401
 from tests.app4 import app4, coll, pair  # noqa: F401
 from tests.model3d_helpers import _require_temp_media_root
@@ -363,6 +364,8 @@ def test_undo_is_refused_when_a_merge_dropped_the_row(own):
     own.db.commit()
     kept, _ = _add(own)
     dropped, event_id = _add(own, item_id=OTHER)
+    with pytest.raises(MergeRefused, match='in flight'):       # its conversion is queued
+        moves.merge(own.db, OTHER, SET, via='cli')
     own.db.execute("UPDATE main.job SET state='done'")      # the conversion has run: a merge waits for a live job
     own.db.commit()
     moves.merge(own.db, OTHER, SET, via='cli')

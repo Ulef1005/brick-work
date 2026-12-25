@@ -21,7 +21,6 @@ AS = {'via': 'app', 'actor': None}
 NUMBER = '1000-1'
 LINK = 'https://www.example.test/castle'
 REPOSITORY = 'LDraw Official Model Repository'
-REMOVED = ('done', 'The model was removed, so it was not converted', None, None)
 TS = '2026-12-25T10:00:00.000Z'
 
 
@@ -108,19 +107,21 @@ def test_a_second_queue_stale_queues_nothing(real):
     assert len(_convert_jobs(db, model['id'])) == 1
 
 
-def test_a_model_removed_after_queueing_is_not_converted(real):
+def test_a_model_removed_after_queueing_is_converted_and_stays_hidden(real):
+    """A restore beside the live job queues no second one, so that job has to convert whatever it finds."""
     db = real['db']
     model_id, _ = _add(real)
-    _remove(real, model_id)
-    before = models3d.stored_row(db, model_id)
-    assert _run_step(db, model_id) == REMOVED
-    status, _ = _convert(real, model_id)
-    assert status['state'] == 'done'
-    assert models3d.stored_row(db, model_id) == before
-    assert not (real['root'] / 'data' / 'models' / f'{model_id}.glb').exists()
+    removed = _remove(real, model_id)
+    assert _convert(real, model_id)[0]['state'] == 'done'
+    row = models3d.stored_row(db, model_id)
+    assert row['state'] == 'ready' and row['removed_at'] is not None
+    assert models3d.get(db, model_id, include_own=True) is None
     assert model_convert.queue_stale(db) == 0
     with pytest.raises(ValueError), transaction(db):
         model_convert.queue(db, model_id)
+    undo.undo_event(db, removed, **AS)
+    assert models3d.get(db, model_id, include_own=True)['state'] == 'ready'
+    assert len(_convert_jobs(db, model_id)) == 1
 
 
 def test_an_unknown_id_stays_an_error(real):
@@ -149,7 +150,8 @@ def test_a_pending_model_that_comes_back_is_queued(real, way):
     db = real['db']
     model_id, _ = _add(real)
     removed = _remove(real, model_id)
-    _convert(real, model_id)                                     # ends without converting
+    db.execute("UPDATE main.job SET state='failed'")             # the job was cancelled: the row is still `pending`
+    db.commit()
     if way == 'restore':
         own_models.restore(db, real['set_id'], model_id, **AS)
     else:
@@ -210,8 +212,8 @@ def test_a_file_reference_never_reads_a_file_outside_the_parts_library(real):
             data = gzip.decompress(data)
         assert b'zzmarker' not in data.lower()
     row = models3d.get(db, model_id, include_own=True)
-    if row['state'] == 'ready':
-        assert row['triangles'] == models3d.get(db, control, include_own=True)['triangles']
+    assert row['state'] == 'ready'
+    assert row['triangles'] == models3d.get(db, control, include_own=True)['triangles']
 
 
 # ---------- reads ----------
@@ -279,7 +281,8 @@ def test_the_share_card_credit_of_an_own_model(ties_env, author, shown):  # noqa
     assert share_card._credit(db, set_id, model_id)['source'] == REPOSITORY      # falls back to the set's main model
 
 
-def test_the_api_reads_an_own_model_by_id_and_answers_404_once_it_is_removed(v2, coll):  # noqa: F811
+def test_the_api_reads_an_own_model_by_id_and_answers_404_once_it_is_removed(v2, coll, monkeypatch):  # noqa: F811
+    monkeypatch.setattr(models3d, 'buildable', lambda _db, _id, **_kw: {'total': 1})      # the seeded set has no part list; the routes are what is tested
     copy_id = coll.add_copy(NUMBER, condition='used')
     set_id = coll.item('sets', NUMBER)
     model_id = _make_own(coll.db, add_model(coll.db, set_id, state='ready', fixture='model3d_ties')['id'], link=LINK)
@@ -287,13 +290,13 @@ def test_the_api_reads_an_own_model_by_id_and_answers_404_once_it_is_removed(v2,
     path = f'{listing}/{model_id}'
     [entry] = call(v2, f'{listing}?provider=rebrickable').json['data']['models']
     assert (entry['id'], entry['origin'], entry['link'], entry['still_url']) == (model_id, 'own', LINK, None)
-    for tail in ('match', 'sections', 'steps', f'steps?copy={copy_id}', 'instances/0'):
+    for tail in ('match', 'buildable', 'sections', 'steps', f'steps?copy={copy_id}', 'instances/0', 'places?part=3001&color=4'):
         url = f'{path}/{tail}{"&" if "?" in tail else "?"}provider=rebrickable'
         response = call(v2, url)
         assert response.status_code == 200, (url, response.get_data(as_text=True))
     _set_removed(coll.db, model_id)
     assert call(v2, f'{listing}?provider=rebrickable').json['data']['models'] == []
-    for tail in ('match', 'buildable', 'sections', 'steps', 'instances/0', 'places?part=3001'):
+    for tail in ('match', 'buildable', 'sections', 'steps', 'instances/0', 'places?part=3001&color=4'):
         url = f'{path}/{tail}{"&" if "?" in tail else "?"}provider=rebrickable'
         assert call(v2, url).status_code == 404, url
 
@@ -419,7 +422,8 @@ def test_an_own_model_that_is_not_ready_is_not_listed(web, state):
     assert HEADING_ID not in _set_page(web)
 
 
-def test_a_removed_own_model_is_gone_from_every_route(web):
+def test_a_removed_own_model_is_gone_from_every_route(web, monkeypatch):
+    monkeypatch.setattr(models3d, 'buildable', lambda _db, _id, **_kw: {'total': 1})      # the seeded set has no part list; the routes are what is tested
     copy_id = web['coll'].add_copy(NUMBER, condition='used')
     own_id = _own(web)
     main_id = _seed(web)
@@ -428,11 +432,12 @@ def test_a_removed_own_model_is_gone_from_every_route(web):
         f'/models/{own_id}.glb',
         f'/models/copy-state/{copy_id}?model={own_id}',
         f'/collection/item/{set_id}/3d/part?model={own_id}&inst=0',
+        f'/models/buildable/{set_id}?model={own_id}',
     )
     for url in urls:
         assert web['client'].get(url).status_code == 200, url
     _set_removed(web['db'], own_id)
-    for url in (*urls, f'/models/buildable/{set_id}?model={own_id}'):
+    for url in urls:
         assert web['client'].get(url).status_code == 404, url
     html = _full(web, f'?model={own_id}')
     assert f'/models/{main_id}.glb' in html

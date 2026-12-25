@@ -1486,8 +1486,11 @@ def not_matched_of(db, model_id, placed=None):
     sc = sidecar(db, model_id)
     if placed is None or sc is None or len(sc.get('inst', [])) != len(placed):      # the last: converted again between the two reads
         return None
+    row = get(db, model_id, include_own=True)
+    if row is None:      # an own model removed between the reads
+        return None
     pieces = _unmatched_pieces(sc.get('parts', []), sc.get('inst', []), placed)
-    inv = inventory_lines(db, get(db, model_id, include_own=True)['item_id'])
+    inv = inventory_lines(db, row['item_id'])
     within = {item_id for item_id, _ in inv['lines']} | {item_id for lines in inv['figure_parts'].values() for item_id, _ in lines}
     return {'not_matched': sum(pieces.values()), 'not_matched_lines': _not_matched_lines(db, pieces, within)}
 

@@ -124,8 +124,7 @@ def run_step(db, job):
         row = models3d.stored_row(db, model_id)
         if row is None:
             raise ValueError(f'set_model {model_id} does not exist')
-        if row['removed_at'] is not None:
-            return 'done', 'The model was removed, so it was not converted', None, None
+        # An own model removed since is converted too, and stays hidden: skipping it would leave it `pending` when a restore meets this live job.
         was_ready = row['state'] == 'ready'
         if row['state'] not in ('pending', 'failed', 'ready') or not row['source_path']:
             raise ValueError(f'set_model {model_id} cannot be converted from state {row["state"]!r}')

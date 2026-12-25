@@ -21,7 +21,7 @@ def seconds(units, placed, count):
 
 def test_the_deal_is_deterministic_complete_and_balanced(monkeypatch):
     monkeypatch.delenv('BW_NO_CHROME', raising=False)
-    units = {f'tests/test_{i}.py': 10 + i for i in range(40)} | {'site-pages': 12, 'demo': 20} | {f'rendered tests/test_c{i}.py': 5 for i in range(12)}
+    units = {f'tests/test_{i}.py': 100 + i for i in range(40)} | {'site-pages': 12, 'demo': 20} | {f'rendered tests/test_c{i}.py': 5 for i in range(12)}
     first = xdist_groups.shard_of(units, COUNT)
     assert first == xdist_groups.shard_of(dict(reversed(list(units.items()))), COUNT)     # the order of collection does not matter
     assert set(first) == set(units) and set(first.values()) == {1, 2, 3, 4}
@@ -35,11 +35,24 @@ def test_the_chrome_tests_are_shared_out_over_the_four_jobs(monkeypatch):
     units = {f'tests/test_{i}.py': 300 for i in range(120)} | {f'rendered tests/test_c{i}.py': 1 + i % 13 for i in range(45)}
     placed = xdist_groups.shard_of(units, 4)
     assert {placed[key] for key in units if key.startswith('rendered ')} == {1, 2, 3, 4}
-    assert xdist_groups.unit_cost('rendered tests/test_c1.py', 40, {}) == 200              # seconds, by the number of tests in the file
+    assert xdist_groups.unit_cost('rendered tests/test_c1.py', 40, {}) == 80               # seconds, by the number of tests in the file
     load = seconds(units, placed, 4)
     assert max(load) < 1.1 * min(load), load
     monkeypatch.setenv('BW_NO_CHROME', '1')
     assert xdist_groups.unit_cost('rendered tests/test_c1.py', 40, {}) == 40 * xdist_groups.COST_PER_TEST   # without Chrome they cost next to nothing
+
+
+def test_the_chrome_time_is_even_whatever_the_other_tests_cost(monkeypatch):
+    """A job lasts about as long as its Chrome files, which run one after another (#1904): the jobs' measured Chrome times had been 594, 1509, 1375 and 506 s."""
+    monkeypatch.delenv('BW_NO_CHROME', raising=False)
+    chrome = {f'rendered {file}': 5 for file in xdist_groups.CHROME_FILE_COSTS}
+    units = chrome | {'site-pages': 113, 'demo': 21} | {f'tests/test_{i}.py': 10 + 7 * i for i in range(60)}
+    load = seconds(chrome, xdist_groups.shard_of(units, COUNT), COUNT)
+    assert max(load) < 1.15 * min(load), load
+
+
+def test_every_chrome_file_with_a_measured_time_exists():
+    assert [file for file in xdist_groups.CHROME_FILE_COSTS if not (ROOT / file).is_file()] == []
 
 
 @pytest.mark.parametrize('text', ['', '3', '0/3', '4/3', 'a/b', '1/2/3'])

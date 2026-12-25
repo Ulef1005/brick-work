@@ -7,7 +7,6 @@ import pytest
 from brickwork.core import errors, list_exports, order_exports, valuation
 from tests.app4 import app4, client, coll, pair, read, world  # noqa: F401 (fixtures)
 
-TODAY = date.today().isoformat()
 
 PAGES = (
     '/', '/workbench/sync', '/workbench/sync/export', '/workbench/sync/rebrickable', '/manage/import-legacy', '/collection/sets',
@@ -31,7 +30,7 @@ def download(response, name, mimetype='text/csv'):
 
 
 def test_the_list_csv_headers_and_plain_text_errors(world, client, monkeypatch):
-    download(client.get('/lists/wishlist.csv'), f'brickwork-wishlist-{TODAY}.csv')
+    download(client.get('/lists/wishlist.csv'), f'brickwork-wishlist-{date.today()}.csv')
     text_error(client.get('/lists/missing.csv'), 400, 'Choose the sets whose missing parts to list')
     unknown = client.get('/lists/wishlist.csv?list=nope')
     assert unknown.status_code == 400 and unknown.mimetype == 'text/plain'
@@ -44,7 +43,7 @@ def test_the_list_csv_headers_and_plain_text_errors(world, client, monkeypatch):
 
 def test_the_orders_csv_headers_and_plain_text_errors(world, client, monkeypatch):
     for kind in ('lines', 'summary'):
-        download(client.get(f'/workbench/orders/export.csv?kind={kind}'), f'brickwork-orders-{kind}-{TODAY}.csv')
+        download(client.get(f'/workbench/orders/export.csv?kind={kind}'), f'brickwork-orders-{kind}-{date.today()}.csv')
     assert client.get('/workbench/orders/export.csv?kind=bogus').mimetype == 'text/plain'
     assert client.get('/workbench/orders/export.csv?kind=bogus').status_code == 400
 

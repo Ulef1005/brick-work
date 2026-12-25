@@ -79,6 +79,8 @@ if (( run_tests )); then echo "Tests: run here"; else echo "Tests: not run here;
 # shared world folder; tests/rendered.py) one at a time on one worker. BW_TEST_WORKERS overrides the count (1 runs them serially).
 if [[ -n ${CI:-} ]]; then workers_default=auto; else workers_default=4; fi
 pytest_args=(-q -n "${BW_TEST_WORKERS:-$workers_default}" --dist loadgroup)
+# CI names every test that took 3 seconds or more: the times the Chrome file costs in tests/xdist_groups.py come from (#1904)
+[[ -n ${CI:-} ]] && pytest_args+=(--durations=0 --durations-min=3)
 # BW_SHARD=I/N (CI runs N jobs, #364): this run is the I-th. Every shard runs its share of the pytest tests (`--shard`, tests/xdist_groups.py: whole
 # xdist groups, deterministic, a test file or group is never split, tests/test_shard.py checks the shards add up to the suite). Shard 1 alone runs every
 # other step except the browser step, so each of them still runs once per pull request; every shard runs the browser step and pytest.

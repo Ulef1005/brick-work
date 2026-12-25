@@ -411,6 +411,13 @@ def test_no_step_deletes_or_changes_a_stored_file(own):
     assert (_files(own), _stored(own)) == (files, stored)
 
 
+def test_a_damaged_stored_file_is_written_again(own):
+    (own.root / FOLDER).mkdir(parents=True)
+    (own.root / FOLDER / (_digest(CASTLE) + '.ldr')).write_bytes(b'')
+    _add(own)
+    assert _stored(own) == {_digest(CASTLE) + '.ldr': CASTLE}
+
+
 def test_undo_of_add_keeps_the_stored_file(own):
     _, event_id = _add(own)
     stored = _stored(own)

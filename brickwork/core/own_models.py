@@ -114,13 +114,16 @@ def _own_row(db, item_id, model_id):
 
 
 def _store(folder, name, data):
-    """Gives nothing; writes `data` as `folder/name` through a temporary file unless a file of that name is there already."""
+    """Gives nothing; writes `data` as `folder/name` through a temporary file unless that file is there already. One whose content
+    differs is damaged, because the name is a checksum: it is written again."""
     target = folder / name
-    if target.exists():
+    if target.is_file() and target.read_bytes() == data:
         return
     partial = folder / f'{name}.{uuid.uuid4().hex}.part'
     with partial.open('wb') as output:
         output.write(data)
+        output.flush()
+        os.fsync(output.fileno())      # on the disk before the row says it is there
     os.replace(partial, target)
 
 

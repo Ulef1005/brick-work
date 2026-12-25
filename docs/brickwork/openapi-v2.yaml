@@ -1834,7 +1834,7 @@ paths:
   /copies/{id}/matches:
     get:
       operationId: get_copies_by_id_matches
-      summary: Loose stock that would fill the copy gaps.
+      summary: Loose stock and parted-out copies that would fill the copy gaps.
       tags:
       - Copies
       security:
@@ -2736,7 +2736,7 @@ paths:
     get:
       operationId: get_matches
       x-mcp-tool: list_matches
-      summary: 'Suggestions: loose stock that fills a gap.'
+      summary: 'Suggestions: loose stock, or a parted-out copy, that fills a gap.'
       tags:
       - Matching
       security:
@@ -10214,10 +10214,24 @@ components:
           items:
             $ref: '#/components/schemas/Gap'
         matches:
-          description: The loose stock that fills those gaps, as `GET /matches`.
+          description: The loose stock and the parted-out copies that fill those gaps, as `GET /matches`.
           type: array
           items:
             $ref: '#/components/schemas/Match'
+        in_donors:
+          description: For a set, how many of the parts each copy still needs parted-out copies have, after loose stock is counted (#1825). Copies with
+            none are left out.
+          type: array
+          items:
+            type: object
+            properties:
+              copy_id:
+                type: string
+              count:
+                type: integer
+            required:
+            - copy_id
+            - count
       required:
       - item
     InventoryLine:
@@ -10980,8 +10994,20 @@ components:
     Match:
       type: object
       properties:
+        source_kind:
+          type: string
+          enum:
+          - stock
+          - copy
+          description: Where the parts come from (#1825). `stock` is loose stock, `copy` is a parted-out copy that can lend them.
         source_id:
           type: string
+          description: The stock line for `stock`; the part line of the donor (`copy_part_id` of `POST /lendings`) for `copy`.
+        source_copy_id:
+          type:
+          - string
+          - 'null'
+          description: The parted-out copy the parts come from (#1825); null for loose stock.
         copy_id:
           type: string
         target:
@@ -11133,6 +11159,10 @@ components:
         quantity:
           type: integer
         assignments: {}
+        donor_copy_id:
+          type: string
+          description: The parted-out copy the parts were taken from (#1825). They are lent from it to the chosen copies or to loose stock; the destination
+            `list` lends nothing.
       required:
       - item
       - color
@@ -14216,6 +14246,10 @@ components:
           type: integer
         original_gap: {}
         stock_used: {}
+        in_donors:
+          type: integer
+          description: How many of the parts to order parted-out copies have (#1825). Loose stock counts first, unless the setting `repair_use_loose_stock` is off, as for
+            `missing_count`, which does not change.
         unresolved_items: {}
         display_ratio_width: {}
         complete_quote: {}

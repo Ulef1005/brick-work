@@ -2938,6 +2938,10 @@
           ],
           "type": "string"
         },
+        "donor_copy_id": {
+          "description": "The parted-out copy the parts were taken from (#1825). They are lent from it to the chosen copies or to loose stock; the destination `list` lends nothing.",
+          "type": "string"
+        },
         "item": {
           "allOf": [
             {

@@ -3,6 +3,7 @@
 
 All of them name an item by its Brick Work id (a merged id is `307` to its survivor, `items.live`), and every item or colour they mention
 carries the design-7 body. A part list is the catalogue's latest list for the item (design 4.1), else the newest acquired one (4.2)."""
+from collections import defaultdict
 import json
 import mimetypes
 
@@ -278,6 +279,26 @@ def properties_body(db, item_id):
     return {key: dict({k: row[k] for k in keep}, alternatives=[{k: a[k] for k in keep} for a in row['alternatives']]) for key, row in found.items()}
 
 
+def in_donor_rows(db, kind, own_copies, around):
+    """`[{copy_id, count}]` of a set's copies: the pieces donors cover of each copy's part gaps after loose stock (#1825), only counts
+    above 0. Each copy is counted for itself. A parted-out copy gets none. `around` holds the gaps of `own_copies`."""
+    if kind != 'set':
+        return []
+    parted = {r[0] for r in db.execute("SELECT id FROM main.copy WHERE archived_at IS NULL AND build_state='parted_out'")}
+    gaps = [g for g in around if g['target'] == 'part' and g['copy_id'] in own_copies and g['copy_id'] not in parted]
+    if not gaps:
+        return []
+    stock = workbench._usable_stock(db, {workbench.identity(g) for g in gaps})
+    wants = defaultdict(list)
+    for g in gaps:
+        to_order = g['need'] - sum(have for _, have in stock.get(workbench.identity(g), ()))
+        if to_order > 0:
+            wants[g['copy_id']].append((g['copy_id'], g['item_id'], g['color_id'], to_order))
+    lines = lending.donor_lines(db, wanted={(g['item_id'], g['color_id']) for g in gaps})
+    counts = {copy_id: lending.donor_counts(lines, wants[copy_id]).get(copy_id) for copy_id in sorted(wants)}
+    return [{'copy_id': copy_id, 'count': count} for copy_id, count in counts.items() if count]
+
+
 def detail_body(db, item_id, kind):
     """`ItemDetail`: the item, its fetched properties, what the collection holds and wants of it, its prices, its reference part list and
     links, and (for a part or figure) the copies it is in, the gaps on it and the stock that could fill them."""
@@ -296,7 +317,7 @@ def detail_body(db, item_id, kind):
     around = workbench.gaps(db, only=(copy_ids, stock_ids)) if copy_ids or stock_ids else []
     mine = lambda g: g['item_id'] == item_id or g['copy_id'] in own_copies
     gaps = [g for g in around if mine(g)]
-    matches = [m for m in workbench.matches(db, all_gaps=around) if mine(m)] if around else []
+    matches = [m for m in workbench.matches(db, all_gaps=around, donors=True) if mine(m)] if around else []
     prices = current_rows(db, item_id)
     book = bodies(db, items=[item_id, *(r['item_id'] for r in prices)], colors=[r['color_id'] for r in prices])
     from ..core import figures
@@ -305,7 +326,8 @@ def detail_body(db, item_id, kind):
             'copies': copies, 'stock': stock, 'wishes': wishes, 'prices': [current_body(book, r) for r in prices],
             'inventory': inventory_lines(db, item_id) if kind in ('set', 'minifigure') else [], 'links': link_bodies(db, links),
             'used_in': used_in_rows(db, item_id, kind),
-            'gaps': gap_bodies(db, gaps), 'matches': match_bodies(db, matches)}
+            'gaps': gap_bodies(db, gaps), 'matches': match_bodies(db, matches),
+            'in_donors': in_donor_rows(db, kind, own_copies, around)}
 
 
 @route('/items/<id>/detail')

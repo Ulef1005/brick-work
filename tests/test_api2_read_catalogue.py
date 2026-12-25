@@ -343,7 +343,7 @@ def test_the_detail_of_a_set_gathers_what_the_collection_has_of_it(v2, world):
     assert {u['copy_id'] for u in detail['used_in']} == set()
     assert {g['copy_id'] for g in detail['gaps']} >= {world.copy_a}
     assert detail['matches'] and {m['copy_id'] for m in detail['matches']} <= {world.copy_a, world.copy_b}
-    assert all(set(m) == {'source_id', 'copy_id', 'target', 'target_id', 'item', 'color', 'have', 'suggested', 'completes'} for m in detail['matches'])
+    assert all(set(m) == {'source_kind', 'source_id', 'source_copy_id', 'copy_id', 'target', 'target_id', 'item', 'color', 'have', 'suggested', 'completes'} for m in detail['matches'])
 
 
 def test_the_detail_of_a_part_has_its_stock_wishes_and_where_it_is_used(v2, world):

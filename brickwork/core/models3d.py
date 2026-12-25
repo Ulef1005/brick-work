@@ -1385,8 +1385,8 @@ def buildable(db, model_id, *, donors=False, disassembled=False):
         missing_parts=numbers['missing_parts'],
         missing_lines=numbers['missing_lines'],
         missing_figures=numbers['missing_figures'],
-        # the missing.xml route exports the set's gaps, not an alternate's: no link for an alternate (#1584, product; its own export is #1618)
-        export_url=None if alternate else f"/workbench/build-scout/{row['item_id']}/missing.xml" if set_part_gaps or set_figure_gaps else None,
+        # the missing.xml route exports the set's gaps against loose stock alone, so no link with a switch on (#1826), and not an alternate's: no link for an alternate (#1584, product; its own export is #1618)
+        export_url=None if alternate or donors or disassembled else f"/workbench/build-scout/{row['item_id']}/missing.xml" if set_part_gaps or set_figure_gaps else None,
     )
     return result
 

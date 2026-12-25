@@ -8322,7 +8322,8 @@ paths:
                         items:
                           type: string
                       export_url:
-                        description: The set's Build Scout missing.xml link; null when the set misses nothing or the model is an alternate (#1584).
+                        description: The set's Build Scout missing.xml link; null when the set misses nothing, the model is an alternate (#1584), or `donors` or
+                          `disassembled` is on (the link counts loose stock only).
                         type:
                         - string
                         - 'null'

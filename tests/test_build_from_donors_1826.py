@@ -8,7 +8,7 @@ import copy
 import pytest
 
 from brickwork.core import build_scout as B
-from brickwork.core import errors, lending, models3d, undo as undoing
+from brickwork.core import collection, errors, lending, models3d, undo as undoing
 from brickwork.core.connect import connect
 from tests.app4 import Coll, coll, make_pair, pair  # noqa: F401  (fixtures)
 from tests.test_build_scout import W, world  # noqa: F401  (fixtures)
@@ -264,6 +264,33 @@ def test_undo_is_refused_after_a_later_lend_to_the_new_copy(world):
     undo_refused(w, made['event_id'], 'another part was lent to the copy since Build it')
 
 
+@pytest.mark.parametrize('donors', [False, True])
+def test_a_copy_whose_build_was_undone_does_not_come_back(world, donors):
+    """Its parts are in loose stock or with the donor again: a restored copy would count them twice."""
+    w = world
+    if donors:
+        copy_with(w, {BRICK: 4})
+    else:
+        w.stock('3001', w.red, 4)
+    made = B.build_set(w.db, w.set('9101-1'), donors=donors)
+    undoing.undo_event(w.db, made['event_id'])
+    before = snapshot(w)
+
+    with pytest.raises(errors.Conflict, match='went back when Build it was undone'):
+        collection.restore(w.db, 'copy', made['copy_id'])
+
+    assert snapshot(w) == before
+
+
+def test_a_built_copy_that_was_archived_comes_back(world):
+    w = world
+    w.stock('3001', w.red, 4)
+    made = B.build_set(w.db, w.set('9101-1'))
+    w.coll.sql("UPDATE copy SET archived_at='2026-12-25T00:00:00Z' WHERE id=?", (made['copy_id'],))
+    collection.restore(w.db, 'copy', made['copy_id'])
+    assert w.db.execute('SELECT archived_at FROM copy WHERE id=?', (made['copy_id'],)).fetchone()[0] is None
+
+
 # ---------- a donor that lost pieces ----------
 
 def test_a_donor_short_at_the_write_is_stale_and_writes_nothing(world, monkeypatch):
@@ -309,6 +336,7 @@ def test_a_model_counts_the_donor_pieces(ties_env):
     assert detail['percent'] == 100 and detail['missing_figures'] > 0    # a donor gives parts, never a whole figure
     assert on['percent'] == 99.9                                         # so the model is not quite whole
     assert len(on['missing']) < len(off['missing'])
+    assert off['export_url'] and on['export_url'] is None                # the link counts loose stock only
 
     ties_env['coll'].add_stock('minifigure', ties_env['fig_id'], quantity=5)
     whole = models3d.buildable(db, model_id, donors=True)

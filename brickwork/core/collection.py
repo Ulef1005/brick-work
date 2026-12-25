@@ -23,7 +23,7 @@ from .admin import SYSTEM_FLAGS, audit, audit_returning_id, origin
 from .completeness import derived_state
 from .listing import number_key
 from .sources.base import now
-from ..store4 import copies as store_copies, identity, origins, part_list_read
+from ..store4 import copies as store_copies, found_copy, identity, origins, part_list_read
 from ..store4.connect import as_current, has_catalogue, now as stamp_now
 
 TYPES = {'S': 'Sets', 'M': 'Minifigures', 'P': 'Parts', 'I': 'Instructions',
@@ -2127,9 +2127,19 @@ def new_lot(db, ids, data, *, allow_empty=False):
         return receipt(db, changes, 'save')
 
 
+BUILD_UNDONE = 'The parts of this copy went back when Build it was undone · build it again'
+
+
+def _build_undone(db, copy_id):
+    """Whether this copy was made by Build it and that was undone: its parts are back in loose stock and with their donors, so the copy must not
+    come back with them (#1826)."""
+    return db.execute(f'''SELECT 1 FROM main.event e WHERE e.entity_kind='copy' AND e.field=? AND e.entity_id=? AND {undoing.undone_sql('e')} LIMIT 1''',
+                      (found_copy.FIELD, str(copy_id))).fetchone() is not None
+
+
 def restore(db, table, identifier):
     """Restore an archived collection or location row under a receipt. A wish or stock row that would now duplicate a live one is refused.
-    A copy comes back without the lent parts that were returned while it was gone (`_mark_returned`)."""
+    A copy comes back without the lent parts that were returned while it was gone (`_mark_returned`); one whose Build it was undone does not come back."""
     if table not in RESTORABLE:
         raise ValueError('Unsupported record')
     with transaction(db):
@@ -2141,6 +2151,8 @@ def restore(db, table, identifier):
             raise ValueError('Record is already active')
         if table == 'copy' and lending.any_dissolved(db, [row['id']]):          # its parts are in loose stock: only the Undo takes them back
             raise errors.Conflict(lending.DISSOLVED)
+        if table == 'copy' and _build_undone(db, row['id']):
+            raise errors.Conflict(BUILD_UNDONE)
         if table == 'wish':
             _need_live(db, 'wishlist', row['wishlist_id'], 'wishlist')
             wish_collision(db, table, dict(row, archived_at=None))

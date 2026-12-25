@@ -58,7 +58,7 @@ The file goes to standard output; add `> sets.csv` after the command to keep it 
 
 Media lives in a `data/` folder under the media root: `data/images`, `data/thumbs`, `data/instructions`, `data/identifications` and `data/models` (your own photos are under `data/images/own`). The media root is `BW_MEDIA_PATH` if you set it, otherwise the folder that holds the database (`BW_DB_PATH`).
 
-Copy those folders with your usual file backup. The database stores only relative paths, so the files must keep the same layout under `data/`. You can leave out `data/omr/list.json`, the list of 3D models: Brick Work fetches it again.
+Copy those folders with your usual file backup. The database stores only relative paths, so the files must keep the same layout under `data/`. Your own model files are in `data/models/own`, and no download brings them back. You can leave out `data/omr/list.json`, the list of 3D models: Brick Work fetches it again.
 
 Keep `secret.key` too if you copy the data folder or `brickwork.db` itself (a file copy, not the export above). Brick Work makes it beside `brickwork.db` the first time key entry is needed (opening Catalogues & keys or Get started step 2), and it is the key that encrypts them. Restore the two together: without the matching `secret.key` the stored source keys cannot be decrypted and must be entered again. If you set `BW_SECRET_KEY` instead, there is no file and that variable is what you keep. The database export and the API export leave out the stored source keys, so they need no `secret.key`.
 

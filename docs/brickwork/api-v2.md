@@ -154,7 +154,7 @@ As v1: `Authorization: Bearer <token>`; `read` < `write` < `admin`; `BW_API_TOKE
 ### 2.10 Reads (M.11b) and writes (M.11c)
 <!-- vale Google.Headings = YES -->
 
-This section covers the 86 operations of M.11b (reads) and the 80 of M.11c (writes, further down). It says what they do beyond v1, and where the first contract text changed when they were built. Each is also in `openapi-v2.yaml`.
+This section covers the 86 operations of M.11b (reads) and the 84 of M.11c (writes, further down). It says what they do beyond v1, and where the first contract text changed when they were built. Each is also in `openapi-v2.yaml`.
 
 * **The query is the contract's.** A query name an operation does not declare is `400 unknown_filter`, a name given twice is `400 bad_request` unless the contract declares it an array (`copy_id` on the exports). `limit`, `direction`, `cursor` and `sort` are accepted where the operation lists them.
 * **Filters on an item or colour** take the provider space of decision 4. `number` (with `provider`, `bricklink` by default, `rebrickable`) finds the live items that number stands for in any kind, or in `kind`. `color` is read in the same `provider` space, and `provider=brickwork` is for `color` only (a Brick Work id is not a number: `number` with it is `422`). A filter that names nothing is an empty list; a colour that does not exist is `422`.
@@ -227,7 +227,7 @@ This section covers the 86 operations of M.11b (reads) and the 80 of M.11c (writ
 
 ### 3.1 Summary
 
-239 operations in all; v1 had 179 operations. The table counts the operations by the group and piece they were planned in and does not include every later one. The [API v2 reference](../developer/api-v2-reference.md) lists them all.
+243 operations in all; v1 had 179 operations. The table counts the operations by the group and piece they were planned in and does not include every later one. The [API v2 reference](../developer/api-v2-reference.md) lists them all.
 
 | Group | Operations | Pieces |
 |---|---|---|
@@ -555,7 +555,9 @@ The find tool follows the item convention: provider, kind and key, resolved thro
 | `POST /jobs/{id}/retry` | Retry failed steps (all, or one step). | write | M.11d | same |
 | `POST /models/parts-list` | The parts list of a model, one line per part and colour, resolved to the catalogue. The body is an LDraw model (`.ldr` or `.mpd`, UTF-8 text) or an open BrickLink Studio file (`.io`, raw bytes), at most 5 MB. Query `name` is the file name. Nothing is stored. MCP tool `read_model_parts_list` (#1494, #1496), text only. | write | M.11c | new |
 
-`POST /models/parts-list` takes the LDraw file as the body (UTF-8 text only, up to 5 MB) and the `name` query parameter. A name ending in `.io` sends a BrickLink Studio file instead, as raw bytes up to 5 MB. The model is read from the root of the file's ZIP archive, in the first of `model.ldr`, `modelv2.ldr`, `modelv1.ldr` or `model v1.ldr` that it holds. A locked file is refused, and nothing is tried to unlock it: save it again in a current Studio or export it as LDraw. It answers with lines carrying `item_id`, `color_id`, `quantity`, `ldraw_part`, `ldraw_colour`, and `status` (`matched`, `inferred`, or `unmatched`). The answer also includes `warnings` for missing LDraw files and `counts`, the number of lines per status. Nothing is stored.
+`POST /models/parts-list` takes the LDraw file as the body (UTF-8 text only, up to 5 MB) and the `name` query parameter. A name ending in `.io` sends a BrickLink Studio file instead, as raw bytes up to 5 MB. The model is read from the root of the file's ZIP archive, in the first of `model.ldr`, `modelv2.ldr`, `modelv1.ldr` or `model v1.ldr` that it holds. A locked file is refused, and nothing is tried to unlock it: save it again in a current Studio or export it as LDraw. It answers with lines carrying `item_id`, `color_id`, `quantity`, `ldraw_part`, `ldraw_colour`, and `status` (`matched`, `inferred`, or `unmatched`). The answer also includes `warnings` for missing LDraw files and `counts`, the number of lines per status. Nothing is stored. A Studio file whose entries state more than 100 MB together when unpacked is refused.
+
+**A set's own models (#1554).** `POST /sets/by-number/{no}/models` adds a model from a file: multipart with `file` (`.ldr`, `.mpd` or `.io`, at most 5 MB) and the optional fields `name`, `builder`, `licence` and `link`. A field left out is taken from the file. An empty one means none, and an empty name takes the file name. The answer is the model's entry with `state` `pending`. `PATCH` and `DELETE /sets/by-number/{no}/models/{id}` change its details or remove it, and `POST /sets/by-number/{no}/models/{id}/restore` puts it back. A change that changes nothing answers with `event_id` `null`. Each other answer names the event that `POST /events/{id}/undo` takes back. A removed model keeps its row and its file. A model from the LDraw repository cannot be changed this way and answers `404`. The link is stored and never opened. `GET /sets/by-number/{no}/models` does not list own models yet.
 
 The answer also says what is in the file:
 
@@ -650,7 +652,7 @@ The `?` item type and the `item_type`, `item_no` and `color_id` members are gone
 | **M.11d** | Orders, jobs, sources and keys, sync, imports, identifications, tokens, administration; the dead v1 callers removed | 57 |
 | **M.11e** | The MCP regenerated from this file, the v2 parity test, and the API and MCP docs. **Done** (2026-10-28) | none |
 
-Operations by piece: M.11a 9, M.11b 86, M.11c 80, M.11d 64 (239 in all). The two tables below are generated from the contract and the routes by `scripts/check_api_contract.py --write`, and that check (run by `scripts/check.sh`) fails when the contract, the routes, or these tables disagree. A piece lands by adding itself to `brickwork.api2.DONE`.
+Operations by piece: M.11a 9, M.11b 86, M.11c 84, M.11d 64 (243 in all). The two tables below are generated from the contract and the routes by `scripts/check_api_contract.py --write`, and that check (run by `scripts/check.sh`) fails when the contract, the routes, or these tables disagree. A piece lands by adding itself to `brickwork.api2.DONE`.
 
 ### Implemented
 
@@ -826,10 +828,14 @@ Operations by piece: M.11a 9, M.11b 86, M.11c 80, M.11d 64 (239 in all). The two
 | `GET /api/v2/prices/stale` | M.11b | `brickwork.api2.prices.get_prices_stale` |
 | `GET /api/v2/sets/by-number/{no}` | M.11a | `brickwork.api2.items.get_sets_by_number_by_no` |
 | `GET /api/v2/sets/by-number/{no}/models` | M.11b | `brickwork.api2.models.get_sets_by_number_by_no_models` |
+| `POST /api/v2/sets/by-number/{no}/models` | M.11c | `brickwork.api2.models.post_sets_by_number_by_no_models` |
+| `DELETE /api/v2/sets/by-number/{no}/models/{id}` | M.11c | `brickwork.api2.models.delete_sets_by_number_by_no_models_by_id` |
+| `PATCH /api/v2/sets/by-number/{no}/models/{id}` | M.11c | `brickwork.api2.models.patch_sets_by_number_by_no_models_by_id` |
 | `GET /api/v2/sets/by-number/{no}/models/{id}/buildable` | M.11b | `brickwork.api2.models.get_sets_by_number_by_no_models_by_id_buildable` |
 | `GET /api/v2/sets/by-number/{no}/models/{id}/instances/{n}` | M.11b | `brickwork.api2.models.get_sets_by_number_by_no_models_by_id_instances_by_n` |
 | `GET /api/v2/sets/by-number/{no}/models/{id}/match` | M.11b | `brickwork.api2.models.get_sets_by_number_by_no_models_by_id_match` |
 | `GET /api/v2/sets/by-number/{no}/models/{id}/places` | M.11b | `brickwork.api2.models.get_sets_by_number_by_no_models_by_id_places` |
+| `POST /api/v2/sets/by-number/{no}/models/{id}/restore` | M.11c | `brickwork.api2.models.post_sets_by_number_by_no_models_by_id_restore` |
 | `GET /api/v2/sets/by-number/{no}/models/{id}/sections` | M.11b | `brickwork.api2.models.get_sets_by_number_by_no_models_by_id_sections` |
 | `GET /api/v2/sets/by-number/{no}/models/{id}/steps` | M.11b | `brickwork.api2.models.get_sets_by_number_by_no_models_by_id_steps` |
 | `GET /api/v2/sets/by-number/{no}/share-card` | M.11b | `brickwork.api2.models.get_sets_by_number_by_no_share_card` |

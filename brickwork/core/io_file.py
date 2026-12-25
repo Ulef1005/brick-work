@@ -6,6 +6,7 @@ import zlib
 
 MAX_MODEL_BYTES = 5 * 1024 * 1024   # the same limit model_parts uses
 MAX_ENTRIES = 1000
+MAX_UNPACKED_BYTES = 100 * 1024 * 1024   # all entries together, by the sizes the archive's directory states
 LOCKED = 'This file is locked. Save it again in a current Studio or export it as LDraw.'
 MODEL_NAMES = ('model.ldr', 'modelv2.ldr', 'modelv1.ldr', 'model v1.ldr')
 
@@ -22,6 +23,8 @@ def model_text(data: bytes) -> str:
             raise ValueError(LOCKED)
         if len(infos) > MAX_ENTRIES:
             raise ValueError('This Studio file has too many entries to read.')
+        if sum(info.file_size for info in infos) > MAX_UNPACKED_BYTES:
+            raise ValueError('This Studio file is too large when unpacked.')
 
         chosen = None
         for wanted in MODEL_NAMES:

@@ -37,7 +37,8 @@ CONTRACT = json.loads(Path(__file__).with_name('write_contract.json').read_text(
 SPEC = {o['endpoint']: o for o in CONTRACT['operations']}
 SCHEMAS = CONTRACT['schemas']
 KEY = re.compile(r'[A-Za-z0-9-]{1,80}')
-UPLOAD_LIMITS = {'photos': 15, 'instruction': 20, 'identification': 8}   # megabytes, by the operation's name
+UPLOAD_LIMITS = {'photos': 15, 'instruction': 20, 'identification': 8, 'model': 5}   # megabytes, by the operation's name ('model' is a set's own model file)
+OWN_MODEL = 'post_sets_by_number_by_no_models'                      # the upload of a set's own model
 CLAIM_SECONDS = 900                                                 # the claim of a network call that crashed expires after this
 SHOWN_ONCE = {'post_tokens': ('data', 'secret')}                  # members of an answer that are never kept in the replay record: the replay shows them as null
 KEYED = ('put_sources_by_source_key', 'put_sources_by_source_user', 'post_sources_by_source_user_connect')   # bodies that hold key material or a password
@@ -151,19 +152,20 @@ def resolved(schema):
 
 
 def _read_upload(spec):
-    """The multipart branch of `read_body`: `(form, content)`."""
+    """The multipart branch of `read_body`: `(form, content)`. The file is a database, a zip, a photo, an identification photo, an own model or an instruction PDF."""
     if request.mimetype != 'multipart/form-data':
         raise errors.UnsupportedMediaType()
     if spec['endpoint'] == 'post_imports_bricktracker':
         return upload_database(spec)
     if spec['endpoint'] == 'post_imports_brickwork_plan':
         return upload_zip(spec)
-    kind = 'identification' if 'identifications' in spec['endpoint'] else 'photos' if 'photos' in spec['endpoint'] else 'instruction'
+    kind = ('model' if spec['endpoint'] == OWN_MODEL else 'identification' if 'identifications' in spec['endpoint']
+            else 'photos' if 'photos' in spec['endpoint'] else 'instruction')
     limit = UPLOAD_LIMITS[kind] * 1024 * 1024
     file = request.files.get('file')
     if file is None:
-        raise errors.ValidationFailed('Choose a PDF' if kind == 'instruction' else 'Choose a photo')
-    if kind != 'instruction' and not (file.mimetype or '').startswith('image/'):
+        raise errors.ValidationFailed({'model': 'Choose an .ldr, .mpd or .io file', 'instruction': 'Choose a PDF'}.get(kind, 'Choose a photo'))
+    if kind in ('photos', 'identification') and not (file.mimetype or '').startswith('image/'):
         raise errors.UnsupportedMediaType()
     content = file.read(limit + 1)
     if len(content) > limit:
@@ -356,7 +358,10 @@ def digest_v1(body, content):
     if request.endpoint.split('.', 1)[-1] in KEYED:                  # key material: a keyed fingerprint, never a plain hash of it
         body = {'fingerprint': fingerprint(body)}
     file = None if content is None else content.sha256 if isinstance(content, Upload) else hashlib.sha256(content).hexdigest()
-    packed = json.dumps(dict(v=1, method=request.method, path=request.path, query=sorted(request.args.items(multi=True)), body=body, file=file),
+    parts = dict(v=1, method=request.method, path=request.path, query=sorted(request.args.items(multi=True)), body=body, file=file)
+    if request.endpoint.split('.', 1)[-1] == OWN_MODEL:              # the file's name decides how it is read and is stored
+        parts['file_name'] = request.files['file'].filename
+    packed = json.dumps(parts,
                         sort_keys=True, separators=(',', ':'), default=str)
     return hashlib.sha256(packed.encode()).hexdigest()
 

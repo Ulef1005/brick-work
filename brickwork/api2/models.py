@@ -1,11 +1,13 @@
-"""3D set model reads (#1100 slice 4)."""
+"""3D set model reads (#1100 slice 4) and the writes of a set's own models (#1554)."""
 from flask import jsonify, request
 
-from ..core import collection, errors, model_instance, model_parts, models3d, share_card
+from ..core import admin, collection, errors, model_instance, model_parts, models3d, own_models, share_card
+from ..core.media import media_root
 from ..core.secrets import secret_values
 from . import database, items, route
 from .read import bodies, flag, integer_id, text_id
 from .serializers import clean
+from .writes import Done, write
 
 
 def _model_id(text):
@@ -286,3 +288,82 @@ def post_models_parts_list():
     db = database()
     with items.snapshot(db):
         return jsonify(data=clean(model_parts.read(db, payload, name), secret_values()))
+
+
+# ---------- a set's own models (#1554) ----------
+
+def own_entry(db, model_id):
+    """Gives the `data` of an own-model write: the model's details as its row holds them now."""
+    row = db.execute('SELECT id, title, author, licence, link, file_name, state, removed_at FROM main.set_model WHERE id=?', (model_id,)).fetchone()
+    return {
+        'id': row['id'],
+        'name': row['title'],
+        'builder': row['author'],
+        'licence': row['licence'],
+        'link': row['link'],
+        'file_name': row['file_name'],
+        'state': row['state'],
+        'removed': row['removed_at'] is not None,
+    }
+
+
+def _set_id(db, no):
+    """Gives the item id of the live set a number names. An unknown number is NotFound."""
+    provider, kind = items.numbered('set')
+    return items.resolve(db, provider, kind, no, None).get_json()['data']['id']
+
+
+def _details(body):
+    """Gives the four details of an own model from a request: None for one left out, '' for one to be empty."""
+    return {name: body.get(name) for name in ('name', 'builder', 'licence', 'link')}
+
+
+@route('/sets/by-number/<no>/models', 'POST')
+@write(detached=True)
+def post_sets_by_number_by_no_models(db, body, content, no):
+    """Gives the own model made from the uploaded file. The file is read and stored first, outside any transaction, because that can take
+    many seconds; `own_models.prepare` refuses a file over 5 MB (`own_models.TOO_LARGE`)."""
+    item_id = _set_id(db, no)
+    via, actor = admin.origin()
+    file_name = request.files['file'].filename
+    prepared = own_models.prepare(db, media_root(db), item_id, content, file_name, **_details(body))
+
+    def run():
+        model_id, event_id = own_models.record(db, prepared, via=via, actor=actor)
+        return Done(own_entry(db, model_id), event_id, status=201)
+    return run
+
+
+# `write` passes `content` to a multipart operation only, so the three below do not take it.
+
+@route('/sets/by-number/<no>/models/<id>', 'PATCH')
+@write
+def patch_sets_by_number_by_no_models_by_id(db, body, no, id):
+    """Gives the own model after a change of its details. The event is None when nothing differs."""
+    item_id = _set_id(db, no)
+    model_id = integer_id(id, 'model')
+    via, actor = admin.origin()
+    event_id = own_models.change(db, item_id, model_id, **_details(body), via=via, actor=actor)
+    return Done(own_entry(db, model_id), event_id)
+
+
+@route('/sets/by-number/<no>/models/<id>', 'DELETE')
+@write
+def delete_sets_by_number_by_no_models_by_id(db, body, no, id):
+    """Gives the own model after it is taken off its set. The row and the files stay."""
+    item_id = _set_id(db, no)
+    model_id = integer_id(id, 'model')
+    via, actor = admin.origin()
+    event_id = own_models.remove(db, item_id, model_id, via=via, actor=actor)
+    return Done(own_entry(db, model_id), event_id)
+
+
+@route('/sets/by-number/<no>/models/<id>/restore', 'POST')
+@write
+def post_sets_by_number_by_no_models_by_id_restore(db, body, no, id):
+    """Gives the own model after it is put back on its set."""
+    item_id = _set_id(db, no)
+    model_id = integer_id(id, 'model')
+    via, actor = admin.origin()
+    event_id = own_models.restore(db, item_id, model_id, via=via, actor=actor)
+    return Done(own_entry(db, model_id), event_id)

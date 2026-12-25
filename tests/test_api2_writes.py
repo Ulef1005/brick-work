@@ -35,7 +35,7 @@ def test_every_write_operation_of_the_pieces_done_has_a_view_and_a_spec():
     from tests.api2 import PREFIX
     for operation in writes.SPEC.values():
         assert operation['method'] == spec[operation['endpoint']]['method'] and operation['path'] == spec[operation['endpoint']]['path']
-    assert len(writes.SPEC) == 124                                  # M.11c 79 and M.11d 45
+    assert len(writes.SPEC) == 128                                  # M.11c 83 and M.11d 45
 
 
 def test_the_operations_that_need_an_idempotency_key_are_the_documented_ones():
@@ -321,7 +321,8 @@ def test_restoring_rolls_back_with_the_answer(v2, world, pair, monkeypatch):
 
 # ---------- uploads ----------
 
-@pytest.mark.parametrize('path,megabytes', [('/api/v2/copies/c1/photos', 15), ('/api/v2/stock/s1/photos', 15), ('/api/v2/instruction-files', 20)])
+@pytest.mark.parametrize('path,megabytes', [('/api/v2/copies/c1/photos', 15), ('/api/v2/stock/s1/photos', 15), ('/api/v2/instruction-files', 20),
+                                            ('/api/v2/sets/by-number/75192-1/models', 5)])
 def test_an_upload_is_capped_just_above_its_own_limit(app4, path, megabytes):
     from brickwork import limits
     with app4.test_request_context(path, method='POST', content_type='multipart/form-data; boundary=x'):

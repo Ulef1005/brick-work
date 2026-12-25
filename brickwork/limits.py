@@ -27,6 +27,7 @@ UPLOADS = (
     (lambda p: p == '/manage/add/review', 8),  # photo mode; the list-file mode checks its 2 MB itself
     (lambda p: p.startswith('/workbench/orders/action/'), 1),
     (lambda p: p.endswith('/photos') or p.startswith('/collection/save/'), 15),
+    (lambda p: p.endswith('/models') and '/sets/by-number/' in p, 5),  # an own model file (5 MB)
     (lambda p: p.endswith('/instruction-files') or p.startswith('/manage/') and not p.startswith('/manage/import-legacy'), 20),
 )
 

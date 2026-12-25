@@ -298,7 +298,9 @@
   try {receipt=JSON.parse(sessionStorage.getItem(receiptKey));}catch(_){}
   // #236: a receipt belongs to the screen it was made for (the page a save leads to); elsewhere it is dropped, not shown.
   if(receipt&&receipt.screen!==pathOf(location.pathname+(location.search||''))){receipt=null;try{sessionStorage.removeItem(receiptKey);}catch(_){}}
-  function stamp(target) {if(!receipt)return;receipt.screen=pathOf(target);sessionStorage.setItem(receiptKey,JSON.stringify(receipt));}
+  // #1824: what is kept for the next page is a convenience: a storage error never turns a finished write into a failure.
+  function keepForNextPage(key,value) {try {sessionStorage.setItem(key,value);} catch(_) {}}
+  function stamp(target) {if(!receipt)return;receipt.screen=pathOf(target);keepForNextPage(receiptKey,JSON.stringify(receipt));}
   // The message stands in a note that is hidden while it is empty.
   function sayInNote(text) {if(message)message.textContent=text;if(note)note.hidden=!text;}
   // #1824: `split` puts the first sentence in bold, `loose` shows the way to loose stock. Names only ever go through textContent and text nodes.
@@ -312,7 +314,7 @@
     if(undo)undo.hidden=!receipt||receipt.event_id===null;        // no event: nothing was changed, so nothing to undo
     if(loose)loose.hidden=receipt?.loose!==true;
   }
-  function showReceipt(data) {receipt={...data,screen:pathOf(data.url||location.pathname+(location.search||''))};sessionStorage.setItem(receiptKey,JSON.stringify(receipt));paintReceipt();}
+  function showReceipt(data) {receipt={...data,screen:pathOf(data.url||location.pathname+(location.search||''))};keepForNextPage(receiptKey,JSON.stringify(receipt));paintReceipt();}
   if(receipt)paintReceipt();
   const taskOf=action=>action==='undo'?'add-undo':'once';   // what a failure says about the request: only Undo may simply be pressed again
   async function send(action,data,quiet=false) {
@@ -346,18 +348,23 @@
   const partOutChoice=()=>questionForm.querySelector('[name=part_out]:checked');
   const namePartOut=()=>{questionGo.textContent=partOutChoice().dataset.word;};        // the button carries the choice
   let partingOut=false;
-  // The page's sentence gives the name and the copy; the numbers are the server's. `moved` and `damaged` are both parts present.
-  // An answer without `figures` keeps the page's number of minifigures, one without the part counts keeps the page's sentence.
+  // The page gives the name and the copy; the number is the server's, and the page's own only when the answer has none.
+  function keptMessage(result) {
+    const n=Number.isInteger(result.available)?result.available:Number(question.dataset.available);
+    return `${question.dataset.keepLead} ${n} ${n===1?'part is':'parts are'} available.`;
+  }
+  // `moved` and `damaged` are both parts present. An answer without one of the three counts keeps the page's sentence.
   function dissolvedMessage(result) {
     const page=question.dataset.dissolveMessage,lead='is dissolved.',at=page.lastIndexOf(lead);
-    if(at<0||![result.moved,result.damaged].every(Number.isInteger))return page;
-    const parts=result.moved+result.damaged,figures=result.figures??Number(/(\d+) minifigure/.exec(page.slice(at))?.[1]||0);
+    if(at<0||![result.moved,result.damaged,result.figures].every(Number.isInteger))return page;
+    const parts=result.moved+result.damaged,figures=result.figures;
     const counted=(n,noun)=>n+' '+noun+(n===1?'':'s');
     const moved=[parts||!figures?counted(parts,'part'):'',figures?counted(figures,'minifigure'):''].filter(Boolean).join(' and ');
     return page.slice(0,at+lead.length)+' '+moved+' moved to loose stock.';
   }
+  // The question of a donor has no Keep: only "Dissolve copy" in the donor box opens that one (bw-donor.js).
   function askPartOut() {
-    if(!questionForm||question.open)return;
+    if(!questionForm||question.open||!questionForm.querySelector('[name=part_out][value=keep]'))return;
     questionForm.reset();namePartOut();questionStatus.textContent='';question.showModal();
   }
   questionForm?.addEventListener('change',namePartOut);
@@ -369,19 +376,19 @@
     try {
       const result=await BrickRequest.send(root.dataset.saveUrl.replace('ACTION','part-out'),{copy_id:question.dataset.copy,mode},{csrf:root.dataset.csrf,task:'once'});
       const target=mode==='dissolve'?root.dataset.backUrl:'';        // a dissolved copy has no page of its own any more: on to the Sets list
-      showReceipt({event_id:result.event_id,message:mode==='dissolve'?dissolvedMessage(result):question.dataset.keepMessage,url:target,...(mode==='dissolve'?{split:true,loose:true}:{})});
+      showReceipt({event_id:result.event_id,message:mode==='dissolve'?dissolvedMessage(result):keptMessage(result),url:target,...(mode==='dissolve'?{split:true,loose:true}:{})});
       if(target)location.href=target;else location.reload();
     }catch(error){questionStatus.textContent=BrickRequest.say(error,'once');}
     finally{partingOut=false;buttons.forEach(b=>b.disabled=false);}
   });
-  // The edit sheet saved its other fields and the page was loaded again: now the question, once.
-  let asked=null;try{asked=sessionStorage.getItem(questionKey);if(asked)sessionStorage.removeItem(questionKey);}catch(_){}
-  if(asked&&question&&asked===question.dataset.copy)askPartOut();
+  // The edit sheet saved its other fields and the page was loaded again: now the question, once. The key of another copy waits for its own page.
+  let asked=null;try{asked=sessionStorage.getItem(questionKey);}catch(_){}
+  if(question&&asked===question.dataset.copy){try{sessionStorage.removeItem(questionKey);}catch(_){}askPartOut();}
   let carried=[];                    // events of Saves whose photo is still to be added, oldest first: a Save sent again must not make Undo forget them
   let photoRetry=null;                      // the details are saved and only the photo failed: Save again sends the photo alone, to the row the details ended in
   root.querySelectorAll('form[data-bc-action]').forEach(form=>form.addEventListener('submit',async e=>{
     e.preventDefault();
-    if(form.dataset.bcBuildCopy!==undefined&&form.querySelector('[name=build_state]:checked')?.value==='parted_out'){form.closest('dialog')?.close();form.reset();askPartOut();return;}        // the state sheet goes back to the stored state, so Cancel has nothing to undo
+    if(form.dataset.bcBuildCopy!==undefined&&form.querySelector('[name=build_state]:checked')?.value==='parted_out'){form.closest('dialog')?.close();form.reset();if(form.dataset.bcStored!=='parted_out')askPartOut();return;}        // the state sheet goes back to the stored state, so Cancel has nothing to undo; a donor that stays parted out has nothing to save or ask
     const group=form.closest('[data-bc-save-group]')||form;
     if(group.dataset.bcSaving==='true')return;
     group.dataset.bcSaving='true';
@@ -399,7 +406,7 @@
         if(form.dataset.bcFlags!==undefined)values.flags=[...form.querySelectorAll('[name=flags]:checked,input[type=hidden][name=flags]')].map(c=>c.value);      // switches and the multi-select fields all post the flag ids that stay on; a wish's Status and Owners ride along hidden (#670)
         if(action==='save'&&values.build_state!==undefined) {        // the edit sheet sends it only when it changed and the copy is not being sealed; '' clears it
           if(form.dataset.buildState!==undefined&&(values.completeness==='sealed'||values.build_state===form.dataset.buildState))delete values.build_state;
-          else if(values.build_state==='parted_out'){askAfter=true;delete values.build_state;}        // #1824: the other fields first, then the question
+          else if(values.build_state==='parted_out'){askAfter=form.dataset.bcStored!=='parted_out';delete values.build_state;}        // #1824: the other fields first, then the question, which a donor is not asked again
           else values.build_state=values.build_state||null;
         }
         data=action==='save'?{...identity,values}:{...identity,...values};
@@ -426,11 +433,11 @@
         receipt={...receipt,event_id:chain[0],also:chain.slice(1)};
         const copyName=form.dataset.bcBuildCopy;
         if(copyName){receipt.message=copyName+(word?' is set to '+word+'.':' has no build state.');paintReceipt();}
-        sessionStorage.setItem(receiptKey,JSON.stringify(receipt));
+        keepForNextPage(receiptKey,JSON.stringify(receipt));
       }
       if(action==='save'&&newPhoto&&newPhoto.size){
         const upload=new FormData();upload.append('entity',identity.entity);upload.append('identifier',retry?retry.id:(result.merged_ids||identity.ids)[0]);upload.append('photo',newPhoto);upload.append('caption',newPhotoCaption);
-        try {const added=await send('photo',upload,true);photoRetry=null;receipt={...receipt,also:[...((receipt&&receipt.also)||[]),added.event_id]};sessionStorage.setItem(receiptKey,JSON.stringify(receipt));}      // quiet: the page keeps the details' save as its receipt, and Undo takes the photo back with it
+        try {const added=await send('photo',upload,true);photoRetry=null;receipt={...receipt,also:[...((receipt&&receipt.also)||[]),added.event_id]};keepForNextPage(receiptKey,JSON.stringify(receipt));}      // quiet: the page keeps the details' save as its receipt, and Undo takes the photo back with it
         catch(error){
           photoRetry={id:upload.get('identifier'),result};
           photoRows.forEach(r=>{const input=r.querySelector('[data-bc-photo-caption]'),remove=r.querySelector('[data-bc-photo-remove]');   // those edits are saved: a second Save must not send them again
@@ -444,7 +451,7 @@
         }
       }
       carried=[];
-      if(askAfter){sessionStorage.setItem(questionKey,identity.ids[0]);stamp(location.pathname+(location.search||''));location.reload();}        // the same page again, with the numbers as saved
+      if(askAfter){keepForNextPage(questionKey,identity.ids[0]);stamp(location.pathname+(location.search||''));location.reload();}        // the same page again, with the numbers as saved
       else if(action==='archive'){stamp(root.dataset.backUrl||location.pathname);location.href=root.dataset.backUrl||location.pathname;}
       else if(result.url)location.href=result.url;
       else location.reload();

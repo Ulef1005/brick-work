@@ -2,11 +2,17 @@
 import json
 from pathlib import Path
 import shutil
+import sqlite3
 import subprocess
 
-from brickwork.core import checker
+import jinja2
+import pytest
 
-SCRIPT = Path(__file__).resolve().parents[1] / 'static' / 'web' / 'toni' / 'bw-checker.js'
+from brickwork.core import checker, endcard
+
+ROOT = Path(__file__).resolve().parents[1]
+SCRIPT = ROOT / 'static' / 'web' / 'toni' / 'bw-checker.js'
+TEMPLATE = ROOT / 'templates' / 'web' / 'toni' / 'web' / 'bw_checker.html'
 
 HARNESS = r'''
 const fs = require('fs');
@@ -88,8 +94,12 @@ def _state(rows, session, **extra):
     return dict(dict(copy=dict(id='c1', completeness='incomplete', set_checked=False), rows=rows, session=session), **extra)
 
 
-def _server_reply(monkeypatch, inventory, lent_lines, session):
-    """The reply of `saved_view` to an answer of p:2, over rows and lendings as the server has them now."""
+def _server_reply(monkeypatch, inventory, lent_lines, session, lendings=(), open_lent=None):
+    """The reply of `saved_view` to an answer of p:2, over rows and lendings as the server has them now. `lendings` are the ids of the lines the
+    copy has lent, now or ever; `open_lent` is `{copy_part id: lent pieces}` of the open ones."""
+    db = sqlite3.connect(':memory:')                      # what the real `_lent_in_full` reads: the copy's part lines
+    db.execute('CREATE TABLE copy_part(id INTEGER, copy_id TEXT, copy_figure_id INTEGER, is_spare INTEGER, retired_at TEXT)')
+    db.executemany("INSERT INTO copy_part VALUES(?, 'c1', NULL, 0, NULL)", [(1,), (2,)])
     def fake_rows(_db, _copy, tokens=None, **_kw):
         return [dict(r) for r in inventory if tokens is None or r['token'] in tokens]
 
@@ -98,9 +108,10 @@ def _server_reply(monkeypatch, inventory, lent_lines, session):
     monkeypatch.setattr(checker, 'copy', lambda *_a: dict(id='c1', completeness='incomplete'))
     monkeypatch.setattr(checker, 'shown', lambda *_a: {'c1': 'incomplete'})
     monkeypatch.setattr(checker, 'checked', lambda *_a: False)
-    monkeypatch.setattr(checker, '_lent_in_full', lambda *_a: 0)
     monkeypatch.setattr(checker, '_lent_lines', lambda *_a: lent_lines)
-    return checker.saved_view(None, 'c1', ['p:2'])
+    monkeypatch.setattr(checker.lending, 'open_by_line', lambda *_a: dict(open_lent or {}))
+    monkeypatch.setattr(checker.lending, 'lines_ever_lent', lambda *_a: list(lendings))
+    return checker.saved_view(db, 'c1', ['p:2'])
 
 
 def _flush(monkeypatch, inventory, lent_lines):
@@ -125,6 +136,29 @@ def test_the_flushed_queue_drops_lent_pieces_that_came_back(monkeypatch):
     assert out['big']['text'] == '3 of 13 parts'
     assert not [t for t in _legend(out) if 'lent' in t]
     assert not [t for t in _all(out['stage'], 'chk-note') if 'lent' in t]
+
+
+def test_a_line_lent_completely_at_load_gets_its_row_when_it_comes_back(monkeypatch):
+    lendings, session = [1], _session(order=['p:2'])
+    part = _server_reply(monkeypatch, [_row('p:1', 3, lent=7), _row('p:2', 3)], [_lent('p:1', 7, 'Highway Diner')], session, lendings, {1: 7})
+    row = {r['token']: r for r in part['rows']}['p:1']
+    assert (row['quantity'], row['lent'], part['lent']) == (3, 7, 0)
+    whole = _server_reply(monkeypatch, [_row('p:1', 10), _row('p:2', 3)], [], session, lendings)       # the lending has ended
+    row = {r['token']: r for r in whole['rows']}['p:1']
+    assert (row['quantity'], row.get('lent', 0), whole['lent_lines']) == (10, 0, [])
+
+
+@pytest.mark.parametrize('checked_damaged, words', [(0, '5 found'), (2, '5 found, 2 of them damaged')])
+def test_count_text_names_the_damaged_of_checked_lines_only(checked_damaged, words):
+    progress = dict(total=8, found=5, missing_pieces=0, damaged_pieces=2, checked_damaged_pieces=checked_damaged, to_check=0, lent=3, checked_lines=1)
+    assert endcard.count_text(progress, None, (), 'incomplete') == words + ' · 3 lent'
+
+
+@pytest.mark.parametrize('completeness, tag', [('sealed', ''), ('complete', ' <span class="tag" data-chk-build>Built</span>')])
+def test_a_sealed_copy_has_no_build_tag(completeness, tag):
+    macro = next(line for line in TEMPLATE.read_text(encoding='utf-8').splitlines() if line.startswith('{% macro build_tag'))
+    render = jinja2.Environment(autoescape=True).from_string(macro + '{{ build_tag(copy) }}').render
+    assert render(copy=dict(completeness=completeness, build_state='built')) == tag
 
 
 def test_end_rows_have_a_name_and_no_empty_colour():

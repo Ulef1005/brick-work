@@ -329,6 +329,21 @@ def test_not_coming_back_works_for_a_line_lent_completely(coll):
 
 # ---------- the order of the Undos ----------
 
+@pytest.mark.parametrize('how, missing', [('returned', 0), ('not_coming_back', LENT)])
+def test_a_save_in_the_check_brings_the_row_of_a_line_that_was_lent_completely(coll, how, missing):
+    """The page has no row for a line lent completely; the reply of the next save has it as soon as the lending ended (#1824)."""
+    from brickwork.core import checker
+    cid, line = make_donor(coll)
+    lending_id, _ = lend(coll, line, LENT, to_loose=True)
+    token = f'p:{line}'
+    during = checker.saved_view(coll.db, cid)
+    assert token not in {r['token'] for r in during['rows']} and [l['token'] for l in during['lent_lines']] == [token] and during['lent'] == LENT
+    lending.end(coll.db, [lending_id], how)
+    after = checker.saved_view(coll.db, cid)
+    row, = [r for r in after['rows'] if r['token'] == token]
+    assert (row['quantity'], row['missing'], row.get('lent', 0), after['lent'], after['lent_lines']) == (LENT, missing, 0, 0, [])
+
+
 def test_undo_of_a_lend_waits_for_the_undo_of_its_return(coll):
     _, line = make_donor(coll)
     _, to_line = make_borrower(coll)
@@ -514,7 +529,7 @@ def test_keep_sets_only_the_build_state_in_one_event_and_undo_restores_it(coll):
 
     result = lending.part_out(coll.db, cid, 'keep')
 
-    assert result == dict(event_id=result['event_id'], mode='keep', moved=0, damaged=0, never_checked=0, lendings_moved=0)
+    assert result == dict(event_id=result['event_id'], mode='keep', moved=0, damaged=0, never_checked=0, lendings_moved=0, available=174)
     after = everything(coll)
     copy, = [r for r in after['copy'] if r['id'] == cid]
     old, = [r for r in before['copy'] if r['id'] == cid]
@@ -542,7 +557,7 @@ def test_dissolve_moves_usable_and_damaged_parts_archives_the_copy_and_one_undo_
 
     result = dissolve(coll, cid)
 
-    assert result == dict(event_id=result['event_id'], mode='dissolve', moved=169, damaged=3, never_checked=0, lendings_moved=0)
+    assert result == dict(event_id=result['event_id'], mode='dissolve', moved=169, damaged=3, never_checked=0, lendings_moved=0, figures=0)
     rows = loose(coll)
     assert {k: r['quantity'] for k, r in rows.items()} == {key_of(coll, BRICK): 157, key_of(coll, BRICK, 'damaged'): 3, key_of(coll, PLATE): 12}
     assert {(r['purchase_price'], r['purchase_currency'], r['storage_id'], r['lot_id']) for r in rows.values()} == {(None, None, storage, None)}

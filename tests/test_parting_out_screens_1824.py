@@ -132,8 +132,11 @@ def play(root, steps, stored=None, search='', path='/collection/item/7'):
 
 
 def copy_row(**progress):
-    counts = dict(known=True, total=174, found=172, missing_pieces=2, damaged_pieces=3, to_check=0, lent=0)
-    return dict(item_no='99102-1', name='Fishing Cutter', figure_progress=dict(present=1, total=1), progress=dict(counts, **progress))
+    counts = dict(dict(known=True, total=174, found=172, missing_pieces=2, damaged_pieces=3, to_check=0, lent=0), **progress)
+    # The core sends `available`: here what is present, checked, not damaged and not lent.
+    left_out = sum(counts[k] for k in ('missing_pieces', 'damaged_pieces', 'to_check', 'lent'))
+    available = max(counts['total'] - left_out, 0) if counts['known'] else 0
+    return dict(item_no='99102-1', name='Fishing Cutter', figure_progress=dict(present=1, total=1), progress=counts, available=available)
 
 
 def set_copy(**values):
@@ -348,7 +351,7 @@ def dissolve_with(client, **counts):
     (dict(moved=3, damaged=1, figures=1), '4 parts and 1 minifigure'), (dict(moved=1, damaged=0, figures=0), '1 part'),
     (dict(moved=0, damaged=1, figures=2), '1 part and 2 minifigures'), (dict(moved=0, damaged=0, figures=1), '1 minifigure'),
     (dict(moved=5, damaged=0, figures=0), '5 parts'),
-    (dict(moved=3, damaged=1), '4 parts and 1 minifigure'),       # no `figures` in the answer: the page's number
+    (dict(moved=3, damaged=1), '172 parts and 1 minifigure'),     # no `figures` in the answer: the page's sentence
     ({}, '172 parts and 1 minifigure')])                          # an answer without counts: the page's sentence
 def test_the_message_after_dissolve_counts_what_the_server_moved(client, counts, text):
     assert dissolve_with(client, **counts) == f'Fishing Cutter, Copy 1 is dissolved. {text} moved to loose stock.'
@@ -740,6 +743,45 @@ def test_the_set_page_of_a_donor_carries_the_box_and_its_script(coll, world, cli
     assert soup.select_one('#bc-donor [data-bc-donor-dissolve]') and soup.select_one('#bc-part-out input[value=dissolve]')
 
 
+def donor_page(client, coll):
+    """The set page of a donor with nothing lent: (its copy id, the page)."""
+    _, copy_id, item_id = donor_line(coll)
+    response = client.get(f'/collection/item/{item_id}?copy={copy_id}')
+    assert response.status_code == 200
+    return copy_id, BeautifulSoup(response.data, 'html.parser')
+
+
+def test_a_donor_with_nothing_lent_can_change_its_build_state(coll, world, client):
+    _, soup = donor_page(client, coll)
+    button = soup.select_one('[data-bc-build-state] [data-bc-build-open]')
+    assert button is not None and button.name == 'button' and words(button) == 'Parted out'
+    assert not soup.select('[data-bc-build-state] span.bc-status')
+    form, = soup.select('#bc-build-state-form')
+    assert form['data-bc-stored'] == 'parted_out' and not form.fieldset.has_attr('disabled')
+    radios = form.select('input[name=build_state]')
+    assert [r['value'] for r in radios] == ['', 'built', 'in_progress', 'disassembled', 'parted_out']
+    assert [r['value'] for r in radios if r.has_attr('checked')] == ['parted_out']
+    assert not [r['value'] for r in radios if r.has_attr('disabled')]
+    assert [r['value'] for r in soup.select('#bc-part-out input[name=part_out]')] == ['dissolve']
+
+
+def test_the_edit_sheet_of_a_donor_with_nothing_lent_offers_every_build_state(coll, world, client):
+    _, soup = donor_page(client, coll)
+    field = soup.select_one('#bc-edit select#bc-edit-build')
+    assert field is not None and not field.has_attr('disabled')
+    assert [o['value'] for o in field.select('option') if o.has_attr('selected')] == ['parted_out']
+    assert len(field.select('option')) == 5 and not field.select('option[disabled]')
+    assert not soup.select_one('[data-bc-build-line]').has_attr('hidden')
+    assert soup.select_one('#bc-edit-form')['data-bc-stored'] == 'parted_out'
+
+
+def test_the_question_carries_the_start_of_the_keep_message_and_the_number_of_the_core(coll, world, client):
+    copy_id, soup = donor_page(client, coll)
+    question = soup.select_one('#bc-part-out')
+    assert question['data-keep-lead'].endswith(' is now a donor.') and not question.has_attr('data-keep-message')
+    assert question['data-available'] == str(lending.available(coll.db, copy_id))
+
+
 # ---------- the save route of the page ----------
 
 NO_COPY = '0' * 32
@@ -860,11 +902,52 @@ def test_saving_keep_makes_the_copy_a_donor_and_undo_takes_it_back(coll, client)
     copy_id = shared.make_whole(coll)
     before = shared.state(coll)
     body = saved(save(client, 'part-out', copy_id=copy_id, mode='keep'))
-    assert body == dict(event_id=body['event_id'], message='Parted out', moved=0, damaged=0, never_checked=0, lendings_moved=0)
+    assert body == dict(event_id=body['event_id'], message='Parted out', moved=0, damaged=0, never_checked=0, lendings_moved=0, available=174)
     assert stored_state(coll, copy_id) == 'parted_out' and shared.is_live(coll, copy_id)
     assert shared.loose(coll) == {}
     undo_save(client, body)
     assert shared.state(coll) == before
+
+
+def test_saving_dissolve_answers_with_the_whole_minifigure_it_moved(coll, client, monkeypatch):
+    copy_id = shared.make_whole(coll)
+    part_out_of_core = lending.part_out
+    # The dissolve is the real one; only its count of whole minifigures is set, to see that the route passes it on.
+    monkeypatch.setattr(lending, 'part_out', lambda *args: dict(part_out_of_core(*args), figures=1))
+
+    body = saved(save(client, 'part-out', copy_id=copy_id, mode='dissolve'))
+
+    assert body['figures'] == 1
+
+
+def test_saving_dissolve_without_a_whole_minifigure_answers_with_zero_figures(coll, client):
+    copy_id = shared.make_whole(coll)
+
+    body = saved(save(client, 'part-out', copy_id=copy_id, mode='dissolve'))
+
+    assert body['figures'] == 0 and 'available' not in body
+
+
+def test_saving_keep_answers_with_the_available_pieces_of_the_checked_lines(coll, client):
+    copy_id = shared.make_whole(coll)
+    coll.sql('UPDATE copy_part SET missing=quantity,damaged=0,checked=1 WHERE copy_id=? AND retired_at IS NULL', (copy_id,))
+    for part, checked in ((shared.PLATE, 1), (shared.BRICK, 0)):
+        coll.sql('UPDATE copy_part SET quantity=10,missing=0,damaged=2,checked=? WHERE id=?', (checked, shared.line_id(coll, copy_id, part)))
+
+    body = saved(save(client, 'part-out', copy_id=copy_id, mode='keep'))
+
+    assert body['available'] == 8 and 'figures' not in body
+
+
+def test_a_kept_donor_refuses_a_second_keep_and_can_be_saved_as_built_again(coll, client):
+    copy_id = shared.make_whole(coll)
+    saved(save(client, 'part-out', copy_id=copy_id, mode='keep'))
+    assert stored_state(coll, copy_id) == 'parted_out'
+
+    save_refused(coll, client, 'part-out', 'This copy is already parted out', copy_id=copy_id, mode='keep')
+
+    saved(save(client, 'save', entity='copy', ids=[copy_id], values={'build_state': 'built'}))
+    assert stored_state(coll, copy_id) == 'built'
 
 
 def test_saving_dissolve_moves_the_parts_archives_the_copy_and_undo_takes_it_back(coll, client):
@@ -876,7 +959,7 @@ def test_saving_dissolve_moves_the_parts_archives_the_copy_and_undo_takes_it_bac
 
     body = saved(save(client, 'part-out', copy_id=copy_id, mode='dissolve'))
 
-    assert body == dict(event_id=body['event_id'], message='Parted out', moved=174, damaged=0, never_checked=0, lendings_moved=1)
+    assert body == dict(event_id=body['event_id'], message='Parted out', moved=174, damaged=0, never_checked=0, lendings_moved=1, figures=0)
     assert stored_state(coll, copy_id) == 'parted_out' and not shared.is_live(coll, copy_id)
     moved = shared.loose(coll)
     plates = moved[shared.key_of(coll, shared.PLATE)]
@@ -1186,9 +1269,14 @@ def test_the_view_of_a_check_carries_the_lent_lines_also_without_a_step(coll, wo
 
 def test_the_end_card_has_the_words_of_the_end_of_the_check():
     counts = copy_row(found=160, lent=12)['progress']
-    assert endcard.count_text(counts, None, (), 'incomplete') == '160 found, 3 of them damaged · 2 missing · 12 lent'
+    assert endcard.count_text(dict(counts, checked_damaged_pieces=3), None, (), 'incomplete') == '160 found, 3 of them damaged · 2 missing · 12 lent'
     assert endcard.count_text(dict(counts, damaged_pieces=0), None, (), 'incomplete') == '160 found · 2 missing · 12 lent'
     assert endcard.count_text(dict(counts, found=172, lent=0), None, (), 'incomplete') == '172 of 174 parts · 2 missing · 3 damaged'
+
+
+def test_the_end_card_does_not_call_found_pieces_damaged_for_lines_still_to_check():
+    counts = dict(copy_row(found=160, lent=12)['progress'], damaged_pieces=3, checked_damaged_pieces=0)
+    assert endcard.count_text(counts, None, (), 'incomplete') == '160 found · 2 missing · 12 lent'
 
 
 # ---------- the tag in Storage ----------

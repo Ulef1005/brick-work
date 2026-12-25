@@ -47,14 +47,15 @@
     }
     return {...counts, pieces: pieces + lent, total: total + lent, ...(lent ? {lent} : {}), lines: counts.found + counts.missing + counts.skipped + counts.remaining, figures: state.rows.some(r => r.kind === 'figure')};
   }
-  // #1824: the pieces of a finished check: found (damaged ones are among them), missing, and still to check on the lines left open.
+  // #1824: the pieces of a finished check: found (damaged ones are among them), missing, and still to check on the lines left open. `damaged` counts the
+  // answered lines only, as `found` does.
   function endCounts(state) {
     const answers = state.session?.answers || {}, sum = {found:0, damaged:0, missing:0, open:0};
     for (const r of stepRows(state)) {
       if (r.kind !== 'part') continue;
-      const missing = r.missing || 0;
-      sum.missing += missing; sum.damaged += r.damaged || 0;
-      sum[answers[r.token] === 'answered' ? 'found' : 'open'] += Math.max(0, (r.quantity || 0) - missing);
+      const missing = r.missing || 0, answered = answers[r.token] === 'answered';
+      sum.missing += missing; if (answered) sum.damaged += r.damaged || 0;
+      sum[answered ? 'found' : 'open'] += Math.max(0, (r.quantity || 0) - missing);
     }
     return sum;
   }
@@ -187,6 +188,9 @@
       if (away && r.lent > 0 && !changed.has(r.token)) return {...r, quantity: r.quantity == null ? r.quantity : r.quantity + r.lent, lent: 0};
       return mergeRow(r, changed.get(r.token));
     });
+    // #1824: a line that was lent completely when the page loaded has no row here; once it is back the reply brings it, and it joins at the end.
+    const known = new Set(rows.map(r => r.token));
+    rows.push(...result.rows.filter(r => !known.has(r.token)));
     return {...state, copy:{...state.copy, ...result.copy}, session:result.session&&labels ? {...result.session, section_labels:labels} : result.session,
       rows, ...(result.lent != null ? {lent:result.lent} : {}), ...(away ? {lent_lines:result.lent_lines} : {})};
   }
@@ -263,7 +267,7 @@
   const entriesDone = state => Object.values(state.session.answers).filter(a => a === 'answered').length + ' of ' + state.session.order.length + ' entries done';
   // #1795: the line of a search without a match; '' when there is a match or no search.
   const noMatch = (text, count) => text && !count ? 'Nothing matches “' + text + '”.' : '';
-  window.BrickChecker = {nowrapTail,progress, summary, cells, apply, merge, Queue, keyCommand, spareOrder, stepNeed: stepNeedOf, missGap, gapLine, undoSteps, leaving, entriesDone, noMatch};
+  window.BrickChecker = {nowrapTail,progress, summary, endCounts,cells, apply, merge, Queue, keyCommand, spareOrder, stepNeed: stepNeedOf, missGap, gapLine, undoSteps, leaving, entriesDone, noMatch};
   function lists(root) {
     const search=root.querySelector('[data-search]') || root.querySelector('[data-check-search]'), filter=root.querySelector('[data-filter]'), sort=root.querySelector('[data-sort]') || root.querySelector('[data-check-sort]');
     const direction=root.querySelector('[data-check-order]');

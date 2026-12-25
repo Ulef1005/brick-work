@@ -677,7 +677,8 @@ def choices(db):
 
 def saved_view(db, copy_id, tokens=(), figure=None):
     """The reply of a save: the changed rows only (the client keeps what it has, pictures included) and the progress counts.
-    It always has `lent`, and for a set check `lent_lines`, as they are now (0 and [] clear the client's); the lent lines' rows come with them."""
+    It always has `lent`, and for a set check `lent_lines`, as they are now (0 and [] clear the client's). For a set check the rows of every line the copy
+    has lent come with them, lent now or ever: a line that was lent completely when the page loaded has no row there, so it needs one once it is back (#1824)."""
     inventory = rows(db, copy_id, decorate=False, figure=figure)
     s = session(db, copy_id, figure)
     s = normalise(s, _kinds(s, {r['token']: r for r in inventory}), _found_in_full(s, inventory))
@@ -699,6 +700,8 @@ def saved_view(db, copy_id, tokens=(), figure=None):
     if not figure:
         lent['lent_lines'] = _lent_lines(db, copy_id)
     wanted = set(tokens) | {line['token'] for line in lent.get('lent_lines', ())}
+    if not figure:
+        wanted |= {f'p:{line}' for line in lending.lines_ever_lent(db, copy_id)}
     return dict(partial=True, copy=c, rows=rows(db, copy_id, images=False, tokens=wanted, figure=figure), progress=counts, session=_with_replaced(db, s), **lent)
 
 

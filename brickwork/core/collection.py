@@ -898,7 +898,8 @@ def _progress(db, consists, selected, spare_lines):
     """`(progress, figure_progress)`: the check's counts over the required lines (no figures, no spares) and the figures present.
     `counts_checked` is whether the copy counts as checked (`store_copies.is_checked`, #1797). `lent` is the open lent pieces of a copy's
     required lines (#1821), neither found, missing nor to check; the key is there only when something is lent (as the bar's seventh value):
-    read it with `.get('lent', 0)`. `spare_parts` is the pieces of a copy's checked spare lines, which a dissolve moves to loose stock too."""
+    read it with `.get('lent', 0)`. `spare_parts` is the pieces of a copy's checked spare lines, which a dissolve moves to loose stock too.
+    `checked_damaged_pieces` is the part of `damaged_pieces` that is on checked required lines."""
     required = [p for p in consists if p['item_type'] != 'M' and not p.get('minifig_no') and not p['spare']]
     own_copy = bool(selected and selected['entity'] == 'copy')
     # #1824: `_consists` only counts the spare lines (`spare_lines`), so their pieces are read here, by the rule of `lending._dissolve`.
@@ -923,6 +924,7 @@ def _progress(db, consists, selected, spare_lines):
     progress = dict(
         total=sum(p['quantity'] or 0 for p in required), missing=missing,
         missing_pieces=missing_pieces, damaged_pieces=missing - missing_pieces,
+        checked_damaged_pieces=sum(p['deficit'] - min(p['missing'] or 0, p['deficit']) for p in required if p.get('checked')),
         found=found, to_check=to_check,
         checked=checked, can_take=sum(p['can_take'] for p in required),
         different=len({(p['item_id'], p.get('color_id')) for p in required}),
@@ -1044,6 +1046,7 @@ def detail(db, item_id, *, colour=None, copy_id=None, stock_id=None, wish_id=Non
     row['partout'] = _copy_partout(db, row, selected) if kind == 'set' and own_copy else None
     donor = kind == 'set' and own_copy and selected.get('build_state') == 'parted_out' and selected.get('completeness') != 'sealed'
     row['donor'] = _donor_box(db, selected['id']) if donor else None
+    row['available'] = lending.available(db, selected['id']) if kind == 'set' and own_copy else 0
     lines, spare_lines = _consists(db, item_id, kind, selected)
     consists = _consists_entries(db, lines, loaded)
     row.update(_matching(db, item_id, kind, colour, selected, all_instances, consists))

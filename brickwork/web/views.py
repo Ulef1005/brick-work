@@ -2588,13 +2588,14 @@ def _returned(db,ids):
 
 
 def _lending_write(db,action,data):
-    """The part-out question and the donor box (#1824): `(event id or None, message, extra dict)`. Parting out adds its four counts, the
-    others `ended` and `refused`, and Return all also `returned`. A lending that cannot be ended is an answer with its reason in `refused`,
-    not an error."""
+    """The part-out question and the donor box (#1824): `(event id or None, message, extra dict)`. Parting out adds its four counts
+    (`moved`, `damaged`, `never_checked`, `lendings_moved`), a dissolve also `figures` and a keep also `available`; the others add `ended`
+    and `refused`, and Return all also `returned`. A lending that cannot be ended is an answer with its reason in `refused`, not an error."""
     from ..core import lending
     if action=='part-out':
         done=lending.part_out(db,_live_copy_id(db,data),data.get('mode'))
-        return done['event_id'],'Parted out',{k:done[k] for k in ('moved','damaged','never_checked','lendings_moved')}
+        keys=('moved','damaged','never_checked','lendings_moved','figures','available')
+        return done['event_id'],'Parted out',{k:done[k] for k in keys if k in done}
     if action=='return-all':
         done,message=lending.return_all(db,_live_copy_id(db,data)),'Returned all'
     elif action=='lending-return':

@@ -168,10 +168,8 @@ def add(db, root, item_id, content, file_name, *, name=None, builder=None, licen
     return record(db, prepared, via=via, actor=actor)
 
 
-def prepare(db, root, item_id, content, file_name, *, name=None, builder=None, licence=None, link=None):
-    """Gives what `record` needs, after every check of `add` and after the file is stored. It writes nothing to the database.
-
-    Reading a model can take many seconds, so call this outside a transaction: inside one, every other write waits for it."""
+def _read(db, item_id, content, file_name):
+    """Gives `(file name, ending, stored ending, model text, parsed)` after the checks of the set and the file and after reading it."""
     _require_set(db, item_id)
     file_name, ending = _file_name(file_name)
     if len(content) > MAX_UPLOAD_BYTES:
@@ -188,6 +186,28 @@ def prepare(db, root, item_id, content, file_name, *, name=None, builder=None, l
     parsed = model_parts.read(db, text, 'model' + stored_ending)
     if not parsed['lines']:
         raise ValueError(NO_PARTS)
+    return file_name, ending, stored_ending, text, parsed
+
+
+def inspect(db, item_id, content, file_name):
+    """Gives what the file holds and the name it would be saved under, after the same checks as `add`. It stores and writes nothing."""
+    file_name, _ending, _stored_ending, _text, parsed = _read(db, item_id, content, file_name)
+    _same_file(db, item_id, 'own/' + hashlib.sha256(content).hexdigest())
+    return dict(
+        name=_from_file(parsed['name']) or _stem(file_name),
+        builder=_from_file(parsed['builder']),
+        licence=_from_file(parsed['licence']),
+        pieces=parsed['pieces']['total'],
+        matched=parsed['pieces']['matched'],
+        steps=parsed['steps'],
+    )
+
+
+def prepare(db, root, item_id, content, file_name, *, name=None, builder=None, licence=None, link=None):
+    """Gives what `record` needs, after every check of `add` and after the file is stored. It writes nothing to the database.
+
+    Reading a model can take many seconds, so call this outside a transaction: inside one, every other write waits for it."""
+    file_name, ending, stored_ending, text, parsed = _read(db, item_id, content, file_name)
     link = _link(link)
     typed_name = _limited(name, 'name')
     typed_builder = _limited(builder, 'builder')

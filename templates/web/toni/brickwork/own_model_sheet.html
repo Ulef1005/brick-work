@@ -1,0 +1,57 @@
+{#- #1865: the sheets for a set's own models (frames 222 to 225). Included only when `m3.can_add`; bw-own-model.js runs them. -#}
+{% from 'web/toni/brickwork/catalogue_hint.html' import catalogue_hint with context %}
+{% set own_no_library = m3.own_setup and 'library' in m3.own_setup.missing %}
+{% set own_set_line = [detail.number_text, detail.name]|select|join(' · ') %}
+<dialog id="bw-own-add" class="bw-sheet bw-own" aria-labelledby="bw-own-add-title" data-csrf="{{ csrf_token }}" data-read-url="{{ m3.read_url }}" data-add-url="{{ m3.add_url }}" data-not-a-model="{{ m3.not_a_model }}" data-too-large="{{ m3.too_large }}" data-copy="{{ m3['copy'] or '' }}">
+  <div class="stack">
+    <div class="actions"><h2 id="bw-own-add-title">Add a model from a file</h2><button type="button" id="bw-own-add-close" class="bw-secondary">Close</button></div>
+    <p class="bw-own-set">{{ own_set_line }}</p>
+    {% if own_no_library %}
+    {{ catalogue_hint(m3.own_setup) }}
+    <p>After that you can add your file.</p>
+    {% else %}
+    <p>Another model you can build from this set. Brick Work shows it in 3D with its building steps and compares its parts with your copy.</p>
+    <div id="bw-own-pick" class="bw-own-field">
+      <label for="bw-own-file">File</label>
+      <input type="file" id="bw-own-file" accept=".ldr,.mpd,.io" hidden>
+      <div class="bw-own-choose"><button type="button" id="bw-own-choose" class="bw-secondary">Choose file</button><span>No file chosen</span></div>
+      <small>LDraw (.ldr, .mpd) or BrickLink Studio (.io), up to 5 MB.</small>
+    </div>
+    <div id="bw-own-chosen" class="bw-own-chosen" hidden><span id="bw-own-file-line" class="mono"></span><button type="button" id="bw-own-change" class="bw-secondary">Change</button></div>
+    <div id="bw-own-refusal" class="bw-own-alert" role="alert" hidden></div>
+    <p id="bw-own-local">The file stays on your own server.</p>
+    {% endif %}
+    <form id="bw-own-add-form" class="bw-own-form" novalidate>
+      {% if not own_no_library %}
+      <div id="bw-own-result" class="bw-own-result" hidden>
+        <dl class="bw-own-numbers">
+          <dt>Pieces</dt><dd id="bw-own-pieces"></dd>
+          <dt>Building steps</dt><dd id="bw-own-steps"></dd>
+          <dt>Matched</dt><dd id="bw-own-matched"></dd>
+        </dl>
+        {% if s and s.entity=='copy' %}<p>The comparison with your copy follows when the 3D model is ready.</p>{% endif %}
+        <div class="bw-own-field"><label for="bw-own-name">Name</label><input id="bw-own-name" type="text"></div>
+        <div class="bw-own-field"><label for="bw-own-builder">Builder (optional)</label><input id="bw-own-builder" type="text"><small id="bw-own-builder-from" hidden>From the file.</small></div>
+        <div class="bw-own-field"><label for="bw-own-licence">Licence (optional)</label><input id="bw-own-licence" type="text"><small id="bw-own-licence-from" hidden>From the file.</small></div>
+        <div class="bw-own-field"><label for="bw-own-link">Link to where you found it (optional)</label><input id="bw-own-link" type="url"></div>
+      </div>
+      {% endif %}
+      <div class="actions bw-own-buttons"><button type="button" id="bw-own-add-cancel" class="bw-secondary">Cancel</button><button type="submit" id="bw-own-add-submit" class="bw-primary" disabled>Add model</button></div>
+    </form>
+  </div>
+</dialog>
+<dialog id="bw-own-edit" class="bw-sheet bw-own" aria-labelledby="bw-own-edit-title">
+  <div class="stack">
+    <div class="actions"><h2 id="bw-own-edit-title">Edit model</h2><button type="button" id="bw-own-edit-close" class="bw-secondary">Close</button></div>
+    <p class="bw-own-set">{{ own_set_line }}</p>
+    <form id="bw-own-edit-form" class="bw-own-form" novalidate>
+      <div class="bw-own-field"><label for="bw-own-edit-name">Name</label><input id="bw-own-edit-name" type="text"></div>
+      <div class="bw-own-field"><label for="bw-own-edit-builder">Builder (optional)</label><input id="bw-own-edit-builder" type="text"></div>
+      <div class="bw-own-field"><label for="bw-own-edit-licence">Licence (optional)</label><input id="bw-own-edit-licence" type="text"></div>
+      <div class="bw-own-field"><label for="bw-own-edit-link">Link to where you found it (optional)</label><input id="bw-own-edit-link" type="url"></div>
+      <div id="bw-own-edit-refusal" class="bw-own-alert" role="alert" hidden></div>
+      <button type="button" id="bw-own-remove" class="bw-secondary">Remove model</button>
+      <div class="actions bw-own-buttons"><button type="button" id="bw-own-edit-cancel" class="bw-secondary">Cancel</button><button type="submit" id="bw-own-save" class="bw-primary">Save</button></div>
+    </form>
+  </div>
+</dialog>

@@ -26,32 +26,45 @@
     below 1024 px its header is the phone's In the 3D model header above the controls, as on main. -#}
 {% macro model_hero_left(detail, model3d, is_set_copy) -%}
 {%- if model3d is not none and model3d.state=='ready' and model3d.url -%}{% call model_block('3d', is_set_copy, model3d.fold_key) %}{% if (model3d.stuck and model3d.stuck.url) or (model3d.sections and model3d.full_url) %}<div class="bm-group" data-bm-group="model">{{ model_rows(model3d) }}{{ sections_row(model3d) }}</div>{% endif %}{% endcall %}{%- endif -%}
-{%- if model3d is not none and model3d.other_models -%}<div class="bm-models">{% if model3d.url and model3d.models|length>1 %}{{ model_picker(detail, model3d, group=true) }}{% endif %}{{ other_models_list(model3d, is_set_copy) }}</div>{%- endif -%}
+{%- if model3d is not none and (model3d.other_models or model3d.can_add) -%}<div class="bm-models">{% if model3d.other_models and model3d.url and model3d.models|length>1 %}{{ model_picker(detail, model3d, group=true) }}{% endif %}{{ other_models_list(model3d, is_set_copy) }}</div>{%- endif -%}
 {%- endmacro %}
 
 {% macro model_info(detail, s, model3d, is_set_copy, link=true, rows=true, picker=true, play='') -%}
 {%- if is_set_copy and model3d.catalogue_hint %}{{ render_catalogue_hint(model3d.setup3d) }}{% endif %}{% if picker and model3d.models|length>1 %}{{ model_picker(detail, model3d) }}{% endif %}{% if model3d.flags %}<div class="bm-flags">{% for flag in model3d.flags %}<span class="bm-flag">{{ flag }}</span>{% endfor %}</div>{% endif %}{% if play or (link and model3d.full_url) %}<div class="bm-open-row">{{ play }}{% if link and model3d.full_url %}<p class="bm-open-3d"><a class="bm-ext-btn" href="{{ model3d.full_url }}"><svg class="ic" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M12 3l8 4.5v9L12 21l-8-4.5v-9z"/><path d="M4 7.5l8 4.5 8-4.5M12 12v9"/></svg>{{ 'Open 3D view' if model3d.url else 'View in 3D' }}</a></p>{% endif %}</div>{% endif %}<p class="bm-credit">Model: {{ model3d.author or 'Unknown' }}{% if model3d.licence %} · {% if model3d.licence_url %}<a href="{{ model3d.licence_url }}" target="_blank" rel="noopener noreferrer">{{ model3d.licence }}</a>{% else %}{{ model3d.licence }}{% endif %}{% endif %} · {% if model3d.omr_page %}<a href="{{ model3d.omr_page }}" target="_blank" rel="noopener noreferrer">LDraw Official Model Repository</a>{% else %}LDraw Official Model Repository{% endif %}{% if model3d.converted_date %} · converted {{ model3d.converted_date }}{% endif %} · parts: <a href="https://www.ldraw.org/" target="_blank" rel="noopener noreferrer">LDraw.org</a></p>{% if rows %}{{ model_rows(model3d) }}{% endif %}
 {%- endmacro %}
 {% macro other_models_list(model3d, is_set_copy) -%}
-{%- if model3d and model3d.other_models -%}
+{%- if model3d and (model3d.other_models or model3d.can_add) -%}
 {%- set others = model3d.other_models -%}
 {%- macro other_row(e) -%}
-<span class="bm-section-row-t">{{ e.title or ('Model ' ~ e.id) }}</span>{% if e.line is not none %}<span class="bm-section-row-s">{{ e.line }}</span>{% endif %}{% for note in e.notes %}<span class="bm-section-row-s">{{ note }}</span>{% endfor %}{% if e.url %}{{ toni_icon('chevron-right') }}{% endif %}
+<span class="bm-section-row-t">{{ e.title or ('Model ' ~ e.id) }}{% if e.own %} <span class="bm-flag">My file</span>{% endif %}</span>{% if e.line is not none %}<span class="bm-section-row-s">{{ e.line }}</span>{% endif %}{% for note in e.notes %}<span class="bm-section-row-s">{{ note }}</span>{% endfor %}{% if e.url %}{{ toni_icon('chevron-right') }}{% endif %}
 {%- endmacro -%}
 {%- macro other_credit(e) -%}
 <span class="bm-credit">Model: {{ e.author or ('builder not stated' if e.own else 'Unknown') }}{% if e.licence %} · {% if e.licence_url %}<a href="{{ e.licence_url }}" target="_blank" rel="noopener noreferrer">{{ e.licence }}</a>{% else %}{{ e.licence }}{% endif %}{% endif %}{% if e.own %}{% if e.link %} · <a href="{{ e.link }}" target="_blank" rel="noopener noreferrer">{{ e.link_text }}</a>{% endif %}{% else %} · {% if e.omr_page %}<a href="{{ e.omr_page }}" target="_blank" rel="noopener noreferrer">LDraw Official Model Repository</a>{% else %}LDraw Official Model Repository{% endif %}{% endif %}</span>
 {%- endmacro -%}
-<section class="bm-others{% if is_set_copy %} bw-fold{% endif %}"{% if is_set_copy %} data-module="other-models" data-fold{% endif %} aria-labelledby="bm-others-title"><h3 class="bm-others-title" id="bm-others-title">{% if is_set_copy %}<button type="button" class="bw-fold-toggle" aria-expanded="false" aria-controls="bw-box-other-models">Other models of this set{{ toni_icon('chevron-down') }}<span class="bw-fold-key">{{ others|length }} {{ 'model' if others|length==1 else 'models' }}</span></button>{% else %}Other models of this set{% endif %}</h3>
+{%- macro other_entry(e) -%}
+<div class="bm-other">{%- if e.own and model3d.can_add -%}<div class="bm-own-entry"><div>{%- endif -%}
+{%- if e.url -%}<a class="bm-section-row" href="{{ e.url }}">{{ other_row(e) }}</a>{%- else -%}<div class="bm-section-row">{{ other_row(e) }}</div>{%- endif -%}
+{%- if e.own and model3d.can_add -%}</div><button type="button" class="bm-ext-btn bm-own-btn" aria-label="Edit {{ e.title or ('Model ' ~ e.id) }}" data-bm-own-edit data-edit-url="{{ e.edit_url }}" data-remove-url="{{ e.remove_url }}" data-name="{{ e.title or '' }}" data-builder="{{ e.author or '' }}" data-licence="{{ e.licence or '' }}" data-link="{{ e.link or '' }}">Edit</button></div>{%- endif -%}
+{{ other_credit(e) }}{% if e.retry_url %}{% if model3d.convert_failed %}<p class="bm-note" role="alert">The 3D model could not be queued · try again</p>{% endif %}<form method="post" action="{{ e.retry_url }}"><input type="hidden" name="csrf_token" value="{{ csrf_token }}">{% if model3d['copy'] %}<input type="hidden" name="copy" value="{{ model3d['copy'] }}">{% endif %}<button type="submit" class="bm-ext-btn bm-own-btn">Convert again</button></form>{% endif %}</div>
+{%- endmacro -%}
+<section class="bm-others{% if is_set_copy %} bw-fold{% endif %}"{% if is_set_copy %} data-module="other-models" data-fold{% endif %} aria-labelledby="bm-others-title"><h3 class="bm-others-title" id="bm-others-title">{% if is_set_copy %}<button type="button" class="bw-fold-toggle" aria-expanded="false" aria-controls="bw-box-other-models">Other models of this set{{ toni_icon('chevron-down') }}{% if others %}<span class="bw-fold-key">{{ others|length }} {{ 'model' if others|length==1 else 'models' }}</span>{% endif %}</button>{% else %}Other models of this set{% endif %}</h3>
+{#- The card of a removal stands outside the fold body: the page opens on the heading and the fold of a copy is closed. -#}
+{%- if model3d.can_add and model3d.removed -%}
+<div class="bm-own-removed" role="status"><p>{{ model3d.removed.name }} was removed.</p><form method="post" action="{{ model3d.removed.undo_url }}"><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><input type="hidden" name="event_id" value="{{ model3d.removed.event_id }}">{% if model3d['copy'] %}<input type="hidden" name="copy" value="{{ model3d['copy'] }}">{% endif %}<button type="submit" class="bm-ext-btn bm-own-btn">Undo</button></form></div>
+{%- endif -%}
 {%- if is_set_copy -%}<div class="bw-fold-body" id="bw-box-other-models" hidden>{%- endif -%}
 {%- for e in others[:2] -%}
-<div class="bm-other">{%- if e.url -%}<a class="bm-section-row" href="{{ e.url }}">{{ other_row(e) }}</a>{%- else -%}<div class="bm-section-row">{{ other_row(e) }}</div>{%- endif -%}{{ other_credit(e) }}</div>
+{{ other_entry(e) }}
 {%- endfor -%}
 {%- if others|length>2 -%}
 <details class="bm-others-more"><summary>+ {{ others|length-2 }} more {{ 'model' if others|length==3 else 'models' }}</summary>
 {%- for e in others[2:] -%}
-<div class="bm-other">{%- if e.url -%}<a class="bm-section-row" href="{{ e.url }}">{{ other_row(e) }}</a>{%- else -%}<div class="bm-section-row">{{ other_row(e) }}</div>{%- endif -%}{{ other_credit(e) }}</div>
+{{ other_entry(e) }}
 {%- endfor -%}
 </details>
+{%- endif -%}
+{%- if model3d.can_add -%}
+<button type="button" class="bm-ext-btn bm-own-btn bm-own-add" data-bm-own-add>Add a model from a file</button>
 {%- endif -%}
 {%- if is_set_copy -%}</div>{%- endif -%}
 </section>

@@ -73,8 +73,9 @@ def _section(html):
     return match.group(0)
 
 
-def test_heading_only_with_an_entry(page_env):
-    assert HEADING not in page_env['page']()
+def test_heading_once_with_and_without_an_entry(page_env):
+    empty = page_env['page']()
+    assert empty.count(HEADING) == 1 and 'class="bm-other"' not in empty      # the button to add a model stands there (#1865)
     _alternates(page_env, 1)
     html = page_env['page']()
     assert html.count(HEADING) == 1
@@ -154,7 +155,8 @@ def test_without_a_copy_no_result_line(page_env):
     assert 'Alt title 1' in section
 
 
-def test_set_without_alternates_has_no_new_markup(page_env):
+def test_set_without_alternates_has_no_new_markup_when_read_only(page_env, monkeypatch):
+    monkeypatch.setattr(model_views, '_is_read_only', lambda: True)      # an editable one has the button to add a model (#1865)
     for copy_id in (None, _copy(page_env)):
         html = page_env['page'](copy_id)
         assert HEADING not in html

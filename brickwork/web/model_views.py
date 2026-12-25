@@ -11,7 +11,7 @@ from flask_login import login_required
 from werkzeug.routing import BuildError
 
 from ..api import read_only
-from ..core import build_scout, endcard, model_convert, model_instance, models3d, omr_source, pipeline, share_card, workbench
+from ..core import build_scout, endcard, errors, model_convert, model_instance, models3d, omr_source, own_models, pipeline, share_card, undo, workbench
 from ..core.errors import StaleMatch
 from ..core.media import media_root
 from ..core.model_instance import _detail_attr, _shown_copy
@@ -20,7 +20,7 @@ from ..store4 import ldraw
 from . import catalogue_jobs, models_setup
 from .admin_ops import open_collection, store4_paths
 from .sync_common import _db, _guard
-from .views import bw_add_csrf, bw_add_token, render_no_store, web_page
+from .views import bw_add_csrf, bw_add_token, public, render_no_store, web_page
 
 _LICENCE_URLS = {
     'CC BY 2.0': 'https://creativecommons.org/licenses/by/2.0/',
@@ -787,6 +787,188 @@ def bw_model_convert_again(item_id):
     return redirect(url_for('web.bw_collection_item', item_id=item_id, **extra))
 
 
+_OWN_WRITE = {'via': 'app', 'actor': None}
+_PREPARING_LINE = 'The 3D model is being prepared.'
+_CANCELLED_LINE = 'Converting this 3D model was cancelled.'
+_NO_STEPS_NOTE = 'This file has no building steps.'
+
+
+def _own_guard(item_id):
+    """The checks every route of a set's own models makes before it reads anything else."""
+    if item_id > 2**63 - 1:
+        abort(404)
+    if _is_read_only():
+        abort(403)
+    _guard()
+
+
+def _upload():
+    """`(content, file name)` of the posted file: at most one byte more than the limit is read, enough to refuse a larger one."""
+    upload = request.files.get('file')
+    if upload is None:
+        return b'', ''
+    return upload.stream.read(own_models.MAX_UPLOAD_BYTES + 1), upload.filename or ''
+
+
+def _own_fields():
+    return {name: request.form.get(name) for name in ('name', 'builder', 'licence', 'link')}
+
+
+def _own_set_url(item_id, **extra):
+    copy = request.form.get('copy') or None
+    if copy:
+        extra['copy'] = copy
+    return url_for('web.bw_collection_item', item_id=item_id, **extra, _anchor='bm-others-title')
+
+
+def _own_answer(work):
+    """The response of `work()`; a refusal is 400 with its sentence, something that is not there is 404."""
+    try:
+        return work()
+    except errors.NotFound:
+        abort(404)
+    except (ValueError, errors.BrickWorkError) as exc:
+        return jsonify(error=public(exc)), 400
+
+
+@web_page.post('/collection/item/<int:item_id>/models/read')
+@login_required
+def bw_model_own_read(item_id):
+    """What a chosen model file holds, before it is added. Nothing is stored."""
+    _own_guard(item_id)
+
+    def work():
+        content, file_name = _upload()
+        with open_collection() as db:
+            return jsonify(own_models.inspect(db, item_id, content, file_name))
+
+    return _own_answer(work)
+
+
+@web_page.post('/collection/item/<int:item_id>/models')
+@login_required
+def bw_model_own_add(item_id):
+    """Add a model file to a set and queue its conversion."""
+    _own_guard(item_id)
+
+    def work():
+        content, file_name = _upload()
+        with open_collection() as db:
+            # Reading the file can take long, so it happens before `record` opens its transaction.
+            prepared = own_models.prepare(db, media_root(db), item_id, content, file_name, **_own_fields())
+            own_models.record(db, prepared, **_OWN_WRITE)
+        _start_worker()
+        return jsonify(url=_own_set_url(item_id))
+
+    return _own_answer(work)
+
+
+@web_page.post('/collection/item/<int:item_id>/models/<int:model_id>/edit')
+@login_required
+def bw_model_own_edit(item_id, model_id):
+    """Change an own model's name, builder, licence or link."""
+    _own_guard(item_id)
+    if model_id > 2**63 - 1:
+        abort(404)
+
+    def work():
+        with open_collection() as db:
+            own_models.change(db, item_id, model_id, **_own_fields(), **_OWN_WRITE)
+        return jsonify(url=_own_set_url(item_id))
+
+    return _own_answer(work)
+
+
+@web_page.post('/collection/item/<int:item_id>/models/<int:model_id>/remove')
+@login_required
+def bw_model_own_remove(item_id, model_id):
+    """Take an own model off its set; the set page then offers Undo."""
+    _own_guard(item_id)
+    if model_id > 2**63 - 1:
+        abort(404)
+
+    def work():
+        with open_collection() as db:
+            event_id = own_models.remove(db, item_id, model_id, **_OWN_WRITE)
+        return jsonify(url=_own_set_url(item_id, removed=event_id))
+
+    return _own_answer(work)
+
+
+@web_page.post('/collection/item/<int:item_id>/models/undo')
+@login_required
+def bw_model_own_undo(item_id):
+    """Undo the removal of an own model of this set."""
+    _own_guard(item_id)
+    event_id = _parse_plain_int(request.form.get('event_id'))
+    if event_id is None or event_id > _SQLITE_MAX:
+        abort(404)
+
+    try:
+        with open_collection() as db:
+            found = db.execute(
+                "SELECT 1 FROM main.event e JOIN main.set_model m ON m.id = e.entity_id WHERE e.id=? AND e.entity_kind='set_model' "
+                "AND e.field='remove' AND m.item_id=? AND m.origin='own'",
+                (event_id, item_id),
+            ).fetchone()
+            if found is None:
+                abort(404)
+            undo.undo_event(db, event_id, **_OWN_WRITE)
+    except errors.NotFound:
+        abort(404)
+    except (ValueError, errors.BrickWorkError) as exc:
+        abort(400, public(exc))      # a plain form post: the app's error page, not JSON
+    _start_worker()
+    return redirect(_own_set_url(item_id))
+
+
+def _own_url(endpoint, **values):
+    try:
+        return url_for(endpoint, **values)
+    except (BuildError, RuntimeError):
+        return None
+
+
+def _has_no_steps(db, model_id):
+    try:
+        result = models3d.steps(db, model_id)
+    except (AttributeError, IndexError, KeyError, TypeError, ValueError):
+        return False             # as in models3d.other_models: a damaged sidecar never takes the page down
+    if not result:
+        return False
+    steps = result.get('steps') or []
+    return result.get('kind') == 'layers' or (len(steps) == 1 and steps[0].get('step') == 0)
+
+
+def _unready_own_view(row, set_number, cancelled, retry_url):
+    """An own model that has no 3D view yet, or whose conversion failed, as a line of the other models."""
+    stopped = row['state'] == 'pending' and row['id'] in cancelled
+    return {
+        'id': row['id'],
+        'title': row.get('title'),
+        'url': None,
+        'line': _CANCELLED_LINE if stopped else _PREPARING_LINE if row['state'] == 'pending' else model_convert.FAILED_MESSAGE,
+        'retry_url': retry_url if stopped else None,
+        'notes': [],
+        **_credit_fields(row, set_number),
+    }
+
+
+def _removed_card(db, item_id, raw_event):
+    """The card of a removal that can still be undone: `None` for any other value of `?removed=`."""
+    event_id = _parse_plain_int(raw_event)
+    if event_id is None or event_id > _SQLITE_MAX:
+        return None
+    row = db.execute(
+        "SELECT m.title FROM main.event e JOIN main.set_model m ON m.id = e.entity_id WHERE e.id=? AND e.entity_kind='set_model' "
+        "AND e.field='remove' AND m.item_id=? AND m.origin='own' AND m.removed_at IS NOT NULL",
+        (event_id, item_id),
+    ).fetchone()
+    if row is None:
+        return None
+    return {'name': row['title'], 'event_id': event_id, 'undo_url': _own_url('web.bw_model_own_undo', item_id=item_id)}
+
+
 def set_page_model(detail, args):
     """Return the template dict for a set page's 3D model hero, or `None` when none applies."""
     if not detail or _detail_attr(detail, 'item_type') != 'S':
@@ -806,9 +988,38 @@ def set_page_model(detail, args):
         chosen = _pick_ready_model(db, item_id, ready_rows, args.get('model') if args else None) if ready_rows else None
         # An own model is only ever listed here: the rows, the choice and the state are the repository's.
         others = []
-        if any(row['state'] == 'ready' and 'alternate' in (row.get('flags') or []) for row in models3d.for_item(db, item_id, include_own=True)):
+        all_rows = models3d.for_item(db, item_id, include_own=True)
+        if any(row['state'] == 'ready' and 'alternate' in (row.get('flags') or []) for row in all_rows):
             others = models3d.other_models(db, item_id, copy_id=shown, shown=chosen['id'] if chosen else None)
-        other_views = [_other_model_view(entry, item_id, copy, _detail_attr(detail, 'item_no')) for entry in others]
+        set_number = _detail_attr(detail, 'item_no')
+        other_views = [_other_model_view(entry, item_id, copy, set_number) for entry in others]
+        for view in other_views:
+            if view['own'] and _has_no_steps(db, view['id']):
+                view['notes'] = [*view['notes'], _NO_STEPS_NOTE]
+        can_add = not _is_read_only() and not _detail_attr(detail, 'wish')      # a wish has no copy to compare with, and the forms lead back to the set's page
+        unready = [row for row in all_rows if row.get('origin') == 'own' and row['state'] in ('pending', 'failed')]
+        cancelled = _cancelled_converts(db) if any(row['state'] == 'pending' for row in unready) else set()
+        retry_url = _convert_again_url(item_id) if can_add else None
+        other_views += [_unready_own_view(row, set_number, cancelled, retry_url) for row in unready]
+        if can_add:
+            for view in other_views:
+                if view['own']:
+                    view['edit_url'] = _own_url('web.bw_model_own_edit', item_id=item_id, model_id=view['id'])
+                    view['remove_url'] = _own_url('web.bw_model_own_remove', item_id=item_id, model_id=view['id'])
+        # What every state of the dict says of the other models. `copy` is always there: a template asking a dict for a missing
+        # 'copy' would get the dict's own method.
+        listed = {
+            'copy': copy,
+            'other_models': other_views,
+            'can_add': can_add,
+            'read_url': _own_url('web.bw_model_own_read', item_id=item_id) if can_add else None,
+            'add_url': _own_url('web.bw_model_own_add', item_id=item_id) if can_add else None,
+            'convert_failed': bool(args) and args.get('convert_failed') == '1',
+            'not_a_model': own_models.NOT_A_MODEL,
+            'too_large': own_models.TOO_LARGE,
+            'own_setup': setup3d_state(store4_paths()) if can_add else None,
+            'removed': _removed_card(db, item_id, args.get('removed')) if can_add and args else None,
+        }
         if not ready_rows:
             pending_ids = [row['id'] for row in rows if row['state'] == 'pending']
             if pending_ids:
@@ -818,20 +1029,19 @@ def set_page_model(detail, args):
                         'state': 'cancelled',
                         'url': None,
                         'retry_url': _convert_again_url(item_id),
-                        'copy': copy,
                         'queue_failed': queue_failed,
-                        'other_models': other_views,
+                        **listed,
                     }
                 return {
                     'state': 'pending',
                     'url': None,
                     'setup3d': setup3d_state(store4_paths()),
                     'queue_failed': queue_failed,
-                    'other_models': other_views,
+                    **listed,
                 }
             if any(row['state'] == 'none' for row in rows):
-                return {'state': 'none', 'url': None, 'builder_app': _builder_app_hint(detail), 'other_models': other_views}
-            return {'state': 'unknown', 'url': None, 'other_models': other_views} if other_views else None
+                return {'state': 'none', 'url': None, 'builder_app': _builder_app_hint(detail), **listed}
+            return {'state': 'unknown', 'url': None, **listed} if other_views or can_add else None
         triangles = chosen.get('triangles')
         under_cap = triangles is None or triangles <= models3d.HERO_MAX_TRIANGLES
         url = _display_url(chosen) if under_cap else None
@@ -895,7 +1105,6 @@ def set_page_model(detail, args):
         'setup3d': setup3d_state(store4_paths()) if (not url or catalogue_hint) else None,
         'read_only': _is_read_only(),
         **credit,
-        'copy': copy,
         'full_url': _full_view_url(item_id, chosen['id'], copy),
         'sections': sections,
         'stuck': {
@@ -916,7 +1125,7 @@ def set_page_model(detail, args):
             }
             for row in ready_rows
         ],
-        'other_models': other_views,
+        **listed,
     }
 
 

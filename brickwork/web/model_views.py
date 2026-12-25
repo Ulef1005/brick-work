@@ -369,7 +369,61 @@ def _stand_rows(stands, colours):
     ]
 
 
-def _missing_parts_data(db, model_id, detail):
+def _model_amounts(consists, model_gaps):
+    """`{index in consists: gap}`: each gap of the model's own list goes to one line, the first with something missing if there is one."""
+    gaps, figure_gaps = model_gaps
+    wanted = {**gaps, **{(fig_id, None): gap for fig_id, gap in figure_gaps.items()}}
+    found = {}
+    for index, line in enumerate(consists):
+        if line.get('spare'):
+            continue
+        key = (line.get('item_id'), None if line.get('minifig_no') else line.get('color_id'))
+        lacks = bool(models3d.gap_count(line) or line.get('missing'))
+        if key in wanted and (key not in found or (lacks and not found[key][1])):
+            found[key] = (index, lacks)
+    return {index: wanted[key] for key, (index, _lacks) in found.items()}
+
+
+def _listed_line(line, index, amounts):
+    """The line as the list shows it: the copy's own numbers, or those of the shown model's gaps when `amounts` is given."""
+    if amounts is None:
+        return line
+    gap = amounts.get(index)
+    if not gap:
+        return dict(line, missing=0)
+    return dict(line, missing=gap.get('missing'), quantity=gap.get('quantity'))
+
+
+def _copy_missing_data(db, chosen, item_id, detail):
+    """`(_missing_parts_data, wanted list url, pieces not matched)` of the shown copy. An alternate model lists its own gaps, has a url when
+    one is missing, and names its pieces that were not matched (`models3d.not_matched_of`); for the set's own model both are `None`."""
+    copy_id = _shown_copy(detail)[0]
+    model_gaps = None
+    if copy_id is not None and 'alternate' in (chosen.get('flags') or ()):
+        model_gaps = models3d.alternate_copy_gaps(db, chosen['id'], copy_id)
+    url = None
+    unmatched = models3d.not_matched_of(db, chosen['id']) if model_gaps is not None else None
+    if model_gaps and any(model_gaps):
+        url = f"/workbench/build-scout/{item_id}/missing.xml?model={chosen['id']}&copy={quote(str(copy_id))}"
+    return _missing_parts_data(db, chosen['id'], detail, model_gaps=model_gaps), url, unmatched
+
+
+def _stock_switches(args):
+    """The stock switches (donors, disassembled) that are on in the address, read as the wanted list file reads them."""
+    from werkzeug.datastructures import MultiDict
+
+    from . import build_scout_page
+
+    names = ('donors', 'disassembled')
+    # Only the two switches are handed on: the view's other parameters (`build`, `tab`) are not the Build Scout's.
+    switches = MultiDict([(name, args[name]) for name in names if name in args])
+    if not switches:
+        return {}       # nothing to read: the Build Scout's reader is not asked about an empty address
+    found = build_scout_page.sources(switches)
+    return {name: found[name] for name in names if found.get(name)}
+
+
+def _missing_parts_data(db, model_id, detail, *, model_gaps=None):
     from ..core import stand_ins
 
     placements_map, unplaced_causes = _placements_and_causes(db, model_id)
@@ -384,7 +438,9 @@ def _missing_parts_data(db, model_id, detail):
     missing_positions = set()
     damaged_positions = set()
 
-    for line in detail.get('consists') or ():
+    consists = detail.get('consists') or ()
+    amounts = _model_amounts(consists, model_gaps) if model_gaps is not None else None
+    for index, line in enumerate(consists):
         if line.get('spare'):
             continue
         item_id = line.get('item_id')
@@ -395,16 +451,18 @@ def _missing_parts_data(db, model_id, detail):
         stands = stand_ins_by_line.get(copy_part_id, []) if copy_part_id is not None else []
         missing = models3d.gap_count(line) or line.get('missing')      # a lent piece is a gap too; no gap keeps an unrecorded count None
         line = dict(line, missing=missing)
-        if missing and missing > 0:
-            row = _gap_row(line, 'missing')
+        listed = _listed_line(line, index, amounts)
+        amount = listed['missing']
+        if amount and amount > 0:
+            row = _gap_row(listed, 'missing')
             row['copy_part_id'] = copy_part_id
-            row['stand_in_count'] = stand_ins.covered(missing, stands)
+            row['stand_in_count'] = stand_ins.covered(amount, stands)
             row['offer'] = None
             row['offer_note'] = ''
             if copy_part_id is not None:
                 row['stands'] = _stand_rows(stands, colours)
                 row['held'] = sum(s['quantity'] for s in stands)
-                row['room'] = missing - row['held']
+                row['room'] = (missing or amount) - row['held']      # a stand-in fills the copy's gap, not only the model's
                 row['offer_url'] = (
                     _full_view_url(detail.get('item_id'), model_id, copy_id, tab='missing', stand_in=copy_part_id)
                     if copy_id is not None and not _is_read_only()
@@ -430,10 +488,10 @@ def _missing_parts_data(db, model_id, detail):
     return missing_lines, damaged_lines, unplaced, json.dumps(sorted(missing_positions)), json.dumps(sorted(damaged_positions)), stand_in_lines
 
 
-def _build_gap_data(db, model_id, item_id, buildable, *, detail=None):
+def _build_gap_data(db, model_id, item_id, buildable, *, detail=None, switches=None):
     from ..core import collection
 
-    gaps, figure_gaps = models3d.stock_gaps(db, model_id) or ({}, {})      # an alternate's own part list (#1584), else the set's
+    gaps, figure_gaps = models3d.stock_gaps(db, model_id, **(switches or {})) or ({}, {})      # an alternate's own part list (#1584), else the set's
     placements_map, unplaced_causes = _placements_and_causes(db, model_id)
     if detail is None:
         try:
@@ -1161,21 +1219,25 @@ def bw_model_full_view(item_id):
         secs = models3d.sections(db, chosen['id'], copy_id=_shown_copy(detail)[0])
         if _shown_copy(detail)[0] is not None:
             build_on = False        # a set with a live copy shows that copy's state, with or without ?copy=
-        buildable = models3d.buildable(db, chosen['id']) if build_on else None
+        switches = _stock_switches(request.args) if build_on else {}
+        buildable = models3d.buildable(db, chosen['id'], **switches) if build_on else None
         if buildable is None:
             build_on = False
         # the copy the page shows decides, with or without ?copy= in the address
         missing_tab_offered = _shown_copy(detail)[0] is not None or build_on
         if tab == 'missing' and not missing_tab_offered:
             tab = 'model'
+        wanted_url = copy_unmatched = None
         if tab == 'missing':
             if build_on:
-                gap_lines, unplaced, gap_positions = _build_gap_data(db, chosen['id'], item_id, buildable, detail=detail)
+                wanted_url = buildable.get('export_url')
+                gap_lines, unplaced, gap_positions = _build_gap_data(db, chosen['id'], item_id, buildable, detail=detail, switches=switches)
                 damaged_lines, damaged_positions = [], '[]'
                 stand_in_lines = []
                 stand_in_messages = []
             else:
-                gap_lines, damaged_lines, unplaced, gap_positions, damaged_positions, stand_in_lines = _missing_parts_data(db, chosen['id'], detail)
+                data, wanted_url, copy_unmatched = _copy_missing_data(db, chosen, item_id, detail)
+                gap_lines, damaged_lines, unplaced, gap_positions, damaged_positions, stand_in_lines = data
                 stand_in_open = _parse_plain_int(request.args.get('stand_in'))
                 offer_copy_id = _shown_copy(detail)[0]
                 if stand_in_open is not None and not _is_read_only() and offer_copy_id is not None:
@@ -1396,6 +1458,8 @@ def bw_model_full_view(item_id):
         damaged_positions=damaged_positions,
         show=show,
         missing_lines_any=missing_lines_any,
+        wanted_url=wanted_url,
+        copy_unmatched=copy_unmatched,
         show_switch=show_switch,
         show_links=show_links,
         copy_no=copy_no,

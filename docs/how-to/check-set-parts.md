@@ -54,6 +54,10 @@ When you added several copies of one set, the buttons open the first copy. A par
 
 When a copy already has missing parts, **Check missing only** starts a run over just those parts. It is the third button beside **Check parts** and **Edit parts**, under the copy's bar on the set's page, shown only when parts are missing. Use it after a visit to the pile, or when you have found parts since the last check. The heading reads **Missing part line 1 of N** with a **Missing only** tag. The counts end with **missing parts only**. Each part shows **Missing since the last check: X of Y**. Buttons, keys and the end of the check are as above, **Some are damaged** included. The other parts keep their answers from the earlier check. Checking the skipped parts inside a missing-only run keeps it a missing-only run. Reloading the page resumes whatever check is running. Starting a missing-only run replaces a check that is in progress; **Undo** brings the earlier check back.
 
+## Check a copy with lent parts
+
+A check of a [parted-out copy](part-out-a-copy.md#check-a-donor) does not ask for lent parts and does not change them. The copy stays Incomplete while parts are lent.
+
 ## The copy on the set's page
 
 Under the set's name, the selected copy has its own head. It starts with a line such as **10 parts missing, 4 in loose stock** and a bar of what is present; the hatched end is what is missing. Under the bar are **365/375 · 10 missing** and **4 can be taken · 6 to order**. Missing and damaged parts are counted apart, for example **4 parts missing · 1 damaged**; the bar and **to order** cover both, because a damaged part is replaced too. The last line is the parts line, described below. **Check parts**, **Edit parts** and, when parts are missing, **Check missing only** sit beside the bar. On a phone they come under it.

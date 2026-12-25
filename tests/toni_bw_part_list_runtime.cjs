@@ -19,7 +19,8 @@ const node = (props = {}) => ({dataset: {}, listeners: {}, hidden: false, checke
  const dialog = node({querySelector: s => s === '[data-bc-part-body]' ? body : null, showModal() { this.open = true; }, close() { this.open = false; }});
  const opener = node({dataset: {bcPartList: '/collection/copy/copy-1/part-list'}});
  const act = node({dataset: {bcPartAct: 'part-list-cancel', copy: 'copy-1'}});
- const message = node();
+ const note = node({hidden: true});
+ const message = node({closest: s => s === '[data-bc-note]' ? note : null});
  let failure = null;
  const root = node({dataset: {saveUrl: '/collection/save/ACTION', csrf: 'csrf'},
   querySelector: s => s === '[data-bc-message]' ? message : null,
@@ -64,5 +65,12 @@ const node = (props = {}) => ({dataset: {}, listeners: {}, hidden: false, checke
   assert.equal(message.textContent, start + 'Try again.');assert.equal(opener.disabled, false);
  }
  assert.equal(reloads.length, reloadsBefore);
+ // #1824: the note starts hidden; a failed read and a failed save each show it with the error words.
+ failure = dropped;
+ for (const [button, words] of [[opener, 'No connection. Try again.'], [act, 'No connection. ' + uncertain]]) {
+  note.hidden = true;message.textContent = '';
+  await button.fire('click');
+  assert.equal(message.textContent, words);assert.equal(note.hidden, false);
+ }
  console.log('Brick Work part list sheet: remember box, hidden and cleared for a fetched list, receipt kept for Undo passed');
 })().catch(error => { console.error(error); process.exit(1); });

@@ -274,6 +274,7 @@
 /* The set tile's bar (the Sets page's rules, scoped to this page: bw-collection.css gives them to .bp-sets only) */
 #bw-ledger.bw-storage:not(#_):not(#_):not(#_) .bar i.f{background:var(--tw-accent)}
 #bw-ledger.bw-storage:not(#_):not(#_):not(#_) .bar i.m{background:repeating-linear-gradient(45deg,var(--tw-text) 0 1.5px,transparent 1.5px 4px);box-shadow:inset 0 0 0 1px var(--tw-text)}
+#bw-ledger.bw-storage:not(#_):not(#_):not(#_) .bar i.d-lent{background:radial-gradient(circle,var(--tw-text) 0 1.1px,transparent 1.5px) 0 0/4px 4px;box-shadow:inset 0 0 0 1px var(--tw-text)}
 #bw-ledger.bw-storage:not(#_):not(#_):not(#_) .bar i.c{flex:1;border:1.5px dashed var(--tw-text-2)}
 #bw-ledger.bw-storage:not(#_):not(#_):not(#_) .bar i.c.after{border-left:none}
 #bw-ledger.bw-storage:not(#_):not(#_):not(#_) .bartxt{min-width:0;overflow:hidden;text-overflow:ellipsis}

@@ -10,7 +10,13 @@
  const receiptKey = 'bw-collection-receipt', flashKey = 'bw-part-list-flash';
  const store = (fn) => { try { return fn(sessionStorage); } catch (_) { return null; } };
  const flash = store(s => s.getItem(flashKey));
- if (flash) { store(s => s.removeItem(flashKey)); if (message) message.textContent = flash; }
+ function showNote(text) {
+  if (!message) return;
+  message.textContent = text;
+  const note = message.closest?.('[data-bc-note]');
+  if (note && text) note.hidden = false;
+ }
+ if (flash) { store(s => s.removeItem(flashKey)); showNote(flash); }
  const {send, read, say} = window.BrickRequest;
  const save = (action, data) => send(root.dataset.saveUrl.replace('ACTION', action), data, {csrf: root.dataset.csrf, task: 'once'});
  const done = result => {
@@ -59,12 +65,12 @@
    body.innerHTML = await read(opener.dataset.bcPartList, {as: 'text', headers: {Accept: 'text/html'}, task: 'read'});
    bind(body.querySelector('form'));
    dialog.showModal();
-  } catch (error) { if (message) message.textContent = say(error, 'read'); }
+  } catch (error) { showNote(say(error, 'read')); }
   finally { opener.disabled = false; }
  }));
  root.querySelectorAll('[data-bc-part-act]').forEach(button => button.addEventListener('click', async () => {
   button.disabled = true;
   try { done(await save(button.dataset.bcPartAct, {copy_id: button.dataset.copy})); }
-  catch (error) { if (message) message.textContent = say(error, 'once'); button.disabled = false; }
+  catch (error) { showNote(say(error, 'once')); button.disabled = false; }
  }));
 })();

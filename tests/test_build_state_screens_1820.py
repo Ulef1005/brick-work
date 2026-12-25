@@ -403,12 +403,16 @@ def without_the_state_sheet(soup):
     return soup
 
 
-def test_a_parted_out_copy_shows_its_state_and_has_no_control_for_it(coll, world, client):
-    """No button, no sheet and no field in the edit sheet. A built copy has the button and the field, so the search for them finds something."""
+def test_a_parted_out_copy_with_nothing_lent_can_change_its_state(coll, world, client):
+    """The button, the sheet and the select are there, as the docs say, and the copy can be changed again."""
     assert len(state_controls(without_the_state_sheet(set_page(client, world.copy_a, 'built')))) > 1
     soup = set_page(client, world.copy_a, 'parted_out')
     assert 'Parted out' in soup.get_text()
-    assert state_controls(soup) == []
+    controls = state_controls(soup)
+    assert [c for c in controls if c.name == 'button' and 'Parted out' in c.get_text()]
+    field = soup.select_one('#bc-edit select[data-bc-build-field]')
+    assert field in controls
+    assert [o.get_text(strip=True) for o in field.select('option[selected]')] == ['Parted out']
 
 
 def test_the_copy_chooser_names_the_state_of_each_copy_once_one_has_a_state(coll, world, client):

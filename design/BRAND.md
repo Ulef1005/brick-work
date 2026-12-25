@@ -156,6 +156,12 @@ The UI icons keep the shipped set (1.6 px stroke, round caps and joins, 24 px gr
 | needs back | How many parts of a donor are lent | "outstanding", "owed" |
 | not coming back | Ends the lending of a line; the part then counts as missing in the donor | "write off", "written off" |
 | dissolve | Move all parts of a copy to loose stock and take the copy out of the collection | "break up", "scrap" |
+| part out | Let the parts of a copy go into other builds; the app then asks whether to keep the copy as a donor or dissolve it | "strip for parts" |
+| keep as donor | Part out a copy and keep it in the collection, so its parts can be lent | "mark as donor", "save as donor" |
+| available parts | The parts of a donor that are present, not damaged and not lent | "unlent parts" |
+| return | Put the lent parts of a line back in the donor; they leave the build or loose stock they went to | "hand back" |
+| return all | Return every lent line of a donor at once; a refused line stays lent | "return everything" |
+| show lent parts | Goes to the donor box on the page of the set, where the lent parts are listed | "view lent parts" |
 
 A phrase in the last column counts as whole words, in any case, also with a plural "s" at its end. Names in code, the API and the command line stay as they are. Allowed, because they mean something else:
 

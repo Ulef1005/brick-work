@@ -11,7 +11,7 @@ from uuid import uuid4
 from .errors import StaleMatch
 
 RETURN_FIRST = 'Undo the return of this lending first.'
-NO_STOCK = 'Not returned: loose stock no longer has this part.'
+NO_STOCK = 'Not returned: this part is no longer in loose stock.'
 PARTED_OUT = 'This copy is already parted out'
 NO_COLOUR = 'A part of this copy has no colour · it cannot move to loose stock'
 DISSOLVED = 'This copy was dissolved · undo that first'
@@ -19,6 +19,7 @@ DONOR_DELETED = 'The copy that lent this part was deleted · restore it first'
 DONOR_CHANGED = 'The copy that lent this part is no longer parted out'
 DONOR_SHORT = 'The donor no longer has these parts'
 MODES = ('keep', 'dissolve')                                                  # how a copy is parted out
+ANY_STATE = ('built', 'in_progress', 'disassembled', 'parted_out', None)      # every build state a copy can have, none included
 ENDED_AS = {'returned': 'return', 'not_coming_back': 'not_coming_back'}      # how a lending ends: the field of its receipt
 
 # The words of the copy_lending_* triggers (store4/brickwork.sql), the safety net below the code.
@@ -66,15 +67,23 @@ def donor_lines(db, wanted=None, states=('parted_out',), copy_ids=None):
     """The lines live copies in one of `states` can give from: live, checked, required set lines with `have` above 0, ordered by copy and
     line. `wanted` narrows them to an iterable of `(item_id, color_id)` pairs, `copy_ids` to those copies; None means all. The only place that works out `have`,
     what a donor line still has: use it rather than repeating the arithmetic."""
+    states = list(states)
     rows = db.execute(f'''SELECT p.id AS copy_part_id, p.copy_id, p.item_id, p.color_id,
                                  max(p.quantity - p.missing - p.damaged - {lent_sql('p')}, 0) AS have, c.storage_id
                           FROM copy_part p JOIN copy c ON c.id=p.copy_id
                           WHERE p.retired_at IS NULL AND p.is_spare=0 AND p.copy_figure_id IS NULL AND p.checked=1
-                          AND c.archived_at IS NULL AND c.build_state IN (SELECT value FROM json_each(?))
+                          AND c.archived_at IS NULL
+                          AND (c.build_state IN (SELECT value FROM json_each(?)){' OR c.build_state IS NULL' if None in states else ''})
                           {'' if copy_ids is None else 'AND c.id IN (SELECT value FROM json_each(?))'}
-                          ORDER BY c.id, p.id''', (json.dumps(list(states)), *([] if copy_ids is None else [json.dumps(sorted(copy_ids))])))
+                          ORDER BY c.id, p.id''', (json.dumps(states), *([] if copy_ids is None else [json.dumps(sorted(copy_ids))])))
     pairs = None if wanted is None else {tuple(pair) for pair in wanted}
     return [dict(r) for r in rows if r['have'] > 0 and (pairs is None or (r['item_id'], r['color_id']) in pairs)]
+
+
+def available(db, copy_id):
+    """The pieces a Keep as donor offers from this copy, whatever its stored build state is now. One query, the same arithmetic as
+    donor_lines (checked lines only, spares and figures left out, damaged and lent pieces taken off)."""
+    return sum(r['have'] for r in donor_lines(db, copy_ids=[copy_id], states=ANY_STATE))
 
 
 # ---------- lend ----------
@@ -147,6 +156,12 @@ def lendings_of(db, copy_id):
             FROM main.copy_lending l JOIN main.copy_part d ON d.id=l.copy_part_id AND d.retired_at IS NULL
             LEFT JOIN main.copy_part t ON t.id=l.to_copy_part_id AND t.retired_at IS NULL LEFT JOIN main.copy c ON c.id=t.copy_id
             WHERE l.ended_at IS NULL AND (d.copy_id=? OR t.copy_id=?) ORDER BY l.id''', (copy_id, copy_id))]
+
+
+def lines_ever_lent(db, copy_id):
+    """The ids of a copy's live lines that have a lending, open or ended."""
+    return [r[0] for r in db.execute('''SELECT DISTINCT p.id FROM main.copy_lending l JOIN main.copy_part p ON p.id=l.copy_part_id
+            WHERE p.copy_id=? AND p.retired_at IS NULL ORDER BY p.id''', (copy_id,))]
 
 
 # ---------- return and not coming back ----------
@@ -223,7 +238,8 @@ def _named_refusals(db, refused):
     from . import collection
     sets = sorted({r['set_id'] for r, reason in refused if reason is None and r['set_id'] is not None})
     names = {d['item_id']: d['name'] for d in collection.decorate(db, [dict(item_id=i) for i in sets])}
-    return {r['id']: reason or f"Not returned: this part is no longer in {names.get(r['set_id']) or 'the set'}." for r, reason in refused}
+    return {r['id']: reason or f"Not returned: {'these parts are' if r['quantity'] > 1 else 'this part is'} no longer in {names.get(r['set_id']) or 'the set'}."
+            for r, reason in refused}
 
 
 def _write_end(db, ended, ended_as, raised, taken):
@@ -294,7 +310,9 @@ def part_out(db, copy_id, mode):
     can lend them. 'dissolve' moves its parts, figures and stand-ins to loose stock and archives the copy.
 
     Returns `dict(event_id, mode, moved, damaged, never_checked, lendings_moved)`: the pieces moved as usable and as damaged, how many of
-    those were never checked (the parts of a whole figure are in none of the three), and the open lendings that now name a stock row."""
+    those were never checked (the parts of a whole figure are in none of the three), and the open lendings that now name a stock row.
+    A keep also has `available`, the pieces the copy now offers as a donor (`available`). A dissolve also has `figures`, their number,
+    0 when it moved none."""
     from . import build_state, collection, workbench
     from .transaction import transaction
     from ..store4.connect import now
@@ -320,12 +338,14 @@ def part_out(db, copy_id, mode):
         if mode == 'dissolve':
             db.execute('UPDATE main.copy SET archived_at=? WHERE id=?', (stamp, copy['id']))
             collection._release_pending(db, [copy])
+        else:
+            counts['available'] = available(db, copy['id'])        # after the UPDATE: what the kept copy offers now
         tracker.context(item_id=copy['item_id'], color_id=None, quantity=counts['moved'] + counts['damaged'], copy_id=copy['id'], mode=mode)
         return dict(event_id=tracker.write('part_out'), mode=mode, **counts)
 
 
 def _dissolve(db, tracker, copy, stamp):
-    """Move what a copy holds to loose stock. Returns the four counts of `part_out`. Unchecked spares, booklet and box stay behind."""
+    """Move what a copy holds to loose stock. Returns the counts of `part_out`. Unchecked spares, booklet and box stay behind."""
     from . import workbench
     lines = [dict(r) for r in db.execute('''SELECT id,copy_figure_id,item_id,color_id,is_spare,quantity,missing,damaged,checked FROM main.copy_part
                                             WHERE copy_id=? AND retired_at IS NULL AND (is_spare=0 OR checked=1) ORDER BY id''', (copy['id'],))]
@@ -360,7 +380,8 @@ def _dissolve(db, tracker, copy, stamp):
     total = Counter()
     for (_, _, condition), pieces in wanted.items():
         total[condition] += pieces
-    return dict(moved=total['used'], damaged=total['damaged'], never_checked=never_checked, lendings_moved=len(lendings))
+    whole = sum(max((f['quantity'] or 0) - (f['missing'] or 0), 0) for f in figures)      # as `_figures_to_loose` makes them
+    return dict(moved=total['used'], damaged=total['damaged'], never_checked=never_checked, lendings_moved=len(lendings), figures=whole)
 
 
 def _parts_to_loose(db, tracker, storage_id, wanted, stamp):

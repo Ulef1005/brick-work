@@ -60,6 +60,8 @@ A line at the top of the page then says what moved and where, for example *3 set
 
 The list on **Workbench → Storage** gives each storage its label code (S-0002), name and type, then how many sets, figures and part lots it holds. Select one. A violet bar shows its code and name. Under it the sets appear as tiles with the set number, price and name, and one bar for each copy. The bar is to scale: the parts you hold in violet, the missing ones hatched, the ones still to check dashed. The line under the bar counts the copy's parts and then says what is open: so many missing, missing figures or damaged, **complete**, or so many still to check. A copy nobody has checked reads **Not checked**, with the logo's X. Below the tiles come the **Minifigures**, **Part lots** and **Other** items (instructions, boxes and the like). A storage with only a few items shows no search or filter; a longer one does. **Not stored** in the same list shows everything without a place. The name of a set, minifigure, part or other item opens its page; a lot has no page of its own, so its name is plain text. In select mode, choosing a name selects the row instead.
 
+Each copy shows its build state as a tag beside its number, for example **#1 Parted out**, **#2 Disassembled** or **Sealed**. A copy with no build state shows no tag. See [Part out a copy](part-out-a-copy.md) for what **Parted out** means and how to get lent parts back.
+
 On the **Collection** lists you can also filter by **Storage** or group by it.
 
 ## Archive a storage

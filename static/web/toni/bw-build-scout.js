@@ -83,9 +83,18 @@
     });
   }
 
-  function say(panel, text, eventId, link) {
+  // `made` is the bold first sentence of a copy that was lent parts
+  function say(panel, text, eventId, link, made) {
     var box = panel.querySelector('[data-bs-message]');
-    box.textContent = text + ' ';
+    box.classList.toggle('is-built', !!made);
+    box.textContent = '';
+    if (made) {
+      var first = document.createElement('b');
+      first.textContent = made;
+      box.appendChild(first);
+      box.appendChild(document.createTextNode(' '));
+    }
+    box.appendChild(document.createTextNode(text + ' '));
     if (link) {
       var open = document.createElement('a');
       open.href = link;
@@ -127,7 +136,7 @@
     if (build) build.addEventListener('click', function () {
       if (sending) return;
       send(panel, root.dataset.buildUrl, sources, 'once', function (data) {      // a second press would make a second copy
-        say(panel, data.message, data.event_id, data.url);
+        say(panel, data.message, data.event_id, data.url, data.made);
       }, failed);
     });
     if (wish) wish.addEventListener('click', function () {

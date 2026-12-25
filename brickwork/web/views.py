@@ -1448,28 +1448,49 @@ def _made_copy_message(made):
     return f'Made a copy · {pieces}{figures} moved out of loose stock{missing}{incomplete}'
 
 
+def _lent_answer(db, made):
+    """`dict(made, message)` after a Build it that was lent parts: the new copy by name, then what came from where."""
+    from ..core import build_scout, workbench
+    title = workbench.copy_title(db, made['copy_id'])
+    name = ', '.join(title.rsplit(' · ', 1)) if title else 'The copy'
+    moved = ' and '.join(plural(n, noun) for n, noun in ((made['pieces'], 'part'), (made['figures'], 'figure')) if n)
+    sources = [f'{moved} from loose stock'] if moved else []
+    sources += [f'{pieces} lent by {donor}' for donor, pieces in build_scout.lent_to(db, made['copy_id'])]
+    return dict(made=f'{name} is made.', message=f'{", ".join(sources)}.')
+
+
+def _build_it(db, item_id, data):
+    """The answer to Build it: `message`, `event_id` and `url`; with lent parts also `made` (see `_lent_answer`)."""
+    from ..core import build_scout
+    lots, storages = _scout_sources(data)
+    made = build_scout.build_set(db, item_id, lots=lots, storages=storages, loose=data.get('loose') is True, damaged=data.get('damaged') is True,
+                                 donors=data.get('donors') is True)
+    words = _lent_answer(db, made) if made.get('lent') else dict(message=_made_copy_message(made))
+    return dict(words, event_id=made['event_id'], url=url_for('web.bw_collection_item', item_id=item_id, copy=made['copy_id']))
+
+
 @web_page.post('/workbench/build-scout/<int:item_id>/<action>')
 @login_required
 def bw_build_scout_write(item_id, action):
     """Build it and Add to wishlist, as the screen's buttons send them (JSON with the CSRF token and the chosen stock). New branches go into the helpers, not back into this body."""
     from ..core import build_scout
+    from ..core.errors import StaleMatch
     data = request.get_json(silent=True) or {}
     bw_add_csrf(data)
     if action not in ('build', 'wishlist'):
         abort(404)
+    fallback = 'Nothing was saved · the stock may have changed. Review and try again.'
     try:
         with _database() as db:
             if action == 'wishlist':
                 done = build_scout.wish_set(db, item_id)
                 return jsonify(message='Already on the wishlist' if done['already'] else 'Added to the wishlist', event_id=done['event_id'], already=done['already'])
-            lots, storages = _scout_sources(data)
-            made = build_scout.build_set(db, item_id, lots=lots, storages=storages, loose=data.get('loose') is True, damaged=data.get('damaged') is True)
-        return jsonify(message=_made_copy_message(made), event_id=made['event_id'],
-                       url=url_for('web.bw_collection_item', item_id=item_id, copy=made['copy_id']))
+            answer = _build_it(db, item_id, data)
+        return jsonify(answer)
+    except (StaleMatch, sqlite3.Error):                     # a donor has fewer parts by now, or the write failed
+        return jsonify(message=fallback), 400
     except (ValueError, Store4Error) as error:
-        return jsonify(message=public(error, 'Nothing was saved · the stock may have changed. Review and try again.')), 400
-    except sqlite3.Error:
-        return jsonify(message='Nothing was saved · the stock may have changed. Review and try again.'), 400
+        return jsonify(message=public(error, fallback)), 400
 
 
 @web_page.post('/workbench/build-scout/undo')

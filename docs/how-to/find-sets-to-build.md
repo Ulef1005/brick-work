@@ -36,6 +36,15 @@ Do this once you have recorded a good amount of [loose stock](../concepts/collec
 
 The line under the filters says how many sets match, out of how many are in the catalogue, and how many loose pieces were counted. The list shows 25 sets a page. Saved filter sets are not part of this first version.
 
+## Count donor and disassembled copies
+
+Under **Parts from**, the group **Copies, counted on top** adds the parts of copies you own to the loose stock. Both switches are off at first. Only checked, undamaged parts that are not lent count. A copy that is not checked yet does not count at all, and a line says so.
+
+- **Donor copies** are copies you parted out to lend parts from. **Build it** takes loose stock first, then marks what is still open as lent by the donors.
+- **Disassembled copies** are only counted. **Build it** does not take from them: part such a copy out first.
+
+With a switch on, each set says how much comes from where (**31 from donors · 22 in disassembled copies**), and the set's details name each copy. The sentence above **Build it** says what moves, what is lent and what stays. **Undo** takes back the whole build, the lent parts too.
+
 ## Act on a set
 
 - **Build it · make a copy** makes a copy of the set and moves the matching parts and whole figures out of the stock you chose into it. What the stock does not cover is recorded as missing on the copy, so the copy shows up in Matchmaker, Part Runner and Set Inspector as any incomplete copy. The message says how many pieces moved, and **Undo** puts the stock back and archives the copy. Undo is refused once the copy or the stock has been changed since. The copy is made from the catalogue's latest Rebrickable part list and is marked used. Build it is not offered for a set that is made of other sets, nor when the chosen stock holds nothing the set needs.

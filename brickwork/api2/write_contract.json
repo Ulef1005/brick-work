@@ -2319,6 +2319,82 @@
       "undo_nullable": false
     },
     {
+      "endpoint": "post_sets_by_number_by_no_models",
+      "event_nullable": false,
+      "if_match": false,
+      "method": "POST",
+      "multipart": true,
+      "path": "/sets/by-number/{no}/models",
+      "piece": "M.11c",
+      "query": [
+        "provider"
+      ],
+      "required": false,
+      "schema": {
+        "$ref": "#/components/schemas/OwnModelUpload"
+      },
+      "statuses": [
+        201
+      ],
+      "undo_nullable": false
+    },
+    {
+      "endpoint": "patch_sets_by_number_by_no_models_by_id",
+      "event_nullable": false,
+      "if_match": false,
+      "method": "PATCH",
+      "multipart": false,
+      "path": "/sets/by-number/{no}/models/{id}",
+      "piece": "M.11c",
+      "query": [
+        "provider"
+      ],
+      "required": false,
+      "schema": {
+        "$ref": "#/components/schemas/OwnModelPatch"
+      },
+      "statuses": [
+        200
+      ],
+      "undo_nullable": false
+    },
+    {
+      "endpoint": "delete_sets_by_number_by_no_models_by_id",
+      "event_nullable": false,
+      "if_match": false,
+      "method": "DELETE",
+      "multipart": false,
+      "path": "/sets/by-number/{no}/models/{id}",
+      "piece": "M.11c",
+      "query": [
+        "provider"
+      ],
+      "required": false,
+      "schema": null,
+      "statuses": [
+        200
+      ],
+      "undo_nullable": false
+    },
+    {
+      "endpoint": "post_sets_by_number_by_no_models_by_id_restore",
+      "event_nullable": false,
+      "if_match": false,
+      "method": "POST",
+      "multipart": false,
+      "path": "/sets/by-number/{no}/models/{id}/restore",
+      "piece": "M.11c",
+      "query": [
+        "provider"
+      ],
+      "required": false,
+      "schema": null,
+      "statuses": [
+        200
+      ],
+      "undo_nullable": false
+    },
+    {
       "endpoint": "put_items_by_id_links",
       "event_nullable": true,
       "if_match": false,
@@ -3601,6 +3677,59 @@
       },
       "required": [
         "counts"
+      ],
+      "type": "object"
+    },
+    "OwnModelPatch": {
+      "description": "At least one field is sent. An empty builder, licence or link clears it; an empty name takes the file name again.",
+      "properties": {
+        "builder": {
+          "maxLength": 120,
+          "type": "string"
+        },
+        "licence": {
+          "maxLength": 120,
+          "type": "string"
+        },
+        "link": {
+          "maxLength": 2000,
+          "type": "string"
+        },
+        "name": {
+          "maxLength": 120,
+          "type": "string"
+        }
+      },
+      "type": "object"
+    },
+    "OwnModelUpload": {
+      "description": "multipart/form-data. The fields left out are taken from the file; an empty field means none.",
+      "properties": {
+        "builder": {
+          "maxLength": 120,
+          "type": "string"
+        },
+        "file": {
+          "description": "An LDraw .ldr or .mpd file, or a BrickLink Studio .io file, at most 5 MB.",
+          "format": "binary",
+          "type": "string"
+        },
+        "licence": {
+          "maxLength": 120,
+          "type": "string"
+        },
+        "link": {
+          "description": "An empty value or a web address (http or https). It is stored and never fetched.",
+          "maxLength": 2000,
+          "type": "string"
+        },
+        "name": {
+          "maxLength": 120,
+          "type": "string"
+        }
+      },
+      "required": [
+        "file"
       ],
       "type": "object"
     },

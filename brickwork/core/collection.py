@@ -1437,10 +1437,11 @@ def search(db, query, limit=20):
 LINK_TABLES = {'copy_flag': 'copy_id', 'stock_flag': 'stock_id', 'wish_flag': 'wish_id'}      # a flag link has no id: its owner column keys it
 ENTITY_FLAGS = {'copy': 'copy_flag', 'stock': 'stock_flag', 'wish': 'wish_flag'}
 RECEIPT_TABLES = {'copy', 'stock', 'wish', 'lot', 'wishlist', 'flag', 'storage', 'place', 'instruction_file', 'photo', 'copy_part', 'copy_figure',
-                  'stock_part', 'copy_part_substitute', 'copy_lending', *LINK_TABLES}  # copy_part to copy_part_substitute are what Take and Give change (M.8e)
+                  'stock_part', 'copy_part_substitute', 'copy_lending', 'set_model', *LINK_TABLES}  # copy_part to copy_part_substitute are what Take and Give change (M.8e)
                                                                # copy_part_substitute: the stand-ins of a part line (#1508)
                                                                # copy_lending: the parts a parted-out copy has lent (#1819)
-INTEGER_IDS = {'instruction_file', 'copy_part', 'copy_figure', 'stock_part', 'copy_part_substitute', 'copy_lending'}
+                                                               # set_model: a set's own 3D models (#1554)
+INTEGER_IDS = {'instruction_file', 'copy_part', 'copy_figure', 'stock_part', 'copy_part_substitute', 'copy_lending', 'set_model'}
 RESTORABLE = {'copy', 'stock', 'wish', 'lot', 'wishlist', 'flag', 'storage', 'place', 'instruction_file', 'photo'}
 FIELDS = {
     'copy': {'condition', 'storage_id', 'place_id', 'purchase_date', 'purchase_price', 'purchase_currency', 'note', 'completeness',

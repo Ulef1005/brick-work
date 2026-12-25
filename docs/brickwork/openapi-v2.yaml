@@ -32,6 +32,7 @@ x-error-status:
   precondition_failed: 412
   payload_too_large: 413
   unsupported_media_type: 415
+  parts_library_missing: 422
   unidentified: 422
   unsupported_setting: 422
   validation_failed: 422
@@ -6107,7 +6108,7 @@ paths:
               description: A BrickLink Studio .io file (a ZIP) as raw bytes, at most 5 MB. Sent with a name ending in .io.
       responses:
         '200':
-          description: OK. One line per LDraw part and colour, with the warnings and the counts of matched, inferred and unmatched lines.
+          description: OK. One line per LDraw part and colour, with the warnings, the counts of matched, inferred and unmatched lines, and what the file holds (pieces, building steps, name, builder and licence).
           content:
             application/json:
               schema:
@@ -9761,7 +9762,47 @@ components:
       - lines
       - warnings
       - counts
+      - pieces
+      - steps
+      - name
+      - builder
+      - licence
       properties:
+        pieces:
+          type: object
+          description: Pieces, not lines. matched holds the statuses matched and inferred; matched and not_matched add up to total.
+          required:
+          - total
+          - matched
+          - not_matched
+          properties:
+            total:
+              type: integer
+            matched:
+              type: integer
+            not_matched:
+              type: integer
+        steps:
+          type: integer
+          description: The number of building steps the app shows once the model is converted; 0 when the file has no step markers.
+        name:
+          type:
+          - string
+          - 'null'
+          maxLength: 120
+          description: The title of the main model as the file gives it, or null.
+        builder:
+          type:
+          - string
+          - 'null'
+          maxLength: 120
+          description: The author the file names, or null.
+        licence:
+          type:
+          - string
+          - 'null'
+          maxLength: 120
+          description: The licence the file names, or null.
         lines:
           type: array
           items:
@@ -15466,6 +15507,7 @@ components:
           - validation_failed
           - unsupported_setting
           - unidentified
+          - parts_library_missing
           - source_not_configured
           - source_disabled
           - catalogue_not_loaded

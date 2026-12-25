@@ -555,7 +555,15 @@ The find tool follows the item convention: provider, kind and key, resolved thro
 | `POST /jobs/{id}/retry` | Retry failed steps (all, or one step). | write | M.11d | same |
 | `POST /models/parts-list` | The parts list of a model, one line per part and colour, resolved to the catalogue. The body is an LDraw model (`.ldr` or `.mpd`, UTF-8 text) or an open BrickLink Studio file (`.io`, raw bytes), at most 5 MB. Query `name` is the file name. Nothing is stored. MCP tool `read_model_parts_list` (#1494, #1496), text only. | write | M.11c | new |
 
-`POST /models/parts-list` takes the LDraw file as the body (UTF-8 text only, up to 5 MB) and the `name` query parameter. A name ending in `.io` sends a BrickLink Studio file instead, as raw bytes up to 5 MB. The model is read from the root of the file's ZIP archive, in the first of `model.ldr`, `modelv2.ldr`, `modelv1.ldr` or `model v1.ldr` that it holds. A locked file is refused, and nothing is tried to unlock it: save it again in a current Studio or export it as LDraw. It answers with lines carrying `item_id`, `color_id`, `quantity`, `ldraw_part`, `ldraw_colour`, and `status` (`matched`, `inferred`, or `unmatched`). The answer also includes warnings for missing LDraw files and the counts. Nothing is stored.
+`POST /models/parts-list` takes the LDraw file as the body (UTF-8 text only, up to 5 MB) and the `name` query parameter. A name ending in `.io` sends a BrickLink Studio file instead, as raw bytes up to 5 MB. The model is read from the root of the file's ZIP archive, in the first of `model.ldr`, `modelv2.ldr`, `modelv1.ldr` or `model v1.ldr` that it holds. A locked file is refused, and nothing is tried to unlock it: save it again in a current Studio or export it as LDraw. It answers with lines carrying `item_id`, `color_id`, `quantity`, `ldraw_part`, `ldraw_colour`, and `status` (`matched`, `inferred`, or `unmatched`). The answer also includes `warnings` for missing LDraw files and `counts`, the number of lines per status. Nothing is stored.
+
+The answer also says what is in the file:
+
+* `pieces` counts pieces, not lines: `total`, `matched` and `not_matched`. `matched` holds the statuses `matched` and `inferred`. The two always add up to `total`. A file without any part is not refused: `total` is 0.
+* `steps` is the number of building steps the app shows once the model is converted. The steps of a sub-model count each time the sub-model is used, and a step without parts does not count. It is 0 when the file has no step markers.
+* `name`, `builder` and `licence` are what the file says about itself, each at most 120 characters long, or `null` when the file does not say it. `name` is the title of the main model. A title that is only a file name, or a stand-in such as `Untitled Model`, is `null`.
+
+Without the LDraw parts library on the server the answer is `422` with the code `parts_library_missing`. Every other refusal of the file is `422 validation_failed`.
 
 #### Sources
 
@@ -956,6 +964,7 @@ Choices M.11a made where the scope comment and design section 7 were silent:
 | `validation_failed` | 422 | field errors |
 | `unsupported_setting` | 422 | key not in the whitelist |
 | `unidentified` | 422 | **new in v2.** a create names a number that resolves to no item and cannot make one |
+| `parts_library_missing` | 422 | **new in v2.** the LDraw parts library is not downloaded; **Set up 3D models** fetches it |
 | `source_not_configured` | 424 | key missing for the source |
 | `source_disabled` | 424 | source turned off |
 | `catalogue_not_loaded` | 424 | no catalogue file |

@@ -297,6 +297,19 @@ def _wish_rows(db, items, colors, secrets):
     ]
 
 
+def _own_model_rows(db, items):
+    """#1866: the live models a person added to a set, by name only: no file, path or checksum goes into the export."""
+    rows = db.execute('''SELECT item_id, title, author, licence, link, file_name FROM main.set_model
+                         WHERE origin='own' AND removed_at IS NULL ORDER BY position, id''').fetchall()
+    return [
+        {
+            'item': items[r['item_id']], 'name': r['title'], 'builder': r['author'],
+            'licence': r['licence'], 'link': r['link'], 'file_name': r['file_name'],
+        }
+        for r in sorted(rows, key=lambda r: _item_key(items[r['item_id']]))      # stable: position and id stay within a set
+    ]
+
+
 REFERENCES = (('storage', 'parent_id', 'storage'), ('lot', 'storage_id', 'storage'), ('lot', 'place_id', 'place'),
               ('copy', 'storage_id', 'storage'), ('copy', 'place_id', 'place'), ('stock', 'storage_id', 'storage'),
               ('stock', 'place_id', 'place'), ('stock', 'lot_id', 'lot'))
@@ -359,6 +372,9 @@ def build(db, sections=None):
             ('copy', _copy_rows(db, items, colors, secrets)),
             ('stock', _stock_rows(db, items, colors, secrets)),
         ])
+        own_models = _own_model_rows(db, items)
+        if own_models:                                   # #1866: without one, the zip has no such member and no such count
+            tables.append(('set_model', own_models))
     if 'wishes' in chosen:
         tables.extend([
             ('wishlist', _wishlist_rows(db, secrets)),

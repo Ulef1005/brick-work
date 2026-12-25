@@ -94,6 +94,8 @@
     if (filter.options.length === 1) [...new Set(rows.map(r=>r.filterValue).filter(Boolean))].sort().forEach(value => {
       const option = document.createElement('option'); option.value = value; option.textContent = value; filter.append(option);
     });
+    // #1827: the Matchmaker takes its search from the address (?q=).
+    if(root.dataset.q && list.dataset.list==='matches')search.value=root.dataset.q;
     // Hidden rows keep their checkboxes in the form, so a choice on another page is still sent.
     let page = 1;
     const pages = root.dataset.mode==='picker' && list.dataset.list==='copies' ? pager(container, n => {page=n;render();container.scrollIntoView?.({block:'start'});}) : null;
@@ -318,6 +320,77 @@
   const undo = async identifier => {if(busy)return;busy=true;try{await save('undo',{event_id:identifier});announce('Undone');location.reload();}catch(error){announce(say(error,'add-undo'));}finally{busy=false;}};
   undoButton?.addEventListener('click',()=>{if(lastEvent)undo(lastEvent);});
   root.querySelectorAll('[data-undo-event]').forEach(button=>button.addEventListener('click',()=>undo(button.dataset.undoEvent)));
+  // #1827: the count of a loose row or a donor box; its sentence and its buttons follow it.
+  const relabel = form => {
+    const n=form.elements.quantity.value;
+    form.querySelectorAll('[data-count-label]').forEach(node=>{node.textContent=n;});
+    form.querySelectorAll('[data-noun]').forEach(node=>{node.textContent=Number(n)===1?'part':'parts';});
+    form.querySelectorAll('[data-follow]').forEach(button=>{
+      button.textContent=`${button.dataset.follow} ${n}`;
+      button.setAttribute('aria-label',`${button.dataset.follow} ${n} × ${button.dataset.about}`);
+    });
+  };
+  const setCount = (form, wanted) => {
+    const input=form.elements.quantity,max=Number(input.max);
+    input.value=max<1?0:Math.max(1,Math.min(max,Math.floor(Number(wanted))||1));
+    relabel(form);
+  };
+  root.querySelectorAll('[data-count-step]').forEach(button=>button.addEventListener('click',()=>{
+    const form=button.closest('form');setCount(form,Number(form.elements.quantity.value)+Number(button.dataset.countStep));
+  }));
+  root.querySelectorAll('[data-count-input]').forEach(input=>{
+    // an emptied field is left alone while typing, and filled again when it is left
+    input.addEventListener('input',()=>{if(input.value!=='')setCount(input.closest('form'),input.value);});
+    input.addEventListener('change',()=>setCount(input.closest('form'),input.value));
+  });
+  // Lending reads the answer itself: a 409 says how many pieces are left.
+  const LENT_KEY='bw-lent';
+  const UNSURE=' It is not certain whether this was saved. Check in a new tab; what you typed stays here.';
+  const showLent = lent => {
+    lastEvent=lent.event_id;
+    const box=document.createElement('div'),text=document.createElement('span'),what=document.createElement('b');
+    box.className='bw-lent';box.setAttribute('role','status');
+    what.textContent=lent.done;text.append(what,` ${lent.from}`);box.append(text);
+    if(undoButton){undoButton.hidden=false;box.append(undoButton);}
+    root.prepend(box);
+  };
+  root.querySelectorAll('form[data-lend]').forEach(form=>form.addEventListener('submit',async event=>{
+    event.preventDefault();if(busy)return;busy=true;
+    const input=form.elements.quantity,error=form.querySelector('[data-lend-error]');
+    const controls=Array.from(form.querySelectorAll('button'));controls.forEach(b=>{b.disabled=true;});
+    error.textContent='';
+    try {
+      const quantity=Number(input.value);
+      let response;
+      try {
+        response=await fetch(root.dataset.url.replace('ACTION','lend'),{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json',Accept:'application/json'},
+          body:JSON.stringify({...JSON.parse(form.dataset.identity),quantity,csrf_token:root.dataset.csrf})});
+      } catch(failure) {error.textContent='No connection.'+UNSURE;return;}
+      let body=null;
+      try {body=await response.json();} catch(failure) {body=null;}
+      if(response.ok&&body&&body.event_id){
+        const lent={event_id:body.event_id,done:`${quantity} × ${form.dataset.part} lent to ${form.dataset.borrower}.`,from:`Taken from ${form.dataset.lender}.`,
+          copy:form.closest('[data-copy-id]')?.dataset.copyId};
+        // The page is read again for its new numbers; the message and its Undo come along.
+        try {window.sessionStorage.setItem(LENT_KEY,JSON.stringify(lent));} catch(failure) {showLent(lent);return;}
+        location.reload();
+      } else if(response.status===409&&body&&Number.isInteger(body.left)){
+        const left=body.left;
+        input.max=left;form.querySelector('[data-have]').textContent=String(left);setCount(form,left);
+        error.textContent=left>0?`Not lent: only ${left} of these parts ${left===1?'is':'are'} left in ${form.dataset.lender}.`:`Not lent: these parts are no longer in ${form.dataset.lender}.`;
+      } else error.textContent=response.status<500&&body&&body.message?body.message:'Something went wrong on the server.'+UNSURE;
+    }
+    finally {const none=Number(input.max)<1;input.disabled=none;controls.forEach(b=>{b.disabled=none;});busy=false;}
+  }));
+  if(root.dataset.mode==='matcher'){
+    let lent=null;
+    try {lent=JSON.parse(window.sessionStorage.getItem(LENT_KEY));window.sessionStorage.removeItem(LENT_KEY);} catch(failure) {lent=null;}
+    if(lent){
+      showLent(lent);
+      const group=Array.from(root.querySelectorAll('[data-copy-id]')).find(node=>node.dataset.copyId===lent.copy);
+      const details=group?.querySelector('details');if(details)details.open=true;
+    }
+  }
   document.addEventListener('keydown',event=>{
     if(event.altKey || event.ctrlKey && !event.metaKey && event.key.toLowerCase()!=='z')return;
     const dialog=root.querySelector('dialog[open]');

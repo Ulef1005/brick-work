@@ -29,6 +29,22 @@ A gap line whose set has a 3D model has a **Show in the set** link that opens th
 
 Every move appears under **Recent saves**, with an **Undo** on each line.
 
+## Take a part from a donor copy
+
+A donor copy is a parted-out copy whose parts can be lent. Loose stock comes first, and a donor covers only the rest. The part stays recorded in the donor and is marked as lent to your copy.
+
+1. Open a copy. A line such as **needs 4 · 1 loose · 6 in donors** shows that a donor has the part.
+2. Use the loose stock first with **Give N** or **Take N**.
+3. Each donor has its own box with its name, **donor, N available** and its storage. The donor that covers the most comes first.
+4. Find the part in the donor. Set the count with **−** and **+**.
+5. Select **Lend N**. The page says which copy got the part and which donor it was taken from.
+
+Select **Undo** in that message, or under **Recent saves**, to take the lending back.
+
+If someone else took the part in the meantime, nothing is saved. The box says how many are left, and the count drops to that number.
+
+To give the part back later, return it on the page of the donor copy.
+
 ## How matching works
 
 - Parts match by exact part and colour, figures by catalogue identity, and booklets and boxes by the exact set number.

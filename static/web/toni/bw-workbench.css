@@ -369,6 +369,31 @@ body:has(#bw-workbench[data-mode=matcher]) .layout>main { padding:0; }
 #bw-workbench[data-mode=matcher] [data-list=history] article { padding:10px 0;border-bottom:1px solid var(--tw-divider);gap:12px; }
 #bw-workbench[data-mode=matcher] [data-list=history] article .mono { font:400 13px/1.4 var(--tw-mono);color:var(--tw-text);min-width:0;overflow-wrap:anywhere; }
 #bw-workbench[data-mode=matcher] [data-list=history] article button[data-undo-event] { min-height:38px;height:38px;padding:0 14px;border:0;border-radius:var(--tw-r-1);background:transparent;color:var(--tw-text);box-shadow:inset 0 0 0 1.5px var(--tw-text);font:600 14px var(--tw-font);flex:none; }
+/* ===== Donor boxes (#1827, frames 201, 202, 210) ===== */
+#bw-workbench[data-mode=matcher]:not(#_):not(#_):not(#_) .bw-line { display:flex;gap:14px;padding:14px 0;border-top:1px solid var(--tw-divider); }
+#bw-workbench[data-mode=matcher]:not(#_):not(#_):not(#_) .bw-line-body { flex:1;min-width:0;display:flex;flex-direction:column;gap:10px; }
+#bw-workbench[data-mode=matcher]:not(#_):not(#_):not(#_) .bw-line-name { font:600 15px/20px var(--tw-font);overflow-wrap:anywhere; }
+#bw-workbench[data-mode=matcher]:not(#_):not(#_):not(#_) .bw-line-meta { display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:4px;font-size:13px;color:var(--tw-text-2); }
+#bw-workbench[data-mode=matcher]:not(#_):not(#_):not(#_) .bw-line-meta .bw-colour { padding:2px 8px;border-radius:var(--tw-r-1);font-size:12px; }
+#bw-workbench[data-mode=matcher]:not(#_):not(#_):not(#_) .bw-line-need { font-size:13px; }
+#bw-workbench[data-mode=matcher]:not(#_):not(#_):not(#_) .bw-show-in-set { align-self:flex-start;min-height:44px; }
+#bw-workbench[data-mode=matcher]:not(#_):not(#_):not(#_) .bw-loose form { display:flex;flex-direction:column;gap:8px;margin:0; }
+#bw-workbench[data-mode=matcher]:not(#_):not(#_):not(#_) .bw-donor-slot { display:flex;flex-direction:column;margin:0; }
+#bw-workbench[data-mode=matcher]:not(#_):not(#_):not(#_) .bw-donor { display:flex;flex-direction:column;gap:10px;padding:12px 14px;border:1.5px solid var(--tw-text);border-radius:var(--tw-r-1); }
+#bw-workbench[data-mode=matcher]:not(#_):not(#_):not(#_) .bw-donor p { margin:0;font:400 14px/20px var(--tw-font);color:var(--tw-text-2);overflow-wrap:anywhere; }
+#bw-workbench[data-mode=matcher]:not(#_):not(#_):not(#_) .bw-donor b { font-weight:600;color:var(--tw-text); }
+#bw-workbench[data-mode=matcher]:not(#_):not(#_):not(#_) .bw-donor-error { margin:0;font:600 14px/20px var(--tw-font);color:var(--tw-text); }
+#bw-workbench[data-mode=matcher]:not(#_):not(#_):not(#_) .bw-donor-error:not(:empty) { margin-top:10px; }
+#bw-workbench[data-mode=matcher]:not(#_):not(#_):not(#_) .bw-line-act { display:flex;flex-wrap:wrap;gap:10px;align-items:center; }
+#bw-workbench[data-mode=matcher]:not(#_):not(#_):not(#_) .bw-line-act .btn { height:44px;min-height:44px; }
+#bw-workbench[data-mode=matcher]:not(#_):not(#_):not(#_) .bw-line-act .btn:disabled { opacity:.5; }
+#bw-workbench[data-mode=matcher]:not(#_):not(#_):not(#_) .bw-step { display:flex;align-items:center;border:1.5px solid var(--tw-text);border-radius:var(--tw-r-1); }
+#bw-workbench[data-mode=matcher]:not(#_):not(#_):not(#_) .bw-step button { width:44px;height:44px;padding:0;border:0;background:transparent;color:var(--tw-text);font:600 24px var(--tw-font); }
+#bw-workbench[data-mode=matcher]:not(#_):not(#_):not(#_) .bw-step input { width:52px;height:44px;box-sizing:border-box;padding:0;border:0;border-inline:1.5px solid var(--tw-text);border-radius:0;background:transparent;color:var(--tw-text);text-align:center;font:600 16px var(--tw-mono);appearance:textfield; }
+#bw-workbench .bw-step input::-webkit-inner-spin-button { appearance:none; }
+#bw-workbench .bw-lent { display:flex;flex-wrap:wrap;align-items:center;gap:4px 14px;padding:8px 14px;background:var(--tw-surface);box-shadow:inset 0 0 0 1.5px var(--tw-text);border-radius:var(--tw-r-1); }
+#bw-workbench .bw-lent>span { flex:1 1 240px;overflow-wrap:anywhere; }
+#bw-workbench .bw-lent>[data-undo] { min-height:44px;padding:0;border:0;background:none;color:var(--tw-accent-text);font:600 15px var(--tw-font); }
 @media(max-width:767px) {
  #bw-workbench[data-mode=matcher] { padding:14px 16px 0;gap:14px; }
  #bw-workbench[data-mode=matcher]:not(#_):not(#_):not(#_) .bp-match-tail { gap:14px; }

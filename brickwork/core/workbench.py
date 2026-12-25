@@ -330,7 +330,9 @@ def _source(row):
 
 
 def group_matches(db, rows, all_gaps):
-    """Candidate coverage per copy; each source is capped within each copy, not reserved, and loose stock is used before donors."""
+    """Candidate coverage per copy; each source is capped within each copy, not reserved, and loose stock is used before donors.
+
+    `from_donors` is the part of `covered` that comes from donors."""
     grouped = {}
     for row in rows:
         group = grouped.setdefault(row['copy_id'], dict(copy=row['copy'], rows=[], covered=0, missing=0, completes=False, owned_copy=row['target'] != 'stock-part'))
@@ -344,13 +346,15 @@ def group_matches(db, rows, all_gaps):
         candidates = defaultdict(list)
         for row in sorted(group['rows'], key=lambda r: _source(r)[0] != 'stock'):
             candidates[(row['target'], str(row['target_id']))].append(row)
-        required_missing = required_covered = 0
+        required_missing = required_covered = group['from_donors'] = 0
         for gap in gaps_by_copy[identifier]:
             need, covered = gap['need'], 0
             for row in candidates[(gap['target'], str(gap['target_id']))]:
                 amount = min(need - covered, remaining[_source(row)])
                 covered += amount
                 remaining[_source(row)] -= amount
+                if _source(row)[0] == 'copy':
+                    group['from_donors'] += amount
             group['missing'] += need
             group['covered'] += covered
             if gap['target'] in ('part', 'figure'):
@@ -362,6 +366,46 @@ def group_matches(db, rows, all_gaps):
         group['kinds'] = list(dict.fromkeys(r['item_type'] for r in group['rows']))
     return sorted((g for g in grouped.values() if g['missing']),
                   key=lambda g: (not g['completes'], -(g['covered'] / g['missing'] if g['missing'] else 1), g['copy']['set_no'], g['copy']['id']))
+
+
+def _donor_boxes(db, rows):
+    """`{donor copy id: (copy header, storage name or None)}` of the donor rows among the match `rows`, all donors in one read."""
+    donor_rows = [r for r in rows if r['source_kind'] == 'copy']
+    if not donor_rows:
+        return {}
+    headers = _copy_headers(db, _scope(({r['source_copy_id'] for r in donor_rows}, ())))
+    wanted = json.dumps(sorted({r['storage'] for r in donor_rows if r['storage'] is not None}))
+    names = {r['id']: r['name'] for r in db.execute('SELECT id,name FROM main.storage WHERE archived_at IS NULL AND id IN (SELECT value FROM json_each(?))', (wanted,))}
+    return {r['source_copy_id']: (headers[r['source_copy_id']], names.get(r['storage'])) for r in donor_rows}
+
+
+def split_match_lines(db, groups):
+    """Give each group of `group_matches` (made from `matches(donors=True)`) its `lines`, and leave only the loose rows in `rows`.
+
+    A line is one missing line of the copy: `row` (a match row of it, for what is missing), `rows` (its loose rows), `loose` (their
+    pieces), `in_donors` (the pieces of its donors, 0 without one) and `donors` (one box per donor, the one that covers the most first;
+    `suggested` is the most it can lend here, `start` the count its box opens with)."""
+    donors = _donor_boxes(db, [r for g in groups for r in g['rows']])
+    for group in groups:
+        lines = {}
+        for row in group['rows']:
+            line = lines.setdefault((row['target'], str(row['target_id'])), dict(row=row, rows=[], loose=0, in_donors=0, donors=[]))
+            if row['source_kind'] == 'stock':
+                line['rows'].append(row)
+                line['loose'] += row['have']
+                continue
+            copy, storage = donors[row['source_copy_id']]
+            line['in_donors'] += row['have']
+            line['donors'].append(dict(copy_part_id=row['source_id'], copy_id=row['source_copy_id'], name=copy['name'], label=copy['label'],
+                                       have=row['have'], storage=storage, suggested=row['suggested']))
+        for line in lines.values():
+            line['donors'].sort(key=lambda d: (-d['suggested'], -d['have'], d['copy_id'], d['copy_part_id']))
+            rest = line['row']['need'] - line['loose']
+            for donor in line['donors']:                        # each box starts at what loose stock and the boxes above it leave open
+                donor['start'] = max(1, min(donor['suggested'], rest))
+                rest -= donor['start']
+        group['lines'] = list(lines.values())
+        group['rows'] = [r for r in group['rows'] if r['source_kind'] == 'stock']
 
 
 # ---------- the Part Runner ----------

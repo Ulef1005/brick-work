@@ -1373,7 +1373,7 @@ def bw_workbench_page(mode):
                 copy = by_copy.setdefault(row['copy_id'], dict(row['copy'], missing=0))
                 copy['missing'] += row['need']
             copies = list(by_copy.values())
-            rows = workbench.picker(db, selected, ranking, all_gaps=all_gaps) if mode == 'picker' else workbench.matches(db, all_gaps=all_gaps)
+            rows = workbench.picker(db, selected, ranking, all_gaps=all_gaps) if mode == 'picker' else workbench.matches(db, all_gaps=all_gaps, donors=True)
             if mode == 'picker':
                 rank_keys = workbench.picker_keys(rows)
                 places = workbench.picker_places(db, rows)
@@ -1381,6 +1381,8 @@ def bw_workbench_page(mode):
                     row['places'] = places.get((row['item_id'], row['color_id']), [])
             if mode == 'matcher':
                 match_groups = workbench.group_matches(db, rows, all_gaps)
+                workbench.split_match_lines(db, match_groups)
+                rows = [r for r in rows if r['source_kind'] == 'stock']
                 set_ids = sorted({g['copy']['item_id'] for g in match_groups if g['copy'].get('item_type') == 'S'})
                 ready_sets = set(models3d.ready_items(db, set_ids)) if set_ids else set()      # one call for the page: the sets that have a ready model
             history = workbench.history(db)
@@ -1389,7 +1391,8 @@ def bw_workbench_page(mode):
     start = min(max(request.args.get('part', 1, type=int) - 1, 0), max(len(rows) - 1, 0)) if mode == 'picker' else 0   # ?part=7 puts the run on its 7th part (a reload, a link)
     return render_no_store('web/toni/web/bw_workbench.html', mode=mode, start=start,
         rows=rows, ranking=ranking, rank_keys=rank_keys, picking=request.args.get('pick') == '1', match_groups=match_groups, ready_sets=ready_sets, copies=copies,
-        selected=selected, history=history, error=error, csrf_token=bw_add_token(), can_edit=bw_collection_editable())
+        selected=selected, history=history, error=error, csrf_token=bw_add_token(), can_edit=bw_collection_editable(),
+        q=request.args.get('q', '') if mode == 'matcher' else '')
 
 
 @web_page.get('/workbench/build-scout')
@@ -1550,6 +1553,8 @@ def bw_workbench_save(action):
     from ..core import workbench
     data = request.get_json(silent=True) or {}
     bw_add_csrf(data)
+    if action == 'lend':
+        return bw_workbench_lend(data)
     try:
         with _database() as db:
             if action == 'transfer':
@@ -1564,6 +1569,31 @@ def bw_workbench_save(action):
         return jsonify(message='Saved',event_id=event)
     except (ValueError,KeyError,TypeError,sqlite3.Error):
         return jsonify(message='Nothing was saved · stock or missing count may have changed. Review and try again.'),400
+
+
+def bw_workbench_lend(data):
+    """The answer to a lend from a donor line to a missing line: `message` and `event_id` (what Undo takes); 409 with `left`, the pieces
+    the donor still has, when it has fewer than asked; 400 with `message` for any other refusal. The caller has checked the CSRF token."""
+    from ..core import lending, workbench
+    from ..core.errors import StaleMatch
+    fallback = 'Nothing was saved · stock or missing count may have changed. Review and try again.'
+    try:
+        donor_line, to_line = workbench._line_id(data['copy_part_id']), workbench._line_id(data['to_copy_part_id'])
+        if donor_line is None or to_line is None:
+            raise ValueError(fallback)
+        with _database() as db:
+            try:
+                done = lending.lend(db, donor_line, data['quantity'], to_copy_part_id=to_line)
+            except StaleMatch as exc:
+                if str(exc) != lending.DONOR_SHORT:
+                    raise
+                row = db.execute('SELECT copy_id FROM main.copy_part WHERE id=?', (donor_line,)).fetchone()
+                lines = lending.donor_lines(db, copy_ids=[row['copy_id']]) if row else []
+                left = next((r['have'] for r in lines if r['copy_part_id'] == donor_line), 0)
+                return jsonify(message=lending.DONOR_SHORT, left=left), 409
+        return jsonify(message='Saved', event_id=done['event_id'])
+    except (ValueError, KeyError, TypeError, sqlite3.Error) as exc:
+        return jsonify(message=public(exc, fallback)), 400
 
 
 @web_page.get('/workbench/part-to-inventory')

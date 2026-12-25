@@ -65,7 +65,7 @@
 <label class="bs-check"><input type="checkbox" name="loose" value="1" {% if params.loose %}checked{% endif %}> Loose stock <span class="muted">not in a lot or storage</span></label>
 {% if opts.lots %}<p class="lbl">Lots</p><div class="bs-choices">{% for lot in opts.lots %}<label class="bs-check"><input type="checkbox" name="lot" value="{{ lot.id }}" {% if lot.id in params.lots %}checked{% endif %}> {{ lot.name }}</label>{% endfor %}</div>{% endif %}
 {% if opts.storages %}<p class="lbl">Storages</p><div class="bs-choices">{% for s in opts.storages %}<label class="bs-check"><input type="checkbox" name="storage" value="{{ s.id }}" {% if s.id in params.storages %}checked{% endif %}> {{ s.name }}</label>{% endfor %}</div>{% endif %}
-{% set c = opts.copies %}{% set any_copy = c.donor.copies or c.disassembled.copies %}
+{% set c = opts.copies %}{% set any_copy = c.donor.copies or c.disassembled.copies or params.donors or params.disassembled %}
 <p class="lbl bs-copies">{{ 'Copies, counted on top' if any_copy else 'Copies' }}</p>
 {% if any_copy %}<label class="bs-check bs-copy"><input type="checkbox" name="donors" value="1" {% if params.donors %}checked{% endif %}> <span>Donor copies<small>{{ number(c.donor.copies) }} {{ 'copy' if c.donor.copies == 1 else 'copies' }} · {{ parts_word(c.donor.parts) }} available. Build it marks them as lent.</small></span></label>
 <label class="bs-check bs-copy"><input type="checkbox" name="disassembled" value="1" {% if params.disassembled %}checked{% endif %}> <span>Disassembled copies<small>{{ number(c.disassembled.copies) }} {{ 'copy' if c.disassembled.copies == 1 else 'copies' }} · {{ parts_word(c.disassembled.parts) }}. Only counted: Build it does not take from them.</small></span></label>

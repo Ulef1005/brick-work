@@ -1,6 +1,8 @@
 """Donor and disassembled copies on the Build Scout page (#1827): the switches, the numbers, the panel, Build it and Undo.
 
 Real pages on a real test database (the rich fixture catalogue). The set is 1000-1 (six parts, two figures). Invented data, no network."""
+import sqlite3
+
 from bs4 import BeautifulSoup
 import pytest
 
@@ -122,6 +124,12 @@ def test_the_numbers_of_copies_and_parts_and_the_not_checked_line(client, coll, 
     assert text(soup(client, f'{PATH}?scan=1&donors=1').select_one('.bs-unchecked')) == '2 more copies are not checked and do not count.'
 
 
+def test_a_chosen_switch_stays_when_no_copy_is_left(client, coll, world):
+    page = soup(client, f'{PATH}?scan=1&donors=1')
+    assert page.select_one('input[name=donors]').has_attr('checked') and not page.select_one('input[name=disassembled]').has_attr('checked')
+    assert text(page.select('.bs-copy small')[0]).startswith('0 copies · 0 parts available.')
+
+
 # ---------- the address ----------
 
 def test_every_link_keeps_the_switches(client, coll, world):
@@ -200,6 +208,20 @@ def test_one_undo_takes_back_the_whole_build(client, coll, world):
     assert coll.db.execute('SELECT archived_at FROM copy WHERE id=?', (new,)).fetchone()[0] is not None
 
 
+def test_a_built_copy_is_told_as_made_when_its_lenders_cannot_be_read(client, coll, world, monkeypatch):
+    one_loose_plate(coll, world)
+    copy_of(coll, lines=1)
+
+    def gone(*_):
+        raise sqlite3.OperationalError('disk I/O error')
+
+    monkeypatch.setattr(B, 'lent_to', gone)
+    response, _ = build(client, world, donors=True)
+
+    assert response.status_code == 200
+    assert response.get_json()['message'].startswith('Made a copy · ') and response.get_json()['event_id']
+
+
 def test_only_disassembled_parts_leave_build_it_off(client, coll, world):
     coll.sql("UPDATE stock SET archived_at=? WHERE kind IN ('part','minifigure')", (GONE,))
     copy_of(coll, 'disassembled')
@@ -226,7 +248,7 @@ def test_a_donor_that_is_short_by_then_saves_nothing(client, coll, world, monkey
 def test_a_name_with_markup_stays_text(client, coll, world, monkeypatch):
     one_loose_plate(coll, world)
     copy_of(coll, lines=1)
-    monkeypatch.setattr(workbench, 'copy_title', lambda db, copy_id: '<i>Set · Copy 1')
+    monkeypatch.setattr(workbench, 'copy_titles', lambda db, copy_ids: {copy_id: '<i>Set · Copy 1' for copy_id in copy_ids})
     response = client.get(f'{PATH}/{world.keep}?{ON}')
     html = response.get_data(as_text=True)
 

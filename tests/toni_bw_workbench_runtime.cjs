@@ -266,9 +266,16 @@ assert.deepEqual([...api.pageItems(3,1)],[1,2,3]);assert.deepEqual([...api.pageI
  give(2,1);assert.equal(read(note),'Marks 3 parts as lent to A · Copy 1 and B · Copy 2.');
  form.elements.destination.value='loose';quantity.value='3';quantity.trigger('input');assert.equal(read(note),'Marks 3 parts as lent to loose stock.');
  goes('list');assert.equal(note.hidden,true);assert.equal(confirm.disabled,false);
+ donor.dataset.have='2';goes('list');assert.equal(confirm.disabled,false,'the pick list alone lends nothing: no limit');assert.equal(limit.textContent,'');donor.dataset.have='5';
  form.elements.destination.value='set';give(3,0);
  donor.dataset.have='2';give(3,0);assert.equal(confirm.disabled,true);assert.equal(limit.textContent,'Cutter · Copy 1 has only 2 of these parts.');assert.equal(note.hidden,true);
  choose(none);assert.equal(confirm.disabled,false);assert.equal(limit.textContent,'');
+ // B is parted out: a donor cannot lend to it, so its line goes away with a donor and comes back without one
+ const line=new Node();assigned[1].closest=sel=>sel==='label'?line:form;assigned[1].dataset.noLending='';
+ donor.dataset.have='5';give(2,1);choose(donor);assert.equal(line.hidden,true);assert.equal(Number(assigned[1].value),0);assert.equal(Number(assigned[1].max),0);
+ assert.equal(Number(assigned[0].value),2,'the counts the user set stay');assert.equal(Number(quantity.value),2);
+ choose(none);assert.equal(line.hidden,false);assert.equal(Number(assigned[1].max),3);assert.equal(Number(assigned[0].value),2);assert.equal(Number(assigned[1].value),1);assert.equal(Number(quantity.value),3);
+ delete assigned[1].dataset.noLending;donor.dataset.have='2';give(3,0);
  (async()=>{
   reply={status:200,body:{event_id:1,message:'Saved'}};
   choose(donor);await form.trigger('submit');assert.equal(calls.length,0,'more than the donor has is not sent');

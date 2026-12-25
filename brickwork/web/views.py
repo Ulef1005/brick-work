@@ -1448,6 +1448,14 @@ def _made_copy_message(made):
     return f'Made a copy · {pieces}{figures} moved out of loose stock{missing}{incomplete}'
 
 
+def _after_saving(words, plain):
+    """What `words()` reads for the message of a change that is saved; `plain` when that read fails, so a saved change is never told as not saved."""
+    try:
+        return words()
+    except (LookupError, sqlite3.Error):
+        return plain
+
+
 def _lent_answer(db, made):
     """`dict(made, message)` after a Build it that was lent parts: the new copy by name, then what came from where."""
     from ..core import build_scout, workbench
@@ -1465,7 +1473,9 @@ def _build_it(db, item_id, data):
     lots, storages = _scout_sources(data)
     made = build_scout.build_set(db, item_id, lots=lots, storages=storages, loose=data.get('loose') is True, damaged=data.get('damaged') is True,
                                  donors=data.get('donors') is True)
-    words = _lent_answer(db, made) if made.get('lent') else dict(message=_made_copy_message(made))
+    words = dict(message=_made_copy_message(made))
+    if made.get('lent'):
+        words = _after_saving(lambda: _lent_answer(db, made), words)
     return dict(words, event_id=made['event_id'], url=url_for('web.bw_collection_item', item_id=item_id, copy=made['copy_id']))
 
 
@@ -1617,7 +1627,8 @@ def bw_workbench_found(db, data):
         return _found_short(db, data, donor, lambda r: (r['item_id'], r['color_id']) == (item_id, colour))
     message = 'Saved'
     if donor is not None and destination != 'list':
-        message = workbench.found_sentence(db, item_id, colour, destination, assignments, add.quantity(data['quantity']), donor)
+        quantity = add.quantity(data['quantity'])
+        message = _after_saving(lambda: workbench.found_sentence(db, item_id, colour, destination, assignments, quantity, donor), message)
     return jsonify(message=message, event_id=event)
 
 
@@ -1657,7 +1668,7 @@ def bw_workbench_lend(data):
                 left = _donor_left(db, row['copy_id'], lambda r: r['copy_part_id'] == donor_line) if row else 0
                 return _left_answer(lending.DONOR_SHORT, left)
         return jsonify(message='Saved', event_id=done['event_id'])
-    except (ValueError, KeyError, TypeError, sqlite3.Error) as exc:
+    except (ValueError, KeyError, TypeError, Store4Error, sqlite3.Error) as exc:
         return jsonify(message=public(exc, fallback)), 400
 
 

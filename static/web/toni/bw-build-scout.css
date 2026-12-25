@@ -105,8 +105,8 @@ body:has(#bw-build-scout) .layout>main { padding: 0; }
 #bw-build-scout:not(#_):not(#_):not(#_):not(#_) .bs-where li { display: grid; grid-template-columns: 40px minmax(0, 1fr); gap: 8px; padding: 5px 0; font: 400 14px/20px var(--tw-font); color: var(--tw-text); }
 #bw-build-scout:not(#_):not(#_):not(#_):not(#_) .bs-where b { font-weight: 600; text-align: right; }
 #bw-build-scout:not(#_):not(#_):not(#_):not(#_) .bs-plan { font: 400 14px/20px var(--tw-font); color: var(--tw-text-2); }
-#bw-build-scout:not(#_):not(#_):not(#_):not(#_) .bs-message.is-built { padding: 8px 14px; background: var(--tw-surface); box-shadow: inset 0 0 0 1.5px var(--tw-text); border-radius: var(--tw-r-1); font-size: 15px; line-height: 21px; }
-#bw-build-scout:not(#_):not(#_):not(#_):not(#_) .bs-message.is-built button { min-height: 44px; }
+#bw-build-scout:not(#_):not(#_):not(#_):not(#_) .bs-message[data-built="1"] { padding: 8px 14px; background: var(--tw-surface); box-shadow: inset 0 0 0 1.5px var(--tw-text); border-radius: var(--tw-r-1); font-size: 15px; line-height: 21px; }
+#bw-build-scout:not(#_):not(#_):not(#_):not(#_) .bs-message[data-built="1"] button { min-height: 44px; }
 
 @media (min-width: 768px) {
   #bw-build-scout:not(#_):not(#_):not(#_):not(#_) .bs-more { display: block; }

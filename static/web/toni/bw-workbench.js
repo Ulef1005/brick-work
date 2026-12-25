@@ -167,7 +167,8 @@
   const chosenDonor = form => Array.from(form.querySelectorAll('input[name=source]')).find(n=>n.checked&&n.value);
   const overDonor = form => {
     const donor=chosenDonor(form);
-    return Boolean(donor)&&Number(form.elements.quantity.value)>Number(donor.dataset.have);
+    // the pick list alone lends nothing, so the donor sets no limit there
+    return Boolean(donor)&&form.elements.destination.value!=='list'&&Number(form.elements.quantity.value)>Number(donor.dataset.have);
   };
   // The names the chosen parts are lent to, as one text; empty when nothing is lent.
   const lentTo = form => {
@@ -197,6 +198,19 @@
     if(form.dataset.refused){delete form.dataset.refused;form.querySelector('[data-form-message]').textContent='';}
     drawSources(form);
   };
+  // A parted-out copy takes no parts from another donor: with a donor chosen its line is put away, with its most and its count kept in `held` and `kept`.
+  // Returns whether a line was put away or came back.
+  const holdParted = form => {
+    const lending=Boolean(chosenDonor(form));let changed=false;
+    form.querySelectorAll('[data-assignment]').forEach(input=>{
+      if(input.dataset.noLending===undefined||lending===(input.dataset.held!==undefined))return;
+      if(lending){input.dataset.held=input.max;input.dataset.kept=input.value;input.max=0;input.value=0;}
+      else {input.max=input.dataset.held;input.value=input.dataset.kept;delete input.dataset.held;delete input.dataset.kept;}
+      input.disabled=lending;input.closest('label').hidden=lending;changed=true;
+    });
+    return changed;
+  };
+  const stillMissing = form => Array.from(form.querySelectorAll('[data-assignment]')).reduce((sum,n)=>sum+Number(n.max)+Number(n.dataset.held||0),0);
   // What a donor still has, in the form and on the card.
   const setHave = (form, donor, have) => {
     const text=String(Math.max(0,have));
@@ -210,7 +224,7 @@
     setHave(form,donor,Number(donor.dataset.have)-quantity);
     if(Number(donor.dataset.have)>0)return;
     const none=Array.from(form.querySelectorAll('input[name=source]')).find(n=>!n.value);
-    if(none){donor.checked=false;none.checked=true;}
+    if(none){donor.checked=false;none.checked=true;holdParted(form);}
   };
   // "… added to X." stands out from "Lent by …".
   const announceSaved = text => {
@@ -259,9 +273,10 @@
   if(selectors.length){
     placeSelectors();
     selectors.forEach(selector=>{
-      const form=selector.querySelector('form');setDestination(form);
+      const form=selector.querySelector('form'),holder=selector.closest('[data-row]');
+      holdParted(form);setDestination(form);
       form.querySelectorAll('input[name=destination]').forEach(n=>n.addEventListener('change',()=>setDestination(form)));
-      form.querySelectorAll('input[name=source]').forEach(n=>n.addEventListener('change',()=>sourcesChanged(form)));
+      form.querySelectorAll('input[name=source]').forEach(n=>n.addEventListener('change',()=>{if(holdParted(form))setDestination(form);sourcesChanged(form);}));
       const card=selector.closest('[data-row]'),count=card.querySelector('[data-found-count]');
       count.addEventListener('input',()=>{form.elements.quantity.value=count.value;syncSelectorCount(form);});
       const dialog=card.querySelector('[data-mobile-selector]');
@@ -394,7 +409,7 @@
         const card=form.closest('[data-row]');const badge=card.querySelector('[data-badge]');badge.dataset.count=Number(badge.dataset.count || 0)+Number(data.quantity);badge.textContent=`${badge.dataset.count} found`;badge.hidden=false;
         if(data.destination==='set') {
           form.querySelectorAll('[data-assignment]').forEach(input=>{input.max=Number(input.max)-Number(input.value);input.value=0;});
-          const remaining=Array.from(form.querySelectorAll('[data-assignment]')).reduce((sum,n)=>sum+Number(n.max),0);
+          const remaining=stillMissing(form);
           card.dataset.need=remaining;card.querySelector('[data-remaining]').textContent=String(remaining);
           setFound(card,remaining);
         }
@@ -448,11 +463,13 @@
     const input=form.elements.quantity,error=form.querySelector('[data-lend-error]');
     const controls=Array.from(form.querySelectorAll('button'));controls.forEach(b=>{b.disabled=true;});
     error.textContent='';
+    let lentNow=false;                                  // saved: the form stays off until the page is read again, so nothing is lent twice
     try {
       const quantity=Number(input.value);
       const reply=await answer('lend',{...JSON.parse(form.dataset.identity),quantity});
       const body=reply?.body;
       if(reply?.ok&&body&&body.event_id){
+        lentNow=true;
         const lent={event_id:body.event_id,done:`${quantity} × ${form.dataset.part} lent to ${form.dataset.borrower}.`,from:`Taken from ${form.dataset.lender}.`,
           copy:form.closest('[data-copy-id]')?.dataset.copyId};
         // The page is read again for its new numbers; the message and its Undo come along.
@@ -464,7 +481,7 @@
         error.textContent=left>0?`Not lent: only ${left} of these parts ${left===1?'is':'are'} left in ${form.dataset.lender}.`:`Not lent: these parts are no longer in ${form.dataset.lender}.`;
       } else error.textContent=refusal(reply);
     }
-    finally {const none=Number(input.max)<1;input.disabled=none;controls.forEach(b=>{b.disabled=none;});busy=false;}
+    finally {const none=lentNow||Number(input.max)<1;input.disabled=none;controls.forEach(b=>{b.disabled=none;});busy=false;}
   }));
   if(root.dataset.mode==='matcher'){
     let lent=null;

@@ -86,15 +86,13 @@
   // `made` is the bold first sentence of a copy that was lent parts
   function say(panel, text, eventId, link, made) {
     var box = panel.querySelector('[data-bs-message]');
-    box.classList.toggle('is-built', !!made);
-    box.textContent = '';
+    box.dataset.built = made ? '1' : '';
+    box.textContent = (made ? ' ' : '') + text + ' ';
     if (made) {
       var first = document.createElement('b');
       first.textContent = made;
-      box.appendChild(first);
-      box.appendChild(document.createTextNode(' '));
+      box.insertBefore(first, box.firstChild);
     }
-    box.appendChild(document.createTextNode(text + ' '));
     if (link) {
       var open = document.createElement('a');
       open.href = link;

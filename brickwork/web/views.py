@@ -144,6 +144,8 @@ def bw_admin(page):
                     data['paid_vs_value'] = dict(state='error')
             if page == 'unresolved':
                 data['done'] = identity_undo_offer(request.args.get('done', ''))
+                from . import custom_lines
+                data['done_line'] = custom_lines.undo_offer(request.args.get('done', ''))
             if page == 'settings':
                 from ..core import currency
                 with _database(read_only=True, require_catalogue=False) as rdb:
@@ -247,20 +249,22 @@ def bw_admin_write(page):
                 except (errors.BrickWorkError, ValueError, TypeError) as exc:
                     message = str(exc) if isinstance(exc, errors.BrickWorkError) else 'Nothing was saved. Check the values and try again.'
                     return jsonify(error=message, saved=[], refused=[]), 400
-            fields = ('item', 'target', 'number', 'link', 'kind', 'provider', 'reason', 'event', 'colour', 'merge', 'stock')
+            fields = ('item', 'target', 'number', 'link', 'kind', 'provider', 'reason', 'event', 'colour', 'merge', 'stock', 'line', 'by_hand')
+            of_line = request.form.get('action') in ('match_line', 'refuse_line') or request.form.get('line_undo') == '1'
+            anchor = '#custom-lines' if of_line else ''
             try:
                 result = admin_ops.tools_write('identity', action=request.form.get('action', ''),
                                                **{k: request.form.get(k) or None for k in fields})
             except (errors.BrickWorkError, ValueError, TypeError) as exc:
                 flash(failure_label + ' · ' + (str(exc) if isinstance(exc, errors.BrickWorkError) else 'Nothing was saved. Check the values and try again.'), 'error')
-                return redirect(url_for('web.bw_admin', page='unresolved'))
+                return redirect(url_for('web.bw_admin', page='unresolved') + anchor)
             if request.form.get('action') == 'undo':
                 flash('Undone', 'success')
-                return redirect(url_for('web.bw_admin', page='unresolved'))
+                return redirect(url_for('web.bw_admin', page='unresolved') + anchor)
             flash('Saved', 'success')
             for warning in (result.get('warnings') or ()) if isinstance(result, dict) else ():      # #1248: what the kind move did not keep
                 flash(warning, 'warning')
-            return redirect(url_for('web.bw_admin', page='unresolved', done=result.get('event_id') if isinstance(result, dict) else None))
+            return redirect(url_for('web.bw_admin', page='unresolved', done=result.get('event_id') if isinstance(result, dict) else None) + anchor)
         if page == 'instructions':
             if request.form['action'] == 'fetch_missing':
                 if not bw_collection_editable():
@@ -2320,10 +2324,22 @@ def _set_stand_in_counts(detail):
         line['stand_in_count'] = stand_ins.covered(line['missing'], by_line.get(line['id'], []))
 
 
+def _set_custom_facts(detail):
+    """`detail['custom']`: the fields of a custom set's page, else None; `detail['set_photos']`: the set's own photo beside a copy's."""
+    from ..core import items
+    from . import custom_set_page
+    detail['custom'], detail['set_photos'] = None, []
+    if detail.get('number_source') == items.CUSTOM:
+        with _database(read_only=True) as db:
+            detail['custom'] = custom_set_page.facts(db, detail['item_id'])
+            detail['set_photos'] = custom_set_page.photos(db, detail)
+
+
 def bw_collection_detail_response(detail, choices, title, colour=None, back_list=None):
     from .model_views import set_page_model                                # lazy: model_views imports this module
     _set_stand_in_counts(detail)
-    for photo in detail.get('photos', ()):                                 # an own photo is served by the image route, by its text id
+    _set_custom_facts(detail)
+    for photo in (*detail['set_photos'], *detail.get('photos', ())):                                 # an own photo is served by the image route, by its text id
         photo['url'] = url_for('web.bw_image', image_id=photo['id'])
     part_string, ready_sets = _show_in_set(detail, colour)
     return render_no_store('web/toni/web/bw_collection_detail.html',

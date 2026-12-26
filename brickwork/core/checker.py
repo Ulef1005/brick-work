@@ -667,6 +667,7 @@ def choices(db):
         ordinals[c['item_id']] += 1
         c['completeness'] = completeness[c['id']]
         _describe(c, decorated[c['item_id']], ordinals[c['item_id']], c['id'] in counted)
+        c['number_source'] = decorated[c['item_id']]['number_source']
         stored = sessions.get(c['id'])
         wanted_tokens = _required(stored, [dict(token=t, kind='part' if t.startswith('p:') else 'figure', missing=0) for t in required.get(c['id'], ())])
         completed = sum((stored or {}).get('answers', {}).get(t) == 'answered' for t in wanted_tokens)   # skipped tokens stay to check

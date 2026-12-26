@@ -676,7 +676,8 @@ def _line(item_id, color_id, quantity, *, id=None, missing=None, damaged=None, c
 
 def _catalogue_lines(db, item_id):
     """The reference part list of an item that has no copy of its own to show: the catalogue's latest (design 4.1), else the
-    newest list fetched for it (design 4.2). `[(line, kind)]` with parts first, then figures; the state is not recorded."""
+    newest list fetched for it (design 4.2), else the matched lines of a custom set's latest version. `(parts, figures)` lines,
+    spares left out; the state is not recorded."""
     parts, figures = [], []
     if has_catalogue(db):
         inventory = db.execute('SELECT id FROM catalogue.inventory WHERE item_id=? AND is_latest=1 AND retired_at IS NULL', (item_id,)).fetchone()
@@ -690,6 +691,10 @@ def _catalogue_lines(db, item_id):
             parts = [(r['item_id'], r['color_id'], r['quantity']) for r in db.execute(
                 'SELECT item_id,color_id,quantity FROM fetched_inventory_part WHERE fetched_inventory_id=? AND is_spare=0', (fetched[0],))]
             figures = [(r['item_id'], r['quantity']) for r in db.execute('SELECT item_id,quantity FROM fetched_inventory_figure WHERE fetched_inventory_id=?', (fetched[0],))]
+    if not parts and not figures:
+        _, held, held_figures = store_custom.latest_lines(db, item_id)
+        parts = sorted(((i, c, q) for (i, c, spare), q in held.items() if not spare), key=lambda p: (p[0], p[1] or 0))
+        figures = sorted(held_figures.items())
     return [_line(i, c, q) for i, c, q in parts], [_line(i, None, q) for i, q in figures]
 
 

@@ -788,8 +788,9 @@ def _undo_change(db, event, via, actor):
 
 def register_undoers():
     """Called by core.undo when it loads; a module-level import of it here would cycle through pipeline."""
-    from . import undo as undoing
+    from . import custom_match, undo as undoing
 
+    custom_match.register_undoers()
     undoing.register('custom_set', 'create', _undo_create)
     undoing.register('custom_set', 'change', _undo_change)
     for field in _FILE_FIELDS:

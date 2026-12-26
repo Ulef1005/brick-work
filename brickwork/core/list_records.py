@@ -6,7 +6,7 @@ never leaves the server; instance ids remain available for bulk actions.
 
 4.0 (M.8b): a row is an item id (`item_id`), conditions and statuses are words (design 5.1), and a screen writes the
 number as `core.items` says (Rebrickable number first, the BrickLink number beside it where it differs, a local BrickLink-born item marked):
-`number`, `also` (the BrickLink number where it differs) and `source` (`bricklink` for a local BrickLink-born item), put together by the
+`number`, `also` (the BrickLink number where it differs) and `source` (`bricklink` for a local BrickLink-born item, `custom` for a custom set), put together by the
 browser; a search takes both numbers. An unidentified item has no number and shows its name.
 """
 import json
@@ -63,7 +63,7 @@ def _rest(r, wish):
             (money(r.get('max_price'), r.get('max_price_currency') or '', fixed=True) if wish and r.get('max_price') is not None else None),
             ((r.get('properties') or {}).get('subtheme') or {}).get('value') if r['item_type'] == 'S' and not wish else None,
             sorted({f['name'] for i in r.get('instances', []) for f in i.get('flags', []) if f.get('kind') == 'tag' and f.get('shown_on_grid') and f.get('name')}),
-            r.get('item_id'), r.get('also'), 'bricklink' if r.get('number_source') == 'bricklink' else None,
+            r.get('item_id'), r.get('also'), r.get('number_source') if r.get('number_source') in ('bricklink', 'custom') else None,
             r.get('added'), r.get('in_sets_missing') or 0, r.get('in_sets_damaged') or 0, defects(r.get('in_sets_missing'), r.get('in_sets_damaged')),
             r.get('bars') or [], r.get('via') or [], r.get('list') or [],   # a set row's bars: [found, missing, total, figures missing] per copy (null: a copy with no part list), in the order of its statuses (core/collection.py `_copy_bars`)
             None if r.get('image') else r.get('still'),   # the 3D model still {url, credit}, only where there is no picture

@@ -102,7 +102,7 @@ A resource is a read-only document an assistant can open by its address, for exa
 
 ### Custom sets
 
-`add_custom_set` creates a custom set with its first copy and `update_custom_set` changes it. `preview_custom_set_parts` shows what a parts list holds and what was found for it. It stores nothing; it needs write tools. `add_custom_set` takes the parts list as `parts_file`, an object `{name, text}`. A Studio file (.io) is not text, so it goes through the REST API.
+`add_custom_set` creates a custom set with its first copy and `update_custom_set` changes it. `preview_custom_set_parts` shows what a parts list holds and what was found for it. It stores nothing; it needs write tools. `add_custom_set` takes the parts list as `parts_file`, an object `{name, text}`. A Studio file (.io) is not text, so it goes through the REST API. No tool matches the open lines of a parts list; do that in the app or through the REST API.
 
 No tool takes or removes the photo or the PDF of a custom set. They are not text, so they go through the REST API, as a `.io` file does.
 

@@ -244,6 +244,7 @@ def _trim(db, delete, strip):
 
 def _vacuum_child(path, lock):
     """VACUUM and empty the `-wal` file in a child process whose temporary file goes beside the database; returns None, or its error in one line.
+    A damaged database raises `TrimError`: trying again cannot help.
     The child inherits `lock`'s descriptor so the trim lock stays held if the parent is killed while VACUUM runs."""
     try:
         child = subprocess.run([sys.executable, '-I', '-c', VACUUM_CODE, str(path)], env=dict(os.environ, SQLITE_TMPDIR=str(path.parent)),
@@ -260,7 +261,7 @@ def _vacuum_child(path, lock):
 
 
 def _vacuum(path, lock):
-    """Give the freed space back and set the state `done`; returns None, or why it has to be tried again."""
+    """Give the freed space back and set the state `done`; returns None, or why it has to be tried again; a damaged database raises `TrimError`."""
     try:
         with closing(sqlite3.connect(path, isolation_level=None)) as db:
             needed = 2 * (_size(db, 'page_count') - _size(db, 'freelist_count')) * _size(db, 'page_size') + RESERVE

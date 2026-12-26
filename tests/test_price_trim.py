@@ -463,6 +463,7 @@ def test_a_trim_killed_while_the_vacuum_runs_leaves_no_child_without_the_lock(pa
         with closing(sqlite3.connect(pair, timeout=0, isolation_level=None)) as other:
             with pytest.raises(sqlite3.OperationalError, match='locked'):
                 other.execute('BEGIN IMMEDIATE')
+            version = other.execute('PRAGMA schema_version').fetchone()[0]
         parent.send_signal(sig)
         assert parent.wait(timeout=60) == -sig
         os.kill(child, 0)
@@ -482,6 +483,8 @@ def test_a_trim_killed_while_the_vacuum_runs_leaves_no_child_without_the_lock(pa
         with swap.build_lock(pair.with_name(pair.name + '.price-trim')):
             pass
         check_sound(pair)
+        with closing(sqlite3.connect(pair)) as db:                               # a VACUUM that ended raises the schema version
+            assert (db.execute('PRAGMA schema_version').fetchone()[0] > version) is finish
         assert meta(pair)['price_trim'] == 'trimmed'
         assert trim(pair)['status'] == 'done'
         assert (records(pair), prices(pair)) == expected and len(backups(pair)) == 1
@@ -608,3 +611,10 @@ def test_a_damaged_database_found_by_the_vacuum_is_an_error(pair, monkeypatch, c
     assert 'tries again' not in out + err and 'not smaller yet' not in out + err
     if damage == 'corrupt':
         assert meta(pair)['price_trim'] == 'trimmed'
+
+
+def test_a_busy_database_is_not_reported_as_damaged(pair):
+    seed(pair)
+    with swap.build_lock(pair.with_name(pair.name + '.price-trim')) as lock, closing(sqlite3.connect(pair, isolation_level=None)) as other:
+        other.execute('BEGIN IMMEDIATE')
+        assert price_trim._vacuum_child(pair, lock) == 'database is locked'

@@ -20,6 +20,7 @@
 
 - **3D models for wished sets** (#1859, #1860). Tools & Admin counts the sets on your wishlists that have no 3D model too, and says how many of them are only on a wishlist. A set put on a wishlist is looked up once, when it is new; a wish that was there before is looked up only by **Find and download 3D models** and **Set up 3D models**. Moving or copying a wish looks up nothing, and neither does a sync that only changes one. On the Wishlist, a set without a catalogue picture and without a photo shows a picture made from its 3D model.
 - **The price trim ends cleanly when it is killed** (#1760). When `brickwork trim-prices` is killed while it makes the file smaller, no second trim can start until that step has ended. A damaged collection is now reported as an error, not as "not smaller yet".
+- **The pull list names the minifigures** (#1918). The top of the page now says, for example, "657 parts · 3 minifigures", so it matches the 660 pieces to find.
 
 ## Brick Work 1.3.1 (schema 4.12) · 2026-12-24
 

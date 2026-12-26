@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **Add a custom set** (#1874). **Manage → Add** takes a MOC or your own design with its parts list, a photo, and the building instructions as a PDF. Nothing is saved before the last step, and one Undo takes everything back. A new how-to page and a tutorial show the steps.
 - **Build state of a set** (#1819, #1820). A copy can say whether it is built, in progress or disassembled. Set it on the page of the set, or for several ticked sets at once, each with one Undo. The Sets list and the Ledger show it as a tag. Filter and sort by it, or choose **Backlog** for the sets that are sealed or disassembled. The API and the MCP server know it too, and the CSV export has the column **Build state**. A sealed set needs none.
 - **Part out a copy on the screen** (#1824). Set a copy to **Parted out** and keep it as a donor: its parts can be lent to other sets or to loose stock, returned, or not come back. The part check lists lent parts at the end, and Storage shows the build state of each copy. A new how-to page explains it.
 - **Lend parts of a parted-out set, in the API** (#1823). The API and the MCP server can part out a copy, lend its parts to another set or to loose stock, and bring them back, each with one Undo.

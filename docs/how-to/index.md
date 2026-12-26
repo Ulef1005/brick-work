@@ -43,6 +43,7 @@ One task per page, for someone who already knows the app.
 - [Import a file](import-a-file.md)
 - [Undo a change](undo-a-change.md)
 - [Add a box or instructions](add-a-box-or-instructions.md)
+- [Add a custom set](add-a-custom-set.md)
 
 ## Running Brick Work
 

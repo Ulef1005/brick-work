@@ -172,8 +172,9 @@ def _set_columns(db, item_id, values, stamp):
         db.execute('UPDATE main.custom_item SET ' + ', '.join(f'{name}=?' for name in values) + ' WHERE item_id=?', (*values.values(), item_id))
 
 
-def create(db, *, name, number, is_own, designer, link, licence, stamp):
-    """A new custom set: its local item and its row. Gives the item id. `number` None takes the next BW- number (own designs only)."""
+def checked_number(db, number, is_own):
+    """The number a new custom set would store: `number` None takes the next BW- number (own designs only). A refused one is a
+    Store4Error, as `refuse_number` raises it."""
     if number is None:
         if not is_own:
             raise Store4Error(NO_NUMBER)
@@ -181,6 +182,12 @@ def create(db, *, name, number, is_own, designer, link, licence, stamp):
     else:
         number = clean_number(number)
     refuse_number(db, number)
+    return number
+
+
+def create(db, *, name, number, is_own, designer, link, licence, stamp):
+    """A new custom set: its local item and its row. Gives the item id. `number` None takes the next BW- number (own designs only)."""
+    number = checked_number(db, number, is_own)
     item_id = fetched.create_local_item(db, kind='set', born_provider=None, born_namespace=None, born_key=None, name=name,
                                         kind_source='manual', events=None)
     values = dict(item_id=item_id, number=number, is_own=int(bool(is_own)), designer=designer, link=link, licence=licence)

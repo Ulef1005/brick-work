@@ -1,7 +1,7 @@
 {% extends 'web/toni/base.html' %}
 {% block title %} · Add{% endblock %}
 {% block page_assets %}
-<link rel="stylesheet" href="{{ bw_static('web/toni/bw-add.css') }}"><link rel="stylesheet" href="{{ bw_static('web/toni/bw-add-b.css') }}">
+<link rel="stylesheet" href="{{ bw_static('web/toni/bw-add.css') }}"><link rel="stylesheet" href="{{ bw_static('web/toni/bw-add-b.css') }}"><link rel="stylesheet" href="{{ bw_static('web/toni/bw-custom-set.css') }}">
 <script src="{{ bw_static('web/toni/import-progress.js') }}" defer></script>
 <script src="{{ bw_static('web/toni/bw-add.js') }}" defer></script>
 {% endblock %}
@@ -13,6 +13,7 @@
   {% set initial_type = initial_kind %}
   <div data-intake class="stack">
     <fieldset aria-label="How"><div class="bw-add-segments bw-add-continuous">{% for key, name in [('search','Search'),('paste','Paste'),('file','File'),('photo','Photo')] %}<label><input type="radio" name="mode" value="{{ key }}"{% if key == initial_mode %} checked{% endif %}><span>{{ name }}</span></label>{% endfor %}</div></fieldset>
+    {% set custom_url = custom_set_url() %}{% if custom_url %}<a class="bw-add-custom" href="{{ custom_url }}"><span><strong class="bw-add-custom-title">Not in the catalogue? Add a custom set</strong><span class="bw-add-custom-text">A MOC, your own design or a published one, with its parts list</span></span>{{ toni_icon('chevron-right') }}</a>{% endif %}
     <section data-mode="search" aria-label="Catalogue search field">
       <div class="bw-add-search-field">{{ toni_icon('search') }}<input data-search id="catalogue-query" name="catalogue-query" type="search" aria-label="Search the catalogue" placeholder="Search the catalogue" maxlength="100" autocomplete="off"></div>
     </section>

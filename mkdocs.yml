@@ -84,6 +84,7 @@ nav:
           - tutorials/storage-and-labels.md
           - tutorials/value-and-selling.md
           - tutorials/find-instructions.md
+          - tutorials/add-your-own-design.md
           - tutorials/identify-a-loose-piece.md
           - tutorials/back-up-and-upgrade.md
       - How-to guides:
@@ -119,6 +120,7 @@ nav:
               - how-to/import-a-file.md
               - how-to/undo-a-change.md
               - how-to/add-a-box-or-instructions.md
+              - how-to/add-a-custom-set.md
           - Running Brick Work:
               - how-to/install-docker-desktop.md
               - how-to/install-unraid.md

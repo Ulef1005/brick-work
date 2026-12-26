@@ -15,7 +15,7 @@ BAD_NUMBER = 'Enter a number of up to 40 characters.'
 NO_NUMBER = 'Enter the number of the design.'
 # The kinds a set number names at a provider: a custom number may not be one of theirs.
 _SET_LIKE = "('set','gear','book','catalog')"
-_OWN_NUMBER = re.compile(r'BW-([0-9]+)', re.IGNORECASE)
+_OWN_NUMBER = re.compile(r'BW-([0-9]{1,9})', re.IGNORECASE)      # a longer one is the user's own and does not move the count
 
 
 def numbers(db, item_ids):
@@ -111,13 +111,13 @@ def taken_back(db, item_id):
 def next_number(db):
     """'BW-' and one more than the highest BW- number ever given, so none is given again: the rows, archived ones included, and the numbers
     a set had before a change, which only the receipts still hold. A number that something else has is passed over."""
-    given = [r[0] for r in db.execute("""SELECT number FROM main.custom_item
+    given = {r[0].upper() for r in db.execute("""SELECT number FROM main.custom_item
         UNION SELECT json_extract(held.value, '$.number') FROM main.event e, json_each(e.new_value) side, json_each(side.value, '$.rows') held
-        WHERE e.entity_kind='custom_set' AND e.field IN ('create','change') AND json_extract(side.value, '$.table')='custom_item'""")]
-    highest = max((int(match[1]) for match in (_OWN_NUMBER.fullmatch(number or '') for number in given) if match), default=0) + 1
-    while _provider_set(db, f'BW-{highest}'):
-        highest += 1
-    return f'BW-{highest}'
+        WHERE e.entity_kind='custom_set' AND e.field IN ('create','change') AND json_extract(side.value, '$.table')='custom_item'""")}
+    following = max((int(match[1]) for match in map(_OWN_NUMBER.fullmatch, given) if match), default=0) + 1
+    while f'BW-{following}' in given or _provider_set(db, f'BW-{following}'):
+        following += 1
+    return f'BW-{following}'
 
 
 def _provider_set(db, number):

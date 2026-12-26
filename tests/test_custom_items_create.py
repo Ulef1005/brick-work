@@ -10,7 +10,7 @@ import pytest
 
 from brickwork import api2
 from brickwork.api2 import custom_sets, writes
-from brickwork.core import add, admin, collection, custom_items, errors, undo
+from brickwork.core import add, admin, collection, custom_items, errors, own_models, undo
 from brickwork.core.mcp import Adapter
 from brickwork.core.mcp.client import InProcessClient
 from brickwork.core.transaction import transaction
@@ -125,6 +125,7 @@ def test_the_next_number_passes_over_a_taken_one(db):
 
 
 def test_the_next_number_follows_a_long_one(db):
+    _create(db, name='Longest', number='BW-' + '9' * 37)                             # must not end the numbering
     _create(db, number='BW-999999999')
     made = [_create(db, number=None, own_design=True) for _ in range(2)]
     assert [_custom(db, m['item_id'])['number'] for m in made] == ['BW-1000000000', 'BW-1000000001']
@@ -271,6 +272,25 @@ def test_nothing_comes_back_to_a_removed_set(db, table):
             collection.restore(db, 'wish', row_id)
         assert str(refused.value) == REMOVED
     assert _state(db) == before
+
+
+def test_no_own_model_comes_back_to_a_removed_set(db, tmp_path):
+    made = _create(db)
+    item_id = made['item_id']
+    own_models.add(db, tmp_path, item_id, b'0 FILE a.ldr\n1 4 0 0 0 1 0 0 0 1 0 0 0 1 bwt-box.dat\n', 'a.ldr', **AS)
+    model_id = db.execute('SELECT id FROM main.set_model WHERE item_id=?', (item_id,)).fetchone()[0]
+    removed = own_models.remove(db, item_id, model_id, **AS)
+    _undo(db, made['event_id'])
+    with pytest.raises(errors.Conflict) as refused:
+        own_models.restore(db, item_id, model_id, **AS)
+    assert str(refused.value) == REMOVED
+    with pytest.raises(errors.UndoBlocked) as refused:
+        _undo(db, removed)
+    assert str(refused.value) == REMOVED
+    with pytest.raises(errors.Conflict) as refused:
+        own_models._require_set(db, item_id)
+    assert str(refused.value) == REMOVED
+    assert db.execute('SELECT removed_at FROM main.set_model WHERE id=?', (model_id,)).fetchone()[0] is not None
 
 
 def test_restore_is_refused_when_the_number_was_taken_meanwhile(db):
@@ -456,7 +476,7 @@ def test_the_command_line_changes_a_set_and_undoes_it(db, monkeypatch, capsys):
     monkeypatch.setattr(admin_ops, 'brickwork_path', lambda: path)
     monkeypatch.delenv('BW_READ_ONLY', raising=False)
     made = _create(db)
-    assert main(['custom-set', 'change', 'moc-100', '--number', 'MOC-200', '--name', 'Dock', '--json']) == 0
+    assert main(['custom-set', 'change', '\ufeffmoc-100', '--number', 'MOC-200', '--name', 'Dock', '--json']) == 0
     changed = json.loads(capsys.readouterr().out)
     assert (_name(db, made['item_id']), _custom(db, made['item_id'])['number']) == ('Dock', 'MOC-200')
     assert main(['custom-set', 'change', 'MOC-100', '--name', 'Pier']) != 0             # no set has this number any more

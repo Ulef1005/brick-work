@@ -283,7 +283,7 @@
     buttons.forEach(b=>b.addEventListener('click',()=>{
       container.dataset.view=b.dataset[prefix+'View'];update();
       let state={};try{state=JSON.parse(sessionStorage.getItem(key))||{};}catch(_){}
-      sessionStorage.setItem(key,JSON.stringify({...state,view:container.dataset.view}));
+      try{sessionStorage.setItem(key,JSON.stringify({...state,view:container.dataset.view}));}catch(_){}
     }));
     update();
   }
@@ -299,7 +299,8 @@
   // #236: a receipt belongs to the screen it was made for (the page a save leads to); elsewhere it is dropped, not shown.
   if(receipt&&receipt.screen!==pathOf(location.pathname+(location.search||''))){receipt=null;try{sessionStorage.removeItem(receiptKey);}catch(_){}}
   // #1824: what is kept for the next page is a convenience: a storage error never turns a finished write into a failure.
-  function keepForNextPage(key,value) {try {sessionStorage.setItem(key,value);return true;} catch(_) {return false;}}
+  // A refused write removes what is under the key, so an older message is never shown after a newer save; full storage still removes.
+  function keepForNextPage(key,value) {try {sessionStorage.setItem(key,value);return true;} catch(_) {try {sessionStorage.removeItem(key);} catch(_) {}return false;}}
   function stamp(target) {if(!receipt)return;receipt.screen=pathOf(target);keepForNextPage(receiptKey,JSON.stringify(receipt));}
   // The message stands in a note that is hidden while it is empty.
   function sayInNote(text) {if(message)message.textContent=text;if(note)note.hidden=!text;}
@@ -604,7 +605,7 @@
     if(virtual)mainSelection=selection;
     function selectionCount(){const n=list.querySelector('[data-bc-selected-count]');if(n){try{n.textContent=selection().ids.length+' selected';}catch(e){n.textContent=e.message;}}showSealedNote();}
     function saveState(){
-      sessionStorage.setItem(key,JSON.stringify({query:search?.value,sort:sort?.value,direction:direction?.value,group:group?.value,filters:{...filters(),...(tabs.length?{inventory}:{})},limit,view:container.dataset.view,page:pageSize&&list.hasAttribute('data-bc-main')?page:undefined,scroll:window.scrollY}));
+      try{sessionStorage.setItem(key,JSON.stringify({query:search?.value,sort:sort?.value,direction:direction?.value,group:group?.value,filters:{...filters(),...(tabs.length?{inventory}:{})},limit,view:container.dataset.view,page:pageSize&&list.hasAttribute('data-bc-main')?page:undefined,scroll:window.scrollY}));}catch(_){}   // full or blocked storage only forgets the view (#1907)
     }
     const canFilter=()=>inventory!=='extras';
     // The Sets page (R3-01, #494): the sets sit under their storage's label tape in the storage index's order, under a plain label for another grouping, or in
@@ -842,7 +843,7 @@
     root.querySelector('[data-bc-bulk-archive]')?.addEventListener('click',e=>bulk('archive',e.currentTarget));
     const top=list.querySelector('[data-bc-top]');top?.addEventListener('click',()=>window.scrollTo({top:0,behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'instant':'smooth'}));
     window.addEventListener('scroll',()=>{if(top)top.hidden=window.scrollY<window.innerHeight*3;},{passive:true});
-    window.addEventListener('pagehide',()=>{const data=JSON.parse(sessionStorage.getItem(key)||'{}');data.scroll=window.scrollY;sessionStorage.setItem(key,JSON.stringify(data));});
+    window.addEventListener('pagehide',()=>{try{const data=JSON.parse(sessionStorage.getItem(key)||'{}');data.scroll=window.scrollY;sessionStorage.setItem(key,JSON.stringify(data));}catch(_){}});
     function bindRow(n){if(n.dataset.bcKeyboard)return;n.dataset.bcKeyboard='true';n.addEventListener('keydown',e=>{if(e.target!==n)return;const visible=nodes.filter(x=>!x.hidden),i=visible.indexOf(n);if(e.key==='ArrowDown'||e.key==='ArrowUp'){e.preventDefault();visible[Math.max(0,Math.min(visible.length-1,i+(e.key==='ArrowDown'?1:-1)))]?.focus();}else if(e.key==='Enter')n.querySelector('[data-bc-item-link],a')?.click();});}
     try{render();}finally{list.removeAttribute('data-bc-pending');}if(saved?.scroll && list.hasAttribute('data-bc-main') && (!pageSize || (Number(saved.page)||1)===page))requestAnimationFrame(()=>window.scrollTo(0,saved.scroll));
     lists.push({list,search,panel,sortPanel,desktop,togglePanel,canFilter,syncSheets});

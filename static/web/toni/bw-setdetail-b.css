@@ -268,9 +268,15 @@
 #bw-collection[data-b-copy] .bc-part-group h3 strong {font:600 15px var(--tw-font)}
 #bw-collection[data-b-copy] .bc-part-group h3 :is(.bc-group-view,.bc-group-full) {display:flex;align-items:center;gap:0;flex:1;min-width:0}
 #bw-collection[data-b-copy] .bc-part-group h3 :is(.bc-group-view,.bc-group-full)[hidden] {display:none}
-#bw-collection[data-b-copy] .bc-part-group h3 .bc-part-group-count {font:400 12px var(--tw-mono);font-variant-numeric:tabular-nums;color:var(--tw-text-2)}
+#bw-collection[data-b-copy] .bc-part-group h3 .bc-part-group-count {font:400 12px var(--tw-mono);font-variant-numeric:tabular-nums;color:var(--tw-text-2);white-space:nowrap}
 #bw-collection[data-b-copy] .bc-part-group h3 .bc-part-group-count+.bc-part-group-count::before {content:" · ";white-space:pre}
 #bw-collection[data-b-copy] .bc-part-group h3 .bc-status {margin-left:auto}
+/* #1755: with no room beside the name, the counts move together below it. Not on the phone, where bw-collection.css hides them. */
+@media(min-width:600.02px) {
+  #bw-collection[data-b-copy] .bc-part-group h3 button:has(.bc-group-view,.bc-group-full) {flex-wrap:wrap;row-gap:0}
+  #bw-collection[data-b-copy] .bc-part-group h3 button:has(.bc-group-view,.bc-group-full)>strong {min-width:0;max-width:calc(100% - 40px)}   /* a very long name stays beside the chevron */
+  #bw-collection[data-b-copy] .bc-part-group h3 :is(.bc-group-view,.bc-group-full) {flex:1 1 auto;min-width:0;max-width:100%;flex-wrap:wrap}   /* a count is never broken; a line of counts wider than the header goes on below */
+}
 #bw-collection[data-b-copy] .bc-part-group .bc-inventory-row:not(.bc-missing-card) {display:flex;flex-wrap:nowrap;align-items:center;gap:12px;padding:8px 0;margin:0;border:0;border-bottom:1px solid var(--tw-divider);border-radius:0;background:none;box-shadow:none;min-height:0}
 #bw-collection[data-b-copy] .bc-part-group .bc-inventory-row:not(.bc-missing-card)>.bc-picture {width:44px;height:44px;flex:none;aspect-ratio:auto;padding:3px}
 #bw-collection[data-b-copy] .bc-part-group .bc-inventory-row:not(.bc-missing-card)>a {flex:1 1 auto;min-width:0;color:var(--tw-text);text-decoration:none}

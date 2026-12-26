@@ -10986,7 +10986,7 @@ components:
           - keep
           - dissolve
           description: '`keep` leaves the parts with the copy, which can then lend them. `dissolve` moves the parts to loose stock and archives the copy;
-            it is refused while parts of the copy are lent.'
+            spare parts that were never checked stay with it. It is refused while parts of the copy are lent.'
       required:
       - mode
       additionalProperties: false

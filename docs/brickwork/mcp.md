@@ -100,6 +100,10 @@ A resource is a read-only document an assistant can open by its address, for exa
 - A model file of your own: `read_model_parts_list` returns its parts list and the number of pieces and building steps. It also returns what the file says about itself: name, builder, licence. It stores nothing; it needs write tools.
 - Stand-ins: `get_part_alternatives` (read), `take_stand_in` and `give_back_stand_in` (write).
 
+### Custom sets
+
+`add_custom_set` creates a custom set with its first copy and `update_custom_set` changes it. `preview_custom_set_parts` shows what a parts list holds and what was found for it. It stores nothing; it needs write tools. `add_custom_set` takes the parts list as `parts_file`, an object `{name, text}`. A Studio file (.io) is not text, so it goes through the REST API.
+
 ### Instruction links
 
 `get_instruction_links` (read) takes `provider`, `kind` and `no` of a set (a booklet names its set) and an optional `region`. It returns the set's instructions page on LEGO for that region (the retail country setting by default) and its Rebrickable set page, as plain `https` links. Nothing is fetched. The user downloads the PDF there and attaches it with the Upload a PDF operation ([ADR 0035](https://github.com/Ulef1005/brick-work/blob/main/docs/adr/0035-instructions-link-out.md)).

@@ -120,6 +120,7 @@ def build_parser():
         sub.add_argument(option)
     sub.add_argument('--condition', choices=('new', 'used'))
     sub.add_argument('--note')
+    sub.add_argument('--parts', metavar='FILE', help='a parts list: BrickLink XML, Rebrickable CSV, .ldr, .mpd or .io')
     sub = parser(custom, 'change', 'custom_set_change', help="change a custom set; '' clears designer, link or licence")
     sub.add_argument('current', metavar='NUMBER', help='the number the set has now')
     for option in ('--name', '--number', '--designer', '--link', '--licence'):

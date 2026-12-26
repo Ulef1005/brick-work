@@ -50,7 +50,7 @@ def test_the_tool_surface_is_generated_from_the_v2_contract():
     marked = {op['x-mcp-tool']: (method.upper(), path) for path, methods in CONTRACT['paths'].items()
               for method, op in methods.items() if isinstance(op, dict) and 'x-mcp-tool' in op}
     assert {n: (m, p) for n, (m, p, _) in DEFINITIONS.items()} == marked
-    assert len(READS) + len(WRITES) == 109
+    assert len(READS) + len(WRITES) == 110
     for name, (method, path, op) in DEFINITIONS.items():
         assert op['security'] == [{'bearerAuth': ['read' if method == 'GET' else 'write']}], name   # admin work is never a tool
         assert op['summary'], name
@@ -323,6 +323,7 @@ def write_arguments(w, pair, v2):
         'undo_event': {'id': 1}, 'retry_job': {'id': 99999},
         'read_model_parts_list': {'name': 'fixture.mpd', 'text': '0 FILE fixture.ldr\n1 4 0 0 0 1 0 0 0 1 0 0 0 1 bwt-box.dat\n'},
         'add_custom_set': {'name': 'Harbour', 'own_design': True, 'designer': 'Anna'},
+        'preview_custom_set_parts': {'parts_file': {'name': 'harbour.csv', 'text': 'Part,Color,Quantity,Is Spare\n3001,4,2,False\n'}},
         'update_custom_set': {'kind': 'set', 'no': custom_no, 'fields': {'name': 'Dock'}},
     }
 
@@ -347,6 +348,8 @@ def test_every_write_round_trip(adapter, v2, world, pair, name):
     value = payload(result)
     if result.isError:
         assert API_REFUSALS.get(name) == value['code'], value
+    elif name == 'preview_custom_set_parts':                        # a preview writes nothing, so it names no event
+        assert set(value) == {'data'}, value
     else:
         assert 'event_id' in value and 'undo_url' in value, value
 

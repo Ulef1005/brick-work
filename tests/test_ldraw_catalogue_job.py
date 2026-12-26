@@ -705,6 +705,7 @@ def test_sets_are_queued_once_with_download_and_a_set_known_to_have_no_model_is_
     with closing(sqlite3.connect(db_file)) as init_db:
         init_db.executescript("""
             CREATE TABLE item (id INTEGER PRIMARY KEY, kind TEXT, merged_into INTEGER);
+            CREATE TABLE custom_item (id INTEGER PRIMARY KEY, item_id INTEGER NOT NULL UNIQUE, number TEXT);
             CREATE TABLE set_model (id INTEGER PRIMARY KEY, item_id INTEGER, state TEXT, origin TEXT NOT NULL DEFAULT 'omr');
             CREATE TABLE job (id INTEGER PRIMARY KEY AUTOINCREMENT, kind TEXT, item_id INTEGER, state TEXT, payload TEXT, updated_at TEXT);
             CREATE TABLE job_step (job_id INTEGER, name TEXT);

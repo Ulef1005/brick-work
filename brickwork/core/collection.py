@@ -927,13 +927,15 @@ def _progress(db, consists, selected, spare_lines):
     """`(progress, figure_progress)`: the check's counts over the required lines (no figures, no spares) and the figures present.
     `counts_checked` is whether the copy counts as checked (`store_copies.is_checked`, #1797). `lent` is the open lent pieces of a copy's
     required lines (#1821), neither found, missing nor to check; the key is there only when something is lent (as the bar's seventh value):
-    read it with `.get('lent', 0)`. `spare_parts` is the pieces of a copy's checked spare lines, which a dissolve moves to loose stock too.
+    read it with `.get('lent', 0)`. `spare_parts` is the pieces of a copy's checked spare lines, which a dissolve moves to loose stock too;
+    `unchecked_spares` the pieces of the others, which stay with it (#1908), there only when there are any.
     `checked_damaged_pieces` is the part of `damaged_pieces` that is on checked required lines, all of them when the copy counts as checked."""
     required = _required_lines(consists)
     own_copy = bool(selected and selected['entity'] == 'copy')
     # #1824: `_consists` only counts the spare lines (`spare_lines`), so their pieces are read here, by the rule of `lending._dissolve`.
-    spare_parts = db.execute('''SELECT coalesce(sum(max(quantity-coalesce(missing,0),0)),0) FROM copy_part
-        WHERE copy_id=? AND copy_figure_id IS NULL AND retired_at IS NULL AND is_spare=1 AND checked=1''', (selected['id'],)).fetchone()[0] if own_copy else 0
+    spare_parts, unchecked_spares = db.execute('''SELECT coalesce(sum(CASE WHEN checked=1 THEN max(quantity-coalesce(missing,0),0) END),0),
+        coalesce(sum(CASE WHEN checked=1 THEN 0 ELSE max(quantity-coalesce(missing,0),0) END),0) FROM copy_part
+        WHERE copy_id=? AND copy_figure_id IS NULL AND retired_at IS NULL AND is_spare=1''', (selected['id'],)).fetchone() if own_copy else (0, 0)
     counts_checked = own_copy and store_copies.is_checked(db, selected['id'])
     check_recorded = own_copy and bool(
         any(r['checked'] or r['missing'] or r['damaged'] for r in consists if r['missing'] is not None) or counts_checked)
@@ -962,6 +964,8 @@ def _progress(db, consists, selected, spare_lines):
         missing_lines=sum(1 for p in consists if not p['spare'] and (p['missing'] or 0) > 0))     # #215: lines a missing-only check would walk
     if lent:
         progress['lent'] = lent
+    if unchecked_spares:
+        progress['unchecked_spares'] = unchecked_spares
     figures = [p for p in consists if p.get('minifig_no')]
     figure_progress = dict(total=sum(p['quantity'] or 0 for p in figures),
                            present=sum(max((p['quantity'] or 0)-(p['missing'] or 0), 0) for p in figures))

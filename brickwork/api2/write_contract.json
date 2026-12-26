@@ -4019,7 +4019,7 @@
       "additionalProperties": false,
       "properties": {
         "mode": {
-          "description": "`keep` leaves the parts with the copy, which can then lend them. `dissolve` moves the parts to loose stock and archives the copy; it is refused while parts of the copy are lent.",
+          "description": "`keep` leaves the parts with the copy, which can then lend them. `dissolve` moves the parts to loose stock and archives the copy; spare parts that were never checked stay with it. It is refused while parts of the copy are lent.",
           "enum": [
             "keep",
             "dissolve"

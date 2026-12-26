@@ -1722,6 +1722,12 @@ def bw_ledger_payload():
     return data
 
 
+def _dated(history):
+    """The rows of a history with their time in the app's words (`when`), for the shared `history` macro."""
+    from .formatting import short_stamp
+    return [dict(r, when=short_stamp(r['at'], True)) for r in history]
+
+
 def _orders_page(screen):
     from ..core import orders
     error = None
@@ -1749,10 +1755,11 @@ def bw_orders_import():
 @web_page.get('/workbench/orders/<int:order_id>')
 @login_required
 def bw_order(order_id):
-    from ..core import orders, ledger, add
+    from ..core import orders, order_words, ledger, add
     try:
         with _database(read_only=True) as db:
             data = orders.detail(db, order_id)
+            data['history'] = _dated(order_words.worded(db, data['history']))
             rows = orders.listing(db)
             data['destinations'] = orders.destinations(db, data['saved'])
             data['colours'] = add.colors(db)
@@ -1912,8 +1919,7 @@ def bw_order_short(order_id):
 def bw_storages(identifier=None):
     from ..core import ledger
     from . import token_rows
-    from .formatting import short_stamp
-    error, rows, detail, history, line = None, [], None, [], None
+    error, rows, detail, history, line = None, [], None, None, None
     done = token_rows.event_id(request.args.get('done', ''))       # the move or archive that opened this page (#1798); only its id travels
     from ..core import labels
     label_address = dict(value=request.host_url.rstrip('/'), warning=False)
@@ -1921,6 +1927,7 @@ def bw_storages(identifier=None):
     try:
         with _database(read_only=True) as db:
             rows = ledger.storages(db)
+            history = _dated(ledger.storage_history(db))                # before the chosen storage: an archived one is refused, and its History has the Undo
             label_address = labels.address(db, request.host_url)
             places = [r for r in rows if r['id']]
             # 12c: the first storage is selected until another is chosen; with none, the empty state.
@@ -1928,7 +1935,6 @@ def bw_storages(identifier=None):
                 detail = ledger.storage_view(db, None if identifier == 'unstored' else identifier, rows)
             elif places:
                 detail = ledger.storage_view(db, places[0]['id'], rows)
-            history = [dict(r, when=short_stamp(r['at'], True)) for r in ledger.storage_history(db)]
             line = ledger.storage_line(db, done) if done is not None else None
     except (ValueError, sqlite3.Error) as exc:
         error = ('The storage on this label was archived. Undo it in History, or print a new label for where the items are now.' if str(exc) == 'Location is unavailable' else public(exc, 'Brick Work database is not available. Check BW_DB_PATH and try again.'))

@@ -76,7 +76,7 @@ def test_detail_count_allocation_allocated_history_reconcile(world, client, toke
     assert 'Allocated 2 pieces.' in allocated.select_one('.order-success').text
     assert allocated.select_one('.order-success [data-undo-event]')['data-undo-event'] == str(result.json['event_id'])
     history = page(client, oid, 'history')
-    assert 'Allocation history' in history.text and 'Reconcile' in history.text
+    assert 'Allocated pieces' in history.text and 'Reconcile' in history.text
     assert history.select_one('[data-action=reconcile]')
     assert history.select_one('[data-undo-event]')
     assert 'short.xml' in history.select_one('a[href$="short.xml"]')['href']

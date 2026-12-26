@@ -14,7 +14,7 @@ from mcp.shared.memory import create_connected_server_and_client_session
 import pytest
 from starlette.testclient import TestClient
 
-from brickwork.core import labels, tokens
+from brickwork.core import custom_items, labels, tokens
 from brickwork.core.connect import connect
 from brickwork.core.mcp import Adapter, contract
 from brickwork.core.mcp.client import HTTPClient, InProcessClient
@@ -50,7 +50,7 @@ def test_the_tool_surface_is_generated_from_the_v2_contract():
     marked = {op['x-mcp-tool']: (method.upper(), path) for path, methods in CONTRACT['paths'].items()
               for method, op in methods.items() if isinstance(op, dict) and 'x-mcp-tool' in op}
     assert {n: (m, p) for n, (m, p, _) in DEFINITIONS.items()} == marked
-    assert len(READS) + len(WRITES) == 107
+    assert len(READS) + len(WRITES) == 109
     for name, (method, path, op) in DEFINITIONS.items():
         assert op['security'] == [{'bearerAuth': ['read' if method == 'GET' else 'write']}], name   # admin work is never a tool
         assert op['summary'], name
@@ -72,7 +72,7 @@ def test_no_tool_takes_a_brick_work_item_id():
                 assert set(value['properties']) == {'provider', 'kind', 'key'} and value['required'] == ['kind', 'key'], name
     # the by-id item paths are exactly the marked ones
     assert sorted(n for n, (m, p, op) in DEFINITIONS.items() if Adapter(None).item_parameter(op)) == [
-        'get_instruction_links', 'get_item', 'get_lot_pull_list', 'get_minifigure_detail', 'get_part_supersets', 'get_prices', 'import_item', 'make_copy_from_lot', 'record_price', 'refresh_price', 'set_figure_missing']
+        'get_instruction_links', 'get_item', 'get_lot_pull_list', 'get_minifigure_detail', 'get_part_supersets', 'get_prices', 'import_item', 'make_copy_from_lot', 'record_price', 'refresh_price', 'set_figure_missing', 'update_custom_set']
     # a tool never shows the id member of an ItemKey, anywhere in its body
     for name in ('add_copies', 'add_stock', 'add_wish', 'take_for_gap'):
         assert 'id' not in adapter.schema(DEFINITIONS[name][2])['properties']['item']['properties']
@@ -282,6 +282,9 @@ def write_arguments(w, pair, v2):
     extra = write(v2, '/wishlists', body={'name': 'Extra'}).json['data']['id']
     gone = write(v2, '/wishlists', body={'name': 'Gone'}).json['data']['id']
     write(v2, f'/wishlists/{gone}', 'delete')
+    with closing(connect(pair)) as db:
+        custom = custom_items.add(db, name='Harbour', own_design=True, via='app', actor=None)
+        custom_no = db.execute('SELECT number FROM main.custom_item WHERE item_id=?', (custom['item_id'],)).fetchone()[0]
     return {
         'find_instructions': {'items': [{'provider': 'rebrickable', 'kind': 'set', 'key': '1000-1'}]},
         'download_instructions': {'candidate_ids': [999999]},
@@ -319,6 +322,8 @@ def write_arguments(w, pair, v2):
         'make_copy_from_lot': {'id': w.bag, 'kind': 'set', 'no': '1000-1'},
         'undo_event': {'id': 1}, 'retry_job': {'id': 99999},
         'read_model_parts_list': {'name': 'fixture.mpd', 'text': '0 FILE fixture.ldr\n1 4 0 0 0 1 0 0 0 1 0 0 0 1 bwt-box.dat\n'},
+        'add_custom_set': {'name': 'Harbour', 'own_design': True, 'designer': 'Anna'},
+        'update_custom_set': {'kind': 'set', 'no': custom_no, 'fields': {'name': 'Dock'}},
     }
 
 

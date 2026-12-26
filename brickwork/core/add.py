@@ -780,6 +780,8 @@ def _identify(db, row):
         if found is None:
             raise ValueError('Choose items from the catalogue')
         item_id = found['item_id']
+        if custom_items.taken_back(db, item_id):
+            raise ValueError(custom_items.REFUSED['removed'])
     else:
         kind, number = row.get('kind'), str(row.get('number') or '')
         if kind not in KIND_NAMES or not NUMBER.fullmatch(number):
@@ -1024,6 +1026,8 @@ def _edited_row(db, original, edit):
     else:
         row['color_id'] = None
     custom = row['kind'] == 'set' and custom_items.is_custom(db, original.get('item_id'))
+    if custom and custom_items.taken_back(db, original.get('item_id')):       # removed since the review
+        raise ValueError(custom_items.REFUSED['removed'])
     if custom and row.get('part_list_choice') not in (None, ''):
         raise ValueError(custom_items.REFUSED['choice'])
     picker = original.get('part_list')

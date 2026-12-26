@@ -11,6 +11,7 @@ import unicodedata
 import urllib.parse
 import uuid
 
+from ..store4 import custom_items
 from . import errors, io_file, items, model_parts, models3d
 from .sources.base import AUDIT_ACTOR, AUDIT_EXPLICIT, AUDIT_ORIGIN
 from .transaction import transaction
@@ -89,12 +90,14 @@ def _link(value):
 
 
 def _require_set(db, item_id):
-    """Gives nothing for a live set, of the collection or only of the catalogue; any other item is NotFound."""
+    """Gives nothing for a live set, of the collection or only of the catalogue; a removed custom set is a Conflict, any other item NotFound."""
     row = db.execute('SELECT kind, merged_into FROM main.item WHERE id=?', (item_id,)).fetchone()
     if row is None and items.has_catalogue(db):
         row = db.execute('SELECT kind, NULL AS merged_into FROM catalogue.item WHERE id=? AND retired_at IS NULL', (item_id,)).fetchone()
     if row is None or row['kind'] != 'set' or row['merged_into'] is not None:
         raise errors.NotFound()
+    if custom_items.taken_back(db, item_id):
+        raise errors.Conflict(custom_items.REFUSED['removed'])
 
 
 def _same_file(db, item_id, key):
@@ -307,6 +310,8 @@ def restore(db, item_id, model_id, *, via, actor):
     with transaction(db):
         if _own_row(db, item_id, model_id)['removed_at'] is None:
             raise errors.Conflict('This model is not removed.')
+        if custom_items.taken_back(db, item_id):
+            raise errors.Conflict(custom_items.REFUSED['removed'])
         before = snapshot(db, 'set_model', [model_id])
         _update(db, model_id, {'removed_at': None})
         event_id = _write_receipt(db, model_id, before, 'restore', via, actor)
@@ -342,11 +347,14 @@ def _undo(db, event, via, actor):
         raise errors.UndoBlocked(GONE)
     if any(current[0][column] != after[column] for column in _KEPT) or _changed_later(db, event):
         raise errors.UndoBlocked(CHANGED)
+    returns = before is not None and before['removed_at'] is None and current[0]['removed_at'] is not None
+    if returns and custom_items.taken_back(db, after['item_id']):
+        raise errors.UndoBlocked(custom_items.REFUSED['removed'])
     if before is None:
         _update(db, model_id, {'removed_at': models3d._now_iso()})
     else:
         _update(db, model_id, {column: before[column] for column in _EDITABLE})
-        if current[0]['removed_at'] is not None and before['removed_at'] is None:      # the model comes back
+        if returns:
             _queue_conversion(db, model_id, via, actor)
     return undoing.mark_undone(db, event, f'set_model:{model_id}', via=via, actor=actor)
 

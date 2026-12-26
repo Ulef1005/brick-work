@@ -15,7 +15,7 @@ from pathlib import Path
 from uuid import uuid4
 from urllib.parse import quote, urlencode
 
-from . import add, build_state, figure_parts, stock, collection_prices, errors, items, lending, pictures
+from . import add, build_state, custom_items, figure_parts, stock, collection_prices, errors, items, lending, pictures
 from . import undo as undoing
 from .currency import configured_currency, display_currency, rates as currency_rates
 from .retail import country as retail_country, lookup as retail_lookup
@@ -23,8 +23,9 @@ from .admin import SYSTEM_FLAGS, audit, audit_returning_id, origin
 from .completeness import derived_state
 from .listing import number_key
 from .sources.base import now
-from ..store4 import copies as store_copies, found_copy, identity, origins, part_list_read
+from ..store4 import copies as store_copies, custom_items as store_custom, found_copy, identity, origins, part_list_read
 from ..store4.connect import as_current, has_catalogue, now as stamp_now
+from ..store4.errors import Store4Error
 
 TYPES = {'S': 'Sets', 'M': 'Minifigures', 'P': 'Parts', 'I': 'Instructions',
          'O': 'Boxes', 'G': 'Gear', 'B': 'Books', 'C': 'Catalogs'}
@@ -1870,6 +1871,15 @@ def _refuse_if_changed(db, pairs):
             raise ValueError('Wishlist changed · undo its wishes first')
         if table == 'lot' and not old['rows'] and db.execute('SELECT 1 FROM main.stock WHERE lot_id=? AND archived_at IS NULL AND id NOT IN (SELECT value FROM json_each(?))', (new['rows'][0]['id'], own_stock)).fetchone():
             raise ValueError('Lot changed · undo its lines first')
+        if table == 'custom_item' and _removes_again(old, new):                 # the Undo of a restore (#13): nothing else may hang on the set
+            own_copy = next((r['id'] for _, side in pairs if side['table'] == 'copy' for r in side['rows']), None)
+            if custom_items.in_use(db, new['rows'][0]['item_id'], own_copy):
+                raise ValueError(UNDO_CHANGED)
+
+
+def _removes_again(old, new):
+    """Whether the Undo of this change archives a row that the request brought back."""
+    return bool(old['rows'] and new['rows']) and old['rows'][0]['archived_at'] is not None and new['rows'][0]['archived_at'] is None
 
 
 def _refuse_missing_wishlists(db, pairs):
@@ -1883,14 +1893,26 @@ def _refuse_missing_wishlists(db, pairs):
                     raise ValueError('Restore the destination wishlist before Undo')
 
 
+def _refuse_removed_sets(db, pairs):
+    """Refuse an Undo that would bring back a copy, wish, file or stock line of a custom set that was removed meanwhile (#13)."""
+    for old, new in pairs:
+        if new['table'] in LINK_TABLES:                                         # a flag link has no id and no archived state
+            continue
+        live = {r['id'] for r in new['rows'] if r.get('archived_at') is None}
+        for r in old['rows']:
+            if 'archived_at' in r and r['archived_at'] is None and r['id'] not in live and custom_items.taken_back(db, r.get('item_id')):
+                raise ValueError(custom_items.REFUSED['removed'])
+
+
 def _undo_collection(db, event, via, actor):
     """Put every row of a receipt back as it was. Refused whole when any row differs from what the request left (undo the later save
     first); a row the request created is archived, a flag link set is replaced."""
-    # Kept simple on purpose: a new refusal goes into _refuse_if_changed or _refuse_missing_wishlists, not back into this body.
+    # Kept simple on purpose: a new refusal goes into one of the _refuse_ functions, not back into this body.
     before, after = json.loads(event['old_value']), json.loads(event['new_value'])
     pairs = [(old, new) for old, new in zip(before, after) if new['table'] != 'context']          # `context` says what a history row shows; it is no table
     _refuse_if_changed(db, pairs)
     _refuse_missing_wishlists(db, pairs)
+    _refuse_removed_sets(db, pairs)
     stamp = stamp_now()
     try:
         _put_back(db, pairs, stamp)
@@ -2164,16 +2186,27 @@ def restore(db, table, identifier):
             raise errors.Conflict(lending.DISSOLVED)
         if table == 'copy' and _build_undone(db, row['id']):
             raise errors.Conflict(BUILD_UNDONE)
+        if table != 'copy' and custom_items.taken_back(db, row.get('item_id')):
+            raise errors.Conflict(custom_items.REFUSED['removed'])
         if table == 'wish':
             _need_live(db, 'wishlist', row['wishlist_id'], 'wishlist')
             wish_collision(db, table, dict(row, archived_at=None))
         if table == 'stock' and row['kind'] != 'minifigure' and stock_key_taken(db, row):
             raise errors.Conflict('Another live stock line has the same item, colour, condition, lot and storage · edit that line instead')
         names, stamp = columns(db, table), stamp_now()
+        revived = []
+        if table == 'copy' and custom_items.taken_back(db, row['item_id']):          # #13: the removed custom set comes back with its copy
+            custom_id = store_custom.row(db, row['item_id'])['id']
+            custom_before = snapshot(db, 'custom_item', [custom_id])
+            try:
+                store_custom.revive(db, row['item_id'], stamp)
+            except Store4Error as error:
+                raise errors.Conflict(str(error)) from None
+            revived = [('custom_item', custom_before, snapshot(db, 'custom_item', [custom_id]))]
         db.execute(f'UPDATE main.{table} SET archived_at=NULL' + (', updated_at=?' if 'updated_at' in names else '') + ' WHERE id=?',
                    ((stamp, identifier) if 'updated_at' in names else (identifier,)))
         returned = _mark_returned(db, {row['id']: row['archived_at']}, stamp) if table == 'copy' else []
-        return receipt(db, [(table, before, snapshot(db, table, [identifier])), *returned], 'restore')
+        return receipt(db, [(table, before, snapshot(db, table, [identifier])), *returned, *revived], 'restore')
 
 
 def stock_key_taken(db, row):
@@ -2186,6 +2219,8 @@ def want(db, item_id, colour=None):
         item = db.execute('SELECT id,kind FROM main.item WHERE id=? AND merged_into IS NULL', (item_id,)).fetchone()
         if item is None:
             raise ValueError('Item is unavailable')
+        if custom_items.taken_back(db, item['id']):
+            raise ValueError(custom_items.REFUSED['removed'])
         if item['kind'] == 'part' and colour is None:
             raise ValueError('Choose a colour')
         if item['kind'] != 'part':

@@ -9398,6 +9398,77 @@ paths:
         default:
           $ref: '#/components/responses/Problem'
       x-piece: M.11c
+  /custom-sets:
+    post:
+      operationId: post_custom_sets
+      x-mcp-tool: add_custom_set
+      summary: Add a custom set (a MOC, your own design or a published one) with one copy. One transaction, one events row, one Undo.
+      tags:
+      - Items
+      security:
+      - bearerAuth:
+        - write
+      parameters:
+      - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/CustomSetCreate'
+      responses:
+        '201':
+          description: Added. The set, its copy and the event id for Undo.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WrittenCustomSet'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/Invalid'
+        default:
+          $ref: '#/components/responses/Problem'
+      x-piece: M.11c
+  /custom-sets/{id}:
+    patch:
+      operationId: patch_custom_sets_by_id
+      x-mcp-tool: update_custom_set
+      summary: Change the name, number, designer, link or licence of a custom set. Only the fields given change; an empty designer, link or licence clears it. No change writes no event.
+      tags:
+      - Items
+      security:
+      - bearerAuth:
+        - write
+      parameters:
+      - $ref: '#/components/parameters/Path_item_id'
+      - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CustomSetPatch'
+      responses:
+        '200':
+          description: Changed (or unchanged).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ChangedCustomSet'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/Invalid'
+        default:
+          $ref: '#/components/responses/Problem'
+      x-piece: M.11c
 components:
   securitySchemes:
     bearerAuth:
@@ -11989,6 +12060,127 @@ components:
           - 'null'
       required:
       - id
+    CustomSetCreate:
+      type: object
+      properties:
+        name:
+          type: string
+          maxLength: 120
+        number:
+          type: string
+          maxLength: 40
+          description: MOC- and the number at Rebrickable, or a number of your own. A number that a set already has is refused. Left out for a design of your own, it is the next BW- number.
+        own_design:
+          type: boolean
+          default: false
+          description: true for your own design, false for a published one, which needs its number.
+        designer:
+          type: string
+          maxLength: 120
+        link:
+          type: string
+          maxLength: 2000
+          description: An empty value or a web address (http or https). It is stored and never fetched.
+        licence:
+          type: string
+          maxLength: 120
+        condition:
+          type: string
+          enum:
+          - new
+          - used
+        note:
+          type: string
+          maxLength: 10000
+      required:
+      - name
+      description: multipart/form-data. No file is taken yet.
+    CustomSetPatch:
+      type: object
+      properties:
+        name:
+          type: string
+          maxLength: 120
+        number:
+          type: string
+          maxLength: 40
+          description: MOC- and the number at Rebrickable, or a number of your own. A number that a set already has is refused.
+        designer:
+          type: string
+          maxLength: 120
+        link:
+          type: string
+          maxLength: 2000
+          description: An empty value or a web address (http or https). It is stored and never fetched.
+        licence:
+          type: string
+          maxLength: 120
+      description: A field left out stays as it is. An empty designer, link or licence clears it.
+    CustomSet:
+      type: object
+      required:
+      - item_id
+      - number
+      - name
+      - own_design
+      - designer
+      - link
+      - licence
+      properties:
+        item_id:
+          type: integer
+        copy_id:
+          type: string
+          description: The copy the request added. Only in the answer of the Add.
+        number:
+          type: string
+        name:
+          type: string
+        own_design:
+          type: boolean
+        designer:
+          oneOf:
+          - type: string
+          - type: 'null'
+        link:
+          oneOf:
+          - type: string
+          - type: 'null'
+        licence:
+          oneOf:
+          - type: string
+          - type: 'null'
+    WrittenCustomSet:
+      type: object
+      required:
+      - data
+      properties:
+        data:
+          $ref: '#/components/schemas/CustomSet'
+        event_id:
+          type: integer
+        undo_url:
+          type: string
+        idempotent_replay:
+          type: boolean
+    ChangedCustomSet:
+      type: object
+      required:
+      - data
+      properties:
+        data:
+          $ref: '#/components/schemas/CustomSet'
+        event_id:
+          type:
+          - integer
+          - 'null'
+          description: Null when the request changed nothing.
+        undo_url:
+          type:
+          - string
+          - 'null'
+        idempotent_replay:
+          type: boolean
     OwnModel:
       type: object
       required:

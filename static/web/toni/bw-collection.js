@@ -299,7 +299,8 @@
   // #236: a receipt belongs to the screen it was made for (the page a save leads to); elsewhere it is dropped, not shown.
   if(receipt&&receipt.screen!==pathOf(location.pathname+(location.search||''))){receipt=null;try{sessionStorage.removeItem(receiptKey);}catch(_){}}
   // #1824: what is kept for the next page is a convenience: a storage error never turns a finished write into a failure.
-  function keepForNextPage(key,value) {try {sessionStorage.setItem(key,value);return true;} catch(_) {return false;}}
+  // A refused write removes what is under the key, so an older message is never shown after a newer save; full storage still removes.
+  function keepForNextPage(key,value) {try {sessionStorage.setItem(key,value);return true;} catch(_) {try {sessionStorage.removeItem(key);} catch(_) {}return false;}}
   function stamp(target) {if(!receipt)return;receipt.screen=pathOf(target);keepForNextPage(receiptKey,JSON.stringify(receipt));}
   // The message stands in a note that is hidden while it is empty.
   function sayInNote(text) {if(message)message.textContent=text;if(note)note.hidden=!text;}

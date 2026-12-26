@@ -920,7 +920,7 @@ def _progress(db, consists, selected, spare_lines):
     `counts_checked` is whether the copy counts as checked (`store_copies.is_checked`, #1797). `lent` is the open lent pieces of a copy's
     required lines (#1821), neither found, missing nor to check; the key is there only when something is lent (as the bar's seventh value):
     read it with `.get('lent', 0)`. `spare_parts` is the pieces of a copy's checked spare lines, which a dissolve moves to loose stock too.
-    `checked_damaged_pieces` is the part of `damaged_pieces` that is on checked required lines."""
+    `checked_damaged_pieces` is the part of `damaged_pieces` that is on checked required lines, all of them when the copy counts as checked."""
     required = _required_lines(consists)
     own_copy = bool(selected and selected['entity'] == 'copy')
     # #1824: `_consists` only counts the spare lines (`spare_lines`), so their pieces are read here, by the rule of `lending._dissolve`.
@@ -945,7 +945,7 @@ def _progress(db, consists, selected, spare_lines):
     progress = dict(
         total=sum(p['quantity'] or 0 for p in required), missing=missing,
         missing_pieces=missing_pieces, damaged_pieces=missing - missing_pieces,
-        checked_damaged_pieces=sum(p['deficit'] - min(p['missing'] or 0, p['deficit']) for p in required if p.get('checked')),
+        checked_damaged_pieces=sum(p['deficit'] - min(p['missing'] or 0, p['deficit']) for p in required if counts_checked or p.get('checked')),
         found=found, to_check=to_check,
         checked=checked, can_take=sum(p['can_take'] for p in required),
         different=len({(p['item_id'], p.get('color_id')) for p in required}),
@@ -1084,6 +1084,9 @@ def detail(db, item_id, *, colour=None, copy_id=None, stock_id=None, wish_id=Non
     row['progress'], row['figure_progress'] = _progress(db, consists, selected, spare_lines)
     if kind == 'set' and own_copy:
         row['progress'].update(_donor_pieces(db, consists, selected))
+        settled = row['progress']['counts_checked'] or selected.get('completeness') == 'sealed'     # as in `_progress`
+        row['unchecked_damaged'] = 0 if settled else sum(p['deficit'] - min(p['missing'] or 0, p['deficit'])
+                                                         for p in _required_lines(consists) if not p.get('checked'))
     owner = selected if selected and selected['entity'] in ('copy', 'stock') else None
     row['photos'] = [dict(r, url=None) for r in db.execute(                   # the file route for an own photo comes with M.8d
         'SELECT * FROM photo WHERE item_id=? AND copy_id IS ? AND stock_id IS ? AND archived_at IS NULL ORDER BY created_at,id',

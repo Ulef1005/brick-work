@@ -389,6 +389,16 @@ def test_two_independent_matches_are_undone_in_either_order(db, order):
     _restored(db, before)
 
 
+def test_undo_is_refused_when_the_completeness_set_by_hand_changed(db):
+    made, ids = _setup(db, _line(0, _brick(db), 4, state='inferred'))
+    _sql(db, "UPDATE main.copy SET completeness='complete', completeness_source='manual' WHERE id=?", ids[1])
+    done = custom_match.match(db, _line_id(db, made, 0), **AS)
+    _sql(db, "UPDATE main.copy SET completeness='sealed' WHERE id=?", ids[1])
+    before = _rows(db)
+    _refused(errors.UndoBlocked, collection.UNDO_CHANGED, lambda: _undo(db, done['event_id']))
+    assert _rows(db) == before
+
+
 def test_two_lines_matched_to_the_same_part_are_undone_last_one_first(db):
     plate = _plate(db)
     made, (copy_id, _) = _setup(db, _open(0, 3), _open(1, 4))

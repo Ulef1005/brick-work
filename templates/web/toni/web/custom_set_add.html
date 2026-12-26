@@ -72,7 +72,7 @@
           <p class="mono" id="cs-photo-name" hidden></p>
           <input type="file" id="cs-photo-file" class="cs-hidden" accept="image/*" tabindex="-1" aria-hidden="true">
           <div class="actions">
-            <button type="button" class="button" id="cs-photo-choose">Choose photo</button>
+            <button type="button" class="button" id="cs-photo-choose" aria-describedby="cs-error-photo">Choose photo</button>
             <button type="button" class="button" id="cs-photo-remove" hidden>Remove</button>
           </div>
           <p class="k-p">A photo of the model. It stays on your own server.</p>
@@ -94,14 +94,14 @@
           <h2 id="cs-title-2" tabindex="-1">The file</h2>
           <input type="file" id="cs-parts-file" class="cs-hidden" accept=".xml,.csv,.ldr,.mpd,.io" tabindex="-1" aria-hidden="true">
           <div class="stack" id="cs-parts-pick">
-            <button type="button" class="button" id="cs-parts-choose">Choose file</button>
+            <button type="button" class="button" id="cs-parts-choose" aria-describedby="cs-error-parts">Choose file</button>
             <p class="k-p">BrickLink XML, Rebrickable CSV, LDraw (.ldr, .mpd) or BrickLink Studio (.io).</p>
             <button type="submit" class="button" id="cs-skip">Skip, add parts later</button>
           </div>
           <div class="stack" id="cs-parts-chosen" hidden>
             <div class="k-filebox">
               <p class="mono" id="cs-parts-name"></p>
-              <button type="button" class="button" id="cs-parts-change">Change</button>
+              <button type="button" class="button" id="cs-parts-change" aria-describedby="cs-error-parts">Change</button>
             </div>
             <dl class="k-kv" id="cs-parts-facts" hidden>
               <div><dt>Format</dt><dd id="cs-parts-format"></dd></div>
@@ -148,14 +148,14 @@
         <section class="ncard stack">
           <h2 id="cs-title-3" tabindex="-1">Building instructions <span class="k-opt">(optional)</span></h2>
           <input type="file" id="cs-pdf-file" class="cs-hidden" accept="application/pdf,.pdf" tabindex="-1" aria-hidden="true">
-          <button type="button" class="button" id="cs-pdf-choose">Choose file</button>
+          <button type="button" class="button" id="cs-pdf-choose" aria-describedby="cs-error-pdf">Choose file</button>
           <div class="stack" id="cs-pdf-chosen" hidden>
             <div class="k-pdfline">
               <p id="cs-pdf-name"></p>
               <p id="cs-pdf-size"></p>
             </div>
             <div class="actions">
-              <button type="button" class="button" id="cs-pdf-change">Change</button>
+              <button type="button" class="button" id="cs-pdf-change" aria-describedby="cs-error-pdf">Change</button>
               <button type="button" class="button" id="cs-pdf-remove">Remove</button>
             </div>
           </div>

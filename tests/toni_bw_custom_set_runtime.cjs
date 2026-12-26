@@ -343,7 +343,18 @@ const shown=(p,id)=>p.$(id).children.filter(node=>!node.hidden).length;
   assert.equal(p.$('cs-sum-unmatched-row').hidden,true);
 
   // The PDF: the wrong start and the size are not kept; name and size are shown.
+  // While the PDF is read, Add waits; Remove and a refused file give it back.
+  going=p.pdfFile('steps.pdf');
+  assert.equal(p.$('cs-add').disabled,true);
+  await going;
+  assert.equal(p.$('cs-add').disabled,false);
+  going=p.pdfFile('late.pdf');
+  p.$('cs-pdf-remove').click();
+  assert.equal(p.$('cs-add').disabled,false);
+  await going;
+  assert.equal(p.$('cs-pdf-chosen').hidden,true);
   await p.pdfFile('x.pdf',100,'PK..');
+  assert.equal(p.$('cs-add').disabled,false);
   assert.equal(p.$('cs-error-pdf').textContent,'Bad PDF.');
   assert.equal(p.$('cs-pdf-chosen').hidden,true);
   await p.pdfFile('x.pdf',20*1024*1024+1);

@@ -28,7 +28,11 @@
   let checkButtons = [];
   let pdf = null;
   let pdfTurn = 0;
-  let checking = false;
+  let checking = false;   // the PDF is being read: Add waits for it
+  const setChecking = on => {
+    checking = on;
+    $('cs-add').disabled = on;
+  };
 
   const num = value => Number(value).toLocaleString('en-US');
   const count = (value, word) => num(value) + ' ' + word + (value === 1 ? '' : 's');
@@ -380,7 +384,7 @@
     pdfTurn += 1;
     const mine = pdfTurn;
     clearField('pdf');
-    checking = true;
+    setChecking(true);
     let good = false;
     if (picked.size <= MAX_PDF) {
       try {
@@ -390,7 +394,7 @@
       }
     }
     if (mine !== pdfTurn) return;
-    checking = false;
+    setChecking(false);
     if (!good) return showField('pdf', data.badPdf);
     setPdf(picked);
     moveFocus([$('cs-pdf-choose')], $('cs-pdf-change'));
@@ -405,7 +409,7 @@
   });
   $('cs-pdf-remove').addEventListener('click', () => {
     pdfTurn += 1;
-    checking = false;
+    setChecking(false);
     clearField('pdf');
     setPdf(null);
     $('cs-pdf-choose').focus();

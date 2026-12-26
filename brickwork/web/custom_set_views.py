@@ -16,7 +16,6 @@ from .views import _add_database, bw_add_token, bw_collection_editable, bw_start
 
 _WRITE = {'via': 'app', 'actor': None}
 _REQUEST_KEY = re.compile(r'[A-Za-z0-9_-]{20,64}')
-_BAD_REQUEST_KEY = 'Reload the page and try again.'
 _FORMATS = {'bricklink_xml': 'BrickLink XML', 'rebrickable_csv': 'Rebrickable CSV', 'ldr': 'LDraw', 'mpd': 'LDraw', 'io': 'BrickLink Studio'}
 _REFUSALS = (ValueError, errors.BrickWorkError)
 
@@ -183,7 +182,7 @@ def bw_custom_set_add():
     _guard()
     key = request.form.get('request', '')
     if not _REQUEST_KEY.fullmatch(key):
-        return _refused({'add': _BAD_REQUEST_KEY})
+        return _refused({'add': custom_items.USED_REQUEST})
     try:
         with open_collection() as db:
             made = custom_items.added_by(db, key)

@@ -34,6 +34,7 @@ NO_PHOTO = 'This custom set has no photo.'
 NO_INSTRUCTIONS = 'This custom set has no instructions.'
 _FILE_TABLES = ('photo', 'instruction_file')                    # the tables of a set's own photo and PDF
 _FILE_FIELDS = ('photo', 'instructions', 'remove_photo', 'remove_instructions')         # the event fields of their writes
+USED_REQUEST = 'Reload the page and try again.'                 # a request key that is malformed, or whose set was undone
 _REQUEST_PREFIX = 'custom-set:'                                 # the operation key of a creation with a request key
 
 
@@ -353,11 +354,13 @@ def shown(db, item_id):
 
 
 def added_by(db, request_key):
-    """`dict(item_id, copy_id, event_id)` of the set a request key created, or None."""
+    """`dict(item_id, copy_id, event_id)` of the set a request key created, or None; a ValueError when that creation was undone."""
     found = db.execute("SELECT id, new_value FROM main.event WHERE entity_kind='custom_set' AND field='create' AND operation_key=?",
                        (_REQUEST_PREFIX + request_key,)).fetchone()
     if found is None:
         return None
+    if db.execute('SELECT 1 FROM main.event_undo WHERE event_id=?', (found['id'],)).fetchone() is not None:
+        raise ValueError(USED_REQUEST)
     after = _receipt_rows(found['new_value'])
     return dict(item_id=after['custom_item'][0]['item_id'], copy_id=after['copy'][0]['id'], event_id=found['id'])
 
@@ -378,7 +381,7 @@ def add(db, *, name, number=None, own_design=False, designer=None, link=None, li
     """Create a custom set and its first copy under one event. Gives `dict(item_id, copy_id, event_id)`. The only job queued is the
     thumbnail of the PDF.
 
-    A `request_key` that created a set before gives that set's ids, and nothing is written.
+    A `request_key` that created a set before gives that set's ids, and nothing is written; after its Undo it is a ValueError.
 
     `parts` (`dict(format, file_name, digest, lines)`) becomes the set's first version, and the copy is built from its matched lines;
     `parts` with no line is a ValueError. `photo` (bytes, or the image `checked_photo` gave: bytes are decoded, an image is used as it
@@ -400,10 +403,10 @@ def add(db, *, name, number=None, own_design=False, designer=None, link=None, li
     from .collection import _photo_id, _store_photo
     from .media import media_root
 
+    operation = nullcontext() if request_key is None else admin.operation(_REQUEST_PREFIX + request_key)
     image = None if photo is None else _image(photo)                        # first: a bad photo leaves no PDF file
     root = media_root(db)
     relative, created = (None, False) if instructions is None else admin.store_instruction_file(root, INSTRUCTIONS_LABEL, instructions)
-    operation = nullcontext() if request_key is None else admin.operation(_REQUEST_PREFIX + request_key)
     try:
         with operation, transaction(db):
             earlier = None if request_key is None else added_by(db, request_key)       # under the write lock, before anything is made

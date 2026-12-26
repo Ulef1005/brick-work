@@ -311,6 +311,18 @@ def test_the_core_looks_the_key_up_before_it_writes(env):
     assert _state(env) == before                                   # the unused PDF file is gone too
 
 
+def test_a_press_after_the_undo_does_not_say_it_was_added(env):
+    made = _ok(_add(env))
+    _ok(_post(env, '/undo', event_id=str(made['event_id'])))
+    before = _state(env)
+    response = _add(env, files={'instructions': (PDF, 'dock.pdf')})
+    assert response.status_code == 400
+    assert response.json['refusals'] == {'add': 'Reload the page and try again.'}
+    with pytest.raises(ValueError, match='Reload the page'):
+        custom_items.add(env['db'], name='Dock', number='MOC-300', instructions=PDF, request_key=env['key'], **AS)
+    assert _state(env) == before                                   # no second set, no PDF left behind
+
+
 @pytest.mark.parametrize('key', ['', 'k' * 19, 'k' * 65, 'not a key ' * 3])
 def test_a_bad_request_key_is_refused(env, key):
     before = _state(env)
@@ -330,6 +342,11 @@ def test_undo_takes_only_a_creation(env):
     response = _post(env, '/undo', event_id=str(made['event_id']))       # changed since: refused
     assert response.status_code == 400 and response.json['error']
     assert _state(env) == before
+
+
+def test_the_page_script_writes_text_only():
+    script = (Path(custom_set_views.__file__).parents[2] / 'static/web/toni/bw-custom-set.js').read_text()
+    assert not re.search(r'innerHTML|outerHTML|insertAdjacentHTML|document\.write', script)
 
 
 def test_hostile_names_stay_data(env):

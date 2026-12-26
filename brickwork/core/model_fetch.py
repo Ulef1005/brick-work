@@ -19,7 +19,7 @@ from urllib.parse import urlsplit
 from ..ldraw3d import CONVERTER_VERSION
 from ..store4 import omr
 from ..store4.connect import now
-from . import model_convert, models3d, omr_list, omr_source, pipeline
+from . import custom_items, model_convert, models3d, omr_list, omr_source, pipeline
 from .instruction_sources import RetryAfter
 from .pipeline import KIND, LIVE_STATES, Pipeline
 from .transaction import transaction
@@ -62,13 +62,13 @@ def queue(db, item_ids, *, download, batch=None, via, actor=None):
     """Queue one `item` job with the single step `omr` per set, inside the caller's open write transaction; returns the new job ids.
 
     Dedup first: a set that has a live `omr` job gets no second one, and that job is upgraded to `download` when `download` is true.
-    Nothing is queued while no OMR adapter is set up."""
+    Nothing is queued while no OMR adapter is set up, and a custom set is passed over."""
     if omr_source.adapter() is None:
         return []
     if not db.in_transaction:
         raise ValueError("queue needs the caller's open write transaction")
     pipeline, jobs = Pipeline(db), []
-    for item_id in dict.fromkeys(item_ids):
+    for item_id in custom_items.without(db, dict.fromkeys(item_ids)):
         row = db.execute('SELECT kind, merged_into FROM main.item WHERE id=?', (item_id,)).fetchone()
         if row is None or row['kind'] != 'set' or row['merged_into'] is not None:
             raise ValueError('Choose an existing set')

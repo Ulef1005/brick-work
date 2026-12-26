@@ -16,6 +16,13 @@ def numbers(db, item_ids):
     return {row[0]: row[1] for row in rows}
 
 
+def without(db, item_ids):
+    """The single place for leaving custom sets out of item ids (order and duplicates kept): use it rather than writing a copy."""
+    ids = list(item_ids)
+    custom = numbers(db, ids)
+    return [i for i in ids if i not in custom]
+
+
 def details(db, item_ids):
     """The single place for a custom set's own fields by item id: use it rather than writing a copy."""
     ids = sorted({i for i in item_ids if i is not None})
@@ -63,4 +70,9 @@ REFUSED = {
     'kind': 'A custom set stays a set.',
     'line_kind': 'A custom parts list uses this item, so it stays a part or a minifigure.',
     'choice': 'A custom set has its own parts list, so there is none to choose.',
+    'fetch': 'A custom set has no number at a provider, so nothing can be fetched for it.',
+    'refresh': 'A custom set has no number at a provider, so it cannot be refreshed',
 }
+
+# Why a sync leaves a custom set out.
+NOT_SENT = 'A custom set has no number there, so it is not sent'

@@ -23,7 +23,7 @@ import json
 
 from ..store4 import keys as store_keys, lookup
 from ..store4.connect import has_catalogue, now
-from . import errors, items, pipeline
+from . import custom_items, errors, items, pipeline
 from .media import media_root
 from .pipeline import StepDone, StepFailed, StepWait
 from .sources import base, images
@@ -250,11 +250,11 @@ def preview(db, item_id, *, http=None, image_http=None, root=None):
     chosen later). Returns the picture id, or None when no source has one. A stored picture is a cache, not collection data; the item is
     projected into the collection (`items.ensure`) because a picture belongs to an item there; a projected item nobody holds shows in no
     list. The pictures step's sources in their order, without the Rebrickable API (its daily budget is the jobs'); a source that fails is
-    passed over, so the review never waits."""
+    passed over, so the review never waits. A custom set asks no source."""
     row = _item(db, item_id)
     if row['kind'] == 'part':
         return None
-    if not served(db, item_id, None):
+    if not served(db, item_id, None) and not custom_items.is_custom(db, item_id):
         with transaction(db):
             items.ensure(db, item_id)                               # first: `identified` and `fetch` read the collection's item
         if not items.identified(db, item_id):
@@ -311,9 +311,11 @@ HELD = '''WITH held(item_id, color_id) AS (
 
 
 def _held(db, item_ids=None):
+    # Custom sets are left out altogether (no provider has a picture of one); their parts and figures stay.
     only = '' if item_ids is None else ' AND h.item_id IN (SELECT value FROM json_each(?))'
     return db.execute(HELD + f'''SELECT h.item_id, h.color_id, i.kind, NOT {items.identified_sql('i')} AS unidentified FROM held h JOIN main.item i ON i.id=h.item_id
-                                WHERE i.merged_into IS NULL{only} ORDER BY h.item_id, h.color_id''',
+                                WHERE i.merged_into IS NULL AND h.item_id NOT IN (SELECT item_id FROM main.custom_item){only}
+                                ORDER BY h.item_id, h.color_id''',
                       () if item_ids is None else (json.dumps(sorted(set(item_ids))),)).fetchall()
 
 

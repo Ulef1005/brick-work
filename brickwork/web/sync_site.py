@@ -14,7 +14,7 @@ from .safe_errors import public
 from .sync_common import LOCAL, _day, _guard, _key_checked_day, _run_site, _same_site
 from .views import web_page
 from .sync_views import PREFIX, _by_id_unreached, _connected, _db, _event_id, _log, _message, _page, _receipt_source, _unavailable, _unreached_words, all_undone, lost_result
-from ..core.sync import NO_SET_NUMBER, NO_WISHLIST, OTHER_ITEM_NUMBER, SET_NUMBER_FORM, SEVERAL_NUMBERS
+from ..core.sync import NO_SET_NUMBER, NO_WISHLIST, NOT_SENT, OTHER_ITEM_NUMBER, SET_NUMBER_FORM, SEVERAL_NUMBERS
 
 SOURCE = 'rebrickable'
 LABEL = {'rebrickable': 'Rebrickable', 'brickset': 'Brickset', 'brickowl': 'Brick Owl'}
@@ -29,6 +29,7 @@ REFUSED_TEXTS = {      # #914 slice 1: page text for each Brick Owl refused reas
     SET_NUMBER_FORM: 'Not sent: Brick Owl needs a set number like 1234-1.',
     OTHER_ITEM_NUMBER: 'Not sent: another item here has the same Brick Owl number.',
     NO_SET_NUMBER: 'Not sent: the item has no set number yet.',
+    NOT_SENT: 'Not sent: a custom set has no number there.',
 }
 STEPS_LIST = []
 

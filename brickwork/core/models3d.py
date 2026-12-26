@@ -126,7 +126,8 @@ def main(db, item_id):
 
 
 def collection_sets(db, *, wished=False):
-    """The ids of the collection sets, in id order: set items that are not merged and have at least one copy that is not archived.
+    """The ids of the collection sets a repository can be asked about, in id order: set items that are not merged, are no custom set
+    and have at least one copy that is not archived.
 
     With `wished`, the wished sets are included too (#1859): set items that are not merged and have at least one set wish that is not
     archived, on a wishlist that is not archived. A set that is both owned and wished is returned once.
@@ -135,6 +136,7 @@ def collection_sets(db, *, wished=False):
     if wished:
         rows = db.execute(
             "SELECT i.id FROM main.item i WHERE i.kind='set' AND i.merged_into IS NULL"
+            " AND i.id NOT IN (SELECT item_id FROM main.custom_item)"
             " AND (EXISTS (SELECT 1 FROM main.copy c WHERE c.item_id=i.id AND c.archived_at IS NULL)"
             " OR EXISTS (SELECT 1 FROM main.wish w JOIN main.wishlist l ON l.id=w.wishlist_id"
             " WHERE w.item_id=i.id AND w.kind='set' AND w.archived_at IS NULL AND l.archived_at IS NULL)) ORDER BY i.id"
@@ -142,6 +144,7 @@ def collection_sets(db, *, wished=False):
     else:
         rows = db.execute(
             "SELECT i.id FROM main.item i WHERE i.kind='set' AND i.merged_into IS NULL"
+            " AND i.id NOT IN (SELECT item_id FROM main.custom_item)"
             " AND EXISTS (SELECT 1 FROM main.copy c WHERE c.item_id=i.id AND c.archived_at IS NULL) ORDER BY i.id"
         ).fetchall()
     return [row[0] for row in rows]

@@ -6,7 +6,8 @@ import re
 import time
 from urllib.parse import urlsplit
 
-from . import instruction_sources as sources
+from . import errors, instruction_sources as sources
+from .custom_items import REFUSED, without
 from .official_instructions import LOCALES
 from .pipeline import LIVE_STATES, Pipeline, setting
 from .retail import country as retail_country
@@ -72,6 +73,8 @@ def links_for(db, identifier, region=None):
     row = found[1]
     if row['kind'] not in ('set', 'instructions'):
         raise ValueError('Instructions belong to a set · choose a set or a booklet')
+    if not without(db, [row['id']]):  # no source knows a custom set
+        raise ValueError(REFUSED['fetch'])
     number = row['born_key']
     if not number:  # a number that comes only from a confirmed BrickLink link (an unidentified item that was resolved)
         try:
@@ -92,6 +95,8 @@ def queue_find(db, item_ids, *, region=None, via='app', actor=None):
         raise ValueError('Choose between 1 and 50 sets')
     if region and (not isinstance(region, str) or region not in LOCALES):
         raise ValueError('Choose a supported region: ' + ', '.join(LOCALES))
+    if without(db, ids) != ids:  # before the first job, so a refused choice queues nothing
+        raise errors.Conflict(REFUSED['fetch'])
     jobs = []
     for identifier in ids:
         from . import items, admin

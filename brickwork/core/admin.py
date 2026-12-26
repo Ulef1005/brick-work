@@ -546,7 +546,8 @@ def stale_prices(db):
         (SELECT item_id, NULL color_id, condition FROM main.copy WHERE archived_at IS NULL
          UNION SELECT item_id, color_id, condition FROM main.stock WHERE archived_at IS NULL AND kind!='minifigure'
          UNION SELECT item_id, color_id, CASE condition WHEN 'any' THEN NULL ELSE condition END FROM main.wish WHERE archived_at IS NULL) w
-        ON w.item_id=i.id WHERE i.merged_into IS NULL AND ''' + items.identified_sql('i') + ''' ORDER BY i.id, w.color_id, w.condition''').fetchall()
+        ON w.item_id=i.id WHERE i.merged_into IS NULL AND i.id NOT IN (SELECT item_id FROM main.custom_item)
+        AND ''' + items.identified_sql('i') + ''' ORDER BY i.id, w.color_id, w.condition''').fetchall()
     priority = collection_prices.priority(db)
     rules = {(r['source'], r['kind']): r['max_age_days'] for r in db.execute('SELECT source, kind, max_age_days FROM main.source_freshness')}
     enabled = dict(db.execute('SELECT id, enabled FROM main.source'))
@@ -596,13 +597,14 @@ def live_import_job(db, item_id):
 
 def queue_refresh(db, rows, steps=('market_price',)):
     """Queue `steps` for each item of `rows` (dicts with `item_id`) that has no unfinished pipeline job; returns the job ids. A bulk action:
-    the jobs are one batch (#127), shown as one row in Jobs, cancelled together, and overtaken by interactive work."""
+    the jobs are one batch (#127), shown as one row in Jobs, cancelled together, and overtaken by interactive work. Custom sets are left out."""
+    from .custom_items import without
     from .pipeline import new_batch
     pipeline = Pipeline(db)
     batch = new_batch('prices' if tuple(steps) == ('market_price',) else '-'.join(steps).replace('_', '-'))
     with transaction(db):
         jobs = []
-        for item_id in sorted({r['item_id'] for r in rows}):
+        for item_id in without(db, sorted({r['item_id'] for r in rows})):
             if live_import_job(db, item_id) is not None:
                 continue
             jobs.append(pipeline.queue_steps(item_id, steps, via='app', batch=batch))

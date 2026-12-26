@@ -100,8 +100,7 @@ def _scan(db):
         if 'status' not in e['reasons']:
             e['reasons'].append('status')
     for item in db.execute(f'''SELECT i.* FROM main.item i WHERE i.origin='local' AND i.born_key IS NULL AND i.merged_into IS NULL
-                               AND NOT {items.identified_sql('i')} AND i.id NOT IN (SELECT item_id FROM main.custom_item)
-                               AND ({REFERENCED}) ORDER BY i.id'''):
+                               AND NOT {items.identified_sql('i')} AND ({REFERENCED}) ORDER BY i.id'''):
         e = entry(item)
         e['reasons'].append('unidentified')
     unknown_pair = ('' if not has_catalogue(db) else
@@ -114,6 +113,9 @@ def _scan(db):
         e['stock_rows'].append(dict(stock))
         if 'colour' not in e['reasons']:
             e['reasons'].append('colour')
+    if table:                                   # no provider can answer for a custom set, so nothing about it needs a decision
+        for item_id in custom_items.numbers(db, list(table)):
+            del table[item_id]
     return table
 
 

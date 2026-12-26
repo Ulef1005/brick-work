@@ -5,7 +5,7 @@ the embedded worker is woken after the commit (`writes.wake_worker`), and `POST 
 write. Queued work answers `202` with `Location: /api/v2/jobs/{id}` when it made one job, else the list of jobs it made."""
 import json
 
-from ..core import admin, errors, model_fetch, pictures, pipeline, source_ops
+from ..core import admin, custom_items, errors, model_fetch, pictures, pipeline, source_ops
 from ..core.pipeline import Pipeline
 from ..store4 import jobs as fetch_jobs
 from . import route
@@ -192,6 +192,8 @@ def post_items_by_id_import(db, body, id):
     steps = body.get('steps')
     if steps is not None and (not steps or any(s not in pipeline.STEPS for s in steps) or len(set(steps)) != len(steps)):
         raise errors.ValidationFailed('Unknown import step')
+    if custom_items.is_custom(db, item_id):
+        raise errors.Conflict(custom_items.REFUSED['fetch'])
     return queued(db, Pipeline(db).queue_steps(item_id, steps, via=via, actor=actor))
 
 

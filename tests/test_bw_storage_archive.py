@@ -158,8 +158,9 @@ def test_storage_list_and_archive_cost_hundreds_of_rows(world, coll):
         coll.add_copy('2070-1', storage=world.shelf)
     events = []
     assert trace(lambda: events.append(ledger.storage_archive(db, world.shelf, move_to_unstored=True))) < 100, 'a bulk update, not a statement per row'
-    # The trace names a statement once per trigger it fires, beside the statement itself: an update of a copy fires three (the third is #1819's).
-    assert trace(lambda: ledger.undo(db, events[0])) < 4 * 300 + 50, 'Undo puts each row back with its own statement: linear in the rows'
+    # The trace names a statement once per trigger it fires, beside the statement itself: an update of a copy fires four (the third is #1819's,
+    # the fourth #1868's).
+    assert trace(lambda: ledger.undo(db, events[0])) < 5 * 300 + 50, 'Undo puts each row back with its own statement: linear in the rows'
 
 
 def snap(db, table, ids):

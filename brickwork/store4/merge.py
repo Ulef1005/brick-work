@@ -20,6 +20,8 @@ What a merge decides where two rows meet (the rules of 3.6; each is also in `doc
 - **own models** (`set_model` rows with `origin` `own`, #1554): they come over and are numbered on like the others; of the same own file
   on both the survivor's row stays, and it is live (no `removed_at`) if either was live. An own row is no model of the repository, so it
   does not remove a `none` row.
+- **lines of a custom set's parts list** (`custom_item_line`, #13): they follow the item. Two lines of one list may then name the same item, and
+  readers sum them, so nothing is refused.
 - **the loser's own number is kept**: a BrickLink- or Rebrickable-born loser leaves an `inferred` link of its born key on the survivor
   when the survivor holds none, so the number still finds the item.
 - **refused**: a copy, a loose figure or a fetched list that holds lines for both items (`copy_figure`, `copy_part`, `copy_part_substitute`, `stock_part`,
@@ -42,7 +44,8 @@ from .rowlog import RowLog
 MOVES = (('copy', 'item_id'), ('copy_figure', 'item_id'), ('copy_part', 'item_id'), ('copy_part_substitute', 'item_id'), ('stock_part', 'item_id'),
          ('fetched_inventory_part', 'item_id'), ('fetched_inventory_figure', 'item_id'), ('allocation', 'item_id'),
          ('identification_action', 'item_id'), ('instruction_file', 'item_id'), ('instruction_search', 'item_id'), ('job', 'item_id'), ('order_line', 'item_id'),
-         ('order_line', 'sticker_set_item_id'), ('photo', 'item_id'), ('price_observation', 'item_id'), ('stock_transfer', 'item_id'))
+         ('order_line', 'sticker_set_item_id'), ('photo', 'item_id'), ('price_observation', 'item_id'), ('stock_transfer', 'item_id'),
+         ('custom_item_line', 'item_id'))
 SHADOWED = (('instruction_candidate', ('source', 'url')), ('item_property', ('key', 'source')), ('picture', ('color_id', 'source', 'kind')), ('set_preference', ()),
             ('price_current', ('color_id', 'condition', 'guide', 'slot', 'region', 'currency')), ('price_watch', ('color_id', 'condition')))
 

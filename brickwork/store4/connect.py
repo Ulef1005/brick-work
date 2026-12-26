@@ -12,7 +12,7 @@ from .errors import CatalogueError, CatalogueMismatch, SchemaMismatch, StaleSche
 
 _log = logging.getLogger(__name__)
 MIN_SQLITE = (3, 37, 0)
-SCHEMA_VERSION = '4.14'
+SCHEMA_VERSION = '4.15'
 # In-place upgrades of an older collection, one step per version, each in its own write transaction: {from: (to, statements)}.
 # A step only adds; a fresh file from `brickwork.sql` has the same tables as an upgraded one (tests/test_store4_upgrade.py).
 def _storage_label_statements(filename='storage_labels.sql'):
@@ -231,6 +231,7 @@ UPGRADES = {
         "ALTER TABLE set_model ADD COLUMN link TEXT CHECK(link IS NULL OR origin='own')",
         "ALTER TABLE set_model ADD COLUMN file_name TEXT CHECK(CASE origin WHEN 'own' THEN file_name IS NOT NULL AND trim(file_name, char(9,10,11,12,13,32))!='' ELSE file_name IS NULL END)",
         "ALTER TABLE set_model ADD COLUMN removed_at TEXT CHECK(removed_at IS NULL OR origin='own')")),
+    '4.14': ('4.15', tuple(_storage_label_statements('custom_items.sql'))),        # #13: custom sets, their part list versions and lines; copy.custom_version_id is NULL for every copy already there
 }
 # The columns the steps add, by table: a row recorded before its step (an Undo receipt, a RowLog) lacks them and reads them as NULL.
 ADDED_COLUMNS = {}

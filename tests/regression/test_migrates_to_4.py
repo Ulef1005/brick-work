@@ -16,6 +16,7 @@ from brickwork.store4.connect import SCHEMA_VERSION, connect, upgrade
 from brickwork.store4.migrate import MigrationError
 from brickwork.store4.migrate_run import run
 from tests.legacy33 import FIXTURES
+from tests.test_stand_ins_upgrade_1547 import DROP_415
 from tests.store4_mint_fixtures import FIXTURES as CATALOGUE_FIXTURES, build_catalogue
 
 V33 = sorted(FIXTURES.glob('v3.3-*.db'))
@@ -61,6 +62,8 @@ def test_migrates_to_4(fixture, tmp_path, world):
     older = tmp_path / 'before-labels.db'
     with closing(sqlite3.connect(res.out)) as source, closing(sqlite3.connect(older)) as db:
         source.backup(db)
+        for statement in DROP_415:
+            db.execute(statement)
         db.executescript("""DROP TRIGGER copy_lending_open_insert; DROP TRIGGER copy_lending_open_update;
             DROP TRIGGER copy_lending_donor_guard; DROP TRIGGER copy_lending_line_guard;
             DROP TABLE copy_lending;

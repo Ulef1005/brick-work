@@ -77,6 +77,7 @@
    "ID1": {
     "added_via": "brickowl",
     "archived_at": null,
+    "build_state": null,
     "checked_by": null,
     "completeness": null,
     "completeness_source": null,
@@ -84,6 +85,7 @@
     "created_at": "TS",
     "current_value": null,
     "current_value_currency": null,
+    "custom_version_id": null,
     "fetched_inventory_id": null,
     "id": "ID1",
     "inventory_digest": "ID6",
@@ -101,12 +103,12 @@
     "purchase_price": null,
     "rating": null,
     "storage_id": null,
-    "updated_at": "TS",
-    "build_state": null
+    "updated_at": "TS"
    },
    "ID2": {
     "added_via": "brickowl",
     "archived_at": null,
+    "build_state": null,
     "checked_by": null,
     "completeness": null,
     "completeness_source": null,
@@ -114,6 +116,7 @@
     "created_at": "TS",
     "current_value": null,
     "current_value_currency": null,
+    "custom_version_id": null,
     "fetched_inventory_id": null,
     "id": "ID2",
     "inventory_digest": "ID6",
@@ -131,12 +134,12 @@
     "purchase_price": null,
     "rating": null,
     "storage_id": null,
-    "updated_at": "TS",
-    "build_state": null
+    "updated_at": "TS"
    },
    "ID3": {
     "added_via": "brickowl",
     "archived_at": null,
+    "build_state": null,
     "checked_by": null,
     "completeness": null,
     "completeness_source": null,
@@ -144,6 +147,7 @@
     "created_at": "TS",
     "current_value": null,
     "current_value_currency": null,
+    "custom_version_id": null,
     "fetched_inventory_id": null,
     "id": "ID3",
     "inventory_digest": null,
@@ -161,12 +165,12 @@
     "purchase_price": null,
     "rating": null,
     "storage_id": null,
-    "updated_at": "TS",
-    "build_state": null
+    "updated_at": "TS"
    },
    "ID4": {
     "added_via": "brickowl",
     "archived_at": null,
+    "build_state": null,
     "checked_by": null,
     "completeness": null,
     "completeness_source": null,
@@ -174,6 +178,7 @@
     "created_at": "TS",
     "current_value": null,
     "current_value_currency": null,
+    "custom_version_id": null,
     "fetched_inventory_id": null,
     "id": "ID4",
     "inventory_digest": null,
@@ -191,8 +196,7 @@
     "purchase_price": null,
     "rating": null,
     "storage_id": null,
-    "updated_at": "TS",
-    "build_state": null
+    "updated_at": "TS"
    }
   },
   "jobs": [

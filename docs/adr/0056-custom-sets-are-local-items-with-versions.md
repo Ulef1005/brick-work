@@ -1,0 +1,39 @@
+# 0056. Custom sets are local items with versions of their parts list
+
+- **Status:** accepted
+- **Date:** 2026-12-26
+- **Decided by:** Ulf (scope and rules) and the brick-work session (tables), in [#13](https://github.com/Ulef1005/brick-work/issues/13)
+
+## Context
+
+People build models that no catalogue knows: their own designs, and published ones from a file. They want to check, plan and count them like any other set. Such a model has a number the user chose, and its parts list can change when the designer publishes a new version.
+
+## Options considered
+
+1. **A new item type.** Every check, plan and search that asks for a set would have to learn the new type.
+2. **A made-up catalogue row.** The catalogue is rebuilt from provider data, so the row would be lost or would need its own rescue.
+3. **A normal local item of kind `set`, with its own tables beside it.** Copies, checks and planning work unchanged. The number, the versions and the lines get tables of their own.
+
+Recommendation: option 3, because it adds tables and changes none.
+
+## Decision
+
+- **A custom set is a local item of kind `set` without a provider number.** Its number, designer, link and licence are a row of `custom_item`. The number is the user's own; two live custom sets never share one.
+- **The parts list lives in versions.** `custom_item_version` numbers them, and at most one is the latest. A corrected file is a new version. A version and its lines are never edited; only the match of a line and which version is the latest change.
+- **A line keeps what the file said and what the app made of it.** `matched` counts, `inferred` was found but not confirmed and does not count, `unmatched` has no part.
+- **A copy names the version it was built from**, in `copy.custom_version_id`. Its parts are in `copy_part`, as for every set. Without a version it has no parts list yet. `inventory_source` stays `none`.
+- **The database guards this.** It refuses a merge, another kind or a provider number for a custom set, a version of another set on a copy, a copy with another parts list, and a changed version or line.
+- **Lines follow a merge of parts.** When two parts are merged, the lines that name the merged part name the other one afterwards. Two lines of one list may then name the same part, and readers add them up.
+
+## Consequences
+
+- The 4.14 to 4.15 step adds three tables, one column, indexes and triggers. No table is rebuilt and no older trigger is replaced.
+- The rows of the new tables can be part of an Undo receipt. A copy change recorded before the upgrade can still be undone.
+- The three tables are not in `AUTOINCREMENT_TABLES`: that check runs before the upgrade and would refuse every older file.
+- **Rollback:** an older version refuses this file's schema. To go back, restore the backup taken before the upgrade, as for any schema step.
+
+## Links
+
+- Issues: [#13](https://github.com/Ulef1005/brick-work/issues/13), [#1868](https://github.com/Ulef1005/brick-work/issues/1868)
+- Code: `brickwork/store4/custom_items.sql`, `brickwork/store4/connect.py`, `brickwork/store4/merge.py`
+- Related: [0016](0016-data-model-4.md), the data model; [0054](0054-own-models-in-the-set-model-table.md), models from the user's own files

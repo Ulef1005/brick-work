@@ -138,6 +138,11 @@ def _label(row, found, color_id):
                  bricklink=found, unidentified=number is None, color_id=color_id)
 
 
+def _may_be_custom(row):
+    """Only an unnumbered set of the collection can be a custom set: a list of parts asks nothing more. Single place, use it rather than writing a copy."""
+    return row['kind'] == 'set' and row['origin'] == 'local' and row['born_key'] is None
+
+
 def _custom_label(row, number, color_id):
     return Label(item_id=row['id'], kind=row['kind'], name=row['name'], number=number, source=CUSTOM, also=None,
                  bricklink=None, unidentified=False, color_id=color_id)
@@ -148,7 +153,7 @@ def label(db, item_id, color_id=None):
     row, store = _row(db, item_id)
     if row is None:
         raise errors.NotFound(f'No item {item_id}')
-    if row['origin'] == 'local' and row['born_key'] is None:
+    if _may_be_custom(row):
         custom = custom_items.numbers(db, [item_id])
         if item_id in custom:
             return _custom_label(row, custom[item_id], color_id)
@@ -222,7 +227,7 @@ def labels(db, pairs):
         return {}
     in_stores = stores(db)                                       # read once: each read of it is a statement
     rows = _rows_by_store(db, {item_id for item_id, _ in pairs}, in_stores)
-    local = [i for i, (r, _) in rows.items() if r['origin'] == 'local' and r['born_key'] is None]
+    local = [i for i, (r, _) in rows.items() if _may_be_custom(r)]
     custom = custom_items.numbers(db, local) if local else {}
     links = _bricklink_links(db, {i: v for i, v in rows.items() if i not in custom}, in_stores)
     found = {}

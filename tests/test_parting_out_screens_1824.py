@@ -209,6 +209,13 @@ def test_a_copy_without_any_check_has_its_own_words(client, counts):
         'This copy was never checked. All its parts and the minifigure move to loose stock. The copy leaves your collection.']
 
 
+@pytest.mark.parametrize('spares,said', [(1, '1 spare part was never checked and stays with the copy.'), (2, '2 spare parts were never checked and stay with the copy.')])
+@pytest.mark.parametrize('counts', [dict(), dict(found=160, to_check=12), dict(known=False)], ids=['checked', 'partly checked', 'never checked'])
+def test_the_question_names_the_spare_parts_that_stay_behind(client, counts, spares, said):
+    keep, dissolve = lines(client, copy_row(unchecked_spares=spares, **counts))
+    assert dissolve.endswith(f' {said} The copy leaves your collection.') and 'spare' not in keep
+
+
 def test_the_state_sheet_offers_parted_out_with_its_line(client):
     last = screen(client).select('#bc-build-state label')[-1]
     assert (last.input['value'], last.b.get_text(), last.small.get_text()) == ('parted_out', 'Parted out', 'Its parts may go into other builds')
@@ -416,6 +423,8 @@ def test_the_question_promises_exactly_what_a_dissolve_moves_with_spares_and_min
     assert (parts, figures) == (178, 2)                                                   # 174 of the set and the 4 checked spares
     assert f' is dissolved. {parts} parts and {figures} minifigures moved to loose stock.' in sheet['data-dissolve-message']
     said = words(sheet)
+    assert '5 spare parts were never checked and stay with the copy.' in said             # #1908
+    assert coll.db.execute('SELECT sum(quantity) FROM copy_part WHERE copy_id=? AND is_spare=1 AND checked=0 AND retired_at IS NULL', (copy_id,)).fetchone()[0] == 5
     if checked:
         assert f'{parts} parts present and the {figures} minifigures move to loose stock' in said
     else:

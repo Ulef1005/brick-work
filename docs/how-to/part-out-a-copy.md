@@ -15,8 +15,10 @@ Part out a [copy](../concepts/collection-model.md) when its parts may go into ot
 2. Select **Build state**, choose **Parted out** and select **Save**.
 3. The app asks, for example, **Part out Copy 1?** Choose what happens to the copy:
     - **Keep as donor**: the copy stays in your collection. Its parts become available for other builds; the damaged ones do not.
-    - **Dissolve copy**: all parts present and the minifigures move to loose stock, damaged ones marked. Checked spare parts move too. The copy leaves your collection.
+    - **Dissolve copy**: all parts present and the minifigures move to loose stock, damaged ones marked. Checked spare parts move too; spare parts you never checked stay with the copy. The copy leaves your collection.
 4. Select the violet button. It carries your choice: **Keep as donor** or **Dissolve copy**.
+
+The question says how many spare parts stay behind, for example "2 spare parts were never checked and stay with the copy." They do not appear in loose stock, because you may not have them. To move them too, select **Cancel**, [check the spare parts](check-set-parts.md), and part out the copy again.
 
 **Cancel** leaves the build state as it was. You can undo either choice.
 
@@ -83,7 +85,7 @@ While parts are lent, the other choices in the **Build state** sheet are off. Th
 1. Open the box **Donor copy**. **Dissolve copy** shows only when nothing is lent.
 2. Select **Dissolve copy**.
 
-The parts present and the minifigures move to loose stock, and the copy leaves your collection. The Sets list opens with a message that says how many parts and minifigures moved. **Undo** there takes it back, and **Show loose stock ›** opens your loose stock.
+The parts present and the minifigures move to loose stock, and the copy leaves your collection. Spare parts you never checked stay with the copy, and the question says how many. The Sets list opens with a message that says how many parts and minifigures moved. **Undo** there takes it back, and **Show loose stock ›** opens your loose stock.
 
 ## What next
 

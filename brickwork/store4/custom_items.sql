@@ -1,9 +1,9 @@
 -- Items that no catalogue knows. The number is the user's own.
--- That the item must be a set is said only in the three *_set_only triggers.
+-- That the item must be a set is said only in the two *_set_only triggers.
 CREATE TABLE custom_item(
  id INTEGER PRIMARY KEY AUTOINCREMENT,
  item_id INTEGER NOT NULL UNIQUE REFERENCES item(id),
- number TEXT NOT NULL COLLATE NOCASE CHECK(number=trim(number) AND length(number) BETWEEN 1 AND 40),
+ number TEXT NOT NULL COLLATE NOCASE CHECK(number=trim(number, char(9,10,11,12,13,32,160)) AND length(number) BETWEEN 1 AND 40),
  is_own INTEGER NOT NULL DEFAULT 0 CHECK(is_own IN (0,1)),   -- 1: the user's own design (BW-)
  designer TEXT, link TEXT, licence TEXT,
  created_at TEXT NOT NULL, updated_at TEXT NOT NULL, archived_at TEXT) STRICT;
@@ -54,16 +54,17 @@ CREATE TRIGGER custom_item_guard_update BEFORE UPDATE OF item_id ON custom_item
 CREATE TRIGGER custom_item_set_only_insert BEFORE INSERT ON custom_item
  WHEN (SELECT kind FROM item WHERE id=new.item_id) IS NOT 'set'
  BEGIN SELECT RAISE(ABORT,'custom_item.item_id: set needed'); END;
-CREATE TRIGGER custom_item_set_only_update BEFORE UPDATE OF item_id ON custom_item
- WHEN (SELECT kind FROM item WHERE id=new.item_id) IS NOT 'set'
- BEGIN SELECT RAISE(ABORT,'custom_item.item_id: set needed'); END;
+CREATE TRIGGER custom_item_copies_insert BEFORE INSERT ON custom_item
+ WHEN EXISTS(SELECT 1 FROM copy WHERE item_id=new.item_id AND inventory_source!='none')
+ BEGIN SELECT RAISE(ABORT,'custom_item.item_id: a copy of this set has another parts list'); END;
 CREATE TRIGGER item_custom_set_only BEFORE UPDATE OF kind ON item
  WHEN new.kind IS NOT old.kind AND new.kind!='set' AND EXISTS(SELECT 1 FROM custom_item WHERE item_id=old.id)
  BEGIN SELECT RAISE(ABORT,'kind change refused: a custom item is a set'); END;
 
 -- Undo and unmerge write every column back, so these two compare values.
-CREATE TRIGGER custom_item_version_fixed BEFORE UPDATE OF item_id, seq, made_from, digest ON custom_item_version
+CREATE TRIGGER custom_item_version_fixed BEFORE UPDATE OF item_id, seq, made_from, format, file_name, digest, created_at ON custom_item_version
  WHEN new.item_id IS NOT old.item_id OR new.seq IS NOT old.seq OR new.made_from IS NOT old.made_from OR new.digest IS NOT old.digest
+  OR new.format IS NOT old.format OR new.file_name IS NOT old.file_name OR new.created_at IS NOT old.created_at
  BEGIN SELECT RAISE(ABORT,'custom_item_version: only is_latest changes'); END;
 CREATE TRIGGER custom_item_line_fixed
  BEFORE UPDATE OF version_id, position, raw_provider, raw_type, raw_no, raw_color, raw_name, quantity, is_spare ON custom_item_line

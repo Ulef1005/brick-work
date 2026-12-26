@@ -1,13 +1,13 @@
 """#1868: the store for custom sets, their versions and lines. Triggers, CHECKs, unique indexes, merges and undo receipts."""
 from contextlib import closing
-import json
 import sqlite3
 
 import pytest
 
 from brickwork.core import collection, undo
 from brickwork.store4 import merge as moves
-from brickwork.store4.connect import connect
+from brickwork.store4.connect import bring_up_to_date, connect
+from tests.test_schema_415_custom_sets import file_414
 
 TS = '2026-12-26T01:30:00.000Z'
 COLOR = 1000000001
@@ -116,6 +116,15 @@ def test_custom_item_insert_guards(tmp_path, case, message):
         assert str(exc.value) == message
 
 
+def test_a_set_whose_copy_has_another_parts_list_cannot_become_a_custom_set(tmp_path):
+    with closing(_open_db(tmp_path)) as db:
+        _add_item(db, SET_A, 'set')
+        _add_copy(db, 'c1', SET_A, inventory_source='rebrickable', inventory_version=1, inventory_digest='d')
+        with pytest.raises(sqlite3.IntegrityError) as exc:
+            _add_custom(db, SET_A)
+        assert str(exc.value) == 'custom_item.item_id: a copy of this set has another parts list'
+
+
 def test_custom_item_item_id_cannot_change(tmp_path):
     with closing(_open_db(tmp_path)) as db:
         _add_item(db, SET_A, 'set')
@@ -140,6 +149,9 @@ def test_custom_set_cannot_change_kind(tmp_path):
     ('seq', 2),
     ('made_from', 'edit'),
     ('digest', 'other-digest'),
+    ('format', 'csv'),
+    ('file_name', 'other.xml'),
+    ('created_at', '2026-12-27T00:00:00.000Z'),
 ])
 def test_custom_item_version_fixed_columns_refuse_change(tmp_path, column, value):
     with closing(_open_db(tmp_path)) as db:
@@ -269,7 +281,7 @@ def test_custom_item_cannot_receive_a_provider_number(tmp_path):
 
 # ---------- CHECKs and unique indexes ----------
 
-@pytest.mark.parametrize('number', [' BW-1', 'BW-1 ', '', 'A' * 41])
+@pytest.mark.parametrize('number', [' BW-1', 'BW-1 ', 'BW-1\n', '\tBW-1', 'BW-1\u00a0', '', 'A' * 41])
 def test_custom_item_number_checks(tmp_path, number):
     with closing(_open_db(tmp_path)) as db:
         _add_item(db, SET_A, 'set')
@@ -442,23 +454,19 @@ def test_undo_custom_item_line_match_from_matched_to_unmatched(tmp_path):
         assert collection.snapshot(db, 'custom_item_line', [lid]) == before
 
 
-def test_old_copy_receipt_without_custom_version_id_still_undoes(tmp_path):
-    """A copy receipt written before 4.15 has no custom_version_id key in its copy rows; Undo still restores it."""
-    with closing(_open_db(tmp_path)) as db:
-        _add_item(db, SET_A, 'set')
-        _add_copy(db, 'c1', SET_A, note='before')
-        before = collection.snapshot(db, 'copy', ['c1'])
-        db.execute("UPDATE copy SET note='after' WHERE id='c1'")
-        after = collection.snapshot(db, 'copy', ['c1'])
-        event_id = collection.receipt(db, [('copy', before, after)], 'save')
-        db.execute('DROP TRIGGER event_no_update')  # rewrite the receipt as 4.14 wrote it
-        for field in ('old_value', 'new_value'):
-            body = json.loads(db.execute(f'SELECT {field} FROM event WHERE id=?', (event_id,)).fetchone()[0])
-            for entry in body:
-                if entry['table'] == 'copy':
-                    for row in entry['rows']:
-                        row.pop('custom_version_id')
-            db.execute(f'UPDATE event SET {field}=? WHERE id=?', (json.dumps(body), event_id))
-        db.commit()
+def test_a_copy_change_recorded_before_the_upgrade_is_undone_after_it(tmp_path):
+    path = file_414(tmp_path)
+    with closing(sqlite3.connect(path)) as old:
+        old.row_factory = sqlite3.Row
+        _add_item(old, SET_A, 'set')
+        old.execute("INSERT INTO copy(id,item_id,inventory_source,note,created_at,updated_at) VALUES('c1',?,'none','before',?,?)", (SET_A, TS, TS))
+        before = collection.snapshot(old, 'copy', ['c1'])
+        old.execute("UPDATE copy SET note='after' WHERE id='c1'")
+        after = collection.snapshot(old, 'copy', ['c1'])
+        assert 'custom_version_id' not in after[0]
+        event_id = collection.receipt(old, [('copy', before, after)], 'save')
+        old.commit()
+    assert bring_up_to_date(path) == '4.15'
+    with closing(connect(path, tmp_path / 'catalogue.db')) as db:
         undo.undo_event(db, event_id, via='app', actor=None)
         assert tuple(db.execute("SELECT note, custom_version_id FROM copy WHERE id='c1'").fetchone()) == ('before', None)

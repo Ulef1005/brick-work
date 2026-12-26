@@ -22,7 +22,7 @@ Recommendation: option 3, because it adds tables and changes none.
 - **The parts list lives in versions.** `custom_item_version` numbers them, and at most one is the latest. A corrected file is a new version. A version and its lines are never edited; only the match of a line and which version is the latest change.
 - **A line keeps what the file said and what the app made of it.** `matched` counts, `inferred` was found but not confirmed and does not count, `unmatched` has no part.
 - **A copy names the version it was built from**, in `copy.custom_version_id`. Its parts are in `copy_part`, as for every set. Without a version it has no parts list yet. `inventory_source` stays `none`.
-- **The database guards this.** It refuses a merge, another kind or a provider number for a custom set, a version of another set on a copy, and a changed line.
+- **The database guards this.** It refuses a merge, another kind or a provider number for a custom set, a version of another set on a copy, a copy with another parts list, and a changed version or line.
 - **Lines follow a merge of parts.** When two parts are merged, the lines that name the merged part name the other one afterwards. Two lines of one list may then name the same part, and readers add them up.
 
 ## Consequences

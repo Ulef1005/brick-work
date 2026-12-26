@@ -387,9 +387,9 @@ def test_the_command_line_creates_a_set_with_a_copy(db, monkeypatch, capsys):
 
 @pytest.fixture
 def mcp(db, monkeypatch):
-    """The MCP adapter on the two custom set views, with a named identity as a token gives one. The two other requests the adapter
+    """The MCP adapter on the two custom set views; the identity is the recorded actor, as in `client`. The two other requests the adapter
     makes are stand-ins: what the token may do, and the lookup of a set by its number."""
-    app = _app(db, monkeypatch, lambda: 'synthetic')
+    app = _app(db, monkeypatch, lambda: admin.origin()[1])
 
     def lookup():
         found = db.execute('SELECT item_id FROM main.custom_item WHERE number=?', (request.args['key'],)).fetchone()

@@ -145,7 +145,7 @@ brickwork custom-set undo EVENT_ID
 | `--own` | `add` | Your own design: it gets the next `BW-` number. |
 | `NUMBER` | `change` | The number the set has now. |
 | `--name`, `--number` | `change` | The new name or number. |
-| `--designer`, `--link`, `--licence` | `add`, `change` | The designer, link and licence. With `change`, `''` clears the value. |
+| `--designer`, `--link`, `--licence` | `add`, `change` | The designer, link, and licence. With `change`, `''` clears the value. |
 | `--condition` | `add` | `new` or `used`. |
 | `--note` | `add` | A note. |
 | `EVENT_ID` | `undo` | The event id of a custom set change. |

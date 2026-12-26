@@ -21,6 +21,7 @@ NO_NAME = 'Enter a name.'
 NO_PARTS = 'No parts were found in this file. Nothing was added.'
 BAD_FILE = 'Choose a BrickLink XML, a Rebrickable CSV, an LDraw file (.ldr or .mpd) or a Studio file (.io).'
 FILE_TOO_LARGE = 'The file is larger than 5 MB.'
+NO_DIGEST = 'Send the digest of the preview (parts_digest) with your choices.'
 CHANGED_FILE = 'The file changed since the preview. Check the preview again.'
 _NO_COLOUR = 1                                                  # the colour of a minifigure line
 _UNMATCHED = dict(item_id=None, color_id=None, state='unmatched')
@@ -62,7 +63,7 @@ def read_parts(db, content, file_name):
     from . import model_parts
 
     name = re.split(r'[\\/]', file_name)[-1] if isinstance(file_name, str) else ''
-    if not name or not isinstance(content, (bytes, bytearray)):
+    if not name or '\x00' in name or not isinstance(content, (bytes, bytearray)):
         raise ValueError(BAD_FILE)
     if len(content) > model_parts.MAX_MODEL_BYTES:
         raise ValueError(FILE_TOO_LARGE)
@@ -182,9 +183,11 @@ def _own_number(db, provider, kind, number, item_id):
             rows = db.execute(f"SELECT id FROM {schema}.item WHERE born_provider='rebrickable' AND born_key=? COLLATE NOCASE", (number,))
         else:
             letter = items.type_of_kind(kind)
+            # an item of the collection has its links there: one the user removed does not count again through the catalogue
+            own = '' if schema == 'main' else 'AND item_id NOT IN (SELECT id FROM main.item)'
             rows = db.execute(f"""SELECT id FROM {schema}.item WHERE born_provider='bricklink' AND born_namespace=? AND born_key=? COLLATE NOCASE
                                   UNION SELECT item_id FROM {schema}.item_link WHERE provider='bricklink' AND provider_kind=?
-                                  AND provider_key=? COLLATE NOCASE AND status IN (SELECT value FROM json_each(?))""",
+                                  AND provider_key=? COLLATE NOCASE AND status IN (SELECT value FROM json_each(?)) {own}""",
                               (letter, number, letter, number, json.dumps(list(items.CONFIRMED))))
         if any(items._merged_target(db, row[0]) == item_id for row in rows.fetchall()):
             return True
@@ -192,7 +195,9 @@ def _own_number(db, provider, kind, number, item_id):
 
 
 def chosen_parts(db, content, file_name, *, choices=None, digest=None):
-    """The `parts` for `add`: the file read again, refused when it is not the previewed one (`digest`), with the user's `choices`."""
+    """The `parts` for `add`: the file read again, refused when it is not the previewed one (`digest`), with the user's `choices`, which need the digest."""
+    if choices and digest is None:                              # a position means nothing in another file
+        raise errors.ValidationFailed(NO_DIGEST)
     parts = read_parts(db, content, file_name)
     if digest is not None and digest != parts['digest']:
         raise errors.Conflict(CHANGED_FILE)
@@ -415,7 +420,8 @@ def _undo_create(db, event, via, actor):
     if (copy is None or copy['archived_at'] is not None or copy['item_id'] != item_id
             or not _copy_untouched(db, copy_id, after['copy'][0])
             or lending.borrows_open(db, copy_id) or lending.copy_has_open_lendings(db, copy_id)
-            or not _left_as_it_was(db, after) or in_use(db, item_id, copy_id)):
+            or not _left_as_it_was(db, after) or in_use(db, item_id, copy_id)
+            or 'custom_item_version' not in after and store.latest_lines(db, item_id)[0] is not None):      # a parts list came since
         raise ValueError(UNDO_CHANGED)
     stamp = now()
     db.execute('UPDATE main.copy SET archived_at=?, updated_at=? WHERE id=?', (stamp, stamp, copy_id))

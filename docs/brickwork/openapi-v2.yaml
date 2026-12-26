@@ -12132,13 +12132,13 @@ components:
           description: The parts list, at most 5 MB. BrickLink XML (an inventory or a wanted list), Rebrickable CSV, .ldr, .mpd or .io, a Studio file that is not locked. Without it the set has no parts list.
         choices:
           type: array
-          description: Answers for lines of the group to_confirm of the preview, as JSON text in the form. Each position at most once. Only with parts_file. A line without an answer stays open and does not count.
+          description: Answers for lines of the group to_confirm of the preview, as JSON text in the form. Each position at most once. Only with parts_file and parts_digest. A line without an answer stays open and does not count.
           items:
             $ref: '#/components/schemas/CustomSetChoice'
         parts_digest:
           type: string
           maxLength: 64
-          description: The digest of the preview. When the file gives another one, the request is refused with 409. Only with parts_file.
+          description: The digest of the preview. When the file gives another one, the request is refused with 409. Only with parts_file; choices need it.
       required:
       - name
       description: multipart/form-data. The server reads the parts file again and takes no match from the request.

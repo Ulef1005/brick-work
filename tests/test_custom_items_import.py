@@ -4,6 +4,7 @@ import copy as copying
 import io
 import json
 from pathlib import Path
+import sqlite3
 import zipfile
 
 from flask import Flask
@@ -208,11 +209,12 @@ def test_one_undo_archives_copy_and_set_and_a_restore_brings_all_back(db):
     assert (_stored(db, version['id']), _all_lines(db, made['copy_id'])) == (lines, copied)
 
 
-def test_undo_is_refused_after_a_later_version(db):
-    made = _create(db, parts=_mixed(db))
+@pytest.mark.parametrize('with_file', [True, False])
+def test_undo_is_refused_after_a_later_version(db, with_file):
+    made = _create(db, parts=_mixed(db) if with_file else None)
     with transaction(db):
         store.add_version(db, made['item_id'], _parts(_line(0, _part(db, '3023'), 1)), '2026-01-01T00:00:00Z', made_from='edit')
-    assert [(v['seq'], v['is_latest']) for v in _versions(db, made['item_id'])] == [(1, 0), (2, 1)]
+    assert [(v['seq'], v['is_latest']) for v in _versions(db, made['item_id'])] == ([(1, 0), (2, 1)] if with_file else [(1, 1)])
     with pytest.raises(errors.UndoBlocked) as refused:
         _undo(db, made['event_id'])
     assert str(refused.value) == CHANGED
@@ -255,11 +257,17 @@ def test_found_parts_refuse_a_custom_set_without_a_list(db, listed):
     assert _count(db, 'copy') == before
 
 
-def test_a_custom_copy_is_never_reported_as_changed(db):
+@pytest.mark.parametrize('source', ['rebrickable', 'rebrickable_api'])
+def test_a_custom_copy_is_never_reported_as_changed(db, source):
     made = _create(db, parts=_mixed(db))
     ordinary = copies.create_copy(db, _item(db, '6081-1'), {'source': 'rebrickable', 'version': 1}, via='app')['copy']['id']
     with transaction(db):
-        db.execute("UPDATE main.copy_figure SET inventory_digest='older' WHERE item_id=?", (_item(db, 'fig-000001'),))
+        figure, fetched_id = _item(db, 'fig-000001'), None
+        if source == 'rebrickable_api':
+            fetched_id = db.execute('''INSERT INTO main.fetched_inventory(item_id, source, seq, is_latest, fetched_at, digest, part_lines, figure_lines)
+                                       VALUES(?, ?, 1, 1, 'x', 'older', 0, 0)''', (figure, source)).lastrowid
+        db.execute('''UPDATE main.copy_figure SET inventory_digest='older', inventory_source=?, inventory_version=?, fetched_inventory_id=?
+                      WHERE item_id=?''', (source, None if fetched_id else 1, fetched_id, figure))
     reported = {entry['copy_id'] for entry in copies.part_list_changes(db)}
     assert ordinary in reported
     assert made['copy_id'] not in reported
@@ -419,6 +427,19 @@ def test_a_bricklink_number_of_several_parts_offers_the_one_with_the_same_number
     assert _found(parts) == [('3001', 'inferred', brick, _colour(db, '4'), 2), ('shared', 'unmatched', None, None, 1)]
     confirmed = custom_items.apply_choices(parts, [dict(position=0, answer='confirm')])
     assert [x['state'] for x in confirmed['lines']] == ['matched', 'unmatched']
+
+
+def test_a_link_the_user_removed_is_not_the_parts_own_number(db):
+    brick = _item(db, '3001')
+    path = next(row[2] for row in db.execute('PRAGMA database_list') if row[1] == 'catalogue')         # read-only for the app
+    with closing(sqlite3.connect(path)) as catalogue, catalogue:
+        catalogue.execute('''INSERT INTO item_link(item_id, provider, provider_kind, provider_key, status, method, origin, evidence_digest, build_id)
+                             VALUES(?, 'bricklink', 'P', 'old-3001', 'matched', 'external_ids', 'shipped', 'x', (SELECT max(id) FROM build))''', (brick,))
+    assert custom_items._own_number(db, 'bricklink', 'part', 'old-3001', brick)
+    with transaction(db):
+        items.ensure(db, brick)                                             # in the collection now, where the link is not
+        db.execute("DELETE FROM main.item_link WHERE provider_key='old-3001'")
+    assert not custom_items._own_number(db, 'bricklink', 'part', 'old-3001', brick)
 
 
 def test_an_inferred_ldraw_line_keeps_its_match_and_is_not_on_the_copy(db, world):  # noqa: F811
@@ -627,15 +648,18 @@ def test_api_create_from_a_file_and_undo(client, db):
 @pytest.mark.parametrize('fields, with_file, status', [
     ({'parts_digest': 'other'}, True, 409),
     ({'choices': json.dumps(CONFIRM)}, False, 422),
+    ({'choices': json.dumps(CONFIRM)}, True, 422),                       # the answers without the digest of their preview
     ({'parts_digest': 'other'}, False, 422),
-    ({'choices': 'confirm all'}, True, 422),
-    ({'choices': json.dumps([{'position': 0, 'answer': 'confirm'}])}, True, 422),
-    ({'choices': json.dumps(CONFIRM * 2)}, True, 422),
+    ({'choices': 'confirm all', 'parts_digest': 'same'}, True, 422),
+    ({'choices': json.dumps([{'position': 0, 'answer': 'confirm'}]), 'parts_digest': 'same'}, True, 422),
+    ({'choices': json.dumps(CONFIRM * 2), 'parts_digest': 'same'}, True, 422),
 ])
 def test_api_create_from_a_file_refuses(client, db, fields, with_file, status):
     _link(db, '3001', 'part', '2456x')
     if fields.get('parts_digest') == 'other':                           # the digest of another file
         fields = dict(fields, parts_digest=custom_items.read_parts(db, _csv('3023,,4,9,False'), 'a.csv')['digest'])
+    if fields.get('parts_digest') == 'same':
+        fields = dict(fields, parts_digest=custom_items.read_parts(db, _csv(*ROWS), 'a.csv')['digest'])
     if with_file:
         fields = dict(fields, parts_file=_upload(_csv(*ROWS)))
     before = _state(db)

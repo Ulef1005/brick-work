@@ -7,6 +7,7 @@ import json
 import os
 from pathlib import Path
 import shutil
+import sqlite3
 import uuid
 
 from .connect import connect
@@ -874,9 +875,15 @@ def sweep_instruction_parts(root):
 
 
 def discard_instruction_file(db, root, relative, created):
-    """Remove a file this call wrote, unless a row references it (another attach of the same bytes may have recorded it meanwhile)."""
-    if created and not db.execute('SELECT 1 FROM main.instruction_file WHERE path=?', (relative,)).fetchone():
-        (Path(root) / relative).unlink(missing_ok=True)
+    """Remove a file this call wrote, unless a row references it (another attach of the same bytes may have recorded it meanwhile).
+
+    Asked and removed under the write lock, so no other write records the file in between. When the database stays locked the file is
+    kept: a file without a row does no harm, a row without its file does."""
+    if not created:
+        return
+    with suppress(sqlite3.OperationalError), transaction(db):
+        if not db.execute('SELECT 1 FROM main.instruction_file WHERE path=?', (relative,)).fetchone():
+            (Path(root) / relative).unlink(missing_ok=True)
 
 
 def insert_instruction(db, root, item_id, label, relative, created):

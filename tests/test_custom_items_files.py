@@ -1,7 +1,9 @@
 """#1873: the photo and the PDF of a custom set."""
+from contextlib import closing
 import copy as copying
 import io
 import json
+import sqlite3
 
 from PIL import Image
 import pytest
@@ -118,6 +120,43 @@ def test_a_taken_number_leaves_no_row_and_no_new_file(db, stored_before):
     if stored_before:
         [path] = [r[0] for r in db.execute('SELECT path FROM main.instruction_file')]
         assert (media_root(db) / path).read_bytes() == PDF
+
+
+@pytest.mark.parametrize('way', ['create', 'add later'])
+def test_a_pdf_that_another_upload_took_away_is_stored_again(db, monkeypatch, way):
+    """Another upload of the same bytes placed the file, failed and removed it, after this one had seen it and before it wrote its row."""
+    item_id = None if way == 'create' else _create(db)['item_id']
+    store_file, calls = admin.store_instruction_file, []
+
+    def stored(root, label, content, **kw):
+        relative, created = store_file(root, label, content, **kw)
+        calls.append(relative)
+        if len(calls) == 1:
+            (root / relative).unlink()
+            created = False
+        return relative, created
+    monkeypatch.setattr(admin, 'store_instruction_file', stored)
+    if way == 'create':
+        item_id = _create(db, instructions=PDF)['item_id']
+    else:
+        _set(db, 'instructions', item_id, PDF)
+    [pdf] = _rows(db, 'instruction_file', item_id)
+    assert (media_root(db) / pdf['path']).read_bytes() == PDF
+
+
+def test_a_failed_upload_keeps_a_file_that_another_write_is_recording(db):
+    """The clean-up decides under the write lock: while another connection holds it, with its row not committed yet, the file stays."""
+    root, item_id = media_root(db), _create(db)['item_id']
+    relative, created = admin.store_instruction_file(root, 'Booklet', PDF)
+    assert created
+    path = next(row[2] for row in db.execute('PRAGMA database_list') if row[1] == 'main')
+    db.execute('PRAGMA busy_timeout=50')
+    with closing(sqlite3.connect(path, isolation_level=None)) as other:
+        other.execute('BEGIN IMMEDIATE')
+        other.execute("INSERT INTO instruction_file(item_id,path,label,added_at) VALUES(?,?,'Booklet','2026-12-26T00:00:00Z')", (item_id, relative))
+        admin.discard_instruction_file(db, root, relative, True)
+        other.execute('COMMIT')
+    assert (root / relative).read_bytes() == PDF
 
 
 @pytest.mark.parametrize('photo, instructions', [

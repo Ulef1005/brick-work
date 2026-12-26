@@ -303,6 +303,15 @@ def _image(photo):
     return checked_photo(photo) if isinstance(photo, (bytes, bytearray)) else photo
 
 
+def _insert_pdf(db, root, item_id, content, created):
+    """The row of a PDF stored before the transaction. Another upload of the same bytes may have failed since and taken the file away, so
+    it is stored again if it is gone; under the write lock nothing else removes it. Gives the row id."""
+    from . import admin
+
+    relative, again = admin.store_instruction_file(root, INSTRUCTIONS_LABEL, content)
+    return admin.insert_instruction(db, root, item_id, INSTRUCTIONS_LABEL, relative, created or again)
+
+
 def add(db, *, name, number=None, own_design=False, designer=None, link=None, licence=None, condition=None, note=None, parts=None,
         photo=None, instructions=None, via, actor):
     """Create a custom set and its first copy under one event. Gives `dict(item_id, copy_id, event_id)`. The only job queued is the
@@ -352,7 +361,7 @@ def add(db, *, name, number=None, own_design=False, designer=None, link=None, li
             target = copies.build_target(db, item_id, None)
             copy_id = copies.write_copy(db, target, condition=condition, completeness=None, note=note or None, stamp=stamp)['copy']['id']
             photo_id = None if image is None else _store_photo(db, root, _photo_id(), image, item_id, None, None, None, None)
-            file_id = None if relative is None else admin.insert_instruction(db, root, item_id, INSTRUCTIONS_LABEL, relative, created)
+            file_id = None if relative is None else _insert_pdf(db, root, item_id, instructions, created)
             changes = [('custom_item', [], _custom_rows(db, item_id)), ('copy', [], snapshot(db, 'copy', [copy_id])),
                        ('item', [], _named(db, item_id))]
             if version_id is not None:
@@ -463,7 +472,7 @@ def set_instructions(db, item_id, content, *, via, actor):
     try:
         with transaction(db):
             event_id = _replace(db, item_id, 'instruction_file', 'instructions',
-                                lambda: admin.insert_instruction(db, root, item_id, INSTRUCTIONS_LABEL, relative, created), via, actor)
+                                lambda: _insert_pdf(db, root, item_id, content, created), via, actor)
     except BaseException:
         admin.discard_instruction_file(db, root, relative, created)
         raise

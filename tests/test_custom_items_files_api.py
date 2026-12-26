@@ -502,4 +502,4 @@ def test_the_demo_builder_gives_no_custom_set_a_file():
     assert sources
     for source in sources:
         text = source.read_text()
-        assert 'set_photo' not in text and 'set_instructions' not in text, source
+        assert 'custom_item' not in text and 'custom_set' not in text and 'custom-set' not in text, source        # it makes no custom set at all

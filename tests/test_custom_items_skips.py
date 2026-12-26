@@ -8,6 +8,8 @@ from brickwork.core import add, admin, errors, identity_admin, instructions, mod
 from brickwork.core.custom_items import NOT_SENT, REFUSED
 from brickwork.core.sync import lost_parts_send
 from brickwork.core.transaction import transaction
+from brickwork.store4 import jobs as store_jobs
+from brickwork.store4.errors import Store4Error
 from tests.api2 import app4, coll, pair, row, v2, wire, world, write  # noqa: F401
 from tests.test_custom_items_known import CUSTOM, OTHER, _custom_set
 from tests.test_custom_items_store import COLOR, TS, _add_copy, _add_item
@@ -97,6 +99,17 @@ def test_a_queue_steps_queues_only_the_conversion_of_a_custom_set(coll, world):
     assert [s['name'] for s in pipe.status(job)['steps']] == ['convert']
 
 
+def test_a_no_parts_list_is_queued_for_a_custom_set(coll, world):
+    db = coll.db
+    _seed(db)
+    before = _count(db, 'job')
+    with pytest.raises(Store4Error) as exc:
+        with transaction(db):
+            store_jobs.queue_in(db, 'bricklink_subsets', item_id=CUSTOM, payload='777002-1', via='app')
+    assert str(exc.value) == REFUSED['choice']
+    assert _count(db, 'job') == before
+
+
 def test_b_an_add_of_a_custom_set_queues_no_job_for_it(coll, world, monkeypatch):
     db = coll.db
     monkeypatch.setattr(omr_source, 'ADAPTER', object())
@@ -114,7 +127,7 @@ def test_b_an_add_of_a_custom_set_queues_no_job_for_it(coll, world, monkeypatch)
     assert _jobs_of(db, CUSTOM) == 0
 
 
-def test_c_pictures_neither_queue_nor_count_a_custom_set(coll, world):
+def test_c_pictures_neither_queue_nor_count_a_custom_set(coll, world, monkeypatch):
     db = coll.db
 
     def totals():
@@ -134,6 +147,9 @@ def test_c_pictures_neither_queue_nor_count_a_custom_set(coll, world):
         _, count = pictures.queue(db, scope, ['set', 'part'])
         assert count == len(pictures.selection(db, scope, ['set', 'part'])['item_ids'])
     assert _jobs_of(db, PART) == 1 and _jobs_of(db, CUSTOM) == 0
+    _link(db, CUSTOM, 'manual', '777002-1')     # with a link the item counts as identified, so only the custom-set check stops the fetch
+    db.commit()
+    monkeypatch.setattr(pictures, 'fetch', lambda *args, **kwargs: pytest.fail('a source was asked for a custom set'))
     assert pictures.preview(db, CUSTOM) is None
     db.execute("INSERT INTO main.picture(item_id,color_id,source,kind,local_path,width,height,fetched_at)"
                " VALUES(?,NULL,'bricklink','photo','data/images/custom.png',4,3,?)", (CUSTOM, TS))

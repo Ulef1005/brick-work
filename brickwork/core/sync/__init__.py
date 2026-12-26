@@ -30,6 +30,7 @@ from ...store4.connect import as_current, has_catalogue, now as store_now
 from .. import errors, items, keys, lending, stock
 from .. import undo as undoing
 from ..admin import audit, audit_returning_id
+from ..custom_items import NOT_SENT, REFUSED as CUSTOM_REFUSED, without
 from ..sources.base import KeyRejected, SourceError, WaitingForBudget, now
 from ..transaction import transaction
 from . import adapters, bricklink_stock, brickowl_run, brickset_fields, loose_stock, lost_parts, removal
@@ -49,7 +50,7 @@ SEVERAL_NUMBERS = 'Several Brick Owl numbers name this item: not sent'
 SET_NUMBER_FORM = 'Brick Owl needs a set number like 1234-1'
 OTHER_ITEM_NUMBER = 'Another item here has this number at Brick Owl'
 NO_SET_NUMBER = 'No set number on Brick Owl (the item has no number yet)'
-REFUSED = (NO_WISHLIST, SEVERAL_NUMBERS, SET_NUMBER_FORM, OTHER_ITEM_NUMBER, NO_SET_NUMBER)
+REFUSED = (NO_WISHLIST, SEVERAL_NUMBERS, SET_NUMBER_FORM, OTHER_ITEM_NUMBER, NO_SET_NUMBER, NOT_SENT)
 USER = {'rebrickable': 'rebrickable_user', 'brickset': 'brickset_user'}
 PLAN_TTL = timedelta(hours=24)
 KINDS = ('owned', 'wanted')      # the two kinds of row a comparison has
@@ -624,8 +625,12 @@ def _item_rows(db, item_ids, selects):
 
 
 def _names(db, item_ids):
-    """`{item id: (born number or None, name)}` from the collection's row, else the catalogue's."""
-    return {i: (r['born_key'], r['name']) for i, r in _item_rows(db, item_ids, 'id, born_key, name').items()}
+    """`{item id: (born number or None, name)}` from the collection's row, else the catalogue's. A custom set has its own number."""
+    out = {i: (r['born_key'], r['name']) for i, r in _item_rows(db, item_ids, 'id, born_key, name').items()}
+    for item_id in set(out) - set(without(db, list(out))):
+        number, name = out[item_id]
+        out[item_id] = (number or items.label(db, item_id).number, name)
+    return out
 
 
 # Plans -------------------------------------------------------------------------------------
@@ -1158,6 +1163,8 @@ def placement_problem(db, entry, target, link=None):
     kind = _item_kind(db, target)
     if kind == 'part':
         return 'A part needs a colour: add it by hand'
+    if not without(db, [target]):      # a remote lot is never linked to a custom set
+        return CUSTOM_REFUSED['link']
     boid = entry.get('boid')
     if boid:      # one Brick Owl item has one manual placement: a second one on another item would silently move the first
         other = db.execute("SELECT item_id FROM main.item_link WHERE provider='brickowl' AND provider_kind=? AND provider_key=? AND status='manual' "
@@ -2031,20 +2038,24 @@ def plan_send(db, source, *, http=None, kinds=None, fetched=None, presence=None)
     rows, unmatched = _compare(db, source, link_value, remote, presence)
     if kinds is not None:
         rows = [r for r in rows if r['kind'] in kinds]
-    targets = reverse(db, [r['item_id'] for r in rows if r['remote_no'] is None])
+    numberless = [r['item_id'] for r in rows if r['remote_no'] is None]
+    targets = reverse(db, numberless)
+    custom = set(numberless) - set(without(db, numberless))      # their own number is never sent or looked up
     out = []
     for row in rows:
         r, h = row['remote'], row['here']
         if r == h:
             continue
-        remote_no = row['remote_no'] or targets.get(row['item_id'])
+        own = row['remote_no'] is None and row['item_id'] in custom
+        remote_no = None if own else row['remote_no'] or targets.get(row['item_id'])
         send = h
         state = 'conflict' if _changed_both(row) else 'remove' if h == 0 else 'add' if r == 0 else 'change'
         unmatched_here = remote_no is None
+        no_number = NOT_SENT if own else NO_SET_NUMBER if source == 'brickowl' else 'No set number on ' + LABELS[source] + ' (the item has no number yet)'
         out.append(dict(row, remote_no=remote_no, send=send, state='unmatched' if unmatched_here else state,
                         action='send' if state in ('add', 'change') and not unmatched_here else None,
                         tickable=not unmatched_here,
-                        reason=(NO_SET_NUMBER if source == 'brickowl' else 'No set number on ' + LABELS[source] + ' (the item has no number yet)') if unmatched_here else None))
+                        reason=no_number if unmatched_here else None))
     extra = {}
     if source == 'brickowl':
         _one_item_per_number(db, source, out)

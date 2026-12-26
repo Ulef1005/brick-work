@@ -1348,6 +1348,9 @@ def _add_copies(db, row, receipt, via, actor):
 
 def _queue_instructions(db, into, item_id, via, actor):
     # The single place for the queue_find call of an Add receipt: use it, do not write a copy.
+    if custom_items.is_custom(db, item_id):                              # nothing to find: the Add must not fail over the ticked box
+        into['instruction_jobs'] = []
+        return
     from .instructions import queue_find
     into['instruction_jobs'] = queue_find(db, [item_id], via=via, actor=actor)
 

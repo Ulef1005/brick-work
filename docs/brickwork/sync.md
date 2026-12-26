@@ -78,7 +78,7 @@ Recorded jobs and source records name the path template and never the token or h
 
 ## Translation
 
-A remote set number is a Rebrickable number (Brickset's `number-variant` is the same numbering). It names the item whose born key it is; when a number is born by a local BrickLink-born item and by a Rebrickable-born one, the Rebrickable one wins. When no born key matches, one confirmed BrickLink link naming the number decides (`items.find`'s rules, in one batched query). A number that names several items, none, or only a part or a figure is listed as unmatched and never guessed. Sending goes the other way: an item is named by its Rebrickable number, else by its BrickLink number (`items.bricklink_key`). An item with no number at all is listed as not on the site and cannot be ticked. Brickset's `setID` for a send comes from the pull data, otherwise one `getSets` by set number per 500 sets.
+A remote set number is a Rebrickable number (Brickset's `number-variant` is the same numbering). It names the item whose born key it is; when a number is born by a local BrickLink-born item and by a Rebrickable-born one, the Rebrickable one wins. When no born key matches, one confirmed BrickLink link naming the number decides (`items.find`'s rules, in one batched query). A number that names several items, none, or only a part or a figure is listed as unmatched and never guessed. Sending goes the other way: an item is named by its Rebrickable number, else by its BrickLink number (`items.bricklink_key`). An item with no number at all is listed as not on the site and cannot be ticked. A custom set is listed the same way, with the reason that it has no number there. Brickset's `setID` for a send comes from the pull data, otherwise one `getSets` by set number per 500 sets.
 
 ## Pull
 
@@ -98,7 +98,7 @@ A set the site has dropped since the last run and that is unchanged here is show
 
 ## Lost parts from Rebrickable
 
-**The send is locked** (`lost_parts_send.SEND_LOCKED`, #469): no page, API call or command can switch it on, a stored setting reads as off, and a run planned earlier sends no Lost Parts. The planner cannot yet name the inventory id of a part that Rebrickable does not list, and a restart between a change's removal and its add names nothing. What this page says about Lost Parts out describes the code behind the lock.
+**The send is locked** (`lost_parts_send.SEND_LOCKED`, #469): no page, API call or command can switch it on, a stored setting reads as off, and a run planned earlier sends no Lost Parts. The planner cannot yet name the inventory id of a part that Rebrickable does not list, and a restart between a change's removal and its add names nothing. What this page says about Lost Parts out describes the code behind the lock. Missing parts of a custom set are listed as not sent.
 
 A Rebrickable pull plan also reads `GET /users/{token}/lost_parts/` (`page`, `page_size`) through the same budgeted, recorded transport, unless the switch is off. The switch is the link option `lost_parts` (`PUT /sync/rebrickable/link`, true or false, on when never set). The plan carries a `lost` object: `on`, `rule`, `status` (`off`, `read`, `failed`), `message`, `unreadable`, `clearing`, `sets` (per set: `copies`, `copy_id`, `state` `ready`, `pick` or `new`, `preview` with the parts, the counts that change, the cleared marks and the unmatched parts), `unmatched_sets` and a `summary`. A failed read (an error, a throttle) sets `status: failed` and never stops the set comparison.
 

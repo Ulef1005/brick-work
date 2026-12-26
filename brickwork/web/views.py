@@ -3095,7 +3095,7 @@ def bw_missing_parts_file(result):
 
 def _planning_refresh(data):
     # single place, use it rather than writing a copy: the `refresh` action (validate the item ids, queue one market_price job each, answer JSON)
-    from ..core import items as core_items
+    from ..core import custom_items, items as core_items
     from ..core.admin import live_import_job
     from ..core.pipeline import Pipeline
     from ..core.transaction import transaction
@@ -3108,7 +3108,7 @@ def _planning_refresh(data):
     with _database() as db:
         try:
             for label in [core_items.label(db,i) for i in ids]:
-                if label.source == core_items.CUSTOM: raise ValueError('A custom set has no number at a provider, so it cannot be refreshed')
+                if label.source == core_items.CUSTOM: raise ValueError(custom_items.REFUSED['refresh'])
                 if label.unidentified: raise ValueError('Resolve items before refreshing')
         except core_items.errors.NotFound: raise ValueError('Choose item identities') from None
         pipeline=Pipeline(db)
@@ -3312,7 +3312,8 @@ def bw_instruction_find_write():
                     ids = [admin.instruction_target(db, 'S', no) for no in numbers if no]
                 else:
                     ids = [r[0] for r in db.execute('''SELECT DISTINCT c.item_id FROM main.copy c JOIN main.item i ON i.id=c.item_id
-                        WHERE c.archived_at IS NULL AND i.kind='set' AND i.merged_into IS NULL AND NOT EXISTS
+                        WHERE c.archived_at IS NULL AND i.kind='set' AND i.merged_into IS NULL
+                        AND c.item_id NOT IN (SELECT item_id FROM main.custom_item) AND NOT EXISTS
                         (SELECT 1 FROM main.instruction_file f WHERE f.item_id=c.item_id AND f.archived_at IS NULL) ORDER BY c.item_id''')]
                 if not ids:
                     return jsonify(jobs=[], message='Every set has instructions')

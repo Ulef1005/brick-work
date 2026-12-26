@@ -30,7 +30,7 @@ import json
 import os
 import re
 
-from . import bricklink_api, bricklink_subsets, identity, keys, rebrickable_api
+from . import bricklink_api, bricklink_subsets, custom_items, identity, keys, rebrickable_api
 from .audit import Events, transaction
 from .errors import Store4Error
 from .fetched import InventoryError
@@ -110,6 +110,8 @@ def queue_in(db, kind, *, item_id=None, payload, via, actor=None, now=None):
     number = _check_number(payload)
     if not db.in_transaction:
         raise Store4Error('queue_in needs the caller\'s open write transaction; use queue()')
+    if item_id is not None and custom_items.numbers(db, [item_id]):     # a custom set: no provider has its parts list
+        raise Store4Error(custom_items.REFUSED['choice'])
     t = _now(now)
     if kind == 'bricklink_subsets':
         if item_id is None:

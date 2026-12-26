@@ -31,7 +31,8 @@ an empty reply cannot be told from an empty-bodied error. Candidate sets are the
 import json
 import sqlite3
 
-from .. import wishlists
+from .. import items, wishlists
+from ..custom_items import NOT_SENT, without
 from . import adapters, lost_parts
 
 KEY = 'rebrickable_lost_parts_send'
@@ -222,6 +223,23 @@ def _collect_set_lines(db, set_no, held):
     return aggregated, present_keys, line_quantities, unmatched, missing_part_list
 
 
+def _custom_entries(db):
+    """One "not sent" entry per live copy of a custom set that misses parts: it has no number at Rebrickable."""
+    ids = [r[0] for r in db.execute('SELECT DISTINCT item_id FROM main.copy WHERE archived_at IS NULL ORDER BY item_id')]
+    custom = sorted(set(ids) - set(without(db, ids)))
+    if not custom:
+        return []
+    out = []
+    for item_id, held in lost_parts._copies(db, custom).items():
+        number = items.label(db, item_id).number
+        for copy in held:
+            missing = [m for m in (min(l['missing'], max(0, l['quantity'])) for l in lost_parts._live_set_lines(db, copy['id'])) if m > 0]
+            if missing:
+                out.append(_unmatched_entry(number, NOT_SENT, parts=len(missing), pieces=sum(missing),
+                                            copy_id=copy['id'], copy_label=lost_parts.copy_label(copy)))
+    return out
+
+
 def plan(db, remote, translate, *, rule=None, on=True):
     """Build the pure send plan comparing local missing set-line sums with `remote` (`RebrickableUser.lost_parts()` or failure text)."""
     how = valid_rule(send_rule(db) if rule is None else rule)
@@ -373,6 +391,7 @@ def plan(db, remote, translate, *, rule=None, on=True):
             out['rows'].append(row)
             out['summary'][state] += 1
 
+    out['unmatched'].extend(_custom_entries(db))
     out['summary']['unmatched'] = len(out['unmatched'])
     return out
 

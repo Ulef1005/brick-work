@@ -27,7 +27,7 @@ import re
 
 from ..store4.audit import Events
 from ..store4.connect import has_catalogue, now
-from . import items
+from . import custom_items, errors, items
 from .connect import connect
 from .transaction import transaction
 
@@ -211,13 +211,22 @@ class Pipeline:
     def queue_steps(self, item_id, steps=None, *, via, actor=None, refresh=False, batch=None, auto=False):
         """Queue a job for the item and return its id. Writes inside the caller's open write transaction (Add's). `refresh` asks the
         steps to fetch again what they already have (a picture refresh of every held item). `batch` (#127) names the bulk action the job
-        belongs to: the drain runs interactive jobs ahead of batch jobs, and Jobs shows a batch as one row."""
+        belongs to: the drain runs interactive jobs ahead of batch jobs, and Jobs shows a batch as one row.
+
+        A custom set has no number at a provider: with `steps` None nothing is written and None is returned; named steps other than
+        exactly `convert` (local) raise `errors.Conflict`."""
         if not self.db.in_transaction:
             raise ValueError('queue_steps needs the caller\'s open write transaction')
         if via not in ('app', 'cli', 'api', 'import'):
             raise ValueError('invalid import origin')
         items.ensure(self.db, item_id)
         kind = self.db.execute('SELECT kind FROM main.item WHERE id=?', (item_id,)).fetchone()['kind']
+        if kind == 'set' and custom_items.is_custom(self.db, item_id):
+            if steps is None:
+                return None
+            steps = list(steps)
+            if steps != ['convert']:
+                raise errors.Conflict(custom_items.REFUSED['fetch'])
         auto = auto or steps is None
         if steps is None:   # the automatic paths (Add, imports): a picture not found lately is not asked for again (#1671)
             from .pictures import recently_not_found
@@ -674,9 +683,10 @@ def status(job, *, path=None):
 
 
 def queue_new_items(db, item_ids):
-    """Queue the normal import for items that are new to this store and have no job yet (Add's rule, for imports and sync)."""
+    """Queue the normal import for items that are new to this store and have no job yet (Add's rule, for imports and sync).
+    Custom sets get none."""
     pipeline, queued = Pipeline(db), []
-    for item_id in sorted(set(item_ids)):
+    for item_id in custom_items.without(db, sorted(set(item_ids))):
         if db.execute('SELECT 1 FROM main.job WHERE item_id=? AND kind=? LIMIT 1', (item_id, KIND)).fetchone():
             continue
         queued.append(pipeline.queue_steps(item_id, via='app'))

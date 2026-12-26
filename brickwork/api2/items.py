@@ -87,10 +87,10 @@ def colour_id(db, provider, color):
         raise errors.ValidationFailed(str(error)) from None
 
 
-def found_items(db, provider, kind, key, colour):
+def found_items(db, provider, kind, key, colour, *, custom=True):
     # The single place that turns the store's find_items ValueError into a 422: use this, do not write another copy.
     try:
-        return lookup.find_items(db, provider, kind, key, colour)
+        return lookup.find_items(db, provider, kind, key, colour, custom=custom)
     except ValueError as error:
         raise errors.ValidationFailed(str(error)) from None
 

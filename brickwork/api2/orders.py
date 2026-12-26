@@ -201,7 +201,7 @@ def patch_orders_by_id_lines_by_line_id(db, body, id, line_id):
     key = body['item']
     colour = color_of(db, key, body.get('color'))
     try:
-        item = item_of(db, key)
+        item = item_of(db, key, custom=False)
     except errors.Unidentified:
         if 'id' in key or key.get('provider', 'bricklink') != 'bricklink':
             raise

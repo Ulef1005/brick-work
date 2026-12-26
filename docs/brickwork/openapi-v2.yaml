@@ -15950,6 +15950,7 @@ components:
       - unidentified
       - bricklink
       - rebrickable
+      - custom
       properties:
         id:
           type: integer
@@ -15960,7 +15961,7 @@ components:
           type: string
         unidentified:
           type: boolean
-          description: 'A local item that is not born at Rebrickable: no born key, or a BrickLink-only number (design 3.8). Replaces v1''s `?` type.'
+          description: 'A local item that is not born at Rebrickable and is not a custom set: no born key, or a BrickLink-only number (design 3.8). Replaces v1''s `?` type.'
         bricklink:
           type: array
           items:
@@ -15975,6 +15976,35 @@ components:
               key:
                 type: string
           - type: 'null'
+        custom:
+          description: "Only a custom set has it: the number is the user's own, not a provider's. Null for every other item."
+          oneOf:
+          - type: object
+            required:
+            - number
+            - own_design
+            - designer
+            - link
+            - licence
+            properties:
+              number:
+                type: string
+              own_design:
+                type: boolean
+                description: True when the user designed the set.
+              designer:
+                type:
+                - string
+                - 'null'
+              link:
+                type:
+                - string
+                - 'null'
+              licence:
+                type:
+                - string
+                - 'null'
+          - type: 'null'
         color:
           allOf:
           - $ref: '#/components/schemas/Color'
@@ -15983,7 +16013,7 @@ components:
       type: object
       x-mcp-item: key
       description: 'Names an item in a request: by id, or by provider number (decision 3: the default provider is bricklink). The colour next to it is in
-        the same provider space.'
+        the same provider space. A set number that no provider knows is looked up among your custom sets.'
       properties:
         id:
           type: integer

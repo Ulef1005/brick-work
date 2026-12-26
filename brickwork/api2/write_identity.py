@@ -7,6 +7,7 @@ meanwhile, so that answer is `202`). Undo is `core/undo.py`'s dispatcher over th
 from flask import g
 
 from ..core import admin, errors, identity_admin, items
+from ..core.custom_items import REFUSED, is_custom
 from ..store4 import copies as copies_store, jobs, pending
 from . import route
 from .item_views import link_bodies
@@ -29,6 +30,8 @@ def put_items_by_id_links(db, body, id):
     """Make sure the item has this BrickLink link as a `manual` one (a link to check is confirmed), and when asked make it the preferred one of
     its colour scope. Nothing changes, and no event is written, when it is all there already."""
     item_id = for_write(db, id)
+    if is_custom(db, item_id):
+        raise errors.Conflict(REFUSED['link'])
     items.ensure(db, item_id)
     kind = db.execute('SELECT kind FROM main.item WHERE id=?', (item_id,)).fetchone()['kind']
     if items.type_of_kind(kind) != body['type']:
@@ -97,6 +100,8 @@ def post_items_by_id_change_variant(db, body, id):
 @write
 def post_copies_by_id_inventory(db, body, id):
     copy = guard(db, 'copy', 'copy', id, 'copy')
+    if is_custom(db, copy['item_id']):
+        raise errors.Conflict(REFUSED['choice'])
     via, actor = admin.origin()
     remember = body.get('remember', False)
     if body['source'] == 'rebrickable':

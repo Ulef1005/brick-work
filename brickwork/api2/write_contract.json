@@ -3181,7 +3181,7 @@
       "type": "object"
     },
     "ItemKey": {
-      "description": "Names an item in a request: by id, or by provider number (decision 3: the default provider is bricklink). The colour next to it is in the same provider space.",
+      "description": "Names an item in a request: by id, or by provider number (decision 3: the default provider is bricklink). The colour next to it is in the same provider space. A set number that no provider knows is looked up among your custom sets.",
       "oneOf": [
         {
           "required": [

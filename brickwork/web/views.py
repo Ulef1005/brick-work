@@ -2261,7 +2261,7 @@ def bw_collection_item_by_number(kind, number):
         abort(404, 'Item is unavailable')
     args = passthrough_args('kind', 'number', 'item_id')            # item_id is the destination's own parameter
     with _database(read_only=True) as db:
-        found = items.find(db, kind_word, number, limit=1)
+        found = items.find(db, kind_word, number, limit=1, custom=True)
         if not found:
             abort(404, 'Item is unavailable')
         item_id = found[0]['item_id']
@@ -3107,7 +3107,9 @@ def _planning_refresh(data):
         if identifier not in ids: ids.append(identifier)
     with _database() as db:
         try:
-            if any(core_items.label(db,i).unidentified for i in ids): raise ValueError('Resolve items before refreshing')
+            for label in [core_items.label(db,i) for i in ids]:
+                if label.source == core_items.CUSTOM: raise ValueError('A custom set has no number at a provider, so it cannot be refreshed')
+                if label.unidentified: raise ValueError('Resolve items before refreshing')
         except core_items.errors.NotFound: raise ValueError('Choose item identities') from None
         pipeline=Pipeline(db)
         jobs=[]

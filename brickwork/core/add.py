@@ -28,7 +28,7 @@ from ..store4 import copies, fetched, identity, jobs, origins, part_list_read, p
 from ..store4.audit import Events
 from ..store4.connect import as_current, has_catalogue, now
 from ..store4.errors import AmbiguousIdentity, Store4Error
-from . import errors, items, lending, pictures, size_search, stock
+from . import custom_items, errors, items, lending, pictures, size_search, stock
 from . import undo as undoing
 from .admin import audit, audit_returning_id, origin
 from .pipeline import Pipeline
@@ -73,8 +73,9 @@ def _escape(text):
 
 def _name_clause(tokens):
     # The single place for the local-item name search clause: use it, do not write a copy.
-    clause = ' AND '.join("(lower(name) LIKE ? ESCAPE '\\' OR lower(coalesce(born_key, '')) LIKE ? ESCAPE '\\')" for _ in tokens)
-    return clause, [x for t in tokens for x in ('%' + _escape(t) + '%',) * 2]
+    one = ("(lower(name) LIKE ? ESCAPE '\\' OR lower(coalesce(born_key, '')) LIKE ? ESCAPE '\\' "
+           "OR id IN (SELECT item_id FROM main.custom_item WHERE archived_at IS NULL AND number LIKE ? ESCAPE '\\'))")
+    return ' AND '.join(one for _ in tokens), [x for t in tokens for x in ('%' + _escape(t) + '%',) * 3]
 
 
 def _item_rows(db, ids):
@@ -83,9 +84,12 @@ def _item_rows(db, ids):
     packed, rows = json.dumps(sorted(ids)), {}
     for store in items.stores(db):
         columns, live = ('merged_into', '') if store == 'main' else ('NULL AS merged_into', ' AND retired_at IS NULL')
-        for r in db.execute(f'SELECT id, kind, name, born_key, {columns} FROM {store}.item WHERE id IN (SELECT value FROM json_each(?)){live}', (packed,)):
+        found = db.execute(f'SELECT id, kind, name, born_key, {columns} FROM {store}.item WHERE id IN (SELECT value FROM json_each(?)){live}',
+                           (packed,)).fetchall()
+        custom = custom_items.numbers(db, [r['id'] for r in found]) if store == 'main' else {}      # a custom set's number is its own
+        for r in found:
             if r['id'] not in rows and not (store == 'main' and r['merged_into'] is not None):
-                rows[r['id']] = dict(item_id=r['id'], kind=r['kind'], name=r['name'], number=r['born_key'])
+                rows[r['id']] = dict(item_id=r['id'], kind=r['kind'], name=r['name'], number=custom.get(r['id'], r['born_key']))
     return rows
 
 
@@ -137,7 +141,7 @@ def _size_clause(kind, full, partial, rest):
 
 def _name_hits(db, kind, query):
     # The single place for the name search reads: use it, do not write a copy. Returns (exact, found, total).
-    exact = [hit['item_id'] for hit in items.find(db, kind, query, limit=LIMIT)]
+    exact = [hit['item_id'] for hit in items.find(db, kind, query, limit=LIMIT, custom=True)]
     found, total = [], 0
     tokens, match = _name_match(query)
     if tokens:
@@ -199,7 +203,7 @@ def _search_from_sets(db, kind, query, sort):
     seen = {r['item_id'] for r in rows}
     numbers = {r.get('number') for r in rows}
     found = search(db, 'set', query, sort)
-    hits = [h for h in found['items'] if h.get('number')]                # an unidentified set has no number to give a box
+    hits = [h for h in found['items'] if h.get('number') and h.get('source') != items.CUSTOM]     # neither an unidentified nor a custom set gives a box
     existing = _existing_boxes(db, kind, [h['number'] for h in hits])
     for hit in hits:
         number = hit['number']
@@ -223,7 +227,7 @@ def _has_match(db, kind, query, numbered=False):
     if full or partial:
         sql, args = _size_clause(kind, full, partial, rest)
         return db.execute(f'SELECT 1 FROM catalogue.item WHERE {sql} LIMIT 1', args).fetchone() is not None
-    exact = [hit['item_id'] for hit in items.find(db, kind, query, limit=LIMIT)]
+    exact = [hit['item_id'] for hit in items.find(db, kind, query, limit=LIMIT, custom=not numbered)]
     if exact and any(row.get('number') or not numbered for row in _item_rows(db, exact).values()):
         return True
     tokens, match = _name_match(query)
@@ -791,6 +795,8 @@ def _identify(db, row):
             item_id = _from_set(db, row, kind, number)
         if item_id is None and not row.get('from_set') and not row.get('booklet'):
             item_id = _pick(db, kind, number)
+            if item_id is None and kind == 'set' and custom_items.find(db, number):       # never guessed: the number may be a provider's (an import)
+                raise ValueError(f'{number} is the number of a custom set of yours · search for it to add a copy')
         if colour is None:                                              # a known colour stays known for an unknown item too
             colour = _given_colour(db, row)
     if colour not in (None, '') and not _colour_known(db, int(colour)):
@@ -855,6 +861,8 @@ def _filled(row, where):
 def _box_row(db, row, base, box_checks):
     # The single place for the review row of a box or instructions yet to be created, counting its BrickLink lookup in `box_checks[0]`: use it, do not write a copy.
     kind, parent = row['kind'], lookup(db, row['from_set'])
+    if parent is not None and custom_items.is_custom(db, parent['item_id']):       # before BrickLink is asked for a number it cannot know
+        raise ValueError('Choose a set from the catalogue')
     shown = decorate(db, dict(item_id=parent['item_id'], kind='set'))
     state, bl_name = _bricklink_box(db, kind, parent['number']) if box_checks[0] < BOX_CHECKS else ('unchecked', None)
     box_checks[0] += 1
@@ -1015,8 +1023,11 @@ def _edited_row(db, original, edit):
             raise ValueError('Choose a colour for each part')
     else:
         row['color_id'] = None
+    custom = row['kind'] == 'set' and custom_items.is_custom(db, original.get('item_id'))
+    if custom and row.get('part_list_choice') not in (None, ''):
+        raise ValueError(custom_items.REFUSED['choice'])
     picker = original.get('part_list')
-    if row['kind'] == 'set' and picker:
+    if row['kind'] == 'set' and picker and not custom:
         row['part_list_choice'] = row.get('part_list_choice') or picker['preselected']
         if row['part_list_choice'] not in [o['key'] for o in picker['options']]:
             raise ValueError('Choose a part list from the list')
@@ -1206,7 +1217,7 @@ def _box_item(db, kind, set_id, via, actor, checked=('unchecked', None)):
     BrickLink-born with the set's number, as every other BrickLink-only box or booklet is (the Workbench booklets, order lines), so booklet files
     and order lines find it by that number; its link is inferred (the number rule), or `to_check` when the review found that BrickLink does not list it."""
     parent = lookup(db, set_id)
-    if parent is None or not parent['number']:
+    if parent is None or not parent['number'] or custom_items.is_custom(db, parent['item_id']):
         raise ValueError('Choose a set from the catalogue')
     existing = _existing_from_set(db, kind, parent['number'])
     if existing is not None:

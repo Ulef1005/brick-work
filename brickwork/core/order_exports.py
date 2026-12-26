@@ -53,7 +53,7 @@ def _line_rows(db, where, params):
         label = named.get((line['item_id'], line['color_id']))
         line['user_named'] = items.user_named(label)
         key = label.bricklink if label else None
-        line.update(item_type=key[0] if key else items.KIND_TYPE.get(line['kind']), item_no=key[1] if key else (label.number if label else None),
+        line.update(item_type=key[0] if key else items.KIND_TYPE.get(line['kind']), item_no=key[1] if key else (label.number if label and label.at_provider else None),
                     color_key=key[2] if key else None)
     return lines
 

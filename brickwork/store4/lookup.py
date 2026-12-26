@@ -5,7 +5,7 @@ addressable before it is first used. Nothing here writes. `item_body` and `color
 answers "which items does this provider number stand for?" and returns live ids only (a merged item is followed to its survivor)."""
 import json
 
-from . import identity
+from . import custom_items, identity
 from .connect import has_catalogue
 from .errors import AmbiguousIdentity
 from .seeds import NO_COLOUR
@@ -126,13 +126,15 @@ def _links(db, stores):
 def item_bodies(db, item_ids):
     """`{item id: body}` (design 7) of live items, in a fixed number of queries; an id neither file holds is left out.
 
-    `{id, kind, name, unidentified, bricklink: [{type, no, color_id, color_scoped, brickwork_color_id, preferred}], rebrickable: {key} | None}`. An
-    unidentified item (design 3.8) is a local item that is not born at Rebrickable: no born key, or a BrickLink-only number. A BrickLink-born item
-    with no link of its own lists its born number, unscoped."""
+    `{id, kind, name, unidentified, bricklink: [{type, no, color_id, color_scoped, brickwork_color_id, preferred}], rebrickable: {key} | None,
+    custom: {number, own_design, designer, link, licence} | None}`. An
+    unidentified item (design 3.8) is a local item that is not born at Rebrickable and not a custom set: no born key, or a BrickLink-only number.
+    A BrickLink-born item with no link of its own lists its born number, unscoped."""
     rows = {}
     for store in _stores(db):
         for r in db.execute(f'SELECT * FROM {store}.item WHERE id IN (SELECT value FROM json_each(?))', (_json(set(item_ids) - rows.keys()),)):
             rows[r['id']] = (store, r)
+    custom = custom_items.details(db, list(rows)) if rows else {}
     links = _links(db, {i: store for i, (store, _) in rows.items()})
     out = {}
     for item_id, (store, row) in rows.items():
@@ -141,9 +143,10 @@ def item_bodies(db, item_ids):
                                                            for l in bricklink):
             bricklink.append({'type': row['born_namespace'], 'no': row['born_key'], 'color_id': None, 'color_scoped': False, 'brickwork_color_id': None,
                               'preferred': not any(not l['color_scoped'] for l in bricklink)})
-        out[item_id] = {'id': row['id'], 'kind': row['kind'], 'name': row['name'],
-                        'unidentified': store == 'main' and row['origin'] == 'local' and row['born_provider'] != 'rebrickable',
-                        'bricklink': bricklink, 'rebrickable': {'key': row['born_key']} if row['born_provider'] == 'rebrickable' else None}
+        unidentified = item_id not in custom and store == 'main' and row['origin'] == 'local' and row['born_provider'] != 'rebrickable'
+        out[item_id] = {'id': row['id'], 'kind': row['kind'], 'name': row['name'], 'unidentified': unidentified,
+                        'bricklink': bricklink, 'rebrickable': {'key': row['born_key']} if row['born_provider'] == 'rebrickable' else None,
+                        'custom': custom.get(item_id)}
     return out
 
 
@@ -179,10 +182,11 @@ def brickwork_color(db, provider, color):
     return found
 
 
-def find_items(db, provider, kind, key, color_id=None):
+def find_items(db, provider, kind, key, color_id=None, *, custom=True):
     """The live item ids a provider number stands for, sorted. `color_id` is a Brick Work colour id (see `brickwork_color`) and scopes
     BrickLink links the way design 3.2 does (a colour-scoped link beats an unscoped one). A set number is the same at both providers,
-    so a set is looked up at both. ValueError for a kind the provider has no numbers for."""
+    so a set is looked up at both; one neither knows is looked up among the custom sets, unless `custom` is False (a number that is
+    surely a provider's, as on an order). ValueError for a kind the provider has no numbers for."""
     if kind not in KINDS:
         raise ValueError(f'Unknown kind {kind!r}')
     if provider not in PROVIDERS:
@@ -203,6 +207,8 @@ def find_items(db, provider, kind, key, color_id=None):
             part = identity.figure_as_part(db, key)        # #150: a figure number that is the catalogue's part of that number
             if part:
                 found.add(part[0])
+    if custom and kind == 'set' and not found:
+        found.update(custom_items.find(db, key))
     return _live_ids(db, found)
 
 

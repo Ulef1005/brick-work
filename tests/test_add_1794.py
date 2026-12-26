@@ -321,6 +321,7 @@ def store(monkeypatch):
     db.executescript("""
         ATTACH ':memory:' AS catalogue;
         CREATE TABLE main.item(id INTEGER PRIMARY KEY, kind, name, born_key, merged_into, origin);
+        CREATE TABLE main.custom_item(item_id INTEGER PRIMARY KEY, number TEXT COLLATE NOCASE, is_own INTEGER, designer TEXT, link TEXT, licence TEXT, created_at TEXT, updated_at TEXT, archived_at TEXT);
         CREATE TABLE catalogue.item(id INTEGER PRIMARY KEY, kind, name, born_key, name_key, size_key, retired_at);
         CREATE VIRTUAL TABLE catalogue.item_fts USING fts5(name, item_id UNINDEXED, kind UNINDEXED);
         INSERT INTO catalogue.item VALUES(1, 'part', 'Brick 2 x 4', '3001', 'brick 2 x 4', '2x4', NULL);
@@ -331,7 +332,7 @@ def store(monkeypatch):
         INSERT INTO main.item VALUES(-2, 'set', 'Mystery', NULL, NULL, 'local');
     """)
     monkeypatch.setattr(items, 'stores', lambda db: ('main', 'catalogue'))
-    monkeypatch.setattr(items, 'find', lambda db, kind, query, limit=20: [
+    monkeypatch.setattr(items, 'find', lambda db, kind, query, limit=20, custom=False: [
         dict(item_id=r[0], matched_by='born') for r in db.execute('SELECT id FROM catalogue.item WHERE kind=? AND born_key=? LIMIT ?', (kind, query, limit))])
     yield db
     db.close()
@@ -352,7 +353,7 @@ def test_other_kinds_with_a_result(store):
 def test_a_set_without_a_number_offers_no_box_even_when_its_link_matches(store, monkeypatch):
     from brickwork.core import add
     from brickwork.core import items
-    monkeypatch.setattr(items, 'find', lambda db, kind, query, limit=20: [dict(item_id=-2, matched_by='link')] if (kind, query) == ('set', 'mys-1') else [])
+    monkeypatch.setattr(items, 'find', lambda db, kind, query, limit=20, custom=False: [dict(item_id=-2, matched_by='link')] if (kind, query) == ('set', 'mys-1') else [])
     assert add.other_kinds(store, 'part', 'mys-1') == ['set']
     unnumbered = dict(item_id=-2, number=None, name='Mystery')
     monkeypatch.setattr(add, '_search_items', lambda db, kind, query, sort: dict(items=[], count=0))

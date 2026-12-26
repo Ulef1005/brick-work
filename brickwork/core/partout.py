@@ -105,11 +105,11 @@ def _summarize(rows, quotes, currency):
 
 
 def _refreshable(db, item_ids):
-    """The item ids of `item_ids` a price refresh can name for BrickLink: an unidentified item has no number to fetch by."""
+    """The item ids of `item_ids` a price refresh can name for BrickLink: an unidentified item or a custom set has no number to fetch by."""
     if not item_ids:
         return []
     labels = items.labels(db, {(i, None) for i in item_ids})
-    return [i for i in item_ids if (i, None) in labels and not labels[i, None].unidentified]
+    return [i for i in item_ids if (i, None) in labels and labels[i, None].at_provider]
 
 
 def compare(copy, partout, config=None):

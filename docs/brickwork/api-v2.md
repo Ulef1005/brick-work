@@ -43,9 +43,9 @@ The code behind them is shared with v1 (`brickwork/api/transport.py`).
 | Topic | v1 | v2 |
 |---|---|---|
 | Item address | `/items/{type}/{no}` (BrickLink type letter and number) | `/items/{id}` (Brick Work id, per install) and number paths: `/sets/by-number/{no}`, `/parts/by-number/{no}`, `/minifigures/by-number/{no}`, `GET /lookup?provider=&kind=&key=` |
-| Item in a body | `item_type`, `item_no` | `item: {id, kind, name, unidentified, bricklink: [{type, no, color_id, preferred}], rebrickable: {key} or null}` |
+| Item in a body | `item_type`, `item_no` | `item: {id, kind, name, unidentified, bricklink: [{type, no, color_id, preferred}], rebrickable: {key} or null, custom: {number, own_design, designer, link, licence} or null}`; only a custom set has `custom` |
 | Colour in a body | `color_id` (BrickLink) | `color: {id, name, rgb, bricklink_id, rebrickable_id}` |
-| Item in a request | `item_type`, `item_no`, `color_id` | `item: {id}` or `item: {provider, kind, key}` and `color` in the same provider space; `422 unidentified` when the number resolves to nothing |
+| Item in a request | `item_type`, `item_no`, `color_id` | `item: {id}` or `item: {provider, kind, key}` and `color` in the same provider space; `422 unidentified` when the number resolves to nothing; a set number that no provider knows is looked up among your custom sets |
 | The `?` type | placeholder type for unidentified items | gone: `unidentified: true` |
 | Unresolved matches | `/unresolved`, `/id-matches` | links: `/links?status=to_check`, `/items/{id}/links`, `/items/{id}/provider-status`, merge, and unmerge |
 | Merged ids | none | `307` to the survivor on GET, `409 merged` on writes |

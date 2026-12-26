@@ -22,7 +22,7 @@ from ..store4 import identity, merge as moves, variant
 from ..store4.connect import has_catalogue, now
 from ..store4.errors import CatalogueError, MergeRefused
 from ..store4.rowlog import RowLog
-from . import add, collection, errors, items
+from . import add, collection, custom_items, errors, items
 from . import undo as undoing
 from .admin import OPERATION_KEY, origin
 from .transaction import transaction
@@ -99,7 +99,9 @@ def _scan(db):
         e['statuses'].append(dict(status))
         if 'status' not in e['reasons']:
             e['reasons'].append('status')
-    for item in db.execute(f'''SELECT i.* FROM main.item i WHERE i.origin='local' AND i.born_key IS NULL AND i.merged_into IS NULL AND NOT {items.identified_sql('i')} AND ({REFERENCED}) ORDER BY i.id'''):
+    for item in db.execute(f'''SELECT i.* FROM main.item i WHERE i.origin='local' AND i.born_key IS NULL AND i.merged_into IS NULL
+                               AND NOT {items.identified_sql('i')} AND i.id NOT IN (SELECT item_id FROM main.custom_item)
+                               AND ({REFERENCED}) ORDER BY i.id'''):
         e = entry(item)
         e['reasons'].append('unidentified')
     unknown_pair = ('' if not has_catalogue(db) else
@@ -358,9 +360,21 @@ def _to_check_link(db, log, link_id, refuse_candidate):
     return link
 
 
+def _refuse_custom_link(db, item_id):
+    if custom_items.is_custom(db, item_id):
+        raise errors.Conflict(custom_items.REFUSED['link'])
+
+
+def _refuse_custom_link_id(db, link_id):
+    row = db.execute('SELECT item_id FROM main.item_link WHERE id=?', (link_id,)).fetchone()
+    if row is not None:
+        _refuse_custom_link(db, row['item_id'])
+
+
 def confirm_link(db, link_id):
     """A `to_check` link becomes the user's (`manual`). A Rebrickable candidate of a local item is not confirmed: that is a merge."""
     def action(db, *, via, actor, operation_key):
+        _refuse_custom_link_id(db, link_id)
         log = RowLog(db)
         link = _to_check_link(db, log, link_id, True)
         log.update('item_link', link, status='manual', method='user', origin='user', decided_at=now(), decided_by='user')
@@ -394,6 +408,7 @@ def choose_link(db, link_id):
     """"This one": a `to_check` link becomes the user's (`manual`) and the item's other guesses of the same colour scope are rejected, in one
     transaction and one event, so one Undo puts all of it back. Returns `{event_id, item_id, rejected}`."""
     def action(db, *, via, actor, operation_key):
+        _refuse_custom_link_id(db, link_id)
         log = RowLog(db)
         link = _to_check_link(db, log, link_id, True)
         others = [r for r in _listed_links(db, link['item_id']) if r['id'] != link_id and r['color_id'] == link['color_id']]
@@ -423,6 +438,7 @@ def add_link(db, item_id, number, color_id=None):
     """Link an item to a typed BrickLink number (`manual`), for every colour or (`color_id`, a Brick Work colour) for one. Refused when the item has
     that number in that scope already, or another item holds it (for one colour: holds it for that colour): that is a merge. (A number scoped to a
     colour may sit beside another item's unscoped link of it: the lookup tells them apart by the colour, design 3.2.)"""
+    _refuse_custom_link(db, item_id)
     number = (number or '').strip()
     if not number or len(number) > 40 or any(c.isspace() for c in number):
         raise errors.ValidationFailed('Type a BrickLink number without spaces')
@@ -499,6 +515,7 @@ def set_preferred(db, link_id, color_id=None, item_id=None):
         if not rows:
             raise errors.NotFound(f'No link {link_id}')
         link = rows[0]
+        _refuse_custom_link(db, link['item_id'])
         scope = _preferred_scope(db, link, link_id, color_id, item_id)
         _apply_preferred(log, link, scope)
         return dict(event_id=_logged(db, 'item_link', link['item_id'], 'prefer', None, dict(item=link['item_id'], key=link['provider_key'], colour=scope),
@@ -707,6 +724,8 @@ def merge_blocker(db, item_id):
     row = db.execute('SELECT origin, catalogue_retired_at, merged_into FROM main.item WHERE id=?', (item_id,)).fetchone()
     if row is None:
         return 'This item is in the catalogue and not in your collection yet, so it stays as it is.'
+    if custom_items.is_custom(db, item_id):
+        return custom_items.REFUSED['merge']
     if row['merged_into'] is not None:
         return 'This item is merged into another one already.'
     if row['origin'] == 'catalogue' and row['catalogue_retired_at'] is None:
@@ -754,8 +773,8 @@ def links(db, item_id, colour=None):
         result.append(_provider_card(item, origin_of, provider, label, rows, statuses, colours, colour))
     return dict(item_id=item_id, kind=item['kind'], editable=store == 'main', colour=colour, colour_name=(colours.get(colour) or {}).get('name'),
                 providers=result, to_check=sum(1 for r in rows if r['status'] == 'to_check') + sum(1 for s in statuses if s['status'] == 'to_check'),
-                local=origin_of == 'local', unidentified=not _identified(db, item_id, store, item), merge_blocker=merge_blocker(db, item_id),
-                variant_blocker=variant_blocker(db, item_id))
+                local=origin_of == 'local', unidentified=not _identified(db, item_id, store, item) and not custom_items.is_custom(db, item_id),
+                merge_blocker=merge_blocker(db, item_id), variant_blocker=variant_blocker(db, item_id))
 
 
 def _identified(db, item_id, store, item):
@@ -872,6 +891,8 @@ def variant_blocker(db, item_id):
     row = db.execute('SELECT kind, origin, catalogue_retired_at, merged_into FROM main.item WHERE id=?', (item_id,)).fetchone()
     if row is None:
         return 'This item is in the catalogue and not in your collection yet, so there is nothing to change.'
+    if custom_items.is_custom(db, item_id):
+        return custom_items.REFUSED['variant']
     if row['merged_into'] is not None:
         return 'This item is merged into another one already.'
     if row['kind'] not in VARIANT_KINDS:
@@ -1058,7 +1079,7 @@ def _typed_survivors(db, row, loser, text, limit):
     if not add.catalogue_is_active(db):          # nothing can be projected: offer only what is in the collection
         kept = {r[0] for r in db.execute('SELECT id FROM main.item WHERE id IN (SELECT value FROM json_each(?))', (json.dumps([f['item_id'] for f in found]),))}
         found = [f for f in found if f['item_id'] in kept]
-    seen = {loser}
+    seen = {loser, *custom_items.numbers(db, [f['item_id'] for f in found])}                  # a custom set is never merged into
     return [f for f in found if not (f['item_id'] in seen or seen.add(f['item_id']))][:limit]
 
 

@@ -2,6 +2,7 @@
 retired lines it keeps, where each figure line's parts came from, the pending BrickLink switch in words and the switch choices.
 Read-only: every write is `copies` and `pending`."""
 from . import copies, jobs, pending
+from .custom_items import is_custom
 from .errors import Store4Error
 from .connect import has_catalogue, now
 
@@ -128,17 +129,25 @@ def _describe_change(db, c, plan):
             f" · {differ} {'line differs' if differ == 1 else 'lines differ'}" if differ else ' · no line differs')
 
 
+def _list_and_changes(db, copy, custom):
+    """`(label, is_latest, changes)` of the copy's list; a custom set's copy has no list and so no changes. Single place, use it rather than writing a copy."""
+    if custom:
+        return 'No part list', False, []
+    label, latest = source_label(db, copy['inventory_source'], copy['inventory_version'], copy['item_id'], copy['fetched_inventory_id'])
+    return label, latest, copies.part_list_changes(db, copy['id']) if has_catalogue(db) else []
+
+
 def copy_part_list(db, copy_id):
     """Everything the copy page's Part list control and notes say. `choices` is the Add picker's read for the set; `control` is
     whether the Switch action is offered (only when there is a choice, or the copy's own list is gone or migrated).
     New branches go into its helpers, not back into this body."""
     copy = copies._copy_row(db, copy_id)
-    label, latest = source_label(db, copy['inventory_source'], copy['inventory_version'], copy['item_id'], copy['fetched_inventory_id'])
+    custom = is_custom(db, copy['item_id'])
+    label, latest, changes = _list_and_changes(db, copy, custom)
     picker = copies.part_list_choices(db, copy['item_id'])
     lines, spare = db.execute('''SELECT coalesce(sum(is_spare=0), 0), coalesce(sum(is_spare=1), 0) FROM main.copy_part
                                  WHERE copy_id=? AND copy_figure_id IS NULL AND retired_at IS NULL''', (copy_id,)).fetchone()
     figures = db.execute('SELECT count(*) FROM main.copy_figure WHERE copy_id=? AND retired_at IS NULL', (copy_id,)).fetchone()[0]
-    changes = copies.part_list_changes(db, copy_id) if has_catalogue(db) else []
     plan = _changed_plan(db, copy, changes)
     for c in changes:
         _describe_change(db, c, plan)
@@ -147,6 +156,6 @@ def copy_part_list(db, copy_id):
     gone = own is not None and own['kind'] == copies.GONE
     return {'copy_id': copy_id, 'item_id': copy['item_id'], 'source': copy['inventory_source'], 'version': copy['inventory_version'],
             'label': label, 'latest': latest, 'lines': lines, 'spare': spare, 'figures': figures,
-            'choices': picker, 'control': bool(picker['needs_choice'] or gone or copy['inventory_source'] == 'migrated'),
+            'choices': picker, 'control': not custom and bool(picker['needs_choice'] or gone or copy['inventory_source'] == 'migrated'),
             'pending': _pending_words(db, copy_id), 'changed': own, 'figure_changes': figure_changes,
             'retired': retired_counts(db, copy_id)}

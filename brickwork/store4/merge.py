@@ -37,6 +37,7 @@ import uuid
 
 from .audit import Events, transaction
 from .connect import now
+from .custom_items import REFUSED, is_custom
 from .errors import MergeRefused, NotInCatalogue, Store4Error
 from .jobs import ACTIVE
 from .rowlog import RowLog
@@ -363,6 +364,8 @@ def merge_in(db, loser, survivor, *, via, actor=None, operation_key=None):
     old = _item(db, loser)
     if old is None:
         raise MergeRefused(f'item {loser} is not in this collection')
+    if is_custom(db, loser) or is_custom(db, survivor):
+        raise MergeRefused(REFUSED['merge'])
     if old['merged_into'] is not None:
         raise MergeRefused(f'item {loser} is merged already (into {old["merged_into"]})')
     if old['origin'] == 'catalogue' and old['catalogue_retired_at'] is None:
@@ -611,6 +614,11 @@ def _refuse_kind_move(db, item, new_kind):
         raise MergeRefused(f'item {item_id} is merged')
     if new_kind == old:
         raise MergeRefused(f'item {item_id} is a {old} already')
+    if is_custom(db, item_id):
+        raise MergeRefused(REFUSED['kind'])
+    if (old in ('part', 'minifigure') and new_kind not in ('part', 'minifigure')
+            and db.execute('SELECT 1 FROM main.custom_item_line WHERE item_id=? LIMIT 1', (item_id,)).fetchone()):
+        raise MergeRefused(REFUSED['line_kind'])
     _refuse_active_jobs(db, item_id)
     if old not in MOVABLE or new_kind not in MOVABLE:
         raise MergeRefused(f'only {", ".join(MOVABLE)} change into one another; a {old} cannot become a {new_kind}')

@@ -137,7 +137,7 @@ def test_a_retired_or_unknown_catalogue_entry_is_404(v2, coll, world):
 # --- the items the collection knows
 def test_items_are_the_projected_items_with_the_item_body(v2, world):
     listed = data(call(v2, '/items?limit=200'))
-    assert all(set(i) == {'id', 'kind', 'name', 'unidentified', 'bricklink', 'rebrickable'} for i in listed)
+    assert all(set(i) == {'id', 'kind', 'name', 'unidentified', 'bricklink', 'rebrickable', 'custom'} for i in listed)
     assert world.keep in [i['id'] for i in listed] and world.mystery in [i['id'] for i in listed]
     assert 5 not in [i['id'] for i in listed]                                        # an unused catalogue item is not projected
     assert {i['id']: i for i in listed}[world.mystery]['unidentified'] is True

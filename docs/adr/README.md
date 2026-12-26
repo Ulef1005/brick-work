@@ -62,3 +62,4 @@ One file per decision that binds future work: the API contract, the data model, 
 | [0053](0053-build-state-and-lending.md) | Build state and lending: `copy.build_state`, sealed derived from completeness, one `copy_lending` row per take, guarded by triggers | accepted | 2026-12-24 |
 | [0054](0054-own-models-in-the-set-model-table.md) | Own models are rows of `set_model`: an `origin` column, keyed by the file's sha256 | accepted; amends 0049 | 2026-12-25 |
 | [0055](0055-model-files-stay-in-the-backup.md) | The model folder stays in the backup, because it holds the user's own model files | accepted; amends 0032 | 2026-12-25 |
+| [0056](0056-custom-sets-are-local-items-with-versions.md) | Custom sets are local items with their own number; their parts list lives in versions | accepted | 2026-12-26 |

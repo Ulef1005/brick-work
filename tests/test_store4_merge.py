@@ -300,7 +300,8 @@ def test_a_kind_move_undo_is_refused_after_a_later_change(coll, world):
 
 
 def test_every_table_that_names_an_item_is_handled_by_the_merge():
-    """The schema decides: a new table with an item reference must be added to the merge (or this fails)."""
+    """The schema decides: a new table with an item reference must be added to the merge (or this fails).
+    `custom_item` (#13) is not moved: the database refuses a merge with a custom set."""
     import sqlite3
     from pathlib import Path
     db = sqlite3.connect(':memory:')
@@ -309,7 +310,7 @@ def test_every_table_that_names_an_item_is_handled_by_the_merge():
              for fk in db.execute(f'PRAGMA foreign_key_list("{t}")') if fk[2] == 'item'}
     handled = set(moves.MOVES) | {(t, 'item_id') for t, _ in moves.SHADOWED} | {(t, 'item_id') for t in ('stock', 'wish', 'item_link', 'item_provider_status', 'fetched_inventory',
                                                                                                         'set_model')}   # set_model: merge handling is #1336
-    assert named - handled == {('item', 'merged_into'), ('item_merge', 'merged_id'), ('item_merge', 'survivor_id'), ('item_redirect', 'new_id'), ('item_redirect', 'old_id')}
+    assert named - handled == {('custom_item', 'item_id'), ('item', 'merged_into'), ('item_merge', 'merged_id'), ('item_merge', 'survivor_id'), ('item_redirect', 'new_id'), ('item_redirect', 'old_id')}
 
 
 # ---------- Codex review of part 2 ----------

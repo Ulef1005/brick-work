@@ -103,10 +103,12 @@ def digest(name):
 # main, only `meta` (the version row), `copy` (that column) and the new table differ in each world, catalogue.db not at all.
 # Refreshed for schema 4.14 (#1554): four new columns on `set_model`, which is empty in these worlds; compared table by table with the commit before,
 # only the schema version row in `meta` differs in each world, catalogue.db not at all.
+# Refreshed for schema 4.15 (#13): `copy.custom_version_id` is a new NULL column and the three `custom_item` tables are new and empty; compared table
+# by table with main, only `meta` (the version row), `copy` (that column) and the new tables differ in each world, catalogue.db not at all.
 BEFORE = {
-    'demo': 'c28dcd1abb22a4d81532847b996e0974044ff286e59e6f3d5a6b661835f95f49',
-    'showcase': '2fd794bb58869e0510d347cba32293b718e2c45bcb98927c206117770f2e67d2',
-    'extras': '961878e2796be53c0f9fe4b1730c5bbc6ea93f04131d6eaaf0e4a0eac734effc',
+    'demo': '3f6f6fa619e2114b2b30e039477e989637d230955130677f351a44e85f7f3649',
+    'showcase': '0f7bab100a54f0fabbd5386dbcbe14832be8e5a0219e376107a4750b2e49d156',
+    'extras': 'e6c63fe15b8ca96dafd4169b353b2ab02592d3b4a284833d4f6452b0d70da5ca',
 }
 
 

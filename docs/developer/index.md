@@ -33,6 +33,10 @@ On your machine the gate runs every check except the test suite. It runs the nam
 
 Decisions that bind future work are recorded as ADRs in [`docs/adr/`](https://github.com/Ulef1005/brick-work/tree/main/docs/adr) in the repository.
 
+## Schema 4.15
+
+Schema 4.15 adds custom sets (#13): sets that no catalogue knows. `custom_item` holds the user's own number, designer, link and licence of a local set. `custom_item_version` holds the versions of its parts list, and `custom_item_line` each line as it was read, with the part and colour the app found for it. `copy.custom_version_id` names the version a copy was built from; it is empty for every copy older than 4.15. Triggers keep a version and its lines as they were read, and refuse a merge, another kind or a provider number for a custom set. Nothing writes these tables yet. The upgrade is additive and runs in place at the first read/write start. An older version refuses the upgraded file, so the way back is the backup taken before. The reasons are in [ADR 0056](https://github.com/Ulef1005/brick-work/blob/main/docs/adr/0056-custom-sets-are-local-items-with-versions.md).
+
 ## Schema 4.14
 
 Schema 4.14 adds four columns to `set_model`, for 3D models from the user's own files (#1554). `origin` is `omr` for a model from the repository and `own` for one from an own file; every row older than 4.14 reads `omr`. `link`, `file_name` and `removed_at` are for own models only. The database refuses rows that mix the two. Nothing creates own rows yet, and every read leaves them out unless it asks for them. The upgrade is additive and runs in place at the first read/write start. An older version refuses the upgraded file, so the way back is the backup taken before. The reasons are in [ADR 0054](https://github.com/Ulef1005/brick-work/blob/main/docs/adr/0054-own-models-in-the-set-model-table.md).

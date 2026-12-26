@@ -69,6 +69,8 @@ def match(db, line_id, item_id=None, color_id=None, *, via, actor):
     with transaction(db):
         line = _open_line(db, line_id)
         if item_id is None:
+            if color_id is not None:                                     # a colour alone would confirm the similar part unseen
+                raise errors.ValidationFailed(CHOOSE_PART)
             if line['state'] != 'inferred':
                 raise errors.Conflict(NOT_INFERRED)
             item_id, color_id = line['item_id'], line['color_id']
@@ -153,7 +155,8 @@ def _copies_unchanged(db, line, before, after):
     for row in held:
         found = current.get(row['id'])
         if (found is None or found['archived_at'] is not None
-                or any(found[column] != row[column] for column in ('checked_by', 'custom_version_id'))
+                or any(found[column] != row[column] for column in ('checked_by', 'custom_version_id', 'completeness_source'))
+                or (row['completeness_source'] == 'manual' and found['completeness'] != row['completeness'])     # sealed by hand since
                 or copies.is_checked(db, row['id'])):                    # a match leaves no reached copy checked as a whole
             return False
     for table in _ROW_TABLES:

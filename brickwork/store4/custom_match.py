@@ -103,7 +103,7 @@ def add_part(db, copy_id, item_id, color_id, is_spare, quantity):
 def add_figure(db, copy_id, target, stamp):
     """Put `target.quantity` more of a figure on a copy, its component rows included."""
     found = db.execute('SELECT * FROM main.copy_figure WHERE copy_id=? AND item_id=?', (copy_id, target.item_id)).fetchone()
-    if found is not None and found['retired_at'] is None:
+    if found is not None and found['retired_at'] is None and found['quantity']:      # a live row may hold 0 figures: filled like a retired one
         total = found['quantity'] + target.quantity
         for part in db.execute('SELECT * FROM main.copy_part WHERE copy_figure_id=? AND retired_at IS NULL', (found['id'],)).fetchall():
             # in proportion to the copy's own stored list, which may differ from today's

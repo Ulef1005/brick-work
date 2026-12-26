@@ -159,3 +159,6 @@ body:has(#bw-build-scout) .layout>main { padding: 0; }
    the arrow keys, and fit() leaves room for the whole value */
 #bw-build-scout:not(#_):not(#_):not(#_):not(#_) .bs-input-wrap input::-webkit-inner-spin-button,
 #bw-build-scout:not(#_):not(#_):not(#_):not(#_) .bs-input-wrap input::-webkit-outer-spin-button { -webkit-appearance: none; appearance: none; margin: 0; }
+
+/* MOC tag beside a custom set's name (#1875), as in bw-collection.css, which this page does not load. */
+#bw-build-scout .tag.bp-self { display: inline-flex; align-items: center; flex: none; height: 22px; margin-left: 8px; padding: 0 7px; border: 1.5px solid var(--tw-text); border-radius: 3px; color: var(--tw-text); font: 600 11px var(--tw-font-label); letter-spacing: .08em; text-transform: uppercase; white-space: nowrap; vertical-align: middle; }

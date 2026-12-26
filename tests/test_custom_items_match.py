@@ -283,12 +283,16 @@ def _removed(db, made, ids):
         store.archive(db, made['item_id'], STAMP)
 
 
+def _sealed(db, made, ids):
+    _sql(db, "UPDATE main.copy SET completeness='sealed', completeness_source='manual' WHERE id=?", ids[1])
+
+
 def _rematched(db, made, ids):
     _sql(db, "UPDATE main.custom_item_line SET state='inferred' WHERE version_id=? AND position=1", _copy(db, ids[0])['custom_version_id'])
 
 
 @pytest.mark.parametrize('later', [_missing, _checked, _new_copy, _flagged, _pulled, _archived, _unversioned, _new_version, _removed,
-                                   _rematched])
+                                   _rematched, _sealed])
 def test_undo_is_refused_after_a_later_change(db, later):
     made, ids = _setup(db, _line(0, _plate(db), 2), _line(1, _brick(db), 4, state='inferred'))
     done = custom_match.match(db, _line_id(db, made, 1), **AS)
@@ -383,6 +387,41 @@ def test_two_independent_matches_are_undone_in_either_order(db, order):
     for position in order:
         _undo(db, done[position]['event_id'])
     _restored(db, before)
+
+
+def test_two_lines_matched_to_the_same_part_are_undone_last_one_first(db):
+    plate = _plate(db)
+    made, (copy_id, _) = _setup(db, _open(0, 3), _open(1, 4))
+    before = _rows(db)
+    first, second = (custom_match.match(db, _line_id(db, made, position), *plate, **AS) for position in (0, 1))
+    assert _lines(db, copy_id)[(0, *plate, 0)]['quantity'] == 7
+    _refused(errors.UndoBlocked, collection.UNDO_CHANGED, lambda: _undo(db, first['event_id']))
+    for done in (second, first):
+        _undo(db, done['event_id'])
+    _restored(db, before)
+
+
+def test_a_live_figure_row_of_no_figures_is_filled(db):
+    figure = _item(db, 'fig-000001')
+    made, (copy_id,) = _setup(db, _open(0, 2), _open(1, 3), second=False)
+    custom_match.match(db, _line_id(db, made, 0), figure, **AS)
+    full = {key: row['quantity'] for key, row in _lines(db, copy_id).items()}
+    _sql(db, 'UPDATE main.copy_part SET quantity=0 WHERE copy_id=?', copy_id)
+    _sql(db, 'UPDATE main.copy_figure SET quantity=0 WHERE copy_id=?', copy_id)
+    before = _rows(db)
+    done = custom_match.match(db, _line_id(db, made, 1), figure, **AS)
+    assert _figures(db, copy_id)[figure]['quantity'] == 3
+    assert {key: row['quantity'] for key, row in _lines(db, copy_id).items()} == {key: n // 2 * 3 for key, n in full.items()}
+    _undo(db, done['event_id'])
+    _restored(db, before)
+
+
+def test_a_colour_without_a_part_confirms_nothing(db):
+    made, _ = _setup(db, _line(0, _brick(db), 4, state='inferred'))
+    before = _rows(db)
+    _refused(errors.ValidationFailed, custom_match.CHOOSE_PART,
+             lambda: custom_match.match(db, _line_id(db, made, 0), color_id=_colour(db, '4'), **AS))
+    assert _rows(db) == before
 
 
 def test_a_wrong_answer_writes_nothing(db):

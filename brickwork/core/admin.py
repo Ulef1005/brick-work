@@ -801,7 +801,16 @@ def _place(partial, target):
     return True
 
 
-def store_instruction_file(root, label, content, *, limit=20 * 1024 * 1024):
+INSTRUCTION_LIMIT = 20 * 1024 * 1024                             # the default size limit of a stored PDF
+
+
+def check_instruction_file(head, size, limit=INSTRUCTION_LIMIT):
+    """Refuse a file that does not start as a PDF (`head` is its first four bytes) or whose `size` is over `limit` (ValueError)."""
+    if head != b'%PDF' or size > limit:
+        raise ValueError('Choose a PDF within the download limit')
+
+
+def store_instruction_file(root, label, content, *, limit=INSTRUCTION_LIMIT):
     """Hash and write a booklet into the content-addressed store: no database, so no write lock is held while a large file is read and copied.
 
     `content` is bytes (an upload) or a seekable binary file (a download), hashed and copied in chunks, never held in memory.
@@ -818,8 +827,7 @@ def store_instruction_file(root, label, content, *, limit=20 * 1024 * 1024):
         while chunk := content.read(65536):
             size += len(chunk)
             digest.update(chunk)
-    if head != b'%PDF' or size > limit:
-        raise ValueError('Choose a PDF within the download limit')
+    check_instruction_file(head, size, limit)
     if not label or len(label) > 120:
         raise ValueError('Enter a label of up to 120 characters')
     relative = Path('data/instructions') / (digest.hexdigest() + '.pdf')
@@ -871,18 +879,25 @@ def discard_instruction_file(db, root, relative, created):
         (Path(root) / relative).unlink(missing_ok=True)
 
 
+def insert_instruction(db, root, item_id, label, relative, created):
+    """The `instruction_file` row of a stored booklet and its thumbnail job, without an event. Needs a managed transaction: a rollback
+    discards a new file. Returns the row id."""
+    from .transaction import on_rollback
+    if created: on_rollback(db, lambda: discard_instruction_file(db, root, relative, created))
+    from . import items
+    items.ensure(db, item_id)
+    identifier = db.execute('INSERT INTO main.instruction_file(item_id,path,label,added_at) VALUES(?,?,?,?)',
+        (item_id, relative, label, store4_now())).lastrowid
+    from .instruction_thumbnails import queue
+    queue(db, identifier)
+    return identifier
+
+
 def record_instruction(db, root, item_id, label, relative, created, *, undoable=False):
     """Insert the `instruction_file` row for a stored booklet, inside the caller's or its own transaction (a rollback discards a new file)."""
     try:
         with transaction(db):
-            from .transaction import on_rollback
-            if created: on_rollback(db, lambda: discard_instruction_file(db, root, relative, created))
-            from . import items
-            items.ensure(db, item_id)
-            identifier = db.execute('INSERT INTO main.instruction_file(item_id,path,label,added_at) VALUES(?,?,?,?)',
-                (item_id, relative, label, store4_now())).lastrowid
-            from .instruction_thumbnails import queue
-            queue(db, identifier)
+            identifier = insert_instruction(db, root, item_id, label, relative, created)
             from .collection import receipt, snapshot
             if undoable:
                 receipt(db, [('instruction_file', [], snapshot(db, 'instruction_file', [identifier]))], 'save')
@@ -894,7 +909,7 @@ def record_instruction(db, root, item_id, label, relative, created, *, undoable=
         raise
 
 
-def attach_instruction(db, root, item_id, label, content, *, undoable=False, limit=20 * 1024 * 1024):
+def attach_instruction(db, root, item_id, label, content, *, undoable=False, limit=INSTRUCTION_LIMIT):
     """`instruction_upload` for a set already named by its id (the form names it by a typed number): store the file, then record the row."""
     relative, created = store_instruction_file(root, label, content, limit=limit)
     return record_instruction(db, root, item_id, label, relative, created, undoable=undoable)

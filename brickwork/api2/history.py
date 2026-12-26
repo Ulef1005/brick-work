@@ -5,7 +5,10 @@ An event is a row of the append-only `event` log (design 5): who changed what, f
 Credential material and the replay receipts of the API never leave through here."""
 import json
 
+from flask import g
+
 from ..core import admin, errors, undo
+from ..core.custom_items import readable_events_sql, readable_value
 from . import route
 from .prices import sql_page
 from .read import direction_of, arguments, flag, integer_id, reading, respond
@@ -20,11 +23,14 @@ def decoded(text):
         return text
 
 
-def event_body(r):
+def event_body(db, r):
+    def shown(text):
+        return readable_value(db, r['entity_kind'], r['field'], decoded(text), g.api_identity)
+
     entity = r['entity_kind'] + (':' + r['entity_id'] if r['entity_id'] else '')
     hidden = (r['entity_kind'] == 'bw_api' and (r['field'].startswith('op:') or r['field'] == 'receipt')) or r['entity_kind'].startswith(HIDDEN_KINDS)
-    return {'actor': r['actor'], 'id': r['id'], 'entity': entity, 'field': r['field'], 'old_value': None if hidden else decoded(r['old_value']),
-            'new_value': None if hidden else decoded(r['new_value']), 'at': r['at'], 'via': r['via'],
+    return {'actor': r['actor'], 'id': r['id'], 'entity': entity, 'field': r['field'], 'old_value': None if hidden else shown(r['old_value']),
+            'new_value': None if hidden else shown(r['new_value']), 'at': r['at'], 'via': r['via'],
             'undoable': bool(r['undoable']) and not r['undone'], 'undone': bool(r['undone'])}
 
 
@@ -38,7 +44,7 @@ def select():
 def get_events(db):
     args = arguments()
     direction = direction_of(args, 'desc')
-    where, params = '', []
+    where, params = ' AND ' + readable_events_sql(db, 'e', g.api_identity), []
     if args.get('entity'):
         where, params = where + " AND substr(e.entity_kind || coalesce(':' || e.entity_id, ''), 1, length(?))=?", params + [args['entity'], args['entity']]
     if args.get('field'):
@@ -54,17 +60,17 @@ def get_events(db):
         where += f' AND ({undo.undoable_sql()} AND NOT {undo.undone_sql()})=' + ('1' if wanted else '0')
     signature = json.dumps([sorted((k, v) for k, v in args.items() if k not in ('cursor', 'limit'))])
     rows, after, limit = sql_page(db, select() + where, params, direction=direction, signature=signature, cursor=args.get('cursor'), limit=args.get('limit', 50), identity='e.id')
-    return respond([event_body(r) for r in rows], page={'next_cursor': after, 'limit': limit, 'total': None})
+    return respond([event_body(db, r) for r in rows], page={'next_cursor': after, 'limit': limit, 'total': None})
 
 
 @route('/events/<id>')
 @reading
 def get_events_by_id(db, id):
     arguments()
-    row = db.execute(select() + ' AND e.id=?', (integer_id(id, 'event'),)).fetchone()
+    row = db.execute(select() + ' AND e.id=? AND ' + readable_events_sql(db, 'e', g.api_identity), (integer_id(id, 'event'),)).fetchone()
     if row is None:
         raise errors.NotFound('No such event')
-    return respond(event_body(row))
+    return respond(event_body(db, row))
 
 
 @route('/statistics')

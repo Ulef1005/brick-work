@@ -162,7 +162,7 @@ def _read_upload(spec):
     if spec['endpoint'] == 'post_custom_sets':
         return upload_fields(spec)
     kind = ('model' if spec['endpoint'] == OWN_MODEL else 'identification' if 'identifications' in spec['endpoint']
-            else 'photos' if 'photos' in spec['endpoint'] else 'instruction')
+            else 'photos' if 'photos' in spec['endpoint'] or spec['endpoint'] == 'post_custom_sets_by_id_photo' else 'instruction')
     limit = UPLOAD_LIMITS[kind] * 1024 * 1024
     file = request.files.get('file')
     if file is None:

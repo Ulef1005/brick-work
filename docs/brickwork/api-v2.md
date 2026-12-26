@@ -227,7 +227,7 @@ This section covers the 86 operations of M.11b (reads) and the 87 of M.11c (writ
 
 ### 3.1 Summary
 
-246 operations in all; v1 had 179 operations. The table counts the operations by the group and piece they were planned in and does not include every later one. The [API v2 reference](../developer/api-v2-reference.md) lists them all.
+250 operations in all; v1 had 179 operations. The table counts the operations by the group and piece they were planned in and does not include every later one. The [API v2 reference](../developer/api-v2-reference.md) lists them all.
 
 | Group | Operations | Pieces |
 |---|---|---|
@@ -567,9 +567,17 @@ The answer also says what is in the file:
 
 Without the LDraw parts library on the server the answer is `422` with the code `parts_library_missing`. Every other refusal of the file is `422 validation_failed`.
 
-**Custom sets (#13).** A custom set is a local `set` item with no born number, plus a `custom_item` row with `number`, `is_own`, `designer`, `link` and `licence`. An own design that is given no number gets one that starts with `BW-`, one higher than every `BW-` number given before. A number is not given again after an Undo or a change. Nothing can be restored onto a custom set that was removed: restore its copy first, and the set comes back with it. `POST /custom-sets` creates one set with one copy, in one transaction with one Undo. `PATCH /custom-sets/{id}` changes only the fields that are given. An empty `designer`, `link` or `licence` clears it, and a change that changes nothing writes no event (`event_id` is `null`). A number that is taken answers `409`. A number that is empty, too long or holds a control character answers `422`. There is no photo or PDF for a custom set yet (later slices).
+**Custom sets (#13).** A custom set is a local `set` item with no born number, plus a `custom_item` row with `number`, `is_own`, `designer`, `link` and `licence`. An own design that is given no number gets one that starts with `BW-`, one higher than every `BW-` number given before. A number is not given again after an Undo or a change. Nothing can be restored onto a custom set that was removed: restore its copy first, and the set comes back with it. `POST /custom-sets` creates one set with one copy, in one transaction with one Undo. `PATCH /custom-sets/{id}` changes only the fields that are given. An empty `designer`, `link` or `licence` clears it, and a change that changes nothing writes no event (`event_id` is `null`). A number that is taken answers `409`. A number that is empty, too long or holds a control character answers `422`.
 
 **The parts list of a custom set (#1872).** `POST /custom-sets` takes an optional `parts_file` (at most 5 MB): BrickLink XML, Rebrickable CSV, `.ldr`, `.mpd` or a Studio `.io` file that is not locked. The file becomes the set's first version, with every line as it was read. A `matched` line has a known number and colour. A line is `inferred` when one similar item was found, or when a BrickLink number covers several parts and one has the same number. All others are `unmatched`: nothing found, several possible items, an unknown colour, or a set or gear line. Nothing is added without your answer. Only matched lines reach a copy, in this copy and in every later one of the set. `POST /custom-sets/preview` takes the same `parts_file` and stores nothing. It answers with `format`, `file_name`, `digest` and the groups `matched`, `to_confirm` and `not_matched`, each with `lines`, `parts` (the pieces) and `entries`. `choices` is a JSON list of `{position, answer}`: `confirm` makes an inferred line matched, `refuse` makes it unmatched. A line left alone stays inferred. A choice for another line, or two for one line, is `422`. `parts_digest` is the digest of the preview, and `choices` need it. When the file sent now differs from it the answer is `409`. Set, version, lines and copy are written in one transaction with one Undo; a refused file writes nothing. LDraw files need the LDraw parts library (`422 parts_library_missing`). MCP: `preview_custom_set_parts` and `add_custom_set` take `parts_file` as `{name, text}`; a `.io` file goes through the REST API.
+
+**The photo and the PDF of a custom set (#1873).** `POST /custom-sets` takes three optional files in one request: `parts_file`, `photo` (an image, up to 15 MB), and `instructions` (a PDF, up to 20 MB). Set, copy, parts list, photo, and PDF are written in one transaction with one event and one Undo. A refused file writes nothing. Undo of the creation archives the photo and the PDF too. It is refused when the photo or the PDF was added, replaced, renamed, or removed since. The files stay on the server.
+
+A custom set has one photo of its own and one PDF. `POST /custom-sets/{id}/photo` and `POST /custom-sets/{id}/instructions` (multipart with `file`) add or replace it. `DELETE` on the same paths removes it. Each is one event with one Undo; Undo of a replacement puts the old one back. The answer is the custom set without any address of the file. An item that is no custom set answers `404`. These four operations need the `admin` scope.
+
+The photo and the PDF of a custom set are often someone else's work. The API serves them only to a token with the `admin` scope. For every other token they do not exist: `GET /items/{id}/images`, `GET /instruction-files`, `/jobs`, and `/events` leave them out. Their own addresses answer `404`. The web app shows them to the signed-in user like other photos and PDFs. Photos of a copy, and photos and PDFs of all other sets, keep their rules.
+
+`POST /instruction-files` for a custom set answers `409` and names the route to use. The photo and the PDF of a custom set are never in a share picture, the demo, or the Brick Work export. No MCP tool takes or removes them. They are not text, so they go through the REST API, as a `.io` file does.
 
 #### Sources
 
@@ -656,7 +664,7 @@ The `?` item type and the `item_type`, `item_no` and `color_id` members are gone
 | **M.11d** | Orders, jobs, sources and keys, sync, imports, identifications, tokens, administration; the dead v1 callers removed | 57 |
 | **M.11e** | The MCP regenerated from this file, the v2 parity test, and the API and MCP docs. **Done** (2026-10-28) | none |
 
-Operations by piece: M.11a 9, M.11b 86, M.11c 87, M.11d 64 (246 in all). The two tables below are generated from the contract and the routes by `scripts/check_api_contract.py --write`, and that check (run by `scripts/check.sh`) fails when the contract, the routes, or these tables disagree. A piece lands by adding itself to `brickwork.api2.DONE`.
+Operations by piece: M.11a 9, M.11b 86, M.11c 91, M.11d 64 (250 in all). The two tables below are generated from the contract and the routes by `scripts/check_api_contract.py --write`, and that check (run by `scripts/check.sh`) fails when the contract, the routes, or these tables disagree. A piece lands by adding itself to `brickwork.api2.DONE`.
 
 ### Implemented
 
@@ -706,6 +714,10 @@ Operations by piece: M.11a 9, M.11b 86, M.11c 87, M.11d 64 (246 in all). The two
 | `POST /api/v2/custom-sets` | M.11c | `brickwork.api2.custom_sets.post_custom_sets` |
 | `POST /api/v2/custom-sets/preview` | M.11c | `brickwork.api2.custom_sets.post_custom_sets_preview` |
 | `PATCH /api/v2/custom-sets/{id}` | M.11c | `brickwork.api2.custom_sets.patch_custom_sets_by_id` |
+| `DELETE /api/v2/custom-sets/{id}/instructions` | M.11c | `brickwork.api2.custom_sets.delete_custom_sets_by_id_instructions` |
+| `POST /api/v2/custom-sets/{id}/instructions` | M.11c | `brickwork.api2.custom_sets.post_custom_sets_by_id_instructions` |
+| `DELETE /api/v2/custom-sets/{id}/photo` | M.11c | `brickwork.api2.custom_sets.delete_custom_sets_by_id_photo` |
+| `POST /api/v2/custom-sets/{id}/photo` | M.11c | `brickwork.api2.custom_sets.post_custom_sets_by_id_photo` |
 | `GET /api/v2/database/check` | M.11d | `brickwork.api2.system.get_database_check` |
 | `GET /api/v2/database/export` | M.11d | `brickwork.api2.system.get_database_export` |
 | `GET /api/v2/events` | M.11b | `brickwork.api2.history.get_events` |

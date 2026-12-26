@@ -5,6 +5,7 @@ never reaches a temp file or memory first. The route's own size checks (8 MB pho
 15 MB photos, 20 MB PDFs, the database import) stay as the exact limits; these caps sit just above them.
 """
 import os
+import re
 
 from flask import request
 from werkzeug.exceptions import RequestEntityTooLarge
@@ -25,6 +26,8 @@ def upload_limit():
 UPLOADS = (
     (lambda p: p == '/api/v2/custom-sets/preview', 5),  # a parts list on its own
     (lambda p: p == '/api/v2/custom-sets', 45),  # a custom set's files: parts list 5, photo 15, PDF 20, room for fields
+    (lambda p: re.fullmatch(r'/api/v2/custom-sets/[^/]+/photo', p), 15),  # a custom set's own photo
+    (lambda p: re.fullmatch(r'/api/v2/custom-sets/[^/]+/instructions', p), 20),  # and its PDF
     (lambda p: p.endswith('/identifications') or p == '/workbench/part-to-inventory/detect', 8),
     (lambda p: p == '/manage/add/review', 8),  # photo mode; the list-file mode checks its 2 MB itself
     (lambda p: p.startswith('/workbench/orders/action/'), 1),

@@ -9402,7 +9402,7 @@ paths:
     post:
       operationId: post_custom_sets
       x-mcp-tool: add_custom_set
-      summary: Add a custom set (a MOC, your own design or a published one) with one copy, and its parts list when a file is sent. One transaction, one events row, one Undo. The MCP tool takes the file as text, so .io is for the REST call.
+      summary: Add a custom set (a MOC, your own design or a published one) with one copy, and its parts list when a file is sent. A photo and a PDF go into the same request. One transaction, one events row, one Undo. The MCP tool takes the parts file as text, so .io, the photo and the PDF are for the REST call.
       tags:
       - Items
       security:
@@ -9491,6 +9491,150 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ChangedCustomSet'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/Invalid'
+        default:
+          $ref: '#/components/responses/Problem'
+      x-piece: M.11c
+  /custom-sets/{id}/photo:
+    post:
+      operationId: post_custom_sets_by_id_photo
+      summary: Add or replace the photo of a custom set (image, up to 15 MB). A set has one photo of its own; Undo puts the old one back.
+      tags:
+      - Items
+      security:
+      - bearerAuth:
+        - admin
+      parameters:
+      - $ref: '#/components/parameters/Path_item_id'
+      - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                file:
+                  type: string
+                  format: binary
+              required:
+              - file
+      responses:
+        '200':
+          description: OK. The custom set and the event id for Undo; the answer names no file.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WrittenCustomSet'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/Invalid'
+        default:
+          $ref: '#/components/responses/Problem'
+      x-piece: M.11c
+    delete:
+      operationId: delete_custom_sets_by_id_photo
+      summary: Remove the photo of a custom set. The file stays on the server; Undo puts the photo back.
+      tags:
+      - Items
+      security:
+      - bearerAuth:
+        - admin
+      parameters:
+      - $ref: '#/components/parameters/Path_item_id'
+      - $ref: '#/components/parameters/IdempotencyKey'
+      responses:
+        '200':
+          description: OK. The custom set and the event id for Undo; the answer names no file.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WrittenCustomSet'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/Invalid'
+        default:
+          $ref: '#/components/responses/Problem'
+      x-piece: M.11c
+  /custom-sets/{id}/instructions:
+    post:
+      operationId: post_custom_sets_by_id_instructions
+      summary: Add or replace the instructions of a custom set (PDF, up to 20 MB). A set has one PDF; Undo puts the old one back.
+      tags:
+      - Items
+      security:
+      - bearerAuth:
+        - admin
+      parameters:
+      - $ref: '#/components/parameters/Path_item_id'
+      - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                file:
+                  type: string
+                  format: binary
+              required:
+              - file
+      responses:
+        '200':
+          description: OK. The custom set and the event id for Undo; the answer names no file.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WrittenCustomSet'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/Invalid'
+        default:
+          $ref: '#/components/responses/Problem'
+      x-piece: M.11c
+    delete:
+      operationId: delete_custom_sets_by_id_instructions
+      summary: Remove the instructions of a custom set. The file stays on the server; Undo puts the PDF back.
+      tags:
+      - Items
+      security:
+      - bearerAuth:
+        - admin
+      parameters:
+      - $ref: '#/components/parameters/Path_item_id'
+      - $ref: '#/components/parameters/IdempotencyKey'
+      responses:
+        '200':
+          description: OK. The custom set and the event id for Undo; the answer names no file.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WrittenCustomSet'
         '403':
           $ref: '#/components/responses/Forbidden'
         '404':
@@ -12139,6 +12283,14 @@ components:
           type: string
           maxLength: 64
           description: The digest of the preview. When the file gives another one, the request is refused with 409. Only with parts_file; choices need it.
+        photo:
+          type: string
+          format: binary
+          description: One photo of the set itself, an image of at most 15 MB. The API serves it only to a token with the admin scope.
+        instructions:
+          type: string
+          format: binary
+          description: The instructions as a PDF of at most 20 MB. The API serves it only to a token with the admin scope.
       required:
       - name
       description: multipart/form-data. The server reads the parts file again and takes no match from the request.

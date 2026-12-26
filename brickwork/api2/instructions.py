@@ -2,9 +2,10 @@
 
 A PDF belongs to a set (the store allows no other item); a booklet shares the files of the set with its number (`collection.instruction_files`,
 `admin.instruction_overview`). The list serves every file record; `coverage` counts the booklet identities and how many have a file."""
-from flask import send_file
+from flask import g, send_file
 
 from ..core import admin, errors
+from ..core.custom_items import readable_sql
 from ..core.media import media_root
 from . import route
 from .items import known_kind, live
@@ -33,7 +34,7 @@ def get_instruction_files(db):
     known_kind(kind)
     items, color = identity_filter(db, args)
     root = media_root(db)
-    files = db.execute(SELECT + ' ORDER BY f.id').fetchall()
+    files = db.execute(f"{SELECT} WHERE {readable_sql('instruction_file', 'f', g.api_identity)} ORDER BY f.id").fetchall()
     book = bodies(db, items=[r['item_id'] for r in files])
     records = []
     for r in files:
@@ -50,7 +51,8 @@ def get_instruction_files(db):
 
 
 def one(db, identifier):
-    row = db.execute(SELECT + ' WHERE f.id=?', (integer_id(identifier, 'instruction file'),)).fetchone()
+    row = db.execute(f"{SELECT} WHERE f.id=? AND {readable_sql('instruction_file', 'f', g.api_identity)}",
+                     (integer_id(identifier, 'instruction file'),)).fetchone()
     if row is None:
         raise errors.NotFound('No such instruction file')
     return row

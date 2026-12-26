@@ -115,7 +115,7 @@
 #bw-ledger.bw-orders .order-view-history>section[data-order-panel=history] form{margin:12px 0 0}
 #bw-ledger.bw-orders .order-view-history>section[data-order-panel=history] form button{width:100%}
 #bw-ledger.bw-orders .order-view-history>section[data-order-panel=history] form button.primary{width:100%}
-#bw-ledger.bw-orders [data-order-panel=history] article.order-allocation-row{display:grid;grid-template-columns:72px minmax(0,1.4fr) minmax(0,1fr) 48px auto 92px;gap:12px;align-items:center;min-height:57px;padding:8px 0}
+#bw-ledger.bw-orders [data-order-panel=history] article.order-allocation-row{display:grid;grid-template-columns:84px minmax(0,1.4fr) minmax(0,1fr) 48px auto 92px;gap:12px;align-items:center;min-height:57px;padding:8px 0}
 #bw-ledger.bw-orders [data-order-panel=history] article.order-allocation-row .bw-picture{display:none}
 #bw-ledger.bw-orders [data-order-panel=history] article.order-allocation-row>.mono:nth-child(4){text-align:right}
 #bw-ledger.bw-orders [data-order-panel=history] article.order-allocation-row>button{background:transparent;border:0;padding:0;min-height:32px;font-weight:500}
@@ -135,7 +135,7 @@
 #bw-ledger.bw-orders .order-drop [data-file-name]{color:var(--tw-text)}
 #bw-ledger.bw-orders .order-link{margin:0}
 #bw-ledger.bw-orders .order-link summary{min-height:32px;display:flex;align-items:center}
-@media(max-width:1199px){#bw-ledger.bw-orders .order-layout{grid-template-columns:300px minmax(0,1fr)}#bw-ledger.bw-orders .order-content.order-view-history{display:block}#bw-ledger.bw-orders .order-view-history>section[data-order-panel=history]{margin-top:24px}#bw-ledger.bw-orders .order-count-head,#bw-ledger.bw-orders .order-count-row{grid-template-columns:40px minmax(0,1fr) 64px 140px 96px;column-gap:12px}#bw-ledger.bw-orders [data-order-panel=history] article.order-allocation-row{grid-template-columns:64px minmax(0,1fr) 40px auto;grid-auto-flow:row}}
+@media(max-width:1199px){#bw-ledger.bw-orders .order-layout{grid-template-columns:300px minmax(0,1fr)}#bw-ledger.bw-orders .order-content.order-view-history{display:block}#bw-ledger.bw-orders .order-view-history>section[data-order-panel=history]{margin-top:24px}#bw-ledger.bw-orders .order-count-head,#bw-ledger.bw-orders .order-count-row{grid-template-columns:40px minmax(0,1fr) 64px 140px 96px;column-gap:12px}#bw-ledger.bw-orders [data-order-panel=history] article.order-allocation-row{grid-template-columns:minmax(0,1.4fr) minmax(0,1fr) auto;gap:4px 12px}#bw-ledger.bw-orders [data-order-panel=history] article.order-allocation-row>.mono:first-child{grid-column:1/-1}#bw-ledger.bw-orders [data-order-panel=history] article.order-allocation-row>button{grid-column:2/-1;justify-self:end}}
 @media(max-width:850px){#bw-ledger.bw-orders .order-count-head{display:none}#bw-ledger.bw-orders .order-count-row{grid-template-columns:40px minmax(0,1fr) auto;row-gap:8px}#bw-ledger.bw-orders .order-ordered{display:none}#bw-ledger.bw-orders .order-stepper{grid-column:2}#bw-ledger.bw-orders .order-count-state{grid-column:3}#bw-ledger.bw-orders .order-list-item{min-height:72px!important}#bw-ledger.bw-orders .order-actions a.button{flex:1 1 auto}}
 #bw-ledger.bw-orders .bw-picture{position:relative}
 #bw-ledger.bw-orders .bw-picture button{position:absolute;inset:0;width:100%;min-height:0;padding:0;border:0;border-radius:inherit;background:transparent;font-size:0}
@@ -145,7 +145,6 @@
 #bw-ledger.bw-orders .order-view-history>section[data-order-panel=history]{grid-row:4}
 #bw-ledger.bw-orders .order-view-history>div[data-order-panel=history]{grid-row:4}
 #bw-ledger.bw-orders [data-order-panel=history] .mono{white-space:nowrap;font-size:12px}
-#bw-ledger.bw-orders [data-order-panel=history] article.bw-ledger-row:not(.order-allocation-row){display:flex;justify-content:space-between;flex-wrap:wrap;gap:8px 12px;min-height:56px}
 /* #44 Export orders as CSV */
 .order-export { margin:8px 0 16px; }
 .order-export-form { display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:12px;align-items:end;padding:12px 0; }

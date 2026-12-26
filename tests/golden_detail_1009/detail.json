@@ -1193,7 +1193,8 @@
     "spare_lines": 1,
     "spare_parts": 0,
     "to_check": 3,
-    "total": 6
+    "total": 6,
+    "unchecked_spares": 1
    },
    "properties": {},
    "retail": null,
@@ -2419,7 +2420,8 @@
     "spare_lines": 1,
     "spare_parts": 0,
     "to_check": 0,
-    "total": 6
+    "total": 6,
+    "unchecked_spares": 1
    },
    "properties": {},
    "retail": null,
@@ -3550,7 +3552,8 @@
     "spare_lines": 1,
     "spare_parts": 0,
     "to_check": 6,
-    "total": 6
+    "total": 6,
+    "unchecked_spares": 1
    },
    "properties": {},
    "retail": null,
@@ -4880,7 +4883,8 @@
     "spare_lines": 1,
     "spare_parts": 0,
     "to_check": 3,
-    "total": 6
+    "total": 6,
+    "unchecked_spares": 1
    },
    "properties": {},
    "retail": null,
@@ -13444,7 +13448,8 @@
     "spare_lines": 1,
     "spare_parts": 0,
     "to_check": 6,
-    "total": 6
+    "total": 6,
+    "unchecked_spares": 1
    },
    "properties": {},
    "retail": null,
@@ -14617,7 +14622,8 @@
     "spare_lines": 1,
     "spare_parts": 0,
     "to_check": 6,
-    "total": 6
+    "total": 6,
+    "unchecked_spares": 1
    },
    "properties": {},
    "retail": null,
@@ -16962,7 +16968,8 @@
     "spare_lines": 1,
     "spare_parts": 0,
     "to_check": 0,
-    "total": 6
+    "total": 6,
+    "unchecked_spares": 1
    },
    "properties": {},
    "retail": null,

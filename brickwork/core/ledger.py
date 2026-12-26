@@ -43,11 +43,11 @@ STORAGE_ACTIONS = ('storage', 'move', 'archive')
 MOVE_NOUNS = dict(lot=('lot', 'lots'), copy=('set', 'sets'), figure=('figure', 'figures'), part=('part', 'parts'), other=('other item', 'other items'))
 
 
-def _receipt_rows(event):
-    """The rows of a receipt: `[(table, the row before or None, the row after)]`."""
+def _receipt_rows(event, tables=('storage', 'copy', 'stock', 'lot')):
+    """The rows of a receipt in these tables: `[(table, the row before or None, the row after)]`."""
     rows = []
     for old, new in zip(json.loads(event['old_value']), json.loads(event['new_value'])):
-        if new['table'] not in ('storage', 'copy', 'stock', 'lot'):             # a context entry has rows without an id
+        if new['table'] not in tables:                                         # a context entry has rows without an id
             continue
         before = {r['id']: r for r in old['rows']}
         rows += [(new['table'], before.get(r['id']), r) for r in new['rows']]
@@ -170,11 +170,15 @@ def storage_sentences(db, ids):
             _archive_words(facts[e['id']], places) if e['field'] == 'archive' else _save_words(facts[e['id']]) for e in events}
 
 
-def storage_history(db, limit=200):
-    """`history` of the storage saves, each row with its `sentence` and the `group` the page's filter offers."""
-    rows = history(db, actions=STORAGE_ACTIONS, limit=limit)
-    words = storage_sentences(db, [r['id'] for r in rows])
+def worded(rows, words):
+    """History rows, each with its `sentence` and the `group` the page's filter offers, from `{event id: dict(sentence, group)}`."""
     return [dict(r, sentence=words[r['id']]['sentence'], group='Undone' if r['undone'] else words[r['id']]['group']) for r in rows]
+
+
+def storage_history(db, limit=200):
+    """`history` of the storage saves, in words (`worded`)."""
+    rows = history(db, actions=STORAGE_ACTIONS, limit=limit)
+    return worded(rows, storage_sentences(db, [r['id'] for r in rows]))
 
 
 def storage_line(db, event_id):

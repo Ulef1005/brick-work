@@ -87,7 +87,20 @@
 #bw-ledger.bw-orders[data-b] [data-order-panel=count] h2:last-of-type {font:600 12px/14px var(--tw-font-label);letter-spacing:.14em;text-transform:uppercase;color:var(--tw-text-muted);margin:0 0 -14px;padding:0 0 6px;border-bottom:1.5px solid var(--tw-rule)}
 #bw-ledger.bw-orders[data-b] [data-order-panel=count]>.bw-ledger-row {display:flex;gap:14px;align-items:center;min-height:0;padding:8px 0;border:0;font-size:14px}
 #bw-ledger.bw-orders[data-b] [data-order-panel=count]>.bw-ledger-row+.bw-ledger-row {margin-top:-14px;border-top:1px solid var(--tw-divider)}
-#bw-ledger.bw-orders[data-b] [data-order-panel=count]>.bw-ledger-row button[data-undo-event] {display:inline-flex;align-items:center;justify-content:center;gap:8px;height:38px;min-height:38px;padding:0 14px;margin-left:auto;border:0;border-radius:var(--tw-r-1);background:transparent;box-shadow:inset 0 0 0 1.5px var(--tw-text);color:var(--tw-text);font:600 14px var(--tw-font);white-space:nowrap}
+#bw-ledger.bw-orders[data-b] [data-order-panel=count]>.bw-ledger-row button[data-undo-event],#bw-ledger.bw-orders[data-b] .bw-history button[data-undo-event] {display:inline-flex;align-items:center;justify-content:center;gap:8px;height:38px;min-height:38px;padding:0 14px;margin-left:auto;border:0;border-radius:var(--tw-r-1);background:transparent;box-shadow:inset 0 0 0 1.5px var(--tw-text);color:var(--tw-text);font:600 14px var(--tw-font);white-space:nowrap}
+
+/* #1801: the history panel. This page is no `.b-prime` root, so the tag takes its values here; the extra :not(#_) outrank bw-orders.css. */
+#bw-ledger.bw-orders[data-b]:not(#_) div[data-order-panel=history] h2 {font:600 18px var(--tw-font);color:var(--tw-text);text-transform:none;letter-spacing:0}
+#bw-ledger.bw-orders[data-b]:not(#_):not(#_):not(#_) .bw-history .bw-ledger-row {min-height:44px;padding:8px 0;border:0;border-bottom:1px solid var(--tw-divider);font:400 14px/20px var(--tw-font)}
+#bw-ledger.bw-orders[data-b]:not(#_):not(#_):not(#_) .bw-history .bw-ledger-row>.mono {font-size:12.5px;color:var(--tw-text-2)}
+#bw-ledger.bw-orders[data-b] .bw-history .tag {display:inline-flex;align-items:center;height:22px;padding:0 7px;border:1.5px solid var(--tw-text);border-radius:3px;font:600 11px var(--tw-font-label);letter-spacing:.08em;text-transform:uppercase;white-space:nowrap}
+@media(max-width:767px) {
+  #bw-ledger.bw-orders[data-b]:not(#_) .bw-history button[data-undo-event] {height:44px;min-height:44px}
+}
+@media(min-width:768px) {
+  /* the list is about 400 px wide at 1200 px, beside the 340 px Reconcile card: with the shared 180 px basis a longer date pushes the sentence under it */
+  #bw-ledger.bw-orders[data-b]:not(#_):not(#_):not(#_) .bw-history .st-said {flex-basis:140px}
+}
 
 /* main is a grid: without min-width:0 the page takes its content's min-content width (578 px at 390, the tab row) and runs off the phone */
 #bw-ledger.bw-orders[data-b],#bw-ledger.bw-orders[data-b] .order-content,#bw-ledger.bw-orders[data-b] [data-order-panel] {min-width:0}

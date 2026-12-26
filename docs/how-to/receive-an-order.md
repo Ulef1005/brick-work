@@ -74,7 +74,7 @@ Under **Allocations and reconcile**, **Export short list · BrickLink XML** down
 
 Under **Allocations and reconcile**, every line where received and allocated differ shows a **Fix** button. When every document is reviewed, no line is held and every received piece is allocated, press **Mark reconciled**. The heading then reads **Reconciled**, and nothing is left to do.
 
-The same view lists the **Allocation history**, with **Undo operation** per allocation, and the order's full **History**.
+The same view lists the **Allocated pieces**, each with an **Undo** that takes back everything allocated in the same step. Below it, **History** lists every save of the order, newest first, each with an **Undo** while it can still be undone. Each row says what happened, for example *56 pieces counted*. The filter shows only one kind of save, such as **Counted** or **Allocated**.
 
 The order list shows each order's state as a tag: Draft, Reviewed, Open, Counting, Allocated, Held or Reconciled. A finished order (Reconciled) has a solid tag; an order still in progress has a dashed one.
 

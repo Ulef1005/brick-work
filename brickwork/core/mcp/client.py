@@ -1,4 +1,7 @@
 """The two API transports. Neither calls domain services."""
+import io
+import json
+
 import requests
 
 
@@ -9,14 +12,25 @@ def _encode_text(text):
         return None, (422, {'code': 'validation_failed', 'status': 422, 'detail': 'The text is not valid UTF-8 (a lone surrogate).'})
 
 
-def _form_values(form):
-    """`form` as the texts a multipart body carries (a boolean as `true` or `false`), or the refusal of a value that is not UTF-8."""
-    values = {key: str(value).lower() if isinstance(value, bool) else str(value) for key, value in form.items() if value is not None}
-    for value in values.values():
-        _, error = _encode_text(value)
+def _form_parts(form):
+    """`(values, files, None)` of a multipart body, or `(None, None, refusal)` of a text that is not UTF-8. A `{name, text}` object is a
+    file, `files[key] = (name, bytes)`; any other value is text (a boolean as `true` or `false`, a list as JSON)."""
+    values, files = {}, {}
+    for key, value in form.items():
+        if value is None:
+            continue
+        if isinstance(value, dict):
+            content, error = _encode_text(value['text'])
+            error = error or _encode_text(value['name'])[1]
+            files[key] = (value['name'], content)
+        else:
+            text = (str(value).lower() if isinstance(value, bool)
+                    else json.dumps(value, ensure_ascii=False) if isinstance(value, list) else str(value))
+            error = _encode_text(text)[1]
+            values[key] = text
         if error is not None:
-            return None, error
-    return values, None
+            return None, None, error
+    return values, files, None
 
 
 class InProcessClient:
@@ -28,10 +42,11 @@ class InProcessClient:
         with self.app.test_client() as client:
             extra = {'environ_base': {'REMOTE_ADDR': self.remote_addr}} if self.remote_addr else {}
             if form is not None:
-                values, error = _form_values(form)
+                values, files, error = _form_parts(form)
                 if error is not None:
                     return error
-                extra.update(data=values, content_type='multipart/form-data')
+                sent = {key: (io.BytesIO(content), name) for key, (name, content) in files.items()}
+                extra.update(data={**values, **sent}, content_type='multipart/form-data')
             elif text is not None:
                 encoded, error = _encode_text(text)
                 if error is not None:
@@ -55,11 +70,11 @@ class HTTPClient:
         try:
             head = {'Authorization': 'Bearer ' + self.token, 'X-Brickwork-Channel': 'mcp', **(headers or {})}
             if form is not None:
-                values, error = _form_values(form)
+                values, files, error = _form_parts(form)
                 if error is not None:
                     return error
                 # A part without a file name is a form value: requests then sends multipart, not a URL-encoded body.
-                payload = {'files': [(key, (None, value)) for key, value in values.items()]}
+                payload = {'files': [(key, (None, value)) for key, value in values.items()] + list(files.items())}
             elif text is not None:
                 head['Content-Type'] = 'text/plain; charset=utf-8'
                 encoded, error = _encode_text(text)

@@ -184,7 +184,8 @@ def _read_upload(spec):
 
 def upload_fields(spec):
     """A form with any number of optional files: `(form, {field: (bytes, file name)})`. The files are the schema's `binary` members, one
-    file each; a form value `true`/`false` of a boolean member becomes a boolean. The request's size is capped in `limits`."""
+    file each; a form value `true`/`false` of a boolean member becomes a boolean, and that of an array member is JSON text. The request's
+    size is capped in `limits`."""
     fields = resolved(spec['schema']).get('properties', {})
     binary = {name for name, member in fields.items() if member.get('format') == 'binary'}
     unknown = sorted(set(request.files) - binary)
@@ -203,6 +204,11 @@ def upload_fields(spec):
     for name, value in form.items():
         if fields.get(name, {}).get('type') == 'boolean' and value in ('true', 'false'):
             form[name] = value == 'true'
+        elif resolved(fields.get(name, {})).get('type') == 'array':
+            try:
+                form[name] = json.loads(value)
+            except (ValueError, RecursionError):
+                raise errors.ValidationFailed(f'{name} is a JSON list') from None
     validate(dict(form, **dict.fromkeys(content, 'upload')), spec['schema'])
     return form, content
 

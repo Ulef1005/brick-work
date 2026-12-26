@@ -9402,7 +9402,7 @@ paths:
     post:
       operationId: post_custom_sets
       x-mcp-tool: add_custom_set
-      summary: Add a custom set (a MOC, your own design or a published one) with one copy. One transaction, one events row, one Undo.
+      summary: Add a custom set (a MOC, your own design or a published one) with one copy, and its parts list when a file is sent. One transaction, one events row, one Undo. The MCP tool takes the file as text, so .io is for the REST call.
       tags:
       - Items
       security:
@@ -9416,6 +9416,9 @@ paths:
           multipart/form-data:
             schema:
               $ref: '#/components/schemas/CustomSetCreate'
+            encoding:
+              choices:
+                contentType: application/json
       responses:
         '201':
           description: Added. The set, its copy and the event id for Undo.
@@ -9427,6 +9430,36 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '409':
           $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/Invalid'
+        default:
+          $ref: '#/components/responses/Problem'
+      x-piece: M.11c
+  /custom-sets/preview:
+    post:
+      operationId: post_custom_sets_preview
+      x-mcp-tool: preview_custom_set_parts
+      summary: Read the parts list of a custom set from a file (BrickLink XML, Rebrickable CSV, .ldr, .mpd or .io) and show what was found. Nothing is stored. The MCP tool takes text only, so .io is for the REST call.
+      tags:
+      - Items
+      security:
+      - bearerAuth:
+        - write
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/CustomSetPreviewRequest'
+      responses:
+        '200':
+          description: OK. The lines of the file in three groups, with the digest to send as parts_digest.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CustomSetPreview'
+        '403':
+          $ref: '#/components/responses/Forbidden'
         '422':
           $ref: '#/components/responses/Invalid'
         default:
@@ -12092,9 +12125,170 @@ components:
         note:
           type: string
           maxLength: 10000
+        parts_file:
+          type: string
+          format: binary
+          x-mcp-text: true
+          description: The parts list, at most 5 MB. BrickLink XML (an inventory or a wanted list), Rebrickable CSV, .ldr, .mpd or .io, a Studio file that is not locked. Without it the set has no parts list.
+        choices:
+          type: array
+          description: Answers for lines of the group to_confirm of the preview, as JSON text in the form. Each position at most once. Only with parts_file. A line without an answer stays open and does not count.
+          items:
+            $ref: '#/components/schemas/CustomSetChoice'
+        parts_digest:
+          type: string
+          maxLength: 64
+          description: The digest of the preview. When the file gives another one, the request is refused with 409. Only with parts_file.
       required:
       - name
-      description: multipart/form-data. No file is taken yet.
+      description: multipart/form-data. The server reads the parts file again and takes no match from the request.
+    CustomSetChoice:
+      type: object
+      additionalProperties: false
+      required:
+      - position
+      - answer
+      properties:
+        position:
+          type: integer
+          minimum: 0
+        answer:
+          type: string
+          enum:
+          - confirm
+          - refuse
+          description: confirm takes the part that was found, refuse leaves the line without a part.
+    CustomSetPreviewRequest:
+      type: object
+      properties:
+        parts_file:
+          type: string
+          format: binary
+          x-mcp-text: true
+          description: The parts list, at most 5 MB. BrickLink XML (an inventory or a wanted list), Rebrickable CSV, .ldr, .mpd or .io, a Studio file that is not locked.
+      required:
+      - parts_file
+      description: multipart/form-data with the one file.
+    CustomSetPreview:
+      type: object
+      required:
+      - data
+      properties:
+        data:
+          $ref: '#/components/schemas/CustomSetPreviewAnswer'
+    CustomSetPreviewAnswer:
+      type: object
+      required:
+      - format
+      - file_name
+      - digest
+      - matched
+      - to_confirm
+      - not_matched
+      properties:
+        format:
+          type: string
+          enum:
+          - bricklink_xml
+          - rebrickable_csv
+          - ldr
+          - mpd
+          - io
+        file_name:
+          type: string
+        digest:
+          type: string
+          description: SHA-256 over the lines as read, before any part is looked up.
+        matched:
+          description: The number and the colour are known exactly. These lines count.
+          allOf:
+          - $ref: '#/components/schemas/CustomSetPreviewGroup'
+        to_confirm:
+          description: One similar part was found. The lines count once they are confirmed.
+          allOf:
+          - $ref: '#/components/schemas/CustomSetPreviewGroup'
+        not_matched:
+          description: No part, more than one possible part, or an unknown colour. Sets and gear are here too.
+          allOf:
+          - $ref: '#/components/schemas/CustomSetPreviewGroup'
+    CustomSetPreviewGroup:
+      type: object
+      required:
+      - lines
+      - parts
+      - entries
+      properties:
+        lines:
+          type: integer
+        parts:
+          type: integer
+          description: The sum of the quantities.
+        entries:
+          type: array
+          items:
+            $ref: '#/components/schemas/CustomSetPreviewEntry'
+    CustomSetPreviewEntry:
+      type: object
+      required:
+      - position
+      - raw_number
+      - raw_color
+      - raw_name
+      - quantity
+      - is_spare
+      - item
+      properties:
+        position:
+          type: integer
+          description: The place of the line in the file, from 0. A choice names it.
+        raw_number:
+          type: string
+        raw_color:
+          type: string
+          description: The colour as the file gives it, empty when it gives none.
+        raw_name:
+          type:
+          - string
+          - 'null'
+        quantity:
+          type: integer
+        is_spare:
+          type: boolean
+        item:
+          description: The part or minifigure that was found, null in not_matched.
+          type:
+          - object
+          - 'null'
+          required:
+          - id
+          - kind
+          - number
+          - name
+          - color
+          properties:
+            id:
+              type: integer
+            kind:
+              type: string
+              enum:
+              - part
+              - minifigure
+            number:
+              type:
+              - string
+              - 'null'
+            name:
+              type: string
+            color:
+              type: object
+              required:
+              - id
+              - name
+              properties:
+                id:
+                  type: integer
+                name:
+                  type: string
     CustomSetPatch:
       type: object
       properties:

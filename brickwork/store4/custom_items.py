@@ -205,6 +205,45 @@ def change(db, item_id, values, stamp):
     _set_columns(db, item_id, {k: values[k] for k in ('number', 'designer', 'link', 'licence') if k in values}, stamp)
 
 
+def add_version(db, item_id, parts, stamp, *, made_from='file'):
+    """The single place for writing a version of a custom set with its lines: use it rather than writing a copy. Gives the version id."""
+    from . import identity                                   # inside: this module is one of the shared reads, keep its imports small
+
+    lines = parts['lines']
+    for item in sorted({line['item_id'] for line in lines if line['item_id'] is not None}):
+        identity.project(db, item)
+    for colour in sorted({line['color_id'] for line in lines if line['color_id'] is not None}):
+        identity.project_color(db, colour)
+    seq = db.execute('SELECT coalesce(max(seq), 0) + 1 FROM main.custom_item_version WHERE item_id=?', (item_id,)).fetchone()[0]
+    db.execute('UPDATE main.custom_item_version SET is_latest=0 WHERE item_id=? AND is_latest=1', (item_id,))
+    version_id = db.execute('''INSERT INTO main.custom_item_version(item_id, seq, is_latest, made_from, format, file_name, digest, created_at)
+                               VALUES(?, ?, 1, ?, ?, ?, ?, ?)''',
+                            (item_id, seq, made_from, parts['format'], parts['file_name'], parts['digest'], stamp)).lastrowid
+    columns = ('position', 'raw_provider', 'raw_type', 'raw_no', 'raw_color', 'raw_name', 'quantity', 'is_spare', 'item_id', 'color_id', 'state')
+    db.executemany(f'INSERT INTO main.custom_item_line(version_id, {", ".join(columns)}) VALUES(?, {", ".join("?" for _ in columns)})',
+                   [(version_id, *(int(line[c]) if c == 'is_spare' else line[c] for c in columns)) for line in lines])
+    return version_id
+
+
+def latest_lines(db, item_id):
+    """The single place for reading what the latest version of a custom set holds: use it rather than writing a copy.
+
+    Gives `(version id or None, parts, figures)` of the matched lines: `parts` is `(item, colour, spare) -> quantity`, `figures` is
+    `item -> quantity` (a figure's colour and spare flag do not count)."""
+    found = db.execute('SELECT id FROM main.custom_item_version WHERE item_id=? AND is_latest=1', (item_id,)).fetchone()
+    if found is None:
+        return None, {}, {}
+    parts, figures = {}, {}
+    for line in db.execute('''SELECT l.item_id, l.color_id, l.is_spare, l.quantity, i.kind FROM main.custom_item_line l
+                              JOIN main.item i ON i.id=l.item_id WHERE l.version_id=? AND l.state='matched' ''', (found[0],)):
+        if line['kind'] == 'minifigure':
+            figures[line['item_id']] = figures.get(line['item_id'], 0) + line['quantity']
+        elif line['kind'] == 'part':
+            key = (line['item_id'], line['color_id'], line['is_spare'])
+            parts[key] = parts.get(key, 0) + line['quantity']
+    return found[0], parts, figures
+
+
 def archive(db, item_id, stamp):
     """Remove a custom set: its row is archived, the item stays."""
     _set_columns(db, item_id, {'archived_at': stamp}, stamp)

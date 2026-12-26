@@ -290,7 +290,7 @@ const shown=(p,id)=>p.$(id).children.filter(node=>!node.hidden).length;
   assert.equal(p.$('cs-unmatched-text').hidden,true);
   assert.equal(p.$('cs-unmatched').hidden,false);
   await p.read(answer([],[],lines(1,1,false)));
-  assert.equal(p.$('cs-none').textContent,'The 1 line is not in the catalogue. You can still add the set; the line is kept under Unresolved items.');
+  assert.equal(p.$('cs-none').textContent,'1 line is not in the catalogue. You can still add the set; the line is kept under Unresolved items.');
 
   // Confirm, refuse, take back, confirm all; unanswered lines never block.
   p=page();await p.toStep2();

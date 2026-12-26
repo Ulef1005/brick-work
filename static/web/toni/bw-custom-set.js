@@ -288,7 +288,7 @@
     const nothing = !matched.lines && !check.lines && unmatched.lines > 0;
     $('cs-none').hidden = !nothing;
     $('cs-none').textContent = !nothing ? '' : unmatched.lines === 1
-      ? 'The 1 line is not in the catalogue. You can still add the set; the line is kept under Unresolved items.'
+      ? '1 line is not in the catalogue. You can still add the set; the line is kept under Unresolved items.'
       : 'None of the ' + num(unmatched.lines) + ' lines is in the catalogue. You can still add the set; the lines are kept under Unresolved items.';
     $('cs-unmatched-text').hidden = nothing;
     $('cs-unmatched-text').textContent = unmatched.lines === 1

@@ -177,6 +177,9 @@ def test_the_checks_store_nothing(env):
     assert preview['format'] == 'Rebrickable CSV'
     assert [(preview[g]['lines'], preview[g]['parts']) for g in ('matched', 'to_confirm', 'not_matched')] == [(1, 2), (2, 4), (1, 5)]
     assert [entry['position'] for entry in preview['to_confirm']['entries']] == [1, 2]
+    for group in ('matched', 'to_confirm', 'not_matched'):              # the counts and the lists say the same
+        entries = preview[group]['entries']
+        assert (len(entries), sum(entry['quantity'] for entry in entries)) == (preview[group]['lines'], preview[group]['parts'])
     assert _state(env) == before
 
 
@@ -217,6 +220,18 @@ def test_add_without_a_parts_list_and_an_own_design_without_a_number(env):
     assert _rows(env, 'SELECT * FROM custom_item_version WHERE item_id=?', item_id) == []
     assert len(_rows(env, 'SELECT * FROM copy WHERE item_id=?', item_id)) == 1
     assert env['started'] == []                                   # no PDF, no job
+
+
+def test_an_empty_number_gets_the_number_the_page_showed(env):
+    given = []
+    for _ in range(3):
+        page = env['client'].get(PAGE).get_data(as_text=True)
+        shown = re.search(r'data-next-number="([^"]*)"', page).group(1)
+        answer = _ok(_add(env, request=re.search(r'data-request="([^"]*)"', page).group(1), own_design='1', number=''))
+        assert answer['number'] == shown
+        given.append(shown)
+        _ok(_post(env, '/undo', event_id=str(answer['event_id'])))              # an undone number is not given again
+    assert len(set(given)) == 3
 
 
 @pytest.mark.parametrize('fields, files, field, sentence', [

@@ -94,3 +94,24 @@ def test_keep_sentence_with_only_damaged_pieces_unchecked(coll):
     assert '3 of them were never checked.' in dissolve
     check_all(coll, cid)
     assert row['available'] == lending.available(coll.db, cid)
+
+
+def test_a_line_stored_above_the_limit_names_only_the_pieces_that_are_there(coll):
+    cid = make_whole(coll)
+    coll.sql('UPDATE copy_part SET checked=1 WHERE copy_id=? AND retired_at IS NULL', (cid,))
+    add_line(coll, cid, local_item(coll, 'part', 'P', 'syn-over'), coll.colour(PLATE[1]), 10, missing=2, damaged=10, checked=0)
+    add_line(coll, cid, local_item(coll, 'part', 'P', 'syn-fine'), coll.colour(PLATE[1]), 5, checked=0)
+    row = detail(coll, cid)
+    assert row['progress']['to_check'] == 13
+    assert row['unchecked_damaged'] == 8
+    assert '5 more were never checked' in sentences(row)[0]
+    check_all(coll, cid)
+    after = detail(coll, cid)
+    assert after['available'] == row['available'] + 5
+    assert after['progress']['checked_damaged_pieces'] == 8
+
+
+@pytest.mark.parametrize('damaged, lent, here', [(8, 4, 6), (8, 0, 8), (3, 4, 3)])
+def test_damaged_here_leaves_out_the_missing_and_the_lent(damaged, lent, here):
+    part = dict(quantity=12, missing=2, damaged=damaged, lent=lent, deficit=min(12, 2 + damaged))
+    assert collection._damaged_here(part) == here

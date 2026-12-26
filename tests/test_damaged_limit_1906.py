@@ -76,6 +76,7 @@ def test_missing_by_hand_leaves_room_for_the_damaged(db):
 
 def test_both_counts_are_judged_together(db):
     _line(db, damaged=8)
+    _refused(db, dict(missing=5, damaged=4), DAMAGED)
     checker.mark(db, 'c1', [('p:1', dict(missing=5, damaged=3))])
     assert _counts(db) == (5, 3)
 
@@ -91,6 +92,7 @@ def test_a_single_count_above_the_pieces_here_names_the_lending(db, field):
     ((0, 3), dict(missing=11), (8, 0)),
     ((2, 0), dict(damaged=9), (2, 6)),
     ((2, 9), dict(checked=True), (2, 6)),
+    ((0, 0), dict(missing=3, damaged=9), (3, 5)),
 ])
 def test_a_pull_stops_at_the_limit(db, stored, fields, result):
     _line(db, missing=stored[0], damaged=stored[1])
@@ -103,6 +105,19 @@ def test_found_on_a_row_above_the_limit_lowers_damaged(db, everything, result):
     _line(db, missing=2, damaged=10)
     checker._found(db, 'c1', 'p:1', everything)
     assert _counts(db) == result
+
+
+def test_a_pull_without_a_count_is_still_refused(db):
+    _line(db, missing=2, damaged=9)
+    with pytest.raises(errors.ValidationFailed):
+        checker.mark_pulled(db, 'c1', [('p:1', {})], 'rebrickable')
+    assert _counts(db) == (2, 9)
+
+
+def test_save_missing_on_a_row_above_the_limit_lowers_damaged(db):
+    _line(db, missing=2, damaged=10)
+    checker.save_missing(db, 'c1', [dict(id=1, missing=1)])
+    assert _counts(db) == (1, 7)
 
 
 def test_undo_puts_back_a_row_stored_above_the_limit(db):

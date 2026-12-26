@@ -275,7 +275,7 @@
 @media(min-width:600.02px) {
   #bw-collection[data-b-copy] .bc-part-group h3 button:has(.bc-group-view,.bc-group-full) {flex-wrap:wrap;row-gap:0}
   #bw-collection[data-b-copy] .bc-part-group h3 button:has(.bc-group-view,.bc-group-full)>strong {min-width:0;max-width:calc(100% - 40px)}   /* a very long name stays beside the chevron */
-  #bw-collection[data-b-copy] .bc-part-group h3 :is(.bc-group-view,.bc-group-full) {flex:1 1 auto;min-width:auto;flex-wrap:nowrap;white-space:nowrap}
+  #bw-collection[data-b-copy] .bc-part-group h3 :is(.bc-group-view,.bc-group-full) {flex:1 1 auto;min-width:0;max-width:100%;flex-wrap:wrap}   /* a count is never broken; a line of counts wider than the header goes on below */
 }
 #bw-collection[data-b-copy] .bc-part-group .bc-inventory-row:not(.bc-missing-card) {display:flex;flex-wrap:nowrap;align-items:center;gap:12px;padding:8px 0;margin:0;border:0;border-bottom:1px solid var(--tw-divider);border-radius:0;background:none;box-shadow:none;min-height:0}
 #bw-collection[data-b-copy] .bc-part-group .bc-inventory-row:not(.bc-missing-card)>.bc-picture {width:44px;height:44px;flex:none;aspect-ratio:auto;padding:3px}

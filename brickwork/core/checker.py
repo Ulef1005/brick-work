@@ -1142,6 +1142,8 @@ def mark_pulled(db, copy_id, edits, source='rebrickable'):
 def _pull_fields(row, fields, lent):
     """A pull's counts on a line, stopped at the limit: missing within the pieces that are not lent, damaged within the rest (#1906).
     A count the edit does not set is written only when it must change."""
+    if not fields:
+        return fields                                                    # mark_row refuses it
     stored = {k: row[k] or 0 for k in ('missing', 'damaged') if k in row.keys()}
     given = {k: fields.get(k, v) for k, v in stored.items()}
     if any(type(v) is not int for v in given.values()):
@@ -1214,13 +1216,14 @@ def _found(db, copy_id, token, everything, expected=None):
         return mark(db, copy_id, [(token, fields)])
 
 
-def _damaged_left(db, copy_id, line, missing):
+def _damaged_left(db, copy_id, line, missing, lent=None):
     """For an edit that does not raise a part line's missing count: the damaged count it must lower too, else nothing. A row stored
-    above the limit can still be found or cleared (#1906)."""
+    above the limit can still be found or cleared (#1906). `lent` is `lending.open_by_line` of the copy when the caller has read it."""
     row = db.execute('SELECT quantity,missing,damaged FROM main.copy_part WHERE copy_id=? AND id=?', (copy_id, line)).fetchone()
     if row['quantity'] is None or missing > (row['missing'] or 0):
         return {}
-    left = max(0, row['quantity'] - lending.open_by_line(db, [copy_id]).get(line, 0) - missing)
+    lent = lending.open_by_line(db, [copy_id]) if lent is None else lent
+    left = max(0, row['quantity'] - lent.get(line, 0) - missing)
     return dict(damaged=left) if (row['damaged'] or 0) > left else {}
 
 
@@ -1253,6 +1256,7 @@ def save_missing(db, copy_id, rows):
         copy(db, copy_id)
         lines = {r['id']: r['quantity'] for r in db.execute(
             'SELECT id,quantity FROM main.copy_part WHERE copy_id=? AND copy_figure_id IS NULL AND is_spare=0 AND retired_at IS NULL', (copy_id,))}
+        lent = lending.open_by_line(db, [copy_id])
         edits = []
         for line, count in wanted.items():
             if line not in lines:
@@ -1262,7 +1266,7 @@ def save_missing(db, copy_id, rows):
             if not 0 <= count <= lines[line]:
                 raise errors.ValidationFailed('Choose a count from 0 to %d' % (lines[line] or 0))
             fields = dict(missing=count, checked=True) if count else dict(missing=0)
-            edits.append(('p:%d' % line, dict(fields, **_damaged_left(db, copy_id, line, count))))
+            edits.append(('p:%d' % line, dict(fields, **_damaged_left(db, copy_id, line, count, lent))))
         return mark(db, copy_id, edits)
 
 

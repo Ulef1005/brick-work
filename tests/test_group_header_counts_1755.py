@@ -12,7 +12,7 @@ from tests.test_collection_group_label_1493 import add_line, clear_lines, item_p
 
 ROOT = Path(__file__).resolve().parents[1]
 NAME = 'Hinges, bars and connectors'
-WIDTHS = (1024, 1100, 1440)
+WIDTHS = (620, 700, 1024, 1100, 1440)
 MODES = {'view': '.bc-group-view', 'edit': '.bc-group-full'}
 
 MEASURE = """
@@ -21,7 +21,7 @@ window.addEventListener('load', () => {
   const found = [...document.querySelectorAll('iframe')].map(frame => {
     const button = frame.contentDocument.querySelector('.bc-part-group-toggle');
     const block = button.querySelector(frame.dataset.block);
-    return {width: Number(frame.dataset.width), block: frame.dataset.block, name: box(button.querySelector('strong')),
+    return {width: Number(frame.dataset.width), block: frame.dataset.block, button: box(button), name: box(button.querySelector('strong')),
             counts: [...block.querySelectorAll('.bc-part-group-count')].map(box)};
   });
   document.getElementById('out').textContent = JSON.stringify(found);
@@ -80,6 +80,7 @@ def test_group_header_counts_stay_whole(coll, client, tmp_path):
         assert len(counts) == 2, where
         assert all(0 < c['height'] < 24 for c in counts), where   # one line of 12 px text, not two
         assert abs(counts[0]['top'] - counts[1]['top']) < 2, where
+        assert all(c['right'] <= found['button']['right'] + 0.5 for c in counts), where
         below = all(c['top'] >= name['bottom'] - 0.5 for c in counts)
         beside = all(c['left'] >= name['right'] and c['top'] < name['bottom'] and c['bottom'] > name['top'] for c in counts)
         assert below or beside, where

@@ -755,7 +755,7 @@ def instruction_target(db, kind, number):
         raise ValueError('Choose an existing item') from None
     if kind not in ('set', 'instructions'):
         raise ValueError('A PDF belongs to a set · choose a set or a booklet')
-    found = items.find(db, 'set', number)
+    found = items.find(db, 'set', number, custom=True)
     if not found:
         raise ValueError('Choose an existing set' if kind == 'set' else 'A booklet\'s PDF belongs to the set with its number · add that set first')
     if len(found) > 1 and found[0]['matched_by'] != 'born':

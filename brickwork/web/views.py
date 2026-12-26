@@ -2261,7 +2261,7 @@ def bw_collection_item_by_number(kind, number):
         abort(404, 'Item is unavailable')
     args = passthrough_args('kind', 'number', 'item_id')            # item_id is the destination's own parameter
     with _database(read_only=True) as db:
-        found = items.find(db, kind_word, number, limit=1)
+        found = items.find(db, kind_word, number, limit=1, custom=True)
         if not found:
             abort(404, 'Item is unavailable')
         item_id = found[0]['item_id']

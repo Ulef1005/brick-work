@@ -406,6 +406,7 @@ def choose_link(db, link_id):
     def action(db, *, via, actor, operation_key):
         log = RowLog(db)
         link = _to_check_link(db, log, link_id, True)
+        _refuse_custom_link(db, link['item_id'])
         others = [r for r in _listed_links(db, link['item_id']) if r['id'] != link_id and r['color_id'] == link['color_id']]
         log.update('item_link', link, status='manual', method='user', origin='user', decided_at=now(), decided_by='user')
         for other in others:

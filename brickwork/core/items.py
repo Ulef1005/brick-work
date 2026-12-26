@@ -287,12 +287,13 @@ def ensure(db, item_id):
     return identity.project(db, item_id)
 
 
-def find(db, kind, number, *, limit=20):
+def find(db, kind, number, *, limit=20, custom=False):
     """The items a typed number may mean, best first: `[dict(item_id, kind, name, number, matched_by)]`.
 
     Order: the born key (the Rebrickable number, or a local item's BrickLink number), then the catalogue's search index over the born
     and every linked number, then confirmed BrickLink links. `kind` is a kind (or None for all). A merged item is replaced by the item it
-    was merged into. Search takes both numbers: `3001` and the BrickLink `3001a` find the same part when a link says so."""
+    was merged into. Search takes both numbers: `3001` and the BrickLink `3001a` find the same part when a link says so.
+    `custom` adds the user's custom sets with exactly this number, last: only for what the user searches, never for a number a provider gave."""
     number = (number or '').strip()
     if not number:
         return []
@@ -322,16 +323,16 @@ def find(db, kind, number, *, limit=20):
         add([r[0] for r in db.execute(f'''SELECT DISTINCT item_id FROM {store}.item_link
                                          WHERE provider='bricklink' AND provider_key=? COLLATE NOCASE AND status IN ({_IN}){letter[0]}{live}
                                          ORDER BY item_id''', (number, *CONFIRMED, *letter[1]))], 'bricklink')
-    if kind is None or kind == 'set':
+    if custom and kind in (None, 'set'):                        # only for what the user searches: a provider's number never means a custom set
         add(custom_items.find(db, number), CUSTOM)
-    custom = custom_items.numbers(db, list(found)) if found else {}
+    own = custom_items.numbers(db, list(found)) if CUSTOM in found.values() else {}
     out = []
     for item_id, how in found.items():
         if len(out) >= limit:
             break
         row, _ = _row(db, item_id)
         if row is not None and (kind is None or row['kind'] == kind):
-            out.append(dict(item_id=item_id, kind=row['kind'], name=row['name'], number=custom.get(item_id, row['born_key']), matched_by=how))
+            out.append(dict(item_id=item_id, kind=row['kind'], name=row['name'], number=own.get(item_id, row['born_key']), matched_by=how))
     return out
 
 

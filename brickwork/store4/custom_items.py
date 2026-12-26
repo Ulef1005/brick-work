@@ -2,7 +2,6 @@
 
 store4 never imports core, so the shared reads and refusal sentences live here."""
 import json
-import re
 
 
 def numbers(db, item_ids):
@@ -41,7 +40,7 @@ def is_custom(db, item_id):
 
 def clean_number(number):
     """The single place for trimming a typed custom number (every Unicode space, and the byte order mark): use it rather than writing a copy."""
-    return '' if number is None else re.sub(r'^[\s\ufeff]+|[\s\ufeff]+$', '', str(number))
+    return '' if number is None else str(number).strip().strip('\ufeff').strip()
 
 
 def find(db, number):

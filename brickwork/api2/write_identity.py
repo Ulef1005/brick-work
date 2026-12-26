@@ -100,6 +100,8 @@ def post_items_by_id_change_variant(db, body, id):
 @write
 def post_copies_by_id_inventory(db, body, id):
     copy = guard(db, 'copy', 'copy', id, 'copy')
+    if is_custom(db, copy['item_id']):
+        raise errors.Conflict(REFUSED['choice'])
     via, actor = admin.origin()
     remember = body.get('remember', False)
     if body['source'] == 'rebrickable':

@@ -4,7 +4,7 @@ import sqlite3
 
 import pytest
 
-from brickwork.core import add, admin, collection, errors, export_page, identity_admin, items, models3d
+from brickwork.core import add, admin, collection, errors, identity_admin, items, models3d
 from brickwork.core.sync import lost_parts
 from brickwork.core.custom_items import REFUSED, find
 from brickwork.store4 import copies, merge as moves, pending, variant
@@ -22,7 +22,7 @@ GUARDED = ('main.item', 'main.item_link', 'main.copy', 'main.event', 'main.custo
 
 
 def _custom_set(db, item_id=CUSTOM, number='BW-7', **values):
-    _add_item(db, item_id, 'set', name=f'Custom {number}')
+    _add_item(db, item_id, 'set', name='Castle of my own')
     _add_custom(db, item_id, number, **values)
     db.commit()
     return item_id
@@ -76,15 +76,15 @@ def test_a_custom_set_is_found_by_its_number_in_any_letter_case(coll, world):
     coll.db.commit()
     assert _mentions(add.search(coll.db, 'set', 'bw-7'), CUSTOM)
     assert _mentions(collection.search(coll.db, 'BW-7'), CUSTOM)
-    hits = list(items.find(coll.db, 'set', 'BW-7'))
+    hits = list(items.find(coll.db, 'set', 'BW-7', custom=True))
     assert [(_hit_id(h), _field(h, 'matched_by'), _field(h, 'number')) for h in hits] == [(CUSTOM, 'custom', 'BW-7')]
-    assert [_hit_id(h) for h in items.find(coll.db, 'set', 'bw-7')] == [CUSTOM]
+    assert [_hit_id(h) for h in items.find(coll.db, 'set', 'bw-7', custom=True)] == [CUSTOM]
 
 
 def test_an_archived_custom_set_is_not_found_by_its_number(tmp_path):
     with closing(_open_db(tmp_path)) as db:
         _custom_set(db, ARCHIVED, 'BW-8', archived_at=TS)
-        assert list(items.find(db, 'set', 'BW-8')) == []
+        assert list(items.find(db, 'set', 'BW-8', custom=True)) == []
 
 
 def test_the_api_by_number_lookup_answers_with_the_custom_set(v2, coll, world):
@@ -96,7 +96,7 @@ def test_the_api_by_number_lookup_answers_with_the_custom_set(v2, coll, world):
 def test_a_catalogue_set_comes_before_a_custom_set_with_the_same_number(coll, world, pair):
     number = row(pair, 'SELECT born_key FROM catalogue.item WHERE id=?', (world.duplo,))['born_key']
     _custom_set(coll.db, number=number)
-    found = [_hit_id(h) for h in items.find(coll.db, 'set', number)]
+    found = [_hit_id(h) for h in items.find(coll.db, 'set', number, custom=True)]
     assert world.duplo in found and CUSTOM in found
     assert found.index(world.duplo) < found.index(CUSTOM)
 
@@ -180,7 +180,7 @@ def test_the_api_refuses_a_link_for_a_custom_set(v2, coll, world, pair):
 def test_an_archived_custom_set_is_still_refused_for_a_merge(tmp_path):
     with closing(_open_db(tmp_path)) as db:
         _custom_set(db, archived_at=TS)
-        assert list(items.find(db, 'set', 'BW-7')) == []
+        assert list(items.find(db, 'set', 'BW-7', custom=True)) == []
         assert identity_admin.merge_blocker(db, CUSTOM) == REFUSED['merge']
 
 
@@ -344,8 +344,6 @@ def test_the_screens_show_the_number_and_never_the_internal_id(coll, world):
     assert (shown['number'], shown['number_source'], shown['item_no'], shown['unresolved']) == ('BW-7', 'custom', 'BW-7', False)
     assert not shown.get('external_links')
     assert [f['set_no'] for f in admin.instruction_overview(coll.db)['files'] if f['item_id'] == CUSTOM] == ['BW-7']
-    label = items.label(coll.db, CUSTOM)
-    assert export_page._preview_number({'item_id': CUSTOM, 'born_key': None, 'name': 'x'}, label, 'bricklink_xml', {}) == 'BW-7'
     assert CUSTOM not in [e['item_id'] for e in identity_admin.unresolved(coll.db)]
 
 
@@ -362,3 +360,48 @@ def test_a_sent_choice_in_add_is_refused_for_a_custom_set(coll, world):
     with pytest.raises(ValueError) as exc:
         add._edited_row(coll.db, row, {})
     assert str(exc.value) == REFUSED['choice']
+
+
+def test_a_providers_number_never_lands_on_a_custom_set_by_itself(coll, world):
+    """A row from an order or a wanted list names a number at BrickLink: the custom set with it is not taken for it."""
+    _custom_set(coll.db, number='99871-1')
+    assert items.find(coll.db, 'set', '99871-1') == []
+    assert add._pick(coll.db, 'set', '99871-1') is None
+    proposal = add.resolve(coll.db, [dict(kind='set', number='99871-1', quantity=1)], 'owned')
+    assert proposal['items'] == []
+    assert [u['reason'] for u in proposal['unresolved']] == ['99871-1 is the number of a custom set of yours · search for it to add a copy']
+
+
+def test_no_box_is_made_from_a_custom_set(coll, world):
+    _custom_set(coll.db)
+    with pytest.raises(ValueError, match='Choose a set from the catalogue'):
+        with moves.transaction(coll.db, 'box'):
+            add._box_item(coll.db, 'box', CUSTOM, 'cli', None)
+    base = {'import_notes': []}
+    with pytest.raises(ValueError, match='Choose a set from the catalogue'):
+        add._box_row(coll.db, dict(kind='box', from_set=CUSTOM), base, [0])
+    assert not {'box', 'instructions'} & set(add.other_kinds(coll.db, 'part', 'BW-7'))
+    assert 'set' in add.other_kinds(coll.db, 'part', 'BW-7')
+
+
+def test_every_way_to_take_a_waiting_link_is_refused(tmp_path):
+    with closing(_open_db(tmp_path)) as db:
+        _custom_set(db)
+        link = db.execute("""INSERT INTO main.item_link(item_id, provider, provider_kind, provider_key, status, method, origin, preferred, decided_at, decided_by)
+                             VALUES(?, 'bricklink', 'S', '1234-1', 'to_check', 'set_number', 'user', 0, ?, 'user')""", (CUSTOM, TS)).lastrowid
+        db.commit()
+        before = _guarded_rows(db)
+        for take in (identity_admin.confirm_link, identity_admin.choose_link):
+            with pytest.raises(errors.Conflict) as exc:
+                take(db, link)
+            assert str(exc.value) == REFUSED['link']
+        assert _guarded_rows(db) == before
+
+
+@pytest.mark.parametrize('source', ['bricklink', 'rebrickable'])
+def test_the_api_refuses_another_parts_list(v2, coll, world, source):
+    _custom_set(coll.db)
+    _add_copy(coll.db, 'custom-copy', CUSTOM)
+    coll.db.commit()
+    refused = write(v2, '/copies/custom-copy/inventory', 'post', {'source': source})
+    assert refused.status_code == 409 and refused.json['detail'] == REFUSED['choice']

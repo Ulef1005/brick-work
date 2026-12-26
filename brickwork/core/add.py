@@ -141,7 +141,7 @@ def _size_clause(kind, full, partial, rest):
 
 def _name_hits(db, kind, query):
     # The single place for the name search reads: use it, do not write a copy. Returns (exact, found, total).
-    exact = [hit['item_id'] for hit in items.find(db, kind, query, limit=LIMIT)]
+    exact = [hit['item_id'] for hit in items.find(db, kind, query, limit=LIMIT, custom=True)]
     found, total = [], 0
     tokens, match = _name_match(query)
     if tokens:
@@ -227,7 +227,7 @@ def _has_match(db, kind, query, numbered=False):
     if full or partial:
         sql, args = _size_clause(kind, full, partial, rest)
         return db.execute(f'SELECT 1 FROM catalogue.item WHERE {sql} LIMIT 1', args).fetchone() is not None
-    exact = [hit['item_id'] for hit in items.find(db, kind, query, limit=LIMIT)]
+    exact = [hit['item_id'] for hit in items.find(db, kind, query, limit=LIMIT, custom=not numbered)]
     if exact and any(row.get('number') or not numbered for row in _item_rows(db, exact).values()):
         return True
     tokens, match = _name_match(query)
@@ -795,6 +795,8 @@ def _identify(db, row):
             item_id = _from_set(db, row, kind, number)
         if item_id is None and not row.get('from_set') and not row.get('booklet'):
             item_id = _pick(db, kind, number)
+            if item_id is None and kind == 'set' and custom_items.find(db, number):       # never guessed: the number may be a provider's (an import)
+                raise ValueError(f'{number} is the number of a custom set of yours · search for it to add a copy')
         if colour is None:                                              # a known colour stays known for an unknown item too
             colour = _given_colour(db, row)
     if colour not in (None, '') and not _colour_known(db, int(colour)):
@@ -859,6 +861,8 @@ def _filled(row, where):
 def _box_row(db, row, base, box_checks):
     # The single place for the review row of a box or instructions yet to be created, counting its BrickLink lookup in `box_checks[0]`: use it, do not write a copy.
     kind, parent = row['kind'], lookup(db, row['from_set'])
+    if parent is not None and custom_items.is_custom(db, parent['item_id']):       # before BrickLink is asked for a number it cannot know
+        raise ValueError('Choose a set from the catalogue')
     shown = decorate(db, dict(item_id=parent['item_id'], kind='set'))
     state, bl_name = _bricklink_box(db, kind, parent['number']) if box_checks[0] < BOX_CHECKS else ('unchecked', None)
     box_checks[0] += 1
@@ -1213,7 +1217,7 @@ def _box_item(db, kind, set_id, via, actor, checked=('unchecked', None)):
     BrickLink-born with the set's number, as every other BrickLink-only box or booklet is (the Workbench booklets, order lines), so booklet files
     and order lines find it by that number; its link is inferred (the number rule), or `to_check` when the review found that BrickLink does not list it."""
     parent = lookup(db, set_id)
-    if parent is None or not parent['number']:
+    if parent is None or not parent['number'] or custom_items.is_custom(db, parent['item_id']):
         raise ValueError('Choose a set from the catalogue')
     existing = _existing_from_set(db, kind, parent['number'])
     if existing is not None:

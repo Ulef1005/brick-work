@@ -1386,7 +1386,7 @@ def _matching_items(db, words):
         pattern = _like(word)
         matching |= {r[0] for r in db.execute(f"""SELECT id FROM main.item WHERE bw_fold(name) LIKE ?1 ESCAPE '\\' OR born_key LIKE ?1 ESCAPE '\\' OR cast(id AS TEXT)=?2
             UNION SELECT item_id FROM main.item_link WHERE provider='bricklink' AND status IN ({items.CONFIRMED_SQL}) AND provider_key LIKE ?1 ESCAPE '\\'
-            UNION SELECT item_id FROM main.custom_item WHERE number LIKE ?1 ESCAPE '\\' AND archived_at IS NULL""",
+            UNION SELECT item_id FROM main.custom_item WHERE bw_fold(number) LIKE ?1 ESCAPE '\\' AND archived_at IS NULL""",
             (pattern, word))}
     return matching
 

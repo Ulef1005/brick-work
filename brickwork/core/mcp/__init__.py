@@ -21,6 +21,10 @@ ITEM_FIELDS = ('provider', 'kind', 'no')
 # One wording for both names, so a model reads `no` (a tool that reads or prices an item) and `key` (an item a tool adds) as one thing.
 NUMBER = ("The item's number in that provider, such as 1000-1 or 3001. Tools that add something call it `key`, the others `no`: "
           'the same number either way, never a Brick Work id.')
+# A file of a form that is text (`x-mcp-text: true`): the tool takes its name and its text, and the client sends it as a file.
+TEXT_FILE = {'type': 'object', 'required': ['name', 'text'], 'additionalProperties': False,
+             'properties': {'name': {'type': 'string'}, 'text': {'type': 'string', 'maxLength': 5 * 1024 * 1024}},
+             'description': "A file: its name with its ending (such as parts.csv), and its text."}
 
 @lru_cache(maxsize=1)
 def contract():
@@ -87,12 +91,15 @@ class Adapter:
 
     @staticmethod
     def form_body(op):
-        """The schema of a `multipart/form-data` body without its file fields (a tool sends no file), or None for any other body."""
+        """The schema of a `multipart/form-data` body as a tool takes it, or None for any other body: a text file is `{name, text}`
+        (`TEXT_FILE`), any other file field is left out."""
         content = op.get('requestBody', {}).get('content', {})
         if 'application/json' in content or 'multipart/form-data' not in content:
             return None
         schema = content['multipart/form-data']['schema']
-        properties = {name: value for name, value in schema.get('properties', {}).items() if value.get('format') != 'binary'}
+        properties = {name: TEXT_FILE if value.get('format') == 'binary' else value
+                      for name, value in schema.get('properties', {}).items()
+                      if value.get('format') != 'binary' or value.get('x-mcp-text')}
         return {**schema, 'properties': properties, 'required': [name for name in schema.get('required', []) if name in properties]}
 
     def schema(self, op):

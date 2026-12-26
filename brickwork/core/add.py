@@ -616,8 +616,11 @@ def _rebrickable_csv_rows(text):
         if not number:
             raise ValueError('CSV needs part_num, set_num or minifig_num')
         rb_kind = 'part' if entry.get('part_num') or entry.get('part') else 'minifigure' if entry.get('minifig_num') else 'set'
-        result.append(dict(kind=rb_kind, number=number, quantity=quantity(entry.get('quantity') or '1'),
-                           rb_color=entry.get('color_id') or entry.get('color') or None))
+        row = dict(kind=rb_kind, number=number, quantity=quantity(entry.get('quantity') or '1'),
+                   rb_color=entry.get('color_id') or entry.get('color') or None)
+        if _cell(entry, 'is_spare').lower() in ('t', 'true', '1', 'yes'):      # read by a custom parts list; `_proposal` leaves it out
+            row['is_spare'] = True
+        result.append(row)
     return result
 
 
@@ -1252,12 +1255,13 @@ def _listed_booklet_item(db, number, via, actor):
 
 
 def _add_copy(db, row, via, actor):
-    """One copy of a set with design 4.3's preselection; a set with no part list at all gets a copy with `inventory_source='none'`."""
+    """One copy of a set with design 4.3's preselection; a set with no part list at all gets a copy with `inventory_source='none'`.
+    A custom set's copy is built from its own list by `copies.create_copy_in`."""
     choice = copies.part_list_choices(db, row['item_id'])['preselected']
     if row.get('part_list_choice'):                                 # the review's picker (design 4.3); absent: the preselection
         choice = part_list_read.parse_choice(row['part_list_choice'])
     condition, completeness = row['condition'], row['completeness'] or None
-    if choice is not None:
+    if choice is not None or custom_items.is_custom(db, row['item_id']):
         receipt = copies.create_copy_in(db, row['item_id'], choice, via=via, actor=actor, condition=condition, completeness=completeness, note=row.get('note'))
         return receipt['copy']['id'], receipt.get('pending')
     copy_id, stamp = str(uuid.uuid4()), now()

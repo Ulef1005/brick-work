@@ -2538,6 +2538,24 @@
       "undo_nullable": false
     },
     {
+      "endpoint": "post_custom_sets_preview",
+      "event_nullable": false,
+      "if_match": false,
+      "method": "POST",
+      "multipart": true,
+      "path": "/custom-sets/preview",
+      "piece": "M.11c",
+      "query": [],
+      "required": false,
+      "schema": {
+        "$ref": "#/components/schemas/CustomSetPreviewRequest"
+      },
+      "statuses": [
+        200
+      ],
+      "undo_nullable": false
+    },
+    {
       "endpoint": "patch_custom_sets_by_id",
       "event_nullable": true,
       "if_match": false,
@@ -3002,9 +3020,38 @@
       },
       "type": "object"
     },
-    "CustomSetCreate": {
-      "description": "multipart/form-data. No file is taken yet.",
+    "CustomSetChoice": {
+      "additionalProperties": false,
       "properties": {
+        "answer": {
+          "description": "confirm takes the part that was found, refuse leaves the line without a part.",
+          "enum": [
+            "confirm",
+            "refuse"
+          ],
+          "type": "string"
+        },
+        "position": {
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "position",
+        "answer"
+      ],
+      "type": "object"
+    },
+    "CustomSetCreate": {
+      "description": "multipart/form-data. The server reads the parts file again and takes no match from the request.",
+      "properties": {
+        "choices": {
+          "description": "Answers for lines of the group to_confirm of the preview, as JSON text in the form. Each position at most once. Only with parts_file and parts_digest. A line without an answer stays open and does not count.",
+          "items": {
+            "$ref": "#/components/schemas/CustomSetChoice"
+          },
+          "type": "array"
+        },
         "condition": {
           "enum": [
             "new",
@@ -3042,6 +3089,17 @@
           "default": false,
           "description": "true for your own design, false for a published one, which needs its number.",
           "type": "boolean"
+        },
+        "parts_digest": {
+          "description": "The digest of the preview. When the file gives another one, the request is refused with 409. Only with parts_file; choices need it.",
+          "maxLength": 64,
+          "type": "string"
+        },
+        "parts_file": {
+          "description": "The parts list, at most 5 MB. BrickLink XML (an inventory or a wanted list), Rebrickable CSV, .ldr, .mpd or .io, a Studio file that is not locked. Without it the set has no parts list.",
+          "format": "binary",
+          "type": "string",
+          "x-mcp-text": true
         }
       },
       "required": [
@@ -3075,6 +3133,21 @@
           "type": "string"
         }
       },
+      "type": "object"
+    },
+    "CustomSetPreviewRequest": {
+      "description": "multipart/form-data with the one file.",
+      "properties": {
+        "parts_file": {
+          "description": "The parts list, at most 5 MB. BrickLink XML (an inventory or a wanted list), Rebrickable CSV, .ldr, .mpd or .io, a Studio file that is not locked.",
+          "format": "binary",
+          "type": "string",
+          "x-mcp-text": true
+        }
+      },
+      "required": [
+        "parts_file"
+      ],
       "type": "object"
     },
     "FlagInput": {

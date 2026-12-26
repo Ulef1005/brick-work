@@ -27,6 +27,7 @@ import uuid
 
 from . import copies, merge as moves, origins
 from .connect import now
+from .custom_items import is_custom
 from .errors import MergeRefused, Store4Error
 from .rowlog import RowLog
 
@@ -39,11 +40,16 @@ class NothingToBuild(Store4Error):
 
 
 def _target(db, set_item_id):
-    """The copy's lines for the list the Scout used (the catalogue's latest Rebrickable one, whatever the set's preference says)."""
+    """The copy's lines for the list the Scout used (the catalogue's latest Rebrickable one, whatever the set's preference says);
+    a custom set's own list."""
+    custom = is_custom(db, set_item_id)
     try:
-        return copies.build_target(db, set_item_id, {'source': 'rebrickable'})
+        target = copies.build_target(db, set_item_id, None if custom else {'source': 'rebrickable'})
     except copies.NoPartList as error:
         raise NothingToBuild(str(error)) from None
+    if custom and not target.lines() and not target.figures:      # a figure without a list of its own gives no line
+        raise NothingToBuild('This custom set has no parts list to build from.')
+    return target
 
 
 def _checked_takes(db, log, takes):
@@ -153,9 +159,10 @@ def make_copy_in(db, set_item_id, takes, lends=(), *, via, actor=None, operation
         figure_taken[fig.item_id] = got
     taken_figs = {item: sum(a for _, a in got) for item, got in figure_taken.items()}
     log_copy = log.insert('copy', id=copy_id, item_id=set_item_id, inventory_source=target.source, inventory_version=target.version,
-                          fetched_inventory_id=target.fetched_inventory_id, inventory_digest=target.digest, materialised_at=stamp, inventory_pending=None,
+                          fetched_inventory_id=target.fetched_inventory_id, inventory_digest=target.digest,
+                          materialised_at=None if target.source == 'none' else stamp, inventory_pending=None,
                           pending_job_id=None, condition='used', completeness='incomplete', completeness_source='manual', note=note,
-                          created_at=stamp, updated_at=stamp, added_via=origins.current())
+                          created_at=stamp, updated_at=stamp, added_via=origins.current(), custom_version_id=target.custom_version_id)
     missing_figures = 0
     for fig in target.figures:
         missing = fig.quantity - taken_figs[fig.item_id]

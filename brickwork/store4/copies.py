@@ -19,7 +19,7 @@ from . import identity, jobs, merge, origins
 from .connect import check_compatible
 from .audit import Events, need_catalogue, need_transaction, transaction
 from .connect import has_catalogue, now
-from .custom_items import REFUSED, is_custom
+from .custom_items import REFUSED, is_custom, latest_lines
 from .errors import Store4Error
 
 SOURCES = ('rebrickable', 'bricklink', 'rebrickable_api')
@@ -64,9 +64,10 @@ class Target:
     source: str
     version: int | None
     fetched_inventory_id: int | None
-    digest: str
+    digest: str | None
     parts: dict                                  # (item, colour, spare) -> quantity
     figures: list
+    custom_version_id: int | None = None         # a custom set's own list: the version the lines come from
 
     def lines(self):
         """Design 4.4 step 1: `(figure item or None, item, colour, spare) -> quantity`, a figure's lines times its quantity.
@@ -197,9 +198,16 @@ def _figure_target(db, item_id, quantity):
 def build_target(db, set_item_id, choice):
     """The lines a copy of the set carries for `choice`, read from the catalogue and the fetched lists; writes nothing.
 
-    BrickLink lists already hold required = quantity - extra (M.5b), so quantities are taken as stored."""
+    BrickLink lists already hold required = quantity - extra (M.5b), so quantities are taken as stored.
+
+    A custom set has its own list only: `choice` None gives the matched lines of its latest version (source 'none', `custom_version_id`;
+    empty, with no version id, when it has none). Any other choice is refused with `NoPartList`."""
     if is_custom(db, set_item_id):
-        raise NoPartList(REFUSED['choice'])
+        if choice is not None:
+            raise NoPartList(REFUSED['choice'])
+        version_id, parts, figures = latest_lines(db, set_item_id)
+        return Target(set_item_id, 'none', None, None, None, parts, [_figure_target(db, item, q) for item, q in sorted(figures.items())],
+                      custom_version_id=version_id)
     source = choice.get('source')
     if source not in SOURCES:
         raise Store4Error(f'unknown part list source {source!r}')
@@ -295,18 +303,33 @@ def create_copy_in(db, set_item_id, choice, *, via, actor=None, condition=None, 
     except BrickLinkPending:
         target = build_target(db, set_item_id, _pending_base(db, set_item_id))
         pending = True
-    _project(db, target)
-    stamp, copy_id = now(), str(uuid.uuid4())
+    stamp = now()
     if pending:
+        _project(db, target)                            # the job and the set's number need the set in the collection
         number = db.execute('SELECT born_key FROM main.item WHERE id=?', (set_item_id,)).fetchone()['born_key']
         job, created = jobs.queue_in(db, 'bricklink_subsets', item_id=set_item_id, payload=number, via=via, actor=actor)
         pending = {'source': 'bricklink', 'job_id': job, 'job_reused': not created}
+    receipt = write_copy(db, target, condition=condition, completeness=completeness, note=note, pending=pending, stamp=stamp)
+    events = Events(db, via, actor)
+    events.write('copy', receipt['copy']['id'], 'add', new=receipt)
+    return receipt
+
+
+def write_copy(db, target, *, condition, completeness, note, pending=None, stamp=None):
+    """The single place for writing a new copy's rows from a target (the copy, its figure lines and its part lines): use it rather than
+    writing a copy. Runs inside the caller's open write transaction, writes NO event and returns the receipt dict for the caller's one.
+    `pending` is the queued BrickLink job `{'source', 'job_id', 'job_reused'}`. A custom set's copy has no digest and no `materialised_at`."""
+    need_transaction(db, 'write_copy', 'create_copy()')
+    _project(db, target)
+    stamp, copy_id = stamp or now(), str(uuid.uuid4())
+    custom = target.source == 'none'                    # only a custom set's target has no source list
+    materialised = None if custom else stamp
     db.execute('''INSERT INTO main.copy(id, item_id, inventory_source, inventory_version, fetched_inventory_id, inventory_digest,
                   materialised_at, inventory_pending, pending_job_id, condition, completeness, completeness_source, note,
-                  created_at, updated_at, added_via) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)''',
-               (copy_id, set_item_id, target.source, target.version, target.fetched_inventory_id, target.digest, stamp,
+                  created_at, updated_at, added_via, custom_version_id) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)''',
+               (copy_id, target.item_id, target.source, target.version, target.fetched_inventory_id, target.digest, materialised,
                 pending and 'bricklink', pending and pending['job_id'], condition,
-                completeness, 'manual' if completeness else None, note, stamp, stamp, origins.current()))
+                completeness, 'manual' if completeness else None, note, stamp, stamp, origins.current(), target.custom_version_id))
     figure_rows = []
     figure_ids = {}
     for fig in target.figures:
@@ -318,15 +341,15 @@ def create_copy_in(db, set_item_id, choice, *, via, actor=None, condition=None, 
     for (figure, item, colour, spare), quantity in sorted(target.lines().items(), key=lambda kv: _order(kv[0])):
         figure_id = None if figure is None else figure_ids[figure]
         part_rows.append([_insert_part(db, copy_id, figure_id, item, colour, spare, quantity), figure_id, item, colour, spare, quantity])
-    receipt = {'copy': {'id': copy_id, 'item_id': set_item_id, 'inventory_source': target.source, 'inventory_version': target.version,
+    receipt = {'copy': {'id': copy_id, 'item_id': target.item_id, 'inventory_source': target.source, 'inventory_version': target.version,
                         'fetched_inventory_id': target.fetched_inventory_id, 'inventory_digest': target.digest,
-                        'materialised_at': stamp, 'condition': condition, 'completeness': completeness, 'note': note},
+                        'materialised_at': materialised, 'condition': condition, 'completeness': completeness, 'note': note},
                'figures': figure_rows, 'parts': {'columns': PART_COLUMNS, 'rows': part_rows}}
+    if custom:
+        receipt['copy']['custom_version_id'] = target.custom_version_id
     if pending:
         receipt['copy'].update(inventory_pending='bricklink', pending_job_id=pending['job_id'])
         receipt['pending'] = pending
-    events = Events(db, via, actor)
-    events.write('copy', copy_id, 'add', new=receipt)
     return receipt
 
 
@@ -1009,6 +1032,8 @@ def _adopted_join(owner, fetched):
 SAME_LIST_VERSION = 'i.item_id=c.item_id AND i.version=c.inventory_version'
 LIVE_REBRICKABLE_COPY = "c.archived_at IS NULL AND c.inventory_source='rebrickable'"
 LIST_DIGEST_DIFFERS = 'i.digest IS NOT c.inventory_digest'
+# A custom set's list is its own: its copies, figure lines included, are never "changed".
+NOT_A_CUSTOM_COPY = 'NOT EXISTS(SELECT 1 FROM main.custom_item cu WHERE cu.item_id=c.item_id)'
 
 
 def part_list_changes(db, copy_id=None):
@@ -1069,7 +1094,7 @@ def part_list_changes(db, copy_id=None):
                                 i.id IS NULL AS gone, c.inventory_source AS cs, c.inventory_version AS cv
                                 FROM main.copy_figure cf JOIN main.copy c ON c.id=cf.copy_id
                                 LEFT JOIN catalogue.inventory i ON i.item_id=cf.item_id AND i.is_latest=1 AND i.retired_at IS NULL
-                                WHERE c.archived_at IS NULL AND cf.retired_at IS NULL {where}
+                                WHERE c.archived_at IS NULL AND cf.retired_at IS NULL AND {NOT_A_CUSTOM_COPY} {where}
                                 AND ((cf.inventory_source='rebrickable' AND (i.id IS NULL OR i.version IS NOT cf.inventory_version
                                                                              OR i.digest IS NOT cf.inventory_digest))
                                      OR (cf.inventory_source='none' AND i.id IS NOT NULL))""", args):
@@ -1083,7 +1108,8 @@ def part_list_changes(db, copy_id=None):
                                 FROM main.copy_figure cf JOIN main.copy c ON c.id=cf.copy_id
                                 JOIN catalogue.inventory i ON i.item_id=cf.item_id AND i.is_latest=1 AND i.retired_at IS NULL
                                                                      -- a figure takes its latest list (4.5), not the reply's version
-                                WHERE c.archived_at IS NULL AND cf.retired_at IS NULL AND cf.inventory_source='rebrickable_api' {where}
+                                WHERE c.archived_at IS NULL AND cf.retired_at IS NULL AND cf.inventory_source='rebrickable_api'
+                                AND {NOT_A_CUSTOM_COPY} {where}
                                 AND i.digest IS NOT cf.inventory_digest""", args):
             add(r, OFFERED, 'rebrickable_api', _current_choice(r['cs'], r['cv']), r['cat'], fetched=r['fetched'], figure=True)
     for r in db.execute(f"""SELECT c.id AS copy_id, c.item_id AS set_item, c.item_id AS item_id, c.id AS id, c.inventory_pending AS pending,

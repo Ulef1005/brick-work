@@ -342,9 +342,10 @@ URL = '/api/v2/custom-sets'
 
 
 def _app(db, monkeypatch, actor):
-    """The two custom set views on this store, with the v2 error answers. The token check and its hooks are left out (the scope each
+    """The custom set views on this store, with the v2 error answers. The token check and its hooks are left out (the scope each
     operation needs has its own test below); `actor` gives the name of the request's identity."""
     monkeypatch.setattr(writes, 'database', lambda: db)
+    monkeypatch.setattr(custom_sets, 'database', lambda: db)
     monkeypatch.setattr(writes, 'wake_worker', lambda: None)
     app = Flask(__name__)
 
@@ -353,6 +354,7 @@ def _app(db, monkeypatch, actor):
         g.api_identity = {'name': actor()}
 
     for rule, method, view in ((URL, 'POST', custom_sets.post_custom_sets),
+                               (URL + '/preview', 'POST', custom_sets.post_custom_sets_preview),
                                (URL + '/<id>', 'PATCH', custom_sets.patch_custom_sets_by_id)):
         app.add_url_rule(rule, f'{api2.NAME}.{view.__name__}', view, methods=[method])
     app.register_error_handler(Exception, api2.any_problem)

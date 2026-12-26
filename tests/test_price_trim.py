@@ -4,10 +4,14 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import select
 import shutil
+import signal
+import socket
 import sqlite3
 import subprocess
 import sys
+import time
 
 from flask import Flask
 import pytest
@@ -33,6 +37,32 @@ import os, sys
 from brickwork.store4 import price_trim
 price_trim.BATCH = 1
 price_trim._point = lambda name: os._exit(9) if name == sys.argv[3] else None
+price_trim.run(sys.argv[1], sys.argv[2])
+'''
+HOOK = '''
+import os, socket, sqlite3
+_real_connect = sqlite3.connect
+_calls = 0
+_held = None
+def _connect(*args, **kwargs):
+    db = _real_connect(*args, **kwargs)
+    def _progress():
+        global _calls, _held
+        if db.in_transaction:
+            _calls += 1
+            if _calls == 100:
+                _held = socket.create_connection(('127.0.0.1', __PORT__))
+                _held.sendall(f'{os.getpid()}\\n'.encode())
+                _held.recv(1)
+        return 0
+    db.set_progress_handler(_progress, 1)
+    return db
+sqlite3.connect = _connect
+'''
+DRIVER = f'''
+import sys
+from brickwork.store4 import price_trim
+price_trim.VACUUM_CODE = {HOOK!r}.replace('__PORT__', sys.argv[3]) + price_trim.VACUUM_CODE
 price_trim.run(sys.argv[1], sys.argv[2])
 '''
 
@@ -397,6 +427,79 @@ def test_a_trim_killed_after_every_batch_still_ends_the_same(pair, tmp_path):
     check_sound(pair)
 
 
+def _wait_gone(pid, timeout=60):
+    deadline = time.monotonic() + timeout
+    while True:
+        try:
+            os.kill(pid, 0)
+        except ProcessLookupError:
+            return
+        assert time.monotonic() < deadline, f'child process {pid} is still alive'
+        select.select([], [], [], 0.01)
+
+
+@pytest.mark.parametrize('sig, finish', [(signal.SIGTERM, True), (signal.SIGKILL, True), (signal.SIGKILL, False)])
+def test_a_trim_killed_while_the_vacuum_runs_leaves_no_child_without_the_lock(pair, tmp_path, sig, finish):
+    seed(pair)
+    expected = uninterrupted(pair, tmp_path)
+    server = socket.socket()
+    server.settimeout(60)
+    server.bind(('127.0.0.1', 0))
+    server.listen(1)
+    port = server.getsockname()[1]
+    parent = child = connection = None
+    gone = False
+    try:
+        parent = subprocess.Popen([sys.executable, '-c', DRIVER, str(pair), str(pair.with_name('catalogue.db')), str(port)],
+                                  cwd=ROOT, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        connection, _ = server.accept()
+        connection.settimeout(60)
+        data = b''
+        while b'\n' not in data:
+            chunk = connection.recv(64)
+            assert chunk, 'the VACUUM child ended before sending its pid'
+            data += chunk
+        child = int(data.split(b'\n', 1)[0])
+        with closing(sqlite3.connect(pair, timeout=0, isolation_level=None)) as other:
+            with pytest.raises(sqlite3.OperationalError, match='locked'):
+                other.execute('BEGIN IMMEDIATE')
+        parent.send_signal(sig)
+        assert parent.wait(timeout=60) == -sig
+        os.kill(child, 0)
+        with pytest.raises(price_trim.TrimError, match='another trim is running'):
+            trim(pair)
+        if finish:
+            connection.shutdown(socket.SHUT_WR)
+        else:
+            os.kill(child, signal.SIGKILL)
+        try:
+            while connection.recv(1):
+                pass
+        except ConnectionResetError:
+            pass
+        _wait_gone(child)
+        gone = True
+        with swap.build_lock(pair.with_name(pair.name + '.price-trim')):
+            pass
+        check_sound(pair)
+        assert meta(pair)['price_trim'] == 'trimmed'
+        assert trim(pair)['status'] == 'done'
+        assert (records(pair), prices(pair)) == expected and len(backups(pair)) == 1
+        check_sound(pair)
+    finally:
+        if parent is not None and parent.poll() is None:
+            parent.kill()
+            parent.wait(timeout=60)
+        if child is not None and not gone:
+            try:
+                os.kill(child, signal.SIGKILL)
+            except ProcessLookupError:
+                pass
+        if connection is not None:
+            connection.close()
+        server.close()
+
+
 def test_low_space_at_the_vacuum_leaves_it_for_the_next_run(pair, monkeypatch):
     ids = seed(pair)
     before = records(pair)
@@ -477,3 +580,31 @@ def test_the_command_changes_nothing_on_a_read_only_instance(pair, monkeypatch, 
     assert main(['trim-prices']) == 0
     assert 'nothing was changed' in capsys.readouterr().out
     assert hashlib.sha256(pair.read_bytes()).hexdigest() == before and backups(pair) == []
+
+
+@pytest.mark.parametrize('damage, expected', [('corrupt', 'malformed'), ('not_a_database', 'not a database')])
+def test_a_damaged_database_found_by_the_vacuum_is_an_error(pair, monkeypatch, capsys, damage, expected):
+    seed(pair)
+    monkeypatch.setenv('BW_DB_PATH', str(pair))
+    real = price_trim._vacuum_child
+
+    def damaged(path, lock):
+        with closing(sqlite3.connect(path, isolation_level=None)) as db:
+            db.execute('PRAGMA wal_checkpoint(TRUNCATE)').fetchone()
+            size = db.execute('PRAGMA page_size').fetchone()[0]
+            page = db.execute("SELECT rootpage FROM sqlite_master WHERE type='table' AND name='event'").fetchone()[0]
+        with path.open('r+b') as file:
+            if damage == 'corrupt':
+                file.seek((page - 1) * size)
+                file.write(b'\xff' * size)
+            else:
+                file.write(b'\xff' * 100)
+        return real(path, lock)
+
+    monkeypatch.setattr(price_trim, '_vacuum_child', damaged)
+    assert main(['trim-prices']) == 1
+    out, err = capsys.readouterr()
+    assert err.startswith('Trim error: ') and 'damaged' in err and expected in err
+    assert 'tries again' not in out + err and 'not smaller yet' not in out + err
+    if damage == 'corrupt':
+        assert meta(pair)['price_trim'] == 'trimmed'

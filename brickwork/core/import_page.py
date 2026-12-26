@@ -61,6 +61,7 @@ _OWN_TABLES = {
     'copy': 'Set copy',
     'stock': 'Loose stock',
     'wish': 'Wish',
+    'set_model': 'Own model',
 }
 _OWN_STATES = {
     'here': 'same',
@@ -1055,10 +1056,10 @@ def _preview_brickwork_zip(db, meta, ticks):
             if len(items) >= SHOWN:
                 break
             label = own_import.row_name(row)
-            items.append(dict(
-                label=label, number='', quantity='', condition='', where=where, name=label,
-                state=_OWN_STATES.get(row.get('status'), row.get('status') or 'same'),
-            ))
+            state = _OWN_STATES.get(row.get('status'), row.get('status') or 'same')
+            if table == own_import.LISTED:
+                state = 'file not included'               # #1866: listed by name, there is nothing to match
+            items.append(dict(label=label, number='', quantity='', condition='', where=where, name=label, state=state))
     total = new + changed + same + not_matched
     notes = [f'and {total - len(items)} more'] if total > len(items) else []
     return dict(items=items, counts=counts, notes=notes)
@@ -1274,6 +1275,21 @@ def _format_summary_names(names, total):
     return f'{joined} and {rest} more' if rest else joined
 
 
+def _listed_total(plan):
+    """How many own models the plan lists (#1866): unresolved, but never to be matched."""
+    return _num((plan['counts'].get(own_import.LISTED) or {}).get('unresolved'))
+
+
+def _own_model_lines(plan):
+    """One line for every own model of the plan, and one for those over the plan's row cap."""
+    rows = plan['rows'].get(own_import.LISTED) or []
+    lines = [f"{row['name']} · {row['reason']}" for row in rows]
+    more = _listed_total(plan) - len(rows)
+    if more > 0:
+        lines.append(f'and {more} more own models')
+    return lines
+
+
 def _brickwork_zip_names(db, plan):
     """Names from the fresh plan, before apply writes the new rows into the target."""
     new_names = [
@@ -1288,17 +1304,18 @@ def _brickwork_zip_names(db, plan):
     ]
     unresolved_entries = [
         entry
-        for rows in plan['rows'].values()
+        for table, rows in plan['rows'].items() if table != own_import.LISTED
         for entry in rows
         if entry.get('status') == 'unresolved'
     ]
-    not_matched = sum(_num(c.get('unresolved')) for c in plan['counts'].values())
+    not_matched = sum(_num(c.get('unresolved')) for c in plan['counts'].values()) - _listed_total(plan)
     unresolved_lines = [
         f"{own_import.row_name(entry)} · {entry.get('reason') or 'Not matched'}"
         for entry in unresolved_entries[:10]
     ]
     if unresolved_lines and not_matched > len(unresolved_lines):
         unresolved_lines.append(f'and {not_matched - len(unresolved_lines)} more')
+    unresolved_lines.extend(_own_model_lines(plan))
     return dict(new=new_names, diff=diff_names, unresolved=unresolved_lines)
 
 
@@ -1319,6 +1336,17 @@ def _kept_clause(changed, names_text):
     return clause
 
 
+def _unmatched_clauses(not_matched, listed):
+    """The summary's clauses for unresolved rows: own models are listed, not called "not matched"."""
+    clauses = []
+    others = max(not_matched - listed, 0)
+    if others:
+        clauses.append(f'{others} not matched and skipped')
+    if listed:
+        clauses.append(f"{listed} own {'model listed without its file' if listed == 1 else 'models listed without their files'}")
+    return clauses
+
+
 def _brickwork_zip_summary(plan, applied, names, counts):
     # Simplified: new branches go into _applied_counts and _kept_clause, not back into this body.
     plan_counts = plan['counts']
@@ -1337,8 +1365,7 @@ def _brickwork_zip_summary(plan, applied, names, counts):
         clauses.append(_kept_clause(changed, names_text))
     if same:
         clauses.append(f'{same} same and skipped')
-    if not_matched:
-        clauses.append(f'{not_matched} not matched and skipped')
+    clauses.extend(_unmatched_clauses(not_matched, _listed_total(plan)))
     if lines_unmatched:
         clauses.append(
             f"{lines_unmatched} missing-part {'mark' if lines_unmatched == 1 else 'marks'} not matched"

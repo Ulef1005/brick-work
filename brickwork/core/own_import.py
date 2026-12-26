@@ -25,6 +25,8 @@ SOURCE = 'brickwork_export'
 CHANGED_ERROR = 'Something from this import has changed since · undo the later change first'
 
 WRITE_ORDER = ('storage', 'place', 'flag', 'lot', 'wishlist', 'copy', 'stock', 'wish')
+LISTED = 'set_model'                      # #1866: a set's own models are listed for the person and never written
+OWN_MODEL_REASON = "The file is not in the export. Add it again on the set's page."
 TABLE_SECTION = {
     'storage': 'places',
     'place': 'places',
@@ -34,8 +36,9 @@ TABLE_SECTION = {
     'copy': 'collection',
     'stock': 'collection',
     'wish': 'wishes',
+    LISTED: 'collection',
 }
-ALLOWED_MEMBERS = frozenset({'manifest.json'} | {f'data/{t}.jsonl' for t in WRITE_ORDER})
+ALLOWED_MEMBERS = frozenset({'manifest.json'} | {f'data/{t}.jsonl' for t in (*WRITE_ORDER, LISTED)})
 PLAIN_FIELDS = {
     'storage': ('name', 'type', 'parent_id', 'note'),
     'place': ('name', 'kind'),
@@ -646,6 +649,55 @@ def _already_here(db, table, row, item_id, color_id):
     return False
 
 
+def _own_model_ok(entry):
+    """Whether an own-model entry of a file has the shape the export writes."""
+    item = entry.get('item')
+    if not isinstance(item, dict):
+        return False
+    if not all(_scalar(v) or (k == 'local' and isinstance(v, bool)) for k, v in item.items()):      # `local` is the one true or false part
+        return False
+    if not any(isinstance(item.get(k), str) and item[k] for k in ('key', 'name')):
+        return False
+    texts = [entry.get(k) for k in ('name', 'builder', 'licence', 'link', 'file_name')]
+    if not all(v is None or (isinstance(v, str) and _scalar(v)) for v in texts):
+        return False
+    return bool(entry.get('file_name'))
+
+
+def _keep_own_models(parsed_tables, manifest, kept_tables):
+    """Check the optional own-model member and keep its entries in the plan's tables."""
+    declared = (manifest.get('counts') or {}).get(LISTED)
+    if LISTED not in parsed_tables:
+        if type(declared) is int and declared > 0:
+            raise errors.ValidationFailed(f'Export file is missing data/{LISTED}.jsonl')
+        return
+    entries = list(parsed_tables[LISTED])
+    for number, entry in enumerate(entries, 1):
+        if not _own_model_ok(entry):
+            raise errors.ValidationFailed(f'data/{LISTED}.jsonl line {number}: not a valid own model')
+    if type(declared) is int and declared != len(entries):
+        raise errors.ValidationFailed(f'data/{LISTED}.jsonl holds {len(entries)} rows and the manifest says {declared}')
+    kept_tables[LISTED] = entries
+
+
+def _own_model_label(entry):
+    item = entry['item']
+    where = next(item[k] for k in ('key', 'name') if isinstance(item.get(k), str) and item[k])
+    return f"{entry.get('name') or entry['file_name']} ({where})"
+
+
+def _list_own_models(entries, counts, rows_out, new_rows, unresolved):
+    """Add the own models to a classification: every one is unresolved and none is new."""
+    counts[LISTED] = {'new': 0, 'here': 0, 'difference': 0, 'unresolved': len(entries)}
+    rows_out[LISTED] = [
+        {'id': None, 'name': _own_model_label(entry), 'status': 'unresolved', 'reason': OWN_MODEL_REASON}
+        for entry in entries[:ROW_CAP]
+    ]
+    new_rows[LISTED] = []
+    for row in rows_out[LISTED][:max(ROW_CAP - len(unresolved), 0)]:
+        unresolved.append({'table': LISTED, 'id': row['id'], 'reason': row['reason']})
+
+
 def _classify(db, parsed_tables, chosen, in_file=None):
     """Classify rows against the live store and return counts, rows, new entries and resolvers."""
     # The loop keeps the id checks, record and the planned-new bookkeeping: a new reason goes into _new_row_reason, not back into this body.
@@ -739,6 +791,8 @@ def _classify(db, parsed_tables, chosen, in_file=None):
         counts[table] = t_counts
         rows_out[table] = t_rows
         new_rows[table] = t_new
+    if LISTED in parsed_tables:
+        _list_own_models(parsed_tables[LISTED], counts, rows_out, new_rows, unresolved)
     return {
         'counts': counts,
         'rows': rows_out,
@@ -772,6 +826,8 @@ def plan(db, content, sections=None, store=True):
         if table == 'storage':
             table_rows = _order_storage(table_rows)
         kept_tables[table] = table_rows
+    if TABLE_SECTION[LISTED] in chosen:
+        _keep_own_models(parsed['tables'], manifest, kept_tables)
     classified = _classify(db, kept_tables, chosen, in_file=_tables_in(manifest))
     result = {
         'id': uuid4().hex,

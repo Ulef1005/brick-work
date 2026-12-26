@@ -31,6 +31,7 @@ Recommendation: option 1; the CSV files of #470 are the readable form and may be
 - **Undo.** The import writes through the row log under one `import` plan receipt with the origin `brickwork_export` (schema 4.8, #595). Undo takes back exactly the rows that run made, and refuses by name when one of them changed after the import, as the other imports do.
 - **Order of writes:** storage and places (parents first), flags, lots, wishlists, copies with their lines, stock, wishes, then the flag links. A row whose parent is unresolved is unresolved too.
 - **Surfaces:** `GET /export/brickwork.zip?sections=…` (read); `POST /imports/brickwork/plan` and `/apply` (write, as the sync routes); `brickwork export-all` and `brickwork import-file`; `brickwork import-file --apply`. Applying is admin work, so there is no MCP tool (admin work is never a tool). The page belongs to #523.
+- **2026-12-26 (#1866):** the optional member `data/set_model.jsonl` names a set's own models without their files. The import lists them and writes nothing for them. `format_version` stays 1, so an older version refuses the member by name.
 
 ## Consequences
 

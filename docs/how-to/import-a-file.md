@@ -10,7 +10,7 @@ verified: 1.2
 Do this to bring a collection or order file into Brick Work from **Workbench → Sync → Import** (`/workbench/sync/import`, linked from the Import card on the Sync hub). Brick Work reads these formats:
 
 - **BrickLink XML**: a wanted list or an inventory. An `<INVENTORY>` file is a wanted list when an item carries `NOTIFY` or `WANTEDLISTID` (Brick Work's own BrickLink wishlist export writes `NOTIFY` on every item). Without those two, a file with `MINQTY` is a wanted list too, unless every item has `QTYFILLED` at or above `MINQTY`: that file is loose stock, as Brick Work's collection export writes it. So a fully filled BrickLink wanted list without `NOTIFY` or `WANTEDLISTID` imports as loose stock. A file with `QTY` alone is loose stock
-- **Brick Work complete export (zip)**: the zip from Export · Complete export. Each section you tick comes in, and rows that differ from Brick Work are kept as they are. New in 1.4.0: parts that were lent out when the file was made come in as missing. The import result says so.
+- **Brick Work complete export (zip)**: the zip from Export · Complete export. Each section you tick comes in, and rows that differ from Brick Work are kept as they are. New in 1.4.0: parts that were lent out when the file was made come in as missing. The import result says so. Your own models are listed with their name, but their files are not in the zip. Add each file again on the set's page. A version older than 1.4.0 refuses a zip that names own models.
 - **BrickLink order XML** (or paste an order e-mail for BrickLink orders)
 - **Rebrickable CSV**
 <!-- vale Microsoft.FirstPerson = NO -->
@@ -37,7 +37,7 @@ A row for something you already have reads **already here** and is skipped. A wa
 
 ## Your own model file
 
-Brick Work has no screen for this. The API reads an LDraw file (`.ldr` or `.mpd`) or an open BrickLink Studio file (`.io`) of at most 5 MB. It returns the parts list: one line per part and colour, matched to the catalogue. It also returns the number of pieces and building steps, and the name, builder and licence the file gives. Nothing is stored: no set is made and no 3D model is kept.
+To add a model to a set, use **Add a model from a file** on the set's page ([how](browse-your-sets.md#add-a-model-from-a-file)). The API call below only reads a file. It reads an LDraw file (`.ldr` or `.mpd`) or an open BrickLink Studio file (`.io`) of at most 5 MB. It returns the parts list: one line per part and colour, matched to the catalogue. It also returns the number of pieces and building steps, and the name, builder and licence the file gives. Nothing is stored: no set is made and no 3D model is kept.
 
 It needs the LDraw parts library on the server (**Set up 3D models** fetches it) and a token with the **write** scope ([Create a token](connect-an-assistant.md#create-a-token)). A read-only instance refuses the call.
 

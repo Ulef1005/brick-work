@@ -1,4 +1,5 @@
 """#524 own export: zip builder, API v2 route and CLI command. Invented data."""
+import hashlib
 import io
 import re
 from pathlib import Path
@@ -27,6 +28,70 @@ def _open(content):
 def _jsonl(archive, name):
     text = archive.read(name).decode('utf-8')
     return [json.loads(line) for line in text.splitlines() if line]
+
+
+OWN_MODEL_KEYS = {'item', 'name', 'builder', 'licence', 'link', 'file_name'}
+
+
+def _own_checksum(ident):
+    return hashlib.sha256(ident.encode()).hexdigest()
+
+
+def add_own_model(coll, copy_id, ident, *, title='Watchtower', position=0, removed_at=None, file_name='tower.ldr'):
+    """Insert one own set_model row, with a stored path and checksum, for the set of a copy."""
+    item_id = coll.db.execute('SELECT item_id FROM main.copy WHERE id=?', (copy_id,)).fetchone()[0]
+    checksum = _own_checksum(ident)
+    row = {
+        'item_id': item_id, 'origin': 'own', 'omr_file': f'own/{checksum}', 'title': title, 'author': 'A. Builder', 'licence': 'CC BY 4.0',
+        'link': 'https://example.invalid/tower', 'file_name': file_name, 'position': position, 'removed_at': removed_at,
+        'flags': '["alternate"]', 'state': 'pending', 'source_path': f'data/models/own/{checksum}.ldr', 'fetched_at': '2026-12-01T00:00:00.000Z',
+    }
+    coll.sql(f"INSERT INTO set_model({', '.join(row)}) VALUES({', '.join('?' * len(row))})", tuple(row.values()))
+
+
+def _shape(built):
+    with _open(built['content']) as zf:
+        return sorted(zf.namelist()), json.loads(zf.read('manifest.json'))['counts']
+
+
+def test_no_live_own_model_leaves_members_and_counts_as_before(coll, world, read):
+    with read() as db:
+        before = _shape(own_export.build(db))
+    add_own_model(coll, world.copy_a, 'own-removed', removed_at='2026-12-02T00:00:00.000Z')
+    with read() as db:
+        after = _shape(own_export.build(db))
+    assert after == before
+    assert 'data/set_model.jsonl' not in after[0] and 'set_model' not in after[1]
+
+
+def test_live_own_models_are_named_without_their_files(coll, world, read):
+    add_own_model(coll, world.copy_a, 'own-2', title='Gatehouse', position=2, file_name='gate.mpd')
+    add_own_model(coll, world.copy_a, 'own-1', title='Watchtower', position=1)
+    add_own_model(coll, world.copy_a, 'own-gone', title='Gone', removed_at='2026-12-02T00:00:00.000Z')
+    with read() as db:
+        built = own_export.build(db)
+        other = own_export.build(db, sections=['places', 'flags', 'wishes'])
+    assert built['counts']['set_model'] == 2
+    with _open(built['content']) as zf:
+        raw = zf.read('data/set_model.jsonl').decode('utf-8')
+        rows = _jsonl(zf, 'data/set_model.jsonl')
+    assert [r['name'] for r in rows] == ['Watchtower', 'Gatehouse']
+    assert all(set(r) == OWN_MODEL_KEYS and set(r['item']) == ITEM_REF_KEYS for r in rows)
+    assert rows[0]['builder'] == 'A. Builder' and rows[0]['file_name'] == 'tower.ldr' and rows[0]['item']['key'] == '1000-1'
+    assert 'data/models' not in raw
+    assert _own_checksum('own-1') not in raw and _own_checksum('own-2') not in raw
+    assert 'set_model' not in other['counts']
+    with _open(other['content']) as zf:
+        assert 'data/set_model.jsonl' not in zf.namelist()
+
+
+def test_credential_in_an_own_model_name_refuses_export(coll, world, read, monkeypatch):
+    secret = ''.join(('synthetic', '-export-', 'value-0004'))  # built at runtime: a literal trips gitleaks
+    monkeypatch.setenv('BW_REBRICKABLE_API_KEY', secret)
+    add_own_model(coll, world.copy_a, 'own-leak', title=f'Tower {secret}')
+    with read() as db:
+        with pytest.raises(errors.Conflict, match='Export contains credential material'):
+            own_export.build(db, sections=['collection'])
 
 
 def test_build_manifest_tables_lines_and_refs(coll, world, read):

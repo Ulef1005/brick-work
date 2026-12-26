@@ -123,6 +123,43 @@ def test_a_set_whose_copy_has_another_parts_list_cannot_become_a_custom_set(tmp_
         with pytest.raises(sqlite3.IntegrityError) as exc:
             _add_custom(db, SET_A)
         assert str(exc.value) == 'custom_item.item_id: a copy of this set has another parts list'
+        db.execute("UPDATE copy SET archived_at=? WHERE id='c1'", (TS,))
+        with pytest.raises(sqlite3.IntegrityError):                       # an archived copy can come back
+            _add_custom(db, SET_A)
+
+
+def test_a_set_whose_copy_has_no_parts_list_can_become_a_custom_set(tmp_path):
+    with closing(_open_db(tmp_path)) as db:
+        _add_item(db, SET_A, 'set')
+        _add_copy(db, 'c1', SET_A)
+        assert _add_custom(db, SET_A)
+
+
+@pytest.mark.parametrize('column', ['format', 'file_name'])
+def test_a_version_column_does_not_change_from_or_to_null(tmp_path, column):
+    with closing(_open_db(tmp_path)) as db:
+        _add_item(db, SET_A, 'set')
+        _add_custom(db, SET_A)
+        filled = _add_version(db, SET_A, seq=1)
+        empty = _add_version(db, SET_A, seq=2, is_latest=0, made_from='edit', format=None, file_name=None)
+        for vid, value in ((filled, None), (empty, 'xml')):
+            with pytest.raises(sqlite3.IntegrityError, match='only is_latest changes'):
+                db.execute(f'UPDATE custom_item_version SET {column}=? WHERE id=?', (value, vid))
+
+
+def test_undo_puts_the_version_of_a_copy_back(tmp_path):
+    with closing(_open_db(tmp_path)) as db:
+        _add_item(db, SET_A, 'set')
+        _add_custom(db, SET_A)
+        v1 = _add_version(db, SET_A, seq=1, is_latest=0)
+        v2 = _add_version(db, SET_A, seq=2)
+        _add_copy(db, 'c1', SET_A, custom_version_id=v1)
+        before = collection.snapshot(db, 'copy', ['c1'])
+        db.execute("UPDATE copy SET custom_version_id=? WHERE id='c1'", (v2,))
+        event_id = collection.receipt(db, [('copy', before, collection.snapshot(db, 'copy', ['c1']))], 'save')
+        db.commit()
+        undo.undo_event(db, event_id, via='app', actor=None)
+        assert db.execute("SELECT custom_version_id FROM copy WHERE id='c1'").fetchone()[0] == v1
 
 
 def test_custom_item_item_id_cannot_change(tmp_path):
@@ -281,7 +318,7 @@ def test_custom_item_cannot_receive_a_provider_number(tmp_path):
 
 # ---------- CHECKs and unique indexes ----------
 
-@pytest.mark.parametrize('number', [' BW-1', 'BW-1 ', 'BW-1\n', '\tBW-1', 'BW-1\u00a0', '', 'A' * 41])
+@pytest.mark.parametrize('number', [' BW-1', 'BW-1 ', 'BW-1\n', 'BW-1\r', 'BW-1\x0b', 'BW-1\x0c', '\tBW-1', 'BW-1\u00a0', '', 'A' * 41])
 def test_custom_item_number_checks(tmp_path, number):
     with closing(_open_db(tmp_path)) as db:
         _add_item(db, SET_A, 'set')

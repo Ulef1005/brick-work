@@ -89,6 +89,7 @@
     "after": {
      "added_via": "hand",
      "archived_at": "TS",
+     "build_state": null,
      "checked_by": null,
      "completeness": null,
      "completeness_source": null,
@@ -96,6 +97,7 @@
      "created_at": "TS",
      "current_value": null,
      "current_value_currency": null,
+     "custom_version_id": null,
      "fetched_inventory_id": null,
      "id": "ID3",
      "inventory_digest": "ID4",
@@ -113,12 +115,12 @@
      "purchase_price": null,
      "rating": null,
      "storage_id": null,
-     "updated_at": "TS",
-     "build_state": null
+     "updated_at": "TS"
     },
     "before": {
      "added_via": "hand",
      "archived_at": null,
+     "build_state": null,
      "checked_by": null,
      "completeness": null,
      "completeness_source": null,
@@ -126,6 +128,7 @@
      "created_at": "TS",
      "current_value": null,
      "current_value_currency": null,
+     "custom_version_id": null,
      "fetched_inventory_id": null,
      "id": "ID3",
      "inventory_digest": "ID4",
@@ -143,8 +146,7 @@
      "purchase_price": null,
      "rating": null,
      "storage_id": null,
-     "updated_at": "TS",
-     "build_state": null
+     "updated_at": "TS"
     },
     "id": "ID3"
    }

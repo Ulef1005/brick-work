@@ -216,10 +216,10 @@ def test_the_history_escapes_a_name(db):
 
 
 def test_both_pages_draw_their_rows_with_one_macro():
-    row = dict(id=7, when='23 Dec, 10:00', sentence='2 lines saved', group='Import and review', undone=False, undo_available=True)
+    row = dict(id=7, when='23 Dec, 10:00', sentence='2 lines saved', group='Lines', undone=False, undo_available=True)
     page = str(macro()([row, dict(row, id=8, undone=True)], 'Nothing yet.', 'A|B'))
     assert '<section class="bw-history" data-list data-filter-options="A|B"><h2>History</h2>' in page
-    drawn = '<article class="bw-ledger-row" data-row data-name="2 lines saved" data-number="{}" data-filter-value="Import and review"><span class="mono">23 Dec, 10:00</span><span class="st-said">2 lines saved</span>{}</article>'
+    drawn = '<article class="bw-ledger-row" data-row data-name="2 lines saved" data-number="{}" data-filter-value="Lines"><span class="mono">23 Dec, 10:00</span><span class="st-said">2 lines saved</span>{}</article>'
     assert ('<div data-rows>' + drawn.format(7, '<button class="st-outline" data-undo-event="7">Undo</button>')
             + drawn.format(8, '<span class="tag">Undone</span>') + '</div></section>') in page
     assert str(macro()([], 'Nothing yet.', 'A|B')) == '<section class="bw-history"><h2>History</h2><p class="bw-history-empty">Nothing yet.</p></section>'

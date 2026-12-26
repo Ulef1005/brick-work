@@ -21,7 +21,7 @@ from tests.test_storage_moves_1798 import Browser
 
 ROOT = Path(__file__).resolve().parents[1]
 STAMP = '2026-12-26T10:00:00Z'
-IMPORT, COUNTED, ALLOCATED, HOLD, CHANGED = 'Import and review', 'Counted', 'Allocated', 'On hold', 'Order changed'
+IMPORT, LINES, COUNTED, ALLOCATED, RECONCILED, CHANGED = 'Imported', 'Lines', 'Counted', 'Allocated', 'Reconciled', 'Order changed'      # the filter of frame 234; `CHANGED` only for an unknown action
 
 
 @pytest.fixture
@@ -117,10 +117,10 @@ def test_the_saves_of_an_order_read_as_sentences(db):
 
     def history():
         return [(r['sentence'], r['group']) for r in reversed(order_words.worded(db, orders.history(db, order)))]
-    expected = [('XML imported · 2 lines · 1 to match', IMPORT), ('Line 2 matched to minifigure sw0002', IMPORT), ('Line review finished', IMPORT),
-                ('Line review reopened', IMPORT), ('Line review finished', IMPORT), ('2 lines saved', IMPORT), ('56 pieces counted', COUNTED),
-                ('Count lowered by 3 pieces', COUNTED), ('40 pieces allocated · 40 to loose stock', ALLOCATED), ('Line 2 put on hold · minifigure sw0002', HOLD),
-                ('Line 2 released · minifigure sw0002', HOLD), ('Count lowered by 13 pieces', COUNTED), ('Order marked reconciled', CHANGED)]
+    expected = [('BrickLink XML imported · 2 lines · 1 to match', IMPORT), ('Line 2 matched to minifigure sw0002', LINES), ('Line review finished', LINES),
+                ('Line review opened again', LINES), ('Line review finished', LINES), ('2 lines saved', LINES), ('56 pieces counted', COUNTED),
+                ('Count lowered by 3 pieces', COUNTED), ('40 pieces allocated · 40 to loose stock', ALLOCATED), ('Line 2 put on hold · minifigure sw0002', LINES),
+                ('Line 2 released · minifigure sw0002', LINES), ('Count lowered by 13 pieces', COUNTED), ('Order marked reconciled', RECONCILED)]
     assert history() == expected
     orders.undo(db, last)
     assert history()[-1] == ('Order marked reconciled', 'Undone')
@@ -128,8 +128,8 @@ def test_the_saves_of_an_order_read_as_sentences(db):
 
 @pytest.mark.parametrize('source, lines, unplaced, words', [
     ('email', 5, 1, 'Email imported · 5 lines · 1 to match'), ('email', 1, 0, 'Email imported · 1 line'),
-    ('xml', 5, 0, 'XML imported · 5 lines'), ('xml', 1, 1, 'XML imported · 1 line · 1 to match'),
-    ('api', 5, 0, 'BrickLink order imported · 5 lines'), ('api', 5, 2, 'BrickLink order imported · 5 lines · 2 to match')])
+    ('xml', 5, 0, 'BrickLink XML imported · 5 lines'), ('xml', 1, 1, 'BrickLink XML imported · 1 line · 1 to match'),
+    ('api', 5, 0, 'Order imported · 5 lines'), ('api', 5, 2, 'Order imported · 5 lines · 2 to match')])
 def test_an_import_by_source(db, source, lines, unplaced, words):
     identifier = receipt(db, 'import', dict(lines=lines, unplaced=unplaced), order_document=[dict(id=1, source=source)])
     assert said(db, identifier) == dict(group=IMPORT, sentence=words)
@@ -160,7 +160,7 @@ def test_lines_name_their_item_and_a_gone_one_is_left_out(db):
 
 def test_a_currency(db):
     identifier = receipt(db, 'currency', dict(order_id=1), created=False, purchase_order=[dict(id=1, currency='EUR')])
-    assert said(db, identifier) == dict(group=CHANGED, sentence='Currency set to EUR')
+    assert said(db, identifier) == dict(group=IMPORT, sentence='Currency set to EUR')
 
 
 PLAIN = dict(import_='Order imported', match='Line matched', save='Lines saved', received='Count saved', allocate='Pieces allocated', hold='Line put on hold',
@@ -174,6 +174,12 @@ def test_a_missing_fact_or_a_broken_value_gets_the_plain_sentence(db, action, wo
               receipt(db, action, broken, order_document=[dict(id=1, source='fax')], order_line=[dict(id=1, line_no='3', item_id='x', color_id=None)],
                       allocation=[dict(id=1, qty='4', target_kind='stock', copy_id=None)], purchase_order=[dict(id=1, currency=None)])]
     assert [said(db, e)['sentence'] for e in events] == [words] * len(events)
+
+
+def test_every_word_of_the_filter_is_the_approved_one():
+    groups = {group for group, _ in order_words.ACTIONS.values()}
+    page = (ROOT / 'templates/web/toni/web/bw_orders.html').read_text()
+    assert groups == {IMPORT, LINES, COUNTED, ALLOCATED, RECONCILED} and "'Imported|Lines|Counted|Allocated|Reconciled|Undone'" in page
 
 
 def test_an_unknown_action_is_not_named(db):

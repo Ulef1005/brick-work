@@ -1,4 +1,5 @@
-"""What each save of an order did, in plain words (#1801). `ACTIONS` is the single place for these words.
+"""What each save of an order did, in plain words (#1801). `ACTIONS` is the single place for these words,
+approved on 2026-12-24 with frame 234 (`design/APPROVALS.md`).
 
 A sentence comes from the facts of the event's receipt; a receipt that lacks one gets the plain sentence of its action. Item numbers and the
 line counts of saved documents are read in bulk, so 200 saves take as many queries as one.
@@ -8,7 +9,7 @@ import json
 from . import ledger
 
 TABLES = ('purchase_order', 'order_document', 'order_line', 'allocation')
-SOURCES = dict(email='Email', xml='XML', api='BrickLink order')
+SOURCES = dict(email='Email', xml='BrickLink XML', api='Order')
 NOUNS = dict(part='part', set='set', minifigure='minifigure')
 
 
@@ -64,17 +65,17 @@ def _released(f):
 
 
 ACTIONS = {
-    'import': ('Import and review', _imported),
-    'match': ('Import and review', _matched),
-    'review': ('Import and review', lambda f: 'Line review finished'),
-    'reopen': ('Import and review', lambda f: 'Line review reopened'),
-    'save': ('Import and review', _saved),
+    'import': ('Imported', _imported),
+    'match': ('Lines', _matched),
+    'review': ('Lines', lambda f: 'Line review finished'),
+    'reopen': ('Lines', lambda f: 'Line review opened again'),
+    'save': ('Lines', _saved),
     'received': ('Counted', _counted),
     'allocate': ('Allocated', _allocated),
-    'hold': ('On hold', _held),
-    'release': ('On hold', _released),
-    'reconcile': ('Order changed', lambda f: 'Order marked reconciled'),
-    'currency': ('Order changed', lambda f: f"Currency set to {f['currency']}" if f else 'Currency set'),
+    'hold': ('Lines', _held),
+    'release': ('Lines', _released),
+    'reconcile': ('Reconciled', lambda f: 'Order marked reconciled'),
+    'currency': ('Imported', lambda f: f"Currency set to {f['currency']}" if f else 'Currency set'),
 }
 UNKNOWN = ('Order changed', lambda f: 'Order changed')                        # never the internal name
 

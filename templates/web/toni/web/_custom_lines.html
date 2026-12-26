@@ -8,12 +8,13 @@
 {% if data.custom_lines or data.done_line %}
 <section class="cl-section" id="custom-lines">
 <h2>Lines of custom sets</h2>
+{% if can_edit and data.custom_lines %}<p class="bi-note">Each answer here is saved at once and has its own Undo.</p>{% endif %}
 {% if data.done_line and can_edit %}<div class="bi-notice" role="status"><span>Saved</span><form method="post" action="{{ url_for('web.bw_admin_write', page='unresolved') }}"><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><input type="hidden" name="action" value="undo"><input type="hidden" name="event" value="{{ data.done_line }}"><input type="hidden" name="line_undo" value="1"><button class="bi-btn">Undo</button></form></div>{% endif %}
 {% for group in data.custom_lines %}<div class="cl-set" id="set-{{ group.item_id }}">
 <h3><a href="{{ url_for('web.bw_collection_item', item_id=group.item_id) }}"><span class="mono">{{ group.number }}</span> {{ group.name }}</a></h3>
 <p class="bi-note">{{ group.count }} {{ 'line' if group.count == 1 else 'lines' }} · {{ group.pieces }} {{ 'part' if group.pieces == 1 else 'parts' }}</p>
 {% set similar = group.lines|selectattr('suggested')|list %}{% set unknown = group.lines|rejectattr('suggested')|list %}
-{% if similar %}<p>{{ 'This was not found exactly, but a similar part was.' if similar|length == 1 else 'These were not found exactly, but a similar part was.' }}</p><ul class="cl-lines">{% for line in similar %}{{ open_line(line) }}{% endfor %}</ul>{% endif %}
+{% if similar %}<p>{{ 'This was not found exactly, but a similar part was.' if similar|length == 1 else 'These were not found exactly, but similar parts were.' }}</p><ul class="cl-lines">{% for line in similar %}{{ open_line(line) }}{% endfor %}</ul>{% endif %}
 {% if unknown %}<p>{{ 'The catalogue does not know this one. It does not count until you match it.' if unknown|length == 1 else 'The catalogue does not know these. They do not count until you match them.' }}</p><ul class="cl-lines">{% for line in unknown %}{{ open_line(line) }}{% endfor %}</ul>{% endif %}
 </div>{% endfor %}
 {% if can_edit and data.custom_lines %}<template data-cl-form><form method="post" class="cl-form" action="{{ url_for('web.bw_admin_write', page='unresolved') }}" data-search="{{ url_for('web.bw_add_search') }}">

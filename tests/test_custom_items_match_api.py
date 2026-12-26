@@ -174,12 +174,12 @@ def test_refuse_of_an_unmatched_line_is_409(v2, world, pair, made):  # noqa: F81
 # ---------- what is refused ----------
 
 @pytest.mark.parametrize('action', ['match', 'refuse'])
-@pytest.mark.parametrize('line_id', ['999999999', 'abc'])
-def test_an_unknown_line_is_404(v2, world, pair, made, action, line_id):  # noqa: F811
+@pytest.mark.parametrize('line_id, words', [('999999999', 'This line is no longer open'), ('abc', 'No such open line')])
+def test_an_unknown_line_is_404(v2, world, pair, made, action, line_id, words):  # noqa: F811
     before = _written(pair)
     response = write(v2, _path(line_id, action))
     assert response.status_code == 404, response.get_data(as_text=True)
-    assert 'No such open line' in response.get_data(as_text=True)
+    assert words in response.get_data(as_text=True)
     assert _written(pair) == before
 
 

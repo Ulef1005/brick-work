@@ -66,26 +66,28 @@ def test_the_lines_are_under_their_set(env):
     assert f'id="set-{set_id}"' in section and f'href="/collection/item/{set_id}"' in section
     assert f'id="item-{set_id}"' not in page
     text = _text(section)
-    for words in ('Lines of custom sets', 'MOC-200 Dock', '3 lines · 9 parts', 'These were not found exactly, but a similar part was.',
+    for words in ('Lines of custom sets', 'Each answer here is saved at once and has its own Undo.', 'MOC-200 Dock', '3 lines · 9 parts', 'These were not found exactly, but similar parts were.',
                   'In the file: 2456x · colour 4', 'In the file: no-such · colour 4', '3 ×', '5 ×',
                   'The catalogue does not know this one. It does not count until you match it.'):
         assert words in text, words
     assert section.count('value="match_line"') == 3 and section.count('value="refuse_line"') == 2     # two lines and the shared form
     assert 'aria-label="Confirm 2456x"' in section and 'aria-label="Not this part: old77"' in section
     assert section.count('<template data-cl-form>') == 1 and section.count('data-cl-open') == 3
-    assert page.index('class="bk-lead"') < page.index('class="cl-section"') < page.index('class="bu-list"')
+    assert 'class="bk-lead"' not in page and page.index('class="cl-section"') < page.index('class="bu-list"')
     assert 'bw-custom-lines.js' in page and 'bw-custom-lines.css' in page
 
 
 def test_the_counts_and_the_empty_page(env, monkeypatch):
     monkeypatch.setattr('brickwork.core.admin.unresolved', lambda db, root: [])
     page = _page(env)
+    assert 'save them all at once' in page
     assert 'id="custom-lines"' not in page and 'Nothing needs a decision.' in page and '0 items to decide' in _text(page)
     _made(env, (HEADER + '\nno-such,,4,1,False\n').encode())
     page = _page(env)
     text = _text(page)
     assert '1 item to decide' in text and '1 line · 1 part ' in text
     assert 'The catalogue does not know this one.' in text and 'similar part' not in _text(_section(page))
+    assert 'save them all at once' not in page                     # it is about the other items, and there are none
     assert 'No other item needs a decision.' in page and 'Nothing needs a decision.' not in page
     _made(env, (HEADER + '\n2456x,,4,3,False\nno-such,,4,5,False\nno-more,,4,1,False\n').encode(), number='MOC-201', request='s' * 24)
     text = _text(_page(env))

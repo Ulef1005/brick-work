@@ -7,8 +7,8 @@ from ..store4.custom_items import taken_back
 from . import custom_items, errors
 from .transaction import transaction
 
-LINE_GONE = 'No such open line'
-OLD_VERSION = 'This line is from an older version of the parts list'
+LINE_GONE = 'This line is no longer open'
+OLD_VERSION = 'This line is from an older version of the parts list. Reload the page.'
 ALREADY_MATCHED = 'This line is already matched'
 NOT_INFERRED = 'No similar part was found for this line · choose a part'
 CHOOSE_PART = 'Choose a part or a minifigure from the catalogue'

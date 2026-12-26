@@ -104,7 +104,7 @@
    The messages after it (frames 194 and 197) start from the words written here; bw-collection.js puts the server's numbers in. #}
 {# `donor` = the copy is a donor already: "Dissolve copy" in the donor box opens the same question with that one choice. #}
 {% macro part_out_sheet(s, row, donor=false) %}{% set p = row.progress %}{% set copy_name = (s.label or 'Set')|replace('Set ','Copy ') %}{% set present = (p.total or 0) - (p.missing_pieces or 0) %}{% set damaged = p.damaged_pieces or 0 %}{% set to_check = p.to_check or 0 %}{% set unchecked = not p.known or to_check >= (p.total or 0) %}{% set available = row.available or 0 %}{% set figures = (row.figure_progress.present if row.figure_progress else 0) or 0 %}
-{% set donor_wait = to_check - (row.unchecked_damaged or 0) %}{# the unchecked pieces a Keep offers once checked: damaged ones never do #}
+{%- set donor_wait = to_check - (row.unchecked_damaged or 0) %}{# the unchecked pieces a Keep offers once checked: damaged ones never do #}
 {% set going = present + (p.spare_parts or 0) %}{# what a dissolve moves: the checked spares too #}
 {% set and_figures = '' if not figures else ' and the minifigure' if figures==1 else ' and the ' ~ figures ~ ' minifigures' %}{% set move = 'moves' if going==1 and not figures else 'move' %}
 {% set become = (available ~ ' part becomes') if available==1 else (available ~ ' parts become') %}

@@ -27,6 +27,8 @@ API replies stay raw, except BrickLink price replies. Those are stored without `
 - Until that trim has run, older replies stay.
 - The trim writes a backup beside the database before it deletes anything. Brick Work never deletes a finished backup; the user does.
 - The trim needs free disk space for the backup and for `VACUUM`. With too little space, the app still starts and the next start tries again.
+- `VACUUM` runs in a process of its own that holds the trim lock too, so killing the trim leaves no `VACUUM` without the lock.
+- If `VACUUM` finds the database damaged, the command ends with an error. A busy database or a full disk is not an error: the next run tries again.
 - Single sales can no longer be read from stored replies. A later feature that needs them must fetch them again and store them in its own way.
 - Replies of all other kinds and sources stay raw. Another exception needs its own ADR.
 

@@ -25,8 +25,9 @@ RESERVE = 64 * 1024 * 1024                              # bytes that stay free o
 MARK = '.before-price-trim-'
 STAMP = '%Y%m%dT%H%M%S%fZ'
 PART = re.compile(r'\d{8}T\d{12}Z\.part(-journal|-wal|-shm)?')      # an unfinished backup and its side files: the whole name after MARK
+DAMAGED = 3                                             # exit status of VACUUM_CODE for SQLITE_CORRUPT (11) or SQLITE_NOTADB (26)
 # SQLite may read SQLITE_TMPDIR only when it loads, so VACUUM runs in a process of its own. A failure is its last line on stderr.
-VACUUM_CODE = '''
+VACUUM_CODE = f'''
 import sqlite3, sys
 try:
     db = sqlite3.connect(sys.argv[1], isolation_level=None)
@@ -34,6 +35,9 @@ try:
     busy = db.execute('PRAGMA wal_checkpoint(TRUNCATE)').fetchone()[0]
     db.close()
 except sqlite3.Error as error:
+    if (getattr(error, 'sqlite_errorcode', 0) & 0xff) in (11, 26):
+        print(error, file=sys.stderr)
+        sys.exit({DAMAGED})
     sys.exit(str(error))
 if busy:
     sys.exit('another process is using the collection')
@@ -238,27 +242,33 @@ def _trim(db, delete, strip):
         _point('batch')
 
 
-def _vacuum_child(path):
-    """VACUUM and empty the `-wal` file in a child process whose temporary file goes beside the database; returns None, or its error in one line."""
+def _vacuum_child(path, lock):
+    """VACUUM and empty the `-wal` file in a child process whose temporary file goes beside the database; returns None, or its error in one line.
+    A damaged database raises `TrimError`: trying again cannot help.
+    The child inherits `lock`'s descriptor so the trim lock stays held if the parent is killed while VACUUM runs."""
     try:
         child = subprocess.run([sys.executable, '-I', '-c', VACUUM_CODE, str(path)], env=dict(os.environ, SQLITE_TMPDIR=str(path.parent)),
-                               stdin=subprocess.DEVNULL, capture_output=True, text=True, errors='replace')
+                               stdin=subprocess.DEVNULL, capture_output=True, text=True, errors='replace', pass_fds=(lock.fileno(),))
     except OSError as error:
         return str(error)
     if child.returncode == 0:
         return None
-    return (child.stderr.strip().splitlines() or [f'VACUUM ended with exit status {child.returncode}'])[-1]
+    text = (child.stderr.strip().splitlines() or [f'VACUUM ended with exit status {child.returncode}'])[-1]
+    if child.returncode == DAMAGED:
+        raise TrimError(f'the collection {path} is damaged ({text}); the price replies are trimmed, '
+                        'but the file could not be made smaller; restore a backup of the collection')
+    return text
 
 
-def _vacuum(path):
-    """Give the freed space back and set the state `done`; returns None, or why it has to be tried again."""
+def _vacuum(path, lock):
+    """Give the freed space back and set the state `done`; returns None, or why it has to be tried again; a damaged database raises `TrimError`."""
     try:
         with closing(sqlite3.connect(path, isolation_level=None)) as db:
             needed = 2 * (_size(db, 'page_count') - _size(db, 'freelist_count')) * _size(db, 'page_size') + RESERVE
         free = _free(path.parent)
         if free < needed:
             return f'it needs {needed} bytes free in {path.parent}, but only {free} are free'
-        problem = _vacuum_child(path)
+        problem = _vacuum_child(path, lock)
         if problem:
             return problem
         _point('vacuumed')
@@ -280,15 +290,15 @@ def run(path, catalogue):
     if not path.is_file():
         return _result('missing', f'There is no collection at {path}; nothing to trim.')
     try:
-        with swap.build_lock(path.with_name(path.name + '.price-trim')):
-            return _run(path, catalogue)
+        with swap.build_lock(path.with_name(path.name + '.price-trim')) as lock:
+            return _run(path, catalogue, lock)
     except BuildBusy:
         raise TrimError(f'another trim is running on {path}; this one changed nothing') from None
     except REFUSED as error:
         raise TrimError(f'the trim of {path} stopped: {error}; run it again when this is solved') from error
 
 
-def _run(path, catalogue):
+def _run(path, catalogue, lock):
     backup, work = None, ((), ())
     with closing(_reader(path)) as db:
         meta = _meta(db) or {}
@@ -325,7 +335,7 @@ def _run(path, catalogue):
             _set(db, price_trim='trimmed')
         _point('trimmed')
     backup = backup or _recorded(path, meta)
-    problem = _vacuum(path)
+    problem = _vacuum(path, lock)
     if problem:
         return _result('trimmed', f'The stored price replies are trimmed, but the file is not smaller yet: {problem}. The next run tries again.', backup)
     return _result('done', 'The stored price replies are trimmed.', backup)

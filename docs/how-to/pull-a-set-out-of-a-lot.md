@@ -23,7 +23,7 @@ Select a heading to open or close its group, or use **Expand all** and **Collaps
 ## Tick parts as you find them
 
 - Use **−** and **+** on a line, or the box on the left to say all pieces of the line are found. Each tap saves at once, and the page comes back to the same line. It works without scripts.
-- **Search parts**, **Show** (To find, Found, All) and **Sort** (Category, Number) narrow the list. The top of the page shows how many pieces are found and how many are left.
+- **Search parts**, **Show** (To find, Found, All) and **Sort** (Category, Number) narrow the list. The top of the page shows how many pieces are found and how many are left. Each whole minifigure counts as one piece, so a set of 657 parts and 3 minifigures has 660 pieces here.
 - Your progress is kept. You can stop and come back, on this or another device.
 
 A piece you tick is not filed in the lot until you make the copy. Saving progress changes nothing else and has no Undo.

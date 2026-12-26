@@ -60,6 +60,8 @@ def add(db, *, name, number=None, own_design=False, designer=None, link=None, li
     link = _link(link)
     if number is not None and not isinstance(number, str):
         raise ValueError('The number must be text.')
+    if own_design and not store.clean_number(number):                    # a field left blank: the next BW- number
+        number = None
     if condition not in (None, 'new', 'used'):
         raise ValueError('Choose a condition')
     if note is not None and not isinstance(note, str):

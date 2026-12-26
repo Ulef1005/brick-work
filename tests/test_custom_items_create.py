@@ -107,6 +107,23 @@ def test_own_designs_get_consecutive_numbers_and_an_undone_number_is_not_given_a
     assert _custom(db, third['item_id'])['number'] == 'BW-3'
 
 
+def test_a_number_is_not_given_again_after_the_set_got_another_one(db):
+    made = _create(db, number=None, own_design=True)
+    custom_items.change(db, made['item_id'], number='MOC-9', **AS)
+    second = _create(db, number=' ', own_design=True)                                # a field left blank
+    assert _custom(db, second['item_id'])['number'] == 'BW-2'
+
+
+def test_the_next_number_passes_over_a_taken_one(db):
+    with transaction(db):
+        item_id = fetched.create_local_item(db, kind='set', born_provider=None, born_namespace=None, born_key=None, name='Typed',
+                                            kind_source='manual')
+        fetched.add_item_link(db, item_id, provider='bricklink', provider_kind='S', provider_key='BW-1', status='to_check',
+                              method='typed', origin='user')
+    made = _create(db, number=None, own_design=True)
+    assert _custom(db, made['item_id'])['number'] == 'BW-2'
+
+
 def test_the_next_number_follows_a_long_one(db):
     _create(db, number='BW-999999999')
     made = [_create(db, number=None, own_design=True) for _ in range(2)]
@@ -232,6 +249,28 @@ def test_undo_of_a_restore_is_refused_while_something_else_uses_the_set(db, late
         _undo(db, restored)
     assert str(refused.value) == CHANGED
     assert _live(db, made) == (True, True)
+
+
+@pytest.mark.parametrize('table', ['wish', 'copy'])
+def test_nothing_comes_back_to_a_removed_set(db, table):
+    made = _create(db)
+    if table == 'wish':
+        _wish(db, made)
+        row_id = db.execute('SELECT id FROM main.wish WHERE item_id=?', (made['item_id'],)).fetchone()[0]
+    else:
+        _second_copy(db, made)
+        row_id = 'second-copy'
+    archived = collection.save(db, table, [row_id], {}, archive=True)
+    _undo(db, made['event_id'])
+    before = _state(db)
+    with pytest.raises(errors.UndoBlocked) as refused:
+        _undo(db, archived)
+    assert str(refused.value) == REMOVED
+    if table == 'wish':
+        with pytest.raises(errors.Conflict) as refused:
+            collection.restore(db, 'wish', row_id)
+        assert str(refused.value) == REMOVED
+    assert _state(db) == before
 
 
 def test_restore_is_refused_when_the_number_was_taken_meanwhile(db):

@@ -109,13 +109,15 @@ def taken_back(db, item_id):
 
 
 def next_number(db):
-    """'BW-' and one more than the highest BW- number of any row, archived ones included, so a number is not given again."""
-    highest = 0
-    for found in db.execute('SELECT number FROM main.custom_item'):
-        match = _OWN_NUMBER.fullmatch(found[0] or '')
-        if match:
-            highest = max(highest, int(match[1]))
-    return f'BW-{highest + 1}'
+    """'BW-' and one more than the highest BW- number ever given, so none is given again: the rows, archived ones included, and the numbers
+    a set had before a change, which only the receipts still hold. A number that something else has is passed over."""
+    given = [r[0] for r in db.execute("""SELECT number FROM main.custom_item
+        UNION SELECT json_extract(held.value, '$.number') FROM main.event e, json_each(e.new_value) side, json_each(side.value, '$.rows') held
+        WHERE e.entity_kind='custom_set' AND e.field IN ('create','change') AND json_extract(side.value, '$.table')='custom_item'""")]
+    highest = max((int(match[1]) for match in (_OWN_NUMBER.fullmatch(number or '') for number in given) if match), default=0) + 1
+    while _provider_set(db, f'BW-{highest}'):
+        highest += 1
+    return f'BW-{highest}'
 
 
 def _provider_set(db, number):

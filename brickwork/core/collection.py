@@ -1893,14 +1893,24 @@ def _refuse_missing_wishlists(db, pairs):
                     raise ValueError('Restore the destination wishlist before Undo')
 
 
+def _refuse_removed_sets(db, pairs):
+    """Refuse an Undo that would bring back a copy, wish, file or stock line of a custom set that was removed meanwhile (#13)."""
+    for old, new in pairs:
+        live = {r['id'] for r in new['rows'] if r.get('archived_at') is None}
+        for r in old['rows']:
+            if 'archived_at' in r and r['archived_at'] is None and r['id'] not in live and custom_items.taken_back(db, r.get('item_id')):
+                raise ValueError(custom_items.REFUSED['removed'])
+
+
 def _undo_collection(db, event, via, actor):
     """Put every row of a receipt back as it was. Refused whole when any row differs from what the request left (undo the later save
     first); a row the request created is archived, a flag link set is replaced."""
-    # Kept simple on purpose: a new refusal goes into _refuse_if_changed or _refuse_missing_wishlists, not back into this body.
+    # Kept simple on purpose: a new refusal goes into one of the _refuse_ functions, not back into this body.
     before, after = json.loads(event['old_value']), json.loads(event['new_value'])
     pairs = [(old, new) for old, new in zip(before, after) if new['table'] != 'context']          # `context` says what a history row shows; it is no table
     _refuse_if_changed(db, pairs)
     _refuse_missing_wishlists(db, pairs)
+    _refuse_removed_sets(db, pairs)
     stamp = stamp_now()
     try:
         _put_back(db, pairs, stamp)
@@ -2174,6 +2184,8 @@ def restore(db, table, identifier):
             raise errors.Conflict(lending.DISSOLVED)
         if table == 'copy' and _build_undone(db, row['id']):
             raise errors.Conflict(BUILD_UNDONE)
+        if table != 'copy' and custom_items.taken_back(db, row.get('item_id')):
+            raise errors.Conflict(custom_items.REFUSED['removed'])
         if table == 'wish':
             _need_live(db, 'wishlist', row['wishlist_id'], 'wishlist')
             wish_collision(db, table, dict(row, archived_at=None))

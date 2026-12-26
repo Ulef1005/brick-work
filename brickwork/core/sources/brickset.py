@@ -76,8 +76,6 @@ class Brickset(Source):
         label = items.label(self.db, item_id)
         if not label.at_provider:
             return None
-        if label.number is None:
-            return None
         if label.source == 'bricklink':
             return label.number + '-1' if label.number.isdigit() else label.number
         return label.number

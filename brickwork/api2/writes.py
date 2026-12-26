@@ -261,17 +261,17 @@ def upload_zip(spec):
 
 # ---------- items in a request ----------
 
-def item_of(db, key, *, what='item'):
+def item_of(db, key, *, what='item', custom=True):
     """The id of the live item an `ItemKey` names: by `id` (a merged one is `409 merged`), or by provider number (decision 3: `bricklink` unless
     named). None, or no such id, is `422 unidentified`; several is `409 ambiguous` with the candidates; a Rebrickable number a kind has none
-    for is `422`."""
+    for is `422`. `custom=False`: the number is a provider's own, so it never names a custom set."""
     if 'id' in key:
         try:
             return for_write(db, key['id'])
         except errors.NotFound:
             raise errors.Unidentified(f'No {what} with id {key["id"]}') from None
     provider = key.get('provider', 'bricklink')
-    found = found_items(db, provider, key['kind'], key['key'], None)
+    found = found_items(db, provider, key['kind'], key['key'], None, custom=custom)
     return one_of(db, found, f'{provider} {key["kind"]} {key["key"]}')
 
 

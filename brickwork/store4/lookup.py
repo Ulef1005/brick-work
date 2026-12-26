@@ -182,10 +182,11 @@ def brickwork_color(db, provider, color):
     return found
 
 
-def find_items(db, provider, kind, key, color_id=None):
+def find_items(db, provider, kind, key, color_id=None, *, custom=True):
     """The live item ids a provider number stands for, sorted. `color_id` is a Brick Work colour id (see `brickwork_color`) and scopes
     BrickLink links the way design 3.2 does (a colour-scoped link beats an unscoped one). A set number is the same at both providers,
-    so a set is looked up at both. ValueError for a kind the provider has no numbers for."""
+    so a set is looked up at both; one neither knows is looked up among the custom sets, unless `custom` is False (a number that is
+    surely a provider's, as on an order). ValueError for a kind the provider has no numbers for."""
     if kind not in KINDS:
         raise ValueError(f'Unknown kind {kind!r}')
     if provider not in PROVIDERS:
@@ -206,7 +207,7 @@ def find_items(db, provider, kind, key, color_id=None):
             part = identity.figure_as_part(db, key)        # #150: a figure number that is the catalogue's part of that number
             if part:
                 found.add(part[0])
-    if kind == 'set' and not found:
+    if custom and kind == 'set' and not found:
         found.update(custom_items.find(db, key))
     return _live_ids(db, found)
 

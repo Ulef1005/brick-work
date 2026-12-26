@@ -365,12 +365,16 @@ def _refuse_custom_link(db, item_id):
         raise errors.Conflict(custom_items.REFUSED['link'])
 
 
+def _refuse_custom_link_id(db, link_id):
+    row = db.execute('SELECT item_id FROM main.item_link WHERE id=?', (link_id,)).fetchone()
+    if row is not None:
+        _refuse_custom_link(db, row['item_id'])
+
+
 def confirm_link(db, link_id):
     """A `to_check` link becomes the user's (`manual`). A Rebrickable candidate of a local item is not confirmed: that is a merge."""
     def action(db, *, via, actor, operation_key):
-        row = db.execute('SELECT item_id FROM main.item_link WHERE id=?', (link_id,)).fetchone()
-        if row is not None:
-            _refuse_custom_link(db, row['item_id'])
+        _refuse_custom_link_id(db, link_id)
         log = RowLog(db)
         link = _to_check_link(db, log, link_id, True)
         log.update('item_link', link, status='manual', method='user', origin='user', decided_at=now(), decided_by='user')
@@ -404,9 +408,9 @@ def choose_link(db, link_id):
     """"This one": a `to_check` link becomes the user's (`manual`) and the item's other guesses of the same colour scope are rejected, in one
     transaction and one event, so one Undo puts all of it back. Returns `{event_id, item_id, rejected}`."""
     def action(db, *, via, actor, operation_key):
+        _refuse_custom_link_id(db, link_id)
         log = RowLog(db)
         link = _to_check_link(db, log, link_id, True)
-        _refuse_custom_link(db, link['item_id'])
         others = [r for r in _listed_links(db, link['item_id']) if r['id'] != link_id and r['color_id'] == link['color_id']]
         log.update('item_link', link, status='manual', method='user', origin='user', decided_at=now(), decided_by='user')
         for other in others:
@@ -1075,7 +1079,7 @@ def _typed_survivors(db, row, loser, text, limit):
     if not add.catalogue_is_active(db):          # nothing can be projected: offer only what is in the collection
         kept = {r[0] for r in db.execute('SELECT id FROM main.item WHERE id IN (SELECT value FROM json_each(?))', (json.dumps([f['item_id'] for f in found]),))}
         found = [f for f in found if f['item_id'] in kept]
-    seen = {loser}
+    seen = {loser, *custom_items.numbers(db, [f['item_id'] for f in found])}                  # a custom set is never merged into
     return [f for f in found if not (f['item_id'] in seen or seen.add(f['item_id']))][:limit]
 
 

@@ -150,10 +150,11 @@ def test_the_store_refuses_to_merge_a_custom_set(tmp_path):
         _add_item(db, OTHER, 'set')
         db.commit()
         before = _guarded_rows(db)
-        with pytest.raises(moves.MergeRefused) as exc:
-            with moves.transaction(db, 'merge'):
-                moves.merge_in(db, CUSTOM, OTHER, via='cli')
-        assert str(exc.value) == REFUSED['merge']
+        for loser, survivor in ((CUSTOM, OTHER), (OTHER, CUSTOM)):
+            with pytest.raises(moves.MergeRefused) as exc:
+                with moves.transaction(db, 'merge'):
+                    moves.merge_in(db, loser, survivor, via='cli')
+            assert str(exc.value) == REFUSED['merge']
         assert _guarded_rows(db) == before
 
 
@@ -192,8 +193,10 @@ def test_labels_of_catalogue_items_do_not_read_the_custom_table(coll, world):
 def test_labels_with_a_custom_set_run_one_statement_more(coll, world):
     _custom_set(coll.db)
     pairs = {(world.brick, None), (world.duplo, None)}
+    _custom_set(coll.db, OTHER, 'BW-9')
     without = len(_statements(coll.db, pairs))
     assert len(_statements(coll.db, pairs | {(CUSTOM, None)})) == without + 1
+    assert len(_statements(coll.db, pairs | {(CUSTOM, None), (OTHER, None)})) == without + 1          # batched, not one per set
 
 
 def _part_in_a_custom_list(db):
@@ -405,3 +408,20 @@ def test_the_api_refuses_another_parts_list(v2, coll, world, source):
     coll.db.commit()
     refused = write(v2, '/copies/custom-copy/inventory', 'post', {'source': source})
     assert refused.status_code == 409 and refused.json['detail'] == REFUSED['choice']
+
+
+def test_an_order_line_number_never_names_a_custom_set(coll, world):
+    from brickwork.api2.writes import item_of
+    _custom_set(coll.db, number='99871-1')
+    key = {'kind': 'set', 'key': '99871-1'}
+    assert item_of(coll.db, key) == CUSTOM
+    with pytest.raises(errors.Unidentified):
+        item_of(coll.db, key, custom=False)
+
+
+def test_a_custom_set_is_not_offered_as_a_merge_target(coll, world):
+    _custom_set(coll.db)
+    _add_item(coll.db, OTHER, 'set', name='A castle to merge')
+    coll.db.commit()
+    for text in ('BW-7', 'Castle'):
+        assert CUSTOM not in [s['item_id'] for s in identity_admin.survivors(coll.db, OTHER, text)]

@@ -625,8 +625,9 @@ def part_colours(db, item_id):
 
 def external_links(db, row):
     """Catalogue links of a set: BrickLink by its BrickLink number, Brickset by a confirmed Brickset link (a number of the set
-    itself otherwise). An unidentified set, or one with no BrickLink number, has none."""
-    if row['item_type'] != 'S' or row.get('unidentified'):
+    itself otherwise). An unidentified set, or one with no BrickLink number, has none.
+    A custom set has no provider number, so it has no link either."""
+    if row['item_type'] != 'S' or row.get('unidentified') or row.get('number_source') == items.CUSTOM:
         return []
     links = []
     try:
@@ -1378,13 +1379,14 @@ def _like(word):
 
 
 def _matching_items(db, words):
-    """The ids of the items a word names: by name, born number, a confirmed BrickLink number or the item id."""
+    """The ids of the items a word names: by name, born number, a confirmed BrickLink number, a custom set's own number or the item id."""
     matching = set()
     db.create_function('bw_fold', 1, lambda text: str(text).casefold() if text is not None else None, deterministic=True)   # SQLite's LIKE folds ASCII only
     for word in words:
         pattern = _like(word)
         matching |= {r[0] for r in db.execute(f"""SELECT id FROM main.item WHERE bw_fold(name) LIKE ?1 ESCAPE '\\' OR born_key LIKE ?1 ESCAPE '\\' OR cast(id AS TEXT)=?2
-            UNION SELECT item_id FROM main.item_link WHERE provider='bricklink' AND status IN ({items.CONFIRMED_SQL}) AND provider_key LIKE ?1 ESCAPE '\\'""",
+            UNION SELECT item_id FROM main.item_link WHERE provider='bricklink' AND status IN ({items.CONFIRMED_SQL}) AND provider_key LIKE ?1 ESCAPE '\\'
+            UNION SELECT item_id FROM main.custom_item WHERE number LIKE ?1 ESCAPE '\\' AND archived_at IS NULL""",
             (pattern, word))}
     return matching
 

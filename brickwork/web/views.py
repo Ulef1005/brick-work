@@ -3107,7 +3107,9 @@ def _planning_refresh(data):
         if identifier not in ids: ids.append(identifier)
     with _database() as db:
         try:
-            if any(core_items.label(db,i).unidentified for i in ids): raise ValueError('Resolve items before refreshing')
+            for label in [core_items.label(db,i) for i in ids]:
+                if label.source == core_items.CUSTOM: raise ValueError('A custom set has no number at a provider, so it cannot be refreshed')
+                if label.unidentified: raise ValueError('Resolve items before refreshing')
         except core_items.errors.NotFound: raise ValueError('Choose item identities') from None
         pipeline=Pipeline(db)
         jobs=[]

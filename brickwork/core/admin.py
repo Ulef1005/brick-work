@@ -903,6 +903,7 @@ def instruction_overview(db):
     and the PDFs of sets that no booklet item names. Counts canonical booklet identities only: a set-level PDF does not say how many booklets
     the set has."""
     from . import items
+    from .custom_items import numbers
     files = [dict(r) for r in db.execute('''SELECT f.*,i.name,i.kind,i.born_key FROM main.instruction_file f JOIN main.item i ON i.id=f.item_id
                                             WHERE f.archived_at IS NULL ORDER BY i.born_key,f.id''')]
     images = {}
@@ -914,9 +915,12 @@ def instruction_overview(db):
         by_number.setdefault(row['born_key'], []).append(row)
     rows = db.execute("SELECT id,born_key,name FROM main.item WHERE kind='instructions' AND merged_into IS NULL ORDER BY born_key,id").fetchall()
     shown = {r['born_key'] for r in rows if r['born_key'] is not None}
-    booklets = [dict(item_id=r['id'], number=r['born_key'] or str(r['id']), name=r['name'], image=images.get(r['id']),
+    ids = sorted({r['id'] for r in rows if r['born_key'] is None} | {r['item_id'] for r in files if r['born_key'] is None})
+    custom = numbers(db, ids) if ids else {}
+    booklets = [dict(item_id=r['id'], number=custom.get(r['id']) or r['born_key'] or str(r['id']), name=r['name'], image=images.get(r['id']),
                      files=by_number.get(r['born_key'], []) if r['born_key'] is not None else []) for r in rows]
-    others = [dict(r, set_no=r['born_key'] or str(r['item_id']), item_type=items.type_of_kind(r['kind'])) for r in files if r['born_key'] not in shown]
+    others = [dict(r, set_no=custom.get(r['item_id']) or r['born_key'] or str(r['item_id']), item_type=items.type_of_kind(r['kind']))
+              for r in files if r['born_key'] not in shown]
     return dict(files=others, booklets=booklets, coverage=dict(total=len(booklets), covered=sum(1 for b in booklets if b['files'])))
 
 

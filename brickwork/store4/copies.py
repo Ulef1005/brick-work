@@ -19,6 +19,7 @@ from . import identity, jobs, merge, origins
 from .connect import check_compatible
 from .audit import Events, need_catalogue, need_transaction, transaction
 from .connect import has_catalogue, now
+from .custom_items import REFUSED, is_custom
 from .errors import Store4Error
 
 SOURCES = ('rebrickable', 'bricklink', 'rebrickable_api')
@@ -128,7 +129,11 @@ def part_list_choices(db, set_item_id):
     `rebrickable`: the catalogue's versions, each with `label` ("Version 2 of 3, latest"); `rebrickable_api`: the latest fetched
     Rebrickable list (a set newer than the catalogue) or None; `bricklink`: None when no BrickLink key is configured, else
     `{'fetched_inventory_id': id or None}` (None: nothing fetched yet, so choosing it queues a fetch, M.6c);
-    `preselected`: the choice to show first, None when the set has no list at all; `needs_choice`: whether the picker is shown."""
+    `preselected`: the choice to show first, None when the set has no list at all; `needs_choice`: whether the picker is shown.
+    A custom set has none of these, whatever the settings, the key or a stored preference say."""
+    if is_custom(db, set_item_id):
+        return {'set_item_id': set_item_id, 'rebrickable': [], 'rebrickable_api': None, 'bricklink': None, 'preselected': None,
+                'needs_choice': False}
     versions = _versions(db, set_item_id)
     total = len(versions)
     rebrickable = [{'version': v['version'], 'ordinal': v['ordinal'], 'of': total, 'is_latest': bool(v['is_latest']),
@@ -193,6 +198,8 @@ def build_target(db, set_item_id, choice):
     """The lines a copy of the set carries for `choice`, read from the catalogue and the fetched lists; writes nothing.
 
     BrickLink lists already hold required = quantity - extra (M.5b), so quantities are taken as stored."""
+    if is_custom(db, set_item_id):
+        raise NoPartList(REFUSED['choice'])
     source = choice.get('source')
     if source not in SOURCES:
         raise Store4Error(f'unknown part list source {source!r}')
@@ -715,6 +722,8 @@ def switch_part_list_in(db, copy_id, choice, *, via, actor=None, trigger=None, u
     if has_catalogue(db):
         check_compatible(db)
     copy = _copy_row(db, copy_id)
+    if is_custom(db, copy['item_id']):
+        raise Store4Error(REFUSED['choice'])
     wanted_preference = remembered_choice(db, copy['item_id'], choice) if remember else None            # refused here, before any write
     if while_pending_on is not None and (copy['inventory_pending'] != 'bricklink' or copy['pending_job_id'] != while_pending_on):
         raise PendingChanged(f'copy {copy_id} no longer waits for job {while_pending_on}')
@@ -920,6 +929,8 @@ def set_part_list_preference_in(db, set_item_id, choice, *, via, actor=None, exp
     `set_part_list_preference` inside the caller's open write transaction (it opens none and commits nothing)."""
     need_transaction(db, 'set_part_list_preference_in', 'set_part_list_preference()')
     if choice is not None:
+        if is_custom(db, set_item_id):
+            raise BadPreference(REFUSED['choice'])
         source, version = choice.get('source'), choice.get('version')
         if source not in ('rebrickable', 'bricklink') or (source == 'bricklink' and version is not None):
             raise BadPreference(f'{choice!r} is not a part list preference: a Rebrickable version (or the latest) or BrickLink')

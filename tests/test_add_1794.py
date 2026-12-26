@@ -321,6 +321,7 @@ def store(monkeypatch):
     db.executescript("""
         ATTACH ':memory:' AS catalogue;
         CREATE TABLE main.item(id INTEGER PRIMARY KEY, kind, name, born_key, merged_into, origin);
+        CREATE TABLE main.custom_item(item_id INTEGER PRIMARY KEY, number TEXT COLLATE NOCASE, is_own INTEGER, designer TEXT, link TEXT, licence TEXT, created_at TEXT, updated_at TEXT, archived_at TEXT);
         CREATE TABLE catalogue.item(id INTEGER PRIMARY KEY, kind, name, born_key, name_key, size_key, retired_at);
         CREATE VIRTUAL TABLE catalogue.item_fts USING fts5(name, item_id UNINDEXED, kind UNINDEXED);
         INSERT INTO catalogue.item VALUES(1, 'part', 'Brick 2 x 4', '3001', 'brick 2 x 4', '2x4', NULL);

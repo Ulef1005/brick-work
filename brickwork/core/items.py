@@ -19,6 +19,7 @@ import sqlite3
 from ..store4 import identity
 from ..store4.connect import has_catalogue
 from ..store4.mint import TYPE_KIND
+from . import custom_items
 from . import errors
 
 KINDS = ('set', 'part', 'minifigure', 'instructions', 'box', 'gear', 'book', 'catalog')
@@ -27,6 +28,7 @@ CONFIRMED = identity.CONFIRMED
 _IN = ','.join('?' * len(CONFIRMED))
 CONFIRMED_SQL = ','.join(repr(s) for s in CONFIRMED)          # the confirmed statuses as an SQL literal list; use it, never retype the statuses
 BRICKLINK, REBRICKABLE = 'bricklink', 'rebrickable'
+CUSTOM = 'custom'                                             # a custom set's own number, not a provider's
 
 
 class Unidentified(errors.Unidentified):
@@ -57,7 +59,9 @@ def stores(db):
 def _row(db, item_id):
     """The item as the collection holds it, else as the catalogue does; None if neither knows it."""
     for store in stores(db):
-        row = db.execute(f'SELECT id, kind, name, born_provider, born_namespace, born_key FROM {store}.item WHERE id=?', (item_id,)).fetchone()
+        origin_col = 'origin' if store == 'main' else 'NULL AS origin'
+        row = db.execute(f'SELECT id, kind, name, {origin_col}, born_provider, born_namespace, born_key FROM {store}.item WHERE id=?',
+                         (item_id,)).fetchone()
         if row is not None:
             return row, store
     return None, None
@@ -115,10 +119,16 @@ class Label:
     def as_dict(self):
         return asdict(self) | {'text': self.text}
 
+    @property
+    def at_provider(self):
+        """False for an unidentified item and for a custom set: no provider number to ask or link by."""
+        return self.number is not None and self.source != CUSTOM
+
 
 def user_named(label):
-    """An item's name is the user's own text when it has no born catalogue number (a confirmed BrickLink link does not change that)."""
-    return label is None or not label.number
+    """An item's name is the user's own text when it has no born catalogue number (a confirmed BrickLink link does not change that)
+    or when it is a custom set."""
+    return label is None or not label.number or label.source == CUSTOM
 
 
 def _label(row, found, color_id):
@@ -128,11 +138,20 @@ def _label(row, found, color_id):
                  bricklink=found, unidentified=number is None, color_id=color_id)
 
 
+def _custom_label(row, number, color_id):
+    return Label(item_id=row['id'], kind=row['kind'], name=row['name'], number=number, source=CUSTOM, also=None,
+                 bricklink=None, unidentified=False, color_id=color_id)
+
+
 def label(db, item_id, color_id=None):
     """What to show for an item (and colour). Raises NotFound for an id neither file knows."""
     row, store = _row(db, item_id)
     if row is None:
         raise errors.NotFound(f'No item {item_id}')
+    if row['origin'] == 'local' and row['born_key'] is None:
+        custom = custom_items.numbers(db, [item_id])
+        if item_id in custom:
+            return _custom_label(row, custom[item_id], color_id)
     return _label(row, _resolve(db, row, store, color_id), color_id)
 
 
@@ -175,7 +194,9 @@ def _rows_by_store(db, wanted, in_stores):
         missing = sorted(wanted - rows.keys())
         if not missing:
             break
-        for r in db.execute(f'SELECT id, kind, name, born_provider, born_namespace, born_key FROM {store}.item WHERE id IN (SELECT value FROM json_each(?))', (json.dumps(missing),)):
+        origin_col = 'origin' if store == 'main' else 'NULL AS origin'
+        for r in db.execute(f'''SELECT id, kind, name, {origin_col}, born_provider, born_namespace, born_key FROM {store}.item
+                                WHERE id IN (SELECT value FROM json_each(?))''', (json.dumps(missing),)):
             rows[r['id']] = (r, store)
     return rows
 
@@ -201,16 +222,23 @@ def labels(db, pairs):
         return {}
     in_stores = stores(db)                                       # read once: each read of it is a statement
     rows = _rows_by_store(db, {item_id for item_id, _ in pairs}, in_stores)
-    links = _bricklink_links(db, rows, in_stores)
+    local = [i for i, (r, _) in rows.items() if r['origin'] == 'local' and r['born_key'] is None]
+    custom = custom_items.numbers(db, local) if local else {}
+    links = _bricklink_links(db, {i: v for i, v in rows.items() if i not in custom}, in_stores)
     found = {}
+    out = {}
     for item_id, color_id in pairs:
         if item_id not in rows:
             continue
         row, _ = rows[item_id]
+        if item_id in custom:
+            out[item_id, color_id] = _custom_label(row, custom[item_id], color_id)
+            continue
         best = identity.best_item_link(links.get(item_id, []), color_id)
         found[item_id, color_id] = (best['provider_kind'], best['provider_key']) if best else _born_bricklink(row)
     colours = _colour_keys(db, [c for (i, c), f in found.items() if f is not None], in_stores)
-    return {(i, c): _label(rows[i][0], (*f, colours.get(c)) if f else None, c) for (i, c), f in found.items()}
+    out.update({(i, c): _label(rows[i][0], (*f, colours.get(c)) if f else None, c) for (i, c), f in found.items()})
+    return out
 
 
 def identified_sql(alias='i'):
@@ -294,13 +322,16 @@ def find(db, kind, number, *, limit=20):
         add([r[0] for r in db.execute(f'''SELECT DISTINCT item_id FROM {store}.item_link
                                          WHERE provider='bricklink' AND provider_key=? COLLATE NOCASE AND status IN ({_IN}){letter[0]}{live}
                                          ORDER BY item_id''', (number, *CONFIRMED, *letter[1]))], 'bricklink')
+    if kind is None or kind == 'set':
+        add(custom_items.find(db, number), CUSTOM)
+    custom = custom_items.numbers(db, list(found)) if found else {}
     out = []
     for item_id, how in found.items():
         if len(out) >= limit:
             break
         row, _ = _row(db, item_id)
         if row is not None and (kind is None or row['kind'] == kind):
-            out.append(dict(item_id=item_id, kind=row['kind'], name=row['name'], number=row['born_key'], matched_by=how))
+            out.append(dict(item_id=item_id, kind=row['kind'], name=row['name'], number=custom.get(item_id, row['born_key']), matched_by=how))
     return out
 
 

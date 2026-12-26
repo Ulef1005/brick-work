@@ -15,6 +15,7 @@ import json
 from . import copies, identity, jobs
 from .audit import Events, need_transaction, transaction
 from .connect import now
+from .custom_items import REFUSED, is_custom
 from .errors import Store4Error
 
 FAILED, CANCEL = 'pending_failed', 'pending_cancel'
@@ -118,6 +119,8 @@ def request_bricklink_in(db, copy_id, *, via, actor=None, remember=False):
     """`request_bricklink` inside the caller's open write transaction (it opens none and commits nothing)."""
     need_transaction(db, 'request_bricklink_in', 'request_bricklink()')
     copy = copies._copy_row(db, copy_id)
+    if is_custom(db, copy['item_id']):
+        raise Store4Error(REFUSED['choice'])
     if copy['archived_at'] is not None:
         raise Store4Error(f'copy {copy_id} is archived')
     if not jobs._configured('bricklink'):

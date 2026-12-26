@@ -34,6 +34,7 @@ import uuid
 from . import merge as moves
 from .audit import transaction
 from .connect import now
+from .custom_items import REFUSED, is_custom
 from .errors import MergeRefused, NotInCatalogue, Store4Error
 from .rowlog import RowLog
 
@@ -165,6 +166,8 @@ def change_variant_in(db, from_id, to_id, *, via, actor=None, operation_key=None
     """Change the variant `from_id` to `to_id` for everything owned, inside the caller's open write transaction. Returns
     `{event_id, from, to, number, counts}`; the receipt is the event's `new_value` (see the module doc for what moves and what is refused)."""
     moves._need_transaction(db, 'change_variant_in')
+    if is_custom(db, from_id) or is_custom(db, to_id):
+        raise MergeRefused(REFUSED['variant'])
     if from_id == to_id:
         raise MergeRefused('an item cannot become itself')
     old = moves._item(db, from_id)

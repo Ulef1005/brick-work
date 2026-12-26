@@ -28,7 +28,7 @@ from ..store4 import copies, fetched, identity, jobs, origins, part_list_read, p
 from ..store4.audit import Events
 from ..store4.connect import as_current, has_catalogue, now
 from ..store4.errors import AmbiguousIdentity, Store4Error
-from . import errors, items, lending, pictures, size_search, stock
+from . import custom_items, errors, items, lending, pictures, size_search, stock
 from . import undo as undoing
 from .admin import audit, audit_returning_id, origin
 from .pipeline import Pipeline
@@ -73,8 +73,9 @@ def _escape(text):
 
 def _name_clause(tokens):
     # The single place for the local-item name search clause: use it, do not write a copy.
-    clause = ' AND '.join("(lower(name) LIKE ? ESCAPE '\\' OR lower(coalesce(born_key, '')) LIKE ? ESCAPE '\\')" for _ in tokens)
-    return clause, [x for t in tokens for x in ('%' + _escape(t) + '%',) * 2]
+    one = ("(lower(name) LIKE ? ESCAPE '\\' OR lower(coalesce(born_key, '')) LIKE ? ESCAPE '\\' "
+           "OR id IN (SELECT item_id FROM main.custom_item WHERE archived_at IS NULL AND number LIKE ? ESCAPE '\\'))")
+    return ' AND '.join(one for _ in tokens), [x for t in tokens for x in ('%' + _escape(t) + '%',) * 3]
 
 
 def _item_rows(db, ids):
@@ -83,9 +84,12 @@ def _item_rows(db, ids):
     packed, rows = json.dumps(sorted(ids)), {}
     for store in items.stores(db):
         columns, live = ('merged_into', '') if store == 'main' else ('NULL AS merged_into', ' AND retired_at IS NULL')
-        for r in db.execute(f'SELECT id, kind, name, born_key, {columns} FROM {store}.item WHERE id IN (SELECT value FROM json_each(?)){live}', (packed,)):
+        found = db.execute(f'SELECT id, kind, name, born_key, {columns} FROM {store}.item WHERE id IN (SELECT value FROM json_each(?)){live}',
+                           (packed,)).fetchall()
+        custom = custom_items.numbers(db, [r['id'] for r in found]) if store == 'main' else {}      # a custom set's number is its own
+        for r in found:
             if r['id'] not in rows and not (store == 'main' and r['merged_into'] is not None):
-                rows[r['id']] = dict(item_id=r['id'], kind=r['kind'], name=r['name'], number=r['born_key'])
+                rows[r['id']] = dict(item_id=r['id'], kind=r['kind'], name=r['name'], number=custom.get(r['id'], r['born_key']))
     return rows
 
 
@@ -199,7 +203,7 @@ def _search_from_sets(db, kind, query, sort):
     seen = {r['item_id'] for r in rows}
     numbers = {r.get('number') for r in rows}
     found = search(db, 'set', query, sort)
-    hits = [h for h in found['items'] if h.get('number')]                # an unidentified set has no number to give a box
+    hits = [h for h in found['items'] if h.get('number') and h.get('source') != items.CUSTOM]     # neither an unidentified nor a custom set gives a box
     existing = _existing_boxes(db, kind, [h['number'] for h in hits])
     for hit in hits:
         number = hit['number']
@@ -1015,8 +1019,11 @@ def _edited_row(db, original, edit):
             raise ValueError('Choose a colour for each part')
     else:
         row['color_id'] = None
+    custom = row['kind'] == 'set' and custom_items.is_custom(db, original.get('item_id'))
+    if custom and row.get('part_list_choice') not in (None, ''):
+        raise ValueError(custom_items.REFUSED['choice'])
     picker = original.get('part_list')
-    if row['kind'] == 'set' and picker:
+    if row['kind'] == 'set' and picker and not custom:
         row['part_list_choice'] = row.get('part_list_choice') or picker['preselected']
         if row['part_list_choice'] not in [o['key'] for o in picker['options']]:
             raise ValueError('Choose a part list from the list')

@@ -516,11 +516,15 @@ def test_checker_and_picker_share_batched_catalogue_category_fallback(world, col
         category_queries = [s for s in statements if 'SELECT i.id,i.name,i.kind,' in s]
         return len(statements), len(category_queries)
 
-    small = read()
-    for i in range(20):
+    def add_local(i):
         item = coll.local('part', f'Syn additional brick {i}')
         coll.sql("UPDATE item SET category_name='Tiles' WHERE id=?", (item,))
         coll.sql('INSERT INTO copy_part(copy_id,item_id,color_id,quantity,missing) VALUES(?,?,?,1,1)', (world.copy_a, item, world.red))
+
+    add_local(0)                             # an item without a number: its custom number is asked for once per reader (#1869)
+    small = read()
+    for i in range(1, 21):
+        add_local(i)
     large = read()
     assert large == small and small[1] >= 4   # two batched lookups per reader; no per-row queries
     coll.sql("UPDATE item SET category_name='Plates' WHERE id=?", (world.brick,))

@@ -24,7 +24,7 @@ def test_a_catalogue_item_by_id_has_the_design_7_body(v2, coll):
     set_id = coll.item('sets', '2070-1')
     body = data(call(v2, f'/items/{set_id}'))
     assert body == {'id': set_id, 'kind': 'set', 'name': 'Ring Me Rabbit', 'unidentified': False,
-                    'bricklink': [{'type': 'S', 'no': '2070-1', 'color_id': None, 'color_scoped': False, 'brickwork_color_id': None, 'preferred': True}], 'rebrickable': {'key': '2070-1'}}
+                    'bricklink': [{'type': 'S', 'no': '2070-1', 'color_id': None, 'color_scoped': False, 'brickwork_color_id': None, 'preferred': True}], 'rebrickable': {'key': '2070-1'}, 'custom': None}
     # reading an item does not project it, and projecting it changes nothing the client sees
     assert coll.db.execute('SELECT 1 FROM main.item WHERE id=?', (set_id,)).fetchone() is None
     coll.project(set_id)
@@ -45,7 +45,7 @@ def test_the_leg_rule_shows_as_colour_scoped_links_with_bricklink_colour_ids(v2,
 def test_an_unidentified_item_says_so(v2, coll):
     mystery = coll.local('gear', 'Mystery thing')
     body = data(call(v2, f'/items/{mystery}'))
-    assert body == {'id': mystery, 'kind': 'gear', 'name': 'Mystery thing', 'unidentified': True, 'bricklink': [], 'rebrickable': None}
+    assert body == {'id': mystery, 'kind': 'gear', 'name': 'Mystery thing', 'unidentified': True, 'bricklink': [], 'rebrickable': None, 'custom': None}
     assert mystery >= 1_000_000_000
 
 

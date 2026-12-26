@@ -346,7 +346,7 @@ def test_no_mcp_tool_takes_a_photo_or_a_pdf_of_a_custom_set(app4, v2):  # noqa: 
     assert len(new) == 4 and not [op for op in new if 'x-mcp-tool' in op]
     tools = {tool.name: tool for tool in Adapter(InProcessClient(app4, BOOTSTRAP), allow_write=True).list_tools()}
     named = [tool for name, tool in tools.items() if 'custom_set' in name]
-    assert len(named) >= 2
+    assert tools['add_custom_set'] in named and len(named) >= 2
     for tool in named:
         assert not {'photo', 'instructions'} & set(tool.inputSchema['properties']), tool.name
 

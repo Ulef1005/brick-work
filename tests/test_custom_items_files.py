@@ -3,6 +3,7 @@ from contextlib import closing
 import copy as copying
 import io
 import json
+from pathlib import Path
 import sqlite3
 
 from PIL import Image
@@ -134,25 +135,56 @@ def test_the_upload_form_replaces_the_pdf_of_a_custom_set(db):
     assert _live(db, 'instruction_file', made['item_id']) == [first]
 
 
-@pytest.mark.parametrize('way', ['create', 'add later'])
-def test_a_pdf_that_another_upload_took_away_is_stored_again(db, monkeypatch, way):
-    """Another upload of the same bytes placed the file, failed and removed it, after this one had seen it and before it wrote its row."""
-    item_id = None if way == 'create' else _create(db)['item_id']
+def _taken_away_once(monkeypatch):
+    """The first stored PDF is gone again, as after another upload of the same bytes that placed it, failed and removed it."""
     store_file, calls = admin.store_instruction_file, []
 
     def stored(root, label, content, **kw):
         relative, created = store_file(root, label, content, **kw)
         calls.append(relative)
         if len(calls) == 1:
-            (root / relative).unlink()
+            (Path(root) / relative).unlink()
             created = False
         return relative, created
     monkeypatch.setattr(admin, 'store_instruction_file', stored)
+    return calls
+
+
+@pytest.mark.parametrize('way', ['create', 'add later', 'ordinary set'])
+def test_a_pdf_that_another_upload_took_away_is_stored_again(db, monkeypatch, way):
+    item_id = None if way == 'create' else _ordinary(db) if way == 'ordinary set' else _create(db)['item_id']
+    calls = _taken_away_once(monkeypatch)
     if way == 'create':
         item_id = _create(db, instructions=PDF)['item_id']
-    else:
+    elif way == 'add later':
         _set(db, 'instructions', item_id, PDF)
+    else:
+        admin.attach_instruction(db, media_root(db), item_id, 'Booklet', PDF)
     [pdf] = _rows(db, 'instruction_file', item_id)
+    assert (media_root(db) / pdf['path']).read_bytes() == PDF and len(calls) == 2
+
+
+def test_a_pdf_stored_again_goes_when_the_write_fails(db, monkeypatch):
+    item_id = _create(db)['item_id']
+    calls = _taken_away_once(monkeypatch)
+    monkeypatch.setattr('brickwork.core.instruction_thumbnails.queue', lambda *_: 1 / 0)
+    with pytest.raises(ZeroDivisionError):
+        _set(db, 'instructions', item_id, PDF)
+    assert len(calls) == 2 and not (media_root(db) / calls[0]).exists() and not _rows(db, 'instruction_file', item_id)
+
+
+def test_a_pdf_is_read_once_when_its_file_is_there(db, monkeypatch):
+    """The write lock is not held while a large file is hashed."""
+    store_file, calls = admin.store_instruction_file, []
+    monkeypatch.setattr(admin, 'store_instruction_file', lambda *a, **kw: (calls.append(db.in_transaction), store_file(*a, **kw))[1])
+    _create(db, instructions=PDF)
+    assert calls == [False]
+
+
+def test_a_failed_upload_keeps_a_file_that_a_row_names(db):
+    made = _create(db, instructions=PDF)
+    [pdf] = _rows(db, 'instruction_file', made['item_id'])
+    admin.discard_instruction_file(db, media_root(db), pdf['path'], True)
     assert (media_root(db) / pdf['path']).read_bytes() == PDF
 
 

@@ -303,15 +303,6 @@ def _image(photo):
     return checked_photo(photo) if isinstance(photo, (bytes, bytearray)) else photo
 
 
-def _insert_pdf(db, root, item_id, content, created, label=INSTRUCTIONS_LABEL):
-    """The row of a PDF stored before the transaction. Another upload of the same bytes may have failed since and taken the file away, so
-    it is stored again if it is gone; under the write lock nothing else removes it. Gives the row id."""
-    from . import admin
-
-    relative, again = admin.store_instruction_file(root, label, content)
-    return admin.insert_instruction(db, root, item_id, label, relative, created or again)
-
-
 def add(db, *, name, number=None, own_design=False, designer=None, link=None, licence=None, condition=None, note=None, parts=None,
         photo=None, instructions=None, via, actor):
     """Create a custom set and its first copy under one event. Gives `dict(item_id, copy_id, event_id)`. The only job queued is the
@@ -361,7 +352,7 @@ def add(db, *, name, number=None, own_design=False, designer=None, link=None, li
             target = copies.build_target(db, item_id, None)
             copy_id = copies.write_copy(db, target, condition=condition, completeness=None, note=note or None, stamp=stamp)['copy']['id']
             photo_id = None if image is None else _store_photo(db, root, _photo_id(), image, item_id, None, None, None, None)
-            file_id = None if relative is None else _insert_pdf(db, root, item_id, instructions, created)
+            file_id = None if relative is None else admin.insert_instruction(db, root, item_id, INSTRUCTIONS_LABEL, relative, created, instructions)
             changes = [('custom_item', [], _custom_rows(db, item_id)), ('copy', [], snapshot(db, 'copy', [copy_id])),
                        ('item', [], _named(db, item_id))]
             if version_id is not None:
@@ -461,22 +452,31 @@ def set_photo(db, item_id, content, *, via, actor):
     return dict(item_id=item_id, event_id=event_id)
 
 
-def set_instructions(db, item_id, content, *, label=INSTRUCTIONS_LABEL, via, actor):
+def set_instructions(db, item_id, content, *, via, actor):
     """Add or replace the PDF of a live custom set. Gives `dict(item_id, event_id)`."""
+    return dict(item_id=item_id, event_id=write_instructions(db, item_id, content, via=via, actor=actor)[1])
+
+
+def write_instructions(db, item_id, content, *, label=INSTRUCTIONS_LABEL, via, actor):
+    """`set_instructions` with a label. Gives `(file id, event id)`."""
     from . import admin
     from .media import media_root
 
     _require_live(db, item_id)                                              # an unknown set writes no file
     root = media_root(db)
     relative, created = admin.store_instruction_file(root, label, content)
+    written = []
+
+    def insert():
+        written.append(admin.insert_instruction(db, root, item_id, label, relative, created, content))
+        return written[0]
     try:
         with transaction(db):
-            event_id = _replace(db, item_id, 'instruction_file', 'instructions',
-                                lambda: _insert_pdf(db, root, item_id, content, created, label), via, actor)
+            event_id = _replace(db, item_id, 'instruction_file', 'instructions', insert, via, actor)
     except BaseException:
         admin.discard_instruction_file(db, root, relative, created)
         raise
-    return dict(item_id=item_id, event_id=event_id)
+    return written[0], event_id
 
 
 def _remove(db, item_id, table, field, missing, via, actor):

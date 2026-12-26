@@ -776,8 +776,7 @@ def instruction_upload(db, root, kind, number, label, content, *, undoable=False
     target = instruction_target(db, kind, number)
     if custom_items.is_custom(db, target):
         via, actor = origin()
-        custom_items.set_instructions(db, target, content, label=label, via=via, actor=actor)
-        return db.execute('SELECT max(id) FROM main.instruction_file WHERE item_id=? AND archived_at IS NULL', (target,)).fetchone()[0]
+        return custom_items.write_instructions(db, target, content, label=label, via=via, actor=actor)[0]
     return attach_instruction(db, root, target, label, content, undoable=undoable)
 
 
@@ -892,10 +891,15 @@ def discard_instruction_file(db, root, relative, created):
             (Path(root) / relative).unlink(missing_ok=True)
 
 
-def insert_instruction(db, root, item_id, label, relative, created):
+def insert_instruction(db, root, item_id, label, relative, created, content):
     """The `instruction_file` row of a stored booklet and its thumbnail job, without an event. Needs a managed transaction: a rollback
-    discards a new file. Returns the row id."""
+    discards a new file. Returns the row id.
+
+    Another upload of the same bytes may have failed since `store_instruction_file` ran and taken the file away: then it is stored again from
+    `content`. Under the write lock nothing else removes it, and a file that is there is not read again."""
     from .transaction import on_rollback
+    if not (Path(root) / relative).exists():
+        created = store_instruction_file(root, label, content, limit=float('inf'))[1] or created      # its size was checked the first time
     if created: on_rollback(db, lambda: discard_instruction_file(db, root, relative, created))
     from . import items
     items.ensure(db, item_id)
@@ -906,11 +910,11 @@ def insert_instruction(db, root, item_id, label, relative, created):
     return identifier
 
 
-def record_instruction(db, root, item_id, label, relative, created, *, undoable=False):
+def record_instruction(db, root, item_id, label, relative, created, content, *, undoable=False):
     """Insert the `instruction_file` row for a stored booklet, inside the caller's or its own transaction (a rollback discards a new file)."""
     try:
         with transaction(db):
-            identifier = insert_instruction(db, root, item_id, label, relative, created)
+            identifier = insert_instruction(db, root, item_id, label, relative, created, content)
             from .collection import receipt, snapshot
             if undoable:
                 receipt(db, [('instruction_file', [], snapshot(db, 'instruction_file', [identifier]))], 'save')
@@ -925,7 +929,7 @@ def record_instruction(db, root, item_id, label, relative, created, *, undoable=
 def attach_instruction(db, root, item_id, label, content, *, undoable=False, limit=INSTRUCTION_LIMIT):
     """`instruction_upload` for a set already named by its id (the form names it by a typed number): store the file, then record the row."""
     relative, created = store_instruction_file(root, label, content, limit=limit)
-    return record_instruction(db, root, item_id, label, relative, created, undoable=undoable)
+    return record_instruction(db, root, item_id, label, relative, created, content, undoable=undoable)
 
 
 def instruction_overview(db):

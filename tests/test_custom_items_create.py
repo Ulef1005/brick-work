@@ -400,21 +400,33 @@ def mcp(db, monkeypatch):
     return Adapter(InProcessClient(app, 'synthetic'), allow_write=True)
 
 
+def _changes(db):
+    """The events without the replay records: the adapter sends a key with every write."""
+    return db.execute("SELECT count(*) FROM main.event WHERE entity_kind<>'bw_api'").fetchone()[0]
+
+
 def test_mcp_add_custom_set_creates_one_set(mcp, db):
-    events = _count(db, 'event')
+    events = _changes(db)
     result = mcp.call_tool('add_custom_set', {'name': 'Harbour', 'own_design': True, 'designer': 'Anna'})
     assert not result.isError, result.content[0].text
     made = json.loads(result.content[0].text)['data']
     row = _custom(db, made['item_id'])
     assert (_name(db, made['item_id']), row['number'], row['is_own'], row['designer']) == ('Harbour', 'BW-1', 1, 'Anna')
     assert _copy(db, made['copy_id'])['item_id'] == made['item_id']
-    assert _count(db, 'event') == events + 1
+    assert _changes(db) == events + 1
+
+
+def test_mcp_the_same_key_creates_one_set(mcp, db):
+    sent = {'name': 'Harbour', 'own_design': True, 'idempotency_key': 'one'}
+    first, again = (json.loads(mcp.call_tool('add_custom_set', sent).content[0].text) for _ in range(2))
+    assert again['data'] == first['data'] and again['idempotent_replay'] is True
+    assert _count(db, 'custom_item') == 1
 
 
 def test_mcp_update_custom_set_changes_one(mcp, db):
     made = _create(db)
-    events = _count(db, 'event')
+    events = _changes(db)
     result = mcp.call_tool('update_custom_set', {'kind': 'set', 'no': 'MOC-100', 'fields': {'name': 'Dock', 'number': 'MOC-200'}})
     assert not result.isError, result.content[0].text
     assert (_name(db, made['item_id']), _custom(db, made['item_id'])['number']) == ('Dock', 'MOC-200')
-    assert _count(db, 'event') == events + 1
+    assert _changes(db) == events + 1

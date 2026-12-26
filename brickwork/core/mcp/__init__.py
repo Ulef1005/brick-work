@@ -176,9 +176,7 @@ class Adapter:
             excluded = path_names | set(query) | {'if_match', 'idempotency_key'} | (set(ITEM_FIELDS) if item else set())
             body = arguments.get('fields', {k: v for k, v in arguments.items() if k not in excluded})
         if method != 'GET':
-            key = arguments.get('idempotency_key') or (None if name in ('add_custom_set', 'update_custom_set') else str(uuid4()))
-            if key:
-                headers['Idempotency-Key'] = key
+            headers['Idempotency-Key'] = arguments.get('idempotency_key') or str(uuid4())
         if 'if_match' in arguments:
             headers['If-Match'] = arguments['if_match']
         extra = {'text': text} if text is not None else {}

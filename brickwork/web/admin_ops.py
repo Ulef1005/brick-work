@@ -1,7 +1,7 @@
 """Standalone admin services shared by CLI and browser; core store only."""
 import os
 import logging
-from contextlib import closing
+from contextlib import closing, contextmanager
 from datetime import datetime
 import json
 from pathlib import Path
@@ -103,6 +103,49 @@ def migrate4(argv):
     """`brickwork migrate4 ...`: store4's migration of a 3.3 collection into a new 4.0 file (the arguments are `store4 migrate`'s)."""
     from ..store4 import cli as store4
     return store4.main(['migrate', *argv])
+
+
+@contextmanager
+def _custom_set_writing():
+    """The collection for one `brickwork custom-set` command, with the origin its event records."""
+    from ..api import read_only
+    from ..core import admin
+    from ..core.sources.base import audit_origin
+    if read_only():
+        raise ValueError('Read only instance')
+    if not brickwork_path().is_file():
+        raise ValueError("Run 'brickwork setup' first")
+    with open_collection() as db, audit_origin('cli'):
+        via, actor = admin.origin()
+        yield db, dict(via=via, actor=actor)
+
+
+def custom_set_add(name, number=None, own_design=False, designer=None, link=None, licence=None, condition=None, note=None):
+    """`brickwork custom-set add NAME`: a custom set and its first copy."""
+    from ..core import custom_items
+    with _custom_set_writing() as (db, origin):
+        return custom_items.add(db, name=name, number=number, own_design=own_design, designer=designer, link=link, licence=licence,
+                                condition=condition, note=note, **origin)
+
+
+def custom_set_change(current, name=None, number=None, designer=None, link=None, licence=None):
+    """`brickwork custom-set change NUMBER`: the set that has the number `current` now, in any case of letters."""
+    from ..core import custom_items
+    with _custom_set_writing() as (db, origin):
+        wanted = current.strip().casefold()
+        found = [row['item_id'] for row in db.execute('SELECT item_id, number FROM main.custom_item WHERE archived_at IS NULL')
+                 if row['number'].casefold() == wanted]
+        if len(found) != 1:
+            raise ValueError(f'No custom set has the number {current}')
+        return custom_items.change(db, found[0], name=name, number=number, designer=designer, link=link, licence=licence, **origin)
+
+
+def custom_set_undo(event_id):
+    """`brickwork custom-set undo EVENT_ID`."""
+    from ..core import collection
+    with _custom_set_writing() as (db, _):
+        done = collection.undo(db, event_id)
+        return dict(message='Already undone' if (done or {}).get('already_undone') else 'Undone')
 
 
 def _sets(db, numbers):

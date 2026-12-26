@@ -2518,6 +2518,42 @@
         200
       ],
       "undo_nullable": false
+    },
+    {
+      "endpoint": "post_custom_sets",
+      "event_nullable": false,
+      "if_match": false,
+      "method": "POST",
+      "multipart": true,
+      "path": "/custom-sets",
+      "piece": "M.11c",
+      "query": [],
+      "required": false,
+      "schema": {
+        "$ref": "#/components/schemas/CustomSetCreate"
+      },
+      "statuses": [
+        201
+      ],
+      "undo_nullable": false
+    },
+    {
+      "endpoint": "patch_custom_sets_by_id",
+      "event_nullable": true,
+      "if_match": false,
+      "method": "PATCH",
+      "multipart": false,
+      "path": "/custom-sets/{id}",
+      "piece": "M.11c",
+      "query": [],
+      "required": false,
+      "schema": {
+        "$ref": "#/components/schemas/CustomSetPatch"
+      },
+      "statuses": [
+        200
+      ],
+      "undo_nullable": true
     }
   ],
   "schemas": {
@@ -2962,6 +2998,81 @@
             "string",
             "null"
           ]
+        }
+      },
+      "type": "object"
+    },
+    "CustomSetCreate": {
+      "description": "multipart/form-data. No file is taken yet.",
+      "properties": {
+        "condition": {
+          "enum": [
+            "new",
+            "used"
+          ],
+          "type": "string"
+        },
+        "designer": {
+          "maxLength": 120,
+          "type": "string"
+        },
+        "licence": {
+          "maxLength": 120,
+          "type": "string"
+        },
+        "link": {
+          "description": "An empty value or a web address (http or https). It is stored and never fetched.",
+          "maxLength": 2000,
+          "type": "string"
+        },
+        "name": {
+          "maxLength": 120,
+          "type": "string"
+        },
+        "note": {
+          "maxLength": 10000,
+          "type": "string"
+        },
+        "number": {
+          "description": "MOC- and the number at Rebrickable, or a number of your own. A number that a set already has is refused. Left out for a design of your own, it is the next BW- number.",
+          "maxLength": 40,
+          "type": "string"
+        },
+        "own_design": {
+          "default": false,
+          "description": "true for your own design, false for a published one, which needs its number.",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "name"
+      ],
+      "type": "object"
+    },
+    "CustomSetPatch": {
+      "description": "A field left out stays as it is. An empty designer, link or licence clears it.",
+      "properties": {
+        "designer": {
+          "maxLength": 120,
+          "type": "string"
+        },
+        "licence": {
+          "maxLength": 120,
+          "type": "string"
+        },
+        "link": {
+          "description": "An empty value or a web address (http or https). It is stored and never fetched.",
+          "maxLength": 2000,
+          "type": "string"
+        },
+        "name": {
+          "maxLength": 120,
+          "type": "string"
+        },
+        "number": {
+          "description": "MOC- and the number at Rebrickable, or a number of your own. A number that a set already has is refused.",
+          "maxLength": 40,
+          "type": "string"
         }
       },
       "type": "object"

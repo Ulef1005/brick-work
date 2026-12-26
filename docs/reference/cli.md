@@ -127,6 +127,29 @@ brickwork wishlist undo EVENT_ID
 
 `export` prints the file to standard output and a summary (exported and omitted lines) to standard error.
 
+## custom-set
+
+Creates and changes custom sets.
+
+```text
+brickwork custom-set add NAME [--number N | --own] [--designer DESIGNER] [--link LINK] [--licence LICENCE]
+                         [--condition new|used] [--note NOTE]
+brickwork custom-set change NUMBER [--name NAME] [--number N] [--designer DESIGNER] [--link LINK] [--licence LICENCE]
+brickwork custom-set undo EVENT_ID
+```
+
+| Argument | Command | Meaning |
+|---|---|---|
+| `NAME` | `add` | The set's name. `add` creates a custom set with its first copy. |
+| `--number N` | `add` | The number of the design. Not together with `--own`. |
+| `--own` | `add` | Your own design: it gets the next `BW-` number. |
+| `NUMBER` | `change` | The number the set has now. |
+| `--name`, `--number` | `change` | The new name or number. |
+| `--designer`, `--link`, `--licence` | `add`, `change` | The designer, link and licence. With `change`, `''` clears the value. |
+| `--condition` | `add` | `new` or `used`. |
+| `--note` | `add` | A note. |
+| `EVENT_ID` | `undo` | The event id of a custom set change. |
+
 ## export
 
 Writes the owned collection to standard output as a file other tools open. Run `brickwork setup` first. It reads only, so it works on a read-only instance.

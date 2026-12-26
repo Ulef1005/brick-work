@@ -154,7 +154,7 @@ As v1: `Authorization: Bearer <token>`; `read` < `write` < `admin`; `BW_API_TOKE
 ### 2.10 Reads (M.11b) and writes (M.11c)
 <!-- vale Google.Headings = YES -->
 
-This section covers the 86 operations of M.11b (reads) and the 84 of M.11c (writes, further down). It says what they do beyond v1, and where the first contract text changed when they were built. Each is also in `openapi-v2.yaml`.
+This section covers the 86 operations of M.11b (reads) and the 86 of M.11c (writes, further down). It says what they do beyond v1, and where the first contract text changed when they were built. Each is also in `openapi-v2.yaml`.
 
 * **The query is the contract's.** A query name an operation does not declare is `400 unknown_filter`, a name given twice is `400 bad_request` unless the contract declares it an array (`copy_id` on the exports). `limit`, `direction`, `cursor` and `sort` are accepted where the operation lists them.
 * **Filters on an item or colour** take the provider space of decision 4. `number` (with `provider`, `bricklink` by default, `rebrickable`) finds the live items that number stands for in any kind, or in `kind`. `color` is read in the same `provider` space, and `provider=brickwork` is for `color` only (a Brick Work id is not a number: `number` with it is `422`). A filter that names nothing is an empty list; a colour that does not exist is `422`.
@@ -227,7 +227,7 @@ This section covers the 86 operations of M.11b (reads) and the 84 of M.11c (writ
 
 ### 3.1 Summary
 
-243 operations in all; v1 had 179 operations. The table counts the operations by the group and piece they were planned in and does not include every later one. The [API v2 reference](../developer/api-v2-reference.md) lists them all.
+245 operations in all; v1 had 179 operations. The table counts the operations by the group and piece they were planned in and does not include every later one. The [API v2 reference](../developer/api-v2-reference.md) lists them all.
 
 | Group | Operations | Pieces |
 |---|---|---|
@@ -567,6 +567,8 @@ The answer also says what is in the file:
 
 Without the LDraw parts library on the server the answer is `422` with the code `parts_library_missing`. Every other refusal of the file is `422 validation_failed`.
 
+**Custom sets (#13).** A custom set is a local `set` item with no born number, plus a `custom_item` row with `number`, `is_own`, `designer`, `link` and `licence`. An own design that is given no number gets one that starts with `BW-`. `POST /custom-sets` creates one set with one copy, in one transaction with one Undo. `PATCH /custom-sets/{id}` changes only the fields that are given. An empty `designer`, `link` or `licence` clears it, and a change that changes nothing writes no event (`event_id` is `null`). A number that is taken answers `409`. A number that is empty, too long or holds a control character answers `422`. There is no parts list, photo or PDF for a custom set yet (later slices).
+
 #### Sources
 
 | Operation | What it does | Scope | Piece | v1 |
@@ -652,7 +654,7 @@ The `?` item type and the `item_type`, `item_no` and `color_id` members are gone
 | **M.11d** | Orders, jobs, sources and keys, sync, imports, identifications, tokens, administration; the dead v1 callers removed | 57 |
 | **M.11e** | The MCP regenerated from this file, the v2 parity test, and the API and MCP docs. **Done** (2026-10-28) | none |
 
-Operations by piece: M.11a 9, M.11b 86, M.11c 84, M.11d 64 (243 in all). The two tables below are generated from the contract and the routes by `scripts/check_api_contract.py --write`, and that check (run by `scripts/check.sh`) fails when the contract, the routes, or these tables disagree. A piece lands by adding itself to `brickwork.api2.DONE`.
+Operations by piece: M.11a 9, M.11b 86, M.11c 86, M.11d 64 (245 in all). The two tables below are generated from the contract and the routes by `scripts/check_api_contract.py --write`, and that check (run by `scripts/check.sh`) fails when the contract, the routes, or these tables disagree. A piece lands by adding itself to `brickwork.api2.DONE`.
 
 ### Implemented
 
@@ -699,6 +701,8 @@ Operations by piece: M.11a 9, M.11b 86, M.11c 84, M.11d 64 (243 in all). The two
 | `POST /api/v2/copies/{id}/restore` | M.11c | `brickwork.api2.write_collection.post_copies_by_id_restore` |
 | `GET /api/v2/copies/{id}/share-card` | M.11b | `brickwork.api2.copies.get_copies_by_id_share_card` |
 | `POST /api/v2/copies/{id}/take` | M.11c | `brickwork.api2.write_collection.post_copies_by_id_take` |
+| `POST /api/v2/custom-sets` | M.11c | `brickwork.api2.custom_sets.post_custom_sets` |
+| `PATCH /api/v2/custom-sets/{id}` | M.11c | `brickwork.api2.custom_sets.patch_custom_sets_by_id` |
 | `GET /api/v2/database/check` | M.11d | `brickwork.api2.system.get_database_check` |
 | `GET /api/v2/database/export` | M.11d | `brickwork.api2.system.get_database_export` |
 | `GET /api/v2/events` | M.11b | `brickwork.api2.history.get_events` |

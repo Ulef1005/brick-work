@@ -1,7 +1,21 @@
 """The single place for the custom set reads; use them rather than writing a copy.
 
-store4 never imports core, so the shared reads and refusal sentences live here."""
+store4 never imports core, so the shared reads and refusal sentences live here. The writers run inside the caller's transaction
+and write no event: the caller's receipt records them."""
 import json
+import re
+import unicodedata
+
+from . import fetched
+from .connect import has_catalogue
+from .errors import Store4Error
+
+MAX_NUMBER = 40
+BAD_NUMBER = 'Enter a number of up to 40 characters.'
+NO_NUMBER = 'Enter the number of the design.'
+# The kinds a set number names at a provider: a custom number may not be one of theirs.
+_SET_LIKE = "('set','gear','book','catalog')"
+_OWN_NUMBER = re.compile(r'BW-([0-9]{1,9})', re.IGNORECASE)
 
 
 def numbers(db, item_ids):
@@ -72,7 +86,129 @@ REFUSED = {
     'choice': 'A custom set has its own parts list, so there is none to choose.',
     'fetch': 'A custom set has no number at a provider, so nothing can be fetched for it.',
     'refresh': 'A custom set has no number at a provider, so it cannot be refreshed',
+    'removed': 'This custom set was removed. Restore its copy first.',
 }
 
 # Why a sync leaves a custom set out.
 NOT_SENT = 'A custom set has no number there, so it is not sent'
+
+
+# ---------- writes ----------
+
+def row(db, item_id):
+    """The row id, number and `archived_at` of a custom set (archived included), or None."""
+    return db.execute('SELECT id, number, archived_at FROM main.custom_item WHERE item_id=?', (item_id,)).fetchone()
+
+
+def taken_back(db, item_id):
+    """Whether this item is a custom set that was removed (its row is archived)."""
+    if item_id is None:
+        return False
+    found = row(db, item_id)
+    return found is not None and found['archived_at'] is not None
+
+
+def next_number(db):
+    """'BW-' and one more than the highest BW- number of any row, archived ones included, so a number is not given again."""
+    highest = 0
+    for found in db.execute('SELECT number FROM main.custom_item'):
+        match = _OWN_NUMBER.fullmatch(found[0] or '')
+        if match:
+            highest = max(highest, int(match[1]))
+    return f'BW-{highest + 1}'
+
+
+def _provider_set(db, number):
+    """'catalogue' when a set of the catalogue has this number, 'collection' when only one of the collection does, else None."""
+    keys = [number] if '-' in number else [number, number + '-1']          # the Add search's rule: '75192' names '75192-1'
+    marks = ','.join('?' for _ in keys)
+    catalogue = has_catalogue(db)
+    if catalogue and db.execute(f'SELECT 1 FROM catalogue.item WHERE kind IN {_SET_LIKE} AND retired_at IS NULL '
+                                f'AND born_key COLLATE NOCASE IN ({marks}) LIMIT 1', keys).fetchone():
+        return 'catalogue'
+    found = [r[0] for r in db.execute(
+        f'''SELECT id FROM main.item WHERE kind IN {_SET_LIKE} AND merged_into IS NULL AND born_key COLLATE NOCASE IN ({marks})
+            UNION SELECT i.id FROM main.item_link l JOIN main.item i ON i.id=l.item_id
+            WHERE i.kind IN {_SET_LIKE} AND i.merged_into IS NULL AND l.provider_key COLLATE NOCASE IN ({marks})''', (*keys, *keys))]
+    if not found:
+        return None
+    if catalogue and db.execute('SELECT 1 FROM catalogue.item WHERE id IN (SELECT value FROM json_each(?)) LIMIT 1',
+                                (json.dumps(found),)).fetchone():
+        return 'catalogue'
+    return 'collection'
+
+
+class NumberTaken(Store4Error):
+    """A refused custom number because a custom set, a set of the catalogue or one of the collection has it."""
+
+
+def refuse_number(db, number, *, item_id=None):
+    """Raise Store4Error when a custom set (`item_id` when it exists already) may not have this trimmed number; NumberTaken when
+    the number is taken."""
+    if not number or len(number) > MAX_NUMBER or any(unicodedata.category(c) in ('Cc', 'Cs') for c in number):
+        raise Store4Error(BAD_NUMBER)
+    taken = db.execute('''SELECT c.number, i.name FROM main.custom_item c JOIN main.item i ON i.id=c.item_id
+                          WHERE c.archived_at IS NULL AND c.number=? COLLATE NOCASE AND c.item_id IS NOT ? ORDER BY c.item_id''',
+                       (number, item_id)).fetchone()
+    if taken:
+        raise NumberTaken(f'You already have {taken[0]}, {taken[1]}. To change its parts list, import a new version there.')
+    where = _provider_set(db, number)
+    if where:
+        what = 'is a set in the catalogue' if where == 'catalogue' else 'is a set you already have'
+        raise NumberTaken(f'{number} {what}. Use a number that starts with MOC- or BW-.')
+
+
+def _columns(db):
+    return {r[1] for r in db.execute('PRAGMA main.table_xinfo(custom_item)')}
+
+
+def _set_columns(db, item_id, values, stamp):
+    """Set columns (names from this module only) of one custom set row, with `updated_at` when the table has it."""
+    if 'updated_at' in _columns(db):
+        values = dict(values, updated_at=stamp)
+    if values:
+        db.execute('UPDATE main.custom_item SET ' + ', '.join(f'{name}=?' for name in values) + ' WHERE item_id=?', (*values.values(), item_id))
+
+
+def create(db, *, name, number, is_own, designer, link, licence, stamp):
+    """A new custom set: its local item and its row. Gives the item id. `number` None takes the next BW- number (own designs only)."""
+    if number is None:
+        if not is_own:
+            raise Store4Error(NO_NUMBER)
+        number = next_number(db)
+    else:
+        number = clean_number(number)
+        refuse_number(db, number)
+    item_id = fetched.create_local_item(db, kind='set', born_provider=None, born_namespace=None, born_key=None, name=name,
+                                        kind_source='manual', events=None)
+    values = dict(item_id=item_id, number=number, is_own=int(bool(is_own)), designer=designer, link=link, licence=licence)
+    values.update({column: stamp for column in ('created_at', 'updated_at') if column in _columns(db)})
+    db.execute(f'INSERT INTO main.custom_item({", ".join(values)}) VALUES({", ".join("?" for _ in values)})', tuple(values.values()))
+    return item_id
+
+
+def change(db, item_id, values, stamp):
+    """Change the number, designer, link, licence or name of a live custom set; only the keys in `values` change."""
+    found = row(db, item_id)
+    if found is None or found['archived_at'] is not None:
+        raise Store4Error(REFUSED['removed'])
+    values = dict(values)
+    name = values.pop('name', None)
+    if 'number' in values:
+        values['number'] = clean_number(values['number'])
+        if values['number'] != found['number']:
+            refuse_number(db, values['number'], item_id=item_id)
+    if name is not None:
+        db.execute('UPDATE main.item SET name=?, updated_at=? WHERE id=?', (name, stamp, item_id))
+    _set_columns(db, item_id, {k: values[k] for k in ('number', 'designer', 'link', 'licence') if k in values}, stamp)
+
+
+def archive(db, item_id, stamp):
+    """Remove a custom set: its row is archived, the item stays."""
+    _set_columns(db, item_id, {'archived_at': stamp}, stamp)
+
+
+def revive(db, item_id, stamp):
+    """Bring a removed custom set back; refused when its number was taken meanwhile."""
+    refuse_number(db, row(db, item_id)['number'], item_id=item_id)
+    _set_columns(db, item_id, {'archived_at': None}, stamp)

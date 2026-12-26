@@ -159,6 +159,8 @@ def _read_upload(spec):
         return upload_database(spec)
     if spec['endpoint'] == 'post_imports_brickwork_plan':
         return upload_zip(spec)
+    if spec['endpoint'] == 'post_custom_sets':
+        return upload_fields(spec)
     kind = ('model' if spec['endpoint'] == OWN_MODEL else 'identification' if 'identifications' in spec['endpoint']
             else 'photos' if 'photos' in spec['endpoint'] else 'instruction')
     limit = UPLOAD_LIMITS[kind] * 1024 * 1024
@@ -177,6 +179,31 @@ def _read_upload(spec):
         except ValueError:
             raise errors.ValidationFailed('item is a JSON object, such as {"id": 15011}') from None
     validate(dict(form, file='upload'), spec['schema'])
+    return form, content
+
+
+def upload_fields(spec):
+    """A form with any number of optional files: `(form, {field: (bytes, file name)})`. The files are the schema's `binary` members, one
+    file each; a form value `true`/`false` of a boolean member becomes a boolean. The request's size is capped in `limits`."""
+    fields = resolved(spec['schema']).get('properties', {})
+    binary = {name for name, member in fields.items() if member.get('format') == 'binary'}
+    unknown = sorted(set(request.files) - binary)
+    if unknown:
+        raise errors.ValidationFailed('unknown file field ' + ', '.join(unknown))
+    form = request.form.to_dict()
+    misplaced = sorted(set(form) & binary)
+    if misplaced:
+        raise errors.ValidationFailed(', '.join(misplaced) + ': expected a file')
+    content = {}
+    for name in request.files:
+        files = request.files.getlist(name)
+        if len(files) != 1:
+            raise errors.ValidationFailed(f'{name}: send one file')
+        content[name] = (files[0].read(), files[0].filename)
+    for name, value in form.items():
+        if fields.get(name, {}).get('type') == 'boolean' and value in ('true', 'false'):
+            form[name] = value == 'true'
+    validate(dict(form, **dict.fromkeys(content, 'upload')), spec['schema'])
     return form, content
 
 
@@ -357,7 +384,10 @@ def now_text(delta=timedelta()):
 def digest_v1(body, content):
     if request.endpoint.split('.', 1)[-1] in KEYED:                  # key material: a keyed fingerprint, never a plain hash of it
         body = {'fingerprint': fingerprint(body)}
-    file = None if content is None else content.sha256 if isinstance(content, Upload) else hashlib.sha256(content).hexdigest()
+    if isinstance(content, dict):                                    # several files (`upload_fields`): each field's name and bytes
+        file = sorted((name, hashlib.sha256(data).hexdigest()) for name, (data, _) in content.items())
+    else:
+        file = None if content is None else content.sha256 if isinstance(content, Upload) else hashlib.sha256(content).hexdigest()
     parts = dict(v=1, method=request.method, path=request.path, query=sorted(request.args.items(multi=True)), body=body, file=file)
     if request.endpoint.split('.', 1)[-1] == OWN_MODEL:              # the file's name decides how it is read and is stored
         parts['file_name'] = request.files['file'].filename

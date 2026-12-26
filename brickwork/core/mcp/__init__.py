@@ -85,6 +85,16 @@ class Adapter:
         schema = op.get('requestBody', {}).get('content', {}).get('text/plain', {}).get('schema')
         return bool(schema) and schema.get('type') == 'string'
 
+    @staticmethod
+    def form_body(op):
+        """The schema of a `multipart/form-data` body without its file fields (a tool sends no file), or None for any other body."""
+        content = op.get('requestBody', {}).get('content', {})
+        if 'application/json' in content or 'multipart/form-data' not in content:
+            return None
+        schema = content['multipart/form-data']['schema']
+        properties = {name: value for name, value in schema.get('properties', {}).items() if value.get('format') != 'binary'}
+        return {**schema, 'properties': properties, 'required': [name for name in schema.get('required', []) if name in properties]}
+
     def schema(self, op):
         properties, required = {}, []
         item = self.item_parameter(op)
@@ -103,7 +113,7 @@ class Adapter:
                         required.append(p['name'])
             elif p['name'] == 'If-Match':
                 properties['if_match'] = p['schema']
-        body = op.get('requestBody', {}).get('content', {}).get('application/json', {}).get('schema')
+        body = op.get('requestBody', {}).get('content', {}).get('application/json', {}).get('schema') or self.form_body(op)
         if body:
             body = self.without_ids(body)
             if op.get('x-mcp-tool', '').startswith('update_'):
@@ -166,10 +176,14 @@ class Adapter:
             excluded = path_names | set(query) | {'if_match', 'idempotency_key'} | (set(ITEM_FIELDS) if item else set())
             body = arguments.get('fields', {k: v for k, v in arguments.items() if k not in excluded})
         if method != 'GET':
-            headers['Idempotency-Key'] = arguments.get('idempotency_key') or str(uuid4())
+            key = arguments.get('idempotency_key') or (None if name in ('add_custom_set', 'update_custom_set') else str(uuid4()))
+            if key:
+                headers['Idempotency-Key'] = key
         if 'if_match' in arguments:
             headers['If-Match'] = arguments['if_match']
         extra = {'text': text} if text is not None else {}
+        if body is not None and self.form_body(op) is not None:
+            extra, body = {'form': body}, None
         return self.result(*self.client.request(method, path, query=query, body=body, headers=headers, **extra), write=method != 'GET')
 
     @staticmethod

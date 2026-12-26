@@ -15,7 +15,7 @@ from pathlib import Path
 from uuid import uuid4
 from urllib.parse import quote, urlencode
 
-from . import add, build_state, figure_parts, stock, collection_prices, errors, items, lending, pictures
+from . import add, build_state, custom_items, figure_parts, stock, collection_prices, errors, items, lending, pictures
 from . import undo as undoing
 from .currency import configured_currency, display_currency, rates as currency_rates
 from .retail import country as retail_country, lookup as retail_lookup
@@ -23,8 +23,9 @@ from .admin import SYSTEM_FLAGS, audit, audit_returning_id, origin
 from .completeness import derived_state
 from .listing import number_key
 from .sources.base import now
-from ..store4 import copies as store_copies, found_copy, identity, origins, part_list_read
+from ..store4 import copies as store_copies, custom_items as store_custom, found_copy, identity, origins, part_list_read
 from ..store4.connect import as_current, has_catalogue, now as stamp_now
+from ..store4.errors import Store4Error
 
 TYPES = {'S': 'Sets', 'M': 'Minifigures', 'P': 'Parts', 'I': 'Instructions',
          'O': 'Boxes', 'G': 'Gear', 'B': 'Books', 'C': 'Catalogs'}
@@ -2170,10 +2171,19 @@ def restore(db, table, identifier):
         if table == 'stock' and row['kind'] != 'minifigure' and stock_key_taken(db, row):
             raise errors.Conflict('Another live stock line has the same item, colour, condition, lot and storage · edit that line instead')
         names, stamp = columns(db, table), stamp_now()
+        revived = []
+        if table == 'copy' and custom_items.taken_back(db, row['item_id']):          # #13: the removed custom set comes back with its copy
+            custom_id = store_custom.row(db, row['item_id'])['id']
+            custom_before = snapshot(db, 'custom_item', [custom_id])
+            try:
+                store_custom.revive(db, row['item_id'], stamp)
+            except Store4Error as error:
+                raise errors.Conflict(str(error)) from None
+            revived = [('custom_item', custom_before, snapshot(db, 'custom_item', [custom_id]))]
         db.execute(f'UPDATE main.{table} SET archived_at=NULL' + (', updated_at=?' if 'updated_at' in names else '') + ' WHERE id=?',
                    ((stamp, identifier) if 'updated_at' in names else (identifier,)))
         returned = _mark_returned(db, {row['id']: row['archived_at']}, stamp) if table == 'copy' else []
-        return receipt(db, [(table, before, snapshot(db, table, [identifier])), *returned], 'restore')
+        return receipt(db, [(table, before, snapshot(db, table, [identifier])), *returned, *revived], 'restore')
 
 
 def stock_key_taken(db, row):
@@ -2186,6 +2196,8 @@ def want(db, item_id, colour=None):
         item = db.execute('SELECT id,kind FROM main.item WHERE id=? AND merged_into IS NULL', (item_id,)).fetchone()
         if item is None:
             raise ValueError('Item is unavailable')
+        if custom_items.taken_back(db, item['id']):
+            raise ValueError(custom_items.REFUSED['removed'])
         if item['kind'] == 'part' and colour is None:
             raise ValueError('Choose a colour')
         if item['kind'] != 'part':

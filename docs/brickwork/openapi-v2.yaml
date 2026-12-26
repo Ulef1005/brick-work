@@ -12204,11 +12204,11 @@ components:
           allOf:
           - $ref: '#/components/schemas/CustomSetPreviewGroup'
         to_confirm:
-          description: One similar part was found. The lines count once they are confirmed.
+          description: One similar part was found, or a BrickLink number covers several parts and one of them has the same number. The lines count once they are confirmed.
           allOf:
           - $ref: '#/components/schemas/CustomSetPreviewGroup'
         not_matched:
-          description: No part, more than one possible part, or an unknown colour. Sets and gear are here too.
+          description: No part, several possible parts and none with the same number, or an unknown colour. Sets and gear are here too.
           allOf:
           - $ref: '#/components/schemas/CustomSetPreviewGroup'
     CustomSetPreviewGroup:

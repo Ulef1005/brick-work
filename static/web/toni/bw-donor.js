@@ -12,6 +12,7 @@
   const actions = [...box.querySelectorAll('[data-bc-donor-return],[data-bc-donor-not-back],[data-bc-donor-return-all],[data-bc-donor-dissolve],[data-bc-donor-undo]')];
   let busy = false;
   let undoEvent = null;
+  const over = new Set();        // lines whose lending ended on this page, which was not loaded again
 
   const lineOf = id => lines.find(line => line.dataset.lending === String(id));
   /* The save route of the page, with its CSRF token. */
@@ -43,10 +44,34 @@
     const receipt = {copy: box.dataset.copy, message: text, event_id: eventId, refused};
     try {
       sessionStorage.setItem(KEY, JSON.stringify(receipt));
-    } catch (error) { /* without storage the page still shows the new state */ }
+      return true;
+    } catch (error) {
+      try {
+        sessionStorage.removeItem(KEY);        // an older message must not come back; full storage still removes
+      } catch (blocked) { /* nothing can be read either */ }
+      return false;
+    }
   }
 
-  /* Post once at a time. `done` returns true when something changed, and the page is loaded again. */
+  /* The receipt could not be stored, so a reload would lose it: the page shows it here and stays. */
+  function stay(text, eventId, refused, ended) {
+    say(text);
+    undoEvent = eventId || null;
+    if (undo) undo.hidden = !undoEvent;
+    refused.forEach(entry => refuse(lineOf(entry.id), entry.reason));
+    ended.forEach(line => over.add(line));
+  }
+
+  /* The buttons after a request without a reload: an ended line stays off, and Return all and Dissolve go off when no line is left. */
+  function release() {
+    const noneLeft = over.size > 0 && lines.every(line => over.has(line));
+    actions.forEach(button => {
+      const line = button.closest('[data-lending]');
+      button.disabled = line ? over.has(line) : noneLeft && button !== undo;
+    });
+  }
+
+  /* Post once at a time. `done` returns true when the page is to be loaded again. */
   async function act(action, body, done, failed) {
     if (busy) return;
     busy = true;
@@ -60,7 +85,7 @@
       failed(window.BrickRequest.say(error));
     }
     busy = false;
-    actions.forEach(button => { button.disabled = false; });
+    release();
   }
 
   function endLine(button, id, action, words) {
@@ -72,8 +97,9 @@
         refused.forEach(entry => refuse(lineOf(entry.id), entry.reason));
         return false;
       }
-      keep(line.dataset[words], result.event_id, []);
-      return true;
+      if (keep(line.dataset[words], result.event_id, [])) return true;
+      stay(line.dataset[words], result.event_id, [], [line]);
+      return false;
     }, reason => refuse(line, reason));
   }
 
@@ -107,8 +133,11 @@
         refused.forEach(entry => refuse(lineOf(entry.id), entry.reason));
         return false;
       }
-      if (ended.length) keep(returnedWords(result.returned || [], !refused.length), result.event_id, refused);
-      return true;
+      if (!ended.length) return true;
+      const text = returnedWords(result.returned || [], !refused.length);
+      if (keep(text, result.event_id, refused)) return true;
+      stay(text, result.event_id, refused, ended.map(lineOf).filter(Boolean));        // `ended` holds lending ids
+      return false;
     }, reason => say(reason, 'alert'));
   });
 

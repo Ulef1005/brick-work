@@ -338,9 +338,9 @@ Trims the stored BrickLink price replies once. It removes the list of single sal
 brickwork trim-prices [--json]
 ```
 
-Before it deletes anything, it writes a backup named `brickwork.db.before-price-trim-<time>` beside the database. It never deletes a finished backup. Then it trims the replies and runs `VACUUM`, which makes the file smaller. If there is too little space for `VACUUM`, the replies are trimmed and the next run tries that step again. An interrupted run is continued by the next one. When the trim is already done, the command changes nothing. A read-only instance changes nothing either.
+Before it deletes anything, it writes a backup named `brickwork.db.before-price-trim-<time>` beside the database. It never deletes a finished backup. Then it trims the replies and runs `VACUUM`, which makes the file smaller. If there is too little space for `VACUUM`, the replies are trimmed and the next run tries that step again. An interrupted run is continued by the next one. If the command is killed while `VACUUM` runs, `VACUUM` may finish by itself, and a new run is refused until then. When the trim is already done, the command changes nothing. A read-only instance changes nothing either.
 
-The exit status is 0, or 1 when the trim is refused, for example when there is too little space for the backup. The disk space it needs is in [Upgrade Brick Work](../how-to/upgrade.md#130-smaller-price-data).
+The exit status is 0, or 1 when the trim is refused (for example when there is too little space for the backup) or when `VACUUM` finds the database damaged. The disk space it needs is in [Upgrade Brick Work](../how-to/upgrade.md#130-smaller-price-data).
 
 ## settings
 

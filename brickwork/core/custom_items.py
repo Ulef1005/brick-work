@@ -146,13 +146,15 @@ def _matched(db, provider, kind, number, colour_field, colour_key):
         item_id, colour = adding._identify(db, asked)
     except (ValueError, Store4Error):
         return _UNMATCHED
-    if item_id is None or asked.get('identity_note'):           # the number names several parts: nothing is guessed
+    if item_id is None:
         return _UNMATCHED
     found = _live(db, item_id, colour)
     if found is None:
         return _UNMATCHED
     state = 'matched'
-    if not _own_number(db, provider, kind, number, found[0]):
+    if asked.get('identity_note'):                              # several parts share the number (#140): the one named the same, to confirm
+        state = 'inferred'
+    elif not _own_number(db, provider, kind, number, found[0]):
         if len({hit['item_id'] for hit in items.find(db, kind, number, limit=20)}) != 1:
             return _UNMATCHED
         state = 'inferred'

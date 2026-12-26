@@ -30,8 +30,8 @@ PARTIAL = {('7938-1', 8): 1, ('31120-1', 4): 3}  # (set, index of the own line) 
 class LotLayer(Layer):
     def __init__(self, folder=real.FOLDER, pictures=False):
         super().__init__(folder, pictures)
-        # The pull list counts a set's figures as pieces: Rebrickable's 657 lines of 7938-1 and its 3 figures make 660, the frame draws "17 of 657 found, 640 to find". The data
-        # follows the frame, so the set has no figures here (frame 06 does the same for 7213-1, brickwork/demo/frames.py).
+        # The pull list counts a set's figures as pieces: Rebrickable's 657 lines of 7938-1 and its 3 figures make 660, and the page then says "657 parts · 3 minifigures" (#1918).
+        # The approved frame draws "17 of 657 found, 640 to find" without figures. The data follows the frame, so the set has no figures here (frame 06 does the same for 7213-1).
         inventory = self.inventories['7938-1']
         removed = [f['figure'] for f in inventory['minifigures']]
         inventory['minifigures'], inventory['minifigure_parts'] = [], {}

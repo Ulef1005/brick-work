@@ -13,7 +13,8 @@ from .errors import BuildBusy, CatalogueMismatch
 
 @contextmanager
 def build_lock(target):
-    """Hold `<target>.lock` for the whole build; a second builder is refused without touching anything."""
+    """Hold `<target>.lock` for the whole build; a second builder is refused without touching anything.
+    Yields the open lock file, whose descriptor a child process may inherit to hold the lock too."""
     target = Path(target)
     lock = open(target.with_name(target.name + '.lock'), 'a')
     try:
@@ -22,9 +23,9 @@ def build_lock(target):
         lock.close()
         raise BuildBusy(f'another catalogue build is running on {target}; nothing was touched') from None
     try:
-        yield
+        yield lock
     finally:
-        lock.close()                                          # closing releases the flock
+        lock.close()                                          # closing releases the flock unless a child still has the descriptor
 
 
 def new_path(target):

@@ -408,6 +408,19 @@ def test_a_number_with_several_items_is_unmatched(db):
     assert _found(parts) == [('shared', 'unmatched', None, None, 1)]
 
 
+def test_a_bricklink_number_of_several_parts_offers_the_one_with_the_same_number(db, bricklink, monkeypatch):
+    brick, plate = _item(db, '3001'), _item(db, '3023')
+
+    def several(*args, **kwargs):
+        raise adding.AmbiguousIdentity('several parts', [brick, plate])
+
+    monkeypatch.setattr(adding.identity, 'resolve_inverse', several)
+    parts = custom_items.read_parts(db, _xml(_xml_item('P', '3001', 5, 2), _xml_item('P', 'shared', 5, 1)), 'a.xml')
+    assert _found(parts) == [('3001', 'inferred', brick, _colour(db, '4'), 2), ('shared', 'unmatched', None, None, 1)]
+    confirmed = custom_items.apply_choices(parts, [dict(position=0, answer='confirm')])
+    assert [x['state'] for x in confirmed['lines']] == ['matched', 'unmatched']
+
+
 def test_an_inferred_ldraw_line_keeps_its_match_and_is_not_on_the_copy(db, world):  # noqa: F811
     library = Path(ldraw_library.current(Paths(world.tmp))['dir'])
     source = next(library.rglob('bwt-box.dat'))

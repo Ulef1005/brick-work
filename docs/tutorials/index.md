@@ -18,6 +18,7 @@ Learning by doing: one complete path through the app, start to finish. Each step
 - [Give every bin a place, then label it](storage-and-labels.md): add storage places, print QR labels, scan one to open its bin and find a part by where it is stored.
 - [Keep it or part it out](value-and-selling.md): read a set's value and the value of its parts, compare them, and prepare a sale with the Sell card.
 - [Find the instructions for a set](find-instructions.md): open a set's official or Rebrickable instructions page from the list of sets without a booklet, then upload the PDF.
+- [Add your own design](add-your-own-design.md): add a custom set with a generated BW- number, a Rebrickable CSV parts list, a photo, and a PDF, then check the result.
 - [Identify a loose piece and where it belongs](identify-a-loose-piece.md): identify a minifigure or part from a photo, then follow Found in to the sets that hold it.
 - [Back up, upgrade and restore](back-up-and-upgrade.md): back up, upgrade, check the result, rehearse a restore and undo a single edit.
 - [Script your collection](script-your-collection.md): create an API token, read and change the collection from the command line, and connect an assistant.

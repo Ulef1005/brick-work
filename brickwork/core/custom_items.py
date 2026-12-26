@@ -6,6 +6,7 @@ import csv
 import hashlib
 import json
 import re
+from contextlib import nullcontext
 
 from ..store4 import copies, custom_items as store
 from ..store4.connect import as_current, now
@@ -33,6 +34,8 @@ NO_PHOTO = 'This custom set has no photo.'
 NO_INSTRUCTIONS = 'This custom set has no instructions.'
 _FILE_TABLES = ('photo', 'instruction_file')                    # the tables of a set's own photo and PDF
 _FILE_FIELDS = ('photo', 'instructions', 'remove_photo', 'remove_instructions')         # the event fields of their writes
+USED_REQUEST = 'Reload the page and try again.'                 # a request key that is malformed, or whose set was undone
+_REQUEST_PREFIX = 'custom-set:'                                 # the operation key of a creation with a request key
 
 
 def apply_choices(parts, choices):
@@ -303,10 +306,82 @@ def _image(photo):
     return checked_photo(photo) if isinstance(photo, (bytes, bytearray)) else photo
 
 
+def _given_number(number, own_design):
+    """The typed number as `store.checked_number` takes it."""
+    if number is not None and not isinstance(number, str):
+        raise ValueError('The number must be text.')
+    if own_design and not store.clean_number(number):                    # a field left blank: the next BW- number
+        return None
+    return number
+
+
+def _detail_checks(name, number, own_design, designer, link, licence):
+    """The single table of the checks of a new set's typed details, `(field, check)` in the order `add` refuses them; a check gives the
+    value to store or raises a ValueError."""
+    from .own_models import _limited, _link
+
+    return (('name', lambda: _name(name)),
+            ('designer', lambda: _limited(designer, 'designer')),
+            ('licence', lambda: _limited(licence, 'licence')),
+            ('link', lambda: _link(link)),
+            ('number', lambda: _given_number(number, own_design)))
+
+
+def detail_refusals(db, *, name, number, own_design, designer, link, licence):
+    """`{field: sentence}` for every typed detail `add` would refuse, empty when all are fine. Reads only."""
+    refused, values = {}, {}
+    for field, check in _detail_checks(name, number, own_design, designer, link, licence):
+        try:
+            values[field] = check()
+        except ValueError as error:
+            refused[field] = str(error)
+    if 'number' in values:
+        try:
+            store.checked_number(db, values['number'], bool(own_design))
+        except Store4Error as error:
+            refused['number'] = str(error)
+    return refused
+
+
+def next_own_number(db):
+    """The store's next BW- number, for showing only: nothing is reserved."""
+    return store.next_number(db)
+
+
+def shown(db, item_id):
+    """`dict(name, number)` of a custom set as stored."""
+    return dict(name=_item_name(db, item_id), number=numbers(db, [item_id])[item_id])
+
+
+def added_by(db, request_key):
+    """`dict(item_id, copy_id, event_id)` of the set a request key created, or None; a ValueError when that creation was undone."""
+    found = db.execute("SELECT id, new_value FROM main.event WHERE entity_kind='custom_set' AND field='create' AND operation_key=?",
+                       (_REQUEST_PREFIX + request_key,)).fetchone()
+    if found is None:
+        return None
+    if db.execute('SELECT 1 FROM main.event_undo WHERE event_id=?', (found['id'],)).fetchone() is not None:
+        raise ValueError(USED_REQUEST)
+    after = _receipt_rows(found['new_value'])
+    return dict(item_id=after['custom_item'][0]['item_id'], copy_id=after['copy'][0]['id'], event_id=found['id'])
+
+
+def undo_added(db, event_id, *, via, actor):
+    """Undo the creation of a custom set; any other event is NotFound. An event that is undone already is left as it is."""
+    from . import undo as undoing
+
+    found = db.execute("SELECT 1 FROM main.event WHERE id=? AND entity_kind='custom_set' AND field='create'", (event_id,)).fetchone()
+    if found is None:
+        raise errors.NotFound()
+    if db.execute('SELECT 1 FROM main.event_undo WHERE event_id=?', (event_id,)).fetchone() is None:
+        undoing.undo_event(db, event_id, via=via, actor=actor)
+
+
 def add(db, *, name, number=None, own_design=False, designer=None, link=None, licence=None, condition=None, note=None, parts=None,
-        photo=None, instructions=None, via, actor):
+        photo=None, instructions=None, request_key=None, via, actor):
     """Create a custom set and its first copy under one event. Gives `dict(item_id, copy_id, event_id)`. The only job queued is the
     thumbnail of the PDF.
+
+    A `request_key` that created a set before gives that set's ids, and nothing is written; after its Undo it is a ValueError.
 
     `parts` (`dict(format, file_name, digest, lines)`) becomes the set's first version, and the copy is built from its matched lines;
     `parts` with no line is a ValueError. `photo` (bytes, or the image `checked_photo` gave: bytes are decoded, an image is used as it
@@ -315,16 +390,9 @@ def add(db, *, name, number=None, own_design=False, designer=None, link=None, li
     A taken number is `errors.Conflict`, any other refused number `errors.ValidationFailed`, a refused text a ValueError; in each
     case nothing is written."""
     from .collection import snapshot
-    from .own_models import _limited, _link
 
-    name = _name(name)
-    designer = _limited(designer, 'designer')
-    licence = _limited(licence, 'licence')
-    link = _link(link)
-    if number is not None and not isinstance(number, str):
-        raise ValueError('The number must be text.')
-    if own_design and not store.clean_number(number):                    # a field left blank: the next BW- number
-        number = None
+    values = {field: check() for field, check in _detail_checks(name, number, own_design, designer, link, licence)}
+    name, designer, licence, link, number = (values[field] for field in ('name', 'designer', 'licence', 'link', 'number'))
     if condition not in (None, 'new', 'used'):
         raise ValueError('Choose a condition')
     if note is not None and not isinstance(note, str):
@@ -335,37 +403,44 @@ def add(db, *, name, number=None, own_design=False, designer=None, link=None, li
     from .collection import _photo_id, _store_photo
     from .media import media_root
 
+    operation = nullcontext() if request_key is None else admin.operation(_REQUEST_PREFIX + request_key)
     image = None if photo is None else _image(photo)                        # first: a bad photo leaves no PDF file
     root = media_root(db)
     relative, created = (None, False) if instructions is None else admin.store_instruction_file(root, INSTRUCTIONS_LABEL, instructions)
     try:
-        with transaction(db):
-            stamp = now()
-            try:
-                item_id = store.create(db, name=name, number=number, is_own=bool(own_design), designer=designer, link=link,
-                                       licence=licence, stamp=stamp)
-            except NumberTaken as error:
-                raise errors.Conflict(str(error)) from None
-            except Store4Error as error:
-                raise errors.ValidationFailed(str(error)) from None
-            version_id = None if parts is None else store.add_version(db, item_id, parts, stamp)
-            target = copies.build_target(db, item_id, None)
-            copy_id = copies.write_copy(db, target, condition=condition, completeness=None, note=note or None, stamp=stamp)['copy']['id']
-            photo_id = None if image is None else _store_photo(db, root, _photo_id(), image, item_id, None, None, None, None)
-            file_id = None if relative is None else admin.insert_instruction(db, root, item_id, INSTRUCTIONS_LABEL, relative, created, instructions)
-            changes = [('custom_item', [], _custom_rows(db, item_id)), ('copy', [], snapshot(db, 'copy', [copy_id])),
-                       ('item', [], _named(db, item_id))]
-            if version_id is not None:
-                changes += [('custom_item_version', [], snapshot(db, 'custom_item_version', [version_id])),
-                            ('custom_item_line', [], snapshot(db, 'custom_item_line', _line_ids(db, [version_id])))]
-            if photo_id is not None:
-                changes.append(('photo', [], snapshot(db, 'photo', [photo_id])))
-            if file_id is not None:
-                changes.append(('instruction_file', [], snapshot(db, 'instruction_file', [file_id])))
-            event_id = _write_receipt(db, item_id, changes, 'create', via, actor)
+        with operation, transaction(db):
+            earlier = None if request_key is None else added_by(db, request_key)       # under the write lock, before anything is made
+            if earlier is None:
+                stamp = now()
+                try:
+                    item_id = store.create(db, name=name, number=number, is_own=bool(own_design), designer=designer, link=link,
+                                           licence=licence, stamp=stamp)
+                except NumberTaken as error:
+                    raise errors.Conflict(str(error)) from None
+                except Store4Error as error:
+                    raise errors.ValidationFailed(str(error)) from None
+                version_id = None if parts is None else store.add_version(db, item_id, parts, stamp)
+                target = copies.build_target(db, item_id, None)
+                copy_id = copies.write_copy(db, target, condition=condition, completeness=None, note=note or None, stamp=stamp)['copy']['id']
+                photo_id = None if image is None else _store_photo(db, root, _photo_id(), image, item_id, None, None, None, None)
+                file_id = None if relative is None else admin.insert_instruction(db, root, item_id, INSTRUCTIONS_LABEL, relative, created,
+                                                                                          instructions)
+                changes = [('custom_item', [], _custom_rows(db, item_id)), ('copy', [], snapshot(db, 'copy', [copy_id])),
+                           ('item', [], _named(db, item_id))]
+                if version_id is not None:
+                    changes += [('custom_item_version', [], snapshot(db, 'custom_item_version', [version_id])),
+                                ('custom_item_line', [], snapshot(db, 'custom_item_line', _line_ids(db, [version_id])))]
+                if photo_id is not None:
+                    changes.append(('photo', [], snapshot(db, 'photo', [photo_id])))
+                if file_id is not None:
+                    changes.append(('instruction_file', [], snapshot(db, 'instruction_file', [file_id])))
+                event_id = _write_receipt(db, item_id, changes, 'create', via, actor)
     except BaseException:
         admin.discard_instruction_file(db, root, relative, created)
         raise
+    if earlier is not None:
+        admin.discard_instruction_file(db, root, relative, created)         # a referenced file is kept
+        return earlier
     return dict(item_id=item_id, copy_id=copy_id, event_id=event_id)
 
 

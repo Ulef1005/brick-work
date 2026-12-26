@@ -170,3 +170,5 @@ The model is listed under **Other models of this set**. It says *The 3D model is
 To change its name, builder, licence or link, choose **Edit** on its entry, then **Save**. To take it off the set, choose **Edit**, then **Remove model**. Nothing is asked first; the set page then offers **Undo**.
 
 A read-only instance has no buttons to add or edit a model.
+
+Add a MOC or a design that is not a model of a set you own as [a custom set](add-a-custom-set.md).

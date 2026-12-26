@@ -1,0 +1,125 @@
+/* Add a custom set: the three steps and the receipt (#1874), and the way in on the Add page. */
+#bw-custom-set {display:flex;flex-direction:column;gap:16px;max-width:1112px;padding:0;min-width:0}
+#bw-custom-set [hidden] {display:none!important}
+#bw-custom-set form,
+#bw-custom-set #cs-done {display:flex;flex-direction:column;gap:16px;min-width:0}
+#bw-custom-set>header {padding:0 0 12px;border-bottom:1.5px solid var(--tw-rule)}
+#bw-custom-set>header .bc-eyebrow {margin:0 0 6px;font:600 12px/14px var(--tw-font-label);letter-spacing:.14em;text-transform:uppercase;color:var(--tw-text-muted)}
+#bw-custom-set h1 {margin:0;font:600 34px/1.15 var(--tw-font);letter-spacing:-.015em;color:var(--tw-text);overflow-wrap:anywhere}
+#bw-custom-set #cs-lead {margin:4px 0 0;font:400 15px/1.45 var(--tw-font);color:var(--tw-text-2);min-width:0;overflow-wrap:anywhere}
+#bw-custom-set #cs-title-done,
+#bw-custom-set #cs-parts-name,
+#bw-custom-set #cs-pdf-name,
+#bw-custom-set #cs-photo-name {min-width:0;overflow-wrap:anywhere}
+#bw-custom-set [tabindex="-1"]:focus:not(:focus-visible) {outline:none}
+#bw-custom-set :is(button,a.button):not(.primary) {box-sizing:border-box;display:inline-flex;align-items:center;justify-content:center;margin:0;background:transparent;color:var(--tw-text);border:0;box-shadow:inset 0 0 0 1.5px var(--tw-text);border-radius:var(--tw-r-1);font:600 14px var(--tw-font);padding:0 14px;min-height:44px;text-decoration:none;cursor:pointer}
+#bw-custom-set :is(button,a.button).primary {box-sizing:border-box;display:inline-flex;align-items:center;justify-content:center;margin:0;background:var(--tw-accent);color:var(--tw-on-accent);border:0;box-shadow:none;border-radius:var(--tw-r-1);font:600 14px var(--tw-font);padding:0 14px;min-height:44px;text-decoration:none;cursor:pointer}
+#bw-custom-set :is(button,a.button):focus-visible {outline:2px solid var(--tw-focus-color);outline-offset:2px}
+#bw-custom-set .actions {display:flex;flex-wrap:wrap;align-items:center;gap:10px}
+#bw-custom-set #cs-done .actions {display:flex;align-items:center;gap:10px;flex-wrap:nowrap}
+#bw-custom-set .ncard :is(button,a.button) {align-self:flex-start}
+#bw-custom-set .mono {font-family:var(--tw-mono);overflow-wrap:anywhere}
+
+#bw-custom-set .k-back {display:inline-flex;align-self:flex-start;align-items:center;gap:4px;min-height:24px;font:600 13px var(--tw-font);color:var(--tw-accent-text);text-decoration:none}
+#bw-custom-set .k-back svg {flex:none;width:16px;height:16px}
+#bw-custom-set .k-two {display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:16px;align-items:start}
+#bw-custom-set .k-col {display:flex;flex-direction:column;gap:16px;min-width:0}
+#bw-custom-set .ncard {background:var(--tw-surface);border:1px solid var(--tw-divider);border-radius:var(--tw-r-2);padding:16px;display:flex;flex-direction:column;gap:12px;min-width:0}
+#bw-custom-set .ncard h2 {margin:0;font:600 18px/24px var(--tw-font);overflow-wrap:anywhere}
+
+#bw-custom-set .k-field {display:flex;flex-direction:column;gap:6px;min-width:0}
+#bw-custom-set .k-field label {min-height:0;font:500 13px var(--tw-font);color:var(--tw-text-2)}
+#bw-custom-set .k-field input {box-sizing:border-box;width:100%;min-height:44px;padding:8px 12px;border:1px solid var(--tw-text-muted);border-radius:var(--tw-r-1);background:var(--tw-field);box-shadow:none;color:var(--tw-text);font:inherit;font-size:16px}
+#bw-custom-set .k-field input::placeholder {color:var(--tw-text-muted);opacity:1}
+#bw-custom-set .k-opt {font-weight:400;color:var(--tw-text-2)}
+#bw-custom-set .k-p,
+#bw-custom-set #cs-check-text,
+#bw-custom-set #cs-unmatched-text {margin:0;font:400 14px/20px var(--tw-font);color:var(--tw-text-2);overflow-wrap:anywhere}
+
+#bw-custom-set .k-seg {border:0;margin:0;padding:0;min-width:0}
+#bw-custom-set .k-seg legend {padding:0;margin:0 0 6px;font:500 13px var(--tw-font);color:var(--tw-text-2)}
+#bw-custom-set .k-seg-group {display:inline-flex;flex-wrap:wrap;box-sizing:border-box;max-width:100%;gap:0;padding:0;border:1.5px solid var(--tw-text);border-radius:3px;background:none}
+#bw-custom-set .k-seg label {display:flex;position:relative;min-height:0;margin:0}
+#bw-custom-set .k-seg label+label span {border-left:1.5px solid var(--tw-text)}
+#bw-custom-set .k-seg input {position:absolute;width:1px;height:1px;margin:0;opacity:0}
+#bw-custom-set .k-seg span {display:inline-flex;align-items:center;box-sizing:border-box;min-height:38px;padding:0 14px;border:0;border-radius:0;background:transparent;color:var(--tw-text);font:600 12px var(--tw-font-label);letter-spacing:.08em;text-transform:uppercase;cursor:pointer}
+#bw-custom-set .k-seg label:first-child span {border-radius:1.5px 0 0 1.5px}
+#bw-custom-set .k-seg label:last-child span {border-radius:0 1.5px 1.5px 0}
+#bw-custom-set .k-seg input:checked+span {background:var(--tw-text);color:var(--tw-bg)}
+#bw-custom-set .k-seg input:focus-visible+span {outline:2px solid var(--tw-focus-color);outline-offset:-4px}
+#bw-custom-set .k-seg input:checked:focus-visible+span {outline:2px solid var(--tw-bg);outline-offset:-4px}
+
+#bw-custom-set .k-err {margin:0;padding:12px 14px;border-radius:var(--tw-r-1);box-shadow:inset 0 0 0 1.5px var(--tw-text);font:400 15px/22px var(--tw-font);overflow-wrap:anywhere}
+
+#bw-custom-set .k-photo {position:relative;display:grid;place-items:center;box-sizing:border-box;aspect-ratio:4/3;min-width:0;min-height:0;overflow:hidden;background:#fff;color:#4b5252;border:1px solid var(--tw-divider);font:400 14px/20px var(--tw-font);text-align:center;padding:12px}
+#bw-custom-set .k-photo img {position:absolute;inset:0;margin:auto;max-width:100%;max-height:100%;object-fit:contain}
+
+#bw-custom-set .k-kv {display:grid;grid-template-columns:auto minmax(0,1fr);gap:6px 16px;margin:0}
+#bw-custom-set .k-kv>div {display:contents}
+#bw-custom-set .k-kv dt {color:var(--tw-text-2)}
+#bw-custom-set .k-kv dd {margin:0;font-weight:600;overflow-wrap:anywhere}
+
+#bw-custom-set .nrow {display:flex;align-items:center;gap:12px;padding:10px 0;border-bottom:1px solid var(--tw-divider);flex-wrap:wrap}
+#bw-custom-set .ptile {display:flex;align-items:flex-end;justify-content:center;flex:none;box-sizing:border-box;width:44px;height:44px;padding:0 0 3px;background:var(--tw-tile);color:var(--tw-tile-ink);border:1px solid var(--tw-divider);font:400 9px var(--tw-mono);text-align:center}
+#bw-custom-set .nrow .id {flex:1;min-width:0;overflow-wrap:anywhere}
+#bw-custom-set .nrow .id b {display:block;font-weight:600;font-size:15px;overflow-wrap:anywhere}
+#bw-custom-set .k-meta {display:flex;gap:8px;align-items:center;flex-wrap:wrap;font-size:13px}
+#bw-custom-set .k-chip {padding:1px 6px;border-radius:2px;box-shadow:inset 0 0 0 1px rgba(0,0,0,.25);font:500 13px/18px var(--tw-font)}
+#bw-custom-set .k-qty {font-size:14px}
+#bw-custom-set .k-actions {display:flex;gap:10px;flex-wrap:wrap;padding:10px 0 12px}
+#bw-custom-set .k-actions button[aria-pressed=true] {background:var(--tw-accent-soft);color:var(--tw-accent-text);box-shadow:inset 0 0 0 1.5px var(--tw-accent)}
+#bw-custom-set :is(button,a.button):disabled {background:transparent;color:var(--tw-text-muted);box-shadow:inset 0 0 0 1.5px var(--tw-divider);opacity:1;cursor:default}
+
+#bw-custom-set #cs-check-more,
+#bw-custom-set #cs-unmatched-more {background:transparent;border:0;box-shadow:none;padding:0;min-height:0;border-radius:0;font:400 14px var(--tw-font);color:var(--tw-text-2);text-decoration:underline;text-underline-offset:3px}
+#bw-custom-set #cs-check-more:disabled,
+#bw-custom-set #cs-unmatched-more:disabled {color:var(--tw-text-muted);box-shadow:none}
+#bw-custom-set .k-filebox {display:flex;align-items:center;gap:8px;box-sizing:border-box;width:100%;min-height:44px;padding:0 0 0 12px;border:1px solid var(--tw-text-muted);border-radius:var(--tw-r-1);background:var(--tw-field);min-width:0}
+#bw-custom-set .k-filebox #cs-parts-name {flex:1;min-width:0;margin:0;padding:8px 0;font:400 14px/20px var(--tw-mono);color:var(--tw-text);overflow-wrap:anywhere}
+#bw-custom-set #cs-parts-change {flex:none;align-self:center;background:transparent;border:0;box-shadow:none;color:var(--tw-accent-text);min-height:44px;padding:0 12px;border-radius:var(--tw-r-1)}
+#bw-custom-set #cs-parts-change:disabled {color:var(--tw-text-muted);box-shadow:none}
+#bw-custom-set .k-pdfline {display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 8px;min-width:0}
+#bw-custom-set .k-pdfline p {margin:0;font:400 14px/20px var(--tw-font)}
+#bw-custom-set #cs-pdf-name {color:var(--tw-text-2);min-width:0;overflow-wrap:anywhere}
+#bw-custom-set #cs-pdf-size {font-weight:600;color:var(--tw-text);white-space:nowrap}
+
+#bw-custom-set .nsteps {display:flex;gap:6px;list-style:none;margin:0;padding:0}
+#bw-custom-set .nsteps li {flex:1;min-width:0;border-top:3px solid var(--tw-divider);padding-top:7px;font:600 12px var(--tw-font-label);letter-spacing:.1em;text-transform:uppercase;color:var(--tw-text-muted)}
+#bw-custom-set .nsteps i {font-family:var(--tw-mono);font-style:normal;margin-right:6px}
+#bw-custom-set .nsteps svg {display:none;width:12px;height:12px;margin-right:6px;vertical-align:-1px}
+#bw-custom-set .nsteps li.done {border-top-color:var(--tw-text);color:var(--tw-text-2)}
+#bw-custom-set .nsteps li.done i {display:none}
+#bw-custom-set .nsteps li.done svg {display:inline-block}
+#bw-custom-set .nsteps li[aria-current=step] {border-top-color:var(--tw-accent);color:var(--tw-text)}
+#bw-custom-set .pstep {display:none;margin:0;font:600 12px var(--tw-font-label);letter-spacing:.1em;text-transform:uppercase;color:var(--tw-text-2)}
+#bw-custom-set .pstep strong {color:var(--tw-text)}
+#bw-custom-set .pseg {display:none;gap:4px;margin-top:-8px}
+#bw-custom-set .pseg span {flex:1;height:3px;background:var(--tw-divider)}
+#bw-custom-set .pseg span.done {background:var(--tw-text)}
+#bw-custom-set .pseg span.on {background:var(--tw-accent)}
+
+#bw-custom-set .nfoot {display:flex;flex-wrap:wrap;align-items:center;gap:14px;border-top:1.5px solid var(--tw-rule);padding-top:14px}
+#bw-custom-set .nfoot a {display:inline-flex;align-items:center;min-height:44px}
+#bw-custom-set .nfoot button.primary.k-push {margin-left:auto}
+
+#bw-custom-set .cs-hidden {position:absolute;width:1px;height:1px;margin:0;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+
+@media (max-width:600px) {
+  #bw-custom-set h1 {font-size:26px;line-height:32px}
+  #bw-custom-set .k-back {min-height:44px}
+  #bw-custom-set .k-two {grid-template-columns:minmax(0,1fr)}
+  #bw-custom-set .k-seg span {min-height:44px;padding:0 10px}
+  #bw-custom-set #cs-check-more,
+  #bw-custom-set #cs-unmatched-more {min-height:44px}
+  #bw-custom-set .nsteps {display:none}
+  #bw-custom-set .pstep {display:block}
+  #bw-custom-set .pseg {display:flex}
+}
+
+/* The way in on the Add page. */
+.bw-add-custom {display:flex;align-items:center;gap:12px;min-height:56px;padding:8px 0;border-block:1px solid var(--tw-divider);color:var(--tw-text);text-decoration:none}
+.bw-add-custom>span {flex:1;min-width:0;display:flex;flex-direction:column;gap:2px;overflow-wrap:anywhere}
+.bw-add-custom .bw-add-custom-title {font:600 15px/20px var(--tw-font)}
+.bw-add-custom .bw-add-custom-text {font:400 14px/20px var(--tw-font);color:var(--tw-text-2)}
+.bw-add-custom svg {flex:none;width:20px;height:20px}
+.bw-add-custom:focus-visible {outline:2px solid var(--tw-focus-color);outline-offset:2px}

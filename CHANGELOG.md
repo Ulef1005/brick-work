@@ -22,6 +22,9 @@
 - **The price trim ends cleanly when it is killed** (#1760). When `brickwork trim-prices` is killed while it makes the file smaller, no second trim can start until that step has ended. A damaged collection is now reported as an error, not as "not smaller yet".
 - **Dissolve copy says what stays behind** (#1908). Spare parts you never checked do not move to loose stock. The question now names them, for example "2 spare parts were never checked and stay with the copy."
 - **The pull list names the minifigures** (#1918). The top of the page now says, for example, "657 parts · 3 minifigures", so it matches the 660 pieces to find.
+- **An order says what it did** (#1801). The history of an order lists each save as a sentence with its date, for example "40 pieces allocated · 24 to 2 sets · 16 to loose stock", as Storage does. On a phone the date stands above the sentence on both pages, so that **Undo** stays beside it. An order or a Storage page without a change says so in one sentence.
+- **A minifigure's name fits beside its picture on a phone** (#1847). The title of a minifigure's page is smaller there, so no word breaks in the middle.
+- **Fields stay apart and readable on small screens** (#1890). The fields of **Create token** no longer overlap on a phone held sideways. On **Catalogues & keys**, **Values** and **Identification history** the chosen filter shows its full name on a phone.
 
 ## Brick Work 1.3.1 (schema 4.12) · 2026-12-24
 

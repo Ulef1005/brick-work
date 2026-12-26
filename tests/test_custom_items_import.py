@@ -7,11 +7,12 @@ from pathlib import Path
 import sqlite3
 import zipfile
 
-from flask import Flask
+from flask import Flask, g
 import pytest
 import requests
 
 from brickwork import api2, limits
+from brickwork.api2 import write_collection, writes
 from brickwork.core import add as adding
 from brickwork.core import collection, custom_items, errors, io_file, items, model_parts, undo
 from brickwork.core.mcp import Adapter
@@ -749,3 +750,26 @@ def test_the_command_line_refuses_a_file_it_cannot_open(db, monkeypatch, capsys,
     [line] = capsys.readouterr().err.strip().splitlines()
     assert 'Cannot open the file' in line
     assert _state(db) == before
+
+
+def test_a_bought_wish_becomes_a_copy_with_the_version_and_lines(db, monkeypatch):
+    made = _create(db, parts=_mixed(db))
+    monkeypatch.setattr(jobs, '_configured', lambda *args, **kwargs: True)              # a BrickLink key
+    with transaction(db):
+        copies.set_prefer_bricklink_in(db, True, via='app')                             # and the setting on
+    proposal = adding.resolve(db, [dict(item_id=made['item_id'], quantity=1)], 'wishlist')['items']
+    adding.confirm(db, adding.validate_edits(db, proposal, [dict(condition='new', decision='another')]), batch='wished', via='app')
+    [wish] = db.execute('SELECT id FROM main.wish WHERE item_id=? AND archived_at IS NULL', (made['item_id'],)).fetchall()
+    app = Flask(__name__)
+    app.before_request(lambda: setattr(g, 'api_identity', {'name': 'test'}))
+    monkeypatch.setattr(writes, 'database', lambda: db)
+    monkeypatch.setattr(writes, 'wake_worker', lambda: None)
+    app.add_url_rule('/api/v2/wishes/<id>/to-owned', view_func=write_collection.post_wishes_by_id_to_owned, methods=['POST'])
+    response = app.test_client().post(f"/api/v2/wishes/{wish['id']}/to-owned", json={'condition': 'new'}, headers={'Idempotency-Key': 'bought'})
+    assert response.status_code == 200, response.get_json()
+    [copy_id] = response.get_json()['data']['ids']
+    assert copy_id != made['copy_id']
+    copy = _copy(db, copy_id)
+    assert (copy['custom_version_id'], copy['inventory_source'], copy['pending_job_id']) == (_copy(db, made['copy_id'])['custom_version_id'], 'none', None)
+    assert _all_lines(db, copy_id) == _all_lines(db, made['copy_id'])
+    assert db.execute('SELECT 1 FROM main.job WHERE item_id=?', (made['item_id'],)).fetchone() is None      # its parts may have jobs, the set has none

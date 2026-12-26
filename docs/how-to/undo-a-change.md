@@ -15,7 +15,7 @@ Undo appears where you made the change:
 
 - **Right after a save.** The notice that confirms a save ends in **Undo** on item pages, in **Manage → Add**, in **Part Spotter** and in **Set Inspector**. On an item page the Undo stays offered while that browser tab is open, also after a reload. In Set Inspector, **Undo** shows once there is something to undo; right after **Start over** it brings your earlier answers back.
 - **On the planning screens.** **Undo** appears next to the message at the top of the page after a pin or a change to the repair settings on Complete sets. It also appears after any change to the lists on the Wishlist.
-- **In a history list.** **Part Runner** and **Matchmaker** list **Recent saves**. A storage location's page has **History**, and an order has **Allocation history**. Each row that can still be undone has an **Undo** button; rows already undone say **Undone**.
+- **In a history list.** **Part Runner** and **Matchmaker** list **Recent saves**. A storage location's page has **History**, and an order has **Allocated pieces** and **History**. Each row that can still be undone has an **Undo** button; rows already undone say **Undone**.
 - **For tokens.** After you revoke an API token, the banner offers **Undo** for 10 minutes.
 - **In Tools & Admin.** After **Save settings** the page offers **Undo**, and after you remove a source key the key's card does. **Unresolved items** offers it after a save: one **Undo** reverts every decision saved together, a merge included ([Resolve unresolved items and merge items](merge-items.md)).
 
@@ -59,7 +59,7 @@ The answers:
 - `409 undo_blocked`: a later change touched the same rows. The message names what to undo first.
 - `409 not_undoable`: this event is not a change that can be undone.
 
-An API write that changed several things at once is one event, and its Undo reverses all of them. In the app's history lists such a row says **Undo reverses all N receipts in this API operation**. Undoing a token, source key or source change needs the `admin` scope, as making it did.
+An API write that changed several things at once is one event, and its Undo reverses all of them. Undoing a token, source key or source change needs the `admin` scope, as making it did.
 
 Assistants connected over MCP get the same with the `undo_event` tool.
 

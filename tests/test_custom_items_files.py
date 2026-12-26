@@ -122,6 +122,18 @@ def test_a_taken_number_leaves_no_row_and_no_new_file(db, stored_before):
         assert (media_root(db) / path).read_bytes() == PDF
 
 
+def test_the_upload_form_replaces_the_pdf_of_a_custom_set(db):
+    """The form of Manage names a set by its number: a custom set still has one live PDF, and Undo puts the first back."""
+    made = _create(db, instructions=PDF)
+    [first] = _live(db, 'instruction_file', made['item_id'])
+    number = db.execute('SELECT number FROM main.custom_item WHERE item_id=?', (made['item_id'],)).fetchone()[0]
+    second = admin.instruction_upload(db, media_root(db), 'S', number, 'Second booklet', PDF_2)
+    assert _live(db, 'instruction_file', made['item_id']) == [second] != [first]
+    assert db.execute('SELECT label FROM main.instruction_file WHERE id=?', (second,)).fetchone()[0] == 'Second booklet'
+    _undo(db, _last_event(db))
+    assert _live(db, 'instruction_file', made['item_id']) == [first]
+
+
 @pytest.mark.parametrize('way', ['create', 'add later'])
 def test_a_pdf_that_another_upload_took_away_is_stored_again(db, monkeypatch, way):
     """Another upload of the same bytes placed the file, failed and removed it, after this one had seen it and before it wrote its row."""

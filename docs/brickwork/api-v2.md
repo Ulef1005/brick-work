@@ -154,7 +154,7 @@ As v1: `Authorization: Bearer <token>`; `read` < `write` < `admin`; `BW_API_TOKE
 ### 2.10 Reads (M.11b) and writes (M.11c)
 <!-- vale Google.Headings = YES -->
 
-This section covers the 86 operations of M.11b (reads) and the 87 of M.11c (writes, further down). It says what they do beyond v1, and where the first contract text changed when they were built. Each is also in `openapi-v2.yaml`.
+This section covers the 86 operations of M.11b (reads) and the 91 of M.11c (writes, further down). It says what they do beyond v1, and where the first contract text changed when they were built. Each is also in `openapi-v2.yaml`.
 
 * **The query is the contract's.** A query name an operation does not declare is `400 unknown_filter`, a name given twice is `400 bad_request` unless the contract declares it an array (`copy_id` on the exports). `limit`, `direction`, `cursor` and `sort` are accepted where the operation lists them.
 * **Filters on an item or colour** take the provider space of decision 4. `number` (with `provider`, `bricklink` by default, `rebrickable`) finds the live items that number stands for in any kind, or in `kind`. `color` is read in the same `provider` space, and `provider=brickwork` is for `color` only (a Brick Work id is not a number: `number` with it is `422`). A filter that names nothing is an empty list; a colour that does not exist is `422`.

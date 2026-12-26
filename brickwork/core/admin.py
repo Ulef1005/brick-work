@@ -767,12 +767,18 @@ def instruction_target(db, kind, number):
 
 
 def instruction_upload(db, root, kind, number, label, content, *, undoable=False):
-    """Install immutable, content-addressed booklets; roll back a new file on failure."""
+    """Install immutable, content-addressed booklets; roll back a new file on failure. A custom set has one PDF: a new one replaces it."""
     if not content.startswith(b'%PDF-') or len(content) > 20 * 1024 * 1024:
         raise ValueError('Choose a PDF up to 20 MB')
     if not label or len(label) > 120:
         raise ValueError('Enter a label of up to 120 characters')
-    return attach_instruction(db, root, instruction_target(db, kind, number), label, content, undoable=undoable)
+    from . import custom_items
+    target = instruction_target(db, kind, number)
+    if custom_items.is_custom(db, target):
+        via, actor = origin()
+        custom_items.set_instructions(db, target, content, label=label, via=via, actor=actor)
+        return db.execute('SELECT max(id) FROM main.instruction_file WHERE item_id=? AND archived_at IS NULL', (target,)).fetchone()[0]
+    return attach_instruction(db, root, target, label, content, undoable=undoable)
 
 
 def instruction_set_of(db, item_id):

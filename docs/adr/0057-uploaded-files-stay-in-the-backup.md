@@ -11,7 +11,7 @@
 ## Decision
 
 - **`data/instructions/` and `data/images/own/` stay in the backup as a whole.**
-- **The app never deletes an uploaded file.** Replacing, removing, or undoing archives the row and keeps the file.
+- **The app never deletes the file of a saved photo or PDF.** Replacing, removing, or undoing archives the row and keeps the file.
 - **The API serves a custom set's photo and PDF only to a token with the `admin` scope.**
 
 ## Consequences

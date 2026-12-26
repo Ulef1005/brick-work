@@ -1896,6 +1896,8 @@ def _refuse_missing_wishlists(db, pairs):
 def _refuse_removed_sets(db, pairs):
     """Refuse an Undo that would bring back a copy, wish, file or stock line of a custom set that was removed meanwhile (#13)."""
     for old, new in pairs:
+        if new['table'] in LINK_TABLES:                                         # a flag link has no id and no archived state
+            continue
         live = {r['id'] for r in new['rows'] if r.get('archived_at') is None}
         for r in old['rows']:
             if 'archived_at' in r and r['archived_at'] is None and r['id'] not in live and custom_items.taken_back(db, r.get('item_id')):

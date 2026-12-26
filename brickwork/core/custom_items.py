@@ -12,7 +12,7 @@ from ..store4.errors import Store4Error
 from . import errors, lending
 from .transaction import transaction
 
-__all__ = ['NOT_SENT', 'REFUSED', 'add', 'change', 'find', 'is_custom', 'numbers', 'taken_back', 'without']
+__all__ = ['NOT_SENT', 'REFUSED', 'add', 'change', 'find', 'in_use', 'is_custom', 'numbers', 'taken_back', 'without']
 
 NO_NAME = 'Enter a name.'
 
@@ -134,7 +134,7 @@ def _left_as_it_was(db, after):
             and _item_name(db, named['id']) == named['name'])
 
 
-def _in_use(db, item_id, copy_id):
+def in_use(db, item_id, copy_id):
     """Whether anything else live hangs on the set: another copy, a wish, an instruction file, a photo or an own model."""
     return any(db.execute(sql, params).fetchone() for sql, params in (
         ('SELECT 1 FROM main.copy WHERE item_id=? AND id<>? AND archived_at IS NULL LIMIT 1', (item_id, copy_id)),
@@ -156,7 +156,7 @@ def _undo_create(db, event, via, actor):
     if (copy is None or copy['archived_at'] is not None or copy['item_id'] != item_id
             or not _copy_untouched(db, copy_id, after['copy'][0])
             or lending.borrows_open(db, copy_id) or lending.copy_has_open_lendings(db, copy_id)
-            or not _left_as_it_was(db, after) or _in_use(db, item_id, copy_id)):
+            or not _left_as_it_was(db, after) or in_use(db, item_id, copy_id)):
         raise ValueError(UNDO_CHANGED)
     stamp = now()
     db.execute('UPDATE main.copy SET archived_at=?, updated_at=? WHERE id=?', (stamp, stamp, copy_id))

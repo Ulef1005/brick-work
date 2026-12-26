@@ -114,9 +114,8 @@ def build_parser():
     custom = parser(commands, 'custom-set').add_subparsers(required=True)
     sub = parser(custom, 'add', 'custom_set_add', help='create a custom set with its first copy')
     sub.add_argument('name')
-    numbering = sub.add_mutually_exclusive_group()
-    numbering.add_argument('--number', help='the number of the design')
-    numbering.add_argument('--own', dest='own_design', action='store_true', help='your own design: it gets the next BW- number')
+    sub.add_argument('--number', help='the number of the design')
+    sub.add_argument('--own', dest='own_design', action='store_true', help='your own design: without --number it gets the next BW- number')
     for option in ('--designer', '--link', '--licence'):
         sub.add_argument(option)
     sub.add_argument('--condition', choices=('new', 'used'))

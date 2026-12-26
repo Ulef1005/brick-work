@@ -132,9 +132,7 @@ def custom_set_change(current, name=None, number=None, designer=None, link=None,
     """`brickwork custom-set change NUMBER`: the set that has the number `current` now, in any case of letters."""
     from ..core import custom_items
     with _custom_set_writing() as (db, origin):
-        wanted = current.strip().casefold()
-        found = [row['item_id'] for row in db.execute('SELECT item_id, number FROM main.custom_item WHERE archived_at IS NULL')
-                 if row['number'].casefold() == wanted]
+        found = custom_items.find(db, current)
         if len(found) != 1:
             raise ValueError(f'No custom set has the number {current}')
         return custom_items.change(db, found[0], name=name, number=number, designer=designer, link=link, licence=licence, **origin)

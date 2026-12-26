@@ -1871,6 +1871,15 @@ def _refuse_if_changed(db, pairs):
             raise ValueError('Wishlist changed · undo its wishes first')
         if table == 'lot' and not old['rows'] and db.execute('SELECT 1 FROM main.stock WHERE lot_id=? AND archived_at IS NULL AND id NOT IN (SELECT value FROM json_each(?))', (new['rows'][0]['id'], own_stock)).fetchone():
             raise ValueError('Lot changed · undo its lines first')
+        if table == 'custom_item' and _removes_again(old, new):                 # the Undo of a restore (#13): nothing else may hang on the set
+            own_copy = next((r['id'] for _, side in pairs if side['table'] == 'copy' for r in side['rows']), None)
+            if custom_items.in_use(db, new['rows'][0]['item_id'], own_copy):
+                raise ValueError(UNDO_CHANGED)
+
+
+def _removes_again(old, new):
+    """Whether the Undo of this change archives a row that the request brought back."""
+    return bool(old['rows'] and new['rows']) and old['rows'][0]['archived_at'] is not None and new['rows'][0]['archived_at'] is None
 
 
 def _refuse_missing_wishlists(db, pairs):

@@ -15,7 +15,7 @@ BAD_NUMBER = 'Enter a number of up to 40 characters.'
 NO_NUMBER = 'Enter the number of the design.'
 # The kinds a set number names at a provider: a custom number may not be one of theirs.
 _SET_LIKE = "('set','gear','book','catalog')"
-_OWN_NUMBER = re.compile(r'BW-([0-9]{1,9})', re.IGNORECASE)
+_OWN_NUMBER = re.compile(r'BW-([0-9]+)', re.IGNORECASE)
 
 
 def numbers(db, item_ids):
@@ -178,7 +178,7 @@ def create(db, *, name, number, is_own, designer, link, licence, stamp):
         number = next_number(db)
     else:
         number = clean_number(number)
-        refuse_number(db, number)
+    refuse_number(db, number)
     item_id = fetched.create_local_item(db, kind='set', born_provider=None, born_namespace=None, born_key=None, name=name,
                                         kind_source='manual', events=None)
     values = dict(item_id=item_id, number=number, is_own=int(bool(is_own)), designer=designer, link=link, licence=licence)

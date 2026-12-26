@@ -107,6 +107,12 @@ def test_own_designs_get_consecutive_numbers_and_an_undone_number_is_not_given_a
     assert _custom(db, third['item_id'])['number'] == 'BW-3'
 
 
+def test_the_next_number_follows_a_long_one(db):
+    _create(db, number='BW-999999999')
+    made = [_create(db, number=None, own_design=True) for _ in range(2)]
+    assert [_custom(db, m['item_id'])['number'] for m in made] == ['BW-1000000000', 'BW-1000000001']
+
+
 def test_no_number_needs_an_own_design(db):
     before = _state(db)
     with pytest.raises(errors.ValidationFailed) as refused:
@@ -214,6 +220,18 @@ def test_restoring_the_copy_brings_the_set_back_in_one_event_and_its_undo_takes_
     assert _live(db, made) == (True, True)
     _undo(db, restored)
     assert _live(db, made) == (False, False)
+
+
+@pytest.mark.parametrize('later', [_second_copy, _wish])
+def test_undo_of_a_restore_is_refused_while_something_else_uses_the_set(db, later):
+    made = _create(db)
+    _undo(db, made['event_id'])
+    restored = collection.restore(db, 'copy', made['copy_id'])
+    later(db, made)
+    with pytest.raises(errors.UndoBlocked) as refused:
+        _undo(db, restored)
+    assert str(refused.value) == CHANGED
+    assert _live(db, made) == (True, True)
 
 
 def test_restore_is_refused_when_the_number_was_taken_meanwhile(db):
@@ -362,6 +380,15 @@ def test_api_an_undeclared_file_is_422(client, db):
     assert _state(db) == before
 
 
+def test_api_a_removed_set_is_404(client, db):
+    made = _create(db)
+    _undo(db, made['event_id'])
+    before = _state(db)
+    response = client.patch(f"{URL}/{made['item_id']}", json={'name': 'Dock'})
+    assert response.status_code == 404, response.get_json()
+    assert _state(db) == before
+
+
 @pytest.mark.parametrize('item_id', ['999999', 'nothing'])
 def test_api_an_unknown_id_is_404(client, item_id):
     response = client.patch(f'{URL}/{item_id}', json={'name': 'Dock'})
@@ -383,6 +410,20 @@ def test_the_command_line_creates_a_set_with_a_copy(db, monkeypatch, capsys):
     copy = _copy(db, made['copy_id'])
     assert (copy['item_id'], copy['condition'], copy['note']) == (made['item_id'], 'used', 'shelf')
     assert _count(db, 'event') == events + 1
+
+
+def test_the_command_line_changes_a_set_and_undoes_it(db, monkeypatch, capsys):
+    path = Path(next(row[2] for row in db.execute('PRAGMA database_list') if row[1] == 'main'))
+    monkeypatch.setattr(admin_ops, 'brickwork_path', lambda: path)
+    monkeypatch.delenv('BW_READ_ONLY', raising=False)
+    made = _create(db)
+    assert main(['custom-set', 'change', 'moc-100', '--number', 'MOC-200', '--name', 'Dock', '--json']) == 0
+    changed = json.loads(capsys.readouterr().out)
+    assert (_name(db, made['item_id']), _custom(db, made['item_id'])['number']) == ('Dock', 'MOC-200')
+    assert main(['custom-set', 'change', 'MOC-100', '--name', 'Pier']) != 0             # no set has this number any more
+    capsys.readouterr()
+    assert main(['custom-set', 'undo', str(changed['event_id'])]) == 0
+    assert (_name(db, made['item_id']), _custom(db, made['item_id'])['number']) == ('Harbour', 'MOC-100')
 
 
 @pytest.fixture

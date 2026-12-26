@@ -384,8 +384,8 @@ def now_text(delta=timedelta()):
 def digest_v1(body, content):
     if request.endpoint.split('.', 1)[-1] in KEYED:                  # key material: a keyed fingerprint, never a plain hash of it
         body = {'fingerprint': fingerprint(body)}
-    if isinstance(content, dict):                                    # several files (`upload_fields`): each field's name and bytes
-        file = sorted((name, hashlib.sha256(data).hexdigest()) for name, (data, _) in content.items())
+    if isinstance(content, dict):                                    # several files (`upload_fields`): each field, its bytes and its file name
+        file = sorted((name, hashlib.sha256(data).hexdigest(), filename or '') for name, (data, filename) in content.items())
     else:
         file = None if content is None else content.sha256 if isinstance(content, Upload) else hashlib.sha256(content).hexdigest()
     parts = dict(v=1, method=request.method, path=request.path, query=sorted(request.args.items(multi=True)), body=body, file=file)

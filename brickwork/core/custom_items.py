@@ -14,8 +14,10 @@ from ..store4.errors import Store4Error
 from . import errors, lending
 from .transaction import transaction
 
-__all__ = ['NOT_SENT', 'REFUSED', 'add', 'apply_choices', 'change', 'chosen_parts', 'counts', 'find', 'in_use', 'is_custom', 'numbers',
-           'preview', 'read_parts', 'taken_back', 'without']
+__all__ = ['NOT_SENT', 'REFUSED', 'add', 'apply_choices', 'change', 'checked_instructions', 'checked_photo', 'chosen_parts', 'counts',
+           'find', 'in_use', 'is_custom', 'numbers', 'preview', 'read_parts', 'readable_events_sql', 'readable_job_ids', 'readable_jobs_sql',
+           'readable_sql', 'readable_value', 'remove_instructions', 'remove_photo', 'sees_files', 'set_instructions', 'set_photo',
+           'taken_back', 'without']
 
 NO_NAME = 'Enter a name.'
 NO_PARTS = 'No parts were found in this file. Nothing was added.'
@@ -26,6 +28,11 @@ CHANGED_FILE = 'The file changed since the preview. Check the preview again.'
 _NO_COLOUR = 1                                                  # the colour of a minifigure line
 _UNMATCHED = dict(item_id=None, color_id=None, state='unmatched')
 _GROUPS = dict(matched='matched', inferred='to_confirm', unmatched='not_matched')      # state -> group of a preview
+INSTRUCTIONS_LABEL = 'Instructions'
+NO_PHOTO = 'This custom set has no photo.'
+NO_INSTRUCTIONS = 'This custom set has no instructions.'
+_FILE_TABLES = ('photo', 'instruction_file')                    # the tables of a set's own photo and PDF
+_FILE_FIELDS = ('photo', 'instructions', 'remove_photo', 'remove_instructions')         # the event fields of their writes
 
 
 def apply_choices(parts, choices):
@@ -278,12 +285,32 @@ def _write_receipt(db, item_id, changes, field, via, actor):
         return receipt(db, changes, field, entity=f'custom_set:{item_id}')
 
 
+def checked_photo(content):
+    """The decoded image of a photo's bytes; a refused one is a ValueError. No database: a caller checks before it opens a transaction."""
+    from .collection import decoded_photo
+    return decoded_photo(content)
+
+
+def checked_instructions(content):
+    """The bytes of a PDF as they are; a file that is no PDF or over the size limit is a ValueError. No database, as `checked_photo`."""
+    from . import admin
+    admin.check_instruction_file(content[:4], len(content))
+    return content
+
+
+def _image(photo):
+    """`photo` is bytes, which are decoded, or the image `checked_photo` gave, which is used as it is."""
+    return checked_photo(photo) if isinstance(photo, (bytes, bytearray)) else photo
+
+
 def add(db, *, name, number=None, own_design=False, designer=None, link=None, licence=None, condition=None, note=None, parts=None,
-        via, actor):
-    """Create a custom set and its first copy under one event. Gives `dict(item_id, copy_id, event_id)`. No job is queued.
+        photo=None, instructions=None, via, actor):
+    """Create a custom set and its first copy under one event. Gives `dict(item_id, copy_id, event_id)`. The only job queued is the
+    thumbnail of the PDF.
 
     `parts` (`dict(format, file_name, digest, lines)`) becomes the set's first version, and the copy is built from its matched lines;
-    `parts` with no line is a ValueError.
+    `parts` with no line is a ValueError. `photo` (bytes, or the image `checked_photo` gave: bytes are decoded, an image is used as it
+    is) and `instructions` (bytes) become the set's own photo and PDF; a refused one is a ValueError.
 
     A taken number is `errors.Conflict`, any other refused number `errors.ValidationFailed`, a refused text a ValueError; in each
     case nothing is written."""
@@ -304,24 +331,41 @@ def add(db, *, name, number=None, own_design=False, designer=None, link=None, li
         raise ValueError('The note must be text.')
     if parts is not None and not parts['lines']:
         raise ValueError(NO_PARTS)
-    with transaction(db):
-        stamp = now()
-        try:
-            item_id = store.create(db, name=name, number=number, is_own=bool(own_design), designer=designer, link=link,
-                                   licence=licence, stamp=stamp)
-        except NumberTaken as error:
-            raise errors.Conflict(str(error)) from None
-        except Store4Error as error:
-            raise errors.ValidationFailed(str(error)) from None
-        version_id = None if parts is None else store.add_version(db, item_id, parts, stamp)
-        target = copies.build_target(db, item_id, None)
-        copy_id = copies.write_copy(db, target, condition=condition, completeness=None, note=note or None, stamp=stamp)['copy']['id']
-        changes = [('custom_item', [], _custom_rows(db, item_id)), ('copy', [], snapshot(db, 'copy', [copy_id])),
-                   ('item', [], _named(db, item_id))]
-        if version_id is not None:
-            changes += [('custom_item_version', [], snapshot(db, 'custom_item_version', [version_id])),
-                        ('custom_item_line', [], snapshot(db, 'custom_item_line', _line_ids(db, [version_id])))]
-        event_id = _write_receipt(db, item_id, changes, 'create', via, actor)
+    from . import admin
+    from .collection import _photo_id, _store_photo
+    from .media import media_root
+
+    image = None if photo is None else _image(photo)                        # first: a bad photo leaves no PDF file
+    root = media_root(db)
+    relative, created = (None, False) if instructions is None else admin.store_instruction_file(root, INSTRUCTIONS_LABEL, instructions)
+    try:
+        with transaction(db):
+            stamp = now()
+            try:
+                item_id = store.create(db, name=name, number=number, is_own=bool(own_design), designer=designer, link=link,
+                                       licence=licence, stamp=stamp)
+            except NumberTaken as error:
+                raise errors.Conflict(str(error)) from None
+            except Store4Error as error:
+                raise errors.ValidationFailed(str(error)) from None
+            version_id = None if parts is None else store.add_version(db, item_id, parts, stamp)
+            target = copies.build_target(db, item_id, None)
+            copy_id = copies.write_copy(db, target, condition=condition, completeness=None, note=note or None, stamp=stamp)['copy']['id']
+            photo_id = None if image is None else _store_photo(db, root, _photo_id(), image, item_id, None, None, None, None)
+            file_id = None if relative is None else admin.insert_instruction(db, root, item_id, INSTRUCTIONS_LABEL, relative, created, instructions)
+            changes = [('custom_item', [], _custom_rows(db, item_id)), ('copy', [], snapshot(db, 'copy', [copy_id])),
+                       ('item', [], _named(db, item_id))]
+            if version_id is not None:
+                changes += [('custom_item_version', [], snapshot(db, 'custom_item_version', [version_id])),
+                            ('custom_item_line', [], snapshot(db, 'custom_item_line', _line_ids(db, [version_id])))]
+            if photo_id is not None:
+                changes.append(('photo', [], snapshot(db, 'photo', [photo_id])))
+            if file_id is not None:
+                changes.append(('instruction_file', [], snapshot(db, 'instruction_file', [file_id])))
+            event_id = _write_receipt(db, item_id, changes, 'create', via, actor)
+    except BaseException:
+        admin.discard_instruction_file(db, root, relative, created)
+        raise
     return dict(item_id=item_id, copy_id=copy_id, event_id=event_id)
 
 
@@ -362,6 +406,192 @@ def change(db, item_id, *, name=None, number=None, designer=None, link=None, lic
     return dict(item_id=item_id, event_id=event_id)
 
 
+# ---------- the photo and the PDF ----------
+
+def _require_live(db, item_id):
+    if not is_custom(db, item_id) or taken_back(db, item_id):
+        raise errors.NotFound()
+
+
+def _live_rows(db, table, item_id):
+    """The live rows of the set's own photo (no copy's, no loose stock's) or PDF."""
+    from .collection import snapshot
+
+    own = ' AND copy_id IS NULL AND stock_id IS NULL' if table == 'photo' else ''
+    rows = db.execute(f'SELECT id FROM main.{table} WHERE item_id=?{own} AND archived_at IS NULL ORDER BY id', (item_id,))
+    return snapshot(db, table, [row[0] for row in rows])
+
+
+def _archive(db, table, ids, stamp):
+    db.execute(f'UPDATE main.{table} SET archived_at=? WHERE id IN (SELECT value FROM json_each(?))', (stamp, json.dumps(ids)))
+
+
+def _replace(db, item_id, table, field, insert, via, actor):
+    """Archive the live rows, write the new one (`insert()` gives its id) and the one event. Needs a transaction."""
+    from .collection import snapshot
+
+    _require_live(db, item_id)
+    before = _live_rows(db, table, item_id)
+    ids = [row['id'] for row in before]
+    _archive(db, table, ids, now())
+    ids.append(insert())
+    return _write_receipt(db, item_id, [(table, before, snapshot(db, table, ids))], field, via, actor)
+
+
+def set_photo(db, item_id, content, *, via, actor):
+    """Add or replace the own photo of a live custom set. Gives `dict(item_id, event_id)`. `content` is bytes, which are decoded, or the
+    image `checked_photo` gave, which is used as it is."""
+    from .collection import _photo_id, _store_photo
+    from .media import media_root
+
+    image = _image(content)
+    root = media_root(db)
+    with transaction(db):
+        event_id = _replace(db, item_id, 'photo', 'photo',
+                            lambda: _store_photo(db, root, _photo_id(), image, item_id, None, None, None, None), via, actor)
+    return dict(item_id=item_id, event_id=event_id)
+
+
+def set_instructions(db, item_id, content, *, via, actor):
+    """Add or replace the PDF of a live custom set. Gives `dict(item_id, event_id)`."""
+    return dict(item_id=item_id, event_id=write_instructions(db, item_id, content, via=via, actor=actor)[1])
+
+
+def write_instructions(db, item_id, content, *, label=INSTRUCTIONS_LABEL, via, actor):
+    """`set_instructions` with a label. Gives `(file id, event id)`."""
+    from . import admin
+    from .media import media_root
+
+    _require_live(db, item_id)                                              # an unknown set writes no file
+    root = media_root(db)
+    relative, created = admin.store_instruction_file(root, label, content)
+    written = []
+
+    def insert():
+        written.append(admin.insert_instruction(db, root, item_id, label, relative, created, content))
+        return written[0]
+    try:
+        with transaction(db):
+            event_id = _replace(db, item_id, 'instruction_file', 'instructions', insert, via, actor)
+    except BaseException:
+        admin.discard_instruction_file(db, root, relative, created)
+        raise
+    return written[0], event_id
+
+
+def _remove(db, item_id, table, field, missing, via, actor):
+    from .collection import snapshot
+
+    with transaction(db):
+        _require_live(db, item_id)
+        before = _live_rows(db, table, item_id)
+        if not before:
+            raise errors.NotFound(missing)
+        ids = [row['id'] for row in before]
+        _archive(db, table, ids, now())
+        event_id = _write_receipt(db, item_id, [(table, before, snapshot(db, table, ids))], field, via, actor)
+    return dict(item_id=item_id, event_id=event_id)
+
+
+def remove_photo(db, item_id, *, via, actor):
+    """Take the own photo off a live custom set; the file stays. Gives `dict(item_id, event_id)`."""
+    return _remove(db, item_id, 'photo', 'remove_photo', NO_PHOTO, via, actor)
+
+
+def remove_instructions(db, item_id, *, via, actor):
+    """Take the PDF off a live custom set; the file stays. Gives `dict(item_id, event_id)`."""
+    return _remove(db, item_id, 'instruction_file', 'remove_instructions', NO_INSTRUCTIONS, via, actor)
+
+
+# ---------- who may read the files ----------
+
+def sees_files(identity):
+    """The photo and the PDF of a custom set leave the API only for a token with the admin scope."""
+    from . import tokens
+
+    return tokens.permits(identity, 'admin')
+
+
+def _own_file_sql(table, alias):
+    """Whether the row `alias` of `photo` or `instruction_file` is a custom set's own (archived set or row included)."""
+    own = dict(photo=f' AND {alias}.copy_id IS NULL AND {alias}.stock_id IS NULL', instruction_file='')[table]
+    return f'EXISTS(SELECT 1 FROM main.custom_item ci WHERE ci.item_id={alias}.item_id){own}'
+
+
+def _hidden_job_sql(alias):
+    return (f"(coalesce({alias}.kind='instruction_thumbnail', 0)"
+            f' AND EXISTS(SELECT 1 FROM main.custom_item ci WHERE ci.item_id={alias}.item_id))')
+
+
+def readable_sql(table, alias, identity):
+    """An SQL predicate for a row `alias` of `photo` or `instruction_file`: whether `identity` may read it."""
+    own = _own_file_sql(table, alias)
+    return '1' if sees_files(identity) else f'NOT ({own})'
+
+
+def readable_jobs_sql(alias, identity):
+    """An SQL predicate for a row `alias` of `job`, never NULL."""
+    return '1' if sees_files(identity) else f'NOT {_hidden_job_sql(alias)}'
+
+
+def _receipt_holds_sql(value):
+    """Whether the receipt in the column `value` holds a custom set's own file. A value may be any text: every step is guarded."""
+    found = []
+    for table in _FILE_TABLES:
+        found.append(f"""EXISTS(SELECT 1 FROM json_each(CASE WHEN json_valid({value}) THEN {value} ELSE '[]' END) bwf_side
+            CROSS JOIN json_each(CASE WHEN bwf_side.type='object' THEN bwf_side.value ELSE '{{}}' END, '$.rows') bwf_held
+            CROSS JOIN main.{table} bwf_row
+            WHERE CASE WHEN bwf_side.type='object' THEN json_extract(bwf_side.value, '$.table') END='{table}'
+            AND bwf_row.id=CASE WHEN bwf_held.type='object' THEN json_extract(bwf_held.value, '$.id') END
+            AND {_own_file_sql(table, 'bwf_row')})""")
+    return ' OR '.join(found)
+
+
+def _file_event_sql(alias):
+    """Whether the event `alias` is only about a custom set's file, its undo not counted; never NULL."""
+    fields = ', '.join(f"'{field}'" for field in _FILE_FIELDS)
+    return f"""coalesce(({alias}.entity_kind='custom_set' AND {alias}.field IN ({fields}))
+        OR ({alias}.entity_kind='instruction_file' AND EXISTS(SELECT 1 FROM main.instruction_file bwf_file
+            WHERE CAST(bwf_file.id AS TEXT)={alias}.entity_id AND {_own_file_sql('instruction_file', 'bwf_file')}))
+        OR ({alias}.entity_kind='job' AND EXISTS(SELECT 1 FROM main.job bwf_job
+            WHERE CAST(bwf_job.id AS TEXT)={alias}.entity_id AND {_hidden_job_sql('bwf_job')}))
+        OR ({alias}.entity_kind='collection' AND ({_receipt_holds_sql(alias + '.old_value')}
+            OR {_receipt_holds_sql(alias + '.new_value')})), 0)"""
+
+
+def readable_events_sql(db, alias, identity):
+    """An SQL predicate for a row `alias` of `event`, never NULL: false for an event only about a custom set's file, and for its undo."""
+    if sees_files(identity) or not any(
+            db.execute(f"SELECT 1 FROM main.{table} bwf_row WHERE {_own_file_sql(table, 'bwf_row')} LIMIT 1").fetchone()
+            for table in _FILE_TABLES):
+        return '1'
+    return f"""NOT ({_file_event_sql(alias)} OR EXISTS(SELECT 1 FROM main.event_undo bwf_undo
+        JOIN main.event bwf_origin ON bwf_origin.id=bwf_undo.event_id
+        WHERE bwf_undo.undo_event_id={alias}.id AND {_file_event_sql('bwf_origin')}))"""
+
+
+def readable_value(db, entity_kind, field, value, identity):
+    """A decoded old or new value of an event as `identity` may read it; `value` itself is not changed."""
+    if sees_files(identity):
+        return value
+    if entity_kind == 'custom_set' and isinstance(value, list):
+        return [entry for entry in value if not (isinstance(entry, dict) and entry.get('table') in _FILE_TABLES)]
+    if entity_kind == 'jobs' and isinstance(value, dict) and isinstance(value.get('jobs'), list):
+        return dict(value, jobs=readable_job_ids(db, value['jobs'], identity))
+    return value
+
+
+def readable_job_ids(db, ids, identity):
+    """The job ids of a list that `identity` may read, in order."""
+    ids = list(ids)
+    if sees_files(identity):
+        return ids
+    rows = db.execute(f"""SELECT bwf_job.id FROM main.job bwf_job WHERE bwf_job.id IN (SELECT value FROM json_each(?))
+                          AND {_hidden_job_sql('bwf_job')}""", (json.dumps(ids),))
+    hidden = {str(row[0]) for row in rows}
+    return [identifier for identifier in ids if str(identifier) not in hidden]
+
+
 # ---------- undo ----------
 
 def _receipt_rows(value):
@@ -382,14 +612,21 @@ def _same_rows(db, table, ids, held):
     def by_id(row):
         return row['id']
 
-    return sorted(snapshot(db, table, ids), key=by_id) == sorted((as_current(table, row, db) for row in held), key=by_id)
+    def compared(rows):
+        # the thumbnail job writes these columns of a PDF by itself: not a change of the user's
+        derived = ('thumbnail_state', 'thumbnail_path') if table == 'instruction_file' else ()
+        return sorted(({k: v for k, v in row.items() if k not in derived} for row in rows), key=by_id)
+
+    return compared(snapshot(db, table, ids)) == compared(as_current(table, row, db) for row in held)
 
 
 def _left_as_it_was(db, after):
-    """Whether the custom_item row and the name, and the versions with their lines when the receipt holds them, are still what the
-    receipt's `after` side holds. A version added since counts as a change."""
+    """Whether the custom_item row and the name, and the photo, the PDF and the versions with their lines when the receipt holds them,
+    are still what the receipt's `after` side holds. A version added since counts as a change."""
     row, named = after['custom_item'][0], after['item'][0]
     if not _same_rows(db, 'custom_item', [row['id']], [row]) or _item_name(db, named['id']) != named['name']:
+        return False
+    if any(table in after and not _same_rows(db, table, [r['id'] for r in after[table]], after[table]) for table in _FILE_TABLES):
         return False
     if 'custom_item_version' not in after:
         return True
@@ -398,13 +635,17 @@ def _left_as_it_was(db, after):
             and _same_rows(db, 'custom_item_line', _line_ids(db, version_ids), after['custom_item_line']))
 
 
-def in_use(db, item_id, copy_id):
-    """Whether anything else live hangs on the set: another copy, a wish, an instruction file, a photo or an own model."""
+def in_use(db, item_id, copy_id, own=None):
+    """Whether anything else live hangs on the set: another copy, a wish, an instruction file, a photo or an own model.
+
+    `own` (`{'photo': [ids], 'instruction_file': [ids]}`) names rows that do not count."""
+    own = own or {}
+    files = [(f'SELECT 1 FROM main.{table} WHERE item_id=? AND archived_at IS NULL AND id NOT IN (SELECT value FROM json_each(?)) LIMIT 1',
+              (item_id, json.dumps(own.get(table, [])))) for table in _FILE_TABLES]
     return any(db.execute(sql, params).fetchone() for sql, params in (
         ('SELECT 1 FROM main.copy WHERE item_id=? AND id<>? AND archived_at IS NULL LIMIT 1', (item_id, copy_id)),
         ('SELECT 1 FROM main.wish WHERE item_id=? AND archived_at IS NULL LIMIT 1', (item_id,)),
-        ('SELECT 1 FROM main.instruction_file WHERE item_id=? AND archived_at IS NULL LIMIT 1', (item_id,)),
-        ('SELECT 1 FROM main.photo WHERE item_id=? AND archived_at IS NULL LIMIT 1', (item_id,)),
+        *files,
         ("SELECT 1 FROM main.set_model WHERE item_id=? AND origin='own' AND removed_at IS NULL LIMIT 1", (item_id,))))
 
 
@@ -416,16 +657,38 @@ def _undo_create(db, event, via, actor):
 
     after = _receipt_rows(event['new_value'])
     item_id, copy_id = after['custom_item'][0]['item_id'], after['copy'][0]['id']
+    files = {table: [row['id'] for row in after[table]] for table in _FILE_TABLES if table in after}
     copy = db.execute('SELECT item_id, archived_at FROM main.copy WHERE id=?', (copy_id,)).fetchone()
     if (copy is None or copy['archived_at'] is not None or copy['item_id'] != item_id
             or not _copy_untouched(db, copy_id, after['copy'][0])
             or lending.borrows_open(db, copy_id) or lending.copy_has_open_lendings(db, copy_id)
-            or not _left_as_it_was(db, after) or in_use(db, item_id, copy_id)
+            or not _left_as_it_was(db, after) or in_use(db, item_id, copy_id, files)
             or 'custom_item_version' not in after and store.latest_lines(db, item_id)[0] is not None):      # a parts list came since
         raise ValueError(UNDO_CHANGED)
     stamp = now()
     db.execute('UPDATE main.copy SET archived_at=?, updated_at=? WHERE id=?', (stamp, stamp, copy_id))
     store.archive(db, item_id, stamp)
+    for table, ids in files.items():
+        _archive(db, table, ids, stamp)
+    return undoing.mark_undone(db, event, f'custom_set:{item_id}', via=via, actor=actor)
+
+
+def _undo_file(db, event, via, actor):
+    """Take back an add, replace or remove of the photo or PDF; refused when the set's rows of that table changed since. Files stay."""
+    from . import undo as undoing
+    from .collection import UNDO_CHANGED
+
+    before, after = _receipt_rows(event['old_value']), _receipt_rows(event['new_value'])
+    [(table, held)] = after.items()
+    item_id = held[0]['item_id']
+    live = sorted(row['id'] for row in held if row['archived_at'] is None)
+    if (taken_back(db, item_id) or not _same_rows(db, table, [row['id'] for row in held], held)
+            or [row['id'] for row in _live_rows(db, table, item_id)] != live):
+        raise ValueError(UNDO_CHANGED)
+    old, stamp = {row['id']: row for row in before[table]}, now()
+    for row in held:
+        archived_at = old[row['id']]['archived_at'] if row['id'] in old else stamp
+        db.execute(f'UPDATE main.{table} SET archived_at=? WHERE id=?', (archived_at, row['id']))
     return undoing.mark_undone(db, event, f'custom_set:{item_id}', via=via, actor=actor)
 
 
@@ -454,3 +717,5 @@ def register_undoers():
 
     undoing.register('custom_set', 'create', _undo_create)
     undoing.register('custom_set', 'change', _undo_change)
+    for field in _FILE_FIELDS:
+        undoing.register('custom_set', field, _undo_file, admin=True)

@@ -351,7 +351,7 @@ def _app(db, monkeypatch, actor):
 
     @app.before_request
     def identity():
-        g.api_identity = {'name': actor()}
+        g.api_identity = {'name': actor(), 'scopes': ['write']}
 
     for rule, method, view in ((URL, 'POST', custom_sets.post_custom_sets),
                                (URL + '/preview', 'POST', custom_sets.post_custom_sets_preview),

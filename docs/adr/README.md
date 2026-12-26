@@ -38,7 +38,7 @@ One file per decision that binds future work: the API contract, the data model, 
 | [0029](0029-pull-list-progress.md) | Pull list: found counts kept in a setting row, Make it a copy as the one event | accepted | 2026-11-12 |
 | [0030](0030-docs-reference-pages.md) | Docs site: generated reference pages, and the hand-built /api/, /mcp/ and /design/ pages retired | accepted | 2026-11-13 |
 
-| [0032](0032-instruction-downloads.md) | Confirmed instruction downloads use the existing job queue | accepted; backup proposal pending | 2026-11-16 |
+| [0032](0032-instruction-downloads.md) | Confirmed instruction downloads use the existing job queue | accepted; backup proposal withdrawn by 0057 | 2026-11-16 |
 
 | [0033](0033-instruction-thumbnails.md) | Instruction thumbnails use PDFium in bounded jobs | accepted | 2026-11-16 |
 | [0034](0034-parts-and-minifigures-lists-show-loose-stock.md) | Parts and Minifigures list loose stock by default, with an In sets scope | accepted | 2026-11-17 |
@@ -63,3 +63,4 @@ One file per decision that binds future work: the API contract, the data model, 
 | [0054](0054-own-models-in-the-set-model-table.md) | Own models are rows of `set_model`: an `origin` column, keyed by the file's sha256 | accepted; amends 0049 | 2026-12-25 |
 | [0055](0055-model-files-stay-in-the-backup.md) | The model folder stays in the backup, because it holds the user's own model files | accepted; amends 0032 | 2026-12-25 |
 | [0056](0056-custom-sets-are-local-items-with-versions.md) | Custom sets are local items with their own number; their parts list lives in versions | accepted | 2026-12-26 |
+| [0057](0057-uploaded-files-stay-in-the-backup.md) | Uploaded PDFs and photos stay in the backup | accepted; amends 0032 | 2026-12-26 |

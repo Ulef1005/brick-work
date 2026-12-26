@@ -284,7 +284,7 @@ class Downloads(Pipeline):
                             discard_instruction_file(self.db, self.root, relative, created)
                             self._put(job['id'], name, 'done', source=row['source'], count=1)
                             return
-                        file_id = record_instruction(self.db, self.root, row['item_id'], row['title'], relative, created)
+                        file_id = record_instruction(self.db, self.root, row['item_id'], row['title'], relative, created, content)
                         self.db.execute('UPDATE main.instruction_candidate SET file_id=? WHERE id=?', (file_id, row['id']))
                         self._put(job['id'], name, 'done', source=row['source'], count=1)
                 except BaseException:

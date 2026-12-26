@@ -227,8 +227,11 @@ def test_a_budget_wait_ends_the_job_waiting_and_a_later_drain_resumes_unsent_row
 
 def test_the_embedded_drainer_runs_a_queued_run_and_the_job_body_names_a_dead_owner(three_sends, client):  # noqa: F811
     pair, run_id, keys = three_sends
+    from flask import g
     from brickwork.api2 import jobs as api_jobs
+    reader = {'name': 'test', 'scopes': ['read'], 'expires_at': None}         # who asks: a request sets it when it signs in
     with client.application.app_context(), db_of(pair) as db:
+        g.api_identity = reader
         job_id = run_job.queue(db, run_id, form_for(db, run_id))
         db.execute("UPDATE job SET state='running' WHERE id=?", (job_id,))
         db.execute('INSERT INTO job_owner(job_id, pid, claimed_at) VALUES(?, 999999999, ?)', (job_id, '2026-01-01T00:00:00.000Z'))
@@ -237,6 +240,7 @@ def test_the_embedded_drainer_runs_a_queued_run_and_the_job_body_names_a_dead_ow
         assert body['kind'] == 'sync_run' and body['interrupted'] is True
     drainer.drain_once(str(pair))
     with client.application.app_context(), db_of(pair) as db:
+        g.api_identity = reader
         assert db.execute('SELECT state FROM job WHERE id=?', (job_id,)).fetchone()[0] == 'done'
         assert api_jobs.job_body(db, job_id)['interrupted'] is False
 

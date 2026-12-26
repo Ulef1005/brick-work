@@ -4,7 +4,7 @@ As the other write modules: each function is a call of the core writer that owns
 `admin.value_write`, `admin.attach_instruction`), the guards are the request's (`404`, `409 archived`), the body is read back from the row."""
 import json
 
-from ..core import admin, collection, errors, ledger
+from ..core import admin, collection, custom_items, errors, ledger
 from ..core.media import media_root
 from . import route
 from .instructions import file_body, one as instruction_row
@@ -14,6 +14,7 @@ from .write_collection import archived_row, column_edits, receipt
 from .writes import Done, flag_argument, item_of, live_row, write
 
 FLAG_GROUPS = {'owner': 'owners', 'status': 'statuses', 'tag': 'tags'}
+CUSTOM_SET_PDF = 'Use POST /custom-sets/{id}/instructions for the PDF of a custom set'
 
 
 def created_id(db, event):
@@ -220,6 +221,8 @@ def live_file(db, identifier):
 def post_instruction_files(db, body, content):
     item_id = item_of(db, body['item'])
     target = admin.instruction_set_of(db, item_id)
+    if custom_items.is_custom(db, target):                          # its PDF is admin only and has its own route (#1873)
+        raise errors.Conflict(CUSTOM_SET_PDF)
     identifier = admin.attach_instruction(db, media_root(db), target, body['label'], content, undoable=True)
     return Done(file_response(db, identifier), status=201)
 

@@ -7,9 +7,10 @@ from collections import defaultdict
 import json
 import mimetypes
 
-from flask import send_file
+from flask import g, send_file
 
 from ..core import collection, completeness, errors, lending, workbench
+from ..core.custom_items import readable_sql
 from ..core.media import media_root
 from ..store4 import lookup
 from ..store4.connect import has_catalogue
@@ -151,7 +152,8 @@ def get_items_by_id_colors(db, id):
 
 def image_bodies(db, item_id):
     pictures = db.execute('SELECT * FROM main.picture WHERE item_id=? ORDER BY fetched_at DESC, id DESC', (item_id,)).fetchall()
-    photos = db.execute('SELECT * FROM main.photo WHERE item_id=? AND archived_at IS NULL ORDER BY created_at DESC, id DESC', (item_id,)).fetchall()
+    photos = db.execute(f"""SELECT * FROM main.photo p WHERE item_id=? AND archived_at IS NULL AND {readable_sql('photo', 'p', g.api_identity)}
+                            ORDER BY created_at DESC, id DESC""", (item_id,)).fetchall()
     book = bodies(db, items=[item_id], colors=[r['color_id'] for r in (*pictures, *photos)])
     out = []
     for r in pictures:
@@ -182,7 +184,8 @@ def get_images_by_id_content(db, id):
     if not own and not (id.isdigit() and len(id) <= 18):
         raise errors.NotFound('No such image')
     if own:
-        row = db.execute('SELECT local_path FROM main.photo WHERE id=? AND archived_at IS NULL', (id,)).fetchone()
+        row = db.execute(f"SELECT local_path FROM main.photo p WHERE id=? AND archived_at IS NULL AND {readable_sql('photo', 'p', g.api_identity)}",
+                         (id,)).fetchone()
     else:
         row = db.execute('SELECT local_path FROM main.picture WHERE id=?', (int(id),)).fetchone()
     if row is None:

@@ -134,6 +134,7 @@ Creates and changes custom sets.
 ```text
 brickwork custom-set add NAME [--number N] [--own] [--designer DESIGNER] [--link LINK] [--licence LICENCE]
                          [--condition new|used] [--note NOTE] [--parts FILE]
+                         [--photo FILE] [--instructions FILE]
 brickwork custom-set change NUMBER [--name NAME] [--number N] [--designer DESIGNER] [--link LINK] [--licence LICENCE]
 brickwork custom-set undo EVENT_ID
 ```
@@ -149,6 +150,8 @@ brickwork custom-set undo EVENT_ID
 | `--condition` | `add` | `new` or `used`. |
 | `--note` | `add` | A note. |
 | `--parts FILE` | `add` | A parts list: BrickLink XML, Rebrickable CSV, `.ldr`, `.mpd` or `.io`. Lines that need your confirmation stay open and are not on the copy. The command prints how many lines matched. It also prints how many you must confirm, and how many were not matched. |
+| `--photo FILE` | `add` | A photo of the set, up to 15 MB. |
+| `--instructions FILE` | `add` | A PDF of its building instructions, up to 20 MB. |
 | `EVENT_ID` | `undo` | The event id of a custom set change. |
 
 ## export

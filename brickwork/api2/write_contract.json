@@ -2572,6 +2572,94 @@
         200
       ],
       "undo_nullable": true
+    },
+    {
+      "endpoint": "post_custom_sets_by_id_photo",
+      "event_nullable": false,
+      "if_match": false,
+      "method": "POST",
+      "multipart": true,
+      "path": "/custom-sets/{id}/photo",
+      "piece": "M.11c",
+      "query": [],
+      "required": false,
+      "schema": {
+        "additionalProperties": false,
+        "properties": {
+          "file": {
+            "format": "binary",
+            "type": "string"
+          }
+        },
+        "required": [
+          "file"
+        ],
+        "type": "object"
+      },
+      "statuses": [
+        200
+      ],
+      "undo_nullable": false
+    },
+    {
+      "endpoint": "delete_custom_sets_by_id_photo",
+      "event_nullable": false,
+      "if_match": false,
+      "method": "DELETE",
+      "multipart": false,
+      "path": "/custom-sets/{id}/photo",
+      "piece": "M.11c",
+      "query": [],
+      "required": false,
+      "schema": null,
+      "statuses": [
+        200
+      ],
+      "undo_nullable": false
+    },
+    {
+      "endpoint": "post_custom_sets_by_id_instructions",
+      "event_nullable": false,
+      "if_match": false,
+      "method": "POST",
+      "multipart": true,
+      "path": "/custom-sets/{id}/instructions",
+      "piece": "M.11c",
+      "query": [],
+      "required": false,
+      "schema": {
+        "additionalProperties": false,
+        "properties": {
+          "file": {
+            "format": "binary",
+            "type": "string"
+          }
+        },
+        "required": [
+          "file"
+        ],
+        "type": "object"
+      },
+      "statuses": [
+        200
+      ],
+      "undo_nullable": false
+    },
+    {
+      "endpoint": "delete_custom_sets_by_id_instructions",
+      "event_nullable": false,
+      "if_match": false,
+      "method": "DELETE",
+      "multipart": false,
+      "path": "/custom-sets/{id}/instructions",
+      "piece": "M.11c",
+      "query": [],
+      "required": false,
+      "schema": null,
+      "statuses": [
+        200
+      ],
+      "undo_nullable": false
     }
   ],
   "schemas": {
@@ -3063,6 +3151,11 @@
           "maxLength": 120,
           "type": "string"
         },
+        "instructions": {
+          "description": "The instructions as a PDF of at most 20 MB. The API serves it only to a token with the admin scope.",
+          "format": "binary",
+          "type": "string"
+        },
         "licence": {
           "maxLength": 120,
           "type": "string"
@@ -3100,6 +3193,11 @@
           "format": "binary",
           "type": "string",
           "x-mcp-text": true
+        },
+        "photo": {
+          "description": "One photo of the set itself, an image of at most 15 MB. The API serves it only to a token with the admin scope.",
+          "format": "binary",
+          "type": "string"
         }
       },
       "required": [

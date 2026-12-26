@@ -5,6 +5,8 @@ the embedded worker is woken after the commit (`writes.wake_worker`), and `POST 
 write. Queued work answers `202` with `Location: /api/v2/jobs/{id}` when it made one job, else the list of jobs it made."""
 import json
 
+from flask import g
+
 from ..core import admin, custom_items, errors, model_fetch, pictures, pipeline, source_ops
 from ..core.pipeline import Pipeline
 from ..store4 import jobs as fetch_jobs
@@ -44,14 +46,17 @@ def job_bodies(db, rows):
 
 
 def job_body(db, identifier):
-    row = db.execute('SELECT * FROM main.job WHERE id=?', (identifier,)).fetchone()
+    row = db.execute(f"SELECT * FROM main.job e WHERE e.id=? AND {custom_items.readable_jobs_sql('e', g.api_identity)}",
+                     (identifier,)).fetchone()
     if row is None:
         raise errors.NotFound('No such job')
     return job_bodies(db, [row])[0]
 
 
 def job_list(db, identifiers, skipped=()):
-    rows = [db.execute('SELECT * FROM main.job WHERE id=?', (i,)).fetchone() for i in identifiers]
+    """The jobs of `identifiers` that the request's token may read, and `skipped`."""
+    rows = [db.execute('SELECT * FROM main.job WHERE id=?', (i,)).fetchone()
+            for i in custom_items.readable_job_ids(db, identifiers, g.api_identity)]
     return {'jobs': job_bodies(db, rows), 'skipped': list(skipped)}
 
 
@@ -67,7 +72,7 @@ def queued(db, identifier, status=202):
 def get_jobs(db):
     args = arguments()
     direction = direction_of(args, 'desc')
-    where, params = ' WHERE 1=1', []
+    where, params = ' WHERE ' + custom_items.readable_jobs_sql('e', g.api_identity), []
     if args.get('state'):
         if args['state'] not in ('queued', 'running', 'waiting_for_budget', 'failed', 'done'):
             raise errors.UnknownFilter('state is queued, running, waiting_for_budget, failed or done')
@@ -92,7 +97,8 @@ def get_jobs_by_id(db, id):
 # ---------- writes ----------
 
 def pipeline_job(db, identifier):
-    row = db.execute('SELECT id FROM main.job WHERE id=? AND kind IN (?,?,?)', (integer_id(identifier, 'job'), pipeline.KIND, 'instruction_download', 'instruction_thumbnail')).fetchone()
+    row = db.execute(f"SELECT e.id FROM main.job e WHERE e.id=? AND e.kind IN (?,?,?) AND {custom_items.readable_jobs_sql('e', g.api_identity)}",
+                     (integer_id(identifier, 'job'), pipeline.KIND, 'instruction_download', 'instruction_thumbnail')).fetchone()
     if row is None:
         raise errors.NotFound('No such job')
     return row['id']

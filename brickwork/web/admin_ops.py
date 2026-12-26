@@ -120,25 +120,33 @@ def _custom_set_writing():
         yield db, dict(via=via, actor=actor)
 
 
+def _read_file(file, limit):
+    """The bytes of the file at `file`, at most one more than `limit`, so a larger file is refused as too large and not read whole."""
+    try:
+        with Path(file).open('rb') as source:
+            return source.read(limit + 1)
+    except OSError:
+        raise ValueError(f'Cannot open the file: {file}') from None
+
+
 def _parts_of(db, file):
     """The parts list of the file at `file`, with nothing confirmed."""
     from ..core import custom_items, model_parts
-    path = Path(file)
-    try:
-        with path.open('rb') as source:
-            content = source.read(model_parts.MAX_MODEL_BYTES + 1)     # one byte more, so a larger file is refused as too large
-    except OSError:
-        raise ValueError(f'Cannot open the file: {file}') from None
-    return custom_items.chosen_parts(db, content, path.name)
+    content = _read_file(file, model_parts.MAX_MODEL_BYTES)
+    return custom_items.chosen_parts(db, content, Path(file).name)
 
 
-def custom_set_add(name, number=None, own_design=False, designer=None, link=None, licence=None, condition=None, note=None, parts=None):
-    """`brickwork custom-set add NAME`: a custom set and its first copy, with `--parts` from a parts list."""
+def custom_set_add(name, number=None, own_design=False, designer=None, link=None, licence=None, condition=None, note=None, parts=None,
+                   photo=None, instructions=None):
+    """`brickwork custom-set add NAME`: a custom set and its first copy, with `--parts` from a parts list, `--photo` and `--instructions`."""
+    from .. import limits
     from ..core import custom_items
     with _custom_set_writing() as (db, origin):
         read = None if parts is None else _parts_of(db, parts)
+        picture = None if photo is None else _read_file(photo, 15 * limits.MB)
+        booklet = None if instructions is None else _read_file(instructions, 20 * limits.MB)
         made = custom_items.add(db, name=name, number=number, own_design=own_design, designer=designer, link=link, licence=licence,
-                                condition=condition, note=note, parts=read, **origin)
+                                condition=condition, note=note, parts=read, photo=picture, instructions=booklet, **origin)
         return made if read is None else dict(made, parts=custom_items.counts(read))
 
 

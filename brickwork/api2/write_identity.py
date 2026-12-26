@@ -7,7 +7,7 @@ meanwhile, so that answer is `202`). Undo is `core/undo.py`'s dispatcher over th
 from flask import g
 
 from ..core import admin, errors, identity_admin, items
-from ..core.custom_items import REFUSED, is_custom
+from ..core.custom_items import REFUSED, is_custom, readable_events_sql
 from ..store4 import copies as copies_store, jobs, pending
 from . import route
 from .item_views import link_bodies
@@ -134,5 +134,9 @@ def delete_copies_by_id_inventory_pending(db, body, id):
 @write
 def post_events_by_id_undo(db, body, id):
     via, actor = admin.origin()
-    undone, last, already = undo_operation(db, integer_id(id, 'event'), via=via, actor=actor, identity=g.api_identity)
+    event_id = integer_id(id, 'event')
+    hidden = f"SELECT 1 FROM main.event e WHERE e.id=? AND NOT ({readable_events_sql(db, 'e', g.api_identity)})"
+    if db.execute(hidden, (event_id,)).fetchone():                  # an event the token may not read does not exist for it (#1873)
+        raise errors.NotFound('No such event')
+    undone, last, already = undo_operation(db, event_id, via=via, actor=actor, identity=g.api_identity)
     return Done({'undone_event_id': undone, 'event_id': last, 'already_undone': already}, last)

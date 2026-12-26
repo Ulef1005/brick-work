@@ -8,13 +8,14 @@ import sqlite3
 import zipfile
 
 from flask import Flask, g
+from PIL import Image
 import pytest
 import requests
 
 from brickwork import api2, limits
 from brickwork.api2 import write_collection, writes
 from brickwork.core import add as adding
-from brickwork.core import collection, custom_items, errors, io_file, items, model_parts, undo
+from brickwork.core import collection, custom_items, errors, io_file, items, media, model_parts, undo
 from brickwork.core.mcp import Adapter
 from brickwork.core.mcp.client import HTTPClient
 from brickwork.core.transaction import transaction
@@ -750,6 +751,49 @@ def test_the_command_line_refuses_a_file_it_cannot_open(db, monkeypatch, capsys,
     [line] = capsys.readouterr().err.strip().splitlines()
     assert 'Cannot open the file' in line
     assert _state(db) == before
+
+
+def _jpeg():
+    buffer = io.BytesIO()
+    Image.new('RGB', (8, 8), 'red').save(buffer, 'JPEG')
+    return buffer.getvalue()
+
+
+def _media_files(db):
+    path = Path(next(row[2] for row in db.execute('PRAGMA database_list') if row[1] == 'main'))
+    return sorted(p for p in (media.root_for(path) / 'data').rglob('*') if p.is_file())
+
+
+def test_the_command_line_takes_a_photo_and_instructions_under_one_event(db, monkeypatch, capsys, tmp_path):
+    photo, booklet = tmp_path / 'harbour.jpg', tmp_path / 'harbour.pdf'
+    photo.write_bytes(_jpeg())
+    booklet.write_bytes(b'%PDF-1.4\n%%EOF\n')
+    events = _count(db, 'event')
+    assert _cli(db, monkeypatch, '--photo', str(photo), '--instructions', str(booklet), '--json') == 0
+    made = json.loads(capsys.readouterr().out)
+    [picture] = db.execute('SELECT * FROM main.photo').fetchall()
+    assert (picture['item_id'], picture['copy_id']) == (made['item_id'], None)
+    [pdf] = db.execute('SELECT * FROM main.instruction_file').fetchall()
+    assert pdf['item_id'] == made['item_id']
+    assert _count(db, 'event') == events + 1
+    event = db.execute('SELECT new_value FROM main.event WHERE id=?', (made['event_id'],)).fetchone()
+    assert {'photo', 'instruction_file'} <= {entry['table'] for entry in json.loads(event['new_value'])}
+
+
+@pytest.mark.parametrize('option, name, content, message', [
+    ('--photo', 'missing.jpg', None, 'Cannot open the file'),
+    ('--instructions', 'missing.pdf', None, 'Cannot open the file'),
+    ('--instructions', 'notes.txt', b'not a PDF', ''),
+])
+def test_the_command_line_refuses_a_wrong_photo_or_pdf(db, monkeypatch, capsys, tmp_path, option, name, content, message):
+    file = tmp_path / name
+    if content is not None:
+        file.write_bytes(content)
+    before, files = _state(db), _media_files(db)
+    assert _cli(db, monkeypatch, option, str(file)) == 1
+    [line] = capsys.readouterr().err.strip().splitlines()
+    assert line.startswith('Web error: ') and message in line
+    assert (_state(db), _media_files(db)) == (before, files)
 
 
 def test_a_bought_wish_becomes_a_copy_with_the_version_and_lines(db, monkeypatch):

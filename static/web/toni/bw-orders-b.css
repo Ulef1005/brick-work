@@ -98,7 +98,7 @@
   #bw-ledger.bw-orders[data-b]:not(#_) .bw-history button[data-undo-event] {height:44px;min-height:44px}
 }
 @media(min-width:768px) {
-  /* the panel beside the order is 340 px: with the shared 180 px basis a longer date pushes the sentence under it */
+  /* the list is about 400 px wide at 1200 px, beside the 340 px Reconcile card: with the shared 180 px basis a longer date pushes the sentence under it */
   #bw-ledger.bw-orders[data-b]:not(#_):not(#_):not(#_) .bw-history .st-said {flex-basis:140px}
 }
 

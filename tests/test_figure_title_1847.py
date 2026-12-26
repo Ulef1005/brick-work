@@ -65,6 +65,14 @@ if (pw <= 96) throw new Error('picture width is ' + pw + ' at ' + window.innerWi
 """
 
 
+WISH = """
+document.getElementById('bw-collection').setAttribute('data-b-wish', '');      // the demo has no wished minifigure: the marker of the wish page
+const w = document.querySelector('.bc-hero-picture').getBoundingClientRect().width;
+if (Math.abs(w - 110) > 1) throw new Error('the wish page keeps its 110 px picture, not ' + w);
+if (getComputedStyle(document.querySelector('.bc-detail-hero h1')).fontSize === '22px') throw new Error('the wish page took the small title');
+"""
+
+
 def longest_word(name):
     return max((len(word) for word in re.findall(r'[^\s/\-]+', name)), default=0)
 
@@ -97,6 +105,7 @@ def test_minifigure_title_on_phone(tmp_path):
                 jobs.append(dict(url=url, width=width, theme='light', wait='.bc-detail-hero h1', out=str(tmp_path / f'fig-{item_id}-{width}.png'), script=PHONE))
         first = f'{base}/collection/item/{figures[0][0]}'
         jobs.append(dict(url=first, width=320, theme='light', wait='.bc-detail-hero h1', out=str(tmp_path / 'long-320.png'), script=LONG_WORD))
+        jobs.append(dict(url=first, width=390, theme='light', wait='.bc-detail-hero h1', out=str(tmp_path / 'wish-390.png'), script=WISH))
         for width in (768, 1440):
             jobs.append(dict(url=first, width=width, theme='light', wait='.bc-detail-hero h1', out=str(tmp_path / f'wide-{width}.png'), script=WIDE))
         jobs_file = tmp_path / 'jobs.json'

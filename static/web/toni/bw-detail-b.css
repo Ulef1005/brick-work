@@ -23,6 +23,12 @@
 #bw-collection[data-b-detail]:not(#_):not(#_) .bc-detail-hero h1 {margin:3px 0 10px;font:600 34px/1.15 var(--tw-font);letter-spacing:-.015em;color:var(--tw-text)}
 /* #1780: beside the picture on a phone a long name wraps inside its column: the template drops the glued last two words, and a word wider than the column breaks */
 #bw-collection[data-b-detail]:not(#_):not(#_)[data-type=M] .bc-detail-hero h1 {overflow-wrap:break-word;text-wrap:pretty}
+/* #1847: on a phone a minifigure's own page puts a 22 px title beside a 96 px picture; a word breaks only when it alone is wider than the column (overflow-wrap:break-word above), so nothing runs out of the page */
+@media(max-width:767px) {
+  #bw-collection[data-b-detail]:not(#_):not(#_)[data-type=M]:not([data-b-wish]) .bc-detail-hero {grid-template-columns:96px minmax(0,1fr);gap:16px;align-items:start}
+  #bw-collection[data-b-detail]:not(#_):not(#_)[data-type=M]:not([data-b-wish]) .bc-hero-picture {width:96px;aspect-ratio:4/3}
+  #bw-collection[data-b-detail]:not(#_):not(#_)[data-type=M]:not([data-b-wish]) .bc-detail-hero h1 {margin:3px 0 0;font-size:22px}
+}
 #bw-collection[data-b-detail]:not(#_):not(#_) .bc-used-sets .bc-check-figure {min-width:max-content}
 #bw-collection[data-b-detail]:not(#_):not(#_) .bc-figure-context {margin:0;font:400 15px var(--tw-font);color:var(--tw-text-2)}
 #bw-collection[data-b-detail]:not(#_):not(#_) .bc-quantity-pill,

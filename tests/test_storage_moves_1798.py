@@ -209,16 +209,22 @@ def macro():
 
 def test_the_history_escapes_a_name(db):
     storage(db, '<b>x</b>')
-    page = str(macro()(ledger.storage_history(db), storage=True))
+    rows = [dict(row, when='23 Dec') for row in ledger.storage_history(db)]
+    page = str(macro()(rows, 'Nothing yet.', 'Moved|Added or changed|Archived|Undone'))
     assert '&lt;b&gt;x&lt;/b&gt; added' in page and '<b>x</b>' not in page
     assert 'data-filter-options="Moved|Added or changed|Archived|Undone"' in page
 
 
-def test_order_rows_stay_as_they_are():
-    page = str(macro()([dict(id=7, at='2026-12-23T10:00:00Z', receipt=dict(action='match'), receipt_count=1, undone=False, undo_available=True)]))
-    assert '<section data-list><h2>History</h2>' in page
-    assert ('<div data-rows><article class="bw-ledger-row" data-row data-name="match" data-number="7" data-filter-value="match"><span class="mono">2026-12-23T10:00 · match</span>'
-            '<button data-undo-event="7">Undo</button></article></div></section>') in page
+def test_both_pages_draw_their_rows_with_one_macro():
+    row = dict(id=7, when='23 Dec, 10:00', sentence='2 lines saved', group='Import and review', undone=False, undo_available=True)
+    page = str(macro()([row, dict(row, id=8, undone=True)], 'Nothing yet.', 'A|B'))
+    assert '<section class="bw-history" data-list data-filter-options="A|B"><h2>History</h2>' in page
+    drawn = '<article class="bw-ledger-row" data-row data-name="2 lines saved" data-number="{}" data-filter-value="Import and review"><span class="mono">23 Dec, 10:00</span><span class="st-said">2 lines saved</span>{}</article>'
+    assert ('<div data-rows>' + drawn.format(7, '<button class="st-outline" data-undo-event="7">Undo</button>')
+            + drawn.format(8, '<span class="tag">Undone</span>') + '</div></section>') in page
+    assert str(macro()([], 'Nothing yet.', 'A|B')) == '<section class="bw-history"><h2>History</h2><p class="bw-history-empty">Nothing yet.</p></section>'
+    for name in ('bw_orders', 'bw_storage'):
+        assert 'render_history(' in (ROOT / f'templates/web/toni/web/{name}.html').read_text()
 
 
 @pytest.fixture(scope='module')

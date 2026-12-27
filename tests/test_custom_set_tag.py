@@ -89,4 +89,4 @@ def test_the_template_calls_the_tag_beside_the_name(template, call):
 
 def test_build_scout_styles_the_tag():
     """It does not load bw-collection.css, where the other pages have the rule."""
-    assert '#bw-build-scout .tag.bp-self {' in open('static/web/toni/bw-build-scout.css', encoding='utf-8').read()
+    assert '#bw-build-scout .tag.bp-self {' in (TEMPLATES.parents[3] / 'static/web/toni/bw-build-scout.css').read_text()

@@ -369,7 +369,6 @@
     const old=beforeSheet;beforeSheet=null;
     if(old.condition===condition&&old.pieces.every(([p,value])=>p.condition===value))return;
     condition=old.condition;old.pieces.forEach(([p,value])=>{p.condition=value;});
-    if(active&&queue.includes(active))rerender(active);
   }
   function openBatch(){
     if(saving)return;
@@ -399,7 +398,8 @@
     try{
       const data=await request('save',{pieces:sending.map(p=>({token:p.token,chosen:{...p.candidates[p.index],color_id:p.colour,quantity:p.quantity,sticker:p.sticker===true,condition:p.condition,...(p.into!=null?{into:p.into}:p.storage?{storage_id:p.storage}:{})}})),destination:lot?'lot':'loose',condition,keep_photos:node('keep').checked,lot_id:lot&&!fresh?lotId:null,new_lot:fresh?newLot():null});
       beforeSheet=null;receipt=data.event;sending.forEach(drop);
-      if(fresh){if(data.lot)addLotOption(data.lot,quantity);resetNewLot();}
+      if(fresh&&data.lot)addLotOption(data.lot,quantity);
+      resetNewLot();   // also after a save to loose parts or an old lot: half-filled fields belong to this batch
       saving=false;node('batch').close();node('undo').hidden=false;message(data.message,'success');clearChips();showReview(null);renderQueue();
     }catch(e){
       const stale=e.data?.stale, affected=stale?sending.filter(p=>p.into!=null&&String(p.into)===String(stale.stock_id)&&queue.includes(p)):[];
@@ -417,8 +417,7 @@
   node('new-lot').addEventListener('click',()=>{node('new-fields').hidden=!node('new-fields').hidden;batchLabel();});
   all('[data-dest]').forEach(n=>n.addEventListener('click',()=>{destination=n.dataset.dest;batchLabel();}));
   all('[data-condition]').forEach(n=>n.addEventListener('click',()=>{
-    condition=n.dataset.condition;batchPieces.forEach(p=>{if(p.into==null)p.condition=condition;});batchLabel();   // a piece that goes onto a row keeps that row's condition
-    if(active&&queue.includes(active))rerender(active);
+    condition=n.dataset.condition;batchPieces.forEach(p=>{if(p.into==null)p.condition=condition;});batchLabel();   // a piece that goes onto a row keeps that row's condition; the card behind the sheet stays as it is, or it would lose its chosen place
   }));
   all('[data-endpoint]').forEach(n=>n.addEventListener('click',()=>{endpoint=n.dataset.endpoint;pressed(all('[data-endpoint]'),'endpoint',endpoint);}));
   all('[data-filter]').forEach(n=>n.addEventListener('click',()=>setQueueFilter(n.dataset.filter)));

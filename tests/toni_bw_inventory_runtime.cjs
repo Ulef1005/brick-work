@@ -446,6 +446,13 @@ async function lastStepFlows(){
  await t.groups['storage-option'][1].click();assert.equal(t.nodes['lot-goes'].textContent,'1 piece goes to the new lot in Drawer 2.');assert.deepEqual(targets(t),['Drawer 2']);
  await t.groups['storage-option'][0].click();await t.nodes.save.click();await settle();
  assert.deepEqual(t.sent().new_lot,{name:'Lot A',note:'',price:null,currency:null,date:null,place_id:null,storage_id:null});
+ // fields filled in and then left for loose parts do not come back in the next batch
+ t=review();await t.detect();await t.press();await openNewLot(t);await t.groups['storage-option'][1].click();t.nodes['lot-price'].value='3';await t.groups.dest[0].click();await t.nodes.save.click();await settle();
+ assert.equal(t.sent().new_lot,null);assert.equal(t.nodes['lot-name'].value,'');assert.equal(t.nodes['lot-price'].value,'');assert.equal(t.nodes['storage-label'].textContent,'Not stored');
+ // Condition in the sheet, then Cancel, leaves the chosen place of an unconfirmed piece alone
+ t=review({rows:PLACES});await t.detect();await t.press();await t.detect();await t.place(32);const asked=t.lookups().length;
+ await t.nodes.results.click();await t.groups.condition[1].click();await settle();await t.nodes.cancel.click();await t.nodes.batch.fire('close');await settle();
+ assert.equal(t.lookups().length,asked);await t.press();await t.save();assert.deepEqual(t.sent().pieces.map(p=>[p.chosen.into,p.chosen.condition]),[[31,'U'],[32,'U']]);
  // every piece keeps its own place
  t=review({rows:PLACES});await t.detect();await t.press();await openNewLot(t);
  assert.equal(t.nodes['lot-goes'].textContent,'Every piece keeps its own place, so the new lot would be empty.');assert.equal(t.nodes.save.disabled,true);assert.equal(t.nodes.save.textContent,'Add 1 piece');

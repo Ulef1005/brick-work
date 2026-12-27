@@ -198,7 +198,7 @@ def _target_lot(db, lot_id, new_lot, validated):
         if lot_id or not new_lot['name'].strip():
             raise ValueError('Name the new lot')
         if len(new_lot['name']) > 200 or len(new_lot.get('note') or '') > 2000:
-            raise ValueError('Use a name up to 200 characters and a note up to 2000')
+            raise NewLotError('Use a name up to 200 characters and a note up to 2000')
         if all(one.into is not None for one in validated):
             raise NewLotError('Every piece keeps its own place, so the new lot would be empty')
         try:

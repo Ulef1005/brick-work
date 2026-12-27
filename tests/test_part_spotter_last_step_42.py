@@ -5,6 +5,7 @@ import pytest
 from brickwork.core import part_inventory as inventory
 from brickwork.core.currency import display_currency
 from tests.app4 import app4, client, coll, csrf, pair, table_digest, world  # noqa: F401 (fixtures)
+from tests.test_bw_part_inventory import proposal
 from tests.test_part_entry_42 import filed, piece, row
 
 
@@ -94,9 +95,15 @@ def test_the_page_offers_the_places_and_the_currency(world, coll, client):
     assert f'data-value="{world.shop}" data-name="Shop"' in html and 'data-currency="' in html and 'data-currency=""' not in html
 
 
-@pytest.mark.parametrize('new_lot', [dict(price='abc', currency='EUR'), dict(date='yesterday'), dict(place_id='nope'), dict(storage_id='nope')])
+@pytest.mark.parametrize('new_lot', [dict(price='abc', currency='EUR'), dict(date='yesterday'), dict(place_id='nope'), dict(storage_id='nope'), dict(note='n' * 2001)])
 def test_a_refused_field_of_the_new_lot_has_its_own_words(world, coll, new_lot):
     """The save route shows a NewLotError as it is; any other ValueError stays behind the general sentence."""
     with pytest.raises(inventory.NewLotError) as refused:
         save(coll.db, world, 'words', **new_lot)
     assert str(refused.value)
+
+
+def test_the_page_is_told_which_field_is_wrong(world, coll, app4, client):
+    body = dict(csrf_token=csrf(client), pieces=[proposal(app4, client, world, coll)], destination='lot', new_lot=dict(name='Lot A', price='abc', currency='EUR'))
+    refused = client.post('/workbench/part-to-inventory/save', json=body)
+    assert refused.status_code == 400 and 'price' in refused.json['error'].lower() and 'Could not add this batch' not in refused.json['error']

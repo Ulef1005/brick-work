@@ -12,6 +12,7 @@ import pytest
 
 from brickwork.core import set_scoring as S
 from brickwork.core.connect import connect
+from scripts import bench_set_scoring
 from tests.app4 import Coll, make_pair
 from tests.store4_mint_fixtures import colour_id, item_id
 
@@ -283,6 +284,12 @@ def test_scoring_writes_nothing(cat):
     before = db.total_changes
     S.score(db, {n.line('3001', '4'): 4})
     assert db.total_changes == before and not db.in_transaction
+
+
+def test_the_benchmark_runs_on_a_catalogue_alone(cat):
+    db, *_ = cat
+    catalogue = next(r[2] for r in db.execute('PRAGMA database_list') if r[1] == 'catalogue')
+    assert bench_set_scoring.main([catalogue, '--lines', '5', '--runs', '1']) == 0
 
 
 # ---------- scale ----------

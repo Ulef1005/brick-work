@@ -25,8 +25,8 @@ Two indexes are built from the engine's loader with the engine's `build_index`, 
 own parts only) and the figures one (whole figures only), so sub-sets are expanded by the same code as everywhere.
 
 **Custom sets** (the user's own designs) take part with the matched lines of their latest version. They have a small pair of indexes of their own
-(`CustomScout`) beside the catalogue's, made again when those lines change, so the catalogue's is never rebuilt for them; `holders_for` gives both
-and `Holders.of` says which one a set belongs to. Their open (inferred and unmatched) lines are never counted, only named (`not_matched_of`).
+(`CustomScout`) beside the catalogue's, kept in the engine's one cache of custom sets (`set_scoring.custom_sets`) and made again when those lines
+change, so the catalogue's is never rebuilt for them; `holders_for` gives both and `Holders.of` says which one a set belongs to. Their open (inferred and unmatched) lines are never counted, only named (`not_matched_of`).
 They have no year and no theme, so a year or theme filter leaves them out."""
 from collections import defaultdict
 from decimal import Decimal, InvalidOperation
@@ -40,6 +40,7 @@ from ..store4.errors import MergeRefused
 from . import add, collection, errors, gaps, lending, set_scoring, workbench
 from . import undo as undoing
 from .admin import origin
+from .set_scoring import not_matched_of
 from .transaction import transaction
 
 DEFAULT_MIN_PERCENT = 60
@@ -230,21 +231,12 @@ class CustomScout(Scout):
 
     def __init__(self, rows, catalogue):
         self.rows, self.catalogue, self.key = rows, catalogue, catalogue.key
-        sets, figures = {}, []
-        for item, kind, line, colour, quantity in rows:
-            own = sets.setdefault(item, [])
-            if kind == 'minifigure':
-                figures.append((item, line, quantity))
-            else:
-                own.append((line, colour, quantity))
+        sets, figures = set_scoring.split_rows(rows)
         _build_indexes(self, list(sets.items()), figures, (), (), self.key)
         # the catalogue's moulds and line weights (they order the swaps), so equal lines list equal swaps
         self.parts.alternates, self.parts.weight = catalogue.parts.alternates, catalogue.parts.weight
         self.nested, self.meta = set(), {}
         self.themes, self.children = catalogue.themes, catalogue.children
-
-
-_CUSTOM = {}                    # (catalogue file, collection file) -> CustomScout
 
 
 class Holders:
@@ -274,27 +266,14 @@ def holders_for(db):
     """`Holders` for the attached catalogue and this collection's custom sets. The custom index is kept while its lines are equal and it was made for
     this very catalogue holder, so a changed custom set counts at once."""
     catalogue = scout_for(db)                           # outside _LOCK, which is not re-entrant
-    rows = set_scoring.custom_rows(db)
-    if not rows:
+    held = set_scoring.custom_sets(db)
+    if held is None:
         return Holders(catalogue, None)
-    slot = (catalogue.key[0], next(r[2] for r in db.execute('PRAGMA database_list') if r[1] == 'main'))
     with _LOCK:
-        held = _CUSTOM.get(slot)
-        if held is None or held.rows != rows or held.catalogue is not catalogue:
-            _CUSTOM[slot] = held = CustomScout(rows, catalogue)
-    return Holders(catalogue, held)
-
-
-def not_matched_of(db, item_ids):
-    """`{set item id: dict(not_matched, not_matched_lines_count)}` of custom sets: the pieces and lines of the latest version that are inferred or
-    unmatched, spares left out."""
-    found = {item: dict(not_matched=0, not_matched_lines_count=0) for item in item_ids}
-    if found:
-        for item, pieces, lines in db.execute('''SELECT v.item_id, sum(l.quantity), count(*) FROM main.custom_item_version v
-                JOIN main.custom_item_line l ON l.version_id=v.id WHERE v.is_latest=1 AND l.state IN ('inferred','unmatched') AND l.is_spare=0
-                AND v.item_id IN (SELECT value FROM json_each(?)) GROUP BY v.item_id''', (json.dumps(list(found)),)):
-            found[item] = dict(not_matched=pieces, not_matched_lines_count=lines)
-    return found
+        if held.scout is None or held.scout.catalogue is not catalogue:
+            held.scout = CustomScout(held.rows, catalogue)
+        custom = held.scout
+    return Holders(catalogue, custom)
 
 
 # ---------- the ranking ----------

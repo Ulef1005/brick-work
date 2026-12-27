@@ -29,10 +29,15 @@ Semantics (ADR 0026):
   from that line. The adjustment is applied after the cached ranking (`apply_stickers`), so the cache key stays the parts.
 * Swaps (the same part in another colour, an alternate mould by `part_relationship` types A and M, in either direction) are listed per
   returned set, from what the exact match left over, and never enter any number above.
+* **Custom sets** (the user's own designs) are ranked with the matched lines of their latest version, in an index of their own (`custom_index`)
+  beside the catalogue's, made again when those lines change (`custom_sets`, the one cache of them). Their lines weigh by the catalogue's counts
+  (`held_by`): a line no catalogue set holds counts as held by one set. Both rankings are merged best first. A custom set's result also counts
+  the pieces and lines of its list that are not matched; those never enter the ranking.
 """
 from array import array
 from collections import OrderedDict, defaultdict
 import hashlib
+import heapq
 import json
 import math
 import os
@@ -119,6 +124,23 @@ def build_key(db):
     return (file, meta.get('catalogue_id'), meta.get('created_at'), tuple(newest), stamp, active)
 
 
+def _figure_parts(db, only=None):
+    """`{figure item id: [(part, colour, quantity), ...]}` of the catalogue's figures (latest, live, spares left out), all of them or just those in `only`."""
+    cur = db.cursor()
+    cur.row_factory = None
+    where, params = '', ()
+    if only is not None:
+        where, params = ' AND i.item_id IN (SELECT value FROM json_each(?))', (json.dumps(sorted(only)),)
+    found = defaultdict(list)
+    for fig, part, colour, quantity in cur.execute(
+            f"""SELECT i.item_id,p.item_id,p.color_id,p.quantity FROM catalogue.inventory i
+               JOIN catalogue.item t ON t.id=i.item_id AND t.kind='minifigure'
+               JOIN catalogue.inventory_part p ON p.inventory_id=i.id
+               WHERE i.is_latest=1 AND i.retired_at IS NULL AND t.retired_at IS NULL AND p.is_spare=0{where}""", params):
+        found[fig].append((part, colour, quantity))
+    return found
+
+
 def load_rows(db):
     """The catalogue's set and figure inventories (latest, live, spares left out) as `Rows`. `db` has the file attached as `catalogue`."""
     cur = db.cursor()
@@ -132,13 +154,7 @@ def load_rows(db):
     subsets = [tuple(r) for r in cur.execute(
         """SELECT i.item_id,s.item_id,s.quantity FROM catalogue.inventory i JOIN catalogue.inventory_set s ON s.inventory_id=i.id
            WHERE i.is_latest=1 AND i.retired_at IS NULL""") if r[0] in sets and r[1] in sets]
-    figure_parts = defaultdict(list)
-    for fig, part, colour, quantity in cur.execute(
-            """SELECT i.item_id,p.item_id,p.color_id,p.quantity FROM catalogue.inventory i
-               JOIN catalogue.item t ON t.id=i.item_id AND t.kind='minifigure'
-               JOIN catalogue.inventory_part p ON p.inventory_id=i.id
-               WHERE i.is_latest=1 AND i.retired_at IS NULL AND t.retired_at IS NULL AND p.is_spare=0"""):
-        figure_parts[fig].append((part, colour, quantity))
+    figure_parts = _figure_parts(db)
     for inventory_item, part, colour, quantity in cur.execute(
             """SELECT i.item_id,p.item_id,p.color_id,p.quantity FROM catalogue.inventory i
                JOIN catalogue.item t ON t.id=i.item_id AND t.kind='set'
@@ -171,7 +187,7 @@ def custom_rows(db):
 # ---------- layer 2: the index ----------
 
 class Index:
-    """Inverted lists over the candidate sets of one catalogue build."""
+    """Inverted lists over the candidate sets of one catalogue build, or over the custom sets (then `base` is the catalogue's index)."""
 
     def __init__(self):
         self.key = None
@@ -189,6 +205,21 @@ class Index:
         self.position = {}              # set item id -> position
         self.set_sticker = array('B')   # position -> 1 when the set holds a sticker sheet (a part of the Stickers category)
         self.total = 0                  # N, the candidate sets
+        self.sheets = frozenset()       # item ids of the sticker sheets
+        self.base = None                # the catalogue index whose counts and weights a custom index uses; None for the catalogue's own
+        self.pieces = {}                # custom index only: set item id -> pieces of its matched lines
+
+    def held_by(self, key):
+        """How many candidate sets of the catalogue hold the line. A custom index counts a line no catalogue set holds as held by one set."""
+        if self.base is not None:
+            return self.base.held_by(key) or 1
+        found = self.posting.get(key)
+        return len(found[0]) if found else 0
+
+    @property
+    def scale(self):
+        """N of the weights: the catalogue's candidate sets."""
+        return self.base.total if self.base is not None else self.total
 
     def describe(self):
         return dict(sets=self.total, lines=len(self.posting), postings=sum(len(p[0]) for p in self.posting.values()),
@@ -214,10 +245,12 @@ def _resolve(item, own, children, memo, trail):
     return lines, cut
 
 
-def build_index(rows):
-    """`Index` from `Rows`. Memory is two small arrays per line, not a tuple per posting."""
+def build_index(rows, base=None):
+    """`Index` from `Rows`. Memory is two small arrays per line, not a tuple per posting. With `base` (the catalogue's index) it is a custom index:
+    its lines weigh by the catalogue's counts and it swaps the catalogue's moulds."""
     index = Index()
     index.key = rows.key
+    index.base = base
     figure_parts = dict(rows.figure_parts)
     for figure, parts in figure_parts.items():
         totals = defaultdict(int)
@@ -268,7 +301,7 @@ def build_index(rows):
     index.posting = postings
     index.total = n = len(index.set_item)
     index.set_sticker = array('B', [0]) * n
-    sheets = set(rows.stickers)
+    index.sheets = sheets = frozenset(rows.stickers)
     if sheets:
         for k, (positions, _) in postings.items():
             if k >> _SHIFT in sheets:
@@ -276,10 +309,10 @@ def build_index(rows):
                     index.set_sticker[position] = 1
     index.set_weight = array('d', [0.0]) * n
     index.set_distinctive = array('I', [0]) * n
-    weight = index.weight
+    weight, scale = index.weight, index.scale
     for k, (positions, _) in postings.items():
-        df = len(positions)
-        w = weight[k] = math.log(n / df)
+        df = len(positions) if base is None else index.held_by(k)
+        w = weight[k] = math.log(scale / df) if scale else 0.0
         distinctive = df <= DISTINCTIVE_MAX
         for position in positions:
             index.set_weight[position] += w
@@ -288,6 +321,8 @@ def build_index(rows):
     for _, child, parent in rows.relations:
         index.alternates.setdefault(child, set()).add(parent)
         index.alternates.setdefault(parent, set()).add(child)
+    if base is not None:
+        index.alternates = base.alternates
     return index
 
 
@@ -306,6 +341,83 @@ def index_for(db):
         _INDEXES[key[0]] = index
         _RESULTS.clear()
         return index, True
+
+
+# ---------- the custom sets ----------
+
+def split_rows(rows):
+    """`(parts, figures)` of `custom_rows`: `{set item id: [(part, colour, quantity), ...]}` with an entry for every set (perhaps empty), and
+    `[(set item id, figure item id, quantity), ...]`."""
+    parts, figures = {}, []
+    for item, kind, line, colour, quantity in rows:
+        own = parts.setdefault(item, [])
+        if kind == 'minifigure':
+            figures.append((item, line, quantity))
+        else:
+            own.append((line, colour, quantity))
+    return parts, figures
+
+
+class CustomSets:
+    """The live custom sets of a collection: their matched lines (`rows`, also the cache key), read into `parts` ({set item id: [(part, colour, quantity), ...]}) and
+    `figures` ([(set item id, figure item id, quantity), ...]), and what is built from them on first use: the engine's index (`index`) and Build Scout's holder
+    (`scout`, core/build_scout.py). Both count figures as their catalogue counterparts do."""
+
+    def __init__(self, rows):
+        self.rows = rows
+        self.parts, self.figures = split_rows(rows)
+        self.index = None
+        self.scout = None
+
+
+_CUSTOM = {}                    # collection file -> CustomSets
+
+
+def custom_sets(db):
+    """The `CustomSets` of this collection, None without a live custom set with a matched line; kept while the rows are equal."""
+    rows = custom_rows(db)
+    if not rows:
+        return None
+    slot = next(r[2] for r in db.execute('PRAGMA database_list') if r[1] == 'main')
+    with _LOCK:
+        held = _CUSTOM.get(slot)
+        if held is None or held.rows != rows:
+            _CUSTOM[slot] = held = CustomSets(rows)
+    return held
+
+
+def custom_index(db, base):
+    """The engine's index over the custom sets, weighed by the catalogue index `base`, or None without custom sets."""
+    held = custom_sets(db)
+    if held is None:
+        return None
+    index = held.index
+    if index is None or index.base is not base:
+        figure_parts = _figure_parts(db, {figure for _, figure, _ in held.figures}) if held.figures else {}
+        index = build_index(Rows(held.parts.items(), held.figures, (), figure_parts.items(), (), base.key, base.sheets), base=base)
+        pieces = defaultdict(int)
+        for item, _, _, _, quantity in held.rows:
+            pieces[item] += quantity
+        index.pieces = dict(pieces)
+        held.index = index
+    return index
+
+
+def not_matched_of(db, item_ids):
+    """`{set item id: dict(not_matched, not_matched_lines_count)}` of custom sets: the pieces and lines of the latest version that are inferred or
+    unmatched, spares left out."""
+    found = {item: dict(not_matched=0, not_matched_lines_count=0) for item in item_ids}
+    if found:
+        for item, pieces, lines in db.execute('''SELECT v.item_id, sum(l.quantity), count(*) FROM main.custom_item_version v
+                JOIN main.custom_item_line l ON l.version_id=v.id WHERE v.is_latest=1 AND l.state IN ('inferred','unmatched') AND l.is_spare=0
+                AND v.item_id IN (SELECT value FROM json_each(?)) GROUP BY v.item_id''', (json.dumps(list(found)),)):
+            found[item] = dict(not_matched=pieces, not_matched_lines_count=lines)
+    return found
+
+
+def open_lines_of(db, page):
+    """`not_matched_of` for the custom sets of a page `[(index, row), ...]`; a catalogue set has no entry."""
+    return not_matched_of(db, [index.set_item[row[0]] for index, row in page if index.base is not None])
 
 
 # ---------- layer 3: scoring ----------
@@ -333,6 +445,12 @@ def clean(parts):
     return lines
 
 
+def _order(index):
+    """The sort key of an index's ranked rows: evidence descending, coverage descending, set item id."""
+    set_weight, item = index.set_weight, index.set_item
+    return lambda r: (-r[1], -(r[1] / set_weight[r[0]] if set_weight[r[0]] else 0.0), item[r[0]])
+
+
 def rank(index, lines):
     """`(ranked rows, matched line count)`: one `(position, evidence, covered quantity, covered lines, complete lines, distinctive found)`
     per set that shares a line with the input, best first."""
@@ -345,7 +463,7 @@ def rank(index, lines):
             continue
         matched += 1
         w = weight[k]
-        rare = len(found[0]) <= DISTINCTIVE_MAX
+        rare = index.held_by(k) <= DISTINCTIVE_MAX
         for position, need in zip(*found):
             if have >= need:
                 take = need
@@ -358,9 +476,8 @@ def rank(index, lines):
             covered[position] += 1
             if rare:
                 distinctive[position] += 1
-    set_weight, item = index.set_weight, index.set_item
     rows = [(p, evidence[p], quantity[p], covered[p], complete[p], distinctive[p]) for p in range(n) if covered[p]]
-    rows.sort(key=lambda r: (-r[1], -(r[1] / set_weight[r[0]] if set_weight[r[0]] else 0.0), item[r[0]]))
+    rows.sort(key=_order(index))
     return rows, matched
 
 
@@ -464,7 +581,7 @@ def sticker_extra(index, position, share, confirmed):
     """What a sticker-flagged line adds to a set's evidence on top of its own `share` there (can be negative: a confirmed sticker replaces the share)."""
     if confirmed:
         if index.set_item[position] in confirmed:
-            return CONFIRMED_FACTOR * math.log(max(index.total, 2)) - share
+            return CONFIRMED_FACTOR * math.log(max(getattr(index, 'scale', index.total), 2)) - share     # a stand-in index may have `total` only
         return 0.0
     return share * (HINT_FACTOR - 1) if index.set_sticker[position] else 0.0
 
@@ -483,10 +600,31 @@ def apply_stickers(index, ranked, lines, stickers):
             extra[position] += sticker_extra(index, position, w * min(have, need) / need, confirmed)
     if not any(extra.values()):
         return ranked
-    set_weight, item = index.set_weight, index.set_item
     rows = [(r[0], r[1] + extra.get(r[0], 0.0), *r[2:]) for r in ranked]
-    rows.sort(key=lambda r: (-r[1], -(r[1] / set_weight[r[0]] if set_weight[r[0]] else 0.0), item[r[0]]))
+    rows.sort(key=_order(index))
     return rows
+
+
+def merge(index, ranked, custom, others):
+    """The rows of the catalogue's and the custom index as `[(index, row), ...]`, best first, by the order of `rank`."""
+    if custom is None:
+        return [(index, row) for row in ranked]
+    ours, theirs = _order(index), _order(custom)
+    return list(heapq.merge([(index, row) for row in ranked], [(custom, row) for row in others],
+                            key=lambda pair: (ours if pair[0] is index else theirs)(pair[1])))
+
+
+def rank_custom(db, base, lines, stickers):
+    """`(custom index, ranked rows)` with the sticker evidence; `(None, [])` without custom sets. Not cached (few sets, cheap)."""
+    custom = custom_index(db, base)
+    if custom is None:
+        return None, []
+    return custom, apply_stickers(custom, rank(custom, lines)[0], lines, stickers)
+
+
+def unmatched_of(lines, index, custom):
+    """The line keys of the input that neither the catalogue's index nor the custom one (None without custom sets) holds."""
+    return [k for k in lines if k not in index.posting and (custom is None or k not in custom.posting)]
 
 
 def ranking(db, lines):
@@ -520,15 +658,19 @@ def score(db, parts, flags=None, *, limit=20, offset=0, detail=10):
     marks = marks_of(lines, flags)
     stickers = stickers_of(lines, flags)
     index, held, built, cached = ranking(db, lines)
-    ranked, matched = held
-    ranked = apply_stickers(index, ranked, lines, stickers)
+    ranked = apply_stickers(index, held[0], lines, stickers)
+    custom, others = rank_custom(db, index, lines, stickers)
+    merged = merge(index, ranked, custom, others)
+    page = merged[offset:offset + limit]
+    opened = open_lines_of(db, page)
     grouped = by_item_of(lines)
-    unmatched = [k for k in lines if k not in index.posting]
+    unmatched = unmatched_of(lines, index, custom)
     return dict(catalogue=index.describe(),
-                input=dict(lines=len(lines), quantity=sum(lines.values()), matched_lines=matched, unmatched_lines=len(unmatched),
+                input=dict(lines=len(lines), quantity=sum(lines.values()), matched_lines=len(lines) - len(unmatched), unmatched_lines=len(unmatched),
                            unmatched=[_line_of(k, lines[k]) for k in sorted(unmatched)[:UNMATCHED_SHOWN]]),
-                total=len(ranked), limit=limit, offset=offset, cached=cached, index_built=built,
-                results=[dict(rank=offset + i + 1, **_detail(index, row, lines, marks, detail, grouped, stickers)) for i, row in enumerate(ranked[offset:offset + limit])])
+                total=len(merged), limit=limit, offset=offset, cached=cached, index_built=built,
+                results=[dict(rank=offset + i + 1, **_detail(own, row, lines, marks, detail, grouped, stickers), **opened.get(own.set_item[row[0]], {}))
+                         for i, (own, row) in enumerate(page)])
 
 
 # ---------- builders of the input ----------

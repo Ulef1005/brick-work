@@ -1,13 +1,14 @@
+{% from 'web/toni/brickwork/moc_tag.html' import moc_tag -%}
 {% from 'web/toni/brickwork/collection_modules.html' import picture with context %}
 <p>In {{ toni_plural(found.counts.sets, "set") }} and {{ toni_plural(found.counts.minifigures, "minifigure") }}</p>
 <p>{{ toni_plural(found.total, "item") }}, of which {{ found.owned_count }} owned</p>
 {% if not found.catalogue %}<p>Catalogue list not loaded. <a href="{{ url_for('web.bw_admin',page='catalogues') }}">Catalogues &amp; keys</a></p>{% elif found.colour_unmatched %}<p>Colour not matched yet. Results for other colours are not shown.</p>{% endif %}
 {% set ns=namespace(group='') %}{% for r in found.results %}
-{% if ns.group!=r.group %}<h3>{{ 'Owned' if r.owned else 'Catalogue' }}</h3>{% set ns.group=r.group %}{% endif %}
+{% if ns.group!=r.group %}<h3>{{ 'Owned' if r.owned else 'Not owned' }}</h3>{% set ns.group=r.group %}{% endif %}
 <article class="bc-row bc-found-row" data-found-kind="{{ r.kind }}">
 {{ picture(r) }}
 <div class="bc-found-identity"><span class="mono bc-found-number">{{ r.number_text }}</span>
-<a href="{{ url_for('web.bw_collection_item',item_id=r.item_id,**({'copy':r.copy_id} if r.copy_id else {'stock':r.stock_id} if r.stock_id else {})) }}">{{ r.name or r.number_text }}</a>
+<a href="{{ url_for('web.bw_collection_item',item_id=r.item_id,**({'copy':r.copy_id} if r.copy_id else {'stock':r.stock_id} if r.stock_id else {})) }}">{{ r.name or r.number_text }}</a>{{ moc_tag(r) }}
 <p class="bc-found-meta">{{ r.type_word }}{% if r.theme %} · {{ r.theme }}{% endif %}{% if r.year %} · {{ r.year }}{% endif %}</p>
 <p class="mono bc-found-quantity">×{{ r.quantity }}</p>
 {% if r.owned %}<span class="bc-status complete">Owned</span><p class="bc-found-meta">{{ r.label }} · {{ r.storage_name or 'Not stored' }}</p>{% elif r.on_wishlist %}<span>On wishlist</span>{% elif can_edit %}<button class="bc-outline" type="button" data-found-wish="{{ r.item_id }}">Add to wishlist</button>{% endif %}

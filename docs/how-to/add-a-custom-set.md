@@ -116,7 +116,7 @@ The set's page shows **The parts list of (name) was replaced.** with **Undo**. O
 
 ## Build it from your loose parts
 
-Once at least one line of the latest parts list is matched, the set takes part like a catalogue set. [Find sets to build from your loose stock](find-sets-to-build.md) shows how much of it you can build. [Pull a set out of a lot](pull-a-set-out-of-a-lot.md#custom-sets) collects its parts from a lot.
+Once at least one line of the latest parts list is matched, the set takes part like a catalogue set. [Find sets to build from your loose stock](find-sets-to-build.md) shows how much of it you can build. [Pull a set out of a lot](pull-a-set-out-of-a-lot.md#custom-sets) collects its parts from a lot. Set detection [names it](find-the-sets-in-a-bulk-lot.md#custom-sets) when its parts are in a lot, and **Found in** on a part's page lists it.
 
 ## What it is worth
 

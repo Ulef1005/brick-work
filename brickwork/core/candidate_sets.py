@@ -1,4 +1,4 @@
-"""Lot Detective, the service (#200): which catalogue sets could a lot have come from? Read-only, over the scoring engine of `set_scoring.py`.
+"""Lot Detective, the service (#200): which sets, of the catalogue or your own, could a lot have come from? Read-only, over the scoring engine of `set_scoring.py`.
 
 The lot's live loose parts and figures are scored (ADR 0026); this module adds what a person reads on top of the engine's evidence:
 
@@ -14,6 +14,9 @@ The lot's live loose parts and figures are scored (ADR 0026); this module adds w
   sticker rule (`set_scoring.apply_stickers`) is applied to the cached ranking before the set filters, so the best candidate and the scores include it.
   A set a sticker is confirmed for says so in its reasons.
 * **Swaps**: the engine's swaps (another colour, an alternate mould) are listed per set and never count in the score.
+* **Custom sets**: your own designs are ranked together with the catalogue's sets (`set_scoring.merge`). Common parts are those of the catalogue. They have
+  no theme and no year, so those filters leave them out; the part count filter uses the pieces of their matched lines. A part is only in a custom set
+  when no catalogue set holds it. A custom set's result also counts what is not matched.
 
 The ranking is the engine's cached one (per catalogue build and input), so a lot that did not change costs only the filters; a changed lot is a
 different input and ranks again."""
@@ -120,29 +123,38 @@ def _without_common(index, given, stickers, n, ignore_common):
     return lines, ignored
 
 
-def _filter_sets(db, index, rows, theme, year_from, year_to, parts_min, parts_max):
-    """The engine's rows whose set passes the theme, year and part count filters (all of them when none is given)."""
+def _filter_sets(db, rows, theme, year_from, year_to, parts_min, parts_max):
+    """The `(index, row)` pairs whose set passes the theme, year and part count filters (all of them when none is given). A theme or year filter leaves
+    custom sets out."""
     if theme in (None, '') and year_from is None and year_to is None and parts_min is None and parts_max is None:
         return rows
     wanted = theme_ids(db, theme) if theme not in (None, '') else None
-    facts = _facts(db, {index.set_item[r[0]] for r in rows})
+    dated = wanted is not None or year_from is not None or year_to is not None
+    facts = _facts(db, {index.set_item[r[0]] for index, r in rows if index.base is None})
     kept = []
-    for r in rows:
-        year, size, theme_id = facts.get(index.set_item[r[0]], (None, None, None))
+    for index, r in rows:
+        item = index.set_item[r[0]]
+        if index.base is None:
+            year, size, theme_id = facts.get(item, (None, None, None))
+        elif dated:
+            continue
+        else:
+            year, size, theme_id = None, index.pieces[item], None
         if wanted is not None and theme_id not in wanted:
             continue
         if (year_from is not None and (year is None or year < year_from)) or (year_to is not None and (year is None or year > year_to)):
             continue
         if (parts_min is not None and (size is None or size < parts_min)) or (parts_max is not None and (size is None or size > parts_max)):
             continue
-        kept.append(r)
+        kept.append((index, r))
     return kept
 
 
-def _result(index, lines, marks, grouped, stickers, offset, numbers, prints, listed):
-    """The answer's `results`: one dict per listed `(score, row, found, missing)` with its printed marks, reasons and the parts shown."""
+def _result(db, lines, marks, grouped, stickers, offset, numbers, prints, listed):
+    """The answer's `results`: one dict per listed `(score, (index, row), found, missing)` with its printed marks, reasons and the parts shown."""
+    opened = engine.open_lines_of(db, [pair for _, pair, _, _ in listed])
     out = []
-    for i, (score, row, found, missing) in enumerate(listed):
+    for i, (score, (index, row), found, missing) in enumerate(listed):
         for f in found + missing:
             f['printed'] = f['only_in_set'] and engine.unkey(f['key'])[0] in prints
         only = [f for f in found if f['only_in_set']]
@@ -154,7 +166,7 @@ def _result(index, lines, marks, grouped, stickers, offset, numbers, prints, lis
                      reasons=reasons_of(len(found), len(found) + len(missing), n_printed, len(only) - n_printed, detail['covered_lines'],
                                         detail['set_lines'], chosen),
                      distinctive_found_parts=[_public(f) for f in found[:PARTS_SHOWN]],
-                     distinctive_missing_parts=[_public(f) for f in missing[:PARTS_SHOWN]])
+                     distinctive_missing_parts=[_public(f) for f in missing[:PARTS_SHOWN]], **opened.get(detail['set_item_id'], {}))
         out.append(shown)
     return out
 
@@ -180,22 +192,24 @@ def candidates(db, lot_id, *, min_score=0.0, theme=None, year_from=None, year_to
     grouped = engine.by_item_of(lines)
     index, held, _, _ = engine.ranking(db, lines)
     ranked = engine.apply_stickers(index, held[0], lines, stickers)
-    rows = _filter_sets(db, index, [r for r in ranked if r[1] > 0], theme, year_from, year_to, parts_min, parts_max)
-    top = rows[0][1] if rows else 0.0
-    scored = [(round(100 * r[1] / top) if top else 0, r) for r in rows]
+    custom, others = engine.rank_custom(db, index, lines, stickers)
+    merged = engine.merge(index, ranked, custom, others)
+    rows = _filter_sets(db, [p for p in merged if p[1][1] > 0], theme, year_from, year_to, parts_min, parts_max)
+    top = rows[0][1][1] if rows else 0.0
+    scored = [(round(100 * p[1][1] / top) if top else 0, p) for p in rows]
     scored = [s for s in scored if s[0] >= min_score]
     page = scored[offset:offset + limit]
     listed = []
-    for score, row in page:
-        found, missing = distinctive_of(index, row[0], lines)
-        listed.append((score, row, found, missing))
+    for score, (own, row) in page:
+        found, missing = distinctive_of(own, row[0], lines)
+        listed.append((score, (own, row), found, missing))
     single = {engine.unkey(f['key'])[0] for _, _, found, missing in listed for f in found + missing if f['only_in_set']}
     prints = printed(db, single) if single else set()
     numbers = set_numbers(db, {i for v in stickers.values() for i in v})
-    out = _result(index, lines, marks, grouped, stickers, offset, numbers, prints, listed)
+    out = _result(db, lines, marks, grouped, stickers, offset, numbers, prints, listed)
     return dict(catalogue=index.describe(), common_max=n if ignore_common else None,
                 input=dict(lines=len(lines), quantity=sum(lines.values()), ignored_common_lines=ignored,
-                           unmatched_lines=sum(1 for k in lines if k not in index.posting)),
+                           unmatched_lines=len(engine.unmatched_of(lines, index, custom))),
                 total=len(scored), limit=limit, offset=offset, results=out)
 
 
@@ -209,11 +223,12 @@ def distinctive_of(index, position, lines):
     `dict(key, have, need, weight, only_in_set)`, heaviest first. A common-part drop never touches a distinctive line (N is at least the limit)."""
     found, missing = [], []
     for k, need in zip(index.set_keys[position], index.set_needs[position]):
-        df = len(index.posting[k][0])
+        df = index.held_by(k)
         if df > engine.DISTINCTIVE_MAX:
             continue
         have = lines.get(k, 0)
-        (found if have else missing).append(dict(key=k, have=have, need=need, weight=index.weight[k], only_in_set=df == 1))
+        only = df == 1 if index.base is None else not index.base.held_by(k)     # a custom set is not among the catalogue's holders
+        (found if have else missing).append(dict(key=k, have=have, need=need, weight=index.weight[k], only_in_set=only))
     for side in (found, missing):
         side.sort(key=lambda f: (-f['weight'] * (min(f['have'], f['need']) / f['need'] if f['have'] else 1), f['key']))
     return found, missing

@@ -7,7 +7,7 @@ verified: 1.1
 
 You built a model of your own that is not in the catalog. In this tutorial you add it as a custom set with a generated number, a CSV parts list, a photo, and a PDF.
 
-At the end, **Harbour Lighthouse** is in your collection as a custom set with one owned copy. It takes about 5 minutes. Every number and name here is an invented example, so the numbers on your screen can differ.
+At the end, **Harbour Lighthouse** is in your collection as a custom set with one owned copy. You have done the first part check of that copy, and it has one missing part. It takes about 10 minutes. Every number and name here is an invented example, so the numbers on your screen can differ.
 
 ## Before you start
 
@@ -93,8 +93,23 @@ The PDF stays on your own server. It is never part of an export, a sync, or the 
 
 If you already chose **Open** and want to undo later, use the change log as for any other change; see [Undo a change](../how-to/undo-a-change.md). Brick Work refuses Undo when the set or its copy changed since.
 
+## 7. Check its parts
+
+If you undid the set, add it again first (steps 1 to 5).
+
+1. Open the set's page (choose **Open** on the message in step 5). Under its name stands **Parts not checked**. Choose **Check parts**.
+2. The Set Inspector shows **Start a check**. Leave **Order** on **Inventory order** and choose **Start**.
+3. On the first part, choose **−** once. The button then reads one piece fewer, for example **Found ×7** for a part the set needs eight times. Choose it.
+4. On the other two parts, choose the **Found** button as it stands.
+5. The end of the check lists the gap under **Missing so far**. Choose **Done · 1 still missing**.
+6. Under **Finish**, tick **Set is checked** and choose **Done**. The page says **1 part missing**. Choose **Back to the set**.
+
+The set's page now says **1 part missing** under its name. With loose stock of that part, it also says how many you have there. The part is listed under **Missing parts**. The line of `x-flag-2` is not part of the check, because it is not matched; the page says **1 more line is not matched and does not count.**
+
 ## What next
 
 - [Add a custom set](../how-to/add-a-custom-set.md) for published MOCs, other file formats, and refused entries.
 - [Undo a change](../how-to/undo-a-change.md) to undo this or another change from the change log later.
 - [Back up and restore](../how-to/back-up-and-restore.md) to keep the data folder that holds your photo and PDF.
+- [Check the parts of a set](../how-to/check-set-parts.md) for more on the part check.
+- [Find the sets in a bulk lot](../how-to/find-the-sets-in-a-bulk-lot.md#custom-sets) to see how your design is found in a pile of loose parts.

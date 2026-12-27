@@ -28,6 +28,11 @@ TARGET = 10.0
 def attach(path):
     db = sqlite3.connect(':memory:')
     db.execute('ATTACH DATABASE ? AS catalogue', (f'file:{Path(path).resolve()}?mode=ro',))
+    # `score` also reads the custom sets of `main`: empty tables, so the bench measures the catalogue alone
+    db.executescript('''CREATE TABLE main.item(id, kind);
+        CREATE TABLE main.custom_item(item_id, archived_at);
+        CREATE TABLE main.custom_item_version(id, item_id, is_latest);
+        CREATE TABLE main.custom_item_line(version_id, item_id, color_id, quantity, state, is_spare);''')
     return db
 
 

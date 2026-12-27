@@ -3,6 +3,7 @@
 {% block title %} · Pull list{% endblock %}
 {% block page_assets %}<link rel="stylesheet" href="{{ bw_static('web/toni/bw-workbench.css') }}"><link rel="stylesheet" href="{{ bw_static('web/toni/bw-pull.css') }}"><link rel="stylesheet" href="{{ bw_static('web/toni/bw-pull-b.css') }}"><link rel="stylesheet" href="{{ bw_static('web/toni/bw-part-sections.css') }}"><script src="{{ bw_static('web/toni/bw-part-sections.js') }}" defer></script><script src="{{ bw_static('web/toni/bw-pull.js') }}" defer></script>{% endblock %}
 {% import 'web/toni/web/_bw_part_sections.html' as sec %}
+{% from 'web/toni/web/_open_lines.html' import open_lines %}
 {% block content_class %}pull-list-page{% endblock %}
 {% macro back_fields() %}{% if view.q %}<input type="hidden" name="q" value="{{ view.q }}">{% endif %}<input type="hidden" name="show" value="{{ view.show }}"><input type="hidden" name="sort" value="{{ view.sort }}">{% if view.every %}<input type="hidden" name="all" value="1">{% endif %}{% endmacro %}
 {% macro step(ln, value, sign, label, off) %}<form method="post" action="{{ url_for('web.bw_pull_found', identifier=detail.id, set_id=set_row.id) }}" class="bp-step"><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><input type="hidden" name="item_id" value="{{ ln.item_id }}"><input type="hidden" name="color_id" value="{{ ln.color_id if ln.color_id is not none }}"><input type="hidden" name="found" value="{{ value }}">{{ back_fields() }}<button type="submit" aria-label="{{ label }}" {% if off %}disabled{% endif %}>{{ sign }}</button></form>{% endmacro %}
@@ -32,6 +33,7 @@
 
 <div class="bp-strip" role="img" aria-label="{{ t.found }} of {{ t.need }} pieces found"><i class="f" style="flex:{{ t.found }}"></i><i style="flex:{{ t.to_find }}"></i></div>
 <div class="bp-prog"><span><b class="mono">{{ t.found }}</b> of <span class="mono">{{ t.need }}</span> <span class="bp-pieces">pieces </span>found</span><span class="muted bp-tofind">{{ t.to_find }} to find</span></div>
+{{ open_lines(info.not_matched_lines_count, 'sub') }}
 <form class="bp-tools" method="get" action="{{ pull_url }}" data-bp-form>
 <span class="bp-search"><input type="search" name="q" value="{{ view.q }}" placeholder="Search parts" aria-label="Search parts" autocomplete="off"></span>
 <label class="bp-sel"><span class="bp-sel-name">Show </span><select name="show" aria-label="Show">{% for value, label in show_label.items() %}<option value="{{ value }}" {% if view.show == value %}selected{% endif %}>{{ label }}</option>{% endfor %}</select></label>

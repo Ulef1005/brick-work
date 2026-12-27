@@ -31,6 +31,7 @@ Recommendation: option 3, because it adds tables and changes none.
 - **A copy names the version it was built from**, in `copy.custom_version_id`. Its parts are in `copy_part`, as for every set. Without a version it has no parts list yet. `inventory_source` stays `none`.
 - **The database guards this.** It refuses a merge, another kind or a provider number for a custom set, a version of another set on a copy, a copy with another parts list, and a changed version or line.
 - **Lines follow a merge of parts.** When two parts are merged, the lines that name the merged part name the other one afterwards. Two lines of one list may then name the same part, and readers add them up.
+- **2026-12-27 (#1879): custom sets have a small set-scoring index of their own beside the catalogue's.** A match or a new version must count at once, and rebuilding the catalogue index for it would be slow. Its key is the catalogue's key plus the matched lines of the latest versions. One place decides which index a set belongs to. Ranking, needs and takes are the same code for both.
 
 ## Consequences
 

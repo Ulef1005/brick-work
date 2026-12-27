@@ -1,0 +1,2 @@
+{# The lines of a custom set's list that are not matched (#1879): nothing for a catalogue set or when none is open. `css` is a small muted text style of the page. #}
+{% macro open_lines(count, css='bs-help') %}{% if count %}<p class="{{ css }}">{{ count }} more {{ 'line is not matched and does not count' if count == 1 else 'lines are not matched and do not count' }}.</p>{% endif %}{% endmacro %}

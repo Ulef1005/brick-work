@@ -8,7 +8,7 @@ verified: 1.0
 
 *Since 1.1.0.* Build Scout is a Workbench workflow.
 
-Build Scout asks the question [Matchmaker](match-stock-to-sets.md) does not: for **every set in the catalogue**, how much of it do your loose parts already make? Matchmaker fills the gaps of copies you own. Build Scout looks at sets you may not own at all, and shows the ones you could build, or come close to building, from parts that sit in your drawers.
+Build Scout asks the question [Matchmaker](match-stock-to-sets.md) does not: for **every set in the catalogue** and every custom set of yours, how much of it do your loose parts already make? Matchmaker fills the gaps of copies you own. Build Scout looks at sets you may not own at all, and shows the ones you could build, or come close to building, from parts that sit in your drawers.
 
 Do this once you have recorded a good amount of [loose stock](../concepts/collection-model.md): parts and minifigures that are not part of a copy.
 
@@ -44,6 +44,14 @@ Under **Parts from**, the group **Copies, counted on top** adds the parts of cop
 - **Disassembled copies** are only counted. **Build it** does not take from them: part such a copy out first.
 
 With a switch on, each set says how much comes from where (**31 from donors · 22 in disassembled copies**), and the set's details name each copy. The sentence above **Build it** says what moves, what is lent and what stays. **Undo** takes back the whole build, the lent parts too.
+
+## Custom sets in the list
+
+A [custom set](add-a-custom-set.md) is your own design or a published MOC that you added by hand. It takes part like a catalogue set once at least one line of its latest parts list is matched. A set with no matched line is not listed.
+
+Only matched lines count, and spare parts are left out. Build Scout names the lines that are not matched and does not count them: **1 more line is not matched and does not count.** or **3 more lines are not matched and do not count.**
+
+A match, a new version of the list, an archived set or a restored set counts at the next scan. A custom set has no theme and no year, so a **Theme** or **Years** filter leaves it out. **Build it** uses the latest version of its list.
 
 ## Act on a set
 

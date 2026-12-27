@@ -22,7 +22,12 @@ Two switches add pieces of copies on top of that stock (`piece_rows`): `donors` 
 never narrow the loose stock. Build it lends from donors after the loose stock and never takes from a disassembled copy.
 
 Two indexes are built from the engine's loader with the engine's `build_index`, once per catalogue build and process: the parts one (the sets'
-own parts only) and the figures one (whole figures only), so sub-sets are expanded by the same code as everywhere."""
+own parts only) and the figures one (whole figures only), so sub-sets are expanded by the same code as everywhere.
+
+**Custom sets** (the user's own designs) take part with the matched lines of their latest version. They have a small pair of indexes of their own
+(`CustomScout`) beside the catalogue's, made again when those lines change, so the catalogue's is never rebuilt for them; `holders_for` gives both
+and `Holders.of` says which one a set belongs to. Their open (inferred and unmatched) lines are never counted, only named (`not_matched_of`).
+They have no year and no theme, so a year or theme filter leaves them out."""
 from collections import defaultdict
 from decimal import Decimal, InvalidOperation
 import json
@@ -160,17 +165,21 @@ def _source(db, lots, storages, loose, damaged, donors, disassembled):
 
 # ---------- the indexes ----------
 
+def _build_indexes(holder, sets, figures, subsets, relations, key):
+    """Gives a holder its `parts` and `figures` indexes and `figure_only`: the single place for both kinds of holder."""
+    holder.parts = set_scoring.build_index(set_scoring.Rows(sets, (), subsets, (), relations, key))
+    holder.figures = set_scoring.build_index(set_scoring.Rows([(s, []) for s, _ in sets], figures, subsets, (), (), key))
+    # a set with no part line of its own, only whole figures (a figure pack): the parts index omits it, the figures one has it
+    holder.figure_only = sorted(set(holder.figures.position) - set(holder.parts.position))
+
+
 class Scout:
     """What one catalogue build gives: the parts index, the figures index and the sets' year and theme."""
 
     def __init__(self, db):
         rows = set_scoring.load_rows(db)
         self.key = rows.key
-        sets = list(rows.sets)
-        self.parts = set_scoring.build_index(set_scoring.Rows(sets, (), rows.subsets, (), rows.relations, rows.key))
-        self.figures = set_scoring.build_index(set_scoring.Rows([(s, []) for s, _ in sets], rows.figures, rows.subsets, (), (), rows.key))
-        # a set with no part line of its own, only whole figures (a figure pack): the parts index omits it, the figures one has it
-        self.figure_only = sorted(set(self.figures.position) - set(self.parts.position))
+        _build_indexes(self, list(rows.sets), rows.figures, rows.subsets, rows.relations, rows.key)
         cur = db.cursor()
         cur.row_factory = None
         # a set made of other sets, from the catalogue's own records: the engine's list leaves out a child that is not scorable, but a copy still lacks it
@@ -215,6 +224,73 @@ def scout_for(db):
         return held
 
 
+class CustomScout(Scout):
+    """The live custom sets as a `Scout`, built from `set_scoring.custom_rows` beside the catalogue holder. A figure is a whole line, its parts are no
+    part lines. It has no sub-sets, years or themes of its own sets; the theme list is the catalogue's."""
+
+    def __init__(self, rows, catalogue):
+        self.rows, self.catalogue, self.key = rows, catalogue, catalogue.key
+        sets, figures = {}, []
+        for item, kind, line, colour, quantity in rows:
+            own = sets.setdefault(item, [])
+            if kind == 'minifigure':
+                figures.append((item, line, quantity))
+            else:
+                own.append((line, colour, quantity))
+        _build_indexes(self, list(sets.items()), figures, (), (), self.key)
+        # the catalogue's moulds and line weights (they order the swaps), so equal lines list equal swaps
+        self.parts.alternates, self.parts.weight = catalogue.parts.alternates, catalogue.parts.weight
+        self.nested, self.meta = set(), {}
+        self.themes, self.children = catalogue.themes, catalogue.children
+
+
+_CUSTOM = {}                    # (catalogue file, collection file) -> CustomScout
+
+
+class Holders:
+    """The catalogue holder and the custom one (None without a live custom set with a matched line)."""
+
+    def __init__(self, catalogue, custom):
+        self.catalogue, self.custom = catalogue, custom
+
+    def is_custom(self, item_id):
+        return self.custom is not None and (item_id in self.custom.parts.position or item_id in self.custom.figures.position)
+
+    def of(self, item_id):
+        """The holder of a set: the one place that decides it."""
+        return self.custom if self.is_custom(item_id) else self.catalogue
+
+    def all(self):
+        return [self.catalogue] if self.custom is None else [self.catalogue, self.custom]
+
+
+def holders_for(db):
+    """`Holders` for the attached catalogue and this collection's custom sets. The custom index is kept while its lines are equal and it was made for
+    this very catalogue holder, so a changed custom set counts at once."""
+    catalogue = scout_for(db)                           # outside _LOCK, which is not re-entrant
+    rows = set_scoring.custom_rows(db)
+    if not rows:
+        return Holders(catalogue, None)
+    slot = (catalogue.key[0], next(r[2] for r in db.execute('PRAGMA database_list') if r[1] == 'main'))
+    with _LOCK:
+        held = _CUSTOM.get(slot)
+        if held is None or held.rows != rows or held.catalogue is not catalogue:
+            _CUSTOM[slot] = held = CustomScout(rows, catalogue)
+    return Holders(catalogue, held)
+
+
+def not_matched_of(db, item_ids):
+    """`{set item id: dict(not_matched, not_matched_lines_count)}` of custom sets: the pieces and lines of the latest version that are inferred or
+    unmatched, spares left out."""
+    found = {item: dict(not_matched=0, not_matched_lines_count=0) for item in item_ids}
+    if found:
+        for item, pieces, lines in db.execute('''SELECT v.item_id, sum(l.quantity), count(*) FROM main.custom_item_version v
+                JOIN main.custom_item_line l ON l.version_id=v.id WHERE v.is_latest=1 AND l.state IN ('inferred','unmatched') AND l.is_spare=0
+                AND v.item_id IN (SELECT value FROM json_each(?)) GROUP BY v.item_id''', (json.dumps(list(found)),)):
+            found[item] = dict(not_matched=pieces, not_matched_lines_count=lines)
+    return found
+
+
 # ---------- the ranking ----------
 
 def covered_by(index, lines):
@@ -245,10 +321,31 @@ def _whole(value, name, low=0):
     return value
 
 
-def ranked(scout, pile, *, min_percent=DEFAULT_MIN_PERCENT, max_missing=None, theme=None, year_from=None, year_to=None, size_from=None, size_to=None):
+def ranked(scout, pile, **filters):
     """Every set that shares a part line (or, for a set of whole figures only, a figure line) with the pile and passes the filters, best first:
     `[(set item id, position, covered, complete lines)]` and the count of sets that share a line. Sorted by percent available, then fewest missing pieces, then set id.
-    A figures-only set has `position` None (no parts index entry), no parts (covered 0, size 0) and its percent is its figures' (`percent_of`).
+    A figures-only set has `position` None (no parts index entry), no parts (covered 0, size 0) and its percent is its figures' (`percent_of`)."""
+    found, sharing = _sort_rows(scout, pile, **filters)
+    return _best_first(found), sharing
+
+
+def _best_first(rows):
+    """The sort rows of `_sort_rows`, of one holder or several, as `ranked` lists them."""
+    return [r[3:] for r in sorted(rows, key=lambda r: r[:3])]
+
+
+def _ranked_all(holders, pile, options):
+    """`ranked` over the catalogue's and the custom sets together."""
+    found, sharing = [], 0
+    for holder in holders.all():
+        rows, shared = _sort_rows(holder, pile, **options)
+        found += rows
+        sharing += shared
+    return _best_first(found), sharing
+
+
+def _sort_rows(scout, pile, *, min_percent=DEFAULT_MIN_PERCENT, max_missing=None, theme=None, year_from=None, year_to=None, size_from=None, size_to=None):
+    """One holder's rows of `ranked`, unsorted, each led by its sort key, and the count of sets that share a line.
     New filters go into `passes` or `_ranked_figure_only`, not back into the body."""
     index = scout.parts
     min_percent = 0 if min_percent is None else min_percent
@@ -280,8 +377,7 @@ def ranked(scout, pile, *, min_percent=DEFAULT_MIN_PERCENT, max_missing=None, th
         rows, shared = _ranked_figure_only(scout, pile, min_percent, size_from, passes)
         found += rows
         sharing += shared
-    found.sort(key=lambda r: r[:3])
-    return [r[3:] for r in found], sharing
+    return found, sharing
 
 
 def _ranked_figure_only(scout, pile, min_percent, size_from, passes):
@@ -346,13 +442,13 @@ def _from_copies_in_set(chosen, position, piles):
     return lent, only_counted
 
 
-def _add_split(chosen, answer, page, rows):
+def _add_split(holders, answer, page, rows):
     """Adds `counted` (part pieces by kind of row) to the answer, and `from_donors` and `in_disassembled` to each of its sets."""
     piles = [pile_of([r for r in rows if r['kind'] == kind]) for kind in ('stock', 'donor', 'disassembled')]
     answer['counted'] = {kind: sum(v for k, v in pile.items() if not set_scoring.is_whole_figure(k))
                          for kind, pile in zip(('loose', 'donor', 'disassembled'), piles)}
-    for (_, position, _, _), result in zip(page, answer['results']):
-        result['from_donors'], result['in_disassembled'] = _from_copies_in_set(chosen, position, piles)
+    for (item, position, _, _), result in zip(page, answer['results']):
+        result['from_donors'], result['in_disassembled'] = _from_copies_in_set(holders.of(item), position, piles)
 
 
 def scout(db, *, lots=(), storages=(), loose=False, damaged=False, donors=False, disassembled=False, limit=20, offset=0, detail=0, cost=False,
@@ -368,19 +464,21 @@ def scout(db, *, lots=(), storages=(), loose=False, damaged=False, donors=False,
     unknown = set(filters) - set(options)
     if unknown:
         raise ValueError('Unknown filter ' + ', '.join(sorted(unknown)))
-    chosen = scout_for(db)
+    holders = holders_for(db)
     rows = piece_rows(db, lots=lots, storages=storages, loose=loose, damaged=damaged, donors=donors, disassembled=disassembled)
     pile = pile_of(rows)
-    ordered, sharing = ranked(chosen, pile, **options)
-    figures, _ = figures_of(chosen, pile)
+    ordered, sharing = _ranked_all(holders, pile, options)
+    figures = {}
+    for holder in holders.all():
+        figures.update(figures_of(holder, pile)[0])
     page = ordered[offset:offset + limit]
-    shown = _present(db, chosen, pile, page, offset, figures, detail, cost)
-    answer = dict(catalogue=dict(chosen.parts.describe(), nested=len(chosen.nested)),
+    shown = _present(db, holders, pile, page, offset, figures, detail, cost)
+    answer = dict(catalogue=dict(holders.catalogue.parts.describe(), nested=len(holders.catalogue.nested)),
                   source=_source(db, lots, storages, loose, damaged, donors, disassembled),
                   input=dict(lines=len(pile), pieces=sum(v for k, v in pile.items() if not set_scoring.is_whole_figure(k)),figures=sum(v for k, v in pile.items() if set_scoring.is_whole_figure(k))),
                   filters=options, sharing=sharing, total=len(ordered), limit=limit, offset=offset, results=shown)
     if split and (donors or disassembled):
-        _add_split(chosen, answer, page, rows)
+        _add_split(holders, answer, page, rows)
     return _with_not_checked(db, answer, donors, disassembled)
 
 
@@ -404,13 +502,16 @@ def _numbers(chosen, item, position, pieces, complete, figures):
                 figures_available=have_f, figures_required=need_f, missing_figures=need_f - have_f, nested=item in chosen.nested)
 
 
-def _present(db, chosen, pile, page, offset, figures, detail, cost=False):
-    prices = _prices(db, chosen, [(item, position) for item, position, _, _ in page], pile) if detail or cost else None
+def _present(db, holders, pile, page, offset, figures, detail, cost=False):
+    prices = _prices(db, holders, [(item, position) for item, position, _, _ in page], pile) if detail or cost else None
+    not_matched = not_matched_of(db, [item for item, _, _, _ in page if holders.is_custom(item)])
     out = []
     for n, (item, position, pieces, complete) in enumerate(page):
+        chosen = holders.of(item)
         numbers = _numbers(chosen, item, position, pieces, complete, figures)
         row = dict(rank=offset + n + 1, set_item_id=numbers.pop('set_item_id'), year=numbers.pop('year'), theme=numbers.pop('theme'),
                    theme_id=chosen.meta.get(item, (None, None))[1], **numbers)
+        row.update(not_matched.get(item, {}))
         if detail:
             row.update(set_detail_in(db, chosen, item, position, pile, lines_shown=detail, prices=prices))
         elif cost:
@@ -444,10 +545,11 @@ def figure_lines(chosen, item, pile):
     return [(k, need, min(pile.get(k, 0), need), need - min(pile.get(k, 0), need)) for k, need in zip(index.set_keys[position], index.set_needs[position])]
 
 
-def _prices(db, chosen, sets, pile):
+def _prices(db, holders, sets, pile):
     """`price_map` over the missing lines (parts and figures) of the page's sets, `[(item id, position)]`: one lookup for the page (see the module doc)."""
     pairs = set()
     for item, position in sets:
+        chosen = holders.of(item)
         for key, _, _, _ in missing_lines(chosen, position, pile):
             pairs.add(set_scoring.unkey(key))
         for key, _, _, _ in figure_lines_missing(chosen, item, pile):
@@ -516,25 +618,29 @@ def set_detail_in(db, chosen, item, position, pile, *, lines_shown=MAX_LINES, pr
 def set_detail(db, set_item_id, *, lots=(), storages=(), loose=False, damaged=False, donors=False, disassembled=False):
     """One set's full Build Scout numbers for the chosen stock (whether or not it passes a filter), or `ValueError` for a set that is no candidate.
     `donors` and `disassembled` count the pieces of those copies too, and the answer then has `not_checked`."""
-    chosen = scout_for(db)
+    holders = holders_for(db)
     rows = piece_rows(db, lots=lots, storages=storages, loose=loose, damaged=damaged, donors=donors, disassembled=disassembled)
     pile = pile_of(rows)
     item = int(set_item_id)
+    chosen = holders.of(item)
     position = _position(chosen, item, NO_PART_LIST_TO_COMPARE)
     covered, complete = covered_by(chosen.parts, pile)
     figures, _ = figures_of(chosen, pile)
     answer = dict(**_numbers(chosen, item, position, covered.get(position, 0), complete.get(position, 0), figures),
                   input=dict(pieces=sum(v for k, v in pile.items() if not set_scoring.is_whole_figure(k))),
                   **set_detail_in(db, chosen, item, position, pile))
+    if holders.is_custom(item):
+        answer.update(not_matched_of(db, [item])[item])
     return _with_not_checked(db, answer, donors, disassembled)
 
 
 def set_gaps(db, set_item_id, *, lots=(), storages=(), loose=False, damaged=False, donors=False, disassembled=False):
     """The gaps of one set for the chosen stock, every line (not cut to MAX_LINES): `(gaps, figure_gaps)` in the shapes of models3d.state_for_gaps: gaps `{(item_id, colour_id): {'missing': n, 'damaged': 0, 'quantity': need}}` for each part line with a gap, figure_gaps `{figure_item_id: {'missing': n, 'damaged': 0, 'quantity': need}}` for each whole-figure line with a gap. `ValueError` for a set that is no candidate."""
-    chosen = scout_for(db)
+    holders = holders_for(db)
     rows = piece_rows(db, lots=lots, storages=storages, loose=loose, damaged=damaged, donors=donors, disassembled=disassembled)
     pile = pile_of(rows)
     item = int(set_item_id)
+    chosen = holders.of(item)
     position = _position(chosen, item, NO_PART_LIST_TO_COMPARE)
     part_gaps = {set_scoring.unkey(key): {'missing': gap, 'damaged': 0, 'quantity': need}
                  for key, need, _, gap in missing_lines(chosen, position, pile)}
@@ -593,7 +699,7 @@ def wish_set(db, set_item_id):
 def plan_takes(db, set_item_id, rows):
     """How a Build it takes from `rows` (`stock_rows`): `[(stock id, amount)]` so that every part line gets min(have, need) and every figure line
     min(have, need), good rows before damaged ones, then the largest usable row first and then the lowest id (the Matchmaker's order), and the totals taken."""
-    chosen = scout_for(db)
+    chosen = holders_for(db).of(int(set_item_id))
     position = _position(chosen, int(set_item_id), 'This set has no part list to build from')
     if int(set_item_id) in chosen.nested:
         raise ValueError('This set is made of other sets · Build it does not handle those yet')
@@ -635,8 +741,8 @@ def _needs(chosen, item, position):
 def plan_lends(db, set_item_id, rows, takes):
     """What the donor copies lend after the loose `takes` from `rows`: `[(copy_part id, amount)]` for what each part line still needs, the line
     that covers the most first, then copy id and line id."""
-    chosen = scout_for(db)
     item = int(set_item_id)
+    chosen = holders_for(db).of(item)
     position = _position(chosen, item, 'This set has no part list to build from')
     given = _from_copies(_needs(chosen, item, position), _taken(rows, takes), _donor_rows(db, 'donor', 'parted_out'))
     return [(row['copy_part_id'], step) for row, step in given]
@@ -679,8 +785,8 @@ def build_split(db, set_item_id, *, lots=(), storages=(), loose=False, damaged=F
     """What a build of the set uses, in the order of Build it: loose stock, then donors, then disassembled copies for what is still open.
     `dict(loose, figures, donors, disassembled, copies)`: part pieces by kind, the loose whole figures, and `copies` the
     `dict(copy_id, kind, quantity, title)` of each copy that gives, donors first. The donor amounts are `plan_lends`'. Read-only."""
-    chosen = scout_for(db)
     item = int(set_item_id)
+    chosen = holders_for(db).of(item)
     position = _position(chosen, item, NO_PART_LIST_TO_COMPARE)
     rows = stock_rows(db, lots=lots, storages=storages, loose=loose, damaged=damaged)
     takes, totals = _takes(chosen, item, position, rows)
@@ -730,7 +836,7 @@ def build_set(db, set_item_id, *, lots=(), storages=(), loose=False, damaged=Fal
     `note` is the new copy's note; by default it says what it was built from.
     `disassembled` changes nothing here: those copies are never taken from."""
     via, actor = origin()
-    scout_for(db)                                       # the index is built outside the write transaction
+    holders_for(db)                                     # the indexes are built outside the write transaction; the reads inside see the collection as it is then
     with transaction(db):
         rows = stock_rows(db, lots=lots, storages=storages, loose=loose, damaged=damaged)
         takes, _ = plan_takes(db, set_item_id, rows)

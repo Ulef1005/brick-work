@@ -38,6 +38,12 @@ One step does everything: the pieces you ticked are filed in the lot, then exact
 
 The page you return to shows **Open the copy** and **Undo**. Undo puts the pieces back in the lot and archives the copy. The pieces you ticked in the bulk stay filed in the lot, so they count as found if you pull the set again.
 
+## Custom sets
+
+A [custom set](add-a-custom-set.md) has a pull list once at least one line of its latest parts list is matched. Only matched lines count, and spare parts are left out. The list names the lines that are not matched and does not count them: **1 more line is not matched and does not count.** or **3 more lines are not matched and do not count.** **Make it a copy** uses the latest version of the list.
+
+**Which sets are in this lot?** shows catalogue sets only, so it has no link to the pull list of a custom set yet. Open the address `/collection/lots/<lot id>/pull/<item id>` yourself, or use the API.
+
 ## When it is refused
 
 Nothing is written when the set is made of other sets (Make it a copy does not handle those yet) or when nothing is found yet. The page says why. On a read-only instance the list shows but the counters and Make it a copy are off.

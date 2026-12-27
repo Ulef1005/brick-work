@@ -33,8 +33,9 @@ def totals_body(info):
 
 
 def head(db, info, book):
+    open_lines = {k: info[k] for k in ('not_matched', 'not_matched_lines_count') if k in info}          # a custom set only
     return dict(lot=dict(id=info['lot']['id'], name=info['lot']['name']), set=book.item(info['set']['id']), totals=totals_body(info), nested=info['nested'],
-                refusal=info['refusal'])
+                refusal=info['refusal'], **open_lines)
 
 
 @route('/lots/<id>/pull-list/<set_id>')

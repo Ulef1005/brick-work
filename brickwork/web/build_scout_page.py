@@ -182,6 +182,7 @@ def detail(db, params, set_item_id):
 def context(db, params, selected=None):
     """What the list page shows: the ranked page with its words, the options, and the panel of the selected set (the first when none is named)."""
     answer = build_scout.scout(db, limit=PAGE, offset=(params['page'] - 1) * PAGE, cost=True, split=True, **sources(params), **params['filters'])
+    answer['sets'] = build_scout.sets_count(db, answer)
     rows = _sets(db, answer['results'])
     panel = None
     if rows:

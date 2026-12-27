@@ -7910,7 +7910,7 @@ paths:
                         description: The line under the bar of the page, for example `278 of 315 parts · 37 missing in 6 lines`.
                       not_matched:
                         type: integer
-                        description: 0 here, because the card answers for the set (#1619).
+                        description: 0 here, because the card answers for the set (#1619). For a custom set, the pieces of its parts list that are not matched (#1879).
                       not_matched_lines:
                         type: array
                         items:
@@ -8553,7 +8553,7 @@ paths:
                         type: integer
                       not_matched:
                         type: integer
-                        description: The pieces of an alternate model that could not be matched to the set's part list (#1619). They count in `parts_total` as not there; 0 for the set's own model.
+                        description: The pieces of an alternate model that could not be matched to the set's part list (#1619). They count in `parts_total` as not there; 0 for the set's own model. For the own model of a custom set, the pieces of its parts list that are not matched, which are not in `parts_total` (#1879).
                       not_matched_lines:
                         type: array
                         description: The pieces of `not_matched`, one line per part and colour.

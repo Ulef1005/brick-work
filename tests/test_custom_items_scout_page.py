@@ -4,6 +4,7 @@ import re
 from bs4 import BeautifulSoup
 import pytest
 
+from brickwork.core import build_scout
 from tests.api2 import app4, call, coll, pair, v2, world, write  # noqa: F401
 from tests.test_custom_items_version_api import OLD, _create
 from tests.test_custom_set_add_page import HEADER, _add, _item_id, _ok, _rows, env  # noqa: F401
@@ -61,6 +62,9 @@ def test_the_page_lists_a_custom_set_and_its_panel_says_what_is_not_matched(env,
     listed = _soup(env, f'{SCOUT}?scan=1&min_percent=0&set={item}')
 
     [row] = [r for r in listed.select('a.bs-row') if 'MOC-200' in r.get_text()]
+    shown, of = map(int, re.match(r'(\d+) of (\d+) sets', listed.select_one('.cap2').get_text()).groups())
+    before = build_scout.scout(coll.db)['catalogue']['sets']
+    assert shown == len(listed.select('a.bs-row')) and of == before + 1                            # the custom set is one of them
     assert row.select_one('.bs-num').get_text() == 'MOC-200' and 'Dock' in row.select_one('.bs-title').get_text()
     assert [s.get_text() for s in row.select('.bs-from')] == ([sentence] if sentence else [])      # a share in the list never looks complete
     for panel in (listed.select_one('[data-bs-panel]'), _panel(env, item)):

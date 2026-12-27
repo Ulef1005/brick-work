@@ -264,6 +264,12 @@ class Holders:
         return [self.catalogue] if self.custom is None else [self.catalogue, self.custom]
 
 
+def sets_count(db, answer):
+    """How many sets a `scout` answer was chosen from: the catalogue's and the custom ones."""
+    custom = holders_for(db).custom
+    return answer['catalogue']['sets'] + (len(custom.parts.position) + len(custom.figure_only) if custom else 0)
+
+
 def holders_for(db):
     """`Holders` for the attached catalogue and this collection's custom sets. The custom index is kept while its lines are equal and it was made for
     this very catalogue holder, so a changed custom set counts at once."""

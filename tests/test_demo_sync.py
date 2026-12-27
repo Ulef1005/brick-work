@@ -165,7 +165,23 @@ def test_the_shared_fake_is_untouched(full):
     assert full.fake_after == full.fake_before
 
 
-def test_the_pictures_of_the_runs_are_exported(full):
-    for key in RUNS:
-        for source in re.findall(r'\ssrc="([^"]*manage/images/[^"]*)"', page(full, key)):
-            assert source.startswith(BASE) and (full.out / source.removeprefix(BASE)).is_file(), source
+def test_every_image_of_the_runs_is_in_the_export(full):
+    for key in RUNS:                                             # the app draws no set pictures there, only the logo
+        sources = re.findall(r'<img[^>]*\ssrc="([^"]*)"', page(full, key))
+        assert sources, key
+        for source in sources:
+            assert source.startswith(BASE) and (full.out / source.removeprefix(BASE).split('?')[0]).is_file(), source
+
+
+def test_a_result_with_a_failed_row_stops_the_export(monkeypatch, tmp_path):
+    from brickwork.core.sync import run as sync_run
+    real = sync_run.apply
+
+    def one_failed(*args, **kwargs):
+        run = real(*args, **kwargs)
+        run['stages']['send']['counts'] = {'sent': 0, 'failed': 1}
+        return run
+    monkeypatch.setattr(sync_run, 'apply', one_failed)
+    with pytest.raises(RuntimeError, match='not the expected one'):
+        export.export(tmp_path / 'site', BASE, world='real')
+    assert not (tmp_path / 'site').exists()

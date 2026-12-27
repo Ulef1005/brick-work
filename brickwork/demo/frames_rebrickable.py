@@ -451,9 +451,11 @@ def stage_demo(store):
         form = MultiDict([(f"choice:owned:{ids['10254-1']}", 'send'), (f"choice:wanted:{ids['6382-1']}", 'pull'),
                           ('part', sync_run.part_rows(plans)[0]['key'])])
         run = sync_run.apply(db, RUN_RESULT, form, via='app')
-        failed = {name: run['stages'].get(name) for name in ('pull', 'parts', 'send') if (run['stages'].get(name) or {}).get('status') != 'done'}
-        if failed:
-            raise RuntimeError(f'demo sync: the result run did not finish: {failed}')
+        # a stage is `done` with failed rows too: the public demo must show exactly this result
+        wanted = {'pull': dict(copies=0, stock=0, wishes_added=1, wishes_changed=0), 'parts': dict(rows=1, pieces=24, lots_made=1), 'send': dict(sent=1)}
+        found = {name: (run['stages'].get(name) or {}).get('counts') for name in wanted}
+        if found != wanted or any(run['stages'][name]['status'] != 'done' for name in wanted):
+            raise RuntimeError(f'demo sync: the result run is not the expected one: {run["stages"]}')
         sync._store_plan(db, dict(sync_run.start(db), id=RUN_PREVIEW))      # never applied
         db.commit()
 

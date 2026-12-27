@@ -81,6 +81,14 @@ const result = copies => ({kind:'set',number:'6081-1',name:'<img onerror=alert(1
   assert.equal(message.children[0].textContent, 'Log in to search your collection. ');
   assert(message.children[1].href.startsWith('/login?next='));
  }
+ // #546: the part an element id names, owned or not; one row is "1 result"
+ const part = {kind:'part', item_type:'P', type_label:'Part · element 302321', number:'3023', name:'Plate 1 x 2', quantity:null, color:4, color_name:'Red', image:null, url:'/p', in_collection:false};
+ const words = node => [node.textContent || '', ...(node.children || []).map(words)].join(' ');
+ type('302321'); flush(); requests.at(-1).resolve({ok:true,status:200,json:async()=>({results:[part]})}); await tick();
+ assert.equal(message.textContent, '1 result');
+ assert.match(words(ids['jump-results']), /3023 · Part · element 302321 .*Plate 1 x 2 .*Open part .*Red · not in your collection/);
+ type('300121'); flush(); requests.at(-1).resolve({ok:true,status:200,json:async()=>({results:[{...part, in_collection:true, quantity:3}, part]})}); await tick();
+ assert.equal(message.textContent, '2 results'); assert.match(words(ids['jump-results']), /Open part .*3 loose · Red/);
  // An aborted search leaves the page's own message alone.
  type('first'); flush(); const aborted = requests.at(-1); type('second'); assert(aborted.options.signal.aborted);
  aborted.reject(Object.assign(new Error('aborted'), {name:'AbortError'})); await tick();

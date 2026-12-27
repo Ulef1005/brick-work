@@ -84,6 +84,7 @@
     let timer;
     button.addEventListener('click', async () => {
       const source = document.getElementById(button.dataset.copy);
+      if (!source) return;
       try {
         await navigator.clipboard.writeText(source.textContent);
         button.textContent = 'Copied';

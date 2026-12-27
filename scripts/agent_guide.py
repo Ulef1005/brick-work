@@ -10,7 +10,8 @@ TEMPLATE = ROOT / 'scripts/site/agent-guide.md'
 GROUPS = (('Tutorials', 'docs/tutorials', ()), ('How-to guides', 'docs/how-to', ()), ('Concepts', 'docs/concepts', ()),
           ('Reference', 'docs/reference', ()), ('API and MCP', 'docs/developer', ('docs/brickwork/api-v2.md', 'docs/brickwork/mcp.md')))
 # Pages whose first paragraph does not say what the page answers.
-ANSWERS = {'docs/brickwork/api-v2.md': 'How the REST API works: addresses, items, errors, versions, writes and undo.',
+ANSWERS = {'docs/how-to/back-up-and-restore.md': 'What the export holds and what it leaves out, how to copy the rest, and how to restore by hand.',
+           'docs/brickwork/api-v2.md': 'How the REST API works: addresses, items, errors, versions, writes and undo.',
            'docs/reference/metrics.md': 'How the completeness of a copy is defined and worked out, with the place in the code.'}
 TOKEN = re.compile(r'\{([A-Za-z_]+)\}')
 LIMIT = 200

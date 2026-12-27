@@ -160,7 +160,7 @@ More sources: [the changelog](CHANGELOG.md), [the OpenAPI contract](docs/brickwo
 
 **Can several people use it?** No. It is for a single user and one collection of their own.
 
-**Can I open it to the internet?** It is meant for a home network or a VPN, not the open internet.
+**Can I open it to the internet?** It is meant for a home network or a VPN, not the open internet. To use it away from home, the person needs a VPN into their home network. The docs do not describe how to set one up.
 
 **Does it send data about me?** There is no telemetry and no account. It contacts outside services for things like the catalogue, pictures, sync and photo identification. The list is under "What it is, and what it is not".
 
@@ -170,6 +170,6 @@ More sources: [the changelog](CHANGELOG.md), [the OpenAPI contract](docs/brickwo
 
 **Is there a 3D model for every set?** No. Only sets with a model in the LDraw Official Model Repository show one.
 
-**Can I undo a change?** Yes, with Undo; the few cases it refuses are in [Undo a change](docs/how-to/undo-a-change.md). What sync sends to another site cannot be undone from Brick Work.
+**Can I undo a change?** Most changes, with Undo; where it appears and when it is refused is in [Undo a change](docs/how-to/undo-a-change.md). When the button for an older wrong count is gone, correct the count: **Edit parts** on the set's page, then **Save missing**. What sync sends to another site cannot be undone from Brick Work.
 
 **What if the docs do not say it?** Say so. Point the person to the [discussions](https://github.com/{repository}/discussions) or [issues](https://github.com/{repository}/issues).

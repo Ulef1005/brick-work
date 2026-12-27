@@ -1,6 +1,8 @@
 """/agent-guide.md is complete, points at the release and at nothing that is missing (#1949)."""
 
 import re
+import shutil
+import subprocess
 from pathlib import Path
 
 import pytest
@@ -96,6 +98,35 @@ def test_landing_page_holds_the_sentence_and_the_link():
     assert SENTENCE in body
     assert 'href="agent-guide.md"' in body
     assert 'data-copy="agent-sentence"' in body and f'id="agent-sentence">{SENTENCE}</pre>' in body   # the Copy button names the sentence
+
+
+@pytest.mark.skipif(not shutil.which('node'), reason='needs node')
+def test_the_copy_button_copies_the_sentence_or_selects_it():
+    script = (SITE / 'site.js').read_text()
+    block = script[script.index("  document.querySelectorAll('[data-copy]')"):script.index("  root.classList.add('js');")]
+    harness = """
+const assert = require('assert');
+async function press(writeText, source) {
+  let click, selected = null;
+  const button = {textContent:'Copy', dataset:{copy:'s'}, addEventListener:(_, run) => { click = run; }};
+  const document = {querySelectorAll:() => [button], getElementById:id => id === 's' ? source : null};
+  const window = {getSelection:() => ({selectAllChildren:node => { selected = node; }})};
+  const navigator = {clipboard:{writeText}}, setTimeout = () => 0, clearTimeout = () => {};
+  (function () { BLOCK })();
+  await click();
+  return {label:button.textContent, selected};
+}
+(async () => {
+  const source = {textContent:'the sentence'};
+  let copied = null;
+  assert.deepStrictEqual(await press(async text => { copied = text; }, source), {label:'Copied', selected:null});
+  assert.strictEqual(copied, 'the sentence');
+  assert.deepStrictEqual(await press(async () => { throw Error('refused'); }, source), {label:'Copy', selected:source});
+  assert.deepStrictEqual(await press(async () => {}, null), {label:'Copy', selected:null});
+})().catch(error => { console.error(error); process.exit(1); });
+""".replace('BLOCK', block)
+    run = subprocess.run(['node', '-e', harness], capture_output=True, text=True)
+    assert run.returncode == 0, run.stderr
 
 
 def test_a_comment_mark_inside_a_code_sample_hides_nothing():

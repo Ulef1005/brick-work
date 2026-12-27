@@ -229,7 +229,7 @@ This section covers the 86 operations of M.11b (reads) and the 91 of M.11c (writ
 
 ### 3.1 Summary
 
-250 operations in all; v1 had 179 operations. The table counts the operations by the group and piece they were planned in and does not include every later one. The [API v2 reference](../developer/api-v2-reference.md) lists them all.
+257 operations in all; v1 had 179 operations. The table counts the operations by the group and piece they were planned in and does not include every later one. The [API v2 reference](../developer/api-v2-reference.md) lists them all.
 
 | Group | Operations | Pieces |
 |---|---|---|
@@ -238,9 +238,9 @@ This section covers the 86 operations of M.11b (reads) and the 91 of M.11c (writ
 | Items | 9 | M.11a 1, M.11b 7, M.11d 1 |
 | Identity | 11 | M.11a 4, M.11b 3, M.11c 4 |
 | Images | 1 | M.11b 1 |
-| Copies | 29 | M.11b 10, M.11c 19 |
+| Copies | 30 | M.11b 10, M.11c 19, M.11d 1 |
 | Copy parts | 5 | M.11b 2, M.11c 3 |
-| Loose stock | 13 | M.11b 3, M.11c 10 |
+| Loose stock | 14 | M.11b 3, M.11c 10, M.11d 1 |
 | Minifigures | 2 | M.11b 2 |
 | Instructions | 10 | M.11b 4, M.11c 4, M.11d 2 |
 | Prices | 9 | M.11b 5, M.11c 2, M.11d 2 |
@@ -329,6 +329,7 @@ Scope `none` means no token. Every path is relative to `/api/v2`. The **v1** col
 |---|---|---|---|---|
 | `GET /copies` | Owned set copies; `list` keeps the copies synced from the site list of that exact name. | read | M.11b | same |
 | `POST /copies` | Add owned copies of a set (quantity N makes N copies) and queue its import. | write | M.11c | same |
+| `PATCH /copies` | Bulk edit (#58): the same changes on up to 500 copies, one Undo; `dry_run` previews the counts. MCP tool `bulk_edit_copies`. | write | M.11d | **NEW** |
 | `DELETE /copies/{id}` | Archive the copy (the UI calls this deleting a set). | write | M.11c | same |
 | `GET /copies/{id}` | One copy. | read | M.11b | same |
 | `PATCH /copies/{id}` | Edit condition, completeness, build state, storage, purchase and estimate fields, rating (1 to 5 or null), note. | write | M.11c | same |
@@ -373,6 +374,7 @@ Scope `none` means no token. Every path is relative to `/api/v2`. The **v1** col
 | `POST /found` | Record found parts into copies, a loose line, or a list. | write | M.11c | same |
 | `GET /stock` | Loose stock lines (parts, minifigures, booklets, anything). | read | M.11b | same |
 | `POST /stock` | Add loose stock; identical lines merge. | write | M.11c | same |
+| `PATCH /stock` | Bulk edit (#58): the same changes on up to 500 loose stock rows, one Undo; `dry_run` previews the counts. MCP tool `bulk_edit_stock`. | write | M.11d | **NEW** |
 | `POST /stock/booklets` | Add loose booklets from "set number, quantity" lines. | write | M.11c | same |
 | `DELETE /stock/{id}` | Archive the line. | write | M.11c | same |
 | `GET /stock/{id}` | One stock line. | read | M.11b | same |
@@ -670,7 +672,7 @@ The `?` item type and the `item_type`, `item_no` and `color_id` members are gone
 | **M.11d** | Orders, jobs, sources and keys, sync, imports, identifications, tokens, administration; the dead v1 callers removed | 57 |
 | **M.11e** | The MCP regenerated from this file, the v2 parity test, and the API and MCP docs. **Done** (2026-10-28) | none |
 
-Operations by piece: M.11a 9, M.11b 87, M.11c 95, M.11d 64 (255 in all). The two tables below are generated from the contract and the routes by `scripts/check_api_contract.py --write`, and that check (run by `scripts/check.sh`) fails when the contract, the routes, or these tables disagree. A piece lands by adding itself to `brickwork.api2.DONE`.
+Operations by piece: M.11a 9, M.11b 87, M.11c 95, M.11d 66 (257 in all). The two tables below are generated from the contract and the routes by `scripts/check_api_contract.py --write`, and that check (run by `scripts/check.sh`) fails when the contract, the routes, or these tables disagree. A piece lands by adding itself to `brickwork.api2.DONE`.
 
 ### Implemented
 
@@ -685,6 +687,7 @@ Operations by piece: M.11a 9, M.11b 87, M.11c 95, M.11d 64 (255 in all). The two
 | `GET /api/v2/colors` | M.11b | `brickwork.api2.catalogue.get_colors` |
 | `GET /api/v2/colors/{color_id}` | M.11b | `brickwork.api2.catalogue.get_colors_by_color_id` |
 | `GET /api/v2/copies` | M.11b | `brickwork.api2.copies.get_copies` |
+| `PATCH /api/v2/copies` | M.11d | `brickwork.api2.write_collection.patch_copies` |
 | `POST /api/v2/copies` | M.11c | `brickwork.api2.write_collection.post_copies` |
 | `POST /api/v2/copies/build-state` | M.11c | `brickwork.api2.write_collection.post_copies_build_state` |
 | `DELETE /api/v2/copies/{id}` | M.11c | `brickwork.api2.write_collection.delete_copies_by_id` |
@@ -882,6 +885,7 @@ Operations by piece: M.11a 9, M.11b 87, M.11c 95, M.11d 64 (255 in all). The two
 | `POST /api/v2/sources/{source}/user/test` | M.11d | `brickwork.api2.sources.post_sources_by_source_user_test` |
 | `GET /api/v2/statistics` | M.11b | `brickwork.api2.history.get_statistics` |
 | `GET /api/v2/stock` | M.11b | `brickwork.api2.loose.get_stock` |
+| `PATCH /api/v2/stock` | M.11d | `brickwork.api2.write_collection.patch_stock` |
 | `POST /api/v2/stock` | M.11c | `brickwork.api2.write_collection.post_stock` |
 | `POST /api/v2/stock/booklets` | M.11c | `brickwork.api2.write_collection.post_stock_booklets` |
 | `DELETE /api/v2/stock/{id}` | M.11c | `brickwork.api2.write_collection.delete_stock_by_id` |

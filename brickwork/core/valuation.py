@@ -14,6 +14,9 @@ with a reason, never a guess, and never two currencies in one figure. **Gain** i
 loss, and the percent of the price paid as a whole number. The totals count only the copies that have both a price paid and a worth, so the
 gain compares like with like; the others are counted apart.
 
+A custom set has no set price: a copy of one without an own value is worth the sum of its present pieces, each at the part-out quote for the
+copy's condition (source `parts`); pieces without a price are not in the sum, and the share that has one is told with it.
+
 Batched: a fixed number of queries for any number of copies (labels, copies, prices, gaps, rates, settings and, for the report, photos).
 """
 from collections import defaultdict
@@ -21,7 +24,7 @@ from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 import io
 import json
 
-from . import collection, collection_prices, completeness, csv_safe, deductions, items, lending, planning
+from . import collection, collection_prices, completeness, csv_safe, deductions, items, lending, partout, planning
 from . import currency as fx
 from .gaps import figure_gap_sql, part_gap_sql, set_line_sql
 from .known_secrets import known_secrets
@@ -30,7 +33,8 @@ from .retail import display_currency
 from .sources.base import now
 
 CENT = Decimal('0.01')
-SOURCE_WORDS = {'override': 'Your value', 'used': 'Used sold average', 'new': 'New sold average'}
+SOURCE_WORDS = {'override': 'Your value', 'used': 'Used sold average', 'new': 'New sold average', 'parts': 'Sum of its parts'}
+NO_SET_PRICE = 'A custom set has no set price.'
 MIN_COMPARABLE = 3                                                     # "Charts need more data" under this many comparable copies
 NOT_RECORDED = 'Not recorded'
 
@@ -142,14 +146,72 @@ def _paid(c, display, table):
     return paid, paid_reason, has_paid, paid_amount
 
 
-def _worth(c, quote, checked, per_line, gaps, discount, display, table):
-    """The worth values of one copy as a dict: the copy's own value wins, else the quote less deductions or the incomplete-set discount."""
+def parts_share(r):
+    """The sentence on how many pieces of a copy row (or its JSON body) worth the sum of its parts have a price, or None when none has."""
+    priced = r.get('worth_parts_priced')
+    if not priced:
+        return None
+    return f"Prices for {max(1, priced * 100 // r['worth_parts'])} % of its parts"
+
+
+def _own_value(c):
+    """The copy's own value as a Decimal, or None unless it has both an amount and a currency."""
+    return _decimal(c['current_value']) if c['current_value_currency'] else None
+
+
+def _part_sum(lines, currencies, quotes, display, table):
+    """The worth values of one copy from its `(item, colour, present)` lines and the quotes of its condition."""
+    sums, used = defaultdict(Decimal), []
+    pieces = priced = 0
+    unrated = False
+    for item_id, colour, present in lines:
+        pieces += present
+        found = [q for q in (quotes[currency].get((item_id, colour)) for currency in currencies) if q]
+        quote = next((q for q in found if _money(Decimal(str(q['price'])), q['currency'], display, table)[0] is not None), None)
+        if quote is None:
+            unrated = unrated or bool(found)
+            continue
+        sums[quote['currency']] += Decimal(str(quote['price'])) * present
+        used.append(quote)
+        priced += present
+    w = dict(worth=None, worth_reason='no_rate' if unrated else 'no_quote', worth_source='parts', worth_date=None, worth_stale=False,
+             worth_parts_priced=priced, worth_parts=pieces)
+    if not used:
+        return w
+    money = [_money(amount, currency, display, table)[0] for currency, amount in sums.items()]
+    worth = money[0]
+    if len(money) > 1:                                                 # several currencies: there is no one rate or recorded amount
+        worth = dict(amount=sum(m['amount'] for m in money), currency=display, converted=True, rate=None,
+                     rate_as_of=min((m['rate_as_of'] for m in money if m['rate_as_of']), default=None), original=None)
+    observed = min((q['observed_at'] for q in used if q.get('observed_at')), default=None)
+    w.update(worth=worth, worth_reason=None, worth_date=observed[:10] if observed else None, worth_stale=any(q.get('stale') for q in used))
+    return w
+
+
+def _part_sums(db, rows, display, table):
+    """`{copy id: worth values}` of custom set copies without an own value (rows with `id` and `condition_wanted`): the pieces present, each at
+    the quote for the copy's condition. A fixed number of queries for any number of copies and lines."""
+    if not rows:
+        return {}
+    lines = partout._present_lines(db, [c['id'] for c in rows])
+    quotes = {}
+    for condition in {c['condition_wanted'] for c in rows}:
+        scope = {(item_id, colour) for c in rows if c['condition_wanted'] == condition for item_id, colour, _ in lines.get(c['id'], [])}
+        quotes[condition] = partout._currency_quotes(db, scope, condition)
+    return {c['id']: _part_sum(lines.get(c['id'], []), *quotes[c['condition_wanted']], display, table) for c in rows}
+
+
+def _worth(c, quote, checked, per_line, gaps, discount, display, table, part_sum):
+    """The worth values of one copy as a dict: the copy's own value wins, then the sum of its parts (a custom set), else the quote less
+    deductions or the incomplete-set discount."""
     w = dict(worth=None, worth_reason='no_quote', worth_source=None, worth_date=None, worth_stale=False, worth_sales=None,
-             worth_price_source=None, worth_discount_pct=None, _deduction=None)
-    override = _decimal(c['current_value'])
-    if override is not None and c['current_value_currency']:
+             worth_price_source=None, worth_discount_pct=None, worth_parts_priced=None, worth_parts=None, _deduction=None)
+    override = _own_value(c)
+    if override is not None:
         w['worth'], w['worth_reason'] = _money(override, c['current_value_currency'], display, table)
         w['worth_source'] = 'override'
+    elif part_sum is not None:
+        w.update(part_sum)
     elif quote:
         amount = quote['amount']
         if c['id'] in checked:
@@ -175,16 +237,18 @@ def copies(db, copy_ids=None):
     `currency` (the display currency),
     `paid_original` (`{amount, currency}` as recorded, or None), `paid` (a money body, below, or None) and `paid_reason`
     (None, `no_price_paid` or `no_rate`),
-    `worth` (a money body or None) and `worth_reason` (None, `no_quote` or `no_rate`), `worth_source` (`override`, `used`, `new` or None),
-    `worth_date` (the quote's day `YYYY-MM-DD`; None for an override), `worth_stale` (bool; never for an override), `worth_sales` (the
+    `worth` (a money body or None) and `worth_reason` (None, `no_quote` or `no_rate`), `worth_source` (`override`, `used`, `new`, `parts` or None),
+    `worth_date` (the quote's day `YYYY-MM-DD`; None for an override; for `parts` the day of the oldest quote in the sum, None without one),
+    `worth_stale` (bool; never for an override; for `parts` any quote in the sum is stale), `worth_sales` (the
     number of sales behind the quote, or None), `worth_price_source` (the price source, e.g. `bricklink`, or None) and `worth_discount_pct`
     (the incomplete-set discount applied to the quote, or None),
+    `worth_parts_priced` and `worth_parts` (for `parts`: the pieces with a price and all pieces present; else None),
     `gain` (`{amount, percent, currency}`, worth minus paid, negative for a loss, or None when either is None; `percent` is None when the price paid is 0.00 after conversion).
 
     Private keys (`_deduction`: the line-by-line deductions of a checked copy, in the display currency, or None) stay out of every JSON body.
 
     A money body is `{amount: Decimal (2 places), currency: display currency, converted: bool, rate: Decimal or None, rate_as_of: day or
-    None, original: {amount, currency} as recorded, or None unless converted}`."""
+    None, original: {amount, currency} as recorded, or None unless converted; also None for a sum of several currencies}`."""
     # New branches go into _paid and _worth, not back into this body.
     packed = None if copy_ids is None else json.dumps(list(copy_ids))
     rows = [dict(r) for r in db.execute(f'''SELECT c.id, c.item_id, c.condition, {completeness.shown_sql('c')} AS completeness, c.purchase_date, c.purchase_price, c.purchase_currency,
@@ -203,12 +267,14 @@ def copies(db, copy_ids=None):
     quotes, gaps = _quotes(db, rows), _gaps(db, [c['id'] for c in rows])
     checked = deductions.checked(db, rows)
     per_line = deductions.lines(db, [c['id'] for c in rows if c['id'] in checked and c['id'] in gaps], now())
+    custom = {key for key, label in labels.items() if label.source == items.CUSTOM}
+    part_sums = _part_sums(db, [c for c in rows if (c['item_id'], None) in custom and _own_value(c) is None], display, table)
     out = []
     for c in rows:
         label = labels.get((c['item_id'], None))
         number = (label.number if label else None) or str(c['item_id'])
         paid, paid_reason, has_paid, paid_amount = _paid(c, display, table)
-        w = _worth(c, quotes.get((c['item_id'], c['condition_wanted'])), checked, per_line, gaps, discount, display, table)
+        w = _worth(c, quotes.get((c['item_id'], c['condition_wanted'])), checked, per_line, gaps, discount, display, table, part_sums.get(c['id']))
         gain = None
         if paid is not None and w['worth'] is not None:
             difference = w['worth']['amount'] - paid['amount']
@@ -219,7 +285,8 @@ def copies(db, copy_ids=None):
             paid_original=dict(amount=_cents(paid_amount), currency=c['purchase_currency'].upper()) if has_paid else None, paid=paid, paid_reason=paid_reason,
             worth=w['worth'], worth_reason=w['worth_reason'], worth_source=w['worth_source'], worth_date=w['worth_date'],
             worth_stale=w['worth_stale'], worth_sales=w['worth_sales'], worth_price_source=w['worth_price_source'],
-            worth_discount_pct=w['worth_discount_pct'], gain=gain, _deduction=w['_deduction'],
+            worth_discount_pct=w['worth_discount_pct'], worth_parts_priced=w['worth_parts_priced'], worth_parts=w['worth_parts'],
+            gain=gain, _deduction=w['_deduction'],
             _order=(_natural(number), c['created_at'] or '', c['id'])))
     out.sort(key=lambda r: r.pop('_order'))
     return out
@@ -344,11 +411,13 @@ def _remarks(r, with_paid=True):
     elif r['paid']['converted']:
         notes.append(converted('Paid', r['paid']))
     if r['worth_reason'] == 'no_quote':
-        notes.append('No sales')
+        notes.append(NO_SET_PRICE if r['worth_source'] == 'parts' else 'No sales')
     elif r['worth_reason'] == 'no_rate':
         notes.append('No rate for the value')
-    elif r['worth']['converted']:
+    elif r['worth']['converted'] and r['worth']['original'] is not None:
         notes.append(converted('Value', r['worth']))
+    if share := parts_share(r):
+        notes.append(share)
     if r['worth_stale']:
         notes.append('Old quote')
     if r['worth_discount_pct']:
@@ -367,9 +436,10 @@ def report_csv(db, data=None, with_paid=True):
     secrets = known_secrets(db)
     for r in data['rows']:
         paid, worth = r['paid'], r['worth']
+        sourced = worth or r['worth_source'] == 'parts' and r['worth_reason'] == 'no_rate'
         cells = [r['number'], r['name'], '' if r['year'] is None else r['year'], (r['condition'] or '').capitalize(), (r['completeness'] or '').capitalize(),
                  r['purchase_date'] or '', paid['amount'] if paid else '', paid['currency'] if paid else '', worth['amount'] if worth else '',
-                 worth['currency'] if worth else '', SOURCE_WORDS.get(r['worth_source'], '') if worth else '', r['worth_date'] or '',
+                 worth['currency'] if worth else '', SOURCE_WORDS.get(r['worth_source'], '') if sourced else '', r['worth_date'] or '',
                  len(r['photo_ids']), _remarks(r, with_paid)]
         out.writerow(csv_safe.checked(cells, COLUMNS, secrets, mask=(1,)))            # no unidentified flag here: mask the name
     return stream.getvalue()

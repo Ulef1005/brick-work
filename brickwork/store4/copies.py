@@ -19,7 +19,7 @@ from . import identity, jobs, merge, origins
 from .connect import check_compatible
 from .audit import Events, need_catalogue, need_transaction, transaction
 from .connect import has_catalogue, now
-from .custom_items import REFUSED, is_custom, latest_lines
+from .custom_items import REFUSED, has_version, is_custom, latest_lines, version_lines
 from .errors import Store4Error
 
 SOURCES = ('rebrickable', 'bricklink', 'rebrickable_api')
@@ -195,17 +195,31 @@ def _figure_target(db, item_id, quantity):
     return FigureTarget(item_id, quantity, 'none')
 
 
+def _custom_lines(db, item_id, choice):
+    """`(version id or None, parts, figures)` of a custom set for `choice`: None is the latest version, `{'custom_version': id}` names
+    one, and with the id None there is no parts list."""
+    if choice is None:
+        return latest_lines(db, item_id)
+    if set(choice) != {'custom_version'}:
+        raise NoPartList(REFUSED['choice'])
+    version_id = choice['custom_version']
+    if version_id is None:
+        return None, {}, {}
+    if not has_version(db, item_id, version_id):
+        raise Store4Error(REFUSED['other_set'])
+    return (version_id, *version_lines(db, version_id))
+
+
 def build_target(db, set_item_id, choice):
     """The lines a copy of the set carries for `choice`, read from the catalogue and the fetched lists; writes nothing.
 
     BrickLink lists already hold required = quantity - extra (M.5b), so quantities are taken as stored.
 
     A custom set has its own list only: `choice` None gives the matched lines of its latest version (source 'none', `custom_version_id`;
-    empty, with no version id, when it has none). Any other choice is refused with `NoPartList`."""
+    empty, with no version id, when it has none), `{'custom_version': id or None}` those of that version, or none. Any other choice is
+    refused with `NoPartList`."""
     if is_custom(db, set_item_id):
-        if choice is not None:
-            raise NoPartList(REFUSED['choice'])
-        version_id, parts, figures = latest_lines(db, set_item_id)
+        version_id, parts, figures = _custom_lines(db, set_item_id, choice)
         return Target(set_item_id, 'none', None, None, None, parts, [_figure_target(db, item, q) for item, q in sorted(figures.items())],
                       custom_version_id=version_id)
     source = choice.get('source')

@@ -75,13 +75,13 @@ def _present_lines(db, copy_ids):
     return lines
 
 
-def _currency_quotes(db, scope):
+def _currency_quotes(db, scope, condition='used'):
     """`(currencies, {currency: {(item id, colour id): quote}})`, the configured currency first (single place, use it rather than writing a copy)."""
     market = collection.prices(db, pairs=scope) if scope else {}
     config, stamp = planning.configuration(db), now()
     currencies = [config['bricklink_currency']] + sorted({q['currency'] for rows in market.values() for q in rows
                                                         if q.get('currency') and q['currency'] != config['bricklink_currency']})
-    quotes = {currency: {key: planning.quote(market.get(key, []), 'used', dict(config, bricklink_currency=currency), stamp,
+    quotes = {currency: {key: planning.quote(market.get(key, []), condition, dict(config, bricklink_currency=currency), stamp,
                                              allow_old=True) for key in scope} for currency in currencies}
     return currencies, quotes
 

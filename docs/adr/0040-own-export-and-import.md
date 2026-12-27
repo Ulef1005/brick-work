@@ -32,6 +32,7 @@ Recommendation: option 1; the CSV files of #470 are the readable form and may be
 - **Order of writes:** storage and places (parents first), flags, lots, wishlists, copies with their lines, stock, wishes, then the flag links. A row whose parent is unresolved is unresolved too.
 - **Surfaces:** `GET /export/brickwork.zip?sections=…` (read); `POST /imports/brickwork/plan` and `/apply` (write, as the sync routes); `brickwork export-all` and `brickwork import-file`; `brickwork import-file --apply`. Applying is admin work, so there is no MCP tool (admin work is never a tool). The page belongs to #523.
 - **2026-12-26 (#1866):** the optional member `data/set_model.jsonl` names a set's own models without their files. The import lists them and writes nothing for them. `format_version` stays 1, so an older version refuses the member by name.
+- **2026-12-27 (#1878):** the optional member `data/custom_set.jsonl` carries each live custom set with all versions of its parts list, without the photo, PDF or 3D model files. The import matches a custom set by its number, because it has no provider number, and reports a difference without changing anything. A copy never gets another list than the one it was built from. `format_version` stays 1, so an older version refuses the member by name.
 
 ## Consequences
 

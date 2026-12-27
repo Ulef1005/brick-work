@@ -5,19 +5,33 @@ it created, the photos it kept and the identification records it wrote; Undo (`c
 the photos and the records, and writes `event_undo`. It is refused when the stock changed since (undo the later save first).
 The recognition call itself (Brickognize, `/workbench/part-to-inventory/detect`) is Identify's (M.8h, `core/identify.py`): `candidates` here
 is its mapping of predictions to items.
+For the review step `known_colours` and `existing_rows` say which colours a part comes in and where it already sits; a piece may carry its own
+condition and storage, or go `into` one of those rows, and a row that changed since refuses the whole batch (`StaleTarget`).
 """
 import base64
 import json
 import uuid
+from collections import namedtuple
 
 from . import add, collection, identify, pictures, stickers, stock
 from . import undo as undoing
 from .admin import audit, audit_returning_id
 from .media import media_root
 from .transaction import transaction
-from ..store4.connect import now as stamp_now
+from ..store4.connect import has_catalogue, now as stamp_now
 
 CONDITIONS = {'U': 'used', 'N': 'new', 'used': 'used', 'new': 'new'}
+
+# One checked piece of a batch; `into` is the stock row it goes onto (its lot and storage) or None.
+_Checked = namedtuple('_Checked', 'piece identity colour quantity sticker condition storage_id into')
+
+
+class StaleTarget(ValueError):
+    """The row a piece was to go `into` no longer holds; `stock_id` and `piece` say which, so the screen can send the person back to it."""
+
+    def __init__(self, row, stock_id, piece):
+        super().__init__(f'That stock changed · {row} · review the piece again')
+        self.stock_id, self.piece = stock_id, piece
 
 
 def options(db):
@@ -41,8 +55,98 @@ def keep_photo(db, root, item_id, color_id, content, *, stock_id=None, copy_id=N
         return collection._store_photo(db, root, collection._photo_id(), image, item_id, color_id, copy_id, stock_id, None)
 
 
-def _validated(db, pieces):
-    """`[(piece, identity, colour, quantity, sticker)]` for the pieces of a batch; the first piece that does not hold refuses the batch."""
+def _loose_rows(db, item_id):
+    """The live loose rows of a part, most first; one query, shared so the colour counts and the "add here" rows cannot disagree."""
+    return [dict(r) for r in db.execute('''SELECT s.id AS stock_id, s.color_id, s.quantity, s.condition, s.storage_id, st.name AS storage, s.lot_id, l.name AS lot
+                                           FROM main.stock s LEFT JOIN main.storage st ON st.id=s.storage_id LEFT JOIN main.lot l ON l.id=s.lot_id
+                                           WHERE s.kind='part' AND s.item_id=? AND s.archived_at IS NULL AND s.quantity>0
+                                           ORDER BY s.quantity DESC, st.name, s.id''', (item_id,))]
+
+
+def known_colours(db, item_id):
+    """`{colours, single, known}`: the colours the catalogue knows a part in plus those owned, so the review can preselect. `single` is set only
+    when the catalogue knows exactly one and nothing owned says otherwise; a wish is not owned."""
+    catalogue = set()
+    if has_catalogue(db):
+        catalogue = {r[0] for r in db.execute('''SELECT color_id FROM catalogue.element WHERE item_id=:i
+                                                 UNION SELECT color_id FROM catalogue.inventory_part WHERE item_id=:i''', {'i': item_id})}
+    rows = _loose_rows(db, item_id)
+    owned = {r['color_id'] for r in rows} | {r[0] for r in db.execute(
+        '''SELECT p.color_id FROM main.copy_part p JOIN main.copy c ON c.id=p.copy_id
+           WHERE p.item_id=:i AND p.retired_at IS NULL AND p.quantity>coalesce(p.missing,0) AND c.archived_at IS NULL
+           UNION SELECT p.color_id FROM main.stock_part p JOIN main.stock s ON s.id=p.stock_id
+           WHERE p.item_id=:i AND p.retired_at IS NULL AND p.quantity>coalesce(p.missing,0) AND s.archived_at IS NULL''', {'i': item_id})}
+    ids = catalogue | owned
+    wanted = json.dumps(sorted(ids))
+    names = {r['id']: (r['name'], r['rgb']) for r in db.execute('SELECT id, name, rgb FROM main.color WHERE id IN (SELECT value FROM json_each(?))', (wanted,))}
+    if ids - set(names) and has_catalogue(db):                  # a colour the collection has not projected yet
+        for r in db.execute('SELECT id, name, rgb FROM catalogue.color WHERE id IN (SELECT value FROM json_each(?))', (wanted,)):
+            names.setdefault(r['id'], (r['name'], r['rgb']))
+    colours = []
+    for colour in ids:
+        name, rgb = names.get(colour, (f'Colour {colour}', None))
+        held = [{k: v for k, v in r.items() if k != 'color_id'} for r in rows if r['color_id'] == colour]
+        colours.append(dict(color_id=colour, name=name, rgb=rgb, owned=sum(r['quantity'] for r in held), rows=held))
+    colours.sort(key=lambda c: (c['name'], c['color_id']))
+    single = next(iter(catalogue)) if len(catalogue) == 1 and not owned - catalogue else None
+    return dict(colours=colours, single=single, known=bool(colours))
+
+
+def existing_rows(db, item_id, color_id, condition):
+    """`{rows, total, other_conditions}`: where the same part, colour and condition already sits, so a piece can be added there (`chosen.into`)."""
+    wanted = CONDITIONS.get(condition)
+    if wanted is None:
+        raise ValueError('Choose used or new')
+    rows, other = [], {}
+    for r in _loose_rows(db, item_id):
+        if r.pop('color_id') != color_id:
+            continue
+        if r['condition'] == wanted:
+            rows.append(r)
+        else:
+            key = r['condition'] or 'not recorded'
+            other[key] = other.get(key, 0) + r['quantity']
+    return dict(rows=rows, total=sum(r['quantity'] for r in rows), other_conditions=other)
+
+
+def _row_words(db, stock_id):
+    """A stock row in the person's words for a refusal; it must never raise, or the refusal itself would be lost."""
+    try:
+        row = db.execute('''SELECT s.item_id, c.name AS colour, coalesce(st.name, l.name) AS place FROM main.stock s LEFT JOIN main.color c ON c.id=s.color_id
+                            LEFT JOIN main.storage st ON st.id=s.storage_id LEFT JOIN main.lot l ON l.id=s.lot_id WHERE s.id=?''', (stock_id,)).fetchone()
+        if row:
+            found = dict(add.lookup(db, row['item_id']) or {})
+            words = str(found.get('number') or found.get('item_no') or found.get('name') or row['item_id'])
+            words += f' in {row["colour"]}' if row['colour'] else ''
+            return words + (f', {row["place"]}' if row['place'] else '')
+    except Exception:
+        pass
+    return f'row {stock_id[:40]}'
+
+
+def _storage(db, storage_id):
+    """A chosen storage, checked; None or '' is no storage."""
+    if storage_id in (None, ''):
+        return None
+    from .ledger import require_storage
+    require_storage(db, storage_id)
+    return storage_id
+
+
+def _target_row(db, piece, identity, colour, condition):
+    """The row `chosen.into` names, if it still holds for this piece; else `StaleTarget`."""
+    chosen = piece['chosen']
+    stock_id = str(chosen['into'])
+    row = db.execute("SELECT lot_id, storage_id FROM main.stock WHERE id=? AND kind='part' AND item_id=? AND color_id IS ? AND condition IS ? AND archived_at IS NULL",
+                     (stock_id, identity['item_id'], colour, condition)).fetchone()
+    if row is None or identity['kind'] != 'part' or ('storage_id' in chosen and (chosen['storage_id'] or None) != row['storage_id']):
+        raise StaleTarget(_row_words(db, stock_id), stock_id, piece['id'])
+    return row
+
+
+def _validated(db, pieces, condition, storage_id):
+    """The `_Checked` pieces of a batch; the first piece that does not hold refuses the batch. `condition` and `storage_id` are the batch's."""
+    storage_id = _storage(db, storage_id)
     validated = []
     for piece in pieces:
         chosen = piece['chosen']
@@ -60,7 +164,14 @@ def _validated(db, pieces):
         sticker = chosen.get('sticker', False)
         if not isinstance(sticker, bool):
             raise ValueError('Has a sticker is on or off')
-        validated.append((piece, identity, colour if identity['kind'] == 'part' else None, add.quantity(chosen.get('quantity', 1)), sticker and identity['kind'] == 'part'))
+        colour = colour if identity['kind'] == 'part' else None
+        own = chosen.get('condition')
+        wanted = condition if own is None else CONDITIONS.get(own) if isinstance(own, str) else None
+        if wanted is None:
+            raise ValueError('Choose used or new')
+        into = None if chosen.get('into') is None else _target_row(db, piece, identity, colour, wanted)
+        place = into['storage_id'] if into else _storage(db, chosen['storage_id']) if 'storage_id' in chosen else storage_id
+        validated.append(_Checked(piece, identity, colour, add.quantity(chosen.get('quantity', 1)), sticker and identity['kind'] == 'part', wanted, place, into))
     return validated
 
 
@@ -84,15 +195,16 @@ def _target_lot(db, lot_id, new_lot, stamp):
     return lot_id, None
 
 
-def _file_piece(db, root, filed, validated, *, condition, lot_id, stamp, keep_photos):
+def _file_piece(db, root, filed, validated, *, lot_id, stamp, keep_photos):
     """File one validated piece: its stock, the Sticker flag, the identification record and its action, and the photo. What it wrote
     goes into `filed`, the lists of the receipt."""
-    piece, identity, colour, amount, sticker = validated
+    piece, identity, colour, amount, sticker, condition, storage_id, into = validated
+    lot_id = into['lot_id'] if into else lot_id            # onto the row's own lot, so add_loose merges there
     identifier = piece['id']
     prior = db.execute('SELECT archived_at FROM main.identification WHERE id=?', (identifier,)).fetchone()
     if prior and prior['archived_at'] is None:
         raise ValueError('This piece was already added')
-    change = stock.add_loose(db, item_id=identity['item_id'], color_id=colour, quantity=amount, condition=condition, lot_id=lot_id)
+    change = stock.add_loose(db, item_id=identity['item_id'], color_id=colour, quantity=amount, condition=condition, lot_id=lot_id, storage_id=storage_id)
     filed['stock'].append(change)
     if sticker:                                     # #201: the Sticker flag marks the line (a merged row keeps one flag for all its pieces)
         flag, made = stickers.ensure_flag(db)
@@ -114,7 +226,7 @@ def _file_piece(db, root, filed, validated, *, condition, lot_id, stamp, keep_ph
         filed['photos'].append(keep_photo(db, root, identity['item_id'], colour, base64.b64decode(piece['photo']), stock_id=change['id']))
 
 
-def save(db, pieces, *, batch, condition='used', lot_id=None, new_lot=None, keep_photos=True):
+def save(db, pieces, *, batch, condition='used', lot_id=None, storage_id=None, new_lot=None, keep_photos=True):
     """Add up to 6 identified pieces to loose stock in one receipt. A batch id saved twice returns the first receipt (a retry)."""
     # Kept simple on purpose: a new branch goes into _validated, _target_lot or _file_piece, not back into this body.
     if not isinstance(pieces, list) or not 1 <= len(pieces) <= 6:
@@ -130,17 +242,17 @@ def save(db, pieces, *, batch, condition='used', lot_id=None, new_lot=None, keep
                          'ORDER BY e.id DESC LIMIT 1', (batch,)).fetchone()
         if old:
             return old[0]
-        validated = _validated(db, pieces)
+        validated = _validated(db, pieces, condition, storage_id)
         stamp = stamp_now()
         lot_id, created_lot = _target_lot(db, lot_id, new_lot, stamp)
         root = media_root(db)
         filed = dict(stock=[], identifications=[], photos=[], stock_flags=[], flag_created=None)
         for one in validated:
-            _file_piece(db, root, filed, one, condition=condition, lot_id=lot_id, stamp=stamp, keep_photos=keep_photos)
+            _file_piece(db, root, filed, one, lot_id=lot_id, stamp=stamp, keep_photos=keep_photos)
         receipt = dict(batch=batch, stock=filed['stock'], lot=created_lot, identifications=filed['identifications'], photos=filed['photos'],
                        stock_flags=filed['stock_flags'], flag_created=filed['flag_created'])
         event = audit_returning_id(db, 'part_inventory:' + batch, 'receipt', None, receipt)
-    pictures.queue_missing(db, [identity['item_id'] for _, identity, _, _, _ in validated])      # #183: after the receipt commits; an Undo leaves a harmless job
+    pictures.queue_missing(db, [one.identity['item_id'] for one in validated])      # #183: after the receipt commits; an Undo leaves a harmless job
     return event
 
 

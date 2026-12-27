@@ -1807,6 +1807,27 @@ def bw_inventory_detect():
         return jsonify(error=public(exc, 'Could not recognise this photo')), 400
 
 
+@web_page.get('/workbench/part-to-inventory/lookup')
+@login_required
+def bw_inventory_lookup():
+    """#42: what the review step can infer for one piece: the part's colours and, with a colour, where the same part, colour and condition
+    already sits. JSON for the page's script."""
+    from ..core import part_inventory
+    try:
+        item_id = int(request.args.get('item_id', ''))
+        colour = request.args.get('colour')
+        colour = int(colour) if colour not in (None, '') else None
+        with _database(read_only=True) as db:
+            body = dict(colours=part_inventory.known_colours(db, item_id))
+            if colour is not None:
+                body['existing'] = part_inventory.existing_rows(db, item_id, colour, request.args.get('condition', 'U'))
+    except (ValueError, OverflowError):
+        return jsonify(error='Choose a part, a colour and used or new'), 400
+    except sqlite3.Error:
+        return jsonify(error='Could not look up your stock · saving still works'), 503
+    return no_store(jsonify(body))
+
+
 @web_page.post('/workbench/part-to-inventory/save')
 @login_required
 def bw_inventory_save():
@@ -1831,7 +1852,7 @@ def bw_inventory_save():
             raise ValueError('A piece can only be added once')
         batch = hashlib.sha256('|'.join(ids).encode()).hexdigest()
         with _database() as db:
-            event = part_inventory.save(db, pieces, batch=batch, condition=data.get('condition', 'U'), lot_id=data.get('lot_id'), new_lot=data.get('new_lot'), keep_photos=data.get('keep_photos', True) is True)
+            event = part_inventory.save(db, pieces, batch=batch, condition=data.get('condition', 'U'), lot_id=data.get('lot_id'), storage_id=data.get('storage_id'), new_lot=data.get('new_lot'), keep_photos=data.get('keep_photos', True) is True)
             created = None
             if data.get('new_lot'):
                 row = db.execute("SELECT l.id, l.name, substr(l.created_at,1,10) AS created_date FROM main.event e JOIN main.lot l ON l.id = json_extract(e.new_value, '$.lot') WHERE e.id = ?", (event,)).fetchone()
@@ -1839,6 +1860,8 @@ def bw_inventory_save():
         return jsonify(event=event, message='Receipts saved. Batch added.', lot=created)
     except SignatureExpired:
         return jsonify(error='This batch expired after an hour · identify the pieces again'), 400
+    except part_inventory.StaleTarget as exc:
+        return jsonify(error=public(exc), stale=dict(stock_id=exc.stock_id, piece=exc.piece)), 400
     except (BadSignature, ValueError, KeyError, TypeError, sqlite3.Error, OSError):
         return jsonify(error='Could not add this batch · review the pieces and destination'), 400
 

@@ -4,7 +4,7 @@
 <p>{{ toni_plural(found.total, "item") }}, of which {{ found.owned_count }} owned</p>
 {% if not found.catalogue %}<p>Catalogue list not loaded. <a href="{{ url_for('web.bw_admin',page='catalogues') }}">Catalogues &amp; keys</a></p>{% elif found.colour_unmatched %}<p>Colour not matched yet. Results for other colours are not shown.</p>{% endif %}
 {% set ns=namespace(group='') %}{% for r in found.results %}
-{% if ns.group!=r.group %}<h3>{{ 'Owned' if r.owned else 'Catalogue' }}</h3>{% set ns.group=r.group %}{% endif %}
+{% if ns.group!=r.group %}<h3>{{ 'Owned' if r.owned else 'Not owned' }}</h3>{% set ns.group=r.group %}{% endif %}
 <article class="bc-row bc-found-row" data-found-kind="{{ r.kind }}">
 {{ picture(r) }}
 <div class="bc-found-identity"><span class="mono bc-found-number">{{ r.number_text }}</span>

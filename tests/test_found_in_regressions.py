@@ -25,6 +25,7 @@ def test_wish_projects_catalogue_holder(client, coll, namespace, number):
     url = f'/collection/item/{part}/supersets?color={color}'
     before = BeautifulSoup(client.get(url).data, 'html.parser')
     assert before.select_one(f'[data-found-wish="{item}"]')
+    assert [h.text for h in before.select('h3')][-1] == 'Not owned'       # also true for a custom set, which is not in the catalogue (#1880)
     response = post(client, csrf(client), 'wish', item_id=item)
     assert response.status_code == 200, response.json
     assert coll.db.execute('SELECT 1 FROM main.item WHERE id=?', (item,)).fetchone()

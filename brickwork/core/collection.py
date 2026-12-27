@@ -2173,26 +2173,52 @@ def apply_photo_edits(db, captions, removals):
     return made
 
 
+def lot_name(value):
+    """A lot's name, stripped: 1 to 200 characters."""
+    name = '' if value is None else str(value).strip()
+    if not name or len(name) > 200:
+        raise ValueError('Name the lot')
+    return name
+
+
+def purchase_details(db, *, price=None, currency=None, date=None, place_id=None, storage_id=None):
+    """The purchase columns of a new row, checked as an edit checks them (blank is None). A price needs its currency here."""
+    given = dict(storage_id=storage_id, place_id=place_id, purchase_date=date, purchase_price=price, purchase_currency=currency)
+    edits = {k: (None if isinstance(v, str) and not v.strip() else v) for k, v in given.items()}
+    if edits['purchase_price'] is not None and edits['purchase_currency'] is None:
+        raise ValueError('Choose a currency for the price')
+    _validate_edits(db, 'lot', [], [dict.fromkeys(edits)], edits)
+    return edits
+
+
+def insert_lot(db, *, name, note=None, price=None, currency=None, date=None, place_id=None, storage_id=None):
+    """Insert one lot inside the caller's transaction and write no event. Returns `(lot id, receipt change)`."""
+    if not db.in_transaction:
+        raise ValueError('A lot must be added in a transaction')
+    name = lot_name(name)
+    details = purchase_details(db, price=price, currency=currency, date=date, place_id=place_id, storage_id=storage_id)
+    identifier, stamp = uuid4().hex, stamp_now()
+    row = dict(id=identifier, name=name, note=note or None, **details, created_at=stamp, updated_at=stamp)
+    db.execute(f'INSERT INTO main.lot({",".join(row)}) VALUES({",".join("?" * len(row))})', tuple(row.values()))
+    return identifier, ('lot', [], snapshot(db, 'lot', [identifier]))
+
+
 def new_lot(db, ids, data, *, allow_empty=False):
     """Assign existing loose stock to a new lot (or, with `allow_empty`, make an empty lot), without changing its quantities; rows that then share a merge key merge."""
     if not isinstance(ids, list) or (not ids and not allow_empty) or len(ids) > 2000 or len(set(ids)) != len(ids):
         raise ValueError('Select loose stock for this lot')
-    name = str(data.get('name', '')).strip()
-    if not name or len(name) > 200:
-        raise ValueError('Name the lot')
+    name = lot_name(str(data.get('name', '')))
     storage = data.get('storage_id') or None
     with transaction(db):
         old = snapshot(db, 'stock', ids) if ids else []
         if len(old) != len(ids) or any(r['archived_at'] for r in old):
             raise ValueError('Stock is unavailable')
         _need_live(db, 'storage', storage, 'storage')
-        identifier = uuid4().hex
-        stamp = stamp_now()
-        db.execute('INSERT INTO main.lot(id,name,note,storage_id,created_at,updated_at) VALUES(?,?,?,?,?,?)', (identifier, name, data.get('note') or None, storage, stamp, stamp))
-        changes = [('lot', [], snapshot(db, 'lot', [identifier]))]
+        identifier, change = insert_lot(db, name=name, note=data.get('note'), storage_id=storage)
+        changes = [change]
         if ids:
             edits = {'lot_id': identifier}
-            changes += _edit_stock(db, old, ids, edits, stamp)
+            changes += _edit_stock(db, old, ids, edits, stamp_now())
         return receipt(db, changes, 'save')
 
 

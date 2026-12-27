@@ -18,8 +18,10 @@ from . import base
 from .base import Source, SourceError, KeyRejected, NotFoundAtSource, RemoteBudgetExceeded, provider_no_match, clear_provider_no_match
 
 BASE = 'https://rebrickable.com/api/v3/lego'
-PATH = re.compile(r'/(?:parts|colors|minifigs|sets)/(?:[A-Za-z0-9._-]+/(?:colors/[0-9]+/)?)?')
+PATH = re.compile(r'/(?:parts|colors|minifigs|sets)/(?:[A-Za-z0-9._-]+/(?:colors/[0-9]+/)?)?|/sets/(?![.]+/)[A-Za-z0-9._-]+/parts/')
 CONFIRMED = identity.CONFIRMED
+SET_PART_PAGES = 50      # the page limit of one set's part list, 1000 entries each
+SET_NO = re.compile(r'[A-Za-z0-9._-]*[A-Za-z0-9][A-Za-z0-9._-]*')      # a set number as one path segment: "." and ".." would name another path
 
 
 class Rebrickable(Source):
@@ -59,6 +61,38 @@ class Rebrickable(Source):
 
     def check_key(self):
         return self.call('/colors/0/', normalize=lambda row: True)
+
+    def _kept_reply(self, path, params):
+        """The newest successful reply kept for this request, or None when there is none that can be read."""
+        row = self.db.execute("SELECT payload FROM source_record WHERE source=? AND kind=? AND key=? AND status='success' ORDER BY fetched_at DESC, id DESC LIMIT 1",
+                              (self.source, path, json.dumps(params, sort_keys=True))).fetchone()
+        try:
+            reply = json.loads(row[0]) if row else None
+        except (ValueError, TypeError):
+            return None
+        return reply if isinstance(reply, dict) and isinstance(reply.get('results'), list) else None
+
+    def set_parts(self, set_no, *, before_call=None):
+        """The entries of one set's part list (`GET /sets/<num>/parts/`), every page. A page whose reply is kept is read from there, whatever
+        its age (the newest first); only a missing or unreadable page is asked for, counted in the daily budget. `before_call` runs before each
+        such request and ends the read by raising. The replies are kept, and a later run uses them instead of asking again; they are not a
+        `set_parts` part list."""
+        if not SET_NO.fullmatch(set_no):
+            raise ValueError('not a set number')
+        path, entries = f'/sets/{set_no}/parts/', []
+        for page in range(1, SET_PART_PAGES + 1):
+            params = dict(page=page, page_size=1000)
+            reply = self._kept_reply(path, params)
+            if reply is None:
+                if before_call:
+                    before_call()
+                reply = self.call(path, params)
+            if not isinstance(reply.get('results'), list):
+                raise base.InvalidReply('Rebrickable returned an invalid reply')
+            entries.extend(reply['results'])
+            if not reply.get('next'):
+                return entries
+        raise base.InvalidReply('Rebrickable list is too long')
 
     def picture_url(self, path, key, *, item_id=None, job_id=None):
         """The picture URL in the record at `path` (`part_img_url` or `set_img_url`). A part's own record (`/parts/{num}/`) also tells which

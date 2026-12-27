@@ -944,16 +944,23 @@ def _add_database(read_only=False):
 @web_page.get('/manage/add')
 @login_required
 def bw_add():
-    from ..core import add
+    from ..core import add, collection
+    from ..core.currency import display_currency
     from ..core.errors import CatalogueNotLoaded
     error, colours, lists, lots = None, [], [], []
+    places, storages, currency = [], [], ''
     try:
         with _add_database(read_only=True) as db:
             colours, lists, lots = add.colors(db), add.wishlists(db), add.lots(db)
+            currency = display_currency(db)
             try:
                 add.require_catalogue(db)
             except CatalogueNotLoaded as exc:
                 error = str(exc)
+            else:
+                choices = collection.options(db)
+                places = [dict(id=r['id'], name=r['name']) for r in choices['places']]
+                storages = [dict(id=r['id'], name=r['name']) for r in choices['storages']]
     except (ValueError, sqlite3.Error, OSError):
         error = 'Brick Work database is not available. Check BW_DB_PATH and try again.'
     from ..core import items, instruction_sources
@@ -963,7 +970,8 @@ def bw_add():
     return render_no_store('web/toni/web/bw_add.html', initial_kind=asked if asked in add.KIND_NAMES else 'set',
         initial_mode=mode if mode in ('search', 'paste', 'file', 'photo') else 'paste' if request.args.get('number') else 'search',
         initial_where=where if where in add.WHERE else 'owned',
-        kinds=add.KIND_NAMES, colours=colours, wishlists=lists, lots=lots, error=error, csrf_token=bw_add_token(),
+        kinds=add.KIND_NAMES, colours=colours, wishlists=lists, lots=lots, places=places, storages=storages, currency=currency,
+        error=error, csrf_token=bw_add_token(),
         instruction_sources_ready=any(getattr(a, 'unavailable', None) is None for a in instruction_sources.registry.adapters.values()),
         instruction_source_reason=' · '.join(a.unavailable for a in instruction_sources.registry.adapters.values() if getattr(a, 'unavailable', None)) or 'No instruction source is set up yet')
 
@@ -1170,6 +1178,19 @@ def _add_receipt_view(receipt):
     return view
 
 
+def _bought(db, data):
+    """The `bought` of a confirm request for `add.confirm`: of an object only the known keys, with the display currency for a price (never
+    a currency of the request); anything else as sent, for the core to refuse."""
+    from ..core.currency import display_currency
+    sent = data.get('bought')
+    if not isinstance(sent, dict):
+        return sent
+    bought = {k: sent[k] for k in ('lot', 'name', 'price', 'date', 'place_id', 'storage_id') if k in sent}
+    if str(bought.get('price') if bought.get('price') is not None else '').strip():
+        bought['currency'] = display_currency(db)
+    return bought
+
+
 @web_page.post('/manage/add/confirm')
 @login_required
 def bw_add_confirm():
@@ -1194,7 +1215,7 @@ def bw_add_confirm():
             rows = add.validate_edits(db, original, data.get('items'), batch=proposal['batch'])
             receipts = add.confirm(db, rows, batch=proposal['batch'], photo=base64.b64decode(proposal['photo']) if proposal.get('photo') else None,
                                    keep_photo=data.get('keep_photo') is True, find_instructions=data.get('find_instructions') is True,
-                                   origin=proposal.get('origin'))
+                                   origin=proposal.get('origin'), bought=_bought(db, data))
         if receipts:
             bw_start_worker()
         return jsonify(receipts=[_add_receipt_view(r) for r in receipts], batch=proposal['batch'])

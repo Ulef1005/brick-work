@@ -121,6 +121,7 @@ nav:
               - how-to/undo-a-change.md
               - how-to/add-a-box-or-instructions.md
               - how-to/add-a-custom-set.md
+              - how-to/add-things-bought-together.md
           - Running Brick Work:
               - how-to/install-docker-desktop.md
               - how-to/install-unraid.md

@@ -659,10 +659,11 @@ def _save_plan(db, plan):
     return plan
 
 
-def _write_plan(root, plan):
-    """Write a plan file whole or not at all: a temporary file in the same folder, then `os.replace`, so a reader or a crash never sees half of it."""
+def _write_plan(root, plan, durable=False):
+    """Write a plan file whole or not at all: a temporary file in the same folder, then `os.replace`, so a reader or a crash never sees half of it.
+    With `durable` it also survives a power cut."""
     text = json.dumps(plan)
-    _write_atomic(root, plan['id'] + '.json', text, prefix=plan['id'] + '.')
+    _write_atomic(root, plan['id'] + '.json', text, durable=durable, prefix=plan['id'] + '.')
 
 
 class PlanExpired(errors.ValidationFailed):
@@ -707,8 +708,8 @@ def load_plan(db, plan_id, direction=None):
     return plan
 
 
-def _store_plan(db, plan):
-    _write_plan(_root(db), plan)
+def _store_plan(db, plan, durable=False):
+    _write_plan(_root(db), plan, durable=durable)
 
 
 def _fetch(db, source, http):

@@ -26,16 +26,16 @@ class Element {
  querySelector(selector) {if(selector==='h2')return this.heading ||= new Element('h2');if(selector==='.bw-import-progress')return this.progress ||= new Element();return this.children.find(c=>c.tagName===selector.toUpperCase()) || new Element();}
  async trigger(event='click') {const args={key:'',preventDefault(){}};for(const fn of this.events[event] || [])await fn(args);await flush();}
 }
-const names=['wishlist-target','map-wanted','candidate-search','candidate-filter','candidate-sort','candidate-chips','candidate-count','unresolved-search','unresolved-filter','unresolved-sort','unresolved-chips','unresolved-count','colour-dialog','colour-search','colour-filter','colour-sort','colour-count','colour-list','colour-chips','colour-close','message','queued','review','search','sort','results','result-count','chips','review-rows','review-search','review-filter','review-sort','review-count','review-chips','confirm','intake','candidates','candidate-list','review-panel','unresolved','unresolved-list','paste','file','photo','keep','jobs','job-list','overall','progress-template','undo','back','again','review-clear'];
+const names=['wishlist-target','map-wanted','candidate-search','candidate-filter','candidate-sort','candidate-chips','candidate-count','unresolved-search','unresolved-filter','unresolved-sort','unresolved-chips','unresolved-count','colour-dialog','colour-search','colour-filter','colour-sort','colour-count','colour-list','colour-chips','colour-close','message','queued','review','search','sort','results','result-count','chips','review-rows','review-search','review-filter','review-sort','review-count','review-chips','confirm','intake','candidates','candidate-list','review-panel','unresolved','unresolved-list','paste','file','photo','keep','jobs','job-list','overall','progress-template','undo','back','again','review-clear','bought','bought-on','bought-title','bought-note','bought-form','bought-kind','bought-existing','bought-lot','bought-fields','bought-name-field','bought-name','bought-price-label','bought-sign','bought-price','bought-date','bought-place','bought-storage','bought-split'];
 const nodes=Object.fromEntries(names.map(n=>[n,new Element(n.includes('search')?'input':'div')]));
 nodes['wishlist-target'].value='gifts';nodes['map-wanted'].checked=true;nodes.sort.value='number';nodes['candidate-sort'].value='score';nodes['unresolved-sort'].value='number';nodes['review-sort'].value='number';nodes['progress-template'].content={cloneNode(){return new Element();}};
 // The message line stands above both panels; each panel ends with the bar that holds its button.
 const page=new Element(),bars={review:new Element(),confirm:new Element()};
 page.append(nodes.message,nodes.intake,nodes['review-panel']);
 for(const [name,panel] of [['review','intake'],['confirm','review-panel']]){bars[name].className='bw-add-bar';bars[name].append(nodes[name]);nodes[panel].append(bars[name]);}
-const radios={type:['set','minifigure','part','instructions','box','gear','book','catalog'],where:['owned','loose','wishlist'],mode:['search','paste','file','photo']};
+const radios={type:['set','minifigure','part','instructions','box','gear','book','catalog'],where:['owned','loose','wishlist'],mode:['search','paste','file','photo'],bought:['new','existing']};
 const groups=Object.fromEntries(Object.entries(radios).map(([k,list])=>[k,list.map((v,i)=>Object.assign(new Element('input'),{value:v,checked:i===0}))]));
-const root=new Element();root.dataset={wishlists:JSON.stringify([{id:'default',name:'Wishlist'},{id:'gifts',name:'Gifts'}]),url:'/manage/add',csrf:'csrf',colours:JSON.stringify([{color_id:11,name:'Synthetic blue',rgb:'ABCDEF'}]),socketPath:'/socket.io',socketNamespace:'/test',lots:JSON.stringify([{id:1,name:'Synthetic lot'}])};
+const root=new Element();root.dataset={wishlists:JSON.stringify([{id:'default',name:'Wishlist'},{id:'gifts',name:'Gifts'}]),url:'/manage/add',csrf:'csrf',colours:JSON.stringify([{color_id:11,name:'Synthetic blue',rgb:'ABCDEF'}]),socketPath:'/socket.io',socketNamespace:'/test',lots:JSON.stringify([{id:1,name:'Synthetic lot'}]),currency:'EUR'};
 let mergeItems=null, known=null, receipts=null, jobAnswer=null, pollJobs=null;
 const pick=(node,tag)=>node.children.find(c=>c.tagName===tag);
 root.querySelector=s=>{
@@ -343,6 +343,146 @@ const chooseFiles=async(mode,names)=>{
   await nodes.search.trigger('blur');assert.equal(searching(),true);await new Promise(r=>setTimeout(r,450));assert.equal(searching(),false);
   await nodes.search.trigger('focus');await nodes.search.trigger('blur');await nodes.search.trigger('focus');await new Promise(r=>setTimeout(r,450));assert.equal(searching(),true,'back in the search before the bars return');
   phone=false;await nodes.search.trigger('focus');assert.equal(searching(),false);phone=true;
+ }
+ { // #1952: bought-together box on the review step.
+  const {splitPrice}=window.BrickAdd;
+  assert.equal(splitPrice('50',3,'EUR'),'Split evenly: €16.67 for 2 sets and €16.66 for 1 set. You can change the price of one set later on its page.');
+  assert.equal(splitPrice('45.00',3,'EUR'),'Split evenly: €15.00 for each set.');
+  assert.equal(splitPrice('50',2,'EUR'),'Split evenly: €25.00 for each set.');
+  assert.equal(splitPrice('0.02',3,'EUR'),'');
+  assert.equal(splitPrice('0',2,'EUR'),'');
+  assert.equal(splitPrice('0.015',2,'EUR'),'');
+  assert.equal(splitPrice('.5',2,'EUR'),'Split evenly: €0.25 for each set.');
+  assert.equal(splitPrice('5.',2,'EUR'),'Split evenly: €2.50 for each set.');
+  assert.equal(splitPrice('12,50',2,'EUR'),'');
+  assert.equal(splitPrice('',2,'EUR'),'');
+  assert.equal(splitPrice('10.125',2,'EUR'),'Split evenly: €5.063 for 1 set and €5.062 for 1 set. You can change the price of one set later on its page.');
+  assert.equal(splitPrice('1234.5',1,'CHF'),'Split evenly: CHF 1,234.50 for each set.');
+
+  const trs=()=>nodes['review-rows'].children.filter(t=>t.className!=='bw-add-sub');
+  const td=(row,i)=>trs()[row].children[i];
+  const select=(row,i,n=0)=>td(row,i).children.filter(c=>c.tagName==='SELECT')[n];
+  const setVal=async(node,v,ev='change')=>{node.value=v;await node.trigger(ev);};
+  const toggle=async on=>{nodes['bought-on'].checked=on;nodes['bought-on'].focus();await nodes['bought-on'].trigger('change');assert.equal(document.activeElement,nodes['bought-on']);};
+  const chooseLot=async v=>{groups.bought.forEach(r=>r.checked=r.value===v);await groups.bought.find(r=>r.value===v).trigger('change');};
+  const lastConfirm=()=>requests.filter(r=>r.url.endsWith('/confirm')).at(-1).body;
+  const part={item_id:20,kind:'part',number:'3001',label:'3001',name:'Synthetic brick',type_name:'Part',quantity:2,where:'loose',condition:'used',completeness:'',decision:'',owned:0,wished:false,color_id:11};
+  const setRow={item_id:7,kind:'set',number:'123-1',label:'123-1',name:'Synthetic castle',type_name:'Set',quantity:1,where:'owned',condition:'used',completeness:'',decision:'',owned:0,wished:false,color_id:null};
+  groups.mode.forEach(r=>r.checked=r.value==='search');
+  assert.equal(nodes['bought-sign'].textContent,'€');
+
+  // Loose rows: words for 4 and 1, hide/restore per-row lots, keep typed fields, new and existing lot requests.
+  mergeItems=[{...part,lot_id:1},{...part,lot_id:null},{...part,item_id:21,number:'3002',label:'3002',lot_id:null},{...part,item_id:22,kind:'minifigure',number:'3003',label:'3003',type_name:'Minifigure',color_id:null,lot_id:1}];
+  await nodes.review.trigger();
+  assert.equal(nodes.bought.hidden,false);assert.equal(nodes['bought-form'].hidden,true);
+  assert.equal(nodes['bought-title'].textContent,'Put these parts in a lot');
+  assert.equal(nodes['bought-note'].textContent,'All 4 items go into the same lot.');
+  assert.equal(nodes['bought-price-label'].textContent,'Price paid for the lot');
+  assert.ok(!td(1,6).children.map(c=>c.textContent).includes('Adds to the row above'));
+  assert.equal(select(0,3,1).value,'1');assert.equal(select(1,3,1).value,'');
+  await toggle(true);
+  assert.equal(nodes['bought-form'].hidden,false);assert.equal(nodes['bought-kind'].hidden,false);
+  assert.equal(nodes['bought-existing'].hidden,true);assert.equal(nodes['bought-fields'].hidden,false);assert.equal(nodes['bought-name-field'].hidden,false);
+  assert.equal(select(0,3,1),undefined);assert.ok(td(1,6).children.map(c=>c.textContent).includes('Adds to the row above'));
+  assert.equal(nodes.confirm.textContent,'Add 4 items to the new lot');
+  await setVal(nodes['bought-name'],'  Flea market  ','input');await setVal(nodes['bought-price'],' 25.00 ','input');
+  await setVal(nodes['bought-date'],'2026-12-01','change');await setVal(nodes['bought-place'],'p1','change');await setVal(nodes['bought-storage'],'s1','change');
+  await nodes.confirm.trigger();
+  let body=lastConfirm();
+  assert.deepEqual(body.bought,{lot:'new',name:'Flea market',price:'25.00',date:'2026-12-01',place_id:'p1',storage_id:'s1'});
+  assert.deepEqual(body.items.map(r=>r.lot_id),[null,null,null,null]);
+
+  // Switching off brings each row's lot back and sends no bought key; switching back keeps typed values.
+  await toggle(false);
+  assert.equal(nodes['bought-form'].hidden,true);
+  assert.equal(select(0,3,1).value,'1');assert.equal(select(1,3,1).value,'');assert.equal(select(3,3,1).value,'1');
+  assert.ok(!td(1,6).children.map(c=>c.textContent).includes('Adds to the row above'));
+  await nodes.confirm.trigger();body=lastConfirm();
+  assert.equal('bought' in body,false);assert.deepEqual(body.items.map(r=>r.lot_id),[1,null,null,1]);
+  await toggle(true);
+  assert.equal(nodes['bought-name'].value,'  Flea market  ');assert.equal(nodes['bought-price'].value,' 25.00 ');
+  // Existing lot: button names it once chosen; payload sends its id only.
+  await chooseLot('existing');
+  assert.equal(nodes['bought-existing'].hidden,false);assert.equal(nodes['bought-fields'].hidden,true);
+  assert.equal(nodes.confirm.textContent,'Add 4 items');
+  await setVal(nodes['bought-lot'],'1','change');
+  assert.equal(nodes.confirm.textContent,'Add 4 items to Synthetic lot');
+  await nodes.confirm.trigger();
+  assert.deepEqual(lastConfirm().bought,{lot:'1'});
+  // One remaining loose row uses singular wording.
+  await setVal(select(1,6),'skip');await setVal(select(2,6),'skip');await setVal(select(3,6),'skip');
+  assert.equal(nodes['bought-note'].textContent,'This item goes into the lot.');
+  // Refused confirm keeps the switch and all fields.
+  await chooseLot('new');
+  failing={path:'/confirm',answer:async()=>({ok:false,status:400,json:async()=>({error:'Bad lot'})})};
+  await nodes.confirm.trigger();
+  assert.equal(nodes.message.textContent,'Bad lot');assert.equal(nodes['bought-on'].checked,true);
+  assert.equal(nodes['bought-name'].value,'  Flea market  ');assert.equal(nodes['bought-price'].value,' 25.00 ');
+  failing=null;
+
+  // Sets: copies counted by quantity, split sentence updates on quantity and price input.
+  mergeItems=[{...setRow,quantity:2}];
+  await nodes.review.trigger();
+  assert.equal(nodes.bought.hidden,false);assert.equal(nodes['bought-on'].checked,false);
+  assert.equal(nodes['bought-title'].textContent,'These sets were bought together');
+  assert.equal(nodes['bought-note'].textContent,'Sets are not kept in a lot. Price, date and place are saved on each copy.');
+  assert.equal(nodes['bought-price-label'].textContent,'Price paid for all 2 sets');
+  await toggle(true);
+  assert.equal(nodes['bought-kind'].hidden,true);assert.equal(nodes['bought-existing'].hidden,true);assert.equal(nodes['bought-name-field'].hidden,true);assert.equal(nodes['bought-fields'].hidden,false);
+  await setVal(nodes['bought-price'],'50','input');await setVal(nodes['bought-date'],'2026-12-02','change');
+  assert.equal(nodes['bought-split'].hidden,false);assert.equal(nodes['bought-split'].textContent,'Split evenly: €25.00 for each set.');
+  const qtyInput=td(0,2).children[0];await setVal(qtyInput,'3','input');
+  assert.equal(nodes['bought-price-label'].textContent,'Price paid for all 3 sets');
+  assert.equal(nodes['bought-split'].textContent,'Split evenly: €16.67 for 2 sets and €16.66 for 1 set. You can change the price of one set later on its page.');
+  await nodes.confirm.trigger();
+  assert.deepEqual(lastConfirm().bought,{lot:null,price:'50',date:'2026-12-02',place_id:null,storage_id:null});
+
+  // Hidden for wishlist rows and mixes; appears when set of a mix is skipped and goes again; hidden with switch on sends no bought.
+  mergeItems=[{...part,where:'wishlist'}];await nodes.review.trigger();assert.equal(nodes.bought.hidden,true);
+  mergeItems=[{...setRow},{...part,lot_id:1}];await nodes.review.trigger();assert.equal(nodes.bought.hidden,true);
+  await toggle(true);assert.equal(nodes.bought.hidden,true);assert.equal(select(1,3,1).value,'1');
+  await nodes.confirm.trigger();assert.equal('bought' in lastConfirm(),false);
+  await setVal(select(0,6),'skip');assert.equal(nodes.bought.hidden,false);assert.equal(select(1,3,1),undefined);
+  await setVal(select(0,6),'');assert.equal(nodes.bought.hidden,true);assert.equal(select(1,3,1).value,'1');
+
+  // sessionStorage persistence: saved state comes back on reload, removed lot becomes '', new review starts fresh.
+  const store=new Map();
+  window.sessionStorage={getItem:k=>store.has(k)?store.get(k):null,setItem:(k,v)=>store.set(k,String(v)),removeItem:k=>store.delete(k)};
+  const savedEvents=new Map(), savedLots=root.dataset.lots, plainPlace=nodes['bought-place'];
+  // Like a real select: a value without an offered option reads as ''.
+  const offeredSelect=ids=>{let chosen='';return Object.defineProperty(new Element('select'),'value',{get:()=>chosen,set:v=>{chosen=ids.includes(v)?v:'';}});};
+  try {
+   mergeItems=[{...part,lot_id:1},{...part,item_id:21,number:'3002',label:'3002',lot_id:null}];
+   await nodes.review.trigger();await toggle(true);
+   await setVal(nodes['bought-name'],'Garage sale','input');await setVal(nodes['bought-price'],'18.50','input');
+   await setVal(nodes['bought-date'],'2026-12-03','change');await setVal(nodes['bought-place'],'p2','change');await setVal(nodes['bought-storage'],'s2','change');
+   const keptRaw=JSON.parse(store.get('bw-add-review'));
+   assert.deepEqual(keptRaw.bought,{on:true,lot:'new',existing:'',name:'Garage sale',price:'18.50',date:'2026-12-03',place_id:'p2',storage_id:'s2'});
+   [...Object.values(nodes),...Object.values(groups).flat()].forEach(el=>{savedEvents.set(el,el.events);el.events={};});
+   nodes['bought-place']=offeredSelect(['p2']);
+   vm.runInNewContext(fs.readFileSync(path.join(__dirname,'../static/web/toni/bw-add.js'),'utf8'),context);
+   assert.equal(nodes['bought-on'].checked,true);assert.equal(nodes['bought-form'].hidden,false);
+   assert.equal(nodes['bought-name'].value,'Garage sale');assert.equal(nodes['bought-price'].value,'18.50');
+   assert.equal(nodes['bought-date'].value,'2026-12-03');assert.equal(nodes['bought-place'].value,'p2');assert.equal(nodes['bought-storage'].value,'s2');
+   await nodes.confirm.trigger();
+   assert.deepEqual(lastConfirm().bought,{lot:'new',name:'Garage sale',price:'18.50',date:'2026-12-03',place_id:'p2',storage_id:'s2'});
+   store.set('bw-add-review',JSON.stringify({...keptRaw,bought:{...keptRaw.bought,lot:'existing',existing:'1'}}));
+   root.dataset.lots='[]';
+   [...Object.values(nodes),...Object.values(groups).flat()].forEach(el=>{el.events={};});
+   vm.runInNewContext(fs.readFileSync(path.join(__dirname,'../static/web/toni/bw-add.js'),'utf8'),context);
+   assert.equal(nodes['bought-lot'].value,'');assert.equal(nodes['bought-kind'].hidden,true);assert.equal(nodes['bought-fields'].hidden,false);
+   // A kept place that is no longer offered leaves the state too, so it is neither kept again nor sent.
+   store.set('bw-add-review',JSON.stringify({...keptRaw,bought:{...keptRaw.bought,place_id:'gone'}}));
+   [...Object.values(nodes),...Object.values(groups).flat()].forEach(el=>{el.events={};});
+   vm.runInNewContext(fs.readFileSync(path.join(__dirname,'../static/web/toni/bw-add.js'),'utf8'),context);
+   assert.equal(nodes['bought-place'].value,'');assert.equal(JSON.parse(store.get('bw-add-review')).bought.place_id,'');
+   await nodes.confirm.trigger();assert.equal(lastConfirm().bought.place_id,null);
+  } finally {
+   savedEvents.forEach((ev,el)=>{el.events=ev;});nodes['bought-place']=plainPlace;root.dataset.lots=savedLots;delete window.sessionStorage;
+  }
+  await nodes.review.trigger();
+  assert.equal(nodes['bought-on'].checked,false);assert.equal(nodes['bought-form'].hidden,true);assert.equal(nodes['bought-name'].value,'');
+  mergeItems=null;
  }
  // Wishlist links open a prefilled paste intake without starting a search or a write.
  groups.mode.forEach(r=>r.checked=r.value==='paste');nodes.paste.value='bl-figure';

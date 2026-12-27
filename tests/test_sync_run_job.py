@@ -708,7 +708,7 @@ def _raiser(exc):
 
 def test_a_stage_turns_a_budget_wait_or_a_source_error_into_waiting_or_failed_and_stores_the_plan(monkeypatch):
     stored = []
-    monkeypatch.setattr(sync, '_store_plan', lambda db, run: stored.append(json.loads(json.dumps(run['stages']))))
+    monkeypatch.setattr(sync, '_store_plan', lambda db, run, **kw: stored.append(json.loads(json.dumps(run['stages']))))
     stages = (('pull', sync_run.stage_pull), ('parts', sync_run.stage_parts), ('fields', sync_run.stage_fields))
     for name, stage in stages:
         for exc, status in ((WaitingForBudget(retry_at='2026-12-03T10:00:00'), 'waiting'), (sync_run.SourceError('x'), 'failed')):
@@ -762,7 +762,7 @@ def _fake_lost_calls(monkeypatch, replies):
         return result, meta
     monkeypatch.setattr(sync_run, '_lost_out_calls', calls_for)
     monkeypatch.setattr(sync_run, '_audit_lost_out', lambda db, run, counts: None)
-    monkeypatch.setattr(sync, '_store_plan', lambda db, run: None)
+    monkeypatch.setattr(sync, '_store_plan', lambda db, run, **kw: None)
     return calls
 
 
@@ -777,7 +777,7 @@ def test_a_per_key_lost_out_send_refused_at_the_first_key_fails_the_later_rows_w
     assert [by_key[k].get('outcome') for k in ('k1', 'k2', 'k3')] == ['failed', 'failed', 'failed']
     assert by_key['k2']['reason'] == 'Rebrickable rejected the key. it had 1' and by_key['k3']['reason'] == 'Rebrickable rejected the key.'
     assert 'reason' not in by_key['k1']
-    assert stage is run['stages']['lost_out'] and stage['status'] == 'partial' and stage['counts'] == dict(sent=0, failed=3, waiting=0)
+    assert stage is run['stages']['lost_out'] and stage['status'] == 'failed' and stage['counts'] == dict(sent=0, failed=3, waiting=0)
     assert stage['message'] == 'Rebrickable rejected the key.'
     assert [f['reason'] for f in stage['failed']] == [None, 'Rebrickable rejected the key. it had 1', 'Rebrickable rejected the key.']
 
@@ -819,7 +819,7 @@ def test_a_per_key_brickset_send_that_pauses_in_the_second_unit_pauses_its_keys_
         return dict(rows=[dict(key=k, result='sent') for k in unit])
     monkeypatch.setattr(sync, 'apply_send', apply_send)
     monkeypatch.setattr(sync, 'load_plan', lambda db, plan_id, kind: plan)
-    monkeypatch.setattr(sync, '_store_plan', lambda db, run: None)
+    monkeypatch.setattr(sync, '_store_plan', lambda db, run, **kw: None)
     run = dict(source='brickset', stages={})
     seen = []
     stage = sync_run.stage_send(None, run, dict(send=dict(id='s')), dict(chosen=dict(k1='send', k2='send', k3='remove', k5='remove', k4='send')), per_key=True,
@@ -850,7 +850,7 @@ def test_a_real_per_key_lost_out_send_marks_a_failing_later_key_and_sends_the_ke
     monkeypatch.setattr(lost_parts_send, 'SEND_LOCKED', False)
     monkeypatch.setattr(adapters, 'adapter', lambda db, source, http: Client())
     monkeypatch.setattr(sync_run, '_audit_lost_out', lambda db, run, counts: None)
-    monkeypatch.setattr(sync, '_store_plan', lambda db, run: None)
+    monkeypatch.setattr(sync, '_store_plan', lambda db, run, **kw: None)
     stage = sync_run.stage_lost_out(None, run, dict(lostsend=['k1', 'k2', 'k3']), per_key=True)
     by_key = {r['key']: r for r in run['lost_out']['rows']}
     assert [by_key[k].get('outcome') for k in ('k1', 'k2', 'k3')] == ['sent', 'failed', 'sent']
@@ -1016,7 +1016,7 @@ def test_a_per_key_send_rejected_key_sets_stage_status_and_message(monkeypatch, 
 
     monkeypatch.setattr(sync, 'apply_send', apply_send)
     monkeypatch.setattr(sync, 'load_plan', lambda db, plan_id, kind: plan)
-    monkeypatch.setattr(sync, '_store_plan', lambda db, run: None)
+    monkeypatch.setattr(sync, '_store_plan', lambda db, run, **kw: None)
     run = dict(source='rebrickable', stages={})
     stage = sync_run.stage_send(None, run, dict(send=dict(id='s')), dict(chosen=dict(k1='send', k2='send', k3='send')), per_key=True)
     assert stage['status'] == expected_status

@@ -790,9 +790,11 @@ def step_progress(source, run_id):
     unsent = _unsent_rows(rows, send) if interrupted else []
     chosen = (run.get('job_form') or {}).get('chosen', {})
     send_it_when = _send_it_when(LABEL[source], [(chosen.get(u['key']), rows.get(u['key'], {})) for u in unsent if u['state'] == 'not known'])
+    lost_interrupted = _interrupted_stage(run['stages'], 'lost_out')
+    lost_cut_off = run['stages']['lost_out'].get('failed', []) if lost_interrupted else []
     return _render(source, screen='progress', title=LABEL[source], run=run, info=info, unsaved=_unsaved(source), pstages=stages, interrupted=bool(interrupted), unsent=unsent,
                  sent_count=len(sent_rows), send_total=send.get('rows', 0), unknown_count=sum(1 for u in unsent if u['state'] == 'not known'),
-                 unsent_count=sum(1 for u in unsent if u['state'] == 'not sent'), lost_interrupted=_interrupted_stage(run['stages'], 'lost_out'),
+                 unsent_count=sum(1 for u in unsent if u['state'] == 'not sent'), lost_interrupted=lost_interrupted, lost_cut_off=lost_cut_off,
                  undo_in_last_runs=undo_listed, pull_undone=pull_undone, send_it_when=send_it_when, failed_run=_failed_not_restarted(run['stages']),
  **_steps(5))
 

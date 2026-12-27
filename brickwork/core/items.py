@@ -14,6 +14,7 @@ An item is read from the collection when it is projected there, else from the ca
 inside the caller's transaction (see `store4.identity.project`)."""
 from dataclasses import asdict, dataclass
 import json
+import re
 import sqlite3
 
 from ..store4 import identity
@@ -339,6 +340,36 @@ def find(db, kind, number, *, limit=20, custom=False):
         if row is not None and (kind is None or row['kind'] == kind):
             out.append(dict(item_id=item_id, kind=row['kind'], name=row['name'], number=own.get(item_id, row['born_key']), matched_by=how))
     return out
+
+
+def element(db, element_id):
+    """`(item id, colour id)` an element id names, or None. A merged item gives its target, live in the catalogue or nothing. The single reader: use it."""
+    if not has_catalogue(db):
+        return None
+    try:
+        row = db.execute('SELECT item_id, color_id FROM catalogue.element WHERE element_id=?', (element_id,)).fetchone()     # retired too: it may be merged
+        if row is None or row[0] is None:
+            return None
+        item_id = _merged_target(db, row[0])
+        live = db.execute('SELECT 1 FROM catalogue.item WHERE id=? AND retired_at IS NULL', (item_id,)).fetchone()
+    except sqlite3.Error:                                       # a catalogue without the table or columns: no match, never a failed start
+        return None
+    return (item_id, row[1]) if live else None
+
+
+def searched_element(db, text):
+    """`element` of what a user typed: only 5 to 7 ASCII digits are read as an element id."""
+    text = text.strip()
+    return element(db, text) if re.fullmatch('[0-9]{5,7}', text) else None
+
+
+def element_ids(db, item_id, color_id):
+    """Every element id of a part in a colour, those of items merged into it included, lowest first."""
+    if not has_catalogue(db):
+        return []
+    found = db.execute('''WITH RECURSIVE same(id) AS (VALUES(?) UNION SELECT i.id FROM main.item i JOIN same ON i.merged_into=same.id)
+                          SELECT element_id FROM catalogue.element WHERE color_id=? AND item_id IN (SELECT id FROM same)''', (item_id, color_id))
+    return sorted((r[0] for r in found), key=lambda e: (len(e), e))
 
 
 def _merged_target(db, item_id):

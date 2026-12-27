@@ -176,6 +176,28 @@ def render(client, base, data, store):
     return pages, skipped, saved
 
 
+def sync_pages(client, base, store):
+    """The real world's second pass: an invented Rebrickable account is staged in the store, then the sync hub, one preview and one result are
+    rendered. Call it only after everything else is read from the store. Returns {key: page text}."""
+    from . import frames_rebrickable as rebrickable
+    hub, out = '/workbench/sync', {}
+    with rebrickable.seams(rebrickable.DemoRemote()):
+        rebrickable.stage_demo(store)
+        for key in (hub, *rebrickable.DEMO_PATHS.values()):
+            response = client.get(key, base_url='http://demo.invalid' + base.rstrip('/'))
+            if response.status_code != 200 or response.mimetype != 'text/html':
+                raise RuntimeError(f'demo sync page {key} answered {response.status_code} {response.mimetype}')
+            out[key] = response.get_data(as_text=True)
+    # the hub has no link to a run of its own: the demo adds both beside the Rebrickable card's Open
+    opened = f'<a class="bk-btn bk-primary" href="{base}workbench/sync/rebrickable">Open</a>'
+    if out[hub].count(opened) != 1:
+        raise RuntimeError(f"demo sync hub holds the Rebrickable card's Open link {out[hub].count(opened)} times, not once")
+    links = ''.join(f'<a class="bk-btn bk-outline" href="{base}{rebrickable.DEMO_PATHS[name][1:]}">{label}</a>'
+                    for name, label in (('preview', 'Preview'), ('result', 'Result')))
+    out[hub] = out[hub].replace(opened, opened + links)
+    return out
+
+
 def pictures_of(store):
     """{picture id: bytes} of the demo world's pictures (the showcase's own PNG illustrations, design/demo-art/, or the real sets' JPEGs): the pages ask for
     /manage/images/<id>?w=..., and a static site answers every query with the one file, `<id>.png` or `<id>.jpg` (shim.js maps the URLs the pages' scripts build)."""
@@ -297,6 +319,12 @@ def export(out, base='/brick-work/demo/', data=dataset.DATA, rich=True, world='s
             client = make_app(store).test_client()
             for key in SEEDS + item_pages(store)[:6]:   # every module a page imports lazily is imported before the clock stops
                 client.get(key, base_url='http://demo.invalid' + base.rstrip('/'))
+            if world == 'real':                         # the same for the second pass (sync_pages)
+                from ..core.sync import adapters, run   # noqa: F401
+                from . import frames_rebrickable
+                other = client.application.test_client()   # its own session: a message flashed for a run not yet there must not reach an exported page
+                for key in frames_rebrickable.DEMO_PATHS.values():
+                    other.get(key, base_url='http://demo.invalid' + base.rstrip('/'))
             patched = clock.freeze_clock()              # prices go stale after a week and pages show relative dates: the demo's "now" is fixed
             counts['checks'] = checks.stage(store, plan if rich else None)
             pages, skipped, saved = render(client, base, data, store)
@@ -304,6 +332,7 @@ def export(out, base='/brick-work/demo/', data=dataset.DATA, rich=True, world='s
             counts['pictures'] = len(images)
             models = models_of(store)
             counts['models'] = len(models)
+            again = sync_pages(client, base, store) if world == 'real' else {}   # last: it changes the store
         finally:
             clock.thaw_clock(patched)
             for k, v in saved_env.items():
@@ -322,10 +351,12 @@ def export(out, base='/brick-work/demo/', data=dataset.DATA, rich=True, world='s
         (out / 'models').mkdir(parents=True)
         for identifier, content in models.items():
             (out / 'models' / f'{identifier}.glb').write_bytes(content)
-    for key, text in pages.items():
+    every = {**pages, **again}
+    for key, text in every.items():
         target = out / file_of(key)
         target.parent.mkdir(parents=True, exist_ok=True)
-        target.write_text(neutral(rewrite(text, base, pages, types), hidden, version), encoding='utf-8')
+        # a first-pass page knows only the first pass's pages, so it is the same with and without the second
+        target.write_text(neutral(rewrite(text, base, every if key in again else pages, types), hidden, version), encoding='utf-8')
     gets = {}
     for index, (key, text) in enumerate(sorted(saved.items())):
         name = f'data/{index:04d}.json'
@@ -333,7 +364,7 @@ def export(out, base='/brick-work/demo/', data=dataset.DATA, rich=True, world='s
         (out / name).write_text(neutral(text, hidden, version), encoding='utf-8')
         gets[key] = name
     counts['crawl_limit'] = LIMIT
-    manifest = dict(base=base, note=NOTE, pages={k: file_of(k).removesuffix('index.html') for k in sorted(pages)},
+    manifest = dict(base=base, note=NOTE, pages={k: file_of(k).removesuffix('index.html') for k in sorted(every)},
                     gets=gets, skipped=skipped, counts=counts, **({'pictures': types} if types else {}))
     shim = (Path(__file__).with_name('shim.js').read_text(encoding='utf-8')
             .replace('/*MANIFEST*/null', json.dumps({k: manifest[k] for k in ('base', 'note', 'pages', 'gets', 'pictures') if k in manifest})))

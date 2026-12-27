@@ -90,8 +90,8 @@ def test_catalogue_text_page_by_number(monkeypatch):
         monkeypatch.setattr(catalogue, '_text_hits', lambda *a, **kw: all_ids)
         id_by_number = {number: i for i, (number, _) in enumerate(ITEMS, start=1)}
         expected = [id_by_number[n] for n in ['7286-1', '7286-2', '7286-10', '10188-1', 'sw0001', 'Promo', '']]
-        chosen_asc, _, _ = catalogue._text_page(db, 'set', 'q', 'number', 'asc', {}, 100, None)
-        chosen_desc, _, _ = catalogue._text_page(db, 'set', 'q', 'number', 'desc', {}, 100, None)
+        chosen_asc, *_ = catalogue._text_page(db, 'set', 'q', 'number', 'asc', {}, 100, None)
+        chosen_desc, *_ = catalogue._text_page(db, 'set', 'q', 'number', 'desc', {}, 100, None)
         assert chosen_asc == expected
         assert chosen_desc == list(reversed(expected))
 

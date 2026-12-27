@@ -15,7 +15,6 @@ number may name and a typed number (slice 6's choice); a part lot with no known 
 one receipt; one Undo takes back the stock, the tag, the links and the lot it made. There is no send code.
 """
 import json
-import sqlite3
 from datetime import datetime, timedelta, timezone
 from uuid import uuid4
 
@@ -111,15 +110,7 @@ def _linked(db, kind, boid):
     return items._merged_target(db, next(iter(rows))) if len(rows) == 1 else None      # an item merged after the link was stored
 
 
-def _element(db, element_id):
-    from ...store4.connect import has_catalogue
-    if not has_catalogue(db):
-        return None
-    try:
-        row = db.execute('SELECT item_id, color_id FROM catalogue.element WHERE element_id=? AND item_id IN (SELECT id FROM catalogue.item WHERE retired_at IS NULL)', (element_id,)).fetchone()
-    except sqlite3.Error:                      # a catalogue without the table or columns: no match, never a failed start
-        return None
-    return (row['item_id'], row['color_id']) if row and row['item_id'] is not None else None
+_element = items.element                         # the one element id reader, shared with the API
 
 
 def _colour_for(db, colours, colour_id):

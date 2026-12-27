@@ -295,14 +295,21 @@ def test_the_new_states_are_built_in_a_known_world():
 BOOKLETS = {('10-Set-detail', f'booklet-thumbnails-{k}') for k in ('ready', 'pending', 'failed', 'single', 'archived')}
 
 
+# #303: parts into one lot, and sets bought together. 'add-part-lot' was listed as not built before.
+BOUGHT = {('20-Add-into-a-lot', 'add-part-lot'), ('47-Add', 'sets-bought-together')}
+
+
 def test_only_the_new_states_use_an_edge_world():
     """No state approved before the edge worlds existed was moved into one: its baseline would then depend on the edge data."""
-    assert {(e['screen'], e['state']) for e in gate.load()['states'] if e.get('world', '').startswith('edge')} <= NEW | VALUE | SOURCE | FIGURES | LABELS | {('48-Tools-and-admin', 'find-instructions-read-only')} | BOOKLETS
+    assert {(e['screen'], e['state']) for e in gate.load()['states'] if e.get('world', '').startswith('edge')} <= NEW | VALUE | SOURCE | FIGURES | LABELS | {('48-Tools-and-admin', 'find-instructions-read-only')} | BOOKLETS | BOUGHT
 
 
-def test_the_state_left_unbuilt_says_what_is_missing():
-    entry = next(e for e in gate.load()['states'] if e['state'] == 'add-part-lot')
-    assert entry['built'] is False and 'switch' in entry['reason'] and 'not in the app' in entry['reason']
+def test_the_states_of_303_are_built_in_the_edge_world():
+    states = {(e['screen'], e['state']): e for e in gate.load()['states']}
+    for key in BOUGHT:
+        entry = states[key]
+        assert entry['built'] is True and entry['world'] == 'edge' and isinstance(entry['approved'], bool), key
+        assert 'reason' not in entry, key                                  # the reason said what was missing while the state was not built
 
 
 # Two captures of one state agree to 0.01 % of the pixels in CI (the limit stays strict there). On a Mac a picture is sometimes rasterised differently from one

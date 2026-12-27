@@ -10,6 +10,7 @@ import shutil
 import subprocess
 from pathlib import Path
 
+from bs4 import BeautifulSoup
 from PIL import Image
 import pytest
 
@@ -145,6 +146,16 @@ def test_page_renders_3f_structure_without_old_controls(world, coll, client):
         assert marker_text in main, marker_text
     assert 'bw-inventory-b.css' in html and 'bw-inventory.js' in html
     assert 'data-notice data-kind="info" hidden' in html
+
+
+def test_storage_options_carry_their_parent(world, coll, client):
+    location = coll.storage('Cabinet Test')
+    inner = coll.storage('Drawer Test', parent_id=location)
+    soup = BeautifulSoup(client.get('/workbench/part-to-inventory').data, 'html.parser')
+    option = lambda value: soup.select_one(f'[data-storage-option][data-value="{value}"]')
+    assert option(inner)['data-parent'] == str(location)
+    assert option(location)['data-parent'] == ''
+    assert not option('').has_attr('data-parent'), '"No place" has no parent'
 
 
 def test_candidates_come_from_typed_numbers_and_to_check_ones_are_listed_apart(world, coll):

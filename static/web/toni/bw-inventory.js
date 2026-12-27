@@ -11,6 +11,13 @@
   const COMMON_COLOURS = ['Light Bluish Gray', 'Dark Bluish Gray', 'White', 'Black', 'Tan', 'Red'];
   let active = null, stream = null, startCall = 0, pendingPiece = null, saving = false, undoing = false, receipt = null, batchPieces = [];
   let endpoint = 'parts', queueFilter = '', queueSort = 'piece', destination = 'loose', condition = 'U', cameraId = '', lotId = '', storageId = '';
+  let chipStorage = '', toStale = false;   // chipStorage and condition belong to the batch (#1954); storageId is the new lot's place
+  const storages = all('[data-storage-option]').filter(o => o.dataset.value).map(o => ({id: o.dataset.value, name: o.dataset.name, parent: o.dataset.parent || ''})).sort((a, b) => a.name.localeCompare(b.name, undefined, {numeric: true}));
+  const locationOf = id => { const s = storages.find(x => x.id === String(id)); return (s && storages.find(x => x.id === s.parent)?.name) || ''; };
+  const figure = c => c.kind === 'minifigure' || c.item_type === 'M';
+  const within = n => [n, ...Array.from(n.children || []).flatMap(within)];
+  // what makes a control "the same one" after the card is rebuilt: its data keys, else its label or text
+  const signature = n => `${n.tagName}|${Object.entries(n.dataset || {}).map(([k, v]) => `${k}=${v}`).join() || n.getAttribute?.('aria-label') || (['BUTTON', 'INPUT'].includes(n.tagName) && n.textContent) || ''}`;
   const el = (tag, text, cls) => window.BrickRequest.el(tag, text, cls);
   let messages = 0;  // counts message() calls: a late camera check must not overwrite what the person did meanwhile (#313)
   const message = (text, kind = 'info') => { messages++; node('message').textContent = text; node('notice').dataset.kind = kind; node('notice').hidden = !text && node('undo').hidden; };
@@ -32,6 +39,7 @@
     if (/^[0-9a-f]{6}$/i.test(c.rgb || '')) dot.style.backgroundColor = '#' + c.rgb;
     b.append(dot, document.createTextNode(c.name || `Unknown colour · ${c.color_id}`));
     b.setAttribute('aria-pressed', String(chosen));
+    b.dataset.swatch = c.color_id;
     return b;
   }
   function quickColours(owned, chosenId) {
@@ -80,6 +88,51 @@
     minus.setAttribute('aria-label', 'Decrease quantity'); plus.setAttribute('aria-label', 'Increase quantity');
     wrap.append(minus, qty, plus); return wrap;
   }
+  function resetChoice(piece, index) {
+    piece.asking?.abort();
+    Object.assign(piece, {index, colour: null, status: 'review', known: null, existing: null, into: null, asked: '', touched: false, stale: ''});
+  }
+  function rerender(piece) {
+    if (active !== piece) return;
+    const out = node('review'), view = root.dataset.view, focused = document.activeElement, before = within(out);
+    const key = focused !== out && before.includes(focused) ? signature(focused) : null, at = key ? before.filter(n => signature(n) === key).indexOf(focused) : 0;
+    showReview(piece); setView(view);
+    if (key) { const same = within(out).filter(n => signature(n) === key); (same[at] || same[0])?.focus(); }
+  }
+  // colours of the part and the person's own rows; a failure changes nothing on the card
+  async function lookup(piece) {
+    const c = piece.candidates[piece.index];
+    if (!c?.item_id || figure(c) || piece.status === 'verified') return;
+    const key = `${c.item_id}|${piece.colour ?? ''}|${condition}`;
+    if (key === piece.asked) return;
+    piece.asking?.abort(); piece.asking = typeof AbortController === 'function' ? new AbortController() : null;
+    piece.asked = key; piece.existing = null; piece.into = null;
+    const query = `item_id=${c.item_id}${piece.colour != null ? `&colour=${piece.colour}` : ''}&condition=${condition}`;
+    let reply;
+    try { reply = await window.BrickRequest.read(`${root.dataset.url}/lookup?${query}`, {signal: piece.asking?.signal, task: 'read'}); }
+    catch (error) { if (piece.asked === key) piece.asked = ''; return; }
+    if (piece.asked !== key || !queue.includes(piece)) return;
+    if (piece.status === 'verified') { piece.asked = ''; return; }   // a confirmed piece never changes by itself
+    piece.known = reply.colours;
+    for (const k of reply.colours?.colours || []) if (!colours.some(r => r.color_id === k.color_id)) colours.push({color_id: k.color_id, name: k.name, rgb: k.rgb});
+    piece.existing = reply.existing || null;
+    if (piece.into == null && piece.existing?.rows?.length) piece.into = piece.existing.rows[0].stock_id;
+    if (reply.colours?.single != null && piece.colour == null && !piece.touched) piece.colour = reply.colours.single;
+    rerender(piece); renderQueue();
+  }
+  // a chip and its list (storage, condition)
+  function picker(key, label, options, choose) {
+    const wrap = el('div', undefined, 'inv-picker'), words = el('span'), glyph = el('span', undefined, 'inv-glyph inv-glyph-chevron'), list = el('div', undefined, 'inv-list');
+    const toggle = button('', () => toggleList(toggle, list), 'inv-target');
+    glyph.setAttribute('aria-hidden', 'true'); toggle.append(words, glyph); toggle.dataset[key] = '';
+    toggle.setAttribute('aria-haspopup', 'listbox'); toggle.setAttribute('aria-expanded', 'false');
+    list.hidden = true; list.setAttribute('role', 'listbox'); list.setAttribute('aria-label', label);
+    const buttons = options.map(([value, name]) => { const o = button(name, () => {}); o.setAttribute('role', 'option'); o.value = value; o.dataset.option = `${key}:${value}`; return o; });
+    listPicker(toggle, list, buttons, o => choose(o.value));
+    wrap.addEventListener('keydown', e => { if (e.key === 'Escape' && !list.hidden) { e.preventDefault(); toggleList(toggle, list); toggle.focus(); } });
+    wrap.append(toggle, list);
+    return {wrap, paint: (value, text) => { words.textContent = text; buttons.forEach(o => o.setAttribute('aria-selected', String(o.value === value))); }};
+  }
   function showReview(piece) {
     active = piece; const out = node('review'); out.replaceChildren();
     if (!piece) { out.append(emptyState('Take a picture or add a saved photo to begin.')); setView('capture'); return; }
@@ -95,45 +148,104 @@
       out.append(headRow, tile(piece.photo, 'Your photo', null, 'inv-big inv-own'), banner, retake, button('Delete picture', () => remove(piece), 'inv-link inv-link-muted'));
       return;
     }
+    lookup(piece);   // before drawing: a new question clears the old answer
     const colour = colours.find(r=>r.color_id===piece.colour);
+    // a confirmed piece shows what it was confirmed with, any other the batch's chips
+    const shown = () => piece.status === 'verified' ? {storage: piece.storage, condition: piece.condition} : {storage: chipStorage, condition};
+    const pickChip = (key, set) => value => { set(value); piece.status = 'review'; piece.stale = ''; rerender(piece); renderQueue(); within(node('review')).find(n => n.dataset?.[key] !== undefined)?.focus(); };
+    const storagePicker = picker('targetStorage', 'Places', [['', 'No storage yet'], ...storages.map(s => [s.id, s.name])], pickChip('targetStorage', v => { chipStorage = v; }));
+    const conditionPicker = picker('targetCondition', 'Condition', [['U', 'Used'], ['N', 'New']], pickChip('targetCondition', v => { condition = v; }));
+    const paintChips = () => {
+      const v = shown(), name = storages.find(s => s.id === v.storage)?.name;
+      storagePicker.paint(v.storage, name ? `Into ${name}` : 'No storage yet'); conditionPicker.paint(v.condition, v.condition === 'N' ? 'New' : 'Used');
+    };
+    paintChips();
+    const targets = el('div', undefined, 'inv-targets'); targets.append(storagePicker.wrap, conditionPicker.wrap);
+    let banner = null;
+    if (piece.stale) { banner = el('p', piece.stale, 'inv-banner'); banner.setAttribute('role', 'alert'); banner.setAttribute('tabindex', '-1'); banner.dataset.stale = ''; }
     const best = el('div', undefined, 'inv-best'); best.append(el('span', 'Reference · best match', 'lbl'), candidateTile(c,piece.colour));
     const photo = el('div', undefined, 'inv-photo'); photo.append(el('span', 'Your photo', 'lbl'), tile(piece.photo, 'Your photo', null, 'inv-own'));
     const reference = el('div', undefined, 'scan-reference'); reference.append(best, photo);
     const meta = el('div', undefined, 'inv-part-meta'); meta.append(el('h3', partName(c.name)), el('div', `${c.item_no} · ${colour ? colour.name : 'Choose a colour'} · ${c.score.toFixed(2)} match`, 'mono inv-part-sub'));
     headRow.append(el('h2', position), el('span', 'Confirm the part, then pick the colour', 'inv-review-sub'));
-    out.append(headRow, reference, meta);
+    out.append(headRow, targets, ...(banner ? [banner] : []), reference, meta);
     const owned=c.owned_summary;
-    if(owned){const box=el('p',owned.text,'inv-owned');if(owned.needed_count){const a=el('a',`Fills a gap in ${owned.needed_count} ${owned.needed_count===1?'copy':'copies'} · Matchmaker`,'inv-owned-need');a.href='/workbench/matcher';box.append(' · ',a);}out.append(box);}
-    const pickColour = id => { piece.colour = id; piece.status = 'review'; showReview(piece); renderQueue(); };
+    if(owned){
+      let line=owned.text;
+      if(!figure(c)){if(owned.total===0)line='You have none of this part.';else if(owned.colours?.length===1&&!line.includes(' in 1 colour'))line=line.replace(/^You have [\d.,]*\d/,'$& in 1 colour');}
+      const box=el('p',line,'inv-owned');if(owned.needed_count){const a=el('a',`Fills a gap in ${owned.needed_count} ${owned.needed_count===1?'copy':'copies'} · Matchmaker`,'inv-owned-need');a.href='/workbench/matcher';box.append(' · ',a);}out.append(box);}
+    const pickColour = id => { piece.colour = id; piece.touched = true; piece.stale = ''; piece.status = 'review'; showReview(piece); renderQueue(); };
     const swatchRow = el('div', undefined, 'inv-swatch-row');
     swatchRow.append(...quickColours(owned, piece.colour).map(r => swatchButton(r, r.color_id === piece.colour, () => pickColour(r.color_id))));
     const choices=listControls(colours,r=>swatchButton(r,r.color_id===piece.colour,()=>pickColour(r.color_id)),'colours');
     choices.hidden = true;
     const more = button('More colours', () => { choices.hidden = !choices.hidden; more.setAttribute('aria-expanded', String(!choices.hidden)); }, 'inv-link inv-more-colours');
     more.setAttribute('aria-expanded', 'false'); more.dataset.moreColours = '';
-    const colourBlock = el('div', undefined, 'inv-stack'); const colourHead = el('div', undefined, 'inv-split'); colourHead.append(el('h3', 'Colour · you choose', 'lbl'), more); colourBlock.append(colourHead, swatchRow, choices);
-    const confirmText=()=>colour?`Confirm · ${colour.name} ×${piece.quantity}${piece.sticker?' · sticker':''}`:'Choose a colour';
-    const confirm=button(confirmText(),()=>{piece.status='verified';renderQueue();const next=queue.find(p=>p.status==='review');showReview(next || piece);});confirm.disabled=!colour;confirm.className='btn inv-primary';confirm.dataset.confirm='';
+    const colourBlock = el('div', undefined, 'inv-stack'); const colourHead = el('div', undefined, 'inv-split'); colourHead.append(el('h3', 'Colour · you choose', 'lbl'));
+    if (colour && piece.known?.single === piece.colour) {
+      const change = button('Change', () => { choices.hidden = !choices.hidden; change.setAttribute('aria-expanded', String(!choices.hidden)); piece.touched = true; }, 'inv-change');
+      change.setAttribute('aria-expanded', 'false'); change.dataset.change = '';
+      swatchRow.replaceChildren(swatchButton(colour, true, () => pickColour(colour.color_id)), change);
+      colourBlock.append(colourHead, swatchRow, el('p', 'The only colour in the catalogue for this part.', 'inv-only'), choices);
+    } else { colourHead.append(more); colourBlock.append(colourHead, swatchRow, choices); }
+    const rows = piece.existing?.rows || [];
+    const target = () => {
+      const row = rows.find(r => r.stock_id === piece.into), id = row ? row.storage_id : shown().storage;
+      if (id == null || id === '') return '';
+      const name = row ? row.storage : storages.find(s => s.id === String(id))?.name;
+      return name ? [name, locationOf(id)].filter(Boolean).join(' · ') : '';
+    };
+    const confirmText=()=>{
+      if(!colour)return 'Choose a colour';
+      const to=target();
+      return (to?`Confirm · ${piece.quantity} to ${to}`:`Confirm · ${colour.name} ×${piece.quantity}`)+(piece.sticker?' · sticker':'');
+    };
+    const confirm=button(confirmText(),()=>{const v=shown();Object.assign(piece,{storage:v.storage,condition:v.condition,status:'verified',stale:''});renderQueue();const next=queue.find(p=>p.status==='review');showReview(next || piece);});confirm.disabled=!colour;confirm.className='btn inv-primary inv-confirm';confirm.dataset.confirm='';
+    let places = null;
+    if (rows.length) {
+      const title = el('h3', `You have ${piece.existing.total} in ${rows.length} ${rows.length === 1 ? 'place' : 'places'}`, 'lbl'), group = el('div', undefined, 'inv-places'), labels = [];
+      title.id = 'inv-places-title'; group.setAttribute('role', 'radiogroup'); group.setAttribute('aria-labelledby', title.id);
+      const entries = [...rows.map(r => ({into: r.stock_id, name: r.storage || 'Not stored', small: [r.storage && locationOf(r.storage_id), r.lot && `lot ${r.lot}`].filter(Boolean).join(' · '), quantity: r.quantity})), {into: null, name: 'New place'}];
+      for (const entry of entries) {
+        const label = el('label'), input = el('input', undefined, 'inv-visually-hidden'), ring = el('i'), words = el('span', entry.name);
+        input.type = 'radio'; input.name = 'inv-place'; input.checked = piece.into === entry.into; input.dataset.place = entry.into ?? 'new';
+        label.className = input.checked ? 'on' : ''; ring.setAttribute('aria-hidden', 'true');
+        if (entry.small) words.append(el('small', entry.small));
+        label.append(input, ring, words); if (entry.quantity != null) label.append(el('em', String(entry.quantity)));
+        input.addEventListener('change', () => {
+          const wasVerified = piece.status === 'verified';
+          piece.into = entry.into; piece.status = 'review'; piece.stale = ''; if (banner) banner.hidden = true;
+          labels.forEach(l => { l.className = l === label ? 'on' : ''; });
+          if (wasVerified && piece.condition !== condition) rerender(piece); else { paintChips(); confirm.textContent = confirmText(); }
+          renderQueue();
+        });
+        labels.push(label);
+      }
+      group.append(...labels);
+      places = el('div', undefined, 'inv-stack'); places.append(title, group);
+    }
     // #201: the print on a part is a clue to the set that only the person can read; the sticker itself is chosen on the lot page after saving
     const sticker = el('label', undefined, 'inv-switch-row'), toggle = el('span', undefined, 'sw' + (piece.sticker === true ? ' on' : '')), box = el('input');
     box.type = 'checkbox'; box.setAttribute('role', 'switch'); box.checked = piece.sticker === true; box.dataset.sticker = '';
     box.addEventListener('change', () => { piece.sticker = box.checked; toggle.classList.toggle('on', box.checked); confirm.textContent = confirmText(); renderResults(); });
     toggle.append(box);
     sticker.append(toggle, el('span', 'Has a sticker', 'inv-switch-title'));
-    const qtyRow = el('div', undefined, 'inv-qty-row'); qtyRow.append(quantityStepper(piece, () => { confirm.textContent = confirmText(); }), sticker);
+    let wasVerified = piece.status === 'verified';
+    const qtyRow = el('div', undefined, 'inv-qty-row'); qtyRow.append(quantityStepper(piece, () => { if (wasVerified) { wasVerified = false; rerender(piece); } else confirm.textContent = confirmText(); }), sticker);
     const links = el('div', undefined, 'inv-split'); links.append(button('Delete picture',()=>remove(piece),'inv-link inv-link-muted'), el('span','Enter · confirm · 1 to 9 · choose a candidate','mono inv-note'));
     const alternatives=piece.candidates.map((candidate,i)=>({...candidate,index:i})).filter(c=>c.index!==piece.index);
     if (alternatives.length) {
       const block = el('div', undefined, 'inv-stack'); block.append(el('h3', 'Other possibilities', 'lbl'));
-      block.append(listControls(alternatives,candidate=>{const b=button('',()=>{piece.index=candidate.index;piece.colour=null;piece.status='review';showReview(piece);renderQueue();});b.className='scan-alternative';const identity=el('span',undefined,'inv-grow');identity.append(el('span',partName(candidate.name),'inv-name'),el('span',`${candidate.index+1} · ${candidate.item_no}`,'mono inv-note'));b.append(tile(image(candidate),candidate.name,candidate.item_no,'',false,'No picture'),identity,el('span',candidate.score.toFixed(2),'mono inv-score'));return b;},'possibilities','score'));
+      block.append(listControls(alternatives,candidate=>{const b=button('',()=>{resetChoice(piece,candidate.index);showReview(piece);renderQueue();});b.className='scan-alternative';b.dataset.alternative=candidate.index;const identity=el('span',undefined,'inv-grow');identity.append(el('span',partName(candidate.name),'inv-name'),el('span',`${candidate.index+1} · ${candidate.item_no}`,'mono inv-note'));b.append(tile(image(candidate),candidate.name,candidate.item_no,'',false,'No picture'),identity,el('span',candidate.score.toFixed(2),'mono inv-score'));return b;},'possibilities','score'));
       out.append(block);
     }
-    out.append(colourBlock, qtyRow, confirm, links);
+    out.append(colourBlock, ...(places ? [places] : []), qtyRow, confirm, links);
   }
-  function drop(piece) {const at=queue.indexOf(piece);if(at<0)return false;queue.splice(at,1);URL.revokeObjectURL(piece.photo);release(piece);return true;}
+  function drop(piece) {const at=queue.indexOf(piece);if(at<0)return false;queue.splice(at,1);URL.revokeObjectURL(piece.photo);piece.asking?.abort();release(piece);return true;}
   function release(piece) {if(pendingPiece!==piece)return;piece.abort?.abort();pendingPiece=null;node('capture').disabled=false;}
   function remove(piece) {if(!drop(piece))return;showReview(queue.find(p=>p.status==='review'));renderQueue();}
-  function emptyQueue() {queue.slice().forEach(drop);showReview(null);renderQueue();}
+  function clearChips() {chipStorage='';condition='U';}
+  function emptyQueue() {queue.slice().forEach(drop);clearChips();showReview(null);renderQueue();}
   function identity(piece) {
     const c=piece.candidates[piece.index], colour=colours.find(r=>r.color_id===piece.colour), box=el('div',undefined,'identity');
     box.append(el('span',`Piece ${queue.indexOf(piece)+1}${c?.item_no ? ' · ' + c.item_no : ''}`,'mono inv-note'),el('span',c?.name ? partName(c.name) : (piece.pending ? 'Recognizing' : (piece.error || 'Unidentified')),'inv-name'));
@@ -183,7 +295,7 @@
   async function detect(file, taken) {
     if(blocked())return;
     if(queue.length>=6){message('Queue full · review or remove a piece','error');return;}
-    const piece={photo:URL.createObjectURL(file),candidates:[],index:0,colour:null,quantity:1,status:'review',pending:true,abort:typeof AbortController==='function'?new AbortController():null};queue.push(piece);pendingPiece=piece;const added=taken?`Photo ${queue.length} added to the queue`:'',waiting=taken?`${added} · identifying…`:'Identifying piece…';message(waiting);node('capture').disabled=true;renderQueue();showReview(piece);
+    const piece={photo:URL.createObjectURL(file),candidates:[],index:0,colour:null,quantity:1,status:'review',pending:true,known:null,existing:null,into:null,asked:'',touched:false,stale:'',abort:typeof AbortController==='function'?new AbortController():null};queue.push(piece);pendingPiece=piece;const added=taken?`Photo ${queue.length} added to the queue`:'',waiting=taken?`${added} · identifying…`:'Identifying piece…';message(waiting);node('capture').disabled=true;renderQueue();showReview(piece);
     try {const form=new FormData();form.append('file',file);form.append('endpoint',endpoint);const reply=await request('detect',form,piece.abort?.signal);if(!queue.includes(piece))return;piece.candidates=reply.candidates;piece.token=reply.token;message(active!==piece?added:(taken?`${added} · choose a colour, then confirm`:'Choose a colour, then confirm'));if(reply.unresolved.length){const link=el('a','To check · Tools & Admin → Unresolved figures');link.href='/manage/unresolved';node('message').append(link);} }
     catch(e){if(queue.includes(piece)){piece.status='error';piece.error=failure(e);message(piece.error,'error');}}
     finally {piece.pending=false;release(piece);if(queue.includes(piece)){if(active===piece){const view=root.dataset.view;showReview(piece);if(view!=='review')setView(view);}}else if(!pendingPiece&&node('message').textContent===waiting)message('');renderQueue();}
@@ -250,18 +362,29 @@
     const sending=batchPieces.slice(), lot=destination==='lot', fresh=lot&&!node('new-fields').hidden, quantity=sending.reduce((n,p)=>n+p.quantity,0);
     saving=true;batchLabel();
     try{
-      const data=await request('save',{pieces:sending.map(p=>({token:p.token,chosen:{...p.candidates[p.index],color_id:p.colour,quantity:p.quantity,sticker:p.sticker===true}})),destination:lot?'lot':'loose',condition,keep_photos:node('keep').checked,lot_id:lot&&!fresh?lotId:null,new_lot:fresh?{name:node('lot-name').value,note:node('note').value,storage_id:storageId}:null});
+      const data=await request('save',{pieces:sending.map(p=>({token:p.token,chosen:{...p.candidates[p.index],color_id:p.colour,quantity:p.quantity,sticker:p.sticker===true,condition:p.condition,...(p.into!=null?{into:p.into}:p.storage?{storage_id:p.storage}:{})}})),destination:lot?'lot':'loose',condition,keep_photos:node('keep').checked,lot_id:lot&&!fresh?lotId:null,new_lot:fresh?{name:node('lot-name').value,note:node('note').value,storage_id:storageId}:null});
       receipt=data.event;sending.forEach(drop);
       if(fresh){if(data.lot)addLotOption(data.lot,quantity);resetNewLot();}
-      saving=false;node('batch').close();node('undo').hidden=false;message(data.message,'success');showReview(null);renderQueue();
-    }catch(e){message(failure(e),'error');node('batch-error').textContent=failure(e);node('batch-error').hidden=false;}
+      saving=false;node('batch').close();node('undo').hidden=false;message(data.message,'success');clearChips();showReview(null);renderQueue();
+    }catch(e){
+      const stale=e.data?.stale, affected=stale?sending.filter(p=>p.into!=null&&String(p.into)===String(stale.stock_id)&&queue.includes(p)):[];
+      if(affected.length){   // that row changed: those pieces go back to review, with the reason on their cards
+        const reason=failure(e);
+        affected.forEach(p=>Object.assign(p,{stale:reason,status:'review',into:null,existing:null,asked:''}));
+        saving=false;toStale=true;node('batch').close();showReview(affected[0]);renderQueue();
+        within(node('review')).find(n=>n.dataset?.stale!==undefined)?.focus();
+      }else{message(failure(e),'error');node('batch-error').textContent=failure(e);node('batch-error').hidden=false;}
+    }
     finally{saving=false;batchLabel();}
   });
   node('undo').addEventListener('click',async()=>{if(undoing)return;undoing=true;node('undo').disabled=true;try{const data=await request('undo',{event:receipt});message(data.message,'success');node('undo').hidden=true;}catch(e){message(failure(e),'error');}finally{undoing=false;node('undo').disabled=false;}});
-  node('cancel').addEventListener('click',()=>{if(!saving)node('batch').close();});node('batch').addEventListener('cancel',e=>{if(saving)e.preventDefault();});node('batch').addEventListener('close',()=>node('results').focus());
+  node('cancel').addEventListener('click',()=>{if(!saving)node('batch').close();});node('batch').addEventListener('cancel',e=>{if(saving)e.preventDefault();});node('batch').addEventListener('close',()=>{if(toStale)toStale=false;else node('results').focus();});
   node('new-lot').addEventListener('click',()=>{node('new-fields').hidden=!node('new-fields').hidden;batchLabel();});
   all('[data-dest]').forEach(n=>n.addEventListener('click',()=>{destination=n.dataset.dest;batchLabel();}));
-  all('[data-condition]').forEach(n=>n.addEventListener('click',()=>{condition=n.dataset.condition;batchLabel();}));
+  all('[data-condition]').forEach(n=>n.addEventListener('click',()=>{
+    condition=n.dataset.condition;batchPieces.forEach(p=>{if(p.into==null)p.condition=condition;});batchLabel();   // a piece that goes onto a row keeps that row's condition
+    if(active&&queue.includes(active))rerender(active);
+  }));
   all('[data-endpoint]').forEach(n=>n.addEventListener('click',()=>{endpoint=n.dataset.endpoint;pressed(all('[data-endpoint]'),'endpoint',endpoint);}));
   all('[data-filter]').forEach(n=>n.addEventListener('click',()=>setQueueFilter(n.dataset.filter)));
   all('[data-sort]').forEach(n=>n.addEventListener('click',()=>{queueSort=n.dataset.sort;pressed(all('[data-sort]'),'sort',queueSort);renderQueue();}));
@@ -277,7 +400,7 @@
   node('camera').addEventListener('click',()=>toggleList(node('camera'),node('camera-list')));
   node('capture').addEventListener('click',()=>stream?.active?capture():start());node('file').addEventListener('change',()=>{const file=node('file').files[0];if(file)detect(file);node('file').value='';});
   node('drop').addEventListener('dragover',e=>{e.preventDefault();node('drop').classList.add('scan-drop');});node('drop').addEventListener('dragleave',()=>node('drop').classList.remove('scan-drop'));node('drop').addEventListener('drop',e=>{e.preventDefault();node('drop').classList.remove('scan-drop');if(e.dataTransfer.files[0])detect(e.dataTransfer.files[0]);});
-  document.addEventListener('keydown',e=>{if(['INPUT','SELECT','TEXTAREA'].includes(document.activeElement?.tagName)||node('batch').open)return;const pageFocus=!document.activeElement||document.activeElement.tagName==='BODY'||document.activeElement===node('review');if(e.code==='Space'&&pageFocus){e.preventDefault();capture();}else if(e.key==='Enter'&&pageFocus&&reviewVisible()&&active?.colour!=null){e.preventDefault();node('review').querySelector('[data-confirm]')?.click();}else if(/^[1-9]$/.test(e.key)&&active&&queue.includes(active)&&!active.pending&&reviewVisible()&&active.candidates[Number(e.key)-1]&&Number(e.key)-1!==active.index){active.index=Number(e.key)-1;active.colour=null;active.status='review';showReview(active);renderQueue();}});
+  document.addEventListener('keydown',e=>{if(['INPUT','SELECT','TEXTAREA'].includes(document.activeElement?.tagName)||node('batch').open)return;const pageFocus=!document.activeElement||document.activeElement.tagName==='BODY'||document.activeElement===node('review');if(e.code==='Space'&&pageFocus){e.preventDefault();capture();}else if(e.key==='Enter'&&pageFocus&&reviewVisible()&&active?.colour!=null){e.preventDefault();node('review').querySelector('[data-confirm]')?.click();}else if(/^[1-9]$/.test(e.key)&&active&&queue.includes(active)&&!active.pending&&reviewVisible()&&active.candidates[Number(e.key)-1]&&Number(e.key)-1!==active.index){resetChoice(active,Number(e.key)-1);showReview(active);renderQueue();}});
   window.addEventListener('pagehide',()=>{startCall++;if(stream){stream.getTracks().forEach(t=>t.stop());stream=null;}captureLabel();});
   if(navigator.mediaDevices){const seenFirst=messages;cameras().catch(()=>{if(messages===seenFirst)message('No camera · add a saved photo','error');});navigator.mediaDevices.addEventListener?.('devicechange',()=>cameras().catch(()=>{}));}else message('No camera · add a saved photo','error');
   captureLabel();renderQueue();

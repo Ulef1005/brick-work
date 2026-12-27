@@ -56,7 +56,7 @@ The lines that are not matched stay open after you save. You find them in **Mana
 
 Brick Work saves everything in one step and shows **(name) was added.** Choose **Open** to go to the set's page.
 
-The PDF stays on your own server. It is never part of an export, a sync, or the demo, so keep your own copy. Both the photo and the PDF live in the data folder that your backup must include; see [Back up and restore](back-up-and-restore.md).
+The PDF stays on your own server. It is never part of an export, a sync, or the demo, so keep your own copy. Both the photo and the PDF live in the data folder that your backup must include; see [Back up and restore](back-up-and-restore.md). For what an export holds, see [Export and import](#export-and-import).
 
 ## Match the lines that are still open
 
@@ -102,7 +102,7 @@ The import applies to every copy you have:
 - A copy marked as checked as a whole keeps the marks on its unchanged lines. These marks replace the whole-copy mark.
 - Earlier matches hold for lines with the same number and color.
 
-A removed copy keeps its older parts list. When you restore it, the set's page says so. Import the same file again to bring it up to date. The other copies stay as they are.
+A removed copy keeps its older parts list. When you restore it, the set's page says so. Import the same file again to bring it up to date. The other copies stay as they are, and a copy checked as a whole keeps that mark.
 
 ### When the import is refused
 
@@ -113,6 +113,28 @@ A removed copy keeps its older parts list. When you restore it, the set's page s
 ### Undo the import
 
 The set's page shows **The parts list of (name) was replaced.** with **Undo**. One **Undo** brings back the old list and the parts of every copy. Brick Work refuses it when the moved parts were used since, or a copy was changed.
+
+## What it is worth
+
+A custom set has no set price. Without a value of its own (**Your value**), a copy is worth the sum of the prices of the pieces it has:
+
+- Missing pieces, lent pieces and spares are not in the sum. Damaged pieces are.
+- A minifigure counts as one piece.
+- Prices are the used sold averages, or the new ones for a new or sealed copy.
+- An old price still counts and marks the worth as stale.
+- A piece without a price is not in the sum.
+
+There is no discount for an incomplete copy, because the missing pieces are not in the sum.
+
+On the set's page, the **Value** box says **Sum of its parts** and, for example, **Prices for 94 % of its parts**. This is the share of pieces that have a price, rounded down, and at least 1. It says 100 only when all pieces have one. Without any priced piece, the box says **No worth yet**.
+
+The **Prices** box says **A custom set has no set price.** and has no price update. The sum uses the parts' own prices. To get them, open a part's page. Part prices already fetched for other sets count too.
+
+The [insurance report](insurance-report.md) and its CSV name the source **Sum of its parts** and give the share in the remarks.
+
+## Export and import
+
+The complete export holds your custom sets with every version of their parts lists. It does not hold the photo, the PDF or the 3D model files. After an import, add them again by hand. See [Import a file](import-a-file.md).
 
 ## What is refused
 

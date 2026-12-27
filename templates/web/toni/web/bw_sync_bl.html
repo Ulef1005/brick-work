@@ -13,6 +13,7 @@
 <script src="{{ bw_static('web/toni/bw-sync-bl-rows.js') }}" defer></script>
 {% endblock %}
 {% macro csrf() %}<input type="hidden" name="csrf_token" value="{{ csrf_token }}">{% endmacro %}
+{% macro left_out(rows) %}{% for _, group in rows|groupby('reason') %}<p class="sr-note">{{ group|length }} left out: {{ group|map(attribute='item_no')|join(', ') }} ({{ group[0].reason }}).</p>{% endfor %}{% endmacro %}
 {% macro flashes() %}{% for tone, text in messages %}<p class="bk-banner bk-{{ 'warning' if tone == 'warning' else 'success' }}" role="{{ 'alert' if tone == 'warning' else 'status' }}">{{ text }}</p>{% endfor %}{% endmacro %}
 {% macro tag(text, dash=false, hatch=false) %}<span class="sr-tag{{ ' sr-dash' if dash }}{{ ' sr-hatch' if hatch }}">{{ text }}</span>{% endmacro %}
 {% macro head(sub, heading=none) %}
@@ -203,9 +204,9 @@
 <div class="sr-col">
 <section class="sr-card" data-bl-wl-file><h2>2 · The file</h2>
 {% if exported %}<p class="sr-lede">{{ exported }} {{ 'item' if exported == 1 else 'items' }}. BrickLink reads this as a wanted list.</p><pre class="sr-xml" data-bl-xml tabindex="0">{{ xml_shown }}</pre><textarea hidden data-bl-xml-full>{{ xml }}</textarea>
-{% if omitted %}<p class="sr-note">{{ omitted|length }} left out: {{ omitted|map(attribute='item_no')|join(', ') }} ({{ omitted[0].reason }}).</p>{% endif %}
+{{ left_out(omitted) }}
 <div class="sr-actions"><a class="bk-btn bk-primary" href="{{ file_url }}" download="wanted-list.xml">Download wanted-list.xml</a><button type="button" class="bk-btn bk-outline" data-bl-copy>Copy the XML</button><span class="sr-note" data-bl-copied role="status"></span></div>
-{% elif wl_rows %}<p class="bk-text">Nothing to put in a file for this choice. Pick another list, or include more.</p>{% endif %}</section>
+{% elif wl_rows %}<p class="bk-text">Nothing to put in a file for this choice. Pick another list, or include more.</p>{{ left_out(omitted) }}{% endif %}</section>
 </div></div>
 <section class="sr-card" data-bl-wl-upload><h2>3 · Upload it on BrickLink</h2><p class="sr-lede">BrickLink only takes a wanted list through its website. Open the upload page, choose this file and finish there. Brick Work does not see what happens there.</p><div class="sr-actions"><a class="bk-btn bk-outline" href="{{ upload_url }}" target="_blank" rel="noopener noreferrer">Open BrickLink's upload page ↗</a></div></section>
 </form>

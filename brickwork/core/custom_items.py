@@ -734,13 +734,17 @@ def _left_as_it_was(db, after):
 def in_use(db, item_id, copy_id, own=None):
     """Whether anything else live hangs on the set: another copy, a wish, an instruction file, a photo or an own model.
 
-    `own` (`{'photo': [ids], 'instruction_file': [ids]}`) names rows that do not count."""
+    `own` (`{'photo': [ids], 'instruction_file': [ids], 'copy': [ids], 'wish': [ids]}`) names rows that do not count; `copy_id` may
+    be None."""
     own = own or {}
+    copy_ids = [*own.get('copy', []), *([] if copy_id is None else [copy_id])]      # no null: NOT IN with one matches nothing
     files = [(f'SELECT 1 FROM main.{table} WHERE item_id=? AND archived_at IS NULL AND id NOT IN (SELECT value FROM json_each(?)) LIMIT 1',
               (item_id, json.dumps(own.get(table, [])))) for table in _FILE_TABLES]
     return any(db.execute(sql, params).fetchone() for sql, params in (
-        ('SELECT 1 FROM main.copy WHERE item_id=? AND id<>? AND archived_at IS NULL LIMIT 1', (item_id, copy_id)),
-        ('SELECT 1 FROM main.wish WHERE item_id=? AND archived_at IS NULL LIMIT 1', (item_id,)),
+        ('SELECT 1 FROM main.copy WHERE item_id=? AND archived_at IS NULL AND id NOT IN (SELECT value FROM json_each(?)) LIMIT 1',
+         (item_id, json.dumps(copy_ids))),
+        ('SELECT 1 FROM main.wish WHERE item_id=? AND archived_at IS NULL AND id NOT IN (SELECT value FROM json_each(?)) LIMIT 1',
+         (item_id, json.dumps(own.get('wish', [])))),
         *files,
         ("SELECT 1 FROM main.set_model WHERE item_id=? AND origin='own' AND removed_at IS NULL LIMIT 1", (item_id,))))
 

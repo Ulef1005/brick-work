@@ -62,13 +62,14 @@ _OWN_TABLES = {
     'stock': 'Loose stock',
     'wish': 'Wish',
     'set_model': 'Own model',
+    'custom_set': 'Custom set',
 }
 _OWN_STATES = {
     'here': 'same',
     'difference': 'changed',
     'unresolved': 'not matched',
 }
-_OWN_APPLIED_ROW_KEYS = ('storages', 'places', 'flags', 'lots', 'wishlists', 'copies', 'stock_lines', 'wishes')
+_OWN_APPLIED_ROW_KEYS = ('storages', 'places', 'flags', 'lots', 'wishlists', 'custom_sets', 'copies', 'stock_lines', 'wishes')
 
 
 def _clock():
@@ -1366,10 +1367,12 @@ def _brickwork_zip_summary(plan, applied, names, counts):
     if same:
         clauses.append(f'{same} same and skipped')
     clauses.extend(_unmatched_clauses(not_matched, _listed_total(plan)))
-    if lines_unmatched:
-        clauses.append(
-            f"{lines_unmatched} missing-part {'mark' if lines_unmatched == 1 else 'marks'} not matched"
-        )
+    list_lines = _num(applied.get('list_lines_unmatched'))      # counted in lines_unmatched too
+    marks = lines_unmatched - list_lines
+    if marks:
+        clauses.append(f"{marks} missing-part {'mark' if marks == 1 else 'marks'} not matched")
+    if list_lines:
+        clauses.append(f"{list_lines} parts-list {'line' if list_lines == 1 else 'lines'} not matched")
     summary = f"{prefix}: {'. '.join(clauses)}." if clauses else f'{prefix}: nothing was added.'
     unresolved_lines = names['unresolved'] if not_matched == planned_not_matched else []
     return summary, unresolved_lines

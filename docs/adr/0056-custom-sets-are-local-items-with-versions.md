@@ -31,6 +31,7 @@ Recommendation: option 3, because it adds tables and changes none.
 - **A copy names the version it was built from**, in `copy.custom_version_id`. Its parts are in `copy_part`, as for every set. Without a version it has no parts list yet. `inventory_source` stays `none`.
 - **The database guards this.** It refuses a merge, another kind or a provider number for a custom set, a version of another set on a copy, a copy with another parts list, and a changed version or line.
 - **Lines follow a merge of parts.** When two parts are merged, the lines that name the merged part name the other one afterwards. Two lines of one list may then name the same part, and readers add them up.
+- **2026-12-27 (#1878):** a copy of a custom set is worth the sum of the pieces it has, because there is no set price. No incomplete discount applies, since missing pieces are not in the sum, and the share of priced pieces is told. Export and import of custom sets are in [0040](0040-own-export-and-import.md).
 
 ## Consequences
 
@@ -43,4 +44,4 @@ Recommendation: option 3, because it adds tables and changes none.
 
 - Issues: [#13](https://github.com/Ulef1005/brick-work/issues/13), [#1868](https://github.com/Ulef1005/brick-work/issues/1868)
 - Code: `brickwork/store4/custom_items.sql`, `brickwork/store4/connect.py`, `brickwork/store4/merge.py`
-- Related: [0016](0016-data-model-4.md), the data model; [0054](0054-own-models-in-the-set-model-table.md), models from the user's own files
+- Related: [0016](0016-data-model-4.md), the data model; [0040](0040-own-export-and-import.md), export and import; [0054](0054-own-models-in-the-set-model-table.md), models from the user's own files

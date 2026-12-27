@@ -87,6 +87,7 @@ REFUSED = {
     'fetch': 'A custom set has no number at a provider, so nothing can be fetched for it.',
     'refresh': 'A custom set has no number at a provider, so it cannot be refreshed',
     'removed': 'This custom set was removed. Restore its copy first.',
+    'other_set': 'This parts list belongs to another set',
 }
 
 # Why a sync leaves a custom set out.
@@ -144,10 +145,15 @@ class NumberTaken(Store4Error):
     """A refused custom number because a custom set, a set of the catalogue or one of the collection has it."""
 
 
+def number_ok(number):
+    """Whether a trimmed number has a form a custom set may have."""
+    return bool(number) and len(number) <= MAX_NUMBER and not any(unicodedata.category(c) in ('Cc', 'Cs') for c in number)
+
+
 def refuse_number(db, number, *, item_id=None):
     """Raise Store4Error when a custom set (`item_id` when it exists already) may not have this trimmed number; NumberTaken when
     the number is taken."""
-    if not number or len(number) > MAX_NUMBER or any(unicodedata.category(c) in ('Cc', 'Cs') for c in number):
+    if not number_ok(number):
         raise Store4Error(BAD_NUMBER)
     taken = db.execute('''SELECT c.number, i.name FROM main.custom_item c JOIN main.item i ON i.id=c.item_id
                           WHERE c.archived_at IS NULL AND c.number=? COLLATE NOCASE AND c.item_id IS NOT ? ORDER BY c.item_id''',
@@ -185,13 +191,15 @@ def checked_number(db, number, is_own):
     return number
 
 
-def create(db, *, name, number, is_own, designer, link, licence, stamp):
-    """A new custom set: its local item and its row. Gives the item id. `number` None takes the next BW- number (own designs only)."""
+def create(db, *, name, number, is_own, designer, link, licence, stamp, created_at=None):
+    """A new custom set: its local item and its row. Gives the item id. `number` None takes the next BW- number (own designs only).
+    `created_at` is the date from an imported file, else `stamp`."""
     number = checked_number(db, number, is_own)
     item_id = fetched.create_local_item(db, kind='set', born_provider=None, born_namespace=None, born_key=None, name=name,
                                         kind_source='manual', events=None)
     values = dict(item_id=item_id, number=number, is_own=int(bool(is_own)), designer=designer, link=link, licence=licence)
-    values.update({column: stamp for column in ('created_at', 'updated_at') if column in _columns(db)})
+    dates = {'created_at': created_at or stamp, 'updated_at': stamp}
+    values.update({column: value for column, value in dates.items() if column in _columns(db)})
     db.execute(f'INSERT INTO main.custom_item({", ".join(values)}) VALUES({", ".join("?" for _ in values)})', tuple(values.values()))
     return item_id
 
@@ -212,17 +220,26 @@ def change(db, item_id, values, stamp):
     _set_columns(db, item_id, {k: values[k] for k in ('number', 'designer', 'link', 'licence') if k in values}, stamp)
 
 
-def add_version(db, item_id, parts, stamp, *, made_from='file'):
-    """The single place for writing a version of a custom set with its lines: use it rather than writing a copy. Gives the version id."""
+def _take_latest(db, item_id):
+    """The seq and latest mark of a new version: the next number, and the mark is taken from the version that had it."""
+    seq = db.execute('SELECT coalesce(max(seq), 0) + 1 FROM main.custom_item_version WHERE item_id=?', (item_id,)).fetchone()[0]
+    db.execute('UPDATE main.custom_item_version SET is_latest=0 WHERE item_id=? AND is_latest=1', (item_id,))
+    return dict(seq=seq, is_latest=True)
+
+
+def add_version(db, item_id, parts, stamp, *, made_from='file', given=None):
+    """The single place for writing a version of a custom set with its lines: use it rather than writing a copy. Gives the version id.
+
+    `given` (`seq`, `is_latest`) is for the import of an own file: both are used as they are and no other version's mark changes."""
     from . import identity                                   # inside: this module is one of the shared reads, keep its imports small
 
     lines = parts['lines']
     identity.project_all(db, [line['item_id'] for line in lines], [line['color_id'] for line in lines])
-    seq = db.execute('SELECT coalesce(max(seq), 0) + 1 FROM main.custom_item_version WHERE item_id=?', (item_id,)).fetchone()[0]
-    db.execute('UPDATE main.custom_item_version SET is_latest=0 WHERE item_id=? AND is_latest=1', (item_id,))
+    place = _take_latest(db, item_id) if given is None else given
     version_id = db.execute('''INSERT INTO main.custom_item_version(item_id, seq, is_latest, made_from, format, file_name, digest, created_at)
-                               VALUES(?, ?, 1, ?, ?, ?, ?, ?)''',
-                            (item_id, seq, made_from, parts['format'], parts['file_name'], parts['digest'], stamp)).lastrowid
+                               VALUES(?, ?, ?, ?, ?, ?, ?, ?)''',
+                            (item_id, place['seq'], int(bool(place['is_latest'])), made_from, parts['format'], parts['file_name'],
+                             parts['digest'], stamp)).lastrowid
     columns = ('position', 'raw_provider', 'raw_type', 'raw_no', 'raw_color', 'raw_name', 'quantity', 'is_spare', 'item_id', 'color_id', 'state')
     rows = [dict({c: line[c] for c in columns}, is_spare=int(line['is_spare'])) for line in lines]
     values = ', '.join(f"json_extract(value,'$.{c}')" for c in columns)
@@ -262,9 +279,26 @@ def latest_lines(db, item_id):
     found = latest_version(db, item_id)
     if found is None:
         return None, {}, {}
-    parts, figures = summed(db.execute('''SELECT i.kind, l.item_id, l.color_id, l.is_spare, l.quantity FROM main.custom_item_line l
-                                          JOIN main.item i ON i.id=l.item_id WHERE l.version_id=? AND l.state='matched' ''', (found['id'],)))
-    return found['id'], parts, figures
+    return (found['id'], *version_lines(db, found['id']))
+
+
+def version_lines(db, version_id):
+    """The single place for reading the matched lines of one version, as `summed` gives them `(parts, figures)`: use it rather than
+    writing a copy."""
+    return summed(db.execute('''SELECT i.kind, l.item_id, l.color_id, l.is_spare, l.quantity FROM main.custom_item_line l
+                                JOIN main.item i ON i.id=l.item_id WHERE l.version_id=? AND l.state='matched' ''', (version_id,)))
+
+
+def version_of(db, item_id, seq):
+    """The single place for a version of a custom set by its seq, as `(id, digest)`, or None: use it rather than writing a copy."""
+    found = db.execute('SELECT id, digest FROM main.custom_item_version WHERE item_id=? AND seq=?', (item_id, seq)).fetchone()
+    return None if found is None else (found['id'], found['digest'])
+
+
+def has_version(db, item_id, version_id):
+    """The single place for checking that a version id is one of this custom set: use it rather than writing a copy."""
+    return type(version_id) is int and db.execute('SELECT 1 FROM main.custom_item_version WHERE id=? AND item_id=?',
+                                                  (version_id, item_id)).fetchone() is not None
 
 
 def archive(db, item_id, stamp):

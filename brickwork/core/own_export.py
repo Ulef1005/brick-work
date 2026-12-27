@@ -57,6 +57,8 @@ def _items(db):
             'kind': r['kind'],
             'name': r['name'],
         }
+    for r in db.execute('SELECT item_id, number FROM main.custom_item WHERE archived_at IS NULL'):
+        out[r['item_id']]['custom_number'] = r['number']     # #1878: only a live custom set's reference has this key
     return out
 
 
@@ -202,7 +204,8 @@ def _copy_rows(db, items, colors, secrets):
         group.sort(key=lambda r: (_item_key(r['figure']), _item_key(r['item']), _color_key(r['color']), r['spare']))
     rows = db.execute('''SELECT id, item_id, inventory_source, condition, completeness, completeness_source,
                                 storage_id, place_id, purchase_date, purchase_price, purchase_currency, note,
-                                current_value, current_value_currency, pinned, added_via, checked_by, rating, build_state, created_at, updated_at
+                                current_value, current_value_currency, pinned, added_via, checked_by, rating, build_state, created_at, updated_at,
+                                (SELECT v.seq FROM main.custom_item_version v WHERE v.id=copy.custom_version_id) AS custom_seq
                          FROM main.copy WHERE archived_at IS NULL ORDER BY id''')
     return [
         {
@@ -218,6 +221,43 @@ def _copy_rows(db, items, colors, secrets):
             'created_at': r['created_at'], 'updated_at': r['updated_at'],
             'flags': flags.get(r['id'], []),
             'lines': {'figures': figures.get(r['id'], []), 'parts': parts.get(r['id'], [])},
+            **({'custom_version': r['custom_seq']} if 'custom_number' in items[r['item_id']] else {}),
+        }
+        for r in rows
+    ]
+
+
+def custom_set_rows(db, items, colors):
+    """Every live custom set with all its versions and their lines (#1878): the export writes these and the import compares with them."""
+    lines = {}
+    for r in db.execute('''SELECT l.version_id, l.position, l.raw_provider, l.raw_type, l.raw_no, l.raw_color, l.raw_name, l.quantity,
+                                  l.is_spare, l.state, l.item_id, l.color_id
+                           FROM main.custom_item_line l
+                           JOIN main.custom_item_version v ON v.id=l.version_id
+                           JOIN main.custom_item c ON c.item_id=v.item_id
+                           WHERE c.archived_at IS NULL ORDER BY l.version_id, l.position'''):
+        lines.setdefault(r['version_id'], []).append({
+            'position': r['position'], 'raw_provider': r['raw_provider'], 'raw_type': r['raw_type'], 'raw_no': r['raw_no'],
+            'raw_color': r['raw_color'], 'raw_name': r['raw_name'], 'quantity': r['quantity'], 'is_spare': bool(r['is_spare']),
+            'state': r['state'],
+            'item': items[r['item_id']] if r['item_id'] is not None else None,
+            'color': colors[r['color_id']] if r['color_id'] is not None else None,
+        })
+    versions = {}
+    for r in db.execute('''SELECT v.id, v.item_id, v.seq, v.is_latest, v.made_from, v.format, v.file_name, v.digest, v.created_at
+                           FROM main.custom_item_version v
+                           JOIN main.custom_item c ON c.item_id=v.item_id
+                           WHERE c.archived_at IS NULL ORDER BY v.item_id, v.seq'''):
+        versions.setdefault(r['item_id'], []).append({
+            'seq': r['seq'], 'is_latest': bool(r['is_latest']), 'made_from': r['made_from'], 'format': r['format'],
+            'file_name': r['file_name'], 'digest': r['digest'], 'created_at': r['created_at'], 'lines': lines.get(r['id'], []),
+        })
+    rows = db.execute('''SELECT item_id, number, is_own, designer, link, licence, created_at FROM main.custom_item
+                         WHERE archived_at IS NULL ORDER BY number COLLATE NOCASE, item_id''')
+    return [
+        {
+            'number': r['number'], 'name': items[r['item_id']]['name'], 'is_own': bool(r['is_own']), 'designer': r['designer'],
+            'link': r['link'], 'licence': r['licence'], 'created_at': r['created_at'], 'versions': versions.get(r['item_id'], []),
         }
         for r in rows
     ]
@@ -333,13 +373,18 @@ def _drop_dangling(tables):
 LIST_SOURCES = frozenset({'rebrickable', 'bricklink', 'rebrickable_api', 'migrated', 'none'})
 PROVIDERS = frozenset({'rebrickable', 'bricklink'})
 BUILD_STATES = frozenset({'built', 'in_progress', 'disassembled', 'parted_out'})
+RAW_PROVIDERS = frozenset({'bricklink', 'rebrickable', 'ldraw', 'hand'})
+MADE_FROM = frozenset({'file', 'edit'})
+LINE_STATES = frozenset({'matched', 'inferred', 'unmatched'})
+PARTS_FORMATS = frozenset({'ldr', 'mpd', 'io', 'bricklink_xml', 'rebrickable_csv'})
 
 
 def _vocabulary(column):
     if column == 'added_via':
         from ..store4.origins import ORIGINS
         return ORIGINS
-    return {'list_source': LIST_SOURCES, 'provider': PROVIDERS, 'build_state': BUILD_STATES}.get(column, ())
+    return {'list_source': LIST_SOURCES, 'provider': PROVIDERS, 'build_state': BUILD_STATES, 'raw_provider': RAW_PROVIDERS,
+            'made_from': MADE_FROM, 'state': LINE_STATES, 'format': PARTS_FORMATS}.get(column, ())
 
 
 def _credential_hit(value, secrets, column=None):
@@ -367,8 +412,11 @@ def build(db, sections=None):
     if 'flags' in chosen:
         tables.append(('flag', _flag_rows(db)))
     if 'collection' in chosen:
+        tables.append(('lot', _lot_rows(db, secrets)))
+        custom_sets = custom_set_rows(db, items, colors)
+        if custom_sets:                                  # #1878: as set_model below
+            tables.append(('custom_set', custom_sets))
         tables.extend([
-            ('lot', _lot_rows(db, secrets)),
             ('copy', _copy_rows(db, items, colors, secrets)),
             ('stock', _stock_rows(db, items, colors, secrets)),
         ])

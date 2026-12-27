@@ -10,6 +10,7 @@ import pytest
 
 from brickwork.core import errors, own_export, tokens
 from brickwork.store4 import origins
+from brickwork.web import custom_set_views
 from brickwork.web.cli import main
 from tests.app4 import app4, client, coll, pair, read, world  # noqa: F401
 
@@ -296,6 +297,26 @@ def test_exempt_lists_match_the_schema():
     assert listed('inventory_source') == own_export.LIST_SOURCES
     assert listed('born_provider') == own_export.PROVIDERS
     assert listed('build_state') == own_export.BUILD_STATES
+
+
+@pytest.mark.parametrize('table, column, exempt', [
+    ('custom_item_line', 'state', own_export.LINE_STATES),
+    ('custom_item_version', 'made_from', own_export.MADE_FROM),
+])
+def test_exempt_custom_set_lists_match_the_schema(coll, table, column, exempt):
+    sql = coll.db.execute("SELECT sql FROM main.sqlite_master WHERE type='table' AND name=?", (table,)).fetchone()[0]
+    check = rf'CHECK\s*\(\s*(?:{column}\s+IS\s+NULL\s+OR\s+)?{column}\s+IN\s*\(([^)]*)\)'       # `state` is a column of other tables too
+    assert {value for values in re.findall(check, sql) for value in re.findall(r"'([^']*)'", values)} == exempt
+
+
+def test_exempt_raw_providers_match_the_column_comment():
+    sql = (Path(own_export.__file__).parents[1] / 'store4' / 'custom_items.sql').read_text()     # no CHECK: the code checks them
+    words = re.search(r'\braw_provider TEXT NOT NULL,\s*--\s*(.+?), checked by the code', sql)[1]
+    assert set(re.split(r',\s*|\s+or\s+', words)) == own_export.RAW_PROVIDERS
+
+
+def test_exempt_parts_formats_match_the_formats_of_the_page():
+    assert set(custom_set_views._FORMATS) == own_export.PARTS_FORMATS
 
 
 def test_env_with_lone_surrogate_does_not_fail_export(coll, world, read, monkeypatch):

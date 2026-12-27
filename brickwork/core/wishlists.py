@@ -22,6 +22,7 @@ from ..store4 import origins
 from ..store4.connect import now as stamp_now
 
 DEFAULT = 'default'
+CUSTOM_SET = 'Custom set, not in any catalogue'
 
 
 def listing(db, *, archived=False):
@@ -212,6 +213,9 @@ def _bricklink_xml(db, rows, labels, currency, condition, summary, named):
     secrets = known_secrets(db)
     for r in rows:
         label = labels.get((r['item_id'], r['color_id']))
+        if label and label.source == items.CUSTOM:
+            summary['omitted'].append(dict(id=r['id'], item_no=named(r), reason=CUSTOM_SET))
+            continue
         key = label.bricklink if label else None
         if key is None:
             summary['omitted'].append(dict(id=r['id'], item_no=named(r), reason='No BrickLink number'))
@@ -244,7 +248,7 @@ def _bricklink_xml(db, rows, labels, currency, condition, summary, named):
     return ET.tostring(root, encoding='unicode')
 
 
-def _rebrickable_csv(db, rows, kind, summary, named):
+def _rebrickable_csv(db, rows, labels, kind, summary, named):
     """The Rebrickable CSV of the rows, filling `summary`; single place, use it rather than writing a copy."""
     wanted = 'set' if kind == 'sets' else 'part'
     numbers = _rebrickable_numbers(db, {r['item_id'] for r in rows if r['kind'] == wanted})
@@ -254,6 +258,10 @@ def _rebrickable_csv(db, rows, kind, summary, named):
     writer = csv_safe.writer(stream)
     writer.writerow(['Set Number', 'Quantity'] if kind == 'sets' else ['Part', 'Color', 'Quantity'])
     for r in rows:
+        label = labels.get((r['item_id'], r['color_id']))
+        if label and label.source == items.CUSTOM:
+            summary['omitted'].append(dict(id=r['id'], item_no=named(r), reason=CUSTOM_SET))
+            continue
         if r['kind'] != wanted:
             summary['omitted'].append(dict(id=r['id'], item_no=named(r), reason='Outside selected export kind'))
             continue
@@ -292,6 +300,6 @@ def export(db, identifier='all', *, format='bricklink', kind='parts', include='a
     if format == 'bricklink':
         content = _bricklink_xml(db, rows, labels, currency, condition, summary, named)
     else:
-        content = _rebrickable_csv(db, rows, kind, summary, named)
+        content = _rebrickable_csv(db, rows, labels, kind, summary, named)
     return dict(content=content, summary=summary, filename='wishlist.' + ('xml' if format == 'bricklink' else 'csv'),
                 mimetype='application/xml' if format == 'bricklink' else 'text/csv')

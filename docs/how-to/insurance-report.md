@@ -7,7 +7,7 @@ verified: 1.0
 
 Do this when you want a list of every copy you own with what you paid and what it is worth now. Keep it for yourself or hand it to an insurer.
 
-The report uses the same figures as [Value and gain of a copy](pictures-and-prices.md#value-and-gain-of-a-copy): the price paid on the copy, and its worth. The worth is the value you set ("Your value") or the used or new sold average of its set. Set a price paid and a purchase date in a copy's **Edit** sheet, and refresh the set's prices, before you make the report.
+The report uses the same figures as [Value and gain of a copy](pictures-and-prices.md#value-and-gain-of-a-copy): the price paid on the copy, and its worth. The worth is the value you set ("Your value") or the used or new sold average of its set. A custom set has no set price, so without your value its worth is the **Sum of its parts**. The CSV remarks give the share of its pieces that have a price. Set a price paid and a purchase date in a copy's **Edit** sheet, and refresh the set's prices, before you make the report.
 
 ## Open it
 
@@ -18,7 +18,7 @@ The page shows the report as it prints. At the top: the date it was made, how ma
 
 ## What is in each row
 
-There is one row per copy, in set-number order. The columns are set number, name, year, condition, completeness, purchased (the date), price paid, and worth now. Worth now comes with its source and the date of the quote ("Used sold average," "New sold average" or "Your value"; an old quote is marked **stale**). Under the row is a strip of your own photos of that copy, up to four, then "n more." A copy with no photo shows a dashed **No photo** tile: the set's cover picture is never used in its place. A figure that was converted from another currency shows what you paid in the original currency.
+There is one row per copy, in set-number order. The columns are set number, name, year, condition, completeness, purchased (the date), price paid, and worth now. Worth now comes with its source and the date of the quote. The source is "Used sold average," "New sold average," "Sum of its parts" or "Your value." An old quote is marked **stale**. Under the row is a strip of your own photos of that copy, up to four, then "n more." A copy with no photo shows a dashed **No photo** tile: the set's cover picture is never used in its place. A figure that was converted from another currency shows what you paid in the original currency.
 
 The page shows 15 copies at a time with the pager at the foot. Print and Download CSV always cover every copy, whichever page you are on.
 

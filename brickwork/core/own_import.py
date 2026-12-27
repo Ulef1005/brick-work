@@ -5,9 +5,9 @@ from uuid import uuid4
 import zipfile
 import zlib
 
-from ..store4 import origins
+from ..store4 import custom_items, origins
 from ..store4.connect import as_current, has_catalogue, now as store_now
-from . import add, build_state, errors, items, ledger, own_export, stock, sync
+from . import add, build_state, errors, items, ledger, own_export, own_import_custom, stock, sync
 from . import undo as undoing
 from .admin import audit, audit_returning_id, origin
 from . import collection
@@ -37,8 +37,9 @@ TABLE_SECTION = {
     'stock': 'collection',
     'wish': 'wishes',
     LISTED: 'collection',
+    own_import_custom.TABLE: 'collection',      # #1878: not in WRITE_ORDER, its rows have no id
 }
-ALLOWED_MEMBERS = frozenset({'manifest.json'} | {f'data/{t}.jsonl' for t in (*WRITE_ORDER, LISTED)})
+ALLOWED_MEMBERS = frozenset({'manifest.json'} | {f'data/{t}.jsonl' for t in (*WRITE_ORDER, LISTED, own_import_custom.TABLE)})
 PLAIN_FIELDS = {
     'storage': ('name', 'type', 'parent_id', 'note'),
     'place': ('name', 'kind'),
@@ -224,9 +225,9 @@ def _norm(value, is_bool=False):
 def _item_sig(ref):
     if not isinstance(ref, dict):
         return None
-    key = ref.get('key')
+    key, number = ref.get('key'), ref.get('custom_number')
     return (ref.get('provider'), ref.get('namespace'), key, bool(ref.get('local')), ref.get('kind'),
-            ref.get('name') if key is None else None)
+            ref.get('name') if key is None else None, own_import_custom.fold(number) if isinstance(number, str) else number)
 
 
 def _color_sig(ref):
@@ -238,11 +239,13 @@ def _color_sig(ref):
 
 
 def _row_name(row):
+    if isinstance(row.get('versions'), list):                    # a custom set's own row
+        return own_import_custom.label(row)
     if row.get('name') is not None:
         return row['name']
     item = row.get('item')
     if isinstance(item, dict):
-        key, title = item.get('key'), item.get('name')
+        key, title = item.get('custom_number') or item.get('key'), item.get('name')
         if key and title:
             return f'{key} {title}'
         return title or key or row.get('id') or ''
@@ -275,6 +278,8 @@ def _existing_rows(db, table):
         cols.append('item_id')
     if table in ('stock', 'wish'):
         cols.append('color_id')
+    if table == 'copy':
+        cols.append('(SELECT v.seq FROM main.custom_item_version v WHERE v.id=copy.custom_version_id) AS custom_seq')
     return {r['id']: dict(r) for r in db.execute(f"SELECT {', '.join(cols)} FROM main.{table}")}
 
 
@@ -306,6 +311,10 @@ def _differs(table, row, existing, main_items, main_colors, skip=()):
     if table in ('copy', 'stock', 'wish'):
         if _item_sig(main_items.get(existing['item_id'])) != _item_sig(row.get('item')):
             diffs.append('item')
+    if table == 'copy':
+        refs = (main_items.get(existing['item_id']), row.get('item'))
+        if any(isinstance(r, dict) and 'custom_number' in r for r in refs) and existing['custom_seq'] != row.get('custom_version'):
+            diffs.append('custom_version')
     if table in ('stock', 'wish'):
         live_color = main_colors.get(existing['color_id']) if existing['color_id'] is not None else None
         if _color_sig(live_color) != _color_sig(row.get('color')):
@@ -584,7 +593,10 @@ def _tables_in(manifest):
     sections = (manifest or {}).get('sections')
     if not isinstance(sections, list):
         return None
-    return {t for t in WRITE_ORDER if TABLE_SECTION[t] in sections}
+    found = {t for t in WRITE_ORDER if TABLE_SECTION[t] in sections}
+    if (manifest.get('counts') or {}).get(own_import_custom.TABLE):          # written only when there is one
+        found.add(own_import_custom.TABLE)
+    return found
 
 
 def _live_pile(db, row, item_id, color_id):
@@ -602,7 +614,7 @@ def _live_wish(db, list_id, item_id, color_id):
         (list_id, item_id, color_id)).fetchone()
 
 
-def _new_row_reason(db, table, row, live_ids, planned_new, find_item, find_color):
+def _new_row_reason(db, table, row, live_ids, planned_new, find_item, find_color, custom_sets):
     """Why a row not yet here cannot be added, as (reason, item_id, color_id); reason is None when it can."""
     reason = None
     for col, parent_table, required in PARENTS.get(table, ()):
@@ -619,16 +631,21 @@ def _new_row_reason(db, table, row, live_ids, planned_new, find_item, find_color
     item_id = color_id = None
     if reason is None and table in ('copy', 'stock', 'wish'):
         item_ref = row.get('item')
-        if not isinstance(item_ref, dict) or item_ref.get('key') is None or item_ref.get('key') == '' or item_ref.get('local'):
+        number = item_ref.get('custom_number') if isinstance(item_ref, dict) else None
+        custom = isinstance(number, str) and _scalar(number) and item_ref.get('kind') == 'set'                    # #1878: found by the custom set's number
+        if not custom and (not isinstance(item_ref, dict) or item_ref.get('key') is None or item_ref.get('key') == ''
+                           or item_ref.get('local')):
             reason = 'No number to find it by'
         else:
             item_id = find_item(item_ref)
             if item_id is None:
-                reason = f"Item {item_ref.get('key')} not found in this catalogue"
+                reason = custom_sets.missing_reason(number) if custom else f"Item {item_ref.get('key')} not found in this catalogue"
             elif table == 'copy' and item_ref.get('kind') != 'set':
                 reason = 'Copy item must be a set'
             elif table in ('stock', 'wish') and row.get('kind') and item_ref.get('kind') != row.get('kind'):
                 reason = f"Item kind {item_ref.get('kind')} does not match {row.get('kind')}"
+            elif table == 'copy' and custom:
+                reason = custom_sets.copy_reason(row, item_id)
     if reason is None and table in ('stock', 'wish'):
         color_ref = row.get('color')
         if color_ref is not None:
@@ -714,6 +731,8 @@ def _classify(db, parsed_tables, chosen, in_file=None):
     def find_item(ref):
         if not isinstance(ref, dict):
             return None
+        if 'custom_number' in ref:                                  # not cached: the key below does not tell two custom sets apart
+            return custom_sets.item_id(ref)
         key = (ref.get('provider'), ref.get('namespace'), ref.get('key'), ref.get('kind'), bool(ref.get('local')))
         if not all(map(_scalar, key[:4])):                          # #1250: a list or object in a reference finds nothing
             return None
@@ -731,9 +750,13 @@ def _classify(db, parsed_tables, chosen, in_file=None):
             color_cache[key] = resolve_color(db, ref)
         return color_cache[key]
 
+    custom_sets = own_import_custom.classify(db, parsed_tables.get(own_import_custom.TABLE) or (), find_item, find_color,
+                                             left_out=own_import_custom.TABLE not in parsed_tables and own_import_custom.TABLE in (in_file or ()))
     imported = _imported(db)
     planned_new = {t: set() for t in WRITE_ORDER}
     counts, rows_out, new_rows, unresolved = {}, {}, {}, []
+    if own_import_custom.TABLE in parsed_tables:
+        custom_sets.list_into(counts, rows_out, new_rows, unresolved)
     for table in selected_tables:
         table_rows = list(parsed_tables.get(table) or ())
         if table == 'storage':
@@ -776,7 +799,7 @@ def _classify(db, parsed_tables, chosen, in_file=None):
                 else:
                     record(row, 'here')
                 continue
-            reason, item_id, color_id = _new_row_reason(db, table, row, live_ids, planned_new, find_item, find_color)
+            reason, item_id, color_id = _new_row_reason(db, table, row, live_ids, planned_new, find_item, find_color, custom_sets)
             if reason is not None:
                 record(row, 'unresolved', reason=reason)
                 continue
@@ -800,6 +823,7 @@ def _classify(db, parsed_tables, chosen, in_file=None):
         'unresolved': unresolved,
         'find_item': find_item,
         'find_color': find_color,
+        'custom_sets': custom_sets,
     }
 
 
@@ -828,6 +852,8 @@ def plan(db, content, sections=None, store=True):
         kept_tables[table] = table_rows
     if TABLE_SECTION[LISTED] in chosen:
         _keep_own_models(parsed['tables'], manifest, kept_tables)
+    if TABLE_SECTION[own_import_custom.TABLE] in chosen:
+        own_import_custom.keep(parsed['tables'], manifest, kept_tables)
     classified = _classify(db, kept_tables, chosen, in_file=_tables_in(manifest))
     result = {
         'id': uuid4().hex,
@@ -1040,12 +1066,10 @@ def _write_copy(db, entry, receipt, flag_rows, find_item, find_color, via, actor
     row, item_id = entry['row'], entry['item_id']
     items.ensure(db, item_id)
     pass_comp = row.get('completeness') if row.get('completeness_source') is None else None
-    copy_id, waiting = add._add_copy(
-        db,
-        dict(item_id=item_id, condition=row.get('condition'), completeness=pass_comp, note=row.get('note')),
-        via,
-        actor,
-    )
+    asked = dict(item_id=item_id, condition=row.get('condition'), completeness=pass_comp, note=row.get('note'))
+    if custom_items.is_custom(db, item_id):
+        asked['custom_version'] = own_import_custom.version_id(db, item_id, row)
+    copy_id, waiting = add._add_copy(db, asked, via, actor)
     p_price, p_curr = _price_pair(row.get('purchase_price'), row.get('purchase_currency'))
     c_val, c_curr = _price_pair(row.get('current_value'), row.get('current_value_currency'))
     updates = {
@@ -1184,8 +1208,8 @@ def _write_wish(db, entry, receipt, flag_rows, wishlist_map, via, actor):
     return 0
 
 
-def _applied_counts(receipt, live_counts, extra_skipped, lines_unmatched):
-    return dict(
+def _applied_counts(receipt, live_counts, extra_skipped, lines_unmatched, list_lines):
+    counts = dict(
         storages=len(receipt['storages']),
         places=len(receipt['places']),
         flags=len(receipt['flags']),
@@ -1200,6 +1224,10 @@ def _applied_counts(receipt, live_counts, extra_skipped, lines_unmatched):
         unresolved=sum(c['unresolved'] for c in live_counts.values()),
         lines_unmatched=lines_unmatched,
     )
+    if own_import_custom.TABLE in live_counts:                   # #1878: without the member the answer keeps its keys
+        counts.update(custom_sets=len(receipt.get('custom_sets', ())), list_lines_unmatched=list_lines,
+                      lines_unmatched=lines_unmatched + list_lines)
+    return counts
 
 
 def _receipt_items(db, receipt):
@@ -1268,6 +1296,10 @@ def apply(db, plan_id, *, via=None, actor=None, queue=True):
         find_item, find_color = classified['find_item'], classified['find_color']
         receipt['unresolved'] = classified['unresolved']
         wishlist_map, extra_skipped = _write_plain_tables(db, new_rows, receipt, stamp, via, actor)
+        made, list_lines = own_import_custom.write(db, classified['custom_sets'], receipt, stamp)
+        for table in ('copy', 'wish'):
+            for entry in new_rows.get(table, ()):
+                entry['item_id'] = made.get(entry['item_id'], entry['item_id'])      # a placeholder of a planned custom set
         flag_by_name, flag_by_norm = {}, {}
         for r in db.execute('SELECT id, name FROM main.flag WHERE archived_at IS NULL ORDER BY id'):
             flag_by_name.setdefault(r['name'], r['id'])
@@ -1299,11 +1331,14 @@ def apply(db, plan_id, *, via=None, actor=None, queue=True):
             extra_skipped += skipped
             if not skipped:
                 touched.add(entry['item_id'])
+        touched = set(custom_items.without(db, touched))           # #1878: a custom set is at no provider, nothing is queued for it
         receipt['jobs'] = queue_new_items(db, touched) if queue else []
         if queue:
-            add.queue_models(db, receipt['copies'], via, actor, wish_item_ids=[w['after']['item_id'] for w in receipt['wishes'] if w['created']])
+            copy_ids = [receipt['origin'][e['row']['id']] for e in new_rows.get('copy', ()) if not custom_items.is_custom(db, e['item_id'])]
+            wished = custom_items.without(db, [w['after']['item_id'] for w in receipt['wishes'] if w['created']])
+            add.queue_models(db, copy_ids, via, actor, wish_item_ids=wished)
         receipt['items'] = sorted(touched)                         # #1250: a rerun after a stop before the picture queue fills it then
-        counts = _applied_counts(receipt, live_counts, extra_skipped, lines_unmatched)
+        counts = _applied_counts(receipt, live_counts, extra_skipped, lines_unmatched, list_lines)
         receipt['counts'] = counts
         event = audit_returning_id(db, 'import:' + plan_id, 'receipt', None, receipt, via=via, actor=actor)
         done = dict(event_id=event, counts=counts, at=stamp)
@@ -1322,6 +1357,7 @@ def _check_undo_guards(db, r):
     _guard_stock(db, r)
     _guard_copies(db, r)
     _guard_plain_rows(db, r)
+    own_import_custom.guard(db, r)
 
 
 def _guard_wishes(db, r):
@@ -1389,6 +1425,7 @@ def undo_receipt(db, event, via, actor):
         for owner_id, flag_id in r.get(key, ()):
             db.execute(f'DELETE FROM main.{table} WHERE {col}=? AND flag_id=?', (owner_id, flag_id))
     shared.archive_copies(db, r, stamp, via, actor)
+    own_import_custom.take_back(db, r, stamp)
     for lot in r['lots']:
         if not shared.used(db, 'SELECT 1 FROM main.stock WHERE lot_id=? AND archived_at IS NULL LIMIT 1', lot):
             db.execute('UPDATE main.lot SET archived_at=?, updated_at=? WHERE id=? AND archived_at IS NULL', (stamp, stamp, lot))

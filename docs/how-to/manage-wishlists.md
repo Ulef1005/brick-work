@@ -101,6 +101,7 @@ A wish Brick Work cannot name in the format you chose is left out and listed, ne
 - *No BrickLink number* or *No BrickLink colour* for the XML
 - *Missing or ambiguous Rebrickable mapping* for the CSV
 - *Outside selected export kind* for a set in a parts file and the other way round
+- *Custom set, not in any catalogue* for a custom set in the XML or the CSV, listed by its own number
 
 The rest still exports.
 

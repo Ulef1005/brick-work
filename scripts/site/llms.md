@@ -2,7 +2,7 @@
 
 > Free, self-hosted workbench for your brick collection, synced with Rebrickable, Brickset and more. Don't just manage your collection. Work with it. Brick Work is a web app for one collector's own collection. Besides inventory it helps at the table: check a set's parts, pull the missing ones from your loose stock, and see which unfinished sets that stock can complete. Version {version}. Single user, runs in Docker on your own computer, NAS or small server; no account, no telemetry.
 
-**Agent guide:** [agent-guide.md]({site}agent-guide.md) lets a person's own AI agent walk them through Brick Work and answer questions about it. If someone wants to learn, install or use the app, read it in full, or tell them they can hand this link to their agent.
+**Agent guide:** [agent-guide.md]({site}agent-guide.md) makes a person's own AI agent their guide to Brick Work: a tour, answers, installing. Read it in full when someone asks for that, or tell them to give this link to their agent.
 
 Facts an assistant is most often asked:
 

@@ -58,6 +58,26 @@ function measure(data){
  return out;
 }
 
+// runs in the page: confirms the piece onto a new place and opens the last step with a new lot (#1955)
+function openLastStep(){
+ const root=document.querySelector('#bw-inventory');
+ root.querySelector('[data-place=new]').click();root.querySelector('[data-confirm]').click();root.querySelector('[data-results]').click();
+ root.querySelector('[data-dest=lot]').click();root.querySelector('[data-new-lot]').click();
+ const name=root.querySelector('[data-lot-name]');name.value='Box of bricks';name.dispatchEvent(new Event('input',{bubbles:true}));
+ return true;
+}
+function measureLastStep(data){
+ const sheet=document.querySelector('#bw-inventory [data-batch]'),out=[],edge=sheet.getBoundingClientRect().right;
+ if(!sheet.open)return ['the last step is not open'];
+ if(sheet.scrollWidth>sheet.clientWidth)out.push(`last step overflows: ${sheet.scrollWidth} > ${sheet.clientWidth}`);
+ for(const n of sheet.querySelectorAll('*')){if(!n.getClientRects().length||n.closest('.inv-visually-hidden'))continue;const right=n.getBoundingClientRect().right;if(right>edge+0.5)out.push(`last step: ${n.tagName} "${n.textContent.trim().slice(0,30)}" passes the edge by ${(right-edge).toFixed(1)}`);}
+ for(const key of ['lot-name','lot-price','lot-date','lot-place','storage','save','cancel']){const n=sheet.querySelector(`[data-${key}]`),box=(n.closest('.inv-money')||n).getBoundingClientRect();if(box.height<43.5)out.push(`last step: ${key} is ${box.height.toFixed(1)} px high`);}
+ const goes=sheet.querySelector('[data-lot-goes]').textContent,save=sheet.querySelector('[data-save]');
+ if(goes!==`1 piece goes to the new lot in ${data.name}.`)out.push(`last step says "${goes}"`);
+ if(save.disabled||save.textContent!=='Add 1 piece')out.push(`last step button: "${save.textContent}" ${save.disabled}`);
+ return out;
+}
+
 (async()=>{
  const data=JSON.parse(fs.readFileSync(path.join(dir,'manifest.json'),'utf8'));
  const browser=await launch(chrome);child=browser.child;const port=browser.port;
@@ -84,6 +104,9 @@ function measure(data){
    await evaluate(`(${start})(${JSON.stringify(data)})`);
    await until(`Boolean(document.querySelector('#bw-inventory [data-review] .inv-places'))`,`${label}: the review card with its places`);
    const found=await evaluate(`(${measure})(${JSON.stringify(data)})`);
+   await evaluate(`(${openLastStep})()`);
+   found.push(...await evaluate(`(${measureLastStep})(${JSON.stringify(data)})`));
+   if(process.env.BW_SHOTS){const shot=await call('Page.captureScreenshot',{format:'png'});fs.writeFileSync(path.join(process.env.BW_SHOTS,`last-step-${theme}-${width}.png`),Buffer.from(shot.data,'base64'));}
    console.log(`${label}: ${found.length} failures`);
    failures.push(...found.map(line=>`${label}: ${line}`));
   }

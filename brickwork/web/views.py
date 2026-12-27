@@ -1729,7 +1729,7 @@ def bw_workbench_lend(data):
 @login_required
 def bw_inventory():
     from ..core.part_inventory import options
-    error, data = None, dict(colours=[], lots=[], storages=[])
+    error, data = None, dict(colours=[], lots=[], storages=[], places=[], currency='')
     try:
         with _database(read_only=True) as db:
             data = options(db)
@@ -1883,6 +1883,8 @@ def bw_inventory_save():
         return jsonify(error='This batch expired after an hour · identify the pieces again'), 400
     except part_inventory.StaleTarget as exc:
         return jsonify(error=public(exc), stale=dict(stock_id=exc.stock_id, piece=exc.piece)), 400
+    except part_inventory.NewLotError as exc:
+        return jsonify(error=public(exc)), 400
     except (BadSignature, ValueError, KeyError, TypeError, sqlite3.Error, OSError):
         return jsonify(error='Could not add this batch · review the pieces and destination'), 400
 

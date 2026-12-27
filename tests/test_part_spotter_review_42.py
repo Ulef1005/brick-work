@@ -1,4 +1,4 @@
-"""The review card of Part Spotter (#1954): target chips, the only colour and the own places fit at 320, 375, 390 and 1440 in light and dark.
+"""The review card and the last step of Part Spotter (#1954, #1955): target chips, the only colour, the own places and the new lot's fields fit at 320, 375, 390 and 1440 in light and dark.
 A real render of the page with its own stylesheets and scripts inlined, offline, no screenshots."""
 import json
 from pathlib import Path

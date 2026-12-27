@@ -4,14 +4,15 @@ class Element {
  append(...n){this.children.push(...n.map(c=>typeof c==='string'?{textContent:c,children:[]}:c));}replaceChildren(...n){this.children=n;}setAttribute(k,v){this[k]=v;}getAttribute(k){return this[k]??null;}addEventListener(k,v){this.events[k]=v;}async fire(k,e={}){return this.events[k]?.(e);}click(){if(!this.disabled)return this.fire('click');}focus(){Element.focused=this;}showModal(){this.open=true;}getContext(){return{drawImage(){}};}toBlob(done){globalThis.heldBlobs?globalThis.heldBlobs.push(done):done({});}close(){this.open=false;this.fire('close');}querySelector(s){if(s==='[data-confirm]')return this.children.find(n=>n.dataset?.confirm!==undefined);return null;}
 }
 const text=n=>[n.textContent||'',...(n.children||[]).map(text)].join(' ');
-const keys=['unresolved','message','notice','camera','camera-label','camera-list','drop','video','capture','file','slot','review','queue','queue-count','toolbar','queue-actions','search','chips','count','total','results','results-count','results-total','results-list','start-review','empty-queue','batch','batch-title','batch-error','left-out','batch-rows','lot-fields','lot-existing','lot','lot-label','lot-list','new-lot','new-fields','lot-name','storage','storage-label','storage-list','note','keep','save','cancel','undo'];
+const keys=['unresolved','message','notice','camera','camera-label','camera-list','drop','video','capture','file','slot','review','queue','queue-count','toolbar','queue-actions','search','chips','count','total','results','results-count','results-total','results-list','start-review','empty-queue','batch','batch-title','batch-error','left-out','batch-rows','lot-fields','lot-existing','lot','lot-label','lot-list','new-lot','new-fields','lot-name','lot-price','price-sign','lot-date','lot-place','lot-place-label','lot-place-list','lot-goes','storage','storage-label','storage-list','note','keep','save','cancel','undo'];
 function setup(navigator){
- const nodes=Object.fromEntries(keys.map(k=>[k,new Element()]));nodes.keep.checked=true;nodes['new-fields'].hidden=true;nodes.notice.hidden=true;nodes.undo.hidden=true;['camera-list','lot-list','storage-list'].forEach(k=>{nodes[k].hidden=true;});nodes.search.value='';
+ const nodes=Object.fromEntries(keys.map(k=>[k,new Element()]));nodes.keep.checked=true;nodes['new-fields'].hidden=true;nodes.notice.hidden=true;nodes.undo.hidden=true;['camera-list','lot-list','lot-place-list','storage-list'].forEach(k=>{nodes[k].hidden=true;});nodes.search.value='';
  const groups={};const group=(attr,values)=>{groups[attr]=values.map(v=>{const n=new Element('button');n.dataset[attr]=v;return n;});};
  group('tab',['capture','queue','review','results']);group('dest',['loose','lot']);group('condition',['U','N']);group('endpoint',['parts','figs']);group('filter',['','verified','review','error']);group('sort',['piece','name']);
  groups['lot-option']=['7'].map(v=>{const n=new Element('button');n.dataset.value=v;n.dataset.name='Pile A';n.textContent='Pile A · Oct 2024 · 128 parts';return n;});
- groups['storage-option']=[['','No place'],['3','Drawer 2',''],['4','Shelf B',''],['5','Box 5','4']].map(([v,name,parent])=>{const n=new Element('button');n.dataset.value=v;n.dataset.name=name;if(parent!==undefined)n.dataset.parent=parent;return n;});
- const root=new Element();root.dataset={url:'/workbench/part-to-inventory',csrf:'csrf',colours:JSON.stringify([{color_id:11,name:'Synthetic blue',rgb:'ABCDEF'},{color_id:12,name:'Synthetic red',rgb:'AA0000'}])};
+ groups['storage-option']=[['','Not stored'],['3','Drawer 2',''],['4','Shelf B',''],['5','Box 5','4']].map(([v,name,parent])=>{const n=new Element('button');n.dataset.value=v;n.dataset.name=name;if(parent!==undefined)n.dataset.parent=parent;return n;});
+ groups['lot-place-option']=[['','Not set'],['p1','Shop']].map(([v,name])=>{const n=new Element('button');n.dataset.value=v;n.dataset.name=name;return n;});
+ const root=new Element();root.dataset={url:'/workbench/part-to-inventory',csrf:'csrf',currency:'EUR',colours:JSON.stringify([{color_id:11,name:'Synthetic blue',rgb:'ABCDEF'},{color_id:12,name:'Synthetic red',rgb:'AA0000'}])};
  root.querySelector=s=>nodes[s.match(/data-([^\]]+)/)[1]];
  root.querySelectorAll=s=>groups[s.match(/data-([^\]]+)/)[1]]||[];
  const document={querySelector:()=>root,createElement:t=>new Element(t),createTextNode:t=>({textContent:t,children:[]}),activeElement:new Element('body'),events:{},addEventListener(k,v){this.events[k]=v;}};
@@ -68,7 +69,7 @@ async function flow(){
  await groups.dest[1].click();assert.equal(nodes['lot-fields'].hidden,false);assert.equal(nodes.save.disabled,true);assert.equal(nodes.save.textContent,'Add 1 to lot');
  await nodes.lot.click();assert.equal(nodes['lot-list'].hidden,false);
  await groups['lot-option'][0].click();assert.equal(nodes['lot-list'].hidden,true);assert.equal(nodes['lot-label'].textContent,'Pile A · Oct 2024 · 128 parts');assert.equal(nodes.save.textContent,'Add 1 to Pile A');assert.equal(nodes.save.disabled,false);
- await nodes['new-lot'].click();assert.equal(nodes['new-fields'].hidden,false);assert.equal(nodes['lot-existing'].hidden,true);assert.equal(nodes.save.textContent,'Create lot and add 1');assert.equal(nodes.save.disabled,true);
+ await nodes['new-lot'].click();assert.equal(nodes['new-fields'].hidden,false);assert.equal(nodes['lot-existing'].hidden,true);assert.equal(nodes.save.textContent,'Add 1 piece');assert.equal(nodes.save.disabled,true);
  nodes['lot-name'].value='Pile B';await nodes['lot-name'].fire('input');assert.equal(nodes.save.disabled,false);
  await groups['storage-option'][1].click();assert.equal(nodes['storage-label'].textContent,'Drawer 2');
  await nodes['new-lot'].click();assert.equal(nodes['new-fields'].hidden,true);
@@ -165,7 +166,7 @@ async function hardeningFlow(){
  // 9. A new lot is added to the list and the fields reset.
  await nodes.results.click();await groups.dest[1].click();await nodes['new-lot'].click();nodes['lot-name'].value='Pile B';nodes.note.value='n';await nodes['lot-name'].fire('input');await groups['storage-option'][1].click();
  await nodes.save.click();await tick();
- assert.equal(nodes['new-fields'].hidden,true);assert.equal(nodes['lot-name'].value,'');assert.equal(nodes.note.value,'');assert.equal(nodes['storage-label'].textContent,'No place');
+ assert.equal(nodes['new-fields'].hidden,true);assert.equal(nodes['lot-name'].value,'');assert.equal(nodes.note.value,'');assert.equal(nodes['storage-label'].textContent,'Not stored');
  const added=nodes['lot-list'].children;assert.match(added[added.length-1].textContent,/Pile B · 2026-10-16 · 1 parts/);assert.equal(added[added.length-1].dataset.value,'new1');
  // 6. Undo is disabled while its request runs.
  env.undoGate=new Promise(r=>{release=r;});const u1=nodes.undo.click();assert.equal(nodes.undo.disabled,true);const n0=env.calls.length;await nodes.undo.click();assert.equal(env.calls.length,n0);
@@ -417,4 +418,37 @@ async function figureAndSheetFlows(){
  await t.nodes.results.click();await t.groups.condition[1].click();await t.nodes.save.click();await settle();
  const sent=t.sent();assert.equal(sent.condition,'N');assert.deepEqual(sent.pieces.map(p=>[p.chosen.into,p.chosen.condition]),[[31,'U'],[undefined,'N']]);
 }
-(async()=>{await colourFlows();await placeFlows();await chipFlows();await reeditFlows();await lateLookupFlows();await staleFlow();await staleManyFlow();await figureAndSheetFlows();await failureFlow();await pictureAndCaptureFlow();await hardeningFlow();await cameraRestoreFlow();await flow();await cameraFlow();await cameraErrorFlow();await overlappingStartFlow();await lateCameraCheckFlow();console.log('Part Spotter runtime passed');})().catch(e=>{console.error(e);process.exitCode=1;});
+async function lastStepFlows(){
+ // #1955: where the pieces go, the new lot's fields and their reset
+ const setQuantity=async(t,n)=>{const input=t.byClass('inv-qty-row').children[0].children[1];input.value=String(n);await input.fire('change');await settle();};
+ const openNewLot=async t=>{await t.nodes.results.click();await t.groups.dest[1].click();await t.nodes['new-lot'].click();t.nodes['lot-name'].value='Lot A';await t.nodes['lot-name'].fire('input');};
+ const targets=t=>t.nodes['batch-rows'].children.map(r=>r.children.at(-1).textContent);
+ let t=review({rows:PLACES});assert.equal(t.nodes['price-sign'].textContent,'€');
+ await t.detect();await t.place('new');await t.chip('targetStorage','3');await setQuantity(t,2);await t.press();
+ await t.detect();await setQuantity(t,3);await t.press();
+ await openNewLot(t);
+ assert.equal(t.nodes['lot-goes'].textContent,'2 pieces go to the new lot in Drawer 2. The other 3 keep their own place.');assert.equal(t.nodes['lot-goes'].hidden,false);
+ assert.equal(t.nodes.save.textContent,'Add 5 pieces');assert.equal(t.nodes.save.disabled,false);assert.deepEqual(targets(t),['Drawer 2','Box 5']);
+ await t.groups.dest[0].click();assert.equal(t.nodes['lot-goes'].hidden,true);await t.groups.dest[1].click();
+ await t.nodes['new-lot'].click();assert.equal(t.nodes['lot-goes'].hidden,true);assert.equal(t.nodes.save.textContent,'Add 2 to lot');
+ await t.groups['lot-option'][0].click();assert.equal(t.nodes['lot-goes'].textContent,'2 pieces go to Pile A. The other 3 keep their own place.');assert.equal(t.nodes.save.textContent,'Add 2 to Pile A');
+ await t.nodes['new-lot'].click();
+ t.nodes['lot-price'].value=' 4.50 ';t.nodes['lot-date'].value='2026-12-01';await t.groups['lot-place-option'][1].click();t.nodes.note.value='n';
+ assert.equal(t.nodes['lot-place-label'].textContent,'Shop');
+ await t.nodes.save.click();await settle();
+ assert.deepEqual(t.sent().new_lot,{name:'Lot A',note:'n',price:'4.50',currency:'EUR',date:'2026-12-01',place_id:'p1',storage_id:'3'});
+ for(const key of ['lot-name','note','lot-price','lot-date'])assert.equal(t.nodes[key].value,'',key);
+ assert.equal(t.nodes['lot-place-label'].textContent,'Not set');assert.equal(t.nodes['storage-label'].textContent,'Not stored');
+ assert.match(t.nodes['lot-list'].children.at(-1).textContent,/ · 2 parts$/);
+ // one piece, no storage, blank fields
+ t=review();await t.detect();await t.press();await openNewLot(t);
+ assert.equal(t.nodes['lot-goes'].textContent,'1 piece goes to the new lot.');assert.equal(t.nodes.save.textContent,'Add 1 piece');assert.deepEqual(targets(t),['Not stored']);
+ await t.groups['storage-option'][1].click();assert.equal(t.nodes['lot-goes'].textContent,'1 piece goes to the new lot in Drawer 2.');assert.deepEqual(targets(t),['Drawer 2']);
+ await t.groups['storage-option'][0].click();await t.nodes.save.click();await settle();
+ assert.deepEqual(t.sent().new_lot,{name:'Lot A',note:'',price:null,currency:null,date:null,place_id:null,storage_id:null});
+ // every piece keeps its own place
+ t=review({rows:PLACES});await t.detect();await t.press();await openNewLot(t);
+ assert.equal(t.nodes['lot-goes'].textContent,'Every piece keeps its own place, so the new lot would be empty.');assert.equal(t.nodes.save.disabled,true);assert.equal(t.nodes.save.textContent,'Add 1 piece');
+ await t.nodes['new-lot'].click();assert.equal(t.nodes['lot-goes'].textContent,'Every piece keeps its own place, so nothing goes to this lot.');assert.equal(t.nodes.save.disabled,true);
+}
+(async()=>{await lastStepFlows();await colourFlows();await placeFlows();await chipFlows();await reeditFlows();await lateLookupFlows();await staleFlow();await staleManyFlow();await figureAndSheetFlows();await failureFlow();await pictureAndCaptureFlow();await hardeningFlow();await cameraRestoreFlow();await flow();await cameraFlow();await cameraErrorFlow();await overlappingStartFlow();await lateCameraCheckFlow();console.log('Part Spotter runtime passed');})().catch(e=>{console.error(e);process.exitCode=1;});

@@ -10,12 +10,12 @@ condition and storage, or go `into` one of those rows, and a row that changed si
 """
 import base64
 import json
-import uuid
 from collections import namedtuple
 
 from . import add, collection, identify, pictures, stickers, stock
 from . import undo as undoing
 from .admin import audit, audit_returning_id
+from .currency import display_currency
 from .media import media_root
 from .transaction import transaction
 from ..store4.connect import has_catalogue, now as stamp_now
@@ -39,7 +39,9 @@ def options(db):
                 lots=[dict(r, created_date=(r['created_at'] or '')[:10]) for r in db.execute(
                     '''SELECT l.*,coalesce(sum(s.quantity),0) AS quantity FROM main.lot l LEFT JOIN main.stock s ON s.lot_id=l.id AND s.archived_at IS NULL
                        WHERE l.archived_at IS NULL GROUP BY l.id ORDER BY l.name,l.id''')],
-                storages=[dict(r) for r in db.execute('SELECT * FROM main.storage WHERE archived_at IS NULL ORDER BY name,id')])
+                storages=[dict(r) for r in db.execute('SELECT * FROM main.storage WHERE archived_at IS NULL ORDER BY name,id')],
+                places=[dict(r) for r in db.execute('SELECT id,name FROM main.place WHERE archived_at IS NULL ORDER BY name,id')],
+                currency=display_currency(db))
 
 
 def candidates(db, predictions):
@@ -185,31 +187,40 @@ def _validated(db, pieces, condition, storage_id):
     return validated
 
 
-def _target_lot(db, lot_id, new_lot, stamp):
-    """`(lot id, created lot id or None)`: the lot a batch files into. A new lot is created and audited; a named one must be live."""
+class NewLotError(ValueError):
+    """The new lot of a batch cannot be made; the text names the field and is meant for the person."""
+
+
+def _target_lot(db, lot_id, new_lot, validated):
+    """`(lot id, created lot id or None, the new lot's storage or None)`: the lot a batch files into. A new lot is created and audited,
+    only when a piece goes into it; a named one must be live."""
     if new_lot:
-        if lot_id or not str(new_lot.get('name', '')).strip():
+        if lot_id or not new_lot['name'].strip():
             raise ValueError('Name the new lot')
-        if len(new_lot['name']) > 200 or len(str(new_lot.get('note', ''))) > 2000:
+        if len(new_lot['name']) > 200 or len(new_lot.get('note') or '') > 2000:
             raise ValueError('Use a name up to 200 characters and a note up to 2000')
-        if new_lot.get('storage_id'):
-            from .ledger import require_storage
-            require_storage(db, new_lot['storage_id'])
-        lot_id = uuid.uuid4().hex
-        db.execute('INSERT INTO main.lot(id,name,note,storage_id,created_at,updated_at) VALUES(?,?,?,?,?,?)',
-                   (lot_id, new_lot['name'].strip(), str(new_lot.get('note', '')) or None, new_lot.get('storage_id') or None, stamp, stamp))
-        audit(db, 'lot:' + lot_id, 'created', None, dict(db.execute('SELECT * FROM main.lot WHERE id=?', (lot_id,)).fetchone()))
-        return lot_id, lot_id
+        if all(one.into is not None for one in validated):
+            raise NewLotError('Every piece keeps its own place, so the new lot would be empty')
+        try:
+            if (new_lot.get('storage_id') or '').strip():
+                _storage(db, new_lot['storage_id'])               # refuses an archived storage in the storage screens' words
+            lot_id, (_, _, made) = collection.insert_lot(db, **{k: new_lot.get(k) for k in ('name', 'note', 'price', 'currency', 'date', 'place_id', 'storage_id')})
+        except ValueError as exc:
+            raise NewLotError(str(exc)) from exc
+        audit(db, 'lot:' + lot_id, 'created', None, made[0])
+        return lot_id, lot_id, made[0]['storage_id']
     if lot_id and not db.execute('SELECT 1 FROM main.lot WHERE id=? AND archived_at IS NULL', (lot_id,)).fetchone():
         raise ValueError('Choose an available lot')
-    return lot_id, None
+    return lot_id, None, None
 
 
-def _file_piece(db, root, filed, validated, *, lot_id, stamp, keep_photos):
+def _file_piece(db, root, filed, validated, *, lot_id, lot_storage, stamp, keep_photos):
     """File one validated piece: its stock, the Sticker flag, the identification record and its action, and the photo. What it wrote
     goes into `filed`, the lists of the receipt."""
     piece, identity, colour, amount, sticker, condition, storage_id, into = validated
     lot_id = into['lot_id'] if into else lot_id            # onto the row's own lot, so add_loose merges there
+    if into is None and storage_id is None:
+        storage_id = lot_storage
     identifier = piece['id']
     prior = db.execute('SELECT archived_at FROM main.identification WHERE id=?', (identifier,)).fetchone()
     if prior and prior['archived_at'] is None:
@@ -244,7 +255,8 @@ def save(db, pieces, *, batch, condition='used', lot_id=None, storage_id=None, n
     condition = CONDITIONS.get(condition)
     if condition is None:
         raise ValueError('Choose used or new')
-    if new_lot is not None and (not isinstance(new_lot, dict) or not isinstance(new_lot.get('name'), str) or not isinstance(new_lot.get('note', ''), str)):
+    if new_lot is not None and (not isinstance(new_lot, dict) or not isinstance(new_lot.get('name'), str)
+                                or any(not isinstance(new_lot.get(k), (str, type(None))) for k in ('note', 'price', 'currency', 'date', 'place_id', 'storage_id'))):
         raise ValueError('Name the new lot')
     with transaction(db):
         # An undone receipt (web undo event, or an API undo naming it) counts as absent: the same pieces can be saved again.
@@ -254,11 +266,11 @@ def save(db, pieces, *, batch, condition='used', lot_id=None, storage_id=None, n
             return old[0]
         validated = _validated(db, pieces, condition, storage_id)
         stamp = stamp_now()
-        lot_id, created_lot = _target_lot(db, lot_id, new_lot, stamp)
+        lot_id, created_lot, lot_storage = _target_lot(db, lot_id, new_lot, validated)
         root = media_root(db)
         filed = dict(stock=[], identifications=[], photos=[], stock_flags=[], flag_created=None)
         for one in validated:
-            _file_piece(db, root, filed, one, lot_id=lot_id, stamp=stamp, keep_photos=keep_photos)
+            _file_piece(db, root, filed, one, lot_id=lot_id, lot_storage=lot_storage, stamp=stamp, keep_photos=keep_photos)
         receipt = dict(batch=batch, stock=filed['stock'], lot=created_lot, identifications=filed['identifications'], photos=filed['photos'],
                        stock_flags=filed['stock_flags'], flag_created=filed['flag_created'])
         event = audit_returning_id(db, 'part_inventory:' + batch, 'receipt', None, receipt)

@@ -197,3 +197,18 @@ body:has(#bw-inventory) .layout>main {padding:0}
 #bw-inventory:not(#_):not(#_):not(#_):not(#_) .inv-places .on i {border:6px solid var(--tw-accent)}
 #bw-inventory:not(#_):not(#_):not(#_):not(#_) .inv-places em {font:500 14px/20px var(--tw-mono);font-style:normal;color:var(--tw-text-2)}
 #bw-inventory:not(#_):not(#_):not(#_):not(#_) .inv-primary.inv-confirm {height:auto;min-height:52px;padding-top:6px;padding-bottom:6px;white-space:normal;overflow-wrap:anywhere}
+/* Last step: the new lot's fields and where each piece goes (#1955) */
+#bw-inventory:not(#_):not(#_):not(#_):not(#_) .inv-lot-grid {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px 16px;align-items:end}
+#bw-inventory:not(#_):not(#_):not(#_):not(#_) .inv-lot-grid .wide {grid-column:1 / -1}
+#bw-inventory:not(#_):not(#_):not(#_):not(#_) .inv-lot-field {display:grid;gap:4px;min-width:0;font:600 14px/20px var(--tw-font);color:var(--tw-text)}
+#bw-inventory:not(#_):not(#_):not(#_):not(#_) :is(.inv-lot-field>input,.inv-money,.inv-lot-field .inv-select) {box-sizing:border-box;width:100%;min-width:0;height:44px;padding:0 12px;background:var(--tw-field);border:1px solid var(--tw-text-2);border-radius:var(--tw-r-1);box-shadow:none;font:400 15px var(--tw-font);color:var(--tw-text)}
+#bw-inventory:not(#_):not(#_):not(#_):not(#_) .inv-money {display:flex;align-items:center;gap:2px}
+#bw-inventory:not(#_):not(#_):not(#_):not(#_) .inv-lot-field .inv-money input {flex:1;min-width:0;height:100%;padding:0;border:0;border-radius:0;background:transparent;box-shadow:none;font:400 15px var(--tw-font);color:var(--tw-text)}
+#bw-inventory:not(#_):not(#_):not(#_):not(#_) .inv-money:focus-within {outline:var(--tw-focus-width) solid var(--tw-focus-color);outline-offset:var(--tw-focus-offset)}
+#bw-inventory:not(#_):not(#_):not(#_):not(#_) .inv-lot-field .inv-money input:focus-visible {outline:0}
+#bw-inventory:not(#_):not(#_):not(#_):not(#_) .inv-lot-field .inv-select {height:auto;min-height:44px;padding-top:6px;padding-bottom:6px}
+#bw-inventory:not(#_):not(#_):not(#_):not(#_) .inv-lot-field .inv-select .inv-grow {white-space:normal;overflow-wrap:anywhere}
+#bw-inventory:not(#_):not(#_):not(#_):not(#_) .inv-lot-field .inv-list button {flex:none;height:auto;white-space:normal;overflow-wrap:anywhere}
+#bw-inventory:not(#_):not(#_):not(#_):not(#_) .inv-goes {font:400 14px/20px var(--tw-font);color:var(--tw-text-2);overflow-wrap:anywhere}
+#bw-inventory:not(#_):not(#_):not(#_):not(#_) .inv-to {flex:0 1 auto;min-width:72px;max-width:40%;text-align:right;font:500 14px/20px var(--tw-font);overflow-wrap:anywhere}
+#bw-inventory:not(#_):not(#_):not(#_):not(#_) [data-batch] [data-cancel] {min-height:44px}

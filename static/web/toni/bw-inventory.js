@@ -11,7 +11,8 @@
   const COMMON_COLOURS = ['Light Bluish Gray', 'Dark Bluish Gray', 'White', 'Black', 'Tan', 'Red'];
   let active = null, stream = null, startCall = 0, pendingPiece = null, saving = false, undoing = false, receipt = null, batchPieces = [];
   let endpoint = 'parts', queueFilter = '', queueSort = 'piece', destination = 'loose', condition = 'U', cameraId = '', lotId = '', storageId = '';
-  let chipStorage = '', toStale = false;   // chipStorage and condition belong to the batch (#1954); storageId is the new lot's place
+  let chipStorage = '', toStale = false;   // chipStorage and condition belong to the batch (#1954); storageId is the new lot's storage
+  let placeId = '', storagePicked = false, batchTargets = [];   // batchTargets: each piece of the last step with the element that says where it goes
   const storages = all('[data-storage-option]').filter(o => o.dataset.value).map(o => ({id: o.dataset.value, name: o.dataset.name, parent: o.dataset.parent || ''})).sort((a, b) => a.name.localeCompare(b.name, undefined, {numeric: true}));
   const locationOf = id => { const s = storages.find(x => x.id === String(id)); return (s && storages.find(x => x.id === s.parent)?.name) || ''; };
   const figure = c => c.kind === 'minifigure' || c.item_type === 'M';
@@ -337,13 +338,30 @@
   let grabbing=false;   // the frame is being encoded: a second press must not start another one
   function capture() {if(grabbing||blocked())return;if(!stream?.active){message('No camera · start the camera or add a saved photo','error');return;}if(!node('video').videoWidth){message('The camera is starting · try again','error');return;}const canvas=el('canvas');canvas.width=node('video').videoWidth;canvas.height=node('video').videoHeight;canvas.getContext('2d').drawImage(node('video'),0,0);grabbing=true;canvas.toBlob(blob=>{grabbing=false;if(blob)detect(blob,true);else message('This photo could not be read','error');},'image/jpeg',.9);}
   const lotName = () => node('new-fields').hidden ? (all('[data-lot-option]').find(o => o.dataset.value === lotId)?.dataset.name || '') : node('lot-name').value;
+  const amount = pieces => pieces.reduce((n,p)=>n+p.quantity,0);
+  const storageName = id => storages.find(s => s.id === String(id))?.name || '';
+  // the storage a piece will lie in: its target row's, else its own, else the new lot's
+  const goesTo = (p, fresh) => p.into != null ? (p.existing?.rows?.find(r => r.stock_id === p.into)?.storage || '') : storageName(p.storage || (fresh ? storageId : ''));
+  function goesSentence(fresh){
+    const free=batchPieces.filter(p=>p.into==null), a=amount(free), b=amount(batchPieces)-a;
+    if(!a)return `Every piece keeps its own place, so ${fresh?'the new lot would be empty':'nothing goes to this lot'}.`;
+    if(!fresh&&(!b||!lotId))return '';
+    const places=new Set(free.map(p=>goesTo(p,fresh))), where=fresh&&places.size===1?[...places][0]:'';
+    const first=`${a} ${a===1?'piece goes':'pieces go'} to ${fresh?'the new lot':lotName()}${where?` in ${where}`:''}.`;
+    return b?`${first} The other ${b} ${b===1?'keeps its own place':'keep their own place'}.`:first;
+  }
+  function pickStorage(id){storageId=id;node('storage-label').textContent=storageName(id)||'Not stored';}
+  function pickPlace(id,name){placeId=id;node('lot-place-label').textContent=name;}
   function batchLabel(){
     node('cancel').disabled=saving;
-    const qty=batchPieces.reduce((n,p)=>n+p.quantity,0), lot=destination==='lot', fresh=!node('new-fields').hidden;
-    node('save').textContent=lot?(fresh?`Create lot and add ${qty}`:`Add ${qty} to ${lotName()||'lot'}`):`Add ${qty} to loose parts`;
+    const qty=amount(batchPieces), free=amount(batchPieces.filter(p=>p.into==null)), lot=destination==='lot', fresh=!node('new-fields').hidden;
+    node('save').textContent=lot?(fresh?`Add ${qty} ${qty===1?'piece':'pieces'}`:`Add ${free} to ${lotName()||'lot'}`):`Add ${qty} to loose parts`;
     node('lot-fields').hidden=!lot;pressed(all('[data-dest]'),'dest',destination);pressed(all('[data-condition]'),'condition',condition);
     node('lot-existing').hidden=fresh;node('new-lot').textContent=fresh?'Choose an existing lot':'New lot';node('new-lot').setAttribute('aria-expanded',String(fresh));
-    node('save').disabled=saving || (lot && (fresh?!node('lot-name').value.trim():!lotId));
+    const sentence=lot?goesSentence(fresh):'';
+    node('lot-goes').textContent=sentence;node('lot-goes').hidden=!sentence;
+    batchTargets.forEach(([p,n])=>{n.textContent=goesTo(p,lot&&fresh)||'Not stored';});
+    node('save').disabled=saving || (lot && (!free || (fresh?!node('lot-name').value.trim():!lotId)));
   }
   let beforeSheet = null;   // the conditions as they were when the last step opened; Cancel brings them back
   function restoreConditions(){
@@ -359,20 +377,27 @@
     if(!batchPieces.length){message('Confirm a piece and choose a colour first','error');return;}
     const total=batchPieces.reduce((n,p)=>n+p.quantity,0);node('batch-title').textContent=`Add ${total} ${total===1?'piece':'pieces'} to loose stock?`;
     const left=queue.length-batchPieces.length;node('left-out').textContent=left?`${left} uncertain ${left===1?'piece is':'pieces are'} left out`:'';
-    node('batch-rows').replaceChildren(...batchPieces.map(p=>resultRow(p)));node('batch-error').textContent='';node('batch-error').hidden=true;batchLabel();beforeSheet={condition,pieces:batchPieces.map(p=>[p,p.condition])};node('batch').showModal();
+    batchTargets=batchPieces.map(p=>[p,el('span',undefined,'inv-to')]);
+    node('batch-rows').replaceChildren(...batchTargets.map(([p,to])=>{const row=resultRow(p);row.append(to);return row;}));
+    if(!storagePicked)pickStorage(chipStorage);
+    node('batch-error').textContent='';node('batch-error').hidden=true;batchLabel();beforeSheet={condition,pieces:batchPieces.map(p=>[p,p.condition])};node('batch').showModal();
   }
   node('results').addEventListener('click',openBatch);
   function bindLotOption(o){o.addEventListener('click',()=>{lotId=o.dataset.value;node('lot-label').textContent=o.textContent;node('lot-list').hidden=true;node('lot').setAttribute('aria-expanded','false');batchLabel();});}
   function addLotOption(lot, quantity){
     const o=el('button',`${lot.name} · ${lot.created_date || 'Date unknown'} · ${quantity} parts`);o.type='button';o.setAttribute('role','option');o.dataset.lotOption='';o.dataset.value=lot.id;o.dataset.name=lot.name;bindLotOption(o);node('lot-list').append(o);
   }
-  function resetNewLot(){node('lot-name').value='';node('note').value='';storageId='';node('storage-label').textContent='No place';node('new-fields').hidden=true;}
+  function resetNewLot(){['lot-name','note','lot-price','lot-date'].forEach(k=>{node(k).value='';});pickPlace('','Not set');storagePicked=false;pickStorage('');node('new-fields').hidden=true;}
+  function newLot(){
+    const price=node('lot-price').value.trim();
+    return {name:node('lot-name').value,note:node('note').value,price:price||null,currency:price?root.dataset.currency||null:null,date:node('lot-date').value||null,place_id:placeId||null,storage_id:storageId||null};
+  }
   node('save').addEventListener('click',async()=>{
     if(saving)return;
-    const sending=batchPieces.slice(), lot=destination==='lot', fresh=lot&&!node('new-fields').hidden, quantity=sending.reduce((n,p)=>n+p.quantity,0);
+    const sending=batchPieces.slice(), lot=destination==='lot', fresh=lot&&!node('new-fields').hidden, quantity=amount(sending.filter(p=>p.into==null));
     saving=true;batchLabel();
     try{
-      const data=await request('save',{pieces:sending.map(p=>({token:p.token,chosen:{...p.candidates[p.index],color_id:p.colour,quantity:p.quantity,sticker:p.sticker===true,condition:p.condition,...(p.into!=null?{into:p.into}:p.storage?{storage_id:p.storage}:{})}})),destination:lot?'lot':'loose',condition,keep_photos:node('keep').checked,lot_id:lot&&!fresh?lotId:null,new_lot:fresh?{name:node('lot-name').value,note:node('note').value,storage_id:storageId}:null});
+      const data=await request('save',{pieces:sending.map(p=>({token:p.token,chosen:{...p.candidates[p.index],color_id:p.colour,quantity:p.quantity,sticker:p.sticker===true,condition:p.condition,...(p.into!=null?{into:p.into}:p.storage?{storage_id:p.storage}:{})}})),destination:lot?'lot':'loose',condition,keep_photos:node('keep').checked,lot_id:lot&&!fresh?lotId:null,new_lot:fresh?newLot():null});
       beforeSheet=null;receipt=data.event;sending.forEach(drop);
       if(fresh){if(data.lot)addLotOption(data.lot,quantity);resetNewLot();}
       saving=false;node('batch').close();node('undo').hidden=false;message(data.message,'success');clearChips();showReview(null);renderQueue();
@@ -401,7 +426,10 @@
   node('lot').addEventListener('click',()=>toggleList(node('lot'),node('lot-list')));
   all('[data-lot-option]').forEach(bindLotOption);
   node('storage').addEventListener('click',()=>toggleList(node('storage'),node('storage-list')));
-  all('[data-storage-option]').forEach(o=>o.addEventListener('click',()=>{storageId=o.dataset.value;node('storage-label').textContent=o.dataset.name;node('storage-list').hidden=true;node('storage').setAttribute('aria-expanded','false');}));
+  all('[data-storage-option]').forEach(o=>o.addEventListener('click',()=>{storagePicked=true;pickStorage(o.dataset.value);node('storage-list').hidden=true;node('storage').setAttribute('aria-expanded','false');batchLabel();}));
+  node('lot-place').addEventListener('click',()=>toggleList(node('lot-place'),node('lot-place-list')));
+  all('[data-lot-place-option]').forEach(o=>o.addEventListener('click',()=>{pickPlace(o.dataset.value,o.dataset.name);node('lot-place-list').hidden=true;node('lot-place').setAttribute('aria-expanded','false');}));
+  node('price-sign').textContent={EUR:'€',USD:'$',GBP:'£'}[root.dataset.currency]||root.dataset.currency||'';
   node('lot-name').addEventListener('input',batchLabel);
   all('[data-tab]').forEach(n=>n.addEventListener('click',()=>{setView(n.dataset.tab);renderQueue();}));
   node('search').addEventListener('input',renderQueue);

@@ -124,22 +124,31 @@ def _row_words(db, stock_id):
     return f'row {stock_id[:40]}'
 
 
+def _row_id(value):
+    """The id of a row as the page sends it; None or '' is none."""
+    if value is None or value == '':
+        return None
+    if not isinstance(value, str):
+        raise ValueError('Choose an available row')
+    return value
+
+
 def _storage(db, storage_id):
     """A chosen storage, checked; None or '' is no storage."""
-    if storage_id in (None, ''):
+    storage_id = _row_id(storage_id)
+    if storage_id is None:
         return None
     from .ledger import require_storage
     require_storage(db, storage_id)
     return storage_id
 
 
-def _target_row(db, piece, identity, colour, condition):
+def _target_row(db, piece, stock_id, identity, colour, condition):
     """The row `chosen.into` names, if it still holds for this piece; else `StaleTarget`."""
     chosen = piece['chosen']
-    stock_id = str(chosen['into'])
     row = db.execute("SELECT lot_id, storage_id FROM main.stock WHERE id=? AND kind='part' AND item_id=? AND color_id IS ? AND condition IS ? AND archived_at IS NULL",
                      (stock_id, identity['item_id'], colour, condition)).fetchone()
-    if row is None or identity['kind'] != 'part' or ('storage_id' in chosen and (chosen['storage_id'] or None) != row['storage_id']):
+    if row is None or identity['kind'] != 'part' or ('storage_id' in chosen and _row_id(chosen['storage_id']) != row['storage_id']):
         raise StaleTarget(_row_words(db, stock_id), stock_id, piece['id'])
     return row
 
@@ -169,7 +178,8 @@ def _validated(db, pieces, condition, storage_id):
         wanted = condition if own is None else CONDITIONS.get(own) if isinstance(own, str) else None
         if wanted is None:
             raise ValueError('Choose used or new')
-        into = None if chosen.get('into') is None else _target_row(db, piece, identity, colour, wanted)
+        target = _row_id(chosen.get('into'))
+        into = _target_row(db, piece, target, identity, colour, wanted) if target else None
         place = into['storage_id'] if into else _storage(db, chosen['storage_id']) if 'storage_id' in chosen else storage_id
         validated.append(_Checked(piece, identity, colour, add.quantity(chosen.get('quantity', 1)), sticker and identity['kind'] == 'part', wanted, place, into))
     return validated

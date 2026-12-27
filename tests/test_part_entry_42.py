@@ -178,3 +178,34 @@ def test_the_web_save_answers_a_stale_target_with_the_row(world, coll, app4, cli
     answer = client.post('/workbench/part-to-inventory/save', json=dict(csrf_token=token, pieces=[sent], keep_photos=False))
     assert answer.status_code == 400
     assert answer.json['stale'] == dict(stock_id=world.stock_brick, piece='piece-1') and 'in Red, Shelf A' in answer.json['error']
+
+
+def test_a_target_keeps_its_own_storage_and_ids_of_another_type_are_refused(world, coll):
+    db = coll.db
+    event = inventory.save(db, [piece(world, 1, into=world.stock_brick, storage_id=world.shelf), piece(world, 2, into='')], batch='own', keep_photos=False)
+    assert filed(db, event)[0] == world.stock_brick != filed(db, event)[1]
+    before = table_digest(db, skip=())
+    with pytest.raises(inventory.StaleTarget):
+        inventory.save(db, [piece(world, 3, into=world.stock_brick, storage_id=None)], batch='moved', keep_photos=False)
+    for n, chosen in enumerate((dict(storage_id=10**20), dict(storage_id={}), dict(storage_id=False), dict(into={}), dict(into=world.stock_brick, storage_id=[]))):
+        with pytest.raises(ValueError, match='Choose an available row'):
+            inventory.save(db, [piece(world, 3, **chosen)], batch=f'type-{n}', keep_photos=False)
+    assert table_digest(db, skip=()) == before
+
+
+def test_the_web_save_puts_a_batch_into_its_storage(world, coll, app4, client):
+    token = csrf(client)
+    sent = proposal(app4, client, world, coll)
+    refused = client.post('/workbench/part-to-inventory/save', json=dict(csrf_token=token, pieces=[sent], keep_photos=False, storage_id=10**20))
+    assert refused.status_code == 400
+    answer = client.post('/workbench/part-to-inventory/save', json=dict(csrf_token=token, pieces=[sent], keep_photos=False, storage_id=world.shelf))
+    assert answer.status_code == 200
+    assert row(coll.db, filed(coll.db, answer.json['event'])[0], 'storage_id') == (world.shelf,)
+
+
+def test_a_colour_inside_a_loose_figure_prevents_the_choice(world, coll):
+    db = coll.db
+    figure = db.execute("SELECT id FROM stock WHERE kind='minifigure' AND archived_at IS NULL").fetchone()[0]
+    coll.sql('INSERT INTO stock_part(stock_id,item_id,color_id,is_spare,quantity) VALUES(?,?,?,0,1)', (figure, world.brick, world.white))
+    found = inventory.known_colours(db, world.brick)
+    assert found['single'] is None and {c['color_id']: c['owned'] for c in found['colours']}[world.white] == 0

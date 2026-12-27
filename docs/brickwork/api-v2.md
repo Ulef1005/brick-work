@@ -164,7 +164,7 @@ This section covers the 86 operations of M.11b (reads) and the 91 of M.11c (writ
 * **A merged id** is `307` on every `/items/{id}/...` path and on `GET /minifigures/{id}`; the `Location` keeps the rest of the path and the query.
 * **Corrections to the first contract text**, found by validating every answer against it. The id of an `Image` is the picture number or the 32-character hex id of an own photo (`/images/{id}/content` takes either). `Lot.created_date` is `created_at`. `StaleItem.source_table` is `copy`, `stock` or `wish` (the 4.0 tables). `ItemLink` says `color_scoped` and `brickwork_color_id` as the item body does. `ItemDetail` also carries `used_in`, `gaps` and `matches`. The unpriced lines of a copy's part-out value are `{item, color}`. `GET /export/missing.json` names its lines by item and colour body with the BrickLink type, number, and colour number beside them, and lists the lines the XML must leave out under `skipped`. `GET /wishlists` pages like every list. The virtual location "Not stored" has the id `unstored` (`null` stays the filter spelling). `has_file` on `GET /instruction-files` is whether the PDF is on disk.
 * **Gaps** of a missing booklet or box name the copy's set as their item (`target` `instructions` or `box`, `target_id` the copy id); every other gap names the item that is missing.
-* **The catalogue** is the attached `catalogue.db`, not v1's BrickLink file. `GET /catalogue/items` finds a text by number (the Rebrickable number, then any linked BrickLink number) and by name; without the file the answer is `424 catalogue_not_loaded`.
+* **The catalogue** is the attached `catalogue.db`, not v1's BrickLink file. `GET /catalogue/items` finds a text by number (the Rebrickable number, then any linked BrickLink number) and by name. A text of 5 to 7 digits is also read as an element id: the part it names comes first. Its row carries `element`: the colour, and every element id of that part in that colour. Without the file the answer is `424 catalogue_not_loaded`.
 
 **Writes (M.11c).** Every write calls the core writer that owns the change, in one transaction with its answer. A write that has no core writer got one beside the code it belongs to (`checker.mark`, `checker.set_checked`, `checker.mark_stock_parts`, `admin.attach_instruction`, the colour scope of `identity_admin.add_link`, the BrickLink preference in `admin.patch_settings`).
 
@@ -276,7 +276,7 @@ Scope `none` means no token. Every path is relative to `/api/v2`. The **v1** col
 
 | Operation | What it does | Scope | Piece | v1 |
 |---|---|---|---|---|
-| `GET /catalogue/items` | Search the local BrickLink catalogue file by type and text. | read | M.11b | same |
+| `GET /catalogue/items` | Search the local BrickLink catalogue file by type and text; an element id finds its part and colour. | read | M.11b | same |
 | `GET /catalogue/items/{id}` | One catalogue entry. | read | M.11b | `GET /catalogue/items/{type}/{no}` |
 | `GET /catalogue/status` | Catalogue file state (loaded, item counts, imported_at). | read | M.11b | same |
 | `GET /colors` | All colours. | read | M.11b | same |

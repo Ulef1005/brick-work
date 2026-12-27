@@ -1166,6 +1166,177 @@ def validate_edits(db, proposal, edits, *, batch=None):
     return result
 
 
+# ---------- one purchase for a batch ----------
+# `bought` says what the whole batch was bought as: loose parts and figures go into one lot, set copies share the price.
+
+def _require_lot(db, lot_id):
+    if not db.execute('SELECT 1 FROM main.lot WHERE id=? AND archived_at IS NULL', (lot_id,)).fetchone():
+        raise ValueError('Choose an active lot')
+
+
+def _saved_lot(db, saved):
+    """The lot the saved rows of a batch went into as one purchase; an undone row does not count."""
+    return next((r['bought_lot'] for r in saved if r.get('bought_lot') and not undoing.is_undone(db, r['event_id'])), None)
+
+
+def _purchase(db, bought):
+    from . import collection                                              # collection imports this module
+    return collection.purchase_details(db, **{k: bought.get(k) for k in ('price', 'currency', 'date', 'place_id', 'storage_id')})
+
+
+def _saved_shares(saved, details):
+    """The price shares the saved receipts of a batch hold; refused when the price given now no longer fits them."""
+    earlier = [r['bought'] for r in saved if (r.get('bought') or {}).get('prices')]
+    if not earlier:
+        if details['purchase_price'] is not None and any(r['kind'] == 'set' for r in saved):
+            raise ValueError('Sets of this batch are saved without a price · leave out the price')
+        return []
+    if details['purchase_price'] is None:
+        raise ValueError('Sets of this batch are saved with a price · give the price again')
+    if any(b['purchase_currency'] != details['purchase_currency'] for b in earlier):
+        raise ValueError(f'Sets of this batch are saved in {earlier[0]["purchase_currency"]} · use that currency')
+    shares = [share for b in earlier for share in b['prices']]
+    if sum(map(Decimal, shares)) > Decimal(details['purchase_price']):
+        raise ValueError('The price is less than the saved sets of this batch hold · check the price')
+    return shares
+
+
+def _left(price, shared):
+    """`(places, units)`: what is left of the price after the saved shares, in cents or finer."""
+    places = max(2, *(-Decimal(x).as_tuple().exponent for x in (price, *shared)))
+    units = lambda text: int(Decimal(text).scaleb(places))
+    return places, units(price) - sum(map(units, shared))
+
+
+def _split(price, shared, copies_left, count):
+    """The shares of the next `count` copies of `copies_left`, in exact units, each rounded up: together they end at the price."""
+    (places, left), shares = _left(price, shared), []
+    for _ in range(count):
+        share = -(-left // copies_left)
+        left, copies_left = left - share, copies_left - 1
+        shares.append(format(Decimal(share).scaleb(-places), 'f'))
+    return shares
+
+
+def _set_details(db, rows, index, bought, batch):
+    """The purchase details of one set row, read inside its transaction."""
+    details = _purchase(db, bought)
+    saved = receipts(db, batch)
+    shared = _saved_shares(saved, details)
+    price, prices = details.pop('purchase_price'), None
+    if price is not None:
+        done = {r['index'] for r in saved}
+        copies_left = sum(row['quantity'] for i, row in enumerate(rows[index:], index)
+                          if row['decision'] != 'skip' and row.get('_receipt_index', i) not in done)
+        prices = _split(price, shared, copies_left, rows[index]['quantity'])
+    return dict(details, prices=prices)
+
+
+def _batch_lot(db, bought, batch, via, actor):
+    """`(lot id, the same id when this row made it else None)`, inside the row's transaction."""
+    lot_id = bought['lot'] if bought['lot'] != 'new' else _saved_lot(db, receipts(db, batch))
+    if lot_id is not None:
+        _require_lot(db, lot_id)
+        return lot_id, None
+    from . import collection                                              # collection imports this module
+    lot_id, (_, _, made) = collection.insert_lot(db, **{k: bought.get(k) for k in ('name', 'price', 'currency', 'date', 'place_id', 'storage_id')})
+    audit(db, 'lot:' + lot_id, 'created', None, made[0], via=via, actor=actor)
+    return lot_id, lot_id
+
+
+def validate_bought(db, rows, bought, *, batch=None):
+    """Refuse a `bought` that does not fit the reviewed rows, before anything is written. A saved row counts as its receipt says."""
+    saved = receipts(db, batch) if batch else []
+    if bought is None and not any((r.get('bought') or r.get('bought_lot')) and not undoing.is_undone(db, r['event_id']) for r in saved):
+        return
+    if bought is not None and not (isinstance(bought, dict) and all(isinstance(bought.get(k), (str, type(None)))
+                                                                   for k in ('lot', 'name', 'date', 'place_id', 'storage_id'))):
+        raise ValueError('Choose what the batch was bought as')
+    by_index = {r['index']: r for r in saved}
+    counted = [(row, by_index.get(row.get('_receipt_index', i))) for i, row in enumerate(rows) if row['decision'] != 'skip']
+    if all(receipt for _, receipt in counted):                           # a repeated request: the saved receipts are the answer
+        return
+    if bought is None:                                                   # the rest would be saved without what the first rows have
+        raise ValueError('Items of this batch are saved as bought together · keep the purchase details')
+    found = [receipt or row for row, receipt in counted]
+    if any(r['where'] == 'wishlist' for r in found):
+        raise ValueError('A wish is not bought yet · leave out the purchase details')
+    sets = [r['kind'] == 'set' for r in found]
+    if all(sets):
+        if bought.get('lot') is not None:
+            raise ValueError('A set is never in a lot · leave out the lot')
+        details = _purchase(db, bought)
+        shared, price = _saved_shares(saved, details), details['purchase_price']
+        copies_left = sum(row['quantity'] for row, receipt in counted if not receipt)
+        places, left = _left(price, shared) if price is not None else (2, 0)
+        if price is not None and Decimal(price) > 0 and left < copies_left * 10 ** (places - 2):      # under a cent for each copy
+            raise ValueError('The price is too small to split over these sets · check the price')
+    elif any(sets):
+        raise ValueError('Sets cannot be bought together with other items · add them separately')
+    else:
+        _validate_lot(db, bought, saved)
+
+
+def _validate_lot(db, bought, saved):
+    lot_id = bought.get('lot')
+    if lot_id is None:
+        raise ValueError('Choose a lot for these items')
+    live = [r for r in saved if not undoing.is_undone(db, r['event_id'])]
+    earlier = _saved_lot(db, live)
+    made = any(r.get('created_lot') == earlier for r in saved)           # 'new' means the lot this batch made, never one that was chosen
+    if live and (earlier is None or lot_id not in (earlier, 'new' if made else earlier)):
+        raise ValueError('Items of this batch are saved in another lot or in none · choose the same as before')
+    if lot_id != 'new' or earlier:
+        _require_lot(db, earlier or lot_id)
+    else:
+        from . import collection                                          # collection imports this module
+        collection.lot_name(bought.get('name'))
+        _purchase(db, bought)
+
+
+def _bought_row(db, rows, index, bought, batch, via, actor):
+    """The row to write: with the batch's lot, or with its set copies' purchase details. Neither is ever taken from the client."""
+    row = {k: v for k, v in rows[index].items() if k not in ('bought', '_bought_lot', '_created_lot')}
+    if bought is None:
+        return row
+    if row['kind'] == 'set':
+        row['bought'] = _set_details(db, rows, index, bought, batch)
+    else:
+        row['lot_id'], row['_created_lot'] = _batch_lot(db, bought, batch, via, actor)
+        row['_bought_lot'] = row['lot_id']
+    return row
+
+
+def _write_purchase(db, copy_id, details, number, via, actor):
+    """The purchase columns of one new copy, with an event of their own (the copy's 'add' event is written before them)."""
+    price = details['prices'][number] if details['prices'] else None
+    values = dict(storage_id=details['storage_id'], place_id=details['place_id'], purchase_date=details['purchase_date'],
+                  purchase_price=price, purchase_currency=details['purchase_currency'] if price is not None else None)
+    if all(v is None for v in values.values()):
+        return
+    db.execute('UPDATE main.copy SET ' + ','.join(f'{k}=?' for k in values) + ' WHERE id=?', (*values.values(), copy_id))
+    audit(db, 'copy:' + copy_id, 'purchase', None, values, via=via, actor=actor)
+
+
+def _live_details(db, details):
+    """Purchase details without a storage or place archived since they were given (a fetch runs later)."""
+    gone = {key: None for key, table in (('storage_id', 'storage'), ('place_id', 'place'))
+            if details[key] is not None and not db.execute(f'SELECT 1 FROM main.{table} WHERE id=? AND archived_at IS NULL', (details[key],)).fetchone()}
+    return {**details, **gone}
+
+
+def _archive_made_lot(db, event, batch, stamp, via, actor):
+    """A lot a batch made goes once the row that made it is undone and no live stock is in it. A lot edited since then stays."""
+    for maker in [r for r in receipts(db, batch) if r.get('created_lot')]:
+        if not (maker['event_id'] == event['id'] or undoing.is_undone(db, maker['event_id'])):
+            continue
+        lot_id = maker['created_lot']
+        done = db.execute('''UPDATE main.lot SET archived_at=?, updated_at=? WHERE id=? AND archived_at IS NULL AND updated_at=created_at
+                             AND NOT EXISTS(SELECT 1 FROM main.stock WHERE lot_id=? AND archived_at IS NULL)''', (stamp, stamp, lot_id, lot_id))
+        if done.rowcount:
+            audit(db, 'lot:' + lot_id, 'archived_at', None, stamp, via=via, actor=actor)
+
+
 # ---------- receipts ----------
 
 def _receipt_events(db, batch):
@@ -1314,14 +1485,16 @@ def _add_wish(db, row, receipt, via, actor):
     receipt['wish'] = dict(id=wish_id, created=before is None, before=before, after=after)
 
 
-def confirm(db, rows, *, batch, via=None, actor=None, photo=None, keep_photo=False, find_instructions=False, origin=None):
+def confirm(db, rows, *, batch, via=None, actor=None, photo=None, keep_photo=False, find_instructions=False, origin=None, bought=None):
     """Write the reviewed rows, one transaction each, and return their receipts (a row already saved under this batch returns its
     saved receipt, so a lost response never doubles a row). A row that fails stops the batch; rows before it stay saved.
-    `photo` is the picture a photo-mode Add recognised; it is kept as the new item's own photo only with `keep_photo`."""
+    `photo` is the picture a photo-mode Add recognised; it is kept as the new item's own photo only with `keep_photo`.
+    `bought` is what the whole batch was bought as (`validate_bought`): `{lot, name, price, currency, date, place_id, storage_id}`."""
     if via is None:
         from .admin import origin as _origin
         via, actor = _origin()
     require_catalogue(db)
+    validate_bought(db, rows, bought, batch=batch)
     pipeline, result = Pipeline(db), []
     with origins.adding(origin) if origin is not None else nullcontext():
         try:
@@ -1335,7 +1508,8 @@ def confirm(db, rows, *, batch, via=None, actor=None, photo=None, keep_photo=Fal
                         result.append(saved)
                         continue
                     try:
-                        result.append(_confirm_row(db, pipeline, row, batch, receipt_index, via, actor, photo if keep_photo else None, find_instructions))
+                        written = _bought_row(db, rows, index, bought, batch, via, actor)
+                        result.append(_confirm_row(db, pipeline, written, batch, receipt_index, via, actor, photo if keep_photo else None, find_instructions))
                     except Store4Error as error:
                         raise errors.ValidationFailed(str(error)) from None
         finally:
@@ -1348,8 +1522,10 @@ def confirm(db, rows, *, batch, via=None, actor=None, photo=None, keep_photo=Fal
 
 def _add_copies(db, row, receipt, via, actor):
     # The single place for the copy loop of an Add row (confirm and a settled fetch): use it, do not write a copy.
-    for _ in range(row['quantity']):
+    for number in range(row['quantity']):
         copy_id, waiting = _add_copy(db, row, via, actor)
+        if row.get('bought'):
+            _write_purchase(db, copy_id, row['bought'], number, via, actor)       # before the guard, so Undo compares with it
         receipt['copies'].append(copy_id)
         receipt['guards'][copy_id] = dict(db.execute('SELECT * FROM main.copy WHERE id=?', (copy_id,)).fetchone())
         if waiting:
@@ -1401,6 +1577,8 @@ def _queue_fetch(db, row, receipt, via, actor):
     ask = {k: row.get(k) for k in ASK_KEYS}
     if origins.current() != origins.HAND:
         ask['origin'] = origins.current()
+    if row.get('bought'):
+        ask['bought'] = row['bought']
     receipt.update(fetch_job=job, name=row['number'], label=row['number'], job_reused=not created,
                    ask=ask)            # what to create when the job is done (`settle_fetches`)
     return _save_receipt(db, receipt, via, actor)
@@ -1409,7 +1587,12 @@ def _queue_fetch(db, row, receipt, via, actor):
 def _confirm_row(db, pipeline, row, batch, index, via, actor, photo=None, find_instructions=False):
     # New branches go into its helpers, not back into this body.
     receipt = dict(batch=batch, index=index, item_id=row.get('item_id'), kind=row['kind'], where=row['where'], quantity=row['quantity'],
-                   copies=[], guards={}, stock=None, wish=None, created_wishlist=None, created_item=None, fetch_job=None, job_id=None, pending=[], photos=[])
+                   copies=[], guards={}, stock=None, wish=None, created_wishlist=None, created_lot=row.get('_created_lot'), created_item=None,
+                   fetch_job=None, job_id=None, pending=[], photos=[])
+    if row.get('bought'):
+        receipt['bought'] = row['bought']
+    if row.get('_bought_lot'):
+        receipt['bought_lot'] = row['_bought_lot']
     if find_instructions and row['kind'] == 'set':
         receipt['find_instructions'] = True
     if row.get('unknown'):
@@ -1514,6 +1697,8 @@ def _create_fetched(db, event, receipt, item_id, via, actor):
                 pending=[], job_id=None, name=receipt.get('name'), label=receipt.get('label'))
     with identity.savepoint(db, 'fetched'):
         items.ensure(db, item_id)
+        if row.get('bought'):
+            row['bought'] = _live_details(db, row['bought'])
         live = decorate(db, row)
         made.update(name=live['name'], label=live['label'])
         saved_origin = ask.get('origin')
@@ -1661,6 +1846,7 @@ def _undo_receipt(db, event, via, actor):
         db.execute('UPDATE main.photo SET archived_at=? WHERE id=? AND archived_at IS NULL', (stamp, photo_id))
     if r.get('stock'):
         stock.undo_added(db, r['stock'], via=via, actor=actor)
+    _archive_made_lot(db, event, r['batch'], stamp, via, actor)
     for copy_id in reversed(r['copies']):
         row = db.execute('SELECT * FROM main.copy WHERE id=?', (copy_id,)).fetchone()
         if row is not None and row['archived_at'] is not None:

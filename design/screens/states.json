@@ -439,9 +439,11 @@
    "screen": "20-Add-into-a-lot",
    "section": "8c",
    "state": "add-part-lot",
-   "built": false,
-   "approved": false,
-   "reason": "not in the app: the Add page has no \"Put these parts in a lot\" switch, no New lot / Existing lot choice and no lot name, price paid, date, place or storage fields (a lot is made from Part Spotter's batch dialog, from the loose parts list and by the API's lot_id); the typed part list (Paste, with What set to Parts) and the review step exist and need no new data, so the state needs the feature, then a script; the feature is #303"
+   "world": "edge",
+   "path": "/manage/add",
+   "script": "const wait=async(f,n=100)=>{for(let i=0;i<n&&!f();i++)await new Promise(r=>setTimeout(r,50));};\nconst fill=(sel,val)=>{const el=document.querySelector(sel);el.value=val;el.dispatchEvent(new Event('input',{bubbles:true}));el.dispatchEvent(new Event('change',{bubbles:true}));};\ndocument.querySelector('input[name=mode][value=paste]').click();\ndocument.querySelector('input[name=where][value=loose]').click();\ndocument.querySelector('input[name=type][value=part]').click();\ndocument.querySelector('[data-paste]').value='3710 x2\\n3037 x4\\n3623 x1\\n2431 x6';\ndocument.querySelector('[data-paste]').dispatchEvent(new Event('input',{bubbles:true}));\ndocument.querySelector('[data-review]').click();\nawait wait(()=>!document.querySelector('[data-review-panel]').hidden);\nconst waiting=document.querySelector('[data-waiting]');\nif(waiting&&!waiting.hidden)document.querySelector('[data-waiting-add]').click();\nconst bought=document.querySelector('[data-bought]');\nif(!bought||bought.hidden)throw new Error('bought box hidden');\ndocument.querySelector('[data-bought-on]').click();\nawait wait(()=>!document.querySelector('[data-bought-form]').hidden);\nfill('[data-bought-name]','Flea market, December');\nfill('[data-bought-price]','12.00');\nfill('[data-bought-date]','2026-12-05');\nfill('[data-bought-place]','place-village-flea-market');\nfill('[data-bought-storage]','storage-box-3');\ndocument.activeElement?.blur();\nwindow.scrollTo(0,0);\nawait new Promise(r=>setTimeout(r,300));",
+   "built": true,
+   "approved": false
   },
   {
    "screen": "20-Add-into-a-lot",
@@ -1003,6 +1005,16 @@
    "path": "/manage/add",
    "built": true,
    "approved": true
+  },
+  {
+   "screen": "47-Add",
+   "section": "4d",
+   "state": "sets-bought-together",
+   "world": "edge",
+   "path": "/manage/add",
+   "script": "const wait=async(f,n=100)=>{for(let i=0;i<n&&!f();i++)await new Promise(r=>setTimeout(r,50));};\nconst fill=(sel,val)=>{const el=document.querySelector(sel);el.value=val;el.dispatchEvent(new Event('input',{bubbles:true}));el.dispatchEvent(new Event('change',{bubbles:true}));};\ndocument.querySelector('input[name=mode][value=paste]').click();\ndocument.querySelector('input[name=where][value=owned]').click();\ndocument.querySelector('input[name=type][value=set]').click();\ndocument.querySelector('[data-paste]').value='99851-1\\n99852-1\\n99853-1';\ndocument.querySelector('[data-paste]').dispatchEvent(new Event('input',{bubbles:true}));\ndocument.querySelector('[data-review]').click();\nawait wait(()=>!document.querySelector('[data-review-panel]').hidden);\nconst waiting=document.querySelector('[data-waiting]');\nif(waiting&&!waiting.hidden)document.querySelector('[data-waiting-add]').click();\nconst bought=document.querySelector('[data-bought]');\nif(!bought||bought.hidden)throw new Error('bought box hidden');\ndocument.querySelector('[data-bought-on]').click();\nawait wait(()=>!document.querySelector('[data-bought-form]').hidden);\nfill('[data-bought-price]','50.00');\nfill('[data-bought-date]','2026-12-05');\nfill('[data-bought-place]','place-village-flea-market');\nfill('[data-bought-storage]','storage-study-shelf');\ndocument.activeElement?.blur();\nwindow.scrollTo(0,0);\nawait new Promise(r=>setTimeout(r,300));",
+   "built": true,
+   "approved": false
   },
   {
    "screen": "48-Tools-and-admin",

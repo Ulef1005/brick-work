@@ -100,8 +100,13 @@ def test_a_job_paused_on_lost_parts_before_the_lock_ends_without_waiting_ones(cl
             run_job.request_stop(db, run_id)
         run_job.drain(db)
         kept = sync_run.load(db, run_id)[0]['stages']['lost_out']
-        assert kept == dict(status='stopped', counts=dict(sent=0, failed=0, waiting=1), message='1 Lost Part waits.')      # nothing it recorded is lost
-        assert tuple(db.execute('SELECT state, count = total FROM job_step WHERE job_id=?', (job_id,)).fetchone()) == ('done', 1)
+        assert kept['status'] == 'stopped' and kept['counts'] == dict(sent=0, failed=1, waiting=0)      # nothing waits any more
+        assert [(f['key'], f['set_no'], f['part_no']) for f in kept['failed']] == [(KEY, '1000-1', '3001')] and kept['failed'][0]['reason']
+        assert kept['message'] == 'Sending Lost Parts is not available in this version: 1 Lost Part was not sent.'
+        step = db.execute('SELECT state, count, error FROM job_step WHERE job_id=?', (job_id,)).fetchone()
+        assert (step['state'], step['count']) == ('done', 0) and step['error']
+        error = db.execute('SELECT error FROM job WHERE id=?', (job_id,)).fetchone()[0]
+        assert 'not sent' in error and ('Stopped at your request' in error) is stop
     assert remote.lost_writes == []
 
 

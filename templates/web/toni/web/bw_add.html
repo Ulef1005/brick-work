@@ -6,7 +6,7 @@
 <script src="{{ bw_static('web/toni/bw-add.js') }}" defer></script>
 {% endblock %}
 {% block main %}
-<div id="bw-add" class="stack" data-url="{{ url_for('web.bw_add') }}" data-csrf="{{ csrf_token }}" data-colours="{{ colours|tojson|forceescape }}" data-wishlists="{{ wishlists|tojson|forceescape }}" data-lots="{{ lots|tojson|forceescape }}">
+<div id="bw-add" class="stack" data-url="{{ url_for('web.bw_add') }}" data-csrf="{{ csrf_token }}" data-colours="{{ colours|tojson|forceescape }}" data-wishlists="{{ wishlists|tojson|forceescape }}" data-lots="{{ lots|tojson|forceescape }}" data-currency="{{ currency|default('', true) }}">
   <header><div class="bc-eyebrow">Manage · Add</div><h1>Add</h1><p class="secondary">Find what you have, select it, review the details, then add it. Nothing is saved before the last step, except the pictures fetched to show you.</p></header>
   <ol class="bw-add-steps" aria-label="Steps"><li data-step="find" aria-current="step">Find and select</li><li data-step="review">Review and add</li><li data-step="added">Added</li></ol>
   {% if error %}<p class="notice" role="alert">{{ error }}</p>{% endif %}
@@ -37,6 +37,21 @@
     <h2>Review and add</h2><p class="secondary">Set the quantity and details. Nothing is saved until you tap Add.</p><div class="actions" data-review-tools><label>Search review<input data-review-search type="search"></label><label>Filter<select data-review-filter><option value="">All items</option><option value="duplicates">Already owned or wished</option>{% for key,name in kinds.items() %}<option value="{{ key }}">{{ name }}</option>{% endfor %}</select></label><label>Sort<select data-review-sort><option value="number">Number</option><option value="name">Name</option></select></label><button data-review-clear type="button">Clear filters</button></div><div data-review-chips class="actions"></div><p data-review-count class="mono" data-review-tools></p>
     <div class="actions" data-kept hidden><p data-kept-line role="status"></p><button data-kept-discard type="button" class="button">Discard</button></div>
     <div class="actions" data-waiting hidden><p data-waiting-line></p><button data-waiting-add type="button" class="button">Add all</button><button data-waiting-skip type="button" class="button">Skip all</button></div>
+    <div class="bw-bought" data-bought hidden>
+      <label class="bw-bought-switch"><input data-bought-on type="checkbox" role="switch"><i aria-hidden="true"></i><span><span data-bought-title></span><small data-bought-note></small></span></label>
+      <div class="bw-bought-form" data-bought-form hidden>
+        <div class="bw-bought-kind" data-bought-kind role="group" aria-label="Lot"><label><input type="radio" name="bought" value="new" checked><span>New lot</span></label><label><input type="radio" name="bought" value="existing"><span>Existing lot</span></label></div>
+        <div data-bought-existing hidden><select data-bought-lot aria-label="Existing lot"><option value=""></option>{% for l in lots %}<option value="{{ l.id }}">{{ l.name }}</option>{% endfor %}</select><p class="bw-bought-note">Its price, date and place stay as they are.</p></div>
+        <div class="bw-bought-grid" data-bought-fields>
+          <label class="bw-bought-field wide" data-bought-name-field>Lot name<input data-bought-name type="text" maxlength="200" autocomplete="off"></label>
+          <label class="bw-bought-field"><span data-bought-price-label></span><span class="bw-bought-money"><span data-bought-sign aria-hidden="true"></span><input data-bought-price type="text" inputmode="decimal" maxlength="40" autocomplete="off"></span></label>
+          <label class="bw-bought-field">Date<input data-bought-date type="date"></label>
+          <label class="bw-bought-field">Place<select data-bought-place><option value="">Not recorded</option>{% for r in places %}<option value="{{ r.id }}">{{ r.name or r.id }}</option>{% endfor %}</select></label>
+          <label class="bw-bought-field">Storage<select data-bought-storage><option value="">Not stored</option>{% for r in storages %}<option value="{{ r.id }}">{{ r.name or r.id }}</option>{% endfor %}</select></label>
+        </div>
+        <p class="bw-bought-note" data-bought-split role="status" hidden></p>
+      </div>
+    </div>
     <div class="bw-add-table"><table><thead><tr><th>Item</th><th>Type</th><th>Quantity</th><th>Where</th><th>Condition</th><th>Completeness</th><th>Choice</th></tr></thead><tbody data-review-rows></tbody></table></div>
     <p class="secondary">Owned sets become copies with the part list Brick Work prefers. Other owned items go to loose stock. Completeness you choose is manual; leave it unknown to derive it from checks.</p>
     <label class="check-field bw-add-instruction-switch" hidden><input data-find-instructions type="checkbox" role="switch"{% if not instruction_sources_ready %} disabled{% endif %}><span>Fetch instructions<small>Looks for PDFs and asks before downloading anything.{% if not instruction_sources_ready %} {{ instruction_source_reason }}.{% endif %}</small></span></label>

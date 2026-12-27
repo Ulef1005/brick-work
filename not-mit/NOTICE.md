@@ -1,6 +1,6 @@
-# Not MIT: Rebrickable, LEGO and LDraw material, and axe-core
+# Not MIT: Rebrickable, LEGO and LDraw material, axe-core, and the logo of Back of the Box Builds
 
-Everything in this folder is **not** under the MIT licence that covers the rest of this repository. Apart from axe-core, it is third-party material that the public demo and the website pictures use: Rebrickable and LEGO material, two 3D models of the LDraw Official Model Repository (CC BY 2.0), and pictures we rendered from LDraw files. axe-core (MPL-2.0) is a development tool for the accessibility measurement (`scripts/axe_states.py`); the demo and the website never use it.
+Everything in this folder is **not** under the MIT licence that covers the rest of this repository. Apart from axe-core and the logo of Back of the Box Builds, it is third-party material that the public demo and the website pictures use: Rebrickable and LEGO material, two 3D models of the LDraw Official Model Repository (CC BY 2.0), and pictures we rendered from LDraw files. axe-core (MPL-2.0) is a development tool for the accessibility measurement (`scripts/axe_states.py`); the demo and the website never use it.
 
 ## Who owns what
 
@@ -10,6 +10,7 @@ Everything in this folder is **not** under the MIT licence that covers the rest 
 | Set, part, colour and minifigure data (names, numbers, years, part lists) and **element ids** (LEGO's id of one part in one colour, from `elements.csv`) | `rebrickable/sets.json` | [Rebrickable](https://rebrickable.com), from its CSV download. |
 | 3D models of 6085-1 and 21028-1, and our renders | `models/` | The model authors and the LDraw part authors, under CC BY 2.0 and CC BY 4.0. The renders are made by Brick Work from those models and parts and carry the same credit and licences (see the section on `models/` below). |
 | axe-core 4.14.1, unmodified | `axe-core-4.14.1/` | Deque Systems, Inc., under MPL-2.0 (`LICENSE`; third-party parts: `LICENSE-3RD-PARTY.txt`). Source: https://registry.npmjs.org/axe-core/-/axe-core-4.14.1.tgz; SHA-256 of `axe.min.js`: `29348999450cdf2849a8e70b7912fc2da85a849da39c0d0d5394f51d4a9ed95c`. |
+| Logo of Back of the Box Builds | `backoftheboxbuilds/` | [Back of the Box Builds](https://www.backoftheboxbuilds.com/), used with permission (see the section on `backoftheboxbuilds/` below). |
 
 LEGO® is a trademark of the LEGO Group of companies, which does not sponsor, authorize or endorse this project. Rebrickable is a trademark of its owner.
 
@@ -59,3 +60,9 @@ This folder holds display files converted from two models of the [LDraw Official
 | 21028-1 New York City | Damien Roux | [CC BY 2.0](https://creativecommons.org/licenses/by/2.0/) | [21028-1](https://library.ldraw.org/omr/set/21028-1) ([file](https://library.ldraw.org/media/omr_models/284/21028-1.mpd)) |
 
 The parts in them come from the [LDraw.org Parts Library](https://www.ldraw.org/) by its part authors, under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), some of them also under CC BY 2.0. Changes: the models were converted for Brick Work into display files. The pictures of 6085-1, its 6 figures and 20 of the 23 part-and-colour pairs that the Rebrickable download does not hold were rendered by us from the same model and parts library; they are not photos and not Rebrickable's pictures. Three of the 23 have no picture and show the app's missing-picture tile. The models and these renders may be reused under the licences above, with this credit and the changes named. That grants no rights in the designs of the sets or the prints on the parts, which are the LEGO Group's. LDraw.org and the model and part authors do not endorse Brick Work. The set picture `models/images/sets/6085-1.png` is made by `design/sources/x/set_picture.py` (docstring: inputs, size, edge opacity, crop), which renders the converted model with `model_shots.html` and three.js 0.181.2; to redo it run `python3 design/sources/x/set_picture.py not-mit/models/6085-1.glb not-mit/models/images/sets/6085-1.png <node_modules/three> [chrome]`.
+
+## The logo of Back of the Box Builds (`backoftheboxbuilds/`)
+
+`backoftheboxbuilds/logo.png` is the logo of [Back of the Box Builds](https://www.backoftheboxbuilds.com/). It belongs to the site and is not under the MIT licence. From 1.4.0, Brick Work shows it beside the links to the site's builds (#1343).
+
+Permission was given by Back of the Box Builds, as reported by the repository owner on 2026-12-27. Conditions: credit, and no money made with it. No Studio file, PDF or picture of a build is in this repository.

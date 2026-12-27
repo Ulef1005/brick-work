@@ -347,6 +347,23 @@ async function chipFlows(){
  await t.chip('targetStorage','3');await t.chip('targetCondition','N');assert.deepEqual(words(t),{into:'Into Drawer 2',condition:'New'});
  await t.nodes['empty-queue'].click();await t.detect();assert.deepEqual(words(t),{into:'No storage yet',condition:'Used'});
 }
+async function reeditFlows(){
+ // f2) a confirmed piece that is edited keeps its own row, storage and condition; its chips do not change the batch's
+ let t=review({rows:PLACES});await t.detect();await t.press();await t.detect();await t.chip('targetCondition','N');await t.chip('targetStorage','3');
+ await t.open(0);assert.equal(words(t).condition,'Used');
+ const plus=()=>t.find(n=>n['aria-label']==='Increase quantity'||n.getAttribute?.('aria-label')==='Increase quantity');
+ await plus().click();await settle();assert.equal(words(t).condition,'Used');assert.equal(t.confirm().textContent,'Confirm · 2 to Box 5 · Shelf B');
+ await t.place(32);assert.equal(words(t).condition,'Used');await t.press();
+ assert.deepEqual(words(t),{into:'Into Drawer 2',condition:'New'});await t.press();
+ await t.open(0);await t.place('new');await t.chip('targetStorage','5');await t.press();await t.detect();assert.deepEqual(words(t),{into:'Into Drawer 2',condition:'New'});
+ // f3) Cancel in the last step takes its Condition back
+ t=review();await t.detect();await t.press();await t.nodes.results.click();await t.groups.condition[1].click();await t.nodes.cancel.click();await t.nodes.batch.fire('close');await settle();
+ assert.equal(words(t).condition,'Used');await t.save();assert.equal(t.sent().pieces[0].chosen.condition,'U');assert.equal(t.sent().condition,'U');
+ // f4) an answer that comes late leaves an open colour list open and chooses nothing
+ t=review();let late;t.env.lookup=url=>new Promise(resolve=>{late=()=>resolve(answer(url));});
+ await t.detect();await t.data('moreColours').click();late();await settle();
+ assert.equal(t.data('moreColours').getAttribute('aria-expanded'),'true');assert.equal(t.confirm().textContent,'Choose a colour');
+}
 async function lateLookupFlows(){
  // g) late answers
  let t=review({single:null,ids:[11,12]});const held=[];
@@ -400,4 +417,4 @@ async function figureAndSheetFlows(){
  await t.nodes.results.click();await t.groups.condition[1].click();await t.nodes.save.click();await settle();
  const sent=t.sent();assert.equal(sent.condition,'N');assert.deepEqual(sent.pieces.map(p=>[p.chosen.into,p.chosen.condition]),[[31,'U'],[undefined,'N']]);
 }
-(async()=>{await colourFlows();await placeFlows();await chipFlows();await lateLookupFlows();await staleFlow();await staleManyFlow();await figureAndSheetFlows();await failureFlow();await pictureAndCaptureFlow();await hardeningFlow();await cameraRestoreFlow();await flow();await cameraFlow();await cameraErrorFlow();await overlappingStartFlow();await lateCameraCheckFlow();console.log('Part Spotter runtime passed');})().catch(e=>{console.error(e);process.exitCode=1;});
+(async()=>{await colourFlows();await placeFlows();await chipFlows();await reeditFlows();await lateLookupFlows();await staleFlow();await staleManyFlow();await figureAndSheetFlows();await failureFlow();await pictureAndCaptureFlow();await hardeningFlow();await cameraRestoreFlow();await flow();await cameraFlow();await cameraErrorFlow();await overlappingStartFlow();await lateCameraCheckFlow();console.log('Part Spotter runtime passed');})().catch(e=>{console.error(e);process.exitCode=1;});

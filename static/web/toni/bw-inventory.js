@@ -96,18 +96,22 @@
     if (active !== piece) return;
     const out = node('review'), view = root.dataset.view, focused = document.activeElement, before = within(out);
     const key = focused !== out && before.includes(focused) ? signature(focused) : null, at = key ? before.filter(n => signature(n) === key).indexOf(focused) : 0;
+    const opener = () => within(out).find(n => n.dataset?.moreColours !== undefined || n.dataset?.change !== undefined), wasOpen = opener()?.getAttribute('aria-expanded') === 'true';
     showReview(piece); setView(view);
+    if (wasOpen && opener()?.getAttribute('aria-expanded') === 'false') opener().click();   // a late answer does not close the colour list
     if (key) { const same = within(out).filter(n => signature(n) === key); (same[at] || same[0])?.focus(); }
   }
+  // a piece that was confirmed once keeps its own storage and condition, also while it is edited; any other takes the batch's chips
+  const shownFor = piece => piece.own ? {storage: piece.storage, condition: piece.condition} : {storage: chipStorage, condition};
   // colours of the part and the person's own rows; a failure changes nothing on the card
   async function lookup(piece) {
     const c = piece.candidates[piece.index];
     if (!c?.item_id || figure(c) || piece.status === 'verified') return;
-    const key = `${c.item_id}|${piece.colour ?? ''}|${condition}`;
+    const wanted = shownFor(piece).condition, key = `${c.item_id}|${piece.colour ?? ''}|${wanted}`;
     if (key === piece.asked) return;
     piece.asking?.abort(); piece.asking = typeof AbortController === 'function' ? new AbortController() : null;
     piece.asked = key; piece.existing = null; piece.into = null;
-    const query = `item_id=${c.item_id}${piece.colour != null ? `&colour=${piece.colour}` : ''}&condition=${condition}`;
+    const query = `item_id=${c.item_id}${piece.colour != null ? `&colour=${piece.colour}` : ''}&condition=${wanted}`;
     let reply;
     try { reply = await window.BrickRequest.read(`${root.dataset.url}/lookup?${query}`, {signal: piece.asking?.signal, task: 'read'}); }
     catch (error) { if (piece.asked === key) piece.asked = ''; return; }
@@ -150,11 +154,10 @@
     }
     lookup(piece);   // before drawing: a new question clears the old answer
     const colour = colours.find(r=>r.color_id===piece.colour);
-    // a confirmed piece shows what it was confirmed with, any other the batch's chips
-    const shown = () => piece.status === 'verified' ? {storage: piece.storage, condition: piece.condition} : {storage: chipStorage, condition};
+    const shown = () => shownFor(piece);
     const pickChip = (key, set) => value => { set(value); piece.status = 'review'; piece.stale = ''; rerender(piece); renderQueue(); within(node('review')).find(n => n.dataset?.[key] !== undefined)?.focus(); };
-    const storagePicker = picker('targetStorage', 'Places', [['', 'No storage yet'], ...storages.map(s => [s.id, s.name])], pickChip('targetStorage', v => { chipStorage = v; }));
-    const conditionPicker = picker('targetCondition', 'Condition', [['U', 'Used'], ['N', 'New']], pickChip('targetCondition', v => { condition = v; }));
+    const storagePicker = picker('targetStorage', 'Places', [['', 'No storage yet'], ...storages.map(s => [s.id, s.name])], pickChip('targetStorage', v => { if (piece.own) piece.storage = v; else chipStorage = v; }));
+    const conditionPicker = picker('targetCondition', 'Condition', [['U', 'Used'], ['N', 'New']], pickChip('targetCondition', v => { if (piece.own) piece.condition = v; else condition = v; }));
     const paintChips = () => {
       const v = shown(), name = storages.find(s => s.id === v.storage)?.name;
       storagePicker.paint(v.storage, name ? `Into ${name}` : 'No storage yet'); conditionPicker.paint(v.condition, v.condition === 'N' ? 'New' : 'Used');
@@ -179,7 +182,7 @@
     swatchRow.append(...quickColours(owned, piece.colour).map(r => swatchButton(r, r.color_id === piece.colour, () => pickColour(r.color_id))));
     const choices=listControls(colours,r=>swatchButton(r,r.color_id===piece.colour,()=>pickColour(r.color_id)),'colours');
     choices.hidden = true;
-    const more = button('More colours', () => { choices.hidden = !choices.hidden; more.setAttribute('aria-expanded', String(!choices.hidden)); }, 'inv-link inv-more-colours');
+    const more = button('More colours', () => { piece.touched = true; choices.hidden = !choices.hidden; more.setAttribute('aria-expanded', String(!choices.hidden)); }, 'inv-link inv-more-colours');
     more.setAttribute('aria-expanded', 'false'); more.dataset.moreColours = '';
     const colourBlock = el('div', undefined, 'inv-stack'); const colourHead = el('div', undefined, 'inv-split'); colourHead.append(el('h3', 'Colour · you choose', 'lbl'));
     if (colour && piece.known?.single === piece.colour) {
@@ -200,7 +203,7 @@
       const to=target();
       return (to?`Confirm · ${piece.quantity} to ${to}`:`Confirm · ${colour.name} ×${piece.quantity}`)+(piece.sticker?' · sticker':'');
     };
-    const confirm=button(confirmText(),()=>{const v=shown();Object.assign(piece,{storage:v.storage,condition:v.condition,status:'verified',stale:''});renderQueue();const next=queue.find(p=>p.status==='review');showReview(next || piece);});confirm.disabled=!colour;confirm.className='btn inv-primary inv-confirm';confirm.dataset.confirm='';
+    const confirm=button(confirmText(),()=>{const v=shown();Object.assign(piece,{storage:v.storage,condition:v.condition,own:true,status:'verified',stale:''});renderQueue();const next=queue.find(p=>p.status==='review');showReview(next || piece);});confirm.disabled=!colour;confirm.className='btn inv-primary inv-confirm';confirm.dataset.confirm='';
     let places = null;
     if (rows.length) {
       const title = el('h3', `You have ${piece.existing.total} in ${rows.length} ${rows.length === 1 ? 'place' : 'places'}`, 'lbl'), group = el('div', undefined, 'inv-places'), labels = [];
@@ -213,10 +216,9 @@
         if (entry.small) words.append(el('small', entry.small));
         label.append(input, ring, words); if (entry.quantity != null) label.append(el('em', String(entry.quantity)));
         input.addEventListener('change', () => {
-          const wasVerified = piece.status === 'verified';
           piece.into = entry.into; piece.status = 'review'; piece.stale = ''; if (banner) banner.hidden = true;
           labels.forEach(l => { l.className = l === label ? 'on' : ''; });
-          if (wasVerified && piece.condition !== condition) rerender(piece); else { paintChips(); confirm.textContent = confirmText(); }
+          confirm.textContent = confirmText();
           renderQueue();
         });
         labels.push(label);
@@ -343,13 +345,21 @@
     node('lot-existing').hidden=fresh;node('new-lot').textContent=fresh?'Choose an existing lot':'New lot';node('new-lot').setAttribute('aria-expanded',String(fresh));
     node('save').disabled=saving || (lot && (fresh?!node('lot-name').value.trim():!lotId));
   }
+  let beforeSheet = null;   // the conditions as they were when the last step opened; Cancel brings them back
+  function restoreConditions(){
+    if(!beforeSheet)return;
+    const old=beforeSheet;beforeSheet=null;
+    if(old.condition===condition&&old.pieces.every(([p,value])=>p.condition===value))return;
+    condition=old.condition;old.pieces.forEach(([p,value])=>{p.condition=value;});
+    if(active&&queue.includes(active))rerender(active);
+  }
   function openBatch(){
     if(saving)return;
     batchPieces=queue.filter(p=>p.status==='verified');
     if(!batchPieces.length){message('Confirm a piece and choose a colour first','error');return;}
     const total=batchPieces.reduce((n,p)=>n+p.quantity,0);node('batch-title').textContent=`Add ${total} ${total===1?'piece':'pieces'} to loose stock?`;
     const left=queue.length-batchPieces.length;node('left-out').textContent=left?`${left} uncertain ${left===1?'piece is':'pieces are'} left out`:'';
-    node('batch-rows').replaceChildren(...batchPieces.map(p=>resultRow(p)));node('batch-error').textContent='';node('batch-error').hidden=true;batchLabel();node('batch').showModal();
+    node('batch-rows').replaceChildren(...batchPieces.map(p=>resultRow(p)));node('batch-error').textContent='';node('batch-error').hidden=true;batchLabel();beforeSheet={condition,pieces:batchPieces.map(p=>[p,p.condition])};node('batch').showModal();
   }
   node('results').addEventListener('click',openBatch);
   function bindLotOption(o){o.addEventListener('click',()=>{lotId=o.dataset.value;node('lot-label').textContent=o.textContent;node('lot-list').hidden=true;node('lot').setAttribute('aria-expanded','false');batchLabel();});}
@@ -363,7 +373,7 @@
     saving=true;batchLabel();
     try{
       const data=await request('save',{pieces:sending.map(p=>({token:p.token,chosen:{...p.candidates[p.index],color_id:p.colour,quantity:p.quantity,sticker:p.sticker===true,condition:p.condition,...(p.into!=null?{into:p.into}:p.storage?{storage_id:p.storage}:{})}})),destination:lot?'lot':'loose',condition,keep_photos:node('keep').checked,lot_id:lot&&!fresh?lotId:null,new_lot:fresh?{name:node('lot-name').value,note:node('note').value,storage_id:storageId}:null});
-      receipt=data.event;sending.forEach(drop);
+      beforeSheet=null;receipt=data.event;sending.forEach(drop);
       if(fresh){if(data.lot)addLotOption(data.lot,quantity);resetNewLot();}
       saving=false;node('batch').close();node('undo').hidden=false;message(data.message,'success');clearChips();showReview(null);renderQueue();
     }catch(e){
@@ -371,14 +381,14 @@
       if(affected.length){   // that row changed: those pieces go back to review, with the reason on their cards
         const reason=failure(e);
         affected.forEach(p=>Object.assign(p,{stale:reason,status:'review',into:null,existing:null,asked:''}));
-        saving=false;toStale=true;node('batch').close();showReview(affected[0]);renderQueue();
+        beforeSheet=null;saving=false;toStale=true;node('batch').close();showReview(affected[0]);renderQueue();
         within(node('review')).find(n=>n.dataset?.stale!==undefined)?.focus();
       }else{message(failure(e),'error');node('batch-error').textContent=failure(e);node('batch-error').hidden=false;}
     }
     finally{saving=false;batchLabel();}
   });
   node('undo').addEventListener('click',async()=>{if(undoing)return;undoing=true;node('undo').disabled=true;try{const data=await request('undo',{event:receipt});message(data.message,'success');node('undo').hidden=true;}catch(e){message(failure(e),'error');}finally{undoing=false;node('undo').disabled=false;}});
-  node('cancel').addEventListener('click',()=>{if(!saving)node('batch').close();});node('batch').addEventListener('cancel',e=>{if(saving)e.preventDefault();});node('batch').addEventListener('close',()=>{if(toStale)toStale=false;else node('results').focus();});
+  node('cancel').addEventListener('click',()=>{if(!saving)node('batch').close();});node('batch').addEventListener('cancel',e=>{if(saving)e.preventDefault();});node('batch').addEventListener('close',()=>{restoreConditions();if(toStale)toStale=false;else node('results').focus();});
   node('new-lot').addEventListener('click',()=>{node('new-fields').hidden=!node('new-fields').hidden;batchLabel();});
   all('[data-dest]').forEach(n=>n.addEventListener('click',()=>{destination=n.dataset.dest;batchLabel();}));
   all('[data-condition]').forEach(n=>n.addEventListener('click',()=>{

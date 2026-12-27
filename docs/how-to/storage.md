@@ -39,8 +39,10 @@ On any **Collection** list:
 
 1. Turn on **Select mode**. On **Sets** it is in the **Filter** sheet.
 2. Tick the items.
-3. In the bar that appears, under **Change**, choose **Storage**, then the storage under **Value**.
-4. Press **Save**.
+3. Press **Edit** in the bar.
+4. Switch on **Storage**, choose the storage, and press **Save changes**.
+
+To change other fields at the same time, see [Edit many at once](edit-many-at-once.md).
 
 When you put selected loose stock into a new lot, the **Put selected stock in a lot** sheet also asks for a **Storage**.
 

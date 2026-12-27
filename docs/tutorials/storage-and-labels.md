@@ -30,7 +30,7 @@ You can give one item a place, or many at once.
 1. Open an item from **Collection**, for example a set copy, and select **Edit**.
 2. Choose its **Stored in** place, then select **Save**. The page now shows where the item is.
 3. To file many items at once, open a **Collection** list and turn on **Select mode**. Tick the items.
-4. In the bar that appears, under **Change**, choose **Storage**. Under **Value** choose the bin, then select **Save**.
+4. In the bar that appears, select **Edit**. Switch on **Storage**, choose the bin, then select **Save changes**.
 
 Anything without a place stays under **Not stored** in the Storage list. That entry is a quick way to see what you have not filed yet. [Know where things are](../how-to/storage.md) has the other ways in, including moving things between storages.
 

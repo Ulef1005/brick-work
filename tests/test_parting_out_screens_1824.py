@@ -1391,32 +1391,14 @@ def test_storage_takes_the_same_number_of_queries_for_many_copies(coll, world):
     assert before > 0 and after == before
 
 
-# ---------- the note of the bulk bar ----------
+# ---------- the Edit sheet of the Sets list ----------
 
-ONE_AT_A_TIME = 'Parted out: one copy at a time, on the page of the set.'
-CHANGE = "const change=value=>{const field=$('[data-bc-bulk-field]');field.value=value;field.fire('change');};const note=()=>{const p=$('[data-bc-bulk-note]');return [p.textContent,p.hidden];};"
-
-
-def bulk_bar(*statuses):
-    """The Sets list with one ticked row per status and the bar for several copies."""
-    rows = ''.join(f"<article data-bc-row data-record='{json.dumps(dict(id=i, name='Set', status=[status], selected=True))}'></article>" for i, status in enumerate(statuses))
-    html = f'''<div id="bw-collection" data-type="S" data-editable="true" data-save-url="/collection/save/ACTION" data-csrf="t"><div data-bc-list>
-        <div data-bc-rows>{rows}</div>
-        <div data-bc-selection-bar><label>Change<select data-bc-bulk-field><option value="storage_id">Storage</option><option value="condition">Condition</option></select></label>
-        <label>Value<select data-bc-bulk-value></select></label></div>
-        <script type="application/json" data-bc-bulk-options>{{"storages":[],"lots":[]}}</script></div></div>'''
-    return BeautifulSoup(html, 'html.parser').div
-
-
-def test_the_bulk_note_says_parted_out_goes_one_copy_at_a_time():
-    seen = play(bulk_bar('sealed', 'incomplete'), CHANGE + "change('build_state');out.chosen=note();out.values=$('[data-bc-bulk-value]').querySelectorAll('option').map(o=>o.textContent);"
-                "change('condition');out.other=note();change('build_state');out.again=note();")
-    text = '1 sealed copy will be skipped.\n' + ONE_AT_A_TIME
-    assert seen['chosen'] == [text, False] and seen['again'] == [text, False]
-    assert seen['other'] == ['', True]
-    assert seen['values'] == ['Not set', 'Built', 'In progress', 'Disassembled']
-
-
-def test_the_bulk_note_stays_hidden_without_a_sealed_copy():
-    seen = play(bulk_bar('incomplete'), CHANGE + "change('build_state');out.note=note();")
-    assert seen['note'] == ['', True]
+def test_the_edit_sheet_of_the_sets_list_offers_every_build_state_except_parted_out(world, client):
+    response = client.get('/collection/sets')
+    assert response.status_code == 200
+    field = BeautifulSoup(response.data, 'html.parser').select_one('#bc-bulk-edit [data-bc-bulk-field="build_state"]')
+    assert field is not None
+    options = field.select('select option:not([data-placeholder])')
+    assert [words(o) for o in options] == ['Not set', 'Built', 'In progress', 'Disassembled']
+    assert 'parted_out' not in [o.get('value') for o in options]
+    assert 'Parted out' not in words(field)

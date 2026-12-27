@@ -25,9 +25,9 @@ const source=new Node(),fields=Object.keys(records[0]);source.textContent=JSON.s
 list.nodes={'[data-bc-rows]':container,'[data-bc-records]':source,'[data-bc-search]':search,'[data-bc-sort]':sort,'[data-bc-direction]':direction,'[data-bc-count]':count,'[data-bc-panel]':panel,'[data-bc-chips]':chips,'[data-bc-more]':more,'[data-bc-loaded]':loaded,'[data-bc-reset]':reset};list.groups={'[data-bc-filters]':[filters]};
 const controlValues={type:'P',condition:'used',status:'incomplete',storage:'null',place:'null',flags:'Checked',lot:'null',duplicates:'false',stock:'loose',category:'Plate',theme:'City',year:'2020',colour:'Black',problem:'damaged'};
 const controls=Object.entries(controlValues).map(([field,value])=>{const c=new Node();c.dataset.bcFilter=field;c.parentElement={firstChild:{textContent:field}};c.options=[{value:'',textContent:'All'},{value,textContent:value},{value:'nonmatching',textContent:'nonmatching'}];return c;});list.groups['[data-bc-filter]']=controls;
-const bulkSave=new Node(),bulkField=new Node(),bulkValue=new Node(),select=new Node(),bar=new Node(),group=new Node(),view=new Node();view.dataset.bcView='list';
-bulkField.value='storage_id';bulkValue.value='store';
-Object.assign(list.nodes,{'[data-bc-bulk-save]':bulkSave,'[data-bc-bulk-field]':bulkField,'[data-bc-bulk-value]':bulkValue});list.groups['[data-bc-select]']=[select];list.groups['[data-bc-view]']=[view];list.nodes['[data-bc-selection-bar]']=bar;list.nodes['[data-bc-group]']=group;
+const select=new Node(),bar=new Node(),group=new Node(),view=new Node();view.dataset.bcView='list';
+const selectedLine=new Node(),pickLink=new Node(),editOpen=new Node();bar.nodes={'[data-bc-selected-count]':selectedLine,'[data-bc-pick]':pickLink,'[data-bc-edit-open]':editOpen};   // #1957: the selection bar
+list.groups['[data-bc-select]']=[select];list.groups['[data-bc-view]']=[view];list.nodes['[data-bc-selection-bar]']=bar;list.nodes['[data-bc-group]']=group;
 const wishForm=new Node();wishForm.dataset={bcAction:'save',identity:JSON.stringify({entity:'wish',ids:[183]})};wishForm.values={condition:'used'};
 // #397: the Photos section of the edit sheet: two saved rows (caption input, x), the pending row, its count, the empty text and the failure banner
 const photoInput=new Node(),pendingRow=new Node(),pendingPreview=new Node(),pendingCancel=new Node(),pendingCaption=new Node(),photoCount=new Node(),photoEmpty=new Node(),photoBanner=new Node(),bannerText=new Node();
@@ -75,6 +75,7 @@ doc.getElementById=id=>({'bc-edit':editDialog,'bc-delete':deleteDialog})[id];
 const shared=fs.readFileSync('static/web/toni/widths.js','utf8')+fs.readFileSync('static/web/toni/bw-request.js','utf8');
 vm.runInNewContext(shared,context);
 vm.runInNewContext(fs.readFileSync('static/web/toni/images.js','utf8'),context);
+vm.runInNewContext(fs.readFileSync('static/web/toni/bw-bulk-edit.js','utf8'),context);
 vm.runInNewContext((fs.readFileSync('static/web/toni/formatting.js','utf8')+fs.readFileSync('static/web/toni/bw-collection.js','utf8')),context);
 pencil.trigger();assert.equal(editDialog.open,true);
 deleteEntry.trigger();assert.equal(deleteDialog.open,true);
@@ -174,8 +175,14 @@ assert.equal(count.textContent,'130 parts');assert.equal(loaded.textContent,'Loa
  await undo.trigger();assert.equal(calls[2].data.event_id,55);assert.equal(calls[2].url,'/collection/save/undo');assert.equal(stored.has('bw-collection-receipt'),false);assert.equal(reloads,2);
  merged=true;await form.trigger('submit');assert.equal(context.location.href,'/collection/item/P/bl-part?colour=11&stock=destination');assert.equal(message.textContent,'Merged into existing stock');assert.equal(reloads,2);
  assert.equal(JSON.parse(stored.get('bw-collection-receipt')).screen,'/collection/item/P/bl-part?stock=destination&colour=11','#236: the receipt belongs to the page the save leads to, with the query parts that choose the stock row and colour');
- await select.trigger();const selected=container.querySelector('[data-bc-selected]');selected.checked=true;await selected.trigger('change');await more.trigger();await view.trigger();assert.equal(container.querySelector('[data-bc-selected]').checked,true);sort.value='quantity';direction.value='desc';await sort.trigger('change');assert.equal(container.querySelector('[data-bc-selected]').checked,false);context.location.href='';await bulkSave.trigger();assert.equal(context.location.href,'/collection/item/P/bl-part?colour=11&stock=destination');assert.deepEqual(calls.at(-1).data.ids,['first','second']);assert.equal(calls.at(-1).data.values.storage_id,'store');assert.equal(bulkSave.disabled,false);assert.equal(message.textContent,'Merged into existing stock');assert.equal(reloads,2);
- search.value='Black';await search.trigger('input');search.value='';await search.trigger('input');assert.equal(container.querySelector('[data-bc-selected]').checked,false);
+ // #1957: the selection stays while sorting and filtering, and counts ids, not rows.
+ await select.trigger();assert.equal(bar.hidden,false);assert.equal(editOpen.disabled,true);
+ const selected=container.querySelector('[data-bc-selected]');selected.checked=true;await selected.trigger('change');await more.trigger();await view.trigger();assert.equal(container.querySelector('[data-bc-selected]').checked,true);assert.equal(editOpen.disabled,false);
+ sort.value='quantity';direction.value='desc';await sort.trigger('change');assert.equal(container.querySelector('[data-bc-selected]').checked,false,'another row stands first');assert.equal(selectedLine.textContent,'2 lots of loose stock selected');
+ search.value='Black';await search.trigger('input');assert.equal(selectedLine.textContent,'2 lots of loose stock selected, 2 hidden by the filter');assert.equal(pickLink.textContent,'Clear');
+ search.value='';await search.trigger('input');assert.equal(selectedLine.textContent,'2 lots of loose stock selected');assert.equal(pickLink.textContent,'Select page');
+ await pickLink.trigger();await pickLink.trigger();assert.equal(selectedLine.textContent,'All 131 lots of loose stock selected');await pickLink.trigger();assert.equal(selectedLine.textContent,'0 lots of loose stock selected');assert.equal(editOpen.disabled,true);
+ for(const gone of ['offerBuildState','bulkChoices','sealedNote'])assert.equal(api[gone],undefined);
  group.value='colour';await group.trigger('change');assert.equal(container.querySelectorAll('[data-bc-group-heading]').length,1);await more.trigger();assert.equal(container.querySelectorAll('[data-bc-group-heading]').length,2);
  sort.value='quantity';direction.value='desc';await direction.trigger('change');group.value='';await group.trigger('change');assert.equal(container.querySelector('[data-bc-item-link]').children[0].children[1].textContent,'Part\u00a0129');
  // #226: picking Date added turns the order to newest first; the order stays the user's to turn round afterwards.

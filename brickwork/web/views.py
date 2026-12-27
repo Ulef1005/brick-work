@@ -2710,6 +2710,9 @@ def bw_collection_write(action):
                 message='Caption saved'
             elif action=='build-state':                                        # #1820: the bulk Change entry, every ticked copy in one receipt
                 event,message=_build_state_write(db,data)
+            elif action=='bulk-edit':                                          # #1957: the list's Edit sheet and Archive; `preview` is the same call rolled back
+                from . import bulk_edit
+                result.update(bulk_edit.write(db,data));event,message=result.pop('event_id'),result.pop('message')
             elif action in ('part-out','lending-return','lending-not-back','return-all'):      # #1824: the part-out question and the donor box
                 event,message,extra=_lending_write(db,action,data)
                 result.update(extra)

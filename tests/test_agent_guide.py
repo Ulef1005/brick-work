@@ -35,13 +35,21 @@ def test_every_docs_page_has_its_row_in_the_table(guide):
     pages += [ROOT / 'docs/brickwork/api-v2.md', ROOT / 'docs/brickwork/mcp.md']
     rows = [line for line in guide.splitlines() if line.startswith('| [')]
     for page in pages:
-        url = f']({raw()}{page.relative_to(ROOT).as_posix()}) |'
+        name = page.relative_to(ROOT).as_posix()
+        url = f']({origin()}{site_base()}{site_page(name)}) |' if page.parent.name == 'developer' else f']({raw()}{name}) |'   # generated pages: the site
         found = [row for row in rows if url in row.split(' | ')[0] + ' |']
         assert len(found) == 1, f'{page.name} is linked in {len(found)} table rows'
 
 
 def test_a_path_parameter_in_a_cell_is_not_left_as_a_token():
     assert agent_guide.cell('GET /sets/{id} | list') == 'GET /sets/:id \\| list'
+
+
+def test_every_row_says_what_its_page_answers(guide):
+    rows = [line for line in guide.split('## Where everything is')[1].splitlines() if line.startswith('| [')]
+    for row in rows:
+        answer = row.split(' | ', 1)[1].removesuffix(' |')
+        assert len(answer) > 30 and 'workflow described here' not in answer and '*Since' not in answer, row
 
 
 def test_every_workflow_page_is_linked(guide):

@@ -148,7 +148,7 @@ Find the page that fits the question, open it, and name it in your answer.
 
 {docs}
 
-More sources: [the changelog](CHANGELOG.md), [issues](https://github.com/{repository}/issues), [discussions](https://github.com/{repository}/discussions), [llms.txt]({site}llms.txt) and [llms-full.txt]({site}llms-full.txt).
+More sources: [the changelog](CHANGELOG.md), [the OpenAPI contract](docs/brickwork/openapi-v2.yaml), [issues](https://github.com/{repository}/issues), [discussions](https://github.com/{repository}/discussions), [llms.txt]({site}llms.txt) and [llms-full.txt]({site}llms-full.txt).
 
 ## Questions people ask
 

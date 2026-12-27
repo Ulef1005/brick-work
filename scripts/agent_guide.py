@@ -11,6 +11,7 @@ GROUPS = (('Tutorials', 'docs/tutorials', ()), ('How-to guides', 'docs/how-to', 
           ('Reference', 'docs/reference', ()), ('API and MCP', 'docs/developer', ('docs/brickwork/api-v2.md', 'docs/brickwork/mcp.md')))
 TOKEN = re.compile(r'\{([A-Za-z_]+)\}')
 LIMIT = 200
+EMPTY_SENTENCE = re.compile(r'[^.]*\bis (?:a|the) Workbench workflow(?: described here)?\.\s*')   # says where the tool is, not what the page answers
 
 
 def fill(text, values):
@@ -47,7 +48,7 @@ def title_and_answer(text):
         block = re.split(r'\n(?=[ \t]*(?:[-*+] |\d+\. |\||<|!\[))', block)[0]
         plain = re.sub(r'!\[[^\]]*\]\([^)]*\)', '', block)
         plain = re.sub(r'\[([^\]]+)\](?:\([^)]*\)|\[[^\]]*\])', r'\1', plain).replace('**', '').replace('__', '')
-        plain = ' '.join(plain.split())
+        plain = EMPTY_SENTENCE.sub('', ' '.join(re.sub(r'\*Since [^*]*\*', '', plain).split()))
         if plain:
             return title[1].strip(), shorten(plain)
     return title[1].strip(), ''
@@ -70,14 +71,18 @@ def cell(value):
 
 
 def docs_tables():
-    """One table per group of the docs, a row per page, sorted by file name; index pages only list the others."""
+    """One table per group of the docs, a row per page, sorted by file name; index pages only list the others. The developer pages are generated
+    when the site is built (their files in the repository are nearly empty), so their rows link the site."""
+    from scripts.build_site import site_page
     out = []
     for heading, folder, extra in GROUPS:
         paths = [p for p in (ROOT / folder).glob('*.md') if p.name != 'index.md'] + [ROOT / p for p in extra]
         rows = []
         for path in sorted(paths, key=lambda p: (p.name, p.as_posix())):
             title, answer = title_and_answer(path.read_text(encoding='utf-8'))
-            rows.append(f'| [{cell(title)}]({path.relative_to(ROOT).as_posix()}) | {cell(answer)} |')
+            name = path.relative_to(ROOT).as_posix()
+            link = '{site}' + site_page(name) if name.startswith('docs/developer/') else name
+            rows.append(f'| [{cell(title)}]({link}) | {cell(answer)} |')
         out.append('\n'.join((f'### {heading}', '', '| Page | What it answers |', '|---|---|', *rows)))
     return '\n\n'.join(out)
 
@@ -99,6 +104,6 @@ def text():
               'tour_url': build_site.TOUR_URL, 'tour_length': build_site.TOUR_LENGTH}
     llms = build_site.apply_gates((build_site.SITE / 'llms.md').read_text(encoding='utf-8'))
     blocks = {'facts': fill(between(llms, 'Facts an assistant is most often asked:', '\n## Try it'), values),
-              'workflows': fill(between(llms, '\n## Workflows\n', '\n## '), values), 'docs': docs_tables()}
+              'workflows': fill(between(llms, '\n## Workflows\n', '\n## '), values), 'docs': fill(docs_tables(), values)}
     filled = fill(build_site.apply_gates(TEMPLATE.read_text(encoding='utf-8')), {**values, **blocks})
     return release_links(filled, f'https://raw.githubusercontent.com/{values["repository"]}/v{__version__}/')

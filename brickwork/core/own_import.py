@@ -629,14 +629,14 @@ def _new_row_reason(db, table, row, live_ids, planned_new, find_item, find_color
     if reason is None and table in ('copy', 'stock', 'wish'):
         item_ref = row.get('item')
         number = item_ref.get('custom_number') if isinstance(item_ref, dict) else None
-        custom = isinstance(number, str) and _scalar(number)                    # #1878: found by the custom set's number
+        custom = isinstance(number, str) and _scalar(number) and item_ref.get('kind') == 'set'                    # #1878: found by the custom set's number
         if not custom and (not isinstance(item_ref, dict) or item_ref.get('key') is None or item_ref.get('key') == ''
                            or item_ref.get('local')):
             reason = 'No number to find it by'
         else:
             item_id = find_item(item_ref)
             if item_id is None:
-                reason = f'Custom set {number} is not here' if custom else f"Item {item_ref.get('key')} not found in this catalogue"
+                reason = custom_sets.missing_reason(number) if custom else f"Item {item_ref.get('key')} not found in this catalogue"
             elif table == 'copy' and item_ref.get('kind') != 'set':
                 reason = 'Copy item must be a set'
             elif table in ('stock', 'wish') and row.get('kind') and item_ref.get('kind') != row.get('kind'):

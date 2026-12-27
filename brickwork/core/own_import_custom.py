@@ -9,7 +9,8 @@ from ..store4.errors import Store4Error
 from . import errors, own_export
 
 TABLE = 'custom_set'
-NOT_HERE = 'The parts list this copy was built from is not here'
+NOT_IN_FILE = 'The parts list this copy was built from is not in the file'
+NOT_IN_APP = 'The parts list this copy was built from is not in this app'
 _MAX_INT = 2**31 - 1
 _MAX_TEXT = 2000
 _MAX_FILE_NAME = 255
@@ -197,21 +198,25 @@ class Classified:
         found = store.find(self.db, number)
         return found[0] if found else None
 
+    def missing_reason(self, number):
+        """Why no custom set was found for a number: a set the file holds can still be one that cannot be added."""
+        return f'Custom set {number} is not in this app' if fold(number) in self.rows else f'Custom set {number} is neither in this app nor in the file'
+
     def copy_reason(self, row, item_id):
         """Why a copy row of a custom set cannot be added, or None."""
         if 'custom_version' not in row:
-            return NOT_HERE
+            return NOT_IN_FILE
         seq = row['custom_version']
         if seq is None:
             return None
         filed = self.rows.get(fold(row['item']['custom_number']))
         digest = next((v['digest'] for v in filed['versions'] if v['seq'] == seq), None) if filed and _whole(seq, 1) else None
         if digest is None:
-            return NOT_HERE
+            return NOT_IN_FILE
         if item_id > 0:                                   # the set was here already: its version must be the file's
             found = store.version_of(self.db, item_id, seq)
             if found is None or found[1] != digest:
-                return NOT_HERE
+                return NOT_IN_APP
         return None
 
     def list_into(self, counts, rows_out, new_rows, unresolved):

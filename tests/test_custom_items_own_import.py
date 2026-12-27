@@ -13,20 +13,25 @@ import pytest
 
 from brickwork.core import add as adding
 from brickwork.core import collection, errors, import_page, own_export, own_import, pictures
+from brickwork.core.connect import connect as connect_pair
 from brickwork.core.transaction import transaction
-from brickwork.store4 import copies
+from brickwork.store4 import copies, stock
 from brickwork.store4 import custom_items as store
 from brickwork.store4.errors import Store4Error
 from brickwork.web import admin_ops
 from brickwork.web.cli import main
+from tests.app4 import make_pair
 from tests.test_custom_items_export import STAMP, _change, _members, _wish
 from tests.test_custom_items_import import (NO_COLOUR, _activate, _all_lines, _copy, _create, _item, _line, _part, _parts,  # noqa: F401
                                             _undo, _versions, db)
+from tests.test_custom_items_match import _insert
 from tests.test_model_parts import world  # noqa: F401
 from tests.test_own_model_store import connect
 
 CHANGED = 'Something from this import has changed since · undo the later change first'
-NOT_HERE = 'The parts list this copy was built from is not here'
+NOT_IN_FILE = 'The parts list this copy was built from is not in the file'
+NOT_IN_APP = 'The parts list this copy was built from is not in this app'
+RELEASED = Path(__file__).parent / 'fixtures' / 'released'
 TABLES = ('custom_item', 'custom_item_version', 'custom_item_line', 'copy', 'wish')
 
 
@@ -169,6 +174,65 @@ def test_a_round_trip_into_an_empty_install(db, other):
     assert _members(other)['data/custom_set.jsonl'] == _members(db)['data/custom_set.jsonl']
     [wish] = other.execute('SELECT quantity FROM main.wish WHERE item_id=? AND archived_at IS NULL', (_set_id(other),)).fetchall()
     assert wish['quantity'] == 1
+
+
+def _stored_and_loose(db, item_id):
+    """A storage in a place, a copy of the custom set in it, and loose parts and a loose figure, one of them there too."""
+    _insert(db, 'place', id='attic', name='Attic')
+    _insert(db, 'storage', id='box', name='Box 7', place_id='attic')
+    _run(db, "UPDATE main.copy SET storage_id='box', note='Shelf copy' WHERE item_id=?", item_id)
+    with transaction(db):
+        for (item, color), more in ((_part(db, '3023'), dict(quantity=9, storage_id='box', condition='used')),
+                                    (_part(db, '3001'), dict(quantity=4, condition='new', note='Spare bricks')),
+                                    ((_figure(db)[0], None), dict(quantity=1, condition='used'))):
+            stock.add_loose(db, item_id=item, color_id=color, record=False, **more)
+
+
+def _comparable(content):
+    """Every table of an export: parents by name, without row ids, dates and the way a row was added, in a fixed order.
+
+    A loose figure whose counters were never recorded comes in with 0 (so since before 1.3.1), so both count as 0 here."""
+    with zipfile.ZipFile(io.BytesIO(content)) as archive:
+        tables = {n[len('data/'):-len('.jsonl')]: [json.loads(line) for line in archive.read(n).decode('utf-8').splitlines()]
+                  for n in archive.namelist() if n.startswith('data/')}
+    names = {row['id']: row.get('name') for rows in tables.values() for row in rows if 'id' in row}
+
+    def plain(row):
+        kept = {k: v for k, v in row.items() if k not in ('id', 'created_at', 'updated_at', 'added_at', 'added_via')}
+        if row.get('kind') == 'minifigure' and 'quantity' in row:
+            kept.update({k: kept[k] or 0 for k in ('missing', 'damaged', 'checked') if k in kept})
+        return {k: names[v] if k.endswith('_id') and v is not None else v for k, v in kept.items()}
+
+    return {table: sorted((plain(row) for row in rows), key=lambda r: json.dumps(r, sort_keys=True)) for table, rows in tables.items()}
+
+
+def test_export_import_export_gives_the_same_collection(db, other):
+    made = _world_of_sets(db)
+    _stored_and_loose(db, made['item_id'])
+    first = _export(db)
+    planned, applied = _import(other, first)
+    assert all(c['unresolved'] == c['difference'] == 0 for c in planned['counts'].values())
+    before, after = _comparable(first), _comparable(_export(other))
+    assert {t: len(before[t]) for t in ('custom_set', 'copy', 'stock', 'storage', 'place', 'wish')} == dict(
+        custom_set=2, copy=5, stock=3, storage=1, place=1, wish=1)
+    lines = [line for s in before['custom_set'] for v in s['versions'] for line in v['lines']]
+    assert {line['state'] for line in lines} >= {'unmatched', 'inferred'}
+    assert after == before
+
+
+def test_an_export_of_1_3_1_still_comes_in(tmp_path):
+    """`export-v1.3.1.zip` was written by the code of the tag v1.3.1 from the synthetic rows of `tests/app4.py`."""
+    content = (RELEASED / 'export-v1.3.1.zip').read_bytes()
+    with closing(connect_pair(make_pair(tmp_path, rich=True))) as target:
+        planned, applied = _import(target, content)
+        assert 'custom_set' not in planned['counts']
+        assert (applied['counts']['copies'], applied['counts']['wishes']) == (3, 2)
+        assert planned['counts']['copy']['unresolved'] == planned['counts']['wish']['unresolved'] == 0
+        old, new = _comparable(content), _comparable(_export(target))
+        assert [row.pop('build_state') for row in new['copy']] == [None] * 3             # 1.3.1 did not know it
+        assert (new['copy'], new['wish']) == (old['copy'], old['wish'])
+        known = [r for r in old['stock'] if r['item']['key'] and not r['item']['local']]           # the rest has no number to find it by
+        assert len(known) == planned['counts']['stock']['new'] and new['stock'] == known
 
 
 def test_the_same_file_twice_adds_nothing(db, other):
@@ -339,7 +403,7 @@ def test_a_number_the_catalogue_has_is_unresolved_and_so_is_its_copy(db, other):
     planned, applied = _import(other, _edited(_export(db), custom_set=renumbered, copy=renumbered))
     [row] = planned['rows']['custom_set']
     assert (row['status'], row['reason']) == ('unresolved', str(refused.value))
-    assert [r['reason'] for r in planned['rows']['copy'] if r['status'] == 'unresolved'] == ['Custom set 6081-1 is not here']
+    assert [r['reason'] for r in planned['rows']['copy'] if r['status'] == 'unresolved'] == ['Custom set 6081-1 is not in this app']
     assert (applied['counts']['custom_sets'], applied['counts']['copies']) == (0, 0)
 
 
@@ -373,7 +437,7 @@ def test_a_part_wish_that_names_a_custom_set_is_unresolved(db):
 
     before = _everything(db)
     planned, applied = _import(db, _edited(content, wish=as_part))
-    assert [(r['status'], r['reason']) for r in planned['rows']['wish']] == [('unresolved', 'Custom set MOC-100 is not here')]
+    assert [(r['status'], r['reason']) for r in planned['rows']['wish']] == [('unresolved', 'No number to find it by')]
     assert applied['counts']['wishes'] == 0 and _everything(db) == before
 
 
@@ -475,7 +539,8 @@ def test_a_copy_whose_parts_list_is_not_here_is_unresolved(db):
 
     planned, applied = _import(db, _edited(_export(db), custom_set=sets, copy=asked))
     refused = {r['id']: r['reason'] for r in planned['rows']['copy'] if r['status'] == 'unresolved'}
-    assert refused == {name: NOT_HERE for name in ('other-digest', 'not-live', 'not-filed', 'not-a-number', 'no-key')}
+    assert refused == {'other-digest': NOT_IN_APP, 'not-live': NOT_IN_APP,
+                       'not-filed': NOT_IN_FILE, 'not-a-number': NOT_IN_FILE, 'no-key': NOT_IN_FILE}
     assert applied['counts']['copies'] == 2
     receipt = _receipt(db, applied['event_id'])
     one, none = (receipt['origin'][name] for name in ('one', 'none'))
@@ -580,7 +645,7 @@ def test_a_wish_of_a_wishes_only_file_goes_to_the_live_set(db, other):
     _wish(db, made['item_id'])
     content = _export(db, sections=['wishes'])
     missing = own_import.plan(other, content)
-    assert [r['reason'] for r in missing['rows']['wish'] if r['status'] == 'unresolved'] == ['Custom set MOC-100 is not here']
+    assert [r['reason'] for r in missing['rows']['wish'] if r['status'] == 'unresolved'] == ['Custom set MOC-100 is neither in this app nor in the file']
     here = _create(other)['item_id']
     planned, applied = _import(other, content)
     assert 'custom_set' not in planned['counts'] and applied['counts']['wishes'] == 1

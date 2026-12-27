@@ -102,7 +102,7 @@ The import applies to every copy you have:
 - A copy marked as checked as a whole keeps the marks on its unchanged lines. These marks replace the whole-copy mark.
 - Earlier matches hold for lines with the same number and color.
 
-A removed copy keeps its older parts list. When you restore it, the set's page says so. Import the same file again to bring it up to date. The other copies stay as they are.
+A removed copy keeps its older parts list. When you restore it, the set's page says so. Import the same file again to bring it up to date. The other copies stay as they are, and a copy checked as a whole keeps that mark.
 
 ### When the import is refused
 

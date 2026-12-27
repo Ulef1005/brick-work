@@ -33,11 +33,15 @@ def _loose_sentence(never_checked, many, label, *, named):
     return f'{head} move to your loose stock{tail}'
 
 
+def _moves(entry):
+    return entry['usable'] > 0 or entry['damaged'] > 0 or entry['figures'] > 0
+
+
 def _paragraph(entries, *, first, named=False):
     """One text for these copies; `named` says it is one of several, so it has to say which copy it is about."""
     many, label = len(entries), entries[0]['label']
     kept, to_check = entries[0]['lines_kept'], entries[0]['lines_to_check']
-    moved = any(entry['usable'] > 0 or entry['damaged'] > 0 or entry['figures'] > 0 for entry in entries)
+    moved = any(_moves(entry) for entry in entries)
     never_checked = sum(entry['never_checked'] for entry in entries)
     sentences = []
     if kept:
@@ -53,7 +57,7 @@ def copies_text(copies, first=False):
     """Paragraphs explaining what importing a parts list does to the set's copies."""
     if not copies:
         return [] if first else ['You have no copy of this set. Only the parts list changes.']
-    if len(copies) > 1 and len({(entry['lines_kept'], entry['lines_to_check']) for entry in copies}) == 1:
+    if len(copies) > 1 and len({(entry['lines_kept'], entry['lines_to_check'], _moves(entry)) for entry in copies}) == 1:
         text = _paragraph(copies, first=first)
         return [text] if text else []
     return [text for entry in copies if (text := _paragraph([entry], first=first, named=len(copies) > 1))]

@@ -76,11 +76,13 @@ def _entry(label='Copy 1', *, kept=0, check=0, usable=0, damaged=0, figures=0, n
         'Parts they no longer need move to your loose stock; 5 of them were never checked.',
     ]),
     ([_entry('Copy 1', kept=199, check=9, usable=1, never=1), _entry('Copy 2', kept=199, check=9)], False, [
-        'Your 2 copies keep their check marks on the 199 lines that stay the same. '
+        'Copy 1 keeps its check marks on the 199 lines that stay the same. '
         'The 9 new and different lines need a check again. '
-        'Parts they no longer need move to your loose stock; 1 of them was never checked.',
+        'Parts it no longer needs move to your loose stock; 1 of them was never checked.',
+        'Copy 2 keeps its check marks on the 199 lines that stay the same. '
+        'The 9 new and different lines need a check again.',
     ]),
-    ([_entry('Copy 1', kept=199, check=9, usable=1), _entry('Copy 2', kept=199, check=9)], False, [
+    ([_entry('Copy 1', kept=199, check=9, usable=1), _entry('Copy 2', kept=199, check=9, figures=1)], False, [
         'Your 2 copies keep their check marks on the 199 lines that stay the same. '
         'The 9 new and different lines need a check again. '
         'Parts they no longer need move to your loose stock.',
@@ -92,7 +94,7 @@ def _entry(label='Copy 1', *, kept=0, check=0, usable=0, damaged=0, figures=0, n
         'The 1 new or different line needs a check again.',
     ]),
     ([_entry('Copy 1', usable=1), _entry('Copy 2')], False, [
-        'Parts they no longer need move to your loose stock.',
+        'Parts Copy 1 no longer needs move to your loose stock.',
     ]),
     ([_entry('Copy 1', check=9), _entry('Copy 2', usable=1)], False, [
         'The 9 new and different lines of Copy 1 need a check again.',

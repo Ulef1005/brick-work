@@ -401,6 +401,7 @@ def test_a_changed_file_is_refused(env):
 
 @pytest.mark.parametrize('base, sentence', [
     ('old', custom_version.STALE), ('', custom_version.STALE), ('x', custom_items.CHANGED_FILE), ('-1', custom_items.CHANGED_FILE),
+    ('9' * 5000, custom_items.CHANGED_FILE),
 ])
 def test_another_base_version_is_refused(env, base, sentence):
     item_id = _set(env)
@@ -501,6 +502,9 @@ def test_both_posts_need_the_token_and_the_own_origin(env, step):
 @pytest.mark.parametrize('step', ['compare', 'import'])
 def test_the_body_limits(app4, step):  # noqa: F811
     with app4.test_request_context(f'/collection/item/7/new-version/{step}', method='POST',
+                                   content_type='multipart/form-data; boundary=x'):
+        assert limits.body_limit() == 5 * limits.MB + limits.FRAMING
+    with app4.test_request_context(f'/collection/item/\u0667/new-version/{step}', method='POST',      # the route takes any decimal digit
                                    content_type='multipart/form-data; boundary=x'):
         assert limits.body_limit() == 5 * limits.MB + limits.FRAMING
     with app4.test_request_context(f'/collection/item/7/other/{step}', method='POST',

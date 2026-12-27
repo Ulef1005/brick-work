@@ -565,6 +565,26 @@ def test_a_remove_that_gets_no_answer_keeps_the_mark_and_names_the_row(client, c
     assert row['outcome'] == 'failed' and row['tried']['before'] == 1 and named(stage)
 
 
+def test_a_put_back_that_gets_no_answer_keeps_the_mark(client, csrf, fake, pair, monkeypatch):  # noqa: F811
+    owing(pair, fake, listed=1)
+    run_id = planned(client, csrf)
+    queued(pair, run_id)
+    real, adds = fake._add, []
+
+    def refused_then_silent(request):
+        adds.append(1)
+        if len(adds) == 1:
+            return {'detail': 'refused'}
+        real(request)
+        raise TimeoutError()
+
+    monkeypatch.setattr(fake, '_add', refused_then_silent)
+    drain(pair)
+    row = rows_of(pair, run_id)[KEY]
+    assert fake.listed() == [(1, 1)] and len(adds) == 2
+    assert row['outcome'] == 'failed' and row['tried']['before'] == 1 and named(stage_of(pair, run_id), 'it had 1.')
+
+
 @pytest.mark.parametrize('error', [adapters.WaitingForBudget(), adapters.KeyRejected('refused')])
 def test_the_settling_read_and_the_lock_leave_an_earlier_reason(client, csrf, fake, pair, monkeypatch, error):  # noqa: F811
     keys = two_owing(pair, fake)

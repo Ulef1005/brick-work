@@ -594,10 +594,9 @@ def apply(db, client, planned, ticked=None, *, via='web', actor='user'):
                 if removed_ids:
                     row['removed_ids'] = removed_ids
 
-        def _unanswered(exc):      # no answer: the call may have gone through, so the row is marked again and named
-            if isinstance(exc, SourceUnreachable):
-                row['tried'] = dict(part_no=row.get('part_no'), set_no=row.get('set_no'), before=row.get('before'))
-                return cut_off_text(row)
+        def _mark_again():      # what Rebrickable holds now is not known: a later pass reads the list and settles the row first
+            row['tried'] = dict(part_no=row.get('part_no'), set_no=row.get('set_no'), before=row.get('before'))
+            return cut_off_text(row)
 
         def _warn():
             if state == 'change' and (removed or removed_ids) and not added:      # something of the old count is gone and the new one is not there
@@ -625,10 +624,10 @@ def apply(db, client, planned, ticked=None, *, via='web', actor='user'):
                         row.pop('put_back_failed', None)
                     except (adapters.KeyRejected, adapters.RemoteBudgetExceeded, adapters.WaitingForBudget):
                         raise
-                    except Exception as exc:
+                    except Exception:
                         back = _put_back(client, row)
                         if back is None:
-                            _unanswered(exc)
+                            _mark_again()
                             row['put_back_failed'] = True      # a retry that stops again must not say that nothing tried
                             reason = row['gone'] = _gone(row, tried=True)      # kept on the row: a later pause or refused key shows it again
                         else:      # the old count is there again, under a new id: a retry starts over from it
@@ -668,7 +667,7 @@ def apply(db, client, planned, ticked=None, *, via='web', actor='user'):
             _save_progress()
             _warn()
             row['ticked'] = True
-            unanswered = _unanswered(exc)      # before the copy: the mark goes with it
+            unanswered = _mark_again() if isinstance(exc, SourceUnreachable) else None      # no answer: the call may have gone through
             failed.append(dict(row, reason=' '.join(filter(None, (str(exc) or 'Rebrickable API unsuccessful', row.get('gone') or unanswered)))))
             continue
         _save_progress()

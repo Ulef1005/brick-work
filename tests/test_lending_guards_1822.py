@@ -654,6 +654,25 @@ def test_a_stock_merge_takes_the_lending_along_to_the_row_that_stays(coll):
                               WHERE l.ended_at IS NULL AND s.archived_at IS NOT NULL''').fetchone()[0] == 0
 
 
+def test_a_bulk_edit_that_merges_stock_takes_the_lending_along_and_undo_puts_it_back(coll):
+    """#58: the lending follows the merged row as in a single save, and the one Undo of the bulk edit restores both rows and the lending."""
+    donor = make_copy(coll)
+    plate, white = coll.item('parts', PLATE[0]), coll.colour(PLATE[1])
+    loose = coll.add_stock('part', plate, colour=white, quantity=3, condition='new')
+    lend(coll, line_id(coll, donor, PLATE), 3)                      # `lend` uses the one stock row there is, so the twin comes after it
+    twin = coll.add_stock('part', plate, colour=white, quantity=2, condition='used')
+    before, stock_before = lendings_by_id(coll), stock_rows_by_id(coll)
+    (lent,) = before
+    assert before[lent]['to_stock_id'] == loose
+
+    done = collection.bulk_update(coll.db, 'stock', [loose, twin], {'condition': 'used'})
+
+    assert stock_rows_by_id(coll)[loose]['archived_at'] and stock_rows_by_id(coll)[twin]['quantity'] == 5
+    assert lendings_by_id(coll) == {lent: dict(before[lent], to_stock_id=twin)}
+    undo.undo_event(coll.db, done['event_id'], via='cli')
+    assert lendings_by_id(coll) == before and stock_rows_by_id(coll) == stock_before
+
+
 def lendings_by_id(coll):
     return {r['id']: dict(r) for r in coll.db.execute('SELECT * FROM copy_lending ORDER BY id')}
 

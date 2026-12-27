@@ -39,6 +39,8 @@ def edits(w, pair):
     return [
         ('patch_copies_by_id', 'patch', f'/copies/{w.copy_a}', {'note': 'A new note', 'condition': 'new'}),
         ('post_copies_build_state', 'post', '/copies/build-state', {'copy_ids': [w.copy_a, w.copy_c], 'build_state': 'built'}),
+        ('patch_copies', 'patch', '/copies', {'ids': [w.copy_a, w.copy_c], 'changes': {'condition': 'new', 'tags': {'mode': 'replace', 'ids': []}}}),
+        ('patch_stock', 'patch', '/stock', {'ids': [w.stock_brick, w.stock_plate], 'changes': {'tags': {'mode': 'add', 'ids': [w.tag]}, 'purchase_location_id': w.shop}}),
         ('delete_copies_by_id', 'delete', f'/copies/{w.copy_b}', None),
         ('put_copies_by_id_flags', 'put', f'/copies/{w.copy_a}/flags', {'flags': []}),
         ('put_copies_by_id_pin', 'put', f'/copies/{w.copy_a}/pin', {'pinned': True}),
@@ -656,13 +658,18 @@ def test_a_refused_bulk_undo_through_the_api_answers_with_the_count(v2, world):
 @pytest.mark.parametrize('body, status', [
     ({'ids': [], 'changes': {'condition': 'new'}}, 422),
     ({'ids': ['x'], 'changes': {}}, 422),
-    ({'ids': ['x'], 'changes': {'note': 'no'}}, 422),
-    ({'ids': ['x'] * 501, 'changes': {'condition': 'new'}}, 422),
+    ({'ids': 'A', 'changes': {'note': 'no'}}, 422),
+    ({'ids': [f'copy{n}' for n in range(501)], 'changes': {'condition': 'new'}}, 422),
     ({'ids': ['nope'], 'changes': {'condition': 'new'}}, 422),
 ])
 def test_a_bad_bulk_edit_is_refused(v2, world, pair, body, status):
     before = digest(pair)
-    assert write(v2, '/copies', 'patch', body).status_code == status
+    if body['ids'] == 'A':                                                                            # a real copy: only the field is wrong
+        body = dict(body, ids=[world.copy_a])
+    refused = write(v2, '/copies', 'patch', body)
+    assert refused.status_code == status
+    if len(body['ids']) > 500:
+        assert '500' in str(refused.json), refused.json
     assert digest(pair) == before
 
 

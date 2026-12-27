@@ -2302,6 +2302,13 @@ def _bulk_receipt(db, entity, changes, field):
     return receipt(db, [*changes, ('context', [mark], [mark])], field)
 
 
+def _bulk_merges(db, old, columns):
+    """`(the stock rows whose columns change, {merged row id: the row that stays})` of a bulk edit, planned before anything is written."""
+    moved = [r for r in old if any(r[k] != v for k, v in columns.items())]
+    plan = stock.plan_edit(db, moved, columns) if moved else []
+    return moved, dict(stock._final_targets([(row_id, target) for row_id, target in plan if target is not None]))
+
+
 def bulk_update(db, entity, ids, changes):
     """Change the same fields on many copies (`entity` `copy`) or loose stock rows (`stock`) in one transaction under one receipt (#58).
 
@@ -2344,11 +2351,16 @@ def bulk_update(db, entity, ids, changes):
             changed_ids = {r['id'] for r in old if r[key] != value}
             touched |= changed_ids
             fields.append(dict(field=key, changes=len(changed_ids), already=len(old) - len(changed_ids)))
-        held = _held(db, entity, ids)
+        moved_rows, merged_into = _bulk_merges(db, old, columns) if entity == 'stock' else ([], {})
+        held = _held(db, entity, sorted({*ids, *merged_into.values()}))         # read before writing, the rows that stay included
         flag_sets = {}
         for name, (mode, chosen) in plans.items():
             kind, changed_ids = BULK_FLAGS[entity][name], set()
             for owner in ids:
+                if owner in merged_into:                         # it goes into another row: only the chosen tags reach the one that stays
+                    if mode != 'remove' and not chosen <= set(held[merged_into[owner]]):
+                        changed_ids.add(owner)
+                    continue
                 current = set(flag_sets.get(owner, held[owner]))
                 of_kind = {f for f, k in held[owner].items() if k == kind}
                 after = current | chosen if mode == 'add' else current - chosen if mode == 'remove' else (current - of_kind) | chosen
@@ -2369,15 +2381,8 @@ def bulk_update(db, entity, ids, changes):
                     data['flags'] = sorted(flag_sets[copy_id])
                 receipt_changes.extend(_save_changes(db, 'copy', [copy_id], data))
         else:
-            moved_rows = [r for r in old if any(r[k] != v for k, v in columns.items())]
-            moved = [r['id'] for r in moved_rows]
-            merged_into = {}
-            if moved:
-                plan = stock.plan_edit(db, moved_rows, columns)
-                merged_into = dict(stock._final_targets([(row_id, target) for row_id, target in plan if target is not None]))
-            owner_held = _held(db, 'stock', sorted(set(ids) | set(merged_into.values())))   # read before writing so wanted holds every live flag
-            if moved:
-                receipt_changes.extend(_save_changes(db, 'stock', moved, columns))
+            if moved_rows:
+                receipt_changes.extend(_save_changes(db, 'stock', [r['id'] for r in moved_rows], columns))
             extra_for = defaultdict(set)
             for owner in ids:
                 if owner in merged_into:
@@ -2385,10 +2390,10 @@ def bulk_update(db, entity, ids, changes):
                     for mode, chosen in plans.values():
                         if mode in ('add', 'replace') and chosen:
                             extra_for[stay] |= chosen            # chosen tags carry onto the row that stays, even when the merged row already had them
-            for owner in sorted(owner_held):
+            for owner in sorted(held):
                 if owner in merged_into:
                     continue
-                before_set = set(owner_held[owner])
+                before_set = set(held[owner])
                 wanted = set(flag_sets.get(owner, before_set)) | extra_for.get(owner, set())
                 if wanted != before_set:
                     receipt_changes.extend(_save_changes(db, 'stock', [owner], {'flags': sorted(wanted)}))

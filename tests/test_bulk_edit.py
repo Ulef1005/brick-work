@@ -116,7 +116,7 @@ def test_rolled_back_preview_counts_match_the_real_call_and_nothing_to_change_wr
     assert db.execute('SELECT max(id) FROM main.event').fetchone()[0] == last
 
 
-def test_loose_stock_takes_storage_condition_lot_and_tags_and_undo_restores_a_merge(coll, world):
+def test_loose_stock_takes_condition_lot_and_tags_with_one_undo(coll, world):
     db = coll.db
     before = table_digest(db)
     result = collection.bulk_update(db, 'stock', [world.stock_brick_new, world.stock_plate],
@@ -189,6 +189,7 @@ def test_stock_merge_into_unselected_row_carries_chosen_tags_only_and_undoes_who
     assert flags(db, 'stock', target) == {t_keep, t_already} and flags(db, 'stock', world.stock_brick_new) == {t_already}
     undo.undo_event(db, added['event_id'], via='cli')
     assert table_digest(db) == before
+    assert by_field(added)['tags'] == (1, 0), 'the row that stays gains the tag, though the merged one had it'
     # replace: does not take the unselected row's own tags
     before = table_digest(db)
     replaced = collection.bulk_update(db, 'stock', [world.stock_brick_new], {'condition': 'used', 'storage_id': world.shelf,
@@ -196,10 +197,12 @@ def test_stock_merge_into_unselected_row_carries_chosen_tags_only_and_undoes_who
     assert flags(db, 'stock', target) == {t_keep, t_new} and flags(db, 'stock', world.stock_brick_new) == {t_already}
     undo.undo_event(db, replaced['event_id'], via='cli')
     assert table_digest(db) == before
+    assert by_field(replaced)['tags'] == (1, 0)
     # remove: takes nothing off the unselected row
     before = table_digest(db)
     removed = collection.bulk_update(db, 'stock', [world.stock_brick_new], {'condition': 'used', 'storage_id': world.shelf,
-                                                                            'tags': {'mode': 'remove', 'ids': [t_keep]}})
+                                                                            'tags': {'mode': 'remove', 'ids': [t_keep, t_already]}})
+    assert by_field(removed)['tags'] == (0, 1), 'no row loses a tag'
     assert flags(db, 'stock', target) == {t_keep} and flags(db, 'stock', world.stock_brick_new) == {t_already}
     undo.undo_event(db, removed['event_id'], via='cli')
     assert table_digest(db) == before

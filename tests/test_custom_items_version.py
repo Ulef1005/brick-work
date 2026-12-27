@@ -439,6 +439,14 @@ def test_an_earlier_match_and_refusal_hold(db):
     assert (shown['to_confirm']['lines'], shown['unchanged']) == (0, dict(lines=1, pieces=2))
 
 
+@pytest.mark.parametrize('found, counts', [('inferred', False), ('matched', True)])
+def test_a_line_that_was_not_matched_takes_an_exact_find_only(db, found, counts):
+    plate, brick = _plate(db), _brick(db)
+    made = _create(db, parts=dict(_parts(_line(0, plate, 2), _line(1, None, 4, state='unmatched')), digest='one'))
+    _import(db, made, dict(_parts(_line(0, plate, 2), _line(1, brick, 4, state=found)), digest='two'), added={brick: 4} if counts else None)
+    assert _state_of(db, _line_id(db, made, 1)) == ((*brick, 'matched') if counts else (None, None, 'unmatched'))
+
+
 @pytest.mark.parametrize('answer, quantity', [('confirm', 4), ('refuse', 0)])
 def test_choices_answer_the_inferred_lines(db, answer, quantity):
     plate, brick = _plate(db), _brick(db)

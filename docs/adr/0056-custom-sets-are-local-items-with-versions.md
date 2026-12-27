@@ -25,7 +25,7 @@ Recommendation: option 3, because it adds tables and changes none.
 - **A new version moves every live copy in one event with one Undo.** The comparison and the import use one plan. The import is refused when the latest version differs from the one compared.
 - **An unchanged line keeps its marks.** A new line or another quantity needs a check. A part that comes back in a later version has no marks. The whole-copy mark becomes marks on the unchanged lines.
 - **When a list has fewer pieces, missing ones leave first, then damaged ones, then usable ones.** What is not missing goes to loose stock in the storage of the copy. Stand-ins go back once. A spare line no longer in the list moves to loose stock too and counts as never checked when it is not checked.
-- **Earlier answers hold for a line with the same number, colour, provider and type.**
+- **Earlier answers hold for a line with the same number, colour, provider and type.** The database does not say why a line is not matched. So a line that was not matched stays so when only a similar part is found, whether you refused it or nothing was found. An exact find counts.
 - **A version row stays after Undo and the next import gets a higher number.** Undo is refused when the moved pieces have been used.
 - **A copy names the version it was built from**, in `copy.custom_version_id`. Its parts are in `copy_part`, as for every set. Without a version it has no parts list yet. `inventory_source` stays `none`.
 - **The database guards this.** It refuses a merge, another kind or a provider number for a custom set, a version of another set on a copy, a copy with another parts list, and a changed version or line.

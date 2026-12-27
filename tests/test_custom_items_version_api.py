@@ -260,8 +260,8 @@ def test_a_read_only_instance_refuses_the_import(v2, pair, made, monkeypatch):  
     assert response.status_code == 403 and response.json['code'] == 'read_only_instance', response.get_data(as_text=True)
     of_a_new_set = _send(v2, '/custom-sets/preview')
     of_a_version = _compare(v2, made['item'])
-    assert of_a_version.status_code == of_a_new_set.status_code
-    assert of_a_version.json.get('code') == of_a_new_set.json.get('code')
+    for preview in (of_a_new_set, of_a_version):
+        assert preview.status_code == 403 and preview.json['code'] == 'read_only_instance', preview.get_data(as_text=True)
     assert _all(pair) == before
 
 

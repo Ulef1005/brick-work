@@ -2608,6 +2608,42 @@
       "undo_nullable": true
     },
     {
+      "endpoint": "post_custom_sets_by_id_versions",
+      "event_nullable": false,
+      "if_match": false,
+      "method": "POST",
+      "multipart": true,
+      "path": "/custom-sets/{id}/versions",
+      "piece": "M.11c",
+      "query": [],
+      "required": false,
+      "schema": {
+        "$ref": "#/components/schemas/CustomSetVersionCreate"
+      },
+      "statuses": [
+        201
+      ],
+      "undo_nullable": false
+    },
+    {
+      "endpoint": "post_custom_sets_by_id_versions_preview",
+      "event_nullable": false,
+      "if_match": false,
+      "method": "POST",
+      "multipart": true,
+      "path": "/custom-sets/{id}/versions/preview",
+      "piece": "M.11c",
+      "query": [],
+      "required": false,
+      "schema": {
+        "$ref": "#/components/schemas/CustomSetVersionPreviewRequest"
+      },
+      "statuses": [
+        200
+      ],
+      "undo_nullable": false
+    },
+    {
       "endpoint": "post_custom_sets_by_id_photo",
       "event_nullable": false,
       "if_match": false,
@@ -3295,6 +3331,63 @@
           "format": "binary",
           "type": "string",
           "x-mcp-text": true
+        }
+      },
+      "required": [
+        "parts_file"
+      ],
+      "type": "object"
+    },
+    "CustomSetVersionCreate": {
+      "description": "multipart/form-data. The server reads the file again and takes no match from the request.",
+      "properties": {
+        "base_version_id": {
+          "description": "The base_version_id of the comparison. Left out when the set had no parts list. When the set's latest parts list is another one now, the request is refused with 409.",
+          "minimum": 1,
+          "type": "integer"
+        },
+        "choices": {
+          "description": "Answers for lines of the group to_confirm, as JSON text in the form. Each position at most once. Only with parts_digest. An earlier match of the same line holds.",
+          "items": {
+            "$ref": "#/components/schemas/CustomSetChoice"
+          },
+          "type": "array"
+        },
+        "parts_digest": {
+          "description": "The digest of the comparison. When the file gives another one, the request is refused with 409. choices need it.",
+          "maxLength": 64,
+          "type": "string"
+        },
+        "parts_file": {
+          "description": "The parts list, at most 5 MB. BrickLink XML (an inventory or a wanted list), Rebrickable CSV, .ldr, .mpd or .io, a Studio file that is not locked.",
+          "format": "binary",
+          "type": "string"
+        }
+      },
+      "required": [
+        "parts_file"
+      ],
+      "type": "object"
+    },
+    "CustomSetVersionPreviewRequest": {
+      "description": "multipart/form-data. The server reads the file again and takes no match from the request.",
+      "properties": {
+        "choices": {
+          "description": "Answers for lines of the group to_confirm, as JSON text in the form. Each position at most once. Only with parts_digest. An earlier match of the same line holds.",
+          "items": {
+            "$ref": "#/components/schemas/CustomSetChoice"
+          },
+          "type": "array"
+        },
+        "parts_digest": {
+          "description": "The digest of the comparison. When the file gives another one, the request is refused with 409. choices need it.",
+          "maxLength": 64,
+          "type": "string"
+        },
+        "parts_file": {
+          "description": "The parts list, at most 5 MB. BrickLink XML (an inventory or a wanted list), Rebrickable CSV, .ldr, .mpd or .io, a Studio file that is not locked.",
+          "format": "binary",
+          "type": "string"
         }
       },
       "required": [

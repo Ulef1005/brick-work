@@ -1,8 +1,9 @@
 """The routes of custom sets (#13): create one with its first copy, change its number and details, preview a parts list, add or
-remove its own photo and PDF (#1873), and list, match or refuse the open lines of parts lists (#1875)."""
+remove its own photo and PDF (#1873), list, match or refuse the open lines of parts lists (#1875), and compare or import a new
+version of a set's parts list (#1876)."""
 from flask import jsonify, request
 
-from ..core import admin, custom_items, custom_match, errors
+from ..core import admin, custom_items, custom_match, custom_version, errors
 from ..core.secrets import secret_values
 from ..store4 import custom_items as store
 from . import database, items, route
@@ -65,6 +66,43 @@ def post_custom_sets_preview():
     db = database()
     with items.snapshot(db):
         return jsonify(data=clean(custom_items.preview(db, data, file_name), secret_values()))
+
+
+# ---------- a new version of the parts list ----------
+
+@route('/custom-sets/<id>/versions/preview', 'POST')
+def post_custom_sets_by_id_versions_preview(id):
+    """What importing a parts file into this set would do. Nothing is written: no replay record and no claim row, so an
+    Idempotency-Key is ignored."""
+    if request.mimetype != 'multipart/form-data':
+        raise errors.UnsupportedMediaType()
+    spec = SPEC['post_custom_sets_by_id_versions_preview']
+    arguments(spec)
+    form, content = upload_fields(spec)
+    data, file_name = content['parts_file']
+    db = database()
+    with items.snapshot(db):
+        item_id = _live_set_id(db, id)
+        choices = form.get('choices')
+        parts = custom_items.previewed_parts(db, data, file_name, choices=choices, digest=form.get('parts_digest'))
+        return jsonify(data=clean(custom_version.compare(db, item_id, parts, choices), secret_values()))
+
+
+@route('/custom-sets/<id>/versions', 'POST')
+@write(detached=True)
+def post_custom_sets_by_id_versions(db, body, content, id):
+    """Import a parts list as the set's next version. The file is read outside any transaction; the returned callable writes."""
+    item_id = _live_set_id(db, id)
+    data, file_name = content['parts_file']
+    choices = body.get('choices')
+    parts = custom_items.previewed_parts(db, data, file_name, choices=choices, digest=body.get('parts_digest'))
+
+    def run():
+        via, actor = admin.origin()
+        done = custom_version.import_version(db, item_id, parts, choices=choices, base_version_id=body.get('base_version_id'),
+                                             via=via, actor=actor)
+        return Done({key: done[key] for key in ('item_id', 'version_id', 'copies')}, done['event_id'])
+    return run
 
 
 @route('/custom-sets/<id>', 'PATCH')

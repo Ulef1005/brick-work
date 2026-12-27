@@ -159,7 +159,7 @@ def _read_upload(spec):
         return upload_database(spec)
     if spec['endpoint'] == 'post_imports_brickwork_plan':
         return upload_zip(spec)
-    if spec['endpoint'] == 'post_custom_sets':
+    if spec['endpoint'] in ('post_custom_sets', 'post_custom_sets_by_id_versions'):
         return upload_fields(spec)
     kind = ('model' if spec['endpoint'] == OWN_MODEL else 'identification' if 'identifications' in spec['endpoint']
             else 'photos' if 'photos' in spec['endpoint'] or spec['endpoint'] == 'post_custom_sets_by_id_photo' else 'instruction')
@@ -184,8 +184,9 @@ def _read_upload(spec):
 
 def upload_fields(spec):
     """A form with any number of optional files: `(form, {field: (bytes, file name)})`. The files are the schema's `binary` members, one
-    file each; a form value `true`/`false` of a boolean member becomes a boolean, and that of an array member is JSON text. The request's
-    size is capped in `limits`."""
+    file each; a form value `true`/`false` of a boolean member becomes a boolean, and that of an array member is JSON text. A form value of
+    an integer member that is plain ASCII digits (at most 18) becomes an int; anything else stays text, so `validate` answers 422. The
+    request's size is capped in `limits`."""
     fields = resolved(spec['schema']).get('properties', {})
     binary = {name for name, member in fields.items() if member.get('format') == 'binary'}
     unknown = sorted(set(request.files) - binary)
@@ -204,6 +205,8 @@ def upload_fields(spec):
     for name, value in form.items():
         if fields.get(name, {}).get('type') == 'boolean' and value in ('true', 'false'):
             form[name] = value == 'true'
+        elif resolved(fields.get(name, {})).get('type') == 'integer' and re.fullmatch(r'[0-9]{1,18}', value):
+            form[name] = int(value)
         elif resolved(fields.get(name, {})).get('type') == 'array':
             try:
                 form[name] = json.loads(value)

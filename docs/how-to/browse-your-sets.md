@@ -38,6 +38,14 @@ When no copy has a storage, the label and the index do not appear and the sets s
 - Search by set number or name. Choose **Sort** to order by number, name, year, missing parts, used price or date added. On a phone, search and **Sort** are at the top of the Filter sheet.
 - **Filter** opens a sheet with the other filters, the grouping (storage by default) and **Select mode**. See [Edit many at once](edit-many-at-once.md) and [Give many things a place](storage.md#give-many-things-a-place) for what Select mode does.
 
+## Find a part by its element number
+
+*Since 1.4.0.*
+
+The parts list of an instruction booklet has a number of 5 to 7 digits under each part. It is the element number: one part in one colour. Type it into **Jump to a set, copy, figure or part** (⌘K).
+
+The result is the part in that colour, with **element** and the number in its first line. If you own it or want it, you see how many. If not, it reads **not in your collection**, and **Open part** shows its page. A set with the same number comes first. A number the catalogue does not know gives **No matches.**
+
 ## Drawers and Ledger
 
 **Drawers** shows the sets as tiles under their labels. **Ledger** shows the same sets as one row each. Your choice stays while the tab is open. The other lists under **Collection** (Minifigures, Parts, Instructions, Boxes) have the same switch: **Drawers** for tiles, **Ledger** for rows.

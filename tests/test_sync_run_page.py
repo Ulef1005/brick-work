@@ -483,7 +483,7 @@ def test_the_result_with_one_of_two_pulls_undone_still_offers_undo(three_sends, 
     assert 'Undo this run' in page and 'This run was undone' not in page
 
 
-def test_a_run_where_only_lost_parts_were_cut_off_shows_in_last_runs(client, remote, pair):  # noqa: F811
+def test_a_run_where_only_lost_parts_were_cut_off_shows_in_last_runs(client, remote, pair, monkeypatch):  # noqa: F811
     from brickwork.core.sync import lost_parts_send
     from tests.test_bw_sync_lost_parts import copy_of, raw
     csrf = connected(client, pair)
@@ -502,13 +502,15 @@ def test_a_run_where_only_lost_parts_were_cut_off_shows_in_last_runs(client, rem
         db.execute("UPDATE job SET state='running' WHERE id=?", (job_id,))
         db.execute('INSERT INTO job_owner(job_id, pid, claimed_at) VALUES(?, 999999999, ?)', (job_id, '2026-01-01T00:00:00.000Z'))
         db.commit()
+        monkeypatch.setattr(lost_parts_send, 'SEND_LOCKED', True)      # with the lock on a cut-off stage is not entered again
         run_job.drain(db)
+        monkeypatch.setattr(lost_parts_send, 'SEND_LOCKED', False)
     runs = [text(r) for r in soup(client.get('/workbench/sync/rebrickable')).select('[data-rb-runs] .sr-run')]
     assert any('Lost Parts: ' in r and 'Interrupted' in r for r in runs), runs
 
 
 @pytest.mark.parametrize('saved', [True, False])
-def test_a_cut_off_lost_parts_stage_keeps_a_record_whether_or_not_every_row_was_saved(client, remote, pair, saved):  # noqa: F811
+def test_a_cut_off_lost_parts_stage_keeps_a_record_whether_or_not_every_row_was_saved(client, remote, pair, monkeypatch, saved):  # noqa: F811
     from brickwork.core.sync import lost_parts_send
     from tests.test_bw_sync_lost_parts import copy_of, raw
     csrf = connected(client, pair)
@@ -528,7 +530,9 @@ def test_a_cut_off_lost_parts_stage_keeps_a_record_whether_or_not_every_row_was_
         db.execute("UPDATE job SET state='running' WHERE id=?", (job_id,))
         db.execute('INSERT INTO job_owner(job_id, pid, claimed_at) VALUES(?, 999999999, ?)', (job_id, '2026-01-01T00:00:00.000Z'))
         db.commit()
+        monkeypatch.setattr(lost_parts_send, 'SEND_LOCKED', True)      # with the lock on a cut-off stage is not entered again
         run_job.drain(db)
+        monkeypatch.setattr(lost_parts_send, 'SEND_LOCKED', False)
     row = text(soup(client.get('/workbench/sync/rebrickable')).select_one('[data-rb-runs] .sr-run'))
     assert 'Lost Parts: ' in row and ('Interrupted' in row) is not saved, row
 
@@ -643,7 +647,7 @@ def test_a_read_only_viewer_of_an_interrupted_run_gets_no_buttons(three_sends, a
     assert not page.select('[data-rb-send] button') and not page.select('[data-rb-send] input[name=also]')
 
 
-def test_a_cut_off_lost_parts_stage_is_named_on_the_card(client, remote, pair):  # noqa: F811
+def test_a_cut_off_lost_parts_stage_is_named_on_the_card(client, remote, pair, monkeypatch):  # noqa: F811
     from tests.test_bw_sync_lost_parts import copy_of, raw
     csrf = connected(client, pair)
     with db_of(pair) as db:
@@ -659,7 +663,9 @@ def test_a_cut_off_lost_parts_stage_is_named_on_the_card(client, remote, pair): 
         db.execute("UPDATE job SET state='running' WHERE id=?", (job_id,))
         db.execute('INSERT INTO job_owner(job_id, pid, claimed_at) VALUES(?, 999999999, ?)', (job_id, '2026-01-01T00:00:00.000Z'))
         db.commit()
+        monkeypatch.setattr(lost_parts_send, 'SEND_LOCKED', True)      # with the lock on a cut-off stage is not entered again
         run_job.drain(db)
+        monkeypatch.setattr(lost_parts_send, 'SEND_LOCKED', False)
     page = text(soup(page_of(client, run_id)))
     assert 'Lost Parts were being sent when the server restarted' in page and 'No send was cut off' not in page
 

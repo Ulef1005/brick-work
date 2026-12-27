@@ -605,7 +605,7 @@ def test_a_lost_parts_send_that_fails_is_listed_and_a_budget_or_key_stop_keeps_t
     assert page.select_one('[data-rb-there] .sr-tag').get_text(strip=True) == '1 failed'
     with db_of(pair) as db:
         stage = sync_run.load(db, run_id)[0]['stages']['lost_out']
-        assert stage['status'] == 'partial' and stage['counts']['failed'] >= 1
+        assert stage['status'] == 'failed' and stage['counts']['failed'] >= 1
 
 
 def test_run_starts_the_worker_that_applies_the_job(client, remote, pair, monkeypatch):

@@ -16,12 +16,11 @@ Rule mapping (`RULES`, mirroring `lost_parts.RULES` in the send direction):
   remaining remote Lost Parts on candidate sets whose live copies have a part list).
 
 Limits:
-`apply` keeps no progress between requests: the page must persist per-row progress (as `sync.apply_send` does with the plan file) and
-re-plan before `apply`. The inventory part id of a new Lost Part comes from the cached set parts (`source_record` with
-`source='rebrickable'` and `kind='set_parts'`, written when a set newer than the catalogue was fetched; `RebrickableUser.lost_parts()`
-returns none for parts not yet on Rebrickable). A catalogue set the catalogue already had has no such record and stays at "Rebrickable
-inventory part id unknown": the page needs a live `GET /sets/<num>/parts/` lookup for those. The settings `rebrickable_lost_parts_send`
-and `rebrickable_lost_parts_send_rule` must be added to `admin.patch_settings`' allowlist with the page.
+`apply` writes nothing itself: the caller saves each row's result. A client with a `mark` method writes a row down as tried before the row's
+first call, and a row whose mark cannot be saved is not sent. A row still marked was cut off: `settle` brings it in line with the list as
+read then, so a send that goes on ends at the new count once. The inventory part id of a new Lost Part comes from the Lost Parts list, from
+the stored set parts (`source_record` with `source='rebrickable'` and `kind='set_parts'`) or, while a run is planned, from one
+`GET /sets/<num>/parts/` per set (`run._lost_send`), counted in the daily budget and not stored. Nothing is looked up while sending.
 
 A change, checked live on 2026-11-26 (#469): Rebrickable refuses an add for a listed part and has no `PATCH` on the entry, so a change
 removes the old entry and adds the new count. If the add fails, the old count is added back; if that fails too, the row names the part
@@ -54,11 +53,14 @@ UNDO_NOTE = 'Undo cannot reverse a remote change on Rebrickable.'
 
 ADD_ONLY_CHANGE = 'Rebrickable cannot change a count in place, and Add only removes nothing.'
 
-# Locked for 1.2.1 (the owner, 2026-11-26, #469): the planner cannot name the inventory id of a part that is not listed yet, and a restart
-# between a change's removal and its add names nothing. While True the setting reads off, a run planned earlier sends no Lost Parts, and no
-# route can switch the send on. Pulling Lost Parts in is not affected. The code below stays for the release that fixes both.
+# Locked for 1.2.1 (the owner, 2026-11-26, #469). The code no longer has the two gaps that locked it (the inventory id of a part that is not
+# listed yet is looked up while planning, and a cut-off send is marked and settles). It stays locked until a check on a real account and the
+# owner's yes. While True the setting reads off, a run planned earlier sends no Lost Parts, and no route can switch the send on. Pulling Lost
+# Parts in is not affected.
 SEND_LOCKED = True
 LOCKED_MESSAGE = 'Sending Lost Parts to Rebrickable is not available in this version.'
+UNKNOWN_ID = 'Rebrickable inventory part id unknown'
+NOT_MARKED = 'Brick Work could not write down that this Lost Part is being sent, so it was not sent.'
 
 def enabled(db):
     """Whether sending Lost Parts to Rebrickable is switched on in `main.setting` (off by default; never while `SEND_LOCKED`)."""
@@ -109,8 +111,25 @@ def _colour_sort_key(value):
     return (0, parsed) if parsed is not None else (1, str(value))
 
 
-def _set_parts_map(db, set_no):
+def inv_parts_of(entries):
+    """`{(part, colour, spare): inv_part_id}` of the entries of a set's part list, stored or live; an unreadable entry is passed over."""
     index = {}
+    for entry in entries or ():
+        if not isinstance(entry, dict) or not isinstance(entry.get('part'), dict) or not isinstance(entry.get('color'), dict):
+            continue
+        part = entry['part'].get('part_num')
+        colour = _parse_colour_id(entry['color'].get('id'))
+        if part is None or colour is None:
+            continue
+        key = (str(part), colour, bool(entry.get('is_spare')))
+        if key not in index:
+            inv_id = adapters._optional_id(entry.get('inv_part_id'))
+            if inv_id is not None:
+                index[key] = inv_id
+    return index
+
+
+def _set_parts_map(db, set_no):
     try:
         row = db.execute(
             "SELECT payload FROM main.source_record WHERE source='rebrickable' AND kind='set_parts' AND key=? ORDER BY fetched_at DESC, id DESC LIMIT 1",
@@ -124,21 +143,10 @@ def _set_parts_map(db, set_no):
                 entries = [e for page in loaded for e in (page.get('results') or () if isinstance(page, dict) and 'results' in page else (page,))]
             else:
                 entries = None
-            for entry in entries or ():
-                if not isinstance(entry, dict):
-                    continue
-                part = (entry.get('part') or {}).get('part_num')
-                colour = _parse_colour_id((entry.get('color') or {}).get('id'))
-                if part is None or colour is None:
-                    continue
-                key = (str(part), colour, bool(entry.get('is_spare')))
-                if key not in index:
-                    inv_id = adapters._optional_id(entry.get('inv_part_id'))
-                    if inv_id is not None:
-                        index[key] = inv_id
+            return inv_parts_of(entries)
     except (sqlite3.Error, ValueError, TypeError, AttributeError):
         pass
-    return index
+    return {}
 
 
 def _lookup_inv_part_id(db, set_no, part_no, color_id, is_spare, remote_inv_parts, cache=None):
@@ -361,7 +369,7 @@ def plan(db, remote, translate, *, rule=None, on=True):
             elif state in ('add', 'change') and not inv_part_id:
                 tickable = False
                 ticked = False
-                reason = 'Rebrickable inventory part id unknown'
+                reason = UNKNOWN_ID
             else:
                 tickable = True
                 ticked = state == 'add'
@@ -431,7 +439,7 @@ def _validate_row(row, plan_rule):
     if state in ('add', 'change'):
         if not _is_pos_int(row.get('inv_part_id')):
             return row.get('reason') or (
-                'Rebrickable inventory part id unknown'
+                UNKNOWN_ID
                 if row.get('inv_part_id') is None
                 else 'Invalid Rebrickable inventory part id'
             )
@@ -453,6 +461,62 @@ def _gone(row, *, tried=False):
     """`tried`: putting the old count back failed too. Otherwise nothing has tried yet (a pause, a refused key, a removal that stopped halfway)."""
     return (f"Part {row.get('part_no')} of set {row.get('set_no')} may be gone from Rebrickable's Lost Parts: it had {row.get('before')}. "
             f"Brick Work {'could not put it back' if tried else 'stopped before putting it back'}. Check it there.")
+
+
+def cut_off_text(row):
+    """What the page says of a marked row that is not settled; single place, use it rather than writing a copy."""
+    tried = row.get('tried') or row
+    before = tried.get('before')      # None: not known, so nothing is said of an old count
+    check = 'Check it on Rebrickable.' if before is None else f'Rebrickable had {before}. Check it there.'
+    return f"Part {tried.get('part_no')} of set {tried.get('set_no')}: the send was cut off. {check}"
+
+
+def _go_on(row, **changes):
+    """A settled row starts over from `changes`: what an earlier pass said of it is taken off."""
+    row.update(added=False, reason=None, **changes)
+    for name in ('added_id', 'removed_ids', 'gone', 'put_back_failed', 'outcome'):
+        row.pop(name, None)
+
+
+def _done(row):
+    """Rebrickable already holds what the row was to make: it is sent, with no call."""
+    state = row['state']
+    _go_on(row, removed=state != 'add')
+    row.update(added=state != 'remove', outcome='sent')
+    row.pop('tried', None)
+
+
+def settle(row, listed, rule):
+    """Bring a marked row in line with `listed`, the list's merged row for its set, part, colour and spare flag (None: not listed). Settled by
+    the Lost Part ids: the row is done, or changed so that a send ends at the new count once. Returns None, or why the row cannot go on."""
+    state, old = row['state'], set(row.get('ids') or ())
+    ids = list((listed or {}).get('ids') or ())
+    still = [i for i in ids if i in old]
+    complete = listed is None or bool(listed.get('ids_complete', bool(ids)))
+    if state == 'remove':
+        if not complete:
+            return cut_off_text(row)
+        if still:
+            _go_on(row, ids=still, ids_complete=True, removed=False)
+        else:
+            _done(row)
+        return None
+    if listed is None:
+        _go_on(row, removed=state == 'change')      # the old entry, if there was one, is gone: only the add is left
+        return None
+    if not still:
+        if int(listed['quantity']) == row['after']:
+            _done(row)
+            return None
+        if state == 'add' and rule == 'add_only':
+            return (f"Rebrickable lists {listed['quantity']} of part {row.get('part_no')} of set {row.get('set_no')}. "
+                    'Add only removes nothing, so it was not sent.')
+    if not complete or not ids:
+        return cut_off_text(row)
+    if not still:      # listed under a new id with another count: that entry is the old one now, and a put-back restores it
+        row.update(state='change', before=int(listed['quantity']))
+    _go_on(row, ids=ids, ids_complete=True, removed=False)
+    return None
 
 
 def _put_back(client, row):
@@ -495,10 +559,18 @@ def apply(db, client, planned, ticked=None, *, via='web', actor='user'):
     sent, failed, remaining = [], [], []
     for idx, orig_row in enumerate(chosen):
         row = dict(orig_row)
+        row.pop('tried', None)      # a row's result holds no mark
         err = _validate_row(row, plan_rule)
         if err is not None:
             failed.append(dict(row, reason=err))
             continue
+        mark = getattr(client, 'mark', None)
+        if mark is not None:      # outside the try below: with no mark there is no add, no remove and no put-back
+            try:
+                mark(row)
+            except Exception:
+                failed.append(dict(row, reason=NOT_MARKED))
+                continue
         state = row['state']
         row.pop('gone', None)
         added = bool(row.get('added'))

@@ -777,7 +777,7 @@ def test_a_per_key_lost_out_send_refused_at_the_first_key_fails_the_later_rows_w
     assert [by_key[k].get('outcome') for k in ('k1', 'k2', 'k3')] == ['failed', 'failed', 'failed']
     assert by_key['k2']['reason'] == 'Rebrickable rejected the key. it had 1' and by_key['k3']['reason'] == 'Rebrickable rejected the key.'
     assert 'reason' not in by_key['k1']
-    assert stage is run['stages']['lost_out'] and stage['status'] == 'partial' and stage['counts'] == dict(sent=0, failed=3, waiting=0)
+    assert stage is run['stages']['lost_out'] and stage['status'] == 'failed' and stage['counts'] == dict(sent=0, failed=3, waiting=0)
     assert stage['message'] == 'Rebrickable rejected the key.'
     assert [f['reason'] for f in stage['failed']] == [None, 'Rebrickable rejected the key. it had 1', 'Rebrickable rejected the key.']
 

@@ -21,7 +21,7 @@ from uuid import uuid4
 
 from .. import errors, wishlists
 from ..admin import audit
-from ..sources.base import KeyRejected, SourceError, WaitingForBudget, now
+from ..sources.base import KeyRejected, RemoteBudgetExceeded, SourceError, WaitingForBudget, now
 from ..transaction import transaction
 from .. import sync
 from . import adapters, brickowl_lots, brickset_fields, lost_parts, lost_parts_send, part_lists, removal, set_fields
@@ -51,6 +51,10 @@ LOG = logging.getLogger(__name__)
 FAILURES = (errors.BrickWorkError, ValueError, SourceError, sqlite3.Error)
 MINIFIG_ERROR = 'Minifigures were not read: Brickset did not answer'
 MINIFIG_PARTIAL = 'Minifigures were read only in part: Remove and Fewer are not offered this run'
+NONE_SENT = 'No Lost Part was sent.'
+NOT_AVAILABLE = 'Not sent: sending Lost Parts is not available in this version.'
+NOT_LOOKED_UP = dict(budget='the daily budget is used up, so it was not looked up. Start a new run later.',
+                     key='Rebrickable rejected the key, so it was not looked up. Check the key and start a new run.')
 
 
 class LookupsPaused(SourceError):
@@ -315,6 +319,36 @@ def _over_one_copy(db, rows):
                        reason=f"The copies together miss {row['after']}, but one copy's line holds {biggest}. Rebrickable takes one copy's count")
 
 
+def _plan_lost(db, read):
+    return lost_parts_send.plan(db, read, sync.translate, rule=lost_parts_send.send_rule(db), on=True)
+
+
+def _look_up_inv_parts(db, client, read, planned):
+    """Read the part list of each set with an add or change that lacks only the inventory part id, once per set, and plan once more with what
+    they name. A used-up budget or a refused key ends the lookups, and the rows still unknown because of it say so."""
+    unknown = [r for r in planned['rows'] if r['state'] in ('add', 'change') and r['reason'] == lost_parts_send.UNKNOWN_ID]
+    if not unknown:
+        return planned
+    read['inv_parts'] = dict(read.get('inv_parts') or {})
+    sets = sorted({r['set_no'] for r in unknown})
+    left, why = set(), None
+    for idx, set_no in enumerate(sets):
+        try:
+            found = lost_parts_send.inv_parts_of(client.set_parts(set_no))
+        except (WaitingForBudget, RemoteBudgetExceeded, KeyRejected) as exc:
+            left, why = set(sets[idx:]), NOT_LOOKED_UP['key' if isinstance(exc, KeyRejected) else 'budget']
+            break
+        except (SourceError, ValueError) as exc:
+            LOG.warning('A set part list could not be read: %s', type(exc).__name__)
+            continue
+        read['inv_parts'].update({(set_no, *key): inv_id for key, inv_id in found.items()})
+    planned = _plan_lost(db, read)
+    for row in planned['rows']:
+        if row['set_no'] in left and row['reason'] == lost_parts_send.UNKNOWN_ID:
+            row['reason'] = f'{lost_parts_send.UNKNOWN_ID}: {why}'
+    return planned
+
+
 def _lost_send(db, client):
     if not lost_parts_send.enabled(db):
         return None
@@ -322,7 +356,9 @@ def _lost_send(db, client):
         read = client.lost_parts()
     except SourceError as failure:
         read = sync._why(failure)
-    planned = lost_parts_send.plan(db, read, sync.translate, rule=lost_parts_send.send_rule(db), on=True)
+    planned = _plan_lost(db, read)
+    if isinstance(read, dict):
+        planned = _look_up_inv_parts(db, client, read, planned)
     _over_one_copy(db, planned['rows'])
     mapping = sync.translate(db, {r['set_no'] for r in planned['rows']})
     names = sync._names(db, [i for i in mapping.values() if i])
@@ -1330,14 +1366,130 @@ def _mark_rest(rows, keys, outcome, reason_of=None):
                 row['reason'] = reason_of(row)
 
 
+def _chosen_rows(run, wanted):
+    by_key = {r.get('key'): r for r in (run.get('lost_out') or {}).get('rows', ())}
+    return [by_key[k] for k in wanted if k in by_key]
+
+
+def cut_off_rows(run, wanted):
+    """The chosen rows still marked `tried`: a call may have gone out and its outcome is not saved, whatever `outcome` says."""
+    return [r for r in _chosen_rows(run, wanted) if r.get('tried') and r.get('outcome') != 'sent']
+
+
+def failed_entries(rows, reason_of=lambda row: row.get('reason')):
+    """The `failed` list of a Lost Parts stage; single place, use it rather than writing a copy."""
+    return [dict(key=r['key'], set_no=r.get('set_no'), part_no=r.get('part_no'), reason=reason_of(r)) for r in rows]
+
+
+def _lost_counts(rows):
+    return {name: sum(1 for r in rows if r.get('outcome') == name) for name in ('sent', 'failed', 'waiting')}
+
+
+def _lost_status(counts):
+    """The status of a Lost Parts send from its counts; single place, use it rather than writing a copy."""
+    if not (counts['failed'] or counts['waiting']):
+        return 'done'
+    return 'partial' if counts['sent'] or counts['waiting'] else 'failed'
+
+
+def _fail_tried(run, wanted):
+    """The marked rows of a send that stops here fail with the cut-off text (they keep the mark); returns the texts."""
+    texts = []
+    for row in cut_off_rows(run, wanted):
+        texts.append(lost_parts_send.cut_off_text(row))
+        row.update(outcome='failed', reason=texts[-1])
+    return texts
+
+
+def lost_out_stopped(run, wanted, stage):
+    """A Lost Parts stage stopped between two passes: its marked rows are named, in `failed` and in the message."""
+    cut = _fail_tried(run, wanted)
+    if not cut:
+        return stage
+    rows = _chosen_rows(run, wanted)
+    gone = [r['gone'] for r in rows if r.get('gone') and not r.get('tried') and r.get('outcome') != 'sent']
+    return dict(stage, counts=_lost_counts(rows), failed=failed_entries([r for r in rows if r.get('outcome') == 'failed']),
+                message=' '.join(['Stopped at your request.', *cut, *gone]))
+
+
+def lost_out_unavailable(run, stage):
+    """The Lost Parts stage of a job the send lock came in front of: what went and what failed stays, every other chosen row fails too."""
+    wanted = (run.get('job_form') or {}).get('lostsend') or []
+    if not wanted:
+        return dict(status='none')
+    rows = _chosen_rows(run, wanted)
+    unsent = [r for r in rows if r.get('outcome') != 'sent']
+    notes = []
+    for row in unsent:
+        note = lost_parts_send.cut_off_text(row) if row.get('tried') else row.get('gone')
+        if note:
+            notes.append(note)
+        if row.get('tried') or row.get('outcome') != 'failed':
+            row.update(outcome='failed', reason=note or NOT_AVAILABLE)
+    message = None
+    if unsent:
+        many = '1 Lost Part was' if len(unsent) == 1 else f'{len(unsent)} Lost Parts were'
+        message = ' '.join([f'Sending Lost Parts is not available in this version: {many} not sent.', *notes])
+    return dict(stage, status='stopped', counts=_lost_counts(rows), message=message, failed=failed_entries(unsent))
+
+
+def _settle_tried(db, run, wanted, http, should_stop, on_call):
+    """Before a Lost Parts send goes on: read the list once and settle every marked row. Returns `(keys not to send, how the send ended)`,
+    the second None while it goes on."""
+    marked = cut_off_rows(run, wanted)
+    if not marked:
+        return set(), None
+    ended = dict(stopped=False, paused=False, message=None, called=False)
+    if should_stop and should_stop():
+        return set(), dict(ended, stopped=True)
+    planned = run['lost_out']
+    sent = sum(1 for r in _chosen_rows(run, wanted) if r.get('outcome') == 'sent')
+    try:
+        read = adapters.adapter(db, SOURCE, http).lost_parts()
+    except (WaitingForBudget, RemoteBudgetExceeded) as exc:
+        _mark_rest(planned['rows'], wanted, 'waiting')      # the marks stay: the resume settles first
+        if on_call:
+            on_call('paused', marked[0]['key'], sent, retry_at=getattr(exc, 'retry_at', None))
+        return set(), dict(ended, paused=True)
+    except KeyRejected as exc:
+        refusal = _message(exc)
+        _mark_rest(planned['rows'], wanted, 'failed',
+                   lambda row: ' '.join(filter(None, (refusal, lost_parts_send.cut_off_text(row) if row.get('tried') else row.get('gone')))))
+        if on_call:
+            on_call('after', marked[0]['key'], len(wanted))
+        return set(), dict(ended, message=refusal)
+    except (SourceError, ValueError) as exc:
+        LOG.warning('The Lost Parts could not be read to settle a cut-off send: %s', type(exc).__name__)
+        read = None
+    readable = read is not None and not read.get('unreadable')
+    listed = {(r['set_no'], r['part_no'], r['color_id'], r['is_spare']): r for r in read['rows']} if readable else {}
+    skip = set()
+    for row in marked:
+        if readable:
+            entry = listed.get((row['set_no'], row['part_no'], row['color_id'], row['is_spare']))
+            why = lost_parts_send.settle(row, entry, row.get('rule') or planned.get('rule'))
+        else:
+            why = lost_parts_send.cut_off_text(row)
+        if why:      # the mark stays, so a later pass settles it again
+            row.update(outcome='failed', reason=why)
+            skip.add(row['key'])
+    sync._store_plan(db, run)
+    return skip, None
+
+
 def _lost_out_per_key(db, run, wanted, http, should_stop, on_call):
+    # new branches go into the helpers (_settle_tried), not back into this body
+    skip, ended = _settle_tried(db, run, wanted, http, should_stop, on_call)
+    if ended:
+        return _lost_out_outcome(db, run, wanted, ended)
     planned = run['lost_out']
     sent_keys = {r['key'] for r in planned['rows'] if r.get('outcome') == 'sent'}
     done_count = sum(1 for k in wanted if k in sent_keys)
     stopped, paused, paused_retry_at, key_rejected_msg, failed_msg, called = False, False, None, None, None, False
     for idx, key in enumerate(wanted):
-        if key in sent_keys:
+        if key in sent_keys or key in skip:
             continue
+        later = [k for k in wanted[idx + 1:] if k not in skip]
         if should_stop and should_stop():
             stopped = True
             break
@@ -1345,11 +1497,11 @@ def _lost_out_per_key(db, run, wanted, http, should_stop, on_call):
             on_call('before', key, done_count)
         called = True
         result, meta = _lost_out_calls(db, run, [key], http)
-        if result['status'] == 'failed':
+        if 'counts' not in result:      # the call could not be made at all; a refused row has counts and does not end the loop
             if meta['retry_at'] is not None or meta['budget_error']:
                 paused = True
                 paused_retry_at = meta['retry_at']
-                _mark_rest(planned['rows'], wanted[idx:], 'waiting')
+                _mark_rest(planned['rows'], [key, *later], 'waiting')
                 if on_call:
                     on_call('paused', key, done_count, retry_at=paused_retry_at)
             else:
@@ -1357,7 +1509,7 @@ def _lost_out_per_key(db, run, wanted, http, should_stop, on_call):
             break
         if meta['key_rejected']:
             key_rejected_msg = result['message']
-            _mark_rest(planned['rows'], wanted[idx + 1:], 'failed', lambda row: ' '.join(filter(None, (key_rejected_msg, row.get('gone')))))      # gone from an earlier pass
+            _mark_rest(planned['rows'], later, 'failed', lambda row: ' '.join(filter(None, (key_rejected_msg, row.get('gone')))))      # gone from an earlier pass
             done_count = len(wanted)
             if on_call:
                 on_call('after', key, done_count)
@@ -1365,7 +1517,7 @@ def _lost_out_per_key(db, run, wanted, http, should_stop, on_call):
         if result['counts']['waiting']:
             paused = True
             paused_retry_at = meta['retry_at']
-            _mark_rest(planned['rows'], wanted[idx + 1:], 'waiting')
+            _mark_rest(planned['rows'], later, 'waiting')
             if on_call:
                 on_call('paused', key, done_count, retry_at=paused_retry_at)
             break
@@ -1380,6 +1532,7 @@ def _lost_out_per_key(db, run, wanted, http, should_stop, on_call):
 
 def _lost_out_outcome(db, run, wanted, ended):
     """The stage of a per-key Lost Parts send from the rows' outcomes; `ended` says how the loop ended (stopped, paused, a refusal message, any call made)."""
+    cut = _fail_tried(run, wanted) if ended['stopped'] else []
     by_key = {r['key']: r for r in run['lost_out']['rows'] if r['key'] in set(wanted)}
     sent_rows = [by_key[k] for k in wanted if by_key.get(k, {}).get('outcome') == 'sent']
     failed_rows = [by_key[k] for k in wanted if by_key.get(k, {}).get('outcome') == 'failed']
@@ -1388,13 +1541,16 @@ def _lost_out_outcome(db, run, wanted, ended):
     message = ended['message']
     if counts['waiting'] and not message:
         message = _paused_message(counts['waiting'], [*failed_rows, *waiting_rows])
-    if ended['stopped'] and not message:
-        message = 'Stopped at your request'
+    if ended['stopped']:
+        message = message or 'Stopped at your request'
+        if cut:
+            message = ' '.join([message.rstrip('.') + '.', *cut])
     if ended['called'] or any(counts.values()):
         _audit_lost_out(db, run, counts)
-    status = 'waiting' if ended['paused'] else 'stopped' if ended['stopped'] else 'done' if not counts['failed'] else 'partial'
-    return dict(status=status, counts=counts, message=message, unsaved=bool(run.get('progress_unsaved')),
-                failed=[dict(key=r['key'], set_no=r['set_no'], part_no=r['part_no'], reason=r.get('reason')) for r in failed_rows])
+    status = 'waiting' if ended['paused'] else 'stopped' if ended['stopped'] else _lost_status(counts)
+    if status == 'failed' and not message:
+        message = ' '.join(lost_parts_send.cut_off_text(r) for r in failed_rows if r.get('tried')) or NONE_SENT
+    return dict(status=status, counts=counts, message=message, unsaved=bool(run.get('progress_unsaved')), failed=failed_entries(failed_rows))
 
 
 def keep_scope(run):
@@ -1436,12 +1592,26 @@ def _stages(db, run, plans, form, chosen, http, via, actor):
 
 
 class _Recorder:
-    """The client of a Lost Parts send, writing each call to Rebrickable into the run as soon as it has gone through. `lost_parts_send.apply`
-    keeps no progress of its own and has no hook per row, so the run learns of a sent row from the call, not from the apply's reply."""
+    """The client of a Lost Parts send. `mark` writes into the run, before a row's first call, that the row is tried; the mark stays until the
+    row's result is saved. Each call to Rebrickable is written into the run as soon as it has gone through."""
 
     def __init__(self, client, db, run):
         self.client, self.db, self.run = client, db, run
         self.retry_at = None
+
+    def mark(self, row):
+        """Save `tried` on the run's row. A save that fails is raised, so no call of the row is made."""
+        for planned in self.run['lost_out']['rows']:
+            if planned['key'] != row['key']:
+                continue
+            had = 'tried' in planned
+            planned['tried'] = dict(part_no=row.get('part_no'), set_no=row.get('set_no'), before=row.get('before'))
+            try:
+                sync._store_plan(self.db, self.run)
+            except Exception:
+                if not had:
+                    planned.pop('tried')
+                raise
 
     def _note(self, entry):
         self.run.setdefault('lost_calls', []).append(entry)
@@ -1510,8 +1680,10 @@ def _lost_out_calls(db, run, wanted, http):
     except OSError as exc:
         LOG.warning('Lost Parts progress could not be written to the run: %s', type(exc).__name__)
         run['progress_unsaved'] = True
-    result = dict(status='done' if not (counts['failed'] or counts['waiting']) else 'partial', counts=counts, message=message, unsaved=bool(run.get('progress_unsaved')),
-                  failed=[dict(key=r['key'], set_no=r['set_no'], part_no=r['part_no'], reason=r.get('reason')) for r in reply['failed']])
+    status = _lost_status(counts)
+    if status == 'failed' and not message:
+        message = NONE_SENT
+    result = dict(status=status, counts=counts, message=message, unsaved=bool(run.get('progress_unsaved')), failed=failed_entries(reply['failed']))
     return result, dict(retry_at=recorder.retry_at, key_rejected=key_rejected, budget_error=False)
 
 

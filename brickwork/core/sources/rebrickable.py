@@ -18,8 +18,9 @@ from . import base
 from .base import Source, SourceError, KeyRejected, NotFoundAtSource, RemoteBudgetExceeded, provider_no_match, clear_provider_no_match
 
 BASE = 'https://rebrickable.com/api/v3/lego'
-PATH = re.compile(r'/(?:parts|colors|minifigs|sets)/(?:[A-Za-z0-9._-]+/(?:colors/[0-9]+/)?)?')
+PATH = re.compile(r'/(?:parts|colors|minifigs|sets)/(?:[A-Za-z0-9._-]+/(?:colors/[0-9]+/)?)?|/sets/[A-Za-z0-9._-]+/parts/')
 CONFIRMED = identity.CONFIRMED
+SET_PART_PAGES = 50      # the page limit of one set's part list, 1000 entries each
 
 
 class Rebrickable(Source):
@@ -59,6 +60,18 @@ class Rebrickable(Source):
 
     def check_key(self):
         return self.call('/colors/0/', normalize=lambda row: True)
+
+    def set_parts(self, set_no):
+        """The entries of one set's part list (`GET /sets/<num>/parts/`), every page. Counted in the daily budget; no `set_parts` record."""
+        entries = []
+        for page in range(1, SET_PART_PAGES + 1):
+            reply = self.call(f'/sets/{set_no}/parts/', dict(page=page, page_size=1000))
+            if not isinstance(reply.get('results'), list):
+                raise base.InvalidReply('Rebrickable returned an invalid reply')
+            entries.extend(reply['results'])
+            if not reply.get('next'):
+                return entries
+        raise base.InvalidReply('Rebrickable list is too long')
 
     def picture_url(self, path, key, *, item_id=None, job_id=None):
         """The picture URL in the record at `path` (`part_img_url` or `set_img_url`). A part's own record (`/parts/{num}/`) also tells which

@@ -22,9 +22,11 @@
     const words=counted(n,entity||picked[0]?.entity||all[0]?.entity)+' selected',state=(text,action,label)=>({text,action,label});
     if(hidden)return state(words+', '+hidden+' hidden by the filter','clear','Clear');
     if(n&&!rest.length)return state((n===1?'':'All ')+words,'clear','Clear');
-    if(n&&rest.every(r=>n+r.ids.length>LIMIT))return state(words,'clear','Clear');
-    if(n&&shown.every(r=>r.selected))return state(words,'all','Select all '+size(all)+' matching the filter');
-    return state(words,'page','Select page');
+    if(!n)return state(words,'page',shown.length?'Select page':'');
+    // add() stops at the first row that does not fit, so only that row decides whether a press would do anything.
+    const next=rows=>rows.find(r=>!r.selected),fits=r=>n+r.ids.length<=LIMIT,onPage=next(shown),row=onPage||next(all);
+    if(!fits(row))return state(words,'clear','Clear');
+    return onPage?state(words,'page','Select page'):state(words,'all','Select all '+size(all)+' matching the filter');
   }
   function wire({root,list,records,view,selection,send,kind}) {
     const bar=list.querySelector('[data-bc-selection-bar]');if(!bar)return null;
@@ -48,7 +50,7 @@
       try{const now=chosen();n=now.ids.length;state=barState({records,...view(),entity:now.entity});text=state.text;action=state.action;}
       catch(error){text=error.message;}
       if(count)count.textContent=text;
-      if(link){link.hidden=!state;link.textContent=state?state.label:'';}
+      if(link){link.hidden=!state?.label;link.textContent=state?state.label:'';}
       [edit,...needs].filter(Boolean).forEach(b=>b.disabled=!n);
     }
     function capped(left) {
@@ -87,7 +89,14 @@
     const archive=root.querySelector('#bc-delete-selection');
     if(archive)wireArchive(archive);
 
+    // While a save is on its way the dialog stays: closing it would look like cancelling it.
+    function holder(dialog) {
+      const closers=[...dialog.querySelectorAll('[data-bw-close]')],held=()=>dialog.dataset.bcHeld!==undefined;
+      dialog.addEventListener('cancel',e=>{if(held())e.preventDefault();});
+      return on=>{if(on)dialog.dataset.bcHeld='';else delete dialog.dataset.bcHeld;closers.forEach(b=>b.disabled=on);};   // a click beside the dialog reads bcHeld in bw-collection.js
+    }
     function wireSheet(sheet) {
+      const hold=holder(sheet);
       const title=sheet.querySelector('[data-bc-bulk-title]'),empty=sheet.querySelector('[data-bc-bulk-empty]'),problem=sheet.querySelector('[data-bc-bulk-error]'),save=sheet.querySelector('[data-bc-bulk-save]');
       const fields=[...sheet.querySelectorAll('[data-bc-bulk-field]')].map(box=>({key:box.dataset.bcBulkField,on:box.querySelector('[data-bc-bulk-on]'),control:box.querySelector('[data-bc-bulk-control]'),preview:box.querySelector('[data-bc-bulk-preview]'),
         value:box.querySelector('[data-bc-bulk-value]'),pick:box.querySelector('[data-bc-bulk-pick]'),chips:box.querySelector('[data-bc-bulk-chips]'),modes:[...box.querySelectorAll('[data-bc-bulk-mode]')],chosen:[]}));
@@ -159,12 +168,13 @@
       save.addEventListener('click',async()=>{
         if(saving||!ready())return;
         let now;try{now=chosen();}catch(_){return;}
-        latest++;saving=true;quiet();draw();
+        latest++;saving=true;hold(true);quiet();draw();
         try{await send('bulk-edit',{...now,changes:changes()});location.reload();}      // the sheet stays until the reload brings the receipt above the fresh list
-        catch(error){saving=false;draw();failed(problem,error,now.entity);}
+        catch(error){saving=false;hold(false);draw();failed(problem,error,now.entity);}
       });
     }
     function wireArchive(dialog) {
+      const hold=holder(dialog);
       const title=dialog.querySelector('[data-bc-archive-title]'),words=dialog.querySelector('[data-bc-archive-words]'),line=dialog.querySelector('[data-bc-archive-error]'),go=dialog.querySelector('[data-bc-bulk-archive]');
       root.querySelectorAll('[data-bc-archive-open]').forEach(button=>button.addEventListener('click',()=>{
         let now;try{now=chosen();}catch(_){return;}
@@ -176,9 +186,9 @@
       }));
       go.addEventListener('click',async()=>{
         let now;try{now=chosen();}catch(_){return;}
-        go.disabled=true;line.hidden=true;
+        go.disabled=true;hold(true);line.hidden=true;
         try{await send('bulk-edit',{...now,changes:{archive:true}});location.reload();}
-        catch(error){go.disabled=false;failed(line,error,now.entity);}
+        catch(error){go.disabled=false;hold(false);failed(line,error,now.entity);}
       });
     }
     return {show,picked,clear(){last=null;shift=false;capped(0);}};

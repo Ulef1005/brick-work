@@ -58,10 +58,10 @@ function load({rows=stockRows(),editable='true',pageSize=10,stored=new Map()}={}
  const list=node({'[data-bc-rows]':container,'[data-bc-records]':records,'[data-bc-search]':search,'[data-bc-selection-bar]':bar},{'[data-bc-select]':[select],'[data-bc-filter]':[scope]},{bcPageSize:String(pageSize)});
  list.append(container);
  const storage=column('storage_id',['shelf','box']),condition=column('condition',['new']),tags=flagField('tags');
- const title=node(),empty=node(),problem=node(),save=node();problem.hidden=true;save.disabled=true;
- const sheet=dialog({'[data-bc-bulk-title]':title,'[data-bc-bulk-empty]':empty,'[data-bc-bulk-error]':problem,'[data-bc-bulk-save]':save},{'[data-bc-bulk-field]':[storage.field,condition.field,tags.field]});
+ const title=node(),empty=node(),problem=node(),save=node(),closer=node(),archiveCloser=node();problem.hidden=true;save.disabled=true;
+ const sheet=dialog({'[data-bc-bulk-title]':title,'[data-bc-bulk-empty]':empty,'[data-bc-bulk-error]':problem,'[data-bc-bulk-save]':save},{'[data-bc-bulk-field]':[storage.field,condition.field,tags.field],'[data-bw-close]':[closer]});
  const archiveTitle=node(),archiveWords=node(),archiveProblem=node(),archiveGo=node();archiveProblem.hidden=true;
- const archive=dialog({'[data-bc-archive-title]':archiveTitle,'[data-bc-archive-words]':archiveWords,'[data-bc-archive-error]':archiveProblem,'[data-bc-bulk-archive]':archiveGo});
+ const archive=dialog({'[data-bc-archive-title]':archiveTitle,'[data-bc-archive-words]':archiveWords,'[data-bc-archive-error]':archiveProblem,'[data-bc-bulk-archive]':archiveGo},{'[data-bw-close]':[archiveCloser]});
  const moreSheet=dialog(),message=node(),undo=node();undo.hidden=true;
  const root=node({'[data-bc-message]':message,'[data-bc-undo]':undo,'#bc-bulk-edit':sheet,'#bc-delete-selection':archive},
   {'[data-bc-list]':[list],'[data-bc-archive-open]':[archiveOpen]},{saveUrl:'/collection/save/ACTION',csrf:'csrf',type:'P',editable,itemBase:'/collection/item/0',lotBase:'/collection/lot/LOT'});
@@ -77,7 +77,7 @@ function load({rows=stockRows(),editable='true',pageSize=10,stored=new Map()}={}
  const choose=async(column,index)=>{column.value.selectedIndex=index;await column.value.trigger('change');await tick();};
  const flip=async(field,on=true)=>{field.on.checked=on;await field.on.trigger('change');await tick();};
  return {api:context.window.BrickBulk,calls,state,container,search,select,scope,count,pick,capNote,edit,newLot,archiveOpen,moreOpen,bar,list,boxes,click,choose,flip,
-  storage,condition,tags,sheet,title,empty,problem,save,archive,archiveTitle,archiveWords,archiveProblem,archiveGo,moreSheet,message,undo,stored};
+  storage,condition,tags,sheet,title,empty,problem,save,archive,archiveTitle,archiveWords,archiveProblem,archiveGo,moreSheet,message,undo,stored,closer,archiveCloser};
 }
 const chosenIds=call=>[...call.data.ids].sort();
 
@@ -91,6 +91,21 @@ const chosenIds=call=>[...call.data.ids].sort();
   assert.equal(api.add(rows,rows,5),2,'the third tile does not fit');assert.deepEqual(rows.map(r=>r.selected),[true,true,false]);
   const state=api.barState({records:rows,result:rows,page:rows.slice(0,2),entity:'copy'});
   assert.equal(state.text,'4 copies selected');assert.equal(state.action,'all');assert.equal(state.label,'Select all 6 matching the filter');
+  const sized=(...sizes)=>sizes.map(k=>({entity:'copy',ids:Array.from({length:k},(_,i)=>k+'-'+i),selected:false}));
+  const capped=sized(499,2,1);api.add(capped,capped);
+  assert.equal(api.barState({records:capped,result:capped,page:capped,entity:'copy'}).label,'Clear','the next row does not fit, so a press would select nothing');
+  assert.equal(api.barState({records:[],result:[],page:[],entity:'copy'}).label,'','nothing to select, no link');
+ }
+ { // a dialog stays open while its save is on its way
+  const page=load();let release,kept=0;const event={preventDefault(){kept++;}};
+  await page.select.trigger();await page.click(1);await page.edit.trigger();await page.flip(page.storage);await page.choose(page.storage,2);
+  page.sheet.trigger('cancel',event);assert.equal(kept,0,'Escape closes a sheet that saves nothing');
+  page.state.respond=()=>new Promise(resolve=>{release=resolve;});
+  for(const [dialog,go,closer] of [[page.sheet,page.save,page.closer],[page.archive,page.archiveGo,page.archiveCloser]]){
+   kept=0;go.trigger();await tick();dialog.trigger('cancel',event);assert.equal(kept,1);assert.equal(closer.disabled,true);assert.equal(dialog.dataset.bcHeld,'','a click beside it is held too');
+   release(answer({message:'No.'},400));await tick();await tick();
+   dialog.trigger('cancel',event);assert.equal(kept,1,'free again after a refusal');assert.equal(closer.disabled,false);assert.equal(dialog.dataset.bcHeld,undefined);
+  }
  }
  { // select page, all matching, Clear, shift range, pages, filter, In sets
   const page=load();

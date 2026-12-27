@@ -296,6 +296,8 @@ def test_a_viewer_is_not_offered_the_change_and_cannot_post_it(coll, world, clie
     assert editable != 'true' and not soup.select(switch)
     assert not soup.select(bulk)
     assert post(client, 'build-state', ids=ids, value='built').status_code == 403
+    for preview in (True, False):
+        assert post(client, 'bulk-edit', entity='copy', ids=ids, changes={'build_state': 'built'}, preview=preview).status_code == 403
     assert states(client, ids) == [None]
 
 

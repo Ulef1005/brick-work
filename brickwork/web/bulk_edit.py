@@ -58,7 +58,7 @@ def _flag_names(db, ids):
             'SELECT id, name FROM main.flag WHERE id IN (SELECT value FROM json_each(?))',
             (json.dumps(plain),),
         )}
-    return sorted([*system, *(found.get(i) or str(i) for i in plain)])
+    return sorted({*system, *(found.get(i) or str(i) for i in plain)})
 
 
 def _no_noun(entity):

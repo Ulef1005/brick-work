@@ -218,6 +218,7 @@ _NAV_PREFIXES = (
     ('web.bw_collection_wish', 'Wishlist'),
     ('web.bw_add', 'Add'),
     ('web.bw_custom_set', 'Add'),
+    ('web.bw_custom_version', 'Sets'),
     ('web.bw_order', 'Orders'),
     ('web.bw_storage', 'Storage'),
     (('web.bw_sync_rb_', 'web.bw_sync_bs_', 'web.bw_sync_bo_', 'web.bw_sync_bl_'), 'Sync'),

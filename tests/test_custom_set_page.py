@@ -6,13 +6,15 @@ from pathlib import Path
 from flask import render_template_string
 import pytest
 
-from brickwork.core import build_scout, custom_items, custom_match
+from brickwork.core import build_scout, custom_items, custom_match, errors
 from brickwork.store4 import custom_items as store, fetched
+from brickwork.store4.connect import now
 from brickwork.web import custom_set_page
 from brickwork.web.formatting import short_date
 from tests.api2 import app4, call, coll, pair, v2, world  # noqa: F401
 from tests.test_custom_items_files import _jpeg
 from tests.test_custom_set_add_page import CSV, HEADER, _add, _item_id, _ok, _text, env  # noqa: F401
+from tests.test_custom_version_screen import LIST_B, _archive, _copies, _import, _second_copy, _set
 from tests.test_own_model_view import web  # noqa: F401
 
 LINK = 'https://example.org/lighthouse'
@@ -78,7 +80,7 @@ def test_the_page_shows_the_custom_facts(env, shape):
     assert _by(page) == ['Designed by Kim Sample · Page of the design · CC BY 4.0']
     assert f'<a href="{LINK}" target="_blank" rel="noopener noreferrer">Page of the design</a>' in page
     assert 'bw-detail-b.css' in page
-    assert 'Import a new version' not in _text(page) and 'Import a parts list' not in _text(page)
+    assert _text(page).count('Import a new version') == 1 and 'Import a parts list' not in _text(page)
 
 
 def test_another_set_has_none_of_them(env):
@@ -88,6 +90,7 @@ def test_another_set_has_none_of_them(env):
     page = _page(env, f'/collection/item/{item_id}')
     assert '>MOC</span>' not in page and 'bc-custom-' not in page
     assert 'No inventory recorded.' in page and NO_LIST not in page
+    assert 'Import a new version' not in page and 'Import a parts list' not in page
 
 
 def test_the_tag_follows_the_name_outside_the_heading(env):
@@ -172,12 +175,19 @@ def test_a_list_without_a_matched_line(env):
     assert NO_LIST not in page and 'No inventory recorded.' not in page
 
 
-def test_a_set_without_a_parts_list_says_so(env):
-    _, url = _made(env)
+@pytest.mark.parametrize('shape', ['copy', 'no copy', 'wish'])
+def test_a_set_without_a_parts_list_says_so(env, shape):
+    item_id, url = _made(env)
+    if shape == 'no copy':
+        _without_copy(env, item_id)
+    elif shape == 'wish':
+        url = _wish_url(env, item_id)
     page = _page(env, url)
     assert NO_LIST in page and 'No inventory recorded.' not in page
     assert _sentences(page) == []
-    assert 'Import a new version' not in _text(page) and 'Import a parts list' not in _text(page)
+    assert _text(page).count('Import a parts list') == 1 and 'Import a new version' not in _text(page)
+    # a copy has its box anyway; without one, a set without a list gets none
+    assert ('data-module="part-list"' in page) == (shape == 'copy')
 
 
 @pytest.mark.parametrize('file_name, shown', [('lighthouse.csv', 'lighthouse.csv'), (None, 'a file')])
@@ -212,6 +222,78 @@ def test_the_designer_line_wraps():
     css = (Path(__file__).resolve().parents[1] / 'static/web/toni/bw-detail-b.css').read_text(encoding='utf-8')
     rules = [body for body in re.findall(r'\.bc-custom-by\s*\{([^}]*)\}', css) if 'flex:0 0 100%' in body]
     assert len(rules) == 1 and 'white-space:normal' in rules[0]
+
+
+OLDER = 'Copy 2 still has an older parts list. Import the parts list again to bring it up to date.'
+
+
+def _way(item_id, words):
+    return f'<p class="bc-custom-version"><a class="button" href="/collection/item/{item_id}/new-version">{words}</a></p>'
+
+
+def _part_list_box(page):
+    return page.split('data-module="part-list"')[1].split('</section>')[0]
+
+
+def _older_copy(env):
+    """A set whose second copy was away while a new list was imported; the address of the first copy."""
+    item_id = _set(env)
+    second = _second_copy(env, item_id)
+    _archive(env, second, now())
+    _ok(_import(env, item_id, LIST_B))
+    _archive(env, second, None)
+    return item_id, f'/collection/item/{item_id}?copy={_copies(env, item_id)[0]}'
+
+
+@pytest.mark.parametrize('content, words', [(CSV, 'Import a new version'), (None, 'Import a parts list')])
+def test_the_link_leads_to_the_new_version_page(env, content, words):
+    item_id, url = _made(env, content)
+    assert _way(item_id, words) in _page(env, url)
+
+
+def test_an_older_copy_is_named_and_the_box_is_open(env):
+    item_id, url = _older_copy(env)
+    page = _page(env, url)
+    box = _part_list_box(page)
+    assert f'<p class="bc-custom-older">{OLDER}</p>{_way(item_id, "Import a new version")}' in box
+    assert box.index('class="mono secondary"') < box.index('class="bc-custom-older"')
+    assert 'data-fold-notice' in box and 'aria-expanded="true" aria-controls="bw-box-part-list"' in box
+    assert 'id="bw-box-part-list">' in box
+    assert _text(page).count('Import a new version') == 1
+
+
+def test_without_an_older_copy_the_box_stays_folded(env):
+    _, url = _made(env, CSV)
+    page = _page(env, url)
+    box = _part_list_box(page)
+    assert 'bc-custom-older' not in page and 'older parts list' not in page
+    assert 'data-fold-notice' not in box and 'aria-expanded="false" aria-controls="bw-box-part-list"' in box
+    assert 'id="bw-box-part-list" hidden>' in box
+
+
+def test_a_viewer_sees_no_link_and_no_older_line(env, monkeypatch):
+    _, url = _older_copy(env)
+    _, empty_url = _made(env, request='s' * 24, name='Pier', number='MOC-201')
+    monkeypatch.setattr('brickwork.api.read_only', lambda: True)
+    page, bare = _page(env, url), _page(env, empty_url)
+    for shown in (page, bare):
+        assert 'bc-custom-version' not in shown and 'bc-custom-older' not in shown
+        assert 'Import a new version' not in shown and 'Import a parts list' not in shown
+        assert 'older parts list' not in shown
+    assert 'id="bw-box-part-list" hidden>' in _part_list_box(page)
+    assert NO_LIST in bare
+
+
+@pytest.mark.parametrize('content', [CSV, None])
+def test_a_set_that_is_not_live_has_no_link(env, content, monkeypatch):
+    item_id, url = _made(env, content)
+
+    def gone(*_):
+        raise errors.NotFound('gone')
+
+    monkeypatch.setattr(custom_items, '_require_live', gone)
+    assert custom_set_page.facts(env['db'], item_id)['live'] is False
+    assert 'bc-custom-version' not in _page(env, url)
 
 
 def test_the_sets_photo_is_shown_beside_a_copys(env):

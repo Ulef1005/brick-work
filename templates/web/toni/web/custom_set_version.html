@@ -1,0 +1,70 @@
+{% extends 'web/toni/base.html' %}
+{% from 'web/toni/web/custom_set_parts.html' import file_card, check_card, unmatched_card %}
+{% set heading = 'Import a parts list' if first else 'New version' %}
+{% set set_url = url_for('web.bw_collection_item', item_id=item_id) %}
+{% block title %} · {{ heading }}{% endblock %}
+{% block page_assets %}
+<link rel="stylesheet" href="{{ bw_static('web/toni/bw-custom-set.css') }}">
+<script src="{{ bw_static('web/toni/bw-custom-parts.js') }}" defer></script>
+<script src="{{ bw_static('web/toni/bw-custom-version.js') }}" defer></script>
+{% endblock %}
+{% block main %}
+<div id="bw-custom-set" class="stack" data-version data-compare-url="{{ url_for('web.bw_custom_version_compare', item_id=item_id) }}"
+     data-import-url="{{ url_for('web.bw_custom_version_import', item_id=item_id) }}" data-csrf="{{ csrf_token }}"
+     data-request="{{ request_key }}" data-colours="{{ colours|tojson|forceescape }}" data-bad-file="{{ bad_file }}"
+     data-too-large="{{ too_large }}">
+  <header>
+    <a class="k-back" href="{{ set_url }}">{{ toni_icon('chevron-left') }}{{ name }}</a>
+    <div class="bc-eyebrow">Collection · Sets</div>
+    <h1>{{ heading }}</h1>
+    <p class="secondary" id="cs-lead">{{ name }} · {{ number }}{% if not first %}. What the new parts list would change.{% endif %}</p>
+  </header>
+  {% if error %}<p class="notice" role="alert">{{ error }}</p>{% endif %}
+  <p role="status" aria-live="polite" class="cs-hidden" id="cs-status"></p>
+  {{ file_card() }}
+
+  <div id="cs-result" class="stack" hidden>
+    <h2 class="ninfo" id="cs-info" tabindex="-1"></h2>
+    <p id="cs-none" hidden></p>
+    <div class="k-two" id="cs-lines" hidden>
+      <div class="k-col">
+        {{ check_card() }}
+      </div>
+      <div class="k-col">
+        {{ unmatched_card() }}
+      </div>
+    </div>
+    <div class="k-two">
+      <div class="k-col">
+        <section class="ncard stack" id="cs-new">
+          <h2 id="cs-new-title"></h2>
+          <div id="cs-new-rows"></div>
+          <button type="button" class="button" id="cs-new-more" hidden></button>
+        </section>
+        <section class="ncard stack" id="cs-removed">
+          <h2 id="cs-removed-title"></h2>
+          <div id="cs-removed-rows"></div>
+          <button type="button" class="button" id="cs-removed-more" hidden></button>
+        </section>
+      </div>
+      <div class="k-col">
+        <section class="ncard stack" id="cs-different">
+          <h2 id="cs-different-title"></h2>
+          <div id="cs-different-rows"></div>
+          <button type="button" class="button" id="cs-different-more" hidden></button>
+        </section>
+        <section class="ncard stack" id="cs-copies">
+          <h2 id="cs-copies-title">What happens to your copy</h2>
+          <div id="cs-copies-text"></div>
+        </section>
+      </div>
+    </div>
+    <p class="k-p" id="cs-undo-text">{% if first %}One Undo takes everything back.{% else %}One Undo brings the old parts list back.{% endif %}</p>
+  </div>
+  <p class="k-err" role="alert" hidden id="cs-error-import"></p>
+  <div class="nfoot">
+    <a class="button" href="{{ set_url }}">Cancel</a>
+    <button type="button" class="button primary k-push" id="cs-import" disabled>{% if first %}Import parts list{% else %}Replace parts list{% endif %}</button>
+  </div>
+</div>
+{% endblock %}

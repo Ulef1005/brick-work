@@ -26,6 +26,12 @@ class Plan:
     loose_figures: list = field(default_factory=list)    # (figure row, component rows), as lending._figures_to_loose takes them
     counts: dict = field(default_factory=lambda: dict.fromkeys(_COUNTS, 0))
 
+    @property
+    def is_empty(self):
+        """Whether bringing the copy to the target changes no row and moves nothing."""
+        return not (self.parts or self.figures or self.new_figures or self.new_parts or self.give_back or self.loose
+                    or self.loose_figures)
+
 
 # ---------- reads ----------
 

@@ -1,7 +1,9 @@
 {% extends 'web/toni/base.html' %}
+{% from 'web/toni/web/custom_set_parts.html' import file_card, check_card, unmatched_card %}
 {% block title %} · Custom set{% endblock %}
 {% block page_assets %}
 <link rel="stylesheet" href="{{ bw_static('web/toni/bw-custom-set.css') }}">
+<script src="{{ bw_static('web/toni/bw-custom-parts.js') }}" defer></script>
 <script src="{{ bw_static('web/toni/bw-custom-set.js') }}" defer></script>
 {% endblock %}
 {% block main %}
@@ -90,35 +92,9 @@
   <form id="cs-step-2" class="stack" novalidate hidden>
     <div class="k-two">
       <div class="k-col">
-        <section class="ncard stack">
-          <h2 id="cs-title-2" tabindex="-1">The file</h2>
-          <input type="file" id="cs-parts-file" class="cs-hidden" accept=".xml,.csv,.ldr,.mpd,.io" tabindex="-1" aria-hidden="true">
-          <div class="stack" id="cs-parts-pick">
-            <button type="button" class="button" id="cs-parts-choose" aria-describedby="cs-error-parts">Choose file</button>
-            <p class="k-p">BrickLink XML, Rebrickable CSV, LDraw (.ldr, .mpd) or BrickLink Studio (.io).</p>
-            <button type="submit" class="button" id="cs-skip">Skip, add parts later</button>
-          </div>
-          <div class="stack" id="cs-parts-chosen" hidden>
-            <div class="k-filebox">
-              <p class="mono" id="cs-parts-name"></p>
-              <button type="button" class="button" id="cs-parts-change" aria-describedby="cs-error-parts">Change</button>
-            </div>
-            <dl class="k-kv" id="cs-parts-facts" hidden>
-              <div><dt>Format</dt><dd id="cs-parts-format"></dd></div>
-              <div><dt>Lines</dt><dd id="cs-parts-lines"></dd></div>
-              <div><dt>Parts</dt><dd id="cs-parts-parts"></dd></div>
-            </dl>
-          </div>
-          <p class="k-err" role="alert" hidden id="cs-error-parts"></p>
-        </section>
+        {{ file_card(skip=true, facts=true) }}
         <p id="cs-none" hidden></p>
-        <section class="ncard stack" id="cs-check" hidden>
-          <h2 id="cs-check-title"></h2>
-          <p id="cs-check-text"></p>
-          <div id="cs-check-rows"></div>
-          <button type="button" class="button" id="cs-check-more" hidden></button>
-          <button type="button" class="button" id="cs-check-all" hidden></button>
-        </section>
+        {{ check_card() }}
       </div>
       <div class="k-col">
         <section class="ncard stack" id="cs-matched" hidden>
@@ -127,12 +103,7 @@
           <button type="button" class="button" id="cs-matched-more" hidden></button>
           <p class="k-p" id="cs-matched-text">You can change quantities and lines later on the set's page.</p>
         </section>
-        <section class="ncard stack" id="cs-unmatched" hidden>
-          <h2 id="cs-unmatched-title"></h2>
-          <p id="cs-unmatched-text"></p>
-          <div id="cs-unmatched-rows"></div>
-          <button type="button" class="button" id="cs-unmatched-more" hidden></button>
-        </section>
+        {{ unmatched_card() }}
       </div>
     </div>
     <p class="k-err" role="alert" hidden id="cs-error-2"></p>

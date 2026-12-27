@@ -1,5 +1,6 @@
 const assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm');
 
+const shared=fs.readFileSync('static/web/toni/bw-custom-parts.js','utf8');
 const source=fs.readFileSync('static/web/toni/bw-custom-set.js','utf8');
 
 class Node {
@@ -72,7 +73,9 @@ const page=()=>{
   }};
   let made=0;
   const URLMock={createObjectURL:()=>'blob:'+(made+=1),revokeObjectURL:url=>revoked.push(url)};
-  vm.runInNewContext(source,{document,window,FormData:FormDataMock,URL:URLMock});
+  const context=vm.createContext({document,window,FormData:FormDataMock,URL:URLMock});
+  vm.runInContext(shared,context);
+  vm.runInContext(source,context);
   const $=id=>{assert.ok(nodes[id],'no element '+id);return nodes[id];};
   const choose=(id,file)=>{$(id).files=[file];return $(id).fire('change');};
   const submit=n=>$('cs-step-'+n).fire('submit');

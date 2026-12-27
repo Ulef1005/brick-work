@@ -114,6 +114,10 @@ A removed copy keeps its older parts list. When you restore it, the set's page s
 
 The set's page shows **The parts list of (name) was replaced.** with **Undo**. One **Undo** brings back the old list and the parts of every copy. Brick Work refuses it when the moved parts were used since, or a copy was changed.
 
+## Build it from your loose parts
+
+Once at least one line of the latest parts list is matched, the set takes part like a catalogue set. [Find sets to build from your loose stock](find-sets-to-build.md) shows how much of it you can build. [Pull a set out of a lot](pull-a-set-out-of-a-lot.md#custom-sets) collects its parts from a lot.
+
 ## What it is worth
 
 A custom set has no set price. Without a value of its own (**Your value**), a copy is worth the sum of the prices of the pieces it has:

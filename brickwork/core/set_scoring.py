@@ -154,6 +154,20 @@ def load_rows(db):
     return Rows(sets.items(), figures, subsets, figure_parts.items(), relations, build_key(db), stickers)
 
 
+def custom_rows(db):
+    """The matched lines of the latest version of every live custom set, `((set item id, kind, line item id, colour id, quantity), ...)`, summed and ordered,
+    as `store4.custom_items.latest_lines` and `copies.build_target` give a new copy: parts without spares, whole figures with every quantity of the figure
+    added up whatever colour or spare flag the line has (colour None). One query; equal rows mean equal custom sets, so they are also a cache key."""
+    cur = db.cursor()
+    cur.row_factory = None
+    return tuple(cur.execute(
+        """SELECT c.item_id, i.kind, l.item_id, CASE WHEN i.kind='part' THEN l.color_id END, sum(l.quantity)
+           FROM main.custom_item c JOIN main.custom_item_version v ON v.item_id=c.item_id AND v.is_latest=1
+           JOIN main.custom_item_line l ON l.version_id=v.id AND l.state='matched' JOIN main.item i ON i.id=l.item_id
+           WHERE c.archived_at IS NULL AND (i.kind='minifigure' OR (i.kind='part' AND l.is_spare=0))
+           GROUP BY 1, 2, 3, 4 ORDER BY 1, 2, 3, 4"""))
+
+
 # ---------- layer 2: the index ----------
 
 class Index:

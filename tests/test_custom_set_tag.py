@@ -80,7 +80,7 @@ def test_the_set_inspector_list_tags_the_custom_set(incomplete):
 @pytest.mark.parametrize('template, call', [
     ('bw_planning.html', '<strong>{{ toni_nowrap_tail(r.name) }}</strong>{{ moc_tag(r) }}'),
     ('bw_workbench.html', "<strong>{{ toni_nowrap_tail(row['copy'].set_name or row['copy'].set_no) }}</strong>{{ moc_tag(row['copy']) }}"),
-    ('bw_build_scout.html', '<span class="bs-set-name">{{ p.name }}</span>{{ moc_tag(p) }}'),
+    ('bw_build_scout.html', '<span class="bs-set-name">{{ p.name }}</span> {{ moc_tag(p) }}'),
     ('bw_build_scout.html', '<span class="bs-title">{{ toni_nowrap_tail(r.name or r.number_text) }}</span>{{ moc_tag(r) }}'),
 ])
 def test_the_template_calls_the_tag_beside_the_name(template, call):

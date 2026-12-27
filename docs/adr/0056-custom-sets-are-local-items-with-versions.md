@@ -32,6 +32,7 @@ Recommendation: option 3, because it adds tables and changes none.
 - **The database guards this.** It refuses a merge, another kind or a provider number for a custom set, a version of another set on a copy, a copy with another parts list, and a changed version or line.
 - **Lines follow a merge of parts.** When two parts are merged, the lines that name the merged part name the other one afterwards. Two lines of one list may then name the same part, and readers add them up.
 - **2026-12-27 (#1878):** a copy of a custom set is worth the sum of the pieces it has, because there is no set price. No incomplete discount applies, since missing pieces are not in the sum, and the share of priced pieces is told. Export and import of custom sets are in [0040](0040-own-export-and-import.md).
+- **2026-12-27 (#1879): custom sets have a small set-scoring index of their own beside the catalogue's.** A match or a new version must count at once, and rebuilding the catalogue index for it would be slow. Its key is the catalogue's key plus the matched lines of the latest versions. One place decides which index a set belongs to. Ranking, needs and takes are the same code for both.
 
 ## Consequences
 

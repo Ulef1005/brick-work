@@ -4405,7 +4405,7 @@ paths:
         (another colour, an alternate mould), listed apart and never in a number. Ranked by percent available, then fewest missing parts, then set id. The stock
         is the live loose parts and whole figures with what can be given (damaged rows give nothing unless `damaged=true`) of the chosen sources: `loose=true`
         (the stock kept in no lot or storage), the `lot` and `storage` ids (a storage with the storages inside it), or all loose stock when none is given.
-        Read-only. ADR 0027.'
+        The user''s own custom sets are ranked with them (#1879); `theme`, `year_from` and `year_to` leave them out. Read-only. ADR 0027.'
       tags:
       - Planning
       security:
@@ -7912,7 +7912,7 @@ paths:
                         description: The line under the bar of the page, for example `278 of 315 parts · 37 missing in 6 lines`.
                       not_matched:
                         type: integer
-                        description: 0 here, because the card answers for the set (#1619).
+                        description: 0 here, because the card answers for the set (#1619). For a custom set, the pieces of its parts list that are not matched (#1879).
                       not_matched_lines:
                         type: array
                         items:
@@ -8555,7 +8555,7 @@ paths:
                         type: integer
                       not_matched:
                         type: integer
-                        description: The pieces of an alternate model that could not be matched to the set's part list (#1619). They count in `parts_total` as not there; 0 for the set's own model.
+                        description: The pieces of an alternate model that could not be matched to the set's part list (#1619). They count in `parts_total` as not there; 0 for the set's own model. For the own model of a custom set, the pieces of its parts list that are not matched, which are not in `parts_total` (#1879).
                       not_matched_lines:
                         type: array
                         description: The pieces of `not_matched`, one line per part and colour.
@@ -17445,6 +17445,12 @@ components:
           - string
           - 'null'
           description: Why Make it a copy would be refused now, or null.
+        not_matched:
+          type: integer
+          description: Only on a custom set (#1879). The pieces of its parts list that are not matched, spares left out. They are in no other number.
+        not_matched_lines_count:
+          type: integer
+          description: Only on a custom set (#1879). The lines of its parts list that are not matched, spares left out.
         show:
           type: string
         total:
@@ -18494,6 +18500,12 @@ components:
         nested:
           type: boolean
           description: true when the set is made of other sets; Build it does not handle those.
+        not_matched:
+          type: integer
+          description: Only on a custom set (#1879). The pieces of its parts list that are not matched, spares left out. They are in no other number.
+        not_matched_lines_count:
+          type: integer
+          description: Only on a custom set (#1879). The lines of its parts list that are not matched, spares left out.
         gaps:
           type: array
           description: With `detail`, the biggest missing part lines.

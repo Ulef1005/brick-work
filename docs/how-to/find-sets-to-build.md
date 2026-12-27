@@ -8,7 +8,7 @@ verified: 1.0
 
 *Since 1.1.0.* Build Scout is a Workbench workflow.
 
-Build Scout asks the question [Matchmaker](match-stock-to-sets.md) does not: for **every set in the catalogue**, how much of it do your loose parts already make? Matchmaker fills the gaps of copies you own. Build Scout looks at sets you may not own at all, and shows the ones you could build, or come close to building, from parts that sit in your drawers.
+Build Scout asks the question [Matchmaker](match-stock-to-sets.md) does not: for **every set in the catalogue** and every custom set of yours, how much of it do your loose parts already make? Matchmaker fills the gaps of copies you own. Build Scout looks at sets you may not own at all, and shows the ones you could build, or come close to building, from parts that sit in your drawers.
 
 Do this once you have recorded a good amount of [loose stock](../concepts/collection-model.md): parts and minifigures that are not part of a copy.
 
@@ -45,9 +45,17 @@ Under **Parts from**, the group **Copies, counted on top** adds the parts of cop
 
 With a switch on, each set says how much comes from where (**31 from donors · 22 in disassembled copies**), and the set's details name each copy. The sentence above **Build it** says what moves, what is lent and what stays. **Undo** takes back the whole build, the lent parts too.
 
+## Custom sets in the list
+
+A [custom set](add-a-custom-set.md) is your own design or a published MOC that you added by hand. It takes part like a catalogue set once at least one line of its latest parts list is matched. A set with no matched line is not listed.
+
+Only matched lines count, and spare parts are left out. Build Scout names the lines that are not matched and does not count them: **1 more line is not matched and does not count.** or **3 more lines are not matched and do not count.**
+
+A match, a new version of the list, an archived set or a restored set counts at the next scan. A custom set has no theme and no year, so a **Theme** or **Years** filter leaves it out. **Build it** uses the latest version of its list.
+
 ## Act on a set
 
-- **Build it · make a copy** makes a copy of the set and moves the matching parts and whole figures out of the stock you chose into it. What the stock does not cover is recorded as missing on the copy, so the copy shows up in Matchmaker, Part Runner and Set Inspector as any incomplete copy. The message says how many pieces moved, and **Undo** puts the stock back and archives the copy. Undo is refused once the copy or the stock has been changed since. The copy is made from the catalogue's latest Rebrickable part list and is marked used. Build it is not offered for a set that is made of other sets, nor when the chosen stock holds nothing the set needs.
+- **Build it · make a copy** makes a copy of the set and moves the matching parts and whole figures out of the stock you chose into it. What the stock does not cover is recorded as missing on the copy, so the copy shows up in Matchmaker, Part Runner and Set Inspector as any incomplete copy. The message says how many pieces moved, and **Undo** puts the stock back and archives the copy. Undo is refused once the copy or the stock has been changed since. The copy is made from the catalogue's latest Rebrickable part list, or from the latest version of a custom set's list, and is marked used. Build it is not offered for a set that is made of other sets, nor when the chosen stock holds nothing the set needs.
 - **Add to wishlist** puts the set on the default wishlist with the note **Buildable from stock**, so you can tell it apart later. A set already on a wishlist is not added again. When a later step fails, the error stands above this message, and its **Undo** still works.
 - **Missing parts · XML** downloads the missing parts and figures as a BrickLink wanted list, the same file the copies' export makes ([Decide which set to repair first](plan-repairs.md)).
 - **See in 3D** appears only when the set has a 3D model. It opens the full view with `Can I build it?` on. Only the pieces you still need are marked.

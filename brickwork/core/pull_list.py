@@ -1,7 +1,7 @@
 """Pull a detected set out of a lot (#202): the pull list of a candidate set for one lot, the found counts kept between visits, and Make it a copy (ADR 0029).
 
 **The list.** Its lines are the set's own parts (the latest Rebrickable list, sub-sets expanded, spares left out as in ADR 0011) and its whole minifigures, as
-Build Scout reads them (`build_scout.scout_for`), so the pieces on the page are the pieces `make_copy_in` can move. Per line: `need` (what the set has),
+Build Scout reads them (`build_scout.holders_for`; a custom set's are the matched lines of its latest version), so the pieces on the page are the pieces `make_copy_in` can move. Per line: `need` (what the set has),
 `held` (what the lot can give: `workbench.available`, damaged rows give nothing), `ticked` (found in the bulk and not filed yet) and `found = min(need, held) +
 ticked`, so *inventory minus the lot* is `need - held` and *to find* is `need - found`.
 
@@ -57,7 +57,11 @@ def _lot(db, lot_id):
 def _set(db, set_item_id):
     if not collection.has_catalogue(db):
         raise ValueError('The catalogue is not loaded yet')
-    row = db.execute("SELECT id, name FROM catalogue.item WHERE id=? AND kind='set' AND retired_at IS NULL", (_set_id(set_item_id),)).fetchone()
+    wanted = _set_id(set_item_id)
+    row = db.execute("SELECT id, name FROM catalogue.item WHERE id=? AND kind='set' AND retired_at IS NULL", (wanted,)).fetchone()
+    if row is None:                                       # a live custom set; a removed one is unknown
+        row = db.execute('SELECT i.id, i.name FROM main.item i JOIN main.custom_item c ON c.item_id=i.id WHERE i.id=? AND c.archived_at IS NULL',
+                         (wanted,)).fetchone()
     if row is None:
         raise errors.NotFound('No such set')
     return dict(row)
@@ -97,11 +101,13 @@ def state(db, lot_id, set_item_id):
     `lines` are `dict(key, item_id, color_id, kind, need, held, ticked, found, category_id, category)` (a whole figure has `kind` figure and no colour; the
     caller orders them, the names live in the item tables). `totals` count pieces: `need`, `held`, `found`, `to_find`,
     `lines`, `lines_to_find`, `figures_need`, `figures_found`. `refusal` is the sentence Make it a copy would be refused with, or None.
+    A custom set also has `not_matched` (pieces) and `not_matched_lines_count` (lines), the open lines of its list, which are not on the pull list.
     Raises `errors.NotFound` (no such lot or set) and `ValueError` (no catalogue, or a set with no part list)."""
     # An entries, lines, totals, refusal pipeline: new branches go into its helpers, not back into this body.
     lot = _lot(db, lot_id)
     chosen = _set(db, set_item_id)
-    scout = build_scout.scout_for(db)
+    holders = build_scout.holders_for(db)
+    scout = holders.of(chosen['id'])
     entries = _entries(scout, chosen['id'])
     pile = build_scout.pile_of(build_scout.stock_rows(db, lots=[lot_id]))
     ticks = stored(db, lot_id, chosen['id'])
@@ -109,8 +115,9 @@ def state(db, lot_id, set_item_id):
     totals = _totals(lines)
     refusal = _refusal(chosen['id'], scout, totals)
     ticked_total = sum(line['ticked'] for line in lines)
+    not_matched = build_scout.not_matched_of(db, [chosen['id']])[chosen['id']] if holders.is_custom(chosen['id']) else {}
     return dict(lot=lot, set=chosen, lines=lines, totals=totals, nested=chosen['id'] in scout.nested, refusal=refusal,
-                lot_pieces=lot_pieces(db, lot_id), ticked_total=ticked_total)
+                lot_pieces=lot_pieces(db, lot_id), ticked_total=ticked_total, **not_matched)
 
 
 def _entries(scout, set_id):
@@ -169,7 +176,7 @@ def set_found(db, lot_id, set_item_id, item_id, color_id, found):
     has as they are. Idempotent, writes no event. Returns the line as `state` shows it. `ValueError`: the line is not on the list or the count is out of range."""
     if isinstance(found, bool) or not isinstance(found, int) or not 0 <= found <= MAX_FOUND:
         raise ValueError(f'found is a whole number from 0 to {MAX_FOUND}')
-    build_scout.scout_for(db)                           # the index is built outside the write transaction
+    build_scout.holders_for(db)                         # the indexes are built outside the write transaction
     with transaction(db):
         info = state(db, lot_id, set_item_id)
         key = key_text(item_id, color_id)
@@ -217,7 +224,7 @@ def make_copy(db, lot_id, set_item_id):
     `dict(event_id, copy_id, pieces, figures, missing_parts, missing_figures, completeness, stays)`. Refused (`ValueError`, nothing written): a set made of
     other sets, nothing found yet, no part list; `errors.NotFound` for a lot or set that is not there."""
     via, actor = origin()
-    build_scout.scout_for(db)                           # the index is built outside the write transaction
+    build_scout.holders_for(db)                         # the indexes are built outside the write transaction
     with transaction(db):
         info = state(db, lot_id, set_item_id)
         if info['refusal']:

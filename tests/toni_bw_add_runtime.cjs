@@ -351,6 +351,9 @@ const chooseFiles=async(mode,names)=>{
   assert.equal(splitPrice('50',2,'EUR'),'Split evenly: €25.00 for each set.');
   assert.equal(splitPrice('0.02',3,'EUR'),'');
   assert.equal(splitPrice('0',2,'EUR'),'');
+  assert.equal(splitPrice('0.015',2,'EUR'),'');
+  assert.equal(splitPrice('.5',2,'EUR'),'Split evenly: €0.25 for each set.');
+  assert.equal(splitPrice('5.',2,'EUR'),'Split evenly: €2.50 for each set.');
   assert.equal(splitPrice('12,50',2,'EUR'),'');
   assert.equal(splitPrice('',2,'EUR'),'');
   assert.equal(splitPrice('10.125',2,'EUR'),'Split evenly: €5.063 for 1 set and €5.062 for 1 set. You can change the price of one set later on its page.');

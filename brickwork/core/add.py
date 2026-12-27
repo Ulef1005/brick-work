@@ -1174,8 +1174,9 @@ def _require_lot(db, lot_id):
         raise ValueError('Choose an active lot')
 
 
-def _made_lot(saved):
-    return next((r['created_lot'] for r in saved if r.get('created_lot')), None)
+def _saved_lot(db, saved):
+    """The lot the saved rows of a batch went into as one purchase; an undone row does not count."""
+    return next((r['bought_lot'] for r in saved if r.get('bought_lot') and not undoing.is_undone(db, r['event_id'])), None)
 
 
 def _purchase(db, bought):
@@ -1233,7 +1234,7 @@ def _set_details(db, rows, index, bought, batch):
 
 def _batch_lot(db, bought, batch, via, actor):
     """`(lot id, the same id when this row made it else None)`, inside the row's transaction."""
-    lot_id = bought['lot'] if bought['lot'] != 'new' else _made_lot(receipts(db, batch))
+    lot_id = bought['lot'] if bought['lot'] != 'new' else _saved_lot(db, receipts(db, batch))
     if lot_id is not None:
         _require_lot(db, lot_id)
         return lot_id, None
@@ -1245,15 +1246,18 @@ def _batch_lot(db, bought, batch, via, actor):
 
 def validate_bought(db, rows, bought, *, batch=None):
     """Refuse a `bought` that does not fit the reviewed rows, before anything is written. A saved row counts as its receipt says."""
-    if bought is None:
-        return
-    if not isinstance(bought, dict) or not isinstance(bought.get('lot'), (str, type(None))):
-        raise ValueError('Choose what the batch was bought as')
     saved = receipts(db, batch) if batch else []
+    if bought is None and not any(r.get('bought') or r.get('bought_lot') for r in saved):
+        return
+    if bought is not None and not (isinstance(bought, dict) and all(isinstance(bought.get(k), (str, type(None)))
+                                                                   for k in ('lot', 'name', 'date', 'place_id', 'storage_id'))):
+        raise ValueError('Choose what the batch was bought as')
     by_index = {r['index']: r for r in saved}
     counted = [(row, by_index.get(row.get('_receipt_index', i))) for i, row in enumerate(rows) if row['decision'] != 'skip']
     if all(receipt for _, receipt in counted):                           # a repeated request: the saved receipts are the answer
         return
+    if bought is None:                                                   # the rest would be saved without what the first rows have
+        raise ValueError('Items of this batch are saved as bought together · keep the purchase details')
     found = [receipt or row for row, receipt in counted]
     if any(r['where'] == 'wishlist' for r in found):
         raise ValueError('A wish is not bought yet · leave out the purchase details')
@@ -1264,7 +1268,8 @@ def validate_bought(db, rows, bought, *, batch=None):
         details = _purchase(db, bought)
         shared, price = _saved_shares(saved, details), details['purchase_price']
         copies_left = sum(row['quantity'] for row, receipt in counted if not receipt)
-        if price is not None and Decimal(price) > 0 and _left(price, shared)[1] < copies_left:      # no price of 0 is written by itself
+        places, left = _left(price, shared) if price is not None else (2, 0)
+        if price is not None and Decimal(price) > 0 and left < copies_left * 10 ** (places - 2):      # under a cent for each copy
             raise ValueError('The price is too small to split over these sets · check the price')
     elif any(sets):
         raise ValueError('Sets cannot be bought together with other items · add them separately')
@@ -1276,10 +1281,12 @@ def _validate_lot(db, bought, saved):
     lot_id = bought.get('lot')
     if lot_id is None:
         raise ValueError('Choose a lot for these items')
-    if lot_id != 'new':
-        _require_lot(db, lot_id)
-    elif _made_lot(saved):
-        _require_lot(db, _made_lot(saved))
+    live = [r for r in saved if not undoing.is_undone(db, r['event_id'])]
+    earlier = _saved_lot(db, live)
+    if live and (earlier is None or lot_id not in ('new', earlier)):
+        raise ValueError('Items of this batch are saved in another lot or in none · choose the same as before')
+    if lot_id != 'new' or earlier:
+        _require_lot(db, earlier or lot_id)
     else:
         from . import collection                                          # collection imports this module
         collection.lot_name(bought.get('name'))
@@ -1288,13 +1295,14 @@ def _validate_lot(db, bought, saved):
 
 def _bought_row(db, rows, index, bought, batch, via, actor):
     """The row to write: with the batch's lot, or with its set copies' purchase details. Neither is ever taken from the client."""
-    row = {k: v for k, v in rows[index].items() if k not in ('bought', '_created_lot')}
+    row = {k: v for k, v in rows[index].items() if k not in ('bought', '_bought_lot', '_created_lot')}
     if bought is None:
         return row
     if row['kind'] == 'set':
         row['bought'] = _set_details(db, rows, index, bought, batch)
     else:
         row['lot_id'], row['_created_lot'] = _batch_lot(db, bought, batch, via, actor)
+        row['_bought_lot'] = row['lot_id']
     return row
 
 
@@ -1317,15 +1325,15 @@ def _live_details(db, details):
 
 
 def _archive_made_lot(db, event, batch, stamp, via, actor):
-    """The lot a batch made goes once the row that made it is undone and no live stock is in it."""
-    maker = next((r for r in receipts(db, batch) if r.get('created_lot')), None)
-    if maker is None or not (maker['event_id'] == event['id'] or undoing.is_undone(db, maker['event_id'])):
-        return
-    lot_id = maker['created_lot']
-    done = db.execute('''UPDATE main.lot SET archived_at=?, updated_at=? WHERE id=? AND archived_at IS NULL
-                         AND NOT EXISTS(SELECT 1 FROM main.stock WHERE lot_id=? AND archived_at IS NULL)''', (stamp, stamp, lot_id, lot_id))
-    if done.rowcount:
-        audit(db, 'lot:' + lot_id, 'archived_at', None, stamp, via=via, actor=actor)
+    """A lot a batch made goes once the row that made it is undone and no live stock is in it. A lot edited since then stays."""
+    for maker in [r for r in receipts(db, batch) if r.get('created_lot')]:
+        if not (maker['event_id'] == event['id'] or undoing.is_undone(db, maker['event_id'])):
+            continue
+        lot_id = maker['created_lot']
+        done = db.execute('''UPDATE main.lot SET archived_at=?, updated_at=? WHERE id=? AND archived_at IS NULL AND updated_at=created_at
+                             AND NOT EXISTS(SELECT 1 FROM main.stock WHERE lot_id=? AND archived_at IS NULL)''', (stamp, stamp, lot_id, lot_id))
+        if done.rowcount:
+            audit(db, 'lot:' + lot_id, 'archived_at', None, stamp, via=via, actor=actor)
 
 
 # ---------- receipts ----------
@@ -1582,6 +1590,8 @@ def _confirm_row(db, pipeline, row, batch, index, via, actor, photo=None, find_i
                    fetch_job=None, job_id=None, pending=[], photos=[])
     if row.get('bought'):
         receipt['bought'] = row['bought']
+    if row.get('_bought_lot'):
+        receipt['bought_lot'] = row['_bought_lot']
     if find_instructions and row['kind'] == 'set':
         receipt['find_instructions'] = True
     if row.get('unknown'):

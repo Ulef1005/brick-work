@@ -30,11 +30,11 @@
  };
  const splitPrice = (price, copies, currency) => {
   const text = String(price ?? '').trim();
-  if (!/^[0-9]{1,12}(\.[0-9]{1,8})?$/.test(text) || !Number.isInteger(copies) || copies < 1) return '';
+  if (!/^([0-9]{1,12}(\.[0-9]{0,8})?|\.[0-9]{1,8})$/.test(text) || !Number.isInteger(copies) || copies < 1) return '';
   const dot = text.indexOf('.'), dec = dot === -1 ? '' : text.slice(dot + 1), places = Math.max(2, dec.length);
   const units = BigInt((dot === -1 ? text : text.slice(0, dot)) + dec.padEnd(places, '0'));
   const n = BigInt(copies), low = units / n, odd = Number(units % n);
-  if (low === 0n) return '';
+  if (low < 10n ** BigInt(places - 2)) return '';   // under a cent each: the server refuses it
   const setWord = k => `${k} ${k === 1 ? 'set' : 'sets'}`;
   return odd ? `Split evenly: ${splitMoney(low + 1n, places, currency)} for ${setWord(odd)} and ${splitMoney(low, places, currency)} for ${setWord(copies - odd)}. You can change the price of one set later on its page.` : `Split evenly: ${splitMoney(low, places, currency)} for each set.`;
  };

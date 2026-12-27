@@ -48,4 +48,4 @@ The price, date, place and storage are saved on each copy. The price is split ev
 
 ## Undo the add
 
-**Undo** takes the whole add back. A lot this add created goes too, when nothing else is in it by then. See [Undo a change](undo-a-change.md).
+**Undo** takes the whole add back. A lot this add created goes too, when nothing else is in it by then and you have not edited it. See [Undo a change](undo-a-change.md).

@@ -92,7 +92,7 @@ def test_undo_of_the_batch_archives_the_new_lot(world, client, csrf, read):
 @pytest.mark.parametrize('case, message', [
     ('no name', None),
     ('wishlist', 'A wish is not bought yet · leave out the purchase details'),
-    ('mix', None),
+    ('mix', 'Sets cannot be bought together with other items · add them separately'),
     ('too small', 'The price is too small to split over these sets · check the price'),
     ('text', 'Choose what the batch was bought as'),
 ])

@@ -164,9 +164,37 @@ def test_a_retry_after_a_failure_uses_the_same_lot(world, coll, monkeypatch):
     fail_on_call(monkeypatch, add.stock, 'add_loose', 3)
     with pytest.raises(ValueError, match='boom'):
         add.confirm(coll.db, rows, batch='b', bought=bought)
+    for other in (None, dict(lot=world.bag)):
+        refused(coll, rows, other)
     receipts = add.confirm(coll.db, rows, batch='b', bought=dict(bought, name=''))
     assert lot_count(coll) == before + 1
     assert {r['stock']['after']['lot_id'] for r in receipts} == {receipts[0]['created_lot']}
+
+
+def test_a_retry_cannot_bring_a_lot_the_saved_rows_lack(world, coll, monkeypatch):
+    rows = parts(world, coll)
+    fail_on_call(monkeypatch, add.stock, 'add_loose', 3)
+    with pytest.raises(ValueError, match='boom'):
+        add.confirm(coll.db, rows, batch='b')
+    assert 'saved in another lot or in none' in refused(coll, rows, new_lot_bought(world))
+
+
+def test_a_retry_after_the_saved_row_is_undone_makes_a_new_lot(world, coll, monkeypatch):
+    rows, bought = parts(world, coll)[:2], new_lot_bought(world)
+    fail_on_call(monkeypatch, add.stock, 'add_loose', 2)
+    with pytest.raises(ValueError, match='boom'):
+        add.confirm(coll.db, rows, batch='b', bought=bought)
+    first = add.receipts(coll.db, 'b')[0]
+    undo.undo_event(coll.db, first['event_id'])
+    second = add.confirm(coll.db, rows, batch='b', bought=bought)[1]
+    assert second['created_lot'] not in (None, first['created_lot'])
+    undo.undo_event(coll.db, second['event_id'])
+    assert not live(coll, 'lot', first['created_lot']) and not live(coll, 'lot', second['created_lot'])
+
+
+@pytest.mark.parametrize('field', ['name', 'date', 'place_id', 'storage_id'])
+def test_a_field_that_is_not_text_is_refused(world, coll, field):
+    assert 'bought as' in refused(coll, parts(world, coll), new_lot_bought(world, **{field: ['x']}))
 
 
 def test_the_lot_that_is_chosen(world, coll):
@@ -200,14 +228,15 @@ def test_the_shares_add_up_after_a_failure_and_a_retry(world, coll, monkeypatch)
     fail_on_call(monkeypatch, add, '_add_copy', 2)
     with pytest.raises(ValueError, match='boom'):
         add.confirm(coll.db, rows, batch='b', bought=paid())
-    for bought in (paid(currency='USD'), paid('3.00'), dict()):
+    for bought in (paid(currency='USD'), paid('3.00'), dict(), None):
         refused(coll, rows, bought)
     found = prices_of(coll, add.confirm(coll.db, rows, batch='b', bought=paid()))
     assert found == ['3.34', '3.33', '3.33']
 
 
 def test_a_price_that_leaves_a_copy_with_nothing_is_refused(world, coll):
-    assert 'too small' in refused(coll, reviewed(coll, [a_set('1000-1', 2), a_set('2070-1')]), paid('0.02'))
+    for price in ('0.02', '0.029'):
+        assert 'too small' in refused(coll, reviewed(coll, [a_set('1000-1', 2), a_set('2070-1')]), paid(price))
 
 
 @pytest.mark.parametrize('first', [None, dict(date='2026-12-01')])
@@ -258,6 +287,13 @@ def test_undo_row_by_row_archives_the_lot_at_the_end(world, coll, order):
     assert live(coll, 'lot', lot_id)
     undo.undo_event(coll.db, receipts[order[1]]['event_id'])
     assert not live(coll, 'lot', lot_id)
+
+
+def test_undo_keeps_a_lot_that_was_edited(world, coll):
+    _, lot_id = made_lot(world, coll)
+    collection.save(coll.db, 'lot', [lot_id], dict(name='Renamed'))
+    add.undo(coll.db, 'b')
+    assert live(coll, 'lot', lot_id)
 
 
 def test_undo_keeps_a_lot_with_other_stock_and_a_chosen_lot(world, coll):

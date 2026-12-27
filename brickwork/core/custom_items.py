@@ -16,9 +16,9 @@ from . import errors, lending
 from .transaction import transaction
 
 __all__ = ['NOT_SENT', 'REFUSED', 'add', 'apply_choices', 'change', 'checked_instructions', 'checked_photo', 'chosen_parts', 'counts',
-           'find', 'in_use', 'is_custom', 'numbers', 'preview', 'read_parts', 'readable_events_sql', 'readable_job_ids', 'readable_jobs_sql',
-           'readable_sql', 'readable_value', 'remove_instructions', 'remove_photo', 'sees_files', 'set_instructions', 'set_photo',
-           'taken_back', 'without']
+           'find', 'in_use', 'is_custom', 'numbers', 'preview', 'previewed_parts', 'read_parts', 'readable_events_sql', 'readable_job_ids',
+           'readable_jobs_sql', 'readable_sql', 'readable_value', 'remove_instructions', 'remove_photo', 'sees_files', 'set_instructions',
+           'set_photo', 'taken_back', 'without']
 
 NO_NAME = 'Enter a name.'
 NO_PARTS = 'No parts were found in this file. Nothing was added.'
@@ -204,14 +204,19 @@ def _own_number(db, provider, kind, number, item_id):
     return False
 
 
-def chosen_parts(db, content, file_name, *, choices=None, digest=None):
-    """The `parts` for `add`: the file read again, refused when it is not the previewed one (`digest`), with the user's `choices`, which need the digest."""
+def previewed_parts(db, content, file_name, *, choices=None, digest=None):
+    """The `parts` of a file read again and refused when it is not the previewed one (`digest`); `choices` need the digest and are not applied."""
     if choices and digest is None:                              # a position means nothing in another file
         raise errors.ValidationFailed(NO_DIGEST)
     parts = read_parts(db, content, file_name)
     if digest is not None and digest != parts['digest']:
         raise errors.Conflict(CHANGED_FILE)
-    return apply_choices(parts, choices or [])
+    return parts
+
+
+def chosen_parts(db, content, file_name, *, choices=None, digest=None):
+    """The `parts` for `add`: `previewed_parts` with the user's `choices` applied."""
+    return apply_choices(previewed_parts(db, content, file_name, choices=choices, digest=digest), choices or [])
 
 
 def counts(parts):
@@ -234,29 +239,44 @@ def _colour_name(db, color_id):
     return None
 
 
-def preview(db, content, file_name):
-    """What a file holds and what was found for it; nothing is written. Gives `dict(format, file_name, digest, matched, to_confirm,
-    not_matched)`, each group `dict(lines, parts, entries)` with the entries in file order."""
-    from . import add as adding
+def _colour_names(db, color_ids):
+    """`{colour id: name}` in one read per store; the collection's name wins."""
+    from . import items
 
-    parts = read_parts(db, content, file_name)
+    names = {}
+    for schema in items.stores(db):
+        for row in db.execute(f'SELECT id, name FROM {schema}.color WHERE id IN (SELECT value FROM json_each(?))',
+                              (json.dumps(sorted(color_ids)),)):
+            names.setdefault(row[0], row[1])
+    return names
+
+
+def grouped(db, parts):
+    """The lines of `parts` by what was found for them, each group `dict(lines, parts, entries)` with the entries in file order. The
+    names are read in bulk."""
+    from . import items
+
     groups = {group: dict(total, entries=[]) for group, total in counts(parts).items()}
-    found, colours = {}, {}
+    pairs = {(line['item_id'], line['color_id']) for line in parts['lines'] if line['item_id'] is not None}
+    labels = items.labels(db, pairs)
+    colours = _colour_names(db, {colour for _, colour in pairs if colour is not None})
     for line in parts['lines']:
         item = None
         item_id, color_id = line['item_id'], line['color_id']
         if item_id is not None:
-            if item_id not in found:
-                found[item_id] = adding.lookup(db, item_id)
-            if color_id not in colours:
-                colours[color_id] = _colour_name(db, color_id)
-            shown = found[item_id]
-            item = dict(id=item_id, kind=shown['kind'], number=shown['number'], name=shown['name'],
-                        color=dict(id=color_id, name=colours[color_id]))
+            label = labels[item_id, color_id]
+            item = dict(id=item_id, kind=label.kind, number=label.number, name=label.name, color=dict(id=color_id, name=colours.get(color_id)))
         groups[_GROUPS[line['state']]]['entries'].append(dict(
             position=line['position'], raw_number=line['raw_no'], raw_color=line['raw_color'], raw_name=line['raw_name'],
             quantity=line['quantity'], is_spare=line['is_spare'], item=item))
-    return dict(format=parts['format'], file_name=parts['file_name'], digest=parts['digest'], **groups)
+    return groups
+
+
+def preview(db, content, file_name):
+    """What a file holds and what was found for it; nothing is written. Gives `dict(format, file_name, digest, matched, to_confirm,
+    not_matched)`, each group `dict(lines, parts, entries)` with the entries in file order."""
+    parts = read_parts(db, content, file_name)
+    return dict(format=parts['format'], file_name=parts['file_name'], digest=parts['digest'], **grouped(db, parts))
 
 
 def _name(value):
@@ -697,7 +717,8 @@ def _same_rows(db, table, ids, held):
 
 def _left_as_it_was(db, after):
     """Whether the custom_item row and the name, and the photo, the PDF and the versions with their lines when the receipt holds them,
-    are still what the receipt's `after` side holds. A version added since counts as a change."""
+    are still what the receipt's `after` side holds. Only the held versions are compared: a newer one whose import was undone leaves
+    its row. While a newer version is live, `is_latest` of the held one differs, so that counts as a change."""
     row, named = after['custom_item'][0], after['item'][0]
     if not _same_rows(db, 'custom_item', [row['id']], [row]) or _item_name(db, named['id']) != named['name']:
         return False
@@ -705,7 +726,7 @@ def _left_as_it_was(db, after):
         return False
     if 'custom_item_version' not in after:
         return True
-    version_ids = [r[0] for r in db.execute('SELECT id FROM main.custom_item_version WHERE item_id=?', (row['item_id'],))]
+    version_ids = [r['id'] for r in after['custom_item_version']]
     return (_same_rows(db, 'custom_item_version', version_ids, after['custom_item_version'])
             and _same_rows(db, 'custom_item_line', _line_ids(db, version_ids), after['custom_item_line']))
 
@@ -788,9 +809,10 @@ def _undo_change(db, event, via, actor):
 
 def register_undoers():
     """Called by core.undo when it loads; a module-level import of it here would cycle through pipeline."""
-    from . import custom_match, undo as undoing
+    from . import custom_match, custom_version, undo as undoing
 
     custom_match.register_undoers()
+    custom_version.register_undoers()
     undoing.register('custom_set', 'create', _undo_create)
     undoing.register('custom_set', 'change', _undo_change)
     for field in _FILE_FIELDS:

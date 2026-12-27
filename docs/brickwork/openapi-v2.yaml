@@ -9589,6 +9589,83 @@ paths:
         default:
           $ref: '#/components/responses/Problem'
       x-piece: M.11c
+  /custom-sets/{id}/versions:
+    post:
+      operationId: post_custom_sets_by_id_versions
+      summary: Import a parts list into a custom set, its first one or a new version, and bring every copy to it. One transaction, one events row, one Undo. Parts a copy no longer needs go to loose stock.
+      tags:
+      - Items
+      security:
+      - bearerAuth:
+        - write
+      parameters:
+      - $ref: '#/components/parameters/Path_item_id'
+      - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/CustomSetVersionCreate'
+            encoding:
+              choices:
+                contentType: application/json
+      responses:
+        '201':
+          description: Imported. The new version, what happened to each copy, and the event id for Undo.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WrittenCustomSetVersion'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/Invalid'
+        default:
+          $ref: '#/components/responses/Problem'
+      x-piece: M.11c
+  /custom-sets/{id}/versions/preview:
+    post:
+      operationId: post_custom_sets_by_id_versions_preview
+      summary: Compare a parts list with the one a custom set has, and show what an import would do to each copy. Nothing is stored.
+      tags:
+      - Items
+      security:
+      - bearerAuth:
+        - write
+      parameters:
+      - $ref: '#/components/parameters/Path_item_id'
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/CustomSetVersionPreviewRequest'
+            encoding:
+              choices:
+                contentType: application/json
+      responses:
+        '200':
+          description: OK. What would change, with the base_version_id and the digest to send with the import.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CustomSetVersionPreview'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/Invalid'
+        default:
+          $ref: '#/components/responses/Problem'
+      x-piece: M.11c
   /custom-sets/{id}/photo:
     post:
       operationId: post_custom_sets_by_id_photo
@@ -12689,6 +12766,255 @@ components:
           oneOf:
           - type: string
           - type: 'null'
+    CustomSetVersionPreviewRequest:
+      type: object
+      properties:
+        parts_file:
+          type: string
+          format: binary
+          description: The parts list, at most 5 MB. BrickLink XML (an inventory or a wanted list), Rebrickable CSV, .ldr, .mpd or .io, a Studio file that is not locked.
+        choices:
+          type: array
+          description: Answers for lines of the group to_confirm, as JSON text in the form. Each position at most once. Only with parts_digest. An earlier match of the same line holds.
+          items:
+            $ref: '#/components/schemas/CustomSetChoice'
+        parts_digest:
+          type: string
+          maxLength: 64
+          description: The digest of the comparison. When the file gives another one, the request is refused with 409. choices need it.
+      required:
+      - parts_file
+      description: multipart/form-data. The server reads the file again and takes no match from the request.
+    CustomSetVersionCreate:
+      type: object
+      properties:
+        parts_file:
+          type: string
+          format: binary
+          description: The parts list, at most 5 MB. BrickLink XML (an inventory or a wanted list), Rebrickable CSV, .ldr, .mpd or .io, a Studio file that is not locked.
+        choices:
+          type: array
+          description: Answers for lines of the group to_confirm, as JSON text in the form. Each position at most once. Only with parts_digest. An earlier match of the same line holds.
+          items:
+            $ref: '#/components/schemas/CustomSetChoice'
+        parts_digest:
+          type: string
+          maxLength: 64
+          description: The digest of the comparison. When the file gives another one, the request is refused with 409. choices need it.
+        base_version_id:
+          type: integer
+          minimum: 1
+          description: The base_version_id of the comparison. Left out when the set had no parts list. When the set's latest parts list is another one now, the request is refused with 409.
+      required:
+      - parts_file
+      description: multipart/form-data. The server reads the file again and takes no match from the request.
+    CustomSetVersionPreview:
+      type: object
+      required:
+      - data
+      properties:
+        data:
+          $ref: '#/components/schemas/CustomSetVersionPreviewAnswer'
+    CustomSetVersionPreviewAnswer:
+      type: object
+      required:
+      - format
+      - file_name
+      - digest
+      - base_version_id
+      - matched
+      - to_confirm
+      - not_matched
+      - new
+      - different
+      - removed
+      - unchanged
+      - copies
+      properties:
+        format:
+          type: string
+          enum:
+          - bricklink_xml
+          - rebrickable_csv
+          - ldr
+          - mpd
+          - io
+        file_name:
+          type: string
+        digest:
+          type: string
+          description: SHA-256 over the lines as read, before any part is looked up.
+        base_version_id:
+          type:
+          - integer
+          - 'null'
+          description: The parts list the file was compared with, null when the set has none. Send it with the import.
+        matched:
+          description: The number and the colour are known exactly. These lines count.
+          allOf:
+          - $ref: '#/components/schemas/CustomSetPreviewGroup'
+        to_confirm:
+          description: One similar part was found, or a BrickLink number covers several parts and one of them has the same number. The lines count once they are confirmed.
+          allOf:
+          - $ref: '#/components/schemas/CustomSetPreviewGroup'
+        not_matched:
+          description: No part, several possible parts and none with the same number, or an unknown colour. Sets and gear are here too.
+          allOf:
+          - $ref: '#/components/schemas/CustomSetPreviewGroup'
+        new:
+          description: Parts and minifigures the set does not have yet.
+          allOf:
+          - $ref: '#/components/schemas/CustomSetVersionDifference'
+        different:
+          description: Parts and minifigures whose quantity changes.
+          allOf:
+          - $ref: '#/components/schemas/CustomSetVersionDifference'
+        removed:
+          description: Parts and minifigures that are no longer in the list.
+          allOf:
+          - $ref: '#/components/schemas/CustomSetVersionDifference'
+        unchanged:
+          type: object
+          required:
+          - lines
+          - pieces
+          properties:
+            lines:
+              type: integer
+            pieces:
+              type: integer
+        copies:
+          type: array
+          items:
+            $ref: '#/components/schemas/CustomSetVersionCopy'
+    CustomSetVersionDifference:
+      type: object
+      required:
+      - lines
+      - pieces
+      - entries
+      properties:
+        lines:
+          type: integer
+        pieces:
+          type: integer
+          description: The sum of the changes in quantity, without a sign.
+        entries:
+          type: array
+          items:
+            type: object
+            required:
+            - item
+            - is_spare
+            - before
+            - after
+            properties:
+              item:
+                type: object
+                required:
+                - id
+                - kind
+                - number
+                - name
+                - color
+                properties:
+                  id:
+                    type: integer
+                  kind:
+                    type: string
+                    enum:
+                    - part
+                    - minifigure
+                  number:
+                    type:
+                    - string
+                    - 'null'
+                  name:
+                    type: string
+                  color:
+                    type: object
+                    required:
+                    - id
+                    - name
+                    properties:
+                      id:
+                        type: integer
+                      name:
+                        type: string
+              is_spare:
+                type: boolean
+              before:
+                type: integer
+              after:
+                type: integer
+    CustomSetVersionCopy:
+      type: object
+      description: What the import does to one copy.
+      required:
+      - copy_id
+      - label
+      - lines_kept
+      - lines_to_check
+      - pieces_to_check
+      - usable
+      - damaged
+      - figures
+      - never_checked
+      properties:
+        copy_id:
+          type: string
+          description: The copy.
+        label:
+          type: string
+          description: Its name, as Copy 1.
+        lines_kept:
+          type: integer
+          description: Lines that stay the same and keep their marks. A minifigure is one line.
+        lines_to_check:
+          type: integer
+          description: New lines and lines with another quantity. They need a check.
+        pieces_to_check:
+          type: integer
+          description: The pieces of those lines.
+        usable:
+          type: integer
+          description: Usable pieces that go to loose stock, without those of whole minifigures.
+        damaged:
+          type: integer
+          description: Damaged pieces that go to loose stock, without those of whole minifigures.
+        figures:
+          type: integer
+          description: Whole minifigures that go to loose stock.
+        never_checked:
+          type: integer
+          description: How many of the usable and damaged pieces were never checked.
+    WrittenCustomSetVersion:
+      type: object
+      required:
+      - data
+      properties:
+        data:
+          type: object
+          required:
+          - item_id
+          - version_id
+          - copies
+          properties:
+            item_id:
+              type: integer
+              description: The custom set.
+            version_id:
+              type: integer
+            copies:
+              type: array
+              items:
+                $ref: '#/components/schemas/CustomSetVersionCopy'
+        event_id:
+          type: integer
+        undo_url:
+          type: string
+        idempotent_replay:
+          type: boolean
     WrittenCustomSet:
       type: object
       required:

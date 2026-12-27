@@ -217,25 +217,41 @@ def add_version(db, item_id, parts, stamp, *, made_from='file'):
     from . import identity                                   # inside: this module is one of the shared reads, keep its imports small
 
     lines = parts['lines']
-    for item in sorted({line['item_id'] for line in lines if line['item_id'] is not None}):
-        identity.project(db, item)
-    for colour in sorted({line['color_id'] for line in lines if line['color_id'] is not None}):
-        identity.project_color(db, colour)
+    identity.project_all(db, [line['item_id'] for line in lines], [line['color_id'] for line in lines])
     seq = db.execute('SELECT coalesce(max(seq), 0) + 1 FROM main.custom_item_version WHERE item_id=?', (item_id,)).fetchone()[0]
     db.execute('UPDATE main.custom_item_version SET is_latest=0 WHERE item_id=? AND is_latest=1', (item_id,))
     version_id = db.execute('''INSERT INTO main.custom_item_version(item_id, seq, is_latest, made_from, format, file_name, digest, created_at)
                                VALUES(?, ?, 1, ?, ?, ?, ?, ?)''',
                             (item_id, seq, made_from, parts['format'], parts['file_name'], parts['digest'], stamp)).lastrowid
     columns = ('position', 'raw_provider', 'raw_type', 'raw_no', 'raw_color', 'raw_name', 'quantity', 'is_spare', 'item_id', 'color_id', 'state')
-    db.executemany(f'INSERT INTO main.custom_item_line(version_id, {", ".join(columns)}) VALUES(?, {", ".join("?" for _ in columns)})',
-                   [(version_id, *(int(line[c]) if c == 'is_spare' else line[c] for c in columns)) for line in lines])
+    rows = [dict({c: line[c] for c in columns}, is_spare=int(line['is_spare'])) for line in lines]
+    values = ', '.join(f"json_extract(value,'$.{c}')" for c in columns)
+    db.execute(f'''INSERT INTO main.custom_item_line(version_id, {", ".join(columns)})
+                   SELECT ?, {values} FROM json_each(?) ORDER BY json_each.key''', (version_id, json.dumps(rows)))
     return version_id
 
 
 def latest_version(db, item_id):
-    """The single place for the latest version of a custom set (`id, file_name, created_at`), or None: use it rather than writing a copy."""
-    found = db.execute('SELECT id, file_name, created_at FROM main.custom_item_version WHERE item_id=? AND is_latest=1', (item_id,)).fetchone()
+    """The single place for the latest version of a custom set (`id, file_name, created_at, digest`), or None: use it rather than
+    writing a copy."""
+    found = db.execute('SELECT id, file_name, created_at, digest FROM main.custom_item_version WHERE item_id=? AND is_latest=1',
+                       (item_id,)).fetchone()
     return None if found is None else dict(found)
+
+
+def summed(lines):
+    """The single place for summing matched lines `(kind, item, colour, spare, quantity)`: use it rather than writing a copy.
+
+    Gives `(parts, figures)`: `parts` is `(item, colour, spare) -> quantity`, `figures` is `item -> quantity` (a figure's colour and
+    spare flag do not count)."""
+    parts, figures = {}, {}
+    for kind, item_id, color_id, is_spare, quantity in lines:
+        if kind == 'minifigure':
+            figures[item_id] = figures.get(item_id, 0) + quantity
+        elif kind == 'part':
+            key = (item_id, color_id, is_spare)
+            parts[key] = parts.get(key, 0) + quantity
+    return parts, figures
 
 
 def latest_lines(db, item_id):
@@ -246,14 +262,8 @@ def latest_lines(db, item_id):
     found = latest_version(db, item_id)
     if found is None:
         return None, {}, {}
-    parts, figures = {}, {}
-    for line in db.execute('''SELECT l.item_id, l.color_id, l.is_spare, l.quantity, i.kind FROM main.custom_item_line l
-                              JOIN main.item i ON i.id=l.item_id WHERE l.version_id=? AND l.state='matched' ''', (found['id'],)):
-        if line['kind'] == 'minifigure':
-            figures[line['item_id']] = figures.get(line['item_id'], 0) + line['quantity']
-        elif line['kind'] == 'part':
-            key = (line['item_id'], line['color_id'], line['is_spare'])
-            parts[key] = parts.get(key, 0) + line['quantity']
+    parts, figures = summed(db.execute('''SELECT i.kind, l.item_id, l.color_id, l.is_spare, l.quantity FROM main.custom_item_line l
+                                          JOIN main.item i ON i.id=l.item_id WHERE l.version_id=? AND l.state='matched' ''', (found['id'],)))
     return found['id'], parts, figures
 
 

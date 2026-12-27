@@ -1,5 +1,6 @@
 """Identity: projecting catalogue rows into the collection, and the one provider-link resolution function."""
 from contextlib import contextmanager
+import json
 
 from .audit import need_catalogue
 from .connect import has_catalogue, now
@@ -115,6 +116,20 @@ def project_color(db, color_id, held=None):
                        [(color_id, k['provider'], k['provider_key'], k['provider_name'], k['status'], k['method'],
                          int(bool(k['inverse_preferred']) and (k['provider'], k['provider_key']) not in taken), k['build_id'], stamp) for k in links])
     return color_id
+
+
+def project_all(db, item_ids, color_ids):
+    """`project` and `project_color` for many ids (None is ignored): one query each finds what is missing, so a list that is in the
+    collection already costs the same however long it is. A fixed colour is always asked, as its links may still be missing."""
+    items = sorted({i for i in item_ids if i is not None})
+    colours = sorted({c for c in color_ids if c is not None})
+    missing = db.execute('SELECT value FROM json_each(?) WHERE value NOT IN (SELECT id FROM main.item) ORDER BY value', (json.dumps(items),))
+    for item_id in [r[0] for r in missing.fetchall()]:
+        project(db, item_id)
+    absent = {r[0] for r in db.execute('SELECT value FROM json_each(?) WHERE value NOT IN (SELECT id FROM main.color)', (json.dumps(colours),))}
+    for color_id in colours:
+        if color_id in absent or color_id in FIXED_COLORS:
+            project_color(db, color_id)
 
 
 def item_link_order(preferred, status, provider_kind, provider_key):

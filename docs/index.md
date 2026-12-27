@@ -69,6 +69,8 @@ Brick Work is not affiliated with these services. Rebrickable and Brickset are w
 
 ## Use with AI assistants
 
+To have your own AI agent guide you through Brick Work, paste this into it: `Read all of https://brick-work.app/agent-guide.md (the full text, not a summary) and be my guide to Brick Work.` The [agent guide](https://brick-work.app/agent-guide.md) covers a tour, answers from the docs and help with installing.
+
 An assistant that should know Brick Work can read [llms.txt](https://brick-work.app/llms.txt), the short facts about the app with links to the key pages, or [llms-full.txt](https://brick-work.app/llms-full.txt), the same facts and those pages in one file. To let an assistant work with a collection, connect it through the [MCP server](brickwork/mcp.md), or script it against the [API v2 reference](developer/api-v2-reference.md) and its [OpenAPI contract](https://github.com/Ulef1005/brick-work/blob/main/docs/brickwork/openapi-v2.yaml).
 
 ## Navigation

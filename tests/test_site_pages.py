@@ -546,7 +546,7 @@ for (const blocked of [false, true]) {
   const document = {
     documentElement:root, createElement:() => new Element(),
     querySelector:selector => selector.startsWith('.a-vid') ? (player ? null : video) : selector === '.a-player' ? player : toggle,
-    querySelectorAll:selector => ({'picture source':[source], '[data-walkthrough]':[flow], '[data-yt]':[video, button]}[selector])
+    querySelectorAll:selector => ({'picture source':[source], '[data-walkthrough]':[flow], '[data-yt]':[video, button], '[data-copy]':[]}[selector])
   };
   let player = null, scrolled = 0;
   const video = new Element(), button = new Element();
@@ -838,7 +838,7 @@ def test_robots_and_sitemaps_point_at_this_sites_address(site):
     demo = f'{site_base()}demo/'
     assert (site / 'robots.txt').read_text() == (f'User-agent: *\n{signals}\n'
                                                 f'User-agent: bingbot\n{signals}Allow: {demo}$\nAllow: {demo}static/\nDisallow: {demo}\n\n'
-                                                f'# For AI assistants: {base}llms.txt (the short facts) and {base}llms-full.txt (the key docs in one file)\n'
+                                                f'# For AI assistants: {base}llms.txt (the short facts), {base}llms-full.txt (the key docs in one file) and {base}agent-guide.md (a guide for a person\'s own AI agent)\n'
                                                 f'Sitemap: {base}sitemap.xml\n')
     assert (site / 'favicon.ico').read_bytes() == (site / 'assets/favicon.ico').read_bytes()
     security = (site / '.well-known/security.txt').read_text()

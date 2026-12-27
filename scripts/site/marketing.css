@@ -278,6 +278,12 @@ a.drawer{color:inherit}
 .life img{display:block;width:100%;height:auto}
 @media (max-width:1112px){.life .inner{padding-left:16px;padding-right:16px}}
 @media (max-width:800px){.life .inner{grid-template-columns:minmax(0,1fr)}#main .life h2{font-size:44px;line-height:46px}.life .btn{width:100%}}
+/* Landing band "Agent guide" (#1949): the sentence to paste wraps, so nothing overflows on a phone; the Copy button needs JavaScript
+   (.btn sets its own display, so js-only is repeated here at a higher specificity). */
+.agent-say{display:flex;flex-direction:column;gap:8px;min-width:0;max-width:70ch}
+.agent-say pre.code{white-space:pre-wrap;overflow-wrap:anywhere}
+button.btn{font-family:inherit;cursor:pointer}
+html:not(.js) .btn.js-only{display:none}
 /* The castle's credit in the footer: its links are underlined, as they stand inside a sentence. */
 .foot .life-credit a{text-decoration:underline;text-underline-offset:3px}
 /* Workbench tiles (#815): eleven cards in three-up rows; grid stretch and a flexing body give every card its row's height. */

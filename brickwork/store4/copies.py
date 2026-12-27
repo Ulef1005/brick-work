@@ -200,7 +200,7 @@ def _custom_lines(db, item_id, choice):
     one, and with the id None there is no parts list."""
     if choice is None:
         return latest_lines(db, item_id)
-    if set(choice) != {'custom_version'}:
+    if not isinstance(choice, dict) or set(choice) != {'custom_version'}:
         raise NoPartList(REFUSED['choice'])
     version_id = choice['custom_version']
     if version_id is None:

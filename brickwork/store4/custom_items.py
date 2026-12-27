@@ -297,7 +297,8 @@ def version_of(db, item_id, seq):
 
 def has_version(db, item_id, version_id):
     """The single place for checking that a version id is one of this custom set: use it rather than writing a copy."""
-    return db.execute('SELECT 1 FROM main.custom_item_version WHERE id=? AND item_id=?', (version_id, item_id)).fetchone() is not None
+    return type(version_id) is int and db.execute('SELECT 1 FROM main.custom_item_version WHERE id=? AND item_id=?',
+                                                  (version_id, item_id)).fetchone() is not None
 
 
 def archive(db, item_id, stamp):

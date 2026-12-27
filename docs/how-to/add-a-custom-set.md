@@ -126,7 +126,7 @@ A custom set has no set price. Without a value of its own (**Your value**), a co
 
 There is no discount for an incomplete copy, because the missing pieces are not in the sum.
 
-On the set's page, the **Value** box says **Sum of its parts** and, for example, **Prices for 94 % of its parts**. This is the share of pieces that have a price, rounded down. It says 100 only when all pieces have one. Without any priced piece, the box says **No worth yet**.
+On the set's page, the **Value** box says **Sum of its parts** and, for example, **Prices for 94 % of its parts**. This is the share of pieces that have a price, rounded down, and at least 1. It says 100 only when all pieces have one. Without any priced piece, the box says **No worth yet**.
 
 The **Prices** box says **A custom set has no set price.** and has no price update. The sum uses the parts' own prices. To get them, open a part's page. Part prices already fetched for other sets count too.
 

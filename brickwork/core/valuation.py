@@ -14,7 +14,7 @@ with a reason, never a guess, and never two currencies in one figure. **Gain** i
 loss, and the percent of the price paid as a whole number. The totals count only the copies that have both a price paid and a worth, so the
 gain compares like with like; the others are counted apart.
 
-A custom set has no set price: a copy of one without an own value is worth the sum of its present pieces, each at the part-out quote for the
+A custom set has no set price: a copy of one without an own value is worth the sum of its present pieces, each at the sold average for the
 copy's condition (source `parts`); pieces without a price are not in the sum, and the share that has one is told with it.
 
 Batched: a fixed number of queries for any number of copies (labels, copies, prices, gaps, rates, settings and, for the report, photos).
@@ -167,7 +167,7 @@ def _part_sum(lines, currencies, quotes, display, table):
     for item_id, colour, present in lines:
         pieces += present
         found = [q for q in (quotes[currency].get((item_id, colour)) for currency in currencies)
-                 if q and q['guide'] == 'sold']                       # as for a set: an asking price is no worth
+                 if q and q['guide'] == 'sold' and Decimal(str(q['price'])) > 0]      # as for a set: an asking price is no worth
         quote = next((q for q in found if _money(Decimal(str(q['price'])), q['currency'], display, table)[0] is not None), None)
         if quote is None:
             unrated = unrated or bool(found)

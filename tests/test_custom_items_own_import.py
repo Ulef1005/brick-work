@@ -330,6 +330,11 @@ def _other_latest(row):
     return row, ['versions']
 
 
+def _other_file_name(row):
+    row['versions'][0]['file_name'] = 'another.csv'
+    return row, ['versions']
+
+
 def _other_name(row):
     return dict(row, name='Quay'), ['name']
 
@@ -346,7 +351,7 @@ def _other_licence(row):
     return dict(row, licence='CC0 1.0'), ['licence']
 
 
-@pytest.mark.parametrize('change', [_other_designer, _other_digest, _other_latest, _other_name, _other_is_own, _other_link,
+@pytest.mark.parametrize('change', [_other_designer, _other_digest, _other_file_name, _other_latest, _other_name, _other_is_own, _other_link,
                                     _other_licence])
 def test_a_difference_is_reported_and_nothing_is_written(db, change):
     _world_of_sets(db)
@@ -581,6 +586,7 @@ def _line_of(**values):
 
 BAD = [
     _set(number=None), _set(number=''), _set(number=' MOC-2'), _set(number=5), _set(number='\ud800'), _set(number='moc-1'),
+    _set(number='MOC-' + 'x' * 37), _set(number='MOC\x01-1'),
     _set(name=None), _set(name=''), _set(name=' Invented '), _set(name=5), _set(designer=''), _set(designer=5), _set(licence=['x']),
     _set(link=''), _set(link=5), _set(is_own=1), _set(created_at='yesterday'), _set(created_at=None), _set(versions=None),
     _set(versions=['x']), _set(versions=[_good_version(1, False), _good_version(1, False)]),

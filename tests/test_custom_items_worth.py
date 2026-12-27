@@ -78,6 +78,15 @@ def test_a_listing_price_is_no_worth(coll, bits):  # noqa: F811
     assert (amount(r), r['worth_parts_priced'], r['worth_parts']) == ('3.00', 3, 7)
 
 
+def test_a_price_of_zero_is_no_price(coll, bits):  # noqa: F811
+    brick, plate, _ = bits
+    made = custom(coll, (brick, 4), (plate, 3))
+    price(coll, brick, '0.00')
+    price(coll, plate, '1.00')
+    r = one(coll, made['copy_id'])
+    assert (amount(r), r['worth_parts_priced'], r['worth_parts']) == ('3.00', 3, 7)
+
+
 @pytest.mark.parametrize('source, mark', [('used', 'Age not recorded'), ('parts', '')])
 def test_only_a_sum_of_parts_hides_an_age_that_is_not_recorded(source, mark):
     row = dict(worth=dict(amount=1, currency='EUR'), worth_source=source, worth_date=None)

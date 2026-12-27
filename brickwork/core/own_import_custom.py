@@ -136,7 +136,7 @@ def keep(parsed_tables, manifest, kept_tables):
 # ---------- classify ----------
 
 def _history(row):
-    return sorted((v['seq'], v['is_latest'], v['digest']) for v in row['versions'])
+    return {v['seq']: [v[k] for k in ('is_latest', 'digest', 'made_from', 'format', 'file_name')] for v in row['versions']}
 
 
 class Classified:

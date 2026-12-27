@@ -284,7 +284,11 @@ def test_build_target_refuses_another_sets_version_and_any_other_choice(db):
         copies.build_target(db, made['item_id'], {'custom_version': theirs})
     assert str(refused.value) == OTHER_SET
     mine = _versions(db, made['item_id'])[0]['id']
-    for choice in ({'source': 'rebrickable'}, {'custom_version': mine, 'source': 'rebrickable'}, {}):
+    for wrong in (str(mine), True, [mine]):
+        with pytest.raises(Store4Error) as refused:
+            copies.build_target(db, made['item_id'], {'custom_version': wrong})
+        assert str(refused.value) == OTHER_SET
+    for choice in ({'source': 'rebrickable'}, {'custom_version': mine, 'source': 'rebrickable'}, {}, 5, True, ['custom_version']):
         with pytest.raises(copies.NoPartList) as refused:
             copies.build_target(db, made['item_id'], choice)
         assert str(refused.value) == store.REFUSED['choice']

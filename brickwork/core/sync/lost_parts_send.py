@@ -33,6 +33,7 @@ import sqlite3
 
 from .. import items, wishlists
 from ..custom_items import NOT_SENT, without
+from ..sources.base import SourceUnreachable
 from . import adapters, lost_parts
 
 KEY = 'rebrickable_lost_parts_send'
@@ -593,6 +594,11 @@ def apply(db, client, planned, ticked=None, *, via='web', actor='user'):
                 if removed_ids:
                     row['removed_ids'] = removed_ids
 
+        def _unanswered(exc):      # no answer: the call may have gone through, so the row is marked again and named
+            if isinstance(exc, SourceUnreachable):
+                row['tried'] = dict(part_no=row.get('part_no'), set_no=row.get('set_no'), before=row.get('before'))
+                return cut_off_text(row)
+
         def _warn():
             if state == 'change' and (removed or removed_ids) and not added:      # something of the old count is gone and the new one is not there
                 row['gone'] = _gone(row, tried=bool(row.get('put_back_failed')))
@@ -619,9 +625,10 @@ def apply(db, client, planned, ticked=None, *, via='web', actor='user'):
                         row.pop('put_back_failed', None)
                     except (adapters.KeyRejected, adapters.RemoteBudgetExceeded, adapters.WaitingForBudget):
                         raise
-                    except Exception:
+                    except Exception as exc:
                         back = _put_back(client, row)
                         if back is None:
+                            _unanswered(exc)
                             row['put_back_failed'] = True      # a retry that stops again must not say that nothing tried
                             reason = row['gone'] = _gone(row, tried=True)      # kept on the row: a later pause or refused key shows it again
                         else:      # the old count is there again, under a new id: a retry starts over from it
@@ -661,7 +668,8 @@ def apply(db, client, planned, ticked=None, *, via='web', actor='user'):
             _save_progress()
             _warn()
             row['ticked'] = True
-            failed.append(dict(row, reason=' '.join(filter(None, (str(exc) or 'Rebrickable API unsuccessful', row.get('gone'))))))
+            unanswered = _unanswered(exc)      # before the copy: the mark goes with it
+            failed.append(dict(row, reason=' '.join(filter(None, (str(exc) or 'Rebrickable API unsuccessful', row.get('gone') or unanswered)))))
             continue
         _save_progress()
         if row.get('reason') is not None:

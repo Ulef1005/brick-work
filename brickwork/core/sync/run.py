@@ -1451,10 +1451,11 @@ def lost_out_unavailable(run, stage):
     unsent = [r for r in rows if r.get('outcome') != 'sent']
     notes = []
     for row in unsent:
-        note = lost_parts_send.cut_off_text(row) if row.get('tried') else row.get('gone')
+        known = row.get('outcome') == 'failed' and row.get('reason')      # it failed already: its reason stays
+        note = (known or lost_parts_send.cut_off_text(row)) if row.get('tried') else row.get('gone')
         if note:
             notes.append(note)
-        if row.get('tried') or row.get('outcome') != 'failed':
+        if not known:
             row.update(outcome='failed', reason=note or NOT_AVAILABLE)
     message = None
     if unsent:
@@ -1474,16 +1475,17 @@ def _settle_tried(db, run, wanted, http, should_stop, on_call):
         return set(), dict(ended, stopped=True)
     planned = run['lost_out']
     sent = sum(1 for r in _chosen_rows(run, wanted) if r.get('outcome') == 'sent')
+    still_open = [r['key'] for r in _chosen_rows(run, wanted) if r.get('outcome') != 'failed']      # a failed row keeps its own reason
     try:
         read = adapters.adapter(db, SOURCE, http).lost_parts()
     except (WaitingForBudget, RemoteBudgetExceeded) as exc:
-        _mark_rest(planned['rows'], wanted, 'waiting')      # the marks stay: the resume settles first
+        _mark_rest(planned['rows'], still_open, 'waiting')      # the marks stay: the resume settles first
         if on_call:
             on_call('paused', marked[0]['key'], sent, retry_at=getattr(exc, 'retry_at', None))
         return set(), dict(ended, paused=True)
     except KeyRejected as exc:
         refusal = _message(exc)
-        _mark_rest(planned['rows'], wanted, 'failed',
+        _mark_rest(planned['rows'], still_open, 'failed',
                    lambda row: ' '.join(filter(None, (refusal, lost_parts_send.cut_off_text(row) if row.get('tried') else row.get('gone')))))
         if on_call:
             on_call('after', marked[0]['key'], len(wanted))

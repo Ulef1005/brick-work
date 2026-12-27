@@ -548,6 +548,44 @@ def test_a_budget_used_up_at_the_settling_read_waits_and_finishes_once(client, c
     assert fake.listed() == [(1, 3)] and len(fake.posts) == 1
 
 
+def test_a_remove_that_gets_no_answer_keeps_the_mark_and_names_the_row(client, csrf, fake, pair, monkeypatch):  # noqa: F811
+    owing(pair, fake, listed=1)
+    run_id = planned(client, csrf)
+    queued(pair, run_id)
+    real = fake._remove
+
+    def applied_then_silent(lost_id):
+        real(lost_id)
+        raise TimeoutError()
+
+    monkeypatch.setattr(fake, '_remove', applied_then_silent)
+    drain(pair)
+    row, stage = rows_of(pair, run_id)[KEY], stage_of(pair, run_id)
+    assert fake.listed() == [] and fake.posts == []
+    assert row['outcome'] == 'failed' and row['tried']['before'] == 1 and named(stage)
+
+
+@pytest.mark.parametrize('error', [adapters.WaitingForBudget(), adapters.KeyRejected('refused')])
+def test_the_settling_read_and_the_lock_leave_an_earlier_reason(client, csrf, fake, pair, monkeypatch, error):  # noqa: F811
+    keys = two_owing(pair, fake)
+    run_id = planned(client, csrf)
+
+    def no_read(self):
+        raise error
+
+    monkeypatch.setattr(adapters.RebrickableUser, 'lost_parts', no_read)
+    with db_of(pair) as db:
+        run = sync_run.load(db, run_id)[0]
+        run['job_form'] = dict(lostsend=keys)
+        rows = {r['key']: r for r in run['lost_out']['rows']}
+        rows[KEY].update(outcome='failed', reason='Rebrickable lists 2.', tried=dict(part_no='3001', set_no=SET, before=0))
+        sync_run._settle_tried(db, run, keys, None, None, None)
+        assert (rows[KEY]['outcome'], rows[KEY]['reason']) == ('failed', 'Rebrickable lists 2.')
+        assert rows[OTHER]['outcome'] == ('waiting' if isinstance(error, adapters.WaitingForBudget) else 'failed')
+        stage = sync_run.lost_out_unavailable(run, {})
+    assert rows[KEY]['reason'] == 'Rebrickable lists 2.' and 'Rebrickable lists 2.' in stage['message']
+
+
 def test_an_unreadable_list_names_the_marked_row_and_sends_the_other(client, csrf, fake, pair):  # noqa: F811
     keys = two_owing(pair, fake)
     run_id = planned(client, csrf)

@@ -98,6 +98,9 @@ PORTED |= {'web.bw_model_stand_in'}   # #1560 slice 2: the Missing parts tab's t
 PORTED |= {'web.bw_model_own_read', 'web.bw_model_own_add', 'web.bw_model_own_edit', 'web.bw_model_own_remove', 'web.bw_model_own_undo'}   # #1865: a set's own models
 # #1874: the Add screens of a custom set: the page, its two checks, the write and its Undo (custom_set_views.py).
 PORTED |= {'web.bw_custom_set', 'web.bw_custom_set_details', 'web.bw_custom_set_parts', 'web.bw_custom_set_add', 'web.bw_custom_set_undo'}
+# #1877: the New version page of a custom set: the page, the comparison and the import (custom_version_views.py).
+PORTED |= {'web.bw_custom_version', 'web.bw_custom_version_compare', 'web.bw_custom_version_import'}
 
 from . import model_views  # noqa: E402,F401 — the 3D model file of a set (#1101 slice 1)
 from . import custom_set_views  # noqa: E402,F401 — the Add screens of a custom set (#1874)
+from . import custom_version_views  # noqa: E402,F401 — the New version page of a custom set (#1877)

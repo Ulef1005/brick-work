@@ -689,3 +689,147 @@ def test_the_plan_loses_no_piece_in_random_cases():
     rng = random.Random(1876)
     for case in range(600):
         _check_random_case(rng, case)
+
+
+# ---------- #1877: same file for a restored copy, request key ----------
+
+def _copy_rows(db, copy_id):
+    """Everything stored for one copy, without `updated_at` and `custom_version_id`."""
+    def strip(row):
+        return {key: value for key, value in dict(row).items() if key not in ('updated_at', 'custom_version_id')}
+
+    queries = (
+        ('SELECT * FROM main.copy WHERE id=?', (copy_id,)),
+        ('SELECT * FROM main.copy_part WHERE copy_id=? ORDER BY id', (copy_id,)),
+        ('SELECT * FROM main.copy_figure WHERE copy_id=? ORDER BY id', (copy_id,)),
+        ('SELECT * FROM main.copy_flag WHERE copy_id=? ORDER BY flag_id', (copy_id,)),
+        ('''SELECT s.* FROM main.copy_part_substitute s JOIN main.copy_part p ON p.id=s.copy_part_id
+            WHERE p.copy_id=? ORDER BY s.id''', (copy_id,)),
+    )
+    return [[strip(row) for row in db.execute(sql, params)] for sql, params in queries]
+
+
+@pytest.mark.parametrize('how', ['flag', 'checked_by'])
+def test_the_same_file_brings_a_restored_copy_up_to_date_and_leaves_current_copies_alone(db, how):
+    plate, brick = _plate(db), _brick(db)
+    made, (first, second) = _setup(db, (plate, 2), (brick, 4), second=True)
+    third = copies.create_copy(db, made['item_id'], None, via='app')['copy']['id']
+    _sql(db, 'UPDATE main.copy SET archived_at=? WHERE id=?', STAMP, second)
+    _import(db, made, _list('two', (plate, 2), (brick, 2)))
+    _sql(db, 'UPDATE main.copy SET archived_at=NULL WHERE id=?', second)
+    _check_whole(db, first, how)
+    _mark(db, _row(db, third, plate), checked=1)
+    names = {copy_id: label for label, copy_id in _labelled(db, [first, second, third]).items()}
+    assert custom_version.older_copies(db, made['item_id']) == [names[second]]
+    before_first, before_third = _copy_rows(db, first), _copy_rows(db, third)
+    before_all, stock, total = _rows(db), _stock(db), _pieces(db)
+    _, done = _import(db, made, _list('two', (plate, 2), (brick, 2)))
+    assert custom_version.older_copies(db, made['item_id']) == []
+    assert _copy(db, second)['custom_version_id'] == done['version_id']
+    assert _row(db, second, brick)['quantity'] == 2
+    assert _copy(db, first)['custom_version_id'] == done['version_id']
+    assert _copy(db, third)['custom_version_id'] == done['version_id']
+    assert _copy_rows(db, first) == before_first
+    assert _copy_rows(db, third) == before_third
+    assert _counts(done, first) == _expect(lines_kept=2)
+    assert _counts(done, third) == _expect(lines_kept=2)
+    assert _counts(done, second) == _expect(lines_kept=1, lines_to_check=1, pieces_to_check=2, usable=2, never_checked=2)
+    assert copies.is_checked(db, first)
+    assert not copies.is_checked(db, third)
+    _refused_both(db, made, _list('two', (plate, 2), (brick, 2)), 'This is the parts list Harbour already has. Nothing was changed.')
+    _undo(db, done['event_id'])
+    _back(db, before_all)
+    assert (_stock(db), _pieces(db)) == (stock, total)
+    assert custom_version.older_copies(db, made['item_id']) == [names[second]]
+
+
+@pytest.mark.parametrize('taken_off', [False, True])
+def test_undo_is_refused_when_a_copys_checked_flag_changed_since_the_import(db, taken_off):
+    plate, brick = _plate(db), _brick(db)
+    made, (first, second) = _setup(db, (plate, 2), (brick, 4), second=True)
+    _sql(db, 'UPDATE main.copy SET archived_at=? WHERE id=?', STAMP, second)
+    _import(db, made, _list('two', (plate, 2), (brick, 2)))
+    _sql(db, 'UPDATE main.copy SET archived_at=NULL WHERE id=?', second)
+    if taken_off:
+        _check_whole(db, first, 'flag')
+    _, done = _import(db, made, _list('two', (plate, 2), (brick, 2)))
+    if taken_off:
+        assert copies.is_checked(db, first)
+        with transaction(db):
+            store.clear_checked_flag(db, first)
+    else:
+        assert not copies.is_checked(db, first)
+        _check_whole(db, first, 'flag')
+    before = _rows(db), _stock(db)
+    _refused(errors.UndoBlocked, collection.UNDO_CHANGED, lambda: _undo(db, done['event_id']))
+    assert (_rows(db), _stock(db)) == before
+
+
+@pytest.mark.parametrize('how', ['flag', 'checked_by'])
+def test_the_same_file_keeps_the_whole_mark_of_an_older_copy_it_changes_nothing_on(db, how):
+    plate = _plate(db)
+    made, (first, second) = _setup(db, (plate, 2), second=True)
+    _sql(db, 'UPDATE main.copy SET archived_at=? WHERE id=?', STAMP, second)
+    _import(db, made, _list('two', (plate, 2)))                      # another file, the same matched parts
+    _sql(db, 'UPDATE main.copy SET archived_at=NULL WHERE id=?', second)
+    _check_whole(db, second, how)
+    before, before_all = _copy_rows(db, second), _rows(db)
+    _, done = _import(db, made, _list('two', (plate, 2)))
+    assert _copy(db, second)['custom_version_id'] == done['version_id']
+    assert _copy_rows(db, second) == before
+    assert copies.is_checked(db, second)
+    _undo(db, done['event_id'])
+    _back(db, before_all)
+
+
+def test_undo_is_refused_when_the_flag_joins_an_earlier_whole_check(db):
+    plate, brick = _plate(db), _brick(db)
+    made, (first, second) = _setup(db, (plate, 2), (brick, 4), second=True)
+    _sql(db, 'UPDATE main.copy SET archived_at=? WHERE id=?', STAMP, second)
+    _import(db, made, _list('two', (plate, 2), (brick, 2)))
+    _sql(db, 'UPDATE main.copy SET archived_at=NULL WHERE id=?', second)
+    _check_whole(db, first, 'checked_by')
+    _, done = _import(db, made, _list('two', (plate, 2), (brick, 2)))
+    _check_whole(db, first, 'flag')
+    before = _rows(db), _stock(db)
+    _refused(errors.UndoBlocked, collection.UNDO_CHANGED, lambda: _undo(db, done['event_id']))
+    assert (_rows(db), _stock(db)) == before
+
+
+def test_the_same_file_with_no_live_copy_is_refused(db):
+    plate = _plate(db)
+    made, (copy_id,) = _setup(db, (plate, 2))
+    _sql(db, 'UPDATE main.copy SET archived_at=? WHERE id=?', STAMP, copy_id)
+    _refused_both(db, made, _list('one', (plate, 2)), 'This is the parts list Harbour already has. Nothing was changed.')
+
+
+def test_older_copies_is_empty_without_a_version(db):
+    made = _create(db)
+    assert custom_version.older_copies(db, made['item_id']) == []
+
+
+def test_request_key_imports_once(db):
+    plate = _plate(db)
+    made, _ = _setup(db, (plate, 2))
+    other = _create(db, name='Other', number='MOC-200', parts=_list('other', (plate, 2)))
+    base = _versions(db, made['item_id'])[0]['id']
+    parts = _list('two', (plate, 3))
+    assert custom_version.imported_by(db, made['item_id'], 'req-1') is None
+    first = custom_version.import_version(db, made['item_id'], parts, base_version_id=base, request_key='req-1', **AS)
+    events = db.execute('SELECT count(*) FROM main.event').fetchone()[0]
+    versions = _versions(db, made['item_id'])
+    second = custom_version.import_version(db, made['item_id'], parts, base_version_id=None, request_key='req-1', **AS)
+    assert second == {key: first[key] for key in ('item_id', 'version_id', 'event_id')}
+    assert db.execute('SELECT count(*) FROM main.event').fetchone()[0] == events
+    assert _versions(db, made['item_id']) == versions
+    assert custom_version.imported_by(db, made['item_id'], 'req-1') == second
+    assert custom_version.imported_by(db, other['item_id'], 'req-1') is None
+    _refused(errors.Conflict, custom_version.STALE,
+             lambda: custom_version.import_version(db, made['item_id'], parts, base_version_id=base, request_key='req-2', **AS))
+    _undo(db, first['event_id'])
+    with pytest.raises(ValueError) as caught:
+        custom_version.imported_by(db, made['item_id'], 'req-1')
+    assert str(caught.value) == custom_items.USED_REQUEST
+    with pytest.raises(ValueError) as caught:
+        custom_version.import_version(db, made['item_id'], parts, base_version_id=base, request_key='req-1', **AS)
+    assert str(caught.value) == custom_items.USED_REQUEST

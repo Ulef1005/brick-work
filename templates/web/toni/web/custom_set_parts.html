@@ -1,0 +1,45 @@
+{# The markup the Add page and the New version page of a custom set share (#1877). #}
+{% macro file_card(skip=false, facts=false) %}
+<section class="ncard stack">
+  <h2 id="cs-title-2" tabindex="-1">The file</h2>
+  <input type="file" id="cs-parts-file" class="cs-hidden" accept=".xml,.csv,.ldr,.mpd,.io" tabindex="-1" aria-hidden="true">
+  <div class="stack" id="cs-parts-pick">
+    <button type="button" class="button" id="cs-parts-choose" aria-describedby="cs-error-parts">Choose file</button>
+    <p class="k-p">BrickLink XML, Rebrickable CSV, LDraw (.ldr, .mpd) or BrickLink Studio (.io).</p>
+    {% if skip %}<button type="submit" class="button" id="cs-skip">Skip, add parts later</button>{% endif %}
+  </div>
+  <div class="stack" id="cs-parts-chosen" hidden>
+    <div class="k-filebox">
+      <p class="mono" id="cs-parts-name"></p>
+      <button type="button" class="button" id="cs-parts-change" aria-describedby="cs-error-parts">Change</button>
+    </div>
+    {% if facts %}
+    <dl class="k-kv" id="cs-parts-facts" hidden>
+      <div><dt>Format</dt><dd id="cs-parts-format"></dd></div>
+      <div><dt>Lines</dt><dd id="cs-parts-lines"></dd></div>
+      <div><dt>Parts</dt><dd id="cs-parts-parts"></dd></div>
+    </dl>
+    {% endif %}
+  </div>
+  <p class="k-err" role="alert" hidden id="cs-error-parts"></p>
+</section>
+{% endmacro %}
+
+{% macro check_card() %}
+<section class="ncard stack" id="cs-check" hidden>
+  <h2 id="cs-check-title"></h2>
+  <p id="cs-check-text"></p>
+  <div id="cs-check-rows"></div>
+  <button type="button" class="button" id="cs-check-more" hidden></button>
+  <button type="button" class="button" id="cs-check-all" hidden></button>
+</section>
+{% endmacro %}
+
+{% macro unmatched_card() %}
+<section class="ncard stack" id="cs-unmatched" hidden>
+  <h2 id="cs-unmatched-title"></h2>
+  <p id="cs-unmatched-text"></p>
+  <div id="cs-unmatched-rows"></div>
+  <button type="button" class="button" id="cs-unmatched-more" hidden></button>
+</section>
+{% endmacro %}

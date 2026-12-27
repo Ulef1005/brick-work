@@ -36,7 +36,7 @@ Brick Work checks your entries when you choose **Next: parts list**. If it refus
 
 LDraw and Studio files need the LDraw parts library. Run **Set up 3D models** in **Manage → Tools & Admin** to fetch it.
 
-To continue without a parts list, choose **Skip, add parts later**. The set then has no parts in Brick Work.
+To continue without a parts list, choose **Skip, add parts later**. The set then has no parts in Brick Work. You can [import a parts list later](#import-a-new-version-of-its-parts-list).
 
 ### What the three groups mean
 
@@ -77,6 +77,42 @@ A match changes your copies of the set:
 - Copies you add later get the pieces too. A removed copy gets them when you restore it.
 
 One **Undo** takes the match back from all copies. Brick Work refuses it when a copy's parts were changed or checked since.
+
+## Import a new version of its parts list
+
+Use this when the designer changed the model, or when the set was saved without a parts list. A read-only instance does not show the button.
+
+1. Open the set's page.
+2. In the box **Part list**, choose **Import a new version**. Without a list, choose **Import a parts list**.
+3. Choose **Choose file**. The same formats and the 5 MB limit apply as in [Add a parts list](#add-a-parts-list).
+4. Review what would change: **New**, **Different quantity** (with the old and the new quantity), and **No longer in it**.
+5. Answer the lines under **Check these** as when adding the set. Each answer updates the comparison.
+6. Read **What happens to your copy**.
+7. Choose **Replace parts list**. For the first list, choose **Import parts list**.
+
+Nothing changes before you choose that button.
+
+### What happens to your copies
+
+The import applies to every copy you have:
+
+- Unchanged lines keep their check marks.
+- New lines and lines with another quantity need a check again.
+- Pieces no longer needed go to loose stock, in the storage of the copy. Missing pieces do not.
+- A copy marked as checked as a whole keeps the marks on its unchanged lines. These marks replace the whole-copy mark.
+- Earlier matches hold for lines with the same number and color.
+
+A removed copy keeps its older parts list. When you restore it, the set's page says so. Import the same file again to bring it up to date. The other copies stay as they are.
+
+### When the import is refused
+
+- The file is identical to the current list, and every copy already has that list.
+- Parts of a copy are lent, or a copy holds parts lent by a donor. Return them first.
+- The list changed since the comparison. The page compares again.
+
+### Undo the import
+
+The set's page shows **The parts list of (name) was replaced.** with **Undo**. One **Undo** brings back the old list and the parts of every copy. Brick Work refuses it when the moved parts were used since, or a copy was changed.
 
 ## What is refused
 

@@ -86,7 +86,9 @@ The set's page shows:
 
 The box **Part list** names the file and its date. Below the parts, the page says how many lines are not matched and do not count, with a link to **Unresolved items**. Without a parts list, it says **This custom set has no parts list yet.**
 
-To add one or match its open lines, see [Add a custom set](add-a-custom-set.md).
+The box **Part list** also has **Import a new version**, and it says when a copy still has an older parts list. A set without a list has the button **Import a parts list** instead. See [Import a new version of its parts list](add-a-custom-set.md#import-a-new-version-of-its-parts-list).
+
+To add a custom set or match its open lines, see [Add a custom set](add-a-custom-set.md).
 
 ## 3D model
 

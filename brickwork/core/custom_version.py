@@ -3,6 +3,7 @@
 The plan and the row work live in store4.custom_version; here are the writes with their one receipt, the refusal sentences and the
 undoer. Other core modules are imported inside the functions, as in core.custom_match."""
 from collections import defaultdict
+from contextlib import nullcontext
 import json
 import sqlite3
 
@@ -19,6 +20,7 @@ USED_SINCE = 'The new version cannot be undone any more. Parts that moved to you
 STALE = 'The parts list changed since the comparison. Nothing was imported. Compare again.'
 _ROW_TABLES = ('copy_part', 'copy_figure')
 _STOCK_TABLES = ('stock', 'stock_part')
+_REQUEST_PREFIX = 'custom-version:'
 _NO_COLOUR = 1                                                  # the colour of a minifigure line
 
 
@@ -55,20 +57,38 @@ def _copy_labels(db, copy_ids):
     return {copy_id: workbench._reader_label(labels[copy_id]) for copy_id in copy_ids}
 
 
+def _same_of(latest, parts):
+    return latest['id'] if latest is not None and latest['digest'] == parts['digest'] else None
+
+
+def older_copies(db, item_id):
+    """The reader's labels of the live copies that do not hold the set's latest parts list, in the order of `live_copies`."""
+    latest = store.latest_version(db, item_id)
+    if latest is None:
+        return []
+    copy_rows = row_store.live_copies(db, item_id)
+    older = [copy['id'] for copy in copy_rows if copy['custom_version_id'] != latest['id']]
+    if not older:
+        return []
+    labels = _copy_labels(db, [copy['id'] for copy in copy_rows])
+    return [labels[copy_id] for copy_id in older]
+
+
 def _refuse(db, item_id, latest, parts):
     """The refusals the comparison and the import share, in this order."""
     from . import lending
 
-    if latest is not None and latest['digest'] == parts['digest']:
+    copy_rows = row_store.live_copies(db, item_id)
+    if _same_of(latest, parts) is not None and all(copy['custom_version_id'] == latest['id'] for copy in copy_rows):
         raise errors.Conflict(SAME_FILE.format(name=custom_items._item_name(db, item_id)))
-    ids = [copy['id'] for copy in row_store.live_copies(db, item_id)]
+    ids = [copy['id'] for copy in copy_rows]
     for asked, sentence in ((lending.copy_has_open_lendings, LENT), (lending.borrows_open, BORROWS)):
         for copy_id in ids:
             if asked(db, copy_id):
                 raise errors.Conflict(sentence.format(copy=_copy_labels(db, ids)[copy_id]))
 
 
-def _plans(db, item_id, lines, stamp, only=None):
+def _plans(db, item_id, lines, stamp, same_of=None, only=None):
     """`(target, [(copy, checked as a whole, plan)])` for every live copy of the set, or those of them in `only`; reads only."""
     from . import items
 
@@ -81,11 +101,16 @@ def _plans(db, item_id, lines, stamp, only=None):
     target = row_store.target_of(db, item_id, lines, kinds)
     plans = []
     for copy in copy_rows:
-        whole = copies.is_checked(db, copy['id'])
         parts = part_rows.get(copy['id'], [])
         line_ids = {row['id'] for row in parts}
-        plan = row_store.plan_copy(parts, figure_rows.get(copy['id'], []), [r for r in given if r['copy_part_id'] in line_ids], target,
-                                   whole, stamp)
+        subs = [r for r in given if r['copy_part_id'] in line_ids]
+        if same_of is not None:                                      # the same file: a copy it changes nothing on keeps every mark
+            plan = row_store.plan_copy(parts, figure_rows.get(copy['id'], []), subs, target, False, stamp)
+            if plan.is_empty:
+                plans.append((copy, False, plan))
+                continue
+        whole = copies.is_checked(db, copy['id'])
+        plan = row_store.plan_copy(parts, figure_rows.get(copy['id'], []), subs, target, whole, stamp)
         plans.append((copy, whole, plan))
     return target, plans
 
@@ -135,7 +160,7 @@ def compare(db, item_id, parts, choices=None):
     latest = store.latest_version(db, item_id)
     _refuse(db, item_id, latest, parts)
     answered = custom_items.apply_choices(carried(db, item_id, parts), choices or [])
-    target, plans = _plans(db, item_id, answered['lines'], now())
+    target, plans = _plans(db, item_id, answered['lines'], now(), _same_of(latest, parts))
     _, old_parts, old_figures = store.latest_lines(db, item_id)
     differences = _differences(db, _with_figures(old_parts, old_figures),
                                _with_figures(target.parts, {f.item_id: f.quantity for f in target.figures}))
@@ -189,14 +214,41 @@ def _stock_changes(db, tracker):
     return changes
 
 
-def import_version(db, item_id, parts, *, choices=None, base_version_id=None, via, actor):
+def _added_version(before, after):
+    """The version row the receipt added."""
+    old_ids = {row['id'] for row in before.get('custom_item_version', [])}
+    [new] = [row for row in after['custom_item_version'] if row['id'] not in old_ids]
+    return new
+
+
+def imported_by(db, item_id, request_key):
+    """`dict(item_id, version_id, event_id)` of the import this request key made for this set, or None; ValueError when it was undone."""
+    from . import undo as undoing
+
+    event = db.execute('''SELECT id, old_value, new_value FROM main.event
+                          WHERE entity_kind='custom_set' AND entity_id=? AND field='new_version' AND operation_key=?
+                          ORDER BY id DESC LIMIT 1''', (str(item_id), _REQUEST_PREFIX + request_key)).fetchone()
+    if event is None:
+        return None
+    if undoing.is_undone(db, event['id']):
+        raise ValueError(custom_items.USED_REQUEST)
+    before, after = custom_items._receipt_rows(event['old_value']), custom_items._receipt_rows(event['new_value'])
+    return dict(item_id=item_id, version_id=_added_version(before, after)['id'], event_id=event['id'])
+
+
+def import_version(db, item_id, parts, *, choices=None, base_version_id=None, request_key=None, via, actor):
     """Store `parts` (as `custom_items.read_parts` gives it) as the set's next version and bring every live copy to it, under one
     event. Gives `dict(item_id, version_id, event_id, copies)`. `base_version_id` is the one the comparison gave; when the latest
     version is another by now, it is `errors.Conflict`."""
-    from . import workbench
+    from . import admin, workbench
     from .collection import snapshot
 
-    with transaction(db):
+    operation = nullcontext() if request_key is None else admin.operation(_REQUEST_PREFIX + request_key)
+    with operation, transaction(db):
+        if request_key is not None:
+            earlier = imported_by(db, item_id, request_key)
+            if earlier is not None:
+                return earlier
         custom_items._require_live(db, item_id)
         latest = store.latest_version(db, item_id)
         latest_id = None if latest is None else latest['id']
@@ -205,7 +257,8 @@ def import_version(db, item_id, parts, *, choices=None, base_version_id=None, vi
         _refuse(db, item_id, latest, parts)
         answered = custom_items.apply_choices(carried(db, item_id, parts), choices or [])
         stamp = now()
-        target, plans = _plans(db, item_id, answered['lines'], stamp)
+        same_of = _same_of(latest, parts)
+        target, plans = _plans(db, item_id, answered['lines'], stamp, same_of)
         summaries = _summaries(db, plans)
         _project(db, target)
         copy_ids = [copy['id'] for copy, _, _ in plans]
@@ -215,7 +268,10 @@ def import_version(db, item_id, parts, *, choices=None, base_version_id=None, vi
         version_id = store.add_version(db, item_id, answered, stamp)
         tracker = workbench.Tracker(db)
         for copy, whole, plan in plans:
-            _write_copy(db, tracker, copy, whole, plan, version_id, stamp)
+            if same_of is not None and plan.is_empty:
+                row_store.set_copy(db, copy['id'], version_id, copy['checked_by'], stamp)
+            else:
+                _write_copy(db, tracker, copy, whole, plan, version_id, stamp)
         after = _state(db, copy_ids)
         # one entry per table: a second one would be lost when the receipt is read
         changes = [('custom_item_version', version_before, snapshot(db, 'custom_item_version', [*old_ids, version_id])),
@@ -313,15 +369,18 @@ def _copies_unchanged(db, item_id, after):
     ids = [row['id'] for row in held]
     if {copy['id'] for copy in row_store.live_copies(db, item_id)} != set(ids):
         return False
+    flagged = {row['copy_id'] for row in after.get('copy_flag', [])}
     current = {row['id']: row for row in snapshot(db, 'copy', ids)}
     for row in held:
         found = current[row['id']]
         if (any(found[column] != row[column] for column in ('checked_by', 'custom_version_id', 'completeness_source'))
                 or (row['completeness_source'] == 'manual' and found['completeness'] != row['completeness'])
-                or copies.is_checked(db, row['id'])
+                or copies.is_checked(db, row['id']) != (row['id'] in flagged or row['checked_by'] is not None)
                 or lending.copy_has_open_lendings(db, row['id']) or lending.borrows_open(db, row['id'])):
             return False
     state = _state(db, ids)
+    if {row['copy_id'] for row in state['copy_flag']} != flagged:
+        return False
     for table in (*_ROW_TABLES, 'copy_part_substitute'):
         if ({row['id']: _unstamped(row) for row in state[table]}
                 != {row['id']: _unstamped(row) for row in _held(db, after, table)}):
@@ -399,7 +458,7 @@ def _undo_version(db, event, via, actor):
     before, after = custom_items._receipt_rows(event['old_value']), custom_items._receipt_rows(event['new_value'])
     old_ids = [row['id'] for row in before.get('custom_item_version', [])]
     versions = after['custom_item_version']
-    [new] = [row for row in versions if row['id'] not in old_ids]
+    new = _added_version(before, after)
     item_id, lines = new['item_id'], after.get('custom_item_line', [])
     latest = store.latest_version(db, item_id)
     if (taken_back(db, item_id) or latest is None or latest['id'] != new['id']

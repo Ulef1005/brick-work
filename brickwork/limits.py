@@ -32,6 +32,7 @@ UPLOADS = (
     (lambda p: p == '/manage/add/custom/details', 15),  # the Add screens of a custom set: the photo
     (lambda p: p == '/manage/add/custom/parts', 5),  # the parts list
     (lambda p: p == '/manage/add/custom', 45),  # the write: parts list 5, photo 15, PDF 20, room for fields
+    (lambda p: re.fullmatch(r'/collection/item/[^/]+/new-version/(compare|import)', p), 5),  # the New version page: the parts list
     (lambda p: p.endswith('/identifications') or p == '/workbench/part-to-inventory/detect', 8),
     (lambda p: p == '/manage/add/review', 8),  # photo mode; the list-file mode checks its 2 MB itself
     (lambda p: p.startswith('/workbench/orders/action/'), 1),

@@ -5,8 +5,9 @@
   const root = $('bw-custom-set');
   if (!root) return;
 
+  const {num, count, totals, el, textNode, refuse, clearRefusal, fileRefusal, groupTitle, fill} = window.BrickCustomParts;
   const MB = 1024 * 1024;
-  const MAX_PHOTO = 15 * MB, MAX_PARTS = 5 * MB, MAX_PDF = 20 * MB;
+  const MAX_PHOTO = 15 * MB, MAX_PDF = 20 * MB;
   const STEPS = ['Details', 'Parts list', 'Instructions'];
   const TEXT_FIELDS = ['name', 'number', 'designer', 'link', 'licence'];
   const DETAIL_FIELDS = [...TEXT_FIELDS, 'photo'];
@@ -24,8 +25,7 @@
   let parts = null;       // the parts file that was read, with the server's answer
   let partsTurn = 0;      // the latest choice: an answer to an earlier one is dropped
   let reading = false;
-  let answers = new Map();   // position -> 'confirm' | 'refuse'
-  let checkButtons = [];
+  const checks = window.BrickCustomParts.lists({colours, blocked: () => busy || added});
   let pdf = null;
   let pdfTurn = 0;
   let checking = false;   // the PDF is being read: Add waits for it
@@ -34,17 +34,7 @@
     $('cs-add').disabled = on;
   };
 
-  const num = value => Number(value).toLocaleString('en-US');
-  const count = (value, word) => num(value) + ' ' + word + (value === 1 ? '' : 's');
-  const totals = (lines, pieces) => count(lines, 'line') + ' · ' + count(pieces, 'part');
   const sizeText = bytes => bytes < MB ? Math.max(1, Math.round(bytes / 1024)) + ' KB' : (bytes / MB).toFixed(1) + ' MB';
-  const el = (tag, text, className) => {
-    const node = document.createElement(tag);
-    if (text !== undefined && text !== null) node.textContent = text;
-    if (className) node.className = className;
-    return node;
-  };
-  const textNode = text => document.createTextNode(text);
   const own = () => $('cs-kind-own').checked;
   const setName = () => $('cs-name').value.trim();
   // A blank number of an own design is shown as the number it will get.
@@ -54,16 +44,6 @@
   const moveFocus = (gone, to) => { if (gone.includes(document.activeElement)) to.focus(); };
 
   /* ---------- Refusals ---------- */
-  /* The first sentence bold, as text nodes. */
-  const refuse = (box, text) => {
-    const found = /^([\s\S]*?[.!?])(\s[\s\S]*)?$/.exec(text);
-    box.replaceChildren(el('b', found ? found[1] : text), textNode(found && found[2] ? found[2] : ''));
-    box.hidden = false;
-  };
-  const clearRefusal = box => {
-    box.replaceChildren();
-    box.hidden = true;
-  };
   const fieldTarget = field => {
     if (field === 'photo') return $('cs-photo-choose');
     if (field === 'parts') return $(parts ? 'cs-parts-change' : 'cs-parts-choose');
@@ -102,18 +82,7 @@
     $('cs-title-' + n).focus();
   };
 
-  /* Disables the buttons while a request runs; the answer gives them and a lost focus back. */
-  const lock = buttons => {
-    const before = document.activeElement;
-    busy = true;
-    buttons.forEach(button => { button.disabled = true; });
-    return () => {
-      busy = false;
-      buttons.forEach(button => { button.disabled = false; });
-      const now = document.activeElement;
-      if (before && (!now || now === document.body || now === before)) before.focus();
-    };
-  };
+  const lock = buttons => window.BrickCustomParts.lock(buttons, on => { busy = on; });
 
   const detailsForm = () => {
     const form = new FormData();
@@ -194,100 +163,12 @@
   });
 
   /* ---------- Step 2: the preview ---------- */
-  const chip = color => {
-    const node = el('span', color.name, 'k-chip');
-    const rgb = colours.get(color.id);
-    const ink = rgb ? window.BrickRequest.ink(rgb) : null;
-    if (ink) {
-      node.style.background = '#' + rgb;
-      node.style.color = ink;
-    } else node.className = '';
-    return node;
-  };
-  const row = entry => {
-    const node = el('div', null, 'nrow');
-    const id = el('div', null, 'id');
-    const item = entry.item;
-    if (item) {
-      const tile = el('div', item.kind === 'part' ? 'Part' : 'Figure', 'ptile');
-      tile.setAttribute('aria-hidden', 'true');
-      const meta = el('span', null, 'k-meta');
-      if (item.color && item.color.name !== null && item.color.name !== undefined) meta.append(chip(item.color));
-      meta.append(el('span', item.number, 'mono'));
-      id.append(el('b', item.name), meta);
-      node.append(tile);
-    } else {
-      id.append(el('b', entry.raw_number, 'mono'));
-      if (entry.raw_color !== null && entry.raw_color !== undefined && entry.raw_color !== '') id.append(el('span', 'colour ' + entry.raw_color));
-    }
-    node.append(id, el('span', num(entry.quantity) + ' ×', 'mono k-qty'));
-    return node;
-  };
-
-  const press = () => checkButtons.forEach(({button, position, answer}) => {
-    button.setAttribute('aria-pressed', String(answers.get(position) === answer));
-  });
-  const checkLine = entry => {
-    const node = el('div', null, 'k-check');
-    const said = el('p', null, 'k-p');
-    said.append(textNode('In the file: '), el('span', entry.raw_number, 'mono'));
-    const actions = el('div', null, 'k-actions');
-    [['confirm', 'Confirm', 'Confirm '], ['refuse', 'Not this part', 'Not this part: ']].forEach(([answer, text, label]) => {
-      const button = el('button', text);
-      button.setAttribute('type', 'button');
-      button.setAttribute('aria-label', label + entry.raw_number);
-      button.addEventListener('click', () => {
-        if (busy || added) return;
-        if (answers.get(entry.position) === answer) answers.delete(entry.position);
-        else answers.set(entry.position, answer);
-        press();
-      });
-      checkButtons.push({button, position: entry.position, answer});
-      actions.append(button);
-    });
-    node.append(said, row(entry), actions);
-    return node;
-  };
-
-  /* The first lines of a group; its button shows the rest and moves to the first new one. */
-  const fill = (name, group, first, make, label) => {
-    const nodes = group.entries.map(make);
-    nodes.forEach((node, i) => { node.hidden = i >= first; });
-    $('cs-' + name + '-rows').replaceChildren(...nodes);
-    const more = $('cs-' + name + '-more');
-    const rest = nodes.length - first;
-    more.hidden = rest <= 0;
-    more.textContent = rest > 0 ? label(rest) : '';
-    more.onclick = () => {
-      nodes.forEach(node => { node.hidden = false; });
-      more.hidden = true;
-      if (!nodes[first]) return;
-      nodes[first].setAttribute('tabindex', '-1');
-      nodes[first].focus();
-    };
-  };
-  const andMore = rest => 'and ' + num(rest) + ' more ' + (rest === 1 ? 'line' : 'lines');
-
   const preview = found => {
     const {matched, to_confirm: check, not_matched: unmatched} = found;
-    checkButtons = [];
-    const title = (name, words, group) => {
-      $('cs-' + name).hidden = !group.lines;
-      $('cs-' + name + '-title').textContent = words + ' · ' + totals(group.lines, group.parts);
-      return group.lines ? $('cs-' + name + '-title').textContent : '';
-    };
-    const said = [title('matched', 'Matched', matched), title('check', 'Check these', check), title('unmatched', 'Not matched', unmatched)];
+    const said = [groupTitle('matched', 'Matched', matched), ...checks.show(check, unmatched)];
 
-    fill('matched', matched, 4, row, () => 'Show all ' + count(matched.lines, 'line'));
+    fill('matched', matched, 4, checks.row, () => 'Show all ' + count(matched.lines, 'line'));
     $('cs-matched-text').hidden = false;
-    fill('check', check, 2, checkLine, andMore);
-    press();
-    $('cs-check-text').textContent = check.lines === 1
-      ? 'This was not found exactly, but a similar part was. A line you do not confirm is kept with the ones that were not matched.'
-      : 'These were not found exactly, but a similar part was. Lines you do not confirm are kept with the ones that were not matched.';
-    $('cs-check-all').hidden = check.lines < 2;
-    $('cs-check-all').textContent = 'Confirm all ' + count(check.lines, 'line');
-    fill('unmatched', unmatched, 2, row, andMore);
 
     const nothing = !matched.lines && !check.lines && unmatched.lines > 0;
     $('cs-none').hidden = !nothing;
@@ -295,9 +176,6 @@
       ? '1 line is not in the catalogue. You can still add the set; the line is kept under Unresolved items.'
       : 'None of the ' + num(unmatched.lines) + ' lines is in the catalogue. You can still add the set; the lines are kept under Unresolved items.';
     $('cs-unmatched-text').hidden = nothing;
-    $('cs-unmatched-text').textContent = unmatched.lines === 1
-      ? 'The catalogue does not know this one. It is kept under Unresolved items and does not count until you match it. Nothing is guessed.'
-      : 'The catalogue does not know these. They are kept under Unresolved items and do not count until you match them. Nothing is guessed.';
 
     $('cs-parts-format').textContent = found.format;
     $('cs-parts-lines').textContent = num(matched.lines + check.lines + unmatched.lines);
@@ -308,10 +186,7 @@
 
   $('cs-check-all').addEventListener('click', () => {
     if (!parts || busy || added) return;
-    const entries = parts.found.to_confirm.entries;
-    entries.forEach(entry => answers.set(entry.position, 'confirm'));
-    press();
-    announce('All ' + count(entries.length, 'line') + ' confirmed.');
+    announce(checks.confirmAll(parts.found.to_confirm.entries));
   });
 
   /* ---------- Step 2: the file ---------- */
@@ -319,8 +194,7 @@
     partsTurn += 1;
     reading = false;
     parts = null;
-    answers = new Map();
-    checkButtons = [];
+    checks.reset();
     clearField('parts');
     clearRefusal($('cs-error-2'));
     $('cs-parts-pick').hidden = false;
@@ -333,8 +207,8 @@
   const readParts = async picked => {
     forgetParts();
     // What the server would refuse by its name or size is not uploaded.
-    if (!/\.(xml|csv|ldr|mpd|io)$/i.test(picked.name)) return showField('parts', data.badFile);
-    if (picked.size > MAX_PARTS) return showField('parts', data.tooLarge);
+    const unfit = fileRefusal(picked, data);
+    if (unfit !== null) return showField('parts', unfit);
     const mine = partsTurn;
     reading = true;
     announce('Reading the file…');
@@ -423,7 +297,7 @@
       pieces = matched.parts;
       left = unmatched.lines;
       check.entries.forEach(entry => {
-        if (answers.get(entry.position) !== 'confirm') left += 1;
+        if (checks.answers.get(entry.position) !== 'confirm') left += 1;
         else {
           lines += 1;
           pieces += entry.quantity;
@@ -458,9 +332,7 @@
     if (parts) {
       form.append('parts_file', parts.file, parts.file.name);
       form.append('parts_digest', parts.found.digest);
-      const choices = parts.found.to_confirm.entries.filter(entry => answers.has(entry.position))
-        .map(entry => ({position: entry.position, answer: answers.get(entry.position)}));
-      form.append('choices', JSON.stringify(choices));
+      form.append('choices', JSON.stringify(checks.choices(parts.found.to_confirm.entries)));
     }
     if (pdf) form.append('instructions', pdf, pdf.name);
     const unlock = lock(Array.from(root.querySelectorAll('button')));

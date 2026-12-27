@@ -23,7 +23,7 @@ Press **Undo**. The change is reversed and recorded as a new event. An Undo cann
 
 ### When Undo is refused
 
-Undo puts back the state from before your save, so it first checks that nothing has changed since. If a later save touched the same rows, Brick Work refuses with a message such as **Item changed · undo the later save first**. Undo the later change first, then this one. Set Inspector says **This answer changed elsewhere. Reload before undoing.**
+Undo puts back the state from before your save, so it first checks that nothing has changed since. If a later save touched the same rows, Brick Work refuses with a message such as **Item changed · undo the later save first**. Undo the later change first, then this one. Set Inspector says **This answer changed elsewhere. Reload before undoing.** You can undo the replacement of a custom set's parts list from the set's page, but not once the parts it moved to loose stock were used. See [Import a new version of its parts list](add-a-custom-set.md#import-a-new-version-of-its-parts-list).
 
 ### What Undo can't take back
 

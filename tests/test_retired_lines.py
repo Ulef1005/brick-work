@@ -33,6 +33,8 @@ ALLOWED = {
     ('brickwork/store4/stock.py', 'dependents'): 'a Take or Give that points at a retired line still depends on it',
     ('brickwork/store4/copies.py', '_plan'): 'the switch itself (design 4.4): it matches the wanted lines to every existing row, retired ones too, and re-activates a line that came back',
     ('brickwork/store4/copies.py', '_apply_figures'): 'the switch itself (design 4.4): it retires and re-activates lines',
+    ('brickwork/store4/custom_match.py', '_add_part'): "the unique key of a line spans retired rows, so a match must see them: it re-activates a retired line with its marks cleared (#1875)",
+    ('brickwork/store4/custom_match.py', 'add_figure'): 'the unique key of a figure line spans retired rows, so a match must see them: it re-activates a retired figure with its marks cleared (#1875)',
     ('brickwork/store4/merge.py', '_refuse_double_lines'): "the unique key of a line spans retired rows, so a merge must see them: a retired line of the other item would collide",
     ('brickwork/store4/part_list_read.py', 'retired_counts'): 'the copy page counts the retired lines it keeps (design 4.4), which are the retired rows by definition',
     ('brickwork/store4/part_list_read.py', 'retired_lines'): 'the copy page lists the retired lines it keeps (design 4.4), which are the retired rows by definition',

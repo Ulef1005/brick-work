@@ -9465,6 +9465,93 @@ paths:
         default:
           $ref: '#/components/responses/Problem'
       x-piece: M.11c
+  /custom-sets/open-lines:
+    get:
+      operationId: get_custom_sets_open_lines
+      summary: The lines of custom sets' parts lists that do not count yet. Only the latest version of each live custom set is read.
+      tags:
+      - Items
+      security:
+      - bearerAuth:
+        - read
+      parameters:
+      - $ref: '#/components/parameters/Cursor'
+      - $ref: '#/components/parameters/Limit'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ListOfCustomSetOpenLine'
+        default:
+          $ref: '#/components/responses/Problem'
+      x-piece: M.11b
+  /custom-sets/lines/{line_id}/match:
+    post:
+      operationId: post_custom_sets_lines_by_line_id_match
+      summary: Match an open line. Its pieces go to every live copy of the set that uses the latest parts list, in one transaction with one Undo. Without an item the similar part of an inferred line is confirmed.
+      description: A piece that a copy has already in the same colour is added to that row; its check mark is cleared, its missing and damaged counts stay. A copy that was marked as checked as a whole gets the mark on each of its rows instead, so only the new pieces need a check. A line that is matched already, or one of an older parts list, is 409.
+      tags:
+      - Items
+      security:
+      - bearerAuth:
+        - write
+      parameters:
+      - $ref: '#/components/parameters/Path_line_id_int'
+      - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CustomSetLineMatch'
+      responses:
+        '200':
+          description: OK. The line and the number of copies its pieces went to.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WrittenCustomSetLine'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/Invalid'
+        default:
+          $ref: '#/components/responses/Problem'
+      x-piece: M.11c
+  /custom-sets/lines/{line_id}/refuse:
+    post:
+      operationId: post_custom_sets_lines_by_line_id_refuse
+      summary: Say that the similar part of an inferred line is not the part. The line becomes unmatched and no copy changes. One Undo.
+      tags:
+      - Items
+      security:
+      - bearerAuth:
+        - write
+      parameters:
+      - $ref: '#/components/parameters/Path_line_id_int'
+      - $ref: '#/components/parameters/IdempotencyKey'
+      responses:
+        '200':
+          description: OK. The line, still open.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WrittenCustomSetLine'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        default:
+          $ref: '#/components/responses/Problem'
+      x-piece: M.11c
   /custom-sets/{id}:
     patch:
       operationId: patch_custom_sets_by_id
@@ -12441,6 +12528,112 @@ components:
                   type: integer
                 name:
                   type: string
+    CustomSetOpenLine:
+      type: object
+      required:
+      - id
+      - set
+      - state
+      - raw_number
+      - raw_color
+      - raw_name
+      - quantity
+      - is_spare
+      - suggested
+      properties:
+        id:
+          type: integer
+        set:
+          $ref: '#/components/schemas/Item'
+        state:
+          type: string
+          enum:
+          - inferred
+          - unmatched
+        raw_number:
+          type: string
+          description: The number as the file gives it.
+        raw_color:
+          type: string
+          description: The colour as the file gives it, empty when it gives none.
+        raw_name:
+          type:
+          - string
+          - 'null'
+        quantity:
+          type: integer
+        is_spare:
+          type: boolean
+        suggested:
+          description: The similar part of an inferred line, null for an unmatched one.
+          oneOf:
+          - type: object
+            required:
+            - item
+            - color
+            properties:
+              item:
+                $ref: '#/components/schemas/Item'
+              color:
+                $ref: '#/components/schemas/Color'
+          - type: 'null'
+    ListOfCustomSetOpenLine:
+      type: object
+      required:
+      - data
+      - page
+      properties:
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/CustomSetOpenLine'
+        page:
+          $ref: '#/components/schemas/PageInfo'
+    CustomSetLineMatch:
+      type: object
+      properties:
+        item:
+          allOf:
+          - $ref: '#/components/schemas/ItemKey'
+          description: The part or minifigure, by number (decision 3) or by id. Left out, the similar part of an inferred line is confirmed.
+        color:
+          type:
+          - integer
+          - 'null'
+          description: 'A colour in the provider space of the item key (decision 4): a BrickLink colour id with provider bricklink, a Rebrickable colour
+            id with rebrickable, a Brick Work colour id when the item is named by id. A minifigure needs none.'
+    WrittenCustomSetLine:
+      type: object
+      required:
+      - data
+      properties:
+        data:
+          type: object
+          required:
+          - line_id
+          - item_id
+          - state
+          - copies
+          properties:
+            line_id:
+              type: integer
+            item_id:
+              type: integer
+              description: The custom set.
+            state:
+              type: string
+              enum:
+              - matched
+              - unmatched
+            copies:
+              type: integer
+              description: How many copies got the pieces, 0 for a refused line.
+        event_id:
+          type: integer
+        undo_url:
+          type: string
+        idempotent_replay:
+          type: boolean
     CustomSetPatch:
       type: object
       properties:

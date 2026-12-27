@@ -46,6 +46,8 @@ After you choose a file, the page shows up to three groups:
 - **Check these**: parts not found exactly, where a similar part was found. Each line shows the number in the file and the part that was found. A line without an answer does not stop you; it is kept with the parts that were not matched.
 - **Not matched**: parts the catalog does not know. They are kept with the set and do not count in it. Brick Work does not guess.
 
+The lines that are not matched stay open after you save. You find them in **Manage → Tools & Admin → Unresolved items**; see [Match the lines that are still open](#match-the-lines-that-are-still-open).
+
 ## Add instructions and save
 
 1. Optionally select **Choose file** to attach a PDF instruction file up to 20 MB. Each set can have one PDF.
@@ -55,6 +57,26 @@ After you choose a file, the page shows up to three groups:
 Brick Work saves everything in one step and shows **(name) was added.** Choose **Open** to go to the set's page.
 
 The PDF stays on your own server. It is never part of an export, a sync, or the demo, so keep your own copy. Both the photo and the PDF live in the data folder that your backup must include; see [Back up and restore](back-up-and-restore.md).
+
+## Match the lines that are still open
+
+1. Open **Manage → Tools & Admin → Unresolved items**.
+2. Find the section **Lines of custom sets**. It lists the open lines by set, with the number, color, name, and quantity from your file.
+3. For a line with a similar part, choose **Confirm** or **Not this part**. **Not this part** keeps the line open without a suggestion.
+4. To pick the item yourself, choose **Match by hand** on any open line.
+5. Choose **Part** or **Minifigure**, type into **Number or name**, and choose the result.
+6. For a part, choose a **Colour**.
+7. Choose **Match**.
+
+Each answer saves at once and shows **Undo**. A read-only instance shows the lines without buttons.
+
+A match changes your copies of the set:
+
+- It adds the pieces to every copy you have, as not checked.
+- A copy marked as checked as a whole loses that mark. The parts you checked keep theirs.
+- Copies you add later get the pieces too. A removed copy that you restore later does not get them.
+
+One **Undo** takes the match back from all copies. Brick Work refuses it when a copy's parts were changed or checked since.
 
 ## What is refused
 

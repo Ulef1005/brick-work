@@ -282,3 +282,6 @@ body:has(#bw-checker[data-bp-checker]) .layout>main.bp-flush { padding:0; }
   .bp-chk:not(#_):not(#_):not(#_):not(#_) .chk-miss .step span { flex:1; }
 }
 @media(max-width:1023px) { .bp-chk:not(#_):not(#_):not(#_):not(#_) .chk-fn,.bp-chk:not(#_):not(#_):not(#_):not(#_) .chk-fs,.bp-chk:not(#_):not(#_):not(#_):not(#_) .chk-mn1,.bp-chk:not(#_):not(#_):not(#_):not(#_) .chk-mn2 { white-space:normal;overflow-wrap:anywhere; } }   /* #1724: below the two-column layout a long part name wraps and never widens the page */
+
+/* #1875: MOC tag for custom sets in the Set Inspector list (bw-collection.css scopes it to #bw-collection, #bw-planning, #bw-workbench). */
+#bw-check-choices .tag.bp-self{display:inline-flex;align-items:center;align-self:flex-start;justify-self:start;flex:none;width:fit-content;height:22px;padding:0 7px;border:1.5px solid var(--tw-text);border-radius:3px;color:var(--tw-text);font:600 11px var(--tw-font-label);letter-spacing:.08em;text-transform:uppercase;white-space:nowrap}

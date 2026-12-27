@@ -464,7 +464,8 @@ def tools_read(page, group=None):
             return _jobs_page(db)
         if page == 'unresolved':
             from ..core import identity_admin
-            return dict(items=admin.unresolved(db, _media_root()), colours=identity_admin.colour_choices(db))
+            from . import custom_lines
+            return dict(items=admin.unresolved(db, _media_root()), colours=identity_admin.colour_choices(db), custom_lines=custom_lines.groups(db))
         if page == 'history':
             return admin.history(db)
         if page == 'instructions':
@@ -526,11 +527,11 @@ def _models_setup3d():
 
 
 def _hub_page(db):
-    from ..core import admin, models3d, pictures
+    from ..core import admin, custom_match, models3d, pictures
     # #460: the hub leads with the two refreshes, so it also reads what the picture dialog adds up and whether prices have a key.
     state = pictures.state(db)
     missing = models3d.sets_without_model(db, wished=True)
-    return dict(stale=len({r['item_id'] for r in admin.stale_prices(db)}), jobs=admin.count_jobs(db), unresolved=admin.count_unresolved(db),
+    return dict(stale=len({r['item_id'] for r in admin.stale_prices(db)}), jobs=admin.count_jobs(db), unresolved=admin.count_unresolved(db) + custom_match.count_open(db),
                 instructions=db.execute('SELECT count(*) FROM instruction_file WHERE archived_at IS NULL').fetchone()[0],
                 missing=sum(row['missing'] for row in state['summary']), pictures={**state, 'matrix': pictures.matrix(db)},
                 models_missing=len(missing), models_wished_only=len(models3d.wished_only(db, missing)),
@@ -573,11 +574,15 @@ def catalogue_card(db):
     return card
 
 
-def identity_write(db, *, action, item=None, target=None, number=None, link=None, kind=None, provider=None, reason=None, event=None, colour=None, merge=None, stock=None):
+def identity_write(db, *, action, item=None, target=None, number=None, link=None, kind=None, provider=None, reason=None, event=None, colour=None, merge=None, stock=None,
+                   line=None, by_hand=None):
     """One decision of the Unresolved screen (`core/identity_admin`); returns the result, which carries the event id for Undo."""
     from ..core import errors, identity_admin as identity
     if action == 'undo':
         return identity.undo_save(db, int(event))
+    if action in ('match_line', 'refuse_line'):
+        from . import custom_lines
+        return custom_lines.write(db, action=action, line=line, item=item, colour=colour, by_hand=by_hand)
     if action == 'merge':
         item = int(item)
         survivor = int(target) if target else identity.find_target(db, item, number)
@@ -619,7 +624,7 @@ def identity_batch(db, changes):
     allowed = ('action', 'item', 'target', 'number', 'link', 'kind', 'provider', 'reason', 'event', 'colour', 'merge', 'stock')
     cleaned = [{k: c[k] for k in allowed if k in c} for c in changes]
     for change in cleaned:
-        if not change.get('action') or change.get('action') == 'undo':
+        if not change.get('action') or change.get('action') in ('undo', 'match_line', 'refuse_line'):
             raise errors.ValidationFailed('Unknown action')
     for change in cleaned:
         for field in ('number', 'link'):

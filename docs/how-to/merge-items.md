@@ -16,6 +16,8 @@ Do this when Brick Work holds an item it cannot yet name:
 
 Open **Manage → Tools & Admin → Unresolved items**. The list holds only what needs a decision: the hub row says how many. The page title says how many items wait for a decision. Use the search box to find an item. Use **Filters** to show one reason (merge candidates, links to check, no candidate, kind differs, from the migration, unidentified, colour not known for this part). **Sort** orders the rows, and the chips remove a filter. The count above the rows follows.
 
+The section **Lines of custom sets** sits above the other items. It lists the lines of your custom sets' parts lists that are still open, and the page title counts them too. Each answer there saves at once, unlike the other decisions on this page. See [Match the lines that are still open](add-a-custom-set.md#match-the-lines-that-are-still-open).
+
 ## What each row asks
 
 - **May be this catalogue item** (a local item with candidates). Each candidate is a card with its picture, number and name. A candidate is a catalogue item the migration suggested, or one whose BrickLink number is the same as this item's. The card says which, and whether your copies already use it (*Your copies use this one · 2 part lines*). **Merge into this** moves everything that named the local item (copies, loose stock, wishes, prices, links, pictures) onto the catalogue item. The dashed card beside it has **See what moves**, which opens the merge page for that pair. You can also type a number in the box under the row and press **Merge into the item with this number**.

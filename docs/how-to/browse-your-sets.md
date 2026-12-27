@@ -74,6 +74,20 @@ The row is one stop for the Tab key. Use the left and right arrow keys to choose
 
 A set with no photo of your own and no catalogue picture can show a picture rendered from its 3D model. You see it in the lists, and on its page when the model cannot be loaded. Brick Work makes it when you open the set's page and the model is shown, not on a read-only instance. Point at the picture to see the model's credit.
 
+## Custom sets
+
+Every custom set carries the tag **MOC** in **Sets**, **Wishlist**, **Matchmaker**, **Part Runner**, **Build Scout**, and on its own page. Your own design carries it too.
+
+The set's page shows:
+
+- the number, the year when known, and the tag;
+- **Designed by …**, the licence, and the link **Page of the design**, which opens in a new tab (only for an `http` or `https` address);
+- the parts, the photo of the set beside the photos of your copy, and the PDF.
+
+The box **Part list** names the file and its date. Below the parts, the page says how many lines are not matched and do not count, with a link to **Unresolved items**. Without a parts list, it says **This custom set has no parts list yet.**
+
+To add one or match its open lines, see [Add a custom set](add-a-custom-set.md).
+
 ## 3D model
 
 *Since 1.3.0.*

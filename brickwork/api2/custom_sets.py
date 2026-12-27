@@ -1,13 +1,13 @@
-"""The writes of custom sets (#13): create one with its first copy, change its number and details, preview a parts list, and add or
-remove its own photo and PDF (#1873)."""
+"""The routes of custom sets (#13): create one with its first copy, change its number and details, preview a parts list, add or
+remove its own photo and PDF (#1873), and list, match or refuse the open lines of parts lists (#1875)."""
 from flask import jsonify, request
 
-from ..core import admin, custom_items, errors
+from ..core import admin, custom_items, custom_match, errors
 from ..core.secrets import secret_values
 from ..store4 import custom_items as store
 from . import database, items, route
-from .read import clean
-from .writes import SPEC, Done, arguments, upload_fields, write
+from .read import arguments as read_arguments, bodies, clean, integer_id, page, reading, record
+from .writes import SPEC, Done, arguments, identified, upload_fields, write
 
 MAX_NOTE = 10000
 
@@ -76,6 +76,60 @@ def patch_custom_sets_by_id(db, body, id):
     fields = {key: body.get(key) for key in ('name', 'number', 'designer', 'link', 'licence')}
     changed = custom_items.change(db, item_id, **fields, via=via, actor=actor)
     return Done(_entry(db, item_id), changed['event_id'])
+
+
+# ---------- the open lines of parts lists ----------
+
+@route('/custom-sets/open-lines')
+@reading
+def get_custom_sets_open_lines(db):
+    """The open lines of every live custom set, by set name and position."""
+    args = read_arguments()
+    # `number` is the sort key: the running number keeps the order `open_lines` gives
+    records = [record(line['id'], f'{n:08d}', name=line['set_name'], also=f"{line['set_number'] or ''} {line['raw_no'] or ''}", index=n,
+                      row=line)
+               for n, line in enumerate(custom_match.open_lines(db))]
+
+    def build(chosen):
+        lines = [r['row'] for r in chosen]
+        suggested = [x['suggested'] for x in lines if x['suggested']]
+        book = bodies(db, items=[*(x['item_id'] for x in lines), *(s['item_id'] for s in suggested)],
+                      colors=[s['color_id'] for s in suggested])
+        return [{'id': x['id'], 'set': book.item(x['item_id']), 'state': x['state'], 'raw_number': x['raw_no'],
+                 'raw_color': x['raw_color'], 'raw_name': x['raw_name'], 'quantity': x['quantity'], 'is_spare': x['is_spare'],
+                 'suggested': x['suggested'] and {'item': book.item(x['suggested']['item_id']),
+                                                  'color': book.color(x['suggested']['color_id'])}}
+                for x in lines]
+    return page(records, args, build=build)
+
+
+def _answered(line_id, done, state, copies):
+    return Done({'line_id': line_id, 'item_id': done['item_id'], 'state': state, 'copies': copies}, done['event_id'])
+
+
+@route('/custom-sets/lines/<line_id>/match', 'POST')
+@write
+def post_custom_sets_lines_by_line_id_match(db, body, line_id):
+    """Match an open line to the `item` (and `color`) sent, or without them confirm the similar part of an inferred line."""
+    line = integer_id(line_id, 'open line')
+    body = body or {}
+    item_id = color_id = None
+    if 'item' in body:
+        item_id, color_id = identified(db, body['item'], body.get('color'))
+    elif 'color' in body:
+        raise errors.ValidationFailed('color needs an item')
+    via, actor = admin.origin()
+    done = custom_match.match(db, line, item_id, color_id, via=via, actor=actor)
+    return _answered(line, done, 'matched', done['copies'])
+
+
+@route('/custom-sets/lines/<line_id>/refuse', 'POST')
+@write
+def post_custom_sets_lines_by_line_id_refuse(db, body, line_id):
+    """"Not this part": the inferred line becomes unmatched and no copy is touched."""
+    line = integer_id(line_id, 'open line')
+    via, actor = admin.origin()
+    return _answered(line, custom_match.refuse(db, line, via=via, actor=actor), 'unmatched', 0)
 
 
 # ---------- the photo and the PDF (admin only) ----------

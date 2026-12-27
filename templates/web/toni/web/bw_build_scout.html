@@ -1,6 +1,7 @@
 {% extends 'web/toni/base.html' %}
 {% block title %} · Build Scout{% endblock %}
 {% block page_assets %}<link rel="stylesheet" href="{{ bw_static('web/toni/bw-workbench.css') }}"><link rel="stylesheet" href="{{ bw_static('web/toni/bw-build-scout.css') }}"><script src="{{ bw_static('web/toni/bw-build-scout.js') }}" defer></script>{% endblock %}
+{% from 'web/toni/brickwork/moc_tag.html' import moc_tag %}
 {% macro number(n) %}{{ '{:,}'.format(n) }}{% endmacro %}
 {% macro parts_word(n) %}{{ '{:,}'.format(n) }} part{{ '' if n == 1 else 's' }}{% endmacro %}
 {% macro tile(row, small=false) %}<span class="tile bs-tile{{ ' bs-tile-small' if small else '' }}" data-item-no="{{ row.item_no }}">{% if row.image %}<img {{ bw_picture_attrs(row.image) }} alt="" loading="lazy">{% else %}<span class="bs-tile-alt">{{ 'Part picture' if small else 'Set picture' }}</span>{% endif %}</span>{% endmacro %}
@@ -11,7 +12,7 @@
 <section class="card bs-panel{{ ' bs-aside' if aside else '' }}" aria-label="{{ p.name or p.number_text }}" data-bs-panel data-set="{{ p.set_item_id }}">
 {% if aside %}<div class="lbl">Selected</div>{% endif %}
 <div>
-<h{{ 2 if aside else 1 }} class="bs-set-title"><span class="mono bs-set-num">{{ p.number_text }}</span> <span class="bs-set-name">{{ p.name }}</span></h{{ 2 if aside else 1 }}>
+<h{{ 2 if aside else 1 }} class="bs-set-title"><span class="mono bs-set-num">{{ p.number_text }}</span> <span class="bs-set-name">{{ p.name }}</span>{{ moc_tag(p) }}</h{{ 2 if aside else 1 }}>
 <p class="bs-set-meta">{{ p.theme or 'No theme' }}{% if p.year %} · {{ p.year }}{% endif %} · {{ parts_word(p.parts_total) }}</p>
 </div>
 <div class="lbl bs-hold-lbl">Parts you hold</div>
@@ -92,7 +93,7 @@
 <div class="bs-rows" data-bs-rows>
 {% for r in shown.rows %}<a class="bs-row{{ ' is-selected' if r.selected else '' }}" href="{{ url_for('web.bw_build_scout_set', item_id=r.set_item_id) }}{% set q = query(params) %}{% if q %}?{{ q }}{% endif %}" data-select="{{ url_for('web.bw_build_scout') }}?{{ query(params, set=r.set_item_id, page=params.page if params.page > 1 else none) }}" {% if r.selected %}aria-current="true"{% endif %}>
 {{ tile(r) }}
-<span class="bs-row-body"><span class="bs-name"><span class="mono bs-num">{{ r.number_text }}</span> <span class="bs-title">{{ toni_nowrap_tail(r.name or r.number_text) }}</span></span><span class="bs-meta">{{ r.theme or 'No theme' }}{% if r.year %} · {{ r.year }}{% endif %} · {{ parts_word(r.parts_total) }}</span>
+<span class="bs-row-body"><span class="bs-name"><span class="mono bs-num">{{ r.number_text }}</span> <span class="bs-title">{{ toni_nowrap_tail(r.name or r.number_text) }}</span>{{ moc_tag(r) }}</span><span class="bs-meta">{{ r.theme or 'No theme' }}{% if r.year %} · {{ r.year }}{% endif %} · {{ parts_word(r.parts_total) }}</span>
 {{ bar(r.parts_available, r.parts_total) }}<span class="bartxt">{{ number(r.parts_available) }} of {{ number(r.parts_total) }} · {{ r.percent|round(0)|int }} %</span>
 {% if r.from_donors or r.in_disassembled %}<span class="bs-from">{% if r.from_donors %}{{ number(r.from_donors) }} from donors{% endif %}{% if r.from_donors and r.in_disassembled %} · {% endif %}{% if r.in_disassembled %}{{ number(r.in_disassembled) }} in disassembled copies{% endif %}</span>{% endif %}
 <span class="mono bs-phone-line">{% if r.missing_parts %}{{ number(r.missing_parts) }} {{ 'part' if r.missing_parts == 1 else 'parts' }} missing{% else %}nothing missing{% endif %}{% if r.figures_required %} · {{ r.missing_figures }} of {{ r.figures_required }} figure{{ '' if r.figures_required == 1 else 's' }} missing{% else %} · no figures{% endif %}</span></span>

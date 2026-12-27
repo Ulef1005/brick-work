@@ -232,23 +232,29 @@ def add_version(db, item_id, parts, stamp, *, made_from='file'):
     return version_id
 
 
+def latest_version(db, item_id):
+    """The single place for the latest version of a custom set (`id, file_name, created_at`), or None: use it rather than writing a copy."""
+    found = db.execute('SELECT id, file_name, created_at FROM main.custom_item_version WHERE item_id=? AND is_latest=1', (item_id,)).fetchone()
+    return None if found is None else dict(found)
+
+
 def latest_lines(db, item_id):
     """The single place for reading what the latest version of a custom set holds: use it rather than writing a copy.
 
     Gives `(version id or None, parts, figures)` of the matched lines: `parts` is `(item, colour, spare) -> quantity`, `figures` is
     `item -> quantity` (a figure's colour and spare flag do not count)."""
-    found = db.execute('SELECT id FROM main.custom_item_version WHERE item_id=? AND is_latest=1', (item_id,)).fetchone()
+    found = latest_version(db, item_id)
     if found is None:
         return None, {}, {}
     parts, figures = {}, {}
     for line in db.execute('''SELECT l.item_id, l.color_id, l.is_spare, l.quantity, i.kind FROM main.custom_item_line l
-                              JOIN main.item i ON i.id=l.item_id WHERE l.version_id=? AND l.state='matched' ''', (found[0],)):
+                              JOIN main.item i ON i.id=l.item_id WHERE l.version_id=? AND l.state='matched' ''', (found['id'],)):
         if line['kind'] == 'minifigure':
             figures[line['item_id']] = figures.get(line['item_id'], 0) + line['quantity']
         elif line['kind'] == 'part':
             key = (line['item_id'], line['color_id'], line['is_spare'])
             parts[key] = parts.get(key, 0) + line['quantity']
-    return found[0], parts, figures
+    return found['id'], parts, figures
 
 
 def archive(db, item_id, stamp):

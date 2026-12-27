@@ -112,7 +112,7 @@ def _copy_headers(db, scope):
     decorated = {r['item_id']: r for r in collection.decorate(db, [dict(item_id=i) for i in sorted({c['item_id'] for c in copies.values()})])}
     for c in copies.values():
         d = decorated[c['item_id']]
-        c.update(set_no=d['item_no'], set_name=d['name'], name=d['name'], item_no=d['item_no'], item_type='S', number_text=d['number_text'], image=d['image'], unresolved=d['unresolved'])
+        c.update(set_no=d['item_no'], set_name=d['name'], name=d['name'], item_no=d['item_no'], item_type='S', number_text=d['number_text'], image=d['image'], unresolved=d['unresolved'], number_source=d['number_source'])
     return copies
 
 

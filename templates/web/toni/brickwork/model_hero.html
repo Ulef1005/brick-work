@@ -98,7 +98,7 @@
 {%- set viewer = model3d is not none and model3d.url -%}
 {%- set is_set = detail.item_type=='S' -%}
 {#- Keep in step with has_photos in bw_collection_detail.html: the stage is a media stage (bm-media, data-bm-media) exactly when needs_script is true, and the page then loads bw-hero-media.js. -#}
-{%- set photos = (detail.photos|default([], true)|selectattr('url')|list) if is_set else [] -%}
+{%- set photos = ((detail.set_photos|default([], true) + detail.photos|default([], true))|selectattr('url')|list) if is_set else [] -%}
 {%- set has_pic = detail.image -%}
 {%- set media = '3d' if viewer else ('picture' if has_pic else 'photo') -%}
 {%- set entries = (1 if viewer else 0) + (1 if has_pic else 0) + photos|length -%}

@@ -102,6 +102,12 @@ for(const type of ['S','wish','P']){
  assert.ok(texts(withMax).includes('Your max price')&&texts(withMax).includes('€48.00'));assert.ok(texts(without).includes('No max set')&&!texts(without).includes('Not recorded'));
  const plain=api.buildRow({...records[1],max_price:'€48.00',lot_links:[]},root.dataset,false,()=>{});assert.ok(!texts(plain).includes('Your max price'));
 }
+for(const bpSets of ['false','true']){ // #1875: a custom set carries the tag MOC once, in the row and in the tile
+ for(const [source,expected] of [['custom',1],['bricklink',0],[null,0]]){
+  const row=api.buildRow({...records[1],type:'S',source,lot_links:[]},{...root.dataset,type:'S',bpSets},false,()=>{});
+  assert.equal(texts(row).filter(t=>t==='MOC').length,expected,'MOC for '+source+', tile '+bpSets);
+ }
+}
 const priced=api.buildRow({...records[1],price:['EUR','12.5144','2026-10-08',true,'€12.51','8 Oct'],lot_links:[]},root.dataset,false,()=>{});
 assert.ok(texts(priced).includes('€12.51'));assert.ok(texts(priced).includes('8 Oct · stale'));
 assert.equal(api.filterRows([{type:'P'},{type:'M'},{type:'?'},{type:'I'},{type:'O'}],'',{inventory:'figures'}).length,2);

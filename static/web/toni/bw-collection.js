@@ -114,6 +114,7 @@
     if(r.type==='P'){const top=el('span','bc-identity-top'),colour=el('span','bc-colour',r.colour||'Unknown colour');if(/^[0-9a-f]{6}$/i.test(r.rgb||'')){colour.style.background='#'+r.rgb;colour.style.color=r.ink;}top.append(colour,...(label?[el('span','mono',label)]:[]));identity.append(top);}
     else if(label)identity.append(el('span',numberInTile?'mono bc-tile-dupe':'mono',label));
     if(r.name)identity.append(el('strong','',nowrapTail(name)));
+    if(r.source==='custom')identity.append(el('span','tag bp-self','MOC'));
     // Sets name the theme and sub-theme before the year ("Castle / Lion Knights · 1984").
     const secondary=[[r.theme||r.category,r.type==='S'&&r.entity!=='wish'?r.subtheme:''].filter(Boolean).join(' / '),r.year].filter(Boolean).join(' · ');
     if(secondary)identity.append(el('span','secondary',secondary));
@@ -209,6 +210,7 @@
     const theme=[r.theme||r.category,r.subtheme].filter(Boolean).join(' / '),copies=r.quantity>1?r.quantity+' copies':'';
     link.append(num,el('div','nm',r.name||''),el('div','meta',[theme,r.year,copies].filter(Boolean).join(' · ')));
     tile.append(link);
+    if(r.source==='custom')tile.append(el('span','tag bp-self bp-moc','MOC'));
     if(r.unresolved)tile.append(el('span','tag dash bp-self',r.number?'To check':'Unidentified'));
     const several=(r.status||[]).length>1;
     (r.status||['']).forEach((status,i)=>{

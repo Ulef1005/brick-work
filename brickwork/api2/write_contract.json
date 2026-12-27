@@ -2556,6 +2556,40 @@
       "undo_nullable": false
     },
     {
+      "endpoint": "post_custom_sets_lines_by_line_id_match",
+      "event_nullable": false,
+      "if_match": false,
+      "method": "POST",
+      "multipart": false,
+      "path": "/custom-sets/lines/{line_id}/match",
+      "piece": "M.11c",
+      "query": [],
+      "required": false,
+      "schema": {
+        "$ref": "#/components/schemas/CustomSetLineMatch"
+      },
+      "statuses": [
+        200
+      ],
+      "undo_nullable": false
+    },
+    {
+      "endpoint": "post_custom_sets_lines_by_line_id_refuse",
+      "event_nullable": false,
+      "if_match": false,
+      "method": "POST",
+      "multipart": false,
+      "path": "/custom-sets/lines/{line_id}/refuse",
+      "piece": "M.11c",
+      "query": [],
+      "required": false,
+      "schema": null,
+      "statuses": [
+        200
+      ],
+      "undo_nullable": false
+    },
+    {
       "endpoint": "patch_custom_sets_by_id",
       "event_nullable": true,
       "if_match": false,
@@ -3203,6 +3237,26 @@
       "required": [
         "name"
       ],
+      "type": "object"
+    },
+    "CustomSetLineMatch": {
+      "properties": {
+        "color": {
+          "description": "A colour in the provider space of the item key (decision 4): a BrickLink colour id with provider bricklink, a Rebrickable colour id with rebrickable, a Brick Work colour id when the item is named by id. A minifigure needs none.",
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "item": {
+          "allOf": [
+            {
+              "$ref": "#/components/schemas/ItemKey"
+            }
+          ],
+          "description": "The part or minifigure, by number (decision 3) or by id. Left out, the similar part of an inferred line is confirmed."
+        }
+      },
       "type": "object"
     },
     "CustomSetPatch": {

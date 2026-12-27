@@ -63,6 +63,7 @@ def paths(w):
         'get_copies_by_id_parts_by_part_id_alternatives': f'/copies/{copy}/parts/1/alternatives',
         'get_copies_by_id_model_state': f'/copies/{copy}/model-state?model=1',
         'get_copies_by_id_share_card': f'/copies/{copy}/share-card',
+        'get_custom_sets_open_lines': '/custom-sets/open-lines',
         'get_sets_by_number_by_no_share_card': '/sets/by-number/1000-1/share-card'}
 
 
@@ -82,7 +83,7 @@ def full(coll, world, pair):
 
 
 def test_every_read_operation_has_a_case(world):
-    assert len(READS) == 86 and set(paths(world)) == set(READS)
+    assert len(READS) == 87 and set(paths(world)) == set(READS)
 
 
 @pytest.mark.parametrize('operation', READS)

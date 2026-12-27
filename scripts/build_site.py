@@ -176,7 +176,8 @@ def page(title, body, depth, *, current, head='', main='doc', absolute=False, pa
             + ((('AI Build-Off', f'{up}build-test/'),) if has_build_test() else ())
             + (('Questions', f'{up}questions/'), ('Workflows', f'{up}workflows/'))),
         col('Learn', (('Docs', f'{up}docs/'), ('Changelog', f'{up}changelog/'), ('API', f'{up}docs/developer/api-v2-reference/'),
-                      ('MCP', f'{up}docs/brickwork/mcp/'), ('For AI assistants', f'{up}llms.txt'))),
+                      ('MCP', f'{up}docs/brickwork/mcp/'), ('For AI assistants', f'{up}llms.txt'),
+                      ('Agent guide', f'{up}agent-guide.md'))),
         col('Project', (('About', f'{up}about/'), ('GitHub', f'https://github.com/{repo}'), ('YouTube', channel),
                         ('Show and tell', f'https://github.com/{repo}/discussions'),
                         ('Roadmap', f'{up}roadmap/'))),   # the roadmap preview page, milestone 2 since 1.3.0 (#1276; Ulf, 2026-12-04: "Point it to /roadmap/"; 2026-12-16: milestone 2), not the GitHub project board
@@ -548,7 +549,7 @@ def build_seo_files(out):
     demo = f'{site_base()}demo/'
     signals = 'Content-Signal: search=yes, ai-input=yes, ai-train=yes\nAllow: /\n'
     bing = f'User-agent: bingbot\n{signals}Allow: {demo}$\nAllow: {demo}static/\nDisallow: {demo}\n\n'
-    (out / 'robots.txt').write_text(f'User-agent: *\n{signals}\n{bing}# For AI assistants: {base}llms.txt (the short facts) and {base}llms-full.txt (the key docs in one file)\nSitemap: {base}sitemap.xml\n')
+    (out / 'robots.txt').write_text(f'User-agent: *\n{signals}\n{bing}# For AI assistants: {base}llms.txt (the short facts), {base}llms-full.txt (the key docs in one file) and {base}agent-guide.md (a guide for a person\'s own AI agent)\nSitemap: {base}sitemap.xml\n')
     (out / '.well-known').mkdir(exist_ok=True)   # RFC 9116: crawlers and scanners ask for it; the report channel is the repository's private advisory form, as in SECURITY.md
     (out / '.well-known/security.txt').write_text(f'Contact: https://github.com/{repository()}/security/advisories/new\nExpires: 2027-11-24T00:00:00Z\nPolicy: https://github.com/{repository()}/blob/main/SECURITY.md\nCanonical: {base}.well-known/security.txt\nPreferred-Languages: en, de\n')
     urls = ''.join(f'<url><loc>{base}{path}</loc>' + (f'<lastmod>{day}</lastmod>' if (day := lastmod(path)) else '') + '</url>' for path in site_urls(out))
@@ -877,6 +878,8 @@ def build(out, preview_matches=False):
     add_top_bar(out)
     (out / 'llms.txt').write_text(llms_txt())
     (out / 'llms-full.txt').write_text(llms_full())
+    from scripts import agent_guide
+    (out / 'agent-guide.md').write_text(agent_guide.text(), encoding='utf-8')
     build_seo_files(out)
     (out / '.nojekyll').write_text('')
     check_published(out)

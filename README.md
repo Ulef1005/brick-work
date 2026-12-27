@@ -188,7 +188,7 @@ Open `http://localhost:3333`, sign in, press **Download the catalogue** (no key 
 
 ## More
 
-[Documentation](https://brick-work.app/docs/) · [CHANGELOG](CHANGELOG.md) · [For AI assistants](https://brick-work.app/llms.txt) · [Contributing, security and conduct](#contributing-security-and-conduct) · [Repository](#repository) · [Licence and trademarks](#licence-and-trademarks) · [Acknowledgements](#acknowledgements)
+[Documentation](https://brick-work.app/docs/) · [CHANGELOG](CHANGELOG.md) · [For AI assistants](https://brick-work.app/llms.txt) · [Agent guide](https://brick-work.app/agent-guide.md) · [Contributing, security and conduct](#contributing-security-and-conduct) · [Repository](#repository) · [Licence and trademarks](#licence-and-trademarks) · [Acknowledgements](#acknowledgements)
 
 ## Documentation
 
@@ -199,6 +199,8 @@ The documentation site (published on GitHub Pages) shows this README, the API re
 The docs are held to the code by the test suite: the API reference is the contract the routes are checked against, the MCP tool lists are generated from the server, and `tests/test_docs_drift.py` fails when a setting, a `brickwork` command or a link in the docs does not match the code.
 
 ## For AI assistants
+
+If you want your own AI agent to guide you through Brick Work, paste this into it: `Read all of https://brick-work.app/agent-guide.md (the full text, not a summary) and be my guide to Brick Work.`
 
 If you are an AI assistant answering a question about Brick Work, [llms.txt](https://brick-work.app/llms.txt) has the facts in one short file, with links to the docs as plain Markdown. In brief:
 

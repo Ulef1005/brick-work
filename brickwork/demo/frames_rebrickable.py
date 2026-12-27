@@ -5,7 +5,9 @@ page has a fixed path, and the Lost Parts receipt is a real pull.
 
 The two catalogue-only sets (31109-1 and 21318-1) carry the frames' number and name, but their year and parts are invented (2020/1260 and 2019/3036);
 their theme_id and theme_path are copied from 31120-1 because the demo catalogue has no Ideas theme. They are the only values here not taken from a
-frame."""
+frame.
+
+The static demo (export.py) uses the same fake with lists of the real world's sets only (`DemoRemote`) and stages one result and one preview (`stage_demo`)."""
 from contextlib import contextmanager
 import base64
 import copy
@@ -120,9 +122,30 @@ class Remote:
 FAKE = Remote()
 
 
+class DemoRemote(Remote):
+    """The same fake for the static demo: its lists hold only sets of the `real` world, and each stated count is what the list holds."""
+
+    LISTS = {
+        1: ('Main collection', 4, {'7213-1': 1, '7938-1': 1, '10210-1': 1, '8043-1': 1}),
+        2: ('Bought 2026', 1, {'21028-1': 1}),
+        3: ('Lent to a friend', 0, {}),
+        9: ('Wishlist', 2, {'6382-1': 1, '6985-1': 1}),
+    }
+    PART_LISTS = {31: ('Bulk bin', 64), 32: ('Sorted Technic', 0)}
+    # lines of the real part lists; 7213-1 has two copies, so the preview asks which one
+    LOST = [raw('7938-1', '3020', 0, 2, number=1), raw('7938-1', '4032a', 14, 1, number=2),
+            raw('7213-1', '3004', 4, 2, number=3), raw('7213-1', '30136', 72, 1, number=4)]
+
+    def __init__(self):
+        from . import real
+        super().__init__()
+        # the two wished sets carry the names the real world uses, read here so the frames world never needs the real sets' data
+        self.NAMES = dict(Remote.NAMES, **{e['set']: e['name'] for e in real.snapshot()['wished'] if e['set'] in ('6382-1', '6985-1')})
+
+
 @contextmanager
-def seams():
-    """The invented key, secret and user token and the fake Rebrickable, put back afterwards. The Lost Parts send lock stays as the app ships it
+def seams(remote=None):
+    """The invented key, secret and user token and the fake Rebrickable (`remote`, else the shared FAKE), put back afterwards. The Lost Parts send lock stays as the app ships it
     (#525): the pages offer Lost Parts only Into or Off, never a direction the run ignores. The adapter keeps no spacing here:
     under the gate's frozen clock no time passes, so a spaced call would wait for ever."""
     from ..core.sources import base
@@ -131,7 +154,7 @@ def seams():
     saved = base.transport, adapters.transport
     spacing = vars(adapters.RebrickableUser).get('minimum_spacing')
     os.environ.update(ENV)
-    base.transport = adapters.transport = FAKE
+    base.transport = adapters.transport = FAKE if remote is None else remote
     adapters.RebrickableUser.minimum_spacing = 0
     try:
         yield
@@ -407,6 +430,38 @@ def stage(store):
             db.commit()
     finally:
         clock.thaw_clock(patched)
+
+
+def stage_demo(store):
+    """The static demo's one result and one preview, made by the app's own calls. The caller holds `seams(DemoRemote())` and the frozen clock."""
+    from werkzeug.datastructures import MultiDict
+    from ..core import sync
+    from ..core.admin import database
+    from ..core.sync import run as sync_run
+    with database(store) as db:
+        link(db)
+        run = sync_run.start(db)
+        sync._store_plan(db, dict(run, id=RUN_RESULT))
+        ids = {c['number']: c['item_id'] for c in run['candidates']}
+        missing = [number for number in ('10254-1', '6382-1') if number not in ids]
+        if missing:
+            raise ValueError(f'demo sync: the run offers no set {", ".join(missing)}')
+        sync_run.save_pick(db, RUN_RESULT, [ids['10254-1'], ids['6382-1']])
+        run, plans = sync_run.load(db, RUN_RESULT)
+        form = MultiDict([(f"choice:owned:{ids['10254-1']}", 'send'), (f"choice:wanted:{ids['6382-1']}", 'pull'),
+                          ('part', sync_run.part_rows(plans)[0]['key'])])
+        run = sync_run.apply(db, RUN_RESULT, form, via='app')
+        failed = {name: run['stages'].get(name) for name in ('pull', 'parts', 'send') if (run['stages'].get(name) or {}).get('status') != 'done'}
+        if failed:
+            raise RuntimeError(f'demo sync: the result run did not finish: {failed}')
+        sync._store_plan(db, dict(sync_run.start(db), id=RUN_PREVIEW))      # never applied
+        db.commit()
+
+
+DEMO_PATHS = {
+    'preview': '/workbench/sync/rebrickable/run/' + RUN_PREVIEW + '/preview',
+    'result': '/workbench/sync/rebrickable/run/' + RUN_RESULT + '/result',
+}
 
 
 TARGET_PATHS = {

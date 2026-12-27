@@ -74,7 +74,7 @@ A match changes your copies of the set:
 
 - It adds the pieces to every copy you have, as not checked.
 - A copy marked as checked as a whole loses that mark. The parts you checked keep theirs.
-- Copies you add later get the pieces too. A removed copy that you restore later does not get them.
+- Copies you add later get the pieces too. A removed copy gets them when you restore it.
 
 One **Undo** takes the match back from all copies. Brick Work refuses it when a copy's parts were changed or checked since.
 

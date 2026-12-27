@@ -67,6 +67,23 @@ def test_the_worth_is_the_sum_of_quantity_times_price(coll, bits):  # noqa: F811
     assert (r['worth_parts_priced'], r['worth_parts'], r['worth']['converted']) == (7, 7, False)
 
 
+def test_a_listing_price_is_no_worth(coll, bits):  # noqa: F811
+    brick, plate, _ = bits
+    made = custom(coll, (brick, 4), (plate, 3))
+    price(coll, brick, '2.00', guide='stock')
+    r = one(coll, made['copy_id'])
+    assert (r['worth'], r['worth_reason'], r['worth_parts_priced']) == (None, 'no_quote', 0)
+    price(coll, plate, '1.00')
+    r = one(coll, made['copy_id'])
+    assert (amount(r), r['worth_parts_priced'], r['worth_parts']) == ('3.00', 3, 7)
+
+
+@pytest.mark.parametrize('source, mark', [('used', 'Age not recorded'), ('parts', '')])
+def test_only_a_sum_of_parts_hides_an_age_that_is_not_recorded(source, mark):
+    row = dict(worth=dict(amount=1, currency='EUR'), worth_source=source, worth_date=None)
+    assert valuation_views._age(row) == mark
+
+
 def test_missing_pieces_are_left_out_without_a_discount_and_a_damaged_piece_counts(coll, bits):  # noqa: F811
     brick, plate, _ = bits
     made = custom(coll, (brick, 4), (plate, 3), (brick, 9, True))

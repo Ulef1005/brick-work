@@ -55,10 +55,15 @@ def _paid_cell(r):
     return dict(state=_empty_state(r, 'paid', 'none'), text='', mark='')
 
 
+def _age(r):
+    """The age of a worth; a sum of parts without a date has none to name."""
+    return '' if r['worth_source'] == 'parts' and not r['worth_date'] else short_age(r['worth_date'])
+
+
 def _worth_cell(r):
     """The module's worth row."""
     if r['worth']:
-        mark = 'your value' if r['worth_source'] == 'override' else short_age(r['worth_date']) if r['worth_date'] else ''
+        mark = 'your value' if r['worth_source'] == 'override' else _age(r)
         return dict(state='value', text=amount(r['worth']), mark=mark)
     state = _empty_state(r, 'worth', 'no_quote')
     return dict(state=state, text=NO_WORTH if state == 'no_quote' and r['worth_source'] == 'parts' else '', mark='')
@@ -276,7 +281,7 @@ def _row(r):
         paid_cell = dict(state=_empty_state(r, 'paid', 'none'), text='', small='')
     if worth:
         source = 'Your value' if r['worth_source'] == 'override' else valuation.SOURCE_WORDS.get(r['worth_source'], '')
-        mark = short_age(r['worth_date']) if r['worth_source'] != 'override' and r['worth_date'] else ''
+        mark = '' if r['worth_source'] == 'override' else _age(r)
         original = worth['original'] if worth['converted'] else None
         worth_cell = dict(state='value', text=text(worth['amount'], worth['currency']), mark=mark, source=source, stale=bool(r['worth_stale']),
                           small=f"{money(original['amount'], original['currency'], fixed=True)} converted" if original else '')

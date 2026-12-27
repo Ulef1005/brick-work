@@ -12,8 +12,6 @@ TABLE = 'custom_set'
 NOT_IN_FILE = 'The parts list this copy was built from is not in the file'
 NOT_IN_APP = 'The parts list this copy was built from is not in this app'
 _MAX_INT = 2**31 - 1
-_MAX_TEXT = 2000
-_MAX_FILE_NAME = 255
 _NO_COLOUR = 1                                                  # the colour of a minifigure line
 _DIGEST = re.compile(r'[0-9a-f]{64}')
 _COMPARED = ('name', 'is_own', 'designer', 'link', 'licence')
@@ -35,10 +33,6 @@ def _text(value):
     from .own_import import _scalar
 
     return isinstance(value, str) and _scalar(value)
-
-
-def _short(value):
-    return _text(value) and len(value) <= _MAX_TEXT
 
 
 def _whole(value, low):
@@ -74,8 +68,8 @@ def _line_ok(line):
     if not isinstance(line, dict):
         return False
     if not (_whole(line.get('position'), 0) and _listed(line.get('raw_provider'), own_export.RAW_PROVIDERS)
-            and _listed(line.get('state'), own_export.LINE_STATES) and _short(line.get('raw_no')) and _short(line.get('raw_color'))
-            and all(line.get(k) is None or _short(line[k]) for k in ('raw_type', 'raw_name'))
+            and _listed(line.get('state'), own_export.LINE_STATES) and _text(line.get('raw_no')) and _text(line.get('raw_color'))
+            and all(line.get(k) is None or _text(line[k]) for k in ('raw_type', 'raw_name'))
             and _whole(line.get('quantity'), 1) and isinstance(line.get('is_spare'), bool)):
         return False
     item, color = line.get('item'), line.get('color')
@@ -91,7 +85,7 @@ def _version_ok(version):
     return (_whole(version.get('seq'), 1) and isinstance(version.get('is_latest'), bool)
             and _listed(version.get('made_from'), own_export.MADE_FROM)
             and (version.get('format') is None or _listed(version['format'], own_export.PARTS_FORMATS))
-            and (file_name is None or (_text(file_name) and 0 < len(file_name) <= _MAX_FILE_NAME))
+            and (file_name is None or (_text(file_name) and file_name))
             and isinstance(digest, str) and _DIGEST.fullmatch(digest) is not None and _date(version.get('created_at'))
             and isinstance(lines, list) and all(map(_line_ok, lines)) and _unique(line['position'] for line in lines))
 
@@ -114,7 +108,7 @@ def _set_ok(row):
     if not isinstance(row, dict):
         return False
     number, versions = row.get('number'), row.get('versions')
-    if not (_text(number) and number and store.clean_number(number) == number):
+    if not (_text(number) and store.number_ok(number) and store.clean_number(number) == number):
         return False
     if not (_details_ok(row) and isinstance(row.get('is_own'), bool) and _date(row.get('created_at'))):
         return False
@@ -148,7 +142,8 @@ def _history(row):
 class Classified:
     """What the file's custom sets are here, and what the rest of the import asks about them."""
 
-    def __init__(self, db, rows, find_item, find_color):
+    def __init__(self, db, rows, find_item, find_color, left_out):
+        self.left_out = left_out                                 # the file has custom sets, and they were not chosen
         self.db, self.find_item, self.find_color = db, find_item, find_color
         self.rows = {fold(row['number']): row for row in rows}
         self.entries, self.new, self.lines_unmatched = [], [], 0         # entries: (row, status, extra); new: (placeholder, row)
@@ -200,7 +195,7 @@ class Classified:
 
     def missing_reason(self, number):
         """Why no custom set was found for a number: a set the file holds can still be one that cannot be added."""
-        return f'Custom set {number} is not in this app' if fold(number) in self.rows else f'Custom set {number} is neither in this app nor in the file'
+        return f'Custom set {number} is not in this app' if self.left_out or fold(number) in self.rows else f'Custom set {number} is neither in this app nor in the file'
 
     def copy_reason(self, row, item_id):
         """Why a copy row of a custom set cannot be added, or None."""
@@ -236,8 +231,8 @@ class Classified:
         new_rows[TABLE] = [{'row': row} for _placeholder, row in self.new]
 
 
-def classify(db, rows, find_item, find_color):
-    return Classified(db, list(rows), find_item, find_color)
+def classify(db, rows, find_item, find_color, left_out=False):
+    return Classified(db, list(rows), find_item, find_color, left_out)
 
 
 # ---------- write and undo ----------

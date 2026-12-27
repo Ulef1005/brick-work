@@ -145,10 +145,15 @@ class NumberTaken(Store4Error):
     """A refused custom number because a custom set, a set of the catalogue or one of the collection has it."""
 
 
+def number_ok(number):
+    """Whether a trimmed number has a form a custom set may have."""
+    return bool(number) and len(number) <= MAX_NUMBER and not any(unicodedata.category(c) in ('Cc', 'Cs') for c in number)
+
+
 def refuse_number(db, number, *, item_id=None):
     """Raise Store4Error when a custom set (`item_id` when it exists already) may not have this trimmed number; NumberTaken when
     the number is taken."""
-    if not number or len(number) > MAX_NUMBER or any(unicodedata.category(c) in ('Cc', 'Cs') for c in number):
+    if not number_ok(number):
         raise Store4Error(BAD_NUMBER)
     taken = db.execute('''SELECT c.number, i.name FROM main.custom_item c JOIN main.item i ON i.id=c.item_id
                           WHERE c.archived_at IS NULL AND c.number=? COLLATE NOCASE AND c.item_id IS NOT ? ORDER BY c.item_id''',

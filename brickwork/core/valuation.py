@@ -166,7 +166,8 @@ def _part_sum(lines, currencies, quotes, display, table):
     unrated = False
     for item_id, colour, present in lines:
         pieces += present
-        found = [q for q in (quotes[currency].get((item_id, colour)) for currency in currencies) if q]
+        found = [q for q in (quotes[currency].get((item_id, colour)) for currency in currencies)
+                 if q and q['guide'] == 'sold']                       # as for a set: an asking price is no worth
         quote = next((q for q in found if _money(Decimal(str(q['price'])), q['currency'], display, table)[0] is not None), None)
         if quote is None:
             unrated = unrated or bool(found)

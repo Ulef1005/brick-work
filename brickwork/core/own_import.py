@@ -593,7 +593,10 @@ def _tables_in(manifest):
     sections = (manifest or {}).get('sections')
     if not isinstance(sections, list):
         return None
-    return {t for t in WRITE_ORDER if TABLE_SECTION[t] in sections}
+    found = {t for t in WRITE_ORDER if TABLE_SECTION[t] in sections}
+    if (manifest.get('counts') or {}).get(own_import_custom.TABLE):          # written only when there is one
+        found.add(own_import_custom.TABLE)
+    return found
 
 
 def _live_pile(db, row, item_id, color_id):
@@ -747,7 +750,8 @@ def _classify(db, parsed_tables, chosen, in_file=None):
             color_cache[key] = resolve_color(db, ref)
         return color_cache[key]
 
-    custom_sets = own_import_custom.classify(db, parsed_tables.get(own_import_custom.TABLE) or (), find_item, find_color)
+    custom_sets = own_import_custom.classify(db, parsed_tables.get(own_import_custom.TABLE) or (), find_item, find_color,
+                                             left_out=own_import_custom.TABLE not in parsed_tables and own_import_custom.TABLE in (in_file or ()))
     imported = _imported(db)
     planned_new = {t: set() for t in WRITE_ORDER}
     counts, rows_out, new_rows, unresolved = {}, {}, {}, []

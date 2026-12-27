@@ -586,11 +586,11 @@ BAD = [
     _set(versions=['x']), _set(versions=[_good_version(1, False), _good_version(1, False)]),
     _set(versions=[_good_version(1), _good_version(2)]),
     _version(seq=0), _version(seq=True), _version(seq=2**31), _version(is_latest=1), _version(made_from='x'), _version(made_from=['file']),
-    _version(format='x'), _version(file_name=''), _version(file_name='a' * 256), _version(file_name=5), _version(digest='A' * 64),
+    _version(format='x'), _version(file_name=''), _version(file_name=5), _version(digest='A' * 64),
     _version(digest='a' * 63), _version(digest=None), _version(created_at='x'), _version(lines=None), _version(lines=['x']),
     _version(lines=[_good_line(), _good_line()]),
     _line_of(position=-1), _line_of(position=True), _line_of(position=2**31), _line_of(raw_provider='x'), _line_of(state='x'),
-    _line_of(raw_no=None), _line_of(raw_color=None), _line_of(raw_type=5), _line_of(raw_name='a' * 2001), _line_of(raw_no='a' * 2001),
+    _line_of(raw_no=None), _line_of(raw_color=None), _line_of(raw_type=5),
     _line_of(quantity=0), _line_of(quantity=True), _line_of(quantity=2**31), _line_of(is_spare=0), _line_of(item=None),
     _line_of(color=None), _line_of(state='unmatched'), _line_of(item={'kind': 'set'}), _line_of(item={'kind': 'part', 'key': ['x']}),
     _line_of(color={'key': {}}),
@@ -613,6 +613,12 @@ def test_a_malformed_member_refuses_the_file_and_stores_no_plan(db, monkeypatch,
 def test_the_good_rows_of_the_malformed_cases_are_accepted(db):
     content = _edited(_export(db), custom_set=lambda _rows: [_good_set('MOC-1'), _good_set('MOC-2')])
     assert own_import.plan(db, content, store=False)['counts']['custom_set']['new'] == 2
+
+
+def test_long_texts_the_app_takes_from_a_file_come_in_again(db, other):
+    made = _create(db, parts=dict(_list('long', dict(_line(0, _part(db, '3023'), 2), raw_no='n' * 3000, raw_name='t' * 3000)), file_name='f' * 300))
+    _import(other, _export(db))
+    assert _sets(other) == _sets(db) and made['copy_id']
 
 
 def test_the_declared_count_and_member_must_match(db):
@@ -639,6 +645,12 @@ def test_the_declared_count_and_member_must_match(db):
 
 
 # ---------- a wishes-only file ----------
+
+def test_only_the_wishes_of_a_file_that_has_the_custom_set(db, other):
+    _wish(db, _create(db)['item_id'])
+    planned = own_import.plan(other, _export(db), sections=['wishes'])
+    assert [r['reason'] for r in planned['rows']['wish'] if r['status'] == 'unresolved'] == ['Custom set MOC-100 is not in this app']
+
 
 def test_a_wish_of_a_wishes_only_file_goes_to_the_live_set(db, other):
     made = _create(db)

@@ -52,6 +52,7 @@ scripts/site/use-cases.md	\bbrickwork import-bricktracker\b	Use-cases page shows
 README.md	Brickset, Rebrickable, BrickLink, Brick Owl and BrickTracker	Intro, tracker-user and For AI assistants lines: the file formats the importers read, the retained BrickTracker importer included (brick-work-marketing, 2026-12-02, replaces the three 1.2.0 phrases).
 .github/DISCUSSION_TEMPLATE/show-and-tell.yml	Brickset, Rebrickable, BrickLink, BrickTracker or a spreadsheet	Show and tell form: asks which source a collection came from, the retained importer included.
 scripts/site/llms.md	BrickTracker	llms.txt source: the facts for AI assistants name the retained importer and its source format.
+scripts/site/agent-guide.md	BrickTracker	Agent guide (#1949): the import step names the retained importer's source format.
 mkdocs.yml	\bimport-from-bricktracker\.md\b	nav: entry for the retained importer how-to.
 scripts/site/pages/*	BrickTracker|\bbrickwork import-bricktracker\b|app\.db	The coming-from pages name the retained BrickTracker importer and its source format.
 tests/test_site_pages.py	BrickTracker|\bbricktracker\b	Site tests name the coming-from/bricktracker page and its heading.

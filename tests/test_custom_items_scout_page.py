@@ -62,6 +62,7 @@ def test_the_page_lists_a_custom_set_and_its_panel_says_what_is_not_matched(env,
 
     [row] = [r for r in listed.select('a.bs-row') if 'MOC-200' in r.get_text()]
     assert row.select_one('.bs-num').get_text() == 'MOC-200' and 'Dock' in row.select_one('.bs-title').get_text()
+    assert [s.get_text() for s in row.select('.bs-from')] == ([sentence] if sentence else [])      # a share in the list never looks complete
     for panel in (listed.select_one('[data-bs-panel]'), _panel(env, item)):
         assert panel['data-set'] == str(item)
         assert panel.select_one('.bs-set-num').get_text() == 'MOC-200' and panel.select_one('.bs-set-name').get_text() == 'Dock'

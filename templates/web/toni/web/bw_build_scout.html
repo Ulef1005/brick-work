@@ -2,7 +2,7 @@
 {% block title %} · Build Scout{% endblock %}
 {% block page_assets %}<link rel="stylesheet" href="{{ bw_static('web/toni/bw-workbench.css') }}"><link rel="stylesheet" href="{{ bw_static('web/toni/bw-build-scout.css') }}"><script src="{{ bw_static('web/toni/bw-build-scout.js') }}" defer></script>{% endblock %}
 {% from 'web/toni/brickwork/moc_tag.html' import moc_tag %}
-{% from 'web/toni/web/_open_lines.html' import open_lines %}
+{% from 'web/toni/web/_open_lines.html' import open_lines, open_words %}
 {% macro number(n) %}{{ '{:,}'.format(n) }}{% endmacro %}
 {% macro parts_word(n) %}{{ '{:,}'.format(n) }} part{{ '' if n == 1 else 's' }}{% endmacro %}
 {% macro tile(row, small=false) %}<span class="tile bs-tile{{ ' bs-tile-small' if small else '' }}" data-item-no="{{ row.item_no }}">{% if row.image %}<img {{ bw_picture_attrs(row.image) }} alt="" loading="lazy">{% else %}<span class="bs-tile-alt">{{ 'Part picture' if small else 'Set picture' }}</span>{% endif %}</span>{% endmacro %}
@@ -98,6 +98,7 @@
 <span class="bs-row-body"><span class="bs-name"><span class="mono bs-num">{{ r.number_text }}</span> <span class="bs-title">{{ toni_nowrap_tail(r.name or r.number_text) }}</span>{{ moc_tag(r) }}</span><span class="bs-meta">{{ r.theme or 'No theme' }}{% if r.year %} · {{ r.year }}{% endif %} · {{ parts_word(r.parts_total) }}</span>
 {{ bar(r.parts_available, r.parts_total) }}<span class="bartxt">{{ number(r.parts_available) }} of {{ number(r.parts_total) }} · {{ r.percent|round(0)|int }} %</span>
 {% if r.from_donors or r.in_disassembled %}<span class="bs-from">{% if r.from_donors %}{{ number(r.from_donors) }} from donors{% endif %}{% if r.from_donors and r.in_disassembled %} · {% endif %}{% if r.in_disassembled %}{{ number(r.in_disassembled) }} in disassembled copies{% endif %}</span>{% endif %}
+{% if r.not_matched_lines_count %}<span class="bs-from">{{ open_words(r.not_matched_lines_count) }}</span>{% endif %}
 <span class="mono bs-phone-line">{% if r.missing_parts %}{{ number(r.missing_parts) }} {{ 'part' if r.missing_parts == 1 else 'parts' }} missing{% else %}nothing missing{% endif %}{% if r.figures_required %} · {{ r.missing_figures }} of {{ r.figures_required }} figure{{ '' if r.figures_required == 1 else 's' }} missing{% else %} · no figures{% endif %}</span></span>
 <span class="bs-side"><span class="bs-missing">{% if r.missing_parts %}{{ number(r.missing_parts) }} {{ 'part' if r.missing_parts == 1 else 'parts' }} missing{% else %}nothing missing{% endif %}{% if r.figures_required %} · {{ r.missing_figures }} of {{ r.figures_required }} figure{{ '' if r.figures_required == 1 else 's' }} missing{% else %} · no figures{% endif %}</span>{% if r.cost and (r.cost.amount or r.cost.unpriced_lines) %}<span class="mono bs-cost">{{ cost_text(r.cost, approx=false) }}</span>{% endif %}</span></a>{% endfor %}
 </div>

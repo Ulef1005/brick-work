@@ -131,7 +131,7 @@ body:has(#bw-inventory) .layout>main {padding:0}
  #bw-inventory:not(#_):not(#_):not(#_):not(#_) .inv-tabs {display:flex;align-self:stretch}
  #bw-inventory:not(#_):not(#_):not(#_):not(#_) .inv-tabs button {flex:1;min-width:0;min-height:0;padding:4px 10px;display:inline-flex;align-items:center;justify-content:center;gap:6px;font:600 12px/1.45 var(--tw-font-label);letter-spacing:.08em;text-transform:uppercase;text-align:center;white-space:nowrap}
  #bw-inventory:not(#_):not(#_):not(#_):not(#_) .inv-tabs button[aria-pressed=true],#bw-inventory:not(#_):not(#_):not(#_):not(#_) .inv-tabs button.on {background:var(--tw-text);color:var(--tw-bg)}
- #bw-inventory:not(#_):not(#_):not(#_):not(#_) .inv-grid {flex-direction:column;gap:12px;align-items:stretch}
+ #bw-inventory:not(#_):not(#_):not(#_):not(#_) .inv-grid {flex-direction:column;flex-wrap:nowrap;gap:12px;align-items:stretch}   /* a wrapping column grows as wide as its longest text */
  #bw-inventory:not(#_):not(#_):not(#_):not(#_) .inv-col-1,#bw-inventory:not(#_):not(#_):not(#_):not(#_) .inv-col-2,#bw-inventory:not(#_):not(#_):not(#_):not(#_) .inv-col-3 {display:contents}
  #bw-inventory:not(#_):not(#_):not(#_):not(#_)[data-view=capture] .inv-queue,#bw-inventory:not(#_):not(#_):not(#_):not(#_)[data-view=capture] .inv-review,#bw-inventory:not(#_):not(#_):not(#_):not(#_)[data-view=capture] .inv-results,
  #bw-inventory:not(#_):not(#_):not(#_):not(#_)[data-view=queue] .inv-source,#bw-inventory:not(#_):not(#_):not(#_):not(#_)[data-view=queue] .inv-capture,#bw-inventory:not(#_):not(#_):not(#_):not(#_)[data-view=queue] .inv-review,#bw-inventory:not(#_):not(#_):not(#_):not(#_)[data-view=queue] .inv-results,
@@ -166,7 +166,7 @@ body:has(#bw-inventory) .layout>main {padding:0}
 #bw-inventory:not(#_):not(#_):not(#_):not(#_) .inv-source {gap:10px}
 #bw-inventory:not(#_):not(#_):not(#_):not(#_) .inv-seg-row {gap:16px}
 #bw-inventory:not(#_):not(#_):not(#_):not(#_) .inv-tabs button span {padding:0}   /* the kit's .seg span padding is for segment spans, not the count */
-@media(max-width:374.98px){#bw-inventory:not(#_):not(#_):not(#_):not(#_) .inv-tabs button {padding:4px 3px;gap:4px;letter-spacing:.04em}}   /* four steps fit 320 px, with two-digit counts too */
+@media(max-width:389.98px){#bw-inventory:not(#_):not(#_):not(#_):not(#_) .inv-tabs button {padding:4px 3px;gap:4px;letter-spacing:.04em}}   /* four steps fit 320 px, with two-digit counts too */
 #bw-inventory:not(#_):not(#_):not(#_):not(#_) .inv-part-meta {gap:0}
 #bw-inventory:not(#_):not(#_):not(#_):not(#_) .inv-part-meta h3 {line-height:1.45}
 #bw-inventory:not(#_):not(#_):not(#_):not(#_) .inv-part-sub {margin-top:0;line-height:1.45}
@@ -179,3 +179,36 @@ body:has(#bw-inventory) .layout>main {padding:0}
 /* The user's own photo is never blended onto the tile (#512, approved dark round: catalogue pictures blend in dark, own photos never);
    b-prime.css blends every .tile img in dark. */
 #bw-inventory:not(#_):not(#_):not(#_):not(#_) .tile.inv-own img {mix-blend-mode:normal}
+/* Review card: target chips, the only colour, own places (#1954) */
+#bw-inventory:not(#_):not(#_):not(#_):not(#_) .inv-targets {display:flex;flex-wrap:wrap;align-items:flex-start;gap:8px}
+#bw-inventory:not(#_):not(#_):not(#_):not(#_) .inv-targets .inv-picker {min-width:0;max-width:100%}
+#bw-inventory:not(#_):not(#_):not(#_):not(#_) .inv-target {display:inline-flex;align-items:center;gap:6px;height:auto;min-height:44px;max-width:100%;padding:0 12px;border:1.5px solid var(--tw-text);border-radius:var(--tw-r-1);background:transparent;font:600 14px/1.2 var(--tw-font);color:var(--tw-text);text-align:left;white-space:normal;overflow-wrap:anywhere;cursor:pointer}
+#bw-inventory:not(#_):not(#_):not(#_):not(#_) .inv-target > span:first-child {min-width:0}
+#bw-inventory:not(#_):not(#_):not(#_):not(#_) .inv-target .inv-glyph-chevron {color:inherit}
+#bw-inventory:not(#_):not(#_):not(#_):not(#_) .inv-targets .inv-list button {flex:none;height:auto;min-height:44px;white-space:normal;overflow-wrap:anywhere;cursor:pointer}
+#bw-inventory:not(#_):not(#_):not(#_):not(#_) .inv-targets .inv-list button[aria-selected=true] {background:var(--tw-accent-soft);color:var(--tw-accent-text);font-weight:600}
+#bw-inventory:not(#_):not(#_):not(#_):not(#_) .inv-change {display:inline-flex;align-items:center;min-height:44px;padding:0 8px;border:0;background:transparent;font:600 14px/20px var(--tw-font);color:var(--tw-accent-text);cursor:pointer}
+#bw-inventory:not(#_):not(#_):not(#_):not(#_) .inv-only {font:400 14px/20px var(--tw-font);color:var(--tw-text-2)}
+#bw-inventory:not(#_):not(#_):not(#_):not(#_) .inv-places label {display:flex;align-items:center;gap:12px;min-height:44px;padding:1px 0;box-sizing:border-box;border-bottom:1px solid var(--tw-divider);font:500 14px/20px var(--tw-font);color:var(--tw-text);cursor:pointer;position:relative}
+#bw-inventory:not(#_):not(#_):not(#_):not(#_) .inv-places label:has(input:focus-visible) {outline:var(--tw-focus-width) solid var(--tw-focus-color);outline-offset:var(--tw-focus-offset)}
+#bw-inventory:not(#_):not(#_):not(#_):not(#_) .inv-places span {flex:1;min-width:0;overflow-wrap:anywhere}
+#bw-inventory:not(#_):not(#_):not(#_):not(#_) .inv-places small {display:block;font:400 14px/20px var(--tw-font);color:var(--tw-text-2)}
+#bw-inventory:not(#_):not(#_):not(#_):not(#_) .inv-places i {flex:none;box-sizing:border-box;width:20px;height:20px;border-radius:50%;border:1.5px solid var(--tw-text)}
+#bw-inventory:not(#_):not(#_):not(#_):not(#_) .inv-places .on i {border:6px solid var(--tw-accent)}
+#bw-inventory:not(#_):not(#_):not(#_):not(#_) .inv-places em {font:500 14px/20px var(--tw-mono);font-style:normal;color:var(--tw-text-2)}
+#bw-inventory:not(#_):not(#_):not(#_):not(#_) .inv-primary.inv-confirm {height:auto;min-height:52px;padding-top:6px;padding-bottom:6px;white-space:normal;overflow-wrap:anywhere}
+/* Last step: the new lot's fields and where each piece goes (#1955) */
+#bw-inventory:not(#_):not(#_):not(#_):not(#_) .inv-lot-grid {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px 16px;align-items:end}
+#bw-inventory:not(#_):not(#_):not(#_):not(#_) .inv-lot-grid .wide {grid-column:1 / -1}
+#bw-inventory:not(#_):not(#_):not(#_):not(#_) .inv-lot-field {display:grid;gap:4px;min-width:0;font:600 14px/20px var(--tw-font);color:var(--tw-text)}
+#bw-inventory:not(#_):not(#_):not(#_):not(#_) :is(.inv-lot-field>input,.inv-money,.inv-lot-field .inv-select) {box-sizing:border-box;width:100%;min-width:0;height:44px;padding:0 12px;background:var(--tw-field);border:1px solid var(--tw-text-2);border-radius:var(--tw-r-1);box-shadow:none;font:400 15px var(--tw-font);color:var(--tw-text)}
+#bw-inventory:not(#_):not(#_):not(#_):not(#_) .inv-money {display:flex;align-items:center;gap:2px}
+#bw-inventory:not(#_):not(#_):not(#_):not(#_) .inv-lot-field .inv-money input {flex:1;min-width:0;height:100%;padding:0;border:0;border-radius:0;background:transparent;box-shadow:none;font:400 15px var(--tw-font);color:var(--tw-text)}
+#bw-inventory:not(#_):not(#_):not(#_):not(#_) .inv-money:focus-within {outline:var(--tw-focus-width) solid var(--tw-focus-color);outline-offset:var(--tw-focus-offset)}
+#bw-inventory:not(#_):not(#_):not(#_):not(#_) .inv-lot-field .inv-money input:focus-visible {outline:0}
+#bw-inventory:not(#_):not(#_):not(#_):not(#_) .inv-lot-field .inv-select {height:auto;min-height:44px;padding-top:6px;padding-bottom:6px}
+#bw-inventory:not(#_):not(#_):not(#_):not(#_) .inv-lot-field .inv-select .inv-grow {white-space:normal;overflow-wrap:anywhere}
+#bw-inventory:not(#_):not(#_):not(#_):not(#_) .inv-lot-field .inv-list button {flex:none;height:auto;white-space:normal;overflow-wrap:anywhere}
+#bw-inventory:not(#_):not(#_):not(#_):not(#_) .inv-goes {font:400 14px/20px var(--tw-font);color:var(--tw-text-2);overflow-wrap:anywhere}
+#bw-inventory:not(#_):not(#_):not(#_):not(#_) .inv-to {flex:0 1 auto;min-width:72px;max-width:40%;text-align:right;font:500 14px/20px var(--tw-font);overflow-wrap:anywhere}
+#bw-inventory:not(#_):not(#_):not(#_):not(#_) [data-batch] [data-cancel] {min-height:44px}

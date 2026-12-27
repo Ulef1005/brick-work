@@ -45,6 +45,7 @@ One task per page, for someone who already knows the app.
 - [Add a box or instructions](add-a-box-or-instructions.md)
 - [Add a custom set](add-a-custom-set.md)
 - [Add things you bought together](add-things-bought-together.md)
+- [Add loose parts by photo](add-loose-parts-by-photo.md)
 
 ## Running Brick Work
 

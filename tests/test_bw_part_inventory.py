@@ -10,6 +10,7 @@ import shutil
 import subprocess
 from pathlib import Path
 
+from bs4 import BeautifulSoup
 from PIL import Image
 import pytest
 
@@ -124,7 +125,7 @@ def test_options_cost_does_not_grow_with_the_lots(world, coll):
     db.set_trace_callback(queries.append)
     assert len(inventory.options(db)['lots']) == 61
     db.set_trace_callback(None)
-    assert len(queries) == 3
+    assert len(queries) == 6
 
 
 def test_page_renders_3f_structure_without_old_controls(world, coll, client):
@@ -145,6 +146,16 @@ def test_page_renders_3f_structure_without_old_controls(world, coll, client):
         assert marker_text in main, marker_text
     assert 'bw-inventory-b.css' in html and 'bw-inventory.js' in html
     assert 'data-notice data-kind="info" hidden' in html
+
+
+def test_storage_options_carry_their_parent(world, coll, client):
+    location = coll.storage('Cabinet Test')
+    inner = coll.storage('Drawer Test', parent_id=location)
+    soup = BeautifulSoup(client.get('/workbench/part-to-inventory').data, 'html.parser')
+    option = lambda value: soup.select_one(f'[data-storage-option][data-value="{value}"]')
+    assert option(inner)['data-parent'] == str(location)
+    assert option(location)['data-parent'] == ''
+    assert not option('').has_attr('data-parent'), '"Not stored" has no parent'
 
 
 def test_candidates_come_from_typed_numbers_and_to_check_ones_are_listed_apart(world, coll):

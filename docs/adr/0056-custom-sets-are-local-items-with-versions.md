@@ -33,6 +33,7 @@ Recommendation: option 3, because it adds tables and changes none.
 - **Lines follow a merge of parts.** When two parts are merged, the lines that name the merged part name the other one afterwards. Two lines of one list may then name the same part, and readers add them up.
 - **2026-12-27 (#1878):** a copy of a custom set is worth the sum of the pieces it has, because there is no set price. No incomplete discount applies, since missing pieces are not in the sum, and the share of priced pieces is told. Export and import of custom sets are in [0040](0040-own-export-and-import.md).
 - **2026-12-27 (#1879): custom sets have a small set-scoring index of their own beside the catalogue's.** A match or a new version must count at once, and rebuilding the catalogue index for it would be slow. Its key is the catalogue's key plus the matched lines of the latest versions. One place decides which index a set belongs to. Ranking, needs and takes are the same code for both.
+- **2026-12-27 (#1880): set scoring ranks custom sets with the catalogue's weights.** The engine ranks them from an index of their own in the same cache entry, so no catalogue set's number changes. A line no catalogue set holds counts as held by one set.
 
 ## Consequences
 

@@ -1,4 +1,4 @@
-"""Found in (#40): one colour, owned holders first, then the scoring index's catalogue postings.
+"""Found in (#40): one colour, owned holders first, then the scoring index's catalogue postings and those of the custom sets.
 
 Headline counts describe the filtered rows, except the set count is the number of different sets
 (the minifigure count and total stay rows). Owned copies replace their catalogue row in the mixed list;
@@ -8,9 +8,21 @@ from . import collection, errors, items, pictures, set_scoring, valuation
 from ..store4.connect import has_catalogue
 
 
-def counts(index, item_id, color_id):
+def _posted(index, key):
+    """One index's posting for the line, `(set positions, quantities)`; empty without an index (no custom sets)."""
+    return index.posting.get(key, ((), ())) if index is not None else ((), ())
+
+
+def _set_rows(index, key):
+    """The set rows of one index's posting for the line."""
+    positions, amounts = _posted(index, key)
+    return [dict(item_id=index.set_item[p], quantity=q, kind='set') for p, q in zip(positions, amounts)]
+
+
+def counts(index, item_id, color_id, custom=None):
+    """How many sets (those of the custom index too, when given) and figures hold the part in the colour."""
     key = set_scoring.key_of(item_id, color_id)
-    return dict(sets=len(index.posting.get(key, ((), ()))[0]),
+    return dict(sets=len(_posted(index, key)[0]) + len(_posted(custom, key)[0]),
                 minifigures=len(index.figure_posting.get(key, ((), ()))[0]))
 
 
@@ -36,16 +48,16 @@ def _owned_holders(db, item_id, color_id):
     return owned
 
 
-def _catalogue_holders(index, item_id, color_id):
-    """`(rows, unmatched)`: the index's set and figure postings for the colour; unmatched when only another colour's evidence exists."""
+def _catalogue_holders(index, item_id, color_id, custom=None):
+    """`(rows, unmatched)`: the set and figure postings for the colour, the custom sets' too when `custom` is their index; unmatched when only
+    another colour's evidence exists."""
     key = set_scoring.key_of(item_id, color_id)
-    positions, amounts = index.posting.get(key, ((), ()))
-    catalogue = [dict(item_id=index.set_item[p], quantity=q, kind='set') for p, q in zip(positions, amounts)]
+    catalogue = _set_rows(index, key) + _set_rows(custom, key)
     figures, amounts = index.figure_posting.get(key, ((), ()))
     catalogue += [dict(item_id=i, quantity=q, kind='minifigure') for i, q in zip(figures, amounts)]
     # Only an unknown colour (None), "[No Color/Any Color]" (1) and "[Unknown]" (2) are no evidence for a named colour.
     unmatched = not catalogue and any(set_scoring.key_of(item_id, c) in posting
-        for posting in (index.posting, index.figure_posting) for c in (None, collection.NO_COLOUR, 2))
+        for posting in (index.posting, custom.posting if custom is not None else {}, index.figure_posting) for c in (None, collection.NO_COLOUR, 2))
     return catalogue, unmatched
 
 
@@ -76,7 +88,8 @@ def _filter_sort(rows, type, query, sort):
 
 
 def found_in(db, item_id, color_id, *, type='all', search='', sort='newest', limit=15, offset=0):
-    """A bounded page plus true counts. No network, collection mutation, or acquired inventories in catalogue results.
+    """A bounded page plus true counts. No network, collection mutation, or acquired inventories in catalogue results. Custom sets nobody owns are
+    listed with the catalogue's.
 
     New branches go into the helpers, not back into this body."""
     label = items.label(db, item_id)
@@ -94,7 +107,7 @@ def found_in(db, item_id, color_id, *, type='all', search='', sort='newest', lim
     catalogue, unmatched = [], False
     if available:
         index, _ = set_scoring.index_for(db)
-        catalogue, unmatched = _catalogue_holders(index, item_id, color_id)
+        catalogue, unmatched = _catalogue_holders(index, item_id, color_id, set_scoring.custom_index(db, index))
     owned_ids = {r['item_id'] for r in owned}
     rows = owned + [dict(r, group='catalogue', owned=False, copy_id=None, stock_id=None, label=None, storage_name=None)
                     for r in catalogue if r['item_id'] not in owned_ids]

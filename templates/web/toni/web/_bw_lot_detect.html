@@ -1,4 +1,6 @@
 {# Set detection on the lot page (#200): server-rendered, no JavaScript needed (the switch submits itself when scripts run). `detect` is web/lot_detect.section. #}
+{% from 'web/toni/brickwork/moc_tag.html' import moc_tag -%}
+{% from 'web/toni/web/_open_lines.html' import open_words -%}
 {% macro tiles(list, kind, count, empty) %}{% if list %}<ul class="bd-tiles">{% for p in list[:16] %}<li><span class="ptile bd-tile{{ ' bd-no' if kind == 'no' else ' bd-yes' }}" title="{{ p.name }} · {{ p.colour }} · {{ p.number }}{% if kind != 'no' %} · lot {{ p.quantity }} of {{ p.need }}{% endif %}">{% if p.image %}<img {{ bw_picture_attrs(p.image, '64px') }} alt="{{ p.name }}, {{ p.colour }}" loading="lazy">{% else %}<span class="mono">{{ p.number.split(' · ')[0] }}</span>{% endif %}</span></li>{% endfor %}</ul>{% if count > 16 %}<p class="lb-more">+ {{ count - 16 }} more</p>{% endif %}{% else %}<p class="bd-none">{{ empty }}</p>{% endif %}{% endmacro %}
 {% set f = detect.filters %}
 <section class="bd-detect b-prime" id="set-detection" aria-labelledby="bd-title" data-detect>
@@ -26,7 +28,7 @@
 <div class="lb-list">{% for c in detect.rows %}
 <article class="bd-cand" data-candidate="{{ c.id }}"><details {% if loop.first %}open{% endif %}>
 <summary class="bd-top"><span class="bd-set-tile tile">{% if c.image %}<img {{ bw_picture_attrs(c.image, '72px') }} alt="" loading="lazy">{% else %}<span class="lb-pic">Set picture</span>{% endif %}</span>
-<span class="bd-who"><span class="bd-name"><span class="mono bd-number">{{ c.number }}</span> <span class="lb-set">{{ c.name }}</span></span><span class="bd-meta">{{ [c.theme, c.year, ((c.size|string)+' parts') if c.size is not none]|select|join(' · ') }}</span><span class="bd-reasons">{{ c.reasons_line }}</span></span>
+<span class="bd-who"><span class="bd-name"><span class="mono bd-number">{{ c.number }}</span> <span class="lb-set">{{ c.name }}</span>{{ moc_tag(c) }}</span>{% set meta = [c.theme, c.year, ((c.size|string)+' parts') if c.size is not none]|select|join(' · ') %}{% if meta %}<span class="bd-meta">{{ meta }}</span>{% endif %}<span class="bd-reasons">{{ c.reasons_line }}</span>{% if c.not_matched_lines_count %}<span class="bd-reasons">{{ open_words(c.not_matched_lines_count) }}</span>{% endif %}</span>
 <span class="bd-score"><span class="bd-score-row"><span class="big bd-pct">{{ c.score }} %</span><span class="bd-best">{% if loop.first and c.score == 100 %}best match{% endif %}</span></span><span class="bar bd-bar" role="img" aria-label="Score {{ c.score }} of 100"><i style="width:{{ c.score }}%"></i><i class="lb-rest"></i></span></span>
 <span class="btn sec sm bd-toggle"><span class="bd-open-text">Details</span><span class="bd-close-text">Hide details</span></span></summary>
 <div class="bd-more">

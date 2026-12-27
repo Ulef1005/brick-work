@@ -5,7 +5,7 @@ verified: 1.0
 
 # Set scoring
 
-*Since 1.1.0 (#199).* For developers. Set scoring ranks the catalogue's sets by how much of a pile of loose parts each one explains. It is one read-only engine that features build on (finding the sets in a lot, Buildable sets); it writes nothing. The code is `brickwork/core/set_scoring.py`.
+*Since 1.1.0 (#199).* For developers. Set scoring ranks the catalogue's sets and your custom sets by how much of a pile of loose parts each one explains. It is one read-only engine that features build on (finding the sets in a lot, Buildable sets); it writes nothing. The code is `brickwork/core/set_scoring.py`.
 
 ## What goes in
 
@@ -33,6 +33,7 @@ For every (part, colour), the set of sets whose inventory holds it, with the qua
 - **Candidates** are sets with a live, latest inventory that has at least one line. Spare lines are left out, as the part-list rule says. Figures, parts, boxes and booklets are not candidates.
 - **A minifigure** in a set counts twice, as separate lines: its own parts (the figure's latest inventory, times the figure's quantity in the set) and the whole figure. A set's line and quantity totals include both.
 - **A sub-set** of a set is expanded into it with its quantity multiplied, recursively; a cycle is cut where it closes.
+- **Custom sets** have a small index of their own beside the catalogue's (`set_scoring.custom_index`). A live custom set is in it when the latest version of its parts list has at least one matched line; only matched lines count, spare lines left out. Archived sets don't count. The index is made again when the matched lines change or the catalogue's index is a new one, and the catalogue's index isn't rebuilt. `custom_sets` is the one cache; Build Scout's custom index is kept in the same entry. Lines weigh by the catalogue's counts (N and df come from the catalogue). A line no catalogue set holds counts as held by one set.
 
 ## Weight, evidence, coverage
 
@@ -50,7 +51,7 @@ For every (part, colour), the set of sets whose inventory holds it, with the qua
 | Unit | Evidence in nats; coverage 0 to 1 |
 | Code | `brickwork/core/set_scoring.py::rank` |
 
-Sets are ranked by evidence, then coverage, then set id. A set shows its covered quantity and lines, the lines covered in full, and the distinctive lines found of its own. A line held by at most 25 sets is distinctive.
+Sets are ranked by evidence, then coverage, then set id. The catalogue's ranking and that of the custom sets are merged in this order. A custom set never changes a number of a catalogue set (evidence, coverage, distinctive, "only in this set"). A set shows its covered quantity and lines, the lines covered in full, and the distinctive lines found of its own. A line held by at most 25 sets is distinctive.
 
 ## Swaps
 
@@ -64,6 +65,8 @@ A set whose only overlap is a swap is not ranked. One input line may appear in s
 ## Result
 
 `score` returns `catalogue` (the index: sets, lines), `input` (lines, quantity, matched and unmatched lines, up to 50 unmatched), `total` (sets sharing a line with the pile), `limit`, `offset`, `cached` and `results`. Each result has `rank`, `evidence`, `coverage`, `covered_quantity`, `set_quantity`, `covered_lines`, `complete_lines`, `set_lines`, `distinctive_found`, `distinctive_total`, `matched` (the heaviest `detail` lines, each with its need, covered quantity, weight and flags), `flags` (per flag: lines, covered quantity, evidence) and `swaps` (`lines`, `quantity`, up to 20 `items`).
+
+A custom set's result also has `not_matched` (pieces) and `not_matched_lines_count` (lines), spare lines left out; a catalogue set has neither key. `total` and paging count both kinds of set. `input.unmatched` lists only lines that neither index holds, and `catalogue` describes the catalogue index only.
 
 The ranking is cached per catalogue build and input (the last 8 inputs in a process), so paging is cheap; each page's detail is built fresh.
 
@@ -98,6 +101,7 @@ Order of work:
 - **Ignore common** is on by default. N is the stored setting `candidate_sets_common_max` (the `setting` table, shown by `GET /settings`, changed by `PATCH /settings` with the `admin` scope, audited). Its default is 300, and it is a whole number of at least 25 (the engine's distinctive limit, so a distinctive line is never dropped). An invalid stored value reads as 300. No environment variable.
 - **Filters.** `theme` is a catalogue theme id (digits) or a name (case-insensitive) and takes the themes below it too; an unknown theme is an error. Years and part counts are the catalogue item's `year` and `num_parts`; a set without the value does not pass a filter on it. The part count is the catalogue's number for the set, not the engine's `set_quantity` (which counts figure lines twice).
 - **Distinctive parts.** A distinctive line is a (part, colour) line that at most 25 sets hold (`DISTINCTIVE_MAX`). `distinctive_found_parts` are the ones the lot has, `distinctive_missing_parts` the ones it has none of yet, heaviest first, up to 20 each; the counts `distinctive_found` and `distinctive_total` are for the whole set. A part that exactly one set holds in that colour is *only in this set*.
+- **Custom sets.** The theme and year filters leave them out, and the part count filter uses the pieces of their matched lines. Ignore common parts and distinctive parts go by the catalogue's count. So a line no catalogue set holds is distinctive and *only in this set*, and a line the catalogue holds is never *only in this set* for a custom set. The 0 to 100 score stays relative to the best candidate, which can be a custom set. The sticker chooser ("This one") offers catalogue sets only.
 - **Printed.** A part is printed when its number holds a print suffix, `pr` followed by a digit (3626bpr0001, 973pr1234c01). It is also printed when the catalogue lists it as the child of a part relationship of type P (Rebrickable's print). It is derived from the catalogue; nothing is stored. Only parts that are *only in this set* are marked.
 - **Reasons**, in order (the counts cover the whole set, not only the listed parts):
     - "N of M distinctive parts found" (when the set has any)
@@ -162,6 +166,8 @@ Standalone minifigure inventories share this index, without changing set scoring
 The read lists owned holders first, then catalogue items by newest year.
 Catalogue counts cover distinct items; each owned copy remains a separate row.
 Spare parts and retired inventory lines do not count.
+A custom set that isn't archived and holds the part in that colour on a matched line is counted and listed too.
+An owned one is listed with the owned copies and not twice.
 
 Colours can come from the collection or the catalogue without a prior projection.
 Owned set pictures describe the set without the searched part’s colour.

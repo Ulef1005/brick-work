@@ -129,7 +129,8 @@ def _candidate(r, book, shots, facts):
         image=(shots.get((r['set_item_id'], None)) or {}).get('id'), reasons=r['reasons'], reasons_line=' · '.join(r['reasons']),
         found=[_part(book, shots, p) for p in r['distinctive_found_parts']], missing=[_part(book, shots, p) for p in r['distinctive_missing_parts']],
         found_count=r['distinctive_found'], missing_count=r['distinctive_total'] - r['distinctive_found'],
-        swaps=[_swap_text(s, book) for s in r['swaps']['items']], swap_count=r['swaps']['lines'])
+        swaps=[_swap_text(s, book) for s in r['swaps']['items']], swap_count=r['swaps']['lines'],
+        number_source=identity.get('number_source'), not_matched_lines_count=r.get('not_matched_lines_count', 0))
 
 
 def _swap_text(swap, book):

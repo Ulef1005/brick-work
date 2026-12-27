@@ -1331,9 +1331,10 @@ def figure_detail(db, row):
     if has_catalogue(db):
         from . import set_scoring, supersets
         index, _ = set_scoring.index_for(db)
+        custom = set_scoring.custom_index(db, index)
         for part in row['figure_components']:
             if part['color_id'] is not None:
-                part['found_in_sets'] = supersets.counts(index, part['item_id'], part['color_id'])['sets']
+                part['found_in_sets'] = supersets.counts(index, part['item_id'], part['color_id'], custom)['sets']
     for used in row['used_in']:
         used['parts_missing'] = sum((p['missing'] or 0) + (p['damaged'] or 0) for p in components if p['copy_id'] == used['copy_id'])
     row['loose_count'] = sum(r['quantity'] or 0 for r in row['instances'])

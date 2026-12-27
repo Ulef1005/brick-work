@@ -68,12 +68,12 @@
     });
    } else {
     row(panel, `Open ${item.kind === 'wanted' ? (item.item_type ? 'wish' : 'wanted set') : item.kind}`,
-        item.item_type && item.kind==='wanted' ? `${item.quantity} wanted${item.color_name ? ' · ' + item.color_name : ''}` : item.quantity == null ? (item.item_type ? 'No loose stock' : 'Wanted set') : `${item.quantity} loose${item.color_name ? ' · ' + item.color_name : ''}`, item.url);
+        item.in_collection === false ? `${item.color_name ? item.color_name + ' · ' : ''}not in your collection` : item.item_type && item.kind==='wanted' ? `${item.quantity} wanted${item.color_name ? ' · ' + item.color_name : ''}` : item.quantity == null ? (item.item_type ? 'No loose stock' : 'Wanted set') : `${item.quantity} loose${item.color_name ? ' · ' + item.color_name : ''}`, item.url);
    }
    results.append(panel);
   }
   const shown = results.children.length;   // rows skipped in the check chooser are not counted
-  message.textContent = shown ? `${shown} results${data.truncated ? ' · refine your search for more' : ''}` : 'No matches.';
+  message.textContent = shown ? `${shown} ${shown === 1 ? 'result' : 'results'}${data.truncated ? ' · refine your search for more' : ''}` : 'No matches.';
   if (links.length) choose(0);
  }
  async function search(ticket) {

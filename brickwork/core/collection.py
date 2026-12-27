@@ -1411,12 +1411,37 @@ def _matching_items(db, words):
     return matching
 
 
+def _add_element(db, pair, element_id, candidates, wishes):
+    """Add to a jump search what `element_id` names, the one part in one colour of `pair`: its live rows, its line in a set, its wishes, or the
+    catalogue part itself (`entity` `catalogue`) when nothing of it is owned or wanted. Its rows get `element`."""
+    item_id, color_id = pair
+    if pair not in candidates:
+        own = [r for r in _instances(db, None, False, None, item_ids={item_id}) if r.get('color_id') == color_id]
+        if own:
+            candidates[pair] = dict(own[0], instances=own)
+        elif db.execute('''SELECT 1 FROM copy_part p JOIN copy c ON c.id=p.copy_id WHERE c.archived_at IS NULL AND p.retired_at IS NULL AND p.is_spare=0
+                           AND p.item_id=? AND p.color_id=?''', pair).fetchone():
+            candidates[pair] = dict(item_id=item_id, color_id=color_id, entity='stock', instances=[])
+    known = {w['id'] for w in wishes}
+    wishes += [dict(r, entity='wish', instances=[]) for r in db.execute('SELECT * FROM wish WHERE archived_at IS NULL AND item_id=? AND color_id=? ORDER BY added_at,id', pair)
+               if r['id'] not in known]
+    named = [w for w in wishes if (w['item_id'], w['color_id']) == pair]
+    if pair in candidates:
+        named.append(candidates[pair])
+    elif not named:
+        candidates[pair] = dict(item_id=item_id, color_id=color_id, entity='catalogue', instances=[])
+        named.append(candidates[pair])
+    for row in named:
+        row['element'] = element_id
+
+
 def search(db, query, limit=20):
     """Local jump projection: what you own or want that a word of the query names, by name or by either number.
 
     A word matches an item's name, its born (Rebrickable) number, any confirmed BrickLink number, the item id, or the id of a
-    copy or stock line. Sets first, then the exact number, then the number."""
-    # Kept simple on purpose: a new branch goes into _matching_items or hit, not back into this body.
+    copy or stock line. A query that is an element id adds the part in that colour, owned or not (`_add_element`, #546). Sets first,
+    then the exact number or element id, then the number."""
+    # Kept simple on purpose: a new branch goes into _matching_items, _add_element or hit, not back into this body.
     query = query.strip()[:100]
     if not query:
         return dict(query=query, results=[], limit=limit, truncated=False)
@@ -1439,11 +1464,14 @@ def search(db, query, limit=20):
             WHERE c.archived_at IS NULL AND f.retired_at IS NULL AND f.item_id IN (SELECT value FROM json_each(?))''', (_in(matching), _in(matching))):
         candidates.setdefault((raw[0], raw[1]), dict(item_id=raw[0], color_id=raw[1], entity='stock', instances=[]))
     wishes = [dict(r, entity='wish', instances=[]) for r in db.execute('SELECT * FROM wish WHERE archived_at IS NULL AND item_id IN (SELECT value FROM json_each(?)) ORDER BY added_at,id', (_in(matching),))]
+    pair = items.searched_element(db, query)
+    if pair:
+        _add_element(db, pair, query, candidates, wishes)
     rows = decorate(db, [*candidates.values(), *wishes])
     for row in rows:
         row['instances'] = [dict(i, flags=i.pop('_flags', [])) for i in row['instances']]
     numbers = set(words)
-    rows.sort(key=lambda r: (r['kind'] != 'set', r.get('entity') == 'wish', (r['number'] or '').casefold() not in numbers and (r['also'] or '').casefold() not in numbers,
+    rows.sort(key=lambda r: (r['kind'] != 'set', r.get('entity') == 'wish', 'element' not in r and (r['number'] or '').casefold() not in numbers and (r['also'] or '').casefold() not in numbers,
                              r['item_no'], str(r.get('id', ''))))
     return dict(query=query, results=rows[:limit], limit=limit, truncated=len(rows) > limit)
 

@@ -1247,7 +1247,7 @@ def _batch_lot(db, bought, batch, via, actor):
 def validate_bought(db, rows, bought, *, batch=None):
     """Refuse a `bought` that does not fit the reviewed rows, before anything is written. A saved row counts as its receipt says."""
     saved = receipts(db, batch) if batch else []
-    if bought is None and not any(r.get('bought') or r.get('bought_lot') for r in saved):
+    if bought is None and not any((r.get('bought') or r.get('bought_lot')) and not undoing.is_undone(db, r['event_id']) for r in saved):
         return
     if bought is not None and not (isinstance(bought, dict) and all(isinstance(bought.get(k), (str, type(None)))
                                                                    for k in ('lot', 'name', 'date', 'place_id', 'storage_id'))):
@@ -1283,7 +1283,8 @@ def _validate_lot(db, bought, saved):
         raise ValueError('Choose a lot for these items')
     live = [r for r in saved if not undoing.is_undone(db, r['event_id'])]
     earlier = _saved_lot(db, live)
-    if live and (earlier is None or lot_id not in ('new', earlier)):
+    made = any(r.get('created_lot') == earlier for r in saved)           # 'new' means the lot this batch made, never one that was chosen
+    if live and (earlier is None or lot_id not in (earlier, 'new' if made else earlier)):
         raise ValueError('Items of this batch are saved in another lot or in none · choose the same as before')
     if lot_id != 'new' or earlier:
         _require_lot(db, earlier or lot_id)

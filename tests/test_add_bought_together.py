@@ -179,6 +179,25 @@ def test_a_retry_cannot_bring_a_lot_the_saved_rows_lack(world, coll, monkeypatch
     assert 'saved in another lot or in none' in refused(coll, rows, new_lot_bought(world))
 
 
+def test_a_retry_cannot_turn_a_chosen_lot_into_a_new_one(world, coll, monkeypatch):
+    rows, chosen = parts(world, coll), dict(lot=world.bag)
+    fail_on_call(monkeypatch, add.stock, 'add_loose', 3)
+    with pytest.raises(ValueError, match='boom'):
+        add.confirm(coll.db, rows, batch='b', bought=chosen)
+    assert 'saved in another lot' in refused(coll, rows, new_lot_bought(world))
+    receipts = add.confirm(coll.db, rows, batch='b', bought=chosen)
+    assert {r['stock']['after']['lot_id'] for r in receipts} == {world.bag}
+
+
+def test_a_retry_may_leave_the_purchase_out_once_the_saved_row_is_undone(world, coll, monkeypatch):
+    rows = parts(world, coll)[:2]
+    fail_on_call(monkeypatch, add.stock, 'add_loose', 2)
+    with pytest.raises(ValueError, match='boom'):
+        add.confirm(coll.db, rows, batch='b', bought=new_lot_bought(world))
+    undo.undo_event(coll.db, add.receipts(coll.db, 'b')[0]['event_id'])
+    assert add.confirm(coll.db, rows, batch='b')[1]['stock']['after']['lot_id'] is None
+
+
 def test_a_retry_after_the_saved_row_is_undone_makes_a_new_lot(world, coll, monkeypatch):
     rows, bought = parts(world, coll)[:2], new_lot_bought(world)
     fail_on_call(monkeypatch, add.stock, 'add_loose', 2)

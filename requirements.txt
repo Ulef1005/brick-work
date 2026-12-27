@@ -29,7 +29,7 @@ zope.interface==8.7
 
 cryptography>=51.0.1,<52
 
-mcp>=1.30,<2
+mcp>=2.4.1,<3
 PyYAML>=6.0.5,<7
 
 # 3D set models (meshoptimizer is an sdist built in the Dockerfile's builder stage)

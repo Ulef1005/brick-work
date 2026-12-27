@@ -1,12 +1,14 @@
 """The Lost Parts send with its lock off (#1960 part A): the id lookup while planning, a cut-off send that settles, and the end of a job the
 lock came in front of. Every end state is read from the fake's own list."""
+import json
 from urllib.parse import parse_qs
 
 import pytest
 from werkzeug.datastructures import MultiDict
 
 from brickwork.core import sync
-from brickwork.core.sync import adapters, lost_parts_send, run as sync_run, run_job
+from brickwork.core.sources import rebrickable
+from brickwork.core.sync import adapters, brickowl_lots, lost_parts_send, run as sync_run, run_job
 from tests.app4 import app4, client  # noqa: F401
 from tests.test_bw_sync_lost_parts import copy_of, raw
 from tests.test_sync_rebrickable_page import connected, db_of, pair, remote, soup, start  # noqa: F401
@@ -15,6 +17,9 @@ SET = '1000-1'
 KEY = lost_parts_send.row_key(SET, '3001', 4, False)
 OTHER = lost_parts_send.row_key(SET, '3023', 15, False)
 PAST = '2026-01-01T00:00:00.000Z'
+SECOND = '2000-1'
+SECOND_KEY = lost_parts_send.row_key(SECOND, '3023', 15, False)
+NOT_YET = 'Rebrickable inventory part id unknown: not looked up yet. Start a new run to go on.'
 
 
 class Crash(BaseException):
@@ -29,6 +34,8 @@ class Stateful:
         self.catalogue = {1: (SET, '3001', 4, False)}      # inventory part id -> the part it stands for
         self.next_id = 500
         self.lookups = self.reads = 0
+        self.asked = []      # (set, page) of each part list request
+        self.per_page, self.endless = None, False
         self.posts, self.deletes = [], []
         self.refuse = set()
         self.crash = None      # (method, 'before' or 'after' the call takes effect), used once
@@ -44,8 +51,13 @@ class Stateful:
         if '/lego/sets/' in url and url.endswith('/parts/'):
             self.lookups += 1
             set_no = url.rstrip('/').split('/')[-2]
-            return dict(next=None, results=[dict(inv_part_id=n, part=dict(part_num=p), color=dict(id=c), is_spare=s)
-                                            for n, (found, p, c, s) in self.catalogue.items() if found == set_no])
+            page = int(parse_qs(request.full_url.partition('?')[2])['page'][0])
+            self.asked.append((set_no, page))
+            results = [dict(inv_part_id=n, part=dict(part_num=p), color=dict(id=c), is_spare=s)
+                       for n, (found, p, c, s) in self.catalogue.items() if found == set_no]
+            size = self.per_page or len(results) or 1
+            more = self.endless or page * size < len(results)
+            return dict(next='more' if more else None, results=results[(page - 1) * size:page * size])
         parts = url.split('/api/v3/users/', 1)[-1].strip('/').split('/')[1:]
         if not parts or parts[0] != 'lost_parts':
             return self.remote(request)
@@ -161,11 +173,144 @@ def test_ids_are_looked_up_once_per_set_while_planning(client, csrf, fake, pair)
     run_id = planned(client, csrf)
     assert fake.lookups == 1
     assert all(rows_of(pair, run_id)[k]['tickable'] for k in keys)
+    with db_of(pair) as db:
+        assert db.execute("SELECT count(*) FROM source_record WHERE source='rebrickable' AND kind=?", (f'/sets/{SET}/parts/',)).fetchone()[0] == 1
+    again = planned(client, csrf)
+    assert fake.lookups == 1 and all(rows_of(pair, again)[k]['tickable'] for k in keys)
     queued(pair, run_id, keys)
     drain(pair)
     assert fake.listed() == [(1, 2), (2, 1)] and fake.lookups == 1
+
+
+def test_a_kept_list_resolves_with_the_budget_used_up(client, csrf, fake, pair, monkeypatch):  # noqa: F811
+    keys = two_owing(pair, fake)
+    planned(client, csrf)
+    real = adapters.RebrickableUser.lost_parts
+
+    def read_then_spent(self):
+        found = real(self)
+        self.daily_budget = 0
+        return found
+
+    monkeypatch.setattr(adapters.RebrickableUser, 'lost_parts', read_then_spent)
+    run_id = planned(client, csrf)
+    assert fake.lookups == 1 and all(rows_of(pair, run_id)[k]['tickable'] for k in keys)
+
+
+def second_set(monkeypatch, *, blocked=False, own_set=True):
+    """The row of 3023 goes to a set of its own (`own_set`) and, when `blocked`, misses more than one copy's line holds."""
+    real_plan, real_translate = sync_run._plan_lost, sync.translate
+
+    def translate(db, numbers, *args, **kwargs):
+        numbers = set(numbers)
+        out = real_translate(db, {SET if n == SECOND else n for n in numbers}, *args, **kwargs)
+        return {**out, SECOND: out.get(SET)} if SECOND in numbers else out
+
+    def plan(db, read):
+        found = {((SET, *k[1:]) if k[0] == SECOND else k): v for k, v in (read.get('inv_parts') or {}).items()}
+        out = real_plan(db, dict(read, inv_parts=found))
+        for row in out['rows']:
+            if row['part_no'] != '3023':
+                continue
+            if own_set:
+                row.update(set_no=SECOND, key=SECOND_KEY)
+            if blocked:
+                row.update(after=99, copies=row['copies'] * 2)
+        return out
+
+    monkeypatch.setattr(sync, 'translate', translate)
+    monkeypatch.setattr(sync_run, '_plan_lost', plan)
+
+
+def test_the_lookups_of_a_run_stop_at_the_limit_and_a_new_run_goes_on(client, csrf, fake, pair, monkeypatch):  # noqa: F811
+    two_owing(pair, fake)
+    fake.catalogue[2] = (SECOND, '3023', 15, False)
+    second_set(monkeypatch)
+    monkeypatch.setattr(brickowl_lots, 'LOOKUP_CAP', 1)
+    first = planned(client, csrf)
+    rows = rows_of(pair, first)
+    assert fake.asked == [(SET, 1)] and rows[KEY]['tickable']
+    assert not rows[SECOND_KEY]['tickable'] and rows[SECOND_KEY]['reason'] == NOT_YET
+    assert client.get(f'/workbench/sync/rebrickable/run/{first}/preview').status_code == 200
+    run_id = planned(client, csrf)
+    assert fake.asked == [(SET, 1), (SECOND, 1)] and all(rows_of(pair, run_id)[k]['tickable'] for k in (KEY, SECOND_KEY))
+    queued(pair, run_id, (KEY, SECOND_KEY))
+    drain(pair)
+    assert fake.listed() == [(1, 2), (2, 1)]
+
+
+def test_an_incomplete_kept_list_is_not_used_and_the_next_run_asks_the_missing_page(client, csrf, fake, pair, monkeypatch):  # noqa: F811
+    keys = two_owing(pair, fake)
+    fake.per_page = 1
+    monkeypatch.setattr(brickowl_lots, 'LOOKUP_CAP', 1)
+    first = planned(client, csrf)
+    assert fake.asked == [(SET, 1)]
+    assert [rows_of(pair, first)[k]['reason'] for k in keys] == [NOT_YET, NOT_YET]
+    run_id = planned(client, csrf)
+    assert fake.asked == [(SET, 1), (SET, 2)] and all(rows_of(pair, run_id)[k]['tickable'] for k in keys)
+
+
+@pytest.mark.parametrize('own_set', [True, False])
+def test_no_lookup_is_spent_on_a_blocked_row(client, csrf, fake, pair, monkeypatch, own_set):  # noqa: F811
+    two_owing(pair, fake)
+    if own_set:
+        fake.catalogue[2] = (SECOND, '3023', 15, False)
+    second_set(monkeypatch, blocked=True, own_set=own_set)
+    run_id = planned(client, csrf)
+    rows = rows_of(pair, run_id)
+    blocked = rows[SECOND_KEY if own_set else OTHER]
+    assert fake.asked == [(SET, 1)] and rows[KEY]['tickable']
+    assert not blocked['tickable'] and blocked['reason'].startswith('The copies together miss 99')
+
+
+def test_every_page_of_a_set_part_list_is_used(client, csrf, fake, pair):  # noqa: F811
+    keys = two_owing(pair, fake)
+    fake.per_page = 1
+    run_id = planned(client, csrf)
+    assert fake.asked == [(SET, 1), (SET, 2)] and all(rows_of(pair, run_id)[k]['tickable'] for k in keys)
+
+
+def test_a_set_part_list_without_an_end_leaves_a_preview(client, csrf, fake, pair, monkeypatch):  # noqa: F811
+    owing(pair, fake)
+    fake.endless = True
+    monkeypatch.setattr(rebrickable, 'SET_PART_PAGES', 3)
+    run_id = planned(client, csrf)
+    assert fake.lookups == 3 and rows_of(pair, run_id)[KEY]['reason'] == lost_parts_send.UNKNOWN_ID
+    assert client.get(f'/workbench/sync/rebrickable/run/{run_id}/preview').status_code == 200
+
+
+@pytest.mark.parametrize('set_no', ['', '.', '..', '1000/1'])
+def test_what_is_no_set_number_makes_no_call(client, csrf, fake, pair, set_no):  # noqa: F811
     with db_of(pair) as db:
-        assert db.execute("SELECT count(*) FROM source_record WHERE source='rebrickable' AND kind='set_parts'").fetchone()[0] == 0
+        with pytest.raises(ValueError):
+            adapters.adapter(db, 'rebrickable', fake).set_parts(set_no)
+    assert fake.lookups == 0
+
+
+def test_a_row_tried_again_after_a_pause_and_cut_off_says_so_afresh(client, csrf, fake, pair, monkeypatch):  # noqa: F811
+    keys = two_owing(pair, fake)
+    run_id = planned(client, csrf)
+    job_id = queued(pair, run_id, keys)
+    fake.refuse = {1}
+    with db_of(pair) as db:
+        used = db.execute("SELECT max(used) FROM source_budget WHERE source='rebrickable'").fetchone()[0]
+    monkeypatch.setenv('BW_REBRICKABLE_DAILY_BUDGET', str(used + 1))      # the first row's call, and no more
+    drain(pair)
+    first = rows_of(pair, run_id)[KEY]
+    assert job_of(pair, job_id)[0]['state'] == 'waiting_for_budget' and first['outcome'] == 'failed' and first['reason']
+    monkeypatch.setenv('BW_REBRICKABLE_DAILY_BUDGET', '1000')
+    with db_of(pair) as db:
+        db.execute('UPDATE job SET retry_at=? WHERE id=?', (PAST, job_id))
+        db.commit()
+
+    def marks_then_fails(db, sender, plan, ticked=None, **kwargs):
+        sender.mark(next(r for r in plan['rows'] if r['key'] in set(ticked)))
+        raise RuntimeError('boom')
+
+    monkeypatch.setattr(lost_parts_send, 'apply', marks_then_fails)
+    drain(pair)
+    said = f'Part 3001 of set {SET}: the send was cut off. Rebrickable had 0. Check it there.'
+    assert said != first['reason'] and rows_of(pair, run_id)[KEY]['reason'] == said
 
 
 def test_a_used_up_budget_leaves_a_preview_that_says_why(client, csrf, fake, pair, monkeypatch):  # noqa: F811
@@ -244,7 +389,130 @@ def test_add_only_leaves_another_count_and_says_so(client, csrf, fake, pair):  #
     drain(pair)
     assert fake.listed() == [(1, 2)] and fake.posts == [] and fake.deletes == []
     stage = stage_of(pair, run_id)
-    assert stage['status'] == 'failed' and stage['message'] and named(stage, 'lists 2')
+    said = f'Rebrickable lists 2 of part 3001 of set {SET}. Add only removes nothing, so it was not sent.'
+    assert stage['status'] == 'failed' and stage['message'] == said and stage['failed'][0]['reason'] == said
+
+
+@pytest.mark.parametrize('rule', ['per_part', 'per_set', 'everything'])
+def test_an_add_now_listed_with_another_count_is_refused_under_every_rule(client, csrf, fake, pair, rule):  # noqa: F811
+    owing(pair, fake)
+    run_id = planned(client, csrf, rule=rule)
+    queued(pair, run_id)
+    fake.crash = ('POST', 'before')
+    crash(pair)
+    fake.list_entry(1, 2)
+    drain(pair)
+    assert fake.listed() == [(1, 2)] and fake.posts == [] and fake.deletes == []
+    said = f'Rebrickable lists 2 of part 3001 of set {SET}, so it was not sent.'
+    stage = stage_of(pair, run_id)
+    assert stage['failed'][0]['reason'] == said and stage['message'] == said
+
+
+def test_settle_changes_the_mark_with_the_old_count():
+    row = dict(state='change', set_no=SET, part_no='3001', before=1, after=3, ids=[1], tried=dict(set_no=SET, part_no='3001', before=1))
+    assert lost_parts_send.settle(row, dict(ids=[7], quantity=2), 'per_part') is None
+    assert row['before'] == 2 and row['tried'] == dict(set_no=SET, part_no='3001', before=2)
+
+
+def refuse_store(db, plan, **kwargs):
+    raise OSError('disk full')
+
+
+def test_a_row_that_cannot_be_marked_again_keeps_its_mark(client, csrf, fake, pair, monkeypatch):  # noqa: F811
+    owing(pair, fake, listed=1)
+    run_id = planned(client, csrf)
+    queued(pair, run_id)
+    fake.crash = ('DELETE', 'after')
+    crash(pair)
+    real = sync_run._Recorder.mark
+
+    def refused(self, row):
+        with monkeypatch.context() as patch:
+            patch.setattr(sync, '_store_plan', refuse_store)
+            real(self, row)
+
+    monkeypatch.setattr(sync_run._Recorder, 'mark', refused)
+    drain(pair)
+    stage = stage_of(pair, run_id)
+    assert named(stage) and stage['failed'][0]['reason'] != lost_parts_send.NOT_MARKED
+    assert rows_of(pair, run_id)[KEY]['tried'] == dict(part_no='3001', set_no=SET, before=1)
+    assert fake.posts == []
+
+
+def test_a_mark_that_cannot_be_saved_restores_the_earlier_one(monkeypatch):
+    earlier = dict(part_no='3001', set_no=SET, before=1)
+    row = dict(key=KEY, tried=dict(earlier), outcome='failed', reason='Refused earlier.')
+    run = dict(lost_out=dict(rows=[dict(row)]))
+    monkeypatch.setattr(sync, '_store_plan', refuse_store)
+    with pytest.raises(OSError):
+        sync_run._Recorder(None, None, run).mark(dict(key=KEY, part_no='3001', set_no=SET, before=2))
+    assert run['lost_out']['rows'][0] == row
+
+
+def test_a_stop_does_not_overwrite_why_a_marked_row_failed():
+    row = dict(key=KEY, set_no=SET, part_no='3001', tried=dict(part_no='3001', set_no=SET, before=0), outcome='failed', reason='Listed with another count.')
+    assert sync_run._fail_tried(dict(lost_out=dict(rows=[row])), [KEY]) == ['Listed with another count.']
+    assert row['reason'] == 'Listed with another count.'
+
+
+def test_a_cut_off_stage_counts_and_lists_every_failed_row(client, csrf, fake, pair, monkeypatch):  # noqa: F811
+    keys = two_owing(pair, fake)
+    run_id = planned(client, csrf)
+    queued(pair, run_id, keys)
+    with db_of(pair) as db:
+        run = sync_run.load(db, run_id)[0]
+        by_key = {r['key']: r for r in run['lost_out']['rows']}
+        by_key[KEY].update(outcome='failed', reason='Refused earlier.')
+        by_key[OTHER]['tried'] = dict(part_no='3023', set_no=SET, before=0)
+        run['stages'] = {'lost_out': dict(status='started')}
+        sync._store_plan(db, run)
+    monkeypatch.setattr(lost_parts_send, 'SEND_LOCKED', True)
+    drain(pair)
+    stage = stage_of(pair, run_id)
+    assert stage['counts'] == dict(sent=0, failed=2, waiting=0)
+    assert [f['key'] for f in stage['failed']] == keys
+    assert stage['failed'][0]['reason'] == 'Refused earlier.' and 'cut off' in stage['failed'][1]['reason']
+
+
+def test_a_stop_while_waiting_for_the_budget_leaves_nothing_waiting(client, csrf, fake, pair):  # noqa: F811
+    keys = two_owing(pair, fake)
+    run_id = planned(client, csrf)
+    job_id = queued(pair, run_id, keys)
+    with db_of(pair) as db:
+        run = sync_run.load(db, run_id)[0]
+        by_key = {r['key']: r for r in run['lost_out']['rows']}
+        by_key[KEY].update(outcome='waiting', gone='It may be gone.')
+        by_key[OTHER]['outcome'] = 'waiting'
+        run['stages'] = {'lost_out': dict(status='waiting', counts=dict(sent=0, failed=0, waiting=2), message='Rebrickable is paused: 2 Lost Parts wait.')}
+        sync._store_plan(db, run)
+        db.execute("UPDATE job SET state='waiting_for_budget', retry_at=? WHERE id=?", (PAST, job_id))
+        db.execute("UPDATE job_step SET state='waiting_for_budget' WHERE job_id=?", (job_id,))
+        db.commit()
+        run_job.request_stop(db, run_id)
+    drain(pair)
+    stage = stage_of(pair, run_id)
+    assert stage['status'] == 'stopped' and stage['counts'] == dict(sent=0, failed=2, waiting=0)
+    assert [f['reason'] for f in stage['failed']] == ['Stopped at your request. It may be gone.', 'Stopped at your request']
+    assert stage['message'] == 'Stopped at your request. It may be gone.' and fake.posts == []
+
+
+def test_a_call_that_cannot_be_made_fails_the_rows_left(client, csrf, fake, pair, monkeypatch):  # noqa: F811
+    keys = two_owing(pair, fake)
+    run_id = planned(client, csrf)
+    queued(pair, run_id, keys)
+    fake.crash = ('POST', 'before')
+    crash(pair)
+    fake.list_entry(1, 5)      # the settle refuses the first row
+
+    def unreachable(*args, **kwargs):
+        raise adapters.SourceError('down')
+
+    monkeypatch.setattr(lost_parts_send, 'apply', unreachable)
+    drain(pair)
+    rows, stage = rows_of(pair, run_id), stage_of(pair, run_id)
+    assert rows[KEY]['outcome'] == 'failed' and 'lists 5' in rows[KEY]['reason']
+    assert rows[OTHER]['outcome'] == 'failed' and 'could not be reached' in rows[OTHER]['reason']
+    assert stage['counts'] == dict(sent=0, failed=2, waiting=0) and 'could not be reached' in stage['message']
 
 
 def test_a_cut_off_stage_reads_the_list_once_and_sends_the_unmarked_row(client, csrf, fake, pair):  # noqa: F811
@@ -373,15 +641,34 @@ def test_no_call_goes_out_when_the_mark_cannot_be_saved(client, csrf, fake, pair
     queued(pair, run_id)
     real = sync._store_plan
 
-    def refuses_a_mark(db, plan):
+    def refuses_a_mark(db, plan, **kwargs):
         if any(r.get('tried') for r in (plan.get('lost_out') or {}).get('rows', ())):
             raise OSError('disk full')
-        return real(db, plan)
+        return real(db, plan, **kwargs)
 
     monkeypatch.setattr(sync, '_store_plan', refuses_a_mark)
     drain(pair)
     assert fake.posts == [] and fake.deletes == [] and fake.listed() == [(1, 1)]
     assert stage_of(pair, run_id)['failed'][0]['reason'] == lost_parts_send.NOT_MARKED
+
+
+def test_the_mark_and_the_result_of_a_row_are_written_durably(client, csrf, fake, pair, monkeypatch):  # noqa: F811
+    owing(pair, fake)
+    run_id = planned(client, csrf)
+    queued(pair, run_id)
+    real = sync._write_atomic
+    writes = []      # (the run's row as written, durable)
+
+    def record(root, name, text, durable=False, prefix=None):
+        if name == run_id + '.json':
+            writes.append((next(r for r in json.loads(text)['lost_out']['rows'] if r['key'] == KEY), durable))
+        return real(root, name, text, durable=durable, prefix=prefix)
+
+    monkeypatch.setattr(sync, '_write_atomic', record)
+    drain(pair)
+    assert next(durable for row, durable in writes if row.get('tried')) is True
+    assert next(durable for row, durable in writes if row.get('outcome') == 'sent') is True
+    assert writes[-1][1] is False      # the stage's own write is an ordinary one
 
 
 @pytest.mark.parametrize('how', ['job', 'one call'])

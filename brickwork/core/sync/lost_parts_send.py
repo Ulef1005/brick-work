@@ -19,8 +19,9 @@ Limits:
 `apply` writes nothing itself: the caller saves each row's result. A client with a `mark` method writes a row down as tried before the row's
 first call, and a row whose mark cannot be saved is not sent. A row still marked was cut off: `settle` brings it in line with the list as
 read then, so a send that goes on ends at the new count once. The inventory part id of a new Lost Part comes from the Lost Parts list, from
-the stored set parts (`source_record` with `source='rebrickable'` and `kind='set_parts'`) or, while a run is planned, from one
-`GET /sets/<num>/parts/` per set (`run._lost_send`), counted in the daily budget and not stored. Nothing is looked up while sending.
+the stored set parts (`source_record` with `source='rebrickable'` and `kind='set_parts'`) or, while a run is planned, from
+`GET /sets/<num>/parts/` of the set (`run._lost_send`), counted in the daily budget. Those replies are kept (`kind='/sets/<num>/parts/'`),
+and a later run uses them instead of asking again; they are not a `set_parts` part list. Nothing is looked up while sending.
 
 A change, checked live on 2026-11-26 (#469): Rebrickable refuses an add for a listed part and has no `PATCH` on the entry, so a change
 removes the old entry and adds the new count. If the add fails, the old count is added back; if that fails too, the row names the part
@@ -54,9 +55,9 @@ UNDO_NOTE = 'Undo cannot reverse a remote change on Rebrickable.'
 ADD_ONLY_CHANGE = 'Rebrickable cannot change a count in place, and Add only removes nothing.'
 
 # Locked for 1.2.1 (the owner, 2026-11-26, #469). The code no longer has the two gaps that locked it (the inventory id of a part that is not
-# listed yet is looked up while planning, and a cut-off send is marked and settles). It stays locked until a check on a real account and the
-# owner's yes. While True the setting reads off, a run planned earlier sends no Lost Parts, and no route can switch the send on. Pulling Lost
-# Parts in is not affected.
+# listed yet is looked up while planning, and a cut-off send is marked and settles). It stays locked until it was checked on a real account
+# and the owner has agreed. While True the setting reads off, a run planned earlier sends no Lost Parts, and no route can switch the send on.
+# Pulling Lost Parts in is not affected.
 SEND_LOCKED = True
 LOCKED_MESSAGE = 'Sending Lost Parts to Rebrickable is not available in this version.'
 UNKNOWN_ID = 'Rebrickable inventory part id unknown'
@@ -508,13 +509,15 @@ def settle(row, listed, rule):
         if int(listed['quantity']) == row['after']:
             _done(row)
             return None
-        if state == 'add' and rule == 'add_only':
-            return (f"Rebrickable lists {listed['quantity']} of part {row.get('part_no')} of set {row.get('set_no')}. "
-                    'Add only removes nothing, so it was not sent.')
+        if state == 'add':      # under every rule: the person chose an add, not the removal of the listed entry
+            said = f"Rebrickable lists {listed['quantity']} of part {row.get('part_no')} of set {row.get('set_no')}"
+            return said + ('. Add only removes nothing, so it was not sent.' if rule == 'add_only' else ', so it was not sent.')
     if not complete or not ids:
         return cut_off_text(row)
-    if not still:      # listed under a new id with another count: that entry is the old one now, and a put-back restores it
-        row.update(state='change', before=int(listed['quantity']))
+    if not still:      # a change listed under a new id with another count: that entry is the old one now, and a put-back restores it
+        row['before'] = int(listed['quantity'])
+        if row.get('tried'):      # the cut-off text reads the mark, so it names the same old count
+            row['tried'] = dict(row['tried'], before=row['before'])
     _go_on(row, ids=ids, ids_complete=True, removed=False)
     return None
 
@@ -559,7 +562,7 @@ def apply(db, client, planned, ticked=None, *, via='web', actor='user'):
     sent, failed, remaining = [], [], []
     for idx, orig_row in enumerate(chosen):
         row = dict(orig_row)
-        row.pop('tried', None)      # a row's result holds no mark
+        earlier = row.pop('tried', None)      # a row's result holds no mark, unless it could not be marked again
         err = _validate_row(row, plan_rule)
         if err is not None:
             failed.append(dict(row, reason=err))
@@ -569,7 +572,9 @@ def apply(db, client, planned, ticked=None, *, via='web', actor='user'):
             try:
                 mark(row)
             except Exception:
-                failed.append(dict(row, reason=NOT_MARKED))
+                if earlier:      # an earlier pass may have removed the old entry: the mark stays, and "not sent" would be untrue
+                    row['tried'] = earlier
+                failed.append(dict(row, reason=cut_off_text(row) if earlier else NOT_MARKED))
                 continue
         state = row['state']
         row.pop('gone', None)

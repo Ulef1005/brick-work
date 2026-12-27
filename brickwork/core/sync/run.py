@@ -54,7 +54,12 @@ MINIFIG_PARTIAL = 'Minifigures were read only in part: Remove and Fewer are not 
 NONE_SENT = 'No Lost Part was sent.'
 NOT_AVAILABLE = 'Not sent: sending Lost Parts is not available in this version.'
 NOT_LOOKED_UP = dict(budget='the daily budget is used up, so it was not looked up. Start a new run later.',
-                     key='Rebrickable rejected the key, so it was not looked up. Check the key and start a new run.')
+                     key='Rebrickable rejected the key, so it was not looked up. Check the key and start a new run.',
+                     limit='not looked up yet. Start a new run to go on.')
+
+
+class _NotAsked(Exception):
+    """No further page of a set part list is asked for in this run."""
 
 
 class LookupsPaused(SourceError):
@@ -307,7 +312,8 @@ def _over_one_copy(db, rows):
     """A Lost Parts row sums the missing marks of every copy of the set, but the pull side rejects a count above one copy's line. Such a row is
     marked not sent, with the reason (the planner's own check sums the copies' lines too, so it cannot see this)."""
     for row in rows:
-        if row['state'] not in ('add', 'change') or not row.get('tickable') or len(row.get('copies') or ()) < 2:
+        open_row = row.get('tickable') or row.get('reason') == lost_parts_send.UNKNOWN_ID      # an unknown id is looked up only for a row this does not block
+        if row['state'] not in ('add', 'change') or not open_row or len(row.get('copies') or ()) < 2:
             continue
         item = sync.translate(db, [row['set_no']]).get(row['set_no'])
         held = lost_parts._copies(db, [item]).get(item, []) if item else []
@@ -325,24 +331,38 @@ def _plan_lost(db, read):
 
 def _look_up_inv_parts(db, client, read, planned):
     """Read the part list of each set with an add or change that lacks only the inventory part id, once per set, and plan once more with what
-    they name. A used-up budget or a refused key ends the lookups, and the rows still unknown because of it say so."""
+    they name. A run asks for at most `brickowl_lots.LOOKUP_CAP` pages, and a used-up budget or a refused key ends the requests too; kept
+    pages are still read. The rows still unknown because of it say so."""
     unknown = [r for r in planned['rows'] if r['state'] in ('add', 'change') and r['reason'] == lost_parts_send.UNKNOWN_ID]
     if not unknown:
         return planned
     read['inv_parts'] = dict(read.get('inv_parts') or {})
     sets = sorted({r['set_no'] for r in unknown})
-    left, why = set(), None
-    for idx, set_no in enumerate(sets):
+    left, why, asked = set(), None, 0
+
+    def ask():      # runs before each page that is not kept: one request
+        nonlocal why, asked
+        if why is None and asked >= brickowl_lots.LOOKUP_CAP:
+            why = NOT_LOOKED_UP['limit']
+        if why:
+            raise _NotAsked
+        asked += 1
+    for set_no in sets:
         try:
-            found = lost_parts_send.inv_parts_of(client.set_parts(set_no))
+            found = lost_parts_send.inv_parts_of(client.set_parts(set_no, before_call=ask))
+        except _NotAsked:
+            left.add(set_no)
+            continue
         except (WaitingForBudget, RemoteBudgetExceeded, KeyRejected) as exc:
-            left, why = set(sets[idx:]), NOT_LOOKED_UP['key' if isinstance(exc, KeyRejected) else 'budget']
-            break
+            why = NOT_LOOKED_UP['key' if isinstance(exc, KeyRejected) else 'budget']
+            left.add(set_no)
+            continue
         except (SourceError, ValueError) as exc:
             LOG.warning('A set part list could not be read: %s', type(exc).__name__)
             continue
         read['inv_parts'].update({(set_no, *key): inv_id for key, inv_id in found.items()})
     planned = _plan_lost(db, read)
+    _over_one_copy(db, planned['rows'])
     for row in planned['rows']:
         if row['set_no'] in left and row['reason'] == lost_parts_send.UNKNOWN_ID:
             row['reason'] = f'{lost_parts_send.UNKNOWN_ID}: {why}'
@@ -357,9 +377,9 @@ def _lost_send(db, client):
     except SourceError as failure:
         read = sync._why(failure)
     planned = _plan_lost(db, read)
+    _over_one_copy(db, planned['rows'])      # before the lookup, so none is spent on a row this blocks
     if isinstance(read, dict):
         planned = _look_up_inv_parts(db, client, read, planned)
-    _over_one_copy(db, planned['rows'])
     mapping = sync.translate(db, {r['set_no'] for r in planned['rows']})
     names = sync._names(db, [i for i in mapping.values() if i])
     for row in planned['rows']:
@@ -1393,23 +1413,33 @@ def _lost_status(counts):
 
 
 def _fail_tried(run, wanted):
-    """The marked rows of a send that stops here fail with the cut-off text (they keep the mark); returns the texts."""
+    """The marked rows of a send that stops here fail with the cut-off text (they keep the mark); one that failed already keeps its reason.
+    Returns their reasons."""
     texts = []
     for row in cut_off_rows(run, wanted):
-        texts.append(lost_parts_send.cut_off_text(row))
-        row.update(outcome='failed', reason=texts[-1])
+        if row.get('outcome') != 'failed' or not row.get('reason'):
+            row.update(outcome='failed', reason=lost_parts_send.cut_off_text(row))
+        texts.append(row['reason'])
     return texts
 
 
+def _fail_unsent(rows, said):
+    """Every row of `rows` that did not go and has not failed yet fails with `said` and what may be gone; returns the rows that did not go."""
+    unsent = [r for r in rows if r.get('outcome') != 'sent']
+    for row in unsent:
+        if row.get('outcome') != 'failed':
+            row.update(outcome='failed', reason=f"{said.rstrip('.')}. {row['gone']}" if row.get('gone') else said)
+    return unsent
+
+
 def lost_out_stopped(run, wanted, stage):
-    """A Lost Parts stage stopped between two passes: its marked rows are named, in `failed` and in the message."""
+    """A Lost Parts stage stopped between two passes: nothing of it waits, every row that did not go is failed, and the marked rows and what
+    may be gone are named in the message."""
     cut = _fail_tried(run, wanted)
-    if not cut:
-        return stage
     rows = _chosen_rows(run, wanted)
-    gone = [r['gone'] for r in rows if r.get('gone') and not r.get('tried') and r.get('outcome') != 'sent']
-    return dict(stage, counts=_lost_counts(rows), failed=failed_entries([r for r in rows if r.get('outcome') == 'failed']),
-                message=' '.join(['Stopped at your request.', *cut, *gone]))
+    unsent = _fail_unsent(rows, 'Stopped at your request')
+    gone = [r['gone'] for r in unsent if r.get('gone') and not r.get('tried')]
+    return dict(stage, counts=_lost_counts(rows), failed=failed_entries(unsent), message=' '.join(['Stopped at your request.', *cut, *gone]))
 
 
 def lost_out_unavailable(run, stage):
@@ -1504,8 +1534,11 @@ def _lost_out_per_key(db, run, wanted, http, should_stop, on_call):
                 _mark_rest(planned['rows'], [key, *later], 'waiting')
                 if on_call:
                     on_call('paused', key, done_count, retry_at=paused_retry_at)
-            else:
+            else:      # this row, and each later one with no outcome, fails with what stopped the call
                 failed_msg = result['message']
+                done = {r['key'] for r in planned['rows'] if r.get('outcome') == 'failed'}
+                _mark_rest(planned['rows'], [key, *(k for k in later if k not in done)], 'failed',
+                           lambda row: ' '.join(filter(None, (failed_msg, row.get('gone')))))
             break
         if meta['key_rejected']:
             key_rejected_msg = result['message']
@@ -1525,9 +1558,7 @@ def _lost_out_per_key(db, run, wanted, http, should_stop, on_call):
         if on_call:
             on_call('after', key, done_count)
 
-    if failed_msg and not any(r.get('outcome') in ('sent', 'failed', 'waiting') for r in planned['rows'] if r['key'] in set(wanted)):
-        return dict(status='failed', message=failed_msg)
-    return _lost_out_outcome(db, run, wanted, dict(stopped=stopped, paused=paused, message=key_rejected_msg, called=called))
+    return _lost_out_outcome(db, run, wanted, dict(stopped=stopped, paused=paused, message=key_rejected_msg or failed_msg, called=called))
 
 
 def _lost_out_outcome(db, run, wanted, ended):
@@ -1549,7 +1580,7 @@ def _lost_out_outcome(db, run, wanted, ended):
         _audit_lost_out(db, run, counts)
     status = 'waiting' if ended['paused'] else 'stopped' if ended['stopped'] else _lost_status(counts)
     if status == 'failed' and not message:
-        message = ' '.join(lost_parts_send.cut_off_text(r) for r in failed_rows if r.get('tried')) or NONE_SENT
+        message = ' '.join(r['reason'] for r in failed_rows if r.get('tried') and r.get('reason')) or NONE_SENT      # each row's own reason
     return dict(status=status, counts=counts, message=message, unsaved=bool(run.get('progress_unsaved')), failed=failed_entries(failed_rows))
 
 
@@ -1600,17 +1631,19 @@ class _Recorder:
         self.retry_at = None
 
     def mark(self, row):
-        """Save `tried` on the run's row. A save that fails is raised, so no call of the row is made."""
+        """Save `tried` on the run's row and drop what an earlier pass said of it. A save that fails is raised, so no call of the row is made."""
         for planned in self.run['lost_out']['rows']:
             if planned['key'] != row['key']:
                 continue
-            had = 'tried' in planned
+            had = {name: planned[name] for name in ('tried', 'outcome', 'reason') if name in planned}
             planned['tried'] = dict(part_no=row.get('part_no'), set_no=row.get('set_no'), before=row.get('before'))
+            planned.pop('outcome', None)      # a second try that is cut off must say so, not why the first one failed
+            planned.pop('reason', None)
             try:
-                sync._store_plan(self.db, self.run)
+                sync._store_plan(self.db, self.run, durable=True)      # a power cut after the call must not lose the mark
             except Exception:
-                if not had:
-                    planned.pop('tried')
+                planned.pop('tried')
+                planned.update(had)      # an earlier mark still says what may have gone out
                 raise
 
     def _note(self, entry):
@@ -1654,11 +1687,13 @@ def _lost_out_calls(db, run, wanted, http):
     """Run Lost Parts out calls for `wanted` and update `run['lost_out']` without writing the stage audit."""
     planned = run['lost_out']
     message, key_rejected = None, False
-    recorder = _Recorder(adapters.adapter(db, SOURCE, http), db, run)
     try:
+        recorder = _Recorder(adapters.adapter(db, SOURCE, http), db, run)
         reply = lost_parts_send.apply(db, recorder, planned, wanted)
     except KeyRejected as exc:
-        reply = dict(getattr(exc, 'partial', dict(sent=[], failed=[], remaining=[])))
+        if not hasattr(exc, 'partial'):      # refused before any row was taken up: the call could not be made
+            return dict(status='failed', message=_message(exc)), dict(retry_at=None, key_rejected=False, budget_error=False)
+        reply = dict(exc.partial)
         message = _message(exc)
         key_rejected = True
         reply['failed'] = list(reply['failed']) + [dict(r, reason=' '.join(filter(None, (message, r.get('gone'))))) for r in reply['remaining']]     # refused, not paused: what was not tried failed
@@ -1676,7 +1711,7 @@ def _lost_out_calls(db, run, wanted, http):
     if counts['waiting'] and not message:
         message = _paused_message(counts['waiting'], [*reply['failed'], *reply['remaining']])
     try:
-        sync._store_plan(db, run)      # what Rebrickable took is written down before anything else can fail
+        sync._store_plan(db, run, durable=True)      # what Rebrickable took is written down before anything else can fail
     except OSError as exc:
         LOG.warning('Lost Parts progress could not be written to the run: %s', type(exc).__name__)
         run['progress_unsaved'] = True

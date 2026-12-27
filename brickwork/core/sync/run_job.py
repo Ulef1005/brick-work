@@ -93,10 +93,13 @@ def _interrupted_lost_out(run, form_data):
     saved = [r for r in (run.get('lost_out') or {}).get('rows', ()) if r.get('key') in wanted and r.get('outcome') == 'sent']
     if wanted and len(saved) == len(wanted):
         return dict(status='done', counts=dict(sent=len(saved), failed=0, waiting=0))
-    cut = sync_run.cut_off_rows(run, form_data.get('lostsend') or ())
-    if cut:
-        return dict(status='failed', message=INTERRUPTED_MESSAGE, failed=sync_run.failed_entries(cut, lost_parts_send.cut_off_text))
-    return None
+    chosen = form_data.get('lostsend') or ()
+    if not sync_run.cut_off_rows(run, chosen):
+        return None
+    sync_run._fail_tried(run, chosen)
+    rows = sync_run._chosen_rows(run, chosen)
+    unsent = sync_run._fail_unsent(rows, INTERRUPTED_MESSAGE)      # the stage does not go on: nothing of it waits
+    return dict(status='failed', message=INTERRUPTED_MESSAGE, counts=sync_run._lost_counts(rows), failed=sync_run.failed_entries(unsent))
 
 
 def _interrupted_send(db, run, plans, form_data):

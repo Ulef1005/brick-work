@@ -1,4 +1,6 @@
 """The pages of a cut-off Lost Parts send and of the locked send (#1960 part B)."""
+import re
+
 import pytest
 
 from brickwork.core.sync import lost_parts_send
@@ -65,6 +67,31 @@ def test_a_row_with_no_known_old_count_shows_none(client, csrf, fake, pair, monk
     rows = lost_rows(client, run_id, step)
     assert len(rows) == 1 and SET in rows[0] and 'Check it on Rebrickable.' in rows[0]
     assert 'Rebrickable had' not in page_of(client, run_id, step).get_text()
+
+
+def test_a_send_resumed_after_the_remove_reads_as_sent(client, csrf, fake, pair):  # noqa: F811
+    owing(pair, fake, listed=1)
+    listed = list(fake.remote.lost)
+
+    def result_of(how):
+        fake.remote.lost = list(listed)
+        fake.refuse = {1} if how == 'refused' else set()
+        run_id = planned(client, csrf)
+        queued(pair, run_id)
+        if how == 'cut':
+            fake.crash = ('DELETE', 'after')
+            crash(pair)
+        drain(pair)
+        sent = int(how != 'refused')
+        assert stage_of(pair, run_id)['counts'] == dict(sent=sent, failed=1 - sent, waiting=0)
+        page = page_of(client, run_id, 'result')
+        said = [text for text in page.stripped_strings if re.search('lost|sent', text, re.IGNORECASE)]
+        return said, lost_rows(client, run_id, 'result'), page.get_text()
+
+    clean, resumed, refused = result_of('clean'), result_of('cut'), result_of('refused')
+    assert resumed[0] == clean[0] != refused[0]      # as a send that was never cut off, and not as one that failed
+    assert refused[1] and not resumed[1]      # no row of the resumed run is listed as not sent
+    assert not any(word in resumed[2] for word in ('cut off', 'may be gone', 'Rebrickable had'))
 
 
 def test_the_locked_preview_offers_no_lost_parts_to_tick(client, csrf, fake, pair, monkeypatch):  # noqa: F811

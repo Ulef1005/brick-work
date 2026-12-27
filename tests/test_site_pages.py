@@ -546,7 +546,7 @@ for (const blocked of [false, true]) {
   const document = {
     documentElement:root, createElement:() => new Element(),
     querySelector:selector => selector.startsWith('.a-vid') ? (player ? null : video) : selector === '.a-player' ? player : toggle,
-    querySelectorAll:selector => ({'picture source':[source], '[data-walkthrough]':[flow], '[data-yt]':[video, button]}[selector])
+    querySelectorAll:selector => ({'picture source':[source], '[data-walkthrough]':[flow], '[data-yt]':[video, button], '[data-copy]':[]}[selector])
   };
   let player = null, scrolled = 0;
   const video = new Element(), button = new Element();

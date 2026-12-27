@@ -35,8 +35,8 @@ def between(text, start, end):
 def title_and_answer(text):
     """A page's `# ` title and its first plain paragraph, cut to one or two sentences: what an agent needs to choose the page."""
     text = re.sub(r'\A---\n.*?\n---\n', '', text, flags=re.S)
-    text = re.sub(r'<!--.*?-->', '', text, flags=re.S)
     text = re.sub(r'^[ \t]*(```|~~~).*?^[ \t]*\1[ \t]*$', '', text, flags=re.M | re.S)
+    text = re.sub(r'<!--.*?-->', '', text, flags=re.S)
     title = re.search(r'^# (.+)$', text, flags=re.M)
     if not title:
         raise RuntimeError('agent guide: a docs page has no `# ` title')
@@ -77,6 +77,8 @@ def docs_tables():
     out = []
     for heading, folder, extra in GROUPS:
         paths = [p for p in (ROOT / folder).glob('*.md') if p.name != 'index.md'] + [ROOT / p for p in extra]
+        if len(paths) == len(extra):
+            raise RuntimeError(f'agent guide: no docs pages in {folder}')
         rows = []
         for path in sorted(paths, key=lambda p: (p.name, p.as_posix())):
             title, answer = title_and_answer(path.read_text(encoding='utf-8'))

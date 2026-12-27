@@ -95,6 +95,18 @@ def test_landing_page_holds_the_sentence_and_the_link():
     body = home('')
     assert SENTENCE in body
     assert 'href="agent-guide.md"' in body
+    assert 'data-copy="agent-sentence"' in body and f'id="agent-sentence">{SENTENCE}</pre>' in body   # the Copy button names the sentence
+
+
+def test_a_comment_mark_inside_a_code_sample_hides_nothing():
+    page = '```html\n<!-- open\n```\n\n# Title\n\nWhat it answers.\n\n<!-- note -->\n'
+    assert agent_guide.title_and_answer(page) == ('Title', 'What it answers.')
+
+
+def test_an_empty_docs_group_stops_the_build(monkeypatch):
+    monkeypatch.setattr(agent_guide, 'GROUPS', (('How-to guides', 'docs/howto', ()),))
+    with pytest.raises(RuntimeError, match='docs/howto'):
+        agent_guide.docs_tables()
 
 
 def test_an_unknown_token_stops_the_build(tmp_path, monkeypatch):

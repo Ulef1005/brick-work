@@ -605,7 +605,7 @@ def test_a_lost_parts_send_that_fails_is_listed_and_a_budget_or_key_stop_keeps_t
     assert page.select_one('[data-rb-there] .sr-tag').get_text(strip=True) == '1 failed'
     with db_of(pair) as db:
         stage = sync_run.load(db, run_id)[0]['stages']['lost_out']
-        assert stage['status'] == 'partial' and stage['counts']['failed'] >= 1
+        assert stage['status'] == 'failed' and stage['counts']['failed'] >= 1
 
 
 def test_run_starts_the_worker_that_applies_the_job(client, remote, pair, monkeypatch):
@@ -1305,11 +1305,11 @@ def test_a_local_write_failure_after_a_sent_part_keeps_the_result_and_says_so(cl
     run_id = start(client, csrf, lost_dir='to', owned_dir='off', wishlist_dir='off', send_rule='per_part')
     real, state = sync._store_plan, {'failed': False}
 
-    def flaky(db, plan):
+    def flaky(db, plan, **kwargs):
         if plan.get('lost_calls') and not state['failed']:
             state['failed'] = True
             raise OSError('/secret/path/disk full')
-        return real(db, plan)
+        return real(db, plan, **kwargs)
     monkeypatch.setattr(sync, '_store_plan', flaky)
     apply_run(client, csrf, run_id, lostsend=[lost_parts_send.row_key('1000-1', '3001', 4, False)])
     assert state['failed'] and [w[0] for w in remote.lost_writes] == ['DELETE', 'POST']       # the new count was still added after the failed write
@@ -1330,10 +1330,10 @@ def test_a_data_folder_that_stays_unwritable_after_the_send_is_a_message_not_a_5
     run_id = start(client, csrf, lost_dir='to', owned_dir='off', wishlist_dir='off', send_rule='per_part')
     real = sync._store_plan
 
-    def full(db, plan):
+    def full(db, plan, **kwargs):
         if plan.get('lost_calls'):
             raise OSError('/secret/path/disk full')
-        return real(db, plan)
+        return real(db, plan, **kwargs)
     monkeypatch.setattr(sync, '_store_plan', full)
     page = preview_of(client, run_id)
     response = _post_run(client, csrf, run_id, {**run_data(page), 'lostsend': lost_parts_send.row_key('1000-1', '3001', 4, False)})

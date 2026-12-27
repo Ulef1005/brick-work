@@ -10,7 +10,7 @@ from .. import errors, sync
 from ..admin import audit
 from ..sources.base import WaitingForBudget, now
 from ..transaction import transaction
-from . import run as sync_run
+from . import lost_parts_send, run as sync_run
 
 KIND = 'sync_run'
 STAGES = ('pull', 'parts', 'fields', 'send', 'lost_out')
@@ -71,7 +71,9 @@ def _has_work(form_data, name, total):
 
 
 def _interrupted(db, run, plans, form_data, name):
-    """A stage a dead owner left `started`: failed (`done` when every send's result was already saved), never run again. For the send stage the rows get the result the send plan kept. The row in
+    """A stage left `started` that is not run again: failed (`done` when every send's result was already saved). A Lost Parts stage ends here only
+    when its send is locked or an unexpected error stopped it (else `_run_one` enters it again and settles it); its marked rows are named in
+    `failed`. For the send stage the rows get the result the send plan kept. The row in
     flight is the one the worker recorded before its call (`job_progress.in_flight`, cleared after the call; Brickset: one call per set number, so
     that set's rows together): its result is `unknown`, because Brick Work cannot tell whether the call arrived. Rows with no kept result are
     `failed`, they did not go. `run.retry_send` sends again the `failed` ones, and an `unknown` one only when the person asks for that row."""
@@ -85,12 +87,19 @@ def _interrupted(db, run, plans, form_data, name):
 
 
 def _interrupted_lost_out(run, form_data):
-    """The `done` stage when the restart came after the last Lost Part was saved (nothing is left to check), else None."""
+    """The `done` stage when the restart came after the last Lost Part was saved (nothing is left to check), the failed one that names the marked
+    rows, else None."""
     wanted = set(form_data.get('lostsend') or ())
     saved = [r for r in (run.get('lost_out') or {}).get('rows', ()) if r.get('key') in wanted and r.get('outcome') == 'sent']
     if wanted and len(saved) == len(wanted):
         return dict(status='done', counts=dict(sent=len(saved), failed=0, waiting=0))
-    return None
+    chosen = form_data.get('lostsend') or ()
+    if not sync_run.cut_off_rows(run, chosen):
+        return None
+    sync_run._fail_tried(run, chosen)
+    rows = sync_run._chosen_rows(run, chosen)
+    unsent = sync_run._fail_unsent(rows, INTERRUPTED_MESSAGE)      # the stage does not go on: nothing of it waits
+    return dict(status='failed', message=INTERRUPTED_MESSAGE, counts=sync_run._lost_counts(rows), failed=sync_run.failed_entries(unsent))
 
 
 def _interrupted_send(db, run, plans, form_data):
@@ -179,6 +188,8 @@ def _flush_cut_off_steps(db, job, run, plans, names, *, retry_later=False):
                 db.execute('UPDATE job_step SET count=total WHERE job_id=? AND name=?', (job['id'], name))
             else:
                 _set_step(db, job['id'], name, 'failed', error=INTERRUPTED_MESSAGE)
+            if name == 'lost_out':
+                db.execute('UPDATE job_step SET count=? WHERE job_id=? AND name=?', (_lost_sent(run), job['id'], name))
 
 
 def _mark_cut_off_lost(db, job_id):
@@ -332,20 +343,62 @@ def _set_step(db, job_id, name, state, *, count=None, error=None, error_code=Non
                    (state, count, error, error_code, retry_at, stamp, job_id, name))
 
 
+def _lost_sent(run):
+    """How many of the chosen Lost Parts were sent: the count of the job's `lost_out` step, whatever its status."""
+    wanted = set((run.get('job_form') or {}).get('lostsend') or ())
+    return sum(1 for r in (run.get('lost_out') or {}).get('rows', ()) if r.get('key') in wanted and r.get('outcome') == 'sent')
+
+
+def _lost_note(run):
+    """What the job says of chosen Lost Parts that did not all go while the send is locked, else None."""
+    wanted = (run.get('job_form') or {}).get('lostsend') or ()
+    if not lost_parts_send.SEND_LOCKED or _lost_sent(run) >= len(wanted):
+        return None
+    if (run['stages'].get('lost_out') or {}).get('status') == 'stopped':
+        return 'Lost Parts were not sent; see the result'
+    return 'Some Lost Parts failed or may be gone; see the result'
+
+
+def _job_error(db, job_id, run, error):
+    """The error of a job that closes as done: `error`, and with a Lost Parts note also the note and a Stop that was asked for."""
+    note = _lost_note(run)
+    if not note:
+        return error
+    stopped = 'Stopped at your request' if _stop_requested(db, job_id) else None
+    return '. '.join(dict.fromkeys(filter(None, (stopped, error, note))))
+
+
+def _close_open_steps(db, job_id, run):
+    """Close the steps a crash left open on a job that ends as done, each from its stage (inside the caller's transaction)."""
+    steps = db.execute("SELECT name, total FROM job_step WHERE job_id=? AND state IN ('queued', 'running', 'waiting_for_budget')", (job_id,)).fetchall()
+    for step in steps:
+        name = step['name']
+        stage = run['stages'].get(name) or {}
+        status = stage.get('status')
+        if name == 'lost_out':
+            count = _lost_sent(run)
+        elif name == 'send':
+            count = sum(1 for r in stage.get('results') or () if r.get('result') in sync.WENT)
+        else:
+            count = step['total'] if status == 'done' else None
+        _set_step(db, job_id, name, 'failed' if status == 'failed' else 'done', count=count,
+                  error=stage.get('message') if status in ('failed', 'stopped') else None)
+
+
 def _drop_unsent_lost_parts(db, job_id, run):
-    """A job queued before the send was locked still has Lost Parts out: nothing of it is sent, so its stage waits for nothing and its
-    step is closed. A stage that already has an outcome keeps it."""
+    """A job queued before the send was locked still has Lost Parts out: nothing more of it is sent, so its stage waits for nothing, the chosen
+    rows that did not go are failed and its step is closed. A stage that already has an outcome keeps it."""
     if not run.get('lost_out') or sync_run.lost_out(run) is not None:
         return
     stage = run['stages'].get('lost_out') or {}
     if stage.get('status') in ('done', 'failed', 'partial', 'stopped', 'none'):
         return
-    # a stage that had begun keeps its counts, failures and message (what was sent, what may be gone); it is stopped, not erased
-    run['stages']['lost_out'] = dict(stage, status='stopped') if stage else dict(status='none')
+    # a stage that had begun keeps its counts, failures and what may be gone; it is stopped, not erased
+    run['stages']['lost_out'] = stage = sync_run.lost_out_unavailable(run, stage)
     _refresh_plans(db, run)
     with transaction(db):
-        db.execute("UPDATE job_step SET state='done', count=total, error=NULL, error_code=NULL, retry_at=NULL, updated_at=? WHERE job_id=? AND name='lost_out'",
-                   (jobs._stamp(now()), job_id))
+        db.execute("UPDATE job_step SET state='done', count=?, error=?, error_code=NULL, retry_at=NULL, updated_at=? WHERE job_id=? AND name='lost_out'",
+                   (_lost_sent(run), stage.get('message'), jobs._stamp(now()), job_id))
 
 
 def _finish_stopped(db, job, run, plans, form_data, start_idx):
@@ -359,9 +412,12 @@ def _finish_stopped(db, job, run, plans, form_data, start_idx):
         if not _has_work(form_data, name, _stage_total(run, plans, form_data, name)):
             run['stages'][name] = dict(status='none')
         else:
-            run['stages'][name] = dict(existing or {}, status='stopped')       # a waiting stage keeps its rows for retry_send
+            stage = dict(existing or {}, status='stopped')       # a waiting stage keeps its rows for retry_send
+            if name == 'lost_out':
+                stage = sync_run.lost_out_stopped(run, form_data['lostsend'], stage)
+            run['stages'][name] = stage
             with transaction(db):
-                _set_step(db, job['id'], name, 'done', error='Stopped at your request')
+                _set_step(db, job['id'], name, 'done', count=_lost_sent(run) if name == 'lost_out' else None, error='Stopped at your request')
     _settle_done(db, job, run, error='Stopped at your request')
 
 
@@ -375,6 +431,7 @@ def _settle_done(db, job, run, *, error=None):
     stamp = jobs._stamp(t)
     if error is None and any(st.get('status') in ('failed', 'partial') or (st.get('counts') or {}).get('key_rejected') for st in run['stages'].values()):
         error = 'Some changes were not made; see the result'
+    error = _job_error(db, job['id'], run, error)
     run['applied'] = dict(at=t.isoformat(), events=events, calls=list(sync_run.run_calls(db, run)))       # the run first: a crash between the two leaves a done run, which a takeover settles
     run.pop('applying', None)
     if 'job_progress' in run:
@@ -384,6 +441,7 @@ def _settle_done(db, job, run, *, error=None):
         sync_run.audit_run(db, run, events, job['via'], job['actor'])
         db.execute("UPDATE job SET state='done', error=?, error_code=NULL, retry_at=NULL, updated_at=? WHERE id=?",
                    (error, stamp, job['id']))
+        _close_open_steps(db, job['id'], run)
         if run.get('cut_off_lost'):
             _mark_cut_off_lost(db, job['id'])
         _release(db, job['id'])
@@ -434,6 +492,10 @@ def _run_one(db, job, http):
                 _close_unexpected(db, job_id, run, failed=True)
             else:
                 db.execute("UPDATE job SET state='done', updated_at=? WHERE id=?", (jobs._stamp(now()), job_id))
+                _close_open_steps(db, job_id, run)
+                error = _job_error(db, job_id, run, None)
+                if error:
+                    db.execute('UPDATE job SET error=? WHERE id=?', (error, job_id))
                 _release(db, job_id)
             if run.get('cut_off_lost'):
                 _mark_cut_off_lost(db, job_id)
@@ -456,7 +518,8 @@ def _run_one(db, job, http):
         existing = run['stages'].get(name)
         if existing and existing.get('status') in ('done', 'none', 'failed', 'partial', 'stopped'):
             continue
-        if existing and existing.get('status') == 'started':
+        # a cut-off Lost Parts stage that may still send is entered again: its marked rows are settled first
+        if existing and existing.get('status') == 'started' and not (name == 'lost_out' and _has_plan(run, plans, name)):
             run['stages'][name] = _interrupted(db, run, plans, form_data, name)
             run['cut_off'] = list(dict.fromkeys([*(run.get('cut_off') or ()), name]))      # stored before the record, so a failing one is written later (#892)
             _refresh_plans(db, run)
@@ -527,18 +590,23 @@ def _run_one(db, job, http):
         _refresh_plans(db, run)
         status = (stage or {}).get('status')
         if status == 'waiting':
+            if name == 'lost_out':
+                with transaction(db):
+                    db.execute('UPDATE job_step SET count=? WHERE job_id=? AND name=?', (_lost_sent(run), job_id, name))
             _settle_budget(db, job, run, name, stage.get('message'), paused_holder['retry_at'])
             return
         if status == 'stopped':
             with transaction(db):
-                _set_step(db, job_id, name, 'done', count=done_holder['count'], error='Stopped at your request')
+                _set_step(db, job_id, name, 'done', count=_lost_sent(run) if name == 'lost_out' else done_holder['count'], error='Stopped at your request')
             _finish_stopped(db, job, run, plans, form_data, idx + 1)
             return
         done = sum(1 for r in (stage or {}).get('results') or () if r.get('result') in sync.WENT) if name == 'send' else total
+        if name == 'lost_out':
+            done = _lost_sent(run)
         with transaction(db):
             if status == 'failed':
                 refused = name == 'send' and (stage.get('counts') or {}).get('key_rejected')      # a refused key fills the progress bar: count what went
-                _set_step(db, job_id, name, 'failed', count=done if refused else done_holder['count'], error=stage.get('message'))
+                _set_step(db, job_id, name, 'failed', count=done if refused or name == 'lost_out' else done_holder['count'], error=stage.get('message'))
             else:
                 _set_step(db, job_id, name, 'done', count=done)
 
@@ -551,6 +619,8 @@ def _close_unexpected(db, job_id, run, *, failed):
     msg = jobs._safe('Sync run failed unexpectedly') if failed else 'The result was recorded, but the last step of the job failed'
     db.execute("UPDATE job SET state=?, error_code=?, error=?, retry_at=NULL, updated_at=? WHERE id=?",
                ('failed' if failed else 'done', 'source_error' if failed else None, msg, stamp, job_id))
+    if run:
+        db.execute("UPDATE job_step SET count=? WHERE job_id=? AND name='lost_out' AND state IN ('running', 'queued')", (_lost_sent(run), job_id))
     finished = [n for n, st in (run['stages'] if run else {}).items() if st.get('status') in ('done', 'none')]      # saved before the error: not failed
     for name in finished:
         db.execute("UPDATE job_step SET state='done', count=total, updated_at=? WHERE job_id=? AND name=? AND state IN ('running', 'queued')",

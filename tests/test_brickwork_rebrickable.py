@@ -140,10 +140,12 @@ def test_a_server_error_with_the_no_matches_detail_is_a_source_error(coll):
 
 def test_endpoint_allowlist(coll):
     client = Rebrickable(coll.db, http=Net({}))
-    for path in ('/parts/', '/users/token/', '/parts/3001/../x/', '/sets/1000-1/parts/', 'parts/3001/'):
+    for path in ('/parts/', '/users/token/', '/parts/3001/../x/', '/sets/../parts/', '/sets/./parts/', '/sets/1000-1/parts/x/', '/sets/1000-1/minifigs/',
+                 '/parts/3001/parts/', 'parts/3001/'):
         if path in ('/parts/',):
             continue                                                       # the list endpoint is allowed by the pattern's optional segment
         with pytest.raises(ValueError, match='unsupported Rebrickable endpoint'):
             client.call(path)
     assert client.call('/colors/0/') == {}
     assert client.call('/sets/1000-1/') == {}
+    assert client.call('/sets/1000-1/parts/') == {}                        # a set's part list, for the Lost Parts send (#1960)

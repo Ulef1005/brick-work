@@ -54,3 +54,42 @@
 @media(max-width:767.98px) {
   #bw-add:not(#_):not(#_)>header h1 {font-size:26px}
 }
+
+/* #1952: bought-together box on the review step */
+#bw-add:not(#_):not(#_) .bw-bought {box-sizing:border-box;max-width:760px;margin:0;padding:14px 16px 16px;background:var(--tw-surface);border:1px solid var(--tw-divider);border-radius:var(--tw-r-2);display:grid;gap:14px}
+#bw-add:not(#_):not(#_) .bw-bought-form {display:grid;gap:14px}
+#bw-add:not(#_):not(#_) .bw-bought-switch {position:relative;display:flex;align-items:center;gap:12px;min-height:44px;font:600 15px/20px var(--tw-font);color:var(--tw-text);cursor:pointer}
+#bw-add:not(#_):not(#_) .bw-bought-switch input {position:absolute;inset:0;width:100%;height:100%;margin:0;opacity:0;z-index:1;cursor:pointer}
+#bw-add:not(#_):not(#_) .bw-bought-switch i {flex:none;position:relative;width:44px;height:24px;border-radius:12px;background:var(--tw-surface-2);box-shadow:inset 0 0 0 1.5px var(--tw-text-muted)}
+#bw-add:not(#_):not(#_) .bw-bought-switch i::after {content:"";position:absolute;top:3px;left:3px;width:18px;height:18px;border-radius:50%;background:var(--tw-text-muted)}
+#bw-add:not(#_):not(#_) .bw-bought-switch input:checked+i {background:var(--tw-accent);box-shadow:none}
+#bw-add:not(#_):not(#_) .bw-bought-switch input:checked+i::after {left:23px;background:var(--tw-on-accent)}
+#bw-add:not(#_):not(#_) .bw-bought-switch input:focus-visible+i {outline:2px solid var(--tw-focus-color);outline-offset:2px}
+#bw-add:not(#_):not(#_) .bw-bought-switch small,#bw-add:not(#_):not(#_) .bw-bought-note {display:block;margin:0;font:400 14px/20px var(--tw-font);color:var(--tw-text-2)}
+#bw-add:not(#_):not(#_) .bw-bought-kind {display:inline-flex;justify-self:start;border:1.5px solid var(--tw-text);border-radius:var(--tw-r-1)}
+#bw-add:not(#_):not(#_) .bw-bought-kind label {position:relative;display:flex;cursor:pointer}
+#bw-add:not(#_):not(#_) .bw-bought-kind label+label span {border-left:1.5px solid var(--tw-text)}
+#bw-add:not(#_):not(#_) .bw-bought-kind input {position:absolute;inset:0;width:100%;height:100%;margin:0;opacity:0;z-index:1;cursor:pointer}
+#bw-add:not(#_):not(#_) .bw-bought-kind span {display:flex;align-items:center;justify-content:center;flex:1;min-height:41px;padding:0 16px;font:600 14px/1 var(--tw-font);color:var(--tw-text)}
+#bw-add:not(#_):not(#_) .bw-bought-kind input:checked+span {background:var(--tw-text);color:var(--tw-bg)}
+#bw-add:not(#_):not(#_) .bw-bought-kind input:focus-visible+span {outline:2px solid var(--tw-focus-color);outline-offset:-4px}
+#bw-add:not(#_):not(#_) .bw-bought-kind input:checked:focus-visible+span {outline-color:var(--tw-bg)}
+#bw-add:not(#_):not(#_) .bw-bought-grid {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px 16px;align-items:end}
+#bw-add:not(#_):not(#_) .bw-bought-grid .wide {grid-column:1 / -1}
+#bw-add:not(#_):not(#_) .bw-bought-field {display:grid;gap:4px;min-width:0;font:600 14px/20px var(--tw-font);color:var(--tw-text)}
+#bw-add:not(#_):not(#_) :is(.bw-bought-field>input,.bw-bought-field select,[data-bought-lot],.bw-bought-money) {box-sizing:border-box;width:100%;min-width:0;height:44px;padding:0 12px;background:var(--tw-field);border:1px solid var(--tw-text-2);border-radius:var(--tw-r-1);box-shadow:none;font:400 15px var(--tw-font);color:var(--tw-text)}
+#bw-add:not(#_):not(#_) .bw-bought-money {display:flex;align-items:center;gap:2px}
+#bw-add:not(#_):not(#_) .bw-bought-field .bw-bought-money input {flex:1;min-width:0;height:100%;padding:0;border:0;border-radius:0;background:transparent;box-shadow:none;font:400 15px var(--tw-font);color:var(--tw-text)}
+#bw-add:not(#_):not(#_) .bw-bought-money:focus-within {outline:2px solid var(--tw-focus-color);outline-offset:2px}
+#bw-add:not(#_):not(#_) .bw-bought-field .bw-bought-money input:focus-visible {outline:0}
+@media(forced-colors:active) {
+  #bw-add:not(#_):not(#_) .bw-bought-switch i {box-sizing:border-box;border:1.5px solid CanvasText;box-shadow:none}
+  #bw-add:not(#_):not(#_) .bw-bought-switch i::after {top:1.5px;left:1.5px;background:CanvasText}
+  #bw-add:not(#_):not(#_) .bw-bought-switch input:checked+i {border-color:Highlight;background:Highlight}
+  #bw-add:not(#_):not(#_) .bw-bought-switch input:checked+i::after {left:21.5px;background:HighlightText}
+}
+@media(max-width:480px) {
+  #bw-add:not(#_):not(#_) .bw-bought {padding:10px 14px 14px}
+  #bw-add:not(#_):not(#_) .bw-bought-kind {justify-self:stretch}
+  #bw-add:not(#_):not(#_) .bw-bought-kind label {flex:1}
+}

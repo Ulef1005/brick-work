@@ -21,7 +21,24 @@
  const noMatch = (kind, query, others) => others.length ? `No ${KIND_WORDS[kind][0]} matches “${query}”.` : `Nothing matches “${query}”.`;
  // A line that waits for "another or skip"; an unknown number (offers) has a choice of its own.
  const needsChoice = r => Boolean(!r.decision && !r.offers && !r.follower && (r.owned || r.wished || r.batchDuplicate));
- window.BrickAdd = {words, ink, filterRows, cutName, chosenState, noMatch, needsChoice};
+ const CURRENCY_SIGNS = {EUR:'€', USD:'$', GBP:'£'};
+ const splitMoney = (units, places, currency) => {
+  const code = String(currency || '').trim().toUpperCase();
+  const prefix = CURRENCY_SIGNS[code] || (code ? code + ' ' : '');
+  const digits = units.toString().padStart(places + 1, '0');
+  return `${prefix}${digits.slice(0, -places).replace(/\B(?=(\d{3})+(?!\d))/g, ',')}.${digits.slice(-places)}`;
+ };
+ const splitPrice = (price, copies, currency) => {
+  const text = String(price ?? '').trim();
+  if (!/^[0-9]{1,12}(\.[0-9]{1,8})?$/.test(text) || !Number.isInteger(copies) || copies < 1) return '';
+  const dot = text.indexOf('.'), dec = dot === -1 ? '' : text.slice(dot + 1), places = Math.max(2, dec.length);
+  const units = BigInt((dot === -1 ? text : text.slice(0, dot)) + dec.padEnd(places, '0'));
+  const n = BigInt(copies), low = units / n, odd = Number(units % n);
+  if (low === 0n) return '';
+  const setWord = k => `${k} ${k === 1 ? 'set' : 'sets'}`;
+  return odd ? `Split evenly: ${splitMoney(low + 1n, places, currency)} for ${setWord(odd)} and ${splitMoney(low, places, currency)} for ${setWord(copies - odd)}. You can change the price of one set later on its page.` : `Split evenly: ${splitMoney(low, places, currency)} for each set.`;
+ };
+ window.BrickAdd = {words, ink, filterRows, cutName, chosenState, noMatch, needsChoice, splitPrice};
  const root = document.querySelector('#bw-add');
  if (!root) return;
  const $ = name => root.querySelector(`[data-${name}]`);
@@ -46,7 +63,7 @@
   if (!kept) return;
   try {
    window.sessionStorage.setItem(KEPT, JSON.stringify({batch:kept.batch, token:kept.token, candidate:kept.candidate, sent:kept.sent, unresolved:kept.unresolved,
-    rows, queued, find_instructions:!!$('find-instructions')?.checked}));
+    rows, queued, find_instructions:!!$('find-instructions')?.checked, bought}));
   } catch (_) {forget();}   // an older state must not come back as this one
  };
  const renderKept = () => {
@@ -170,19 +187,78 @@
   select.addEventListener('change',() => update(select.value));return select;
  };
  const lots=JSON.parse(root.dataset.lots || '[]');
+ const currency=String(root.dataset.currency || '').trim().toUpperCase();
+ const moneySign=CURRENCY_SIGNS[currency] || currency;
+ const boughtRadios=root.querySelectorAll('input[name=bought]') || [];
+ const freshBought=()=>({on:false,lot:'new',existing:'',name:'',price:'',date:'',place_id:'',storage_id:''});
+ const cleanBought=raw=>{
+  const out=freshBought();
+  if(!raw || typeof raw!=='object')return out;
+  if(typeof raw.on==='boolean')out.on=raw.on;
+  if(raw.lot==='new' || raw.lot==='existing')out.lot=raw.lot;
+  if(typeof raw.existing==='string' && lots.some(l=>String(l.id)===raw.existing))out.existing=raw.existing;
+  ['name','price','date','place_id','storage_id'].forEach(k=>{if(typeof raw[k]==='string')out[k]=raw[k];});
+  return out;
+ };
+ let bought=freshBought(), drawnBatchLot=false;
+ const rowCopies=r=>{const raw=String(r.quantity ?? '').trim();return /^[0-9]+$/.test(raw) && Number(raw)>=1 ? Number(raw) : 1;};
+ const boughtInfo=()=>{
+  const counted=rows.filter(r=>r.decision!=='skip');
+  if(!counted.length || counted.some(r=>r.where==='wishlist'))return {kind:'',count:0,copies:0};
+  const sets=counted.filter(r=>r.kind==='set').length;
+  if(sets && sets<counted.length)return {kind:'',count:counted.length,copies:0};
+  if(sets){const copies=counted.reduce((sum,r)=>sum+rowCopies(r),0);return {kind:copies<2?'':'sets',count:counted.length,copies};}
+  return {kind:'lot',count:counted.length,copies:0};
+ };
+ const activeLotKind=()=>lots.length ? bought.lot : 'new';
+ const batchLotOn=()=>Boolean($('bought')) && bought.on && boughtInfo().kind==='lot';
+ const blankNull=v=>{const t=String(v ?? '').trim();return t ? t : null;};
+ const boughtPayload=()=>{
+  if(!$('bought') || !bought.on)return null;
+  const {kind}=boughtInfo();if(!kind)return null;
+  if(kind==='sets')return {lot:null,price:blankNull(bought.price),date:blankNull(bought.date),place_id:blankNull(bought.place_id),storage_id:blankNull(bought.storage_id)};
+  if(activeLotKind()==='existing')return {lot:blankNull(bought.existing)};
+  return {lot:'new',name:blankNull(bought.name),price:blankNull(bought.price),date:blankNull(bought.date),place_id:blankNull(bought.place_id),storage_id:blankNull(bought.storage_id)};
+ };
+ const syncBoughtInputs=()=>{
+  if(!$('bought'))return;
+  $('bought-on').checked=bought.on;
+  boughtRadios.forEach(input=>{input.checked=input.value===bought.lot;});
+  $('bought-lot').value=bought.existing;$('bought-name').value=bought.name;$('bought-price').value=bought.price;
+  $('bought-date').value=bought.date;$('bought-place').value=bought.place_id;$('bought-storage').value=bought.storage_id;
+  // A kept place or storage can be gone by now: the state takes what the select really shows.
+  bought.place_id=$('bought-place').value;bought.storage_id=$('bought-storage').value;
+ };
+ const renderBought=info=>{
+  if(!$('bought'))return;
+  const {kind,count,copies}=info;
+  $('bought').hidden=!kind;$('bought-form').hidden=!kind || !bought.on;
+  if(!kind){$('bought-split').textContent='';$('bought-split').hidden=true;return;}
+  const isSets=kind==='sets', existing=!isSets && activeLotKind()==='existing';
+  $('bought-title').textContent=isSets ? 'These sets were bought together' : 'Put these parts in a lot';
+  $('bought-note').textContent=isSets ? 'Sets are not kept in a lot. Price, date and place are saved on each copy.'
+   : count===1 ? 'This item goes into the lot.' : `All ${count} items go into the same lot.`;
+  $('bought-price-label').textContent=isSets ? `Price paid for all ${copies} sets` : 'Price paid for the lot';
+  $('bought-kind').hidden=isSets || !lots.length;
+  $('bought-existing').hidden=isSets || !existing;
+  $('bought-fields').hidden=!isSets && existing;
+  $('bought-name-field').hidden=isSets;
+  const split=isSets && bought.on ? splitPrice(bought.price,copies,currency) : '';
+  $('bought-split').textContent=split;$('bought-split').hidden=!split;
+ };
  let lastLot=null, focusOn=null;   // the lot last chosen lives as long as the page (the Add batch)
  const hasLot=row=>row.where==='loose' && ['part','minifigure'].includes(row.kind);
  const merging=row=>row.where!=='wishlist' && !['set','minifigure'].includes(row.kind) && row.from_set==null;   // #1667: these add to the row already there
  const colourless=row=>row.kind==='part' && row.color_id==null && !row.offers && !row.unknown;
  const flagRows=()=>{
-  const seen=new Set(), merged=new Set();
+  const seen=new Set(), merged=new Set(), batchLot=batchLotOn();
   rows.forEach(r=>{
    if(hasLot(r) && r.lot_id===undefined) r.lot_id=lots.find(l=>l.id===lastLot)?.id ?? null;
    if(r.wished_by_list && r.where==='wishlist')r.wished=(r.wished_by_list[r.list_id || 'default'] || []).includes(r.color_id ?? null);else if(r.wished_colors)r.wished=r.wished_colors.includes(r.color_id ?? null);
    r.follower=false;r.batchDuplicate=false;
    if(!merging(r)){const key=JSON.stringify([r.item_id ?? r.number,r.color_id ?? null,r.where==='wishlist' ? r.list_id || 'default' : null]);r.batchDuplicate=seen.has(key);seen.add(key);return;}
    if(r.decision!=='skip' && !colourless(r)){
-    const key=JSON.stringify([r.item_id ?? r.number,r.color_id ?? null,r.condition,hasLot(r) ? r.lot_id : null,r.storage_id ?? null]);
+    const key=JSON.stringify([r.item_id ?? r.number,r.color_id ?? null,r.condition,batchLot ? null : hasLot(r) ? r.lot_id : null,r.storage_id ?? null]);
     r.follower=merged.has(key);merged.add(key);
    }
    if(!r.offers && r.decision && r.decision!=='skip' && !(r.decision==='another' && !r.follower && (r.owned || r.wished)))r.decision='';
@@ -197,12 +273,20 @@
   $('waiting-add').textContent=`Add all ${n}`;$('waiting-skip').textContent=`Skip all ${n}`;
  };
  const confirmCount = () => {
+  const info=boughtInfo(), nowBatch=Boolean($('bought')) && bought.on && info.kind==='lot';
+  if(nowBatch!==drawnBatchLot){renderReview();return;}
+  renderBought(info);
   // An item already owned or wished needs Add another copy or Skip: the server refuses it otherwise, so Add waits for the choice.
   const open=rows.filter(needsChoice).length;
   renderWaiting(open);keepReview();
   const going=rows.filter(r => r.decision !== 'skip' && !(r.offers && !r.decision)), n=going.length, places=new Set(going.map(r => r.where));
   const place=places.size===1 ? {owned:' to the collection',loose:' to loose stock',wishlist:' to the wishlist'}[[...places][0]] || '' : '';
-  $('confirm').textContent=open ? `${open} ${open === 1 ? 'needs' : 'need'} a choice` : `Add ${words(n)}${place}`;$('confirm').disabled=n===0 || open>0;
+  let label=`Add ${words(n)}${place}`;
+  if(nowBatch){
+   if(activeLotKind()==='existing'){const chosen=lots.find(l=>String(l.id)===bought.existing);label=chosen ? `Add ${words(n)} to ${chosen.name}` : `Add ${words(n)}`;}
+   else label=`Add ${words(n)} to the new lot`;
+  }
+  $('confirm').textContent=open ? `${open} ${open === 1 ? 'needs' : 'need'} a choice` : label;$('confirm').disabled=n===0 || open>0;
  };
  let colourRow=null, colourOpener=null;
  const checkColour=async row=>{
@@ -243,6 +327,7 @@ const chips=(row,offers)=>{
  };
  const renderReview = () => {
   $('review-rows').replaceChildren();
+  drawnBatchLot=batchLotOn();
   flagRows();let focusTarget=null;
   const query=$('review-search').value, type=$('review-filter').value;
   const visible=filterRows(rows,query,type,$('review-sort').value);
@@ -270,7 +355,7 @@ const chips=(row,offers)=>{
     picker=wrap;
    }
    cell(id);if(row.check_note)id.append(el('p',row.check_note,'secondary mono'));cell(row.type_name);
-   const qty=el('input');qty.type='number';qty.min='1';qty.max='9999';qty.value=row.quantity;qty.setAttribute('aria-label',`Quantity for ${row.label || row.number}`);qty.addEventListener('input',()=>{row.quantity=qty.value;});cell(qty);
+   const qty=el('input');qty.type='number';qty.min='1';qty.max='9999';qty.value=row.quantity;qty.setAttribute('aria-label',`Quantity for ${row.label || row.number}`);qty.addEventListener('input',()=>{row.quantity=qty.value;confirmCount();});cell(qty);
    const destination=cell(choose([['owned','Owned'],['loose','Loose'],['wishlist','Wishlist']],row.where,`Where for ${row.label || row.number}`,v=>{row.where=v;renderReview();}));
    if(row.where==='wishlist'){
     const lists=JSON.parse(root.dataset.wishlists || '[]');
@@ -279,7 +364,7 @@ const chips=(row,offers)=>{
     (row.import_notes || []).forEach(note=>id.append(el('p',note,'secondary mono')));
     if(row.note)id.append(el('p',row.note,'secondary'));
    }
-   if(hasLot(row)){
+   if(hasLot(row) && !drawnBatchLot){
     const lot=choose([['','No lot'],...lots.map(l=>[l.id,l.name])],row.lot_id,`Lot for ${row.label || row.number}`,v=>{row.lot_id=lastLot=lots.find(l=>String(l.id)===v)?.id ?? null;redraw(row,'lot');});
     lot.className='bw-add-lot';destination.append(keep('lot',lot));
    }
@@ -311,6 +396,8 @@ const chips=(row,offers)=>{
  $('waiting-skip')?.addEventListener('click',()=>chooseAll('skip'));
  const showReview = (selected, {sent=false, restored=false}={}) => {
   rows=selected.map(r=>({...r}));
+  if(!restored)bought=freshBought();
+  syncBoughtInputs();
   // The token of a photo review holds the photo: the server's token without it is the one to keep.
   kept={batch:proposal.batch,token:proposal.kept_token || token,candidate,sent,unresolved:proposal.unresolved,restored};renderKept();
   $('intake').hidden=true;$('candidates').hidden=true;$('review-panel').hidden=false;step('review'); renderReview();$('review-panel').querySelector('h2').tabIndex=-1;$('review-panel').querySelector('h2').focus();
@@ -388,11 +475,14 @@ const chips=(row,offers)=>{
  };
  $('confirm').addEventListener('click',()=>guarded($('confirm'),async()=>{
   if(rows.some(r=>colourless(r) && r.decision!=='skip'))throw Error('Choose a colour');
-  const items=rows.map(({follower,lot_id,...r})=>r.where==='loose' && lot_id!==undefined ? {...r,lot_id} : r);
+  const batchLot=batchLotOn();
+  const items=rows.map(({follower,lot_id,...r})=>r.where==='loose' && lot_id!==undefined ? {...r,lot_id:batchLot?null:lot_id} : r);
   const review=kept,unsure=review?.sent;
   if(review){review.sent=true;keepReview();}   // before the request: a reload while it runs must not say that nothing was added
+  const payload={token,items,candidate,keep_photo:$('keep').checked,find_instructions:!!$('find-instructions')?.checked};
+  const together=boughtPayload();if(together)payload.bought=together;
   let result;
-  try{result=await post('/confirm',{token,items,candidate,keep_photo:$('keep').checked,find_instructions:!!$('find-instructions')?.checked},'add');}
+  try{result=await post('/confirm',payload,'add');}
   catch(error){
    // A refusal is a reply. It leaves the review unsure only when some lines were saved, or an earlier press got no reply.
    if(review){review.sent=!['said','refused'].includes(error.kind) || unsure || !!error.data?.receipts?.length;keepReview();renderKept();}
@@ -423,9 +513,20 @@ const chips=(row,offers)=>{
  $('undo').addEventListener('click',()=>guarded($('undo'),async()=>{const result=await post('/undo',{batch},'add-undo');showUndone();message(result.message);$('undo').hidden=true;},'add-undo'));
  $('back').addEventListener('click',()=>{$('review-panel').hidden=true;$('intake').hidden=false;step('find');});
  ['input','change'].forEach(name=>$('review-panel').addEventListener(name,keepReview));   // the fields that change a row without a redraw
+ if($('bought')){
+  $('bought-sign').textContent=moneySign;
+  $('bought-on').addEventListener('change',()=>{bought.on=$('bought-on').checked;const focused=document.activeElement===$('bought-on');renderReview();if(focused)$('bought-on').focus();});
+  boughtRadios.forEach(input=>input.addEventListener('change',()=>{bought.lot=input.value;confirmCount();}));
+  $('bought-lot').addEventListener('change',()=>{bought.existing=$('bought-lot').value;confirmCount();});
+  $('bought-name').addEventListener('input',()=>{bought.name=$('bought-name').value;confirmCount();});
+  $('bought-price').addEventListener('input',()=>{bought.price=$('bought-price').value;confirmCount();});
+  ['input','change'].forEach(name=>$('bought-date').addEventListener(name,()=>{bought.date=$('bought-date').value;confirmCount();}));
+  $('bought-place').addEventListener('change',()=>{bought.place_id=$('bought-place').value;confirmCount();});
+  $('bought-storage').addEventListener('change',()=>{bought.storage_id=$('bought-storage').value;confirmCount();});
+ }
  $('kept-discard')?.addEventListener('click',()=>{
   if(busy)return;   // an Add is on its way: its answer decides
-  kept=null;forget();rows=[];queued=[];proposal=null;token='';candidate=null;
+  kept=null;forget();rows=[];queued=[];proposal=null;token='';candidate=null;bought=freshBought();syncBoughtInputs();
   $('paste').value='';['file','photo'].forEach(name=>{$(name).value='';});
   renderKept();message('');$('review-panel').hidden=true;$('unresolved').hidden=true;$('intake').hidden=false;step('find');countQueue();
   if(value('mode')==='search')runSearch();
@@ -436,6 +537,7 @@ const chips=(row,offers)=>{
   try{saved=JSON.parse(window.sessionStorage.getItem(KEPT));}catch(_){}
   if(!saved || typeof saved.token!=='string' || !Array.isArray(saved.rows) || !saved.rows.length)return;
   proposal={items:saved.rows,unresolved:saved.unresolved || [],batch:saved.batch};token=saved.token;candidate=saved.candidate ?? null;queued=saved.queued || [];
+  bought=cleanBought(saved.bought);
   const find=$('find-instructions');if(find && !find.disabled)find.checked=saved.find_instructions===true;
   $('unresolved').hidden=!proposal.unresolved.length;renderUnresolved();countQueue();
   showReview(saved.rows,{sent:saved.sent===true,restored:true});

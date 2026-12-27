@@ -99,7 +99,7 @@ The import applies to every copy you have:
 - Unchanged lines keep their check marks.
 - New lines and lines with another quantity need a check again.
 - Pieces no longer needed go to loose stock, in the storage of the copy. Missing pieces do not.
-- A copy marked as checked as a whole keeps the marks on its unchanged lines. It loses the whole-copy mark when a line needs a check.
+- A copy marked as checked as a whole keeps the marks on its unchanged lines. These marks replace the whole-copy mark.
 - Earlier matches hold for lines with the same number and color.
 
 A removed copy keeps its older parts list. When you restore it, the set's page says so. Import the same file again to bring it up to date. The other copies stay as they are.

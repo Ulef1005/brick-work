@@ -104,7 +104,7 @@ def _plans(db, item_id, lines, stamp, same_of=None, only=None):
         parts = part_rows.get(copy['id'], [])
         line_ids = {row['id'] for row in parts}
         subs = [r for r in given if r['copy_part_id'] in line_ids]
-        if same_of is not None and copy['custom_version_id'] == same_of:
+        if same_of is not None:                                      # the same file: a copy it changes nothing on keeps every mark
             plan = row_store.plan_copy(parts, figure_rows.get(copy['id'], []), subs, target, False, stamp)
             if plan.is_empty:
                 plans.append((copy, False, plan))
@@ -268,7 +268,7 @@ def import_version(db, item_id, parts, *, choices=None, base_version_id=None, re
         version_id = store.add_version(db, item_id, answered, stamp)
         tracker = workbench.Tracker(db)
         for copy, whole, plan in plans:
-            if same_of is not None and copy['custom_version_id'] == same_of and plan.is_empty:
+            if same_of is not None and plan.is_empty:
                 row_store.set_copy(db, copy['id'], version_id, copy['checked_by'], stamp)
             else:
                 _write_copy(db, tracker, copy, whole, plan, version_id, stamp)

@@ -86,7 +86,7 @@ def _base_version():
     text = request.form.get('base_version_id', '')
     if not text:
         return None
-    if not (text.isascii() and text.isdigit()):
+    if not (text.isascii() and text.isdigit() and len(text) <= 18):       # 18 digits always fit a database id
         raise ValueError(custom_items.CHANGED_FILE)
     return int(text)
 

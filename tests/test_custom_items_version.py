@@ -765,6 +765,37 @@ def test_undo_is_refused_when_a_copys_checked_flag_changed_since_the_import(db, 
     assert (_rows(db), _stock(db)) == before
 
 
+@pytest.mark.parametrize('how', ['flag', 'checked_by'])
+def test_the_same_file_keeps_the_whole_mark_of_an_older_copy_it_changes_nothing_on(db, how):
+    plate = _plate(db)
+    made, (first, second) = _setup(db, (plate, 2), second=True)
+    _sql(db, 'UPDATE main.copy SET archived_at=? WHERE id=?', STAMP, second)
+    _import(db, made, _list('two', (plate, 2)))                      # another file, the same matched parts
+    _sql(db, 'UPDATE main.copy SET archived_at=NULL WHERE id=?', second)
+    _check_whole(db, second, how)
+    before, before_all = _copy_rows(db, second), _rows(db)
+    _, done = _import(db, made, _list('two', (plate, 2)))
+    assert _copy(db, second)['custom_version_id'] == done['version_id']
+    assert _copy_rows(db, second) == before
+    assert copies.is_checked(db, second)
+    _undo(db, done['event_id'])
+    _back(db, before_all)
+
+
+def test_undo_is_refused_when_the_flag_joins_an_earlier_whole_check(db):
+    plate, brick = _plate(db), _brick(db)
+    made, (first, second) = _setup(db, (plate, 2), (brick, 4), second=True)
+    _sql(db, 'UPDATE main.copy SET archived_at=? WHERE id=?', STAMP, second)
+    _import(db, made, _list('two', (plate, 2), (brick, 2)))
+    _sql(db, 'UPDATE main.copy SET archived_at=NULL WHERE id=?', second)
+    _check_whole(db, first, 'checked_by')
+    _, done = _import(db, made, _list('two', (plate, 2), (brick, 2)))
+    _check_whole(db, first, 'flag')
+    before = _rows(db), _stock(db)
+    _refused(errors.UndoBlocked, collection.UNDO_CHANGED, lambda: _undo(db, done['event_id']))
+    assert (_rows(db), _stock(db)) == before
+
+
 def test_the_same_file_with_no_live_copy_is_refused(db):
     plate = _plate(db)
     made, (copy_id,) = _setup(db, (plate, 2))

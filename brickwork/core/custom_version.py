@@ -2,6 +2,7 @@
 
 The plan and the row work live in store4.custom_version; here are the writes with their one receipt, the refusal sentences and the
 undoer. Other core modules are imported inside the functions, as in core.custom_match."""
+from collections import defaultdict
 import json
 import sqlite3
 
@@ -67,11 +68,11 @@ def _refuse(db, item_id, latest, parts):
                 raise errors.Conflict(sentence.format(copy=_copy_labels(db, ids)[copy_id]))
 
 
-def _plans(db, item_id, lines, stamp):
-    """`(target, [(copy, checked as a whole, plan)])` for every live copy of the set; reads only."""
+def _plans(db, item_id, lines, stamp, only=None):
+    """`(target, [(copy, checked as a whole, plan)])` for every live copy of the set, or those of them in `only`; reads only."""
     from . import items
 
-    copy_rows = row_store.live_copies(db, item_id)
+    copy_rows = [copy for copy in row_store.live_copies(db, item_id) if only is None or copy['id'] in only]
     ids = [copy['id'] for copy in copy_rows]
     part_rows, figure_rows = (row_store.rows_of(db, table, ids) for table in _ROW_TABLES)
     given = row_store.stand_ins(db, ids)
@@ -223,6 +224,73 @@ def import_version(db, item_id, parts, *, choices=None, base_version_id=None, vi
         changes += _stock_changes(db, tracker)
         event_id = custom_items._write_receipt(db, item_id, changes, 'new_version', via, actor)
     return dict(item_id=item_id, version_id=version_id, event_id=event_id, copies=summaries)
+
+
+# ---------- a restored copy ----------
+
+def _only_adds(plan, before):
+    """Whether the plan adds pieces to the copy and takes nothing away; `before` is `{table: {id: row}}`."""
+    if plan.loose or plan.loose_figures or plan.give_back:
+        return False
+    added = bool(plan.new_parts or plan.new_figures)
+    for table, rows in zip(_ROW_TABLES, (plan.parts, plan.figures)):
+        for row in rows:
+            old = before[table][row['id']]
+            if row['retired_at'] is not None or (old['retired_at'] is None and row['quantity'] < old['quantity']):
+                return False
+            added = added or old['retired_at'] is not None or row['quantity'] > old['quantity']
+    return added
+
+
+def fill_restored(db, copy_ids, stamp):
+    """Give restored copies of a custom set the pieces matched while they were removed, only where that takes nothing away. Runs in the
+    caller's transaction; returns the receipt changes of the rows and flag links, without the `copy` rows."""
+    from . import workbench
+    from .collection import links, snapshot
+
+    if not copy_ids:
+        return []
+    sets = defaultdict(list)
+    for row in db.execute('''SELECT c.id, c.item_id, v.id AS version_id FROM main.copy c
+                             JOIN main.custom_item_version v ON v.id=c.custom_version_id AND v.is_latest=1
+                             JOIN main.custom_item s ON s.item_id=v.item_id AND s.archived_at IS NULL
+                             WHERE c.archived_at IS NULL AND c.id IN (SELECT value FROM json_each(?))''', (json.dumps(copy_ids),)):
+        sets[row['item_id'], row['version_id']].append(row['id'])
+    changed = {table: ([], [], []) for table in _ROW_TABLES}        # rows before, the same rows after, created rows
+    flags = []
+    for (item_id, version_id), ids in sorted(sets.items()):
+        lines = [dict(r) for r in db.execute('''SELECT item_id, color_id, is_spare, quantity, state FROM main.custom_item_line
+                                                WHERE version_id=? ORDER BY position''', (version_id,))]
+        target, plans = _plans(db, item_id, lines, stamp, only=ids)
+        projected = False
+        for copy, whole, plan in plans:
+            before = {table: {r['id']: r for r in snapshot(db, table, match_store.row_ids(db, table, [copy['id']]))}
+                      for table in _ROW_TABLES}
+            if not _only_adds(plan, before):
+                continue
+            if not projected:
+                _project(db, target)
+                projected = True
+            flags_before = links(db, 'copy_flag', copy['id'])
+            _write_copy(db, workbench.Tracker(db), copy, whole, plan, version_id, stamp)
+            flags_after = links(db, 'copy_flag', copy['id'])
+            if flags_before != flags_after:
+                flags.append(('copy_flag', flags_before, flags_after))
+            for table in _ROW_TABLES:
+                old, new, created = changed[table]
+                for row in snapshot(db, table, match_store.row_ids(db, table, [copy['id']])):
+                    was = before[table].get(row['id'])
+                    if was is None:
+                        created.append(row)
+                    elif was != row:
+                        old.append(was)
+                        new.append(row)
+    changes = []
+    for table, (old, new, created) in changed.items():              # by id, as `snapshot` reads them back
+        for rows_before, rows_after in ((old, new), ([], created)):
+            if rows_after:
+                changes.append((table, sorted(rows_before, key=lambda r: r['id']), sorted(rows_after, key=lambda r: r['id'])))
+    return changes + flags
 
 
 # ---------- undo ----------

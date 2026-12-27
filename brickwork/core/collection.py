@@ -23,7 +23,7 @@ from .admin import SYSTEM_FLAGS, audit, audit_returning_id, origin
 from .completeness import derived_state
 from .listing import number_key
 from .sources.base import now
-from ..store4 import copies as store_copies, custom_items as store_custom, found_copy, identity, origins, part_list_read
+from ..store4 import copies as store_copies, custom_items as store_custom, custom_match as store_match, found_copy, identity, origins, part_list_read
 from ..store4.connect import as_current, has_catalogue, now as stamp_now
 from ..store4.errors import Store4Error
 
@@ -1936,7 +1936,7 @@ def _undo_collection(db, event, via, actor):
         _put_back(db, pairs, stamp)
     except sqlite3.IntegrityError:                                      # a row that would now duplicate a live one (stock key, wish key)
         raise ValueError(UNDO_CHANGED) from None
-    returned = _mark_returned(db, _copies_back(pairs), stamp)
+    returned = _brought_back(db, _copies_back(pairs), stamp)
     closing = dict(undoes=event['id'], returned=[dict(table=t, old=old, new=new) for t, old, new in returned]) if returned else None
     return undoing.mark_undone(db, event, 'collection', closing, via=via, actor=actor)
 
@@ -1972,6 +1972,19 @@ def _mark_returned(db, archived, stamp):
     return [('copy_part', before, snapshot(db, 'copy_part', raised))]
 
 
+def _brought_back(db, archived, stamp):
+    """`_mark_returned`, then the pieces matched while the copies were gone (`fill_restored`). A row is in one receipt entry only."""
+    from . import custom_version
+    marked = _mark_returned(db, archived, stamp)
+    filled = custom_version.fill_restored(db, sorted(archived), stamp)
+    if not marked or not filled:
+        return marked + filled
+    rows = {r['id']: r for table, old, _ in filled if table == 'copy_part' for r in old}
+    rows.update({r['id']: r for r in marked[0][1]})                     # the earliest row before wins
+    others = [change for change in filled if change[0] != 'copy_part' or not change[1]]
+    return [('copy_part', [rows[i] for i in sorted(rows)], snapshot(db, 'copy_part', rows)), *others]
+
+
 def _put_back(db, pairs, stamp):
     for old, new in reversed(pairs):
         table = old['table']
@@ -1985,6 +1998,10 @@ def _put_back(db, pairs, stamp):
             names = columns(db, table)
             if table in ('copy_part_substitute', 'copy_lending'):       # neither a stand-in (ADR 0051) nor a lending (#1823) has an archived state: Undo of its creation deletes it
                 db.executemany(f'DELETE FROM main.{table} WHERE id=?', [(r['id'],) for r in new['rows']])
+                continue
+            if table in ('copy_part', 'copy_figure'):                   # no archived state either: a line is retired, never deleted
+                for r in new['rows']:
+                    store_match.retire(db, table, r['id'], stamp)
                 continue
             if 'archived_at' not in names:
                 raise ValueError('Unsupported created record')
@@ -2190,7 +2207,8 @@ def _build_undone(db, copy_id):
 
 def restore(db, table, identifier):
     """Restore an archived collection or location row under a receipt. A wish or stock row that would now duplicate a live one is refused.
-    A copy comes back without the lent parts that were returned while it was gone (`_mark_returned`); one whose Build it was undone does not come back."""
+    A copy comes back without the lent parts that were returned while it was gone (`_mark_returned`); one whose Build it was undone does not come back.
+    A custom set's copy gets the pieces matched while it was gone (`custom_version.fill_restored`)."""
     if table not in RESTORABLE:
         raise ValueError('Unsupported record')
     with transaction(db):
@@ -2223,7 +2241,7 @@ def restore(db, table, identifier):
             revived = [('custom_item', custom_before, snapshot(db, 'custom_item', [custom_id]))]
         db.execute(f'UPDATE main.{table} SET archived_at=NULL' + (', updated_at=?' if 'updated_at' in names else '') + ' WHERE id=?',
                    ((stamp, identifier) if 'updated_at' in names else (identifier,)))
-        returned = _mark_returned(db, {row['id']: row['archived_at']}, stamp) if table == 'copy' else []
+        returned = _brought_back(db, {row['id']: row['archived_at']}, stamp) if table == 'copy' else []
         return receipt(db, [(table, before, snapshot(db, table, [identifier])), *returned, *revived], 'restore')
 
 

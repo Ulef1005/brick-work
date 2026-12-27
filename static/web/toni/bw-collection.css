@@ -1323,7 +1323,7 @@ p.tw-donor-line:not(#_):not(#_):not(#_) a { display:inline-flex;align-items:cent
 #bw-collection #bc-bulk-edit .bc-sw { min-height:44px;border:0;font:400 16px/22px var(--tw-font); }
 #bw-collection #bc-bulk-edit .bc-sw:has(input:checked) { font-weight:600; }
 #bw-collection #bc-bulk-edit [data-bc-bulk-control] { display:flex;flex-direction:column;gap:10px;margin-top:8px;min-width:0; }
-#bw-collection #bc-bulk-edit select { width:100%;height:44px;min-height:44px;font-size:16px; }
+#bw-collection #bc-bulk-edit select { width:100%;height:44px;min-height:44px;padding-block:0;font-size:16px;line-height:24px; }
 #bw-collection #bc-bulk-edit .bc-segments>div { gap:0;padding:0;background:transparent;box-shadow:inset 0 0 0 1.5px var(--tw-text);border-radius:var(--tw-r-1); }
 #bw-collection #bc-bulk-edit .bc-segments input:checked+span { background:var(--tw-text);color:var(--tw-bg);border-radius:var(--tw-r-1); }
 #bw-collection #bc-bulk-edit [data-bc-bulk-chips] { display:flex;flex-wrap:wrap;gap:0 8px; }

@@ -9,6 +9,9 @@ TEMPLATE = ROOT / 'scripts/site/agent-guide.md'
 # (heading, folder, pages from elsewhere)
 GROUPS = (('Tutorials', 'docs/tutorials', ()), ('How-to guides', 'docs/how-to', ()), ('Concepts', 'docs/concepts', ()),
           ('Reference', 'docs/reference', ()), ('API and MCP', 'docs/developer', ('docs/brickwork/api-v2.md', 'docs/brickwork/mcp.md')))
+# Pages whose first paragraph does not say what the page answers.
+ANSWERS = {'docs/brickwork/api-v2.md': 'How the REST API works: addresses, items, errors, versions, writes and undo.',
+           'docs/reference/metrics.md': 'How the completeness of a copy is defined and worked out, with the place in the code.'}
 TOKEN = re.compile(r'\{([A-Za-z_]+)\}')
 LIMIT = 200
 EMPTY_SENTENCE = re.compile(r'[^.]*\bis (?:a|the) Workbench workflow(?: described here)?\.\s*')   # says where the tool is, not what the page answers
@@ -49,6 +52,7 @@ def title_and_answer(text):
         plain = re.sub(r'!\[[^\]]*\]\([^)]*\)', '', block)
         plain = re.sub(r'\[([^\]]+)\](?:\([^)]*\)|\[[^\]]*\])', r'\1', plain).replace('**', '').replace('__', '')
         plain = EMPTY_SENTENCE.sub('', ' '.join(re.sub(r'\*Since [^*]*\*', '', plain).split()))
+        plain = plain.removeprefix('What it means. ')
         if plain:
             return title[1].strip(), shorten(plain)
     return title[1].strip(), ''
@@ -57,6 +61,8 @@ def title_and_answer(text):
 def shorten(plain):
     """The first two sentences, else the first, else as many whole words as fit in LIMIT characters."""
     sentences = re.split(r'(?<=[.!?])\s+(?=[A-Z0-9`"(*])', plain)
+    if sentences[-1].endswith(':'):   # it only announces a list, and the list is not carried over
+        sentences = sentences[:-1] or [sentences[0][:-1] + '.']
     short = ' '.join(sentences[:2])
     if len(short) > LIMIT:
         short = sentences[0]
@@ -81,8 +87,9 @@ def docs_tables():
             raise RuntimeError(f'agent guide: no docs pages in {folder}')
         rows = []
         for path in sorted(paths, key=lambda p: (p.name, p.as_posix())):
-            title, answer = title_and_answer(path.read_text(encoding='utf-8'))
             name = path.relative_to(ROOT).as_posix()
+            title, answer = title_and_answer(path.read_text(encoding='utf-8'))
+            answer = ANSWERS.get(name, answer)
             link = '{site}' + site_page(name) if name.startswith('docs/developer/') else name
             rows.append(f'| [{cell(title)}]({link}) | {cell(answer)} |')
         out.append('\n'.join((f'### {heading}', '', '| Page | What it answers |', '|---|---|', *rows)))

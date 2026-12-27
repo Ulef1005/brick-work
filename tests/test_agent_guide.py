@@ -49,7 +49,7 @@ def test_every_row_says_what_its_page_answers(guide):
     rows = [line for line in guide.split('## Where everything is')[1].splitlines() if line.startswith('| [')]
     for row in rows:
         answer = row.split(' | ', 1)[1].removesuffix(' |')
-        assert len(answer) > 30 and 'workflow described here' not in answer and '*Since' not in answer, row
+        assert len(answer) > 30 and 'workflow described here' not in answer and '*Since' not in answer and not answer.endswith(':'), row
 
 
 def test_every_workflow_page_is_linked(guide):

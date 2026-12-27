@@ -4771,6 +4771,8 @@ paths:
         `override`) or the current used or new sold average of its set for the copy''s condition and completeness (new for a new or sealed copy, used
         otherwise; a copy with a part check, the status `Set is checked` or sealed, has its priced missing parts and figures taken off line by line, as the Sell card of the set page does; any other copy with a missing or damaged line has the incomplete-set discount taken off, as on the set page), with the date of the quote and whether it is stale by the
         Prices card''s rule. A copy with no price paid (none, or 0.00) has no `paid` and no gain; a copy with no sold average has no `worth` and no gain.
+        A copy of a custom set has no set price: without its own value its worth is the sum of the prices of the pieces it really has (`worth_source` `parts`),
+        and `worth_parts_priced` of `worth_parts` pieces have a price.
         **Gain** is worth minus price paid, negative for a loss, and its whole percent of the price paid. The `statistics` totals, `by_theme` and `by_year`
         count only the copies that have both a price paid and a worth, so the gain compares like with like; the others are counted apart. Copies are in set-number order.
         Read-only.'
@@ -5061,7 +5063,7 @@ paths:
     get:
       operationId: get_export_brickwork_zip
       summary: "Brick Work's own export (#524) as a zip: places, flags, the collection and the wishes, as JSON Lines with a manifest."
-      description: 'Live rows only. Items and colours are named by provider, namespace, key and kind, never by this install''s ids. A copy carries its part-line marks and the word for where its list came from, not the list itself. Orders, part checks, market prices, photos, secrets and history are not in version 1; the prices you paid and the values you recorded are. A stored credential in a note is written as [set].'
+      description: 'Live rows only. Items and colours are named by provider, namespace, key and kind, never by this install''s ids. A copy carries its part-line marks and the word for where its list came from, not the list itself. A live custom set is a row of data/custom_set.jsonl with every version of its parts list, and a copy of one names the version it was built from; its photo, PDF and 3D model files are not in the zip. Orders, part checks, market prices, photos, secrets and history are not in version 1; the prices you paid and the values you recorded are. A stored credential in a note is written as [set].'
       security:
       - bearerAuth:
         - read
@@ -7236,7 +7238,7 @@ paths:
     post:
       operationId: post_imports_brickwork_plan
       summary: Upload a Brick Work export zip (#524, up to 50 MB) and get an import plan. Each row is new, here, a difference or unresolved; nothing is written to the collection.
-      description: 'Version 1 adds only. A row whose id is already here is left alone; a row that differs from the one here is listed, never changed.'
+      description: 'Version 1 adds only. A row whose id is already here is left alone; a row that differs from the one here is listed, never changed. A custom set is matched by its number and counted under custom_set, with lines_unmatched for the lines whose part or colour is not known here.'
       tags:
       - Admin
       security:
@@ -16351,6 +16353,7 @@ components:
           type: boolean
         counts:
           type: object
+          description: Rows written per table. An import of a Brick Work export also counts custom_sets and list_lines_unmatched.
         event_id:
           type:
           - integer
@@ -18114,6 +18117,7 @@ components:
           type:
           - object
           - 'null'
+          description: The amount as recorded; null unless converted, and null for a sum of several currencies.
           required:
           - amount
           - currency
@@ -18146,6 +18150,8 @@ components:
       - worth_sales
       - worth_price_source
       - worth_discount_pct
+      - worth_parts_priced
+      - worth_parts
       - gain
       properties:
         id:
@@ -18203,11 +18209,13 @@ components:
           description: Why `worth` is null.
         worth_source:
           type: [string, 'null']
-          enum: [override, used, new, null]
-          description: '`override` is the copy''s own value ("Your value"); `used` and `new` are the sold average of the copy''s set.'
+          enum: [override, used, new, parts, null]
+          description: >-
+            `override` is the copy's own value ("Your value"); `used` and `new` are the sold average of the copy's set. `parts` is the sum of the
+            prices of the pieces a copy of a custom set really has ("Sum of its parts"); it is also given when that sum is null.
         worth_date:
           type: [string, 'null']
-          description: The day of the quote; null for the copy's own value.
+          description: The day of the quote; null for the copy's own value. For `parts`, the day of the oldest quote in the sum.
         worth_stale:
           type: boolean
         worth_sales:
@@ -18219,6 +18227,12 @@ components:
         worth_discount_pct:
           type: [number, 'null']
           description: The incomplete-set discount (copies with a gap and no part check) taken off the quote, in percent; null for a copy with a part check, which has its priced missing lines taken off instead.
+        worth_parts_priced:
+          type: [integer, 'null']
+          description: For `parts`, how many of the pieces have a price; null for every other source.
+        worth_parts:
+          type: [integer, 'null']
+          description: For `parts`, how many pieces the copy has, without spares, missing and lent ones; null for every other source.
         gain:
           type:
           - object

@@ -1260,6 +1260,8 @@ def _add_copy(db, row, via, actor):
     choice = copies.part_list_choices(db, row['item_id'])['preselected']
     if row.get('part_list_choice'):                                 # the review's picker (design 4.3); absent: the preselection
         choice = part_list_read.parse_choice(row['part_list_choice'])
+    if 'custom_version' in row:                                    # only the import sets it; None: a copy without a parts list
+        choice = {'custom_version': row['custom_version']}
     condition, completeness = row['condition'], row['completeness'] or None
     if choice is not None or custom_items.is_custom(db, row['item_id']):
         receipt = copies.create_copy_in(db, row['item_id'], choice, via=via, actor=actor, condition=condition, completeness=completeness, note=row.get('note'))

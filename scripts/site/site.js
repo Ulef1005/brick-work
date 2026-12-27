@@ -78,5 +78,22 @@
       if (link !== still) (still ? document.querySelector('.a-player') : box).scrollIntoView({ block: 'center' });
     });
   });
+  // Copy the text of the element a button names; where the clipboard is refused, select the text so it can be copied by hand.
+  document.querySelectorAll('[data-copy]').forEach(button => {
+    const label = button.textContent;
+    let timer;
+    button.addEventListener('click', async () => {
+      const source = document.getElementById(button.dataset.copy);
+      if (!source) return;
+      try {
+        await navigator.clipboard.writeText(source.textContent);
+        button.textContent = 'Copied';
+        clearTimeout(timer);
+        timer = setTimeout(() => { button.textContent = label; }, 2000);
+      } catch (_) {
+        window.getSelection().selectAllChildren(source);
+      }
+    });
+  });
   root.classList.add('js');
 })();

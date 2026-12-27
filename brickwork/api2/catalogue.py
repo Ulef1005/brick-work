@@ -124,16 +124,24 @@ def owned_counts(db, ids):
     return owned, wished
 
 
-def catalogue_rows(db, ids):
-    """`CatalogueItem` bodies for catalogue item ids, in the order given (an id the catalogue does not hold live is left out)."""
+def catalogue_rows(db, ids, element=None):
+    """`CatalogueItem` bodies for catalogue item ids, in the order given (an id the catalogue does not hold live is left out).
+    `element` is `(item id, element id, colour id)`: that item's row says which element was typed."""
     packed = json.dumps(sorted(set(ids)))
     found = {r['id']: r for r in db.execute('''SELECT i.id, i.name, i.year, c.name AS category, t.name AS theme FROM catalogue.item i
         LEFT JOIN catalogue.part_category c ON c.id=i.category_id LEFT JOIN catalogue.theme t ON t.id=i.theme_id
         WHERE i.retired_at IS NULL AND i.id IN (SELECT value FROM json_each(?))''', (packed,))}
     owned, wished = owned_counts(db, found)
     book = bodies(db, items=found)
-    return [{'item': book.item(i), 'name': found[i]['name'], 'year': found[i]['year'], 'owned': owned.get(i, 0),
-             'wished': i in wished, 'category': found[i]['category'], 'theme': found[i]['theme']} for i in ids if i in found]
+    kept = [i for i in ids if i in found]
+    rows = [{'item': book.item(i), 'name': found[i]['name'], 'year': found[i]['year'], 'owned': owned.get(i, 0),
+             'wished': i in wished, 'category': found[i]['category'], 'theme': found[i]['theme']} for i in kept]
+    if element:
+        item_id, typed, color_id = element
+        for i, row in zip(kept, rows):
+            if i == item_id:
+                row['element'] = {'id': typed, 'color': book.color(color_id), 'element_ids': items_core.element_ids(db, item_id, color_id)}
+    return rows
 
 
 def _escape(text):
@@ -171,6 +179,10 @@ def _text_page(db, kind, query, sort, direction, args, limit, signature):
     ids = [i for i in ids if i in keys]
     pick = (lambda i: number_key(keys[i]['born_key'])) if sort == 'number' else (lambda i: keys[i]['name_key'])
     ordered = sorted(ids, key=lambda i: (pick(i), i), reverse=direction == 'desc')
+    element = items_core.searched_element(db, query) if kind in (None, 'part') else None
+    if element:                                                 # the part an element id names goes first, once, whatever the sort
+        element = (element[0], query.strip(), element[1])
+        ordered = [element[0]] + [i for i in ordered if i != element[0]]
     start = 0
     if args.get('cursor'):
         anchor = _after(args, signature)[1]
@@ -179,7 +191,7 @@ def _text_page(db, kind, query, sort, direction, args, limit, signature):
             raise errors.BadRequest('Invalid cursor')
     chosen, total = ordered[start:start + limit], len(ordered)
     more = start + limit < total
-    return chosen, total, [None, chosen[-1]] if more else None
+    return chosen, total, [None, chosen[-1]] if more else None, element
 
 
 def _key_page(db, kind, sort, direction, args, limit, signature):
@@ -211,11 +223,12 @@ def get_catalogue_items(db):
         raise errors.UnknownFilter('The catalogue sorts by number or name')
     limit = limit_of(args.get('limit', 50))
     signature = json.dumps([kind, query, sort, direction])
+    element = None
     if query:
-        chosen, total, after = _text_page(db, kind, query, sort, direction, args, limit, signature)
+        chosen, total, after, element = _text_page(db, kind, query, sort, direction, args, limit, signature)
     else:
         chosen, total, after = _key_page(db, kind, sort, direction, args, limit, signature)
-    data = catalogue_rows(db, chosen)
+    data = catalogue_rows(db, chosen, element)
     return respond(data, page={'next_cursor': encode_cursor(signature, after) if after else None, 'limit': limit, 'total': total})
 
 

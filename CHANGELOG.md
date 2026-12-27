@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **Find a part by its element number, in the API** (#1958). Search the catalogue for the 5 to 7 digit number from an instruction booklet's parts list. The part comes first, with its colour and the other element numbers it has in that colour.
 - **Add a custom set** (#1874). **Manage → Add** takes a MOC or your own design with its parts list, a photo, and the building instructions as a PDF. Nothing is saved before the last step, and one Undo takes everything back. A new how-to page and a tutorial show the steps.
 - **The page of a custom set, and its open lines** (#1875). Custom sets carry the tag **MOC**. Their page shows the designer, the link, the licence, your photo, and how many lines are not matched. **Unresolved items** lists these lines with **Confirm**, **Not this part**, and **Match by hand**. A match reaches every copy and has one Undo. The API does the same.
 - **A new version of a custom set's parts list, in the API** (#1876). Import a corrected or a first parts list into a custom set. A comparison shows what would change before anything is written. Unchanged lines keep their check marks, parts a copy no longer needs go to loose stock, and one Undo takes everything back.

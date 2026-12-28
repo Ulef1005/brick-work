@@ -4,6 +4,7 @@ import io
 import json
 import subprocess
 import sys
+import time
 
 import pytest
 
@@ -251,6 +252,37 @@ def test_inline_from_is_a_label_only_with_set_link_or_number(html_body, expected
     assert page['name'] == expected_name
     assert page['kind'] == expected_kind
     assert page['set_paths'] == expected_sets
+
+
+def test_inline_from_with_a_set_link_and_no_number_is_a_label():
+    page = sb.read_page(f'<div class="entry-content"><p>Name: Box From: <a href="{SITE}/set-9001">Castle</a></p></div>'.encode())
+    assert page['name'] == 'Box' and page['set_paths'] == ['/set-9001/']
+
+
+@pytest.mark.parametrize('after', ['From: Germany', 'From: Invented Idea Book 1', 'Year Released: 2020', ''])
+def test_a_label_after_submitted_by_ends_the_credit(after):
+    html = f'<div class="entry-content"><p>From: <a href="{SITE}/set-9001">9001</a></p><p>Name: Box Submitted by: Testb {after}</p></div>'
+    page = sb.read_page(html.encode())
+    assert page['builder'] == 'Testb' and page['names'] == ['Testb']
+
+
+@pytest.mark.parametrize('credit', ['\u201cTestb\u201d', '"Testb"', "'Testb'", 'Testb!', 'Testb:', '\u00abTestb\u00bb.', 'Testa, \u201cTestb\u201d',
+                                    '\u201cTestb\u201d and Testa', '@"Testb"'])
+def test_quotes_and_marks_around_a_name_do_not_keep_it(credit):
+    assert sb._is_excluded(credit, frozenset({'testb'}))
+    assert sb._is_excluded('Testb', sb.load_excluded({'SITE_BUILDS_EXCLUDE': credit})) or 'Testa' in credit
+
+
+@pytest.mark.parametrize('credit', ['Testbo', 'My Testb', 'Testb Two', '\u201cTestbo\u201d', 'Testb-Two', "Testb's friend"])
+def test_marks_do_not_make_another_name_match(credit):
+    assert not sb._is_excluded(credit, frozenset({'testb'}))
+
+
+@pytest.mark.parametrize('filler', ['"', ', ', '" ', '!,'])
+def test_marks_are_matched_in_linear_time(filler):
+    start = time.monotonic()
+    assert not sb._is_excluded(filler * 500_000 + 'x', frozenset({'testb', 'testa'}))
+    assert time.monotonic() - start < 5
 
 
 # --- 5. comparing names -------------------------------------------------------------------------------

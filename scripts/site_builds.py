@@ -88,6 +88,8 @@ _INLINE_LABEL_RE = re.compile(r'(?<!\S)(From|Name|Year Released|Submitted by|Ins
 _INLINE_LABEL_HERE_RE = re.compile(r'(From|Name|Year Released|Submitted by|Instructions):', re.IGNORECASE)
 _SET_NUMBER_INLINE_RE = re.compile(r'\s*[0-9]{3,7}(?:-[0-9]+)?\b')
 _CREDIT_SEP = r'(?:[,;&/+|]|\sand\s)'
+_CREDIT_EDGE = r'[^\w,;&/+|]{0,8}'                         # quotes, dots or an @ around a name; bounded, so matching stays linear
+_NAME_EDGES = '@ .,;:!?*"\'`\u2018\u2019\u201a\u201c\u201d\u201e\u00ab\u00bb\u2039\u203a'
 _CONTRIB_SUBMITTED_RE = re.compile(r'\bsubmitted on\b', re.IGNORECASE)
 _CONTRIB_BY_RE = re.compile(r'\bby:\s*', re.IGNORECASE)
 
@@ -326,7 +328,7 @@ def _normalise_builder_key(name):
     without_cf = ''.join(ch for ch in normalised if unicodedata.category(ch) != 'Cf')
     folded = unicodedata.normalize('NFKC', without_cf.casefold())
     folded = _WS_RE.sub(' ', folded).strip()
-    return folded.lstrip('@ ').rstrip('. ')
+    return folded.strip(_NAME_EDGES) or folded
 
 
 def load_excluded(env=None):
@@ -348,7 +350,7 @@ def _excluded_pattern(excluded):
     if not keys:
         return None
     joined = '|'.join(re.escape(key) for key in keys)
-    return re.compile(rf'(?:^|{_CREDIT_SEP})[@\s]*(?:{joined})[.\s]*(?:$|{_CREDIT_SEP})')
+    return re.compile(rf'(?:^|{_CREDIT_SEP}){_CREDIT_EDGE}(?:{joined}){_CREDIT_EDGE}(?:$|{_CREDIT_SEP})')
 
 
 def _is_excluded(text, excluded):
@@ -1020,7 +1022,9 @@ def read_page(body):
             elif label == 'name' and raw_name is None:
                 raw_name = _clean_text(raw_text[val_start:val_end])
             elif label == 'submitted by':
-                credit = _clean_credit(raw_text[val_start:val_end])
+                # A "From:" that is no label for the page still ends the credit: the text after it must not hide the name.
+                nested = _INLINE_LABEL_RE.search(raw_text, val_start, val_end)
+                credit = _clean_credit(raw_text[val_start:nested.start() if nested else val_end])
                 if credit is not None:
                     submitted_names.append(credit)
                     if submitted_builder is None and len(credit) <= BUILDER_LIMIT:

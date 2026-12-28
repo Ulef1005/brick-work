@@ -124,9 +124,11 @@ Set `BW_OMR_FETCH=0` to turn this off. The **Fan builds** cell then has no **Fet
 
 ## Where the list comes from
 
-The project reads Back of the Box Builds once a month and publishes one file in its repository on GitHub (`raw.githubusercontent.com`). Your Brick Work reads only that file, and only when you press **Fetch the list of builds**.
+The project reads Back of the Box Builds once a month and publishes one file in its repository on GitHub (`raw.githubusercontent.com`). Your Brick Work reads only that file, and only when you press **Fetch the list of builds**. A list that is broken or much shorter than the last one is not published.
 
 Opening a set page or running the background worker sends no request. If a fetch fails, Brick Work keeps the last good list.
+
+A builder who does not want to be in the list can ask the project to be left out.
 
 ## Credit and no money made
 

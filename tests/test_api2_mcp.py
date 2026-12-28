@@ -19,6 +19,7 @@ from brickwork.core.connect import connect
 from brickwork.core.mcp import Adapter, contract
 from brickwork.core.mcp.client import HTTPClient, InProcessClient
 from brickwork.core.mcp.server import http_app, protocol
+from scripts.docs_reference import mcp_tables
 from tests.api2 import BOOTSTRAP, CONTRACT, call, events, row, rows, stored_token, v2, validate, write  # noqa: F401
 from tests.api2 import app4, coll, pair, world  # noqa: F401
 
@@ -87,6 +88,22 @@ def test_the_contract_marks_every_item_id_path_parameter():
     assert CONTRACT['components']['parameters']['Path_figure_item_id']['name'] == 'item_id'
     figure = DEFINITIONS['set_figure_missing'][2]
     assert [p['name'] for p in figure['parameters'] if p['in'] == 'path'] == ['id', 'item_id']
+
+
+def test_the_words_of_completeness_are_explained_where_a_copy_is_written():
+    """An assistant that has to guess stores sets as complete that nobody counted (#1919)."""
+    says = ('sealed: the box was never opened', 'complete: every part was counted and nothing is missing', 'incomplete: parts are known to be missing',
+            'leave the field out', 'Do not guess')
+    adapter = Adapter(None)
+    adapter.can_write = lambda: True
+    tools = {tool.name: tool for tool in adapter.list_tools()}
+    fields = {'add_copies': tools['add_copies'].inputSchema['properties']['completeness'],
+              'update_copy': tools['update_copy'].inputSchema['properties']['fields']['properties']['completeness']}
+    table = mcp_tables()
+    for name, field in fields.items():
+        row = next(line for line in table.splitlines() if line.startswith(f'| `{name}` |'))
+        for words in says:
+            assert words in tools[name].description and words in field['description'] and words in row, (name, words)
 
 
 # ---------- numbers, not ids ----------

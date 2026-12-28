@@ -47,14 +47,18 @@ def api_v2_schemas():
     return folded('Components', yaml.safe_dump(contract.get('components', {}), sort_keys=False, allow_unicode=True))
 
 
+def _capital(text):
+    return text[:1].upper() + text[1:]
+
+
 def mcp_tables():
     """Read tools, write tools and resources, from the adapter the server itself uses."""
-    from brickwork.core.mcp import Adapter, contract
+    from brickwork.core.mcp import Adapter, contract, summary
     adapter = Adapter(client=None)
     rows = {'GET': [], 'write': []}
     for name, (method, path, op) in sorted(adapter.tools.items()):
         arguments = ', '.join(f'`{a}`' for a in adapter.schema(op)['properties']) or 'none'
-        line = f'| `{name}` | {html.escape(op.get("summary", "")).capitalize()} | {arguments} | `{method} /api/v2{path}` |'
+        line = f'| `{name}` | {_capital(html.escape(summary(op)))} | {arguments} | `{method} /api/v2{path}` |'
         rows['GET' if method == 'GET' else 'write'].append(line)
     head = '| Tool | What it does | Arguments | API call |\n|---|---|---|---|'
     resources = contract().get('x-mcp', {}).get('resources', {})

@@ -1,6 +1,9 @@
 """Measure the part search index and compare it with today's catalogue search.
 
-Everything temporary goes into a `TemporaryDirectory()`, so a catalogue on a read-only mount is never written beside."""
+Everything temporary goes into a `TemporaryDirectory()`, so a catalogue on a read-only mount is never written beside.
+
+`tests/fixtures/part_queries_blind.csv` holds 15 descriptions that were a blind test once; near matches were built from its result, so it is
+used up and no blind list any more. No synonym is tuned on it."""
 import argparse
 from contextlib import closing
 import csv
@@ -93,22 +96,23 @@ def _read_meta(index_file):
 
 
 def _find_rank_new(index_file, text, expected):
-    """Return `(1-based rank or None, first page result)` in the new search with prints left out."""
+    """Return `(new_rank, seen_rank, first page result)` in the new search with prints left out: the 1-based place among the hits, and
+    the place as a person sees it, the hits and then the near matches; each None when the part is not there."""
     first = part_search.search_index(index_file, text, prints=False, limit=_PAGE, offset=0)
     total = first['total']
-    for idx, hit in enumerate(first['hits'], 1):
-        if any(part_matches(hit['number'], exp) for exp in expected):
-            return idx, first
+
+    def place(rows, start):
+        return next((idx for idx, row in enumerate(rows, start) if any(part_matches(row['number'], exp) for exp in expected)), None)
+
+    rank = place(first['hits'], 1)
     offset = len(first['hits'])
-    while offset < total:
+    while rank is None and offset < total:
         page = part_search.search_index(index_file, text, prints=False, limit=_PAGE, offset=offset)
         if not page['hits']:
             break
-        for idx, hit in enumerate(page['hits'], offset + 1):
-            if any(part_matches(hit['number'], exp) for exp in expected):
-                return idx, first
+        rank = place(page['hits'], offset + 1)
         offset += len(page['hits'])
-    return None, first
+    return rank, rank if rank is not None else place(first['near'], total + 1), first
 
 
 def _find_rank_today(db, text, expected):
@@ -171,15 +175,18 @@ def measure(catalogue, *, library=None, queries_path=DEFAULT_QUERIES, say=None):
             query_ms_list = []
             prefix_ms_list = []
             new_top20 = 0
+            seen_top20 = 0
             today_top20 = 0
 
             for entry in queries:
                 text = entry['text']
                 expected = entry['parts']
 
-                new_rank, first = _find_rank_new(index_file, text, expected)
+                new_rank, seen_rank, first = _find_rank_new(index_file, text, expected)
                 if new_rank is not None and new_rank <= _TOP:
                     new_top20 += 1
+                if seen_rank is not None and seen_rank <= _TOP:
+                    seen_top20 += 1
 
                 today_rank, today_count = (None, None)
                 if today_available:
@@ -187,8 +194,8 @@ def measure(catalogue, *, library=None, queries_path=DEFAULT_QUERIES, say=None):
                     if today_rank is not None and today_rank <= _TOP:
                         today_top20 += 1
 
-                if new_rank is None or new_rank > _TOP:
-                    misses.append(dict(text=text, expected=expected, new_rank=new_rank, missing=first['missing']))
+                if seen_rank is None or seen_rank > _TOP:
+                    misses.append(dict(text=text, expected=expected, new_rank=new_rank, seen_rank=seen_rank, missing=first['missing']))
 
                 t0 = time.perf_counter()
                 part_search.search_index(index_file, text, prints=False, limit=_FIRST_PAGE)
@@ -228,6 +235,7 @@ def measure(catalogue, *, library=None, queries_path=DEFAULT_QUERIES, say=None):
                     expected=expected,
                     note=entry['note'],
                     new_rank=new_rank,
+                    seen_rank=seen_rank,
                     new_total=first['total'],
                     today_rank=today_rank,
                     today_count=today_count,
@@ -248,7 +256,7 @@ def measure(catalogue, *, library=None, queries_path=DEFAULT_QUERIES, say=None):
         build=build_info,
         today_available=today_available,
         today_error=today_error,
-        top20=dict(new=new_top20, today=today_top20 if today_available else None, total=len(queries)),
+        top20=dict(new=new_top20, seen=seen_top20, today=today_top20 if today_available else None, total=len(queries)),
         missed=misses,
         timings=dict(queries=percentiles(query_ms_list), prefixes=percentiles(prefix_ms_list)),
         narrowing=dict(rise_count=len(rises), rises=rises),
@@ -272,15 +280,13 @@ def format_report(report):
 
     total = report['top20']['total']
     new_hits = report['top20']['new']
-    if report['today_available']:
-        lines.append(f"found among the first 20: {report['top20']['today']} of {total} today, {new_hits} of {total} new")
-    else:
-        lines.append(f"found among the first 20: today unavailable, {new_hits} of {total} new")
+    today = f"{report['top20']['today']} of {total} today" if report['today_available'] else 'today unavailable'
+    lines.append(f"found among the first 20: {today}, {new_hits} of {total} new, {report['top20']['seen']} of {total} with near matches")
 
     if report['missed']:
         lines.append('missed by new search:')
         for row in report['missed']:
-            where = f"place {row['new_rank']}" if row['new_rank'] is not None else 'not found'
+            where = f"place {row['seen_rank']}" if row['seen_rank'] is not None else 'not found'
             if row['missing']:
                 where += f" (missing: {', '.join(row['missing'])})"
             lines.append(f"  {row['text']}: {where}")
@@ -321,7 +327,10 @@ def _parse_args(argv):
     parser = argparse.ArgumentParser(description='Measure the part search index against stored descriptions.')
     parser.add_argument('catalogue', help='Path to catalogue.db (may be read-only).')
     parser.add_argument('--library', default=None, help='Unpacked LDraw release directory or folder of YYYY-MM releases.')
-    parser.add_argument('--queries', default=str(DEFAULT_QUERIES), help='CSV of descriptions (default: tests/fixtures/part_queries.csv).')
+    parser.add_argument('--queries', default=str(DEFAULT_QUERIES),
+                        help='CSV of descriptions (default: tests/fixtures/part_queries.csv). tests/fixtures/part_queries_blind.csv holds '
+                             '15 descriptions that were a blind test once; near matches were built from its result, so it is used up and '
+                             'no blind list any more. No synonym is tuned on it.')
     parser.add_argument('--json', action='store_true', help='Print one JSON object instead of text lines.')
     return parser.parse_args(argv)
 

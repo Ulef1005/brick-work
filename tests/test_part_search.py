@@ -19,7 +19,7 @@ from brickwork.store4.errors import BuildBusy
 from tests.app4 import Coll, make_pair
 
 SHAPE = {'state', 'hits', 'total', 'missing', 'size', 'colour', 'colours', 'colour_start', 'hidden', 'hidden_all', 'keywords', 'left_out_colours',
-         'corrected'}
+         'corrected', 'near'}
 COLOURS = {9101: 'Reddish Brown', 9102: 'Blue-Violet', 9103: 'Medium Dark Flesh', 9104: 'Light Bluish Gray', 9105: 'Dark Red', 9106: 'Coral',
            9107: 'Vexil', 9108: 'Vexil Deep'}
 PARTS = [('99001', 'Syn Brick 2 x 4', 9001), ('99002', 'Syn Plate 1 x 2', 9002), ('99003', 'Syn Slope 1 x 1 x 2/3', 9001),
@@ -765,6 +765,135 @@ def test_index_without_word_table_is_unusable(tmp_path):
     ps._cache.pop(str(index_file.resolve()), None)
     assert ps._open(index_file) is None
     assert ps.search_index(index_file, 'syn brick')['state'] == 'preparing'
+
+
+# --- near matches ----------------------------------------------------------------------------------------------
+
+def _made(folder, parts, *, used=(), prints=(), synonyms=''):
+    """An index over invented parts of its own. `parts`: (number, name[, category]); `used`: (number, colour id, in how many sets, at
+    most 3); `prints`: (print, its base)."""
+    dump = _dump()
+    dump['parts'] = [[p[0], p[1], p[2] if len(p) > 2 else 9001, 'Plastic'] for p in parts]
+    dump['inventory_parts'] = [[9901 + n, number, colour, 1, 'False', ''] for number, colour, sets in used for n in range(sets)]
+    dump['part_relationships'] = [['P', child, parent] for child, parent in prints]
+    make_pair(folder, extra_dump=dump)
+    rules = folder / 'near_synonyms.csv'
+    rules.write_text('words,when,unless\n' + synonyms, encoding='utf-8')
+    index_file = folder / 'near.db'
+    ps.build(folder / 'catalogue.db', index_file, synonyms=rules)
+    return index_file
+
+
+def _near(found):
+    return [(entry['number'], entry['missing']) for entry in found['near']]
+
+
+def test_the_ordinary_part_that_lacks_one_word_is_near(tmp_path):
+    index_file = _made(tmp_path, [('99101', 'Quorl Mivbrick 1 x 6'), ('99102', 'Mivbrick 1 x 6')])
+    found = ps.search_index(index_file, 'quorl mivbrick 1x6')
+    assert _numbers(found) == ['99101'] and found['total'] == 1 and found['missing'] == []
+    assert _near(found) == [('99102', ['quorl'])]
+    assert set(found['near'][0]) == set(found['hits'][0]) | {'missing'}
+    assert ps.search_index(index_file, 'quorl mivbrick 1x6', limit=0)['near'] == []
+
+
+def test_each_near_part_names_its_own_missing_word(tmp_path):
+    index_file = _made(tmp_path, [('99101', 'Quorl Zib Fleep'), ('99102', 'Quorl Zib'), ('99103', 'Quorl Fleep')])
+    found = ps.search_index(index_file, 'quorl zib fleep ')
+    assert _numbers(found) == ['99101'] and dict(_near(found)) == {'99102': ['fleep'], '99103': ['zib']}
+
+
+def test_a_size_a_number_and_a_colour_are_never_the_lacking_word(tmp_path):
+    parts = [('99101', 'Quorl Mivbrick 1 x 6'), ('99102', 'Mivbrick 1 x 6'), ('99103', 'Quorl Mivbrick 1 x 6'),
+             ('99104', 'Quorl Mivbrick 1 x 8'), ('99105', 'Mivbrick 1 x 6'), ('99106', 'Quorl Gadrel 4021'),
+             ('99107', 'Gadrel 4021'), ('99108', 'Quorl Gadrel')]
+    used = [('99101', 9107, 1), ('99102', 9107, 1), ('99103', 9105, 1), ('99104', 9107, 1)]
+    index_file = _made(tmp_path, parts, used=used)
+    for query in ('quorl vexil mivbrick 1x6', 'quorl vexil mivbrick 1x6 '):
+        found = ps.search_index(index_file, query)
+        assert _numbers(found) == ['99101'] and _near(found) == [('99102', ['quorl'])], query
+    found = ps.search_index(index_file, 'quorl gadrel 4021 ')
+    assert _numbers(found) == ['99106'] and _near(found) == [('99107', ['quorl'])]
+
+
+def test_when_there_are_near_matches(tmp_path):
+    parts = [(f'991{n:02d}', f'Quorl Zib {letter}') for n, letter in enumerate('bcdefghij')] + [('99150', 'Zib Plain')]
+    index_file = _made(tmp_path, parts)
+    found = ps.search_index(index_file, 'quorl zib ')
+    assert found['total'] == 9 and _near(found) == [('99150', ['quorl'])]
+    assert not set(_numbers(found)) & {number for number, _ in _near(found)}
+    for one_word in ('zib', 'zib ', 'with the zib', 'with the zib '):
+        assert ps.search_index(index_file, one_word)['near'] == [], one_word
+    more = tmp_path / 'more'
+    more.mkdir()
+    ten = ps.search_index(_made(more, [*parts, ('99109', 'Quorl Zib k')]), 'quorl zib ')
+    assert ten['total'] == 10 and ten['near'] == []
+
+
+def test_all_but_two_only_when_all_but_one_gives_nothing(tmp_path):
+    parts = [('99101', 'Quorl Zib Fleep'), ('99102', 'Quorl')]
+    index_file = _made(tmp_path, parts)
+    assert _near(ps.search_index(index_file, 'quorl zib fleep ')) == [('99102', ['zib', 'fleep'])]
+    assert _near(ps.search_index(index_file, 'quorl zib ')) == [('99102', ['zib'])]
+    assert _near(ps.search_index(index_file, 'zib fleep ')) == []          # nothing lacks both of two
+    more = tmp_path / 'more'
+    more.mkdir()
+    index_file = _made(more, [*parts, ('99103', 'Quorl Zib')])
+    assert _near(ps.search_index(index_file, 'quorl zib fleep ')) == [('99103', ['fleep'])]
+
+
+def test_near_is_best_first_and_at_most_twenty(tmp_path):
+    parts = [('99101', 'Quorl Zib Fleep'), ('99102', 'Zib Fleep Rare'), ('99103', 'Zib Fleep Top'), ('99104', 'Wombel Fleep')]
+    used = [('99103', 9101, 2), ('99104', 9101, 3)]
+    index_file = _made(tmp_path, parts, used=used, synonyms='zib,wombel,\n')
+    assert [n for n, _ in _near(ps.search_index(index_file, 'quorl zib fleep '))] == ['99103', '99102', '99104']
+    more = tmp_path / 'more'
+    more.mkdir()
+    index_file = _made(more, parts + [(f'992{n:02d}', 'Zib Fleep') for n in range(22)], used=used, synonyms='zib,wombel,\n')
+    found = ps.search_index(index_file, 'quorl zib fleep ')
+    assert len(found['near']) == ps.NEAR_LIMIT == 20 and found['total'] == 1
+    assert found['near'][0]['number'] == '99103' and '99104' not in [n for n, _ in _near(found)]
+
+
+def test_near_keeps_to_the_prints_and_the_group_asked_for(tmp_path):
+    parts = [('99101', 'Quorl Zib'), ('99102', 'Zib Plain'), ('99103', 'Zib Painted'), ('99104', 'Quorl Zib', 9002),
+             ('99105', 'Zib Other', 9002)]
+    index_file = _made(tmp_path, parts, prints=[('99103', '99102')])
+    assert [n for n, _ in _near(ps.search_index(index_file, 'quorl zib '))] == ['99102', '99105']
+    assert [n for n, _ in _near(ps.search_index(index_file, 'quorl zib ', prints=True))] == ['99102', '99103', '99105']
+    assert [n for n, _ in _near(ps.search_index(index_file, 'quorl zib ', within=ps.Node((9002,))))] == ['99105']
+
+
+def test_a_growing_last_word_may_lack_like_a_finished_one(tmp_path):
+    index_file = _made(tmp_path, [('99101', 'Longo Mivbrick'), ('99102', 'Mivbrick Plain')])
+    for query, lacking in (('mivbrick lon', 'lon'), ('mivbrick longo', 'longo'), ('mivbrick longo ', 'longo')):
+        found = ps.search_index(index_file, query)
+        assert _numbers(found) == ['99101'] and _near(found) == [('99102', [lacking])], query
+
+
+def test_total_does_not_count_near(world):
+    for text in ('syn brick 2 x 4 face', 'syn tank zzzz', 'syn reddish brown quill holder', 'syn vexil deep stud tile'):
+        for end in range(len(text) + 1):
+            found = ps.search_index(world[1], text[:end], limit=1000)
+            assert found['total'] == len(found['hits']) == ps.search_index(world[1], text[:end], limit=0)['total'], text[:end]
+            assert not set(_numbers(found)) & {entry['number'] for entry in found['near']}, text[:end]
+
+
+def test_a_word_is_not_corrected_to_one_that_finds_nothing_shown(tmp_path):
+    parts = [('99101', 'Zib Plain'), ('99102', 'Zib Florpum'), ('99103', 'Zib Clarp'), ('99104', 'Zib Clorp')]
+    index_file = _made(tmp_path, parts, prints=[('99102', '99101'), ('99103', '99101')])
+    found = ps.search_index(index_file, 'florpium ')
+    assert found['corrected'] == [] and found['missing'] == ['florpium']
+    assert ps.search_index(index_file, 'florpium ', prints=True)['corrected'] == [{'typed': 'florpium', 'word': 'florpum'}]
+    assert ps.search_index(index_file, 'clerp ')['corrected'] == [{'typed': 'clerp', 'word': 'clorp'}]
+    assert ps.search_index(index_file, 'clerp ', prints=True)['corrected'] == [{'typed': 'clerp', 'word': 'clarp'}]
+
+
+def test_near_is_empty_in_every_other_state(tmp_path, pair, monkeypatch):
+    assert ps.search(tmp_path / 'none' / 'brickwork.db', 'syn tank')['near'] == []
+    assert ps.search(pair, 'syn tank')['near'] == []
+    monkeypatch.setenv('BW_READ_ONLY', '1')
+    assert ps.search(pair, 'syn tank')['near'] == []
 
 
 def test_ignore_rules_ship_synonym_file():

@@ -13,6 +13,7 @@ from tests.test_part_search import check_narrowing
 
 ROOT = Path(__file__).resolve().parents[1]
 QUERIES = ROOT / 'tests' / 'fixtures' / 'part_queries.csv'
+USED_UP = ROOT / 'tests' / 'fixtures' / 'part_queries_blind.csv'
 
 spec = importlib.util.spec_from_file_location('measure_part_search', ROOT / 'scripts' / 'measure_part_search.py')
 mps = importlib.util.module_from_spec(spec)
@@ -25,13 +26,13 @@ def _snapshot(folder):
     return entries, files
 
 
-def test_the_fixture_has_40_well_formed_rows():
-    with open(QUERIES, encoding='utf-8', newline='') as f:
+def _check_rows(path, count):
+    with open(path, encoding='utf-8', newline='') as f:
         reader = csv.reader(f)
         header = next(reader)
         rows = list(reader)
     assert header == ['text', 'parts', 'note']
-    assert len(rows) == 40
+    assert len(rows) == count
     seen_texts, seen_rows = set(), set()
     for row in rows:
         assert len(row) == 3
@@ -51,7 +52,39 @@ def test_the_fixture_has_40_well_formed_rows():
             assert norm and any(ch.isdigit() for ch in norm), part
             assert part.lower() not in low_text, (text, part)
             assert norm not in low_text, (text, part)
-    assert mps.load_queries(QUERIES) == [dict(text=t, parts=p.split(), note=n) for t, p, n in rows]
+    assert mps.load_queries(path) == [dict(text=t, parts=p.split(), note=n) for t, p, n in rows]
+
+
+def test_the_fixture_has_40_well_formed_rows():
+    _check_rows(QUERIES, 40)
+
+
+def test_the_used_up_list_no_blind_list_any_more_has_15_well_formed_rows():
+    assert USED_UP.parent == QUERIES.parent
+    _check_rows(USED_UP, 15)
+
+
+def test_the_rank_with_near_matches_is_counted_after_the_hits(tmp_path, capsys):
+    cat_dir = tmp_path / 'cat'
+    cat_dir.mkdir()
+    catalogue = build_catalogue(
+        cat_dir,
+        extra_dump={
+            'part_categories': [[9901, 'Syn Widgets']],
+            'parts': [['99901', 'Qzor Blimf Vudge', 9901, 'Plastic'], ['99902', 'Qzor Vudge', 9901, 'Plastic']],
+        },
+    )
+    queries_file = tmp_path / 'queries.csv'
+    queries_file.write_text('text,parts,note\nqzor blimf vudge,99902,near test\n', encoding='utf-8')
+
+    assert mps.main([str(catalogue), '--queries', str(queries_file), '--json']) == 0
+    data = json.loads(capsys.readouterr().out)
+    row = data['results'][0]
+    assert row['new_rank'] is None and row['seen_rank'] == 2 and row['new_total'] == 1
+    assert data['top20']['new'] == 0 and data['top20']['seen'] == 1 and data['missed'] == []
+
+    assert mps.main([str(catalogue), '--queries', str(queries_file)]) == 0
+    assert '0 of 1 new, 1 of 1 with near matches' in capsys.readouterr().out
 
 
 def test_number_matching_handles_mould_letters_and_composite_numbers():

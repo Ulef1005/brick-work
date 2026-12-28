@@ -46,6 +46,8 @@ MAX_QUERY = 200                   # a longer search text is cut before it is rea
 MAX_WORDS = 20                    # at most this many pieces of a query are read
 RETRY_SECONDS = 3600
 BUSY_SECONDS = 60
+NEAR_BELOW = 10                   # with fewer hits than this, parts that lack a word are offered too
+NEAR_LIMIT = 20
 CONNECTING = frozenset(
     'a all an any at for from has in is it kind lego like looks of on or part parts piece pieces some that the thing things this to with'.split()
 )
@@ -817,6 +819,10 @@ def _and(a, b):
     return cum, (a[1] | b[1]) & cum[-1]
 
 
+def _without(a, docs):
+    return [x & ~docs for x in a[0]], a[1] & ~docs
+
+
 class _Reading:
     """One query against one open index."""
 
@@ -958,32 +964,33 @@ class _Reading:
         return self.cache[key]
 
     def _lookup_edits(self, word):
-        variants = _edits1(word)
-        best = None
-        for start in range(0, len(variants), _EDIT_BATCH):
-            chunk = variants[start:start + _EDIT_BATCH]
-            marks = ','.join('?' * len(chunk))
-            sql = f'SELECT word, parts, rank FROM word WHERE word IN ({marks})'
-            for candidate, parts, rank in self.db.execute(sql, chunk):
-                row = (rank, -parts, candidate)
-                if best is None or row < best:
-                    best = row
-        return None if best is None else best[2]
+        """The known words one edit away, best first."""
+        key = ('edits', word)
+        if key not in self.cache:
+            variants = _edits1(word)
+            found = []
+            for start in range(0, len(variants), _EDIT_BATCH):
+                chunk = variants[start:start + _EDIT_BATCH]
+                marks = ','.join('?' * len(chunk))
+                sql = f'SELECT word, parts, rank FROM word WHERE word IN ({marks})'
+                found += [(rank, -parts, candidate) for candidate, parts, rank in self.db.execute(sql, chunk)]
+            self.cache[key] = [row[2] for row in sorted(found)]
+        return self.cache[key]
 
     def suggest(self, word):
-        """Best known word one edit away from `word` (or its stem when it has no candidate), else None."""
-        key = ('suggest', word)
-        if key in self.cache:
-            return self.cache[key]
-        best = self._lookup_edits(word)
-        if best is None:
-            base = stem(word)
-            if base != word and len(base) >= 4:
-                best = self._lookup_edits(base)
-        self.cache[key] = best
-        return best
+        """The candidates for a mistyped word, best first: those of `word`, then those of its stem."""
+        yield from self._lookup_edits(word)
+        base = stem(word)
+        if base != word and len(base) >= 4:
+            yield from self._lookup_edits(base)
 
-    def _correct(self, pieces, growing):
+    def _finds(self, word, scope):
+        """Does the word find a part that may be shown? A word of a colour name finds the parts in that colour."""
+        if self.closed_word(word)[0][-1] & scope:
+            return True
+        return bool(self.colour_docs([t for t in self.info['full'] if word in t]) & scope)
+
+    def _correct(self, pieces, growing, scope):
         """(pieces with mistyped finished words replaced, [{'typed': ..., 'word': ...}] in text order)."""
         out, corrected = list(pieces), []
         limit = len(pieces) - 1 if growing else len(pieces)
@@ -996,7 +1003,7 @@ class _Reading:
                 continue
             if token in self.info['colour_words'] or self.closed_word(token)[0][-1]:
                 continue
-            word = self.suggest(token)
+            word = next((w for w in self.suggest(token) if self._finds(w, scope)), None)
             if word is not None and word != token:
                 out[i] = _Word(word, word)
                 corrected.append(dict(typed=piece.typed, word=word))
@@ -1029,21 +1036,22 @@ class _Reading:
                 yield ('all' if tokens[0] in CONNECTING else 'word'), i, 1
             i += k
 
+    def element(self, pieces, kind, i, k):
+        """The value of one element that `parse` yields."""
+        if kind == 'size':
+            return self.size(pieces[i])
+        phrase = tuple(p.token for p in pieces[i:i + k])
+        if kind == 'colour':
+            return _levels([(1, self.colour_docs([phrase]))])
+        if kind == 'start':
+            value = _levels([(8, self.colour_docs(self.begins(phrase)))])
+            return _or(value, self.closed_word(phrase[0], number=False)) if k == 1 else value
+        return self.closed_word(phrase[0])
+
     def closed(self, pieces):
         value = _levels([(1, self.info['all'])])
         for kind, i, k in self.parse(pieces):
-            phrase = tuple(p.token for p in pieces[i:i + k]) if kind != 'size' else ()
-            if kind == 'size':
-                element = self.size(pieces[i])
-            elif kind == 'colour':
-                element = _levels([(1, self.colour_docs([phrase]))])
-            elif kind == 'start':
-                element = _levels([(8, self.colour_docs(self.begins(phrase)))])
-                if k == 1:
-                    element = _or(element, self.closed_word(phrase[0], number=False))
-            else:
-                element = self.closed_word(phrase[0])
-            value = _and(value, element)
+            value = _and(value, self.element(pieces, kind, i, k))
         return value
 
     def tails(self, pieces):
@@ -1095,6 +1103,51 @@ class _Reading:
         if isinstance(last, _Run):
             return self.last_run(pieces) if last.final else self.closed(pieces)
         return self.open(pieces[:-1], last.token) if growing else self.finished(pieces)
+
+    # --- near matches
+    def elements(self, pieces, growing):
+        """[(value, its pieces, is it an ordinary word)] in text order, connecting words left out."""
+        before, end = pieces, []
+        if growing and pieces and isinstance(pieces[-1], _Word):
+            last, at, colours = pieces[-1].token, len(pieces) - 1, None
+            for p, phrase in self.tails(pieces[:-1]):              # shortest first, so the longest one stays
+                whole = (*phrase, last)
+                names = self.growing_names(whole)
+                if names:
+                    at, colours = p, self.phrase_colours(names, whole)
+            before = pieces[:at]
+            if colours:
+                end = [(colours, pieces[at:], False)]
+            elif last not in CONNECTING:
+                names = self.growing_names((last,))
+                colour = self.one_word_colour(last) or len(last) > 1 and last not in SHAPE_WORDS and bool(names)
+                value = _or(self.open_word(last), self.phrase_colours(names, (last,)))
+                end = [(value, pieces[at:], not colour and not re.search(r'\d', last))]
+        out = []
+        for kind, i, k in self.parse(before):
+            if kind != 'all':
+                ordinary = kind == 'word' and not re.search(r'\d', before[i].token)
+                out.append((self.element(before, kind, i, k), before[i:i + k], ordinary))
+        return out + end
+
+    def near(self, pieces, growing, scope, hits):
+        """[(document, the typed words it lacks)]: the parts that lack one element, or two when none lacks one; best first."""
+        elements = [(value, part, ordinary or not value[0][-1] & scope) for value, part, ordinary in self.elements(pieces, growing)]
+        if len(elements) < 2:
+            return []
+        lacking = [_levels([(1, self.info['all'])]), _levels([]), _levels([])]        # parts that lack 0, 1 and 2 elements so far
+        for value, _, droppable in elements:
+            for d in (2, 1, 0):
+                kept = _and(lacking[d], value)
+                if d and droppable:
+                    kept = _or(kept, _without(lacking[d - 1], value[0][-1]))
+                lacking[d] = kept
+        wanted = scope & ~hits
+        found = lacking[1]
+        if not found[0][-1] & wanted and len(elements) >= 3:
+            found = lacking[2]
+        return [(doc, [p.typed for value, part, droppable in elements if droppable and not value[0][-1] >> doc & 1 for p in part])
+                for doc in _page(found, wanted, NEAR_LIMIT, 0)]
 
 
 def _alternatives(last):
@@ -1242,7 +1295,7 @@ def _away():
 
 def _empty(state):
     return dict(state=state, hits=[], total=0, missing=[], size=None, colour=None, colours=[], colour_start=None, hidden=0, hidden_all=0,
-                keywords=False, left_out_colours=[], corrected=[])
+                keywords=False, left_out_colours=[], corrected=[], near=[])
 
 
 def _page(value, scope, limit, offset):
@@ -1261,6 +1314,17 @@ def _page(value, scope, limit, offset):
         if len(docs) >= limit:
             break
     return docs
+
+
+def _rows(db, docs):
+    """The parts of the documents, in their order."""
+    rows = {}
+    for at in range(0, len(docs), _DOC_BATCH):
+        chunk = docs[at:at + _DOC_BATCH]
+        marks = ','.join('?' * len(chunk))
+        sql = f'SELECT doc, item_id, number, name, category, colours, variant FROM part WHERE doc IN ({marks})'
+        rows.update((r[0], r) for r in db.execute(sql, chunk))
+    return [dict(item_id=r[1], number=r[2], name=r[3], category=r[4], colours=r[5], print=bool(r[6])) for r in (rows[d] for d in docs)]
 
 
 def _size_of(pieces):
@@ -1328,7 +1392,7 @@ def search_index(index_file, query, *, prints=False, colour=True, within=None, l
                 pieces, growing = pieces[:MAX_WORDS], False
                 if isinstance(pieces[-1], _Run):
                     pieces[-1].final = False
-            pieces, corrected = reading._correct(pieces, growing)
+            pieces, corrected = reading._correct(pieces, growing, scope)
             value, used, dropped = _best(reading, pieces, growing, scope)
             used_growing = growing and bool(used) and used[-1] is pieces[-1]
             hits = value[0][-1] & scope
@@ -1336,19 +1400,14 @@ def search_index(index_file, query, *, prints=False, colour=True, within=None, l
             hidden_all = hidden
             if dropped:
                 hidden_all = 0 if prints else (reading.evaluate(pieces, growing)[0][-1] & node & info['variants']).bit_count()
-            docs = _page(value, scope, max(limit, 0), max(offset, 0))
-            rows = {}
-            for at in range(0, len(docs), _DOC_BATCH):
-                chunk = docs[at:at + _DOC_BATCH]
-                marks = ','.join('?' * len(chunk))
-                sql = f'SELECT doc, item_id, number, name, category, colours, variant FROM part WHERE doc IN ({marks})'
-                rows.update((r[0], r) for r in db.execute(sql, chunk))
-            found = [dict(item_id=r[1], number=r[2], name=r[3], category=r[4], colours=r[5], print=bool(r[6])) for r in (rows[d] for d in docs)]
+            found = _rows(db, _page(value, scope, max(limit, 0), max(offset, 0)))
+            near = reading.near(pieces, growing, scope, hits) if limit > 0 and hits.bit_count() < NEAR_BELOW else []
+            near = [dict(row, missing=lacks) for row, (_, lacks) in zip(_rows(db, [doc for doc, _ in near]), near)]
             colours, start = _colours_of(reading, used, used_growing, hits)
             return dict(state='ready', hits=found, total=hits.bit_count(), missing=[pieces[i].typed for i in dropped], size=_size_of(used),
                         colour=colours[0] if colours else None, colours=colours, colour_start=start, hidden=hidden, hidden_all=hidden_all,
                         keywords=info['meta']['keywords'] == '1', left_out_colours=json.loads(info['meta']['left_out_colours']),
-                        corrected=corrected)
+                        corrected=corrected, near=near)
     except sqlite3.DatabaseError:
         logger.warning('The part search file cannot be read', exc_info=True)
         return _empty(_away())

@@ -127,7 +127,7 @@ const chosenIds=call=>[...call.data.ids].sort();
   await previous().trigger();assert.equal(boxes().filter(b=>b.checked).length,4);
   search.value='Black';await search.trigger('input');
   assert.equal(count.textContent,'4 lots of loose stock selected, 2 hidden by the filter');assert.equal(pick.textContent,'Clear');
-  await page.edit.trigger();assert.equal(page.sheet.open,true);assert.equal(page.title.textContent,'Edit 4 lots of loose stock');
+  await page.edit.trigger();assert.equal(page.sheet.open,true);assert.equal(page.title.textContent,'Edit 4 lots of loose stock');assert.equal(page.title.focused,true,'the heading has the focus');
   await page.flip(page.storage);await page.choose(page.storage,2);
   assert.deepEqual(chosenIds(page.calls.at(-1)),['r2','r3','r4','r5'],'the hidden ids are in the request');
   search.value='';await search.trigger('input');assert.equal(count.textContent,'4 lots of loose stock selected');

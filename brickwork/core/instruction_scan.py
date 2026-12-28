@@ -482,11 +482,16 @@ def _assignment(db, pairs):
                                    ('instruction_folder_file', before, collection.snapshot(db, 'instruction_folder_file', ids))], 'save')
 
 
+def _same_file(before, row):
+    """Whether no scan changed the row since it was read: the set was chosen by this path, and these bytes were checked."""
+    return all(before[key] == row[key] for key in ('path', 'size', 'mtime_ns'))
+
+
 def assign(db, identifier, item_id):
     """Link one open file to a set. Returns the event id."""
-    row = _open_row(db, identifier)
+    before = _open_row(db, identifier)
     _need_set(db, item_id)
-    answer = _is_pdf(row['path'], need_folder=True)
+    answer = _is_pdf(before['path'], need_folder=True)
     if answer is None:
         raise ValueError(NOT_THERE)
     if not answer:
@@ -494,6 +499,8 @@ def assign(db, identifier, item_id):
     with transaction(db):
         row = _open_row(db, identifier)
         _need_set(db, item_id)
+        if not _same_file(before, row):
+            raise ValueError(NOT_THERE)
         return _assignment(db, [(row, item_id)])
 
 
@@ -512,7 +519,7 @@ def assign_suggested(db):
         opened += 1
         answer = _is_pdf(row['path'], need_folder=True)
         if answer is True:
-            chosen.append((row['id'], row['item_id']))
+            chosen.append(row)
         elif answer is False:
             not_pdf += 1
         else:
@@ -522,12 +529,12 @@ def assign_suggested(db):
         raise ValueError(assigned_text(Assigned(None, 0, not_pdf, left_out, left)))
     with transaction(db):
         pairs = []
-        for identifier, item_id in chosen:
-            row = db.execute(f'SELECT * FROM main.instruction_folder_file WHERE id=? AND {_OPEN_ROWS}', (identifier,)).fetchone()
-            if row is None or not _unmerged(db, item_id):
+        for before in chosen:
+            row = db.execute(f'SELECT * FROM main.instruction_folder_file WHERE id=? AND {_OPEN_ROWS}', (before['id'],)).fetchone()
+            if row is None or not _same_file(before, row) or not _unmerged(db, before['item_id']):
                 left_out += 1
             else:
-                pairs.append((row, item_id))
+                pairs.append((row, before['item_id']))
         if not pairs:
             raise ValueError(assigned_text(Assigned(None, 0, not_pdf, left_out, left)))
         return Assigned(_assignment(db, pairs), len(pairs), not_pdf, left_out, left)

@@ -683,6 +683,29 @@ def test_assign_suggested_reads_the_matcher_once_and_leaves_out_changes(coll, fo
     assert calls == 1
 
 
+@pytest.mark.parametrize('how', ['one', 'all'])
+def test_a_file_moved_by_a_scan_during_the_tap_is_not_linked(coll, folder, monkeypatch, how):
+    item = own(coll)
+    path = put(folder, 'a/1000.pdf')
+    scans.scan(coll.db)
+    identifier, real_open = rows(coll)['a/1000.pdf']['id'], scans.open_file
+
+    def meanwhile(name, root=None):
+        descriptor = real_open(name, root)
+        monkeypatch.setattr(scans, 'open_file', real_open)
+        (folder / 'b').mkdir()
+        path.rename(folder / 'b' / '1000.pdf')
+        assert scans.scan(coll.db)['moved'] == 1
+        return descriptor
+
+    monkeypatch.setattr(scans, 'open_file', meanwhile)
+    with pytest.raises(ValueError) as refused:
+        scans.assign(coll.db, identifier, item) if how == 'one' else scans.assign_suggested(coll.db)
+    assert str(refused.value) == (scans.NOT_THERE if how == 'one' else scans.assigned_text(scans.Assigned(None, 0, 0, 1, 0)))
+    row = rows(coll)['b/1000.pdf']
+    assert row['id'] == identifier and row['file_id'] is None and not files(coll)
+
+
 def test_assign_suggested_counts_each_outcome_and_writes_nothing_when_none_linked(coll, folder, monkeypatch):
     own(coll)
     put(folder, 'a/1000.pdf', b'nope')

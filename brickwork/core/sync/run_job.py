@@ -382,8 +382,8 @@ def _close_open_steps(db, job_id, run):
             count = sum(1 for r in stage.get('results') or () if r.get('result') in sync.WENT)
         else:
             count = step['total'] if status == 'done' else None
-        _set_step(db, job_id, name, 'failed' if status == 'failed' else 'done', count=count,
-                  error=stage.get('message') if status in ('failed', 'stopped') else None)
+        failed = status == 'failed' or (status == 'partial' and stage.get('message') == INTERRUPTED_MESSAGE)      # as `_flush_cut_off_steps` closes it
+        _set_step(db, job_id, name, 'failed' if failed else 'done', count=count, error=stage.get('message') if failed or status == 'stopped' else None)
 
 
 def _drop_unsent_lost_parts(db, job_id, run):

@@ -1681,7 +1681,7 @@ class _Recorder:
 def _paused_message(waiting, rows):
     """The budget pause of a Lost Parts send. Every row of `rows` whose old entry is gone is named, waiting or already failed: a stopped
     run never sends the new count."""
-    waits = '1 Lost Part waits.' if waiting == 1 else f'{waiting} Lost Parts wait.' if waiting else 'The Lost Parts that failed are checked when it goes on.'
+    waits = '1 Lost Part waits.' if waiting == 1 else f'{waiting} Lost Parts wait.' if waiting else 'What is not known of the failed Lost Parts is checked when it goes on.'
     text = 'Rebrickable is paused: the daily budget is used up. ' + waits
     return ' '.join([text, *(r['gone'] for r in rows if r.get('gone'))])
 

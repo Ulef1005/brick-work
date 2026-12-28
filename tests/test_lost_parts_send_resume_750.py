@@ -7,7 +7,7 @@ import pytest
 from werkzeug.datastructures import MultiDict
 
 from brickwork.core import sync
-from brickwork.core.sources import rebrickable
+from brickwork.core.sources import base, rebrickable
 from brickwork.core.sync import adapters, lost_parts_send, run as sync_run, run_job
 from tests.app4 import app4, client  # noqa: F401
 from tests.test_bw_sync_lost_parts import copy_of, raw
@@ -875,7 +875,7 @@ def test_a_pause_with_only_failed_rows_says_so(client, csrf, fake, pair, monkeyp
     drain(pair)
     stage = stage_of(pair, run_id)
     assert stage['status'] == 'waiting' and stage['counts'] == dict(sent=0, failed=1, waiting=0)
-    assert stage['message'] == 'Rebrickable is paused: the daily budget is used up. The Lost Parts that failed are checked when it goes on.'
+    assert stage['message'] == 'Rebrickable is paused: the daily budget is used up. What is not known of the failed Lost Parts is checked when it goes on.'
     assert job_of(pair, job_id)[0] == dict(state='waiting_for_budget', error=stage['message'])
 
 
@@ -924,3 +924,34 @@ def test_a_marked_row_that_is_not_valid_keeps_its_mark(place):
     failed = lost_parts_send.apply(None, Paused(), dict(rule='per_part', rows=rows), [KEY, OTHER])['failed']
     assert [f['tried'] for f in failed] == [mark]
     assert failed[0]['reason'] == f'{lost_parts_send.UNKNOWN_ID}. Part 3023 of set {SET}: the send was cut off. Rebrickable had 2. Check it there.'
+
+
+@pytest.mark.parametrize('error,said', [
+    (adapters.SourceError('Refused.'), f'Refused. Part 3001 of set {SET} may have changed on Rebrickable all the same. Check it on Rebrickable.'),
+    (base.SourceNotConfigured('No token.'), 'No token.'), (base.SourceDisabled('Switched off.'), 'Switched off.')])
+def test_only_a_call_that_may_have_gone_out_keeps_a_mark(error, said):
+    class Client:
+        def lost_part_add(self, *args):
+            raise error
+
+    row = dict(key=KEY, set_no=SET, part_no='3001', state='add', inv_part_id=1, after=1)
+    failed = lost_parts_send.apply(None, Client(), dict(rule='per_part', rows=[row]), [KEY])['failed'][0]
+    assert failed['reason'] == said and bool(failed.get('tried')) is (type(error) is adapters.SourceError)
+
+
+def test_a_reason_names_the_cut_off_once():
+    row = dict(key=KEY, set_no=SET, part_no='3001', state='add', inv_part_id=None, after=1, tried=dict(part_no='3001', set_no=SET, before=1))
+    for _ in range(2):
+        row = lost_parts_send.apply(None, object(), dict(rule='per_part', rows=[row]), [KEY])['failed'][0]
+    assert row['reason'].count('the send was cut off') == 1
+
+
+@pytest.mark.parametrize('message,state', [(sync_run.INTERRUPTED_MESSAGE, 'failed'), (None, 'done')])
+def test_an_open_step_of_a_partial_stage_closes_as_the_stage_reads(client, csrf, fake, pair, message, state):  # noqa: F811
+    keys = two_owing(pair, fake)
+    job_id = queued(pair, planned(client, csrf), keys)
+    run = dict(job_form=dict(lostsend=keys), stages=dict(lost_out=dict(status='partial', message=message)), lost_out=dict(rows=[dict(key=KEY, outcome='sent')]))
+    with db_of(pair) as db:
+        run_job._close_open_steps(db, job_id, run)
+        db.commit()
+    assert job_of(pair, job_id)[1] == dict(state=state, count=1, error=message)

@@ -33,7 +33,7 @@ import sqlite3
 
 from .. import items, wishlists
 from ..custom_items import NOT_SENT, without
-from ..sources.base import SourceUnreachable
+from ..sources.base import SourceDisabled, SourceNotConfigured, SourceUnreachable
 from . import adapters, lost_parts
 
 KEY = 'rebrickable_lost_parts_send'
@@ -476,8 +476,9 @@ def cut_off_text(row):
 
 def _unsure_text(row):
     """What the page says of a row whose call was answered with an error: Rebrickable may have carried it out all the same."""
-    return (f"Part {row.get('part_no')} of set {row.get('set_no')} may have changed on Rebrickable all the same. "
-            f"It had {row.get('before')}. Check it there.")
+    before = row.get('before')      # None: not known, so nothing is said of an old count
+    check = 'Check it on Rebrickable.' if before is None else f'It had {before}. Check it there.'
+    return f"Part {row.get('part_no')} of set {row.get('set_no')} may have changed on Rebrickable all the same. {check}"
 
 
 def _go_on(row, **changes):
@@ -558,7 +559,9 @@ def apply(db, client, planned, ticked=None, *, via='web', actor='user'):
         chosen = [r for r in rows if _matches_tick(r, selected)]
 
     def _invalid(row, err):      # a row an earlier pass marked keeps its mark, and says what is not known of it
-        return dict(row, reason=f"{err.rstrip('.')}. {cut_off_text(row)}" if row.get('tried') else err)
+        if not row.get('tried') or cut_off_text(row) in err:      # `err` may be the row's own reason of an earlier pass
+            return dict(row, reason=err)
+        return dict(row, reason=f"{err.rstrip('.')}. {cut_off_text(row)}")
 
     def _partition_tail(tail_rows):
         for tail in tail_rows:
@@ -676,8 +679,10 @@ def apply(db, client, planned, ticked=None, *, via='web', actor='user'):
             _save_progress()
             _warn()
             row['ticked'] = True
-            _mark_again()      # no answer, or an error after the write: the call may have gone through
-            unsure = cut_off_text(row) if isinstance(exc, SourceUnreachable) else _unsure_text(row)
+            unsure = None
+            if not isinstance(exc, (SourceNotConfigured, SourceDisabled)):      # those two are raised before a request leaves
+                _mark_again()      # no answer, or an error after the write: the call may have gone through
+                unsure = cut_off_text(row) if isinstance(exc, SourceUnreachable) else _unsure_text(row)
             failed.append(dict(row, reason=' '.join(filter(None, (str(exc) or 'Rebrickable API unsuccessful', row.get('gone') or unsure)))))
             continue
         _save_progress()

@@ -154,7 +154,7 @@ As v1: `Authorization: Bearer <token>`; `read` < `write` < `admin`; `BW_API_TOKE
 ### 2.10 Reads (M.11b) and writes (M.11c)
 <!-- vale Google.Headings = YES -->
 
-This section covers the 86 operations of M.11b (reads) and the 91 of M.11c (writes, further down). It says what they do beyond v1, and where the first contract text changed when they were built. Each is also in `openapi-v2.yaml`.
+This section covers the 88 operations of M.11b (reads) and the 96 of M.11c (writes, further down). It says what they do beyond v1, and where the first contract text changed when they were built. Each is also in `openapi-v2.yaml`.
 
 * **The query is the contract's.** A query name an operation does not declare is `400 unknown_filter`, a name given twice is `400 bad_request` unless the contract declares it an array (`copy_id` on the exports). `limit`, `direction`, `cursor` and `sort` are accepted where the operation lists them.
 * **Filters on an item or colour** take the provider space of decision 4. `number` (with `provider`, `bricklink` by default, `rebrickable`) finds the live items that number stands for in any kind, or in `kind`. `color` is read in the same `provider` space, and `provider=brickwork` is for `color` only (a Brick Work id is not a number: `number` with it is `422`). A filter that names nothing is an empty list; a colour that does not exist is `422`.
@@ -214,7 +214,7 @@ This section covers the 86 operations of M.11b (reads) and the 91 of M.11c (writ
 * **Tokens, exchange rates, database.** A token's secret is in the answer of its creation only. The replay record keeps it out: a replay of the creation answers `secret: null`, so a lost answer means revoking the token and creating another. `bootstrap` is reserved and cannot be revoked. A rate is a decimal string per EUR; `PUT` with `null` removes a hand-entered one and the ECB feed keeps hand-entered rates. `GET /database/check` adds `catalogue_integrity_check` when a catalogue is attached. `GET /database/export` is a snapshot of the collection without the stored source keys and refuses (`409`) if a known secret would remain in it; it writes nothing.
 * **v1** answers `410 Gone` and names v2 on every path but `GET /health`; its modules and route table are gone.
 
-**The MCP (M.11e).** The MCP server reads `openapi-v2.yaml` and calls `/api/v2`; its 107 tools are the operations that carry `x-mcp-tool`: the 61 tools of v1 keep their names (decision 7) and `get_set_by_number`, `get_part_by_number`, `get_minifigure_by_number` and `lookup_item` are new. The stand-in tools get_part_alternatives, take_stand_in and give_back_stand_in are new too. So are create_lot, set_copies_build_state and the six for parting out and lending: part_out_copy, lend_part, list_copy_lendings, return_lent_part, return_all_lent_parts, and mark_not_coming_back. get_part_alternatives lists the other colours of the part first, then its alternate and mould parts, each with a `relation` of colour, alternate, or mould. Its 8 resources are `x-mcp.resources`. How a client uses it is in [mcp.md](mcp.md).
+**The MCP (M.11e).** The MCP server reads `openapi-v2.yaml` and calls `/api/v2`; its 112 tools are the operations that carry `x-mcp-tool`: the 61 tools of v1 keep their names (decision 7) and `get_set_by_number`, `get_part_by_number`, `get_minifigure_by_number` and `lookup_item` are new. The stand-in tools get_part_alternatives, take_stand_in and give_back_stand_in are new too. So are create_lot, set_copies_build_state and the six for parting out and lending: part_out_copy, lend_part, list_copy_lendings, return_lent_part, return_all_lent_parts, and mark_not_coming_back. The site-build tools `get_set_site_builds` and `load_site_build` are new too. get_part_alternatives lists the other colours of the part first, then its alternate and mould parts, each with a `relation` of colour, alternate, or mould. Its 8 resources are `x-mcp.resources`. How a client uses it is in [mcp.md](mcp.md).
 
 * **A tool takes numbers, never a Brick Work item id.** The contract marks the item-id path parameters `x-mcp-item: true` (`/items/{id}` for `get_item`, `import_item`, `get_prices`, `record_price` and `refresh_price`; `item_id` in `/copies/{id}/figures/{item_id}` for `set_figure_missing`) and the `ItemKey` schema `x-mcp-item: key`. A tool with a marked path parameter takes `provider` (`bricklink` by default, or `rebrickable`), `kind` and `no` instead, and the adapter calls `GET /lookup?provider=&kind=&key=` before the call and puts the id into the path. A tool whose body names an item (`add_copies`, `add_stock`, `add_wish`, `take_for_gap`) takes `item` as `{provider, kind, key}` and has no `id` member. The rule is read from the contract, not listed in the adapter.
 * **A lookup that fails is the tool's error, unchanged:** `404 not_found`, or `409 ambiguous` with the `candidates`. Nothing is written then.
@@ -229,7 +229,7 @@ This section covers the 86 operations of M.11b (reads) and the 91 of M.11c (writ
 
 ### 3.1 Summary
 
-250 operations in all; v1 had 179 operations. The table counts the operations by the group and piece they were planned in and does not include every later one. The [API v2 reference](../developer/api-v2-reference.md) lists them all.
+257 operations in all; v1 had 179 operations. The table counts the operations by the group and piece they were planned in and does not include every later one. The [API v2 reference](../developer/api-v2-reference.md) lists them all.
 
 | Group | Operations | Pieces |
 |---|---|---|
@@ -312,6 +312,8 @@ Scope `none` means no token. Every path is relative to `/api/v2`. The **v1** col
 | `GET /sets/by-number/{no}` | Find the item for a set number; the same item body as /items/{id} (decision 2). A set number is the same at both providers. Several items answer 409 ambiguous with the candidates, none 404. | read | M.11a | **NEW** |
 | `GET /sets/by-number/{no}/share-card` | The share card of a set for the buildable check against the loose stock. It holds the title, the number, and the percent line. It lists up to 12 missing parts and figures with their pictures. It also holds the model credit, and the app name. It holds no personal field. A set Build Scout cannot compare answers 404. MCP tool `get_set_share_card` (#1477). | read | M.11b | **NEW** |
 | `GET /sets/by-number/{no}/models` | The 3D models of a set, with whether it was checked and has none; MCP tool `get_set_models` (#1101 slice 1). | read | M.11b | **NEW** |
+| `GET /sets/by-number/{no}/site-builds` | The builds of Back of the Box Builds for a set, from the stored list without asking any site; MCP tool `get_set_site_builds` (#1974). | read | M.11b | **NEW** |
+| `POST /sets/by-number/{no}/site-builds` | Download the Studio file of one listed build by its `page` and add it as an own model of the set; MCP tool `load_site_build` (#1974). | write | M.11c | **NEW** |
 | `GET /sets/by-number/{no}/models/{id}/match` | Match report of a ready model for this set (instances, tied, untied counts, share_pieces, share_lines, unplaced, flags; #1100 slice 4). Answers 404 for a model of another set or one that is not ready. The share is never a quality score of the model. | read | M.11b | **NEW** |
 | `GET /sets/by-number/{no}/models/{id}/buildable` | How much of a ready model can be built from loose parts, with the pieces that could not be matched to the set's part list (`not_matched`, `not_matched_lines`, #1619); MCP tool `get_model_buildable`. | read | M.11b | **NEW** |
 | `GET /sets/by-number/{no}/models/{id}/sections` | The sections of a ready model with their parts; MCP tool `get_model_sections`. | read | M.11b | **NEW** |
@@ -569,6 +571,8 @@ The answer also says what is in the file:
 
 Without the LDraw parts library on the server the answer is `422` with the code `parts_library_missing`. Every other refusal of the file is `422 validation_failed`.
 
+**Builds of Back of the Box Builds (#1974).** `GET /sets/by-number/{no}/site-builds` (MCP tool `get_set_site_builds`) returns the builds for the set from the stored list, in the list's order, with one `credit` text. Each build has `page`, `name`, `builder`, `pdf`, `state` (`loaded`, `file`, `locked`, `gone`, `pdf`, or `none`), `model_id`, and `can_load` (`true` when `state` is `file`, `BW_OMR_FETCH=1`, and the installation is not read-only). It makes no request to any site and never returns the address of a Studio file or a PDF. A set without builds gives an empty list; an unknown set is `404`. `POST /sets/by-number/{no}/site-builds` (MCP tool `load_site_build`) takes only `{page}`, downloads the Studio file from the stored list's address outside any transaction, and adds it as an own model of the set. It returns `201` with the own-model entry and an event id for Undo, or `200` with `event_id: null` and no download when the build is already loaded. The builder and link stay as the list gives them and cannot be changed later; name and licence can still change. Errors use stable codes. `404` stands for an unknown set, an unknown build for the set, or a build without a Studio file. `409 site_build_same_file` means that the same file is already live on the set by hand. `422` covers `parts_library_missing`, `site_build_locked`, `site_build_too_large`, `site_build_unreadable`, and `site_build_gone`. The others are `424 source_disabled` when fetching is off, `403 read_only_instance` when read-only, and `502 site_build_no_answer` when the site does not answer. A `locked` or `gone` file is noted in `refused.json` and is not asked again until the list has a newer `lastmod` entry for that page.
+
 **Custom sets (#13).** A custom set is a local `set` item with no born number, plus a `custom_item` row with `number`, `is_own`, `designer`, `link` and `licence`. An own design that is given no number gets one that starts with `BW-`, one higher than every `BW-` number given before. A number is not given again after an Undo or a change. Nothing can be restored onto a custom set that was removed: restore its copy first, and the set comes back with it. `POST /custom-sets` creates one set with one copy, in one transaction with one Undo. `PATCH /custom-sets/{id}` changes only the fields that are given. An empty `designer`, `link` or `licence` clears it, and a change that changes nothing writes no event (`event_id` is `null`). A number that is taken answers `409`. A number that is empty, too long or holds a control character answers `422`.
 
 **The parts list of a custom set (#1872).** `POST /custom-sets` takes an optional `parts_file` (at most 5 MB): BrickLink XML, Rebrickable CSV, `.ldr`, `.mpd` or a Studio `.io` file that is not locked. The file becomes the set's first version, with every line as it was read. A `matched` line has a known number and colour. A line is `inferred` when one similar item was found, or when a BrickLink number covers several parts and one has the same number. All others are `unmatched`: nothing found, several possible items, an unknown colour, or a set or gear line. Nothing is added without your answer. Only matched lines reach a copy, in this copy and in every later one of the set. `POST /custom-sets/preview` takes the same `parts_file` and stores nothing. It answers with `format`, `file_name`, `digest` and the groups `matched`, `to_confirm` and `not_matched`, each with `lines`, `parts` (the pieces) and `entries`. `choices` is a JSON list of `{position, answer}`: `confirm` makes an inferred line matched, `refuse` makes it unmatched. A line left alone stays inferred. A choice for another line, or two for one line, is `422`. `parts_digest` is the digest of the preview, and `choices` need it. When the file sent now differs from it the answer is `409`. Set, version, lines and copy are written in one transaction with one Undo; a refused file writes nothing. LDraw files need the LDraw parts library (`422 parts_library_missing`). MCP: `preview_custom_set_parts` and `add_custom_set` take `parts_file` as `{name, text}`; a `.io` file goes through the REST API.
@@ -670,7 +674,7 @@ The `?` item type and the `item_type`, `item_no` and `color_id` members are gone
 | **M.11d** | Orders, jobs, sources and keys, sync, imports, identifications, tokens, administration; the dead v1 callers removed | 57 |
 | **M.11e** | The MCP regenerated from this file, the v2 parity test, and the API and MCP docs. **Done** (2026-10-28) | none |
 
-Operations by piece: M.11a 9, M.11b 87, M.11c 95, M.11d 64 (255 in all). The two tables below are generated from the contract and the routes by `scripts/check_api_contract.py --write`, and that check (run by `scripts/check.sh`) fails when the contract, the routes, or these tables disagree. A piece lands by adding itself to `brickwork.api2.DONE`.
+Operations by piece: M.11a 9, M.11b 88, M.11c 96, M.11d 64 (257 in all). The two tables below are generated from the contract and the routes by `scripts/check_api_contract.py --write`, and that check (run by `scripts/check.sh`) fails when the contract, the routes, or these tables disagree. A piece lands by adding itself to `brickwork.api2.DONE`.
 
 ### Implemented
 
@@ -869,6 +873,8 @@ Operations by piece: M.11a 9, M.11b 87, M.11c 95, M.11d 64 (255 in all). The two
 | `GET /api/v2/sets/by-number/{no}/models/{id}/sections` | M.11b | `brickwork.api2.models.get_sets_by_number_by_no_models_by_id_sections` |
 | `GET /api/v2/sets/by-number/{no}/models/{id}/steps` | M.11b | `brickwork.api2.models.get_sets_by_number_by_no_models_by_id_steps` |
 | `GET /api/v2/sets/by-number/{no}/share-card` | M.11b | `brickwork.api2.models.get_sets_by_number_by_no_share_card` |
+| `GET /api/v2/sets/by-number/{no}/site-builds` | M.11b | `brickwork.api2.models.get_sets_by_number_by_no_site_builds` |
+| `POST /api/v2/sets/by-number/{no}/site-builds` | M.11c | `brickwork.api2.models.post_sets_by_number_by_no_site_builds` |
 | `GET /api/v2/settings` | M.11c | `brickwork.api2.write_money.get_settings` |
 | `PATCH /api/v2/settings` | M.11c | `brickwork.api2.write_money.patch_settings` |
 | `GET /api/v2/sources` | M.11d | `brickwork.api2.sources.get_sources` |
@@ -994,6 +1000,7 @@ Choices M.11a made where the scope comment and design section 7 were silent:
 | `undo_blocked` | 409 | later change to the same rows |
 | `not_undoable` | 409 | event is not a receipt |
 | `idempotency_conflict` | 409 | key reused with another body |
+| `site_build_same_file` | 409 | the Studio file of a listed site build is already on this set by hand |
 | `precondition_failed` | 412 | `If-Match` mismatch |
 | `payload_too_large` | 413 | document over 1 MiB, PDF over 20 MB, photo over 15 MB; any body over its cap is refused unread |
 | `unsupported_media_type` | 415 | not JSON or multipart where required |
@@ -1001,6 +1008,10 @@ Choices M.11a made where the scope comment and design section 7 were silent:
 | `unsupported_setting` | 422 | key not in the whitelist |
 | `unidentified` | 422 | **new in v2.** a create names a number that resolves to no item and cannot make one |
 | `parts_library_missing` | 422 | **new in v2.** the LDraw parts library is not downloaded; **Set up 3D models** fetches it |
+| `site_build_locked` | 422 | the Studio file of a listed site build is locked by a password |
+| `site_build_too_large` | 422 | the Studio file of a listed site build is larger than 5 MB |
+| `site_build_unreadable` | 422 | the Studio file of a listed site build cannot be read or has no parts |
+| `site_build_gone` | 422 | the Studio file of a listed site build is no longer on the site (404 or 410) |
 | `source_not_configured` | 424 | key missing for the source |
 | `source_disabled` | 424 | source turned off |
 | `catalogue_not_loaded` | 424 | no catalogue file |
@@ -1009,6 +1020,7 @@ Choices M.11a made where the scope comment and design section 7 were silent:
 | `source_throttled` | 429 | remote asked to wait |
 | `too_many_attempts` | 429 | too many failed token checks from this client; `Retry-After` and `retry_after` give the wait |
 | `source_error` | 502 | upstream failure, redacted text |
+| `site_build_no_answer` | 502 | Back of the Box Builds did not answer when loading a listed site build |
 | `not_set_up` | 503 | database file missing |
 | `api_disabled` | 503 | no token configured |
 | `labels_unavailable` | 503 | QR renderer dependency missing; retry after repairing the install |

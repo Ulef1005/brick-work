@@ -1,15 +1,16 @@
-# Not MIT: Rebrickable, LEGO and LDraw material, and axe-core
+# Not MIT: Rebrickable, LEGO and LDraw material, axe-core, and outside this folder the logo of Back of the Box Builds
 
-Everything in this folder is **not** under the MIT licence that covers the rest of this repository. Apart from axe-core, it is third-party material that the public demo and the website pictures use: Rebrickable and LEGO material, two 3D models of the LDraw Official Model Repository (CC BY 2.0), and pictures we rendered from LDraw files. axe-core (MPL-2.0) is a development tool for the accessibility measurement (`scripts/axe_states.py`); the demo and the website never use it.
+Everything in this folder is **not** under the MIT licence that covers the rest of this repository. Apart from axe-core, it is third-party material that the public demo and the website pictures use: Rebrickable and LEGO material, two 3D models of the LDraw Official Model Repository (CC BY 2.0), and pictures we rendered from LDraw files. axe-core (MPL-2.0) is a development tool for the accessibility measurement (`scripts/axe_states.py`); the demo and the website never use it. The logo of Back of the Box Builds is the one file of this notice that does not lie in this folder: it lies at `static/brickwork/backoftheboxbuilds.png`, is part of the app and its Docker image, belongs to the site, is used with its permission and is not under the MIT licence.
 
 ## Who owns what
 
-| What | In this folder | Owner |
+| What | Where | Owner |
 |---|---|---|
 | Set, minifigure and part pictures | `rebrickable/images/` | Pictures of LEGO products: the LEGO Group owns the products and, for the catalogue photos, the pictures. Rebrickable hosts them and supplies the part renders. |
 | Set, part, colour and minifigure data (names, numbers, years, part lists) and **element ids** (LEGO's id of one part in one colour, from `elements.csv`) | `rebrickable/sets.json` | [Rebrickable](https://rebrickable.com), from its CSV download. |
 | 3D models of 6085-1 and 21028-1, and our renders | `models/` | The model authors and the LDraw part authors, under CC BY 2.0 and CC BY 4.0. The renders are made by Brick Work from those models and parts and carry the same credit and licences (see the section on `models/` below). |
 | axe-core 4.14.1, unmodified | `axe-core-4.14.1/` | Deque Systems, Inc., under MPL-2.0 (`LICENSE`; third-party parts: `LICENSE-3RD-PARTY.txt`). Source: https://registry.npmjs.org/axe-core/-/axe-core-4.14.1.tgz; SHA-256 of `axe.min.js`: `29348999450cdf2849a8e70b7912fc2da85a849da39c0d0d5394f51d4a9ed95c`. |
+| Logo of Back of the Box Builds | `static/brickwork/backoftheboxbuilds.png` (outside this folder; in the app and its Docker image) | [Back of the Box Builds](https://www.backoftheboxbuilds.com/), used with permission, not under MIT (see the section below). |
 
 LEGO® is a trademark of the LEGO Group of companies, which does not sponsor, authorize or endorse this project. Rebrickable is a trademark of its owner.
 
@@ -59,3 +60,19 @@ This folder holds display files converted from two models of the [LDraw Official
 | 21028-1 New York City | Damien Roux | [CC BY 2.0](https://creativecommons.org/licenses/by/2.0/) | [21028-1](https://library.ldraw.org/omr/set/21028-1) ([file](https://library.ldraw.org/media/omr_models/284/21028-1.mpd)) |
 
 The parts in them come from the [LDraw.org Parts Library](https://www.ldraw.org/) by its part authors, under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), some of them also under CC BY 2.0. Changes: the models were converted for Brick Work into display files. The pictures of 6085-1, its 6 figures and 20 of the 23 part-and-colour pairs that the Rebrickable download does not hold were rendered by us from the same model and parts library; they are not photos and not Rebrickable's pictures. Three of the 23 have no picture and show the app's missing-picture tile. The models and these renders may be reused under the licences above, with this credit and the changes named. That grants no rights in the designs of the sets or the prints on the parts, which are the LEGO Group's. LDraw.org and the model and part authors do not endorse Brick Work. The set picture `models/images/sets/6085-1.png` is made by `design/sources/x/set_picture.py` (docstring: inputs, size, edge opacity, crop), which renders the converted model with `model_shots.html` and three.js 0.181.2; to redo it run `python3 design/sources/x/set_picture.py not-mit/models/6085-1.glb not-mit/models/images/sets/6085-1.png <node_modules/three> [chrome]`.
+
+## The logo of Back of the Box Builds (`static/brickwork/backoftheboxbuilds.png`)
+
+The logo is the one file of this notice that does not lie in this folder. `static/brickwork/backoftheboxbuilds.png` is the logo of [Back of the Box Builds](https://www.backoftheboxbuilds.com/). It is part of the app and its Docker image, belongs to the site, is used with its permission and is not under the MIT licence. From 1.4.0, Brick Work shows it beside the links to the site's builds (#1343).
+
+Permission was given by Back of the Box Builds, as reported by the repository owner on 2026-12-27. Conditions: credit, and no money made with it. The app, its image and the demo hold no Studio file, PDF or picture of a build. The website's files of two builds are named in the next section.
+
+## Models outside this folder: Back of the Box Builds
+
+These files are in the website's folders, not in this one. They are used with the permission of [Back of the Box Builds](https://www.backoftheboxbuilds.com/), **not** under the MIT licence.
+
+| Files | Model | Builder | Source |
+|---|---|---|---|
+| `scripts/site/ai-build-off/car-2.ldr`, `car-2-building-steps.pdf` | Car 2 from LEGO Idea Book 6000 | Paul | [pages 2-3](https://www.backoftheboxbuilds.com/book-6000-page-2-3/) |
+| `scripts/site/ai-build-off/house-1.ldr`, `house-1-building-steps.pdf` | House 1 from LEGO Idea Book 6000 | Paul | [pages 2-3](https://www.backoftheboxbuilds.com/book-6000-page-2-3/) |
+| `scripts/site/build-test/`: the entries `car-2` and `house-1` in `builds.json`, and the pictures `img/car-2-*.webp` and `img/house-1-*.webp` of the original models | the same two models | Paul | the same page |

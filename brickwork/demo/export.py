@@ -54,7 +54,7 @@ HOST_PATH = re.compile(r'/var/folders|/private/var|/private/tmp|/tmp/|/home/[a-z
 NEUTRAL_ROOT = '/srv/brick-work'   # what the pages that print the store and media paths show instead of the build's scratch folder
 ATTRIBUTE = re.compile(r'(\s(?:href|src|action|poster|content|data-[\w-]+)=")([^"]*)(")')
 # Links a visitor may follow (the app's catalogue links); nothing outside is ever loaded (src).
-LINKS_OK = re.compile(r'^https://(github\.com/Ulef1005/brick-work|ulef1005\.github\.io/brick-work/\Z|(www\.)?bricklink\.com/|brickset\.com/|rebrickable\.com/|creativecommons\.org/licenses/by/2\.0/\Z|library\.ldraw\.org/omr/|library\.ldraw\.org/media/omr_models/|www\.ldraw\.org/\Z|www\.lego\.com/en-us/builder-app\Z)')
+LINKS_OK = re.compile(r'^https://(github\.com/Ulef1005/brick-work|ulef1005\.github\.io/brick-work/\Z|(www\.)?bricklink\.com/|brickset\.com/|rebrickable\.com/|creativecommons\.org/licenses/by/2\.0/\Z|library\.ldraw\.org/omr/|library\.ldraw\.org/media/omr_models/|www\.ldraw\.org/\Z|www\.lego\.com/en-us/builder-app\Z|www\.backoftheboxbuilds\.com/\Z)')
 
 
 def key_of(url, base):
@@ -242,6 +242,8 @@ def rewrite(text, base, pages, types=None):
 
     def attribute(match):
         start, value, end = match.groups()
+        if value.startswith(real.DEMO_BUILD_PREFIX) and start.lstrip().startswith(('href=', 'data-')):
+            return start + real.SITE_URL + end
         if value.startswith('/static/'):
             return start + base + value[1:] + end
         if start.strip().startswith('data-model-url='):
@@ -308,6 +310,16 @@ def check(out):
     return findings
 
 
+class _RefuseSiteBuildTransport:
+    """Site-build transport that raises on any call during demo export."""
+
+    def fetch(self, *args, **kwargs):
+        raise AssertionError('demo export must not fetch a site build file')
+
+    def fetch_list(self, *args, **kwargs):
+        raise AssertionError('demo export must not fetch the site builds list')
+
+
 def export(out, base='/brick-work/demo/', data=dataset.DATA, rich=True, world='showcase'):
     """Build the demo into `out` (which must not exist). Returns the manifest; raises on findings. `rich` adds the showcase layer
     (showcase.py) to the design test data's world; the screen gate renders the world without it. `world='real'` builds the real-sets world instead (real.py, #332)."""
@@ -323,7 +335,15 @@ def export(out, base='/brick-work/demo/', data=dataset.DATA, rich=True, world='s
         counts = dataset.build(store, data, layer if rich else None)
         saved_env = {k: os.environ.get(k) for k in ('BW_DB_PATH', 'BW_EMBEDDED_WORKER', 'BW_ALLOW_NO_LOGIN', 'BW_AUTHENTICATION_PASSWORD')}
         patched = []
+        saved_site_builds = None
         try:
+            if world == 'real':
+                from ..core import site_builds
+                saved_site_builds = (site_builds, site_builds.loading_allowed, site_builds.ADAPTER, site_builds.SITE_ADAPTER)
+                refuse = _RefuseSiteBuildTransport()
+                site_builds.loading_allowed = lambda: True
+                site_builds.ADAPTER = refuse
+                site_builds.SITE_ADAPTER = refuse
             client = make_app(store).test_client()
             for key in SEEDS + item_pages(store)[:6]:   # every module a page imports lazily is imported before the clock stops
                 client.get(key, base_url='http://demo.invalid' + base.rstrip('/'))
@@ -342,6 +362,9 @@ def export(out, base='/brick-work/demo/', data=dataset.DATA, rich=True, world='s
             counts['models'] = len(models)
             again = sync_pages(client, base, store) if world == 'real' else {}   # last: it changes the store
         finally:
+            if saved_site_builds is not None:
+                mod, loading_allowed, list_adapter, file_adapter = saved_site_builds
+                mod.loading_allowed, mod.ADAPTER, mod.SITE_ADAPTER = loading_allowed, list_adapter, file_adapter
             clock.thaw_clock(patched)
             for k, v in saved_env.items():
                 if v is None:

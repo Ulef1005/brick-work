@@ -11,6 +11,7 @@
 [data-web-ui=toni] .bw-own .bw-own-result p {margin:0}
 [data-web-ui=toni] .bw-own .bw-own-field {display:flex;flex-direction:column;gap:6px}
 [data-web-ui=toni] .bw-own .bw-own-field input {box-sizing:border-box;width:100%;min-height:44px;padding:8px 12px;border:1px solid var(--tw-divider);border-radius:var(--tw-r-2);background:var(--tw-bg);color:var(--tw-text);font:inherit}
+[data-web-ui=toni] .bw-own .bw-own-field input[readonly] {background:transparent;color:var(--tw-text-2)}
 [data-web-ui=toni] .bw-own small {color:var(--tw-text-2)}
 [data-web-ui=toni] .bw-own .bw-own-choose,
 [data-web-ui=toni] .bw-own .bw-own-chosen {display:flex;flex-wrap:wrap;align-items:center;gap:12px}

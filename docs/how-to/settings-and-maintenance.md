@@ -117,7 +117,7 @@ When a job is done the page lists what changed (items, colours, retired items ke
 
 **Reconcile** brings your collection up to date with the catalogue (names, links, kinds, part lists to check). It writes only your collection. If the new catalogue is in place but the collection has not been reconciled yet, the page says **Not reconciled yet**. Brick Work reconciles at the next start by itself, as a job you can see under **Jobs**; **Reconcile now** does it straight away.
 
-**3D set models.** This works for sets from the **Add** page, Sync and imports. Brick Work looks in the background for an official 3D model and keeps the file on the server. It looks in the list of models from library.ldraw.org, which it reads at most once a day. A set without a model is looked up again after 28 days. If you cancel that check in **Jobs**, the next start does not repeat it; **Find and download 3D models** asks again. Set `BW_OMR_FETCH=0` to switch this off (the released image has it on).
+**3D set models.** This works for sets from the **Add** page, Sync and imports. Brick Work looks in the background for an official 3D model and keeps the file on the server. It looks in the list of models from library.ldraw.org, which it reads at most once a day. A set without a model is looked up again after 28 days. If you cancel that check in **Jobs**, the next start does not repeat it; **Find and download 3D models** asks again. Set `BW_OMR_FETCH=0` to switch this off (the released image has it on). This also stops the weekly request to brick-work.app for the list of builds.
 
 This also covers a set you put on a wishlist: it is looked up at once when 3D models are set up.
 

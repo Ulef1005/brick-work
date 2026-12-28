@@ -1,7 +1,7 @@
 """Own 3D models (#1554): the writer of the `set_model` rows with origin 'own', made from the user's own files.
 
 The files live under `<media root>/data/models/own/`, named by the sha256 of the upload. Nothing here ever deletes a file or a row:
-a removed model keeps both and has `removed_at` set."""
+a removed model keeps both and has `removed_at` set. A model whose link is on Back of the Box Builds keeps its builder and link (#1974)."""
 from contextlib import contextmanager
 import hashlib
 import json
@@ -13,6 +13,7 @@ import uuid
 
 from ..store4 import custom_items
 from . import errors, io_file, items, model_parts, models3d
+from .omr_source import SITE_HOST
 from .sources.base import AUDIT_ACTOR, AUDIT_EXPLICIT, AUDIT_ORIGIN
 from .transaction import transaction
 
@@ -33,6 +34,23 @@ NO_PARTS = 'No parts were found in this file. Nothing was added.'
 BAD_LINK = 'The link must be a web address (http or https) of up to 2000 characters.'
 CHANGED = 'This model has changed since. Undo the later change first.'
 GONE = 'This model is no longer on this set, so this cannot be undone.'
+FIXED_CREDIT = 'The builder and the link of this model stay: it comes from Back of the Box Builds.'
+
+
+class SameFile(ValueError):
+    """The file is a live model of the set already; `title` is that model's name."""
+
+    def __init__(self, title):
+        super().__init__(f'This file is already on this set as "{title}". Nothing was added.')
+        self.title = title
+
+
+def _has_fixed_credit(row):
+    """Gives True when the stored row's link is on Back of the Box Builds: its builder and link stay."""
+    try:
+        return urllib.parse.urlsplit(row['link'] or '').hostname == SITE_HOST
+    except ValueError:
+        return False
 
 
 def _file_name(value):
@@ -101,10 +119,10 @@ def _require_set(db, item_id):
 
 
 def _same_file(db, item_id, key):
-    """Gives the set's row for this file (live or removed) or None. A live one is a refusal, a ValueError."""
+    """Gives the set's row for this file (live or removed) or None. A live one is a refusal, `SameFile`."""
     row = db.execute('SELECT id, title, removed_at FROM main.set_model WHERE item_id=? AND omr_file=?', (item_id, key)).fetchone()
     if row is not None and row['removed_at'] is None:
-        raise ValueError(f'This file is already on this set as "{row["title"]}". Nothing was added.')
+        raise SameFile(row['title'])
     return row
 
 
@@ -238,7 +256,10 @@ def prepare(db, root, item_id, content, file_name, *, name=None, builder=None, l
 
 
 def record(db, prepared, *, via, actor):
-    """Gives `(model_id, event_id)` after writing the row of a `prepare`d file, its receipt and the job that converts it in one transaction."""
+    """Gives `(model_id, event_id)` after writing the row of a `prepare`d file, its receipt and the job that converts it in one transaction.
+
+    A removed row with the fixed credit keeps its builder and link, unless `site_builds` prepared the file (`site_build`):
+    then it takes the list's credit of the page that is loaded."""
     from .collection import snapshot
 
     item_id, key, values = prepared['item_id'], prepared['key'], prepared['values']
@@ -249,6 +270,8 @@ def record(db, prepared, *, via, actor):
         if existing is not None:
             model_id = existing['id']
             before = snapshot(db, 'set_model', [model_id])
+            if _has_fixed_credit(before[0]) and not prepared.get('site_build'):
+                values = {column: value for column, value in values.items() if column not in ('author', 'link')}
             _update(db, model_id, dict(values, removed_at=None))
         else:
             before = []
@@ -266,7 +289,8 @@ def change(db, item_id, model_id, *, name=None, builder=None, licence=None, link
     """Gives the event id of a change to a live own model's name, builder, licence or link, or None when nothing differs.
 
     Only the fields given (not None) change; '' clears builder, licence or link, and '' as the name takes the file name again.
-    A model that is not a live own one of this set is NotFound."""
+    A model that is not a live own one of this set is NotFound. Another builder or link on a model with the fixed credit is a
+    ValueError, and then nothing is written."""
     from .collection import snapshot
 
     given = {}
@@ -282,6 +306,8 @@ def change(db, item_id, model_id, *, name=None, builder=None, licence=None, link
         if _own_row(db, item_id, model_id)['removed_at'] is not None:
             raise errors.NotFound()
         before = snapshot(db, 'set_model', [model_id])
+        if _has_fixed_credit(before[0]) and any(column in given and given[column] != before[0][column] for column in ('author', 'link')):
+            raise ValueError(FIXED_CREDIT)
         if 'title' in given and given['title'] is None:
             given['title'] = _stem(before[0]['file_name'])
         changed = {column: value for column, value in given.items() if before[0][column] != value}

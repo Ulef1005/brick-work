@@ -49,7 +49,7 @@ Brick Work contacts nothing until you ask:
 - **Download the catalogue** fetches Rebrickable's public files and needs no key.
 - Pictures of the items you add come from BrickLink and Rebrickable as plain downloads, with no key.
 - With your own keys it calls BrickLink, Rebrickable and Brickset for inventories, pictures and prices.
-- With `BW_OMR_FETCH=1` (the released image sets it; it is off in a source or venv run), adding a set makes Brick Work look for its 3D model in the LDraw Official Model Repository and download it, with no key; **Set up 3D models** fetches the LDraw parts library from library.ldraw.org.
+- With `BW_OMR_FETCH=1` (the released image sets it; it is off in a source or venv run), adding a set makes Brick Work look for its 3D model in the LDraw Official Model Repository and download it, with no key; **Set up 3D models** fetches the LDraw parts library from library.ldraw.org. The same setting allows one request a week to brick-work.app for the list of builds. A build is downloaded from www.backoftheboxbuilds.com only when you load it.
 - Photo identification sends the photo you choose to Brickognize.
 - There is no telemetry and no account with this project.
 

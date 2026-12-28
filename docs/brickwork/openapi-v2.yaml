@@ -26,6 +26,7 @@ x-error-status:
   idempotency_conflict: 409
   merged: 409
   not_undoable: 409
+  site_build_same_file: 409
   stale_match: 409
   undo_blocked: 409
   api_retired: 410
@@ -33,6 +34,10 @@ x-error-status:
   payload_too_large: 413
   unsupported_media_type: 415
   parts_library_missing: 422
+  site_build_gone: 422
+  site_build_locked: 422
+  site_build_too_large: 422
+  site_build_unreadable: 422
   unidentified: 422
   unsupported_setting: 422
   validation_failed: 422
@@ -45,6 +50,7 @@ x-error-status:
   too_many_attempts: 429
   internal_error: 500
   not_implemented: 501
+  site_build_no_answer: 502
   source_error: 502
   api_disabled: 503
   labels_unavailable: 503
@@ -8103,6 +8109,90 @@ paths:
         default:
           $ref: '#/components/responses/Problem'
       x-piece: M.11c
+  /sets/by-number/{no}/site-builds:
+    get:
+      operationId: get_sets_by_number_by_no_site_builds
+      x-mcp-tool: get_set_site_builds
+      summary: The builds of the website Back of the Box Builds for a set, from the stored list. Makes no request to any site. A set without builds gives an empty list.
+      tags:
+      - Items
+      security:
+      - bearerAuth:
+        - read
+      parameters:
+      - name: 'no'
+        in: path
+        required: true
+        schema:
+          type: string
+          maxLength: 64
+        description: The set number.
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SiteBuilds'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/Invalid'
+        default:
+          $ref: '#/components/responses/Problem'
+      x-piece: M.11b
+    post:
+      operationId: post_sets_by_number_by_no_site_builds
+      x-mcp-tool: load_site_build
+      summary: Download the Studio file of one listed build and add it to the set as an own 3D model. Its builder and link stay as the list gives them and cannot be changed later. The caller names only the page; the address of the file is never taken from the request.
+      description: '404 for no such set, no such build for this set, or a build with no Studio file. 409 `site_build_same_file` (this file is already on the set by hand). 422 `parts_library_missing`, `site_build_locked`, `site_build_too_large`, `site_build_unreadable`, `site_build_gone`. default Problem: `site_build_no_answer` (502), `source_disabled` (424).'
+      tags:
+      - Items
+      security:
+      - bearerAuth:
+        - write
+      parameters:
+      - name: 'no'
+        in: path
+        required: true
+        schema:
+          type: string
+          maxLength: 64
+        description: The set number.
+      - $ref: '#/components/parameters/Q_provider'
+      - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SiteBuildLoad'
+      responses:
+        '200':
+          description: Loaded before. The entry of the model, no event.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ChangedOwnModel'
+        '201':
+          description: Loaded. The entry and the event id for Undo.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WrittenOwnModel'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/Invalid'
+        default:
+          $ref: '#/components/responses/Problem'
+      x-piece: M.11c
   /sets/by-number/{no}/models/{id}:
     patch:
       operationId: patch_sets_by_number_by_no_models_by_id
@@ -13173,6 +13263,74 @@ components:
           - 'null'
         idempotent_replay:
           type: boolean
+    SiteBuild:
+      type: object
+      required:
+      - page
+      - name
+      - builder
+      - pdf
+      - state
+      - model_id
+      - can_load
+      properties:
+        page:
+          type: string
+          description: The address of the build's page. Link to it.
+        name:
+          type: string
+        builder:
+          type:
+          - string
+          - 'null'
+        pdf:
+          type: boolean
+          description: True when its page has instructions as a PDF. The address of the PDF is never given.
+        state:
+          type: string
+          enum:
+          - loaded
+          - file
+          - locked
+          - gone
+          - pdf
+          - none
+          description: 'loaded: the build is a live own model of this set; file: its Studio file can be loaded; locked: the file is protected by a password; gone: the file is no longer on the site; pdf: no Studio file, but a PDF on its page; none: neither.'
+        model_id:
+          type:
+          - integer
+          - 'null'
+          description: The own model id, when state is loaded.
+        can_load:
+          type: boolean
+          description: True when state is file, BW_OMR_FETCH=1 and the installation is not read-only.
+    SiteBuilds:
+      type: object
+      required:
+      - data
+      properties:
+        data:
+          type: object
+          required:
+          - builds
+          - credit
+          properties:
+            builds:
+              type: array
+              items:
+                $ref: '#/components/schemas/SiteBuild'
+            credit:
+              type: string
+              description: A text to show with the builds.
+    SiteBuildLoad:
+      type: object
+      required:
+      - page
+      properties:
+        page:
+          type: string
+          maxLength: 500
+          description: 'The `page` of a build from `get_set_site_builds`.'
     InstructionUpload:
       type: object
       properties:
@@ -16888,6 +17046,12 @@ components:
           - unsupported_setting
           - unidentified
           - parts_library_missing
+          - site_build_locked
+          - site_build_too_large
+          - site_build_unreadable
+          - site_build_gone
+          - site_build_same_file
+          - site_build_no_answer
           - source_not_configured
           - source_disabled
           - catalogue_not_loaded

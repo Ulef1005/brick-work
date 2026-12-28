@@ -130,9 +130,11 @@
   });
 
   /* ---------- Edit ---------- */
+  const CREDIT_FIELDS = ['builder', 'link'];          // shown, not changed, for a model from Back of the Box Builds (data-fixed)
   const editForm = () => {
     const form = new FormData();
-    FIELDS.forEach(name => form.append(name, $('bw-own-edit-' + name).value));
+    // A field that is not sent stays as it is.
+    FIELDS.filter(name => !(edited.fixed && CREDIT_FIELDS.includes(name))).forEach(name => form.append(name, $('bw-own-edit-' + name).value));
     return form;
   };
 
@@ -154,6 +156,7 @@
     unchosen();
     edited = null;
     FIELDS.forEach(name => { $('bw-own-edit-' + name).value = ''; });
+    CREDIT_FIELDS.forEach(name => { $('bw-own-edit-' + name).readOnly = false; });
     clearRefusal($('bw-own-edit-refusal'));
   };
 
@@ -174,6 +177,7 @@
   document.querySelectorAll('[data-bm-own-edit]').forEach(button => button.addEventListener('click', () => {
     edited = button.dataset;
     FIELDS.forEach(name => { $('bw-own-edit-' + name).value = edited[name] || ''; });
+    CREDIT_FIELDS.forEach(name => { $('bw-own-edit-' + name).readOnly = Boolean(edited.fixed); });
     open(editSheet, button);
   }));
 

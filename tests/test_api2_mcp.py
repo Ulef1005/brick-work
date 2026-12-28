@@ -50,7 +50,7 @@ def test_the_tool_surface_is_generated_from_the_v2_contract():
     marked = {op['x-mcp-tool']: (method.upper(), path) for path, methods in CONTRACT['paths'].items()
               for method, op in methods.items() if isinstance(op, dict) and 'x-mcp-tool' in op}
     assert {n: (m, p) for n, (m, p, _) in DEFINITIONS.items()} == marked
-    assert len(READS) + len(WRITES) == 110
+    assert len(READS) + len(WRITES) == 112
     for name, (method, path, op) in DEFINITIONS.items():
         assert op['security'] == [{'bearerAuth': ['read' if method == 'GET' else 'write']}], name   # admin work is never a tool
         assert op['summary'], name
@@ -255,7 +255,7 @@ def read_arguments(w, pair):
         'list_matches': {}, 'list_instruction_files': {}, 'get_instruction_links': {'kind': 'set', 'no': '1000-1'}, 'get_prices': {'kind': 'set', 'no': '1000-1'}, 'list_stale_prices': {}, 'list_wishes': {},
         'list_storages': {}, 'list_lots': {}, 'list_places': {}, 'list_flags': {}, 'get_planning_ranking': {}, 'get_planning_set_scores': {'loose': True}, 'get_planning_build_scout': {}, 'get_valuation': {}, 'get_lot_candidate_sets': {'id': w.bag}, 'list_sticker_candidates': {'id': w.bag, 'stock_id': w.stock_brick}, 'get_lot_pull_list': {'id': w.bag, 'kind': 'set', 'no': '1000-1'}, 'list_orders': {},
         'get_order': {'id': 99999}, 'list_events': {}, 'list_jobs': {}, 'get_sources': {}, 'get_sync_status': rebrickable, 'get_settings': {},
-        'get_statistics': {}, 'get_set_by_number': {'no': '1000-1'}, 'get_set_models': {'no': '1000-1'}, 'get_model_match': {'no': '1000-1', 'id': 99999}, 'get_model_instance': {'no': '1000-1', 'id': 99999, 'n': 0}, 'get_model_sections': {'no': '1000-1', 'id': 99999}, 'get_model_steps': {'no': '1000-1', 'id': 99999}, 'get_part_places': {'no': '1000-1', 'id': 99999, 'part': '3001', 'color': 4, 'provider': 'rebrickable'}, 'get_part_alternatives': {'id': w.copy_a, 'part_id': 1}, 'get_model_buildable': {'no': '1000-1', 'id': 99999}, 'get_copy_model_state': {'id': w.copy_a, 'model': 99999}, 'get_part_by_number': {'no': '3001'},
+        'get_statistics': {}, 'get_set_by_number': {'no': '1000-1'}, 'get_set_models': {'no': '1000-1'}, 'get_set_site_builds': {'no': '1000-1'}, 'get_model_match': {'no': '1000-1', 'id': 99999}, 'get_model_instance': {'no': '1000-1', 'id': 99999, 'n': 0}, 'get_model_sections': {'no': '1000-1', 'id': 99999}, 'get_model_steps': {'no': '1000-1', 'id': 99999}, 'get_part_places': {'no': '1000-1', 'id': 99999, 'part': '3001', 'color': 4, 'provider': 'rebrickable'}, 'get_part_alternatives': {'id': w.copy_a, 'part_id': 1}, 'get_model_buildable': {'no': '1000-1', 'id': 99999}, 'get_copy_model_state': {'id': w.copy_a, 'model': 99999}, 'get_part_by_number': {'no': '3001'},
         'get_minifigure_by_number': {'no': 'syn-fig-0004'}, 'lookup_item': {'kind': 'set', 'key': '1000-1'},
         'get_copy_share_card': {'id': w.copy_a}, 'list_copy_lendings': {'id': w.copy_a}, 'get_set_share_card': {'no': '1000-1'}}
 
@@ -289,6 +289,7 @@ def write_arguments(w, pair, v2):
         'find_instructions': {'items': [{'provider': 'rebrickable', 'kind': 'set', 'key': '1000-1'}]},
         'download_instructions': {'candidate_ids': [999999]},
         'check_set_models': {},
+        'load_site_build': {'no': '1000-1', 'page': 'https://www.backoftheboxbuilds.com/builds/invented-tower'},
         'create_wishlist': {'name': 'Synthetic wishlist'}, 'edit_wishlist': {'id': extra, 'name': 'Synthetic renamed'},
         'archive_wishlist': {'id': extra}, 'restore_wishlist': {'id': gone},
         'transfer_wishes': {'id': extra, 'ids': [w.wish_part]},
@@ -334,7 +335,8 @@ API_REFUSALS = {'download_instructions': 'validation_failed', 'plan_sync_pull': 
                 'plan_sync_rebrickable_parts': 'validation_failed', 'apply_sync_rebrickable_parts': 'validation_failed',
                 'retry_job': 'not_found', 'undo_event': 'not_undoable', 'confirm_sticker': 'conflict', 'give_back_stand_in': 'stale_match', 'take_stand_in': 'stale_match',
                 'lend_part': 'stale_match', 'return_lent_part': 'not_found', 'mark_not_coming_back': 'not_found',      # tests/test_lend_and_return_1823.py
-                'read_model_parts_list': 'parts_library_missing'}   # the test world has no LDraw parts library
+                'read_model_parts_list': 'parts_library_missing',   # the test world has no LDraw parts library
+                'load_site_build': 'not_found'}
 
 
 def test_every_write_tool_has_a_round_trip_case(world, pair, v2):

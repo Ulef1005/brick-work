@@ -11,7 +11,7 @@ from flask_login import login_required
 from werkzeug.routing import BuildError
 
 from ..api import read_only
-from ..core import build_scout, endcard, errors, model_convert, model_instance, models3d, omr_source, own_models, pipeline, share_card, undo, workbench
+from ..core import build_scout, drainer, endcard, errors, model_convert, model_instance, models3d, omr_source, own_models, pipeline, share_card, omr_list, site_builds, undo, workbench
 from ..core.errors import StaleMatch
 from ..core.media import media_root
 from ..core.model_instance import _detail_attr, _shown_copy
@@ -791,6 +791,10 @@ _OWN_WRITE = {'via': 'app', 'actor': None}
 _PREPARING_LINE = 'The 3D model is being prepared.'
 _CANCELLED_LINE = 'Converting this 3D model was cancelled.'
 _NO_STEPS_NOTE = 'This file has no building steps.'
+_SITE_LINES = {'file': 'Studio file for a 3D model', 'pdf': 'Instructions on its page', 'none': 'No instructions yet'}
+SITE_URL = f'https://{omr_source.SITE_HOST}/'
+# The home page until #1975 sets the address of the site's submit form.
+SUBMIT_URL = SITE_URL
 
 
 def _own_guard(item_id):
@@ -857,6 +861,24 @@ def bw_model_own_add(item_id):
             # Reading the file can take long, so it happens before `record` opens its transaction.
             prepared = own_models.prepare(db, media_root(db), item_id, content, file_name, **_own_fields())
             own_models.record(db, prepared, **_OWN_WRITE)
+        _start_worker()
+        return jsonify(url=_own_set_url(item_id))
+
+    return _own_answer(work)
+
+
+@web_page.post('/collection/item/<int:item_id>/models/site')
+@login_required
+def bw_model_site_load(item_id):
+    """Load a build of Back of the Box Builds onto a set and queue its conversion (#1974). Only `page` says which."""
+    _own_guard(item_id)
+
+    def work():
+        with open_collection() as db:
+            try:
+                site_builds.load(db, media_root(db), item_id, request.form.get('page'), **_OWN_WRITE)
+            except errors.SiteBuildNoAnswer as exc:
+                return jsonify(error=public(exc), retry=True), 400      # not a 5xx: the page does not read the body of one
         _start_worker()
         return jsonify(url=_own_set_url(item_id))
 
@@ -969,6 +991,52 @@ def _removed_card(db, item_id, raw_event):
     return {'name': row['title'], 'event_id': event_id, 'undo_url': _own_url('web.bw_model_own_undo', item_id=item_id)}
 
 
+def _loaded_build(page, view, name=None, builder=None):
+    """The row of a build that is an own model of the set. Without its view (should not happen) it reads as pending."""
+    return {
+        'page': page,
+        'name': (view['title'] or f"Model {view['id']}") if view else name,
+        'builder': view['author'] if view else builder,
+        'state': 'loaded',
+        'line': None if view else _PREPARING_LINE,
+        'can_load': False,
+        'view': view,
+        'credit': site_builds.CREDIT,
+    }
+
+
+def _site_rows(db, item_id, on_site, can_add):
+    """The rows of the site's builds of a set (#1974). `on_site` is `{model id: view}` of the own models that link to the site.
+
+    First the loaded ones (those of the list in its order, then the own models whose build is not in it), then those with a file, then the
+    rest, in the list's order."""
+    if omr_list.stored(db, site_builds.LIST) is None:
+        found = []      # no list, no lookup
+    else:
+        try:
+            found = site_builds.for_set(db, item_id)
+        except errors.NotFound:
+            found = []
+    on_site = dict(on_site)
+    may_load = can_add and site_builds.loading_allowed()
+    loaded, files, rest = [], [], []
+    for build in found:
+        state = build['state']
+        if state == 'loaded':
+            loaded.append(_loaded_build(build['page'], on_site.pop(build['model_id'], None), build['name'], build['builder']))
+            continue
+        if state == 'locked':
+            line = site_builds.LOCKED_WITH_PDF if build['pdf'] else site_builds.LOCKED
+        else:
+            line = site_builds.GONE if state == 'gone' else _SITE_LINES[state]
+        (files if state == 'file' else rest).append({
+            'page': build['page'], 'name': build['name'], 'builder': build['builder'], 'state': state, 'line': line,
+            'can_load': state == 'file' and may_load,
+        })
+    loaded += [_loaded_build(view['link'], view) for view in on_site.values()]
+    return loaded + files + rest
+
+
 def set_page_model(detail, args):
     """Return the template dict for a set page's 3D model hero, or `None` when none applies."""
     if not detail or _detail_attr(detail, 'item_type') != 'S':
@@ -983,6 +1051,8 @@ def set_page_model(detail, args):
     shown, completeness = _shown_copy(detail)
 
     with _db() as db:
+        if drainer.enabled() and site_builds.is_due(db):
+            _start_worker()      # the drainer fetches the list of site builds; the page does not wait for it
         rows = models3d.for_item(db, item_id)
         ready_rows = [row for row in rows if row['state'] == 'ready']
         chosen = _pick_ready_model(db, item_id, ready_rows, args.get('model') if args else None) if ready_rows else None
@@ -998,6 +1068,10 @@ def set_page_model(detail, args):
                 view['notes'] = [*view['notes'], _NO_STEPS_NOTE]
         can_add = not _is_read_only() and not _detail_attr(detail, 'wish')      # a wish has no copy to compare with, and the forms lead back to the set's page
         unready = [row for row in all_rows if row.get('origin') == 'own' and row['state'] in ('pending', 'failed')]
+        # A build whose 3D files cannot be read has no view: it reads as not converted and can be removed and loaded again.
+        seen = {view['id'] for view in other_views}
+        unready += [row for row in all_rows if row.get('origin') == 'own' and row['state'] == 'ready' and row['id'] not in seen
+                    and own_models._has_fixed_credit(row)]
         cancelled = _cancelled_converts(db) if any(row['state'] == 'pending' for row in unready) else set()
         retry_url = _convert_again_url(item_id) if can_add else None
         other_views += [_unready_own_view(row, set_number, cancelled, retry_url) for row in unready]
@@ -1006,6 +1080,10 @@ def set_page_model(detail, args):
                 if view['own']:
                     view['edit_url'] = _own_url('web.bw_model_own_edit', item_id=item_id, model_id=view['id'])
                     view['remove_url'] = _own_url('web.bw_model_own_remove', item_id=item_id, model_id=view['id'])
+        # An own model that links to the site stands with the site's builds only.
+        on_site = {view['id']: view for view in other_views if view['own'] and own_models._has_fixed_credit(view)}
+        other_views = [view for view in other_views if view['id'] not in on_site]
+        builds = _site_rows(db, item_id, on_site, can_add)
         # What every state of the dict says of the other models. `copy` is always there: a template asking a dict for a missing
         # 'copy' would get the dict's own method.
         listed = {
@@ -1019,6 +1097,10 @@ def set_page_model(detail, args):
             'too_large': own_models.TOO_LARGE,
             'own_setup': setup3d_state(store4_paths()) if can_add else None,
             'removed': _removed_card(db, item_id, args.get('removed')) if can_add and args else None,
+            'builds': builds,
+            'load_url': _own_url('web.bw_model_site_load', item_id=item_id) if any(build['can_load'] for build in builds) else None,
+            'site_url': SITE_URL,
+            'submit_url': SUBMIT_URL,
         }
         if not ready_rows:
             pending_ids = [row['id'] for row in rows if row['state'] == 'pending']
@@ -1041,7 +1123,7 @@ def set_page_model(detail, args):
                 }
             if any(row['state'] == 'none' for row in rows):
                 return {'state': 'none', 'url': None, 'builder_app': _builder_app_hint(detail), **listed}
-            return {'state': 'unknown', 'url': None, **listed} if other_views or can_add else None
+            return {'state': 'unknown', 'url': None, **listed} if other_views or can_add or builds else None
         triangles = chosen.get('triangles')
         under_cap = triangles is None or triangles <= models3d.HERO_MAX_TRIANGLES
         url = _display_url(chosen) if under_cap else None

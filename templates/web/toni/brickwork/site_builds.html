@@ -1,0 +1,57 @@
+{#- #1974: the builds of Back of the Box Builds in "Other models of this set". `model3d.builds` is in the order of the page. -#}
+{% macro site_link(url, text) -%}
+<a class="bm-site-link" href="{{ url }}" target="_blank" rel="noopener noreferrer">{{ text }}{{ toni_icon('external-link') }}</a>
+{%- endmacro %}
+
+{% macro site_build_row(model3d, b) -%}
+{%- set v = b.view -%}
+<div class="bm-site-row" data-bm-build data-page="{{ b.page }}" data-name="{{ b.name }}" data-builder="{{ b.builder or '' }}"><div class="bm-site-text"><span class="bm-site-name">{{ b.name }}</span>
+{%- if v -%}
+{%- if v.line is not none %}<span class="bm-site-line{% if v.url %} bm-site-result{% endif %}">{{ v.line }}</span>{% endif -%}
+{%- for note in v.notes %}<span class="bm-site-line">{{ note }}</span>{% endfor -%}
+{%- else -%}
+<span class="bm-site-line">{{ b.line }}</span>
+{%- endif -%}
+<span class="bm-site-credit">{% if b.builder %}Built by {{ b.builder }}{% else %}builder not stated{% endif %}</span>
+{{- site_link(b.page, 'Its page on Back of the Box Builds') -}}
+{%- if b.state=='none' %}{{ site_link(model3d.submit_url, 'Submit instructions there') }}{% endif -%}
+{%- if b.state=='loaded' -%}
+<span class="bm-site-credit">{% if v and v.licence %}{% if v.licence_url %}<a href="{{ v.licence_url }}" target="_blank" rel="noopener noreferrer">{{ v.licence }}</a>{% else %}{{ v.licence }}{% endif %}{% else %}{{ b.credit }}{% endif %}</span>
+{%- endif -%}
+{%- if v and v.retry_url -%}
+{%- if model3d.convert_failed %}<p class="bm-note" role="alert">The 3D model could not be queued · try again</p>{% endif -%}
+<form method="post" action="{{ v.retry_url }}"><input type="hidden" name="csrf_token" value="{{ csrf_token }}">{% if model3d['copy'] %}<input type="hidden" name="copy" value="{{ model3d['copy'] }}">{% endif %}<button type="submit" class="bm-ext-btn bm-own-btn">Convert again</button></form>
+{%- endif -%}
+{%- if b.can_load %}<p class="bm-site-refusal" role="alert" tabindex="-1" data-bm-site-refusal hidden></p>{% endif -%}
+</div>
+{%- if b.can_load or (v and (v.url or model3d.can_add)) -%}
+<div class="bm-site-acts">
+{%- if b.can_load -%}
+<button type="button" class="bm-ext-btn bm-own-btn" data-bm-site-load aria-label="Load in 3D: {{ b.name }}">Load in 3D</button>
+{%- endif -%}
+{%- if v and v.url -%}
+<a class="bm-ext-btn bm-own-btn" href="{{ v.url }}" aria-label="Open in 3D: {{ b.name }}">Open in 3D</a>
+{%- endif -%}
+{%- if v and model3d.can_add -%}
+<button type="button" class="bm-ext-btn bm-own-btn" aria-label="Edit {{ b.name }}" data-bm-own-edit data-edit-url="{{ v.edit_url }}" data-remove-url="{{ v.remove_url }}" data-name="{{ v.title or '' }}" data-builder="{{ v.author or '' }}" data-licence="{{ v.licence or '' }}" data-link="{{ v.link or '' }}" data-fixed="1">Edit</button>
+{%- endif -%}
+</div>
+{%- endif -%}
+</div>
+{%- endmacro %}
+
+{% macro site_band(model3d) -%}
+{%- set builds = model3d.builds -%}
+<div class="bm-site" data-bm-site><div class="bm-site-band"><a class="bm-site-logo" href="{{ model3d.site_url }}" target="_blank" rel="noopener noreferrer"><img src="{{ bw_static('brickwork/backoftheboxbuilds.png') }}" width="195" height="60" alt="In partnership with Back of the Box Builds"></a><p><b aria-hidden="true">In partnership with Back of the Box Builds</b>More models for this set, designed by fans and shown with the site’s permission.</p></div>
+{%- for b in builds[:2] -%}
+{{ site_build_row(model3d, b) }}
+{%- endfor -%}
+{%- if builds|length>2 -%}
+<details class="bm-others-more"><summary>+ {{ builds|length-2 }} more {{ 'build' if builds|length==3 else 'builds' }}</summary>
+{%- for b in builds[2:] -%}
+{{ site_build_row(model3d, b) }}
+{%- endfor -%}
+</details>
+{%- endif -%}
+</div>
+{%- endmacro %}

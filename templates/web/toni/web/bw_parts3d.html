@@ -1,0 +1,43 @@
+{% extends 'web/toni/base.html' %}
+{% from 'web/toni/brickwork/collection_modules.html' import model3d_assets with context %}
+{% block title %} · 3D parts{% endblock %}
+{% block page_assets %}
+<link rel="stylesheet" href="{{ bw_static('web/toni/bw-parts3d.css') }}">
+{{ model3d_assets() }}
+<script src="{{ bw_static('web/toni/bw-parts3d.js') }}" defer></script>
+<script type="module" src="{{ bw_static('web/toni/bw-parts3d-tiles.js') }}"></script>
+{% endblock %}
+{% block main %}
+<div class="bw-p3d b-prime">
+  <header class="bw-p3d-head">
+    <div class="bw-p3d-kicker">Workbench · 3D parts</div>
+    <h1>3D parts</h1>
+    <p>Describe a part in your own words, or click through the groups</p>
+  </header>
+  <form id="bw-p3d-form" class="bw-p3d-form" method="get" action="{{ url_for('web.bw_parts3d') }}"{% if p3d.csrf %} data-csrf="{{ p3d.csrf }}"{% endif %}{% if p3d.missed_url %} data-p3d-missed="{{ p3d.missed_url }}"{% endif %}>
+    {% if p3d.node %}<input type="hidden" name="node" value="{{ p3d.node }}">{% endif %}
+    {% if p3d.prints %}<input type="hidden" name="prints" value="1">{% endif %}
+    <div class="bw-p3d-find">
+      <div class="bw-p3d-in">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M16.5 16.5L21 21"/></svg>
+        <input id="bw-p3d-q" type="search" name="q" value="{{ p3d.q }}" maxlength="200" autocomplete="off" autocapitalize="off" spellcheck="false"
+               aria-label="Describe the part" placeholder="{{ 'Find in ' ~ p3d.name if p3d.in_node else 'For example: plate with a clip on top' }}">
+        <a class="bw-p3d-clear" href="{{ p3d.clear_href }}" aria-label="Clear" data-p3d-clear{% if not p3d.q %} hidden{% endif %}><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></a>
+      </div>
+      <button type="submit" class="btn">Find</button>
+    </div>
+    <div class="bw-p3d-sub">
+      {% if p3d.in_node %}
+        <span>Finds in {{ p3d.name }} only. <a class="bw-p3d-a" href="{{ p3d.everywhere_href }}" data-p3d-everywhere>Find in all parts</a></span>
+      {% else %}
+        <span>Shape, size, use or number, in any order. English words.</span>
+      {% endif %}
+      <button type="submit" class="bw-p3d-tog" name="toggle" value="{{ '0' if p3d.prints else '1' }}" role="switch"
+              aria-checked="{{ 'true' if p3d.prints else 'false' }}" aria-label="Show prints and stickers" data-p3d-prints><span class="bw-p3d-sw" aria-hidden="true"></span>Prints and stickers</button>
+    </div>
+  </form>
+  {% include 'web/toni/web/_bw_parts3d_region.html' %}
+  <p class="bw-p3d-note" data-p3d-shapes-credit hidden>Shapes: <a class="bw-p3d-a" href="https://www.ldraw.org/" target="_blank" rel="noopener noreferrer">LDraw.org</a>, <a class="bw-p3d-a" href="{{ p3d.licence_url }}" target="_blank" rel="noopener noreferrer">CC BY 4.0</a></p>
+  <p id="bw-p3d-status" class="bw-p3d-sr" role="status"></p>
+</div>
+{% endblock %}

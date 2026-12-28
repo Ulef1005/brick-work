@@ -52,7 +52,7 @@ def test_the_tool_surface_is_generated_from_the_v2_contract():
     marked = {op['x-mcp-tool']: (method.upper(), path) for path, methods in CONTRACT['paths'].items()
               for method, op in methods.items() if isinstance(op, dict) and 'x-mcp-tool' in op}
     assert {n: (m, p) for n, (m, p, _) in DEFINITIONS.items()} == marked
-    assert len(READS) + len(WRITES) == 114
+    assert len(READS) + len(WRITES) == 115
     for name, (method, path, op) in DEFINITIONS.items():
         assert op['security'] == [{'bearerAuth': ['read' if method == 'GET' else 'write']}], name   # admin work is never a tool
         assert op['summary'], name
@@ -310,6 +310,7 @@ def write_arguments(w, pair, v2):
         'find_instructions': {'items': [{'provider': 'rebrickable', 'kind': 'set', 'key': '1000-1'}]},
         'download_instructions': {'candidate_ids': [999999]},
         'check_set_models': {},
+        'fetch_site_builds': {},
         'load_site_build': {'no': '1000-1', 'page': 'https://www.backoftheboxbuilds.com/builds/invented-tower'},
         'create_wishlist': {'name': 'Synthetic wishlist'}, 'edit_wishlist': {'id': extra, 'name': 'Synthetic renamed'},
         'archive_wishlist': {'id': extra}, 'restore_wishlist': {'id': gone},
@@ -359,7 +360,8 @@ API_REFUSALS = {'download_instructions': 'validation_failed', 'plan_sync_pull': 
                 'retry_job': 'not_found', 'undo_event': 'not_undoable', 'confirm_sticker': 'conflict', 'give_back_stand_in': 'stale_match', 'take_stand_in': 'stale_match',
                 'lend_part': 'stale_match', 'return_lent_part': 'not_found', 'mark_not_coming_back': 'not_found',      # tests/test_lend_and_return_1823.py
                 'read_model_parts_list': 'parts_library_missing',   # the test world has no LDraw parts library
-                'load_site_build': 'not_found'}
+                'load_site_build': 'not_found',
+                'fetch_site_builds': 'source_disabled'}             # BW_OMR_FETCH is not set in the tests
 
 
 def test_every_write_tool_has_a_round_trip_case(world, pair, v2):

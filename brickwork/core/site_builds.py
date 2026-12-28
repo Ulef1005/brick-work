@@ -1,5 +1,5 @@
-"""The list of builds of the website Back of the Box Builds, fetched from the project's one published file, at most weekly (#1343), and
-the loading of one build's Studio file as an own model of its set, on the user's request (#1974).
+"""The list of builds of the website Back of the Box Builds, fetched from the project's one published file on GitHub, only when the user
+asks for it (#1343, #1975), and the loading of one build's Studio file as an own model of its set, on the user's request (#1974).
 
 For the list an installation reads only `LIST_URL`, never the site's pages. The file is kept in `data/site-builds/list.json` under the
 media root by the cache of `core.omr_list`: a failed request keeps the last good list.
@@ -20,7 +20,8 @@ The published format (a script of the project writes it):
 - `pdf`: true or false, whether the build has a PDF.
 
 The whole file is refused, and the last good list stays, when it is not UTF-8 JSON, is nested too deeply, is not an object, `format` is not
-the integer 1, `published` is not a time in UTC, or `builds` is not a list. An empty `builds` list is valid. Unknown keys are ignored.
+the integer 1, `published` is not a time in UTC, or `builds` is not a list. An empty `builds` list is valid. Unknown keys are ignored,
+also at the top, such as the script's own notes.
 
 One bad entry is left out and the rest stays: not an object, a missing key, a wrong type, an address that is not https on exactly
 `SITE_HOST` (no user, no port but 443, at most 500 characters, printable ASCII without spaces, quotes, angle brackets or backslashes), a
@@ -31,7 +32,7 @@ A file is downloaded from `io_url` only when a user loads that build. A locked o
 for again until the build's `lastmod` changes.
 """
 from dataclasses import dataclass
-from datetime import datetime, timedelta
+from datetime import datetime
 import json
 import logging
 import os
@@ -49,13 +50,11 @@ from .omr_source import SITE_HOST
 
 logger = logging.getLogger(__name__)
 
-LIST_HOST = 'brick-work.app'
-LIST_URL = f'https://{LIST_HOST}/data/site-builds.json'
+LIST_HOST = 'raw.githubusercontent.com'
+LIST_URL = f'https://{LIST_HOST}/Ulef1005/brick-work/site-builds/site-builds.json'
 LIST_FILE = 'data/site-builds/list.json'        # under the media root
 REFUSED_FILE = 'data/site-builds/refused.json'  # under the media root
 LIST_LIMIT = 5 * 1024 * 1024
-MAX_AGE = timedelta(days=7)
-PAUSE = timedelta(hours=1)                      # after a failure, with a stored list or without one
 NAME_LIMIT = 300                                # of `name` and `builder`
 ADDRESS_LIMIT = 500
 LASTMOD_LIMIT = 64
@@ -70,6 +69,7 @@ NO_PARTS_LIBRARY = '3D models are not set up yet. Set them up first, then load t
 GONE = 'The file is no longer on the site.'
 NO_ANSWER = 'Back of the Box Builds did not answer. Nothing was loaded.'
 SWITCHED_OFF = 'Loading builds is switched off on this installation.'
+FETCH_OFF = 'Fetching is switched off on this installation.'
 READ_ONLY = 'This installation is read-only.'
 CREDIT = 'Shown with the permission of Back of the Box Builds: credit, no money made.'
 
@@ -133,8 +133,8 @@ def _is_published(value):
     return True
 
 
-def _parse(raw, _known):
-    """`published` and the good builds of the file; `OmrError` refuses all of it."""
+def parse_list(raw):
+    """`published`, the good `builds`, `left_out` bad entries and `repeated` duplicate pages; `OmrError` refuses the whole file."""
     try:
         data = json.loads(raw.decode('utf-8'))
     except (ValueError, RecursionError) as exc:
@@ -147,17 +147,25 @@ def _parse(raw, _known):
         raise omr.OmrError('The list does not say when it was published')
     if not isinstance(data.get('builds'), list):
         raise omr.OmrError('The list has no builds')
-    builds, pages, left_out = [], set(), 0
+    builds, pages, left_out, repeated = [], set(), 0, 0
     for entry in data['builds']:
         build = _build(entry)
         if build is None:
             left_out += 1
-        elif build['page'] not in pages:
+        elif build['page'] in pages:
+            repeated += 1
+        else:
             pages.add(build['page'])
             builds.append(build)
-    if left_out:
-        logger.warning('Bad entries left out of the list of site builds: %d', left_out)
-    return {'published': data['published'], 'builds': builds}
+    return {'published': data['published'], 'builds': builds, 'left_out': left_out, 'repeated': repeated}
+
+
+def _parse(raw, _known):
+    """`published` and the good builds of the file; `OmrError` refuses all of it."""
+    parsed = parse_list(raw)
+    if parsed['left_out']:
+        logger.warning('Bad entries left out of the list of site builds: %d', parsed['left_out'])
+    return {'published': parsed['published'], 'builds': parsed['builds']}
 
 
 def _is_good(content):
@@ -168,9 +176,7 @@ def _is_good(content):
     )
 
 
-# Every `Exception` pauses: the drainer passes every second and must not ask again each time.
-LIST = omr_list.ListSpec(file=LIST_FILE, url=LIST_URL, limit=LIST_LIMIT, max_age=MAX_AGE, stale_pause=PAUSE, failed_pause=PAUSE,
-                         least_pause=PAUSE, failures=(Exception,), parse=_parse, is_good=_is_good, name='The list of site builds')
+LIST = omr_list.ListSpec(file=LIST_FILE, url=LIST_URL, limit=LIST_LIMIT, parse=_parse, is_good=_is_good, name='The list of site builds')
 
 
 def builds_for(db, number):
@@ -188,19 +194,53 @@ def adapter():
     return ADAPTER if ADAPTER is not None else omr_source.OmrSource(host=LIST_HOST)
 
 
-def is_due(db):
-    """Would `refresh_if_due` ask now. No request, and no wait for one."""
-    return adapter() is not None and not read_only.read_only() and omr_list.is_due(db, LIST)
+def list_state(db):
+    """What is known of the stored list and whether a fetch may run now. No request."""
+    content = omr_list.stored(db, LIST)
+    if read_only.read_only():
+        blocked = 'read_only'
+    elif adapter() is None:
+        blocked = 'switched_off'
+    else:
+        blocked = None
+    return {
+        'builds': len(content['builds']) if content is not None else None,
+        'fetched_at': content['checked_at'] if content is not None else None,
+        'blocked': blocked,
+    }
 
 
-def refresh_if_due(db):
-    """Fetch the list when it is due, with at most one request; whether it asked. A failure is logged and keeps the stored list."""
-    if not is_due(db):
-        return False
+def fetch_list(db):
+    """Fetch the list now on the user's request, whatever its age or earlier failures."""
+    if read_only.read_only():
+        raise errors.ReadOnlyInstance(READ_ONLY)
     source = adapter()
     if source is None:
-        return False
-    return omr_list.refresh(db, LIST, source, request=lambda url, send: send())
+        raise errors.SourceDisabled(FETCH_OFF)
+    try:
+        content, changed = omr_list.fetch(db, LIST, source, request=lambda url, send: send())
+    except omr_list.FAILURES as error:
+        has_list = omr_list.stored(db, LIST) is not None
+        raise errors.SourceError(_fetch_failure(error, has_list)) from None
+    count = len(content['builds'])
+    if not changed:
+        return {'result': 'unchanged', 'message': 'The list is up to date.', 'builds': count, 'fetched_at': content['checked_at']}
+    word = 'build' if count == 1 else 'builds'
+    return {'result': 'fetched', 'message': f'The list has {count} {word}.', 'builds': count, 'fetched_at': content['checked_at']}
+
+
+def _fetch_failure(error, has_list):
+    """Log and give the message of one failed fetch of the list."""
+    if isinstance(error, omr.OmrHttpStatus) and error.status == 404:
+        if not has_list:
+            return 'There is no list yet.'
+        logger.warning('The list of site builds could not be fetched (%s: %s)', type(error).__name__, error)
+        return 'GitHub has no list now. The stored list stays.'
+    logger.warning('The list of site builds could not be fetched (%s: %s)', type(error).__name__, error)
+    tail = 'The stored list stays.' if has_list else 'There is no list yet.'
+    if isinstance(error, (omr_source.OverLimit, omr.OmrError)):
+        return f'The list could not be read. {tail}'
+    return f'GitHub did not answer. {tail}'
 
 
 # --- loading a build ---------------------------------------------------------------------------------

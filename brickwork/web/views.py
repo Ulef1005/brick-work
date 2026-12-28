@@ -225,7 +225,7 @@ def bw_admin_write(page):
         'catalogues': {'source': 'Source toggle', 'key_save': 'Source key', 'key_test_save': 'Source key', 'key_remove': 'Source key',
                        'key_undo': 'Source key', 'key_test': 'Source key test'}.get(action, 'Catalogues & keys'),
         'settings': 'Picture refresh' if action == 'pictures' else 'Settings',
-        'hub': 'Picture refresh',
+        'hub': 'Fan builds' if action == 'fetch_site_builds' else 'Picture refresh',
         'unresolved': 'Identity decision',
         'refresh': 'Price refresh',
         'jobs': 'Job resume' if action == 'resume' else 'Job retry',
@@ -339,6 +339,18 @@ def bw_admin_write(page):
                 flash(f'Checking 3D models for {len(jobs)} sets', 'info')
                 bw_start_worker()
             return redirect(url_for('web.bw_admin', page=page))
+        elif page == 'hub' and request.form.get('action') == 'fetch_site_builds':
+            if not bw_collection_editable():
+                abort(403, 'Changes are switched off on this instance')
+            from ..core import site_builds
+            try:
+                with _database(require_catalogue=False) as db:
+                    result = site_builds.fetch_list(db)
+            except (errors.SourceError, errors.SourceDisabled, errors.ReadOnlyInstance) as exc:
+                flash(str(exc), 'warning')
+            else:
+                flash(result['message'], 'success' if result['result'] == 'fetched' else 'info')
+            return redirect(url_for('web.bw_tools') + '#refresh')
         elif page == 'settings' and request.form.get('action') in ('display_currency', 'rate', 'ecb'):
             # #39: display currency and exchange rates; stored amounts never change.
             if not bw_collection_editable():
@@ -771,7 +783,7 @@ def bw_resume_imports(app):
         path = brickwork_path()
         if not path.is_file():
             return
-        from ..core import drainer, orders
+        from ..core import drainer, orders, part_prepare, part_search
         from ..api import read_only
         if not read_only():
             try:
@@ -782,7 +794,7 @@ def bw_resume_imports(app):
         queued = drainer.queue_startup_work(path) is not None            # a catalogue not reconciled yet: one job for the drainer (design 6.2)
         with _database(read_only=True, require_catalogue=False) as db:
             pending = drainer.pending(db)                                  # after the start-up work, which queues jobs of its own
-        if pending or queued:
+        if pending or queued or part_search.due(path) or part_prepare.due(path):
             bw_start_worker()
 
 
@@ -2423,6 +2435,22 @@ def _show_in_set(detail, colour):
         return part, set(models3d.ready_items(db, set_ids))
 
 
+def _part_3d(detail, colour):
+    """The address of a part's 3D view when a shape can be shown (`ready` or `not_made`), else None."""
+    if detail.get('item_type') != 'P':
+        return None
+    from ..core import part_shape
+    try:
+        with _database(read_only=True) as db:
+            found = part_shape.state(db, detail['item_id'])
+    except (sqlite3.Error, OSError):
+        current_app.logger.warning('Could not check the 3D shape of part %s', detail['item_id'], exc_info=True)
+        return None
+    if found['state'] not in ('ready', 'not_made'):
+        return None
+    return url_for('web.bw_parts3d_one', item_id=detail['item_id'], **({'colour': colour} if colour is not None else {}))
+
+
 def _set_stand_in_counts(detail):
     """Each part line of the shown copy with missing > 0 gets `stand_in_count`, its covered stand-ins: one query for the page."""
     from ..core import stand_ins
@@ -2460,7 +2488,8 @@ def bw_collection_detail_response(detail, choices, title, colour=None, back_list
     back_add = url_for('web.bw_add', back='search') if detail.get('item_type') == 'S' and from_add(request.args) else None
     return render_no_store('web/toni/web/bw_collection_detail.html',
         title=title, detail=detail, choices=choices, csrf_token=bw_add_token(), can_edit=bw_collection_editable(),
-        model3d=set_page_model(detail, request.args), part_string=part_string, ready_sets=ready_sets, back_list=back_list, back_add=back_add)
+        model3d=set_page_model(detail, request.args), part_string=part_string, ready_sets=ready_sets, part_3d=_part_3d(detail, colour),
+        back_list=back_list, back_add=back_add)
 
 
 @web_page.get('/collection/wishes')

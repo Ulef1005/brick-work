@@ -30,7 +30,23 @@ What the state line means:
 - **The file is no longer on the site.**: the file was removed from the site.
 - **The 3D model is being prepared.**: you loaded the build and Brick Work is converting it.
 
-When a set has no builds from the site, the logo and the band do not show.
+The band shows only when a list was fetched and has builds for this set.
+
+## Fetch the list of builds
+
+1. Open **Manage → Tools & Admin**.
+2. In **Refresh**, find the **Fan builds** cell. It shows the number of builds and the date of the last fetch, or **No list yet**.
+3. Choose **Fetch the list of builds**.
+
+The list is published about once a month, so there is no need to fetch it often. Only this button asks GitHub for the file (or the API call `POST /site-builds/list` or the MCP tool `fetch_site_builds`).
+
+What the answer means:
+
+- **The list has N builds.**: a new list was saved.
+- **The list is up to date.**: the published list has not changed since the last fetch.
+- **There is no list yet.**: no list is published on GitHub yet.
+- **GitHub did not answer. The stored list stays.**: GitHub could not be reached or returned an error. Without a stored list it says **GitHub did not answer. There is no list yet.**
+- **The list could not be read. The stored list stays.**: the file was too large or invalid. Without a stored list it says **The list could not be read. There is no list yet.**
 
 ## Load a build in 3D
 
@@ -87,12 +103,14 @@ After a removal, the row shows **Load in 3D** again if loading is allowed on you
 The band still shows on all of these pages, but **Load in 3D** is hidden:
 
 - **A wished set**: **Load in 3D**, **Edit**, and **Remove model** are missing.
-- **A read-only instance**: **Load in 3D**, **Edit**, and **Remove model** are missing.
-- **When fetching is switched off** (`BW_OMR_FETCH=0`): an already stored list still shows, but **Load in 3D** is missing.
+- **A read-only instance**: **Load in 3D**, **Edit**, and **Remove model** are missing. **Fetch the list of builds** is missing in the **Fan builds** cell of **Refresh**.
+- **When fetching is switched off** (`BW_OMR_FETCH=0`): an already stored list still shows, but **Load in 3D** is missing. **Fetch the list of builds** is missing in the **Fan builds** cell of **Refresh**, and a line says that fetching is switched off.
 
-If the background worker is off (`BW_EMBEDDED_WORKER=0`), **Load in 3D** still shows. The page never asks for the list. A loaded build is saved, but its 3D model waits (**The 3D model is being prepared.**) until the import worker (`brickwork worker`) runs.
+If the background worker is off (`BW_EMBEDDED_WORKER=0`), **Load in 3D** still shows. Opening a page never asks for the list. A loaded build is saved, but its 3D model waits (**The 3D model is being prepared.**) until the import worker (`brickwork worker`) runs.
 
 ## What the site sees
+
+When you fetch the list of builds, your server asks GitHub (`raw.githubusercontent.com`), not Back of the Box Builds. GitHub sees your server's address and that it asked for this file, nothing about your collection.
 
 When you load a build, your server downloads the Studio file from `www.backoftheboxbuilds.com`. The site sees your server's address and which build you load.
 
@@ -102,13 +120,15 @@ Brick Work never puts direct `.pdf` or `.io` file addresses from the site on the
 
 ## Switch it off
 
-Set `BW_OMR_FETCH=0` to turn this off. Brick Work then never asks for the list of builds from `brick-work.app`. An already stored list still shows, but **Load in 3D** is gone.
+Set `BW_OMR_FETCH=0` to turn this off. The **Fan builds** cell then has no **Fetch the list of builds** button and says that fetching is switched off. An already stored list still shows, but **Load in 3D** is gone.
 
 ## Where the list comes from
 
-Brick Work does not crawl Back of the Box Builds. The list comes from `brick-work.app` at most once a week while the background worker runs.
+The project reads Back of the Box Builds once a month and publishes one file in its repository on GitHub (`raw.githubusercontent.com`). Your Brick Work reads only that file, and only when you press **Fetch the list of builds**. A list that is broken or much shorter than the last one is not published.
 
-Opening a set page starts a background check when the list is more than a week old. The page itself makes no request and does not wait. If a check fails, Brick Work keeps the last good list.
+Opening a set page or running the background worker sends no request. If a fetch fails, Brick Work keeps the last good list.
+
+A builder who does not want to be in the list can ask the project to be left out.
 
 ## Credit and no money made
 

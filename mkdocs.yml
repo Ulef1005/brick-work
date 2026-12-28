@@ -99,6 +99,7 @@ nav:
               - how-to/plan-repairs.md
               - how-to/order-missing-parts.md
               - how-to/identify-a-minifigure.md
+              - how-to/find-a-part-by-words.md
               - "Check a lot for whole sets": how-to/find-the-sets-in-a-bulk-lot.md
               - how-to/mark-a-sticker.md
               - how-to/pull-a-set-out-of-a-lot.md
@@ -147,6 +148,8 @@ nav:
       - developer/index.md
       - Tutorials:
           - tutorials/script-your-collection.md
+      - How-to guides:
+          - developer/leave-a-builder-out.md
       - Concepts:
           - "The data model": concepts/data-model.md
           - "Data model 4.0 design": data-model-4.0/data-model-design.md

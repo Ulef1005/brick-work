@@ -1,5 +1,7 @@
 """The `convert` step of the pipeline's `item` job (#1168): convert one downloaded set model to GLB."""
+from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
+import fcntl
 import json
 import logging
 import os
@@ -13,6 +15,7 @@ import tempfile
 import time
 
 from ..ldraw3d import CONVERTER_VERSION
+from ..ldraw3d.__main__ import PASSING_ERROR
 from ..ldraw3d.write import install_outputs
 from ..store4 import ldraw_library
 from ..store4.cli import Paths
@@ -40,10 +43,33 @@ _STATS_INT_FIELDS = ('instances', 'batches', 'triangles', 'max_step', 'converter
 STOPPED_MESSAGE = 'The 3D model conversion was stopped'
 STALE_STAGING = 3600                                    # seconds; a running conversion is limited to TIMEOUT
 _STAGING_NAME = re.compile(r'\d+-[a-z0-9_]{8}')          # `{id}-` and the mkdtemp tail
+CONVERT_LOCK = 'data/.convert.lock'                     # under the media root, never deleted
+BUSY_MESSAGE = 'Waiting for another 3D conversion'
+BUSY_WAIT = timedelta(seconds=5)
 
 
 class ConverterStopped(Exception):
     """The converter child was killed by a signal."""
+
+
+class ConverterTroubled(OSError):
+    """The converter met a problem that may pass, such as a full disk."""
+
+
+@contextmanager
+def conversion_lock(root):
+    """The one lock for every 3D conversion, sets and single parts, asked without waiting: yields the open lock file when it is ours,
+    else None. Closing the file releases it, so a process that dies releases it too; pass it to `run_child` so the child keeps it too."""
+    path = Path(root) / CONVERT_LOCK
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with open(path, 'ab') as handle:
+        try:
+            fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            ours = None
+        else:
+            ours = handle
+        yield ours
 
 
 def queue(db, model_id, *, batch=None, via='app', actor=None):
@@ -132,29 +158,33 @@ def run_step(db, job):
         library = _library(db)
         if library is None:
             return 'waiting_for_budget', MISSING_LIBRARY_MESSAGE, None, _library_retry_at()
-        if job.get('try_counted') is False and job.get('id') is not None:     # the library came after the claim: this run is a try
-            with transaction(db):
-                db.execute('UPDATE main.job SET attempts=attempts+1 WHERE id=?', (job['id'],))
-            job = {**job, 'attempts': (job.get('attempts') or 0) + 1}
-
         release = library['release']
-        library_dir = Path(library['dir']).resolve()
         root = Path(media_root(db)).resolve()
-        models_dir = (root / MODELS_DIR).resolve()
-        models_dir.mkdir(parents=True, exist_ok=True)
-        source_path = (root / row['source_path']).resolve()
-        if not source_path.is_relative_to(models_dir) or not source_path.is_file():
-            raise ValueError('Model source file is missing')
+        with conversion_lock(root) as lock:
+            if lock is None:                                # asked before the try is counted: a busy run is never a try
+                return 'waiting_for_budget', BUSY_MESSAGE, None, _library_retry_at(BUSY_WAIT)
+            if job.get('try_counted') is False and job.get('id') is not None:     # the library came after the claim: this run is a try
+                with transaction(db):
+                    db.execute('UPDATE main.job SET attempts=attempts+1 WHERE id=?', (job['id'],))
+                job = {**job, 'attempts': (job.get('attempts') or 0) + 1}
 
-        _run_converter(
-            db,
-            model_id,
-            source_path,
-            library_dir,
-            models_dir,
-            release,
-            was_ready=was_ready,
-        )
+            library_dir = Path(library['dir']).resolve()
+            models_dir = (root / MODELS_DIR).resolve()
+            models_dir.mkdir(parents=True, exist_ok=True)
+            source_path = (root / row['source_path']).resolve()
+            if not source_path.is_relative_to(models_dir) or not source_path.is_file():
+                raise ValueError('Model source file is missing')
+
+            _run_converter(
+                db,
+                model_id,
+                source_path,
+                library_dir,
+                models_dir,
+                release,
+                was_ready=was_ready,
+                lock=lock,
+            )
         return 'done', 'Converted the 3D model', None, None
     except subprocess.TimeoutExpired:
         _mark_failed(db, model_id, release)
@@ -183,10 +213,13 @@ def run_step(db, job):
         return 'failed', _first_line(error) or FAILED_MESSAGE, 'invalid_reply', None
 
 
-def _library(db):
+def library(db):
     """The current LDraw parts library next to the database, or None; reads only."""
     db_file = Path(db.execute('PRAGMA database_list').fetchone()[2]).resolve()
     return ldraw_library.current(Paths(db_file.parent))
+
+
+_library = library                      # the name this module uses, where `library` is also a local variable
 
 
 def waits_for_library(db):
@@ -211,7 +244,47 @@ def _remove_stale_staging(models_dir):
             pass
 
 
-def _run_converter(db, model_id, source_path, library_dir, models_dir, release, *, was_ready=None):
+def run_child(source_path, library_dir, out_dir, stem, release, *, what, lock=None, timeout=None):
+    """Run the converter child, the one command for sets and single parts; `what` names the job in the log, and `lock` keeps the conversion
+    lock open in the child until it ends. `timeout` is `TIMEOUT` unless given. Returns `(stats, staged)`."""
+    proc = subprocess.run(
+        [
+            sys.executable,
+            '-m',
+            'brickwork.core.model_convert_child',
+            str(source_path),
+            str(library_dir),
+            str(out_dir),
+            stem,
+            '--library-release',
+            str(release),
+        ],
+        cwd=str(Path(__file__).resolve().parents[2]),
+        timeout=timeout or TIMEOUT,
+        env=CHILD_ENV,
+        stdin=subprocess.DEVNULL,
+        capture_output=True,
+        check=False,
+        pass_fds=(lock.fileno(),) if lock is not None else (),
+    )
+    if proc.returncode != 0:
+        detail = _first_line(proc.stderr)
+        if detail:
+            logger.warning('The 3D model converter child failed for %s: %s', what, detail)
+        if proc.returncode < 0:
+            logger.warning('The 3D model converter child for %s was killed by signal %s', what, -proc.returncode)
+            raise ConverterStopped
+        if proc.returncode == PASSING_ERROR:
+            raise ConverterTroubled(detail or FAILED_MESSAGE)
+        raise ValueError(detail or FAILED_MESSAGE)
+    stats = _parse_stats(proc.stdout)
+    staged = [out_dir / f'{stem}{suffix}' for suffix in OUTPUT_SUFFIXES]
+    if not all(path.is_file() and not path.is_symlink() for path in staged):
+        raise ValueError(FAILED_MESSAGE)
+    return stats, staged
+
+
+def _run_converter(db, model_id, source_path, library_dir, models_dir, release, *, was_ready=None, lock=None):
     _remove_stale_staging(models_dir)
     if was_ready is None:
         row = models3d.stored_row(db, model_id)
@@ -220,37 +293,7 @@ def _run_converter(db, model_id, source_path, library_dir, models_dir, release, 
     temp_dir = Path(tempfile.mkdtemp(prefix=f'{stem}-', dir=models_dir))
     placed = []
     try:
-        proc = subprocess.run(
-            [
-                sys.executable,
-                '-m',
-                'brickwork.core.model_convert_child',
-                str(source_path),
-                str(library_dir),
-                str(temp_dir),
-                stem,
-                '--library-release',
-                str(release),
-            ],
-            cwd=str(Path(__file__).resolve().parents[2]),
-            timeout=TIMEOUT,
-            env=CHILD_ENV,
-            stdin=subprocess.DEVNULL,
-            capture_output=True,
-            check=False,
-        )
-        if proc.returncode != 0:
-            detail = _first_line(proc.stderr)
-            if detail:
-                logger.warning('The 3D model converter child failed for model %s: %s', model_id, detail)
-            if proc.returncode < 0:
-                logger.warning('The 3D model converter child for model %s was killed by signal %s', model_id, -proc.returncode)
-                raise ConverterStopped
-            raise ValueError(detail or FAILED_MESSAGE)
-        stats = _parse_stats(proc.stdout)
-        staged = [temp_dir / f'{stem}{suffix}' for suffix in OUTPUT_SUFFIXES]
-        if not all(path.is_file() and not path.is_symlink() for path in staged):
-            raise ValueError(FAILED_MESSAGE)
+        stats, staged = run_child(source_path, library_dir, temp_dir, stem, release, what=f'model {model_id}', lock=lock)
         install_outputs(models_dir, stem, staged)
         placed = [models_dir / f'{stem}{suffix}' for suffix in OUTPUT_SUFFIXES]
         with transaction(db):
@@ -313,9 +356,9 @@ def _mark_failed(db, model_id, release):
         logger.warning('Failed to record conversion failure for model %s', model_id, exc_info=True)
 
 
-def _library_retry_at():
+def _library_retry_at(wait=LIBRARY_WAIT):
     current = datetime.fromisoformat(now().replace('Z', '+00:00'))
-    return (current + LIBRARY_WAIT).astimezone(timezone.utc).strftime('%Y-%m-%dT%H:%M:%S.%f')[:-3] + 'Z'
+    return (current + wait).astimezone(timezone.utc).strftime('%Y-%m-%dT%H:%M:%S.%f')[:-3] + 'Z'
 
 
 def _payload(raw):

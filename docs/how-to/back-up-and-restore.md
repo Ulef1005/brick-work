@@ -24,6 +24,8 @@ The export leaves out:
 - **Your source keys.** BrickLink, Rebrickable and Brickset keys never leave the app, not even encrypted. Keep your keys somewhere safe so you can enter them again.
 - **Media.** Pictures, thumbnails, your own photos, instruction PDFs, identification thumbnails and 3D models are files, not database rows. See below.
 - **The catalogue.** Rebrickable's catalogue is the separate file `catalogue.db` beside the database. It can be built again from Rebrickable's download, so it is not part of the export. Keep `data/catalogue-src/` (the downloaded files, so a rebuild works offline) and `data/mappings/` (your own mapping files, if you have any) with the media.
+- **The part search index.** The file `part_search.db` beside the database holds the words Brick Work looks up parts by. It is made from the catalogue, so it is not part of the export and need not be in your backup. If it is missing, Brick Work makes it again by itself in the background.
+- **3D shapes of single parts.** The folder `data/part-shapes` holds the 3D shapes of single parts. Brick Work makes them from the LDraw parts library when they are missing, and keeps at most about 200 MB, so it need not be in the backup.
 
 An exported database beside a newer or older `catalogue.db` can be refused, because the two do not belong together. So before an upgrade or a **Rebuild**, stop Brick Work and copy `brickwork.db` and `catalogue.db` together, with any `-wal` files beside them.
 
@@ -58,7 +60,7 @@ The file goes to standard output; add `> sets.csv` after the command to keep it 
 
 Media lives in a `data/` folder under the media root: `data/images`, `data/thumbs`, `data/instructions`, `data/identifications` and `data/models` (your own photos are under `data/images/own`). The media root is `BW_MEDIA_PATH` if you set it, otherwise the folder that holds the database (`BW_DB_PATH`).
 
-Copy those folders with your usual file backup. The database stores only relative paths, so the files must keep the same layout under `data/`. Your own model files are in `data/models/own`, and no download brings them back. Keep that folder with your backup: the complete export names your own models, but does not hold their files. You can leave out `data/omr/list.json`, the list of 3D models: Brick Work fetches it again.
+Copy those folders with your usual file backup. The database stores only relative paths, so the files must keep the same layout under `data/`. Your own model files are in `data/models/own`, and no download brings them back. Keep that folder with your backup: the complete export names your own models, but does not hold their files. You can leave out `data/omr/list.json`, the list of 3D models: Brick Work fetches it again. You can also leave out `data/part-shapes`, the 3D shapes of single parts: Brick Work makes them again from the LDraw parts library.
 
 The photo and the PDF of a custom set, and every PDF you uploaded, are your own. They lie in `data/images/own` and `data/instructions`, and no download brings them back. Keep both folders in the backup.
 

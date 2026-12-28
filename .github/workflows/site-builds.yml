@@ -1,0 +1,253 @@
+# Reads Back of the Box Builds once a month and publishes the list of builds on the `site-builds` branch (#1975).
+name: site-builds
+
+on:
+  schedule:
+    - cron: "17 4 3 * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: site-builds
+  cancel-in-progress: false
+
+jobs:
+  read:
+    runs-on: ubuntu-latest
+    # A fork or another branch neither reads the site nor publishes.
+    if: github.repository == 'Ulef1005/brick-work' && github.ref == 'refs/heads/main'
+    # About 3,700 pages, one after the other with a second between them; later runs read only what changed.
+    timeout-minutes: 300
+    outputs:
+      changed: ${{ steps.check.outputs.changed }}
+      dropped: ${{ steps.read.outputs.dropped }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
+        with:
+          python-version: "3.14"
+          cache: pip
+          cache-dependency-path: requirements.txt
+      - name: Install
+        # Install only what check loads, so the job that may write runs nothing else.
+        shell: bash
+        run: |
+          set -euo pipefail
+          python -m venv .venv
+          : > .venv/check-requirements.txt
+          for name in beautifulsoup4 pillow soupsieve typing_extensions; do
+            matches=$(grep -E -- "^${name}==" requirements.txt || true)
+            if [ -z "$matches" ]; then
+              count=0
+            else
+              count=$(printf '%s\n' "$matches" | wc -l)
+            fi
+            if [ "$count" -ne 1 ]; then
+              echo "$name has no single pinned line in requirements.txt" >&2
+              exit 1
+            fi
+            printf '%s\n' "$matches" >> .venv/check-requirements.txt
+          done
+          .venv/bin/pip install --no-deps --only-binary :all: -r .venv/check-requirements.txt
+      - name: Get the published list
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          mkdir -p list
+          count=$(gh api "repos/$REPO/git/matching-refs/heads/site-builds" --jq '[.[] | select(.ref == "refs/heads/site-builds")] | length')
+          if [ "$count" = "1" ]; then
+            gh api -H 'Accept: application/vnd.github.raw+json' "repos/$REPO/contents/site-builds.json?ref=site-builds" > list/previous.json
+          elif [ "$count" != "0" ]; then
+            echo "Unexpected branch count: $count" >&2
+            exit 1
+          fi
+      - name: Read the site
+        id: read
+        shell: bash
+        env:
+          SITE_BUILDS_EXCLUDE: ${{ secrets.SITE_BUILDS_EXCLUDE }}
+        run: |
+          set -euo pipefail
+          args=(--out list/site-builds.json --dropped list/dropped.txt)
+          if [ -f list/previous.json ]; then
+            args+=(--previous list/previous.json)
+          fi
+          python scripts/site_builds.py read "${args[@]}"
+          if [ -f list/dropped.txt ]; then
+            dropped=$(cat list/dropped.txt)
+            if [[ ! "$dropped" =~ ^[0-9]+$ ]]; then
+              echo "Unexpected number of dropped builds" >&2
+              exit 1
+            fi
+            echo "dropped=$dropped" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Check the list
+        id: check
+        shell: bash
+        env:
+          SITE_BUILDS_EXCLUDE: ${{ secrets.SITE_BUILDS_EXCLUDE }}
+          DROPPED: ${{ steps.read.outputs.dropped }}
+        run: |
+          set -euo pipefail
+          args=(list/site-builds.json)
+          if [ -f list/previous.json ]; then
+            args+=(--previous list/previous.json)
+          fi
+          # Only the number of dropped builds, never a name.
+          if [ -n "${DROPPED:-}" ]; then
+            args+=(--dropped "$DROPPED")
+          fi
+          status=0
+          output=$(.venv/bin/python scripts/site_builds.py check "${args[@]}") || status=$?
+          if [ -n "$output" ]; then
+            printf '%s\n' "$output"
+          fi
+          if [ "$status" -ne 0 ]; then
+            exit "$status"
+          fi
+          last=$(printf '%s\n' "$output" | tail -n 1)
+          case "$last" in
+            changed)
+              echo "changed=true" >> "$GITHUB_OUTPUT"
+              ;;
+            unchanged)
+              echo "changed=false" >> "$GITHUB_OUTPUT"
+              ;;
+            *)
+              echo "Unexpected last line from check: $last" >&2
+              exit 1
+              ;;
+          esac
+      - name: Upload the list
+        if: steps.check.outputs.changed == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: site-builds
+          path: list/site-builds.json
+          if-no-files-found: error
+          retention-days: 7
+
+  publish:
+    needs: read
+    runs-on: ubuntu-latest
+    # A fork or another branch neither reads the site nor publishes.
+    if: github.repository == 'Ulef1005/brick-work' && github.ref == 'refs/heads/main' && needs.read.outputs.changed == 'true'
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
+        with:
+          python-version: "3.14"
+          cache: pip
+          cache-dependency-path: requirements.txt
+      - name: Install
+        # Install only what check loads, so the job that may write runs nothing else.
+        shell: bash
+        run: |
+          set -euo pipefail
+          python -m venv .venv
+          : > .venv/check-requirements.txt
+          for name in beautifulsoup4 pillow soupsieve typing_extensions; do
+            matches=$(grep -E -- "^${name}==" requirements.txt || true)
+            if [ -z "$matches" ]; then
+              count=0
+            else
+              count=$(printf '%s\n' "$matches" | wc -l)
+            fi
+            if [ "$count" -ne 1 ]; then
+              echo "$name has no single pinned line in requirements.txt" >&2
+              exit 1
+            fi
+            printf '%s\n' "$matches" >> .venv/check-requirements.txt
+          done
+          .venv/bin/pip install --no-deps --only-binary :all: -r .venv/check-requirements.txt
+      - name: Download the list
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
+        with:
+          name: site-builds
+          path: list/new
+      - name: Get the published list
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          mkdir -p list
+          count=$(gh api "repos/$REPO/git/matching-refs/heads/site-builds" --jq '[.[] | select(.ref == "refs/heads/site-builds")] | length')
+          if [ "$count" = "1" ]; then
+            gh api -H 'Accept: application/vnd.github.raw+json' "repos/$REPO/contents/site-builds.json?ref=site-builds" > list/previous.json
+          elif [ "$count" != "0" ]; then
+            echo "Unexpected branch count: $count" >&2
+            exit 1
+          fi
+      - name: Check the list
+        id: check
+        shell: bash
+        env:
+          SITE_BUILDS_EXCLUDE: ${{ secrets.SITE_BUILDS_EXCLUDE }}
+          DROPPED: ${{ needs.read.outputs.dropped }}
+        run: |
+          set -euo pipefail
+          args=(list/new/site-builds.json)
+          if [ -f list/previous.json ]; then
+            args+=(--previous list/previous.json)
+          fi
+          # Only the number of dropped builds, never a name.
+          if [ -n "${DROPPED:-}" ]; then
+            args+=(--dropped "$DROPPED")
+          fi
+          status=0
+          output=$(.venv/bin/python scripts/site_builds.py check "${args[@]}") || status=$?
+          if [ -n "$output" ]; then
+            printf '%s\n' "$output"
+          fi
+          if [ "$status" -ne 0 ]; then
+            exit "$status"
+          fi
+          last=$(printf '%s\n' "$output" | tail -n 1)
+          case "$last" in
+            changed)
+              echo "changed=true" >> "$GITHUB_OUTPUT"
+              ;;
+            unchanged)
+              echo "changed=false" >> "$GITHUB_OUTPUT"
+              ;;
+            *)
+              echo "Unexpected last line from check: $last" >&2
+              exit 1
+              ;;
+          esac
+      - name: Publish
+        # A commit without a parent holding only this file replaces the branch, so no old list stays in its history.
+        if: steps.check.outputs.changed == 'true'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          count=$(gh api "repos/$REPO/git/matching-refs/heads/site-builds" --jq '[.[] | select(.ref == "refs/heads/site-builds")] | length')
+          if [ "$count" != "0" ] && [ "$count" != "1" ]; then
+            echo "Unexpected branch count: $count" >&2
+            exit 1
+          fi
+          blob=$(jq -n --rawfile text list/new/site-builds.json '{content: $text, encoding: "utf-8"}' | gh api "repos/$REPO/git/blobs" --input - --jq .sha)
+          tree=$(jq -n --arg sha "$blob" '{tree: [{path: "site-builds.json", mode: "100644", type: "blob", sha: $sha}]}' | gh api "repos/$REPO/git/trees" --input - --jq .sha)
+          commit=$(jq -n --arg tree "$tree" '{message: "The list of builds", tree: $tree, parents: []}' | gh api "repos/$REPO/git/commits" --input - --jq .sha)
+          if [ "$count" = "1" ]; then
+            gh api -X PATCH "repos/$REPO/git/refs/heads/site-builds" -f sha="$commit" -F force=true > /dev/null
+          else
+            gh api "repos/$REPO/git/refs" -f ref=refs/heads/site-builds -f sha="$commit" > /dev/null
+          fi

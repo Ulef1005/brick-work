@@ -38,6 +38,7 @@ def spy(monkeypatch):
     writing = os.O_WRONLY | os.O_RDWR | os.O_CREAT | os.O_TRUNC | os.O_APPEND
     assert all(not flags & writing for _, flags, _ in state.calls)
     assert all(flags & os.O_NOFOLLOW for _, flags, parent in state.calls if parent is not None)
+    assert all(flags & os.O_CLOEXEC for _, flags, _ in state.calls)
 
 
 @pytest.fixture
@@ -97,6 +98,21 @@ def test_the_home_folder_is_expanded(monkeypatch, tmp_path):
     monkeypatch.setenv('HOME', str(tmp_path))
     monkeypatch.setenv('BW_INSTRUCTION_FOLDER', '~/pdfs')
     assert instruction_folder.instruction_folder() == tmp_path / 'pdfs'
+
+
+def test_unknown_home_user_is_no_folder(monkeypatch, spy):
+    monkeypatch.setenv('BW_INSTRUCTION_FOLDER', '~nosuchuser/x')
+    with pytest.raises(FolderError) as caught:
+        instruction_folder.instruction_folder()
+    assert caught.value.reason == 'no_folder'
+    assert '~nosuchuser' not in str(caught.value)
+    assert isinstance(caught.value.__cause__, RuntimeError)
+    with pytest.raises(FolderError) as opened:
+        open_file('x.pdf')
+    assert opened.value.reason == 'no_folder'
+    assert '~nosuchuser' not in str(opened.value)
+    assert isinstance(opened.value.__cause__, RuntimeError)
+    assert spy.calls == []
 
 
 def test_the_mounted_folder_may_be_a_link(root, tmp_path):

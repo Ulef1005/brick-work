@@ -66,11 +66,42 @@ def test_versioned_number_in_brackets():
 
 
 def test_a_leading_zero_is_no_version():
-    assert match('6085-01.pdf', '6085-1') == Match('suggested', '6085-1', BOTH, 'versions')
+    assert match('6085-01.pdf', '6085-1') == Match('suggested', '6085-1', BOTH, 'unclear_version')
 
 
 def test_a_date_is_no_version():
     assert match('2024-1-15.pdf', '2024-1') == listed('year', '2024-1')
+    assert match('6090 2024-1-15.pdf', '6090-1') == matched('6090-1')
+
+
+@pytest.mark.parametrize('path', [
+    '6090-2a.pdf', '6090-2-1.pdf', '6090-2-2024.pdf', '6090-02.pdf', '6090-1234.pdf',
+    '6090-1/6090-2a.pdf', '6090-2a/6090-1.pdf', '6090/6090-2a.pdf', '6090-2a/manual.pdf',
+])
+def test_an_unclear_version_is_never_matched(path):
+    assert match(path, '6090-1') == Match('suggested', '6090-1', ('6090-1',), 'unclear_version')
+    assert match(path) == listed('unclear_version', '6090-1')
+
+
+def test_an_unclear_version_with_two_versions():
+    assert match('6085-2a.pdf', '6085-2') == Match('suggested', '6085-2', ('6085-2', '6085-1'), 'unclear_version')
+    assert match('6085-2a.pdf', *BOTH) == listed('unclear_version', *BOTH)
+
+
+def test_an_unclear_known_number_counts_beside_a_versioned_one():
+    assert match('6085-1 6090-2a.pdf', '6085-1', '6090-1') == listed('several', '6085-1', '6090-1')
+    assert match('6090-1 6090-2a.pdf', '6090-1') == listed('several', '6090-1')
+    assert match('6090-234-1.pdf', '6090-1') == listed('several', '6090-1')
+
+
+def test_a_word_after_a_dash_leaves_a_plain_number():
+    assert match('6085-booklet-1.pdf', '6085-2') == Match('suggested', '6085-2', ('6085-2', '6085-1'), 'versions')
+
+
+def test_owned_may_be_a_list_or_a_generator():
+    assert match_path('6085.pdf', versions, ['6085-2']) == Match('suggested', '6085-2', ('6085-2', '6085-1'), 'versions')
+    assert match_path('6085.pdf', versions, (s for s in ['6085-2'])) == Match('suggested', '6085-2', ('6085-2', '6085-1'), 'versions')
+    assert match_path('6090.pdf', versions, (s for s in ['6090-1'])) == matched('6090-1')
 
 
 # Rule 3: a versioned number beats bare ones.

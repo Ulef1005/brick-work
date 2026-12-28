@@ -6,7 +6,7 @@ import pytest
 
 from brickwork.core import admin
 from brickwork.core.transaction import transaction
-from brickwork.store4.connect import AUTOINCREMENT_TABLES, HERE, SCHEMA_VERSION, bring_up_to_date, connect, upgrade
+from brickwork.store4.connect import AUTOINCREMENT_TABLES, HERE, SCHEMA_VERSION, UPGRADES, bring_up_to_date, connect, upgrade
 
 TS = '2026-12-28T19:00:00.000Z'
 
@@ -133,7 +133,33 @@ def test_415_file_with_instruction_files_keeps_every_row_except_meta(tmp_path):
         assert db.execute('PRAGMA foreign_key_check').fetchall() == []
 
 
-@pytest.mark.parametrize('bad_path', ['', '/a.pdf', '/', '..', '../a.pdf', 'a/../b.pdf', 'a/..', None])
+def test_failed_415_upgrade_rolls_back_and_can_be_retried(tmp_path, monkeypatch):
+    fresh = fresh_file(tmp_path)
+    old = file_415(tmp_path)
+    with closing(sqlite3.connect(old)) as db:
+        _add_set(db)
+        db.commit()
+    rows_before = all_rows(old)
+    target, statements = UPGRADES['4.15']
+    monkeypatch.setitem(UPGRADES, '4.15', (target, statements + ('INSERT INTO no_such_table VALUES(1)',)))
+    with pytest.raises(sqlite3.OperationalError):
+        upgrade(old)
+    assert version(old) == '4.15'
+    assert 'instruction_folder_file' not in {r[1] for r in master(old) if r[0] == 'table'}
+    assert all_rows(old) == rows_before
+    with closing(sqlite3.connect(old)) as db:
+        assert db.execute('PRAGMA integrity_check').fetchone()[0] == 'ok'
+    monkeypatch.undo()
+    assert upgrade(old) == '4.16' == SCHEMA_VERSION
+    assert version(old) == '4.16' == SCHEMA_VERSION
+    assert master(old) == master(fresh)
+    assert columns(old, 'instruction_folder_file') == columns(fresh, 'instruction_folder_file')
+
+
+@pytest.mark.parametrize('bad_path', [
+    '', '/a.pdf', '/', '..', '../a.pdf', 'a/../b.pdf', 'a/..',
+    'a//x.pdf', './x.pdf', 'a/./x.pdf', 'a/', '.', None,
+])
 def test_bad_and_null_paths_are_refused(tmp_path, bad_path):
     with closing(connect(tmp_path / 'brickwork.db', tmp_path / 'catalogue.db')) as db:
         with pytest.raises(sqlite3.IntegrityError):

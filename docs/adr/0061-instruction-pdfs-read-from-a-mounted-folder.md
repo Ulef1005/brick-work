@@ -23,7 +23,7 @@ People keep their instruction PDFs in a folder of their own, often on a NAS and 
 - A restore of the database and the media folder brings the links back, but not the PDFs. They open again when the folder is mounted.
 - The same content twice in the folder gives two entries, because nothing is hashed.
 - Previews of linked PDFs lie in the data folder and are derived, as in 0033. A linked PDF over 20 MB opens but has no preview.
-- The table is not in `AUTOINCREMENT_TABLES`: that check runs before the upgrade and would refuse every older file. The database refuses an absolute path, one with `..` and a duplicate; the safe open does the rest.
+- The table is not in `AUTOINCREMENT_TABLES`: that check runs before the upgrade and would refuse every older file. The database refuses an absolute path, an empty or `.` part, one with `..` and a duplicate; the safe open does the rest.
 
 ## Links
 

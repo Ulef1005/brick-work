@@ -19,7 +19,10 @@ _BARE = re.compile(r'(?<![^\W_])[0-9]{3,6}(?![^\W_])')
 
 def instruction_folder():
     """Read at every call, so a changed environment counts; links are resolved only by opening."""
-    return Path(os.environ.get('BW_INSTRUCTION_FOLDER', '').strip() or DEFAULT_FOLDER).expanduser()
+    try:
+        return Path(os.environ.get('BW_INSTRUCTION_FOLDER', '').strip() or DEFAULT_FOLDER).expanduser()
+    except RuntimeError as error:
+        raise FolderError('no_folder', 'the instruction folder cannot be opened') from error
 
 
 class Match(NamedTuple):
@@ -35,14 +38,18 @@ class _Name(NamedTuple):
     bare: bool
     sets: tuple[str, ...]
     unknown: frozenset[str]  # versioned numbers the catalogue does not have
+    unclear: bool            # one of the kept numbers has a dash and digit where no version is read
 
 
 def match_path(path, versions, owned):
     """Say which set a file is for, and why; only a sure and owned answer is 'matched'.
 
-    Reasons: 'number' (matched), 'versions' (suggested or listed), 'not_owned', 'year', 'several',
-    'disagree', 'unknown_version', 'no_number', 'not_utf8' and 'not_pdf'.
+    `owned` is a set of set numbers; pass a frozenset when matching many files, which is used as it is.
+    Reasons: 'number' (matched), 'versions' (suggested or listed), 'unclear_version' (suggested or
+    listed when a version cannot be read), 'not_owned', 'year', 'several', 'disagree',
+    'unknown_version', 'no_number', 'not_utf8' and 'not_pdf'.
     """
+    owned = frozenset(owned)
     try:
         path.encode('utf-8')
     except UnicodeEncodeError:
@@ -60,25 +67,51 @@ def match_path(path, versions, owned):
     return _match_one(name, owned) if name else _listed('no_number')
 
 
+def _has_unclear_version(text, match, versioned_starts):
+    """A bare number directly followed by '-' and an ASCII digit where _VERSIONED read no version."""
+    end = match.end()
+    return match.start() not in versioned_starts and end + 1 < len(text) and text[end] == '-' and '0' <= text[end + 1] <= '9'
+
+
 def _read_name(text, versions):
     """None when the name names nothing."""
-    found = {match.group(): match.group(1) for match in _VERSIONED.finditer(text)}
+    versioned = list(_VERSIONED.finditer(text))
+    versioned_starts = {match.start() for match in versioned}
+    bare = list(_BARE.finditer(text))
+    unclear = {
+        match.group() for match in bare
+        if not _may_be_year(match.group()) and _has_unclear_version(text, match, versioned_starts)
+    }
+    found = {match.group(): match.group(1) for match in versioned}
     if found:
-        sets, unknown = [], set()
+        sets, unknown, by_base = [], set(), {}
         for number, base in found.items():
-            known = tuple(versions(base))
+            if base not in by_base:
+                by_base[base] = tuple(versions(base))
+            known = by_base[base]
             if number in known:
                 sets.append(number)
             else:
                 unknown.add(number)
                 sets.extend(known)
-        return _Name(tuple(found), False, tuple(sets), frozenset(unknown))
-    known = {number: tuple(versions(number)) for number in dict.fromkeys(_BARE.findall(text))}
+        extra = []
+        for number in dict.fromkeys(match.group() for match in bare):
+            if number in unclear:
+                if number not in by_base:
+                    by_base[number] = tuple(versions(number))
+                if by_base[number]:
+                    extra.append(number)
+                    sets.extend(by_base[number])
+        return _Name(tuple(found) + tuple(extra), False, tuple(sets), frozenset(unknown), bool(extra))
+    known = {number: tuple(versions(number)) for number in dict.fromkeys(match.group() for match in bare)}
     numbers = [number for number, sets in known.items() if sets]
     numbers = [number for number in numbers if not _may_be_year(number)] or numbers
     if not numbers:
         return None
-    return _Name(tuple(numbers), True, tuple(s for number in numbers for s in known[number]), frozenset())
+    return _Name(
+        tuple(numbers), True, tuple(s for number in numbers for s in known[number]),
+        frozenset(), any(number in unclear for number in numbers),
+    )
 
 
 def _may_be_year(number):
@@ -98,7 +131,7 @@ def _match_one(name, owned):
         return _listed('unknown_version', possible)
     if _is_year(name):
         return _listed('year', possible)
-    return _decide(possible, owned)
+    return _decide(possible, owned, name.unclear)
 
 
 def _match_both(file, folder, owned):
@@ -115,12 +148,14 @@ def _match_both(file, folder, owned):
     one_number = file.bare and folder.bare and len({s.rsplit('-', 1)[0] for s in common}) == 1
     if len(common) > 1 and not one_number:
         return _listed('several', common)
-    return _decide(common, owned)
+    return _decide(common, owned, file.unclear or folder.unclear)
 
 
-def _decide(possible, owned):
+def _decide(possible, owned, unclear=False):
     """One set, or the versions of one number: only ownership can settle it."""
     live = [s for s in possible if s in owned]
+    if unclear:
+        return Match('suggested', live[0], possible, 'unclear_version') if len(live) == 1 else _listed('unclear_version', possible)
     if len(possible) == 1:
         return Match('matched', possible[0], possible, 'number') if live else _listed('not_owned', possible)
     if len(live) == 1:

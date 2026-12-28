@@ -94,6 +94,15 @@ def test_runtime_files_in_docker_context():
     assert not excluded, 'Runtime files excluded from Docker context: ' + ', '.join(excluded)
 
 
+def test_design_frames_stay_out_of_the_image_and_the_demo_data_stays_in():
+    source = (ROOT / '.dockerignore').read_text()
+    tracked = subprocess.check_output(['git', 'ls-files', '-z', 'design'], cwd=ROOT).decode().split('\0')
+    frames = [name for name in tracked if name.startswith(('design/screens-b/', 'design/screens/'))]
+    demo = [name for name in tracked if name.startswith(('design/demo-art/', 'design/sources/test-data/')) and not name.endswith('.csv')]
+    assert frames and all(docker_ignored(name, source) for name in frames)
+    assert demo and not [name for name in demo if docker_ignored(name, source)]
+
+
 def test_docker_base_is_digest_pinned():
     # every stage, the meshoptimizer builder of #1168 included, starts from a digest-pinned base
     bases = [line for line in (ROOT / 'Dockerfile').read_text().splitlines() if line.startswith('FROM ')]

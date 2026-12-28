@@ -32,6 +32,7 @@ STEPS = {'first': ('Downloading the Rebrickable files', 'Building the catalogue'
          'reconcile': ('Reconciling the collection',),
          'lists': ('Building the catalogue with the lists', 'Reconciling the collection'),
          'ldraw': (LDRAW_STEP,)}
+WAKES = ('first', 'redownload', 'rebuild', 'ldraw', 'setup3d')     # kinds after which the drainer has work: the part search, the 3D models
 _PARTS = itertools.count()
 FETCH = None                                              # tests and frames put a fetch function here; None is the real download
 LDRAW_TEXT = None                                         # the LDraw library's fetch_text for tests; None is ldraw_library's own
@@ -226,13 +227,13 @@ def _run(paths, state, directory, operation_key=None, app=None):
         state.update(state='failed', error=_words(exc, paths))
     state['finished_at'] = _now()
     _write(paths, state)
-    if kind == 'setup3d' and app is not None:
+    if kind in WAKES and app is not None:
         _wake_drainer(app)
     return read(paths)
 
 
 def _wake_drainer(app):
-    """Start the background drainer after setup3d finishes (done or failed: jobs may already be committed); best effort."""
+    """Start the background drainer after a job of `WAKES` (done or failed: jobs or a new catalogue may already be committed); best effort."""
     try:
         from .views import bw_start_worker
         with app.app_context():

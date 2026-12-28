@@ -1,0 +1,40 @@
+{% extends 'web/toni/base.html' %}
+{% from 'web/toni/shell-components.html' import page_head with context %}
+{% block title %} · {{ title }}{% endblock %}{% block content_class %}standard bw-admin-page{% endblock %}
+{% block page_assets %}
+<link rel="stylesheet" href="{{ bw_static('web/toni/bw-admin.css') }}"><link rel="stylesheet" href="{{ bw_static('web/toni/bw-admin-b.css') }}"><link rel="stylesheet" href="{{ bw_static('web/toni/bw-parts3d.css') }}">
+{% endblock %}
+{% block main %}
+{{ page_head(title, 'Searches in 3D parts where no part has every word.') }}
+<div class="bw-p3d b-prime bw-p3d-misses">
+  <p class="bw-p3d-note">This list stays on your installation. It is never sent anywhere.</p>
+  <section class="bw-card bw-p3d-miss-card">
+  {% if rows %}
+    <table class="bw-p3d-miss-table">
+      <thead>
+        <tr><th scope="col">Words</th><th scope="col">Missing</th><th scope="col">Times</th><th scope="col">Last</th></tr>
+      </thead>
+      <tbody>
+      {% for row in rows %}
+        <tr>
+          <td class="bw-p3d-miss-words"><a class="bw-p3d-a" href="{{ url_for('web.bw_parts3d', q=row.words) }}">{{ row.words }}</a></td>
+          <td class="bw-p3d-miss-missing">{% if row.missing %}{{ row.missing|join(', ') }}{% else %}-{% endif %}</td>
+          <td class="bw-p3d-miss-count mono">{{ row.count }}</td>
+          <td class="bw-p3d-miss-last mono">{{ short_stamp(row.last, with_time=True) }}</td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+    <div class="bw-p3d-miss-bar">
+      <form method="post" action="{{ url_for('web.bw_parts3d_searches_clear') }}">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+        <button type="submit" class="btn sec" {% if not can_edit %}disabled{% endif %}>Clear the list</button>
+      </form>
+      <p class="bw-p3d-note">The list holds the last {{ most }} searches.</p>
+    </div>
+  {% else %}
+    <p class="bw-p3d-note">No searches yet.</p>
+  {% endif %}
+  </section>
+</div>
+{% endblock %}

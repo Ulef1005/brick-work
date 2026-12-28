@@ -7,6 +7,7 @@ The recognition call itself (Brickognize, `/workbench/part-to-inventory/detect`)
 is its mapping of predictions to items.
 For the review step `known_colours` and `existing_rows` say which colours a part comes in and where it already sits; a piece may carry its own
 condition and storage, or go `into` one of those rows, and a row that changed since refuses the whole batch (`StaleTarget`).
+`offered_colours` is the list for the part's 3D page: the known colours without the two that are no colour.
 """
 import base64
 import json
@@ -21,6 +22,7 @@ from .transaction import transaction
 from ..store4.connect import has_catalogue, now as stamp_now
 
 CONDITIONS = {'U': 'used', 'N': 'new', 'used': 'used', 'new': 'new'}
+NO_COLOUR_IDS = (1, 2)                      # "[No Color/Any Color]" and "[Unknown]"
 
 # One checked piece of a batch; `into` is the stock row it goes onto (its lot and storage) or None.
 _Checked = namedtuple('_Checked', 'piece identity colour quantity sticker condition storage_id into')
@@ -65,9 +67,18 @@ def _loose_rows(db, item_id):
                                            ORDER BY s.quantity DESC, st.name, s.id''', (item_id,))]
 
 
+def owned_counts(db, item_ids):
+    """`{item id: pieces}`: live copies plus live loose stock, over all colours, in one query; an item with nothing is left out."""
+    return {r[0]: r[1] for r in db.execute('''SELECT item_id, sum(n) FROM (
+        SELECT item_id, count(*) AS n FROM main.copy WHERE archived_at IS NULL AND item_id IN (SELECT value FROM json_each(:ids)) GROUP BY item_id
+        UNION ALL SELECT item_id, coalesce(sum(quantity), 0) FROM main.stock WHERE archived_at IS NULL AND item_id IN (SELECT value FROM json_each(:ids))
+        GROUP BY item_id) GROUP BY item_id HAVING sum(n)>0''', {'ids': json.dumps(list(item_ids))})}
+
+
 def known_colours(db, item_id):
     """`{colours, single, known}`: the colours the catalogue knows a part in plus those owned, so the review can preselect. `single` is set only
-    when the catalogue knows exactly one and nothing owned says otherwise; a wish is not owned."""
+    when the catalogue knows exactly one and nothing owned says otherwise; a wish is not owned. Each colour also says whether the catalogue knows
+    the part in it (`in_catalogue`) and whether it is transparent (`is_trans`)."""
     catalogue = set()
     if has_catalogue(db):
         catalogue = {r[0] for r in db.execute('''SELECT color_id FROM catalogue.element WHERE item_id=:i
@@ -80,18 +91,25 @@ def known_colours(db, item_id):
            WHERE p.item_id=:i AND p.retired_at IS NULL AND p.quantity>coalesce(p.missing,0) AND s.archived_at IS NULL''', {'i': item_id})}
     ids = catalogue | owned
     wanted = json.dumps(sorted(ids))
-    names = {r['id']: (r['name'], r['rgb']) for r in db.execute('SELECT id, name, rgb FROM main.color WHERE id IN (SELECT value FROM json_each(?))', (wanted,))}
+    names = {r['id']: (r['name'], r['rgb'], r['is_trans'])
+             for r in db.execute('SELECT id, name, rgb, is_trans FROM main.color WHERE id IN (SELECT value FROM json_each(?))', (wanted,))}
     if ids - set(names) and has_catalogue(db):                  # a colour the collection has not projected yet
-        for r in db.execute('SELECT id, name, rgb FROM catalogue.color WHERE id IN (SELECT value FROM json_each(?))', (wanted,)):
-            names.setdefault(r['id'], (r['name'], r['rgb']))
+        for r in db.execute('SELECT id, name, rgb, is_trans FROM catalogue.color WHERE id IN (SELECT value FROM json_each(?))', (wanted,)):
+            names.setdefault(r['id'], (r['name'], r['rgb'], r['is_trans']))
     colours = []
     for colour in ids:
-        name, rgb = names.get(colour, (f'Colour {colour}', None))
+        name, rgb, is_trans = names.get(colour, (f'Colour {colour}', None, False))
         held = [{k: v for k, v in r.items() if k != 'color_id'} for r in rows if r['color_id'] == colour]
-        colours.append(dict(color_id=colour, name=name, rgb=rgb, owned=sum(r['quantity'] for r in held), rows=held))
+        colours.append(dict(color_id=colour, name=name, rgb=rgb, owned=sum(r['quantity'] for r in held), rows=held,
+                            in_catalogue=colour in catalogue, is_trans=bool(is_trans)))
     colours.sort(key=lambda c: (c['name'], c['color_id']))
     single = next(iter(catalogue)) if len(catalogue) == 1 and not owned - catalogue else None
     return dict(colours=colours, single=single, known=bool(colours))
+
+
+def offered_colours(db, item_id):
+    """The colours of `known_colours` a part's 3D page can paint it in; the empty list means "no known colour"."""
+    return [c for c in known_colours(db, item_id)['colours'] if c['color_id'] not in NO_COLOUR_IDS]
 
 
 def existing_rows(db, item_id, color_id, condition):

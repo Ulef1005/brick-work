@@ -17,8 +17,9 @@ LICENSE
 
 # Temporary
 *.csv
-# The shipped catalogue mappings are app data (design 4.0, 3.3), read at runtime
+# The shipped catalogue mappings are app data (design 4.0, 3.3) and the synonym rules are part search data (#1969), read at runtime
 !brickwork/catalogue/mappings/*.csv
+!brickwork/core/part_synonyms.csv
 
 # Database
 *.db
@@ -35,3 +36,7 @@ LICENSE
 
 # Rebrickable and LEGO material that is not MIT: never in the image (not-mit/NOTICE.md)
 not-mit/
+
+# Design frames and approved screenshots: over 600 MB that the app never reads. The demo's art and test data in design/ stay
+design/screens-b/
+design/screens/

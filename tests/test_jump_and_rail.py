@@ -32,7 +32,7 @@ def test_rail_destinations_and_current_state(app4, client, world, path, current)
         assert [name for name, _ in groups] == ['Collection', 'Workbench', 'Planning', 'Manage']
         links = [link for _, links in groups for link in links]
         titles = [link['title'] for link in links]
-        for expected in ('Sets', 'Minifigures', 'Parts', 'Instructions', 'Boxes', 'Part Spotter', 'Set Inspector',
+        for expected in ('Sets', 'Minifigures', 'Parts', 'Instructions', 'Boxes', 'Part Spotter', '3D parts', 'Set Inspector',
                          'Lot Sorter', 'Part Runner', 'Matchmaker', 'Orders', 'Storage', 'Wishlist', 'Prices', 'Complete sets', 'Order missing parts', 'Add', 'Tools & Admin'):
             assert expected in titles
         assert [link['title'] for link in links if link['active']] == [current]

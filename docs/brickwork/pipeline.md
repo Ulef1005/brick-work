@@ -20,7 +20,7 @@ position, sources, source_index, source, state, error, error_code, retry_at, cou
 it confirms (`Pipeline.queue_steps`), so a row and its job commit or roll back together.
 
 The two fetch kinds (`bricklink_subsets`, `rebrickable_set`) live in the same table and are run by `store4.jobs`. Each runner ignores the
-other's kinds. `core.drainer` runs both, fetch jobs first. It then runs the instruction downloads and thumbnails and the sync runs (`sync_run`, [Sync](sync.md)), and reconciles the catalogue. It stops when none of those kinds has anything queued, running, waiting, or due for a retry.
+other's kinds. `core.drainer` runs both, fetch jobs first. It then runs the instruction downloads and thumbnails and the sync runs (`sync_run`, [Sync](sync.md)), and reconciles the catalogue. When no job can run now, it also prepares one 3D shape of a common part in the background (`core.part_prepare`). It stops when none of those kinds has anything queued, running, waiting, or due for a retry and nothing is left to prepare.
 
 ## The six steps
 

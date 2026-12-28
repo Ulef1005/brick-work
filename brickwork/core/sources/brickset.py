@@ -4,7 +4,10 @@ What Brickset says about a set is `item_property(source='brickset')` and, for th
 A set Brickset does not know gets `item_provider_status(brickset, unmatched, no_match)` (design 3.2): looked, nothing found.
 
 The Brickset number of an item is, in order: a confirmed `brickset` link (`item_link`), the Rebrickable number of a Rebrickable-born set
-(`6081-1` is Brickset's form too), else the BrickLink number of a BrickLink-born set (`6081` is read as `6081-1`)."""
+(`6081-1` is Brickset's form too), else the BrickLink number of a BrickLink-born set (`6081` is read as `6081-1`).
+
+A pasted EAN or UPC barcode is also resolved through `getSets` with `query` (undocumented by Brickset). Only the raw reply is kept in
+`source_record`: a single matching set is remembered for good, and no match or several is remembered for 28 days."""
 import json
 import re
 from decimal import Decimal
@@ -21,7 +24,69 @@ BASE = 'https://brickset.com/api/v3.asmx'
 CURRENCIES = {'DE': 'EUR', 'US': 'USD', 'UK': 'GBP', 'CA': 'CAD'}
 PROPERTY_KEYS = ('setID', 'theme', 'subtheme', 'year', 'pieces', 'minifigs', 'name', 'category', 'availability')
 NUMBER = re.compile('[A-Za-z0-9-]{1,32}')
+BARCODE = re.compile('[0-9]{12,13}')
+BARCODE_ERROR = 'The check digit is wrong · check the barcode'
 BATCH = 500
+
+
+def _canonical_barcode(value):
+    # A 13-digit UPC padded with a leading 0 shares the key and comparison form of its 12-digit form.
+    padded = value.zfill(13)
+    return padded[1:] if padded.startswith('0') else padded
+
+
+def barcode(text):
+    """Canonical form of a pasted EAN or UPC barcode: checks the GS1 check digit and drops a leading 0 from 13 digits."""
+    if not isinstance(text, str) or not BARCODE.fullmatch(text):
+        raise ValueError(BARCODE_ERROR)
+    padded = text.zfill(13)
+    total = sum(int(digit) * (1 if index % 2 == 0 else 3) for index, digit in enumerate(padded[:12]))
+    if (10 - total % 10) % 10 != int(padded[12]):
+        raise ValueError(BARCODE_ERROR)
+    return _canonical_barcode(padded)
+
+
+def _barcode_params(code):
+    return {'query': code, 'pageSize': 5}
+
+
+def _check_barcode_reply(reply):
+    # Check only the shape here: a comparison error inside normalize would mark the reply failed and ask again.
+    if not isinstance(reply, dict) or not isinstance(reply.get('sets'), list):
+        raise ValueError('unexpected Brickset barcode reply')
+    matches = reply.get('matches')
+    if 'matches' in reply and (isinstance(matches, bool) or not isinstance(matches, int)):
+        raise ValueError('unexpected Brickset barcode reply')
+    for row in reply['sets']:
+        if not isinstance(row, dict):
+            raise ValueError('unexpected Brickset barcode reply')
+        number, variant = row.get('number'), row.get('numberVariant')
+        if number in (None, '') or variant in (None, '') or isinstance(number, (bool, dict, list)) or isinstance(variant, (bool, dict, list)):
+            raise ValueError('unexpected Brickset barcode reply')
+        codes = row.get('barcode')
+        if codes is not None and not isinstance(codes, dict):
+            raise ValueError('unexpected Brickset barcode reply')
+    return reply
+
+
+def _matches_barcode(row, code):
+    codes = row.get('barcode') or {}
+    for field in ('EAN', 'UPC'):
+        value = codes.get(field)
+        if isinstance(value, str) and BARCODE.fullmatch(value) and _canonical_barcode(value) == code:
+            return True
+    return False
+
+
+def _read_barcode_reply(reply, code):
+    """`(state, number)` of a checked `getSets` barcode reply: `'one'`, `'none'` or `'several'`."""
+    rows = reply['sets']
+    if reply.get('matches', len(rows)) > len(rows):
+        return 'several', None
+    found = {f"{row['number']}-{row['numberVariant']}" for row in rows if _matches_barcode(row, code)}
+    if len(found) == 1:
+        return 'one', next(iter(found))
+    return ('several' if found else 'none'), None
 
 
 class Brickset(Source):
@@ -56,6 +121,32 @@ class Brickset(Source):
 
     def check_key(self):
         return self.call('checkKey')
+
+    def stored_barcode(self, code):
+        """`(state, number)` from the newest successful stored barcode reply, or None when Brickset must be asked."""
+        code = barcode(code)
+        key = json.dumps(_barcode_params(code), sort_keys=True)
+        row = self.db.execute("""SELECT payload, fetched_at FROM main.source_record
+                                 WHERE source='brickset' AND kind='getSets' AND status='success' AND key=?
+                                 ORDER BY fetched_at DESC, id DESC LIMIT 1""", (key,)).fetchone()
+        if row is None:
+            return None
+        answer = _read_barcode_reply(json.loads(row[0]), code)
+        if answer[0] == 'one':
+            return answer
+        from .. import models3d                                    # heavy import, only needed for the recheck window
+        if self.clock() - base.parse(row[1]) > models3d.RECHECK_AFTER:
+            return None
+        return answer
+
+    def by_barcode(self, code):
+        """Look up a set by its EAN or UPC barcode: `(state, number)` (`'one'`, `'none'` or `'several'`)."""
+        code = barcode(code)
+        stored = self.stored_barcode(code)
+        if stored is not None:
+            return stored
+        reply = self.call('getSets', _barcode_params(code), normalize=_check_barcode_reply)
+        return _read_barcode_reply(reply, code)
 
     def country(self):
         # Not retail.country: this one validates against CURRENCIES and raises; the plain reader does not.

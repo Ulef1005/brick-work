@@ -387,17 +387,24 @@ def quantity(value):
 
 
 PASTE_LINE = re.compile(r'\s*([A-Za-z0-9.-]{1,32})(?:\s+[x×]\s*([0-9]+)|\s*,\s*([1-9][0-9]?))?\s*')
+BARCODE = re.compile(r'[0-9]{12,13}')
 
 
 def paste(text, kind):
-    """One row per line: a number, then optionally `x2` or a comma and a plain whole number from 1 to 99 (#1788). Any other line is kept whole as unresolved."""
+    """One row per line: a number, then optionally `x2` or a comma and a plain whole number from 1 to 99 (#1788). Any other line is kept whole as unresolved.
+    A set line of 12 or 13 digits is marked `barcode=True` so the review can look it up at Brickset."""
     result = []
     for line in text.splitlines():
         if not line.strip():
             continue
         match = PASTE_LINE.fullmatch(line)
-        result.append(dict(kind=kind, number=match[1], quantity=quantity(match[2] or match[3] or 1))
-                      if match else dict(unresolved=line, reason='Use a number and optional quantity'))
+        if not match:
+            result.append(dict(unresolved=line, reason='Use a number and optional quantity'))
+            continue
+        row = dict(kind=kind, number=match[1], quantity=quantity(match[2] or match[3] or 1))
+        if kind == 'set' and BARCODE.fullmatch(match[1]):
+            row['barcode'] = True
+        result.append(row)
     return result
 
 
@@ -905,6 +912,9 @@ def _proposal(db, row, where, context, resolved):
     if row.get('unresolved'):
         raise ValueError(row['reason'])
     item_id, color = _identify(db, row)
+    if item_id is None and row.get('barcode') is True and row.get('kind') == 'set':
+        row['number'] = _barcode_number(db, row['number'], context['barcodes'])
+        item_id, color = _identify(db, row)
     target, wanted_id = _wanted_target(row, where, context['list_id'], context['linked'], context['map_wanted_ids'])
     list_name = next((l['name'] for l in context['lists'] if l['id'] == target), 'BrickLink ' + (wanted_id or ''))
     maximum = _max_price_text(row.get('max_price'))
@@ -934,7 +944,8 @@ def _proposal(db, row, where, context, resolved):
 
 def resolve(db, rows, where, *, list_id='default', map_wanted_ids=True):
     """Review proposal for input rows: `{items, unresolved}`. Writes no collection data; with a BrickLink key it makes up to `BOX_CHECKS`
-    BrickLink lookups for box and instruction picks, which count against the source's daily budget (#382); a booklet the loaded item list names needs none (#1788). New branches go into
+    BrickLink lookups for box and instruction picks, which count against the source's daily budget (#382); a booklet the loaded item list names needs none (#1788).
+    It may also make up to `BARCODE_LOOKUPS` Brickset lookups for pasted barcodes, which count against Brickset's daily budget. New branches go into
     `_proposal` and its helpers, not back into this body."""
     if where not in WHERE:
         raise ValueError('Choose where to add')
@@ -948,7 +959,8 @@ def resolve(db, rows, where, *, list_id='default', map_wanted_ids=True):
     if where == 'wishlist':
         _require_wishlist(db, list_id)
     resolved, unresolved = [], []
-    context = dict(list_id=list_id, map_wanted_ids=map_wanted_ids, lists=lists, linked=linked, currency=currency, box_checks=[0])
+    context = dict(list_id=list_id, map_wanted_ids=map_wanted_ids, lists=lists, linked=linked, currency=currency, box_checks=[0],
+                   barcodes=dict(asked=0, stopped=False))
     for row in rows:
         if not isinstance(row, dict):
             raise ValueError('Choose items from the catalogue')
@@ -1369,6 +1381,49 @@ def _unidentified_item(db, kind, number, via, actor):
 
 
 BOX_CHECKS = 20                                    # BrickLink lookups one review makes (spacing 1 s each); the rest show as unchecked
+BARCODE_LOOKUPS = 20                               # new Brickset lookups one review makes; stored answers do not count
+
+
+def _barcode_failure(error):
+    """`(message, stop)` for a failed Brickset barcode lookup: never exposes `str(error)` of an unexpected fault."""
+    from .sources.base import KeyRejected, SourceDisabled, SourceNotConfigured, SourceUnreachable, WaitingForBudget
+    if isinstance(error, SourceNotConfigured):
+        return 'A barcode needs a Brickset key · add one in Tools & Admin, or use the set number', False
+    if isinstance(error, SourceDisabled):
+        return 'Brickset is turned off · use the set number', False
+    if isinstance(error, WaitingForBudget):
+        return error.paused('Brickset'), False
+    if isinstance(error, SourceUnreachable):
+        return error.cause + ' · review again, or use the set number', True
+    if isinstance(error, KeyRejected):
+        return 'Brickset refused the key · check it in Tools & Admin', True
+    return 'Brickset gave no usable answer · review again, or use the set number', True
+
+
+def _barcode_number(db, code, lookups):
+    """The set number for a pasted EAN or UPC barcode, or a ValueError explaining why it could not be resolved."""
+    from .sources import brickset
+    code = brickset.barcode(code)                                     # check digit first, before touching the source client
+    try:
+        client = brickset.Brickset(db)
+        answer = client.stored_barcode(code)
+        if answer is None:
+            if lookups['stopped'] or lookups['asked'] >= BARCODE_LOOKUPS:
+                raise ValueError('Not looked up yet · review again')
+            answer = client.by_barcode(code)
+            lookups['asked'] += 1
+    except (SourceError, OSError, sqlite3.Error) as error:
+        message, stop = _barcode_failure(error)
+        if stop:
+            lookups['asked'] += 1
+            lookups['stopped'] = True
+        raise ValueError(message) from None
+    state, number = answer
+    if state == 'none':
+        raise ValueError('Brickset knows no set with this barcode · use the set number')
+    if state == 'several':
+        raise ValueError('Brickset names several sets for this barcode · use the set number')
+    return number
 
 
 def _bricklink_box(db, kind, number):

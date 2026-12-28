@@ -23,6 +23,7 @@ How a set gets its 3D model: lookup, download, conversion, and display. The deci
 `core.model_convert` converts one model at a time in a child process (`brickwork.core.model_convert_child`, the same options as [`python -m brickwork.ldraw3d`](../reference/cli.md#ldraw3d)).
 
 - Without the parts library the job waits and the model stays `pending`.
+- Only one 3D conversion runs at a time. Sets and single parts share this limit. A set's job that meets another conversion waits a few seconds and tries again, and the wait does not count as an attempt.
 - The child is limited to 3 GiB of address space and 180 seconds of CPU time where the system accepts the limits. macOS does not enforce the memory limit. The child is stopped after 240 seconds.
 - It writes `<id>.glb`, `<id>.glb.gz` and `<id>.bw.json` to `data/models/`, and the row becomes `ready`.
 - At start, conversions are queued for `pending` rows, for `ready` rows whose GLB is missing, and for rows made with an older converter or library release. A `failed` row with no source file (a 404 on download) is not queued.

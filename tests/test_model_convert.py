@@ -810,6 +810,54 @@ def test_a_retried_older_conversion_wins_over_a_newer_cancel(db, pair):
     assert [j['id'] for j in _convert_jobs(db, model['id'])][:2] == [older, newer]
 
 
+def test_a_set_waits_while_another_conversion_runs_and_that_is_no_try(db, pair):
+    _install_library(pair)
+    item_id = _set(db)
+    with transaction(db):
+        model = add_model(db, item_id, state='pending', fixture='model3d')
+    job = _queue(db, model['id'])
+    with model_convert.conversion_lock(media_root(db)) as ours:
+        assert ours
+        for _ in range(model_convert.MAX_ATTEMPTS + 2):
+            before = datetime.now(timezone.utc)
+            status, step = _run(db, job)
+            retry_at = datetime.fromisoformat(step['retry_at'].replace('Z', '+00:00'))
+            assert (status['state'], step['error'], step['error_code']) == ('waiting_for_budget', model_convert.BUSY_MESSAGE, None)
+            assert status['attempts'] == 0 and retry_at - before < timedelta(seconds=30)
+            _make_due(db, job)
+    status, step = _run(db, job)
+    assert (status['state'], status['attempts']) == ('done', 1)
+
+
+def test_a_lock_file_that_cannot_be_opened_is_a_save_wait(db, pair):
+    _install_library(pair)
+    item_id = _set(db)
+    with transaction(db):
+        model = add_model(db, item_id, state='pending', fixture='model3d')
+    (Path(media_root(db)) / model_convert.CONVERT_LOCK).mkdir(parents=True)
+    status, step = _run(db, _queue(db, model['id']))
+    assert (status['state'], step['error']) == ('waiting_for_budget', model_convert.SAVE_WAIT_MESSAGE)
+
+
+def test_a_killed_process_frees_the_conversion_lock(tmp_path):
+    assert not model_convert.conversion_running(tmp_path) and list(tmp_path.iterdir()) == []
+    code = ('import sys, time\nfrom brickwork.core.model_convert import conversion_lock\n'
+            'with conversion_lock(sys.argv[1]) as ours:\n    print(ours, flush=True)\n    time.sleep(60)\n')
+    child = subprocess.Popen([sys.executable, '-c', code, str(tmp_path)], cwd=Path(__file__).resolve().parents[1], stdout=subprocess.PIPE)
+    try:
+        assert child.stdout.readline().strip() == b'True'
+        assert model_convert.conversion_running(tmp_path)
+        with model_convert.conversion_lock(tmp_path) as ours:
+            assert not ours
+    finally:
+        child.kill()
+        child.wait()
+        child.stdout.close()
+    assert not model_convert.conversion_running(tmp_path)
+    with model_convert.conversion_lock(tmp_path) as ours:
+        assert ours
+
+
 def test_a_killed_install_is_recovered_by_the_next_run(db, pair, monkeypatch):
     _install_library(pair, RELEASE)
     item_id = _set(db)

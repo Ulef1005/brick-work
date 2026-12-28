@@ -213,6 +213,7 @@ _NAV_EXACT = {
     'web.bw_picker': 'Part Runner',
     'web.bw_matcher': 'Matchmaker',
     **{endpoint: 'Build Scout' for endpoint in ('web.bw_build_scout', 'web.bw_build_scout_set')},
+    **{endpoint: 'Tools & Admin' for endpoint in ('web.bw_parts3d_searches', 'web.bw_parts3d_searches_clear')},
     **{endpoint: 'Sync' for endpoint in _SYNC_ENDPOINTS},
 }
 _NAV_PREFIXES = (

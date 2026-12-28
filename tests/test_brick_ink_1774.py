@@ -45,5 +45,6 @@ const ink=(window.BrickRequest||{{}}).ink;console.log(JSON.stringify([{json.dump
 
 
 def test_no_page_script_has_a_rule_of_its_own():
-    own = [p.name for p in (ROOT / 'static/web/toni').glob('bw-*.js') if '.7152' in p.read_text(encoding='utf-8')]
-    assert own == ['bw-request.js']
+    own = sorted(p.name for p in (ROOT / 'static/web/toni').glob('bw-*.js') if '.7152' in p.read_text(encoding='utf-8'))
+    # bw-part3d-draw.js uses the weight in edgeColour for edge lines, not text.
+    assert own == ['bw-part3d-draw.js', 'bw-request.js']

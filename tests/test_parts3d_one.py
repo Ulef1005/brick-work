@@ -1,6 +1,7 @@
 """The page of one part in 3D: the server side. Invented parts only, no network."""
 from contextlib import contextmanager
 import gzip
+import sqlite3
 from urllib.parse import parse_qs, urlsplit
 
 from bs4 import BeautifulSoup
@@ -237,3 +238,55 @@ def test_one_read_of_pictures_for_all_colours(client, boulder, monkeypatch):
         assert reads == [number + 1]
         counts.append(len(queries))
     assert counts[0] == counts[1]
+
+
+def _part_page(client, item, **query):
+    response = client.get(f'/collection/item/{item}', query_string=query)
+    assert response.status_code == 200
+    return BeautifulSoup(response.text, 'html.parser')
+
+
+def test_part_page_see_in_3d_link(client, coll, boulder, lib, monkeypatch):
+    c1, c2 = coll.colour('9101'), coll.colour('9102')
+    with monkeypatch.context() as patch:
+        patch.setattr(part_shape, 'convert', lambda *a, **k: pytest.fail('a GET converted'))
+        soup = _part_page(client, boulder)
+        link = soup.select_one('.bc-hero-text a.btn.sec.sm.bw-see-in-3d')
+        assert link is not None and _text(link) == 'See in 3D' and link['href'] == f'{URL}{boulder}' and link.find('svg') is not None
+        soup = _part_page(client, boulder, colour=c1)
+        assert soup.select_one('.bc-hero-text a.bw-see-in-3d')['href'] == f'{URL}{boulder}?colour={c1}'
+        coll.add_stock('part', boulder, colour=c1, quantity=1)
+        coll.add_stock('part', boulder, colour=c2, quantity=1)
+        soup = _part_page(client, boulder)
+        assert soup.select_one('.bc-colour-chooser') is not None
+        assert soup.select_one('.bc-hero-text a.bw-see-in-3d')['href'] == f'{URL}{boulder}'
+    assert part_shape.convert(coll.db, boulder)['state'] == 'ready'
+    monkeypatch.setattr(part_shape, 'convert', lambda *a, **k: pytest.fail('a GET converted'))
+    assert _part_page(client, boulder, colour=c2).select_one('.bc-hero-text a.bw-see-in-3d')['href'] == f'{URL}{boulder}?colour={c2}'
+    assert _part_page(client, boulder).select_one('.bc-hero-text a.bw-see-in-3d')['href'] == f'{URL}{boulder}'
+
+
+def test_part_page_no_see_in_3d_link(client, coll, boulder):
+    assert _part_page(client, coll.item('sets', '990-1')).select_one('.bw-see-in-3d') is None
+    assert _part_page(client, boulder).select_one('.bw-see-in-3d') is None
+    assert _part_page(client, coll.item('parts', '99302')).select_one('.bw-see-in-3d') is None
+
+
+def test_part_page_no_see_in_3d_with_library(client, coll, boulder, lib, monkeypatch):
+    assert _part_page(client, coll.item('parts', '99302')).select_one('.bw-see-in-3d') is None
+    with monkeypatch.context() as patch:
+        patch.setenv('BW_READ_ONLY', '1')
+        assert _part_page(client, boulder).select_one('.bw-see-in-3d') is None
+    _part(lib, '99301', '2 24 0 0 0 20 0 0\n')
+    assert part_shape.convert(coll.db, boulder)['state'] == 'failed'
+    assert _part_page(client, boulder).select_one('.bw-see-in-3d') is None
+
+
+@pytest.mark.parametrize('exc', [sqlite3.OperationalError('boom'), OSError('disk')])
+def test_part_page_shape_lookup_error(client, boulder, monkeypatch, exc):
+    def broken(*args, **kwargs):
+        raise exc
+
+    monkeypatch.setattr(part_shape, 'state', broken)
+    soup = _part_page(client, boulder)
+    assert soup.select_one('.bw-see-in-3d') is None

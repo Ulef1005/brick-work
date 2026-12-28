@@ -14,7 +14,7 @@
     <h1>3D parts</h1>
     <p>Describe a part in your own words, or click through the groups</p>
   </header>
-  <form id="bw-p3d-form" class="bw-p3d-form" method="get" action="{{ url_for('web.bw_parts3d') }}"{% if p3d.csrf %} data-csrf="{{ p3d.csrf }}"{% endif %}>
+  <form id="bw-p3d-form" class="bw-p3d-form" method="get" action="{{ url_for('web.bw_parts3d') }}"{% if p3d.csrf %} data-csrf="{{ p3d.csrf }}"{% endif %}{% if p3d.missed_url %} data-p3d-missed="{{ p3d.missed_url }}"{% endif %}>
     {% if p3d.node %}<input type="hidden" name="node" value="{{ p3d.node }}">{% endif %}
     {% if p3d.prints %}<input type="hidden" name="prints" value="1">{% endif %}
     <div class="bw-p3d-find">

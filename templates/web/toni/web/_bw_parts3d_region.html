@@ -63,7 +63,7 @@
 {% endif %}
 {% endmacro %}
 
-<div id="bw-p3d-region" data-address="{{ p3d.address }}" data-total="{{ p3d.total }}" data-say="{{ p3d.say }}"{% if p3d.rgb %} data-rgb="{{ p3d.rgb }}"{% if p3d.transparent %} data-transparent="1"{% endif %}{% endif %}{% if p3d.state == 'preparing' %} data-p3d-wait{% endif %}>
+<div id="bw-p3d-region" data-address="{{ p3d.address }}" data-total="{{ p3d.total }}" data-say="{{ p3d.say }}"{% if p3d.rgb %} data-rgb="{{ p3d.rgb }}"{% if p3d.transparent %} data-transparent="1"{% endif %}{% endif %}{% if p3d.state == 'preparing' %} data-p3d-wait{% endif %}{% if p3d.lacks %} data-p3d-lacks{% endif %}>
 {% if p3d.state == 'no_catalogue' %}
   <div class="bw-p3d-box">
     <h2>There is no catalogue yet</h2>

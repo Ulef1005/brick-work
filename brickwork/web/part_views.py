@@ -8,11 +8,13 @@ import sqlite3
 from flask import abort, jsonify, redirect, render_template, request, send_file, url_for
 from flask_login import login_required
 
-from ..core import add, model_convert, part_inventory, part_search, part_shape, part_tree
+from ..core import add, model_convert, part_inventory, part_misses, part_search, part_shape, part_tree
 from ..core.media import media_root
 from ..store4.connect import has_catalogue
 from .admin_ops import brickwork_path, open_collection
+from .formatting import short_stamp
 from .model_views import _CC0_URL, _LICENCE_URLS, _is_read_only
+from .sync_common import _guard
 from .ui import passthrough_args
 from .views import bw_add_csrf, bw_add_token, render_no_store, web_page
 
@@ -225,6 +227,7 @@ def _results(page, state, path, target):
         page['prints_line'] = ('No result' if not total else _count(total, 'result')) + ' without prints.'
         page['prints_href'] = _link(state, prints=True)
     page['nothing'] = not total and not page.get('prints_line')
+    page['lacks'] = bool(missing) or total == 0
     say = _count(total, 'result') if total else 'No part fits'
     if missing and total:
         say += f', without {_quoted(missing)}'
@@ -364,7 +367,46 @@ def bw_parts3d():
     if _is_read_only():
         return render_template('web/toni/web/bw_parts3d.html', p3d=page)
     page['csrf'] = bw_add_token()
+    page['missed_url'] = url_for('web.bw_parts3d_missed')
     return render_no_store('web/toni/web/bw_parts3d.html', p3d=page)
+
+
+@web_page.post('/workbench/3d-parts/missed')
+@login_required
+def bw_parts3d_missed():
+    """Keep a search in 3D parts where no part has every word."""
+    if _is_read_only():
+        abort(403)
+    body = request.get_json(silent=True)
+    body = body if isinstance(body, dict) else {}
+    bw_add_csrf({'csrf_token': request.headers.get('X-CSRF-Token') or body.get('csrf_token', '')})
+    q = body.get('q')
+    if not isinstance(q, str) or not q.strip():
+        abort(400)
+    response = jsonify(kept=part_misses.keep(brickwork_path(), q))
+    response.headers['Cache-Control'] = 'no-store'
+    return response
+
+
+@web_page.get('/manage/part-searches')
+@login_required
+def bw_parts3d_searches():
+    """Searches in 3D parts where no part has every word."""
+    rows = part_misses.listing(brickwork_path())
+    return render_no_store('web/toni/web/bw_part_searches.html', title='Searches without a hit', rows=rows, can_edit=not _is_read_only(),
+                           csrf_token=bw_add_token(), short_stamp=short_stamp, most=part_misses.MOST,
+                           back_href=url_for('web.bw_tools'), back_label='Tools & Admin')
+
+
+@web_page.post('/manage/part-searches')
+@login_required
+def bw_parts3d_searches_clear():
+    """Clear the saved searches without a hit."""
+    if _is_read_only():
+        abort(403)
+    _guard()
+    part_misses.clear(brickwork_path())
+    return redirect(url_for('web.bw_parts3d_searches'), code=303)
 
 
 # --- one part in 3D ---------------------------------------------------------------------------------------------

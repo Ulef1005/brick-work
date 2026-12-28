@@ -54,7 +54,7 @@ Press a result to see the part.
 - The shapes come from **LDraw.org**, so your server needs the LDraw parts library. A shape is made the first time you open a part, which takes a moment.
 - The credit under the view names who made the shape and its licence.
 
-Where there is no shape, you see the catalogue's picture. **Open the part's page** leads to everything else about the part.
+Where there is no shape, you see the catalogue's picture. **Open the part's page** leads to everything else about the part. The page of a part has **See in 3D** when there is a shape.
 
 ## What the search knows
 
@@ -65,6 +65,8 @@ The search knows the names and groups of the catalogue, part numbers, sizes, col
 - Use fewer words, or one that names the shape, such as plate, slope, clip or bar.
 - Go through the groups.
 - Take a picture in **Part Spotter**.
+
+Searches where no part has every word are kept in **Tools & Admin → Maintenance → Searches without a hit**. They stay on your installation only, at most 200. Press **Clear the list** to empty it. On a read-only installation nothing is kept.
 
 ## Related
 

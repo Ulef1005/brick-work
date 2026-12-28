@@ -102,7 +102,8 @@ PORTED |= {'web.bw_model_site_load'}   # #1974: load a build of Back of the Box 
 PORTED |= {'web.bw_custom_set', 'web.bw_custom_set_details', 'web.bw_custom_set_parts', 'web.bw_custom_set_add', 'web.bw_custom_set_undo'}
 # #1877: the New version page of a custom set: the page, the comparison and the import (custom_version_views.py).
 PORTED |= {'web.bw_custom_version', 'web.bw_custom_version_compare', 'web.bw_custom_version_import'}
-PORTED |= {'web.bw_parts3d', 'web.bw_parts3d_one', 'web.bw_parts3d_shape', 'web.bw_parts3d_file'}   # #1969: the page "3D parts": search and tree (part_views.py)
+PORTED |= {'web.bw_parts3d', 'web.bw_parts3d_one', 'web.bw_parts3d_shape', 'web.bw_parts3d_file',
+           'web.bw_parts3d_missed', 'web.bw_parts3d_searches', 'web.bw_parts3d_searches_clear'}   # #1969: the page "3D parts": search and tree (part_views.py)
 
 from . import model_views  # noqa: E402,F401 — the 3D model file of a set (#1101 slice 1)
 from . import custom_set_views  # noqa: E402,F401 — the Add screens of a custom set (#1874)

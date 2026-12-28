@@ -9,11 +9,42 @@
   const root = form.closest('.bw-p3d');
   const clear = form.querySelector('[data-p3d-clear]');
   const toggle = form.querySelector('[data-p3d-prints]');
+  const missedUrl = form.dataset.p3dMissed || '';
+  const sentMissed = new Set();
+  const navEntry = performance.getEntriesByType?.('navigation')?.[0];
 
-  let number = 0, controller = null, typeTimer = 0, sayTimer = 0, waitTimer = 0, composing = false, line = null, retry = null;
+  let number = 0, controller = null, typeTimer = 0, sayTimer = 0, waitTimer = 0, settleTimer = 0, composing = false, line = null, retry = null;
+  let sendOnShow = false, canSettle = Boolean(navEntry && navEntry.type === 'navigate');
 
   const shown = () => new URL(region.dataset.address, location.href);
   let unfinished = shown().searchParams.has('unfinished');
+  const fold = text => String(text || '').trim().replace(/\s+/g, ' ').toLowerCase();
+  const stopSettle = () => {
+    clearTimeout(settleTimer);
+    settleTimer = 0;
+  };
+  const reportMiss = () => {
+    stopSettle();
+    if (!missedUrl || !form.dataset.csrf) return;
+    const q = field.value.trim();
+    if (!q || fold(q) !== fold(shown().searchParams.get('q') || '')) return;
+    if (!region.hasAttribute('data-p3d-lacks')) return;
+    const id = fold(q);
+    if (sentMissed.has(id)) return;
+    sentMissed.add(id);
+    window.BrickRequest.send(missedUrl, {q}, {csrf: form.dataset.csrf, headers: {'X-CSRF-Token': form.dataset.csrf}}).catch(() => {});
+  };
+  const scheduleSettle = () => {
+    stopSettle();
+    if (!missedUrl || document.hidden) return;
+    const q = field.value.trim();
+    if (!q || fold(q) !== fold(shown().searchParams.get('q') || '') || !region.hasAttribute('data-p3d-lacks')) return;
+    if (sentMissed.has(fold(q))) return;
+    settleTimer = setTimeout(() => {
+      settleTimer = 0;
+      if (!document.hidden && !controller && !typeTimer) reportMiss();
+    }, Number(root.dataset.p3dSettle) || 5000);
+  };
 
   const key = url => {
     const params = new URLSearchParams(url.search);
@@ -109,6 +140,17 @@
       if (text) sayTimer = setTimeout(() => { status.textContent = text; }, 700);
     }
     rewait();
+    if (how === 'now') {
+      canSettle = true;
+      if (sendOnShow) {
+        sendOnShow = false;
+        reportMiss();
+      } else {
+        scheduleSettle();
+      }
+    } else if (how === 'wait' && !region.hasAttribute('data-p3d-wait') && canSettle) {
+      scheduleSettle();
+    }
   };
 
   const ask = async (url, how) => {
@@ -132,6 +174,7 @@
       controller = null;
       region.removeAttribute('aria-busy');
       if (error.name === 'AbortError') return;
+      sendOnShow = false;
       if (error.login) {
         location.assign(url.pathname + url.search);
         return;
@@ -153,6 +196,13 @@
     }
     hideFailure();
     rewait();
+    if (sendOnShow) {
+      sendOnShow = false;
+      reportMiss();
+      return;
+    }
+    canSettle = true;
+    scheduleSettle();
   };
 
   const quiet = () => {
@@ -164,6 +214,8 @@
     stop();
     clearTimeout(typeTimer);
     clearTimeout(waitTimer);
+    stopSettle();
+    sendOnShow = false;
     typeTimer = 0;
     quiet();
     root.dispatchEvent(new CustomEvent('bw-p3d:leaving'));
@@ -184,6 +236,7 @@
   form.addEventListener('submit', event => {
     event.preventDefault();
     unfinished = false;
+    sendOnShow = true;
     go();
   });
 
@@ -194,12 +247,17 @@
     clear.hidden = true;
     field.focus();
     unfinished = false;
+    sendOnShow = false;
+    canSettle = false;
+    stopSettle();
     quiet();
     go();
   });
 
   toggle?.addEventListener('click', event => {
     event.preventDefault();
+    stopSettle();
+    sendOnShow = false;
     const on = toggle.getAttribute('aria-checked') !== 'true';
     toggle.setAttribute('aria-checked', String(on));
     toggle.value = on ? '0' : '1';
@@ -220,13 +278,19 @@
   });
 
   document.addEventListener('visibilitychange', () => {
-    if (!document.hidden) rewait();
+    if (document.hidden) stopSettle();
+    else {
+      rewait();
+      if (canSettle) scheduleSettle();
+    }
   });
   window.addEventListener('pagehide', () => {
     stop();
     clearTimeout(typeTimer);
     clearTimeout(sayTimer);
     clearTimeout(waitTimer);
+    stopSettle();
+    sendOnShow = false;
     typeTimer = 0;
   });
   window.addEventListener('pageshow', event => {
@@ -235,4 +299,5 @@
 
   form.dataset.ready = '1';
   rewait();
+  if (canSettle) scheduleSettle();
 })();

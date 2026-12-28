@@ -8,7 +8,7 @@ from urllib.parse import parse_qs, urlsplit
 from werkzeug.serving import make_server
 from werkzeug.wrappers import Request, Response
 
-from brickwork.core import part_search as ps
+from brickwork.core import part_misses as pm, part_search as ps
 from tests import rendered
 from tests.test_custom_set_browser import HELPERS_JS, Quiet, _draw, _job
 from tests.test_parts3d_page import URL, _get, app4, client, coll, pair  # noqa: F401  (the fixtures)
@@ -390,3 +390,106 @@ def test_find_works_without_the_script(client):
     assert form['method'] == 'get' and form.select_one('.bw-p3d-find button')['type'] == 'submit'
     response = client.get(form['action'], query_string={form.select_one('#bw-p3d-q')['name']: 'boulder'})
     assert response.status_code == 200 and 'Results · 9' in response.text
+
+
+def test_missed_searches_are_sent_when_finished(client, pair, tmp_path):
+    script = _script(r"""
+const posted = [];
+const prevFetch = window.fetch;
+window.fetch = (url, init = {}) => {
+  if ((init.method || 'GET').toUpperCase() === 'POST' && String(url).includes('/workbench/3d-parts/missed')) {
+    posted.push(JSON.parse(init.body || '{}').q);
+  }
+  return prevFetch(url, init);
+};
+must(form.dataset.p3dMissed, 'no data-p3d-missed on the form');
+document.querySelector('.bw-p3d').dataset.p3dSettle = '400';
+
+for (const words of ['q', 'qq', 'qqq', 'qqqq', 'qqqqz']) {
+  setText('bw-p3d-q', words);
+  await pause(40);
+}
+must(posted.length === 0, `letter by letter sent ${posted.join(', ')}`);
+await pause(320);
+await idle();
+must(region().hasAttribute('data-p3d-lacks'), 'no data-p3d-lacks for qqqqz');
+must(posted.length === 0, `sent before settle time: ${posted.join(', ')}`);
+
+await pause(150);
+setText('bw-p3d-q', 'qqqqzb');
+await pause(320);
+await idle();
+await pause(650);
+must(same(posted, ['qqqqzb']), `expected only qqqqzb after settle, got: ${posted.join(', ')}`);
+
+await type('boulder');
+await pause(650);
+must(same(posted, ['qqqqzb']), `words that fit sent a POST: ${posted.join(', ')}`);
+
+setText('bw-p3d-q', 'qqqqx');
+form.requestSubmit();
+await idle();
+await pause(150);
+must(same(posted, ['qqqqzb', 'qqqqx']), `Enter did not send at once: ${posted.join(', ')}`);
+await pause(600);
+must(same(posted, ['qqqqzb', 'qqqqx']), `Enter sent twice after settle: ${posted.join(', ')}`);
+form.requestSubmit();
+await pause(200);
+must(same(posted, ['qqqqzb', 'qqqqx']), `second Enter sent twice: ${posted.join(', ')}`);
+
+await type('qqqqk');
+setText('bw-p3d-q', 'qqqqka');
+await pause(40);
+setText('bw-p3d-q', 'qqqqk');
+await pause(320);
+await idle();
+must(same(posted, ['qqqqzb', 'qqqqx']), `sent before settle after delete: ${posted.join(', ')}`);
+await pause(650);
+must(same(posted, ['qqqqzb', 'qqqqx', 'qqqqk']), `letter typed and removed sent: ${posted.join(', ')}`);
+local();
+""")
+    _run(client, tmp_path, script)
+    assert {row['words'] for row in pm.listing(pair)} == {'qqqqzb', 'qqqqx', 'qqqqk'}
+
+
+def test_missed_searches_page_geometry(client, pair, tmp_path):
+    assert pm.keep(pair, 'qqqqz wwwwz')
+    assert pm.keep(pair, 'x' * 200)
+    assert pm.keep(pair, '<script>alert(1)</script> qqqqz')
+    assert pm.keep(pair, 'boulder qqqqz')
+    script = HELPERS_JS + r"""
+const D = __CONFIG__;
+must(matchMedia(`(width: ${D.width}px)`).matches, `viewport is ${innerWidth}px, not ${D.width}px`);
+const doc = document.documentElement;
+must(doc.scrollWidth <= doc.clientWidth, `part searches at ${D.width}px scrolls sideways: ${doc.scrollWidth} > ${doc.clientWidth}`);
+const button = document.querySelector('.bw-p3d-misses button');
+must(button && button.getBoundingClientRect().height >= 43.99, `Clear button too small at ${D.width}px`);
+const card = document.querySelector('.bw-p3d-miss-card'), firstLink = document.querySelector('.bw-p3d-miss-table tbody a');
+must(card && firstLink, `card or first link missing at ${D.width}px`);
+const cr = card.getBoundingClientRect(), lr = firstLink.getBoundingClientRect(), br = button.getBoundingClientRect();
+must(lr.left - cr.left >= 11, `first link starts ${lr.left - cr.left}px from card left at ${D.width}px`);
+must(br.left - cr.left >= 11, `Clear button starts ${br.left - cr.left}px from card left at ${D.width}px`);
+must(cr.bottom - br.bottom >= 11, `Clear button ends ${cr.bottom - br.bottom}px from card bottom at ${D.width}px`);
+const rows = [...document.querySelectorAll('.bw-p3d-miss-table tbody tr')];
+for (const tr of rows) {
+  const bg = getComputedStyle(tr).backgroundColor;
+  must(bg === 'rgba(0, 0, 0, 0)' || bg === 'transparent', `row at ${D.width}px has background ${bg}`);
+}
+const shortRow = rows.find(tr => tr.querySelector('.bw-p3d-miss-words a')?.textContent.trim() === 'boulder qqqqz');
+must(shortRow, 'short row missing');
+if (D.width > 600) {
+  const h = shortRow.getBoundingClientRect().height;
+  must(h <= 50, `desktop one-line row is ${h}px high`);
+} else {
+  for (const sel of ['.bw-p3d-miss-missing', '.bw-p3d-miss-count', '.bw-p3d-miss-last']) {
+    const h = shortRow.querySelector(sel).getBoundingClientRect().height;
+    must(h <= 28, `${sel} at ${D.width}px is ${h}px high`);
+  }
+}
+must(!document.querySelector('main script'), 'script element rendered inside main');
+"""
+    with _serve(client) as (base, _):
+        jobs = [_job(base, tmp_path, width, path='/manage/part-searches', width=width, wait='.bw-p3d-misses',
+                     script=script.replace('__CONFIG__', json.dumps({'width': width})))
+                for width in (375, 390, 1440)]
+        _draw(tmp_path, jobs)

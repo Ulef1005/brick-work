@@ -67,6 +67,10 @@ The logo is the one file of this notice that does not lie in this folder. `stati
 
 Permission was given by Back of the Box Builds, as reported by the repository owner on 2026-12-27. Conditions: credit, and no money made with it. The app, its image and the demo hold no Studio file, PDF or picture of a build. The website's files of two builds are named in the next section.
 
+## Part pictures in the design frames (`design/screens-b/parts-1969/`)
+
+The part pictures in this folder, and in the frames `249` to `254` that show them, are drawn by Brick Work from part files of the [LDraw.org Parts Library](https://www.ldraw.org/) by its part authors, under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), some of them also under CC BY 2.0. Changes: each part is drawn as a still picture in one colour. They are design files only, and are not part of the app or its Docker image.
+
 ## Models outside this folder: Back of the Box Builds
 
 These files are in the website's folders, not in this one. They are used with the permission of [Back of the Box Builds](https://www.backoftheboxbuilds.com/), **not** under the MIT licence.

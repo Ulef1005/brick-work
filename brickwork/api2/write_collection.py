@@ -172,6 +172,27 @@ def post_wishes(db, body):
     return created([wish_id])
 
 
+@route('/copies', 'PATCH')
+@write
+def patch_copies(db, body):
+    return bulk_edit(db, 'copy', body)
+
+
+@route('/stock', 'PATCH')
+@write
+def patch_stock(db, body):
+    return bulk_edit(db, 'stock', body)
+
+
+def bulk_edit(db, table, body):
+    """#58: one core bulk edit (`collection.bulk_update`); `dry_run` is the same call rolled back by the transport."""
+    result = collection.bulk_update(db, table, list(body['ids']), column_edits(body['changes']))
+    fields = [dict(f, field='purchase_location_id' if f['field'] == 'place_id' else f['field']) for f in result['fields']]
+    preview = body.get('dry_run') is True
+    event = result['event_id']
+    return Done({**result, 'fields': fields, 'dry_run': preview, 'event_id': None if preview else event}, event)
+
+
 # ---------- copies ----------
 
 @route('/copies/<id>', 'PATCH')

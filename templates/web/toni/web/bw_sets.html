@@ -3,6 +3,7 @@
    (buildSetTile), the classes are b-prime.css's (generated from the frames) and bw-collection.css's `.bp-sets` rules. #}
 {% from 'web/toni/brickwork/collection_modules.html' import toolbar,feedback with context %}
 {% from 'web/toni/shell-components.html' import bp_icon with context %}
+{% from 'web/toni/web/_bw_bulk_edit.html' import bulk_bar %}
 {% set incomplete=namespace(count=0) %}{% for row in rows %}{% if 'incomplete' in row.statuses %}{% set incomplete.count=incomplete.count+1 %}{% endif %}{% endfor %}
 {% set copy_total=rows|sum(attribute='quantity') %}{% set missing_total=rows|sum(attribute='missing_parts') %}
 {% set stored=storage_index|length>0 %}{% set stored_copies=storage_index|sum(attribute='copies') %}
@@ -30,5 +31,5 @@
 {{ toolbar(title,true,true) }}
 <script type="application/json" data-bc-records>{{ records }}</script>
 <script type="application/json" data-bp-storages>{{ storage_index|tojson }}</script>
-<div class="bc-selection-bar" data-bc-selection-bar hidden><span data-bc-selected-count class="mono"></span><button data-bc-select>Cancel</button><label>Change<select data-bc-bulk-field><option value="storage_id">Storage</option><option value="condition">Condition</option><option value="lot_id">Lot</option></select></label><label data-bc-bulk-value-label>Value<select data-bc-bulk-value><option value="">Not stored</option>{% for s in choices.storages %}<option value="{{ s.id }}">{{ s.name or s.id }}</option>{% endfor %}</select></label><script type="application/json" data-bc-bulk-options>{{ {'storage_id':[{'value':'','label':'Not stored'}]+choices.storages|map(attribute='id')|list,'storages':choices.storages,'lots':choices.lots}|tojson }}</script><button data-bc-bulk-save>Save</button><button data-bw-open="bc-delete-selection">Delete selected</button></div>
+{% if can_edit %}{{ bulk_bar('S') }}{% endif %}
 </div>

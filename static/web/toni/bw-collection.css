@@ -1291,5 +1291,53 @@ p.tw-donor-line:not(#_):not(#_):not(#_) { display:flex;flex-wrap:wrap;align-item
 p.tw-donor-line:not(#_):not(#_):not(#_) b { font-weight:600; }
 p.tw-donor-line:not(#_):not(#_):not(#_) a { display:inline-flex;align-items:center;min-height:44px;font:600 14px var(--tw-font);color:var(--tw-accent-text);text-decoration:none; }
 
+/* #1957: the selection bar of the collection lists. It stays sticky at the end of its list, so it takes its own room. */
+#bw-collection [data-bc-selection-bar] { position:sticky;box-sizing:border-box;display:flex;flex-wrap:wrap;align-items:center;gap:10px 12px;min-width:0;padding:14px 16px;background:var(--tw-surface);border:0;box-shadow:inset 0 0 0 1.5px var(--tw-text);border-radius:var(--tw-r-1); }
+#bw-collection[data-bp-sets] [data-bc-selection-bar] { margin:0; }
+#bw-collection [data-bc-selection-bar] [data-bc-cap-note] { flex-basis:100%;margin:0;font:400 14px/20px var(--tw-font); }
+#bw-collection [data-bc-selection-bar] [data-bc-selected-count] { min-width:0;overflow-wrap:anywhere;font:500 15px/20px var(--tw-mono); }
+#bw-collection [data-bc-selection-bar] button.bc-bulk-link { min-height:44px;padding:0;border:0;background:none;font:600 15px/20px var(--tw-font);color:var(--tw-accent-text);cursor:pointer; }
+#bw-collection [data-bc-selection-bar] .bc-bulk-space { flex:1; }
+#bw-collection [data-bc-selection-bar] .bc-bulk-actions { display:flex;gap:8px;min-width:0; }
+#bw-collection [data-bc-selection-bar] .bc-bulk-actions button { min-height:44px;padding:0 14px;border:0;border-radius:var(--tw-r-1);font:600 15px/20px var(--tw-font);box-shadow:inset 0 0 0 1.5px var(--tw-text);background:transparent;color:var(--tw-text);cursor:pointer; }
+#bw-collection [data-bc-selection-bar] .bc-bulk-actions button.primary { background:var(--tw-accent);color:var(--tw-on-accent);box-shadow:none; }
+#bw-collection [data-bc-selection-bar] .bc-bulk-actions button:disabled { opacity:.5;cursor:default; }
+#bw-collection [data-bc-selection-bar] .bc-bulk-actions button.bc-bulk-narrow { display:none; }
+@media(max-width:767px) {
+  #bw-collection [data-bc-selection-bar] { bottom:var(--bw-bottom);padding:16px;border-radius:0; }
+  #bw-collection:not([data-bp-sets]) [data-bc-selection-bar] { width:100vw;margin-inline:calc(50% - 50vw); }
+  #bw-collection [data-bc-selection-bar] .bc-bulk-space { display:none; }
+  #bw-collection [data-bc-selection-bar] .bc-bulk-actions { flex-basis:100%; }
+  #bw-collection [data-bc-selection-bar] .bc-bulk-actions button { flex:1;min-width:0; }
+  #bw-collection [data-bc-selection-bar] .bc-bulk-actions button.bc-bulk-wide { display:none; }
+  #bw-collection [data-bc-selection-bar] .bc-bulk-actions button.bc-bulk-narrow { display:block; }
+}
+/* The Edit sheet. */
+#bw-collection :is(#bc-bulk-edit,#bc-delete-selection,#bc-bulk-more) { background:var(--tw-surface);color:var(--tw-text); }
+#bw-collection #bc-bulk-edit { box-sizing:border-box;max-width:min(480px,100%);overflow-y:auto; }
+#bw-collection #bc-bulk-edit .bc-sheet-head { display:flex;flex-wrap:nowrap;justify-content:space-between;margin-bottom:12px; }
+#bw-collection #bc-bulk-edit .bc-sheet-sub { font:400 14px/20px var(--tw-font);color:var(--tw-text-2);white-space:normal; }
+#bw-collection #bc-bulk-edit .bc-sheet-close { display:inline-flex;align-items:center;justify-content:center;width:44px;height:44px;min-width:44px; }
+#bw-collection #bc-bulk-edit .bc-bulk-field { min-width:0;padding:12px 0;border-top:1px solid var(--tw-divider); }
+#bw-collection #bc-bulk-edit .bc-bulk-field:not(:has(+ .bc-bulk-field)) { border-bottom:1px solid var(--tw-divider); }
+#bw-collection #bc-bulk-edit .bc-sw { min-height:44px;border:0;font:400 16px/22px var(--tw-font); }
+#bw-collection #bc-bulk-edit .bc-sw:has(input:checked) { font-weight:600; }
+#bw-collection #bc-bulk-edit [data-bc-bulk-control] { display:flex;flex-direction:column;gap:10px;margin-top:8px;min-width:0; }
+#bw-collection #bc-bulk-edit select { width:100%;height:44px;min-height:44px;padding-block:0;font-size:16px;line-height:24px; }
+#bw-collection #bc-bulk-edit .bc-segments>div { gap:0;padding:0;background:transparent;box-shadow:inset 0 0 0 1.5px var(--tw-text);border-radius:var(--tw-r-1); }
+#bw-collection #bc-bulk-edit .bc-segments input:checked+span { background:var(--tw-text);color:var(--tw-bg);border-radius:var(--tw-r-1); }
+#bw-collection #bc-bulk-edit [data-bc-bulk-chips] { display:flex;flex-wrap:wrap;gap:0 8px; }
+#bw-collection #bc-bulk-edit [data-bc-bulk-chips]:empty { display:none; }
+#bw-collection #bc-bulk-edit .bc-bulk-chip { display:inline-flex;align-items:center;max-width:100%;min-height:44px;padding:0;border:0;background:transparent;color:var(--tw-text);cursor:pointer; }
+#bw-collection #bc-bulk-edit .bc-bulk-chip>span { display:inline-flex;align-items:center;gap:6px;min-width:0;min-height:32px;padding:0 10px;box-shadow:inset 0 0 0 1.5px var(--tw-text);border-radius:var(--tw-r-1);font:600 14px/18px var(--tw-font);overflow-wrap:anywhere; }
+#bw-collection #bc-bulk-edit .bc-bulk-preview { margin:8px 0 0;font:400 14px/20px var(--tw-font);color:var(--tw-text-2);overflow-wrap:anywhere; }
+#bw-collection #bc-bulk-edit .bc-bulk-preview:empty { margin:0; }
+#bw-collection #bc-bulk-edit [data-bc-bulk-empty] { margin:12px 0 0;color:var(--tw-text-2); }
+#bw-collection #bc-bulk-edit .bc-bulk-error,#bw-collection #bc-delete-selection [data-bc-archive-error] { margin:12px 0 0;padding:10px 12px;border-radius:var(--tw-r-1);background:var(--tw-danger-soft);color:var(--tw-text);overflow-wrap:anywhere; }
+#bw-collection :is(#bc-bulk-edit,#bc-delete-selection,#bc-bulk-more) .bc-sheet-footer { display:flex;gap:8px;margin-top:16px; }
+#bw-collection :is(#bc-bulk-edit,#bc-delete-selection,#bc-bulk-more) .bc-sheet-footer>button { flex:1;min-width:0; }
+#bw-collection :is(#bc-bulk-edit,#bc-delete-selection,#bc-bulk-more) .bc-sheet-footer>button[data-bw-close] { background:transparent;border:0;box-shadow:inset 0 0 0 1.5px var(--tw-text);color:var(--tw-text);font-weight:600; }
+#bw-collection #bc-bulk-edit .bc-sheet-footer>button:disabled { opacity:.5;cursor:default; }
+
 /* MOC tag outside .b-prime: wishlist rows, Complete sets and the set page (#1875). */
 :is(#bw-collection,#bw-planning,#bw-workbench) .tag.bp-self { display:inline-flex;align-items:center;align-self:flex-start;justify-self:start;flex:none;height:22px;padding:0 7px;border:1.5px solid var(--tw-text);border-radius:3px;color:var(--tw-text);font:600 11px var(--tw-font-label);letter-spacing:.08em;text-transform:uppercase;white-space:nowrap; }

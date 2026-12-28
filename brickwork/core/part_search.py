@@ -919,7 +919,7 @@ class _Reading:
     def open_word(self, last):
         key = ('open', last)
         if key not in self.cache:
-            if last in _FILLERS:                             # the word ends the text, so "without" has nothing after it
+            if last in _FILLERS - SIZE_WORDS:                # the word ends the text, so "without" has nothing after it
                 self.cache[key] = _levels([(1, self.info['all'])])
             else:
                 colour = self.one_word_colour(last)          # then the word itself means the colour; only longer words count beside it
@@ -1158,7 +1158,7 @@ class _Reading:
                 out.append((self.element(before, kind, i, k), before[i:i + k], ordinary))
         return out + end
 
-    def near(self, pieces, growing, scope, hits):
+    def near(self, pieces, growing, scope, hits, preferred=()):
         """[(document, the typed words it lacks)]: the parts that lack one element, or two when none lacks one; best first."""
         elements = [(value, part, ordinary or not value[0][-1] & scope) for value, part, ordinary in self.elements(pieces, growing)]
         if len(elements) < 2:
@@ -1175,7 +1175,7 @@ class _Reading:
         if not found[0][-1] & wanted and len(elements) >= 3:
             found = lacking[2]
         return [(doc, [p.typed for value, part, droppable in elements if droppable and not value[0][-1] >> doc & 1 for p in part])
-                for doc in _page(found, wanted, NEAR_LIMIT, 0)]
+                for doc in _page(found, wanted, NEAR_LIMIT, 0, preferred)]
 
 
 def _may_fill(word):
@@ -1447,8 +1447,10 @@ def search_index(index_file, query, *, prints=False, colour=True, within=None, l
             hidden_all = hidden
             if dropped:
                 hidden_all = 0 if prints else (reading.evaluate(pieces, growing)[0][-1] & node & info['variants']).bit_count()
-            found = _rows(db, _page(value, scope, max(limit, 0), max(offset, 0), reading.size_words(used)))
-            near = reading.near(pieces, growing, scope, hits) if limit > 0 and hits.bit_count() < NEAR_BELOW else []
+            # A size word still being typed may become a longer word ("mini", "minifig"), so it does not sort yet.
+            sizes = reading.size_words(used[:-1] if used_growing else used)
+            found = _rows(db, _page(value, scope, max(limit, 0), max(offset, 0), sizes))
+            near = reading.near(pieces, growing, scope, hits, sizes) if limit > 0 and hits.bit_count() < NEAR_BELOW else []
             near = [dict(row, missing=lacks) for row, (_, lacks) in zip(_rows(db, [doc for doc, _ in near]), near)]
             colours, start = _colours_of(reading, used, used_growing, hits)
             return dict(state='ready', hits=found, total=hits.bit_count(), missing=[pieces[i].typed for i in dropped], size=_size_of(used),

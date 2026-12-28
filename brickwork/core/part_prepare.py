@@ -231,5 +231,7 @@ def step(path):
         _finish(state, root, library)
         return False
     except Exception:
+        if state['parts'] is not None:
+            state['pos'] += 1                      # a part that always raises must not hold up the ones after it
         _retry_later(state)
         raise

@@ -178,7 +178,7 @@ def test_counted_failure_is_tried_once_per_run(pair, monkeypatch):
     _library(pair)
     clock = _Clock().install(monkeypatch)
     monkeypatch.setattr(part_prepare, 'COMMON_PARTS', 1)
-    calls = _spy(monkeypatch, lambda *args, **kwargs: (_ for _ in ()).throw(subprocess.TimeoutExpired(args[0], 1)))
+    calls = _spy(monkeypatch, lambda *args, **kwargs: (_ for _ in ()).throw(model_convert.ConverterStopped))
     for attempt in range(1, model_convert.MAX_ATTEMPTS + 1):
         assert part_prepare.step(pair) is True
         assert len(calls) == attempt
@@ -377,7 +377,7 @@ def test_unexpected_error_pauses_instead_of_spinning(pair, monkeypatch, caplog, 
     _library(pair)
     part_search.refresh_if_due(pair)
     clock = _Clock().install(monkeypatch)
-    monkeypatch.setattr(part_prepare, 'COMMON_PARTS', 1)
+    monkeypatch.setattr(part_prepare, 'COMMON_PARTS', 2)
     monkeypatch.setattr(drainer.site_builds, 'refresh_if_due', lambda db: None)
     calls = []
 
@@ -410,3 +410,49 @@ def test_unexpected_error_pauses_instead_of_spinning(pair, monkeypatch, caplog, 
         drainer.loop(pair, sleeps.append)
     assert len(calls) == 1 and sleeps == []
     assert caplog.text.count('Could not prepare a 3D part shape') == 1
+
+
+def test_a_part_that_raises_does_not_hold_up_the_next(pair, monkeypatch):
+    _library(pair)
+    clock = _Clock().install(monkeypatch)
+    monkeypatch.setattr(part_prepare, 'COMMON_PARTS', 2)
+    asked = []
+
+    def prepare(db, item_id, library):
+        asked.append(item_id)
+        if len(asked) == 1:
+            raise RuntimeError('boom')
+        return 'made'
+
+    monkeypatch.setattr(part_shape, 'prepare', prepare)
+    with pytest.raises(RuntimeError, match='boom'):
+        part_prepare.step(pair)
+    clock.advance(part_prepare.RETRY_SECONDS)
+    assert part_prepare.step(pair) is True
+    assert len(set(asked)) == 2
+
+
+def test_a_background_conversion_gets_less_time_and_its_limit_is_not_remembered(pair, monkeypatch):
+    _library(pair)
+    _Clock().install(monkeypatch)
+    limits = []
+
+    def slow(*args, timeout=None, **kwargs):
+        limits.append(timeout)
+        raise part_shape.subprocess.TimeoutExpired('child', timeout or 0)
+
+    monkeypatch.setattr(model_convert, 'run_child', slow)
+    assert part_prepare.step(pair) is True
+    assert limits == [part_shape.PREPARE_TIMEOUT] and part_shape.PREPARE_TIMEOUT < 60       # the page asks again for 60 s
+    store = pair.parent / part_shape.STORE
+    assert not list(store.rglob('failed.json')) and not [p for p in store.iterdir() if p.is_dir()]
+
+
+def test_a_worker_that_is_waited_for_prepares_nothing(pair, monkeypatch):
+    _library(pair)
+    calls = _spy(monkeypatch)
+    monkeypatch.setattr(drainer.site_builds, 'refresh_if_due', lambda db: None)
+    monkeypatch.setattr(drainer, 'sleep', lambda seconds: pytest.fail(f'slept {seconds}'))
+    monkeypatch.setattr(drainer, 'queue_startup_work', lambda path: None)
+    drainer.worker(path=pair)
+    assert calls == []

@@ -985,6 +985,26 @@ def test_a_growing_last_word_may_lack_like_a_finished_one(tmp_path):
         assert _numbers(found) == ['99101'] and _near(found) == [('99102', [lacking])], query
 
 
+def test_a_size_word_still_being_typed_keeps_the_longer_words_first(tmp_path):
+    index_file = _made(tmp_path, [('99101', 'Aplain Mivbrick'), ('99102', 'Minifig Zongo'), ('99103', 'Quorl Mini')])
+    found = _numbers(ps.search_index(index_file, 'mini'))
+    assert found[0] == '99103' and found.index('99102') < found.index('99101')
+    assert _numbers(ps.search_index(index_file, 'mini '))[0] == '99103'
+    longer = _numbers(ps.search_index(index_file, 'minif'))
+    assert '99102' in longer and set(found[1:len(longer) + 1]) == set(longer)      # the same parts stay on top
+
+
+def test_a_filler_at_the_end_is_not_missing_while_typed(tmp_path):
+    index_file = _made(tmp_path, [('99101', 'Longo Mivbrick'), ('99102', 'Mivbrick Plain')])
+    found = ps.search_index(index_file, 'mivbrick lon')                 # may become "long", which leaves out nothing
+    assert _numbers(found) == ['99101', '99102'] and not found['missing']
+
+
+def test_near_matches_put_the_size_word_first(tmp_path):
+    index_file = _made(tmp_path, [('99101', 'Quorl Zib'), ('99102', 'Quorl Zib Small'), ('99103', 'Quorl Zib Wump')])
+    assert [n for n, _ in _near(ps.search_index(index_file, 'quorl zib wump small '))] == ['99102', '99101']
+
+
 def test_total_does_not_count_near(world):
     for text in ('syn brick 2 x 4 face', 'syn tank zzzz', 'syn reddish brown quill holder', 'syn vexil deep stud tile'):
         for end in range(len(text) + 1):

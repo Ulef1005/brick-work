@@ -244,9 +244,9 @@ def _remove_stale_staging(models_dir):
             pass
 
 
-def run_child(source_path, library_dir, out_dir, stem, release, *, what, lock=None):
+def run_child(source_path, library_dir, out_dir, stem, release, *, what, lock=None, timeout=None):
     """Run the converter child, the one command for sets and single parts; `what` names the job in the log, and `lock` keeps the conversion
-    lock open in the child until it ends. Returns `(stats, staged)`."""
+    lock open in the child until it ends. `timeout` is `TIMEOUT` unless given. Returns `(stats, staged)`."""
     proc = subprocess.run(
         [
             sys.executable,
@@ -260,7 +260,7 @@ def run_child(source_path, library_dir, out_dir, stem, release, *, what, lock=No
             str(release),
         ],
         cwd=str(Path(__file__).resolve().parents[2]),
-        timeout=TIMEOUT,
+        timeout=timeout or TIMEOUT,
         env=CHILD_ENV,
         stdin=subprocess.DEVNULL,
         capture_output=True,

@@ -28,6 +28,7 @@ logger = logging.getLogger(__name__)
 STORE = 'data/part-shapes'
 STORE_LIMIT = 200 * 1024 * 1024                 # bytes
 MOVED_HOPS = 5
+PREPARE_TIMEOUT = 20                            # seconds a background conversion may keep a user or a job waiting
 NO_SURFACE_MESSAGE = 'The part has no surface to show'
 SAVE_FAILED_MESSAGE = 'The 3D shape could not be saved'
 _FILES = {'file': 'shape.glb', 'gz': 'shape.glb.gz', 'info': 'shape.bw.json'}
@@ -278,13 +279,13 @@ def _prune(store, keep, *, library=None):
             total -= size
 
 
-def _convert_into(staging, number, library, lock=None):
+def _convert_into(staging, number, library, lock=None, timeout=None):
     """Convert the part into the staging folder; return None, or `(message, definite)` for a failure."""
     source = staging / 'input.ldr'
     source.write_text(f'0 {number}\n1 16 0 0 0 1 0 0 0 1 0 0 0 1 {number}.dat\n', encoding='utf-8')
     try:
         stats, staged = model_convert.run_child(
-            source, Path(library['dir']).resolve(), staging, 'shape', library['release'], what=f'part {number}', lock=lock
+            source, Path(library['dir']).resolve(), staging, 'shape', library['release'], what=f'part {number}', lock=lock, timeout=timeout
         )
     except subprocess.TimeoutExpired:
         logger.warning('The 3D shape of part %s could not be made: %s', number, model_convert.TIMEOUT_MESSAGE)
@@ -310,13 +311,16 @@ def _convert_into(staging, number, library, lock=None):
 
 def _make(folder, number, library, lock=None, *, unused=False):
     """Convert the part into `folder`, or record there why it failed (definite at once, passing errors counted). Returns the failure message,
-    or None when the shape is ready. The caller holds the conversion lock."""
+    or None when the shape is ready. The caller holds the conversion lock. `unused`: made in the background, so it gets less time, a time limit
+    is not recorded (a user's own request gets the full time), and the shape is the first to leave the store."""
     store = folder.parent
     store.mkdir(parents=True, exist_ok=True)
     _remove_leftovers(store)
     staging = Path(tempfile.mkdtemp(prefix=_STAGING, dir=store))
     try:
-        failure = _convert_into(staging, number, library, lock=lock)
+        failure = _convert_into(staging, number, library, lock=lock, timeout=PREPARE_TIMEOUT if unused else None)
+        if unused and failure is not None and failure[0] == model_convert.TIMEOUT_MESSAGE:
+            return failure[0]
         if failure is not None:
             message, definite = failure
             if definite:
@@ -328,14 +332,11 @@ def _make(folder, number, library, lock=None, *, unused=False):
             shutil.rmtree(staging)
             staging = Path(tempfile.mkdtemp(prefix=_STAGING, dir=store))
             (staging / _FAILURE).write_text(json.dumps(record), encoding='utf-8')
+        elif unused:
+            os.utime(staging, (0, 0))                   # before it is published, so a stop in between cannot make it look used
         _publish(staging, folder)
     finally:
         shutil.rmtree(staging, ignore_errors=True)      # gone already when it was published
-    if unused and failure is None:
-        try:
-            os.utime(folder, (0, 0))
-        except OSError:
-            pass
     _prune(store, folder, library=library)
     return None if failure is None else failure[0]
 

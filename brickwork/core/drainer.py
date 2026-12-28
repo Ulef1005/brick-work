@@ -80,7 +80,7 @@ def requeue_configured_keys(db):
         pass                                                            # a collection without its tables yet: nothing waits
 
 
-def drain_once(path):
+def drain_once(path, *, prepare=True):
     """One pass of both runners. The fetch jobs go first: a BrickLink or Rebrickable list a pipeline job looks for may have landed.
     Then the copies a finished Fetch from Rebrickable asked for are made (`add.settle_fetches`); their pipeline job runs on the next pass.
     Last, a due list of site builds is fetched. `poll_delay` and `pending` do not look at it: a due list alone keeps no worker alive.
@@ -103,7 +103,7 @@ def drain_once(path):
         part_search.refresh_if_due(path)
     except Exception:
         logger.warning('Could not refresh the part search', exc_info=True)
-    if delay is None or delay > 1:
+    if prepare and (delay is None or delay > 1):
         try:
             part_prepare.step(path)
         except Exception:
@@ -111,17 +111,17 @@ def drain_once(path):
     return ran
 
 
-def loop(path, sleep, *, stop=None):
+def loop(path, sleep, *, stop=None, prepare=True):
     """Drain due jobs, then sleep until the next deadline (including a busy part search build or part shape preparation); return when nothing
     is pending and nothing is left to prepare."""
     with audit_origin('app'):
         begin_operation()
         try:
             while stop is None or not stop.is_set():
-                drain_once(path)
+                drain_once(path, prepare=prepare)
                 with closing(connect(path)) as db:
                     delay = poll_delay(db)
-                for wait in (part_search.wait(path), part_prepare.wait(path)):
+                for wait in (part_search.wait(path), part_prepare.wait(path) if prepare else None):
                     if wait is not None:
                         wait = max(1, wait)
                         delay = wait if delay is None else min(delay, wait)
@@ -194,7 +194,8 @@ def start(app, path, fallback=None):
 
 
 def worker(*, path, stop=None, poll_seconds=None):
-    """`brickwork worker`: drain the queue in this process until nothing is pending (the headless counterpart of the embedded drainer)."""
+    """`brickwork worker`: drain the queue in this process until nothing is pending (the headless counterpart of the embedded drainer).
+    It prepares no 3D shapes of common parts, so a run that is waited for ends with its queue."""
     source_ops.register_handlers()
     queue_startup_work(path)
-    loop(path, sleep, stop=stop)
+    loop(path, sleep, stop=stop, prepare=False)

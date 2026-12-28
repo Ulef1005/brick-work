@@ -71,8 +71,8 @@ GROUPS = {
 _CATEGORY_GROUP = {category: group for group, categories in GROUPS.items() for category in categories}
 _CATEGORY_RANK = {category: index for categories in GROUPS.values() for index, category in enumerate(categories)}
 _GROUP_KEY = re.compile(r'g-([a-z0-9-]+)')
-_CAT_KEY = re.compile(r'c(0|[1-9][0-9]*)')
-_SIZE_KEY = re.compile(r'c(0|[1-9][0-9]*)-(.+)')
+_CAT_KEY = re.compile(r'c(0|[1-9][0-9]{0,17})')
+_SIZE_KEY = re.compile(r'c(0|[1-9][0-9]{0,17})-(.+)')
 
 
 def _slug(name):

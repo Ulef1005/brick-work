@@ -105,7 +105,7 @@ def drain_once(path):
 
 
 def loop(path, sleep, *, stop=None):
-    """Drain due jobs, then sleep until the next deadline; return when nothing is pending."""
+    """Drain due jobs, then sleep until the next deadline (including a busy part search build); return when nothing is pending."""
     with audit_origin('app'):
         begin_operation()
         try:
@@ -113,6 +113,10 @@ def loop(path, sleep, *, stop=None):
                 drain_once(path)
                 with closing(connect(path)) as db:
                     delay = poll_delay(db)
+                wait = part_search.wait(path)
+                if wait is not None:
+                    wait = max(1, wait)
+                    delay = wait if delay is None else min(delay, wait)
                 if delay is None:
                     return
                 sleep(delay)

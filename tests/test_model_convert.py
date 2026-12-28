@@ -1,4 +1,5 @@
 """#1168 slice 6 part A: the `convert` step (LDraw-to-GLB child conversion, limits, dedup)."""
+from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
 import gzip
 import hashlib
@@ -10,16 +11,18 @@ from pathlib import Path
 import resource
 import runpy
 import shutil
+import signal
 import sqlite3
 import subprocess
 import sys
+import time
 
 import pytest
 
 from brickwork import ldraw3d
 import brickwork.ldraw3d.__main__ as ldraw3d_main
 from brickwork.ldraw3d import write as ldraw_write
-from brickwork.core import drainer, instruction_thumbnails, model_convert, model_fetch, models3d, omr_list, omr_source, pipeline
+from brickwork.core import drainer, instruction_thumbnails, model_convert, model_fetch, models3d, omr_list, omr_source, part_shape, pipeline
 from brickwork.core.media import media_root
 from brickwork.core.transaction import transaction
 from brickwork.store4 import omr
@@ -829,6 +832,32 @@ def test_a_set_waits_while_another_conversion_runs_and_that_is_no_try(db, pair):
     assert (status['state'], status['attempts']) == ('done', 1)
 
 
+def test_child_exit_75_waits_then_fails_with_its_text(db, pair, monkeypatch):
+    _install_library(pair)
+    item_id = _set(db)
+    with transaction(db):
+        model = add_model(db, item_id, state='pending', fixture='model3d')
+    monkeypatch.setattr(
+        model_convert.subprocess,
+        'run',
+        lambda *args, **kwargs: subprocess.CompletedProcess(
+            args[0], ldraw3d_main.PASSING_ERROR, stdout=b'', stderr=b'OSError: No space left on device\nmore\n'
+        ),
+    )
+    job = _queue(db, model['id'])
+    for tries in range(1, model_convert.MAX_ATTEMPTS):
+        status, step = _run(db, job)
+        assert (status['state'], step['error'], status['attempts']) == ('waiting_for_budget', model_convert.SAVE_WAIT_MESSAGE, tries)
+        assert step['error_code'] is None
+        assert models3d.get(db, model['id'])['state'] == 'pending'
+        _make_due(db, job)
+    status, step = _run(db, job)
+    assert (status['state'], step['error'], step['error_code'], status['attempts']) == (
+        'failed', 'OSError: No space left on device', 'invalid_reply', model_convert.MAX_ATTEMPTS
+    )
+    assert models3d.get(db, model['id'])['state'] == 'failed'
+
+
 def test_a_lock_file_that_cannot_be_opened_is_a_save_wait(db, pair):
     _install_library(pair)
     item_id = _set(db)
@@ -839,23 +868,145 @@ def test_a_lock_file_that_cannot_be_opened_is_a_save_wait(db, pair):
     assert (status['state'], step['error']) == ('waiting_for_budget', model_convert.SAVE_WAIT_MESSAGE)
 
 
+def test_a_lock_that_cannot_be_opened_on_every_try_fails_with_library_version(db, pair):
+    _install_library(pair)
+    item_id = _set(db)
+    with transaction(db):
+        model = add_model(db, item_id, state='pending', fixture='model3d')
+    (Path(media_root(db)) / model_convert.CONVERT_LOCK).mkdir(parents=True)
+    job = _queue(db, model['id'])
+    for tries in range(1, model_convert.MAX_ATTEMPTS):
+        status, step = _run(db, job)
+        assert (status['state'], step['error'], status['attempts']) == ('waiting_for_budget', model_convert.SAVE_WAIT_MESSAGE, tries)
+        _make_due(db, job)
+    status, step = _run(db, job)
+    assert (status['state'], status['attempts']) == ('failed', model_convert.MAX_ATTEMPTS)
+    updated = models3d.get(db, model['id'])
+    assert updated['state'] == 'failed'
+    assert str(updated['converter_version']) == str(ldraw3d.CONVERTER_VERSION)
+    assert updated['library_version'] == RELEASE
+    assert model_convert.queue_stale(db) == 0
+
+
+def test_run_child_and_callers_pass_the_conversion_lock(db, pair, monkeypatch, tmp_path):
+    seen = []
+    locked = []
+    real_run = subprocess.run
+    real_lock = model_convert.conversion_lock
+
+    def recording_run(*args, **kwargs):
+        seen.append(kwargs.get('pass_fds'))
+        return real_run(*args, **kwargs)
+
+    @contextmanager
+    def recording_lock(root):
+        with real_lock(root) as lock:
+            locked.append(lock.fileno() if lock is not None else None)
+            yield lock
+
+    with model_convert.conversion_lock(tmp_path) as lock:
+        assert lock is not None
+        monkeypatch.setattr(
+            model_convert.subprocess,
+            'run',
+            lambda *args, **kwargs: (seen.append(kwargs.get('pass_fds')), subprocess.CompletedProcess(args[0], 1, stdout=b'', stderr=b''))[1],
+        )
+        with pytest.raises(ValueError):
+            model_convert.run_child(tmp_path / 'm.mpd', tmp_path, tmp_path, '1', RELEASE, what='test', lock=lock)
+        assert seen == [(lock.fileno(),)]
+
+    seen.clear()
+    monkeypatch.setattr(model_convert.subprocess, 'run', recording_run)
+    monkeypatch.setattr(model_convert, 'conversion_lock', recording_lock)
+    library = _install_library(pair)
+    item_id = _set(db)
+    with transaction(db):
+        model = add_model(db, item_id, state='pending', fixture='model3d')
+    status, _step = _run(db, _queue(db, model['id']))
+    assert status['state'] == 'done'
+    assert seen == [(locked[-1],)] and isinstance(locked[-1], int)
+
+    (library / 'parts' / '3001.dat').write_text('0 Syn 3001\n0 !LDRAW_ORG Part\n4 16 0 0 0 20 0 0 20 0 20 0 0 20\n', encoding='utf-8')
+    seen.clear()
+    brick = Coll(db).item('parts', '3001')
+    assert part_shape.convert(db, brick)['state'] == 'ready'
+    assert seen == [(locked[-1],)] and isinstance(locked[-1], int)
+
+
+def test_a_child_keeps_the_conversion_lock_when_its_parent_is_killed(tmp_path):
+    parent_code = (
+        'import subprocess, sys\n'
+        'from pathlib import Path\n'
+        'from brickwork.core import model_convert\n'
+        'def stand_in(cmd, **kwargs):\n'
+        '    proc = subprocess.Popen([sys.executable, "-c", \'import time; print("up", flush=True); time.sleep(60)\'], '
+        'pass_fds=kwargs.get("pass_fds", ()))\n'
+        '    print(f"pid {proc.pid}", flush=True)\n'
+        '    proc.wait()\n'
+        '    return subprocess.CompletedProcess(cmd, proc.returncode, stdout=b"", stderr=b"")\n'
+        'model_convert.subprocess.run = stand_in\n'
+        'root = Path(sys.argv[1])\n'
+        'with model_convert.conversion_lock(root) as lock:\n'
+        '    assert lock is not None\n'
+        '    model_convert.run_child(root / "m.mpd", root, root, "1", "2025-01", what="test", lock=lock)\n'
+    )
+    parent = subprocess.Popen(
+        [sys.executable, '-c', parent_code, str(tmp_path)],
+        cwd=Path(__file__).resolve().parents[1],
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+    )
+    seen_up = False
+    child_pid = None
+    try:
+        while not (seen_up and child_pid is not None):
+            line = parent.stdout.readline().decode('utf-8', errors='replace').strip()
+            assert line, parent.stderr.read().decode('utf-8', errors='replace')
+            if line == 'up':
+                seen_up = True
+            elif line.startswith('pid '):
+                child_pid = int(line.split()[1])
+        parent.kill()
+        parent.wait()
+        with model_convert.conversion_lock(tmp_path) as lock:
+            assert lock is None
+    finally:
+        if parent.poll() is None:
+            parent.kill()
+            parent.wait()
+        parent.stdout.close()
+        parent.stderr.close()
+        if child_pid is not None:
+            try:
+                os.kill(child_pid, signal.SIGKILL)
+            except ProcessLookupError:
+                pass
+            deadline = time.monotonic() + 5
+            while time.monotonic() < deadline:
+                with model_convert.conversion_lock(tmp_path) as lock:
+                    if lock is not None:
+                        break
+                time.sleep(0.05)
+    with model_convert.conversion_lock(tmp_path) as lock:
+        assert lock is not None
+
+
 def test_a_killed_process_frees_the_conversion_lock(tmp_path):
-    assert not model_convert.conversion_running(tmp_path) and list(tmp_path.iterdir()) == []
+    with model_convert.conversion_lock(tmp_path) as ours:
+        assert ours is not None
     code = ('import sys, time\nfrom brickwork.core.model_convert import conversion_lock\n'
-            'with conversion_lock(sys.argv[1]) as ours:\n    print(ours, flush=True)\n    time.sleep(60)\n')
+            'with conversion_lock(sys.argv[1]) as ours:\n    print(bool(ours), flush=True)\n    time.sleep(60)\n')
     child = subprocess.Popen([sys.executable, '-c', code, str(tmp_path)], cwd=Path(__file__).resolve().parents[1], stdout=subprocess.PIPE)
     try:
         assert child.stdout.readline().strip() == b'True'
-        assert model_convert.conversion_running(tmp_path)
         with model_convert.conversion_lock(tmp_path) as ours:
-            assert not ours
+            assert ours is None
     finally:
         child.kill()
         child.wait()
         child.stdout.close()
-    assert not model_convert.conversion_running(tmp_path)
     with model_convert.conversion_lock(tmp_path) as ours:
-        assert ours
+        assert ours is not None
 
 
 def test_a_killed_install_is_recovered_by_the_next_run(db, pair, monkeypatch):

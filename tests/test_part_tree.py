@@ -268,9 +268,92 @@ def test_states(tmp_path, pair, monkeypatch):
     assert pt.node(pair, 'g-bricks') is None
 
 
+def test_prints_of_retired_circles_and_stickers_stand_in_own_category(tmp_path):
+    dump = _dump()
+    dump['parts'].extend([
+        ['99200', 'Syn Retired Brick 2 x 4', 9001, 'Plastic'],
+        ['99201', 'Syn Print Of Retired', 9002, 'Plastic'],
+        ['99202', 'Syn Print Of Print Of Retired', 9003, 'Plastic'],
+        ['99203', 'Syn Circle Print A 1 x 2', 9001, 'Plastic'],
+        ['99204', 'Syn Circle Print B 1 x 2', 9002, 'Plastic'],
+        ['99205', 'Syn Print Of Sticker', 9003, 'Plastic'],
+    ])
+    dump['part_relationships'].extend([
+        ['P', '99201', '99200'],
+        ['P', '99202', '99201'],
+        ['P', '99203', '99204'],
+        ['P', '99204', '99203'],
+        ['P', '99205', '99040'],
+    ])
+    pair_path = make_pair(tmp_path, extra_dump=dump)
+    catalogue = tmp_path / 'catalogue.db'
+    with closing(sqlite3.connect(catalogue)) as db, db:
+        db.execute("UPDATE item SET retired_at='2026-01-01' WHERE born_namespace='parts' AND born_key='99200'")
+    index_file = ps.index_path(pair_path)
+    ps.build(catalogue, index_file)
+
+    with closing(sqlite3.connect(index_file)) as db:
+        rows = {
+            r[0]: r[1:]
+            for r in db.execute('SELECT number, item_id, category_id, variant, base_item_id, shelf_category_id FROM part')
+        }
+        assert '99200' not in rows
+        for number in ('99201', '99202', '99203', '99204', '99205'):
+            _item_id, cat_id, variant, base_id, shelf_cat_id = rows[number]
+            assert variant == 1, number
+            assert base_id is None, number
+            assert shelf_cat_id == cat_id, number
+        all_ids = {r[0] for r in db.execute('SELECT item_id FROM part')}
+        base_ids = {r[0] for r in db.execute('SELECT item_id FROM part WHERE variant=0')}
+        children_of = {}
+        for item_id, base_id in db.execute('SELECT item_id, base_item_id FROM part WHERE variant=1 AND base_item_id IS NOT NULL'):
+            children_of.setdefault(base_id, []).append(item_id)
+
+    for prints in (False, True):
+        data = pt.groups(pair_path, prints=prints)
+        assert data['state'] == 'ready'
+        assert data['total'] == data['count'] == sum(g['count'] for g in data['groups'])
+        assert data['parts'] == sum(g['parts'] for g in data['groups'])
+        assert data['prints'] == sum(g['prints'] for g in data['groups'])
+        reached = []
+        for g in data['groups']:
+            assert g['parts'] == sum(c['parts'] for c in g['categories'])
+            assert g['prints'] == sum(c['prints'] for c in g['categories'])
+            assert g['count'] == sum(c['count'] for c in g['categories'])
+            for c in g['categories']:
+                detail = pt.category(pair_path, c['key'], prints=prints)
+                assert detail['parts'] == c['parts'] and detail['prints'] == c['prints'] and detail['count'] == c['count']
+                if detail['by'] == 'size':
+                    assert sum(s['parts'] for s in detail['sizes']) == c['parts']
+                    assert sum(s['prints'] for s in detail['sizes']) == c['prints']
+                    assert sum(s['count'] for s in detail['sizes']) == c['count']
+                    leaves = detail['sizes']
+                else:
+                    leaves = [c]
+                for leaf in leaves:
+                    listed, offset = [], 0
+                    while True:
+                        page = pt.shapes(pair_path, leaf['key'], prints=prints, limit=2, offset=offset)
+                        listed.extend(page['shapes'])
+                        if not page['shapes']:
+                            break
+                        offset += len(page['shapes'])
+                    assert len(listed) == page['total']
+                    extra = sum(row['prints'] for row in listed) if prints else 0
+                    assert len(listed) + extra == leaf['count'], (prints, leaf['key'])
+                    for row in listed:
+                        reached.append(row['item_id'])
+                        if prints:
+                            kids = children_of.get(row['item_id'], [])
+                            assert len(kids) == row['prints']
+                            reached.extend(kids)
+        expected = all_ids if prints else base_ids
+        assert len(reached) == len(expected) and set(reached) == expected
+
+
 def test_bad_keys(world):
     bad = [None, '', 'bad', 'g-', 'g-unknown', 'g-bricks-extra', 'c', 'c01', 'c-1', 'cabc', 'c9001-', 'c01-2x4',
-           'c999999', 'c9001-9x9', 'c9009-none', 'c9005']
+           'c999999', 'c99999999999999999999', 'c99999999999999999999-2x4', 'c9001-9x9', 'c9009-none', 'c9005']
     present_groups = {g['key'] for g in pt.groups(world)['groups']}
     for candidate in ('g-tiles', 'g-gear', 'g-duplo-and-other-systems'):
         if candidate not in present_groups:

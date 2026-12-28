@@ -19,6 +19,7 @@ import operator
 import os
 from pathlib import Path
 import re
+import shutil
 import sqlite3
 import sys
 import threading
@@ -34,7 +35,7 @@ from .read_only import read_only
 
 logger = logging.getLogger(__name__)
 
-INDEX_VERSION = '3'
+INDEX_VERSION = '4'
 INDEX_NAME = 'part_search.db'
 SYNONYMS = Path(__file__).with_name('part_synonyms.csv')
 WORD_FIELDS = ('name', 'category', 'synonyms', 'keywords', 'sizeword')
@@ -42,6 +43,7 @@ PREFIX_FIELDS = (*WORD_FIELDS, 'number')
 LETTER_FIELDS = ('name', 'category', 'synonyms', 'keywords', 'number')
 PREFIX_OVER = 64                  # a prefix with more terms than this has its set stored
 MAX_QUERY = 200                   # a longer search text is cut before it is read
+MAX_WORDS = 20                    # at most this many pieces of a query are read
 RETRY_SECONDS = 3600
 BUSY_SECONDS = 60
 CONNECTING = frozenset(
@@ -49,6 +51,7 @@ CONNECTING = frozenset(
 )
 _ALPHABET = 'abcdefghijklmnopqrstuvwxyz'
 _EDIT_BATCH = 500
+_DOC_BATCH = 500
 # Words that begin a colour name and also describe a shape in part names. Looked at by hand in the catalogue of 2026-11, as part names carry
 # colour descriptions too and so no rule can tell the two apart. A colour name that is one of these words alone is read as a normal word.
 SHAPE_WORDS = frozenset({'coral', 'metal', 'light', 'flat', 'medium', 'no', 'two', 'very', 'sky', 'royal', 'earth', 'vintage', 'ho', 'duplo',
@@ -69,7 +72,15 @@ def index_path(path):
 # --- words and sizes ----------------------------------------------------------------------------------------
 
 def _fold(text):
-    return ''.join(c for c in unicodedata.normalize('NFKD', (text or '').lower()) if not unicodedata.combining(c))
+    out = []
+    for c in (text or '').lower():
+        folded = unicodedata.normalize('NFKD', c)
+        if '\u2044' in folded:
+            if out and out[-1].isdigit():
+                out.append(' ')
+            folded = folded.replace('\u2044', '/')
+        out.extend(ch for ch in folded if not unicodedata.combining(ch))
+    return ''.join(out)
 
 
 def _normalise(text):
@@ -218,6 +229,12 @@ def _base(item, parents, numbers):
         at = min(options, key=lambda p: (numbers.get(p, ''), p))
         seen.add(at)
     return None if at == item else at
+
+
+def _root(item, parents, numbers):
+    """The base of a variant: `_base`, except that a walk ending in a circle (a part that still has parents) has no base."""
+    root = _base(item, parents, numbers)
+    return None if root is None or parents.get(root) else root
 
 
 @dataclass(frozen=True)
@@ -479,13 +496,13 @@ def _read_catalogue(catalogue):
 
 
 def _keywords(ldraw, mapping):
-    """({item id: keyword entries}, did the library have any keywords)."""
+    """({item id: keyword entries}, did the library have any keywords, did reading fail)."""
     by_ldraw = defaultdict(list)
     for ldraw_id, item_id in mapping:
         by_ldraw[ldraw_id].append(item_id)
     out, found = defaultdict(list), False
     if ldraw is None:
-        return out, found
+        return out, found, False
     try:
         for ldraw_id, entries in read_keywords(ldraw['dir']):
             found = True
@@ -494,8 +511,8 @@ def _keywords(ldraw, mapping):
                 out[item_id] += kept
     except OSError:
         logger.warning('The LDraw library cannot be read; the part search has no keywords', exc_info=True)
-        return defaultdict(list), False
-    return out, found
+        return defaultdict(list), False, True
+    return out, found, False
 
 
 def _number_terms(number):
@@ -542,17 +559,19 @@ def _edits1(word):
 
 
 def _index(data, ldraw, synonym_rows, full=None):
-    """(the rows of `part`, {(field, term): documents}, did the library have keywords, the rows of `word`)."""
+    """(the rows of `part`, {(field, term): documents}, did the library have keywords, did reading keywords fail, the rows of `word`)."""
     if full is None:
         full, _ = _colour_tables(data['colours'])
     everything = {r[0]: r for r in data['items']}
     numbers = {item_id: r[1] for item_id, r in everything.items()}
     alive = sorted((r for r in data['items'] if r[6] is None), key=lambda r: (-data['popularity'].get(r[0], 0), r[1], r[0]))
+    live = {r[0] for r in alive}
     types, parents = defaultdict(set), defaultdict(list)
     for rel_type, child, parent in data['relations']:
         types[child].add(rel_type)
-        if rel_type in ('P', 'T') and child in everything and parent in everything:
+        if rel_type in ('P', 'T') and child in live and parent in live:
             parents[child].append(parent)
+    variants = {r[0] for r in alive if is_variant(types.get(r[0], ()), r[4])}
     real = {colour_id for colour_id, name in data['colours'] if not name.startswith('[')}
     colours = defaultdict(set)
     for item_id, colour_id in data['used']:
@@ -561,13 +580,15 @@ def _index(data, ldraw, synonym_rows, full=None):
     links = defaultdict(list)
     for item_id, key in data['links']:
         links[item_id].append(key)
-    keywords, has_keywords = _keywords(ldraw, data['ldraw'])
+    keywords, has_keywords, keywords_failed = _keywords(ldraw, data['ldraw'])
 
     parts, terms = [], defaultdict(list)
     word_parts, word_rank = defaultdict(int), {}
     for doc, (item_id, number, name, category_id, category, size_key, _retired) in enumerate(alive):
-        variant = is_variant(types.get(item_id, ()), category)
-        base = _base(item_id, parents, numbers) if variant else None
+        variant = item_id in variants
+        base = _root(item_id, parents, numbers) if variant else None
+        if base in variants:
+            base = None
         shelf = everything[base] if base is not None else everything[item_id]
         parts.append((doc, item_id, number, name, category_id, category, size_key, int(variant), base, shelf[3], shelf[5], len(colours[item_id])))
         phrases = synonym_phrases(name, category, synonym_rows)
@@ -615,7 +636,7 @@ def _index(data, ldraw, synonym_rows, full=None):
             docs.update(terms.get(('colour', str(cid)), ()))
         word_parts[token] = max(word_parts.get(token, 0), len(docs))
     word_rows = [(word, word_parts[word], rank) for word, rank in word_rank.items() if word_parts[word] > 0]
-    return parts, terms, has_keywords, word_rows
+    return parts, terms, has_keywords, keywords_failed, word_rows
 
 
 def _prefix_rows(terms):
@@ -668,10 +689,11 @@ def build(catalogue, target, *, ldraw=None, synonyms=SYNONYMS, say=None):
         source = _source(catalogue, release, synonym_hash)            # before reading: a change during the read is seen next time
         data = _read_catalogue(catalogue)
         full, left_out = _colour_tables(data['colours'])
-        parts, terms, has_keywords, word_rows = _index(data, ldraw, read_synonyms(synonyms), full)
+        parts, terms, has_keywords, keywords_failed, word_rows = _index(data, ldraw, read_synonyms(synonyms), full)
         meta = dict(version=INDEX_VERSION, stamp=_stamp(data['items'], release, synonym_hash), source=source,
                     built_at=datetime.now(timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ'), seconds=f'{time.monotonic() - started:.1f}',
-                    parts=str(len(parts)), keywords='1' if has_keywords else '0', left_out_colours=json.dumps(left_out),
+                    parts=str(len(parts)), keywords='1' if has_keywords else '0', again='1' if keywords_failed else '0',
+                    left_out_colours=json.dumps(left_out),
                     colours=json.dumps([[i, name] for names in full.values() for i, name in names]))
         new = swap.new_path(target)
         swap.remove_new(new)
@@ -831,24 +853,28 @@ class _Reading:
 
     def colour_docs(self, names):
         """The parts in any of the colour names; with the colour switched off, every part when there is such a name."""
-        if not names:
-            return 0
-        if not self.colour:
-            return self.info['all']
-        docs = 0
-        for tokens in names:
-            for colour_id, _ in self.info['full'][tokens]:
-                docs |= self.exact('colour', str(colour_id))
-        return docs
+        key = ('colour_docs', tuple(names))
+        if key not in self.cache:
+            if not names:
+                docs = 0
+            elif not self.colour:
+                docs = self.info['all']
+            else:
+                docs = 0
+                for tokens in names:
+                    for colour_id, _ in self.info['full'][tokens]:
+                        docs |= self.exact('colour', str(colour_id))
+            self.cache[key] = docs
+        return self.cache[key]
 
     def begins(self, phrase):
         """The colour names that start with the whole words of `phrase`."""
-        return [t for t in self.info['full'] if t[:len(phrase)] == phrase]
+        return list(self.info['by_prefix'].get(phrase, ()))
 
     def growing_names(self, phrase):
         """The colour names that start with `phrase`, its last word taken as a beginning."""
         m, last = len(phrase), _alternatives(phrase[-1])
-        return [t for t in self.info['full'] if len(t) >= m and t[:m - 1] == phrase[:-1] and t[m - 1].startswith(last)]
+        return [t for t in self.info['by_lead'].get(phrase[:-1], ()) if t[m - 1].startswith(last)]
 
     # --- elements
     def term_of(self, word):
@@ -857,32 +883,40 @@ class _Reading:
         return word if base != word and self.one_word_colour(base) else base
 
     def closed_word(self, word, *, number=True):
-        if word in CONNECTING:
-            return _levels([(1, self.info['all'])])
-        term = self.term_of(word)
-        found = [(1, self.exact('name', term)), (3, self.exact('category', term)), (5, self.exact('synonyms', term)),
-                 (6, self.exact('keywords', term)), (9, self.exact('sizeword', term))]
-        if number:
-            found.append((0 if re.search(r'\d', word) else 9, self.exact('number', word)))
-        return _levels(found)
+        key = ('closed', word, number)
+        if key not in self.cache:
+            if word in CONNECTING:
+                self.cache[key] = _levels([(1, self.info['all'])])
+            else:
+                term = self.term_of(word)
+                found = [(1, self.exact('name', term)), (3, self.exact('category', term)), (5, self.exact('synonyms', term)),
+                         (6, self.exact('keywords', term)), (9, self.exact('sizeword', term))]
+                if number:
+                    found.append((0 if re.search(r'\d', word) else 9, self.exact('number', word)))
+                self.cache[key] = _levels(found)
+        return self.cache[key]
 
     def open_word(self, last):
-        if last in CONNECTING:
-            return _levels([(1, self.info['all'])])
-        colour = self.one_word_colour(last)          # then the word itself means the colour; only longer words count beside it
-        found = [(9, self.info['all'])] if any(c.startswith(last) for c in CONNECTING) else []
-        for typed in _alternatives(last):
-            without = colour and typed == last
-            if not without:
-                found += [(1, self.exact('name', typed)), (3, self.exact('category', typed)),
-                          (0 if re.search(r'\d', typed) else 9, self.exact('number', typed))]
-            for field, level in (('name', 2), ('category', 4), ('synonyms', 5), ('keywords', 6), ('number', 7), ('sizeword', 9)):
-                found.append((level, self.prefix(field, typed, without_exact=without)))
-        base = self.term_of(last)
-        if base != last:
-            found += [(1, self.exact('name', base)), (3, self.exact('category', base)), (5, self.exact('synonyms', base)),
-                      (6, self.exact('keywords', base)), (9, self.exact('sizeword', base))]
-        return _levels(found)
+        key = ('open', last)
+        if key not in self.cache:
+            if last in CONNECTING:
+                self.cache[key] = _levels([(1, self.info['all'])])
+            else:
+                colour = self.one_word_colour(last)          # then the word itself means the colour; only longer words count beside it
+                found = [(9, self.info['all'])] if any(c.startswith(last) for c in CONNECTING) else []
+                for typed in _alternatives(last):
+                    without = colour and typed == last
+                    if not without:
+                        found += [(1, self.exact('name', typed)), (3, self.exact('category', typed)),
+                                  (0 if re.search(r'\d', typed) else 9, self.exact('number', typed))]
+                    for field, level in (('name', 2), ('category', 4), ('synonyms', 5), ('keywords', 6), ('number', 7), ('sizeword', 9)):
+                        found.append((level, self.prefix(field, typed, without_exact=without)))
+                base = self.term_of(last)
+                if base != last:
+                    found += [(1, self.exact('name', base)), (3, self.exact('category', base)), (5, self.exact('synonyms', base)),
+                              (6, self.exact('keywords', base)), (9, self.exact('sizeword', base))]
+                self.cache[key] = _levels(found)
+        return self.cache[key]
 
     def letter_word(self, prefix):
         """The words that begin with `prefix` and have a letter: what a number at the end of a size may still turn into."""
@@ -898,27 +932,30 @@ class _Reading:
 
     def size(self, run):
         """The parts whose size fits the run: exactly or by holding its numbers, depending on how far it was typed."""
-        numbers = run.done + ((run.last,) if run.last else ())
-        exact, holding = 0, 0
-        for key, values in self.info['keys']:
-            if not run.final:
-                if len(numbers) >= 2:
-                    fits = _is_exactly(values, numbers)
+        key = ('size', id(run))
+        if key not in self.cache:
+            numbers = run.done + ((run.last,) if run.last else ())
+            exact, holding = 0, 0
+            for size_key, values in self.info['keys']:
+                if not run.final:
+                    if len(numbers) >= 2:
+                        fits = _is_exactly(values, numbers)
+                    else:
+                        rest = list(values)
+                        fits = all(_take(rest, n) for n in numbers)
                 else:
-                    rest = list(values)
-                    fits = all(_take(rest, n) for n in numbers)
-            else:
-                fits = _holds(values, run)
-            if not fits:
-                continue
-            if numbers and _is_exactly(values, numbers):
-                exact |= self.exact('size', key)
-            else:
-                holding |= self.exact('size', key)
-        value = _levels([(1, exact), (2, holding)])
-        if run.word and (not run.final or run.spaced):
-            value = _or(value, self.closed_word(run.word))
-        return value
+                    fits = _holds(values, run)
+                if not fits:
+                    continue
+                if numbers and _is_exactly(values, numbers):
+                    exact |= self.exact('size', size_key)
+                else:
+                    holding |= self.exact('size', size_key)
+            value = _levels([(1, exact), (2, holding)])
+            if run.word and (not run.final or run.spaced):
+                value = _or(value, self.closed_word(run.word))
+            self.cache[key] = value
+        return self.cache[key]
 
     def _lookup_edits(self, word):
         variants = _edits1(word)
@@ -1128,6 +1165,17 @@ _cache = {}                      # index path -> (identity of the file, what is 
 _cache_lock = threading.Lock()
 
 
+def _colour_lookups(full):
+    """Lookups of colour names by whole-word prefix and by the leading words before a growing last word."""
+    by_prefix, by_lead = defaultdict(list), defaultdict(list)
+    for tokens in full:
+        for k in range(len(tokens) + 1):
+            by_prefix[tokens[:k]].append(tokens)
+        for k in range(len(tokens)):
+            by_lead[tokens[:k]].append(tokens)
+    return {k: tuple(v) for k, v in by_prefix.items()}, {k: tuple(v) for k, v in by_lead.items()}
+
+
 def _parse_info(db):
     meta = dict(db.execute('SELECT key, value FROM meta'))
     if meta.get('version') != INDEX_VERSION:
@@ -1137,11 +1185,13 @@ def _parse_info(db):
     full = defaultdict(list)
     for colour_id, name in json.loads(meta['colours']):
         full[tuple(words(name))].append((colour_id, name))
+    full = dict(full)
+    by_prefix, by_lead = _colour_lookups(full)
     keys = [(key, [float(v) for v in key.split('x')]) for key, in db.execute("SELECT term FROM term WHERE field='size' AND term!=''")]
     row = db.execute("SELECT docs FROM term WHERE field='flag' AND term='variant'").fetchone()
     colour_words = frozenset(t for tokens in full for t in tokens)
-    return dict(meta=meta, full=dict(full), colour_words=colour_words, keys=keys, all=(1 << int(meta['parts'])) - 1,
-                variants=_unpack(row[0]) if row else 0)
+    return dict(meta=meta, full=full, by_prefix=by_prefix, by_lead=by_lead, colour_words=colour_words, keys=keys,
+                all=(1 << int(meta['parts'])) - 1, variants=_unpack(row[0]) if row else 0)
 
 
 def _open(index_file):
@@ -1274,6 +1324,10 @@ def search_index(index_file, query, *, prints=False, colour=True, within=None, l
                     node &= reading.exact('shelf_size', within.size)
             scope = node if prints else node & ~info['variants']
             pieces, growing = _lex(_normalise((query or '')[:MAX_QUERY]))
+            if len(pieces) > MAX_WORDS:
+                pieces, growing = pieces[:MAX_WORDS], False
+                if isinstance(pieces[-1], _Run):
+                    pieces[-1].final = False
             pieces, corrected = reading._correct(pieces, growing)
             value, used, dropped = _best(reading, pieces, growing, scope)
             used_growing = growing and bool(used) and used[-1] is pieces[-1]
@@ -1284,10 +1338,11 @@ def search_index(index_file, query, *, prints=False, colour=True, within=None, l
                 hidden_all = 0 if prints else (reading.evaluate(pieces, growing)[0][-1] & node & info['variants']).bit_count()
             docs = _page(value, scope, max(limit, 0), max(offset, 0))
             rows = {}
-            if docs:
-                marks = ','.join('?' * len(docs))
+            for at in range(0, len(docs), _DOC_BATCH):
+                chunk = docs[at:at + _DOC_BATCH]
+                marks = ','.join('?' * len(chunk))
                 sql = f'SELECT doc, item_id, number, name, category, colours, variant FROM part WHERE doc IN ({marks})'
-                rows = {r[0]: r for r in db.execute(sql, docs)}
+                rows.update((r[0], r) for r in db.execute(sql, chunk))
             found = [dict(item_id=r[1], number=r[2], name=r[3], category=r[4], colours=r[5], print=bool(r[6])) for r in (rows[d] for d in docs)]
             colours, start = _colours_of(reading, used, used_growing, hits)
             return dict(state='ready', hits=found, total=hits.bit_count(), missing=[pieces[i].typed for i in dropped], size=_size_of(used),
@@ -1326,7 +1381,25 @@ def status(path):
 
 # --- when it is built ----------------------------------------------------------------------------------------
 
-_looked = {}            # index path -> (memo key, None when all was well, else the time before which nothing is tried)
+_looked = {}            # index path -> (memo key, None when all was well else retry time, True when BuildBusy)
+
+
+def _update_source(target, looked_id, source):
+    """Write a new `meta.source` through a copy under the build lock; readers keep their immutable old file."""
+    with swap.build_lock(target):
+        if _identity(target) != looked_id:
+            return False
+        new = swap.new_path(target)
+        swap.remove_new(new)
+        try:
+            shutil.copyfile(target, new)
+            with closing(sqlite3.connect(new, isolation_level=None)) as db:
+                db.execute("INSERT OR REPLACE INTO meta(key, value) VALUES('source', ?)", (source,))
+            swap.publish(new, target, keep_previous=False)
+        except BaseException:
+            swap.remove_new(new)
+            raise
+    return True
 
 
 def _release(path):
@@ -1349,6 +1422,20 @@ def _in_thread(job):
     return job()
 
 
+def wait(path):
+    """Seconds until the next look when this process last saw `BuildBusy` (0 once over), else None. Never raises."""
+    try:
+        if read_only() or not catalogue_path(path).is_file():
+            return None
+        looked = _looked.get(str(index_path(path)))
+        if looked is None or not looked[2]:
+            return None
+        return max(0, looked[1] - time.monotonic())
+    except Exception:
+        logger.warning('Could not read the part search wait', exc_info=True)
+        return None
+
+
 def due(path):
     """Would `refresh_if_due` look further than its memo? Cheap, builds nothing and never raises."""
     try:
@@ -1359,7 +1446,7 @@ def due(path):
         if looked is not None:
             return looked[0] != key or looked[1] is not None and time.monotonic() >= looked[1]
         meta = _meta(index_path(path))
-        return meta is None or meta.get('source') != _source(catalogue_path(path), key[1], key[2])
+        return meta is None or meta.get('again') == '1' or meta.get('source') != _source(catalogue_path(path), key[1], key[2])
     except Exception:
         logger.warning('Could not tell whether the part search is due', exc_info=True)
         return False
@@ -1367,7 +1454,7 @@ def due(path):
 
 def refresh_if_due(path):
     """Build the index when what it depends on has changed; True when it did. Another process building it is waited for, not an error;
-    after a failure nothing is tried again for an hour unless something changes."""
+    after a failure or a read error on the keywords nothing is tried again for an hour unless something changes."""
     if read_only() or not catalogue_path(path).is_file():
         return False
     catalogue, target = catalogue_path(path), index_path(path)
@@ -1378,16 +1465,29 @@ def refresh_if_due(path):
         return False
     try:
         meta = _meta(target)
-        if meta is not None and meta.get('stamp') == _in_thread(lambda: stamp(catalogue, key[1], SYNONYMS)):
-            _looked[str(target)] = (key, None)
+        source = _source(catalogue, key[1], key[2])
+        if meta is not None and meta.get('again') != '1' and meta.get('stamp') == _in_thread(lambda: stamp(catalogue, key[1], SYNONYMS)):
+            if meta.get('source') != source:
+                try:
+                    updated = _in_thread(lambda: _update_source(target, key[3], source))
+                except BuildBusy:
+                    raise
+                except (OSError, sqlite3.Error):
+                    logger.warning('Could not update the part search source', exc_info=True)
+                    updated = True
+                if not updated:
+                    return False
+                key = key[:3] + (_identity(target),)
+            _looked[str(target)] = (key, None, False)
             return False
         _in_thread(lambda: build(catalogue, target, ldraw=library, synonyms=SYNONYMS))
     except BuildBusy:
         logger.info('Another process is building the part search')
-        _looked[str(target)] = (key, time.monotonic() + BUSY_SECONDS)
+        _looked[str(target)] = (key, time.monotonic() + BUSY_SECONDS, True)
         return False
     except Exception:
-        _looked[str(target)] = (key, time.monotonic() + RETRY_SECONDS)
+        _looked[str(target)] = (key, time.monotonic() + RETRY_SECONDS, False)
         raise
-    _looked[str(target)] = (key[:3] + (_identity(target),), None)
+    again = (_meta(target) or {}).get('again') == '1'
+    _looked[str(target)] = (key[:3] + (_identity(target),), time.monotonic() + RETRY_SECONDS if again else None, False)
     return True

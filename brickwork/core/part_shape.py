@@ -135,15 +135,29 @@ def _stored(folder):
     return {**{key: f'{STORE}/{folder.name}/{name}' for key, name in _FILES.items()}, 'size': size}
 
 
-def _failure(folder):
-    """The message of a remembered failure, or None."""
+def _read_failure(folder):
+    """`(message, tries)` stored in `folder`, or None. `tries` is None for a definite failure (no `tries`, or not a whole number)."""
     try:
         if folder.is_symlink():
             return None
-        message = json.loads((folder / _FAILURE).read_text(encoding='utf-8'))['message']
-    except (OSError, ValueError, KeyError, TypeError):
+        data = json.loads((folder / _FAILURE).read_text(encoding='utf-8'))
+    except (OSError, ValueError):
         return None
-    return message if isinstance(message, str) else None
+    if not isinstance(data, dict) or not isinstance(data.get('message'), str):
+        return None
+    tries = data.get('tries')
+    if 'tries' not in data or not isinstance(tries, int) or isinstance(tries, bool) or tries < 0:
+        return data['message'], None
+    return data['message'], tries
+
+
+def _failure(folder):
+    """The message of a remembered failure, or None. A counted failure is remembered only after `model_convert.MAX_ATTEMPTS` tries."""
+    stored = _read_failure(folder)
+    if stored is None:
+        return None
+    message, tries = stored
+    return message if tries is None or tries >= model_convert.MAX_ATTEMPTS else None
 
 
 def _used(folder):
@@ -201,43 +215,61 @@ def _prune(store, keep):
             total -= size
 
 
-def _convert_into(staging, number, library):
-    """Convert the part into the staging folder; return None, or the message of a failure that is to be remembered."""
+def _convert_into(staging, number, library, lock=None):
+    """Convert the part into the staging folder; return None, or `(message, definite)` for a failure."""
     source = staging / 'input.ldr'
     source.write_text(f'0 {number}\n1 16 0 0 0 1 0 0 0 1 0 0 0 1 {number}.dat\n', encoding='utf-8')
     try:
-        stats, staged = model_convert.run_child(source, Path(library['dir']).resolve(), staging, 'shape', library['release'], what=f'part {number}')
+        stats, staged = model_convert.run_child(
+            source, Path(library['dir']).resolve(), staging, 'shape', library['release'], what=f'part {number}', lock=lock
+        )
     except subprocess.TimeoutExpired:
-        return model_convert.TIMEOUT_MESSAGE
+        logger.warning('The 3D shape of part %s could not be made: %s', number, model_convert.TIMEOUT_MESSAGE)
+        return model_convert.TIMEOUT_MESSAGE, False
     except model_convert.ConverterStopped:
-        return model_convert.STOPPED_MESSAGE
+        logger.warning('The 3D shape of part %s could not be made: %s', number, model_convert.STOPPED_MESSAGE)
+        return model_convert.STOPPED_MESSAGE, False
+    except model_convert.ConverterTroubled as error:
+        logger.warning('The 3D shape of part %s could not be made: %s', number, error)
+        return SAVE_FAILED_MESSAGE, False
     except ValueError as error:
-        return str(error).partition('\n')[0] or model_convert.FAILED_MESSAGE
+        message = str(error).partition('\n')[0] or model_convert.FAILED_MESSAGE
+        logger.warning('The 3D shape of part %s could not be made: %s', number, message)
+        return message, True
     if not stats['triangles']:
-        return NO_SURFACE_MESSAGE
+        logger.warning('The 3D shape of part %s could not be made: %s', number, NO_SURFACE_MESSAGE)
+        return NO_SURFACE_MESSAGE, True
     for path in staging.iterdir():                      # the input and anything else the child left stays out of the store
         if path not in staged:
             path.unlink()
     return None
 
 
-def _make(folder, number, library):
-    """Convert the part into `folder`, or remember there why it cannot be done. The caller holds the conversion lock."""
+def _make(folder, number, library, lock=None):
+    """Convert the part into `folder`, or record there why it failed (definite at once, passing errors counted). Returns the failure message,
+    or None when the shape is ready. The caller holds the conversion lock."""
     store = folder.parent
     store.mkdir(parents=True, exist_ok=True)
     _remove_leftovers(store)
     staging = Path(tempfile.mkdtemp(prefix=_STAGING, dir=store))
     try:
-        message = _convert_into(staging, number, library)
-        if message is not None:
-            logger.warning('The 3D shape of part %s could not be made: %s', number, message)
+        failure = _convert_into(staging, number, library, lock=lock)
+        if failure is not None:
+            message, definite = failure
+            if definite:
+                record = {'message': message}
+            else:
+                previous = _read_failure(folder)
+                tries = (previous[1] if previous and previous[1] is not None else 0) + 1
+                record = {'message': message, 'tries': tries}
             shutil.rmtree(staging)
             staging = Path(tempfile.mkdtemp(prefix=_STAGING, dir=store))
-            (staging / _FAILURE).write_text(json.dumps({'message': message}), encoding='utf-8')
+            (staging / _FAILURE).write_text(json.dumps(record), encoding='utf-8')
         _publish(staging, folder)
     finally:
         shutil.rmtree(staging, ignore_errors=True)      # gone already when it was published
     _prune(store, folder)
+    return None if failure is None else failure[0]
 
 
 # --- what a page calls ------------------------------------------------------------------------------------------
@@ -270,30 +302,33 @@ def state(db, item_id, *, library=None):
     message = _failure(folder)
     if message is not None:
         return _answer('failed', **known, message=message)
-    return _answer('busy' if model_convert.conversion_running(root) else 'not_made', **known)
+    return _answer('not_made', **known)
 
 
 def _to_make(found, retry):
-    return found['state'] in ('not_made', 'busy') or retry and found['state'] == 'failed'
+    return found['state'] == 'not_made' or retry and found['state'] == 'failed'
 
 
 def convert(db, item_id, *, retry=False, library=None):
     """Make the shape of a part and wait for it, at most `model_convert.TIMEOUT` seconds; `busy` at once while another conversion runs.
-    A failure is remembered for this library and converter version, so that no page tries again on each visit; `retry` does."""
+    A definite failure is remembered for this library and converter version; a signal, a time limit or a passing converter error is remembered
+    only after `model_convert.MAX_ATTEMPTS` tries. `retry` tries again even then, and keeps counting."""
     library = library or model_convert.library(db)
     found = state(db, item_id, library=library)
     if not _to_make(found, retry):
         return found
     root = Path(media_root(db))
     try:
-        with model_convert.conversion_lock(root) as ours:
-            if not ours:
+        with model_convert.conversion_lock(root) as lock:
+            if lock is None:
                 return {**found, 'state': 'busy', 'message': None}
-            found = state(db, item_id, library=library)     # another request may just have made it; our own lock reads as `busy`
+            found = state(db, item_id, library=library)     # another request may just have made or failed it
             if not _to_make(found, retry):
                 return found
-            _make(_folder(root, found['number'], library), found['number'], library)
+            message = _make(_folder(root, found['number'], library), found['number'], library, lock=lock)
     except OSError:
         logger.warning('The 3D shape of part %s could not be saved', found['number'], exc_info=True)
         return {**found, 'state': 'failed', 'message': SAVE_FAILED_MESSAGE}
+    if message is not None:
+        return {**found, 'state': 'failed', 'message': message}
     return state(db, item_id, library=library)

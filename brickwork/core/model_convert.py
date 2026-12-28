@@ -15,6 +15,7 @@ import tempfile
 import time
 
 from ..ldraw3d import CONVERTER_VERSION
+from ..ldraw3d.__main__ import PASSING_ERROR
 from ..ldraw3d.write import install_outputs
 from ..store4 import ldraw_library
 from ..store4.cli import Paths
@@ -51,32 +52,24 @@ class ConverterStopped(Exception):
     """The converter child was killed by a signal."""
 
 
+class ConverterTroubled(OSError):
+    """The converter met a problem that may pass, such as a full disk."""
+
+
 @contextmanager
 def conversion_lock(root):
-    """The one lock for every 3D conversion, sets and single parts, asked without waiting: yields True when it is ours, False when another
-    conversion runs. Closing the file releases it, so a process that dies releases it too; the converter child does not inherit it."""
+    """The one lock for every 3D conversion, sets and single parts, asked without waiting: yields the open lock file when it is ours,
+    else None. Closing the file releases it, so a process that dies releases it too; pass it to `run_child` so the child keeps it too."""
     path = Path(root) / CONVERT_LOCK
     path.parent.mkdir(parents=True, exist_ok=True)
     with open(path, 'ab') as handle:
         try:
             fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError:
-            ours = False
+            ours = None
         else:
-            ours = True
+            ours = handle
         yield ours
-
-
-def conversion_running(root):
-    """True when another conversion holds the lock. It writes nothing, so a page and a read-only installation can ask."""
-    try:
-        with open(Path(root) / CONVERT_LOCK, 'rb') as handle:
-            fcntl.flock(handle, fcntl.LOCK_SH | fcntl.LOCK_NB)
-    except BlockingIOError:
-        return True
-    except OSError:
-        return False
-    return False
 
 
 def queue(db, model_id, *, batch=None, via='app', actor=None):
@@ -165,16 +158,16 @@ def run_step(db, job):
         library = _library(db)
         if library is None:
             return 'waiting_for_budget', MISSING_LIBRARY_MESSAGE, None, _library_retry_at()
+        release = library['release']
         root = Path(media_root(db)).resolve()
-        with conversion_lock(root) as ours:
-            if not ours:                                    # asked before the try is counted: a busy run is never a try
+        with conversion_lock(root) as lock:
+            if lock is None:                                # asked before the try is counted: a busy run is never a try
                 return 'waiting_for_budget', BUSY_MESSAGE, None, _library_retry_at(BUSY_WAIT)
             if job.get('try_counted') is False and job.get('id') is not None:     # the library came after the claim: this run is a try
                 with transaction(db):
                     db.execute('UPDATE main.job SET attempts=attempts+1 WHERE id=?', (job['id'],))
                 job = {**job, 'attempts': (job.get('attempts') or 0) + 1}
 
-            release = library['release']
             library_dir = Path(library['dir']).resolve()
             models_dir = (root / MODELS_DIR).resolve()
             models_dir.mkdir(parents=True, exist_ok=True)
@@ -190,6 +183,7 @@ def run_step(db, job):
                 models_dir,
                 release,
                 was_ready=was_ready,
+                lock=lock,
             )
         return 'done', 'Converted the 3D model', None, None
     except subprocess.TimeoutExpired:
@@ -250,8 +244,9 @@ def _remove_stale_staging(models_dir):
             pass
 
 
-def run_child(source_path, library_dir, out_dir, stem, release, *, what):
-    """Run the converter child, the one command for sets and single parts; `what` names the job in the log. Returns `(stats, staged)`."""
+def run_child(source_path, library_dir, out_dir, stem, release, *, what, lock=None):
+    """Run the converter child, the one command for sets and single parts; `what` names the job in the log, and `lock` keeps the conversion
+    lock open in the child until it ends. Returns `(stats, staged)`."""
     proc = subprocess.run(
         [
             sys.executable,
@@ -270,6 +265,7 @@ def run_child(source_path, library_dir, out_dir, stem, release, *, what):
         stdin=subprocess.DEVNULL,
         capture_output=True,
         check=False,
+        pass_fds=(lock.fileno(),) if lock is not None else (),
     )
     if proc.returncode != 0:
         detail = _first_line(proc.stderr)
@@ -278,6 +274,8 @@ def run_child(source_path, library_dir, out_dir, stem, release, *, what):
         if proc.returncode < 0:
             logger.warning('The 3D model converter child for %s was killed by signal %s', what, -proc.returncode)
             raise ConverterStopped
+        if proc.returncode == PASSING_ERROR:
+            raise ConverterTroubled(detail or FAILED_MESSAGE)
         raise ValueError(detail or FAILED_MESSAGE)
     stats = _parse_stats(proc.stdout)
     staged = [out_dir / f'{stem}{suffix}' for suffix in OUTPUT_SUFFIXES]
@@ -286,7 +284,7 @@ def run_child(source_path, library_dir, out_dir, stem, release, *, what):
     return stats, staged
 
 
-def _run_converter(db, model_id, source_path, library_dir, models_dir, release, *, was_ready=None):
+def _run_converter(db, model_id, source_path, library_dir, models_dir, release, *, was_ready=None, lock=None):
     _remove_stale_staging(models_dir)
     if was_ready is None:
         row = models3d.stored_row(db, model_id)
@@ -295,7 +293,7 @@ def _run_converter(db, model_id, source_path, library_dir, models_dir, release, 
     temp_dir = Path(tempfile.mkdtemp(prefix=f'{stem}-', dir=models_dir))
     placed = []
     try:
-        stats, staged = run_child(source_path, library_dir, temp_dir, stem, release, what=f'model {model_id}')
+        stats, staged = run_child(source_path, library_dir, temp_dir, stem, release, what=f'model {model_id}', lock=lock)
         install_outputs(models_dir, stem, staged)
         placed = [models_dir / f'{stem}{suffix}' for suffix in OUTPUT_SUFFIXES]
         with transaction(db):

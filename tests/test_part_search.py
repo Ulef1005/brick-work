@@ -3,6 +3,7 @@ from contextlib import closing
 import csv
 import json
 import logging
+import os
 from pathlib import Path
 import random
 import re
@@ -374,19 +375,229 @@ def test_draining_makes_a_deleted_file_again(pair):
 
 
 def test_the_collection_can_be_written_during_the_build(pair, monkeypatch):
-    written = []
+    opened, probes = [], []
+    real_connect = drainer.connect
+    real_write = ps._write
+
+    def tracked_connect(*args, **kwargs):
+        conn = real_connect(*args, **kwargs)
+        opened.append(conn)
+        return conn
+
+    def probe(label):
+        if label in probes:
+            return
+        assert opened
+        for conn in opened:
+            with pytest.raises(sqlite3.ProgrammingError):
+                conn.execute('SELECT 1')
+        with closing(sqlite3.connect(pair, isolation_level=None)) as other:
+            other.execute('PRAGMA busy_timeout=0')
+            other.execute('BEGIN EXCLUSIVE')
+            other.execute("INSERT OR REPLACE INTO setting(key, value) VALUES(?, '1')", (f'invented_probe_{label}',))
+            other.execute('COMMIT')
+        probes.append(label)
 
     def writing(name, category, rows):
-        if not written:
-            with closing(connect(pair)) as other:
-                other.execute('PRAGMA busy_timeout=0')
-                Coll(other).setting('invented_probe', '1')
-            written.append(True)
+        probe('synonym')
         return ()
 
+    def write_wrapper(*args, **kwargs):
+        probe('write')
+        return real_write(*args, **kwargs)
+
+    monkeypatch.setattr(drainer, 'connect', tracked_connect)
     monkeypatch.setattr(ps, 'synonym_phrases', writing)
+    monkeypatch.setattr(ps, '_write', write_wrapper)
     drainer.drain_once(pair)
-    assert written == [True]
+    assert probes == ['synonym', 'write']
+
+    with closing(sqlite3.connect(pair, isolation_level=None)) as holder:
+        holder.execute('PRAGMA busy_timeout=0')
+        holder.execute('BEGIN EXCLUSIVE')
+        other_index = pair.parent / 'while_locked.db'
+        ps.build(pair.parent / 'catalogue.db', other_index)
+        holder.execute('ROLLBACK')
+    assert ps.search_index(other_index, 'syn tank')['state'] == 'ready'
+
+
+def test_long_single_letter_query_is_capped_and_bounded(world, monkeypatch):
+    for letter in ('a', '1'):
+        long_query = ' '.join([letter] * 100)
+        first_20 = ' '.join([letter] * ps.MAX_WORDS) + ' '
+        assert ps.search_index(world[1], long_query) == ps.search_index(world[1], first_20)
+
+    calls = 0
+    real_evaluate = ps._Reading.evaluate
+
+    def counted(self, pieces, growing):
+        nonlocal calls
+        calls += 1
+        return real_evaluate(self, pieces, growing)
+
+    monkeypatch.setattr(ps._Reading, 'evaluate', counted)
+    ps.search_index(world[1], ' '.join(['1'] * 15 + ['z'] * 85))
+    assert calls <= 60
+
+
+def test_colour_prefix_lookups_match_plain_scan(world):
+    db, info = ps._open(world[1])
+    with closing(db):
+        reading = ps._Reading(db, info, True)
+        full = info['full']
+        phrases = [
+            ('reddish',), ('reddish', 'brown'), ('reddish', 'brown', 'x'), ('red',),
+            ('blue',), ('blue', 'violet'), ('medium',), ('medium', 'dark'), ('medium', 'dark', 'flesh'),
+            ('light',), ('light', 'bluish'), ('light', 'bluish', 'gray'), ('light', 'bluish', 'gre'),
+            ('dark',), ('dark', 'red'), ('vexil',), ('vexil', 'deep'), ('vex',), ('gre',), ('gray',),
+            ('zzz',), ('light', 'gre'), ('medium', 'dar'), ('dark', 'r'), ('blue', 'v'), ('vexil', 'd'),
+        ]
+        assert reading.begins(()) == list(full)
+        for phrase in phrases:
+            assert reading.begins(phrase) == [t for t in full if t[:len(phrase)] == phrase], phrase
+            m, last = len(phrase), ps._alternatives(phrase[-1])
+            expected_growing = [t for t in full if len(t) >= m and t[:m - 1] == phrase[:-1] and t[m - 1].startswith(last)]
+            assert reading.growing_names(phrase) == expected_growing, phrase
+
+
+def test_unchanged_stamp_updates_source_through_a_copy(pair, monkeypatch):
+    ps._looked.clear()
+    assert ps.refresh_if_due(pair) is True
+    target = ps.index_path(pair)
+    catalogue = pair.parent / 'catalogue.db'
+    old_meta = ps._meta(target)
+    old_source = old_meta['source']
+
+    with closing(sqlite3.connect(target.as_uri() + '?mode=ro&immutable=1', uri=True)) as old:
+        with closing(sqlite3.connect(catalogue)) as db, db:
+            item = db.execute("SELECT id FROM item WHERE born_namespace='parts' AND born_key='99031'").fetchone()[0]
+            db.execute('''INSERT INTO item_link(item_id,provider,provider_kind,provider_key,status,method,origin,evidence_digest,build_id)
+                          VALUES(?,'bricklink','P','syn-src','matched','bricklink_list','bricklink_list','x',1)''', (item,))
+        stat = os.stat(catalogue)
+        os.utime(catalogue, ns=(stat.st_atime_ns, stat.st_mtime_ns + 1_000_000_000))
+
+        assert ps.refresh_if_due(pair) is False
+        new_meta = ps._meta(target)
+        expected_source = ps._source(catalogue, None, ps._synonym_hash(ps.SYNONYMS))
+        assert new_meta['source'] == expected_source and new_meta['source'] != old_source
+
+        with monkeypatch.context() as patch:
+            patch.setattr(ps, 'stamp', lambda *args: (_ for _ in ()).throw(AssertionError('stamp should not run')))
+            assert ps.refresh_if_due(pair) is False
+
+        ps._looked.clear()
+        assert ps.due(pair) is False
+        assert old.execute("SELECT name FROM part WHERE number='99031'").fetchone()[0] == 'Syn Tank 1 x 1'
+
+    before = target.read_bytes()
+    stat = os.stat(catalogue)
+    os.utime(catalogue, ns=(stat.st_atime_ns, stat.st_mtime_ns + 2_000_000_000))
+    monkeypatch.setattr(ps, 'stamp', lambda c, r, s: new_meta['stamp'])
+
+    def fail_publish(*args, **kwargs):
+        raise OSError('disk full')
+
+    monkeypatch.setattr(swap, 'publish', fail_publish)
+    assert ps.refresh_if_due(pair) is False
+    assert target.read_bytes() == before
+    assert not swap.new_path(target).exists()
+
+
+def test_keyword_read_error_marks_again_and_retries_after_an_hour(tmp_path, monkeypatch):
+    pair_path = make_pair(tmp_path, extra_dump=_dump())
+    _library(tmp_path)
+    ps._looked.clear()
+    now = [1000.0]
+    monkeypatch.setattr(ps.time, 'monotonic', lambda: now[0])
+    real_read_keywords = ps.read_keywords
+    failed = []
+
+    def flaky(ldraw_dir):
+        if not failed:
+            failed.append(True)
+            raise OSError('temporary read error')
+        return real_read_keywords(ldraw_dir)
+
+    monkeypatch.setattr(ps, 'read_keywords', flaky)
+    assert ps.refresh_if_due(pair_path) is True
+    assert failed == [True]
+    status = ps.status(pair_path)
+    assert status['state'] == 'ready' and status['keywords'] is False
+    assert ps._meta(ps.index_path(pair_path))['again'] == '1'
+    assert ps.due(pair_path) is False
+    assert ps.wait(pair_path) is None
+
+    now[0] += ps.RETRY_SECONDS
+    assert ps.due(pair_path) is True
+
+    now[0] = 1000.0
+    ps._looked.clear()
+    assert ps.due(pair_path) is True
+
+    assert ps.refresh_if_due(pair_path) is True
+    status = ps.status(pair_path)
+    assert status['state'] == 'ready' and status['keywords'] is True
+    assert ps._meta(ps.index_path(pair_path))['again'] == '0'
+    ps._looked.clear()
+    assert ps.due(pair_path) is False
+
+
+def test_build_busy_sets_wait_and_drainer_waits_for_it(pair, monkeypatch):
+    target = ps.index_path(pair)
+    ps._looked.clear()
+    assert ps.wait(pair) is None
+
+    with swap.build_lock(target):
+        assert ps.refresh_if_due(pair) is False
+        wait = ps.wait(pair)
+        assert wait is not None and 0 < wait <= ps.BUSY_SECONDS
+
+    # A failed build (RETRY_SECONDS) must not report a wait.
+    ps._looked.clear()
+    with monkeypatch.context() as patch:
+        patch.setattr(ps, 'synonym_phrases', lambda *args: (_ for _ in ()).throw(RuntimeError('boom')))
+        with pytest.raises(RuntimeError):
+            ps.refresh_if_due(pair)
+    assert ps.wait(pair) is None
+
+    # drainer.loop waits for the lock to be released and then builds, sleeping at least 1 second even when BUSY_SECONDS is 0.
+    monkeypatch.setattr(ps, 'BUSY_SECONDS', 0)
+    ps._looked.clear()
+    sleeps = []
+    cm = swap.build_lock(target)
+    cm.__enter__()
+
+    def fake_sleep(seconds):
+        sleeps.append(seconds)
+        if len(sleeps) == 1:
+            cm.__exit__(None, None, None)
+
+    try:
+        drainer.loop(pair, fake_sleep)
+    except BaseException:
+        if not sleeps:
+            cm.__exit__(None, None, None)
+        raise
+    assert sleeps == [1]
+    assert ps.search(pair, 'syn tank')['state'] == 'ready'
+    assert ps.wait(pair) is None
+
+
+def test_vulgar_fractions_fold_and_search(world):
+    assert ps._fold('1½') == '1 1/2'
+    assert ps._fold('½') == '1/2'
+    assert ps._fold('1½x2') == '1 1/2x2'
+    assert ps.words('1½ x 2') == ['1', '1', '2', 'x', '2']
+    assert _numbers(_find(world, 'syn 1½ x 2 ')) == ['99004']
+    assert _numbers(_find(world, 'syn 1½x2 ')) == ['99004']
+
+
+def test_large_limit_and_batched_doc_lookup(world, monkeypatch):
+    whole = _find(world, '', prints=True, limit=100000)
+    assert whole['state'] == 'ready' and len(whole['hits']) == whole['total']
+    monkeypatch.setattr(ps, '_DOC_BATCH', 2)
+    batched = _find(world, '', prints=True, limit=100000)
+    assert batched == whole
 
 
 # --- synonyms, filler words and typing mistakes ----------------------------------------------------------------
@@ -461,7 +672,7 @@ def test_filler_words(world, tmp_path):
 
 
 def test_typing_mistakes_basics_and_narrowing(world):
-    assert ps.INDEX_VERSION == '3'
+    assert ps.INDEX_VERSION == '4'
     for typed in ('batteriex ', 'batteies ', 'batteriess ', 'batteires '):
         found = _find(world, f'syn {typed}')
         assert _numbers(found) == ['99030'], typed

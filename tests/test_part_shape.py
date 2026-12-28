@@ -1,6 +1,7 @@
 """#1985: one part as a 3D shape, its store and the one conversion lock. Invented parts written into the small library; no network."""
 from contextlib import closing
 import json
+import logging
 import os
 from pathlib import Path
 import re
@@ -10,6 +11,7 @@ import threading
 
 import pytest
 
+import brickwork.ldraw3d.__main__ as ldraw3d_main
 from brickwork.core import model_convert, part_shape
 from brickwork.core.connect import connect
 from brickwork.core.media import media_root
@@ -191,9 +193,11 @@ def test_while_the_lock_is_held_a_part_is_busy_at_once(coll, lib, monkeypatch):
     calls = _spy(monkeypatch)
     with model_convert.conversion_lock(media_root(db)) as ours:
         assert ours
-        assert part_shape.state(db, brick)['state'] == 'busy'
+        assert part_shape.state(db, brick)['state'] == 'not_made'
         assert part_shape.convert(db, brick)['state'] == 'busy'
     assert calls == [] and part_shape.state(db, brick)['state'] == 'not_made'
+    monkeypatch.setattr(model_convert.fcntl, 'flock', lambda *_args, **_kwargs: (_ for _ in ()).throw(AssertionError('state took the lock')))
+    assert part_shape.state(db, brick)['state'] == 'not_made'
 
 
 def test_a_part_and_a_set_are_never_converted_together(coll, pair, lib, monkeypatch):
@@ -247,20 +251,82 @@ def test_a_failure_is_remembered_until_retry_or_a_new_release(coll, pair, lib, m
 @pytest.mark.parametrize(('outcome', 'message'), [
     (lambda args: subprocess.CompletedProcess(args, -9, stdout=b'', stderr=b''), model_convert.STOPPED_MESSAGE),
     (lambda args: (_ for _ in ()).throw(subprocess.TimeoutExpired(args, 1)), model_convert.TIMEOUT_MESSAGE),
+    (lambda args: subprocess.CompletedProcess(args, ldraw3d_main.PASSING_ERROR, stdout=b'', stderr=b'disk full\n'),
+     part_shape.SAVE_FAILED_MESSAGE),
 ])
-def test_a_killed_child_and_a_timeout_are_remembered(coll, lib, monkeypatch, outcome, message):
+def test_a_killed_child_a_timeout_and_a_passing_error_are_remembered_after_three_tries(coll, lib, monkeypatch, outcome, message):
     db, brick = coll.db, coll.item('parts', '3001')
-    _spy(monkeypatch, lambda *args, **kwargs: outcome(args[0]))
+    calls = _spy(monkeypatch, lambda *args, **kwargs: outcome(args[0]))
+    for tries in range(1, model_convert.MAX_ATTEMPTS):
+        failed = part_shape.convert(db, brick)
+        assert (failed['state'], failed['message']) == ('failed', message)
+        assert part_shape.state(db, brick)['state'] == 'not_made'
+        assert len(calls) == tries and _no_staging(db)
+    failed = part_shape.convert(db, brick)
+    assert (failed['state'], failed['message']) == ('failed', message)
+    assert (part_shape.state(db, brick)['state'], part_shape.state(db, brick)['message']) == ('failed', message)
+    assert len(calls) == model_convert.MAX_ATTEMPTS and _no_staging(db)
     assert part_shape.convert(db, brick)['message'] == message
-    assert part_shape.state(db, brick)['message'] == message and _no_staging(db)
+    assert len(calls) == model_convert.MAX_ATTEMPTS
+    assert part_shape.convert(db, brick, retry=True)['message'] == message
+    assert len(calls) == model_convert.MAX_ATTEMPTS + 1
+    stored = json.loads((_store(db) / f'3001-2025-01-v{part_shape.CONVERTER_VERSION}' / 'failed.json').read_text(encoding='utf-8'))
+    assert stored == {'message': message, 'tries': model_convert.MAX_ATTEMPTS + 1}
 
 
-def test_a_full_disk_is_not_remembered(coll, lib, monkeypatch):
+@pytest.mark.parametrize('stored', [
+    {'message': 'old failure'},
+    {'message': 'bad tries', 'tries': '2'},
+    {'message': 'bad tries', 'tries': 1.5},
+    {'message': 'bad tries', 'tries': True},
+])
+def test_a_failure_without_whole_tries_counts_as_remembered(coll, lib, monkeypatch, stored):
     db, brick = coll.db, coll.item('parts', '3001')
+    folder = _store(db) / f'3001-2025-01-v{part_shape.CONVERTER_VERSION}'
+    folder.mkdir(parents=True)
+    (folder / 'failed.json').write_text(json.dumps(stored), encoding='utf-8')
+    calls = _spy(monkeypatch)
+    found = part_shape.state(db, brick)
+    assert (found['state'], found['message']) == ('failed', stored['message'])
+    assert part_shape.convert(db, brick) == found and calls == []
+
+
+def test_a_full_disk_is_not_remembered(coll, lib, monkeypatch, caplog):
+    if os.geteuid() == 0:
+        pytest.skip('root ignores read-only folders')
+    db, brick = coll.db, coll.item('parts', '3001')
+    real = subprocess.run
+
+    def read_only_staging(*args, **kwargs):
+        staging = Path(args[0][5])
+        mode = staging.stat().st_mode
+        staging.chmod(0o500)
+        try:
+            return real(*args, **kwargs)
+        finally:
+            staging.chmod(mode)
+
+    monkeypatch.setattr(model_convert.subprocess, 'run', read_only_staging)
+    with caplog.at_level(logging.WARNING, logger='brickwork.core.part_shape'):
+        failed = part_shape.convert(db, brick)
+    assert (failed['state'], failed['message']) == ('failed', part_shape.SAVE_FAILED_MESSAGE)
+    assert part_shape.state(db, brick)['state'] == 'not_made' and _no_staging(db)
+    assert 'PermissionError' in caplog.text
+    monkeypatch.setattr(model_convert.subprocess, 'run', real)
+    assert part_shape.convert(db, brick)['state'] == 'ready'
+
+
+def test_a_parent_os_error_is_not_remembered_and_keeps_the_count(coll, lib, monkeypatch):
+    db, brick = coll.db, coll.item('parts', '3001')
+    folder = _store(db) / f'3001-2025-01-v{part_shape.CONVERTER_VERSION}'
+    folder.mkdir(parents=True)
+    saved = {'message': model_convert.STOPPED_MESSAGE, 'tries': 2}
+    (folder / 'failed.json').write_text(json.dumps(saved), encoding='utf-8')
     _spy(monkeypatch, lambda *args, **kwargs: (_ for _ in ()).throw(OSError('No space left on device')))
     failed = part_shape.convert(db, brick)
     assert (failed['state'], failed['message']) == ('failed', part_shape.SAVE_FAILED_MESSAGE)
     assert part_shape.state(db, brick)['state'] == 'not_made' and _no_staging(db)
+    assert json.loads((folder / 'failed.json').read_text(encoding='utf-8')) == saved
 
 
 def test_a_read_only_installation_shows_what_is_there_and_writes_nothing(coll, lib, monkeypatch):

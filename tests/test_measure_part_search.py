@@ -32,6 +32,7 @@ def test_the_fixture_has_40_well_formed_rows():
         rows = list(reader)
     assert header == ['text', 'parts', 'note']
     assert len(rows) == 40
+    seen_texts, seen_rows = set(), set()
     for row in rows:
         assert len(row) == 3
         text, parts, note = row
@@ -39,6 +40,18 @@ def test_the_fixture_has_40_well_formed_rows():
         assert parts and parts == parts.strip()
         assert note and note == note.strip()
         assert re.fullmatch(r'\S+( \S+)*', parts), parts
+        low_text = text.lower()
+        assert low_text not in seen_texts, text
+        seen_texts.add(low_text)
+        low_row = tuple(cell.lower() for cell in row)
+        assert low_row not in seen_rows, row
+        seen_rows.add(low_row)
+        for part in parts.split():
+            norm = mps.normalise_number(part)
+            assert norm and any(ch.isdigit() for ch in norm), part
+            assert part.lower() not in low_text, (text, part)
+            assert norm not in low_text, (text, part)
+    assert mps.load_queries(QUERIES) == [dict(text=t, parts=p.split(), note=n) for t, p, n in rows]
 
 
 def test_number_matching_handles_mould_letters_and_composite_numbers():
@@ -101,16 +114,42 @@ def test_script_runs_without_touching_the_catalogue_and_prints_text_and_json(tmp
 
 
 def test_all_40_descriptions_narrow_with_and_without_synonyms(tmp_path, monkeypatch):
-    cat_dir = tmp_path / 'cat'
-    cat_dir.mkdir()
-    catalogue = build_catalogue(cat_dir)
     queries = mps.load_queries(QUERIES)
     assert len(queries) == 40
+    parts = []
+    for idx, row in enumerate(queries):
+        parts.append([f'99{idx:03d}', 'Syn ' + row['text'], 9901, 'Plastic'])
+        toks = row['text'].split()
+        if len(toks) >= 2:
+            parts.append([f'99{100 + idx:03d}', 'Syn ' + toks[0] + ' qzprefix', 9901, 'Plastic'])
+        if len(toks) >= 3:
+            parts.append([f'99{200 + idx:03d}', 'Syn ' + ' '.join(toks[:2]) + ' qzmid', 9901, 'Plastic'])
+    cat_dir = tmp_path / 'cat'
+    cat_dir.mkdir()
+    catalogue = build_catalogue(cat_dir, extra_dump={'part_categories': [[9901, 'Syn Widgets']], 'parts': parts})
 
     plain_index = tmp_path / 'plain.db'
     ps.build(catalogue, plain_index)
+    matched = 0
+    fell = 0
     for row in queries:
         check_narrowing(plain_index, row['text'])
+        final = ps.search_index(plain_index, row['text'], prints=False, limit=0)
+        if not final['missing'] and final['total'] > 0:
+            matched += 1
+        tokens = row['text'].split()
+        prev = None
+        dropped = False
+        for idx in range(1, len(tokens) + 1):
+            step = ps.search_index(plain_index, ' '.join(tokens[:idx]) + ' ', prints=False, limit=0)
+            if not step['missing']:
+                if prev is not None and step['total'] < prev:
+                    dropped = True
+                prev = step['total']
+        if dropped:
+            fell += 1
+    assert matched >= 30
+    assert fell >= 20
 
     with closing(sqlite3.connect(catalogue)) as db:
         names = [r[0] for r in db.execute("SELECT name FROM item WHERE kind='part' ORDER BY id LIMIT 3")]

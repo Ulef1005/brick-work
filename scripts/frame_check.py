@@ -72,7 +72,8 @@ TARGETS = {'01-tools-and-admin': ('/manage/tools', 'frames'),
            '83-import-bricklink-orders': ('/workbench/sync/import/' + frames_import.IDS['83'], 'frames-import'),
            '84-import-rebrickable-csv': ('/workbench/sync/import/' + frames_import.IDS['84'], 'frames-import'),
            '85-import-bricktracker': ('/workbench/sync/import/' + frames_import.IDS['85'], 'frames-import'),
-           '07-part-runner': (frames.runner_path(), 'frames')}   # the four incomplete copies as one run of 52 parts, on the 7th (brickwork/demo/frames.py RUNNER)
+           '07-part-runner': (frames.runner_path(), 'frames'),   # the four incomplete copies as one run of 52 parts, on the 7th (brickwork/demo/frames.py RUNNER)
+           '162-set-not-owned': ('/collection/item/set/6085-1', 'frames-set-not-owned')}   # frame 162 (#1586): 6085-1 neither owned nor wished (brickwork/demo/frames.py NotOwnedLayer)
 # JS run in the app's page before its capture (capture_screens.cjs `script`) when the frame draws a state the page keeps in the browser. Part Spotter's queue is
 # filled through the page's own code: `fetch` answers the recognition calls with the frame's candidates, and the photos go in through the file input.
 SPOTTER_SEED = r"""

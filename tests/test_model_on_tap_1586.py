@@ -29,8 +29,9 @@ FAILED = 'The 3D model of this set could not be loaded or converted.'
 UNFINISHED = 'The last search for a 3D model did not finish.'
 CANCELLED = 'The last search for a 3D model was cancelled.'
 FOUND = 'A 3D model was found but not downloaded.'
-SENTENCES = (LOOKING, FAILED, UNFINISHED, CANCELLED, FOUND)
-_WORDS = {'lookup_failed': UNFINISHED, 'lookup_cancelled': CANCELLED, 'no_number': UNFINISHED}
+NO_NUMBER = 'This set has no set number, so no 3D model can be looked up.'
+SENTENCES = (LOOKING, FAILED, UNFINISHED, CANCELLED, FOUND, NO_NUMBER)
+_WORDS = {'lookup_failed': UNFINISHED, 'lookup_cancelled': CANCELLED, 'no_number': NO_NUMBER}
 TABLES = ('item', 'item_link', 'set_model', 'job', 'job_step', 'event')
 
 
@@ -336,7 +337,7 @@ def test_the_state_of_a_none_answer(source, app4, coll, keep, days, button):
 @pytest.mark.parametrize('kind', ['lookup_failed', 'lookup_cancelled', 'no_number'])
 def test_an_unfinished_lookup(source, app4, coll, keep, monkeypatch, kind):
     item = _end(coll, monkeypatch, kind, keep)
-    assert _on_tap(app4, coll, item) == _expected(item, kind, button=True, sentence=_WORDS[kind])
+    assert _on_tap(app4, coll, item) == _expected(item, kind, button=kind != 'no_number', sentence=_WORDS[kind])
 
 
 @pytest.mark.parametrize('kind', ['lookup_failed', 'lookup_cancelled', 'no_number'])
@@ -348,7 +349,8 @@ def test_an_unfinished_lookup(source, app4, coll, keep, monkeypatch, kind):
 def test_the_newer_of_an_unfinished_lookup_and_an_answer_wins(source, app4, coll, keep, monkeypatch, kind, age, job_wins, button):
     item = _end(coll, monkeypatch, kind, keep)
     _row(coll, item, 'none', fetched_at=_ago(**age))
-    expected = (_expected(item, kind, button=button, sentence=_WORDS[kind]) if job_wins else _expected(item, 'none', button=button))
+    expected = (_expected(item, kind, button=button and kind != 'no_number', sentence=_WORDS[kind]) if job_wins
+                else _expected(item, 'none', button=button))
     assert _on_tap(app4, coll, item) == expected
 
 
@@ -463,7 +465,7 @@ def test_a_site_build_loads_onto_a_set_known_only_to_the_catalogue(source, coll,
     assert tuple(row) == (keep, 'own', 'pending', PAGE)
 
 
-# --- 8. the HTML does not change -------------------------------------------------------------------
+# --- 8. the page of a held set does not change -----------------------------------------------------
 
 def _clean(client, html):
     with client.session_transaction() as session:
@@ -474,28 +476,23 @@ def _clean(client, html):
     return re.sub(r'· [0-9]+ms', '· TIMEms', html)
 
 
-@pytest.mark.parametrize('case', ['not_asked', 'looking', 'found', 'none', 'failed', 'lookup_failed', 'ready', 'read_only', 'read_only_found'])
-def test_the_html_is_the_same_as_without_the_new_key(source, app4, client, coll, keep, monkeypatch, case):
-    if case == 'looking':
-        _queue(coll, keep)
-    elif case == 'lookup_failed':
-        _end(coll, monkeypatch, case, keep)
-    elif case == 'none':
-        _row(coll, keep, 'none', fetched_at=_ago(days=40))
-    elif case in ('found', 'failed', 'ready', 'read_only_found'):
-        _row(coll, keep, 'found' if case == 'read_only_found' else case)
+@pytest.mark.parametrize('held_as', ['copy', 'wish'])
+def test_the_page_of_a_held_set_shows_nothing_new(source, client, coll, keep, monkeypatch, held_as):
+    if held_as == 'copy':
+        coll.add_copy('1000-1')
+        addresses = [f'/collection/item/{keep}?lookup_failed=1']
+    else:
+        wish = coll.add_wish(keep)
+        addresses = [f'/collection/wishes/{wish}', f'/collection/item/{keep}?lookup_failed=1']
     csrf(client)
-    if case.startswith('read_only'):
-        _read_only(monkeypatch)
-    assert _on_tap(app4, coll, keep) is not None
-    address = f'/collection/item/{keep}?lookup_failed=1'
-    client.get(address)      # the first view may set up the session
-    with_key = client.get(address)
-    called = []
-    monkeypatch.setattr(model_views, '_on_tap', lambda *args: called.append(1))
-    without_key = client.get(address)
-    assert with_key.status_code == without_key.status_code == 200
-    assert called
-    assert _clean(client, with_key.text) == _clean(client, without_key.text)
-    for text in (*SENTENCES, BUTTON, '/3d/look-up'):
-        assert text not in with_key.text
+    with_key = []
+    for address in addresses:
+        client.get(address)      # the first view may set up the session
+        with_key.append(client.get(address))
+    monkeypatch.setattr(model_views, '_on_tap', lambda *args: None)
+    for address, answer in zip(addresses, with_key):
+        without_key = client.get(address)
+        assert answer.status_code == without_key.status_code == 200
+        assert _clean(client, answer.text) == _clean(client, without_key.text)
+        for text in (*SENTENCES, BUTTON, '/3d/look-up', 'Not in your collection or on your wishlist', 'bc-not-held', 'bc-adds', 'bm-on-tap'):
+            assert text not in answer.text

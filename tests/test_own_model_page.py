@@ -267,9 +267,9 @@ def test_hostile_names_are_escaped(env):
     assert 'was removed.' in page and '<script>alert' not in page
 
 
-def test_a_set_that_was_never_looked_up_keeps_its_small_picture(env):
+def test_a_set_that_was_never_looked_up_has_the_hero_of_the_wish_page(env):
     page = _page(env)
-    assert 'bm-hero' not in page
+    assert 'bm-hero' in page and 'bm-split' in page
     assert page.index('class="bc-detail-main"') < page.index(HEADING_ID)
 
 

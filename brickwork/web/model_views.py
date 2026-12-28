@@ -815,11 +815,12 @@ _MODEL_FAILED_LINE = 'The 3D model of this set could not be loaded or converted.
 _LOOKUP_UNFINISHED_LINE = 'The last search for a 3D model did not finish.'
 _LOOKUP_CANCELLED_LINE = 'The last search for a 3D model was cancelled.'
 _FOUND_LINE = 'A 3D model was found but not downloaded.'
+_NO_NUMBER_LINE = 'This set has no set number, so no 3D model can be looked up.'
 _ON_TAP_LINES = {
     'looking': _LOOKING_LINE,
     'failed': _MODEL_FAILED_LINE,
     'lookup_failed': _LOOKUP_UNFINISHED_LINE,
-    'no_number': _LOOKUP_UNFINISHED_LINE,
+    'no_number': _NO_NUMBER_LINE,
     'lookup_cancelled': _LOOKUP_CANCELLED_LINE,
     'found': _FOUND_LINE,
 }
@@ -842,7 +843,7 @@ def _on_tap(db, detail, item_id, args):
         state = 'read_only'
     elif state in ('not_asked', 'none') and not has_source:
         state = 'no_source'      # without a source the page must not claim that there is no model
-    offered = may_ask and not read_only_instance and has_source
+    offered = may_ask and state != 'no_number' and not read_only_instance and has_source      # without a number a tap can find nothing
     post_url = _own_url('web.bw_model_look_up', item_id=item_id) if offered else None
     return {
         'state': state,

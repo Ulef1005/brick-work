@@ -443,7 +443,7 @@ def test_the_band_on_an_installation_that_cannot_load_or_drain(env, monkeypatch,
     else:
         monkeypatch.setenv('BW_EMBEDDED_WORKER', '0')
     page = _page(env)
-    assert BAND in page and 'bm-hero' not in page          # a set without any LDraw model keeps its small picture
+    assert BAND in page and 'bm-hero' in page              # a set nobody owns has the wish page's layout, also without any LDraw model
     loads = case == 'headless worker'
     assert ('data-bm-site-load' in page) is loads and ('id="bw-site-load"' in page) is loads
     assert ('bw-site-builds.js' in page) is loads and 'bw-site-builds.css' in page and 'bw-model3d.css' in page

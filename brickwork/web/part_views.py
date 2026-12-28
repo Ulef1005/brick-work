@@ -30,19 +30,19 @@ PICTURES = {'g-bricks': 'bricks', 'g-slopes-and-curves': 'slopes', 'g-plates': '
 GREY = 'A0A5A9'
 _MAX_ID = 2**63 - 1
 _PICTURE = 'You see the catalogue’s picture.'
-# (bold words, the rest, the sentence that needs a stored picture)
+# (bold words, the rest, the sentence that needs a stored picture by kind)
 STATES = {
-    'no_colour': ('The catalogue knows no colour for this part.', 'It is shown in grey.', ''),
+    'no_colour': ('The catalogue knows no colour for this part.', 'It is shown in grey.', {}),
     'no_library': ('The 3D shapes are not on your server yet.',
-                   'They come from the LDraw parts library: about 140 MB to download, about 620 MB on the disk.', ''),
-    'none': ('LDraw.org has no 3D shape for this part.', '', _PICTURE),
-    'plain': ('The plain part, without its print.', 'LDraw.org has no shape with this print.', ''),
-    'making': ('', 'Making the 3D shape. This takes a moment, the first time only.', ''),
-    'busy': ('Still busy.', 'Another shape or model is being made.', ''),
-    'failed': ('The 3D shape could not be made.', '', _PICTURE),
-    'no_webgl': ('This browser cannot show 3D.', '', 'You see the catalogue’s picture in the chosen colour.'),
-    'unavailable': ('The 3D shape is not ready on this server.', '', _PICTURE),
-    'noscript': ('', 'The 3D view needs JavaScript.', _PICTURE),
+                   'They come from the LDraw parts library: about 140 MB to download, about 620 MB on the disk.', {}),
+    'none': ('LDraw.org has no 3D shape for this part.', '', {'own': _PICTURE, 'plain': _PICTURE}),
+    'plain': ('The plain part, without its print.', 'LDraw.org has no shape with this print.', {}),
+    'making': ('', 'Making the 3D shape. This takes a moment, the first time only.', {}),
+    'busy': ('Still busy.', 'Another shape or model is being made.', {}),
+    'failed': ('The 3D shape could not be made.', '', {'own': _PICTURE, 'plain': _PICTURE}),
+    'no_webgl': ('This browser cannot show 3D.', '', {'own': 'You see the catalogue’s picture in the chosen colour.', 'plain': _PICTURE}),
+    'unavailable': ('The 3D shape is not ready on this server.', '', {'own': _PICTURE, 'plain': _PICTURE}),
+    'noscript': ('', 'The 3D view needs JavaScript.', {'own': _PICTURE, 'plain': _PICTURE}),
 }
 
 
@@ -446,8 +446,9 @@ def _pictures(db, item_id, colour_ids):
 
 
 def _sentence(key, picture):
-    bold, rest, needs_picture = STATES[key]
-    return bold, ' '.join(t for t in (rest, needs_picture if picture else '') if t)
+    bold, rest, seen = STATES[key]
+    kind = picture if picture in ('own', 'plain') else ('plain' if picture else '')
+    return bold, ' '.join(t for t in (rest, seen.get(kind, '')) if t)
 
 
 def _colour_sentence(colour):
@@ -523,27 +524,31 @@ def bw_parts3d_one(item_id):
         found = part_shape.state(db, item_id)
     back, back_href = _way_back(state, item_id)
     shown = _shown_colour(offered, wanted)
+    plain = images.get(None)
     colours, current = [], None
     for c in offered:
+        image = images.get(c['color_id'])
+        kind = 'own' if image and image != plain else 'plain' if image else ''
         colour = dict(id=c['color_id'], name=c['name'], rgb=c['rgb'], transparent=c['is_trans'], owned=c['owned'], on=c is shown,
-                      sentence=_colour_sentence(c), image=images.get(c['color_id']),
+                      sentence=_colour_sentence(c), image=image, kind=kind,
                       href=url_for('web.bw_parts3d_one', item_id=item_id, **_query(state), colour=c['color_id']),
                       part_href=url_for('web.bw_collection_item', item_id=item_id, colour=c['color_id']))
         colours.append(colour)
         if colour['on']:
             current = colour
-    picture = current['image'] if current else images.get(None)
+    picture = current['image'] if current else plain
+    kind = current['kind'] if current else ('plain' if plain else '')
     visible = [] if colours else ['no_colour']
     if found['state'] in ('no_library', 'none', 'failed', 'unavailable'):
         visible.append(found['state'])
     elif found['state'] == 'ready' and found['shape'] == 'plain':
         visible.append('plain')
     part = dict(item_id=item_id, name=item.get('name') or number, number=number, line=' · '.join(t for t in (number, category) if t),
-                back=back, back_href=back_href, colours=colours, current=current, picture=picture,
+                back=back, back_href=back_href, colours=colours, current=current, picture=picture, kind=kind,
                 owned_first=next((c['owned'] for c in colours if c['owned']), 0),
                 part_href=current['part_href'] if current else url_for('web.bw_collection_item', item_id=item_id),
                 state=found['state'], shape=found['shape'], url=_file_url(item_id, found), credit=_shape_credit(found['credit']),
-                says={key: _sentence(key, picture) for key in STATES}, visible=visible, grey=GREY,
+                says={key: _sentence(key, kind) for key in STATES}, states=STATES, visible=visible, grey=GREY,
                 post_url=None if read_only else url_for('web.bw_parts3d_shape', item_id=item_id),
                 library_href=None if read_only else url_for('web.bw_admin', page='catalogue'))
     return render_no_store('web/toni/web/bw_parts3d_one.html', part=part, csrf_token=bw_add_token())

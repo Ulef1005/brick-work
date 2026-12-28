@@ -11,8 +11,9 @@
 {% macro label(colour) %}3D shape of part {{ part.number }}{% if colour %} in {{ colour }}{% endif %}. Turn it with the arrow keys.{% endmacro %}
 {% macro icon(path, size=20) %}<svg width="{{ size }}" height="{{ size }}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="{{ path }}"/></svg>{% endmacro %}
 {% macro say(key) %}
+{% set bold, rest, seen = part.states[key] %}
 <div class="bw-p3d-say" data-p3d-say="{{ key }}"{% if key not in part.visible %} hidden{% endif %}>
-  <p class="bw-p3d-note">{% if part.says[key][0] %}<b>{{ part.says[key][0] }}</b> {% endif %}{{ part.says[key][1] }}</p>
+  <p class="bw-p3d-note">{% if bold %}<b>{{ bold }}</b>{% if rest %} {% endif %}{% endif %}{{ rest }}{% if seen %}<span data-p3d-seen data-own="{{ seen.own }}" data-plain="{{ seen.plain }}">{% if part.kind %} {{ seen[part.kind] }}{% endif %}</span>{% endif %}</p>
   {% if key == 'no_library' and part.library_href %}<a class="btn sec sm" href="{{ part.library_href }}">Download LDraw parts library</a>{% endif %}
   {% if key in ('failed', 'busy') and (part.post_url or part.url) %}<button type="button" class="btn sec sm" data-p3d-retry>Try again</button>{% endif %}
 </div>
@@ -25,7 +26,7 @@
       <div><a class="bw-p3d-a bw-p3d-act bw-p3d-back" href="{{ part.back_href }}">{{ icon('M15 5l-7 7 7 7') }}{{ part.back }}</a></div>
       <div class="bw-p3d-view" data-p3d-view>
         <div class="bw-p3d-stage" data-p3d-stage>
-          <img data-p3d-flat {% if part.picture %}{{ bw_picture_attrs(part.picture) }}{% else %}hidden{% endif %} alt="Part {{ part.number }}{% if part.current %} in {{ part.current.name }}{% endif %}">
+          <img data-p3d-flat {% if part.picture %}{{ bw_picture_attrs(part.picture) }}{% else %}hidden{% endif %} alt="Part {{ part.number }}{% if part.current and part.kind == 'own' %} in {{ part.current.name }}{% endif %}">
           <span class="bw-p3d-nopic" data-p3d-nopic{% if part.picture %} hidden{% endif %}>No picture</span>
         </div>
         <div class="bw-p3d-tools" data-p3d-tools hidden>
@@ -49,7 +50,7 @@
         <h1>{{ toni_part_name(part.name)|replace(' x ', ' × ') }}</h1>
         <div class="bw-p3d-m">{{ part.line }}</div>
       </div>
-      <div class="bw-p3d-says" role="status" data-p3d-says>
+      <div class="bw-p3d-says" role="status" data-p3d-says tabindex="-1">
         {% for key in ['no_colour', 'no_library', 'none', 'plain', 'making', 'busy', 'failed', 'no_webgl', 'unavailable'] %}{{ say(key) }}{% endfor %}
         {% if part.post_url %}
           <div class="bw-p3d-say" data-p3d-say="lost" hidden><p class="bw-p3d-note"></p><button type="button" class="btn sec sm" data-p3d-retry>Try again</button></div>
@@ -66,7 +67,7 @@
           {% for c in part.colours %}
             <a class="bw-p3d-co{% if c.on %} on{% endif %}" role="radio" aria-checked="{{ 'true' if c.on else 'false' }}" href="{{ c.href }}"
                data-colour="{{ c.id }}" data-name="{{ c.name }}" data-rgb="{{ c.rgb or '' }}" data-transparent="{{ '1' if c.transparent else '0' }}"
-               data-sentence="{{ c.sentence }}" data-part="{{ c.part_href }}" data-picture="{{ picture_src(c.image) }}" data-label="{{ label(c.name) }}">
+               data-sentence="{{ c.sentence }}" data-part="{{ c.part_href }}" data-picture="{{ picture_src(c.image) }}" data-kind="{{ c.kind }}" data-label="{{ label(c.name) }}">
               <i aria-hidden="true" style="background:#{{ c.rgb or part.grey }}"></i><span>{{ c.name }}</span>{% if c.owned %}<b>{{ '{:,}'.format(c.owned) }}×</b>{% endif %}
             </a>
           {% endfor %}

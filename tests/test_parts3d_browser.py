@@ -452,6 +452,54 @@ local();
     assert {row['words'] for row in pm.listing(pair)} == {'qqqqzb', 'qqqqx', 'qqqqk'}
 
 
+def test_stored_search_is_not_counted_again(client, pair, tmp_path):
+    old = '2026-01-01T00:00:00Z'
+    assert pm.keep(pair, 'qqqqz', now=old)
+    watch = _script(r"""
+document.querySelector('.bw-p3d').dataset.p3dSettle = '300';
+const posted = [];
+const prevFetch = window.fetch;
+window.fetch = (url, init = {}) => {
+  if ((init.method || 'GET').toUpperCase() === 'POST' && String(url).includes('/workbench/3d-parts/missed')) {
+    posted.push(JSON.parse(init.body || '{}').q);
+  }
+  return prevFetch(url, init);
+};
+must(region().hasAttribute('data-p3d-lacks'), 'no data-p3d-lacks for qqqqz');
+await pause(600);
+must(posted.length === 0, `opening a stored search sent ${posted.join(', ')}`);
+document.querySelector('[data-p3d-prints]').click();
+await idle();
+await pause(600);
+must(posted.length === 0, `prints switch on a stored search sent ${posted.join(', ')}`);
+local();
+""")
+    _run(client, tmp_path, watch, path=URL + '?q=qqqqz')
+    assert [(row['words'], row['count'], row['last']) for row in pm.listing(pair)] == [('qqqqz', 1, old)]
+
+    submit = _script(r"""
+document.querySelector('.bw-p3d').dataset.p3dSettle = '300';
+const posted = [];
+const prevFetch = window.fetch;
+window.fetch = (url, init = {}) => {
+  if ((init.method || 'GET').toUpperCase() === 'POST' && String(url).includes('/workbench/3d-parts/missed')) {
+    posted.push(JSON.parse(init.body || '{}').q);
+  }
+  return prevFetch(url, init);
+};
+await pause(600);
+must(posted.length === 0, `opening a stored search sent ${posted.join(', ')}`);
+form.requestSubmit();
+await idle();
+await pause(150);
+must(same(posted, ['qqqqz']), `sending the form did not count: ${posted.join(', ')}`);
+local();
+""")
+    _run(client, tmp_path, submit, path=URL + '?q=qqqqz')
+    rows = pm.listing(pair)
+    assert len(rows) == 1 and rows[0]['words'] == 'qqqqz' and rows[0]['count'] == 2 and rows[0]['last'] != old
+
+
 def test_missed_searches_page_geometry(client, pair, tmp_path):
     assert pm.keep(pair, 'qqqqz wwwwz')
     assert pm.keep(pair, 'x' * 200)

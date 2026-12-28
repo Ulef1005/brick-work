@@ -248,12 +248,18 @@ window.__stub = sent => (sent.method === 'POST' && window.__fail ? window.__json
         {'waitFor': _visible('failed')},
         {'eval': STATE, 'as': 'failed'},
         {'eval': 'window.__fail = false'},
-        {'eval': _click('[data-p3d-say="failed"] [data-p3d-retry]')},
+        {'eval': """(() => {
+          const button = document.querySelector('[data-p3d-say="failed"] [data-p3d-retry]');
+          button.focus();
+          button.click();
+          return document.activeElement.hasAttribute('data-p3d-says');
+        })()""", 'as': 'focused'},
         {'waitFor': _visible('failed') + ' && window.__sent.filter(s => s.method === "POST").length === 2', 'timeoutMs': 90000},
         {'eval': 'window.__sent.filter(s => s.method === "POST").map(s => JSON.parse(s.body).retry === true)', 'as': 'retries'},
     ]
     (v,), _ = _play(client, tmp_path, boulder, [(failing, failed)])
     assert v['failed']['flat'] and not v['failed']['canvas'] and v['failed']['said'] == ['failed'] and v['retries'] == [False, True]
+    assert v['focused'] is True
 
 
 def test_a_missing_file_and_a_lost_context(client, boulder, printed, three_colours, tmp_path):
@@ -291,6 +297,79 @@ def test_without_webgl_the_flat_picture_follows_the_colour(client, boulder, lib,
     assert v['before']['flat'] and not v['before']['canvas'] and v['after']['posts'] == 0
     assert v['after']['src'] == v['picture'] != v['before']['src'] and 'colour=9002' in v['search']
     assert not [t for t in seen if '/shape' in t]
+
+
+def test_a_broken_shape_file_says_failed(client, boulder, printed, three_colours, tmp_path):
+    broken = r"""
+window.__stub = sent => (sent.url.includes('shape.glb')
+  ? Promise.resolve(new Response(new Uint8Array([1, 2, 3, 4]), {status: 200, headers: {'Content-Type': 'model/gltf-binary'}})) : null);
+"""
+    steps = [
+        {'waitFor': _visible('failed'), 'timeoutMs': 90000},
+        {'eval': STATE, 'as': 'broken'},
+    ]
+    (v,), _ = _play(client, tmp_path, boulder, [(broken, steps)])
+    assert v['broken']['said'] == ['failed'] and v['broken']['canvas'] == 0 and v['broken']['flat'] and not v['broken']['tools']
+
+
+def test_error_after_renderer_loses_context_and_says_failed(client, boulder, printed, three_colours, tmp_path):
+    preload = r"""
+window.__contexts = [];
+const context = HTMLCanvasElement.prototype.getContext;
+HTMLCanvasElement.prototype.getContext = function (kind, ...rest) {
+  const found = context.call(this, kind, ...rest);
+  if (found && String(kind).startsWith('webgl') && !window.__contexts.includes(found)) window.__contexts.push(found);
+  return found;
+};
+window.ResizeObserver = class { constructor() { throw new Error('observer boom'); } };
+"""
+    steps = [
+        {'waitFor': _visible('failed'), 'timeoutMs': 90000},
+        {'eval': STATE, 'as': 'failed'},
+        {'eval': '({count: window.__contexts.length, alive: window.__contexts.filter(c => !c.isContextLost()).length})', 'as': 'contexts'},
+    ]
+    (v,), _ = _play(client, tmp_path, boulder, [(preload, steps)])
+    assert v['failed']['said'] == ['failed'] and v['failed']['canvas'] == 0 and v['failed']['flat'] and not v['failed']['tools']
+    assert v['contexts']['count'] >= 2 and v['contexts']['alive'] == 0
+
+
+def test_without_webgl_picture_kind_text_and_alt(client, boulder, lib, monkeypatch, tmp_path):
+    blind = 'HTMLCanvasElement.prototype.getContext = () => null;'
+    colours = [{**_colour('Red', 9001), 'rgb': 'C91A09'}, {**_colour('Blue', 9002), 'rgb': '0020A0'}]
+    monkeypatch.setattr(part_inventory, 'offered_colours', lambda db, item: colours)
+    read = """(() => {
+      const flat = document.querySelector('[data-p3d-flat]'), nopic = document.querySelector('[data-p3d-nopic]');
+      return {flat: getComputedStyle(flat).display !== 'none', src: flat.getAttribute('src'), alt: flat.alt,
+        nopic: getComputedStyle(nopic).display !== 'none',
+        noWebgl: document.querySelector('[data-p3d-say="no_webgl"] p').textContent,
+        none: document.querySelector('[data-p3d-say="none"] p').textContent};
+    })()"""
+    steps = [
+        {'waitFor': _visible('no_webgl')},
+        {'eval': read, 'as': 'first'},
+        {'eval': _click('[data-colour="9002"]')},
+        {'eval': read, 'as': 'second'},
+    ]
+    monkeypatch.setattr(part_views.add, 'decorate_rows', lambda db, rows: [
+        dict(r, image=9001 if r['color_id'] == 9001 else 1) for r in rows])
+    (own_plain,), _ = _play(client, tmp_path, boulder, [(blind, steps)])
+    assert own_plain['first']['flat'] and not own_plain['first']['nopic'] and own_plain['first']['alt'] == 'Part 99301 in Red'
+    assert own_plain['first']['noWebgl'] == 'This browser cannot show 3D. You see the catalogue’s picture in the chosen colour.'
+    assert own_plain['first']['none'] == 'LDraw.org has no 3D shape for this part. You see the catalogue’s picture.'
+    assert own_plain['second']['flat'] and not own_plain['second']['nopic'] and own_plain['second']['alt'] == 'Part 99301'
+    assert own_plain['second']['noWebgl'] == 'This browser cannot show 3D. You see the catalogue’s picture.'
+    assert own_plain['second']['none'] == 'LDraw.org has no 3D shape for this part. You see the catalogue’s picture.'
+    assert own_plain['second']['src'] != own_plain['first']['src']
+
+    monkeypatch.setattr(part_views.add, 'decorate_rows', lambda db, rows: [
+        dict(r, image=9001 if r['color_id'] == 9001 else None) for r in rows])
+    (own_none,), _ = _play(client, tmp_path, boulder, [(blind, steps)])
+    assert own_none['first']['flat'] and not own_none['first']['nopic'] and own_none['first']['alt'] == 'Part 99301 in Red'
+    assert own_none['first']['noWebgl'] == 'This browser cannot show 3D. You see the catalogue’s picture in the chosen colour.'
+    assert not own_none['second']['flat'] and own_none['second']['src'] is None and own_none['second']['nopic']
+    assert own_none['second']['alt'] == 'Part 99301'
+    assert own_none['second']['noWebgl'] == 'This browser cannot show 3D.'
+    assert own_none['second']['none'] == 'LDraw.org has no 3D shape for this part.'
 
 
 @pytest.mark.parametrize('case', ['no_library', 'none'])

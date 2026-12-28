@@ -161,6 +161,7 @@ if (root) {
       draw.dispose(shape);
     }
     blob = await blob;
+    signal.throwIfAborted();
     faults = 0;
     if (blob) await show(tile, keep(name, blob));
     skipped.add(tile);

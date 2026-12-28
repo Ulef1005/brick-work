@@ -11,10 +11,9 @@
   const toggle = form.querySelector('[data-p3d-prints]');
   const missedUrl = form.dataset.p3dMissed || '';
   const sentMissed = new Set();
-  const navEntry = performance.getEntriesByType?.('navigation')?.[0];
 
   let number = 0, controller = null, typeTimer = 0, sayTimer = 0, waitTimer = 0, settleTimer = 0, composing = false, line = null, retry = null;
-  let sendOnShow = false, canSettle = Boolean(navEntry && navEntry.type === 'navigate');
+  let sendOnShow = false, canSettle = false;
 
   const shown = () => new URL(region.dataset.address, location.href);
   let unfinished = shown().searchParams.has('unfinished');
@@ -141,11 +140,10 @@
     }
     rewait();
     if (how === 'now') {
-      canSettle = true;
       if (sendOnShow) {
         sendOnShow = false;
         reportMiss();
-      } else {
+      } else if (canSettle) {
         scheduleSettle();
       }
     } else if (how === 'wait' && !region.hasAttribute('data-p3d-wait') && canSettle) {
@@ -201,8 +199,7 @@
       reportMiss();
       return;
     }
-    canSettle = true;
-    scheduleSettle();
+    if (canSettle) scheduleSettle();
   };
 
   const quiet = () => {
@@ -216,6 +213,7 @@
     clearTimeout(waitTimer);
     stopSettle();
     sendOnShow = false;
+    canSettle = true;
     typeTimer = 0;
     quiet();
     root.dispatchEvent(new CustomEvent('bw-p3d:leaving'));
@@ -237,6 +235,7 @@
     event.preventDefault();
     unfinished = false;
     sendOnShow = true;
+    canSettle = true;
     go();
   });
 

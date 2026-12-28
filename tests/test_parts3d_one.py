@@ -121,8 +121,43 @@ def test_the_picture_sentence_needs_a_picture(client, boulder, monkeypatch):
     monkeypatch.setattr(part_views.add, 'decorate_rows', lambda db, rows: [dict(r, image=1) for r in rows])
     soup = _get(client, boulder)
     assert _say(soup, 'none') == 'LDraw.org has no 3D shape for this part. You see the catalogue’s picture.'
-    assert _say(soup, 'no_webgl') == 'This browser cannot show 3D. You see the catalogue’s picture in the chosen colour.'
+    assert _say(soup, 'no_webgl') == 'This browser cannot show 3D. You see the catalogue’s picture.'
     assert soup.select_one('[data-p3d-flat]').get('src') and soup.select_one('.bw-p3d-co')['data-picture']
+
+
+def test_picture_kind_sentences_and_alt(client, boulder, monkeypatch):
+    colours = [{**_colour('Red', 9001), 'rgb': 'C91A09'}, {**_colour('Blue', 9002), 'rgb': '0020A0'}]
+    monkeypatch.setattr(part_inventory, 'offered_colours', lambda db, item: colours)
+
+    monkeypatch.setattr(part_views.add, 'decorate_rows', lambda db, rows: [
+        dict(r, image=9001 if r['color_id'] == 9001 else 1) for r in rows])
+    red = _get(client, boulder, colour=9001)
+    assert _say(red, 'no_webgl') == 'This browser cannot show 3D. You see the catalogue’s picture in the chosen colour.'
+    assert _say(red, 'none') == 'LDraw.org has no 3D shape for this part. You see the catalogue’s picture.'
+    assert red.select_one('[data-p3d-flat]')['alt'] == 'Part 99301 in Red'
+    assert [(a['data-colour'], a['data-kind']) for a in red.select('.bw-p3d-co')] == [('9001', 'own'), ('9002', 'plain')]
+    span = red.select_one('[data-p3d-say="no_webgl"] [data-p3d-seen]')
+    assert span['data-own'] == 'You see the catalogue’s picture in the chosen colour.' and span['data-plain'] == 'You see the catalogue’s picture.'
+
+    blue = _get(client, boulder, colour=9002)
+    assert _say(blue, 'no_webgl') == 'This browser cannot show 3D. You see the catalogue’s picture.'
+    assert blue.select_one('[data-p3d-flat]')['alt'] == 'Part 99301'
+    assert blue.select_one('[data-p3d-say="no_webgl"] p').get_text() == 'This browser cannot show 3D. You see the catalogue’s picture.'
+
+    monkeypatch.setattr(part_views.add, 'decorate_rows', lambda db, rows: [
+        dict(r, image=9001 if r['color_id'] == 9001 else None) for r in rows])
+    none = _get(client, boulder, colour=9002)
+    assert _say(none, 'no_webgl') == 'This browser cannot show 3D.'
+    assert _say(none, 'none') == 'LDraw.org has no 3D shape for this part.'
+    assert none.select_one('[data-p3d-say="no_webgl"] p').get_text() == 'This browser cannot show 3D.'
+    assert none.select_one('[data-p3d-flat]')['alt'] == 'Part 99301'
+    assert [(a['data-colour'], a['data-kind']) for a in none.select('.bw-p3d-co')] == [('9001', 'own'), ('9002', '')]
+
+    monkeypatch.setattr(part_inventory, 'offered_colours', lambda db, item: [])
+    monkeypatch.setattr(part_views.add, 'decorate_rows', lambda db, rows: [dict(r, image=1) for r in rows])
+    plain_only = _get(client, boulder)
+    assert _say(plain_only, 'no_webgl') == 'This browser cannot show 3D. You see the catalogue’s picture.'
+    assert plain_only.select_one('[data-p3d-flat]')['alt'] == 'Part 99301'
 
 
 def test_gets_convert_nothing_and_a_made_shape_is_shown(client, coll, boulder, lib, monkeypatch):

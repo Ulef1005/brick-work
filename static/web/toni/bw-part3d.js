@@ -31,9 +31,15 @@ if (root) {
 
   const flatPicture = () => {
     const link = chosen();
-    if (!link?.dataset.picture) return;
+    if (!link) return;
     flat.removeAttribute('srcset');
     flat.removeAttribute('sizes');
+    if (!link.dataset.picture) {
+      flat.removeAttribute('src');
+      flat.hidden = true;
+      nopic.hidden = false;
+      return;
+    }
     flat.setAttribute('src', link.dataset.picture);
     flat.hidden = false;
     nopic.hidden = true;
@@ -51,7 +57,12 @@ if (root) {
     name.textContent = `${link.dataset.name}.`;
     one('sentence').replaceChildren(name, ` ${link.dataset.sentence}`);
     one('part').setAttribute('href', link.dataset.part);
-    flat.alt = `Part ${root.dataset.number} in ${link.dataset.name}`;
+    const kind = link.dataset.kind || '';
+    for (const span of root.querySelectorAll('[data-p3d-seen]')) {
+      const words = kind === 'own' || kind === 'plain' ? span.dataset[kind] : '';
+      span.textContent = words ? ` ${words}` : '';
+    }
+    flat.alt = kind === 'own' ? `Part ${root.dataset.number} in ${link.dataset.name}` : `Part ${root.dataset.number}`;
     const address = new URL(location.href);
     address.searchParams.set('colour', link.dataset.colour);
     history.replaceState(history.state, '', address);
@@ -184,7 +195,7 @@ if (root) {
     flatPicture();
     tools.hidden = true;
     credit.hidden = true;
-    if (document.fullscreenElement === view) document.exitFullscreen();
+    if (document.fullscreenElement === view) document.exitFullscreen().catch(() => {});
   };
 
   const fail = key => {
@@ -199,35 +210,52 @@ if (root) {
     canvas.tabIndex = 0;
     canvas.setAttribute('role', 'application');
     canvas.setAttribute('aria-label', root.dataset.label);
-    const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true });
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
-    draw.setUp(renderer);
-    draw.paint(shape, colour());
-    const scene = draw.buildScene(renderer, shape);
-    stage.append(canvas);
-    const camera = new THREE.PerspectiveCamera(30, 1, 0.1, 1000);
-    const controls = new OrbitControls(camera, canvas);
-    controls.enableDamping = false;
-    controls.enablePan = false;
-    controls.autoRotateSpeed = 0.6;
-    const observer = new ResizeObserver(resize);
-    seen = { renderer, canvas, scene, camera, controls, observer, shape, moved: false };
-    controls.addEventListener('change', redraw);
-    controls.addEventListener('start', () => { if (seen) seen.moved = true; });
-    canvas.addEventListener('pointerdown', () => {
-      spin(false);
-      canvas.focus({ preventScroll: true });
-    });
-    canvas.addEventListener('keydown', keys);
-    canvas.addEventListener('webglcontextlost', lost);
-    resize();                            // draws the first frame
-    observer.observe(stage);
-    flat.hidden = true;
-    nopic.hidden = true;
-    tools.hidden = false;
-    credit.hidden = false;
-    spinButton.hidden = calm.matches;
-    fullButton.hidden = !(document.fullscreenEnabled && view.requestFullscreen);
+    let renderer;
+    try {
+      renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true });
+    } catch (error) {
+      if (error && typeof error === 'object') error.noWebgl = true;
+      throw error;
+    }
+    let controls = null;
+    try {
+      renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+      draw.setUp(renderer);
+      draw.paint(shape, colour());
+      const scene = draw.buildScene(renderer, shape);
+      stage.append(canvas);
+      const camera = new THREE.PerspectiveCamera(30, 1, 0.1, 1000);
+      controls = new OrbitControls(camera, canvas);
+      controls.enableDamping = false;
+      controls.enablePan = false;
+      controls.autoRotateSpeed = 0.6;
+      const observer = new ResizeObserver(resize);
+      seen = { renderer, canvas, scene, camera, controls, observer, shape, moved: false };
+      controls.addEventListener('change', redraw);
+      controls.addEventListener('start', () => { if (seen) seen.moved = true; });
+      canvas.addEventListener('pointerdown', () => {
+        spin(false);
+        canvas.focus({ preventScroll: true });
+      });
+      canvas.addEventListener('keydown', keys);
+      canvas.addEventListener('webglcontextlost', lost);
+      resize();                            // draws the first frame
+      observer.observe(stage);
+      flat.hidden = true;
+      nopic.hidden = true;
+      tools.hidden = false;
+      credit.hidden = false;
+      spinButton.hidden = calm.matches;
+      fullButton.hidden = !(document.fullscreenEnabled && view.requestFullscreen);
+    } catch (error) {
+      if (!seen) {
+        controls?.dispose();
+        renderer.dispose();
+        renderer.forceContextLoss();
+        canvas.remove();
+      }
+      throw error;
+    }
   };
 
   // --- asking for the shape --------------------------------------------------------------------------------------
@@ -322,7 +350,7 @@ if (root) {
     } catch (error) {
       if (shape && !seen) three.draw.dispose(shape);
       if (signal.aborted) return;
-      fail(error.name === 'ShapeFetchError' ? 'failed' : 'no_webgl');
+      fail(error?.noWebgl ? 'no_webgl' : 'failed');
     }
   };
 
@@ -333,7 +361,7 @@ if (root) {
   one('reset').addEventListener('click', reset);
   spinButton.addEventListener('click', () => spin(!spinning));
   fullButton.addEventListener('click', () => {
-    if (document.fullscreenElement) document.exitFullscreen();
+    if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
     else view.requestFullscreen().catch(() => {});
   });
   calm.addEventListener('change', () => {
@@ -344,7 +372,12 @@ if (root) {
   stage.addEventListener('wheel', event => {
     if (!stage.contains(document.activeElement) && document.fullscreenElement !== view) event.stopPropagation();
   }, { capture: true });
-  for (const button of root.querySelectorAll('[data-p3d-retry]')) button.addEventListener('click', () => run(true));
+  for (const button of root.querySelectorAll('[data-p3d-retry]')) {
+    button.addEventListener('click', () => {
+      one('says')?.focus({ preventScroll: true });
+      run(true);
+    });
+  }
 
   document.addEventListener('visibilitychange', () => {
     last = 0;

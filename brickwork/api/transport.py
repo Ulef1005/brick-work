@@ -7,20 +7,15 @@ from contextlib import ExitStack
 import os
 import sqlite3
 
-from flask import current_app, g, has_app_context, jsonify, request
+from flask import current_app, g, jsonify, request
 from werkzeug.exceptions import HTTPException
 
 from ..core import errors, tokens
 from ..core.connect import connect
 from ..core.pipeline import database_path
+from ..core.read_only import read_only
 from ..core.sources.base import WaitingForBudget, audit_origin, redact
 from ..store4 import origins
-
-
-def read_only():
-    """The one reader of the read-only flag: the app's config (inside an app context) or `BW_READ_ONLY` from the environment. Outside an app context, as in the CLI, only the environment answers (#1092)."""
-    in_env = os.environ.get('BW_READ_ONLY', '').lower() in ('1', 'true', 'yes', 'on')
-    return (current_app.config.get('BW_READ_ONLY', False) if has_app_context() else False) or in_env
 
 
 def db_path():

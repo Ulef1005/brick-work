@@ -9,7 +9,7 @@ import time
 from datetime import datetime, timezone
 
 from ..store4 import jobs, reconcile_job
-from . import add, model_convert, models3d, pictures, pipeline, source_ops, instructions, instruction_thumbnails
+from . import add, model_convert, models3d, pictures, pipeline, source_ops, instructions, instruction_thumbnails, site_builds
 from .admin import begin_operation, end_operation, sweep_instruction_parts
 from .connect import connect
 from .media import media_root
@@ -82,7 +82,8 @@ def requeue_configured_keys(db):
 
 def drain_once(path):
     """One pass of both runners. The fetch jobs go first: a BrickLink or Rebrickable list a pipeline job looks for may have landed.
-    Then the copies a finished Fetch from Rebrickable asked for are made (`add.settle_fetches`); their pipeline job runs on the next pass."""
+    Then the copies a finished Fetch from Rebrickable asked for are made (`add.settle_fetches`); their pipeline job runs on the next pass.
+    Last, a due list of site builds is fetched. `poll_delay` and `pending` do not look at it: a due list alone keeps no worker alive."""
     with closing(connect(path)) as db:
         fetched = jobs.drain(db)
         # #217: a copy that switched to its BrickLink list by itself has new lines; queue the pictures they lack
@@ -91,6 +92,10 @@ def drain_once(path):
         reconcile_job.drain(db)
         add.settle_fetches(db)
         pictures.queue_for_copies(db, switched)
+        try:
+            site_builds.refresh_if_due(db)
+        except Exception:
+            logger.warning('Could not refresh the list of site builds', exc_info=True)
         return ran
 
 

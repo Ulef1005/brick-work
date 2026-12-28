@@ -496,7 +496,7 @@ def f259():
         scan_row('99101-1', '99101-1', 'Harbour Lighthouse', 'Harbour · 2009', 'You own 1 already', INFO, 1, 'Used', 'Complete'),
         scan_row('', '99190-1', 'Canal House', 'Harbour · 2024', 'Not in your catalogue, can still be added', INFO, 1, 'New', 'Sealed'),
     ))
-    return scan_page(f'<section class="v-scanned" aria-label="Scanned sets">{rows}</section>', '5 sets scanned', 'Review 5 sets')
+    return scan_page(f'<section class="v-scanned" aria-label="Scanned sets">{rows}</section>', '6 sets scanned', 'Review 6 sets')
 
 
 def scan_intake(body, cls=''):
@@ -527,7 +527,7 @@ def f260():
         ('d · Brickset is away', bc_row('5702017153261', 'Brickset did not answer. The barcode stays here.', ctrl=btn('Try again') + btn('Remove'))),
         ('e · No key', notice(KEY, 'Scanning needs a Brickset key. Barcodes are looked up there. Set numbers work without a key.', btn('Add a key'))),
         ('f · Daily limit', bc_row('5702017153261', "Brickset's daily limit is used up. Try again tomorrow. The barcode stays here.", ctrl=btn('Try again') + btn('Remove'))),
-        ('g · Read-only', notice(LOCK, 'This copy of Brick Work is read-only.')),
+        ('g · Read-only', notice(LOCK, 'This installation is read-only.')),
         ('h · Demo', notice(INFO, 'Scanning is not part of the demo.')),
     ))
     return scan_intake(states)

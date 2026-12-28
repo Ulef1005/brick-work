@@ -34,7 +34,7 @@ from .read_only import read_only
 
 logger = logging.getLogger(__name__)
 
-INDEX_VERSION = '2'
+INDEX_VERSION = '3'
 INDEX_NAME = 'part_search.db'
 SYNONYMS = Path(__file__).with_name('part_synonyms.csv')
 WORD_FIELDS = ('name', 'category', 'synonyms', 'keywords', 'sizeword')
@@ -44,7 +44,11 @@ PREFIX_OVER = 64                  # a prefix with more terms than this has its s
 MAX_QUERY = 200                   # a longer search text is cut before it is read
 RETRY_SECONDS = 3600
 BUSY_SECONDS = 60
-CONNECTING = frozenset('a an and at for from in is it like of on or that the to with'.split())
+CONNECTING = frozenset(
+    'a all an any at for from has in is it kind lego like looks of on or part parts piece pieces some that the thing things this to with'.split()
+)
+_ALPHABET = 'abcdefghijklmnopqrstuvwxyz'
+_EDIT_BATCH = 500
 # Words that begin a colour name and also describe a shape in part names. Looked at by hand in the catalogue of 2026-11, as part names carry
 # colour descriptions too and so no rule can tell the two apart. A colour name that is one of these words alone is read as a normal word.
 SHAPE_WORDS = frozenset({'coral', 'metal', 'light', 'flat', 'medium', 'no', 'two', 'very', 'sky', 'royal', 'earth', 'vintage', 'ho', 'duplo',
@@ -216,17 +220,176 @@ def _base(item, parents, numbers):
     return None if at == item else at
 
 
+@dataclass(frozen=True)
+class _Rule:
+    index: int
+    words: tuple
+    when: tuple
+    unless: tuple
+
+
+class _RuleIndex:
+    """Compiled synonym rules, indexed by one required word per alternative."""
+    __slots__ = ('rules', 'by_word', 'by_start')
+
+    def __init__(self, rules, by_word, by_start):
+        self.rules = rules
+        self.by_word = by_word
+        self.by_start = by_start
+
+    def __len__(self):
+        return len(self.rules)
+
+
+@lru_cache(maxsize=512)
+def _category_words(category):
+    raw = tuple(words(category))
+    stemmed = tuple(stem(w) for w in raw)
+    return raw, stemmed, frozenset(stemmed)
+
+
+def _parse_condition(text, path, line_no, column):
+    raw = text.strip()
+    anchored = raw.startswith('^')
+    if anchored:
+        raw = raw[1:]
+    tokens = tuple(stem(w) for w in words(raw))
+    if not tokens:
+        raise ValueError(f'{path}:{line_no}: empty {column} phrase')
+    return anchored, tokens
+
+
+def _parse_when(raw, path, line_no):
+    if not raw.strip():
+        return ()
+    alts = []
+    for alt_text in raw.split('|'):
+        alt_text = alt_text.strip()
+        if not alt_text:
+            raise ValueError(f'{path}:{line_no}: empty when alternative')
+        alts.append(tuple(_parse_condition(part, path, line_no, 'when') for part in alt_text.split('+')))
+    return tuple(alts)
+
+
+def _parse_unless(raw, path, line_no):
+    if not raw.strip():
+        return ()
+    return tuple(_parse_condition(part, path, line_no, 'unless') for part in raw.split('|'))
+
+
+def _index_rule(rule, by_word, by_start):
+    seen_word, seen_start = set(), set()
+    for alt in rule.when:
+        anchored = next((tokens[0] for is_anch, tokens in alt if is_anch), None)
+        if anchored is not None:
+            if anchored not in seen_start:
+                by_start[anchored].append(rule)
+                seen_start.add(anchored)
+            continue
+        token = max((t for _, tokens in alt for t in tokens), key=len)
+        if token not in seen_word:
+            by_word[token].append(rule)
+            seen_word.add(token)
+
+
 def read_synonyms(path):
+    """Read and compile synonym rules from `path`; a missing or header-only file gives `()`."""
     path = Path(path)
     if not path.is_file():
-        return []
-    with open(path, encoding='utf-8', newline='') as f:
-        return list(csv.reader(f))
+        return ()
+    rules, by_word, by_start = [], defaultdict(list), defaultdict(list)
+    with open(path, encoding='utf-8-sig', newline='') as f:
+        reader = csv.reader(f)
+        next(reader, None)
+        for row in reader:
+            line_no = reader.line_num
+            if not row or not any(cell.strip() for cell in row):
+                continue
+            words_raw = row[0] if len(row) > 0 else ''
+            when_raw = row[1] if len(row) > 1 else ''
+            unless_raw = row[2] if len(row) > 2 else ''
+            phrases = tuple(p.strip() for p in words_raw.split(';') if p.strip())
+            if not phrases:
+                raise ValueError(f'{path}:{line_no}: synonym rule has no words')
+            when = _parse_when(when_raw, path, line_no)
+            if not when:
+                raise ValueError(f'{path}:{line_no}: synonym rule has no when')
+            unless = _parse_unless(unless_raw, path, line_no)
+            rule = _Rule(index=len(rules), words=phrases, when=when, unless=unless)
+            rules.append(rule)
+            _index_rule(rule, by_word, by_start)
+    if not rules:
+        return ()
+    return _RuleIndex(tuple(rules), {k: tuple(v) for k, v in by_word.items()}, {k: tuple(v) for k, v in by_start.items()})
+
+
+def _contains_seq(haystack, needle):
+    n = len(needle)
+    first = needle[0]
+    limit = len(haystack) - n + 1
+    idx = 0
+    while idx < limit:
+        try:
+            pos = haystack.index(first, idx)
+        except ValueError:
+            return False
+        if pos >= limit:
+            return False
+        if haystack[pos:pos + n] == needle:
+            return True
+        idx = pos + 1
+    return False
+
+
+def _phrase_matches(anchored, tokens, name_tokens, cat_tokens, name_set, cat_set):
+    n = len(tokens)
+    if anchored:
+        return len(name_tokens) >= n and name_tokens[:n] == tokens
+    first = tokens[0]
+    if n == 1:
+        return first in name_set or first in cat_set
+    return ((first in name_set and _contains_seq(name_tokens, tokens))
+            or (first in cat_set and _contains_seq(cat_tokens, tokens)))
+
+
+def _rule_matches(rule, name_tokens, cat_tokens, name_set, cat_set):
+    if not any(all(_phrase_matches(a, t, name_tokens, cat_tokens, name_set, cat_set) for a, t in alt) for alt in rule.when):
+        return False
+    return not any(_phrase_matches(a, t, name_tokens, cat_tokens, name_set, cat_set) for a, t in rule.unless)
 
 
 def synonym_phrases(name, category, rows):
-    """The other words for a part. A later slice fills this from the synonym file."""
-    return ()
+    """The other words for a part, from the compiled synonym rules, without doubles and in file order."""
+    if not rows:
+        return ()
+    name_tokens = tuple(stem(w) for w in words(name))
+    name_set = frozenset(name_tokens)
+    _, cat_tokens, cat_set = _category_words(category or '')
+    matched = {}
+    if name_tokens:
+        for rule in rows.by_start.get(name_tokens[0], ()):
+            if rule.index not in matched and _rule_matches(rule, name_tokens, cat_tokens, name_set, cat_set):
+                matched[rule.index] = rule
+    by_word = rows.by_word
+    for word in name_set:
+        for rule in by_word.get(word, ()):
+            if rule.index not in matched and _rule_matches(rule, name_tokens, cat_tokens, name_set, cat_set):
+                matched[rule.index] = rule
+    for word in cat_set:
+        if word in name_set:
+            continue
+        for rule in by_word.get(word, ()):
+            if rule.index not in matched and _rule_matches(rule, name_tokens, cat_tokens, name_set, cat_set):
+                matched[rule.index] = rule
+    if not matched:
+        return ()
+    out, seen = [], set()
+    for index in sorted(matched):
+        for phrase in matched[index].words:
+            if phrase not in seen:
+                seen.add(phrase)
+                out.append(phrase)
+    return tuple(out)
 
 
 def _synonym_hash(path):
@@ -359,8 +522,29 @@ def _colour_tables(colours):
     return full, left_out
 
 
-def _index(data, ldraw, synonym_rows):
-    """(the rows of `part`, {(field, term): documents}, did the library have keywords)."""
+def _is_spell_word(token):
+    return len(token) >= 4 and token.isascii() and token.isalpha()
+
+
+def _edits1(word):
+    """Every lowercase word one edit away (deleted, swapped, changed or added letter), with at least four letters."""
+    splits = [(word[:i], word[i:]) for i in range(len(word) + 1)]
+    out = set()
+    for left, right in splits:
+        if right:
+            out.add(left + right[1:])
+            out.update(left + c + right[1:] for c in _ALPHABET)
+        if len(right) > 1 and right[0] != right[1]:
+            out.add(left + right[1] + right[0] + right[2:])
+        out.update(left + c + right for c in _ALPHABET)
+    out.discard(word)
+    return [w for w in out if len(w) >= 4]
+
+
+def _index(data, ldraw, synonym_rows, full=None):
+    """(the rows of `part`, {(field, term): documents}, did the library have keywords, the rows of `word`)."""
+    if full is None:
+        full, _ = _colour_tables(data['colours'])
     everything = {r[0]: r for r in data['items']}
     numbers = {item_id: r[1] for item_id, r in everything.items()}
     alive = sorted((r for r in data['items'] if r[6] is None), key=lambda r: (-data['popularity'].get(r[0], 0), r[1], r[0]))
@@ -380,17 +564,31 @@ def _index(data, ldraw, synonym_rows):
     keywords, has_keywords = _keywords(ldraw, data['ldraw'])
 
     parts, terms = [], defaultdict(list)
+    word_parts, word_rank = defaultdict(int), {}
     for doc, (item_id, number, name, category_id, category, size_key, _retired) in enumerate(alive):
         variant = is_variant(types.get(item_id, ()), category)
         base = _base(item_id, parents, numbers) if variant else None
         shelf = everything[base] if base is not None else everything[item_id]
         parts.append((doc, item_id, number, name, category_id, category, size_key, int(variant), base, shelf[3], shelf[5], len(colours[item_id])))
         phrases = synonym_phrases(name, category, synonym_rows)
+        name_tokens = words(name)
+        cat_tokens = _category_words(category or '')[0]
+        syn_tokens = [t for phrase in phrases for t in words(phrase)]
+        kw_tokens = [t for entry in keywords.get(item_id, ()) for t in words(entry)]
+        primary = {t for t in itertools.chain(name_tokens, cat_tokens, syn_tokens) if _is_spell_word(t)}
+        for token in primary:
+            word_rank[token] = 0
+            word_parts[token] += 1
+        if kw_tokens:
+            for token in {t for t in kw_tokens if _is_spell_word(t)} - primary:
+                if token not in word_rank:
+                    word_rank[token] = 1
+                word_parts[token] += 1
         found = {
-            'name': {f for t in words(name) for f in forms(t)},
-            'category': {f for t in words(category) for f in forms(t)},
-            'synonyms': {f for phrase in phrases for t in words(phrase) for f in forms(t)},
-            'keywords': {f for entry in keywords.get(item_id, ()) for t in words(entry) for f in forms(t)},
+            'name': {f for t in name_tokens for f in forms(t)},
+            'category': {f for t in cat_tokens for f in forms(t)},
+            'synonyms': {f for t in syn_tokens for f in forms(t)},
+            'keywords': {f for t in kw_tokens for f in forms(t)},
             'number': {t for n in (number, *links.get(item_id, ())) for t in _number_terms(n)},
             'sizeword': set(),
             'colour': {str(c) for c in colours[item_id]},
@@ -404,7 +602,20 @@ def _index(data, ldraw, synonym_rows):
         for field, values in found.items():
             for term in values:
                 terms[field, term].append(doc)
-    return parts, terms, has_keywords
+    colour_cids = defaultdict(set)
+    for tokens, entries in full.items():
+        for token in tokens:
+            if _is_spell_word(token):
+                for cid, _ in entries:
+                    colour_cids[token].add(cid)
+    for token, cids in colour_cids.items():
+        word_rank[token] = 0
+        docs = set()
+        for cid in cids:
+            docs.update(terms.get(('colour', str(cid)), ()))
+        word_parts[token] = max(word_parts.get(token, 0), len(docs))
+    word_rows = [(word, word_parts[word], rank) for word, rank in word_rank.items() if word_parts[word] > 0]
+    return parts, terms, has_keywords, word_rows
 
 
 def _prefix_rows(terms):
@@ -427,7 +638,7 @@ def _prefix_rows(terms):
         yield field + '#', prefix, _pack(set().union(*(terms[field, t] for t in members)))
 
 
-def _write(new, meta, parts, terms):
+def _write(new, meta, parts, terms, word_rows):
     with closing(sqlite3.connect(new, isolation_level=None)) as db:
         db.execute('PRAGMA journal_mode=OFF')
         db.execute('PRAGMA synchronous=OFF')
@@ -436,10 +647,12 @@ def _write(new, meta, parts, terms):
         db.execute('CREATE TABLE part(doc INTEGER PRIMARY KEY, item_id INTEGER UNIQUE, number TEXT, name TEXT, category_id INTEGER, category TEXT, '
                    'size_key TEXT, variant INTEGER, base_item_id INTEGER, shelf_category_id INTEGER, shelf_size TEXT, colours INTEGER)')
         db.execute('CREATE TABLE term(field TEXT, term TEXT, docs BLOB, PRIMARY KEY(field, term)) WITHOUT ROWID')
+        db.execute('CREATE TABLE word(word TEXT PRIMARY KEY, parts INTEGER NOT NULL, rank INTEGER NOT NULL) WITHOUT ROWID')
         db.executemany('INSERT INTO meta VALUES(?,?)', meta.items())
         db.executemany('INSERT INTO part VALUES(?,?,?,?,?,?,?,?,?,?,?,?)', parts)
         db.executemany('INSERT INTO term VALUES(?,?,?)', ((field, term, _pack(docs)) for (field, term), docs in terms.items()))
         db.executemany('INSERT INTO term VALUES(?,?,?)', _prefix_rows(terms))
+        db.executemany('INSERT INTO word VALUES(?,?,?)', word_rows)
         db.execute('CREATE INDEX part_shelf ON part(shelf_category_id, shelf_size, variant)')
         db.execute('CREATE INDEX part_base ON part(base_item_id) WHERE variant=1 AND base_item_id IS NOT NULL')
         db.execute('COMMIT')
@@ -454,8 +667,8 @@ def build(catalogue, target, *, ldraw=None, synonyms=SYNONYMS, say=None):
         synonym_hash = _synonym_hash(synonyms)
         source = _source(catalogue, release, synonym_hash)            # before reading: a change during the read is seen next time
         data = _read_catalogue(catalogue)
-        parts, terms, has_keywords = _index(data, ldraw, read_synonyms(synonyms))
         full, left_out = _colour_tables(data['colours'])
+        parts, terms, has_keywords, word_rows = _index(data, ldraw, read_synonyms(synonyms), full)
         meta = dict(version=INDEX_VERSION, stamp=_stamp(data['items'], release, synonym_hash), source=source,
                     built_at=datetime.now(timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ'), seconds=f'{time.monotonic() - started:.1f}',
                     parts=str(len(parts)), keywords='1' if has_keywords else '0', left_out_colours=json.dumps(left_out),
@@ -463,7 +676,7 @@ def build(catalogue, target, *, ldraw=None, synonyms=SYNONYMS, say=None):
         new = swap.new_path(target)
         swap.remove_new(new)
         try:
-            _write(new, meta, parts, terms)
+            _write(new, meta, parts, terms, word_rows)
             swap.publish(new, target, keep_previous=False)
         except BaseException:
             swap.remove_new(new)
@@ -707,6 +920,51 @@ class _Reading:
             value = _or(value, self.closed_word(run.word))
         return value
 
+    def _lookup_edits(self, word):
+        variants = _edits1(word)
+        best = None
+        for start in range(0, len(variants), _EDIT_BATCH):
+            chunk = variants[start:start + _EDIT_BATCH]
+            marks = ','.join('?' * len(chunk))
+            sql = f'SELECT word, parts, rank FROM word WHERE word IN ({marks})'
+            for candidate, parts, rank in self.db.execute(sql, chunk):
+                row = (rank, -parts, candidate)
+                if best is None or row < best:
+                    best = row
+        return None if best is None else best[2]
+
+    def suggest(self, word):
+        """Best known word one edit away from `word` (or its stem when it has no candidate), else None."""
+        key = ('suggest', word)
+        if key in self.cache:
+            return self.cache[key]
+        best = self._lookup_edits(word)
+        if best is None:
+            base = stem(word)
+            if base != word and len(base) >= 4:
+                best = self._lookup_edits(base)
+        self.cache[key] = best
+        return best
+
+    def _correct(self, pieces, growing):
+        """(pieces with mistyped finished words replaced, [{'typed': ..., 'word': ...}] in text order)."""
+        out, corrected = list(pieces), []
+        limit = len(pieces) - 1 if growing else len(pieces)
+        for i in range(limit):
+            piece = out[i]
+            if not isinstance(piece, _Word):
+                continue
+            token = piece.token
+            if not (len(token) >= 5 and token.isascii() and token.isalpha()) or token in CONNECTING:
+                continue
+            if token in self.info['colour_words'] or self.closed_word(token)[0][-1]:
+                continue
+            word = self.suggest(token)
+            if word is not None and word != token:
+                out[i] = _Word(word, word)
+                corrected.append(dict(typed=piece.typed, word=word))
+        return out, corrected
+
     # --- readings
     def parse(self, pieces):
         """(kind, first piece, how many) from the left, the longest colour name or beginning of one first."""
@@ -874,12 +1132,16 @@ def _parse_info(db):
     meta = dict(db.execute('SELECT key, value FROM meta'))
     if meta.get('version') != INDEX_VERSION:
         return None
+    if not db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='word'").fetchone():
+        return None
     full = defaultdict(list)
     for colour_id, name in json.loads(meta['colours']):
         full[tuple(words(name))].append((colour_id, name))
     keys = [(key, [float(v) for v in key.split('x')]) for key, in db.execute("SELECT term FROM term WHERE field='size' AND term!=''")]
     row = db.execute("SELECT docs FROM term WHERE field='flag' AND term='variant'").fetchone()
-    return dict(meta=meta, full=dict(full), keys=keys, all=(1 << int(meta['parts'])) - 1, variants=_unpack(row[0]) if row else 0)
+    colour_words = frozenset(t for tokens in full for t in tokens)
+    return dict(meta=meta, full=dict(full), colour_words=colour_words, keys=keys, all=(1 << int(meta['parts'])) - 1,
+                variants=_unpack(row[0]) if row else 0)
 
 
 def _open(index_file):
@@ -930,7 +1192,7 @@ def _away():
 
 def _empty(state):
     return dict(state=state, hits=[], total=0, missing=[], size=None, colour=None, colours=[], colour_start=None, hidden=0, hidden_all=0,
-                keywords=False, left_out_colours=[])
+                keywords=False, left_out_colours=[], corrected=[])
 
 
 def _page(value, scope, limit, offset):
@@ -1012,6 +1274,7 @@ def search_index(index_file, query, *, prints=False, colour=True, within=None, l
                     node &= reading.exact('shelf_size', within.size)
             scope = node if prints else node & ~info['variants']
             pieces, growing = _lex(_normalise((query or '')[:MAX_QUERY]))
+            pieces, corrected = reading._correct(pieces, growing)
             value, used, dropped = _best(reading, pieces, growing, scope)
             used_growing = growing and bool(used) and used[-1] is pieces[-1]
             hits = value[0][-1] & scope
@@ -1029,7 +1292,8 @@ def search_index(index_file, query, *, prints=False, colour=True, within=None, l
             colours, start = _colours_of(reading, used, used_growing, hits)
             return dict(state='ready', hits=found, total=hits.bit_count(), missing=[pieces[i].typed for i in dropped], size=_size_of(used),
                         colour=colours[0] if colours else None, colours=colours, colour_start=start, hidden=hidden, hidden_all=hidden_all,
-                        keywords=info['meta']['keywords'] == '1', left_out_colours=json.loads(info['meta']['left_out_colours']))
+                        keywords=info['meta']['keywords'] == '1', left_out_colours=json.loads(info['meta']['left_out_colours']),
+                        corrected=corrected)
     except sqlite3.DatabaseError:
         logger.warning('The part search file cannot be read', exc_info=True)
         return _empty(_away())

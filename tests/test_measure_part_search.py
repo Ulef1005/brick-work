@@ -87,10 +87,16 @@ def test_script_runs_without_touching_the_catalogue_and_prints_text_and_json(tmp
     assert data['top20']['total'] == 40
     assert data['narrowing']['rise_count'] == 0
     assert len(data['results']) == 40
+    corrected_rows = [row for row in data['results'] if row['corrected']]
+    assert ('corrected:' in out) == bool(corrected_rows)
+    for row in corrected_rows:
+        for item in row['corrected']:
+            assert f"{item['typed']} -> {item['word']}" in out
     for row in data['results']:
+        assert 'corrected' in row
         assert len(row['prefixes']) == len(row['text'])
         for step in row['prefixes']:
-            assert {'prefix', 'count', 'missing', 'ms'} <= set(step)
+            assert {'prefix', 'count', 'missing', 'corrected', 'ms'} <= set(step)
     assert _snapshot(cat_dir) == before
 
 
@@ -118,3 +124,38 @@ def test_all_40_descriptions_narrow_with_and_without_synonyms(tmp_path, monkeypa
     ps.build(catalogue, syn_index)
     for row in queries:
         check_narrowing(syn_index, row['text'])
+
+
+def test_corrected_step_is_not_a_rise_and_is_printed(tmp_path, capsys):
+    cat_dir = tmp_path / 'cat'
+    cat_dir.mkdir()
+    catalogue = build_catalogue(
+        cat_dir,
+        extra_dump={
+            'part_categories': [[9901, 'Syn Widgets']],
+            'parts': [
+                ['99901', 'Qwrty Xyloqxbar', 9901, 'Plastic'],
+                ['99902', 'Qwrty Xyloqy One', 9901, 'Plastic'],
+                ['99903', 'Qwrty Xyloqy Two', 9901, 'Plastic'],
+            ],
+        },
+    )
+    queries_file = tmp_path / 'queries.csv'
+    queries_file.write_text('text,parts,note\nxyloqx qwrty,99902,correction test\n', encoding='utf-8')
+
+    assert mps.main([str(catalogue), '--queries', str(queries_file)]) == 0
+    out = capsys.readouterr().out
+    assert 'corrected:' in out
+    assert 'xyloqx -> xyloqy' in out
+    assert 'narrowing: 0 rises' in out
+
+    assert mps.main([str(catalogue), '--queries', str(queries_file), '--json']) == 0
+    data = json.loads(capsys.readouterr().out)
+    assert data['narrowing']['rise_count'] == 0
+    row = data['results'][0]
+    assert row['corrected'] == [{'typed': 'xyloqx', 'word': 'xyloqy'}]
+    before_space = next(step for step in row['prefixes'] if step['prefix'] == 'xyloqx')
+    after_space = next(step for step in row['prefixes'] if step['prefix'] == 'xyloqx ')
+    assert before_space['missing'] == [] and after_space['missing'] == []
+    assert before_space['corrected'] == [] and after_space['corrected'] == [{'typed': 'xyloqx', 'word': 'xyloqy'}]
+    assert after_space['count'] > before_space['count']

@@ -1,7 +1,9 @@
 """The word index of the parts and the search over it: the reading of a query, the order, and when the file is built. Invented parts only, no network."""
 from contextlib import closing
+import csv
 import json
 import logging
+from pathlib import Path
 import random
 import re
 import sqlite3
@@ -15,7 +17,8 @@ from brickwork.store4.cli import Paths
 from brickwork.store4.errors import BuildBusy
 from tests.app4 import Coll, make_pair
 
-SHAPE = {'state', 'hits', 'total', 'missing', 'size', 'colour', 'colours', 'colour_start', 'hidden', 'hidden_all', 'keywords', 'left_out_colours'}
+SHAPE = {'state', 'hits', 'total', 'missing', 'size', 'colour', 'colours', 'colour_start', 'hidden', 'hidden_all', 'keywords', 'left_out_colours',
+         'corrected'}
 COLOURS = {9101: 'Reddish Brown', 9102: 'Blue-Violet', 9103: 'Medium Dark Flesh', 9104: 'Light Bluish Gray', 9105: 'Dark Red', 9106: 'Coral',
            9107: 'Vexil', 9108: 'Vexil Deep'}
 PARTS = [('99001', 'Syn Brick 2 x 4', 9001), ('99002', 'Syn Plate 1 x 2', 9002), ('99003', 'Syn Slope 1 x 1 x 2/3', 9001),
@@ -384,3 +387,212 @@ def test_the_collection_can_be_written_during_the_build(pair, monkeypatch):
     monkeypatch.setattr(ps, 'synonym_phrases', writing)
     drainer.drain_once(pair)
     assert written == [True]
+
+
+# --- synonyms, filler words and typing mistakes ----------------------------------------------------------------
+
+def _write_synonyms(path, text):
+    path.write_text('words,when,unless\n' + text, encoding='utf-8')
+    return ps.read_synonyms(path)
+
+
+def test_synonym_rules(tmp_path):
+    assert not ps.read_synonyms(tmp_path / 'missing.csv')
+    assert ps.synonym_phrases('Brick 2 x 4', 'Bricks', []) == ()
+    assert not _write_synonyms(tmp_path / 'empty.csv', '')
+
+    for bad, text in ((tmp_path / 'no_words.csv', ',brick,\n'), (tmp_path / 'no_when.csv', 'cheese,,\n')):
+        with pytest.raises(ValueError, match='2'):
+            _write_synonyms(bad, text)
+
+    rules = _write_synonyms(
+        tmp_path / 'rules.csv',
+        'cheese;wedge,slope + 30 1 x 2 x 2/3,printed\n'
+        'block,^brick|cube,^plate\n'
+        'wedge;holder,quill things,\n'
+        'roundish,brick thing,\n',
+    )
+    assert ps.synonym_phrases('Slope 30 1x2x2/3', 'Slopes', rules) == ('cheese', 'wedge')
+    assert ps.synonym_phrases('Slope 30 1 x 2 x 2/3 Printed', 'Slopes', rules) == ()
+    assert ps.synonym_phrases('Bricks 2 x 4', 'Plates', rules) == ('block',)
+    assert ps.synonym_phrases('Tile 1 x 2', 'Bricks', rules) == ()
+    assert ps.synonym_phrases('Plate Cube', 'Bricks', rules) == ()
+    assert ps.synonym_phrases('Cube Plate', 'Bricks', rules) == ('block',)
+    assert ps.synonym_phrases('Plain', 'Quill Thing', rules) == ('wedge', 'holder')
+    assert ps.synonym_phrases('Slope 30 1 x 2 x 2/3', 'Quill Things', rules) == ('cheese', 'wedge', 'holder')
+    assert ps.synonym_phrases('Tile Brick', 'Thing', rules) == ()
+
+
+def test_synonyms_find_parts_behind_name_and_narrow(tmp_path):
+    make_pair(tmp_path, extra_dump=_dump())
+    syn_file = tmp_path / 'synonyms.csv'
+    _write_synonyms(syn_file, 'quill,round,\n')
+    index_file = tmp_path / 'syn_index.db'
+    _library(tmp_path)
+    library = ldraw_library.current(Paths(tmp_path))
+    ps.build(tmp_path / 'catalogue.db', index_file, ldraw=library, synonyms=syn_file)
+    assert _numbers(ps.search_index(index_file, 'quill ')) == ['99020', '99021', '99022', '99023']
+
+    shipped_index = tmp_path / 'shipped.db'
+    ps.build(tmp_path / 'catalogue.db', shipped_index, ldraw=library, synonyms=ps.SYNONYMS)
+    for text in (*CORNERS, *_queries()):
+        check_narrowing(shipped_index, text)
+
+
+def test_filler_words(world, tmp_path):
+    expected_fillers = {'all', 'any', 'has', 'kind', 'lego', 'looks', 'part', 'parts', 'piece', 'pieces', 'some', 'thing', 'things', 'this'}
+    assert expected_fillers <= ps.CONNECTING
+    for word in ('little', 'small', 'large', 'left', 'inside', 'hold'):
+        assert word not in ps.CONNECTING
+
+    everything = _find(world, '')['total']
+    assert _find(world, 'thing')['total'] == everything
+    assert _find(world, 'thing ')['total'] == everything
+    assert _numbers(_find(world, 'syn thing brick')) == _numbers(_find(world, 'syn brick'))
+    assert _find(world, 'small ')['missing'] == ['small']
+    assert _find(world, 'left ')['missing'] == ['left']
+    assert _find(world, 'inside ')['missing'] == ['inside']
+
+    dump = _dump()
+    dump['parts'].append(['99099', 'Syn Piecemaker', 9001, 'Plastic'])
+    extra_pair = make_pair(tmp_path, extra_dump=dump)
+    ps.build(tmp_path / 'catalogue.db', ps.index_path(extra_pair))
+    assert '99099' in _numbers(ps.search(extra_pair, 'piece', limit=100))
+
+
+def test_typing_mistakes_basics_and_narrowing(world):
+    assert ps.INDEX_VERSION == '3'
+    for typed in ('batteriex ', 'batteies ', 'batteriess ', 'batteires '):
+        found = _find(world, f'syn {typed}')
+        assert _numbers(found) == ['99030'], typed
+        assert found['corrected'] == [{'typed': typed.strip(), 'word': 'batteries'}]
+        assert found['missing'] == []
+
+    # Four letters, growing last word, digits, known hits, connecting words, colour words and no near word are left alone.
+    for query in ('syn brik ', 'syn batteires', 'syn brik1 ', 'syn plate ', 'syn thing ', 'syn vexil '):
+        assert _find(world, query)['corrected'] == [], query
+    missing = _find(world, 'syn zzzzz ')
+    assert missing['corrected'] == [] and missing['missing'] == ['zzzzz']
+
+    # Correction fires once a space follows a mistyped word, including colour words.
+    colour_typo = _find(world, 'syn vexli ')
+    assert colour_typo['corrected'] == [{'typed': 'vexli', 'word': 'vexil'}]
+    assert colour_typo['total'] == 2
+
+    # The count may rise only where `corrected` changes.
+    for text in ('syn batteires ', 'syn batteires box', 'syn vexli ', 'syn slpoe 1 x 1'):
+        for prints in (False, True):
+            before = None
+            for end in range(len(text) + 1):
+                found = ps.search_index(world[1], text[:end], prints=prints, limit=0)
+                if before and not found['missing'] and not before['missing'] and found['corrected'] == before['corrected']:
+                    assert found['total'] <= before['total'], (text[:end], prints, before['total'], found['total'])
+                before = found
+
+
+def test_typing_mistake_ordering_and_plural_stem(tmp_path):
+    dump = {
+        'themes': [[9600, 'Syn Theme', '']],
+        'sets': [['990-1', 'Syn Rank Set', 2000, 9600, 1, '']],
+        'inventories': [[9910, 1, '990-1']],
+        'inventory_parts': [[9910, str(num), 9101, 1, 'False', ''] for num in range(99101, 99110)],
+        'colors': [[9101, 'Red', 'C91A09', 'False', 0, 0, 2000, 2020]],
+        'part_categories': [[9001, 'Syn Widgets']],
+        'parts': [
+            ['99101', 'Syn Florp', 9001, 'Plastic'],
+            ['99102', 'Syn Alpha', 9001, 'Plastic'],
+            ['99103', 'Syn Beta', 9001, 'Plastic'],
+            ['99104', 'Syn Zbrock One', 9001, 'Plastic'],
+            ['99105', 'Syn Zbrock Two', 9001, 'Plastic'],
+            ['99106', 'Syn Zbrack', 9001, 'Plastic'],
+            ['99107', 'Syn Clarp', 9001, 'Plastic'],
+            ['99108', 'Syn Clorp', 9001, 'Plastic'],
+            ['99109', 'Syn Sparkle', 9001, 'Plastic'],
+        ],
+        'part_relationships': [],
+    }
+    pair_path = make_pair(tmp_path, extra_dump=dump)
+    release = Paths(tmp_path).ldraw / '2026-01'
+    (release / 'ldraw' / 'parts').mkdir(parents=True)
+    (release / 'ldraw' / 'LDConfig.ldr').write_text('0 invented\n')
+    (release / 'manifest.json').write_text(json.dumps(dict(release='2026-01', downloaded_at='2026-01-01T00:00:00Z')))
+    with closing(sqlite3.connect(tmp_path / 'catalogue.db')) as db, db:
+        for num in ('99102', '99103'):
+            (release / 'ldraw' / 'parts' / f'syn{num}.dat').write_text('0 Invented\n0 !KEYWORDS flarp\n')
+            db.execute("INSERT INTO ldraw_part(ldraw_id,item_id,is_import,is_export,build_id) "
+                       "SELECT ?, id, 1, 1, build_id FROM item WHERE born_namespace='parts' AND born_key=?", (f'syn{num}', num))
+    library = ldraw_library.current(Paths(tmp_path))
+    index_file = ps.index_path(pair_path)
+    ps.build(tmp_path / 'catalogue.db', index_file, ldraw=library)
+
+    # Name word (rank 0, 1 part) beats keyword-only word (rank 1, 2 parts, alphabetically earlier).
+    assert ps.search_index(index_file, 'flirp ')['corrected'] == [{'typed': 'flirp', 'word': 'florp'}]
+    # More parts (2) beats fewer parts (1, alphabetically earlier) at the same rank.
+    assert ps.search_index(index_file, 'zbreck ')['corrected'] == [{'typed': 'zbreck', 'word': 'zbrock'}]
+    # Alphabetical tie-break when rank and part count match.
+    assert ps.search_index(index_file, 'clerp ')['corrected'] == [{'typed': 'clerp', 'word': 'clarp'}]
+    # Plural typo falls back to stem.
+    assert ps.search_index(index_file, 'sparlkes ')['corrected'] == [{'typed': 'sparlkes', 'word': 'sparkle'}]
+
+
+def test_unused_colour_is_not_suggested(tmp_path):
+    dump = _dump()
+    dump['colors'].append([9199, 'Zorvium', '112233', 'False', 0, 0, 2000, 2020])
+    pair_path = make_pair(tmp_path, extra_dump=dump)
+    index_file = ps.index_path(pair_path)
+    ps.build(tmp_path / 'catalogue.db', index_file)
+    found = ps.search_index(index_file, 'zorvum ')
+    assert found['corrected'] == [] and found['missing'] == ['zorvum']
+
+
+def test_index_without_word_table_is_unusable(tmp_path):
+    pair_path = make_pair(tmp_path, extra_dump=_dump())
+    index_file = ps.index_path(pair_path)
+    ps.build(tmp_path / 'catalogue.db', index_file)
+    with closing(sqlite3.connect(index_file)) as db, db:
+        db.execute('DROP TABLE word')
+    ps._cache.pop(str(index_file.resolve()), None)
+    assert ps._open(index_file) is None
+    assert ps.search_index(index_file, 'syn brick')['state'] == 'preparing'
+
+
+def test_ignore_rules_ship_synonym_file():
+    root = Path(__file__).resolve().parents[1]
+    for name in ('.gitignore', '.dockerignore'):
+        lines = [line.strip() for line in (root / name).read_text(encoding='utf-8').splitlines()]
+        assert '!brickwork/core/part_synonyms.csv' in lines, name
+        assert lines.index('!brickwork/core/part_synonyms.csv') > lines.index('*.csv'), name
+
+
+def test_shipped_synonym_file():
+    assert ps.SYNONYMS.is_file()
+    root = Path(__file__).resolve().parents[1]
+    rules = ps.read_synonyms(ps.SYNONYMS)
+
+    words_path = root / 'tests' / 'fixtures' / 'catalogue_words.txt'
+    known = {line.strip() for line in words_path.read_text(encoding='utf-8').splitlines()
+             if line.strip() and not line.strip().startswith('#')}
+
+    with open(ps.SYNONYMS, encoding='utf-8-sig', newline='') as f:
+        reader = csv.reader(f)
+        header = next(reader, None)
+        assert header == ['words', 'when', 'unless']
+        seen = set()
+        for row in reader:
+            line_no = reader.line_num
+            if not row or not any(cell.strip() for cell in row):
+                continue
+            assert len(row) == 3, f'line {line_no}: expected 3 columns'
+            key = tuple(cell.strip() for cell in row)
+            assert key not in seen, f'line {line_no}: duplicate row'
+            seen.add(key)
+            for entry in row[0].split(';'):
+                for token in ps.words(entry):
+                    assert not re.fullmatch(r'\d{3,}\w*', token), f'line {line_no}: part number {token!r} in {entry!r}'
+            for col in (row[1], row[2]):
+                for part in re.split(r'[|+]', col):
+                    cleaned = part.strip().lstrip('^')
+                    for token in ps.words(cleaned):
+                        if re.search(r'[a-z]', token):
+                            assert ps.stem(token) in known, f'line {line_no}: {token!r} not in catalogue_words.txt'
+        assert len(rules) == len(seen)

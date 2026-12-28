@@ -203,9 +203,10 @@ def measure(catalogue, *, library=None, queries_path=DEFAULT_QUERIES, say=None):
                     found = part_search.search_index(index_file, prefix, prints=False, limit=_FIRST_PAGE)
                     p_ms = (time.perf_counter() - pt0) * 1000.0
                     prefix_ms_list.append(p_ms)
-                    step = dict(prefix=prefix, count=found['total'], missing=found['missing'], ms=p_ms)
+                    step = dict(prefix=prefix, count=found['total'], missing=found['missing'], corrected=found['corrected'], ms=p_ms)
                     prefixes.append(step)
-                    if prev is not None and not step['missing'] and not prev['missing'] and step['count'] > prev['count']:
+                    if (prev is not None and not step['missing'] and not prev['missing']
+                            and step['corrected'] == prev['corrected'] and step['count'] > prev['count']):
                         rises.append(dict(
                             text=text,
                             before=prev['prefix'],
@@ -231,6 +232,7 @@ def measure(catalogue, *, library=None, queries_path=DEFAULT_QUERIES, say=None):
                     today_rank=today_rank,
                     today_count=today_count,
                     missing=first['missing'],
+                    corrected=first['corrected'],
                     query_ms=query_ms,
                     words=word_steps,
                     prefixes=prefixes,
@@ -298,6 +300,13 @@ def format_report(report):
     for row in report['results']:
         chain = ' > '.join(f"{step['word']} {step['count']}" for step in row['words'])
         lines.append(f"  {row['text']}: {chain}")
+
+    corrected_rows = [row for row in report['results'] if row.get('corrected')]
+    if corrected_rows:
+        lines.append('corrected:')
+        for row in corrected_rows:
+            pairs = ', '.join(f"{c['typed']} -> {c['word']}" for c in row['corrected'])
+            lines.append(f"  {row['text']}: {pairs}")
 
     rise_count = report['narrowing']['rise_count']
     lines.append(f"narrowing: {rise_count} {'rise' if rise_count == 1 else 'rises'}")

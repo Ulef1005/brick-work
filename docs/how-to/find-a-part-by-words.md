@@ -19,6 +19,7 @@ The words stay on your server. No other site is asked.
 
 - The last word may be half typed.
 - Write a size as `2x4`.
+- Words such as small, big or long put the fitting parts first. They leave out nothing.
 - A colour narrows the results to parts that exist in that colour. Press **Show every colour** to lift it.
 - **Show more** adds more results to the page.
 

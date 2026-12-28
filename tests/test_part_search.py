@@ -281,7 +281,8 @@ CORNERS = ('tank', 'reddish brown brick', 'blue violet', 'medium dark flesh', 'l
 
 
 def _queries():
-    pool = ['1', '2', '4', '10', 'x', '1 x', '1 x 2', '2x4', '1 1/2', '2/3', 'x 1', '99001', '99794b', '99', '3001', 'a', 'with', 'the']
+    pool = ['1', '2', '4', '10', 'x', '1 x', '1 x 2', '2x4', '1 1/2', '2/3', 'x 1', '99001', '99794b', '99', '3001', 'a', 'with', 'the',
+            'without', 'around', 'few', *sorted(ps.SIZE_WORDS)]
     for name in [p[1] for p in PARTS] + list(COLOURS.values()):
         pool += ps.words(name)
     pick = random.Random(1969)
@@ -691,14 +692,14 @@ def test_synonyms_find_parts_behind_name_and_narrow(tmp_path):
 def test_filler_words(world, tmp_path):
     expected_fillers = {'all', 'any', 'has', 'kind', 'lego', 'looks', 'part', 'parts', 'piece', 'pieces', 'some', 'thing', 'things', 'this'}
     assert expected_fillers <= ps.CONNECTING
-    for word in ('little', 'small', 'large', 'left', 'inside', 'hold'):
+    assert {'around', 'few', 'joins', 'tightly'} <= ps.CONNECTING
+    for word in ('stops', 'without', 'left', 'inside', 'hold', *ps.SIZE_WORDS):
         assert word not in ps.CONNECTING
 
     everything = _find(world, '')['total']
     assert _find(world, 'thing')['total'] == everything
     assert _find(world, 'thing ')['total'] == everything
     assert _numbers(_find(world, 'syn thing brick')) == _numbers(_find(world, 'syn brick'))
-    assert _find(world, 'small ')['missing'] == ['small']
     assert _find(world, 'left ')['missing'] == ['left']
     assert _find(world, 'inside ')['missing'] == ['inside']
 
@@ -707,6 +708,81 @@ def test_filler_words(world, tmp_path):
     extra_pair = make_pair(tmp_path, extra_dump=dump)
     ps.build(tmp_path / 'catalogue.db', ps.index_path(extra_pair))
     assert '99099' in _numbers(ps.search(extra_pair, 'piece', limit=100))
+
+
+SIZED = [('99101', 'Quorl Plate 1 x 1', 9002), ('99102', 'Quorl Small Plate 1 x 1', 9002), ('99103', 'Quorl Small Long Plate 1 x 2', 9002),
+         ('99104', 'Quorl Plate 1 x 2', 9002), ('99105', 'Quorl Long Plate 1 x 4', 9002), ('99106', 'Quorl Brick without Studs'),
+         ('99107', 'Quorl Brick'), ('99108', 'Quorl Plate with Small Hole', 9002), ('99109', 'Quorl Round Flat Plate 1 x 1', 9002)]
+
+
+@pytest.fixture(scope='module')
+def sized(tmp_path_factory):
+    used = [('99101', 9101, 3), ('99104', 9104, 2), ('99105', 9104, 1)]
+    with pytest.MonkeyPatch.context() as patch:
+        patch.delenv('BW_READ_ONLY', raising=False)
+        return _made(tmp_path_factory.mktemp('sized'), SIZED, used=used)
+
+
+def _all(index_file, query):
+    return _numbers(ps.search_index(index_file, query, limit=100))
+
+
+def test_size_words_rank_and_leave_out_nothing(sized):
+    small, long = {'99102', '99103', '99108'}, {'99103', '99105'}
+    for end in ('', ' '):
+        plain = _all(sized, 'quorl plate' + end)
+        ranked = _all(sized, 'quorl small plate' + end)
+        assert ranked == sorted(plain, key=lambda n: n not in small) and ranked != plain
+        assert _all(sized, 'quorl plate small' + end) == ranked
+        both = _all(sized, 'quorl small long plate' + end)
+        assert both == sorted(plain, key=lambda n: -((n in small) + (n in long))) and both[0] == '99103'
+    paged = [n for at in range(0, len(both), 2) for n in _numbers(ps.search_index(sized, 'quorl small long plate ', limit=2, offset=at))]
+    assert paged == both and len(set(paged)) == len(paged)
+
+
+def test_a_half_typed_size_word_leaves_out_nothing_and_none_is_missing(sized):
+    found = ps.search_index(sized, 'quorl plate sma')
+    assert found['total'] == ps.search_index(sized, 'quorl plate ')['total'] and found['missing'] == []
+    assert set(_numbers(found)[:3]) == {'99102', '99103', '99108'}
+    assert ps.search_index(sized, 'quorl zzzz small ')['missing'] == ['zzzz']
+    for query in ('quorl round brick small ', 'quorl round brick sma', 'small quorl round brick'):
+        found = ps.search_index(sized, query)
+        assert found['near'] and all(set(entry['missing']) <= {'round', 'brick'} for entry in found['near']), query
+        assert set(found['missing']) <= {'round', 'brick'}, query
+
+
+def test_without_leaves_out_nothing_unless_a_word_follows(sized):
+    bricks = _all(sized, 'quorl brick ')
+    for query in ('quorl brick witho', 'quorl brick without', 'quorl brick without ', 'quorl brick without the', 'quorl brick without the ',
+                  'quorl brick without tall', 'quorl brick without t'):
+        found = ps.search_index(sized, query)
+        assert sorted(_numbers(found)) == sorted(bricks) and found['missing'] == [], query
+    for query in ('quorl brick without studs', 'quorl brick without studs ', 'quorl without studs '):
+        assert _all(sized, query) == ['99106'], query
+    found = ps.search_index(sized, 'quorl brick without zzzz ')
+    assert found['missing'] == ['zzzz'] and sorted(_numbers(found)) == sorted(bricks)
+
+
+@pytest.mark.parametrize('text', [
+    'small round flat plate 1x1', 'plate without studs', 'plate without the small hole', 'tiny', 'brick without tall',
+    'long light bluish gray plate', 'without studs brick', 'quorl brick small without', 'quorl without 1x2 plate', 'few plate around without'])
+def test_narrowing_with_size_words_and_without(world, sized, text):
+    for index_file in (sized, world[1], world[2]):
+        check_narrowing(index_file, text)
+
+
+def test_shipped_everyday_words():
+    rules = ps.read_synonyms(ps.SYNONYMS)
+
+    def said(name, category):
+        return set(ps.synonym_phrases(name, category, rules))
+
+    assert {'cube', 'block'} <= said('Brick 2 x 4', 'Bricks')
+    assert 'half' in said('Hinge Brick 1 x 2 Base', 'Hinges')
+    assert 'half' not in said('Hinge Tile 1 x 3 Locking with 1 Finger on Top', 'Hinges')
+    assert 'without bumps' in said('Tile 2 x 2', 'Tiles')
+    assert 'bunch' in said('Plant, Leaves 6 x 5', 'Plants')
+    assert 'block' not in said('Brick Separator', 'Other')
 
 
 def test_typing_mistakes_basics_and_narrowing(world):
@@ -903,8 +979,8 @@ def test_near_keeps_to_the_prints_and_the_group_asked_for(tmp_path):
 
 
 def test_a_growing_last_word_may_lack_like_a_finished_one(tmp_path):
-    index_file = _made(tmp_path, [('99101', 'Longo Mivbrick'), ('99102', 'Mivbrick Plain')])
-    for query, lacking in (('mivbrick lon', 'lon'), ('mivbrick longo', 'longo'), ('mivbrick longo ', 'longo')):
+    index_file = _made(tmp_path, [('99101', 'Zongo Mivbrick'), ('99102', 'Mivbrick Plain')])
+    for query, lacking in (('mivbrick zon', 'zon'), ('mivbrick zongo', 'zongo'), ('mivbrick zongo ', 'zongo')):
         found = ps.search_index(index_file, query)
         assert _numbers(found) == ['99101'] and _near(found) == [('99102', [lacking])], query
 

@@ -49,8 +49,13 @@ BUSY_SECONDS = 60
 NEAR_BELOW = 10                   # with fewer hits than this, parts that lack a word are offered too
 NEAR_LIMIT = 20
 CONNECTING = frozenset(
-    'a all an any at for from has in is it kind lego like looks of on or part parts piece pieces some that the thing things this to with'.split()
+    'a all an any around at few for from has in is it joins kind lego like looks of on or part parts piece pieces some that the thing things this '
+    'tightly to with'.split()
 )
+# People judge size differently from the part names, so these words only put the parts that have them first and leave out none.
+SIZE_WORDS = frozenset('small little tiny mini short big large huge long tall'.split())
+# The words that leave out nothing. "without" is one only when nothing but such words follows it: "plate without studs" keeps its meaning.
+_FILLERS = CONNECTING | SIZE_WORDS | {'without'}
 _ALPHABET = 'abcdefghijklmnopqrstuvwxyz'
 _EDIT_BATCH = 500
 _DOC_BATCH = 500
@@ -889,27 +894,36 @@ class _Reading:
         return word if base != word and self.one_word_colour(base) else base
 
     def closed_word(self, word, *, number=True):
-        key = ('closed', word, number)
+        """What a finished word finds: every part for a connecting or size word."""
+        if word in CONNECTING or word in SIZE_WORDS:
+            return _levels([(1, self.info['all'])])
+        return self.real_word(word, number=number)
+
+    def real_word(self, word, *, number=True):
+        """The parts that really have the finished word."""
+        key = ('real', word, number)
         if key not in self.cache:
-            if word in CONNECTING:
-                self.cache[key] = _levels([(1, self.info['all'])])
-            else:
-                term = self.term_of(word)
-                found = [(1, self.exact('name', term)), (3, self.exact('category', term)), (5, self.exact('synonyms', term)),
-                         (6, self.exact('keywords', term)), (9, self.exact('sizeword', term))]
-                if number:
-                    found.append((0 if re.search(r'\d', word) else 9, self.exact('number', word)))
-                self.cache[key] = _levels(found)
+            term = self.term_of(word)
+            found = [(1, self.exact('name', term)), (3, self.exact('category', term)), (5, self.exact('synonyms', term)),
+                     (6, self.exact('keywords', term)), (9, self.exact('sizeword', term))]
+            if number:
+                found.append((0 if re.search(r'\d', word) else 9, self.exact('number', word)))
+            self.cache[key] = _levels(found)
         return self.cache[key]
+
+    def size_words(self, pieces):
+        """The parts that really have each size word of the pieces; a size word of a colour name is part of the colour."""
+        tokens = dict.fromkeys(pieces[i].token for kind, i, _ in self.parse(pieces) if kind == 'all' and pieces[i].token in SIZE_WORDS)
+        return [self.real_word(t)[0][-1] for t in tokens]
 
     def open_word(self, last):
         key = ('open', last)
         if key not in self.cache:
-            if last in CONNECTING:
+            if last in _FILLERS:                             # the word ends the text, so "without" has nothing after it
                 self.cache[key] = _levels([(1, self.info['all'])])
             else:
                 colour = self.one_word_colour(last)          # then the word itself means the colour; only longer words count beside it
-                found = [(9, self.info['all'])] if any(c.startswith(last) for c in CONNECTING) else []
+                found = [(9, self.info['all'])] if _may_fill(last) else []
                 for typed in _alternatives(last):
                     without = colour and typed == last
                     if not without:
@@ -986,7 +1000,8 @@ class _Reading:
 
     def _finds(self, word, scope):
         """Does the word find a part that may be shown? A word of a colour name finds the parts in that colour."""
-        if self.closed_word(word)[0][-1] & scope:
+        value = self.closed_word(word) if word in CONNECTING else self.real_word(word)
+        if value[0][-1] & scope:
             return True
         return bool(self.colour_docs([t for t in self.info['full'] if word in t]) & scope)
 
@@ -1008,7 +1023,7 @@ class _Reading:
             if not isinstance(piece, _Word):
                 continue
             token = piece.token
-            if not (len(token) >= 5 and token.isascii() and token.isalpha()) or token in CONNECTING:
+            if not (len(token) >= 5 and token.isascii() and token.isalpha()) or token in _FILLERS:
                 continue
             if token in self.info['colour_words'] or self.closed_word(token)[0][-1]:
                 continue
@@ -1019,8 +1034,9 @@ class _Reading:
         return out, corrected
 
     # --- readings
-    def parse(self, pieces):
-        """(kind, first piece, how many) from the left, the longest colour name or beginning of one first."""
+    def parse(self, pieces, more=False):
+        """(kind, first piece, how many) from the left, the longest colour name or beginning of one first. `more`: something that is not
+        a filler word follows the pieces."""
         full, i = self.info['full'], 0
         while i < len(pieces):
             if isinstance(pieces[i], _Run):
@@ -1042,13 +1058,15 @@ class _Reading:
                 break
             else:
                 k = 1
-                yield ('all' if tokens[0] in CONNECTING else 'word'), i, 1
+                yield ('all' if _leaves_out_nothing(pieces, i, more) else 'word'), i, 1
             i += k
 
     def element(self, pieces, kind, i, k):
         """The value of one element that `parse` yields."""
         if kind == 'size':
             return self.size(pieces[i])
+        if kind == 'all':
+            return _levels([(1, self.info['all'])])
         phrase = tuple(p.token for p in pieces[i:i + k])
         if kind == 'colour':
             return _levels([(1, self.colour_docs([phrase]))])
@@ -1057,9 +1075,9 @@ class _Reading:
             return _or(value, self.closed_word(phrase[0], number=False)) if k == 1 else value
         return self.closed_word(phrase[0])
 
-    def closed(self, pieces):
+    def closed(self, pieces, more=False):
         value = _levels([(1, self.info['all'])])
-        for kind, i, k in self.parse(pieces):
+        for kind, i, k in self.parse(pieces, more):
             value = _and(value, self.element(pieces, kind, i, k))
         return value
 
@@ -1076,12 +1094,12 @@ class _Reading:
     def open(self, before, last):
         """The text ends inside the word `last`."""
         names = self.growing_names((last,))
-        value = _and(self.closed(before), _or(self.open_word(last), self.phrase_colours(names, (last,))))
+        value = _and(self.closed(before, not _may_fill(last)), _or(self.open_word(last), self.phrase_colours(names, (last,))))
         for p, phrase in self.tails(before):
             whole = (*phrase, last)
             names = self.growing_names(whole)
             if names:
-                value = _or(value, _and(self.closed(before[:p]), self.phrase_colours(names, whole)))
+                value = _or(value, _and(self.closed(before[:p], True), self.phrase_colours(names, whole)))
         return value
 
     def finished(self, pieces):
@@ -1090,17 +1108,17 @@ class _Reading:
         for p, phrase in self.tails(pieces):
             names = self.begins(phrase)
             if names:
-                value = _or(value, _and(self.closed(pieces[:p]), self.phrase_colours(names, phrase)))
+                value = _or(value, _and(self.closed(pieces[:p], True), self.phrase_colours(names, phrase)))
         return value
 
     def last_run(self, pieces):
         run, before = pieces[-1], pieces[:-1]
-        value = _and(self.closed(before), self.size(run))
+        value = _and(self.closed(before, True), self.size(run))
         if not run.tail:
             return value
         head = before + list(run.head)
         if run.letters:
-            other = _and(self.closed(head + [_Word(t, t) for t in run.tail[:-1]]), self.letter_word(run.tail[-1]))
+            other = _and(self.closed(head + [_Word(t, t) for t in run.tail[:-1]], True), self.letter_word(run.tail[-1]))
         else:
             other = self.evaluate(head + [_Word(t, t) for t in run.tail], run.growing)
         return _or(value, other)
@@ -1115,8 +1133,8 @@ class _Reading:
 
     # --- near matches
     def elements(self, pieces, growing):
-        """[(value, its pieces, is it an ordinary word)] in text order, connecting words left out."""
-        before, end = pieces, []
+        """[(value, its pieces, is it an ordinary word)] in text order, connecting and size words left out."""
+        before, end, more = pieces, [], False
         if growing and pieces and isinstance(pieces[-1], _Word):
             last, at, colours = pieces[-1].token, len(pieces) - 1, None
             for p, phrase in self.tails(pieces[:-1]):              # shortest first, so the longest one stays
@@ -1125,15 +1143,16 @@ class _Reading:
                 if names:
                     at, colours = p, self.phrase_colours(names, whole)
             before = pieces[:at]
+            more = bool(colours) or not _may_fill(last)
             if colours:
                 end = [(colours, pieces[at:], False)]
-            elif last not in CONNECTING:
+            elif last not in _FILLERS:
                 names = self.growing_names((last,))
                 colour = self.one_word_colour(last) or len(last) > 1 and last not in SHAPE_WORDS and bool(names)
                 value = _or(self.open_word(last), self.phrase_colours(names, (last,)))
                 end = [(value, pieces[at:], not colour and not re.search(r'\d', last))]
         out = []
-        for kind, i, k in self.parse(before):
+        for kind, i, k in self.parse(before, more):
             if kind != 'all':
                 ordinary = kind == 'word' and not re.search(r'\d', before[i].token)
                 out.append((self.element(before, kind, i, k), before[i:i + k], ordinary))
@@ -1157,6 +1176,19 @@ class _Reading:
             found = lacking[2]
         return [(doc, [p.typed for value, part, droppable in elements if droppable and not value[0][-1] >> doc & 1 for p in part])
                 for doc in _page(found, wanted, NEAR_LIMIT, 0)]
+
+
+def _may_fill(word):
+    """May the word being typed still become one that leaves out nothing?"""
+    return any(f.startswith(word) for f in _FILLERS)
+
+
+def _leaves_out_nothing(pieces, i, more):
+    """Is the word at `i` a connecting or size word here? `more`: something that is not a filler word follows the pieces."""
+    token = pieces[i].token
+    if token in CONNECTING or token in SIZE_WORDS:
+        return True
+    return token == 'without' and not more and all(isinstance(p, _Word) and p.token in _FILLERS for p in pieces[i + 1:])
 
 
 def _alternatives(last):
@@ -1307,12 +1339,15 @@ def _empty(state):
                 keywords=False, left_out_colours=[], corrected=[], near=[])
 
 
-def _page(value, scope, limit, offset):
-    """The documents of one page, tier by tier."""
+def _page(value, scope, limit, offset, preferred=()):
+    """The documents of one page: those in most of the `preferred` sets first, within that tier by tier."""
     cum, zero = value
+    groups = [scope]                  # groups[n]: the parts that are in n of the preferred sets
+    for wanted in preferred:
+        groups = [same & ~wanted | fewer & wanted for same, fewer in zip([*groups, 0], [0, *groups])]
     seen, docs = 0, []
-    for tier in (zero, *cum):
-        tier &= scope & ~seen
+    for group, tier in itertools.product(reversed(groups), (zero, *cum)):
+        tier &= group & ~seen
         seen |= tier
         count = tier.bit_count()
         if offset >= count:
@@ -1412,7 +1447,7 @@ def search_index(index_file, query, *, prints=False, colour=True, within=None, l
             hidden_all = hidden
             if dropped:
                 hidden_all = 0 if prints else (reading.evaluate(pieces, growing)[0][-1] & node & info['variants']).bit_count()
-            found = _rows(db, _page(value, scope, max(limit, 0), max(offset, 0)))
+            found = _rows(db, _page(value, scope, max(limit, 0), max(offset, 0), reading.size_words(used)))
             near = reading.near(pieces, growing, scope, hits) if limit > 0 and hits.bit_count() < NEAR_BELOW else []
             near = [dict(row, missing=lacks) for row, (_, lacks) in zip(_rows(db, [doc for doc, _ in near]), near)]
             colours, start = _colours_of(reading, used, used_growing, hits)

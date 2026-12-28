@@ -162,7 +162,7 @@
           if(f.value)f.value.selectedIndex=0;
           if(f.pick){f.chosen=[];f.modes.forEach(mode=>mode.checked=mode.value==='add');drawChips(f);}
         });
-        quiet();draw();sheet.showModal();
+        quiet();draw();sheet.showModal();sheet.querySelector('[data-bc-bulk-title]')?.focus();
       });
       sheet.addEventListener('close',()=>{latest++;});
       save.addEventListener('click',async()=>{

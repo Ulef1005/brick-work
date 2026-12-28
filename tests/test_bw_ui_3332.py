@@ -80,12 +80,18 @@ def test_canonical_brickset_and_phone_order(coll, client):
     item = coll.local('set', 'Castle', born_key='375-2')
     links = dict(collection.external_links(coll.db, dict(item_type='S', item_id=item, number='375-2')))
     assert links['Brickset'] == 'https://brickset.com/sets/375-2'
+    brickset = 'a[href="https://brickset.com/sets/375-2"]'
+    # A set nobody owns or wishes has the two-column page with one row of links for every width (#1586).
     soup = BeautifulSoup(client.get(f'/collection/item/{item}').data, 'html.parser')
-    assert soup.select_one('.bc-phone-links a[href="https://brickset.com/sets/375-2"]')
-    assert soup.select_one('.bc-phone-links').parent.find_next_sibling()['class'] == ['bc-hero-status']
-    layout = soup.select_one('.bc-detail-layout')
-    assert layout.find(recursive=False)['class'] == ['bc-detail-aside']
-    assert [r['data-module'] for r in layout.select('.bc-detail-aside>[data-module]')] == ['info', 'prices']
+    assert soup.select_one(f'.bm-hero .bc-external-links {brickset}')
+    assert not soup.select('.bc-phone-links') and not soup.select('.bc-detail-layout')
+    assert [r['data-module'] for r in soup.select('[data-module=info], [data-module=prices]')] == ['info', 'prices']
+    # A wished set keeps the phone row, before its status.
+    wish = coll.add_wish(item)
+    soup = BeautifulSoup(client.get(f'/collection/wishes/{wish}').data, 'html.parser')
+    links = soup.select_one('.bc-phone-links')
+    assert links.select_one(brickset)
+    assert links.find_next(class_='bc-hero-status')
 
 
 def test_grouped_price_range_and_wishlist(coll, client):

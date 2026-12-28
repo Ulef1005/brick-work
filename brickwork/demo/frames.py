@@ -9,9 +9,9 @@ Rebrickable (8043-1 with no Lost Parts, 21028-1 with 9 missing parts), so they c
 
 Where a frame disagrees with the data it was drawn from, the data follows the frame: Rebrickable's non-spare lines of 31120-1 add up to 1,408 pieces,
 the frame says 1,426, so one line of the copy holds 18 more pieces here. Everything is deterministic (the real world's seed and the demo clock)."""
-from ..core import stock
+from ..core import items, stock
 from ..core.transaction import transaction
-from . import clock, dataset, real
+from . import clock, dataset, real, showcase
 from .showcase import seeded_uuids, uid
 
 # number: (copy 1 and 2 as (storage, found, missing); a copy with found and missing 0 is never checked). Sealed copies have no check.
@@ -24,6 +24,10 @@ FRAME = {
     '8043-1': (('Technic crate', 0, 0),),
     '21028-1': (('Display case', 0, 0),),
 }
+# Frame 162 (#1586): the 13 lines (114 pieces) of 6085-1 left out of loose stock, as (part, colour id) pairs, so 517 of 631 pieces are covered.
+CASTLE_LACKS = (('3622', 0), ('3660', 7), ('4444', 0), ('3676', 7), ('3684', 7), ('4477', 0), ('3021', 7), ('2419', 7),
+                ('3847a', 8), ('3040b', 0), ('2449', 7), ('3008', 0), ('3035', 7))
+CASTLE_TEMP_WISH = 'wish-castle-for-its-picture'
 # The codes of the label sheet: the storage page of the frames (11) lists S-0001 to S-0006; the other storages of the real world follow them.
 CODES = ('Shelf A1 – Castle', 'Shelf A2 – Town', 'Parts drawer unit', 'Display case', 'Technic crate', 'Bag 07')
 # Frame 48: the two copies a Rebrickable pull checked (storage, found, missing). The pull marks only the lost lines; every other piece counts as found.
@@ -275,6 +279,59 @@ def empty_layer(folder=real.FOLDER, pictures=False):
 
 def pulled_layer(folder=real.FOLDER, pictures=False):
     return Layer(folder, pictures, pulled=True)
+
+
+class NotOwnedLayer(real.Layer):
+    """Frame 162's collection (#1586): the exported demo's, but 6085-1 Black Monarch's Castle is neither owned nor wished; it has a stored
+    picture and a ready 3D model, and the loose parts cover 517 of its 631 pieces, 114 missing in 13 lines."""
+
+    def __init__(self, folder=real.FOLDER):
+        super().__init__(folder, True, True)
+        self.sets = [entry for entry in self.sets if entry['set'] != real.CASTLE]
+        for row in self.inventories[real.CASTLE]['parts']:
+            row['missing'] = 0
+            row['damaged'] = 0
+        self.stockpool = [row for row in self.stockpool if (row['part'], row['color']['id']) not in CASTLE_LACKS]
+
+    def prices(self, db):
+        """Price the owned sets only: showcase.Layer.prices and real.Layer.prices both expect a copy of every set in self.inventories."""
+        inventories = self.inventories
+        self.inventories = {k: v for k, v in inventories.items() if k != real.CASTLE}
+        try:
+            showcase.Layer.prices(self, db)
+        finally:
+            self.inventories = inventories
+
+    def scout_stock(self, db):
+        """Add every required (not spare) line of the castle except CASTLE_LACKS as loose used parts in the parts drawer."""
+        super().scout_stock(db)
+        with transaction(db):
+            for row in self.inventories[real.CASTLE]['parts']:
+                if not row['spare'] and (row['part'], row['color']['id']) not in CASTLE_LACKS:
+                    stock.add_loose(db, item_id=dataset.item_by(db, 'parts', row['part']), color_id=dataset.colour_by(db, row['color']['id']),
+                                    quantity=row['quantity'], condition='used', storage_id='storage-parts-drawer-unit', via='cli')
+
+    def wishlists(self, db):
+        """Add a temporary wish for the castle so showcase.picture_targets reaches it during illustrate and models."""
+        super().wishlists(db)
+        with transaction(db):
+            item = items.ensure(db, dataset.item_by(db, 'sets', real.CASTLE))
+            db.execute('''INSERT INTO wish(id, wishlist_id, kind, item_id, color_id, quantity, condition, max_price, max_price_currency, added_at, updated_at)
+                          VALUES(?, 'wl-castle', 'set', ?, NULL, 1, 'used', '95.00', 'EUR', ?, ?)''',
+                       (CASTLE_TEMP_WISH, item, dataset.STAMP, dataset.STAMP))
+
+    def site_builds(self, db):
+        """None: frame 162 shows no site builds."""
+
+    def clear_picture_queue(self, db):
+        """Remove the temporary wish whether or not the models folder exists, then clear the picture queue."""
+        with transaction(db):
+            db.execute('DELETE FROM wish WHERE id=?', (CASTLE_TEMP_WISH,))
+        super().clear_picture_queue(db)
+
+
+def not_owned_layer(folder=real.FOLDER):
+    return NotOwnedLayer(folder)
 
 
 def matcher_layer(folder=real.FOLDER, pictures=False):

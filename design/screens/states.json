@@ -18,7 +18,8 @@
   "edge": "the extras world plus brickwork/demo/gate_edge.py (three unowned sets, a copy with spare lines and a spare pass under way, two pinned copies, a box with a listings record), with BrickLink looking configured and the photo recognition answered by a staged reply, for the states that were untested for want of data or a seam (#268)",
   "edge-read-only": "the edge world on an instance switched to read-only (the environment setting, BW_READ_ONLY)",
   "edge-empty": "the showcase catalogue with nothing owned: no copy, no stock, no wish",
-  "edge-value": "the edge world plus brickwork/demo/gate_edge.py ValueLayer (#57): an own value, a set with no sale, an old quote and a copy paid in dollars on copies the showcase already owns, for the Value module and Paid vs value states"
+  "edge-value": "the edge world plus brickwork/demo/gate_edge.py ValueLayer (#57): an own value, a set with no sale, an old quote and a copy paid in dollars on copies the showcase already owns, for the Value module and Paid vs value states",
+  "frames-set-not-owned": "the exported demo without a copy or a wish of 6085-1 Black Monarch's Castle, with its picture, its ready 3D model and loose parts that cover 517 of its 631 pieces (brickwork/demo/frames.py NotOwnedLayer, #1586)"
  },
  "states": [
   {
@@ -1825,6 +1826,23 @@
    "path": "/workbench/sync/export",
    "built": true,
    "approved": true
+  },
+  {
+   "screen": "b161-add-search-open-set",
+   "state": "",
+   "world": "frames-set-not-owned",
+   "path": "/manage/add",
+   "script": "const root = document.querySelector('#bw-add');\nconst input = root.querySelector('[data-search]');\ninput.value = 'castle';\ninput.dispatchEvent(new Event('input', {bubbles: true}));\nconst deadline = Date.now() + 5000;\nconst pause = ms => new Promise(r => setTimeout(r, ms));\nwhile (Date.now() < deadline && !root.querySelector('[data-results] .bw-add-select')) await pause(50);\nconst imgs = [...root.querySelectorAll('[data-results] img')];\nimgs.forEach(img => { img.loading = 'eager'; });\nawait Promise.all(imgs.map(img => img.complete ? null : new Promise(resolve => {\n const left = Math.max(0, deadline - Date.now());\n const timer = setTimeout(resolve, left);\n const done = () => { clearTimeout(timer); resolve(); };\n img.addEventListener('load', done, {once: true});\n img.addEventListener('error', done, {once: true});\n})));",
+   "built": true,
+   "approved": false
+  },
+  {
+   "screen": "b162-set-not-owned",
+   "state": "",
+   "world": "frames-set-not-owned",
+   "path": "/collection/item/set/6085-1",
+   "built": true,
+   "approved": false
   }
  ]
 }

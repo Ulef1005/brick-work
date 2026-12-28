@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **Look at a set before you buy it** (#1586). In **Manage → Add**, tap a set in the search to open its page. Its 3D model is searched for only when you ask. With a model you can press **Play build**, and **Can I build it?** compares the set with your parts. **Add to wishlist** and **Add to collection** open the review with the set in it, and the back link returns to the same search. A new how-to page shows the steps.
 - **Change many copies or loose parts at once** (#1956, #1957). Tick copies or loose stock in a list, press **Edit** and switch on what should change: storage, condition, completeness, build state, tags and more. The page says before saving what would change, and one Undo takes everything back. The API and the MCP server can do the same, for up to 500 copies or lots of loose stock in one request, and can also archive them.
 - **Find a part by its element number, in the API** (#1958). Search the catalogue for the 5 to 7 digit number from an instruction booklet's parts list. The part comes first, with its colour and the other element numbers it has in that colour.
 - **Add a custom set** (#1874). **Manage → Add** takes a MOC or your own design with its parts list, a photo, and the building instructions as a PDF. Nothing is saved before the last step, and one Undo takes everything back. A new how-to page and a tutorial show the steps.

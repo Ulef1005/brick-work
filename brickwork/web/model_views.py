@@ -11,7 +11,7 @@ from flask_login import login_required
 from werkzeug.routing import BuildError
 
 from ..api import read_only
-from ..core import build_scout, drainer, endcard, errors, model_convert, model_instance, models3d, omr_source, own_models, pipeline, share_card, omr_list, site_builds, undo, workbench
+from ..core import build_scout, custom_items, drainer, endcard, errors, model_convert, model_fetch, model_instance, models3d, omr_source, own_models, pipeline, share_card, omr_list, site_builds, undo, workbench
 from ..core.errors import StaleMatch
 from ..core.media import media_root
 from ..core.model_instance import _detail_attr, _shown_copy
@@ -20,7 +20,7 @@ from ..store4 import ldraw
 from . import catalogue_jobs, models_setup
 from .admin_ops import open_collection, store4_paths
 from .sync_common import _db, _guard
-from .views import bw_add_csrf, bw_add_token, public, render_no_store, web_page
+from .views import bw_add_csrf, bw_add_token, from_add, public, render_no_store, web_page
 
 _LICENCE_URLS = {
     'CC BY 2.0': 'https://creativecommons.org/licenses/by/2.0/',
@@ -394,7 +394,7 @@ def _listed_line(line, index, amounts):
     return dict(line, missing=gap.get('missing'), quantity=gap.get('quantity'))
 
 
-def _copy_missing_data(db, chosen, item_id, detail):
+def _copy_missing_data(db, chosen, item_id, detail, *, kept=None):
     """`(_missing_parts_data, wanted list url, pieces not matched)` of the shown copy. An alternate model lists its own gaps, has a url when
     one is missing, and names its pieces that were not matched (`models3d.not_matched_of`); for the set's own model both are `None`."""
     copy_id = _shown_copy(detail)[0]
@@ -406,10 +406,10 @@ def _copy_missing_data(db, chosen, item_id, detail):
             model_gaps = {}, {}      # no piece was matched: the list of pieces not matched is the answer, not the set's gaps
     if model_gaps and any(model_gaps):
         url = f"/workbench/build-scout/{item_id}/missing.xml?model={chosen['id']}&copy={quote(str(copy_id))}"
-    return _missing_parts_data(db, chosen['id'], detail, model_gaps=model_gaps), url, unmatched
+    return _missing_parts_data(db, chosen['id'], detail, model_gaps=model_gaps, kept=kept), url, unmatched
 
 
-def _missing_parts_data(db, model_id, detail, *, model_gaps=None):
+def _missing_parts_data(db, model_id, detail, *, model_gaps=None, kept=None):
     from ..core import stand_ins
 
     placements_map, unplaced_causes = _placements_and_causes(db, model_id)
@@ -450,7 +450,7 @@ def _missing_parts_data(db, model_id, detail, *, model_gaps=None):
                 row['held'] = sum(s['quantity'] for s in stands)
                 row['room'] = (missing or amount) - row['held']      # a stand-in fills the copy's gap, not only the model's
                 row['offer_url'] = (
-                    _full_view_url(detail.get('item_id'), model_id, copy_id, tab='missing', stand_in=copy_part_id)
+                    _full_view_url(detail.get('item_id'), model_id, copy_id, tab='missing', stand_in=copy_part_id, **(kept or {}))
                     if copy_id is not None and not _is_read_only()
                     else None
                 )
@@ -584,12 +584,12 @@ def _full_view_url(item_id, model_id, copy, **extra):
         return None
 
 
-def _other_model_view(entry, item_id, copy, set_number):
+def _other_model_view(entry, item_id, copy, set_number, *, kept=None):
     line, notes = models3d.other_model_text(entry)
     return {
         'id': entry['model_id'],
         'title': entry.get('title'),
-        'url': _full_view_url(item_id, entry['model_id'], copy),
+        'url': _full_view_url(item_id, entry['model_id'], copy, **(kept or {})),
         'line': line,
         'notes': notes,
         **_credit_fields(entry, set_number),
@@ -733,11 +733,11 @@ def _cancelled_converts(db):
         return set()
 
 
-def _convert_again_url(item_id):
+def _convert_again_url(item_id, **kept):
     if _is_read_only():
         return None
     try:
-        return url_for('web.bw_model_convert_again', item_id=item_id)
+        return url_for('web.bw_model_convert_again', item_id=item_id, **kept)
     except (BuildError, RuntimeError):
         return None
 
@@ -784,7 +784,79 @@ def bw_model_convert_again(item_id):
         extra['copy'] = copy
     if failed:
         extra['convert_failed'] = 1
+    if from_add(request.args):
+        extra['from'] = 'add'
     return redirect(url_for('web.bw_collection_item', item_id=item_id, **extra))
+
+
+@web_page.post('/collection/item/<int:item_id>/3d/look-up')
+@login_required
+def bw_model_look_up(item_id):
+    """Look up and download the 3D model of one set, on a tap (#1979)."""
+    _own_guard(item_id)
+    extra = {}
+    try:
+        with open_collection() as db, transaction(db):
+            outcome = model_fetch.start_lookup(db, item_id, via='app')
+    except errors.NotFound:
+        abort(404)
+    except (ValueError, errors.BrickWorkError) as exc:
+        abort(400, public(exc))
+    except sqlite3.Error:
+        current_app.logger.exception('The 3D model lookup could not be queued')
+        extra['lookup_failed'] = 1
+    else:
+        if outcome in ('queued', 'looking'):
+            _start_worker()      # after the commit; `looking` too: the worker may not have started the first time
+    if from_add(request.args):
+        extra['from'] = 'add'
+    return redirect(url_for('web.bw_collection_item', item_id=item_id, **extra))
+
+
+LOOK_UP_BUTTON = 'Find and download 3D model'
+_LOOKING_LINE = 'Looking for a 3D model of this set. Reload the page to see the result.'
+_MODEL_FAILED_LINE = 'The 3D model of this set could not be loaded or converted.'
+_LOOKUP_UNFINISHED_LINE = 'The last search for a 3D model did not finish.'
+_LOOKUP_CANCELLED_LINE = 'The last search for a 3D model was cancelled.'
+_FOUND_LINE = 'A 3D model was found but not downloaded.'
+_NO_NUMBER_LINE = 'This set has no set number, so no 3D model can be looked up.'
+_ON_TAP_LINES = {
+    'looking': _LOOKING_LINE,
+    'failed': _MODEL_FAILED_LINE,
+    'lookup_failed': _LOOKUP_UNFINISHED_LINE,
+    'no_number': _NO_NUMBER_LINE,
+    'lookup_cancelled': _LOOKUP_CANCELLED_LINE,
+    'found': _FOUND_LINE,
+}
+
+
+def _on_tap(db, detail, item_id, args):
+    """What a set page knows of the model of a set nobody owns or wishes (#1979), or `None` for any other set."""
+    if _detail_attr(detail, 'wish'):
+        return None
+    try:
+        if model_fetch.held(db, item_id):
+            return None
+        custom = custom_items.is_custom(db, item_id)
+        state, may_ask = ('custom', False) if custom else model_fetch.model_state(db, item_id)
+    except sqlite3.OperationalError:
+        return None
+    read_only_instance = _is_read_only()
+    has_source = omr_source.adapter() is not None
+    if state == 'not_asked' and read_only_instance:
+        state = 'read_only'
+    elif state in ('not_asked', 'none') and not has_source:
+        state = 'no_source'      # without a source the page must not claim that there is no model
+    offered = may_ask and state != 'no_number' and not read_only_instance and has_source      # without a number a tap can find nothing
+    post_args = {'from': 'add'} if from_add(args) else {}
+    post_url = _own_url('web.bw_model_look_up', item_id=item_id, **post_args) if offered else None
+    return {
+        'state': state,
+        'sentence': _ON_TAP_LINES.get(state),
+        'button': LOOK_UP_BUTTON if post_url else None,
+        'post_url': post_url,
+        'queue_failed': bool(args) and args.get('lookup_failed') == '1',
+    }
 
 
 _OWN_WRITE = {'via': 'app', 'actor': None}
@@ -1047,6 +1119,7 @@ def set_page_model(detail, args):
 
     raw_copy = args.get('copy') if args else None
     copy = str(raw_copy) if raw_copy else None
+    kept = {'from': 'add'} if from_add(args) else {}
     # The state is that of the copy the page shows, not of whatever the address names.
     shown, completeness = _shown_copy(detail)
 
@@ -1062,7 +1135,7 @@ def set_page_model(detail, args):
         if any(row['state'] == 'ready' and 'alternate' in (row.get('flags') or []) for row in all_rows):
             others = models3d.other_models(db, item_id, copy_id=shown, shown=chosen['id'] if chosen else None)
         set_number = _detail_attr(detail, 'item_no')
-        other_views = [_other_model_view(entry, item_id, copy, set_number) for entry in others]
+        other_views = [_other_model_view(entry, item_id, copy, set_number, kept=kept) for entry in others]
         for view in other_views:
             if view['own'] and _has_no_steps(db, view['id']):
                 view['notes'] = [*view['notes'], _NO_STEPS_NOTE]
@@ -1073,7 +1146,7 @@ def set_page_model(detail, args):
         unready += [row for row in all_rows if row.get('origin') == 'own' and row['state'] == 'ready' and row['id'] not in seen
                     and own_models._has_fixed_credit(row)]
         cancelled = _cancelled_converts(db) if any(row['state'] == 'pending' for row in unready) else set()
-        retry_url = _convert_again_url(item_id) if can_add else None
+        retry_url = _convert_again_url(item_id, **kept) if can_add else None
         other_views += [_unready_own_view(row, set_number, cancelled, retry_url) for row in unready]
         if can_add:
             for view in other_views:
@@ -1088,6 +1161,7 @@ def set_page_model(detail, args):
         # 'copy' would get the dict's own method.
         listed = {
             'copy': copy,
+            'kept': kept,
             'other_models': other_views,
             'can_add': can_add,
             'read_url': _own_url('web.bw_model_own_read', item_id=item_id) if can_add else None,
@@ -1102,6 +1176,9 @@ def set_page_model(detail, args):
             'site_url': SITE_URL,
             'submit_url': SUBMIT_URL,
         }
+        on_tap = _on_tap(db, detail, item_id, args)
+        if on_tap is not None:
+            listed['on_tap'] = on_tap
         if not ready_rows:
             pending_ids = [row['id'] for row in rows if row['state'] == 'pending']
             if pending_ids:
@@ -1110,7 +1187,7 @@ def set_page_model(detail, args):
                     return {
                         'state': 'cancelled',
                         'url': None,
-                        'retry_url': _convert_again_url(item_id),
+                        'retry_url': _convert_again_url(item_id, **kept),
                         'queue_failed': queue_failed,
                         **listed,
                     }
@@ -1123,7 +1200,7 @@ def set_page_model(detail, args):
                 }
             if any(row['state'] == 'none' for row in rows):
                 return {'state': 'none', 'url': None, 'builder_app': _builder_app_hint(detail), **listed}
-            return {'state': 'unknown', 'url': None, **listed} if other_views or can_add or builds else None
+            return {'state': 'unknown', 'url': None, **listed} if other_views or can_add or builds or on_tap else None
         triangles = chosen.get('triangles')
         under_cap = triangles is None or triangles <= models3d.HERO_MAX_TRIANGLES
         url = _display_url(chosen) if under_cap else None
@@ -1187,11 +1264,11 @@ def set_page_model(detail, args):
         'setup3d': setup3d_state(store4_paths()) if (not url or catalogue_hint) else None,
         'read_only': _is_read_only(),
         **credit,
-        'full_url': _full_view_url(item_id, chosen['id'], copy),
+        'full_url': _full_view_url(item_id, chosen['id'], copy, **kept),
         'sections': sections,
         'stuck': {
             'sentence': stuck['sentence'],
-            'url': _full_view_url(item_id, chosen['id'], copy, tab='steps', step=stuck['last'] or 1),
+            'url': _full_view_url(item_id, chosen['id'], copy, tab='steps', step=stuck['last'] or 1, **kept),
         } if stuck is not None and shown else None,
         'fold_key': model_fold_key(stuck, steps_total) if shown else None,
         'card': {
@@ -1479,6 +1556,7 @@ def bw_model_full_view(item_id):
     if item_id > 2**63 - 1:
         abort(404)
     copy = request.args.get('copy') or None
+    kept = {'from': 'add'} if from_add(request.args) else {}
     build = request.args.get('build')
     build_on = build == 'stock' and not copy
     tab = request.args.get('tab')
@@ -1509,6 +1587,7 @@ def bw_model_full_view(item_id):
         ready_rows = [r for r in models3d.for_item(db, item_id) if r['state'] == 'ready']
         if own is None and not ready_rows:
             redirect_args = {k: request.args[k] for k in ('copy', 'model') if k in request.args}
+            redirect_args.update(kept)
             return redirect(url_for('web.bw_collection_item', item_id=item_id, **redirect_args))
         chosen = own if own is not None else _pick_ready_model(db, item_id, ready_rows, request.args.get('model'))
         sc = models3d.sidecar(db, chosen['id'])
@@ -1534,7 +1613,7 @@ def bw_model_full_view(item_id):
                 stand_in_lines = []
                 stand_in_messages = []
             else:
-                data, wanted_url, copy_unmatched = _copy_missing_data(db, chosen, item_id, detail)
+                data, wanted_url, copy_unmatched = _copy_missing_data(db, chosen, item_id, detail, kept=kept)
                 gap_lines, damaged_lines, unplaced, gap_positions, damaged_positions, stand_in_lines = data
                 stand_in_open = _parse_plain_int(request.args.get('stand_in'))
                 offer_copy_id = _shown_copy(detail)[0]
@@ -1619,6 +1698,7 @@ def bw_model_full_view(item_id):
     link_args_without_build = {'model': chosen['id']}
     if copy:
         link_args_without_build['copy'] = copy
+    link_args_without_build.update(kept)
     if choice != 'whole':
         link_args_without_build['sub'] = str(choice)
     if show != 'both':
@@ -1667,6 +1747,7 @@ def bw_model_full_view(item_id):
     form_hidden = []
     if copy:
         form_hidden.append(('copy', copy))
+    form_hidden.extend(kept.items())
     if build_on:
         form_hidden.append(('build', 'stock'))
     if show != 'both':
@@ -1701,6 +1782,7 @@ def bw_model_full_view(item_id):
         else None
     )
     back_args = {k: request.args[k] for k in ('copy',) if k in request.args}
+    back_args.update(kept)
     if not credit['own']:
         back_args['model'] = chosen['id']      # the set page shows repository models only
     raw_sections = secs['sections'] if secs and secs.get('sections') else []
@@ -1708,6 +1790,7 @@ def bw_model_full_view(item_id):
     section_args = {
         'model': chosen['id'],
         **({'copy': copy} if copy else {}),
+        **kept,
         **({'build': 'stock'} if build_on else {}),
         **({'show': show} if show != 'both' else {}),
     }

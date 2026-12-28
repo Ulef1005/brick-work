@@ -1525,6 +1525,9 @@ dialog.bm-share-dialog::backdrop {
   #bw-collection[data-type]:not(#_):not(#_) .bc-detail-hero.bm-hero.bm-split .bm-models > .bm-picker,
   #bw-collection[data-type]:not(#_):not(#_) .bc-detail-hero.bm-hero.bm-split .bm-hero-model > .bm-group > .bm-flags { order: 6; max-width: 100%; }
   #bw-collection[data-type]:not(#_):not(#_) .bc-detail-hero.bm-hero.bm-split .bm-hero-model > .bm-group > .bm-credit { order: 8; }
+  /* #1586: the look-up stands under the model's controls and credit. */
+  #bw-collection[data-type]:not(#_):not(#_) .bc-detail-hero.bm-hero.bm-split .bm-hero-model > .bm-on-tap,
+  #bw-collection[data-type]:not(#_):not(#_) .bc-detail-hero.bm-hero.bm-split .bm-hero-model > .bm-group > .bm-on-tap { order: 8; }
   /* Frame 160: 12 px from the picture strip to the button row (the hero's gap). The controls box must not add the actions' own 10 px gap while
      it shows nothing: hidden, or unhidden by the viewer with every button and the note still hidden. */
   #bw-collection[data-type]:not(#_):not(#_) .bc-detail-hero.bm-hero.bm-split .bm-acts > .bm-controls[hidden] { display: none; }
@@ -1650,3 +1653,66 @@ dialog.bm-share-dialog::backdrop {
 #bw-collection[data-type]:not(#_):not(#_) .bm-other .bm-section-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; }
 .bm-other .bm-section-row-s { grid-row: auto; }
 .bm-other .bm-section-row svg { grid-row: 1 / span 3; }
+
+/* The page of a set nobody owns or wishes (#1586): the line, the two ways to add it and the look-up. Each takes a whole row of the status box,
+   whose gap is 8 px; the margins of the Add links make it 12 px above and below them. */
+#bw-collection[data-type]:not(#_):not(#_) .bc-not-held {
+  flex: 1 0 100%;
+  margin: 0;
+  font-size: 14px;
+  color: var(--tw-text-2);
+  white-space: normal;
+}
+
+#bw-collection[data-type]:not(#_):not(#_) .bc-adds {
+  flex: 1 0 100%;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 4px 0;
+}
+
+#bw-collection[data-type]:not(#_):not(#_) .bc-add-link {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  height: 44px;
+  margin: 0;
+  padding: 0 16px;
+  box-sizing: border-box;
+  box-shadow: inset 0 0 0 1.5px var(--tw-text);
+  border-radius: var(--tw-r-1);
+  background: transparent;
+  color: var(--tw-text);
+  font: 600 15px var(--tw-font);
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+#bw-collection[data-type]:not(#_):not(#_) .bc-add-link:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: 2px;
+}
+
+#bw-collection[data-type]:not(#_):not(#_) .bc-add-link .ic,
+#bw-collection[data-type]:not(#_):not(#_) .bc-add-link svg {
+  flex: none;
+  width: 16px;
+  height: 16px;
+}
+
+.bm-on-tap {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 10px;
+}
+
+#bw-collection[data-type]:not(#_):not(#_) .bm-on-tap form {
+  margin: 0;
+}
+
+#bw-collection[data-type]:not(#_):not(#_) .bm-on-tap .bm-share-btn {
+  min-height: 44px;
+}

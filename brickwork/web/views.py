@@ -941,6 +941,25 @@ def _add_database(read_only=False):
     return _database(read_only=read_only, require_catalogue=False)
 
 
+def _open_item(db, args):
+    """The set named by `?item=<id>&where=wishlist|owned`, as `{'item_id': <live id>, 'where': ...}` or None (#1586, #1981)."""
+    from ..core import add
+    where = args.get('where')
+    item = args.get('item', '')
+    if where not in ('wishlist', 'owned') or not (isinstance(item, str) and item.isascii() and item.isdigit() and 1 <= len(item) <= 18):
+        return None
+    item_id = int(item)
+    if item_id <= 0:
+        return None
+    try:
+        found = add.lookup(db, item_id)
+    except (ValueError, LookupError, TypeError, sqlite3.Error, OSError):
+        return None
+    if not found or found.get('kind') != 'set' or not found.get('item_id'):
+        return None
+    return {'item_id': found['item_id'], 'where': where}
+
+
 @web_page.get('/manage/add')
 @login_required
 def bw_add():
@@ -949,6 +968,7 @@ def bw_add():
     from ..core.errors import CatalogueNotLoaded
     error, colours, lists, lots = None, [], [], []
     places, storages, currency = [], [], ''
+    open_item = None
     try:
         with _add_database(read_only=True) as db:
             colours, lists, lots = add.colors(db), add.wishlists(db), add.lots(db)
@@ -961,19 +981,43 @@ def bw_add():
                 choices = collection.options(db)
                 places = [dict(id=r['id'], name=r['name']) for r in choices['places']]
                 storages = [dict(id=r['id'], name=r['name']) for r in choices['storages']]
+                open_item = _open_item(db, request.args)
     except (ValueError, sqlite3.Error, OSError):
         error = 'Brick Work database is not available. Check BW_DB_PATH and try again.'
     from ..core import items, instruction_sources
     asked = request.args.get('type', '')
     asked = items.TYPE_KIND.get(asked, asked) if len(asked) == 1 else asked          # old links carry the BrickLink letter
     mode, where = request.args.get('mode'), request.args.get('where')
-    return render_no_store('web/toni/web/bw_add.html', initial_kind=asked if asked in add.KIND_NAMES else 'set',
-        initial_mode=mode if mode in ('search', 'paste', 'file', 'photo') else 'paste' if request.args.get('number') else 'search',
-        initial_where=where if where in add.WHERE else 'owned',
+    return render_no_store('web/toni/web/bw_add.html',
+        initial_kind='set' if open_item else asked if asked in add.KIND_NAMES else 'set',
+        initial_mode='search' if open_item else mode if mode in ('search', 'paste', 'file', 'photo') else 'paste' if request.args.get('number') else 'search',
+        initial_where=open_item['where'] if open_item else where if where in add.WHERE else 'owned',
+        open_item=open_item,
         kinds=add.KIND_NAMES, colours=colours, wishlists=lists, lots=lots, places=places, storages=storages, currency=currency,
         error=error, csrf_token=bw_add_token(),
         instruction_sources_ready=any(getattr(a, 'unavailable', None) is None for a in instruction_sources.registry.adapters.values()),
         instruction_source_reason=' · '.join(a.unavailable for a in instruction_sources.registry.adapters.values() if getattr(a, 'unavailable', None)) or 'No instruction source is set up yet')
+
+
+def from_add(args):
+    """True only for the exact query value `from=add`; anything else is ignored (#1586, #1981)."""
+    return bool(args) and args.get('from') == 'add'
+
+
+def _add_search_urls(db, result):
+    """Give each set row of an Add search its page address, with `from=add` (#1586, #1981)."""
+    from ..core import wishlists
+    rows = [row for row in result['items'] if row.get('kind') == 'set' and row.get('item_id')]
+    if not rows:
+        return result
+    wished = wishlists.first_wishes(db, [row['item_id'] for row in rows if not row.get('owned')])
+    for row in rows:
+        wish_id = wished.get(row['item_id']) if not row.get('owned') else None
+        if wish_id:
+            row['url'] = url_for('web.bw_collection_wish', identifier=wish_id, **{'from': 'add'})
+        else:
+            row['url'] = url_for('web.bw_collection_item', item_id=row['item_id'], **{'from': 'add'})
+    return result
 
 
 @web_page.get('/manage/add/search')
@@ -984,6 +1028,7 @@ def bw_add_search():
     try:
         with _add_database(read_only=True) as db:
             result = add.search(db, kind, query, request.args.get('sort', 'number'))
+            _add_search_urls(db, result)
             if query.strip() and not result['count']:                      # #1794: the same answer says which other kinds have results
                 result = dict(result, others=add.other_kinds(db, kind, query))
     except (ValueError, sqlite3.Error, OSError) as error:
@@ -1105,6 +1150,32 @@ def _review_tokens(proposal, mode, photo, file_origin):
     return dict(batch=body['batch'], token=sign(dict(body, photo=base64.b64encode(photo).decode())), kept_token=sign(body))
 
 
+def _review_answer(db, data, kind, where, mode):
+    """Build the JSON reply for one Add review; a request carrying `kept` checks it first and appends to it (#1586, #1981)."""
+    from ..core import add
+
+    def resolve():
+        rows, photo, file_origin, missed = _review_rows(db, mode, kind, where, data)
+        proposal = add.resolve(db, rows, where, list_id=data.get('list_id') or 'default',
+                               map_wanted_ids=data.get('map_wanted_ids', 'true') not in (False, 'false'))
+        if mode == 'file' and not proposal['items'] and not proposal['unresolved']:
+            raise ValueError(NO_FILE_LINES)
+        if photo:
+            scores = {r['item_id']: r['score'] for r in rows}
+            for row in proposal['items']:
+                row['score'] = scores.get(row['item_id'])
+            proposal['unresolved'] += [dict(number=m['item_no'], reason=m['reason']) for m in missed]
+        return proposal, photo, file_origin
+
+    kept = data.get('kept')
+    if kept is not None and kept != '':
+        from . import add_kept
+        return add_kept.append_review(kept, mode, lambda: resolve()[0], signer=bw_add_signer(), owner=bw_add_token())
+    proposal, photo, file_origin = resolve()
+    tokens = _review_tokens(proposal, mode, photo, file_origin)
+    return dict(**proposal, **tokens, candidates=mode == 'photo')
+
+
 @web_page.post('/manage/add/review')
 @login_required
 def bw_add_review():
@@ -1120,18 +1191,8 @@ def bw_add_review():
         abort(400, 'Choose an item type')
     try:
         with _add_database() as db, audit_origin('app'):
-            rows, photo, file_origin, missed = _review_rows(db, mode, kind, where, data)
-            proposal = add.resolve(db, rows, where, list_id=data.get('list_id') or 'default',
-                                   map_wanted_ids=data.get('map_wanted_ids', 'true') not in (False, 'false'))
-            if mode == 'file' and not proposal['items'] and not proposal['unresolved']:
-                raise ValueError(NO_FILE_LINES)
-            if photo:
-                scores = {r['item_id']: r['score'] for r in rows}
-                for row in proposal['items']:
-                    row['score'] = scores.get(row['item_id'])
-                proposal['unresolved'] += [dict(number=m['item_no'], reason=m['reason']) for m in missed]
-            tokens = _review_tokens(proposal, mode, photo, file_origin)
-        return jsonify(**proposal, **tokens, candidates=mode == 'photo')
+            answer = _review_answer(db, data, kind, where, mode)
+        return jsonify(**answer)
     except (ValueError, SourceError, sqlite3.Error, OSError, UnicodeError, json.JSONDecodeError, ET.ParseError) as error:
         return jsonify(error=public(error, 'Could not read this input')), 400
 
@@ -2388,9 +2449,10 @@ def bw_collection_detail_response(detail, choices, title, colour=None, back_list
     for photo in (*detail['set_photos'], *detail.get('photos', ())):                                 # an own photo is served by the image route, by its text id
         photo['url'] = url_for('web.bw_image', image_id=photo['id'])
     part_string, ready_sets = _show_in_set(detail, colour)
+    back_add = url_for('web.bw_add', back='search') if detail.get('item_type') == 'S' and from_add(request.args) else None
     return render_no_store('web/toni/web/bw_collection_detail.html',
         title=title, detail=detail, choices=choices, csrf_token=bw_add_token(), can_edit=bw_collection_editable(),
-        model3d=set_page_model(detail, request.args), part_string=part_string, ready_sets=ready_sets, back_list=back_list)
+        model3d=set_page_model(detail, request.args), part_string=part_string, ready_sets=ready_sets, back_list=back_list, back_add=back_add)
 
 
 @web_page.get('/collection/wishes')

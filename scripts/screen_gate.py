@@ -100,6 +100,7 @@ WORLDS = WORLDS + ('frames-brickset',)   # screen b25 (/workbench/sync/brickset)
 WORLDS = WORLDS + ('showcase-labels',)   # screen 34's address-warning state: the showcase with a fixed loopback labels_address (build_store), so the QR and the address are not the random gate port
 WORLDS = WORLDS + ('demo-wish-parts',)   # screen 46 [wish-detail-parts] (#1317): the demo world plus a wish for an owned set and grouped part lists
 WORLDS = WORLDS + ('real-demo',)   # the 'real' world built as the exported demo builds it (brickwork/demo/export.py): 6085-1 is a copy with four missing pieces and a ready 3D model; the 3D tutorial pictures of scripts/site_shots.py
+WORLDS = WORLDS + ('frames-set-not-owned',)   # frame 162 (#1586): the exported demo without a copy or wish of 6085-1, with its picture, ready 3D model and loose parts covering 517 of 631 pieces
 
 def build_store(name: str, store: Path) -> None:
     """Build the invented collection of world `name` at `store` (and its catalogue beside it), with its staged checks. The one place a gate world's data
@@ -110,8 +111,9 @@ def build_store(name: str, store: Path) -> None:
     layers['frames-import'] = frames.layer
     layers['demo-wish-parts'] = None
     layers['real-demo'] = lambda: real.layer(demo=True)
+    layers['frames-set-not-owned'] = frames.not_owned_layer
     dataset.build(store, layer=layers[name]() if layers[name] else None)
-    checks.stage(store, real.CHECKS if name in ('real', 'real-demo') else showcase.CHECKS if name not in ('demo', 'demo-wish-parts', 'frames', 'frames-no-storage', 'frames-pulled', 'frames-matcher', 'frames-instructions', 'frames-empty', 'frames-storage', 'frames-lot', 'frames-order', 'frames-orders', 'frames-setdetail', 'frames-source', 'frames-brickowl', 'frames-rebrickable', 'frames-import', 'frames-brickset') else None)
+    checks.stage(store, real.CHECKS if name in ('real', 'real-demo', 'frames-set-not-owned') else showcase.CHECKS if name not in ('demo', 'demo-wish-parts', 'frames', 'frames-no-storage', 'frames-pulled', 'frames-matcher', 'frames-instructions', 'frames-empty', 'frames-storage', 'frames-lot', 'frames-order', 'frames-orders', 'frames-setdetail', 'frames-source', 'frames-brickowl', 'frames-rebrickable', 'frames-import', 'frames-brickset') else None)
     if name == 'showcase-labels':   # the labels_address row is written the way brickwork/demo/gate_edge.py does (its edge(): INSERT OR REPLACE INTO setting)
         import sqlite3
         from contextlib import closing

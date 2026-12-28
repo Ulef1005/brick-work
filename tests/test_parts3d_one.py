@@ -156,6 +156,8 @@ def test_post(app4, client, coll, boulder, lib, monkeypatch):
     address = f'{URL}{boulder}/shape'
     assert app4.test_client().post(address, json={}).status_code == 302
     token = csrf(client)
+    assert client.post(address, json={'csrf_token': token}, headers={'Origin': 'https://evil.example'}).status_code == 403
+    assert client.post(address, json={'csrf_token': token}, headers={'Sec-Fetch-Site': 'cross-site'}).status_code == 403
     assert client.post(address, json={}).status_code == 400
     assert client.post(address, json={'csrf_token': 'wrong'}).status_code == 400
     response = client.post(address, json={'csrf_token': token})

@@ -4,6 +4,7 @@ from datetime import datetime, timedelta, timezone
 import errno
 import json
 import os
+from pathlib import Path
 import stat
 from urllib.parse import parse_qs, urlsplit
 
@@ -96,20 +97,114 @@ def test_broken_file_and_invalid_rows(pair, caplog):
         {'words': 'bad3', 'missing': [], 'count': True, 'last': '2026-11-01T10:00:00Z'},
         {'words': 'bad4', 'missing': [], 'count': 0, 'last': '2026-11-01T10:00:00Z'},
         {'words': 'bad5', 'missing': [], 'count': 1, 'last': 'not-a-date'},
+        {'words': 'overflow', 'missing': ['overflow'], 'count': 1, 'last': '0001-01-01T00:00:00+05:00'},
         'not-a-dict',
     ]
+    assert pm._parse_last('0001-01-01T00:00:00+05:00') is None
     target.write_text(json.dumps(mixed), encoding='utf-8')
     assert [r['words'] for r in pm.listing(pair)] == ['good']
+    assert pm.keep(pair, 'qqqqz') is True
+    assert {r['words'] for r in pm.listing(pair)} == {'good', 'qqqqz'}
+    assert pm.clear(pair) is True
+    assert pm.listing(pair) == []
 
 
 def test_clear_and_file_mode(pair):
-    pm.clear(pair)
+    assert pm.clear(pair) is True
+    assert pm.clear(pair.parent / 'missing-folder' / 'brickwork.db') is True
     os.chmod(ps.index_path(pair), 0o640)
     assert pm.keep(pair, 'qqqqz') is True
     assert stat.S_IMODE(pm.file_path(pair).stat().st_mode) == 0o640
-    pm.clear(pair)
+    assert pm.clear(pair) is True
     assert not pm.file_path(pair).exists()
     assert pm.listing(pair) == []
+
+
+def test_query_of_max_length_is_searched_as_finished(pair):
+    query = 'the' + ' ' * (pm.MAX_QUERY - 7) + 'boul'
+    assert len(query) == pm.MAX_QUERY
+    unfinished = ps.search(pair, query, prints=True, limit=1)
+    assert unfinished == ps.search(pair, query + ' ', prints=True, limit=1)
+    assert unfinished['missing'] == [] and unfinished['total'] > 0
+    finished = ps.search(pair, query, prints=True, limit=1, finished=True)
+    assert finished['missing'] == ['boul']
+    assert pm.keep(pair, query, now='2026-11-01T10:00:00Z') is True
+    rows = pm.listing(pair)
+    assert len(rows) == 1 and rows[0]['words'] == query and rows[0]['missing'] == ['boul']
+
+
+def test_lone_surrogate_is_refused(pair):
+    bad = '\ud800 qqqqz'
+    assert pm.writable(bad) is False
+    assert pm.writable('qqqqz') is True
+    assert pm.writable(123) is False
+    assert pm.keep(pair, bad) is False
+    assert not pm.file_path(pair).exists()
+    assert pm.listing(pair) == []
+
+
+def test_unreadable_file_is_not_overwritten_and_non_utf8_is_replaced(pair, monkeypatch, caplog):
+    target = pm.file_path(pair)
+    original = b'[{"words": "saved", "missing": ["saved"], "count": 1, "last": "2026-11-01T10:00:00Z"}]'
+    target.write_bytes(original)
+    real_read_text = Path.read_text
+
+    def refuse(self, *args, **kwargs):
+        if self == target:
+            raise PermissionError(errno.EACCES, 'Permission denied', str(self))
+        return real_read_text(self, *args, **kwargs)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(Path, 'read_text', refuse)
+        assert pm.listing(pair) == []
+        assert 'cannot be read' in caplog.text
+        caplog.clear()
+        assert pm.keep(pair, 'qqqqz') is False
+        assert 'Could not save' in caplog.text
+        assert target.read_bytes() == original
+
+    target.write_bytes(b'\xff\xfe')
+    assert pm.listing(pair) == []
+    assert pm.keep(pair, 'qqqqz') is True
+    assert [r['words'] for r in pm.listing(pair)] == ['qqqqz']
+
+
+def test_leftover_temp_files_are_removed_and_lock_stays(pair, monkeypatch, caplog):
+    target = pm.file_path(pair)
+    leftover = target.with_name('.part_searches.abc.tmp')
+    lock_file = pm._lock_path(pair)
+
+    leftover.write_text('stale words', encoding='utf-8')
+    assert pm.keep(pair, 'qqqqz') is True
+    assert not leftover.exists()
+    assert lock_file.exists()
+
+    leftover.write_text('stale words again', encoding='utf-8')
+    assert pm.clear(pair) is True
+    assert not leftover.exists()
+    assert not target.exists()
+    assert lock_file.exists()
+
+    leftover.write_text('stuck leftover', encoding='utf-8')
+    real_unlink = Path.unlink
+
+    def refuse_leftover(self, *args, **kwargs):
+        if self == leftover:
+            raise PermissionError(errno.EACCES, 'Permission denied', str(self))
+        return real_unlink(self, *args, **kwargs)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(Path, 'unlink', refuse_leftover)
+        caplog.clear()
+        assert pm.keep(pair, 'qqqqz') is True
+        assert 'Could not remove leftover' in caplog.text
+        assert leftover.exists()
+        caplog.clear()
+        assert pm.clear(pair) is False
+        assert 'Could not remove leftover' in caplog.text
+        assert not target.exists()
+        assert leftover.exists()
+    assert lock_file.exists()
 
 
 def test_concurrent_writes_lose_nothing(pair):
@@ -129,7 +224,7 @@ def test_unwritable_folder_logs_warning_and_returns_false(pair, monkeypatch, cap
     assert 'Could not save' in caplog.text
 
 
-def test_routes_login_csrf_read_only_and_origin(app4, client, pair, monkeypatch):
+def test_routes_login_csrf_read_only_and_origin(app4, client, pair, monkeypatch, caplog):
     anon = app4.test_client()
     assert anon.post(MISSED, json={'q': 'qqqqz'}).status_code == 302
     assert anon.get(MANAGE).status_code == 302
@@ -145,8 +240,10 @@ def test_routes_login_csrf_read_only_and_origin(app4, client, pair, monkeypatch)
 
     token = BeautifulSoup(client.get(URL).text, 'html.parser').select_one('#bw-p3d-form')['data-csrf']
     assert client.post(MISSED, json={'q': 'qqqqz'}).status_code == 400
-    for bad in (123, None, ['qqqqz'], '', '   '):
+    for bad in (123, None, ['qqqqz'], '', '   ', '\ud800 qqqqz'):
         assert client.post(MISSED, json={'q': bad}, headers={'X-CSRF-Token': token}).status_code == 400
+    assert client.post(MISSED, json={'q': 'qqqqz'}, headers={'X-CSRF-Token': token, 'Origin': 'https://evil.example'}).status_code == 403
+    assert client.post(MISSED, json={'q': 'qqqqz'}, headers={'X-CSRF-Token': token, 'Sec-Fetch-Site': 'cross-site'}).status_code == 403
 
     hit = client.post(MISSED, json={'q': 'boulder'}, headers={'X-CSRF-Token': token})
     assert hit.status_code == 200 and hit.get_json() == {'kept': False} and 'no-store' in hit.headers['Cache-Control']
@@ -169,6 +266,24 @@ def test_routes_login_csrf_read_only_and_origin(app4, client, pair, monkeypatch)
         assert client.post(MANAGE, data={'csrf_token': page_token}).status_code == 403
         ro_page = BeautifulSoup(client.get(MANAGE).text, 'html.parser')
         assert ro_page.select_one('.bw-p3d-misses button').has_attr('disabled')
+
+    target = pm.file_path(pair)
+    real_unlink = Path.unlink
+
+    def refuse_unlink(self, *args, **kwargs):
+        if self == target:
+            raise PermissionError(errno.EACCES, 'Permission denied', str(self))
+        return real_unlink(self, *args, **kwargs)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(Path, 'unlink', refuse_unlink)
+        caplog.clear()
+        assert pm.clear(pair) is False
+        assert 'Could not clear' in caplog.text
+        failed = client.post(MANAGE, data={'csrf_token': page_token}, follow_redirects=True)
+        assert failed.status_code == 200
+        assert 'The list could not be cleared: the server could not change its file.' in failed.text
+        assert 'qqqqz' in failed.text
 
     cleared = client.post(MANAGE, data={'csrf_token': page_token})
     assert cleared.status_code == 303 and cleared.location.endswith(MANAGE)

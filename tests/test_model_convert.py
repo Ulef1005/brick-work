@@ -22,7 +22,7 @@ import pytest
 from brickwork import ldraw3d
 import brickwork.ldraw3d.__main__ as ldraw3d_main
 from brickwork.ldraw3d import write as ldraw_write
-from brickwork.core import drainer, instruction_thumbnails, model_convert, model_fetch, models3d, omr_list, omr_source, part_shape, pipeline
+from brickwork.core import drainer, instruction_thumbnails, model_convert, model_convert_child, model_fetch, models3d, omr_list, omr_source, part_shape, pipeline
 from brickwork.core.media import media_root
 from brickwork.core.transaction import transaction
 from brickwork.store4 import omr
@@ -159,7 +159,9 @@ def test_converter_and_thumbnail_child_limits(monkeypatch):
     assert sig.parameters['cpu'].default == instruction_thumbnails.CPU_LIMIT
 
     calls = []
+    alarms = []
     with monkeypatch.context() as mp:
+        mp.setattr(signal, 'alarm', alarms.append)
         mp.setattr(instruction_thumbnails, 'limit_child', lambda **kw: calls.append(kw))
         mp.setattr(ldraw3d_main, 'main', lambda argv: 0)
         mp.setattr(sys, 'argv', ['model_convert_child', 'm.mpd', 'lib', 'out', '1'])
@@ -167,6 +169,8 @@ def test_converter_and_thumbnail_child_limits(monkeypatch):
             runpy.run_module('brickwork.core.model_convert_child', run_name='__main__')
     assert convert_exit.value.code == 0
     assert calls == [{'memory': ldraw3d.MEMORY_LIMIT, 'cpu': ldraw3d.CPU_LIMIT}]
+    assert alarms == [model_convert_child.WALL_LIMIT]
+    assert model_convert.TIMEOUT < model_convert_child.WALL_LIMIT <= model_convert.TIMEOUT + 60
 
     rlimits = []
     monkeypatch.setattr(resource, 'setrlimit', lambda kind, limits: rlimits.append((kind, limits)))
@@ -987,6 +991,44 @@ def test_a_child_keeps_the_conversion_lock_when_its_parent_is_killed(tmp_path):
                     if lock is not None:
                         break
                 time.sleep(0.05)
+    with model_convert.conversion_lock(tmp_path) as lock:
+        assert lock is not None
+
+
+def test_hung_child_ends_on_wall_alarm_and_releases_lock(tmp_path):
+    code = (
+        'import runpy, signal, sys, time\n'
+        'from brickwork.core import model_convert, model_convert_child\n'
+        'import brickwork.ldraw3d.__main__ as ldraw3d_main\n'
+        'real_alarm = signal.alarm\n'
+        'def short_alarm(seconds):\n'
+        '    assert seconds == model_convert_child.WALL_LIMIT\n'
+        '    return real_alarm(2)\n'
+        'signal.alarm = short_alarm\n'
+        'ldraw3d_main.main = lambda argv: (print("hung", flush=True), time.sleep(60))[1]\n'
+        'with model_convert.conversion_lock(sys.argv[1]) as lock:\n'
+        '    assert lock is not None\n'
+        '    sys.argv = ["model_convert_child", "m.mpd", "lib", "out", "1"]\n'
+        '    runpy.run_module("brickwork.core.model_convert_child", run_name="__main__")\n'
+    )
+    child = subprocess.Popen(
+        [sys.executable, '-c', code, str(tmp_path)],
+        cwd=Path(__file__).resolve().parents[1],
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+    )
+    try:
+        line = child.stdout.readline().decode('utf-8', errors='replace').strip()
+        assert line == 'hung', child.stderr.read().decode('utf-8', errors='replace')
+        with model_convert.conversion_lock(tmp_path) as lock:
+            assert lock is None
+        assert child.wait(timeout=5) == -signal.SIGALRM
+    finally:
+        if child.poll() is None:
+            child.kill()
+            child.wait()
+        child.stdout.close()
+        child.stderr.close()
     with model_convert.conversion_lock(tmp_path) as lock:
         assert lock is not None
 

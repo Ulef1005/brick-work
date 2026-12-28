@@ -29,14 +29,25 @@ def _key(text):
     return ' '.join(text.split()).casefold()
 
 
+def writable(query):
+    """True when `query` is a string that can be encoded as UTF-8."""
+    if not isinstance(query, str):
+        return False
+    try:
+        query.encode('utf-8')
+    except UnicodeEncodeError:
+        return False
+    return True
+
+
 def _parse_last(value):
     if not isinstance(value, str) or not value:
         return None
     try:
         moment = datetime.fromisoformat(value.replace('Z', '+00:00'))
-    except ValueError:
+        return moment.astimezone(timezone.utc) if moment.tzinfo else moment.replace(tzinfo=timezone.utc)
+    except (ValueError, OverflowError):
         return None
-    return moment.astimezone(timezone.utc) if moment.tzinfo else moment.replace(tzinfo=timezone.utc)
 
 
 def _stamp(now):
@@ -78,12 +89,17 @@ def _sorted(rows):
     return out
 
 
-def _read_rows(target):
+def _read_rows(target, *, strict=False):
     try:
         text = target.read_text(encoding='utf-8')
     except FileNotFoundError:
         return []
-    except (OSError, UnicodeDecodeError):
+    except UnicodeDecodeError:
+        logger.warning('The part search list cannot be read', exc_info=True)
+        return []
+    except OSError:
+        if strict:
+            raise
         logger.warning('The part search list cannot be read', exc_info=True)
         return []
     try:
@@ -109,6 +125,18 @@ def _index_mode(index_file):
         return 0o644
 
 
+def _remove_leftovers(folder):
+    """Remove leftover temporary files under the lock; True when none are left."""
+    ok = True
+    for leftover in folder.glob('.part_searches.*.tmp'):
+        try:
+            leftover.unlink(missing_ok=True)
+        except OSError:
+            logger.warning('Could not remove leftover part search file %s', leftover.name, exc_info=True)
+            ok = False
+    return ok
+
+
 def listing(path):
     """Rows `{words, missing, count, last}` newest first, then by words; empty when missing or unreadable."""
     return _sorted(_read_rows(file_path(path)))
@@ -116,12 +144,12 @@ def listing(path):
 
 def keep(path, query, *, now=None):
     """Keep `query` when a fresh search over all parts (with prints and correction) lacks a word or finds nothing."""
-    if not isinstance(query, str):
+    if not writable(query):
         return False
     words = query.strip()[:MAX_QUERY]
     if not words or not part_search.words(words):
         return False
-    found = part_search.search(path, words + ' ', prints=True, limit=1)
+    found = part_search.search(path, words, prints=True, limit=1, finished=True)
     if found['state'] != 'ready' or not (found['missing'] or found['total'] == 0):
         return False
     stamp = _stamp(now)
@@ -134,7 +162,7 @@ def keep(path, query, *, now=None):
     try:
         with open(lock_file, 'a', encoding='utf-8') as lock:
             fcntl.flock(lock.fileno(), fcntl.LOCK_EX)
-            by_key = {_key(row['words']): row for row in _read_rows(target)}
+            by_key = {_key(row['words']): row for row in _read_rows(target, strict=True)}
             key = _key(words)
             if key in by_key:
                 prev = by_key[key]
@@ -146,6 +174,7 @@ def keep(path, query, *, now=None):
                 oldest = min(rows, key=lambda row: (_parse_last(row['last']), row['count']))
                 rows.remove(oldest)
             rows = _sorted(rows)
+            _remove_leftovers(target.parent)
             with tempfile.NamedTemporaryFile(mode='w', encoding='utf-8', dir=target.parent, prefix='.part_searches.', suffix='.tmp',
                                              delete=False) as tmp:
                 tmp_name = tmp.name
@@ -167,13 +196,20 @@ def keep(path, query, *, now=None):
 
 
 def clear(path):
-    """Remove the saved search list; no error when it is not there."""
+    """Remove the saved search list and any leftover temporary files; True when they are gone."""
     target = file_path(path)
-    if not target.exists():
-        return
     try:
         with open(_lock_path(path), 'a', encoding='utf-8') as lock:
             fcntl.flock(lock.fileno(), fcntl.LOCK_EX)
-            target.unlink(missing_ok=True)
+            ok = _remove_leftovers(target.parent)
+            try:
+                target.unlink(missing_ok=True)
+            except OSError:
+                logger.warning('Could not clear the part search list', exc_info=True)
+                ok = False
     except FileNotFoundError:
-        pass
+        return True
+    except OSError:
+        logger.warning('Could not clear the part search list', exc_info=True)
+        return False
+    return ok

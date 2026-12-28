@@ -1379,7 +1379,7 @@ def _colours_of(reading, pieces, growing, hits):
     return out, start
 
 
-def search_index(index_file, query, *, prints=False, colour=True, within=None, limit=50, offset=0, correct=True):
+def search_index(index_file, query, *, prints=False, colour=True, within=None, limit=50, offset=0, correct=True, finished=False):
     """`search` on an index file itself."""
     opened = _open(index_file)
     if opened is None:
@@ -1396,7 +1396,10 @@ def search_index(index_file, query, *, prints=False, colour=True, within=None, l
                 if within.size is not None:
                     node &= reading.exact('shelf_size', within.size)
             scope = node if prints else node & ~info['variants']
-            pieces, growing = _lex(_normalise((query or '')[:MAX_QUERY]))
+            text = (query or '')[:MAX_QUERY]
+            if finished:
+                text += ' '
+            pieces, growing = _lex(_normalise(text))
             if len(pieces) > MAX_WORDS:
                 pieces, growing = pieces[:MAX_WORDS], False
                 if isinstance(pieces[-1], _Run):
@@ -1422,11 +1425,12 @@ def search_index(index_file, query, *, prints=False, colour=True, within=None, l
         return _empty(_away())
 
 
-def search(path, query, *, prints=False, colour=True, within=None, limit=50, offset=0, correct=True):
+def search(path, query, *, prints=False, colour=True, within=None, limit=50, offset=0, correct=True, finished=False):
     """The parts that fit `query`, best first. `path` is that of brickwork.db; nothing is ever built here."""
     if not catalogue_path(path).is_file():
         return _empty('no_catalogue')
-    return search_index(index_path(path), query, prints=prints, colour=colour, within=within, limit=limit, offset=offset, correct=correct)
+    return search_index(index_path(path), query, prints=prints, colour=colour, within=within, limit=limit, offset=offset, correct=correct,
+                        finished=finished)
 
 
 def open_index(path):
@@ -1526,12 +1530,13 @@ def refresh_if_due(path):
     if read_only() or not catalogue_path(path).is_file():
         return False
     catalogue, target = catalogue_path(path), index_path(path)
-    library = _release(path)
-    key = _memo_key(path, library)
-    looked = _looked.get(str(target))
-    if looked is not None and looked[0] == key and (looked[1] is None or time.monotonic() < looked[1]):
-        return False
+    key = None
     try:
+        library = _release(path)
+        key = _memo_key(path, library)
+        looked = _looked.get(str(target))
+        if looked is not None and looked[0] == key and (looked[1] is None or time.monotonic() < looked[1]):
+            return False
         meta = _meta(target)
         source = _source(catalogue, key[1], key[2])
         if meta is not None and meta.get('again') != '1' and meta.get('stamp') == _in_thread(lambda: stamp(catalogue, key[1], SYNONYMS)):

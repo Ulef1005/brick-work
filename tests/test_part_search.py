@@ -173,6 +173,16 @@ def test_long_query_is_cut(world):
     assert _find(world, text) == _find(world, text + '2 x 4 zzzz')
 
 
+def test_finished_at_max_query(world):
+    text = 'syn' + ' ' * (ps.MAX_QUERY - 7) + 'quil'
+    assert len(text) == ps.MAX_QUERY
+    unfinished = ps.search_index(world[1], text)
+    assert unfinished == ps.search_index(world[1], text + ' ')
+    assert unfinished['missing'] == [] and _numbers(unfinished) == ['99020', '99021', '99023']
+    finished = ps.search_index(world[1], text, finished=True)
+    assert finished['missing'] == ['quil'] and finished['total'] == _find(world, 'syn ')['total']
+
+
 def test_taking_a_word_away_gives_the_earlier_result(world):
     first = _find(world, 'syn brick ')
     _find(world, 'syn brick 2 x 4 ')
@@ -579,6 +589,34 @@ def test_build_busy_sets_wait_and_drainer_waits_for_it(pair, monkeypatch):
             cm.__exit__(None, None, None)
         raise
     assert sleeps == [1]
+    assert ps.search(pair, 'syn tank')['state'] == 'ready'
+    assert ps.wait(pair) is None
+
+
+def test_release_error_after_build_busy_clears_wait_and_recovers(pair, monkeypatch):
+    target = ps.index_path(pair)
+    ps._looked.clear()
+    with swap.build_lock(target):
+        assert ps.refresh_if_due(pair) is False
+        wait = ps.wait(pair)
+        assert wait is not None and 0 < wait <= ps.BUSY_SECONDS
+
+    def broken_release(path):
+        raise OSError('library path gone')
+
+    with monkeypatch.context() as patch:
+        patch.setattr(ps, '_release', broken_release)
+        with pytest.raises(OSError, match='library path gone'):
+            ps.refresh_if_due(pair)
+        assert ps.wait(pair) is None
+        assert ps._looked[str(target)][0] is None
+        assert ps._looked[str(target)][2] is False
+        sleeps = []
+        drainer.loop(pair, sleeps.append)
+        assert sleeps == []
+
+    assert ps.due(pair) is True
+    assert ps.refresh_if_due(pair) is True
     assert ps.search(pair, 'syn tank')['state'] == 'ready'
     assert ps.wait(pair) is None
 

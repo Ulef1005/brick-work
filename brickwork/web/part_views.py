@@ -5,7 +5,7 @@ from pathlib import Path
 import re
 import sqlite3
 
-from flask import abort, jsonify, redirect, render_template, request, send_file, url_for
+from flask import abort, flash, jsonify, redirect, render_template, request, send_file, url_for
 from flask_login import login_required
 
 from ..core import add, model_convert, part_inventory, part_misses, part_search, part_shape, part_tree
@@ -14,7 +14,7 @@ from ..store4.connect import has_catalogue
 from .admin_ops import brickwork_path, open_collection
 from .formatting import short_stamp
 from .model_views import _CC0_URL, _LICENCE_URLS, _is_read_only
-from .sync_common import _guard
+from .sync_common import _guard, _same_origin
 from .ui import passthrough_args
 from .views import bw_add_csrf, bw_add_token, render_no_store, web_page
 
@@ -202,9 +202,8 @@ def _near_line(near):
 
 def _results(page, state, path, target):
     def fetch(offset):
-        query = state['q'] if state['unfinished'] else state['q'] + ' '
-        return part_search.search(path, query, prints=state['prints'], colour=not state['every_colour'], within=target, limit=state['show'],
-                                  offset=offset, correct=not state['exact'])
+        return part_search.search(path, state['q'], prints=state['prints'], colour=not state['every_colour'], within=target, limit=state['show'],
+                                  offset=offset, correct=not state['exact'], finished=not state['unfinished'])
 
     found = _paged(state, fetch, 'hits')
     if found['state'] != 'ready':
@@ -377,11 +376,12 @@ def bw_parts3d_missed():
     """Keep a search in 3D parts where no part has every word."""
     if _is_read_only():
         abort(403)
+    _same_origin()
     body = request.get_json(silent=True)
     body = body if isinstance(body, dict) else {}
     bw_add_csrf({'csrf_token': request.headers.get('X-CSRF-Token') or body.get('csrf_token', '')})
     q = body.get('q')
-    if not isinstance(q, str) or not q.strip():
+    if not part_misses.writable(q) or not q.strip():
         abort(400)
     response = jsonify(kept=part_misses.keep(brickwork_path(), q))
     response.headers['Cache-Control'] = 'no-store'
@@ -405,7 +405,8 @@ def bw_parts3d_searches_clear():
     if _is_read_only():
         abort(403)
     _guard()
-    part_misses.clear(brickwork_path())
+    if not part_misses.clear(brickwork_path()):
+        flash('The list could not be cleared: the server could not change its file.', 'warning')
     return redirect(url_for('web.bw_parts3d_searches'), code=303)
 
 
@@ -556,6 +557,7 @@ def bw_parts3d_shape(item_id):
         abort(404)
     if _is_read_only():
         abort(403)
+    _same_origin()
     body = request.get_json(silent=True)
     body = body if isinstance(body, dict) else {}
     bw_add_csrf({'csrf_token': request.headers.get('X-CSRF-Token') or body.get('csrf_token', '')})

@@ -248,6 +248,18 @@ def test_a_loaded_build_that_failed_or_was_cancelled(env, monkeypatch):  # noqa:
     assert 'Convert again' not in row and 'Open in 3D' not in row
 
 
+def test_a_loaded_build_whose_3d_files_cannot_be_read_can_still_be_removed(env, monkeypatch):  # noqa: F811
+    model_id = _loaded(monkeypatch, env)
+    _convert(env, model_id)
+    glb = env['db'].execute('SELECT glb_path FROM set_model WHERE id=?', (model_id,)).fetchone()['glb_path']
+    (env['root'] / glb).with_suffix('.bw.json').write_text('[]')
+    page = _page(env)
+    [row] = _chunks(page)
+    assert any(text.startswith('The 3D model could not be converted') for text in _words(row))
+    assert PREPARING not in page and 'Open in 3D' not in row
+    assert f'/models/{model_id}/remove' in row and 'Edit' in _words(row)
+
+
 def test_the_order_and_the_rest_behind_more_builds(env, monkeypatch):  # noqa: F811
     builds = [
         _listed('none', name='None', io_url=None, pdf=False), _listed('pdf', name='Pdf', io_url=None), _listed('file', name='File'),

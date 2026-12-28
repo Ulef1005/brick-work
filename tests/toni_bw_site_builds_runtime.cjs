@@ -238,6 +238,23 @@ const ownPage=buttons=>{
     assert.equal(p.requests.length,1);
   }
 
+  // A sheet that the browser closes while the request runs opens again, and the refusal still reaches its row.
+  {
+    const r=makeRow({page:`${SITE}/builds/forced`,name:'Forced Build',builder:'Ada'});
+    const p=sitePage({rows:[r]});
+    r.button.fire('click');
+    p.submit.fire('click');
+    p.sheet.close();
+    assert.equal(p.sheet.opened,2);
+    assert.equal(p.submit.disabled,true);
+    p.requests[0].resolve(jsonReply(409,{error:'The Studio file is locked.'}));
+    await flush();
+    assert.equal(p.sheet.opened,2);
+    assert.equal(p.sheet.closed,2);
+    assert.equal(r.box.textContent,'The Studio file is locked.');
+    assert.equal(p.submit.disabled,false);
+  }
+
   // A refusal closes the sheet, shows its text in the row, hides the row's button, focuses the box, and leaves other rows alone.
   {
     const a=makeRow({page:`${SITE}/builds/locked`,name:'Locked Build',builder:'Ada'});

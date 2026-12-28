@@ -1068,6 +1068,10 @@ def set_page_model(detail, args):
                 view['notes'] = [*view['notes'], _NO_STEPS_NOTE]
         can_add = not _is_read_only() and not _detail_attr(detail, 'wish')      # a wish has no copy to compare with, and the forms lead back to the set's page
         unready = [row for row in all_rows if row.get('origin') == 'own' and row['state'] in ('pending', 'failed')]
+        # A build whose 3D files cannot be read has no view: it reads as not converted and can be removed and loaded again.
+        seen = {view['id'] for view in other_views}
+        unready += [row for row in all_rows if row.get('origin') == 'own' and row['state'] == 'ready' and row['id'] not in seen
+                    and own_models._has_fixed_credit(row)]
         cancelled = _cancelled_converts(db) if any(row['state'] == 'pending' for row in unready) else set()
         retry_url = _convert_again_url(item_id) if can_add else None
         other_views += [_unready_own_view(row, set_number, cancelled, retry_url) for row in unready]

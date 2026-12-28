@@ -49,7 +49,7 @@ When the model is ready, it stays in the Back of the Box Builds band. It does no
 
 On a copy's page, the row shows the result for your copy and any notes. Examples are **Every part is there** or **4 parts missing**. Choose **Open in 3D** to open it in the full 3D view. On a set without a copy, the row shows no comparison result.
 
-If converting was cancelled, the row says **Converting this 3D model was cancelled.** and shows **Convert again**. If converting failed, the row says **The 3D model could not be converted**.
+If converting was cancelled, the row says **Converting this 3D model was cancelled.** and shows **Convert again**. If converting failed, the row says **The 3D model could not be converted**. The row says the same when the finished 3D files cannot be read any more. Take the build off again and load it once more.
 
 A loaded build never becomes the set's main 3D picture.
 

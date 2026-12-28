@@ -67,6 +67,11 @@
   sheet.addEventListener('click', event => { if (loading && event.target === sheet) event.stopImmediatePropagation(); }, true);
   sheet.addEventListener('cancel', event => { if (loading) event.preventDefault(); });
   sheet.addEventListener('close', () => {
+    // A browser can close a dialog without asking (Android's back gesture, a second Escape). The answer still needs its row.
+    if (loading) {
+      sheet.showModal();
+      return;
+    }
     if (back) back.focus();
     back = null;
     row = null;

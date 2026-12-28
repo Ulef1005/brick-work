@@ -13,6 +13,7 @@ from datetime import datetime, timezone
 from html.parser import HTMLParser
 from http.client import HTTPException
 import json
+import math
 import os
 from pathlib import Path
 import re
@@ -41,6 +42,7 @@ MAX_REDIRECTS = 3
 MAX_FAILURES = 10
 SOCKET_TIMEOUT = 30
 TOTAL_TIMEOUT = 120.0
+MAX_READ_MINUTES = 280
 CHUNK_SIZE = 65536
 
 ROBOTS_LIMIT = 100 * 1024
@@ -74,11 +76,12 @@ _POST_SITEMAP_RE = re.compile(r'/post-sitemap[0-9]*\.xml')
 _DISALLOWED_XML_RE = re.compile(rb'<!(?:DOCTYPE|ENTITY)\b', re.IGNORECASE)
 _XML_DECL_RE = re.compile(r'^\s*<\?xml\b([^?]*)\?>', re.IGNORECASE)
 _XML_ENCODING_RE = re.compile(r'\bencoding\s*=\s*(["\'])([^"\']+)\1', re.IGNORECASE)
-_SET_NUMBER_RE = re.compile(r'[0-9A-Za-z.]+-[0-9]+')
+_SET_NUMBER_SHAPE_RE = re.compile(r'[A-Za-z0-9-]{1,64}')
+_SET_NUMBER_RE = re.compile(r'.+-[0-9]+')
 _SET_SLUG_RE = re.compile(r'/set-([0-9]+(?:-[0-9]+)?)/?')
 _PERCENT_HEX_RE = re.compile(r'%([0-9A-Fa-f]{2})')
 _WS_RE = re.compile(r'\s+')
-_INLINE_LABEL_RE = re.compile(r'(?<!\S)(Name|Year Released|Submitted by|Instructions):', re.IGNORECASE)
+_INLINE_LABEL_RE = re.compile(r'(?<!\S)(From|Name|Year Released|Submitted by|Instructions):', re.IGNORECASE)
 _CONTRIB_RE = re.compile(r'\bsubmitted on\b.*?\bby:\s*(.*)$', re.IGNORECASE)
 
 
@@ -312,7 +315,10 @@ def _clean_lastmod(value):
 
 def _normalise_builder_key(name):
     """Normalise a builder name for exclusion matching."""
-    folded = _WS_RE.sub(' ', name).strip().casefold()
+    normalised = unicodedata.normalize('NFKC', name)
+    without_cf = ''.join(ch for ch in normalised if unicodedata.category(ch) != 'Cf')
+    folded = unicodedata.normalize('NFKC', without_cf.casefold())
+    folded = _WS_RE.sub(' ', folded).strip()
     while folded.startswith('@'):
         folded = folded[1:].strip()
     return folded
@@ -337,7 +343,11 @@ def _is_excluded(builder, excluded):
 
 
 def _is_valid_set_number(value):
-    return isinstance(value, str) and _SET_NUMBER_RE.fullmatch(value) is not None
+    return (
+        isinstance(value, str)
+        and _SET_NUMBER_SHAPE_RE.fullmatch(value) is not None
+        and _SET_NUMBER_RE.fullmatch(value) is not None
+    )
 
 
 def _is_valid_entry(entry):
@@ -377,6 +387,11 @@ class Site:
         self._pause = PAUSE
         self._last_end = None
         self.requests = 0
+
+    @property
+    def pause(self):
+        """Current minimum pause in seconds between requests."""
+        return self._pause
 
     def set_crawl_delay(self, delay):
         """Apply a Crawl-delay from robots.txt if larger than the default pause."""
@@ -847,14 +862,6 @@ def _decode_html(body):
     return str(body)
 
 
-def _extract_label_value(text):
-    """Trim an extracted label value before any subsequent inline label."""
-    match = _INLINE_LABEL_RE.search(text)
-    if match is not None:
-        return _clean_text(text[:match.start()])
-    return _clean_text(text)
-
-
 def _clean_builder(raw):
     text = _clean_text(raw)
     if text.casefold() in ANON_BUILDERS or len(text) > BUILDER_LIMIT:
@@ -873,9 +880,30 @@ def _is_search_link(href):
     return path == '/' and 's' in parse_qs(query)
 
 
-def _builder_from_footnotes(items):
-    """Pick the builder name from the easy-footnotes-wrapper list items."""
+def _line_labels(raw_text):
+    """Yield `(label, value_start, value_end)` for every label on a line that starts with one."""
+    leading = len(raw_text) - len(raw_text.lstrip())
+    first = _INLINE_LABEL_RE.match(raw_text, leading)
+    if first is None:
+        return
+    spans = [(first.group(1).casefold(), first.start(), first.end())]
+    cursor = first.end()
+    while True:
+        match = _INLINE_LABEL_RE.search(raw_text[cursor:])
+        if match is None:
+            break
+        spans.append((match.group(1).casefold(), cursor + match.start(), cursor + match.end()))
+        cursor += match.end()
+    for index, (label, _start, val_start) in enumerate(spans):
+        val_end = spans[index + 1][1] if index + 1 < len(spans) else len(raw_text)
+        yield label, val_start, val_end
+
+
+def _parse_footnotes(items):
+    """Return `(shown_builder, all_names)` from the easy-footnotes-wrapper list items."""
     fallback = None
+    chosen = None
+    names = []
     for text, links in items:
         match = _CONTRIB_RE.search(text)
         if match is None:
@@ -884,23 +912,28 @@ def _builder_from_footnotes(items):
         candidate = None
         for link in links:
             if link.start_offset >= by_pos and _is_search_link(link.href) and link.text:
-                candidate = _clean_builder(link.text)
-                if candidate is not None:
-                    break
-        if candidate is None:
-            tail = match.group(1).rstrip('.').strip()
-            candidate = _clean_builder(tail)
+                cleaned = _clean_builder(link.text)
+                if cleaned is not None:
+                    names.append(cleaned)
+                    if candidate is None:
+                        candidate = cleaned
+        tail = match.group(1).rstrip('.').strip()
+        tail_name = _clean_builder(tail)
+        if tail_name is not None:
+            names.append(tail_name)
+            if candidate is None:
+                candidate = tail_name
         if candidate is None:
             continue
-        if '.io' in text.casefold():
-            return candidate
+        if chosen is None and '.io' in text.casefold():
+            chosen = candidate
         if fallback is None:
             fallback = candidate
-    return fallback
+    return (chosen if chosen is not None else fallback), names
 
 
 def read_page(body):
-    """Parse a page body into kind, set_paths, name, name_from_heading, builder, io_url and pdf."""
+    """Parse a page body into kind, set_paths, name, name_from_heading, builder, names, io_url and pdf."""
     parser = _PageParser()
     parser.feed(_decode_html(body))
     parser.close()
@@ -908,33 +941,20 @@ def read_page(body):
 
     from_line = None
     raw_name = None
-    submitted_by = None
+    submitted_names = []
 
     for raw_text, links in lines:
-        stripped = raw_text.lstrip()
-        leading = len(raw_text) - len(stripped)
-        lower = stripped.casefold()
-        if from_line is None and lower.startswith('from:'):
-            boundary = len(raw_text)
-            for match in _INLINE_LABEL_RE.finditer(raw_text, leading + 5):
-                boundary = match.start()
-                break
-            from_text = _clean_text(raw_text[leading + 5:boundary])
-            from_links = [link for link in links if link.start_offset < boundary]
-            from_line = (from_text, from_links)
-            if boundary < len(raw_text):
-                inline_match = _INLINE_LABEL_RE.match(raw_text, boundary)
-                if inline_match is not None:
-                    label = inline_match.group(1).casefold()
-                    rest = raw_text[inline_match.end():]
-                    if label == 'name' and raw_name is None:
-                        raw_name = _extract_label_value(rest)
-                    elif label == 'submitted by' and submitted_by is None:
-                        submitted_by = _extract_label_value(rest)
-        elif raw_name is None and lower.startswith('name:'):
-            raw_name = _extract_label_value(stripped[5:])
-        elif submitted_by is None and lower.startswith('submitted by:'):
-            submitted_by = _extract_label_value(stripped[13:])
+        for label, val_start, val_end in _line_labels(raw_text):
+            if label == 'from' and from_line is None:
+                from_text = _clean_text(raw_text[val_start:val_end])
+                from_links = [link for link in links if val_start <= link.start_offset < val_end]
+                from_line = (from_text, from_links)
+            elif label == 'name' and raw_name is None:
+                raw_name = _clean_text(raw_text[val_start:val_end])
+            elif label == 'submitted by':
+                cleaned = _clean_builder(raw_text[val_start:val_end])
+                if cleaned is not None:
+                    submitted_names.append(cleaned)
 
     set_paths = []
     if from_line is None:
@@ -964,10 +984,12 @@ def read_page(body):
         name = heading
         name_from_heading = True
 
-    if footnote_items:
-        builder = _builder_from_footnotes(footnote_items)
-    elif submitted_by is not None:
-        builder = _clean_builder(submitted_by)
+    footnote_builder, footnote_names = _parse_footnotes(footnote_items)
+    names = list(dict.fromkeys([*submitted_names, *footnote_names]))
+    if footnote_builder is not None:
+        builder = footnote_builder
+    elif submitted_names:
+        builder = submitted_names[0]
     else:
         builder = None
 
@@ -992,6 +1014,7 @@ def read_page(body):
         'name': name,
         'name_from_heading': name_from_heading,
         'builder': builder,
+        'names': names,
         'io_url': io_url,
         'pdf': pdf,
     }
@@ -1001,7 +1024,7 @@ def _normalise_bricklink_set_number(raw):
     text = raw.strip()
     if '-' not in text and text:
         text = f'{text}-1'
-    if _SET_NUMBER_RE.fullmatch(text):
+    if _is_valid_set_number(text):
         return text
     return None
 
@@ -1037,7 +1060,7 @@ def set_number(slug, body):
     raw = match.group(1)
     if '-' not in raw:
         raw = f'{raw}-1'
-    return raw if _SET_NUMBER_RE.fullmatch(raw) else None
+    return raw if _is_valid_set_number(raw) else None
 
 
 # --- previous file and output helpers -----------------------------------------------------------------
@@ -1187,11 +1210,53 @@ def _fetch_sitemaps(site, robots):
     return all_entries, other_count
 
 
+def _page_action(entry, prev_entries, prev_left_out, prev_open, *, excl, changed_set_numbers=(), found_set_number=False):
+    """Decide whether a non-set page is carried, noted or to be read."""
+    prev_entry = prev_entries.get(entry.page)
+    if (prev_entry is not None and entry.lastmod
+            and prev_entry['lastmod'] == entry.lastmod
+            and set(prev_entry['sets']).isdisjoint(changed_set_numbers)
+            and not (found_set_number and entry.path in prev_open)):
+        return 'carried'
+    prev_note = prev_left_out.get(entry.path)
+    if (not excl and prev_note is not None and entry.lastmod and prev_note[0] == entry.lastmod
+            and not (found_set_number and prev_note[1] == 'set number not known')):
+        return 'noted'
+    return 'read'
+
+
+def _check_read_time(entries, set_lastmods, prev_entries, prev_sets, prev_left_out, prev_open, *, robots, excl, limit, pause):
+    """Refuse the run before the first page if the planned requests exceed MAX_READ_MINUTES."""
+    planned_pages = 0
+    for entry in entries:
+        if entry.path.startswith('/set-'):
+            continue
+        if robots is not None and not robots.can_fetch(CLIENT_NAME, entry.page):
+            continue
+        if _page_action(entry, prev_entries, prev_left_out, prev_open, excl=excl) == 'read':
+            planned_pages += 1
+    if limit is not None:
+        planned_pages = min(planned_pages, limit)
+    changed_sets = sum(
+        1 for set_path, (_old_number, old_lastmod) in prev_sets.items()
+        if set_path in set_lastmods and not (set_lastmods[set_path] and set_lastmods[set_path] == old_lastmod)
+    )
+    unnoted_sets = sum(1 for set_path in set_lastmods if set_path not in prev_sets)
+    planned = planned_pages + changed_sets + (unnoted_sets if planned_pages > 0 and limit is None else 0)
+    seconds = planned * pause
+    if seconds > MAX_READ_MINUTES * 60:
+        minutes = math.ceil(seconds / 60)
+        raise SiteBuildsError(
+            f'Reading {planned} pages would take about {minutes} minutes, over the {MAX_READ_MINUTES} minute limit.'
+        )
+
+
 def read_site(out_path, *, previous_path=None, limit=None, site=None, excluded=None, now=None, stdout=None):
     """Read the builds site and write the published JSON file."""
     stream = sys.stdout if stdout is None else stdout
-    client = Site() if site is None else site
     excl = load_excluded() if excluded is None else excluded
+    stream.write(f'Left out by name: {len(excl)}\n')
+    client = Site() if site is None else site
     moment = datetime.now(timezone.utc) if now is None else now.astimezone(timezone.utc)
     published = moment.strftime('%Y-%m-%dT%H:%M:%SZ')
 
@@ -1206,6 +1271,10 @@ def read_site(out_path, *, previous_path=None, limit=None, site=None, excluded=N
     robots = _fetch_robots(client)
     entries, other_count = _fetch_sitemaps(client, robots)
     set_lastmods = {entry.path: entry.lastmod for entry in entries if entry.path.startswith('/set-')}
+    _check_read_time(
+        entries, set_lastmods, prev_entries, prev_sets, prev_left_out, prev_open,
+        robots=robots, excl=excl, limit=limit, pause=client.pause,
+    )
 
     set_cache = {}
     new_sets = {}
@@ -1305,21 +1374,20 @@ def read_site(out_path, *, previous_path=None, limit=None, site=None, excluded=N
             left_out_counts['forbidden'] += 1
             continue
 
-        prev_entry = prev_entries.get(url)
-        if (prev_entry is not None and entry.lastmod
-                and prev_entry['lastmod'] == entry.lastmod
-                and set(prev_entry['sets']).isdisjoint(changed_set_numbers)
-                and not (found_set_number and entry.path in prev_open)):
-            keep_previous(entry, prev_entry)
+        action = _page_action(
+            entry, prev_entries, prev_left_out, prev_open,
+            excl=excl, changed_set_numbers=changed_set_numbers, found_set_number=found_set_number,
+        )
+        if action == 'carried':
+            keep_previous(entry, prev_entries[url])
             continue
-
-        prev_note = prev_left_out.get(entry.path)
-        if (prev_note is not None and entry.lastmod and prev_note[0] == entry.lastmod
-                and not (found_set_number and prev_note[1] == 'set number not known')):
+        if action == 'noted':
+            prev_note = prev_left_out[entry.path]
             new_left_out[entry.path] = [entry.lastmod, prev_note[1]]
             left_out_counts[prev_note[1]] += 1
             continue
 
+        prev_entry = prev_entries.get(url)
         if limit is not None and pages_read >= limit:
             partial = True
             break
@@ -1344,6 +1412,9 @@ def read_site(out_path, *, previous_path=None, limit=None, site=None, excluded=N
             continue
 
         page = read_page(answer.body)
+        if any(_is_excluded(name, excl) for name in page['names']):
+            left_out_counts['excluded'] += 1
+            continue
         if page['kind'] == 'not_a_build':
             new_left_out[entry.path] = [entry.lastmod, 'not a build']
             left_out_counts['not a build'] += 1
@@ -1380,9 +1451,6 @@ def read_site(out_path, *, previous_path=None, limit=None, site=None, excluded=N
         if page['name'] is None:
             new_left_out[entry.path] = [entry.lastmod, 'no name']
             left_out_counts['no name'] += 1
-            continue
-        if _is_excluded(page['builder'], excl):
-            left_out_counts['excluded'] += 1
             continue
         if page['name_from_heading']:
             name_from_heading += 1
@@ -1458,14 +1526,15 @@ def _read_checked_list(path, limit, label, parse_list, omr_error):
 
 def check_file(new_path, *, previous_path=None, excluded=None, stdout=None):
     """Validate a published list file with the app's own parser and report `changed` or `unchanged`."""
+    stream = sys.stdout if stdout is None else stdout
+    excl = load_excluded() if excluded is None else excluded
+    stream.write(f'Left out by name: {len(excl)}\n')
+
     root = str(Path(__file__).resolve().parent.parent)
     if root not in sys.path:
         sys.path.insert(0, root)
     from brickwork.core.site_builds import LIST_LIMIT, parse_list
     from brickwork.store4.omr import OmrError
-
-    stream = sys.stdout if stdout is None else stdout
-    excl = load_excluded() if excluded is None else excluded
 
     parsed, data = _read_checked_list(new_path, LIST_LIMIT, 'list', parse_list, OmrError)
     if data.get('partial'):
@@ -1482,7 +1551,8 @@ def check_file(new_path, *, previous_path=None, excluded=None, stdout=None):
     status = 'changed'
     if previous_path is not None:
         old_parsed, old_data = _read_checked_list(previous_path, LIST_LIMIT, 'previous list', parse_list, OmrError)
-        if old_parsed['builds'] and len(parsed['builds']) * 10 < len(old_parsed['builds']) * 9:
+        remaining = sum(1 for build in old_parsed['builds'] if not _is_excluded(build['builder'], excl))
+        if remaining and len(parsed['builds']) * 10 < remaining * 9:
             raise SiteBuildsError('The new list is more than 10% shorter than the previous list.')
         if same_list(old_data, data):
             status = 'unchanged'

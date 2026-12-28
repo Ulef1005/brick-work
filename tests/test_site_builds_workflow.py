@@ -18,6 +18,11 @@ WORKFLOWS = ROOT / '.github' / 'workflows'
 WORKFLOW_NAME = 'site-builds.yml'
 PIN_RE = re.compile(r'^[^@]+@[0-9a-f]{40}$')
 REPO_REF_IF = "github.repository == 'Ulef1005/brick-work' && github.ref == 'refs/heads/main'"
+CHECK_PACKAGES = ('beautifulsoup4', 'pillow', 'soupsieve', 'typing_extensions')
+EXPR_RE = re.compile(r'\$\{\{\s*([^}]+?)\s*\}\}')
+STEP_IF_RE = re.compile(r"^steps\.([A-Za-z0-9_-]+)\.outputs\.changed == 'true'$")
+SITE = 'https://www.backoftheboxbuilds.com'
+WRITE_METHODS = frozenset(('POST', 'PATCH', 'PUT', 'DELETE'))
 
 
 def source(name=WORKFLOW_NAME):
@@ -162,6 +167,7 @@ def test_both_jobs_check_out_without_credentials():
 
 def test_secret_and_token_are_scoped_to_their_steps():
     secret_steps = []
+    secret_values = []
     token_steps = []
     for job_name, job in jobs().items():
         assert not any('secrets.' in text or 'SITE_BUILDS_EXCLUDE' in text for text in _strings(job.get('env', {})))
@@ -170,9 +176,11 @@ def test_secret_and_token_are_scoped_to_their_steps():
             text = '\n'.join(_strings(item))
             if 'secrets.' in text or 'SITE_BUILDS_EXCLUDE' in text:
                 secret_steps.append((job_name, item.get('name')))
+                secret_values.append(item['env']['SITE_BUILDS_EXCLUDE'])
             if 'github.token' in text or 'GH_TOKEN' in text:
                 token_steps.append((job_name, item.get('name')))
-    assert secret_steps == [('read', 'Read the site')]
+    assert secret_steps == [('read', 'Read the site'), ('read', 'Check the list'), ('publish', 'Check the list')]
+    assert secret_values == ['${{ secrets.SITE_BUILDS_EXCLUDE }}'] * 3
     assert token_steps == [
         ('read', 'Get the published list'),
         ('publish', 'Get the published list'),
@@ -419,3 +427,425 @@ else:
             'api', 'repos/Ulef1005/brick-work/git/refs',
             '-f', 'ref=refs/heads/site-builds', '-f', 'sha=commit-sha',
         ]
+
+
+def _entry(n, builder='Testa'):
+    return {
+        'page': f'{SITE}/b{n}/',
+        'lastmod': '2026-05-01',
+        'sets': ['9001-1'],
+        'name': f'Build {n}',
+        'builder': builder,
+        'io_url': None,
+        'pdf': False,
+    }
+
+
+def _list_payload(builds, *, published='2026-12-28T12:00:00Z'):
+    return json.dumps({'format': 1, 'published': published, 'builds': builds})
+
+
+def _make_install_fakes(tmp_path):
+    pip_log = tmp_path / 'pip.json'
+    pip_body = (
+        'import json, sys\n'
+        'args = sys.argv[1:]\n'
+        "req_text = ''\n"
+        "if '-r' in args:\n"
+        "    with open(args[args.index('-r') + 1], encoding='utf-8') as f:\n"
+        '        req_text = f.read()\n'
+        f'with open({str(pip_log)!r}, "w", encoding="utf-8") as f:\n'
+        "    json.dump({'args': args, 'requirements': req_text}, f)\n"
+    )
+    pip_helper = tmp_path / 'pip_helper.py'
+    pip_helper.write_text(pip_body, encoding='utf-8')
+    pip_script = f'#!/bin/sh\nexec "{sys.executable}" "{pip_helper}" "$@"\n'
+    python_body = (
+        'from pathlib import Path\n'
+        'import sys\n'
+        "if sys.argv[1:3] != ['-m', 'venv']:\n"
+        "    raise SystemExit(f'unexpected python args: {sys.argv[1:]}')\n"
+        "pip_path = Path(sys.argv[3]) / 'bin' / 'pip'\n"
+        'pip_path.parent.mkdir(parents=True, exist_ok=True)\n'
+        f'pip_path.write_text({pip_script!r}, encoding="utf-8")\n'
+        'pip_path.chmod(0o755)\n'
+    )
+    fake_bin = _fake_tool(tmp_path, 'python', python_body)
+    return fake_bin, pip_log
+
+
+def test_both_jobs_install_only_what_the_check_loads():
+    read_install = step('read', 'Install')['run']
+    publish_install = step('publish', 'Install')['run']
+    assert read_install == publish_install
+    assert 'requirements-dev' not in source()
+    for job_name in ('read', 'publish'):
+        setups = [item for item in jobs()[job_name]['steps'] if item.get('uses', '').startswith('actions/setup-python@')]
+        assert len(setups) == 1, job_name
+        assert setups[0]['with']['cache-dependency-path'] == 'requirements.txt', job_name
+    assert '--no-deps' in read_install
+    assert '--only-binary :all:' in read_install
+    loop = re.search(r'\bfor\s+\w+\s+in\s+([^;]+);\s*do\b', read_install)
+    assert loop is not None
+    assert tuple(loop.group(1).split()) == CHECK_PACKAGES
+    req_lines = (ROOT / 'requirements.txt').read_text(encoding='utf-8').splitlines()
+    for pkg in CHECK_PACKAGES:
+        matches = [line for line in req_lines if line.startswith(f'{pkg}==')]
+        assert len(matches) == 1, (pkg, matches)
+
+
+def test_install_step_takes_the_four_pinned_lines(tmp_path):
+    fake_bin, pip_log = _make_install_fakes(tmp_path)
+    (tmp_path / 'requirements.txt').write_text(
+        '\n'.join([
+            '# comment',
+            'beautifulsoup4==1.0.0',
+            'beautifulsoup4-extra==9.0.0',
+            'Flask==3.1.3',
+            'pillow==2.0.0',
+            'pillow-extra==1.0',
+            'types-pillow==1.0',
+            'soupsieve==3.0.0',
+            'typing_extensions==4.0.0',
+            'typing_extensions>=0.1',
+            '',
+        ]),
+        encoding='utf-8',
+    )
+    result = subprocess.run(
+        ['bash', '-c', step('read', 'Install')['run']],
+        cwd=tmp_path,
+        env=_bash_env(tmp_path, fake_bin),
+        capture_output=True,
+        text=True,
+    )
+    assert result.returncode == 0, result.stderr
+    recorded = json.loads(pip_log.read_text(encoding='utf-8'))
+    assert recorded['args'] == ['install', '--no-deps', '--only-binary', ':all:', '-r', '.venv/check-requirements.txt']
+    assert recorded['requirements'].splitlines() == [
+        'beautifulsoup4==1.0.0',
+        'pillow==2.0.0',
+        'soupsieve==3.0.0',
+        'typing_extensions==4.0.0',
+    ]
+
+
+@pytest.mark.parametrize(
+    ('lines', 'bad_package'),
+    [
+        pytest.param(['beautifulsoup4==1.0.0', 'pillow==2.0.0', 'typing_extensions==4.0.0'], 'soupsieve', id='missing'),
+        pytest.param(
+            ['beautifulsoup4==1.0.0', 'pillow==2.0.0', 'pillow==2.1.0', 'soupsieve==3.0.0', 'typing_extensions==4.0.0'],
+            'pillow',
+            id='twice',
+        ),
+        pytest.param(['beautifulsoup4==1.0.0', 'pillow>=1', 'soupsieve==3.0.0', 'typing_extensions==4.0.0'], 'pillow', id='unpinned'),
+    ],
+)
+def test_install_step_stops_without_a_single_pinned_line(tmp_path, lines, bad_package):
+    fake_bin, pip_log = _make_install_fakes(tmp_path)
+    (tmp_path / 'requirements.txt').write_text('\n'.join(lines) + '\n', encoding='utf-8')
+    result = subprocess.run(
+        ['bash', '-c', step('read', 'Install')['run']],
+        cwd=tmp_path,
+        env=_bash_env(tmp_path, fake_bin),
+        capture_output=True,
+        text=True,
+    )
+    assert result.returncode != 0
+    assert not pip_log.exists()
+    assert bad_package in result.stderr
+
+
+@pytest.mark.parametrize('drop_bs4', [False, True])
+def test_check_needs_no_other_package(tmp_path, drop_bs4):
+    list_file = tmp_path / 'list.json'
+    list_file.write_text(_list_payload([_entry(1)]), encoding='utf-8')
+    allowed = {'brickwork', 'PIL', 'soupsieve', 'typing_extensions'}
+    if not drop_bs4:
+        allowed.add('bs4')
+    runner = tmp_path / 'run_check.py'
+    runner.write_text(
+        'import importlib.util, sys\n'
+        f'ALLOWED = {frozenset(allowed)!r}\n'
+        'class OnlyAllowed:\n'
+        '    def find_spec(self, fullname, path, target=None):\n'
+        "        top = fullname.split('.', 1)[0]\n"
+        "        if top in sys.stdlib_module_names or top.startswith('_sysconfigdata') or top in ALLOWED:\n"
+        '            return None\n'
+        "        raise ImportError(f'blocked import: {fullname}')\n"
+        'sys.meta_path.insert(0, OnlyAllowed())\n'
+        f'spec = importlib.util.spec_from_file_location("site_builds_script", {str(ROOT / "scripts" / "site_builds.py")!r})\n'
+        'mod = importlib.util.module_from_spec(spec)\n'
+        'spec.loader.exec_module(mod)\n'
+        f'raise SystemExit(mod.main(["check", {str(list_file)!r}]))\n',
+        encoding='utf-8',
+    )
+    result = subprocess.run([sys.executable, str(runner)], cwd=ROOT, capture_output=True, text=True)
+    if drop_bs4:
+        assert result.returncode != 0
+        assert 'blocked import: bs4' in result.stderr
+    else:
+        assert result.returncode == 0, result.stderr
+        assert result.stdout.strip().splitlines()[-1] == 'changed'
+
+
+def _resolve_env(step_env, context):
+    resolved = {}
+    for key, raw in (step_env or {}).items():
+        text = str(raw)
+
+        def replace(match):
+            expr = match.group(1)
+            if expr not in context:
+                raise AssertionError(f'unknown workflow expression: {expr}')
+            return context[expr]
+
+        resolved[key] = EXPR_RE.sub(replace, text)
+    return resolved
+
+
+def _step_runs(item, step_outputs):
+    condition = item.get('if')
+    if condition is None:
+        return True
+    match = STEP_IF_RE.fullmatch(condition)
+    if match is None:
+        raise AssertionError(f'unsupported step condition: {condition}')
+    return step_outputs.get(match.group(1), {}).get('changed') == 'true'
+
+
+def _parse_github_output(path):
+    values = {}
+    for line in path.read_text(encoding='utf-8').splitlines():
+        if '=' in line:
+            key, value = line.split('=', 1)
+            values[key] = value
+    return values
+
+
+def _prepare_job_dir(job_dir):
+    job_dir.mkdir(parents=True, exist_ok=True)
+    scripts_link = job_dir / 'scripts'
+    if not scripts_link.exists():
+        scripts_link.symlink_to(ROOT / 'scripts')
+    _write_exe(job_dir / '.venv' / 'bin' / 'python', f'#!/bin/sh\nexec "{sys.executable}" "$@"\n')
+
+
+def _fake_gh_body(log_path, published_path):
+    return (
+        'import json, sys\n'
+        'args = sys.argv[1:]\n'
+        'method = None\n'
+        'has_body = False\n'
+        'i = 0\n'
+        'while i < len(args):\n'
+        '    arg = args[i]\n'
+        "    if arg in ('-X', '--method') and i + 1 < len(args):\n"
+        '        method = args[i + 1].upper()\n'
+        '        i += 2\n'
+        '        continue\n'
+        "    if arg.startswith('--method='):\n"
+        "        method = arg.split('=', 1)[1].upper()\n"
+        '        i += 1\n'
+        '        continue\n'
+        "    if arg.startswith('-X') and len(arg) > 2:\n"
+        '        method = arg[2:].upper()\n'
+        '        i += 1\n'
+        '        continue\n'
+        "    if arg in ('--input', '-f', '-F', '--field', '--raw-field') or arg.startswith(('--input=', '--field=', '--raw-field=')):\n"
+        '        has_body = True\n'
+        '    i += 1\n'
+        'if method is None:\n'
+        "    method = 'POST' if has_body else 'GET'\n"
+        "stdin = sys.stdin.read() if ('--input' in args or any(a.startswith('--input=') for a in args)) else ''\n"
+        f'with open({str(log_path)!r}, "a", encoding="utf-8") as f:\n'
+        "    f.write(json.dumps({'args': args, 'method': method, 'stdin': stdin}) + '\\n')\n"
+        "joined = ' '.join(args)\n"
+        "if 'matching-refs/' in joined:\n"
+        "    print('1')\n"
+        "elif 'contents/site-builds.json?ref=site-builds' in joined:\n"
+        f'    with open({str(published_path)!r}, encoding="utf-8") as f:\n'
+        '        sys.stdout.write(f.read())\n'
+        "elif 'git/blobs' in joined:\n"
+        "    print('blob-sha')\n"
+        "elif 'git/trees' in joined:\n"
+        "    print('tree-sha')\n"
+        "elif 'git/commits' in joined:\n"
+        "    print('commit-sha')\n"
+        "elif 'git/refs' in joined:\n"
+        '    print(\'{"ref":"refs/heads/site-builds"}\')\n'
+        'else:\n'
+        "    raise SystemExit(f'unexpected gh call: {args}')\n"
+    )
+
+
+def _run_workflow(tmp_path, published_text, new_text, *, read_exit_code=0, downloaded_text=None, secret=''):
+    """Run the read job and, when changed, the publish job with fake gh and fake read."""
+    if shutil.which('jq') is None:
+        pytest.skip('jq is not installed')
+    all_jobs = jobs()
+    assert all_jobs['publish']['needs'] == 'read'
+    assert "needs.read.outputs.changed == 'true'" in all_jobs['publish']['if']
+
+    tmp_path.mkdir(parents=True, exist_ok=True)
+    published_path = tmp_path / 'published.json'
+    published_path.write_text(published_text, encoding='utf-8')
+    log_path = tmp_path / 'gh.log'
+    artifact_path = tmp_path / 'artifact' / 'site-builds.json'
+    context = {
+        'github.token': 'tok',
+        'github.repository': 'Ulef1005/brick-work',
+        'secrets.SITE_BUILDS_EXCLUDE': secret,
+    }
+
+    fake_bin = _fake_tool(tmp_path, 'gh', _fake_gh_body(log_path, published_path))
+    read_body = (
+        'from pathlib import Path\n'
+        'import sys\n'
+        'args = sys.argv[1:]\n'
+        "if args[:2] != ['scripts/site_builds.py', 'read']:\n"
+        "    raise SystemExit(f'unexpected python call: {args}')\n"
+        f'if {read_exit_code!r} != 0:\n'
+        "    print('read failed', file=sys.stderr)\n"
+        f'    raise SystemExit({read_exit_code!r})\n'
+        "out_path = Path(args[args.index('--out') + 1])\n"
+        'out_path.parent.mkdir(parents=True, exist_ok=True)\n'
+        f'out_path.write_text({new_text!r}, encoding="utf-8")\n'
+    )
+    _fake_tool(tmp_path, 'python', read_body)
+
+    outputs = {}
+
+    def read_calls():
+        if not log_path.exists():
+            return []
+        return [json.loads(line) for line in log_path.read_text(encoding='utf-8').splitlines()]
+
+    def run_job(job_name):
+        job_dir = tmp_path / f'job_{job_name}'
+        step_outputs = {}
+        for index, item in enumerate(all_jobs[job_name]['steps']):
+            if not _step_runs(item, step_outputs):
+                continue
+            name = item.get('name')
+            uses = item.get('uses', '')
+            if uses.startswith('actions/checkout@'):
+                _prepare_job_dir(job_dir)
+            elif uses.startswith('actions/setup-python@') or name == 'Install':
+                continue
+            elif name == 'Upload the list' and uses.startswith('actions/upload-artifact@'):
+                artifact_path.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copyfile(job_dir / item['with']['path'], artifact_path)
+            elif name == 'Download the list' and uses.startswith('actions/download-artifact@'):
+                target = job_dir / item['with']['path'] / 'site-builds.json'
+                target.parent.mkdir(parents=True, exist_ok=True)
+                if downloaded_text is not None:
+                    target.write_text(downloaded_text, encoding='utf-8')
+                else:
+                    shutil.copyfile(artifact_path, target)
+            elif 'run' in item:
+                assert item.get('shell') == 'bash', (job_name, name)
+                out_file = tmp_path / f'{job_name}_{index}.output'
+                out_file.write_text('', encoding='utf-8')
+                env = _bash_env(tmp_path, fake_bin, GITHUB_OUTPUT=str(out_file), **_resolve_env(item.get('env'), context))
+                result = subprocess.run(['bash', '-c', item['run']], cwd=job_dir, env=env, capture_output=True, text=True)
+                outputs[(job_name, name)] = (result.stdout, result.stderr)
+                if result.returncode != 0:
+                    return False, name, step_outputs
+                if item.get('id'):
+                    step_outputs[item['id']] = _parse_github_output(out_file)
+            else:
+                raise AssertionError(f'unknown step in {job_name}: {item}')
+        return True, None, step_outputs
+
+    read_ok, failed_step, read_step_outputs = run_job('read')
+    if not read_ok:
+        return {'ok': False, 'failed_job': 'read', 'failed_step': failed_step, 'calls': read_calls(), 'outputs': outputs}
+    if read_step_outputs.get('check', {}).get('changed') != 'true':
+        return {'ok': True, 'published': False, 'calls': read_calls(), 'outputs': outputs}
+    pub_ok, failed_step, _pub_step_outputs = run_job('publish')
+    if not pub_ok:
+        return {'ok': False, 'failed_job': 'publish', 'failed_step': failed_step, 'calls': read_calls(), 'outputs': outputs}
+    return {'ok': True, 'published': True, 'calls': read_calls(), 'outputs': outputs}
+
+
+def _assert_no_writes(run):
+    methods = [call['method'] for call in run['calls']]
+    assert 'GET' in methods
+    assert not (set(methods) & WRITE_METHODS), methods
+
+
+def _assert_published_new_list(run, new_text):
+    methods = [call['method'] for call in run['calls']]
+    first_write = next(i for i, method in enumerate(methods) if method != 'GET')
+    assert all(method == 'GET' for method in methods[:first_write])
+    assert methods[first_write:] == ['POST', 'POST', 'POST', 'PATCH']
+    blob_call = run['calls'][first_write]
+    assert 'git/blobs' in ' '.join(blob_call['args'])
+    assert json.loads(blob_call['stdin'])['content'] == new_text
+
+
+@pytest.mark.parametrize(
+    ('new_text', 'read_exit_code', 'expected_step'),
+    [
+        pytest.param(_list_payload([_entry(i) for i in range(89)]), 0, 'Check the list', id='89-builds'),
+        pytest.param(_list_payload([]), 0, 'Check the list', id='0-builds'),
+        pytest.param('{"format":1,"published":"2026-12-28T12:00:00Z","builds":[', 0, 'Check the list', id='broken-json'),
+        pytest.param('', 1, 'Read the site', id='read-fails'),
+    ],
+)
+def test_a_failed_or_shrunk_read_leaves_the_branch_alone(tmp_path, new_text, read_exit_code, expected_step):
+    published = _list_payload([_entry(i) for i in range(100)])
+    run = _run_workflow(tmp_path, published, new_text, read_exit_code=read_exit_code)
+    assert not run['ok']
+    assert run['failed_job'] == 'read'
+    assert run['failed_step'] == expected_step
+    _assert_no_writes(run)
+
+
+def test_a_91_build_read_publishes(tmp_path):
+    published = _list_payload([_entry(i) for i in range(100)])
+    new_text = _list_payload([_entry(i) for i in range(91)])
+    run = _run_workflow(tmp_path, published, new_text)
+    assert run['ok'] and run['published']
+    _assert_published_new_list(run, new_text)
+
+
+@pytest.mark.parametrize(
+    'downloaded_text',
+    [
+        pytest.param('{"format":1,"published":"2026-12-28T12:00:00Z","builds":[', id='broken-json'),
+        pytest.param(_list_payload([_entry(i) for i in range(89)]), id='89-builds'),
+    ],
+)
+def test_a_list_that_shrinks_on_the_way_is_not_published(tmp_path, downloaded_text):
+    published = _list_payload([_entry(i) for i in range(100)])
+    new_text = _list_payload([_entry(i) for i in range(91)])
+    run = _run_workflow(tmp_path, published, new_text, downloaded_text=downloaded_text)
+    assert not run['ok']
+    assert run['failed_job'] == 'publish'
+    assert run['failed_step'] == 'Check the list'
+    _assert_no_writes(run)
+
+
+def test_a_run_without_the_secret_publishes(tmp_path):
+    published = _list_payload([_entry(i) for i in range(100)])
+    new_text = _list_payload([_entry(i) for i in range(91)])
+    run = _run_workflow(tmp_path / 'empty', published, new_text, secret='')
+    assert run['ok'] and run['published']
+    assert run['outputs'][('read', 'Check the list')][0].startswith('Left out by name: 0')
+    assert run['outputs'][('publish', 'Check the list')][0].startswith('Left out by name: 0')
+    _assert_published_new_list(run, new_text)
+
+    secret_name = 'Hidden Maker'
+    with_excluded = _list_payload([_entry(0, builder=secret_name), *(_entry(i) for i in range(1, 100))])
+    blocked = _run_workflow(tmp_path / 'excluded', published, with_excluded, secret=secret_name)
+    assert not blocked['ok']
+    assert blocked['failed_job'] == 'read'
+    assert blocked['failed_step'] == 'Check the list'
+    _assert_no_writes(blocked)
+    assert blocked['outputs'][('read', 'Check the list')][0].startswith('Left out by name: 1')
+    for stdout, stderr in blocked['outputs'].values():
+        assert secret_name not in stdout
+        assert secret_name not in stderr

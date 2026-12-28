@@ -147,6 +147,8 @@ nav:
       - developer/index.md
       - Tutorials:
           - tutorials/script-your-collection.md
+      - How-to guides:
+          - developer/leave-a-builder-out.md
       - Concepts:
           - "The data model": concepts/data-model.md
           - "Data model 4.0 design": data-model-4.0/data-model-design.md

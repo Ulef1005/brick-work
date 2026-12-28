@@ -129,6 +129,8 @@ def test_opening_the_page_does_not_fetch_the_list_or_start_the_worker(env, monke
     assert all(FLASH not in page for page in pages)
     if not old:
         assert all(BAND not in page for page in pages)
+    else:
+        assert all(BAND in page for page in pages)
 
 
 # ---------- the states ----------

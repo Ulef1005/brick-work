@@ -6,6 +6,7 @@ import importlib.util
 import io
 import json
 from pathlib import Path
+import sys
 from urllib.error import HTTPError, URLError
 from urllib.request import HTTPSHandler, build_opener
 from urllib.response import addinfourl
@@ -185,15 +186,35 @@ def _default_routes(pages, extra=None):
 # --- constants and module hygiene ---------------------------------------------------------------------
 
 
+def _check_stdlib_imports(source):
+    """Verify every import in source is stdlib, except `brickwork` imports inside `check_file`."""
+    tree = ast.parse(source)
+    in_check_file = set()
+    for node in tree.body:
+        if isinstance(node, ast.FunctionDef) and node.name == 'check_file':
+            in_check_file.update(ast.walk(node))
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            for alias in node.names:
+                root = alias.name.split('.', 1)[0]
+                if root == 'brickwork' and node in in_check_file:
+                    continue
+                assert root in sys.stdlib_module_names, f'non-stdlib import: {alias.name}'
+        elif isinstance(node, ast.ImportFrom):
+            assert node.level == 0, f'relative import refused: level={node.level}'
+            assert node.module, 'empty import-from refused'
+            root = node.module.split('.', 1)[0]
+            if root == 'brickwork' and node in in_check_file:
+                continue
+            assert root in sys.stdlib_module_names, f'non-stdlib import: {node.module}'
+
+
 def test_constants_and_stdlib_only():
     assert sb.SITE_HOST == omr_source.SITE_HOST
     assert sb.USER_AGENT == 'Brick Work list reader (+https://github.com/Ulef1005/brick-work)'
-    tree = ast.parse(SCRIPT_PATH.read_text(encoding='utf-8'))
-    for node in tree.body:
-        if isinstance(node, ast.Import):
-            assert all(not alias.name.startswith('brickwork') for alias in node.names)
-        elif isinstance(node, ast.ImportFrom):
-            assert not (node.module or '').startswith('brickwork')
+    _check_stdlib_imports(SCRIPT_PATH.read_text(encoding='utf-8'))
+    with pytest.raises(AssertionError, match='requests'):
+        _check_stdlib_imports('def f():\n    import requests\n')
 
 
 # --- transport rules ----------------------------------------------------------------------------------
@@ -299,6 +320,48 @@ def test_no_redirect_handler_blocks_urllib_auto_redirect():
     with pytest.raises(sb.FetchError, match='Too many redirects'):
         site.fetch(f'{SITE}/start/', sb.PAGE_LIMIT, kind='page')
     assert asked == [f'{SITE}/start/', f'{SITE}/next/', f'{SITE}/next/', f'{SITE}/next/']
+
+
+def test_the_default_opener_follows_no_redirect():
+    def make_site(location, asked):
+        class Handler(HTTPSHandler):
+            handler_order = 1
+
+            def https_open(self, request):
+                asked.append(request.full_url)
+                headers = Message()
+                headers['Location'] = location
+                reply = addinfourl(io.BytesIO(b''), headers, request.full_url, 302)
+                reply.msg = 'Found'
+                return reply
+
+        clock = FakeClock()
+        site = sb.Site(sleep=clock.sleep, clock=clock)
+        site._opener.__self__.add_handler(Handler())
+        return site, clock
+
+    asked_same = []
+    site_same, clock_same = make_site(f'{SITE}/next/', asked_same)
+    answer = site_same._request_once(f'{SITE}/start/', sb.PAGE_LIMIT, 0.0)
+    assert answer.status == 302
+    assert asked_same == [f'{SITE}/start/']
+    assert clock_same.sleeps == []
+
+    asked_same_fetch = []
+    site_same_fetch, clock_same_fetch = make_site(f'{SITE}/next/', asked_same_fetch)
+    with pytest.raises(sb.FetchError, match='Too many redirects'):
+        site_same_fetch.fetch(f'{SITE}/start/', sb.PAGE_LIMIT, kind='page')
+    assert asked_same_fetch == [f'{SITE}/start/', f'{SITE}/next/', f'{SITE}/next/', f'{SITE}/next/']
+    assert site_same_fetch.requests == 4
+    assert clock_same_fetch.sleeps == [pytest.approx(1.0), pytest.approx(1.0), pytest.approx(1.0)]
+
+    asked_other = []
+    site_other, clock_other = make_site('https://other.test/next/', asked_other)
+    with pytest.raises(sb.RefusedAddress):
+        site_other.fetch(f'{SITE}/start/', sb.PAGE_LIMIT, kind='page')
+    assert asked_other == [f'{SITE}/start/']
+    assert site_other.requests == 1
+    assert clock_other.sleeps == []
 
 
 @pytest.mark.parametrize('failure, expected_wait', [
@@ -575,7 +638,7 @@ def test_read_site_produces_valid_list_and_incremental_second_run(tmp_path):
         now=NOW,
         stdout=log2,
     )
-    assert fake2.urls == [sb.ROBOTS_URL, sb.SITEMAP_INDEX_URL, f'{SITE}/post-sitemap.xml', f'{SITE}/b2/', f'{SITE}/gone/']
+    assert fake2.urls == [sb.ROBOTS_URL, sb.SITEMAP_INDEX_URL, f'{SITE}/post-sitemap.xml', f'{SITE}/b2/', f'{SITE}/idea/', f'{SITE}/gone/']
     assert 'Nothing changed.' in log2.getvalue()
 
     out_excl = tmp_path / 'excl.json'
@@ -902,7 +965,11 @@ def test_previous_note_reason_and_lastmod_validation(tmp_path):
 
 
 def test_label_value_flush_and_main_oserror(tmp_path, monkeypatch, capsys):
-    assert sb._extract_label_value('Year Released: 1999') == ''
+    text = 'Name:Year Released: 1999'
+    assert [(label, text[start:end].strip()) for label, start, end in sb._line_labels(text)] == [
+        ('name', ''),
+        ('year released', '1999'),
+    ]
     page = sb.read_page(f'<h1 class="entry-title">H</h1><div class="entry-content"><p>From: <a href="{SITE}/set-9001">9001</a><br>Name:Year Released: 1999</p></div>'.encode())
     assert (page['name'], page['name_from_heading']) == ('H', True)
 

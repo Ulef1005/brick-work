@@ -132,13 +132,13 @@ def test_switched_off_hides_button_and_shows_off_line(client, coll, monkeypatch,
     assert source.calls == []
 
 
-def test_opening_the_hub_and_the_set_list_sends_no_request(app4, client, coll, monkeypatch):
+def test_opening_the_hub_and_the_set_list_sends_no_request(client, coll, monkeypatch):
     coll.add_copy('1000-1')
     source = _use(monkeypatch)
     hub(client)
-    for rule in app4.url_map.iter_rules():
-        if 'GET' in rule.methods and not rule.arguments and rule.endpoint.startswith('web.') and rule.rule.endswith('/sets'):
-            assert client.get(rule.rule).status_code == 200
+    sets_page = client.get('/collection/sets')
+    assert sets_page.status_code == 200
+    assert 'Syn Castle Keep' in sets_page.get_data(as_text=True)
     assert source.calls == []
 
 
@@ -258,6 +258,18 @@ def test_post_without_csrf_is_refused_and_sends_nothing(client, coll, monkeypatc
     response = _post(client, token=False)
     assert response.status_code == 400
     assert source.calls == []
+
+
+def test_post_without_sign_in_sends_nothing(app4, coll, monkeypatch):
+    coll.add_copy('1000-1')
+    source = _use(monkeypatch, _file(_build()))
+    anonymous = app4.test_client()
+    with anonymous.session_transaction() as session:
+        session['bw_add_csrf'] = 'token-1975'
+    response = _post(anonymous, token='token-1975')
+    assert response.status_code == 302 and '/login' in response.location
+    assert source.calls == []
+    assert not site_builds.list_state(coll.db)['builds']
 
 
 def test_another_connection_can_write_during_the_post(client, coll, pair, monkeypatch):

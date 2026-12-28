@@ -30,13 +30,28 @@ jobs:
         with:
           python-version: "3.14"
           cache: pip
-          cache-dependency-path: requirements-dev.txt
+          cache-dependency-path: requirements.txt
       - name: Install
+        # Install only what check loads, so the job that may write runs nothing else.
         shell: bash
         run: |
           set -euo pipefail
           python -m venv .venv
-          .venv/bin/pip install -r requirements-dev.txt
+          : > .venv/check-requirements.txt
+          for name in beautifulsoup4 pillow soupsieve typing_extensions; do
+            matches=$(grep -E -- "^${name}==" requirements.txt || true)
+            if [ -z "$matches" ]; then
+              count=0
+            else
+              count=$(printf '%s\n' "$matches" | wc -l)
+            fi
+            if [ "$count" -ne 1 ]; then
+              echo "$name has no single pinned line in requirements.txt" >&2
+              exit 1
+            fi
+            printf '%s\n' "$matches" >> .venv/check-requirements.txt
+          done
+          .venv/bin/pip install --no-deps --only-binary :all: -r .venv/check-requirements.txt
       - name: Get the published list
         shell: bash
         env:
@@ -66,14 +81,22 @@ jobs:
       - name: Check the list
         id: check
         shell: bash
+        env:
+          SITE_BUILDS_EXCLUDE: ${{ secrets.SITE_BUILDS_EXCLUDE }}
         run: |
           set -euo pipefail
           args=(list/site-builds.json)
           if [ -f list/previous.json ]; then
             args+=(--previous list/previous.json)
           fi
-          output=$(.venv/bin/python scripts/site_builds.py check "${args[@]}")
-          printf '%s\n' "$output"
+          status=0
+          output=$(.venv/bin/python scripts/site_builds.py check "${args[@]}") || status=$?
+          if [ -n "$output" ]; then
+            printf '%s\n' "$output"
+          fi
+          if [ "$status" -ne 0 ]; then
+            exit "$status"
+          fi
           last=$(printf '%s\n' "$output" | tail -n 1)
           case "$last" in
             changed)
@@ -112,13 +135,28 @@ jobs:
         with:
           python-version: "3.14"
           cache: pip
-          cache-dependency-path: requirements-dev.txt
+          cache-dependency-path: requirements.txt
       - name: Install
+        # Install only what check loads, so the job that may write runs nothing else.
         shell: bash
         run: |
           set -euo pipefail
           python -m venv .venv
-          .venv/bin/pip install -r requirements-dev.txt
+          : > .venv/check-requirements.txt
+          for name in beautifulsoup4 pillow soupsieve typing_extensions; do
+            matches=$(grep -E -- "^${name}==" requirements.txt || true)
+            if [ -z "$matches" ]; then
+              count=0
+            else
+              count=$(printf '%s\n' "$matches" | wc -l)
+            fi
+            if [ "$count" -ne 1 ]; then
+              echo "$name has no single pinned line in requirements.txt" >&2
+              exit 1
+            fi
+            printf '%s\n' "$matches" >> .venv/check-requirements.txt
+          done
+          .venv/bin/pip install --no-deps --only-binary :all: -r .venv/check-requirements.txt
       - name: Download the list
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
         with:
@@ -142,14 +180,22 @@ jobs:
       - name: Check the list
         id: check
         shell: bash
+        env:
+          SITE_BUILDS_EXCLUDE: ${{ secrets.SITE_BUILDS_EXCLUDE }}
         run: |
           set -euo pipefail
           args=(list/new/site-builds.json)
           if [ -f list/previous.json ]; then
             args+=(--previous list/previous.json)
           fi
-          output=$(.venv/bin/python scripts/site_builds.py check "${args[@]}")
-          printf '%s\n' "$output"
+          status=0
+          output=$(.venv/bin/python scripts/site_builds.py check "${args[@]}") || status=$?
+          if [ -n "$output" ]; then
+            printf '%s\n' "$output"
+          fi
+          if [ "$status" -ne 0 ]; then
+            exit "$status"
+          fi
           last=$(printf '%s\n' "$output" | tail -n 1)
           case "$last" in
             changed)

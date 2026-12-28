@@ -35,3 +35,7 @@ LICENSE
 
 # Rebrickable and LEGO material that is not MIT: never in the image (not-mit/NOTICE.md)
 not-mit/
+
+# Design frames and approved screenshots: over 600 MB that the app never reads. The demo's art and test data in design/ stay
+design/screens-b/
+design/screens/

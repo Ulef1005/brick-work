@@ -11,6 +11,10 @@ LOCKED = 'This file is locked. Save it again in a current Studio or export it as
 MODEL_NAMES = ('model.ldr', 'modelv2.ldr', 'modelv1.ldr', 'model v1.ldr')
 
 
+class Locked(ValueError):
+    """The Studio file has a password."""
+
+
 def model_text(data: bytes) -> str:
     """Return the LDraw model text held in a Studio .io file."""
     try:
@@ -20,7 +24,7 @@ def model_text(data: bytes) -> str:
     with zf:
         infos = zf.infolist()
         if any(info.flag_bits & 0x1 for info in infos):
-            raise ValueError(LOCKED)
+            raise Locked(LOCKED)
         if len(infos) > MAX_ENTRIES:
             raise ValueError('This Studio file has too many entries to read.')
         if sum(info.file_size for info in infos) > MAX_UNPACKED_BYTES:
@@ -45,7 +49,7 @@ def model_text(data: bytes) -> str:
             with zf.open(chosen) as handle:
                 raw = handle.read(MAX_MODEL_BYTES + 1)
         except RuntimeError:
-            raise ValueError(LOCKED) from None        # zipfile: the entry is encrypted (only its local header said so); nothing is tried to unlock it
+            raise Locked(LOCKED) from None            # zipfile: the entry is encrypted (only its local header said so); nothing is tried to unlock it
         except (zipfile.BadZipFile, NotImplementedError, EOFError, zlib.error):
             raise ValueError('This file is not a BrickLink Studio file.') from None
     if len(raw) > MAX_MODEL_BYTES:

@@ -2339,6 +2339,27 @@
       "undo_nullable": false
     },
     {
+      "endpoint": "post_sets_by_number_by_no_site_builds",
+      "event_nullable": true,
+      "if_match": false,
+      "method": "POST",
+      "multipart": false,
+      "path": "/sets/by-number/{no}/site-builds",
+      "piece": "M.11c",
+      "query": [
+        "provider"
+      ],
+      "required": false,
+      "schema": {
+        "$ref": "#/components/schemas/SiteBuildLoad"
+      },
+      "statuses": [
+        200,
+        201
+      ],
+      "undo_nullable": true
+    },
+    {
       "endpoint": "patch_sets_by_number_by_no_models_by_id",
       "event_nullable": true,
       "if_match": false,
@@ -4507,6 +4528,19 @@
           "type": "object"
         }
       },
+      "type": "object"
+    },
+    "SiteBuildLoad": {
+      "properties": {
+        "page": {
+          "description": "The `page` of a build from `get_set_site_builds`.",
+          "maxLength": 500,
+          "type": "string"
+        }
+      },
+      "required": [
+        "page"
+      ],
       "type": "object"
     },
     "SourceKeyInput": {

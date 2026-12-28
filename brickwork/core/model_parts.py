@@ -23,6 +23,15 @@ CHILD_TIMEOUT = 90                  # wall seconds the parent waits for it
 TOO_LARGE_MESSAGE = 'The model file is too large to read'
 
 
+def require_library(db):
+    """The current LDraw parts library of this store; without one it is `errors.PartsLibraryMissing`."""
+    db_file = Path(db.execute('PRAGMA database_list').fetchone()[2]).resolve()
+    library = ldraw_library.current(Paths(db_file.parent))
+    if library is None:
+        raise errors.PartsLibraryMissing('The LDraw parts library is not downloaded')
+    return library
+
+
 def read(db, text, name) -> dict:
     """What is in an uploaded LDraw model or Studio file; nothing is stored.
 
@@ -30,11 +39,7 @@ def read(db, text, name) -> dict:
     `pieces` counts the pieces: `total`, `matched` (matched and inferred) and `not_matched`. `steps` is the number of building steps
     the app shows for the model once it is converted, 0 without step markers. `name`, `builder` and `licence` are what the file
     says of itself, each `None` when it does not. A missing parts library is `errors.PartsLibraryMissing`, any other refusal a plain `ValueError`."""
-    db_file = Path(db.execute('PRAGMA database_list').fetchone()[2]).resolve()
-    library = ldraw_library.current(Paths(db_file.parent))
-    if library is None:
-        raise errors.PartsLibraryMissing('The LDraw parts library is not downloaded')
-    library_dir = library['dir']
+    library_dir = require_library(db)['dir']
 
     if not isinstance(name, str) or not name.lower().endswith(ALLOWED_EXTENSIONS):
         raise ValueError('Model file must end in .ldr, .mpd or .io')

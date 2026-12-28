@@ -15,6 +15,11 @@ ADAPTER = None
 
 
 LDRAW_HOST = 'library.ldraw.org'
+SITE_HOST = 'www.backoftheboxbuilds.com'        # the website of the site builds; here, so `own_models` and `site_builds` both read it
+
+
+class OverLimit(ValueError):
+    """The body is longer than the caller's limit."""
 
 
 class OmrSource:
@@ -70,7 +75,7 @@ class OmrSource:
                 except ValueError:
                     raise ValueError('Invalid Content-Length header') from None
                 if size is not None and size > limit:
-                    raise ValueError('Response exceeds the download limit')
+                    raise OverLimit('Response exceeds the download limit')
                 read_fn = getattr(response, 'read1', response.read)
                 chunks = []
                 total = 0
@@ -82,7 +87,7 @@ class OmrSource:
                         break
                     total += len(chunk)
                     if total > limit:
-                        raise ValueError('Response exceeds the download limit')
+                        raise OverLimit('Response exceeds the download limit')
                     chunks.append(chunk)
                 body = b''.join(chunks)
                 if size is not None and total < size:        # `read1` ends without an error when the connection is cut

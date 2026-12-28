@@ -10,6 +10,8 @@ HTTP_STATUS = MappingProxyType({
     'payload_too_large': 413, 'unsupported_media_type': 415,
     'validation_failed': 422, 'unsupported_setting': 422, 'unidentified': 422,
     'parts_library_missing': 422,
+    'site_build_locked': 422, 'site_build_too_large': 422, 'site_build_unreadable': 422, 'site_build_gone': 422,
+    'site_build_same_file': 409, 'site_build_no_answer': 502,
     'source_not_configured': 424, 'source_disabled': 424, 'catalogue_not_loaded': 424,
     'idempotency_key_required': 428, 'budget_exhausted': 429, 'source_throttled': 429, 'too_many_attempts': 429,
     'source_error': 502, 'not_set_up': 503, 'api_disabled': 503,

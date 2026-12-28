@@ -49,3 +49,10 @@ def test_castle_has_ready_model_and_loose_part_coverage(store):
 def test_frame_check_target():
     assert '162-set-not-owned' in frame_check.TARGETS
     assert frame_check.TARGETS['162-set-not-owned'] == ('/collection/item/set/6085-1', 'frames-set-not-owned')
+
+
+def test_add_search_frame_check_target():
+    assert '161-add-search-open-set' in frame_check.TARGETS
+    assert frame_check.TARGETS['161-add-search-open-set'] == ('/manage/add', 'frames-set-not-owned')
+    assert '161-add-search-open-set' in frame_check.SCRIPT
+    assert frame_check.SCRIPT['161-add-search-open-set'].strip()

@@ -57,7 +57,60 @@
  // #1794: the review survives a reload. One key holds the request key, the signed rows, the choices and whether Add was pressed without a reply;
  // never a photo or a file. Storage that is full or blocked keeps nothing, and Add works as before.
  const KEPT = 'bw-add-review';
+ const SEARCH_KEPT = 'bw-add-search';
+ const NO_RESOLVED = 'No resolved items · check the unresolved lines';
+ const OPEN_WAITING_TEXT = 'The set is not in this review yet. Add or discard the review first, then the set is put in.';
+ const OPEN_ALREADY_OTHER_WHERE = 'This set is already in the review · change Where on its row';
+ const QUEUED_KEYS = ['item_id', 'from_set', 'kind', 'number', 'color_id', 'quantity'];
+ const openItemRaw = root.dataset.openItem || '';
+ const openItemId = /^\d+$/.test(openItemRaw) ? Number(openItemRaw) : null;
+ const openWhere = root.dataset.openWhere === 'wishlist' || root.dataset.openWhere === 'owned' ? root.dataset.openWhere : null;
+ const hasOpenItem = openItemId !== null && openWhere !== null;
+ let openWaiting = hasOpenItem;
  let kept = null;
+ const stripUrl = () => {try {window.history?.replaceState?.(null, '', root.dataset.url);} catch (_) {}};
+ const forgetSearch = () => {try {window.sessionStorage?.removeItem(SEARCH_KEPT);} catch (_) {}};
+ const saveSearch = () => {
+  try {window.sessionStorage?.setItem(SEARCH_KEPT, JSON.stringify({q:$('search').value, type:value('type'), sort:$('sort').value, queued}));} catch (_) {}
+  try {window.history?.replaceState?.(null, '', root.dataset.url + '?back=search');} catch (_) {}
+ };
+ const cleanQueued = raw => {
+  if (!Array.isArray(raw)) return [];
+  const out = [];
+  for (const item of raw.slice(0, 500)) {
+   if (!item || typeof item !== 'object' || Array.isArray(item)) continue;
+   if (!Number.isInteger(item.item_id) && !Number.isInteger(item.from_set)) continue;
+   const entry = {};
+   QUEUED_KEYS.forEach(k => {if (Object.prototype.hasOwnProperty.call(item, k)) entry[k] = item[k];});
+   out.push(entry);
+  }
+  return out;
+ };
+ const readSearch = () => {
+  let saved = null;
+  try {saved = JSON.parse(window.sessionStorage?.getItem(SEARCH_KEPT));} catch (_) {return null;}
+  if (!saved || typeof saved !== 'object' || Array.isArray(saved)) return null;
+  const types = [...root.querySelectorAll('input[name=type]')].map(r => r.value);
+  const sortSelect = $('sort');
+  const sorts = sortSelect?.options ? [...sortSelect.options].map(o => o.value) : null;
+  return {
+   q: typeof saved.q === 'string' ? saved.q.slice(0, 100) : null,
+   type: typeof saved.type === 'string' && types.includes(saved.type) ? saved.type : null,
+   sort: typeof saved.sort === 'string' && (!sorts || sorts.includes(saved.sort)) ? saved.sort : null,
+   queued: cleanQueued(saved.queued),
+  };
+ };
+ const reviewStored = expected => {
+  try {
+   const saved = JSON.parse(window.sessionStorage?.getItem(KEPT));
+   return Boolean(saved && saved.token === expected);
+  } catch (_) {return false;}
+ };
+ const finishOpenItem = () => {
+  if (!kept) return;
+  openWaiting = false;
+  if (reviewStored(kept.token)) stripUrl();
+ };
  const forget = () => {try {window.sessionStorage.removeItem(KEPT);} catch (_) {}};
  const keepReview = () => {
   if (!kept) return;
@@ -124,13 +177,35 @@
    root.querySelectorAll(`[data-picture-for="${CSS.escape(key)}"]`).forEach(tile => tile.replaceWith(picture(row)));
   });
  };
- const identity = row => {
-  const wrap = el('div', undefined, 'bw-add-item'); wrap.append(picture(row));
+ const chevron = () => {
+  if (!document.createElementNS) return null;
+  const ns = 'http://www.w3.org/2000/svg';
+  const svg = document.createElementNS(ns, 'svg');
+  svg.setAttribute('width', '18'); svg.setAttribute('height', '18'); svg.setAttribute('viewBox', '0 0 24 24');
+  svg.setAttribute('fill', 'none'); svg.setAttribute('stroke', 'currentColor'); svg.setAttribute('stroke-width', '1.6');
+  svg.setAttribute('stroke-linecap', 'round'); svg.setAttribute('stroke-linejoin', 'round'); svg.setAttribute('aria-hidden', 'true');
+  const line = document.createElementNS(ns, 'path'); line.setAttribute('d', 'M9 6l6 6-6 6');
+  svg.append(line); return svg;
+ };
+ const identity = (row, {link = false} = {}) => {
+  const wrap = el('div', undefined, 'bw-add-item');
   const text = el('div', undefined, 'identity');
   const colour = colours.find(c => String(c.color_id) === String(row.color_id));
   if (colour) {const chip = el('span', colour.name || 'Unknown colour', 'bw-add-colour'); chip.style.background = /^[0-9a-f]{6}$/i.test(colour.rgb || '') ? '#' + colour.rgb : 'var(--tw-surface-2)'; chip.style.color = ink(colour.rgb); text.append(chip);}
   text.append(el('span',row.label || row.number,'mono'), el('strong',window.BrickFormatting.nowrapTail(row.unknown ? 'Not in the catalogue' : row.name)));
-  if (row.to_check) {const a = el('a','To check · Unresolved figures'); a.href = '/manage/unresolved'; text.append(a);}
+  const check = row.to_check ? el('a','To check · Unresolved figures') : null;
+  if (check) check.href = '/manage/unresolved';
+  if (link && row.url) {
+   const open = el('a', undefined, 'bw-add-open'); open.href = row.url;
+   const openLabel = [row.label || row.number, row.name].map(v => String(v || '').trim()).filter(Boolean).join(' ');
+   open.setAttribute('aria-label', `Open ${openLabel}`);
+   open.append(picture(row), text);
+   const icon = chevron(); if (icon) open.append(icon);
+   open.addEventListener('click', event => {if (event && (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey || (event.button ?? 0) !== 0)) return; saveSearch();});
+   wrap.append(open); if (check) wrap.append(check); return wrap;
+  }
+  wrap.append(picture(row));
+  if (check) text.append(check);
   wrap.append(text); return wrap;
  };
  const chip = (target, label, clear) => {const b = el('button',label + ' ×'); b.type='button'; b.addEventListener('click',clear); target.append(b);};
@@ -170,7 +245,7 @@
    if (query) chip($('chips'),query,() => {$('search').value=''; runSearch();});
    chip($('chips'),kind,() => {chooseKind('set');});
    result.items.forEach(row => {
-    const wrap = identity(row); const button = el('button', undefined, 'bw-add-select'); button.type='button';
+    const wrap = identity(row, {link:true}); const button = el('button', undefined, 'bw-add-select'); button.type='button';
     const show = () => { const on = queued.some(q => selectedKey(q) === selectedKey(row)); button.textContent = on ? 'Selected' : 'Select'; button.setAttribute('aria-pressed', String(on)); button.setAttribute('aria-label', `${on ? 'Selected' : 'Select'} ${row.label || row.number}`); };
     button.addEventListener('click',() => { const on = queued.some(q => selectedKey(q) === selectedKey(row)); queued = on ? queued.filter(q => selectedKey(q) !== selectedKey(row)) : [...queued, row.from_set != null && row.item_id == null ? {item_id:null,from_set:row.from_set,kind:row.kind,number:row.number,color_id:null,quantity:1} : {item_id:row.item_id,color_id:row.color_id ?? null,quantity:1}]; show(); countQueue(); });
     show(); wrap.append(button); $('results').append(wrap);
@@ -420,8 +495,17 @@ const chips=(row,offers)=>{
  };
  ['candidate-search','candidate-filter','candidate-sort'].forEach(name=>$(name).addEventListener(name==='candidate-search'?'input':'change',renderCandidates));
  ['unresolved-search','unresolved-filter','unresolved-sort'].forEach(name=>$(name).addEventListener(name==='unresolved-search'?'input':'change',renderUnresolved));
+ const listId = () => root.querySelector('[data-wishlist-target]')?.value || 'default';
+ const showReviewAnswer = result => {
+  proposal=result;token=result.token;candidate=null;
+  $('unresolved').hidden=!result.unresolved.length;renderUnresolved();
+  if(result.candidates && result.items.length) {
+   $('candidate-list').replaceChildren();$('candidates').hidden=false;
+   renderCandidates();
+  }else if(result.items.length)showReview(result.items);else message(NO_RESOLVED);
+ };
  $('review').addEventListener('click',()=>guarded($('review'),async()=>{
-  const mode=value('mode');const data={type:value('type'),where:value('where'),mode,list_id:root.querySelector('[data-wishlist-target]')?.value || 'default',map_wanted_ids:root.querySelector('[data-map-wanted]')?.checked!==false};
+  const mode=value('mode');const data={type:value('type'),where:value('where'),mode,list_id:listId(),map_wanted_ids:root.querySelector('[data-map-wanted]')?.checked!==false};
   if(mode==='search')data.items=queued;
   if(mode==='paste')data.text=$('paste').value;
   let result;
@@ -430,12 +514,7 @@ const chips=(row,offers)=>{
    const form=new FormData();Object.entries(data).forEach(([k,v])=>form.append(k,v));form.append('file',file);
    result=await post('/review',form,'read');
   }else result=await post('/review',data,'read');
-  proposal=result;token=result.token;candidate=null;
-  $('unresolved').hidden=!result.unresolved.length;renderUnresolved();
-  if(result.candidates && result.items.length) {
-   $('candidate-list').replaceChildren();$('candidates').hidden=false;
-   renderCandidates();
-  }else if(result.items.length)showReview(result.items);else message('No resolved items · check the unresolved lines');
+  showReviewAnswer(result);
  },'read',barOf($('review'))).then(countQueue));  // guarded enables the button again; the mode or the file can have changed meanwhile
  const listeners=new Map();
  // HTTP snapshots repair missed broadcasts, including imports finished before connection.
@@ -489,6 +568,7 @@ const chips=(row,offers)=>{
    throw error;
   }
   batch=result.batch;kept=null;forget();
+  if(hasOpenItem && !openWaiting)stripUrl();
   $('review-panel').hidden=true;$('intake').hidden=true;$('jobs').hidden=false;step('added');$('job-list').replaceChildren();$('undo').disabled=false;$('undo').hidden=false;
   const instructionLine=$('instruction-result');undone=false;
   if(instructionLine){instructionLine.hidden=!$('find-instructions')?.checked;if(!instructionLine.hidden){
@@ -511,7 +591,37 @@ const chips=(row,offers)=>{
   });$('overall').hidden=monitors.length<2;updateOverall();await poll();clearInterval(jobTimer);jobTimer=setInterval(poll,3000);
  },'add',barOf($('confirm'))));
  $('undo').addEventListener('click',()=>guarded($('undo'),async()=>{const result=await post('/undo',{batch},'add-undo');showUndone();message(result.message);$('undo').hidden=true;},'add-undo'));
- $('back').addEventListener('click',()=>{$('review-panel').hidden=true;$('intake').hidden=false;step('find');});
+ const showIntake = () => {$('review-panel').hidden=true;$('intake').hidden=false;step('find');};
+ const setMode = name => {
+  root.querySelectorAll('input[name=mode]').forEach(r=>{r.checked=r.value===name;});
+  root.querySelectorAll('[data-mode]').forEach(e=>{e.hidden=e.dataset.mode!==name;});
+ };
+ const alreadyInKept = () => Boolean(kept && rows.some(r=>String(r.item_id)===String(openItemId)));
+ const openFromAddress = () => {
+  if(!openWaiting)return Promise.resolve();
+  if(alreadyInKept()){
+   const sameWhere=rows.some(r=>String(r.item_id)===String(openItemId) && String(r.where)===String(openWhere));
+   if(!sameWhere){
+    if(kept.sent){message(OPEN_WAITING_TEXT,barOf($('confirm')));return Promise.resolve();}
+    message(OPEN_ALREADY_OTHER_WHERE,barOf($('confirm')));
+   }
+   finishOpenItem();return Promise.resolve();
+  }
+  if(kept?.sent){message(OPEN_WAITING_TEXT,barOf($('confirm')));return Promise.resolve();}
+  const merging=Boolean(kept),bar=merging ? barOf($('confirm')) : undefined;
+  return guarded($('review'),async()=>{
+   const data={type:'set',mode:'search',where:openWhere,list_id:listId(),map_wanted_ids:true,items:[{item_id:openItemId,color_id:null,quantity:1}]};
+   if(merging)data.kept=kept.token;
+   const result=await post('/review',data,'read');
+   if(!merging){showReviewAnswer(result);finishOpenItem();return;}
+   proposal={items:[...proposal.items,...result.items],unresolved:result.unresolved,batch:result.batch};
+   token=result.token;
+   $('unresolved').hidden=!result.unresolved.length;renderUnresolved();
+   if(result.items.length){showReview([...rows,...result.items],{restored:true});finishOpenItem();}
+   else{kept.batch=proposal.batch;kept.token=token;kept.unresolved=proposal.unresolved;keepReview();message(NO_RESOLVED,bar);}
+  },'read',bar).then(countQueue);
+ };
+ $('back').addEventListener('click',showIntake);
  ['input','change'].forEach(name=>$('review-panel').addEventListener(name,keepReview));   // the fields that change a row without a redraw
  if($('bought')){
   $('bought-sign').textContent=moneySign;
@@ -529,6 +639,7 @@ const chips=(row,offers)=>{
   kept=null;forget();rows=[];queued=[];proposal=null;token='';candidate=null;bought=freshBought();syncBoughtInputs();
   $('paste').value='';['file','photo'].forEach(name=>{$(name).value='';});
   renderKept();message('');$('review-panel').hidden=true;$('unresolved').hidden=true;$('intake').hidden=false;step('find');countQueue();
+  if(openWaiting){openFromAddress();return;}
   if(value('mode')==='search')runSearch();
   root.querySelector('input[name="mode"]:checked').focus();
  });
@@ -542,7 +653,7 @@ const chips=(row,offers)=>{
   $('unresolved').hidden=!proposal.unresolved.length;renderUnresolved();countQueue();
   showReview(saved.rows,{sent:saved.sent===true,restored:true});
  };
- $('again').addEventListener('click',()=>{location.href=root.dataset.url;});
+ $('again').addEventListener('click',()=>{location.href=openWaiting ? `${root.dataset.url}?item=${openItemId}&where=${openWhere}` : root.dataset.url;});
  root.querySelectorAll('input[name=mode]').forEach(input=>input.addEventListener('change',()=>{root.querySelectorAll('[data-mode]').forEach(e=>e.hidden=e.dataset.mode!==value('mode'));countQueue();syncOptions();}));
  root.querySelectorAll('input[name=where]').forEach(input=>input.addEventListener('change',syncOptions));
  root.querySelectorAll('input[name=type]').forEach(input=>input.addEventListener('change',()=>{syncOptions();runSearch();}));
@@ -564,8 +675,28 @@ const chips=(row,offers)=>{
  });
  document.addEventListener('keydown',event=>{if(event.key==='/'&&!['INPUT','TEXTAREA','SELECT'].includes(document.activeElement.tagName)){event.preventDefault();$('search').focus();}});
  window.addEventListener('pagehide',()=>{clearInterval(jobTimer);monitors.forEach(m=>m.destroy());});
+ window.addEventListener('pageshow',event=>{
+  if(!event?.persisted)return;
+  forgetSearch();
+  if(new URLSearchParams(window.location?.search || '').get('back')==='search')stripUrl();
+ });
+ const hasBackSearch=root.dataset.backSearch!==undefined;
+ const backSearch=hasBackSearch ? readSearch() : null;
+ if(hasBackSearch){forgetSearch();stripUrl();}
+ if(backSearch){
+  setMode('search');
+  if(backSearch.q!==null)$('search').value=backSearch.q;
+  if(backSearch.type!==null)root.querySelectorAll('input[name=type]').forEach(r=>{r.checked=r.value===backSearch.type;});
+  if(backSearch.sort!==null)$('sort').value=backSearch.sort;
+  queued=backSearch.queued;
+ }
  root.querySelectorAll('[data-mode]').forEach(e=>e.hidden=e.dataset.mode!==value('mode'));
  countQueue();syncOptions();
- if(value('mode')==='search')runSearch();
  restoreReview();
+ if(backSearch){
+  if(kept)showIntake();
+  queued=backSearch.queued;countQueue();syncOptions();
+ }
+ if(value('mode')==='search')runSearch();
+ if(openWaiting)openFromAddress();
 })();

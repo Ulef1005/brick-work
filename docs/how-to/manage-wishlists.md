@@ -79,6 +79,8 @@ Moving or copying a wish to another list looks up nothing. A Sync that only chan
 
 A wish that was there before is not looked up by itself. To look up the earlier ones, press **Find and download 3D models** in **Tools & Admin**. **Set up 3D models** looks them up too. A set that was checked without finding a model is asked again after 28 days. See [3D models](settings-and-maintenance.md#3d-models).
 
+To look at a set before you put it on a wishlist, see [Look at a set before you buy it](look-at-a-set-before-you-buy-it.md).
+
 ## Undo
 
 After a change, the message at the top of the list reads *Saved* with an **Undo** button beside it. **Undo** reverses the last change: a move puts the wishes back, a copy archives the new wishes, an archive restores the list.

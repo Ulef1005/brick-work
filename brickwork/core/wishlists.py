@@ -46,6 +46,21 @@ def counts(db):
     return found
 
 
+def first_wishes(db, item_ids):
+    """`{item_id: wish_id}`: per item, the live wish the wishlist page shows first (reads only)."""
+    ids = sorted(set(item_ids))
+    if not ids:
+        return {}
+    found = {}
+    for r in db.execute('''SELECT w.item_id,w.id FROM wish w
+        JOIN wishlist l ON l.id=w.wishlist_id
+        WHERE l.archived_at IS NULL AND w.archived_at IS NULL
+        AND w.item_id IN (SELECT value FROM json_each(?))
+        ORDER BY l.sort,l.id,w.id''', (json.dumps(ids),)):
+        found.setdefault(r['item_id'], r['id'])
+    return found
+
+
 def require(db, identifier=DEFAULT):
     row = db.execute('SELECT * FROM wishlist WHERE id=? AND archived_at IS NULL', (identifier,)).fetchone()
     if not row:

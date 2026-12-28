@@ -29,6 +29,7 @@ One task per page, for someone who already knows the app.
 ## Keeping the collection
 
 - [Receive a parts order](receive-an-order.md)
+- [Look at a set before you buy it](look-at-a-set-before-you-buy-it.md)
 - [Manage wishlists](manage-wishlists.md)
 - [Browse your sets](browse-your-sets.md)
 - [Edit many at once](edit-many-at-once.md)

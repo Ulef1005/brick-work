@@ -7,7 +7,7 @@ import re
 from PIL import Image, PngImagePlugin
 import pytest
 
-from brickwork.core import checker, collection, model_convert, model_instance, models3d, own_models, share_card, undo
+from brickwork.core import checker, collection, model_convert, model_instance, models3d, omr_source, own_models, share_card, undo
 from brickwork.core.media import media_root
 from brickwork.core.transaction import transaction
 from brickwork.web import model_views
@@ -389,7 +389,13 @@ def test_a_set_with_own_models_only(web, with_copy):
     assert re.search(rf'href="[^"]*/collection/item/{web["set_id"]}\?[^"]*model=', full) is None
 
 
-def test_a_none_answer_keeps_its_text_beside_the_list(web):
+def test_a_none_answer_keeps_its_text_beside_the_list(web, monkeypatch):
+    class NoRequest:
+        def fetch(self, *args, **kwargs):
+            raise AssertionError('no request is expected')
+
+    # Since #1586, an unowned set makes no claim about a missing model without a model source.
+    monkeypatch.setattr(omr_source, 'ADAPTER', NoRequest())
     _own(web)
     _seed(web, 'none')
     html = _set_page(web)

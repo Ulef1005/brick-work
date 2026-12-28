@@ -73,6 +73,7 @@ TARGETS = {'01-tools-and-admin': ('/manage/tools', 'frames'),
            '84-import-rebrickable-csv': ('/workbench/sync/import/' + frames_import.IDS['84'], 'frames-import'),
            '85-import-bricktracker': ('/workbench/sync/import/' + frames_import.IDS['85'], 'frames-import'),
            '07-part-runner': (frames.runner_path(), 'frames'),   # the four incomplete copies as one run of 52 parts, on the 7th (brickwork/demo/frames.py RUNNER)
+           '161-add-search-open-set': ('/manage/add', 'frames-set-not-owned'),   # frame 161 (#1586): Add's search for "castle"
            '162-set-not-owned': ('/collection/item/set/6085-1', 'frames-set-not-owned')}   # frame 162 (#1586): 6085-1 neither owned nor wished (brickwork/demo/frames.py NotOwnedLayer)
 # JS run in the app's page before its capture (capture_screens.cjs `script`) when the frame draws a state the page keeps in the browser. Part Spotter's queue is
 # filled through the page's own code: `fetch` answers the recognition calls with the frame's candidates, and the photos go in through the file input.
@@ -92,7 +93,25 @@ await add(); pick('Light Bluish Gray'); await pause(100);
 await add(); await pause(100);
 root.querySelectorAll('.scan-row')[1].click(); await pause(300); root.querySelector('[data-notice]').hidden = true; root.querySelector('[data-camera-label]').textContent = 'Back camera'; { const take = root.querySelector('[data-capture]'); take.disabled = false; take.textContent = 'Take picture'; }
 """
-SCRIPT = {'13-part-spotter': SPOTTER_SEED}
+ADD_SEARCH_OPEN_SET = r"""
+const root = document.querySelector('#bw-add');
+const input = root.querySelector('[data-search]');
+input.value = 'castle';
+input.dispatchEvent(new Event('input', {bubbles: true}));
+const deadline = Date.now() + 5000;
+const pause = ms => new Promise(r => setTimeout(r, ms));
+while (Date.now() < deadline && !root.querySelector('[data-results] .bw-add-select')) await pause(50);
+const imgs = [...root.querySelectorAll('[data-results] img')];
+imgs.forEach(img => { img.loading = 'eager'; });
+await Promise.all(imgs.map(img => img.complete ? null : new Promise(resolve => {
+ const left = Math.max(0, deadline - Date.now());
+ const timer = setTimeout(resolve, left);
+ const done = () => { clearTimeout(timer); resolve(); };
+ img.addEventListener('load', done, {once: true});
+ img.addEventListener('error', done, {once: true});
+})));
+"""
+SCRIPT = {'13-part-spotter': SPOTTER_SEED, '161-add-search-open-set': ADD_SEARCH_OPEN_SET}
 # A frame whose phone drawing is another page than its desktop one: the storage list opens as the page on a phone (a storage's own screen only when one is chosen).
 PHONE_PATH = {'11-storage': '/workbench/storage',
               '14-lot-sorter': '/collection/lots/' + frames.real.LOT + '/pull/11/make-copy'}   # frame 14 at 390 is the Make a copy confirm over 7938-1's pull list (catalogue item 11)

@@ -756,6 +756,44 @@ def test_a_crash_before_the_step_is_written_leaves_no_open_step(client, csrf, fa
     assert job['state'] == 'done' and (step['state'], step['count']) == ('done', 1) and fake.listed() == [(1, 3)]
 
 
+@pytest.mark.parametrize('how', ['in one call', 'as a queued job'])
+def test_an_add_the_person_unticked_is_not_sent(client, csrf, fake, pair, how):  # noqa: F811
+    """The plan ticks an add at first; a form that comes without the tick wins."""
+    owing(pair, fake)
+    run_id = planned(client, csrf)
+    assert rows_of(pair, run_id)[KEY]['ticked'] and rows_of(pair, run_id)[KEY]['tickable']
+    if how == 'as a queued job':
+        queued(pair, run_id, keys=())
+    else:
+        with db_of(pair) as db:
+            sync_run.apply(db, run_id, MultiDict())
+    drain(pair)
+    assert fake.posts == [] and fake.deletes == [] and fake.listed() == []
+
+
+def test_a_takeover_of_a_settled_run_closes_its_lost_parts_step(client, csrf, fake, pair, monkeypatch):  # noqa: F811
+    """The run was settled and the process stopped before its job was closed: the next pass closes job and step and sends nothing again."""
+    owing(pair, fake, listed=1)
+    run_id = planned(client, csrf)
+    job_id = queued(pair, run_id)
+    real = sync_run.audit_run
+
+    def dies(db, run, events, via, actor):
+        raise Crash()
+
+    monkeypatch.setattr(sync_run, 'audit_run', dies)
+    crash(pair)
+    monkeypatch.setattr(sync_run, 'audit_run', real)
+    with db_of(pair) as db:
+        assert sync_run.load(db, run_id)[0].get('applied')
+        db.execute("UPDATE job_step SET state='running', count=0 WHERE job_id=?", (job_id,))
+        db.commit()
+    drain(pair)
+    job, step = job_of(pair, job_id)
+    assert job['state'] == 'done' and (step['state'], step['count']) == ('done', 1)
+    assert fake.listed() == [(1, 3)] and fake.posts == [(1, 3)] and fake.deletes == [1]
+
+
 @pytest.mark.parametrize('listed,call', [(1, '_remove'), (None, '_add')])
 @pytest.mark.parametrize('reply', [{'detail': 'Something went wrong.'}, 'not json'])
 def test_an_error_after_a_write_keeps_the_mark_and_the_next_pass_settles_the_row(client, csrf, fake, pair, monkeypatch, listed, call, reply):  # noqa: F811

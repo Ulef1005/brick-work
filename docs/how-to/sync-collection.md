@@ -194,7 +194,7 @@ When you check the copy or mark a part yourself, the line goes. A copy you check
 - **Brick Work wins per set.** A set with at least one missing part in Brick Work becomes exactly your list. Other Lost Parts on that set are offered for removal.
 - **Brick Work wins everywhere.** Every synced set becomes exactly your list. A synced set with no missing parts here has its Lost Parts offered for removal.
 
-The preview shows a **Lost Parts to Rebrickable** section with ticks. A new missing part starts ticked. A changed count and a removal stay unticked until you tick them. Nothing goes out without a ticked row that you confirm. Brick Work adds up the missing marks of all copies of a set.
+The preview shows a **Lost Parts to Rebrickable** section with ticks. A new missing part starts ticked. A changed count and a removal stay unticked until you tick them. Nothing goes out without a ticked row that you confirm. Choosing **Off** later does not stop a run that already waits or sends; press **Stop after this one** for that. Brick Work adds up the missing marks of all copies of a set.
 
 Rebrickable cannot change an entry in place, so Brick Work removes it and adds the new count. If the add fails, Brick Work puts the old count back. If that fails too, the result names the part and the old count. Undo in Brick Work does not reverse a change on Rebrickable.
 

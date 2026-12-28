@@ -36,6 +36,7 @@
 - **An order says what it did** (#1801). The history of an order lists each save as a sentence with its date, for example "40 pieces allocated · 24 to 2 sets · 16 to loose stock", as Storage does. On a phone the date stands above the sentence on both pages, so that **Undo** stays beside it. An order or a Storage page without a change says so in one sentence.
 - **A minifigure's name fits beside its picture on a phone** (#1847). The title of a minifigure's page is smaller there, so no word breaks in the middle.
 - **Fields stay apart and readable on small screens** (#1890). The fields of **Create token** no longer overlap on a phone held sideways. On **Catalogues & keys**, **Values** and **Identification history** the chosen filter shows its full name on a phone.
+- **The demo shows a Rebrickable sync** (#864). The demo's **Sync** page has a preview and a result of an invented Rebrickable account. A banner says that nothing is sent or saved. **Import & export** is in the demo too, and the website's Sync page has the button **Try it in the demo**.
 
 ## Brick Work 1.3.1 (schema 4.12) · 2026-12-24
 

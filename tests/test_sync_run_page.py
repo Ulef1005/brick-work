@@ -555,7 +555,7 @@ def test_lost_parts_saved_before_the_restart_are_not_called_interrupted():
     run = dict(lost_out=dict(rows=[dict(key='a', outcome='sent'), dict(key='b', outcome='sent')]))
     assert run_job._interrupted(None, run, {}, dict(lostsend=['a', 'b']), 'lost_out')['status'] == 'done'
     run['lost_out']['rows'][1].pop('outcome')
-    assert run_job._interrupted(None, run, {}, dict(lostsend=['a', 'b']), 'lost_out')['status'] == 'failed'
+    assert run_job._interrupted(None, run, {}, dict(lostsend=['a', 'b']), 'lost_out')['status'] == 'partial'
 
 
 def test_a_second_send_again_repairs_a_job_the_first_one_could_not_write(three_sends, client, monkeypatch):  # noqa: F811

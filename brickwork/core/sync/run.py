@@ -331,7 +331,7 @@ def _plan_lost(db, read):
 
 def _look_up_inv_parts(db, client, read, planned):
     """Read the part list of each set with an add or change that lacks only the inventory part id, once per set, and plan once more with what
-    they name. A run asks for at most `brickowl_lots.LOOKUP_CAP` pages, and a used-up budget or a refused key ends the requests too; kept
+    they name. A run asks for at most `lost_parts_send.LOOKUP_CAP` pages, and a used-up budget or a refused key ends the requests too; kept
     pages are still read. The rows still unknown because of it say so."""
     unknown = [r for r in planned['rows'] if r['state'] in ('add', 'change') and r['reason'] == lost_parts_send.UNKNOWN_ID]
     if not unknown:
@@ -342,7 +342,7 @@ def _look_up_inv_parts(db, client, read, planned):
 
     def ask():      # runs before each page that is not kept: one request
         nonlocal why, asked
-        if why is None and asked >= brickowl_lots.LOOKUP_CAP:
+        if why is None and asked >= lost_parts_send.LOOKUP_CAP:
             why = NOT_LOOKED_UP['limit']
         if why:
             raise _NotAsked
@@ -1572,7 +1572,7 @@ def _lost_out_outcome(db, run, wanted, ended):
     waiting_rows = [by_key[k] for k in wanted if by_key.get(k, {}).get('outcome') == 'waiting']
     counts = dict(sent=len(sent_rows), failed=len(failed_rows), waiting=len(waiting_rows))
     message = ended['message']
-    if counts['waiting'] and not message:
+    if (counts['waiting'] or ended['paused']) and not message:
         message = _paused_message(counts['waiting'], [*failed_rows, *waiting_rows])
     if ended['stopped']:
         message = message or 'Stopped at your request'
@@ -1681,7 +1681,8 @@ class _Recorder:
 def _paused_message(waiting, rows):
     """The budget pause of a Lost Parts send. Every row of `rows` whose old entry is gone is named, waiting or already failed: a stopped
     run never sends the new count."""
-    text = 'Rebrickable is paused: the daily budget is used up. ' + ('1 Lost Part waits.' if waiting == 1 else f'{waiting} Lost Parts wait.')
+    waits = '1 Lost Part waits.' if waiting == 1 else f'{waiting} Lost Parts wait.' if waiting else 'What is not known of the failed Lost Parts is checked when it goes on.'
+    text = 'Rebrickable is paused: the daily budget is used up. ' + waits
     return ' '.join([text, *(r['gone'] for r in rows if r.get('gone'))])
 
 

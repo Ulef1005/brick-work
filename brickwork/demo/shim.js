@@ -43,7 +43,8 @@
     document.head.append(style);
     const bar = document.createElement('p');
     bar.id = 'bw-demo-banner';
-    bar.append('Demo with sample data, changes are not saved.');
+    const onSync = demo.sync_note && /^\/workbench\/sync(\/rebrickable\/.*)?$/.test(keyOf(location.href) || '');   // the pages of the invented account (#1963)
+    bar.append(onSync ? demo.sync_note : 'Demo with sample data, changes are not saved.');
     const install = document.createElement('a');
     install.className = 'bw-demo-install'; install.href = base.replace(/demo\/$/, 'install/'); install.textContent = 'Install it in 15 minutes';
     bar.append(install);

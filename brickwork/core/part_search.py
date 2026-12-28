@@ -34,7 +34,7 @@ from .read_only import read_only
 
 logger = logging.getLogger(__name__)
 
-INDEX_VERSION = '1'
+INDEX_VERSION = '2'
 INDEX_NAME = 'part_search.db'
 SYNONYMS = Path(__file__).with_name('part_synonyms.csv')
 WORD_FIELDS = ('name', 'category', 'synonyms', 'keywords', 'sizeword')
@@ -440,6 +440,8 @@ def _write(new, meta, parts, terms):
         db.executemany('INSERT INTO part VALUES(?,?,?,?,?,?,?,?,?,?,?,?)', parts)
         db.executemany('INSERT INTO term VALUES(?,?,?)', ((field, term, _pack(docs)) for (field, term), docs in terms.items()))
         db.executemany('INSERT INTO term VALUES(?,?,?)', _prefix_rows(terms))
+        db.execute('CREATE INDEX part_shelf ON part(shelf_category_id, shelf_size, variant)')
+        db.execute('CREATE INDEX part_base ON part(base_item_id) WHERE variant=1 AND base_item_id IS NOT NULL')
         db.execute('COMMIT')
 
 
@@ -1038,6 +1040,16 @@ def search(path, query, *, prints=False, colour=True, within=None, limit=50, off
     if not catalogue_path(path).is_file():
         return _empty('no_catalogue')
     return search_index(index_path(path), query, prints=prints, colour=colour, within=within, limit=limit, offset=offset)
+
+
+def open_index(path):
+    """(state, connection) for a read-only look at the index (connection is None unless ready); the caller closes it."""
+    if not catalogue_path(path).is_file():
+        return 'no_catalogue', None
+    opened = _open(index_path(path))
+    if opened is None:
+        return _away(), None
+    return 'ready', opened[0]
 
 
 def status(path):

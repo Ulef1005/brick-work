@@ -6,7 +6,7 @@ from pathlib import Path
 import subprocess
 import sys
 
-from .instruction_folder import LINKED_PREFIX, FolderError, linked_path, open_file
+from .instruction_folder import LINKED_PREFIX, FolderError, open_file
 from .pipeline import Pipeline
 from .transaction import transaction
 from ..store4.connect import now
@@ -55,15 +55,20 @@ def render(source, target):
 
 def queue(db, identifier):
     """Queue exactly one active preview job inside the attachment transaction."""
-    payload = json.dumps({'file_id': identifier})
-    if db.execute("SELECT 1 FROM main.job WHERE kind=? AND payload=? AND state IN ('queued','running')", (KIND, payload)).fetchone():
-        return
-    stamp = now()
-    row = db.execute('''SELECT f.item_id,l.size FROM main.instruction_file f LEFT JOIN main.instruction_folder_file l ON l.file_id=f.id
+    row = db.execute('''SELECT f.item_id,f.path,l.size FROM main.instruction_file f LEFT JOIN main.instruction_folder_file l ON l.file_id=f.id
         WHERE f.id=?''', (identifier,)).fetchone()
-    if row[1] is not None and row[1] > MAX_BYTES:      # a linked file this large opens, but has no preview
+    if row is None:
+        return
+    # SQLite can reuse the id of a deleted row (Undo of a linked PDF), so the job names the row's path too.
+    payload = json.dumps({'file_id': identifier, 'path': row[1]})
+    old_payload = json.dumps({'file_id': identifier})
+    if db.execute("SELECT 1 FROM main.job WHERE kind=? AND payload IN (?,?) AND state IN ('queued','running')",
+                  (KIND, payload, old_payload)).fetchone():
+        return
+    if row[2] is not None and row[2] > MAX_BYTES:      # a linked file this large opens, but has no preview
         db.execute("UPDATE main.instruction_file SET thumbnail_state='failed',thumbnail_path=NULL WHERE id=?", (identifier,))
         return
+    stamp = now()
     job = db.execute("""INSERT INTO main.job(source,kind,item_id,state,payload,via,created_at,updated_at)
         VALUES('import',?,?,'queued',?,'app',?,?)""", (KIND, row[0], payload, stamp, stamp)).lastrowid
     db.execute("INSERT INTO main.job_step(job_id,name,position,sources,updated_at) VALUES(?,'thumbnail',0,'[]',?)", (job, stamp))
@@ -87,8 +92,12 @@ class Thumbnails(Pipeline):
     def queue_retry(self, job, step=None):
         with transaction(self.db):
             super().queue_retry(job, step)
-            identifier = json.loads(self.status(job)['payload'])['file_id']
-            self.db.execute("UPDATE main.instruction_file SET thumbnail_state='pending' WHERE id=?", (identifier,))
+            payload = json.loads(self.status(job)['payload'])
+            identifier, path = payload['file_id'], payload.get('path')
+            if path is None:
+                self.db.execute("UPDATE main.instruction_file SET thumbnail_state='pending' WHERE id=?", (identifier,))
+            else:
+                self.db.execute("UPDATE main.instruction_file SET thumbnail_state='pending' WHERE id=? AND path=?", (identifier, path))
 
     def _no_preview(self, job, saved, identifier, path, message):
         with transaction(self.db):
@@ -98,12 +107,14 @@ class Thumbnails(Pipeline):
 
     def _step(self, job, saved):
         from .media import media_root
-        identifier = json.loads(job['payload'])['file_id']
-        row = self.db.execute('SELECT * FROM main.instruction_file WHERE id=?', (identifier,)).fetchone()
+        payload = json.loads(job['payload'])
+        identifier, expected_path = payload['file_id'], payload.get('path')
+        row = self.db.execute('''SELECT f.*,l.path AS folder_path FROM main.instruction_file f
+            LEFT JOIN main.instruction_folder_file l ON l.file_id=f.id WHERE f.id=?''', (identifier,)).fetchone()
         path = row['path'] if row else None
         target = temporary = descriptor = None
         try:
-            if not row:
+            if not row or expected_path is not None and path != expected_path:
                 self._put(job['id'], saved['name'], 'done', count=0)
                 return
             # An archived file is rendered too: Undo or restore brings it back, and a skipped job would leave it 'pending' for good.
@@ -111,7 +122,7 @@ class Thumbnails(Pipeline):
             source = (root / path).resolve()
             if not source.is_relative_to(root / 'data/instructions'):
                 raise ValueError('PDF has an invalid path')
-            linked = linked_path(self.db, identifier)
+            linked = row['folder_path']
             if linked is None:
                 argument, handed, size = str(source), {}, source.stat().st_size
             else:

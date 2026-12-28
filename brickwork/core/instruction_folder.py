@@ -16,6 +16,7 @@ LINKED_PREFIX = 'data/instructions/folder/'  # the random keys of linked rows
 # [^\W_] is a letter or digit of any script, so `_` separates numbers like a space does.
 _VERSIONED = re.compile(r'(?<![^\W_])([0-9]{3,7})-[1-9][0-9]{0,2}(?![^\W_]|-[0-9])')
 _BARE = re.compile(r'(?<![^\W_])[0-9]{3,6}(?![^\W_])')
+_SEVEN = re.compile(r'(?<![^\W_])[0-9]{7}(?=-[0-9])')
 
 
 def instruction_folder():
@@ -58,14 +59,23 @@ def match_path(path, versions, owned):
     if not path.lower().endswith('.pdf'):
         return _listed('not_pdf')
     *folders, filename = path.split('/')
-    file = _read_name(filename[:-4], versions)
-    folder = _read_name(folders[-1], versions) if folders else None
+    file_text = filename[:-4]
+    folder_text = folders[-1] if folders else ''
+    file = _read_name(file_text, versions)
+    folder = _read_name(folder_text, versions) if folders else None
+    unclear = _unclear_seven(file_text) or _unclear_seven(folder_text)
     if file and folder and _is_year(folder):
         folder = None  # a folder named after a year sorts files, it does not contradict them
     if file and folder:
-        return _match_both(file, folder, owned)
+        return _match_both(file, folder, owned, unclear)
     name = file or folder
-    return _match_one(name, owned) if name else _listed('no_number')
+    return _match_one(name, owned, unclear) if name else _listed('no_number')
+
+
+def _unclear_seven(text):
+    """Whether `text` holds a seven-digit number followed by '-' and an ASCII digit where `_VERSIONED` reads no version."""
+    versioned_starts = {match.start() for match in _VERSIONED.finditer(text)}
+    return any(match.start() not in versioned_starts for match in _SEVEN.finditer(text))
 
 
 def _has_unclear_version(text, match, versioned_starts):
@@ -124,7 +134,7 @@ def _is_year(name):
     return name.bare and _may_be_year(name.numbers[0])
 
 
-def _match_one(name, owned):
+def _match_one(name, owned, unclear=False):
     possible = _owned_first(name.sets, owned)
     if len(name.numbers) > 1:
         return _listed('several', possible)
@@ -132,10 +142,10 @@ def _match_one(name, owned):
         return _listed('unknown_version', possible)
     if _is_year(name):
         return _listed('year', possible)
-    return _decide(possible, owned, name.unclear)
+    return _decide(possible, owned, name.unclear or unclear)
 
 
-def _match_both(file, folder, owned):
+def _match_both(file, folder, owned, unclear=False):
     """The file and its folder both name something: what they share decides."""
     either = _owned_first(file.sets + folder.sets, owned)
     if file.unknown - set(folder.numbers) or folder.unknown - set(file.numbers):
@@ -149,7 +159,7 @@ def _match_both(file, folder, owned):
     one_number = file.bare and folder.bare and len({s.rsplit('-', 1)[0] for s in common}) == 1
     if len(common) > 1 and not one_number:
         return _listed('several', common)
-    return _decide(common, owned, file.unclear or folder.unclear)
+    return _decide(common, owned, file.unclear or folder.unclear or unclear)
 
 
 def _decide(possible, owned, unclear=False):
@@ -179,7 +189,7 @@ def linked_path(db, file_id):
 
 
 class FolderError(OSError):
-    """Why a file was not opened; `reason` is 'bad_path', 'no_folder', 'missing', 'refused' or 'unreadable'."""
+    """Why a file was not opened or a scan refused; `reason` is 'bad_path', 'no_folder', 'empty', 'missing', 'refused' or 'unreadable'."""
 
     def __init__(self, reason, message, number=None):
         if number is None:

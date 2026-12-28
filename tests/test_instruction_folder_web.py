@@ -92,7 +92,7 @@ def test_assign_suggested_has_one_undo(client, coll, folder, starts):
     token = csrf(client)
     first = send(client, token, 'assign-suggested')
     assert first.status_code == 200
-    assert first.json['message'] == '2 files linked to their sets · 1 could not be read as a PDF'
+    assert first.json['message'] == '2 files linked to their sets · 1 is not a PDF inside'
     assert len(files(coll)) == 2 and len(starts) == 1
     undo(client, token, first.json['event_id'])
     assert not files(coll) and all(r['file_id'] is None for r in rows(coll).values())
@@ -105,6 +105,34 @@ def test_assign_suggested_with_one_file(client, coll, folder):
     put(folder, '1000.pdf')
     scans.scan(coll.db)
     assert send(client, csrf(client), 'assign-suggested').json['message'] == '1 file linked to its set'
+
+
+def test_assign_suggested_limit_and_removed_file(client, coll, folder, monkeypatch):
+    coll.add_copy('1000-1')
+    gone = put(folder, 'a/1000.pdf')
+    put(folder, 'b/1000.pdf')
+    put(folder, 'c/1000.pdf')
+    scans.scan(coll.db)
+    gone.unlink()
+    monkeypatch.setattr(scans, 'ASSIGN_LIMIT', 1)
+    response = send(client, csrf(client), 'assign-suggested')
+    assert response.status_code == 200
+    assert response.json['message'] == '1 file linked to its set · 1 was left out: scan the folder again · 1 left, tap again'
+
+
+def test_unreachable_folder_on_assign_answers_400(client, coll, folder, tmp_path, starts):
+    coll.add_copy('1000-1')
+    put(folder, '1000.pdf')
+    scans.scan(coll.db)
+    identifier = rows(coll)['1000.pdf']['id']
+    folder.rename(tmp_path / 'aside')
+    token = csrf(client)
+    for path, data in ((f'{identifier}/assign', {'number': '1000-1'}), ('assign-suggested', {})):
+        response = send(client, token, path, **data)
+        assert response.status_code == 400, path
+        assert response.json['message'] == scans.NO_FOLDER
+        assert str(folder) not in response.get_data(as_text=True)
+    assert not starts
 
 
 def test_ignore_and_stop_ignoring_with_undo(client, coll, folder, starts):
@@ -182,12 +210,12 @@ def test_refusals_answer_400_and_never_name_the_folder(client, coll, folder, sta
     cases = ((f'{identifier}/assign', {'number': '1000-1'}, scans.NOT_THERE),
              (f'{identifier + 1000}/ignore', {}, scans.GONE),
              (f'{identifier}/stop-ignoring', {}, 'This file is not ignored'),
-             (f'{identifier}/assign', {'number': '0000-9'}, None),
+             (f'{identifier}/assign', {'number': '0000-9'}, 'Choose an existing set'),
              ('assign-suggested', {}, scans.NO_SUGGESTION))
     for path, data, text in cases:
         response = send(client, token, path, **data)
         assert response.status_code == 400, path
-        assert response.json['message'] == text if text else response.json['message']
+        assert response.json['message'] == text
         assert str(folder) not in response.get_data(as_text=True)
     assert stored(coll) == before and not starts
 
@@ -215,3 +243,16 @@ def test_api_retries_a_failed_scan(app4, coll, pair, folder, tmp_path):
     assert response.status_code == 202, response.get_data(as_text=True)
     drainer.drain_once(pair)
     assert state(coll, job) == 'done'
+
+
+def test_api_drains_a_queued_scan(app4, coll, pair, folder):
+    coll.add_copy('1000-1')
+    put(folder, '1000-1.pdf')
+    job = scans.queue_scan(coll.db)
+    secret = stored_token(pair, ['read', 'write'])
+    response = write(app4.test_client(), '/jobs/drain', token=secret)
+    assert response.status_code == 200, response.get_data(as_text=True)
+    assert job in [item['id'] for item in response.json['data']['jobs']]
+    assert state(coll, job) == 'done'
+    [file] = files(coll)
+    assert file['item_id'] == coll.item('sets', '1000-1') and rows(coll)['1000-1.pdf']['file_id'] == file['id']

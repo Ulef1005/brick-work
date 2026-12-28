@@ -65,7 +65,7 @@ def test_versioned_number_in_brackets():
     assert match('Castle (6085-1).PDF', '6085-1') == matched('6085-1')
 
 
-def test_a_leading_zero_is_no_version():
+def test_a_leading_zero_makes_the_version_unclear():
     assert match('6085-01.pdf', '6085-1') == Match('suggested', '6085-1', BOTH, 'unclear_version')
 
 
@@ -92,6 +92,27 @@ def test_an_unclear_known_number_counts_beside_a_versioned_one():
     assert match('6085-1 6090-2a.pdf', '6085-1', '6090-1') == listed('several', '6085-1', '6090-1')
     assert match('6090-1 6090-2a.pdf', '6090-1') == listed('several', '6090-1')
     assert match('6090-234-1.pdf', '6090-1') == listed('several', '6090-1')
+
+
+@pytest.mark.parametrize('path', [
+    '6090-1 1234567-2a.pdf', '6090 1234567-2a.pdf', '6090-1/1234567-2a.pdf', '1234567-2a/6090-1.pdf',
+    '6090-1 6249764-2a.pdf', '6090-1 1234567-02.pdf', '6090-1 1234567-2-1.pdf', '6090-1 1234567-1234.pdf',
+])
+def test_an_unclear_seven_digit_number_beside_a_set_is_never_matched(path):
+    assert match(path, '6090-1', '6249764-1') == Match('suggested', '6090-1', ('6090-1',), 'unclear_version')
+    assert match(path) == listed('unclear_version', '6090-1')
+
+
+@pytest.mark.parametrize('path', ['1234567-2a.pdf', '6249764-2a.pdf', '1234567-2a/manual.pdf'])
+def test_an_unclear_seven_digit_number_alone_names_no_set(path):
+    assert match(path, '6090-1', '6249764-1') == listed('no_number')
+
+
+def test_seven_digit_plain_and_readable_versions_and_eight_digits():
+    assert match('6090-1 6249764.pdf', '6090-1', '6249764-1') == matched('6090-1')
+    assert match('6090-1 6249764-1.pdf', '6090-1', '6249764-1') == listed('several', '6090-1', '6249764-1')
+    assert match('6090-1 12345678-2a.pdf', '6090-1') == matched('6090-1')
+    assert match('1234567-2a/6090-1/manual.pdf', '6090-1') == matched('6090-1')
 
 
 def test_a_word_after_a_dash_leaves_a_plain_number():

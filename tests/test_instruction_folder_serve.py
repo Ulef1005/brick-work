@@ -1,5 +1,7 @@
 """Linked instruction PDFs (#1458): served and previewed from a mounted folder, which is only read. The rows are inserted by hand."""
+import builtins
 import hashlib
+import io
 import os
 from pathlib import Path
 import subprocess
@@ -151,7 +153,7 @@ def test_large_linked_pdf_and_ranges(client, coll, world, folder, api):
 @pytest.mark.parametrize('reason', ['missing', 'no_folder', 'refused', 'unreadable'])
 def test_folder_errors_are_404(client, coll, world, folder, api, tmp_path, monkeypatch, caplog, reason, debug):
     if reason == 'unreadable' and os.geteuid() == 0:
-        pytest.skip('root reads every file')
+        pytest.skip("root ignores the folder's permissions, so nothing would be unreadable")
     identifier = link(coll, world.keep, folder, content=pdf())
     monkeypatch.setitem(client.application.config, 'DEBUG', debug)
     file, aside = folder / NAME, tmp_path / 'aside'
@@ -206,23 +208,33 @@ def test_lists_do_not_touch_the_folder(client, coll, world, folder, api, monkeyp
         def watch(owner, name, every=False):
             real = getattr(owner, name)
 
-            def looked(path, *args, **kwargs):
+            def looked(*args, **kwargs):
+                path = args[0] if args else kwargs.get('path', kwargs.get('file'))
                 if isinstance(path, (str, bytes, os.PathLike)):
                     text = os.fsdecode(path)
                     if every or text.startswith(str(folder)) or 'data/instructions/folder' in text:
                         touched.append((name, text))
-                return real(path, *args, **kwargs)
+                return real(*args, **kwargs)
 
             watched.setattr(owner, name, looked)
 
         for module in (serve, thumbs, instruction_folder):
             watch(module, 'open_file', every=True)
-        for owner, name in ((os, 'open'), (os, 'stat'), (Path, 'stat'), (Path, 'is_file')):
+        for owner, name in ((builtins, 'open'), (io, 'open'), (os, 'scandir'), (os, 'listdir'),
+                            (os, 'open'), (os, 'stat'), (Path, 'stat'), (Path, 'is_file')):
             watch(owner, name)
         check(True)
         with transaction(coll.db):
             coll.db.execute('UPDATE instruction_folder_file SET missing_at=? WHERE file_id=?', (now(), identifier))
         check(False)
+        assert not touched
+        with open(folder / NAME, 'rb'):
+            pass
+        with os.scandir(folder):
+            pass
+        os.listdir(folder)
+        assert {'open', 'scandir', 'listdir'} <= {name for name, _ in touched}
+        touched.clear()
     assert not touched
     for url, headers in routes(identifier, api):
         assert opened(client, url, headers=headers).status_code == 200        # back before the next scan

@@ -7,6 +7,7 @@ import json
 import logging
 import os
 import re
+from time import monotonic
 from typing import NamedTuple
 from uuid import uuid4
 
@@ -26,6 +27,7 @@ BATCH = 500
 
 NO_CATALOGUE = 'No catalogue is loaded · get the catalogue, then scan again'
 NO_FOLDER = 'The instruction folder cannot be opened · nothing was changed'
+EMPTY_FOLDER = 'The instruction folder is empty · nothing was changed · check that it is connected'
 STOPPED = 'The scan stopped with an error · scan again'
 GONE = 'That file is not in the list any more · scan the folder again'
 LINKED = 'This file already belongs to a set'
@@ -35,6 +37,9 @@ CUSTOM_SET = 'A custom set keeps its own PDF · choose another set'
 NOT_A_PDF = 'This file is not a PDF'
 NOT_THERE = 'The file is not in the folder now · scan the folder again'
 NO_SUGGESTION = 'No file has one clear suggestion'
+
+ASSIGN_LIMIT = 500  # files linked per tap
+ASSIGN_SECONDS = 10  # seconds of opening per tap
 
 _VERSION = re.compile(r'(.+)-([0-9]+)')
 _OPEN_ROWS = 'file_id IS NULL AND ignored_at IS NULL AND missing_at IS NULL'
@@ -47,18 +52,20 @@ class Found(NamedTuple):
     not_utf8: int
     complete: bool
     limited: bool
+    empty: bool      # True when the top folder holds no entry at all, except names starting with '.'
 
 
 class _Listing(NamedTuple):
     folders: list    # the names of the subfolders
     files: list      # (name, size, mtime_ns) of the PDFs, size and time None for an unreadable path
     complete: bool
+    empty: bool      # True when the folder holds no entry at all, except names starting with '.'
 
 
 def read_folder(db, folder=None):
     """Every PDF below the instruction folder, in name order. Links are never followed and no file is opened."""
     folder = instruction_folder() if folder is None else folder
-    files, not_utf8, complete = {}, 0, True
+    files, not_utf8, complete, empty = {}, 0, True, False
     pending = [()]
     while pending:
         parts = pending.pop()
@@ -72,17 +79,19 @@ def read_folder(db, folder=None):
                 raise FolderError('no_folder', 'the instruction folder cannot be opened') from error
             complete = False
             continue
+        if not parts:
+            empty = listing.empty
         complete = complete and listing.complete
         for name, size, mtime_ns in listing.files:
             path = '/'.join((*parts, name))
             if not _is_utf8(path):
                 not_utf8 += 1
             elif len(files) >= LIMIT:
-                return Found(files, not_utf8, False, True)
+                return Found(files, not_utf8, False, True, False)
             else:
                 files[path] = size, mtime_ns
         pending.extend((*parts, name) for name in reversed(listing.folders))
-    return Found(files, not_utf8, complete, False)
+    return Found(files, not_utf8, complete, False, empty)
 
 
 def _list_folder(db, parts, folder):
@@ -91,17 +100,18 @@ def _list_folder(db, parts, folder):
     try:
         with os.scandir(descriptor) as listing:
             entries = sorted(listing, key=lambda entry: entry.name)
-        folders, files, complete = [], [], True
+        folders, files, complete, empty = [], [], True, True
         for count, entry in enumerate(entries, 1):
             if count % BATCH == 0:
                 yield_worker(db)
             if entry.name.startswith('.'):
                 continue
+            empty = False
             try:
                 _take(entry, parts, folders, files)
             except OSError:
                 complete = False
-        return _Listing(folders, files, complete)
+        return _Listing(folders, files, complete, empty)
     finally:
         os.close(descriptor)
 
@@ -142,12 +152,12 @@ def _catalogue_versions(db):
 
 
 def _owned_sets(db):
-    """`{set number: item id}` of the sets with a live copy or a wish."""
+    """`{set number: item id}` of the catalogue sets with a live copy or a wish."""
     from . import models3d
     ids = json.dumps(list(models3d.collection_sets(db, wished=True)))
-    # The lowest id comes last and wins: a catalogue set before a local one with the same number.
     return {row[1]: row[0] for row in db.execute(
-        'SELECT id,born_key FROM main.item WHERE born_key IS NOT NULL AND id IN (SELECT value FROM json_each(?)) ORDER BY id DESC', (ids,))}
+        "SELECT id,born_key FROM catalogue.item WHERE kind='set' AND retired_at IS NULL AND born_key IS NOT NULL"
+        ' AND id IN (SELECT value FROM json_each(?))', (ids,))}
 
 
 def _matcher(db):
@@ -178,6 +188,8 @@ def scan(db, folder=None):
     match, owned = _matcher(db)
     found = read_folder(db, folder)
     rows = [dict(row) for row in db.execute('SELECT * FROM main.instruction_folder_file ORDER BY id')]
+    if found.empty and any(row['missing_at'] is None for row in rows):
+        raise FolderError('empty', 'the instruction folder is empty')
     counts = dict(found=len(found.files), new=0, linked=0, moved=0, missing=0, returned=0, changed=0, held=0, not_pdf=0,
                   not_utf8=found.not_utf8, to_assign=0, complete=found.complete, limited=found.limited)
     changes = _plan(db, rows, found, match, owned, counts)
@@ -236,11 +248,13 @@ def _plan(db, rows, found, match, owned, counts):
     return changes
 
 
-def _is_pdf(path, folder=None):
+def _is_pdf(path, folder=None, *, need_folder=False):
     """True or False by the first four bytes; None when the file cannot be opened or read."""
     try:
         descriptor = open_file(path, folder)
-    except FolderError:
+    except FolderError as error:
+        if need_folder and error.reason == 'no_folder':
+            raise ValueError(NO_FOLDER) from error
         return None
     try:
         return os.read(descriptor, 4) == b'%PDF'
@@ -318,6 +332,10 @@ def _link(db, row, item_id):
     return identifier
 
 
+def _not_pdf_text(count):
+    return '1 is not a PDF inside' if count == 1 else f'{count:,} are not PDFs inside'
+
+
 def summary(result):
     """The counts as one line for the Jobs screen."""
     found = result['found']
@@ -326,8 +344,7 @@ def summary(result):
         if result[key]:
             parts.append(f'{result[key]:,} {words}')
     if result['not_pdf']:
-        count = result['not_pdf']
-        parts.append('1 is not a PDF inside' if count == 1 else f'{count:,} are not PDFs inside')
+        parts.append(_not_pdf_text(result['not_pdf']))
     if result['not_utf8']:
         parts.append(f'{result["not_utf8"]:,} with an unreadable name')
     if result['limited']:
@@ -368,8 +385,8 @@ class Scans(Pipeline):
                 self._put(job['id'], name, 'done', error=summary(result), count=result['found'])
         except errors.CatalogueNotLoaded:
             self._put(job['id'], name, 'failed', code='source_not_configured', error=NO_CATALOGUE)
-        except FolderError:
-            self._put(job['id'], name, 'failed', code='source_error', error=NO_FOLDER)
+        except FolderError as error:
+            self._put(job['id'], name, 'failed', code='source_error', error=EMPTY_FOLDER if error.reason == 'empty' else NO_FOLDER)
         except Exception as error:
             if self.db.in_transaction:
                 self.db.rollback()
@@ -380,10 +397,50 @@ class Scans(Pipeline):
 # ---------- the user's actions ----------
 
 def to_assign(db):
-    """The files that wait for a set, by path, each with what its name says."""
-    match, _ = _matcher(db)
+    """The files that wait for a set, by path, each with what its name says and the set's id when owned."""
+    match, owned = _matcher(db)
     rows = db.execute(f'SELECT * FROM main.instruction_folder_file WHERE {_OPEN_ROWS} ORDER BY path').fetchall()
-    return [dict(row, match=match(row['path'])) for row in rows]
+    result = []
+    for row in rows:
+        answer = match(row['path'])
+        result.append(dict(row, match=answer, item_id=owned.get(answer.set_number)))
+    return result
+
+
+def suggested(rows):
+    """The rows of `to_assign` that "Assign all suggested" takes; never an unclear version.
+
+    The page's count ("Assign all suggested · 12") is `len(suggested(to_assign(db)))`, so the count and the action cannot differ.
+    """
+    return [row for row in rows
+            if row['match'].kind == 'matched' or row['match'].kind == 'suggested' and row['match'].reason == 'versions']
+
+
+class Assigned(NamedTuple):
+    event_id: int | None
+    linked: int
+    not_pdf: int
+    left_out: int
+    left: int
+
+
+def assigned_text(result):
+    """One line for the user after "Assign all suggested"."""
+    linked = result.linked
+    if not linked:
+        parts = ['No file was linked']
+    elif linked == 1:
+        parts = ['1 file linked to its set']
+    else:
+        parts = [f'{linked:,} files linked to their sets']
+    if result.not_pdf:
+        parts.append(_not_pdf_text(result.not_pdf))
+    if result.left_out:
+        count = result.left_out
+        parts.append('1 was left out: scan the folder again' if count == 1 else f'{count:,} were left out: scan the folder again')
+    if result.left:
+        parts.append(f'{result.left:,} left, tap again')
+    return ' · '.join(parts)
 
 
 def _row(db, identifier):
@@ -429,7 +486,7 @@ def assign(db, identifier, item_id):
     """Link one open file to a set. Returns the event id."""
     row = _open_row(db, identifier)
     _need_set(db, item_id)
-    answer = _is_pdf(row['path'])
+    answer = _is_pdf(row['path'], need_folder=True)
     if answer is None:
         raise ValueError(NOT_THERE)
     if not answer:
@@ -441,17 +498,28 @@ def assign(db, identifier, item_id):
 
 
 def assign_suggested(db):
-    """Link every file with one clear set. Returns `(event id, linked, left out)`."""
-    _, owned = _matcher(db)
-    chosen, left_out = [], 0
-    clear = [row for row in to_assign(db) if row['match'].kind in ('matched', 'suggested')]
-    for count, row in enumerate(clear, 1):
-        if count % 50 == 0:
+    """Link every file with one clear suggestion, up to ASSIGN_LIMIT files or ASSIGN_SECONDS of opening. Returns an `Assigned`."""
+    clear = suggested(to_assign(db))
+    if not clear:
+        raise ValueError(NO_SUGGESTION)
+    chosen, not_pdf, left_out, opened = [], 0, 0, 0
+    started = monotonic()
+    for row in clear:
+        if len(chosen) >= ASSIGN_LIMIT or opened and monotonic() - started >= ASSIGN_SECONDS:
+            break
+        if opened and opened % 50 == 0:
             yield_worker(db)
-        if _is_pdf(row['path']):
-            chosen.append((row['id'], owned[row['match'].set_number]))
+        opened += 1
+        answer = _is_pdf(row['path'], need_folder=True)
+        if answer is True:
+            chosen.append((row['id'], row['item_id']))
+        elif answer is False:
+            not_pdf += 1
         else:
             left_out += 1
+    left = len(clear) - opened
+    if not chosen:
+        raise ValueError(assigned_text(Assigned(None, 0, not_pdf, left_out, left)))
     with transaction(db):
         pairs = []
         for identifier, item_id in chosen:
@@ -461,8 +529,8 @@ def assign_suggested(db):
             else:
                 pairs.append((row, item_id))
         if not pairs:
-            raise ValueError(NO_SUGGESTION)
-        return _assignment(db, pairs), len(pairs), left_out
+            raise ValueError(assigned_text(Assigned(None, 0, not_pdf, left_out, left)))
+        return Assigned(_assignment(db, pairs), len(pairs), not_pdf, left_out, left)
 
 
 def ignore(db, identifier, ignored):

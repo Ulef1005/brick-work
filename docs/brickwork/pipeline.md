@@ -88,7 +88,7 @@ An Add row that chose **Fetch from Rebrickable** queues a `rebrickable_set` job 
 `instruction_thumbnail` jobs render page one after attachment. Jobs retries and the API drain use the same bounded renderer as the worker.
 Preview status is browser presentation data; instruction file API bodies retain their existing fields.
 
-An `instruction_scan` job reads the names, sizes and times of the PDFs in the mounted folder and links those that name exactly one owned or wished set. It never starts by itself.
+An `instruction_scan` job reads the names, sizes and times of the PDFs in the mounted folder and links those that name exactly one owned or wished set. It never starts by itself. When the folder is empty although files were known, the job fails and changes nothing.
 
 ## How set models are made in 3D
 

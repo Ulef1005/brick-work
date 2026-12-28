@@ -49,11 +49,6 @@ def bw_instruction_folder_assign(identifier):
     return _written(work, worker=True)
 
 
-def _linked_text(linked, left_out):
-    text = '1 file linked to its set' if linked == 1 else f'{linked:,} files linked to their sets'
-    return text + (f' · {left_out:,} could not be read as a PDF' if left_out else '')
-
-
 @web_page.post('/manage/instructions/folder/assign-suggested')
 @login_required
 def bw_instruction_folder_assign_suggested():
@@ -61,8 +56,8 @@ def bw_instruction_folder_assign_suggested():
     _guard()
 
     def work(db):
-        event, linked, left_out = instruction_scan.assign_suggested(db)
-        return dict(message=_linked_text(linked, left_out), event_id=event)
+        result = instruction_scan.assign_suggested(db)
+        return dict(message=instruction_scan.assigned_text(result), event_id=result.event_id)
 
     return _written(work, worker=True)
 

@@ -15,7 +15,7 @@ People keep their instruction PDFs in a folder of their own, often on a NAS and 
 - **A linked PDF is an ordinary `instruction_file` row**, so the set's page, archive, Undo and merges keep working. Its `path` is one random key per linked row, `data/instructions/folder/<uuid>.pdf`, written once and never changed. No PDF is stored under that key, only its preview (`.thumb.png`). The real file is always found through `instruction_folder_file.file_id`.
 - **Every part of a path is opened without following links**, and the open file is used, never the path again. The mounted folder itself may be a link; nothing below it may.
 - **The folder is not in the backup.** It is the user's own folder, and the user backs it up.
-- **When a file goes missing, its row and its link stay and `missing_at` is set.** The set still lists the PDF, a download answers 404, and it works again when the file is back. An incomplete scan or a folder that cannot be reached marks nothing missing.
+- **When a file goes missing, its row and its link stay and `missing_at` is set.** The set still lists the PDF, a download answers 404, and it works again when the file is back. An incomplete scan, a folder that cannot be reached or one that is suddenly empty marks nothing missing.
 
 ## Consequences
 

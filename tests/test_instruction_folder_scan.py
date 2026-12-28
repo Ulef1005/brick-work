@@ -113,6 +113,14 @@ def test_a_set_without_a_catalogue_number_is_not_matched(coll, folder):
     assert scans.scan(coll.db)['linked'] == 0
 
 
+def test_a_local_set_with_a_catalogue_number_is_not_matched(coll, folder):
+    coll.add_wish(coll.local('set', 'Own build', born_key='1000-2', namespace='S'))
+    put(folder, '1000-2.pdf')
+    result = scans.scan(coll.db)
+    assert result['linked'] == 0 and result['to_assign'] == 1
+    assert not scans.suggested(scans.to_assign(coll.db)) and not files(coll)
+
+
 def test_a_custom_set_is_never_matched(coll, folder):
     custom_items.add(coll.db, name='Harbour', number='MOC-100', via='cli', actor=None)
     put(folder, 'MOC-100.pdf')
@@ -199,7 +207,8 @@ def test_names_that_are_not_utf8_are_counted(coll, folder):
         with open(os.fsencode(folder) + b'/bad\xff.pdf', 'wb') as file:
             file.write(CONTENT)
     except OSError:
-        pytest.skip('the file system refuses the name')
+        pytest.skip('this file system (APFS for example) refuses names that are not UTF-8, '
+                    'and test_surrogate_names_are_counted covers the counting there')
     found = scans.read_folder(coll.db)
     assert found.not_utf8 == 1 and not found.files and found.complete
 
@@ -252,6 +261,7 @@ def test_complete_scan_marks_missing(coll, folder):
     put(folder, 'a.pdf').unlink()
     put(folder, 'b.pdf')
     scans.scan(coll.db)
+    (folder / 'notes.txt').write_text('kept')
     (folder / 'b.pdf').unlink()
     assert scans.scan(coll.db)['missing'] == 1
     assert rows(coll)['b.pdf']['missing_at']
@@ -260,7 +270,7 @@ def test_complete_scan_marks_missing(coll, folder):
 
 def test_incomplete_scan_marks_nothing_missing(coll, folder):
     if os.geteuid() == 0:
-        pytest.skip('root reads every folder')
+        pytest.skip("root ignores the folder's permissions, so nothing would be unreadable")
     put(folder, 'locked/a.pdf')
     scans.scan(coll.db)
     (folder / 'locked').chmod(0)
@@ -282,11 +292,70 @@ def test_unreachable_folder_fails_and_changes_nothing(coll, folder, tmp_path):
     assert rows(coll) == before
 
 
+@pytest.mark.parametrize('only_dot', [False, True])
+def test_empty_folder_fails_when_files_were_known(coll, folder, only_dot):
+    own(coll)
+    linked = put(folder, '1000-1.pdf')
+    listed = put(folder, 'other.pdf')
+    scans.scan(coll.db)
+    linked.unlink()
+    listed.unlink()
+    if only_dot:
+        (folder / '.DS_Store').write_bytes(b'finder')
+    before = rows(coll), files(coll)
+    with pytest.raises(instruction_folder.FolderError) as refused:
+        scans.scan(coll.db)
+    assert refused.value.reason == 'empty'
+    job = run_scan(coll)
+    assert job['state'] == 'failed' and job['error_code'] == 'source_error' and job['error'] == scans.EMPTY_FOLDER
+    assert (rows(coll), files(coll)) == before
+
+
+def test_empty_folder_fails_with_only_an_ignored_row(coll, folder):
+    path = put(folder, 'a.pdf')
+    scans.scan(coll.db)
+    scans.ignore(coll.db, rows(coll)['a.pdf']['id'], True)
+    path.unlink()
+    before = rows(coll)
+    with pytest.raises(instruction_folder.FolderError) as refused:
+        scans.scan(coll.db)
+    assert refused.value.reason == 'empty'
+    job = run_scan(coll)
+    assert job['state'] == 'failed' and job['error'] == scans.EMPTY_FOLDER
+    assert rows(coll) == before
+
+
+def test_empty_folder_succeeds_without_live_rows(coll, folder):
+    job = run_scan(coll)
+    assert job['state'] == 'done'
+    assert [s['error'] for s in job['steps']] == ['No PDFs found']
+    path = put(folder, 'a.pdf')
+    scans.scan(coll.db)
+    path.unlink()
+    (folder / 'notes.txt').write_text('still here')
+    assert scans.scan(coll.db)['missing'] == 1
+    assert rows(coll)['a.pdf']['missing_at']
+    (folder / 'notes.txt').unlink()
+    job = run_scan(coll)
+    assert job['state'] == 'done'
+    assert [s['error'] for s in job['steps']] == ['No PDFs found']
+
+
+def test_one_file_left_marks_the_others_missing(coll, folder):
+    put(folder, 'a.pdf')
+    put(folder, 'b.pdf')
+    scans.scan(coll.db)
+    (folder / 'a.pdf').unlink()
+    assert scans.scan(coll.db)['missing'] == 1
+    assert rows(coll)['a.pdf']['missing_at'] and rows(coll)['b.pdf']['missing_at'] is None
+
+
 def test_returned_file_queues_its_preview_again(coll, folder, tmp_path):
     own(coll)
     path = put(folder, '1000-1.pdf')
     scans.scan(coll.db)
     finish_jobs(coll)
+    (folder / 'notes.txt').write_text('kept')
     path.rename(tmp_path / 'aside.pdf')
     scans.scan(coll.db)
     (tmp_path / 'aside.pdf').rename(path)
@@ -299,6 +368,7 @@ def test_changed_file_queues_its_preview_once(coll, folder, monkeypatch):
     own(coll)
     path = put(folder, '1000-1.pdf')
     scans.scan(coll.db)
+    (folder / 'notes.txt').write_text('kept')
     path.unlink()
     scans.scan(coll.db)
     put(folder, '1000-1.pdf', CONTENT + b'more', STAMP + 10 ** 9)
@@ -506,12 +576,153 @@ def test_assign_suggested_is_one_event_and_one_undo(coll, folder):
     own(coll)
     scans.scan(coll.db)
     assert [r['match'].kind for r in scans.to_assign(coll.db) if r['path'] == '1000.pdf'] == ['suggested']
-    events = count(coll, 'event WHERE entity_kind=\'collection\'')
-    event, linked, left_out = scans.assign_suggested(coll.db)
-    assert (linked, left_out) == (2, 1) and len(files(coll)) == 2
-    assert count(coll, 'event WHERE entity_kind=\'collection\'') == events + 1
-    collection.undo(coll.db, event)
+    events = count(coll, "event WHERE entity_kind='collection'")
+    result = scans.assign_suggested(coll.db)
+    assert (result.linked, result.not_pdf, result.left_out, result.left) == (2, 1, 0, 0) and len(files(coll)) == 2
+    assert count(coll, "event WHERE entity_kind='collection'") == events + 1
+    collection.undo(coll.db, result.event_id)
     assert not files(coll) and len(scans.to_assign(coll.db)) == 4 and foreign_keys_hold(coll)
+
+
+def test_suggested_skips_unclear_versions(coll, folder):
+    own(coll)
+    for name in ('1000.pdf', '1000-2a.pdf', '1000-02.pdf', '1000-2-1.pdf'):
+        put(folder, name)
+    scans.scan(coll.db)
+    waiting = scans.to_assign(coll.db)
+    assert [r['path'] for r in waiting] == ['1000-02.pdf', '1000-2-1.pdf', '1000-2a.pdf', '1000.pdf']
+    clear = scans.suggested(waiting)
+    assert [r['path'] for r in clear] == ['1000.pdf']
+    result = scans.assign_suggested(coll.db)
+    assert (result.linked, result.not_pdf, result.left_out, result.left) == (len(clear), 0, 0, 0)
+    assert [rows(coll)['1000.pdf']['file_id']] == [f['id'] for f in files(coll)]
+    assert not scans.suggested(scans.to_assign(coll.db))
+    before = files(coll), count(coll, 'event')
+    with pytest.raises(ValueError) as refused:
+        scans.assign_suggested(coll.db)
+    assert str(refused.value) == scans.NO_SUGGESTION
+    assert (files(coll), count(coll, 'event')) == before
+
+
+def test_assign_suggested_limit_and_undo(coll, folder, monkeypatch):
+    own(coll)
+    put(folder, '0/1000.pdf', b'nope')
+    for name in ('a', 'b', 'c', 'd', 'e'):
+        put(folder, f'{name}/1000.pdf')
+    scans.scan(coll.db)
+    monkeypatch.setattr(scans, 'ASSIGN_LIMIT', 3)
+    events = count(coll, "event WHERE entity_kind='collection'")
+    first = scans.assign_suggested(coll.db)
+    assert (first.linked, first.not_pdf, first.left_out, first.left) == (3, 1, 0, 2)
+    assert count(coll, "event WHERE entity_kind='collection'") == events + 1
+    second = scans.assign_suggested(coll.db)
+    assert (second.linked, second.not_pdf, second.left_out, second.left) == (2, 1, 0, 0)
+    assert second.event_id != first.event_id
+    assert count(coll, "event WHERE entity_kind='collection'") == events + 2
+    collection.undo(coll.db, second.event_id)
+    assert len(files(coll)) == 3
+    collection.undo(coll.db, first.event_id)
+    assert not files(coll)
+
+
+def test_assign_suggested_time_limit(coll, folder, monkeypatch):
+    own(coll)
+    for name in ('a', 'b', 'c', 'd', 'e'):
+        put(folder, f'{name}/1000.pdf')
+    scans.scan(coll.db)
+    clock, step, opened, real = [0], [4], [], scans.open_file
+    monkeypatch.setattr(scans, 'monotonic', lambda: clock[0])
+
+    def timed(path, folder=None):
+        assert not coll.db.in_transaction
+        opened.append(path)
+        clock[0] += step[0]
+        return real(path, folder)
+
+    monkeypatch.setattr(scans, 'open_file', timed)
+    first = scans.assign_suggested(coll.db)
+    assert len(opened) == 3 and (first.linked, first.left) == (3, 2)
+    opened.clear()
+    clock[0], step[0] = 0, 60
+    second = scans.assign_suggested(coll.db)
+    assert len(opened) == 1 and (second.linked, second.left) == (1, 1)
+
+
+@pytest.mark.parametrize('what', ['ignore', 'merge'])
+def test_assign_suggested_reads_the_matcher_once_and_leaves_out_changes(coll, folder, monkeypatch, what):
+    item = own(coll)
+    put(folder, 'a/1000.pdf')
+    put(folder, 'b/1000.pdf')
+    scans.scan(coll.db)
+    first_id = rows(coll)['a/1000.pdf']['id']
+    calls, real_matcher, real_open = 0, scans._matcher, scans.open_file
+
+    def counted_matcher(db):
+        nonlocal calls
+        calls += 1
+        return real_matcher(db)
+
+    def meanwhile(path, folder=None):
+        monkeypatch.setattr(scans, 'open_file', real_open)
+        if what == 'ignore':
+            scans.ignore(coll.db, first_id, True)
+        else:
+            monkeypatch.setattr(scans, '_unmerged', lambda db, target: target != item)
+        return real_open(path, folder)
+
+    monkeypatch.setattr(scans, '_matcher', counted_matcher)
+    monkeypatch.setattr(scans, 'open_file', meanwhile)
+    if what == 'ignore':
+        result = scans.assign_suggested(coll.db)
+        assert (result.linked, result.not_pdf, result.left_out, result.left) == (1, 0, 1, 0)
+    else:
+        with pytest.raises(ValueError) as refused:
+            scans.assign_suggested(coll.db)
+        assert str(refused.value) == scans.assigned_text(scans.Assigned(None, 0, 0, 2, 0))
+        assert not files(coll)
+    assert calls == 1
+
+
+def test_assign_suggested_counts_each_outcome_and_writes_nothing_when_none_linked(coll, folder, monkeypatch):
+    own(coll)
+    put(folder, 'a/1000.pdf', b'nope')
+    gone = put(folder, 'b/1000.pdf')
+    put(folder, 'c/1000.pdf')
+    put(folder, 'd/1000.pdf')
+    scans.scan(coll.db)
+    gone.unlink()
+    changed_id = rows(coll)['c/1000.pdf']['id']
+    good_id = rows(coll)['d/1000.pdf']['id']
+    scans.ignore(coll.db, good_id, True)
+    real_open = scans.open_file
+
+    def meanwhile(path, folder=None):
+        if path == 'c/1000.pdf':
+            scans.ignore(coll.db, changed_id, True)
+        return real_open(path, folder)
+
+    monkeypatch.setattr(scans, 'open_file', meanwhile)
+    events_before = count(coll, 'event')
+    with pytest.raises(ValueError) as refused:
+        scans.assign_suggested(coll.db)
+    assert str(refused.value) == scans.assigned_text(scans.Assigned(None, 0, 1, 2, 0))
+    assert not files(coll) and count(coll, 'event') == events_before + 1      # only the ignore of c/1000.pdf
+    scans.ignore(coll.db, changed_id, False)
+    scans.ignore(coll.db, good_id, False)
+    result = scans.assign_suggested(coll.db)
+    assert (result.linked, result.not_pdf, result.left_out, result.left) == (1, 1, 2, 0)
+
+
+def test_folder_gone_on_assign_and_assign_suggested(coll, folder, tmp_path):
+    item = own(coll)
+    put(folder, '1000.pdf')
+    scans.scan(coll.db)
+    identifier = rows(coll)['1000.pdf']['id']
+    folder.rename(tmp_path / 'aside')
+    for call in (lambda: scans.assign(coll.db, identifier, item), lambda: scans.assign_suggested(coll.db)):
+        with pytest.raises(ValueError) as refused:
+            call()
+        assert str(refused.value) == scans.NO_FOLDER
 
 
 def test_nothing_to_suggest(coll, folder):
@@ -589,7 +800,6 @@ def test_preview_does_not_overwrite_a_reused_row_id(coll, folder, monkeypatch):
     [old] = files(coll)
     root = media_root(coll.db).resolve()
     old_preview = (root / old['path']).with_suffix('.thumb.png')
-    old_preview_rel = old_preview.relative_to(root).as_posix()
     seen = []
 
     def render(command, **kwargs):
@@ -601,16 +811,103 @@ def test_preview_does_not_overwrite_a_reused_row_id(coll, folder, monkeypatch):
             assert new['id'] == old['id'] and new['path'] != old['path']
             Path(command[-1]).write_bytes(b'old-preview')
             return
-        [current] = files(coll)
-        assert current['thumbnail_path'] != old_preview_rel and not old_preview.exists()
         Path(command[-1]).write_bytes(b'new-preview')
 
     monkeypatch.setattr(thumbs.subprocess, 'run', render)
-    drained = thumbs.Thumbnails(coll.db).drain()
-    assert drained and drained[0]['state'] == 'done' and seen
+    runner = thumbs.Thumbnails(coll.db)
+    while runner.drain():
+        pass
+    jobs = coll.db.execute('SELECT state FROM job WHERE kind=? ORDER BY id', (thumbs.KIND,)).fetchall()
+    assert [r['state'] for r in jobs] == ['done', 'done']
+    assert len(seen) == 2
     [new] = files(coll)
     assert new['id'] == old['id'] and new['path'] != old['path']
-    assert new['thumbnail_path'] != old_preview_rel and not old_preview.exists()
+    new_preview = (root / new['path']).with_suffix('.thumb.png')
+    assert new['thumbnail_state'] == 'ready'
+    assert new['thumbnail_path'] == new_preview.relative_to(root).as_posix()
+    assert new_preview.read_bytes() == b'new-preview'
+    assert not old_preview.exists()
+
+
+def test_oversized_file_on_reused_row_id_fails_without_a_job(coll, folder, monkeypatch):
+    item = own(coll)
+    small = put(folder, 'first.pdf', CONTENT)
+    large = put(folder, 'second.pdf', CONTENT + b'x' * 100)
+    monkeypatch.setattr(thumbs, 'MAX_BYTES', len(CONTENT) + 10)
+    scans.scan(coll.db)
+    event = scans.assign(coll.db, rows(coll)['first.pdf']['id'], item)
+    [old] = files(coll)
+    assert small.stat().st_size < thumbs.MAX_BYTES < large.stat().st_size
+    seen = []
+
+    def render(command, **kwargs):
+        seen.append(command[-1])
+        collection.undo(coll.db, event)
+        scans.assign(coll.db, rows(coll)['second.pdf']['id'], item)
+        [new] = files(coll)
+        assert new['id'] == old['id'] and new['path'] != old['path']
+        Path(command[-1]).write_bytes(b'old-preview')
+
+    monkeypatch.setattr(thumbs.subprocess, 'run', render)
+    runner = thumbs.Thumbnails(coll.db)
+    while runner.drain():
+        pass
+    assert len(seen) == 1 and preview_jobs(coll) == 1
+    [new] = files(coll)
+    assert new['id'] == old['id'] and new['path'] != old['path']
+    assert new['thumbnail_state'] == 'failed' and new['thumbnail_path'] is None
+
+
+def test_retry_of_an_old_preview_job_leaves_a_reused_row_alone(coll, folder, monkeypatch):
+    item = own(coll)
+    put(folder, 'first.pdf', b'%PDF corrupt')
+    put(folder, 'second.pdf')
+    scans.scan(coll.db)
+    event = scans.assign(coll.db, rows(coll)['first.pdf']['id'], item)
+    [old] = files(coll)
+    runner = thumbs.Thumbnails(coll.db)
+    [failed] = runner.drain()
+    assert failed['state'] == 'failed'
+    collection.undo(coll.db, event)
+    scans.assign(coll.db, rows(coll)['second.pdf']['id'], item)
+    [new] = files(coll)
+    assert new['id'] == old['id'] and new['path'] != old['path']
+    coll.sql("UPDATE instruction_file SET thumbnail_state='ready',thumbnail_path='data/instructions/folder/kept.thumb.png' WHERE id=?",
+             (new['id'],))
+    coll.sql("UPDATE job SET state='done' WHERE kind=? AND id!=?", (thumbs.KIND, failed['id']))
+    coll.sql("UPDATE job_step SET state='done' WHERE job_id!=?", (failed['id'],))
+    before = files(coll)
+    runner.queue_retry(failed['id'])
+    assert files(coll) == before
+    monkeypatch.setattr(thumbs.subprocess, 'run', lambda *a, **kw: pytest.fail('old job must not render'))
+    drained = runner.drain()
+    assert [j['id'] for j in drained] == [failed['id']] and drained[0]['state'] == 'done'
+    assert files(coll) == before
+    assert [(s['state'], s['count']) for s in runner.status(failed['id'])['steps']] == [('done', 0)]
+
+
+def test_old_preview_payload_renders_and_blocks_a_duplicate_job(coll, folder, monkeypatch):
+    item = own(coll)
+    put(folder, 'first.pdf')
+    scans.scan(coll.db)
+    scans.assign(coll.db, rows(coll)['first.pdf']['id'], item)
+    [file] = files(coll)
+    coll.sql('UPDATE job SET payload=? WHERE kind=?', (json.dumps({'file_id': file['id']}), thumbs.KIND))
+    with transaction(coll.db):
+        thumbs.queue(coll.db, file['id'])
+    assert preview_jobs(coll) == 1
+    seen = []
+
+    def render(command, **kwargs):
+        seen.append(command[-1])
+        Path(command[-1]).write_bytes(b'old-form-preview')
+
+    monkeypatch.setattr(thumbs.subprocess, 'run', render)
+    [job] = thumbs.Thumbnails(coll.db).drain()
+    assert job['state'] == 'done' and len(seen) == 1
+    [updated] = files(coll)
+    assert updated['thumbnail_state'] == 'ready'
+    assert (media_root(coll.db) / updated['thumbnail_path']).read_bytes() == b'old-form-preview'
 
 
 def test_ignore_and_stop_ignoring_with_undo(coll, folder):
@@ -662,3 +959,18 @@ def counts(**given):
 ])
 def test_summary(result, text):
     assert scans.summary(result) == text
+
+
+@pytest.mark.parametrize('result,text', [
+    (scans.Assigned(1, 500, 0, 0, 704), '500 files linked to their sets · 704 left, tap again'),
+    (scans.Assigned(1, 1, 0, 0, 0), '1 file linked to its set'),
+    (scans.Assigned(1, 2, 1, 0, 0), '2 files linked to their sets · 1 is not a PDF inside'),
+    (scans.Assigned(1, 3, 2, 1, 4),
+     '3 files linked to their sets · 2 are not PDFs inside · 1 was left out: scan the folder again · 4 left, tap again'),
+    (scans.Assigned(1, 1, 0, 2, 0), '1 file linked to its set · 2 were left out: scan the folder again'),
+    (scans.Assigned(None, 0, 1, 0, 0), 'No file was linked · 1 is not a PDF inside'),
+    (scans.Assigned(None, 0, 0, 1, 2), 'No file was linked · 1 was left out: scan the folder again · 2 left, tap again'),
+    (scans.Assigned(None, 0, 2, 3, 0), 'No file was linked · 2 are not PDFs inside · 3 were left out: scan the folder again'),
+])
+def test_assigned_text(result, text):
+    assert scans.assigned_text(result) == text

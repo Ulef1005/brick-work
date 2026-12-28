@@ -1,0 +1,137 @@
+{% macro tile(t) %}
+<a class="bw-p3d-c" id="p-{{ t.item_id }}" href="{{ t.href }}"{% if t.post_url or t.shape_url %} data-p3d-draw{% if t.post_url %} data-post="{{ t.post_url }}"{% endif %}{% if t.shape_url %} data-shape="{{ t.shape_url }}"{% endif %}{% endif %}>
+  <span class="bw-p3d-t">{% if t.image %}<img {{ bw_picture_attrs(t.image) }} alt="" loading="lazy">{% else %}<span class="bw-p3d-nopic">No picture</span>{% endif %}</span>
+  <span class="bw-p3d-num">{{ t.number }}</span>
+  <span class="bw-p3d-n">{{ toni_part_name(t.name)|replace(' x ', ' × ') }}</span>
+  <span class="bw-p3d-m">{{ t.text }}</span>
+  {% if t.owned %}<span class="bw-p3d-own">You have {{ '{:,}'.format(t.owned) }}</span>{% endif %}
+</a>
+{% endmacro %}
+
+{% macro heading(title, order) %}
+<div class="bw-p3d-h">
+  <h2>{{ title }}</h2>
+  <span class="bw-p3d-r">{{ p3d.range or order }}</span>
+  {% if p3d.first_href %}<a class="bw-p3d-a bw-p3d-act" href="{{ p3d.first_href }}">Back to the first</a>{% endif %}
+</div>
+{% endmacro %}
+
+{% macro grid() %}
+<div class="bw-p3d-cards{% if p3d.in_node %} bw-p3d-four{% endif %}">{% for t in p3d.tiles %}{{ tile(t) }}{% endfor %}</div>
+{% if p3d.more_href %}<div class="bw-p3d-acts"><a class="btn sec" href="{{ p3d.more_href }}" data-p3d-more>Show more</a></div>{% endif %}
+{% endmacro %}
+
+{% macro colour_names() %}{% for c in p3d.colours %}{% if not loop.first %}{{ ' and ' if loop.last else ', ' }}{% endif %}<b>{{ c }}</b>{% endfor %}{% endmacro %}
+
+{% macro results() %}
+{% if p3d.corrected %}
+  <p class="bw-p3d-note">Showing results for <b>{{ p3d.corrected }}</b>. <a class="bw-p3d-a" href="{{ p3d.exact_href }}">Search for “{{ p3d.q }}” instead</a></p>
+{% endif %}
+{% if p3d.missing %}
+  <p class="bw-p3d-note"><b>No part has every word.</b> These fit all but {{ p3d.missing }}.</p>
+{% endif %}
+{% if p3d.colours %}
+  {% if p3d.every_colour %}
+    <p class="bw-p3d-note">Parts in every colour. <a class="bw-p3d-a" href="{{ p3d.colour_href }}">Show only {{ colour_names() }}</a></p>
+  {% else %}
+    <p class="bw-p3d-note">Parts that exist in {{ colour_names() }}. <a class="bw-p3d-a" href="{{ p3d.colour_href }}">Show every colour</a></p>
+  {% endif %}
+{% endif %}
+{% if p3d.prints_line %}
+  <p class="bw-p3d-note"><b>{{ p3d.prints_line }}</b> <a class="bw-p3d-a" href="{{ p3d.prints_href }}">Show prints and stickers too</a></p>
+{% endif %}
+{% if p3d.nothing %}
+  <div class="bw-p3d-box">
+    <h2>No part fits “{{ p3d.q }}”</h2>
+    <p class="bw-p3d-note">Try fewer words, or one that names the shape, such as plate, slope, clip or bar. You can also click through the groups, or take a picture in Part Spotter.</p>
+    <div class="bw-p3d-acts">
+      {% if p3d.in_node %}<a class="btn sec sm" href="{{ p3d.everywhere_href }}">Find in all parts</a>{% endif %}
+      <a class="btn sec sm" href="{{ p3d.groups_href }}">See the groups</a>
+      <a class="btn sec sm" href="{{ p3d.spotter_href }}">Open Part Spotter</a>
+    </div>
+  </div>
+{% endif %}
+{% if p3d.total %}
+  {{ heading('Results · ' ~ '{:,}'.format(p3d.total), 'Best match first') }}
+  {{ grid() }}
+{% endif %}
+{% if p3d.near %}
+  <section class="bw-p3d-near" aria-label="Near matches">
+    <p class="bw-p3d-note">{{ p3d.near_line }}</p>
+    <div class="bw-p3d-cards{% if p3d.in_node %} bw-p3d-four{% endif %}">{% for t in p3d.near %}{{ tile(t) }}{% endfor %}</div>
+  </section>
+{% endif %}
+{% endmacro %}
+
+<div id="bw-p3d-region" data-address="{{ p3d.address }}" data-total="{{ p3d.total }}" data-say="{{ p3d.say }}"{% if p3d.rgb %} data-rgb="{{ p3d.rgb }}"{% if p3d.transparent %} data-transparent="1"{% endif %}{% endif %}{% if p3d.state == 'preparing' %} data-p3d-wait{% endif %}{% if p3d.lacks %} data-p3d-lacks{% endif %}>
+{% if p3d.state == 'no_catalogue' %}
+  <div class="bw-p3d-box">
+    <h2>There is no catalogue yet</h2>
+    <p class="bw-p3d-note">The names and colours of all parts come from the catalogue. Loading it takes a few minutes.</p>
+    {% if p3d.admin_href %}<a class="btn sec sm" href="{{ p3d.admin_href }}">Load the catalogue</a>{% endif %}
+  </div>
+{% elif p3d.state == 'preparing' %}
+  <div class="bw-p3d-box">
+    <h2>The search is being prepared</h2>
+    <p class="bw-p3d-note">This happens once after the catalogue is loaded. The page looks again by itself.</p>
+    <noscript><a class="bw-p3d-a bw-p3d-act" href="{{ p3d.address }}">Look again</a></noscript>
+  </div>
+{% elif p3d.state != 'ready' %}
+  <div class="bw-p3d-box">
+    <h2>The search cannot be used just now</h2>
+    <p class="bw-p3d-note">Brick Work could not prepare its search file. Open this page again in a few minutes.</p>
+  </div>
+{% else %}
+  {% if p3d.in_node %}
+    <div class="bw-p3d-tree">
+      <nav class="bw-p3d-nav" aria-label="Groups">
+        {% for l in p3d.nav %}
+          <a class="bw-p3d-l{% if l.inner %} bw-p3d-inner{% endif %}{% if l.open %} bw-p3d-open{% endif %}{% if l.on %} on{% endif %}" href="{{ l.href }}"{% if l.on %} aria-current="page"{% endif %}><span>{{ l.name }}</span><span class="bw-p3d-m">{{ l.count }}</span></a>
+        {% endfor %}
+      </nav>
+      <div class="bw-p3d-col">
+        <div class="bw-p3d-crumb">
+          {% for c in p3d.crumb %}
+            {% if c.href %}<a class="bw-p3d-a bw-p3d-act" href="{{ c.href }}">{{ c.name }}</a><i aria-hidden="true">/</i>{% else %}<b>{{ c.name }}</b>{% endif %}
+          {% endfor %}
+        </div>
+        {% if p3d.q %}
+          {{ results() }}
+        {% else %}
+          {% if p3d.chips %}
+            <nav class="bw-p3d-sizes bw-p3d-chips" aria-label="Categories">
+              {% for c in p3d.chips %}<a class="bw-p3d-sz" href="{{ c.href }}">{{ c.name }}<span class="bw-p3d-m">{{ c.count }}</span></a>{% endfor %}
+            </nav>
+          {% endif %}
+          {% if p3d.sizes %}
+            <nav class="bw-p3d-sizes" aria-label="Size">
+              {% for s in p3d.sizes %}<a class="bw-p3d-sz{% if s.on %} on{% endif %}" href="{{ s.href }}"{% if s.on %} aria-current="true"{% endif %}>{{ s.name }}<span class="bw-p3d-m">{{ s.count }}</span></a>{% endfor %}
+              {% if p3d.more_sizes %}<a class="bw-p3d-sz" href="{{ p3d.more_sizes }}">More sizes</a>{% endif %}
+            </nav>
+          {% endif %}
+          {{ heading(p3d.heading, 'Most colours first') }}
+          {{ grid() }}
+        {% endif %}
+      </div>
+    </div>
+  {% elif p3d.q %}
+    {{ results() }}
+  {% else %}
+    <div class="bw-p3d-h">
+      <h2>Groups</h2>
+      <span class="bw-p3d-r">{{ 'Prints and stickers counted' if p3d.prints else 'Prints not counted' }}</span>
+    </div>
+    <div class="bw-p3d-groups">
+      {% for g in p3d.groups %}
+        <a class="bw-p3d-g" href="{{ g.href }}">
+          <span class="bw-p3d-t">{% if g.picture %}<img src="{{ bw_static('web/toni/parts3d/' ~ g.picture ~ '.png') }}" alt="">{% else %}{{ toni_icon('box') }}{% endif %}</span>
+          <span><span class="bw-p3d-n">{{ g.name }}</span><span class="bw-p3d-m">{{ g.count }}</span></span>
+        </a>
+      {% endfor %}
+    </div>
+  {% endif %}
+  {% if not p3d.keywords %}
+    <p class="bw-p3d-note">The search knows names and groups.{% if p3d.admin_href %} With the LDraw parts library it also knows other words for a part. <a class="bw-p3d-a" href="{{ p3d.admin_href }}">Download it</a>{% endif %}</p>
+  {% endif %}
+{% endif %}
+</div>

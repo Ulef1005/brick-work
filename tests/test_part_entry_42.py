@@ -118,6 +118,25 @@ def test_a_catalogue_colour_the_collection_has_not_projected_still_counts(world,
     assert (teal['name'], teal['rgb'], teal['owned']) == ('Syn Teal', '008080', 0) and found['single'] is None
 
 
+def test_each_colour_says_whether_the_catalogue_knows_it_and_whether_it_is_transparent(world, coll, pair):
+    with sqlite3.connect(pair.parent / 'catalogue.db') as catalogue:
+        catalogue.execute('''INSERT INTO color(id,name,rgb,is_trans,born_provider,born_key,build_id)
+                             VALUES(999998,'Syn Clear','FFFFFF',1,'rebrickable','999998',(SELECT min(id) FROM build))''')
+        catalogue.execute("INSERT INTO element(element_id,item_id,color_id) VALUES('999998',?,999998)", (world.brick,))
+    coll.add_stock('part', world.brick, colour=world.white)                       # only owned
+    found = {c['color_id']: (c['in_catalogue'], c['is_trans']) for c in inventory.known_colours(coll.db, world.brick)['colours']}
+    assert found == {world.red: (True, False), world.white: (False, False), 999998: (True, True)}
+
+
+def test_offered_colours_leave_out_the_two_that_are_no_colour(world, coll, pair):
+    with sqlite3.connect(pair.parent / 'catalogue.db') as catalogue:
+        catalogue.executemany('INSERT INTO element(element_id,item_id,color_id) VALUES(?,?,?)',
+                              [('900001', world.brick, 1), ('900002', world.brick, 2)])
+    assert {c['color_id'] for c in inventory.known_colours(coll.db, world.brick)['colours']} == {1, 2, world.red}
+    assert [c['color_id'] for c in inventory.offered_colours(coll.db, world.brick)] == [world.red]
+    assert inventory.offered_colours(coll.db, world.mystery) == []
+
+
 def test_one_batch_files_each_piece_where_it_says_and_one_undo_restores_everything(world, coll):
     db = coll.db
     box = coll.storage('Box B')

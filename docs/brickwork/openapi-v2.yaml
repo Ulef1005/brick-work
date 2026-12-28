@@ -1113,6 +1113,7 @@ paths:
       operationId: post_copies
       x-mcp-tool: add_copies
       summary: Add owned copies of a set (quantity N makes N copies) and queue its import.
+      x-mcp-note: "`completeness`: sealed: the box was never opened. complete: every part was counted and nothing is missing. incomplete: parts are known to be missing. Opened and not counted: leave the field out; the copy then reads Not checked, and a part check can work out the rest. A value given here counts as set by hand. Do not guess: use one only when the user said so."
       tags:
       - Copies
       security:
@@ -1151,6 +1152,7 @@ paths:
       operationId: patch_copies
       x-mcp-tool: bulk_edit_copies
       summary: 'Bulk edit (#58): the same changes on up to 500 copies in one save and one Undo; dry_run previews the counts.'
+      x-mcp-note: "`completeness`: sealed: the box was never opened. complete: every part was counted and nothing is missing. incomplete: parts are known to be missing. Opened and not counted: leave the field out; the stored value then stays as it is, and a part check can work out the rest. A value given here counts as set by hand. Do not guess: use one only when the user said so."
       description: Storage, condition, purchase location, completeness, build state, tags and statuses (add, remove or replace),
         or archive on its own. Each field in the answer says how many rows it changes and how many already have it; nothing is written when no row
         changes (event_id null). The whole edit is refused when one row is unavailable (archived or unknown), when a sealed copy is given a build state,
@@ -1215,6 +1217,7 @@ paths:
       operationId: patch_copies_by_id
       x-mcp-tool: update_copy
       summary: Edit condition, completeness, build state, storage, purchase and estimate fields, note.
+      x-mcp-note: "`completeness`: sealed: the box was never opened. complete: every part was counted and nothing is missing. incomplete: parts are known to be missing. Opened and not counted: leave the field out; the stored value then stays as it is, and a part check can work out the rest. A value given here counts as set by hand. Do not guess: use one only when the user said so."
       tags:
       - Copies
       security:
@@ -10841,7 +10844,7 @@ components:
               - sealed
               - complete
               - incomplete
-              description: Becomes the person's own (manual); takes "Checked on Rebrickable" off a copy whose completeness changes.
+              description: "sealed: the box was never opened. complete: every part was counted and nothing is missing. incomplete: parts are known to be missing. Opened and not counted: leave the field out; the stored value then stays as it is, and a part check can work out the rest. A value given here counts as set by hand. Do not guess: use one only when the user said so. A change takes Checked on Rebrickable off the copy."
             build_state:
               type:
               - string
@@ -11574,6 +11577,7 @@ components:
           - sealed
           - complete
           - incomplete
+          description: "sealed: the box was never opened. complete: every part was counted and nothing is missing. incomplete: parts are known to be missing. Opened and not counted: leave the field out; the copy then reads Not checked, and a part check can work out the rest. A value given here counts as set by hand. Do not guess: use one only when the user said so."
         decision:
           type: string
           enum:
@@ -11927,6 +11931,7 @@ components:
           - sealed
           - complete
           - incomplete
+          description: "sealed: the box was never opened. complete: every part was counted and nothing is missing. incomplete: parts are known to be missing. Opened and not counted: leave the field out; the stored value then stays as it is, and a part check can work out the rest. A value given here counts as set by hand. Do not guess: use one only when the user said so."
         completeness_source:
           type: string
           enum:

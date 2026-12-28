@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import dataclasses
+import errno
 import fcntl
 import gzip
 import hashlib
@@ -18,6 +19,7 @@ import numpy as np
 import pytest
 
 from brickwork.ldraw3d import CONVERTER_VERSION, Stats, convert
+from brickwork.ldraw3d import __main__ as main_mod
 from brickwork.ldraw3d import write as write_mod
 from brickwork.ldraw3d.__main__ import main as cli_main
 from brickwork.ldraw3d.load import load, m4_compose
@@ -348,6 +350,36 @@ def test_sidecar_rows_carry_the_instance_height(converted: SimpleNamespace, slic
         assert all(isinstance(row[5], int) and not isinstance(row[5], bool) for row in table["inst"])
         # upward LDraw units (the root transform scales by 0.05 and flips Y): literal, not the code's formula
         assert [row[5] for row in table["inst"]] == [0, 30, 0, 30, 0, 0, 60, 60]
+
+
+def _chained(error: Exception, cause: Exception) -> Exception:
+    error.__cause__ = cause
+    return error
+
+
+@pytest.mark.parametrize(
+    ("error", "expected"),
+    [
+        (OSError(errno.ENOSPC, "No space left on device"), 75),
+        (PermissionError("Permission denied"), 75),
+        (MemoryError("out of memory"), 75),
+        (FileNotFoundError("missing.mpd"), 1),
+        (ValueError("bad model"), 1),
+        (RecursionError("too deep"), 1),
+        (_chained(ValueError("bad"), OSError(errno.ENOSPC, "No space left on device")), 1),
+        (_chained(OSError(errno.ENOSPC, "No space left on device"), ValueError("bad")), 75),
+    ],
+)
+def test_cli_exit_code_for_passing_and_definite_errors(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], error: Exception, expected: int
+) -> None:
+    def boom(*_args, **_kwargs):
+        raise error
+
+    monkeypatch.setattr(main_mod, "convert", boom)
+    assert cli_main([str(MODEL), str(LDRAW), str(tmp_path), "fixture"]) == expected
+    captured = capsys.readouterr()
+    assert captured.out == "" and type(error).__name__ in captured.err
 
 
 def test_cli_prints_stats_and_exits_1_on_failure(tmp_path: Path, capsys: pytest.CaptureFixture[str], converted: SimpleNamespace) -> None:

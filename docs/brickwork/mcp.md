@@ -60,6 +60,7 @@ This serves the MCP endpoint at `/mcp` next to the app. Each request must carry 
 
 - **Read tools** are always available.
 - **Write tools** appear only when the token has the `write` scope **and** the server runs with `--allow-write` (or `BW_MCP_WRITE=1`). Both are needed: a write token alone does not enable them.
+- **Instructions.** The `initialize` answer carries a short built-in text and, after it, the text of `BW_MCP_INSTRUCTIONS_FILE` when it is set (#1920). They guide the assistant and are no access control.
 - **Administrator work** (settings, source keys, catalogue import, database export, tokens) is never available as a tool. Use the app or the command-line tool.
 - Every write returns an `event_id` and, where possible, an `undo_url`. The `undo_event` tool takes that id back.
 - A write tool accepts an optional `idempotency_key`. Pass the same key when retrying a call, and the first result is returned instead of applying the change twice.

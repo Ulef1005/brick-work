@@ -165,7 +165,7 @@ def test_vendored_js_imports_resolve():
 
 
 def test_model3d_assets_macro_and_set_page_has_no_importmap():
-    """Render model3d_assets() in a Flask request context and check all HTML templates under templates/ (including the set page templates) so importmap and model3d_assets appear only in the macro definition."""
+    """Render model3d_assets() in a Flask request context and check all HTML templates under templates/ (including the set page templates) so importmap appears only in the macro definition and model3d_assets appears only there and in bw_collection_detail.html, bw_model_full.html, bw_parts3d.html, and bw_parts3d_one.html."""
     app = Flask(__name__, static_folder=str(STATIC_DIR), static_url_path='/static')
     app.jinja_loader = FileSystemLoader(str(ROOT / 'templates'))
     app.jinja_env.globals['bw_static'] = bw_static
@@ -188,6 +188,8 @@ def test_model3d_assets_macro_and_set_page_has_no_importmap():
     modules_path = ROOT / 'templates/web/toni/brickwork/collection_modules.html'
     detail_path = ROOT / 'templates/web/toni/web/bw_collection_detail.html'
     full_path = ROOT / 'templates/web/toni/web/bw_model_full.html'
+    parts3d_path = ROOT / 'templates/web/toni/web/bw_parts3d.html'
+    parts3d_one_path = ROOT / 'templates/web/toni/web/bw_parts3d_one.html'
     for html_file in sorted((ROOT / 'templates').rglob('*.html')):
         text = html_file.read_text(encoding='utf-8')
         if html_file == modules_path:
@@ -195,7 +197,7 @@ def test_model3d_assets_macro_and_set_page_has_no_importmap():
             assert 'importmap' not in without_macro
         else:
             assert 'importmap' not in text, f'{html_file} unexpectedly contains importmap'
-            if html_file not in (detail_path, full_path):
+            if html_file not in (detail_path, full_path, parts3d_path, parts3d_one_path):
                 assert 'model3d_assets' not in text, f'{html_file} unexpectedly references model3d_assets'
 
 

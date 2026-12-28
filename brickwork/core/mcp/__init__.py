@@ -31,6 +31,11 @@ def contract():
     return yaml.load(contract_v2_path().read_text(), Loader=getattr(yaml, 'CSafeLoader', yaml.SafeLoader))   # libyaml where PyYAML has it
 
 
+def summary(op):
+    """What a tool does, with the note only an assistant needs (`x-mcp-note`)."""
+    return ' '.join(filter(None, (op.get('summary', ''), op.get('x-mcp-note'))))
+
+
 def resolve(spec, value):
     if isinstance(value, dict):
         if '$ref' in value:
@@ -140,7 +145,7 @@ class Adapter:
 
     def list_tools(self):
         writable = self.can_write()
-        return [types.Tool(name=name, description=op['summary'] + ' Parameters: ' + ', '.join(self.schema(op)['properties']),
+        return [types.Tool(name=name, description=summary(op) + ' Parameters: ' + ', '.join(self.schema(op)['properties']),
                 inputSchema=self.schema(op), annotations=types.ToolAnnotations(readOnlyHint=method == 'GET', destructiveHint=method == 'DELETE'))
             for name, (method, path, op) in self.tools.items() if method == 'GET' or writable]
 

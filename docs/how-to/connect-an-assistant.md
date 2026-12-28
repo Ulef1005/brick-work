@@ -100,7 +100,7 @@ Some assistants are cloud services and sign in with OAuth. Brick Work's MCP serv
 
 A request passes four stations:
 
-1. The cloud assistant.
+1. Your assistant, a cloud service.
 2. Your sign-in service and your tunnel. The person signs in here, and the service adds a signed sign-in token to the request.
 3. The proxy. It checks the sign-in token, removes it, and sets `Authorization: Bearer YOUR_TOKEN` with the stored Brick Work token.
 4. `brickwork mcp --transport http`, which answers at `/mcp`.

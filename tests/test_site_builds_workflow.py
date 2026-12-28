@@ -90,6 +90,29 @@ def _bash_env(tmp_path, fake_bin, **extra):
     return env
 
 
+def _need_jq():
+    if shutil.which('jq') is not None:
+        return
+    if os.environ.get('CI'):
+        pytest.fail('jq is not installed')
+    pytest.skip('jq is not installed')
+
+
+def test_need_jq_fails_in_ci_and_skips_otherwise(monkeypatch):
+    monkeypatch.setattr(shutil, 'which', lambda _name: None)
+    monkeypatch.setenv('CI', 'true')
+    with pytest.raises(pytest.fail.Exception):
+        _need_jq()
+    monkeypatch.delenv('CI', raising=False)
+    with pytest.raises(pytest.skip.Exception):
+        _need_jq()
+    monkeypatch.setenv('CI', '')
+    with pytest.raises(pytest.skip.Exception):
+        _need_jq()
+    monkeypatch.setattr(shutil, 'which', lambda _name: '/usr/bin/jq')
+    _need_jq()
+
+
 def test_triggers_are_monthly_schedule_and_manual_without_inputs():
     workflow = load_workflow()
     triggers = workflow[True]  # PyYAML reads the key `on` as True.
@@ -363,10 +386,102 @@ raise SystemExit({code})
         assert gh_out.read_text(encoding='utf-8') == ''
 
 
+def test_dropped_output_wiring():
+    assert step('read', 'Read the site')['id'] == 'read'
+    assert jobs()['read']['outputs']['dropped'] == '${{ steps.read.outputs.dropped }}'
+    assert step('read', 'Check the list')['env']['DROPPED'] == '${{ steps.read.outputs.dropped }}'
+    assert step('publish', 'Check the list')['env']['DROPPED'] == '${{ needs.read.outputs.dropped }}'
+
+
+@pytest.mark.parametrize(
+    ('content', 'expected_output', 'expected_ok'),
+    [
+        pytest.param('7\n', 'dropped=7\n', True, id='seven'),
+        pytest.param('x', '', False, id='not-a-number'),
+        pytest.param(None, '', True, id='no-file'),
+    ],
+)
+def test_read_step_writes_dropped_output(tmp_path, content, expected_output, expected_ok):
+    args_log = tmp_path / 'args.json'
+    gh_out = tmp_path / 'github_output'
+    gh_out.write_text('', encoding='utf-8')
+    fake_bin = _fake_tool(tmp_path, 'python', f"""
+from pathlib import Path
+import json, sys
+with open({str(args_log)!r}, 'w', encoding='utf-8') as f:
+    json.dump(sys.argv[1:], f)
+content = {content!r}
+if content is not None:
+    target = Path('list/dropped.txt')
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_text(content, encoding='utf-8')
+""")
+    result = subprocess.run(
+        ['bash', '-c', step('read', 'Read the site')['run']],
+        cwd=tmp_path,
+        env=_bash_env(tmp_path, fake_bin, GITHUB_OUTPUT=str(gh_out)),
+        capture_output=True,
+        text=True,
+    )
+    args = json.loads(args_log.read_text(encoding='utf-8'))
+    assert '--dropped' in args
+    assert args[args.index('--dropped') + 1] == 'list/dropped.txt'
+    if expected_ok:
+        assert result.returncode == 0, result.stderr
+    else:
+        assert result.returncode != 0
+    assert gh_out.read_text(encoding='utf-8') == expected_output
+
+
+@pytest.mark.parametrize(
+    ('dropped_env', 'with_previous'),
+    [
+        pytest.param('7', False, id='seven'),
+        pytest.param('7', True, id='seven-with-previous'),
+        pytest.param('', False, id='empty'),
+        pytest.param(None, False, id='unset'),
+    ],
+)
+def test_check_step_passes_dropped_only_when_set(tmp_path, dropped_env, with_previous):
+    args_log = tmp_path / 'args.json'
+    (tmp_path / 'list').mkdir()
+    (tmp_path / 'list' / 'site-builds.json').write_text('{}', encoding='utf-8')
+    if with_previous:
+        (tmp_path / 'list' / 'previous.json').write_text('{}', encoding='utf-8')
+    gh_out = tmp_path / 'github_output'
+    gh_out.write_text('', encoding='utf-8')
+
+    helper = tmp_path / 'fake_python.py'
+    helper.write_text(f"""
+import json, sys
+with open({str(args_log)!r}, 'w', encoding='utf-8') as f:
+    json.dump(sys.argv[1:], f)
+sys.stdout.write('changed\\n')
+""", encoding='utf-8')
+    _write_exe(tmp_path / '.venv' / 'bin' / 'python', f'#!/bin/sh\nexec "{sys.executable}" "{helper}" "$@"\n')
+
+    extra = {'GITHUB_OUTPUT': str(gh_out)}
+    if dropped_env is not None:
+        extra['DROPPED'] = dropped_env
+    result = subprocess.run(
+        ['bash', '-c', step('read', 'Check the list')['run']],
+        cwd=tmp_path,
+        env=_bash_env(tmp_path, tmp_path / 'bin', **extra),
+        capture_output=True,
+        text=True,
+    )
+    assert result.returncode == 0, result.stderr
+    expected_args = ['scripts/site_builds.py', 'check', 'list/site-builds.json']
+    if with_previous:
+        expected_args += ['--previous', 'list/previous.json']
+    if dropped_env:
+        expected_args += ['--dropped', dropped_env]
+    assert json.loads(args_log.read_text(encoding='utf-8')) == expected_args
+
+
 @pytest.mark.parametrize('branch_exists', [False, True])
 def test_publish_step_calls_api_in_order(tmp_path, branch_exists):
-    if shutil.which('jq') is None:
-        pytest.skip('jq is not installed')
+    _need_jq()
     log = tmp_path / 'gh.log'
     content = '{"format":1,"published":"2026-12-28T00:00:00Z","builds":[]}\n'
     (tmp_path / 'list' / 'new').mkdir(parents=True)
@@ -680,10 +795,9 @@ def _fake_gh_body(log_path, published_path):
     )
 
 
-def _run_workflow(tmp_path, published_text, new_text, *, read_exit_code=0, downloaded_text=None, secret=''):
+def _run_workflow(tmp_path, published_text, new_text, *, read_exit_code=0, downloaded_text=None, secret='', dropped=None):
     """Run the read job and, when changed, the publish job with fake gh and fake read."""
-    if shutil.which('jq') is None:
-        pytest.skip('jq is not installed')
+    _need_jq()
     all_jobs = jobs()
     assert all_jobs['publish']['needs'] == 'read'
     assert "needs.read.outputs.changed == 'true'" in all_jobs['publish']['if']
@@ -693,7 +807,7 @@ def _run_workflow(tmp_path, published_text, new_text, *, read_exit_code=0, downl
     published_path.write_text(published_text, encoding='utf-8')
     log_path = tmp_path / 'gh.log'
     artifact_path = tmp_path / 'artifact' / 'site-builds.json'
-    context = {
+    base_context = {
         'github.token': 'tok',
         'github.repository': 'Ulef1005/brick-work',
         'secrets.SITE_BUILDS_EXCLUDE': secret,
@@ -712,6 +826,11 @@ def _run_workflow(tmp_path, published_text, new_text, *, read_exit_code=0, downl
         "out_path = Path(args[args.index('--out') + 1])\n"
         'out_path.parent.mkdir(parents=True, exist_ok=True)\n'
         f'out_path.write_text({new_text!r}, encoding="utf-8")\n'
+        f'dropped = {dropped!r}\n'
+        "if dropped is not None and '--dropped' in args:\n"
+        "    dropped_path = Path(args[args.index('--dropped') + 1])\n"
+        '    dropped_path.parent.mkdir(parents=True, exist_ok=True)\n'
+        "    dropped_path.write_text(f'{dropped}\\n', encoding='utf-8')\n"
     )
     _fake_tool(tmp_path, 'python', read_body)
 
@@ -722,7 +841,17 @@ def _run_workflow(tmp_path, published_text, new_text, *, read_exit_code=0, downl
             return []
         return [json.loads(line) for line in log_path.read_text(encoding='utf-8').splitlines()]
 
-    def run_job(job_name):
+    def resolve_job_outputs(job_name, step_outputs):
+        resolved = {}
+        for key, raw in all_jobs[job_name].get('outputs', {}).items():
+            match = EXPR_RE.fullmatch(str(raw).strip())
+            if match is not None:
+                parts = match.group(1).split('.')
+                if len(parts) == 4 and parts[0] == 'steps' and parts[2] == 'outputs':
+                    resolved[key] = step_outputs.get(parts[1], {}).get(parts[3], '')
+        return resolved
+
+    def run_job(job_name, needs_outputs=None):
         job_dir = tmp_path / f'job_{job_name}'
         step_outputs = {}
         for index, item in enumerate(all_jobs[job_name]['steps']):
@@ -748,6 +877,9 @@ def _run_workflow(tmp_path, published_text, new_text, *, read_exit_code=0, downl
                 assert item.get('shell') == 'bash', (job_name, name)
                 out_file = tmp_path / f'{job_name}_{index}.output'
                 out_file.write_text('', encoding='utf-8')
+                context = dict(base_context)
+                context['steps.read.outputs.dropped'] = step_outputs.get('read', {}).get('dropped', '')
+                context['needs.read.outputs.dropped'] = (needs_outputs or {}).get('read', {}).get('dropped', '')
                 env = _bash_env(tmp_path, fake_bin, GITHUB_OUTPUT=str(out_file), **_resolve_env(item.get('env'), context))
                 result = subprocess.run(['bash', '-c', item['run']], cwd=job_dir, env=env, capture_output=True, text=True)
                 outputs[(job_name, name)] = (result.stdout, result.stderr)
@@ -764,7 +896,8 @@ def _run_workflow(tmp_path, published_text, new_text, *, read_exit_code=0, downl
         return {'ok': False, 'failed_job': 'read', 'failed_step': failed_step, 'calls': read_calls(), 'outputs': outputs}
     if read_step_outputs.get('check', {}).get('changed') != 'true':
         return {'ok': True, 'published': False, 'calls': read_calls(), 'outputs': outputs}
-    pub_ok, failed_step, _pub_step_outputs = run_job('publish')
+    read_job_outputs = resolve_job_outputs('read', read_step_outputs)
+    pub_ok, failed_step, _pub_step_outputs = run_job('publish', needs_outputs={'read': read_job_outputs})
     if not pub_ok:
         return {'ok': False, 'failed_job': 'publish', 'failed_step': failed_step, 'calls': read_calls(), 'outputs': outputs}
     return {'ok': True, 'published': True, 'calls': read_calls(), 'outputs': outputs}
@@ -849,3 +982,25 @@ def test_a_run_without_the_secret_publishes(tmp_path):
     for stdout, stderr in blocked['outputs'].values():
         assert secret_name not in stdout
         assert secret_name not in stderr
+
+
+def test_dropped_count_flows_through_both_jobs(tmp_path):
+    published = _list_payload([_entry(i) for i in range(100)])
+    new_80 = _list_payload([_entry(i) for i in range(80)])
+
+    ok_run = _run_workflow(tmp_path / 'ok', published, new_80, dropped=15)
+    assert ok_run['ok'] and ok_run['published']
+    _assert_published_new_list(ok_run, new_80)
+
+    read_stop = _run_workflow(tmp_path / 'read_stop', published, new_80, dropped=5)
+    assert not read_stop['ok']
+    assert read_stop['failed_job'] == 'read'
+    assert read_stop['failed_step'] == 'Check the list'
+    _assert_no_writes(read_stop)
+
+    new_70 = _list_payload([_entry(i) for i in range(70)])
+    pub_stop = _run_workflow(tmp_path / 'pub_stop', published, new_80, downloaded_text=new_70, dropped=15)
+    assert not pub_stop['ok']
+    assert pub_stop['failed_job'] == 'publish'
+    assert pub_stop['failed_step'] == 'Check the list'
+    _assert_no_writes(pub_stop)

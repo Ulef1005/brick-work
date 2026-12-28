@@ -16,7 +16,7 @@ The website Back of the Box Builds shows builds that use the parts of one or mor
 - **A loaded build is an own model with a fixed credit:** the builder and the link. This amends [0054](0054-own-models-in-the-set-model-table.md), where the user types the link.
 - **A script reads the site once a month.** In the workflow `site-builds`, `scripts/site_builds.py` fetches one page at a time, at least a second apart. It obeys `robots.txt`. Later runs read only pages that changed.
 - **Only build facts are kept:** address, name, builder, set numbers and file address. No page and no picture is stored.
-- **Builders can ask to be left out.** Their names stay in a secret of the repository, not in the list. The notes in the list hold nothing about their pages either, so every run reads those pages again.
+- **Builders can ask to be left out.** Their names stay in a secret of the repository, not in the list. The notes in the list hold nothing about their pages either. While at least one name is left out, every run reads all pages with a note again, so the run takes longer. A deleted secret or a lost line lists the builder again, so the maintainer checks the printed number.
 - **The list sits on its own branch, not in a release.** Releases of the project cannot be changed after publishing.
 - **One commit replaces the branch.** It has no parent, so every new list replaces the old one.
 - **The top-level key `read` holds the script's notes.** It records read set numbers, non-build pages and builds with an unknown set number, so pages are not read twice. The app ignores it.
@@ -28,8 +28,8 @@ The website Back of the Box Builds shows builds that use the parts of one or mor
 - After a failure the last good list stays in use.
 - An empty list is valid, so builds can be taken out of the list.
 - When no list is published yet, the address answers 404: "There is no list yet." and no error is written to the log.
-- A list that is broken, empty or more than 10 % shorter than the published one is not published. The 10 % rule does not count builds of builders who are left out now.
-- A run stops before the first page when reading would take more than 280 minutes at the pace the site asks for.
+- A list that is broken, empty or more than 10 % shorter than the published one is not published. The 10 % rule does not count builds left out by any name of their page. The reading job hands the publishing job only their number.
+- A run stops before the first page when reading would take more than 280 minutes. The estimate counts the pause plus one second for each answer. The run checks again after it reads the changed set pages, because a new set number means its builds are read again.
 - GitHub can keep a replaced commit reachable by its hash for a while.
 - A run by hand is possible for the maintainer.
 

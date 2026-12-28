@@ -1,12 +1,16 @@
 """Left-out builders, set numbers, the time limit and the 10 % rule of scripts/site_builds.py (#1975); invented data, no network."""
+import html
 import io
 import json
+import subprocess
+import sys
 
 import pytest
 
 from brickwork.core.site_builds import _is_set_number as app_is_set_number, parse_list
 from tests.test_site_builds_script import (
     NOW,
+    SCRIPT_PATH,
     SITE,
     FakeSite,
     _build_html,
@@ -107,6 +111,148 @@ def test_a_name_not_shown_is_left_out_too(tmp_path):
     assert 'Left out, excluded: 1' in output
 
 
+_CREDITS_WITH_TESTB = (
+    'Testa and Testb',
+    'Testa, Testb',
+    'Testa & Testb',
+    'Testa / Testb',
+    'Testa/Testb',
+    'Testa, and @Testb',
+    'Testa AND TESTB.',
+    'Testb, Testa',
+)
+
+
+@pytest.mark.parametrize('credit', _CREDITS_WITH_TESTB)
+@pytest.mark.parametrize('place', ['footnote', 'submitted'])
+def test_credit_forms_are_left_out_when_one_part_is_excluded(tmp_path, credit, place):
+    escaped = html.escape(credit)
+    if place == 'footnote':
+        page_html = _build_html(
+            name='Invented Tower',
+            footnotes=[f'Name and .io file submitted on May 1, 2026 by: {escaped}.'],
+        )
+    else:
+        page_html = _build_html(name='Invented Tower', submitted=escaped)
+    pages = [(f'{SITE}/b1/', '2026-05-01'), (f'{SITE}/set-9001/', '2026-05-01')]
+    routes = _default_routes(pages, {f'{SITE}/b1/': page_html, f'{SITE}/set-9001/': _set_html()})
+    out = tmp_path / 'out.json'
+    log = io.StringIO()
+    fake = FakeSite(routes)
+    data = sb.read_site(
+        out,
+        site=fake.make_site(),
+        excluded=sb.load_excluded({'SITE_BUILDS_EXCLUDE': 'Testb'}),
+        now=NOW,
+        stdout=log,
+    )
+    raw = out.read_text(encoding='utf-8')
+    output = log.getvalue()
+    assert data['builds'] == []
+    assert '/b1/' not in data['read']['left_out']
+    assert '/b1/' not in data['read']['open']
+    assert f'{SITE}/set-9001/' not in fake.urls
+    assert 'testb' not in raw.lower() and 'testa' not in raw.lower() and '/b1/' not in raw
+    assert 'testb' not in output.lower() and 'testa' not in output.lower() and '/b1/' not in output
+    assert 'Left out, excluded: 1' in output
+
+
+@pytest.mark.parametrize('case', ['mixed_footnote', 'long_footnote', 'long_submitted'])
+def test_mixed_and_long_credits_are_left_out(tmp_path, case):
+    long_credit = ', '.join(['Testa'] * 45) + ', Testb'
+    assert len(long_credit) > 300
+    if case == 'mixed_footnote':
+        page_html = _build_html(
+            name='Invented Tower',
+            footnotes=[f'Name and .io file submitted on May 1, 2026 by: <a href="{SITE}/?s=Testa">Testa</a> and Testb.'],
+        )
+    elif case == 'long_footnote':
+        page_html = _build_html(
+            name='Invented Tower',
+            footnotes=[f'Name and .io file submitted on May 1, 2026 by: {long_credit}.'],
+        )
+    else:
+        page_html = _build_html(name='Invented Tower', submitted=long_credit)
+    pages = [(f'{SITE}/b1/', '2026-05-01'), (f'{SITE}/set-9001/', '2026-05-01')]
+    routes = _default_routes(pages, {f'{SITE}/b1/': page_html, f'{SITE}/set-9001/': _set_html()})
+    out = tmp_path / 'out.json'
+    log = io.StringIO()
+    fake = FakeSite(routes)
+    data = sb.read_site(
+        out,
+        site=fake.make_site(),
+        excluded=sb.load_excluded({'SITE_BUILDS_EXCLUDE': 'Testb'}),
+        now=NOW,
+        stdout=log,
+    )
+    raw = out.read_text(encoding='utf-8')
+    output = log.getvalue()
+    assert data['builds'] == []
+    assert '/b1/' not in data['read']['left_out']
+    assert '/b1/' not in data['read']['open']
+    assert f'{SITE}/set-9001/' not in fake.urls
+    assert 'testb' not in raw.lower() and 'testa' not in raw.lower() and '/b1/' not in raw
+    assert 'testb' not in output.lower() and 'testa' not in output.lower() and '/b1/' not in output
+    assert 'Left out, excluded: 1' in output
+
+
+def test_shown_builder_does_not_change_for_multi_name_credits():
+    plain = sb.read_page(_build_html(
+        footnotes=['Name and .io file submitted on May 1, 2026 by: Testa and Testb.'],
+    ))
+    assert plain['builder'] == 'Testa and Testb'
+    mixed = sb.read_page(_build_html(
+        footnotes=[f'Name and .io file submitted on May 1, 2026 by: <a href="{SITE}/?s=Testa">Testa</a> and Testb.'],
+    ))
+    assert mixed['builder'] == 'Testa'
+
+
+@pytest.mark.parametrize('html_body, expected_name', [
+    ('<div class="entry-content"><p><a href="/set-9001">From: 9001</a></p></div>', None),
+    ('<div class="entry-content"><p><a href="/set-9001"> From:</a> 9001</p></div>', None),
+    ('<div class="entry-content"><p>Name: Box <a href="/set-9001">From: 9001</a></p></div>', 'Box'),
+])
+def test_from_link_starting_at_or_before_label(html_body, expected_name):
+    page = sb.read_page(html_body.encode('utf-8'))
+    assert page['kind'] == 'build'
+    assert page['set_paths'] == ['/set-9001/']
+    if expected_name is not None:
+        assert page['name'] == expected_name
+
+
+@pytest.mark.parametrize('html_body, expected_name, expected_kind, expected_sets', [
+    (
+        f'<div class="entry-content"><p>Name: Greetings From: Paris<br>From: <a href="{SITE}/set-9001">9001</a></p></div>',
+        'Greetings From: Paris',
+        'build',
+        ['/set-9001/'],
+    ),
+    (
+        f'<div class="entry-content"><p>Name: Greetings From: Paris From: <a href="{SITE}/set-9001">9001</a></p></div>',
+        'Greetings From: Paris',
+        'build',
+        ['/set-9001/'],
+    ),
+    (
+        '<div class="entry-content"><p>Name: Box From: 9001</p></div>',
+        'Box',
+        'idea_book',
+        [],
+    ),
+    (
+        f'<div class="entry-content"><p>Name: Box From: <a href="{SITE}/set-9001">9001</a></p></div>',
+        'Box',
+        'build',
+        ['/set-9001/'],
+    ),
+])
+def test_inline_from_is_a_label_only_with_set_link_or_number(html_body, expected_name, expected_kind, expected_sets):
+    page = sb.read_page(html_body.encode('utf-8'))
+    assert page['name'] == expected_name
+    assert page['kind'] == expected_kind
+    assert page['set_paths'] == expected_sets
+
+
 # --- 5. comparing names -------------------------------------------------------------------------------
 
 
@@ -126,6 +272,89 @@ def test_names_are_compared_without_their_spelling_details(secret, page_name):
     assert sb._normalise_builder_key(secret) == sb._normalise_builder_key(page_name)
     assert sb._is_excluded(page_name, sb.load_excluded({'SITE_BUILDS_EXCLUDE': secret})) is True
     assert sb._normalise_builder_key('Testa') != sb._normalise_builder_key('Testb')
+
+
+@pytest.mark.parametrize('secret, text', [
+    ('Testb', 'Testb.'),
+    ('Testb.', 'Testb'),
+    ('Testa Jr.', 'Testa Jr'),
+])
+def test_trailing_full_stops_are_ignored_in_both_directions(secret, text):
+    assert sb._normalise_builder_key(secret) == sb._normalise_builder_key(text)
+    assert sb._is_excluded(text, sb.load_excluded({'SITE_BUILDS_EXCLUDE': secret})) is True
+
+
+def test_trailing_full_stop_in_secret_matches_footnote(tmp_path):
+    pages = [(f'{SITE}/b1/', '2026-05-01'), (f'{SITE}/set-9001/', '2026-05-01')]
+    routes = _default_routes(pages, {
+        f'{SITE}/b1/': _build_html(
+            name='Invented Tower',
+            footnotes=['Name and .io file submitted on May 1, 2026 by: Testa Jr..'],
+        ),
+        f'{SITE}/set-9001/': _set_html(),
+    })
+    out = tmp_path / 'out.json'
+    log = io.StringIO()
+    fake = FakeSite(routes)
+    data = sb.read_site(
+        out,
+        site=fake.make_site(),
+        excluded=sb.load_excluded({'SITE_BUILDS_EXCLUDE': 'Testa Jr.'}),
+        now=NOW,
+        stdout=log,
+    )
+    raw = out.read_text(encoding='utf-8')
+    output = log.getvalue()
+    assert data['builds'] == []
+    assert 'Testa Jr' not in raw and '/b1/' not in raw
+    assert 'Testa Jr' not in output and '/b1/' not in output
+    assert 'Left out, excluded: 1' in output
+
+
+def test_whole_names_with_separators_and_no_partial_matches():
+    sons = sb.load_excluded({'SITE_BUILDS_EXCLUDE': 'Testa and Sons'})
+    assert sb._is_excluded('Testa and Sons', sons) is True
+    assert sb._is_excluded('Testc, Testa and Sons', sons) is True
+
+    inc = sb.load_excluded({'SITE_BUILDS_EXCLUDE': 'Testa, Inc.'})
+    assert sb._is_excluded('Testa, Inc.', inc) is True
+
+    testb = sb.load_excluded({'SITE_BUILDS_EXCLUDE': 'Testb'})
+    assert sb._is_excluded('Testbert', testb) is False
+    assert sb._is_excluded('Sandtestb', testb) is False
+    assert sb._is_excluded('Testb Smith', testb) is False
+
+
+@pytest.mark.parametrize('builder', ['Testa and Testb', 'Testa, Testb', 'Testb.'])
+def test_check_file_refuses_credit_with_excluded_part(tmp_path, builder):
+    list_file = _write_list(tmp_path / 'list.json', [_entry(1, builder=builder)])
+    with pytest.raises(sb.SiteBuildsError, match='excluded') as exc_info:
+        sb.check_file(list_file, excluded=sb.load_excluded({'SITE_BUILDS_EXCLUDE': 'Testb'}), stdout=io.StringIO())
+    message = str(exc_info.value)
+    assert 'Testb' not in message and 'Testa' not in message
+
+
+def test_stored_build_with_excluded_part_is_not_carried_over(tmp_path):
+    prev = _write_list(tmp_path / 'prev.json', [_entry(1, builder='Testa & Testb')])
+    routes = _default_routes([(f'{SITE}/b1/', '2026-05-01')])
+    out = tmp_path / 'out.json'
+    log = io.StringIO()
+    fake = FakeSite(routes)
+    data = sb.read_site(
+        out,
+        previous_path=prev,
+        site=fake.make_site(),
+        excluded=sb.load_excluded({'SITE_BUILDS_EXCLUDE': 'Testb'}),
+        now=NOW,
+        stdout=log,
+    )
+    raw = out.read_text(encoding='utf-8')
+    output = log.getvalue()
+    assert data['builds'] == []
+    assert f'{SITE}/b1/' not in fake.urls
+    assert 'Testb' not in raw and 'Testa' not in raw and '/b1/' not in raw
+    assert 'Testb' not in output and 'Testa' not in output and '/b1/' not in output
+    assert 'Left out, excluded: 1' in output
 
 
 # --- 6. pages of a left-out builder -------------------------------------------------------------------
@@ -308,6 +537,89 @@ def test_the_floor_when_nobody_remains(tmp_path):
     assert sb.check_file(new, previous_path=old, excluded=excl, stdout=io.StringIO()) == 'changed'
 
 
+def test_dropped_count_file_and_ten_percent_rule(tmp_path, monkeypatch, capsys):
+    excl = sb.load_excluded({'SITE_BUILDS_EXCLUDE': 'Testb'})
+    set_url = f'{SITE}/set-9001/'
+
+    def build_routes(count, extra_submitted_indices):
+        pages = [(f'{SITE}/b{i}/', '2026-06-01') for i in range(count)] + [(set_url, '2026-05-01')]
+        replies = {set_url: _set_html()}
+        for i in range(count):
+            if i in extra_submitted_indices:
+                replies[f'{SITE}/b{i}/'] = _build_html(
+                    name=f'Build {i}',
+                    submitted='Testb',
+                    footnotes=[f'Name and .io file submitted on May 1, 2026 by: <a href="{SITE}/?s=Testa">Testa</a>.'],
+                )
+            elif i >= 20:
+                replies[f'{SITE}/b{i}/'] = _build_html(name=f'Build {i}', submitted='Testb')
+            else:
+                replies[f'{SITE}/b{i}/'] = _build_html(
+                    name=f'Build {i}',
+                    footnotes=[f'Name and .io file submitted on May 1, 2026 by: <a href="{SITE}/?s=Testa">Testa</a>.'],
+                )
+        return _default_routes(pages, replies)
+
+    prev_20 = _write_list(tmp_path / 'prev_20.json', [_entry(i, builder='Testa') for i in range(20)])
+    dropped_5 = tmp_path / 'dropped_5.txt'
+    out_15 = tmp_path / 'out_15.json'
+    sb.read_site(
+        out_15,
+        previous_path=prev_20,
+        dropped_path=dropped_5,
+        site=FakeSite(build_routes(20, set(range(5)))).make_site(),
+        excluded=excl,
+        now=NOW,
+        stdout=io.StringIO(),
+    )
+    assert dropped_5.read_text(encoding='utf-8') == '5\n'
+
+    prev_22 = _write_list(
+        tmp_path / 'prev_22.json',
+        [_entry(i, builder='Testa') for i in range(20)] + [_entry(i, builder='Testb') for i in range(20, 22)],
+    )
+    dropped_7 = tmp_path / 'dropped_7.txt'
+    out_22 = tmp_path / 'out_22.json'
+    data_22 = sb.read_site(
+        out_22,
+        previous_path=prev_22,
+        dropped_path=dropped_7,
+        site=FakeSite(build_routes(22, set(range(5)))).make_site(),
+        excluded=excl,
+        now=NOW,
+        stdout=io.StringIO(),
+    )
+    assert len(data_22['builds']) == 15
+    assert dropped_7.read_text(encoding='utf-8') == '7\n'
+
+    assert sb.check_file(out_22, previous_path=prev_22, excluded=excl, dropped=7, stdout=io.StringIO()) == 'changed'
+    with pytest.raises(sb.SiteBuildsError, match='10%'):
+        sb.check_file(out_22, previous_path=prev_22, excluded=excl, stdout=io.StringIO())
+
+    too_short = _write_list(tmp_path / 'short.json', [_entry(i, builder='Testa') for i in range(13)])
+    with pytest.raises(sb.SiteBuildsError, match='10%'):
+        sb.check_file(too_short, previous_path=prev_22, excluded=excl, dropped=7, stdout=io.StringIO())
+
+    for bad_dropped in (-1, 23):
+        with pytest.raises(sb.SiteBuildsError, match='dropped'):
+            sb.check_file(out_22, previous_path=prev_22, excluded=excl, dropped=bad_dropped, stdout=io.StringIO())
+
+    dropped_0 = tmp_path / 'dropped_0.txt'
+    sb.read_site(
+        tmp_path / 'out_no_prev.json',
+        dropped_path=dropped_0,
+        site=FakeSite(_default_routes([(f'{SITE}/b0/', '2026-05-01')], {f'{SITE}/b0/': _reply(status=404)})).make_site(),
+        excluded=excl,
+        now=NOW,
+        stdout=io.StringIO(),
+    )
+    assert dropped_0.read_text(encoding='utf-8') == '0\n'
+
+    monkeypatch.setenv('SITE_BUILDS_EXCLUDE', 'Testb')
+    assert sb.main(['check', str(out_22), '--previous', str(prev_22), '--dropped', '7']) == 0
+    assert capsys.readouterr().out.strip().splitlines()[-1] == 'changed'
+
+
 # --- 8. set numbers -----------------------------------------------------------------------------------
 
 
@@ -392,54 +704,182 @@ def test_too_many_pages_for_the_pause_stop_before_the_first(tmp_path):
     robots = b'User-agent: *\nCrawl-delay: 600\n'
     sitemap_only = [sb.ROBOTS_URL, sb.SITEMAP_INDEX_URL, f'{SITE}/post-sitemap.xml']
 
-    pages_29 = [(f'{SITE}/p{i}/', '2026-05-01') for i in range(29)]
-    fake_29 = FakeSite(_default_routes(pages_29, {sb.ROBOTS_URL: _reply(robots)}))
-    out_29 = tmp_path / 'out_29.json'
-    with pytest.raises(sb.SiteBuildsError) as exc_29:
-        sb.read_site(out_29, site=fake_29.make_site(), now=NOW, stdout=io.StringIO())
-    msg_29 = str(exc_29.value)
-    assert 'minutes' in msg_29 and '29' in msg_29 and '290' in msg_29
-    assert len(msg_29.strip().splitlines()) == 1
-    assert sb.SITE_HOST not in msg_29 and 'http' not in msg_29
-    assert fake_29.urls == sitemap_only
-    assert not out_29.exists()
-
     pages_28 = [(f'{SITE}/p{i}/', '2026-05-01') for i in range(28)]
-    routes_28 = _default_routes(pages_28, {sb.ROBOTS_URL: _reply(robots), **{p: _reply(status=404) for p, _ in pages_28}})
-    fake_28 = FakeSite(routes_28)
+    fake_28 = FakeSite(_default_routes(pages_28, {sb.ROBOTS_URL: _reply(robots)}))
     out_28 = tmp_path / 'out_28.json'
-    sb.read_site(out_28, site=fake_28.make_site(), now=NOW, stdout=io.StringIO())
-    assert out_28.exists()
-    assert len(fake_28.urls) == len(sitemap_only) + 28
+    with pytest.raises(sb.SiteBuildsError) as exc_28:
+        sb.read_site(out_28, site=fake_28.make_site(), now=NOW, stdout=io.StringIO())
+    msg_28 = str(exc_28.value)
+    assert 'minutes' in msg_28 and '28' in msg_28 and '281' in msg_28
+    assert len(msg_28.strip().splitlines()) == 1
+    assert sb.SITE_HOST not in msg_28 and 'http' not in msg_28
+    assert fake_28.urls == sitemap_only
+    assert not out_28.exists()
+
+    pages_27 = [(f'{SITE}/p{i}/', '2026-05-01') for i in range(27)]
+    routes_27 = _default_routes(pages_27, {sb.ROBOTS_URL: _reply(robots), **{p: _reply(status=404) for p, _ in pages_27}})
+    fake_27 = FakeSite(routes_27)
+    out_27 = tmp_path / 'out_27.json'
+    sb.read_site(out_27, site=fake_27.make_site(), now=NOW, stdout=io.StringIO())
+    assert out_27.exists()
+    assert len(fake_27.urls) == len(sitemap_only) + 27
 
     pages_and_sets = (
         [(f'{SITE}/p{i}/', '2026-05-01') for i in range(20)]
-        + [(f'{SITE}/set-{9000 + i}/', '2026-05-01') for i in range(9)]
+        + [(f'{SITE}/set-{9000 + i}/', '2026-05-01') for i in range(8)]
     )
     fake_sets = FakeSite(_default_routes(pages_and_sets, {sb.ROBOTS_URL: _reply(robots)}))
     out_sets = tmp_path / 'out_sets.json'
     with pytest.raises(sb.SiteBuildsError) as exc_sets:
         sb.read_site(out_sets, site=fake_sets.make_site(), now=NOW, stdout=io.StringIO())
     msg_sets = str(exc_sets.value)
-    assert 'minutes' in msg_sets and '29' in msg_sets and '290' in msg_sets
+    assert 'minutes' in msg_sets and '28' in msg_sets and '281' in msg_sets
     assert sb.SITE_HOST not in msg_sets and 'http' not in msg_sets
     assert fake_sets.urls == sitemap_only
     assert not out_sets.exists()
 
-    known_pages = [(f'{SITE}/b{i}/', '2026-05-01') for i in range(29)]
-    prev = _write_list(tmp_path / 'prev.json', [_entry(i) for i in range(29)])
+    known_pages = [(f'{SITE}/b{i}/', '2026-05-01') for i in range(28)]
+    prev = _write_list(tmp_path / 'prev.json', [_entry(i) for i in range(28)])
     fake_prev = FakeSite(_default_routes(known_pages, {sb.ROBOTS_URL: _reply(robots)}))
     out_prev = tmp_path / 'out_prev.json'
     data_prev = sb.read_site(out_prev, previous_path=prev, site=fake_prev.make_site(), now=NOW, stdout=io.StringIO())
-    assert out_prev.exists() and len(data_prev['builds']) == 29
+    assert out_prev.exists() and len(data_prev['builds']) == 28
     assert fake_prev.urls == sitemap_only
 
-    routes_lim = _default_routes(pages_29, {sb.ROBOTS_URL: _reply(robots), **{p: _reply(status=404) for p, _ in pages_29}})
+    routes_lim = _default_routes(pages_28, {sb.ROBOTS_URL: _reply(robots), **{p: _reply(status=404) for p, _ in pages_28}})
     fake_lim = FakeSite(routes_lim)
     out_lim = tmp_path / 'out_lim.json'
     data_lim = sb.read_site(out_lim, limit=5, site=fake_lim.make_site(), now=NOW, stdout=io.StringIO())
     assert out_lim.exists() and data_lim['partial'] is True
     assert len(fake_lim.urls) == len(sitemap_only) + 5
+
+
+def test_time_guard_rechecks_after_changed_set_number(tmp_path):
+    robots = b'User-agent: *\nCrawl-delay: 600\n'
+    sitemap_only = [sb.ROBOTS_URL, sb.SITEMAP_INDEX_URL, f'{SITE}/post-sitemap.xml']
+    prev = _write_list(
+        tmp_path / 'prev.json',
+        [_entry(i) for i in range(28)],
+        read={'sets': {'/set-9001/': ['9001-1', '2026-05-01']}, 'left_out': {}, 'open': []},
+    )
+    pages = [(f'{SITE}/b{i}/', '2026-05-01') for i in range(28)] + [(f'{SITE}/set-9001/', '2026-06-01')]
+
+    fake_changed = FakeSite(_default_routes(pages, {
+        sb.ROBOTS_URL: _reply(robots),
+        f'{SITE}/set-9001/': _set_html('https://www.bricklink.com/v2/catalog/catalogitem.page?S=9002-1'),
+    }))
+    out_changed = tmp_path / 'changed.json'
+    with pytest.raises(sb.SiteBuildsError) as exc:
+        sb.read_site(out_changed, previous_path=prev, site=fake_changed.make_site(), now=NOW, stdout=io.StringIO())
+    assert '29' in str(exc.value) and '291' in str(exc.value)
+    assert fake_changed.urls == sitemap_only + [f'{SITE}/set-9001/']
+    assert not out_changed.exists()
+
+    fake_same = FakeSite(_default_routes(pages, {
+        sb.ROBOTS_URL: _reply(robots),
+        f'{SITE}/set-9001/': _set_html('https://www.bricklink.com/v2/catalog/catalogitem.page?S=9001-1'),
+    }))
+    out_same = tmp_path / 'same.json'
+    data_same = sb.read_site(out_same, previous_path=prev, site=fake_same.make_site(), now=NOW, stdout=io.StringIO())
+    assert out_same.exists() and len(data_same['builds']) == 28
+    assert fake_same.urls == sitemap_only + [f'{SITE}/set-9001/']
+
+
+def test_time_guard_rechecks_after_found_set_number(tmp_path):
+    robots = b'User-agent: *\nCrawl-delay: 600\n'
+    sitemap_only = [sb.ROBOTS_URL, sb.SITEMAP_INDEX_URL, f'{SITE}/post-sitemap.xml']
+    prev = _write_list(
+        tmp_path / 'prev.json',
+        [],
+        read={
+            'sets': {'/set-invented/': [None, '2026-05-01']},
+            'left_out': {f'/p{i}/': ['2026-05-01', 'set number not known'] for i in range(28)},
+            'open': [],
+        },
+    )
+    pages = [(f'{SITE}/p{i}/', '2026-05-01') for i in range(28)] + [(f'{SITE}/set-invented/', '2026-06-01')]
+    fake = FakeSite(_default_routes(pages, {
+        sb.ROBOTS_URL: _reply(robots),
+        f'{SITE}/set-invented/': _set_html('https://www.bricklink.com/v2/catalog/catalogitem.page?S=9005-1'),
+    }))
+    out = tmp_path / 'out.json'
+    with pytest.raises(sb.SiteBuildsError) as exc:
+        sb.read_site(out, previous_path=prev, site=fake.make_site(), now=NOW, stdout=io.StringIO())
+    assert '29' in str(exc.value) and '291' in str(exc.value)
+    assert fake.urls == sitemap_only + [f'{SITE}/set-invented/']
+    assert not out.exists()
+
+
+def test_time_guard_caps_unnoted_sets_by_new_pages(tmp_path):
+    robots = b'User-agent: *\nCrawl-delay: 600\n'
+    unnoted_sets = [(f'{SITE}/set-{9000 + i}/', '2026-05-01') for i in range(60)]
+
+    pages_one = [(f'{SITE}/p0/', '2026-05-01')] + unnoted_sets
+    out_one = tmp_path / 'one.json'
+    sb.read_site(
+        out_one,
+        site=FakeSite(_default_routes(pages_one, {
+            sb.ROBOTS_URL: _reply(robots),
+            f'{SITE}/p0/': _reply(status=404),
+        })).make_site(),
+        now=NOW,
+        stdout=io.StringIO(),
+    )
+    assert out_one.exists()
+
+    prev = _write_list(
+        tmp_path / 'prev.json',
+        [],
+        read={
+            'sets': {},
+            'left_out': {f'/p{i}/': ['2026-05-01', 'from an idea book'] for i in range(20)},
+            'open': [],
+        },
+    )
+    pages_ideas = [(f'{SITE}/p{i}/', '2026-05-01') for i in range(20)] + unnoted_sets
+    out_ideas = tmp_path / 'ideas.json'
+    sb.read_site(
+        out_ideas,
+        previous_path=prev,
+        excluded=sb.load_excluded({'SITE_BUILDS_EXCLUDE': 'Hidden Maker'}),
+        site=FakeSite(_default_routes(pages_ideas, {
+            sb.ROBOTS_URL: _reply(robots),
+            **{f'{SITE}/p{i}/': _reply(status=404) for i in range(20)},
+        })).make_site(),
+        now=NOW,
+        stdout=io.StringIO(),
+    )
+    assert out_ideas.exists()
+
+
+def test_time_guard_skips_forbidden_set_pages(tmp_path):
+    robots = b'User-agent: *\nCrawl-delay: 600\nDisallow: /set-\n'
+    pages = (
+        [(f'{SITE}/p{i}/', '2026-05-01') for i in range(20)]
+        + [(f'{SITE}/set-{9000 + i}/', '2026-05-01') for i in range(40)]
+    )
+    fake = FakeSite(_default_routes(pages, {
+        sb.ROBOTS_URL: _reply(robots),
+        **{f'{SITE}/p{i}/': _reply(status=404) for i in range(20)},
+    }))
+    out = tmp_path / 'out.json'
+    sb.read_site(out, site=fake.make_site(), now=NOW, stdout=io.StringIO())
+    assert out.exists()
+    assert not any('/set-' in url for url in fake.urls)
+
+
+def test_time_guard_includes_answer_allowance(tmp_path):
+    assert sb.ANSWER_ALLOWANCE == 1.0
+    robots = b'User-agent: *\nCrawl-delay: 4\n'
+    sitemap_only = [sb.ROBOTS_URL, sb.SITEMAP_INDEX_URL, f'{SITE}/post-sitemap.xml']
+    pages = [(f'{SITE}/p{i}/', '2026-05-01') for i in range(3400)]
+    fake = FakeSite(_default_routes(pages, {sb.ROBOTS_URL: _reply(robots)}))
+    out = tmp_path / 'out.json'
+    with pytest.raises(sb.SiteBuildsError) as exc:
+        sb.read_site(out, site=fake.make_site(), now=NOW, stdout=io.StringIO())
+    assert '3400' in str(exc.value) and '284' in str(exc.value)
+    assert fake.urls == sitemap_only
+    assert not out.exists()
 
 
 # --- 10. how many names -------------------------------------------------------------------------------
@@ -483,3 +923,75 @@ def test_the_number_of_left_out_names_is_printed(tmp_path, monkeypatch):
         assert sb.check_file(good, stdout=check_log) == 'changed'
         assert check_log.getvalue().splitlines()[0] == 'Left out by name: 0'
         assert check_log.getvalue().splitlines()[-1] == 'changed'
+
+
+# --- 11. linear time on large pages -------------------------------------------------------------------
+
+
+_LINEAR_TIME_RUNNER = """
+import importlib.util
+import sys
+import time
+
+script_path, case = sys.argv[1], sys.argv[2]
+spec = importlib.util.spec_from_file_location('site_builds_script', script_path)
+sb = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(sb)
+
+size = 2 * 1024 * 1024
+if case == 'from_x':
+    unit = 'From: x '
+    html = f'<div class="entry-content"><p>{unit * (size // len(unit))}</p></div>'
+elif case == 'from_empty':
+    unit = 'From: '
+    html = f'<div class="entry-content"><p>{unit * (size // len(unit))}</p></div>'
+elif case == 'name_x':
+    unit = 'Name: x '
+    html = f'<div class="entry-content"><p>{unit * (size // len(unit))}</p></div>'
+elif case == 'at_spaces':
+    html = f'<div class="entry-content"><p>Submitted by:{" @" * (size // 2)}</p></div>'
+elif case == 'at_solid':
+    html = f'<div class="entry-content"><p>Submitted by:{"@" * size}</p></div>'
+elif case == 'footnote_submitted':
+    unit = 'submitted on '
+    html = f'<div class="entry-content"><ol class="easy-footnotes-wrapper"><li>{unit * (size // len(unit))}</li></ol></div>'
+elif case == 'footnote_links':
+    unit = '<a href="/x">y</a> '
+    html = f'<div class="entry-content"><ol class="easy-footnotes-wrapper"><li>{unit * (size // len(unit))}</li></ol></div>'
+else:
+    raise SystemExit(f'unknown case: {case}')
+
+body = html.encode('utf-8')
+excl = sb.load_excluded({'SITE_BUILDS_EXCLUDE': 'Testb'})
+start = time.monotonic()
+page = sb.read_page(body)
+if case in ('at_spaces', 'at_solid'):
+    for name in page['names']:
+        sb._is_excluded(name, excl)
+elapsed = time.monotonic() - start
+print(f'{elapsed:.6f}')
+"""
+
+
+@pytest.mark.parametrize('case', [
+    'from_x',
+    'from_empty',
+    'name_x',
+    'at_spaces',
+    'at_solid',
+    'footnote_submitted',
+    'footnote_links',
+])
+def test_read_page_stays_linear_on_large_lines(case):
+    try:
+        result = subprocess.run(
+            [sys.executable, '-c', _LINEAR_TIME_RUNNER, str(SCRIPT_PATH), case],
+            capture_output=True,
+            text=True,
+            timeout=20,
+        )
+    except subprocess.TimeoutExpired:
+        pytest.fail(f'read_page timed out after 20s on case {case}')
+    assert result.returncode == 0, result.stderr
+    elapsed = float(result.stdout.strip())
+    assert elapsed < 5.0, f'read_page took {elapsed:.2f}s on case {case}'

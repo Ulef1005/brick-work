@@ -22,6 +22,7 @@ jobs:
     timeout-minutes: 300
     outputs:
       changed: ${{ steps.check.outputs.changed }}
+      dropped: ${{ steps.read.outputs.dropped }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
@@ -68,26 +69,40 @@ jobs:
             exit 1
           fi
       - name: Read the site
+        id: read
         shell: bash
         env:
           SITE_BUILDS_EXCLUDE: ${{ secrets.SITE_BUILDS_EXCLUDE }}
         run: |
           set -euo pipefail
-          args=(--out list/site-builds.json)
+          args=(--out list/site-builds.json --dropped list/dropped.txt)
           if [ -f list/previous.json ]; then
             args+=(--previous list/previous.json)
           fi
           python scripts/site_builds.py read "${args[@]}"
+          if [ -f list/dropped.txt ]; then
+            dropped=$(cat list/dropped.txt)
+            if [[ ! "$dropped" =~ ^[0-9]+$ ]]; then
+              echo "Unexpected number of dropped builds" >&2
+              exit 1
+            fi
+            echo "dropped=$dropped" >> "$GITHUB_OUTPUT"
+          fi
       - name: Check the list
         id: check
         shell: bash
         env:
           SITE_BUILDS_EXCLUDE: ${{ secrets.SITE_BUILDS_EXCLUDE }}
+          DROPPED: ${{ steps.read.outputs.dropped }}
         run: |
           set -euo pipefail
           args=(list/site-builds.json)
           if [ -f list/previous.json ]; then
             args+=(--previous list/previous.json)
+          fi
+          # Only the number of dropped builds, never a name.
+          if [ -n "${DROPPED:-}" ]; then
+            args+=(--dropped "$DROPPED")
           fi
           status=0
           output=$(.venv/bin/python scripts/site_builds.py check "${args[@]}") || status=$?
@@ -182,11 +197,16 @@ jobs:
         shell: bash
         env:
           SITE_BUILDS_EXCLUDE: ${{ secrets.SITE_BUILDS_EXCLUDE }}
+          DROPPED: ${{ needs.read.outputs.dropped }}
         run: |
           set -euo pipefail
           args=(list/new/site-builds.json)
           if [ -f list/previous.json ]; then
             args+=(--previous list/previous.json)
+          fi
+          # Only the number of dropped builds, never a name.
+          if [ -n "${DROPPED:-}" ]; then
+            args+=(--dropped "$DROPPED")
           fi
           status=0
           output=$(.venv/bin/python scripts/site_builds.py check "${args[@]}") || status=$?

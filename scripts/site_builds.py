@@ -1,15 +1,17 @@
 """Read the Back of the Box Builds website and write or check the published list of builds (#1975).
 
 Commands:
-    python scripts/site_builds.py read --out FILE [--previous FILE] [--limit N]
-    python scripts/site_builds.py check NEW [--previous OLD]
+    python scripts/site_builds.py read --out FILE [--previous FILE] [--limit N] [--dropped FILE]
+    python scripts/site_builds.py check NEW [--previous OLD] [--dropped N]
 
 Uses the Python standard library only. `check` imports the app's list parser inside its function.
 """
 import argparse
+from bisect import bisect_left
 from collections import Counter
 from dataclasses import dataclass
 from datetime import datetime, timezone
+from functools import lru_cache
 from html.parser import HTMLParser
 from http.client import HTTPException
 import json
@@ -36,6 +38,7 @@ SITEMAP_INDEX_URL = f'{SITE_ORIGIN}/sitemap_index.xml'
 SITEMAP_NS = 'http://www.sitemaps.org/schemas/sitemap/0.9'
 
 PAUSE = 1.0
+ANSWER_ALLOWANCE = 1.0
 RETRY_PAUSE = 30.0
 MAX_RETRY_WAIT = 600.0
 MAX_REDIRECTS = 3
@@ -82,7 +85,11 @@ _SET_SLUG_RE = re.compile(r'/set-([0-9]+(?:-[0-9]+)?)/?')
 _PERCENT_HEX_RE = re.compile(r'%([0-9A-Fa-f]{2})')
 _WS_RE = re.compile(r'\s+')
 _INLINE_LABEL_RE = re.compile(r'(?<!\S)(From|Name|Year Released|Submitted by|Instructions):', re.IGNORECASE)
-_CONTRIB_RE = re.compile(r'\bsubmitted on\b.*?\bby:\s*(.*)$', re.IGNORECASE)
+_INLINE_LABEL_HERE_RE = re.compile(r'(From|Name|Year Released|Submitted by|Instructions):', re.IGNORECASE)
+_SET_NUMBER_INLINE_RE = re.compile(r'\s*[0-9]{3,7}(?:-[0-9]+)?\b')
+_CREDIT_SEP = r'(?:[,;&/+|]|\sand\s)'
+_CONTRIB_SUBMITTED_RE = re.compile(r'\bsubmitted on\b', re.IGNORECASE)
+_CONTRIB_BY_RE = re.compile(r'\bby:\s*', re.IGNORECASE)
 
 
 class SiteBuildsError(Exception):
@@ -319,9 +326,7 @@ def _normalise_builder_key(name):
     without_cf = ''.join(ch for ch in normalised if unicodedata.category(ch) != 'Cf')
     folded = unicodedata.normalize('NFKC', without_cf.casefold())
     folded = _WS_RE.sub(' ', folded).strip()
-    while folded.startswith('@'):
-        folded = folded[1:].strip()
-    return folded
+    return folded.lstrip('@ ').rstrip('. ')
 
 
 def load_excluded(env=None):
@@ -336,10 +341,24 @@ def load_excluded(env=None):
     return frozenset(excluded)
 
 
-def _is_excluded(builder, excluded):
-    if not excluded or not builder:
+@lru_cache(maxsize=8)
+def _excluded_pattern(excluded):
+    """Compile one matcher for all normalised excluded builder keys."""
+    keys = sorted((key for key in excluded if key), key=len, reverse=True)
+    if not keys:
+        return None
+    joined = '|'.join(re.escape(key) for key in keys)
+    return re.compile(rf'(?:^|{_CREDIT_SEP})[@\s]*(?:{joined})[.\s]*(?:$|{_CREDIT_SEP})')
+
+
+def _is_excluded(text, excluded):
+    if not excluded or not text:
         return False
-    return _normalise_builder_key(builder) in excluded
+    normalised = _normalise_builder_key(text)
+    if not normalised:
+        return False
+    pattern = _excluded_pattern(excluded)
+    return pattern is not None and pattern.search(normalised) is not None
 
 
 def _is_valid_set_number(value):
@@ -657,6 +676,7 @@ class _PageParser(HTMLParser):
         self.content_links = []
         self.footnote_items = []
         self._current_item_parts = []
+        self._current_item_length = 0
         self._current_item_links = []
 
         self._active_link = None
@@ -686,8 +706,10 @@ class _PageParser(HTMLParser):
         if self._active_link is None:
             return
         href = self._active_link
-        text = _clean_text(''.join(self._active_link_parts))
-        link = _Link(href=href, text=text, start_offset=self._active_link_offset)
+        raw_link_text = ''.join(self._active_link_parts)
+        leading_spaces = len(raw_link_text) - len(raw_link_text.lstrip())
+        text = _clean_text(raw_link_text)
+        link = _Link(href=href, text=text, start_offset=self._active_link_offset + leading_spaces)
         if self._active_link_in_item:
             self._current_item_links.append(link)
         else:
@@ -705,6 +727,7 @@ class _PageParser(HTMLParser):
         text = _clean_text(''.join(self._current_item_parts))
         self.footnote_items.append((text, self._current_item_links))
         self._current_item_parts = []
+        self._current_item_length = 0
         self._current_item_links = []
         self._in_footnote_item = False
         self._footnote_item_depth = 0
@@ -748,6 +771,7 @@ class _PageParser(HTMLParser):
                 self._in_footnote_item = True
                 self._footnote_item_depth = 1
                 self._current_item_parts = []
+                self._current_item_length = 0
                 self._current_item_links = []
                 return
             if self._in_footnote_item and tag == 'li':
@@ -758,7 +782,7 @@ class _PageParser(HTMLParser):
                 href = self._attr(attrs, 'href') or ''
                 self._active_link = href
                 self._active_link_parts = []
-                self._active_link_offset = len(''.join(self._current_item_parts))
+                self._active_link_offset = self._current_item_length
                 self._active_link_in_item = True
             return
 
@@ -840,6 +864,7 @@ class _PageParser(HTMLParser):
         if self._footnote_list_tag is not None:
             if self._in_footnote_item:
                 self._current_item_parts.append(data)
+                self._current_item_length += len(data)
                 if self._active_link is not None and self._active_link_in_item:
                     self._active_link_parts.append(data)
             return
@@ -862,9 +887,17 @@ def _decode_html(body):
     return str(body)
 
 
-def _clean_builder(raw):
+def _clean_credit(raw):
+    """Clean a credit text for comparison without applying the shown builder length limit."""
     text = _clean_text(raw)
-    if text.casefold() in ANON_BUILDERS or len(text) > BUILDER_LIMIT:
+    if text.casefold() in ANON_BUILDERS:
+        return None
+    return text
+
+
+def _clean_builder(raw):
+    text = _clean_credit(raw)
+    if text is None or len(text) > BUILDER_LIMIT:
         return None
     return text
 
@@ -880,22 +913,50 @@ def _is_search_link(href):
     return path == '/' and 's' in parse_qs(query)
 
 
-def _line_labels(raw_text):
-    """Yield `(label, value_start, value_end)` for every label on a line that starts with one."""
+def _label_spans(raw_text, links=()):
+    """Yield `(label, label_start, value_start, value_end)` for every kept label on a line."""
     leading = len(raw_text) - len(raw_text.lstrip())
-    first = _INLINE_LABEL_RE.match(raw_text, leading)
+    first = _INLINE_LABEL_HERE_RE.match(raw_text, leading)
     if first is None:
         return
-    spans = [(first.group(1).casefold(), first.start(), first.end())]
+    raw_spans = [(first.group(1).casefold(), first.start(), first.end())]
     cursor = first.end()
     while True:
-        match = _INLINE_LABEL_RE.search(raw_text[cursor:])
+        match = _INLINE_LABEL_HERE_RE.match(raw_text, cursor)
+        if match is None:
+            match = _INLINE_LABEL_RE.search(raw_text, cursor)
         if match is None:
             break
-        spans.append((match.group(1).casefold(), cursor + match.start(), cursor + match.end()))
-        cursor += match.end()
-    for index, (label, _start, val_start) in enumerate(spans):
-        val_end = spans[index + 1][1] if index + 1 < len(spans) else len(raw_text)
+        raw_spans.append((match.group(1).casefold(), match.start(), match.end()))
+        cursor = match.end()
+
+    set_link_starts = None
+    kept = []
+    text_len = len(raw_text)
+    for index, (label, start, val_start) in enumerate(raw_spans):
+        if index > 0 and label == 'from':
+            next_start = raw_spans[index + 1][1] if index + 1 < len(raw_spans) else text_len
+            num_match = _SET_NUMBER_INLINE_RE.match(raw_text, val_start)
+            if num_match is None or num_match.end() > next_start:
+                if set_link_starts is None:
+                    set_link_starts = sorted(
+                        link.start_offset
+                        for link in links
+                        if link.text and _normalise_set_path(link.href) is not None
+                    )
+                pos = bisect_left(set_link_starts, start)
+                if pos >= len(set_link_starts) or set_link_starts[pos] >= next_start:
+                    continue
+        kept.append((label, start, val_start))
+
+    for index, (label, start, val_start) in enumerate(kept):
+        val_end = kept[index + 1][1] if index + 1 < len(kept) else text_len
+        yield label, start, val_start, val_end
+
+
+def _line_labels(raw_text, links=()):
+    """Yield `(label, value_start, value_end)` for every kept label on a line that starts with one."""
+    for label, _start, val_start, val_end in _label_spans(raw_text, links):
         yield label, val_start, val_end
 
 
@@ -905,24 +966,27 @@ def _parse_footnotes(items):
     chosen = None
     names = []
     for text, links in items:
-        match = _CONTRIB_RE.search(text)
-        if match is None:
+        submitted = _CONTRIB_SUBMITTED_RE.search(text)
+        if submitted is None:
             continue
-        by_pos = match.start(1)
+        by_match = _CONTRIB_BY_RE.search(text, submitted.end())
+        if by_match is None:
+            continue
+        by_pos = by_match.end()
         candidate = None
         for link in links:
             if link.start_offset >= by_pos and _is_search_link(link.href) and link.text:
-                cleaned = _clean_builder(link.text)
-                if cleaned is not None:
-                    names.append(cleaned)
-                    if candidate is None:
-                        candidate = cleaned
-        tail = match.group(1).rstrip('.').strip()
-        tail_name = _clean_builder(tail)
-        if tail_name is not None:
-            names.append(tail_name)
-            if candidate is None:
-                candidate = tail_name
+                credit = _clean_credit(link.text)
+                if credit is not None:
+                    names.append(credit)
+                    if candidate is None and len(credit) <= BUILDER_LIMIT:
+                        candidate = credit
+        tail = text[by_pos:].rstrip('.').strip()
+        tail_credit = _clean_credit(tail)
+        if tail_credit is not None:
+            names.append(tail_credit)
+            if candidate is None and len(tail_credit) <= BUILDER_LIMIT:
+                candidate = tail_credit
         if candidate is None:
             continue
         if chosen is None and '.io' in text.casefold():
@@ -942,19 +1006,25 @@ def read_page(body):
     from_line = None
     raw_name = None
     submitted_names = []
+    submitted_builder = None
 
     for raw_text, links in lines:
-        for label, val_start, val_end in _line_labels(raw_text):
+        sorted_links = sorted(links, key=lambda link: link.start_offset)
+        link_starts = [link.start_offset for link in sorted_links]
+        for label, label_start, val_start, val_end in _label_spans(raw_text, sorted_links):
             if label == 'from' and from_line is None:
                 from_text = _clean_text(raw_text[val_start:val_end])
-                from_links = [link for link in links if val_start <= link.start_offset < val_end]
-                from_line = (from_text, from_links)
+                lo = bisect_left(link_starts, label_start)
+                hi = bisect_left(link_starts, val_end)
+                from_line = (from_text, sorted_links[lo:hi])
             elif label == 'name' and raw_name is None:
                 raw_name = _clean_text(raw_text[val_start:val_end])
             elif label == 'submitted by':
-                cleaned = _clean_builder(raw_text[val_start:val_end])
-                if cleaned is not None:
-                    submitted_names.append(cleaned)
+                credit = _clean_credit(raw_text[val_start:val_end])
+                if credit is not None:
+                    submitted_names.append(credit)
+                    if submitted_builder is None and len(credit) <= BUILDER_LIMIT:
+                        submitted_builder = credit
 
     set_paths = []
     if from_line is None:
@@ -986,12 +1056,7 @@ def read_page(body):
 
     footnote_builder, footnote_names = _parse_footnotes(footnote_items)
     names = list(dict.fromkeys([*submitted_names, *footnote_names]))
-    if footnote_builder is not None:
-        builder = footnote_builder
-    elif submitted_names:
-        builder = submitted_names[0]
-    else:
-        builder = None
+    builder = footnote_builder if footnote_builder is not None else submitted_builder
 
     io_url = None
     pdf = False
@@ -1132,19 +1197,22 @@ def same_list(a, b):
     return {k: v for k, v in a.items() if k != 'published'} == {k: v for k, v in b.items() if k != 'published'}
 
 
-def _write_json_atomic(path, data):
+def _write_text_atomic(path, text):
     target = Path(path)
     target.parent.mkdir(parents=True, exist_ok=True)
     partial = target.with_name(f'.{target.name}.{uuid.uuid4().hex}.part')
     try:
         with partial.open('w', encoding='utf-8') as out:
-            json.dump(data, out, ensure_ascii=False, separators=(',', ':'))
-            out.write('\n')
+            out.write(text)
             out.flush()
             os.fsync(out.fileno())
         os.replace(partial, target)
     finally:
         partial.unlink(missing_ok=True)
+
+
+def _write_json_atomic(path, data):
+    _write_text_atomic(path, json.dumps(data, ensure_ascii=False, separators=(',', ':')) + '\n')
 
 
 # --- read command -------------------------------------------------------------------------------------
@@ -1210,8 +1278,31 @@ def _fetch_sitemaps(site, robots):
     return all_entries, other_count
 
 
-def _page_action(entry, prev_entries, prev_left_out, prev_open, *, excl, changed_set_numbers=(), found_set_number=False):
-    """Decide whether a non-set page is carried, noted or to be read."""
+def _set_action(set_path, set_lastmods, prev_sets, robots):
+    """Decide whether a set page is noted, forbidden or to be read."""
+    lastmod = set_lastmods.get(set_path, '')
+    noted = prev_sets.get(set_path)
+    if noted is not None and lastmod and noted[1] == lastmod:
+        return 'noted'
+    if robots is not None and not robots.can_fetch(CLIENT_NAME, f'{SITE_ORIGIN}{set_path}'):
+        return 'forbidden'
+    return 'read'
+
+
+def _page_action(
+    entry,
+    prev_entries,
+    prev_left_out,
+    prev_open,
+    *,
+    robots=None,
+    excl,
+    changed_set_numbers=(),
+    found_set_number=False,
+):
+    """Decide whether a non-set page is forbidden, carried, noted or to be read."""
+    if robots is not None and not robots.can_fetch(CLIENT_NAME, entry.page):
+        return 'forbidden'
     prev_entry = prev_entries.get(entry.page)
     if (prev_entry is not None and entry.lastmod
             and prev_entry['lastmod'] == entry.lastmod
@@ -1225,25 +1316,54 @@ def _page_action(entry, prev_entries, prev_left_out, prev_open, *, excl, changed
     return 'read'
 
 
-def _check_read_time(entries, set_lastmods, prev_entries, prev_sets, prev_left_out, prev_open, *, robots, excl, limit, pause):
+def _check_read_time(
+    entries,
+    set_lastmods,
+    prev_entries,
+    prev_sets,
+    prev_left_out,
+    prev_open,
+    *,
+    robots,
+    excl,
+    limit,
+    pause,
+    changed_set_numbers=(),
+    found_set_number=False,
+):
     """Refuse the run before the first page if the planned requests exceed MAX_READ_MINUTES."""
     planned_pages = 0
+    new_pages = 0
     for entry in entries:
         if entry.path.startswith('/set-'):
             continue
-        if robots is not None and not robots.can_fetch(CLIENT_NAME, entry.page):
+        if _page_action(
+            entry, prev_entries, prev_left_out, prev_open,
+            robots=robots, excl=excl,
+            changed_set_numbers=changed_set_numbers,
+            found_set_number=found_set_number,
+        ) != 'read':
             continue
-        if _page_action(entry, prev_entries, prev_left_out, prev_open, excl=excl) == 'read':
-            planned_pages += 1
-    if limit is not None:
-        planned_pages = min(planned_pages, limit)
+        if limit is not None and planned_pages >= limit:
+            break
+        planned_pages += 1
+        prev_entry = prev_entries.get(entry.page)
+        prev_note = prev_left_out.get(entry.path)
+        has_same_build = prev_entry is not None and bool(entry.lastmod) and prev_entry['lastmod'] == entry.lastmod
+        has_same_note = prev_note is not None and bool(entry.lastmod) and prev_note[0] == entry.lastmod
+        if not has_same_build and not has_same_note:
+            new_pages += 1
+
     changed_sets = sum(
-        1 for set_path, (_old_number, old_lastmod) in prev_sets.items()
-        if set_path in set_lastmods and not (set_lastmods[set_path] and set_lastmods[set_path] == old_lastmod)
+        1 for set_path in prev_sets
+        if set_path in set_lastmods and _set_action(set_path, set_lastmods, prev_sets, robots) == 'read'
     )
-    unnoted_sets = sum(1 for set_path in set_lastmods if set_path not in prev_sets)
-    planned = planned_pages + changed_sets + (unnoted_sets if planned_pages > 0 and limit is None else 0)
-    seconds = planned * pause
+    unnoted_sets = sum(
+        1 for set_path in set_lastmods
+        if set_path not in prev_sets and _set_action(set_path, set_lastmods, prev_sets, robots) == 'read'
+    )
+    planned = planned_pages + changed_sets + min(unnoted_sets, new_pages)
+    seconds = planned * (pause + ANSWER_ALLOWANCE)
     if seconds > MAX_READ_MINUTES * 60:
         minutes = math.ceil(seconds / 60)
         raise SiteBuildsError(
@@ -1251,7 +1371,17 @@ def _check_read_time(entries, set_lastmods, prev_entries, prev_sets, prev_left_o
         )
 
 
-def read_site(out_path, *, previous_path=None, limit=None, site=None, excluded=None, now=None, stdout=None):
+def read_site(
+    out_path,
+    *,
+    previous_path=None,
+    dropped_path=None,
+    limit=None,
+    site=None,
+    excluded=None,
+    now=None,
+    stdout=None,
+):
     """Read the builds site and write the published JSON file."""
     stream = sys.stdout if stdout is None else stdout
     excl = load_excluded() if excluded is None else excluded
@@ -1267,6 +1397,11 @@ def read_site(out_path, *, previous_path=None, limit=None, site=None, excluded=N
     prev_open = set()
     if previous_path is not None:
         prev_data, prev_entries, prev_sets, prev_left_out, prev_open = _load_previous(previous_path)
+
+    dropped_pages = {
+        page_url for page_url, entry_data in prev_entries.items()
+        if _is_excluded(entry_data['builder'], excl)
+    }
 
     robots = _fetch_robots(client)
     entries, other_count = _fetch_sitemaps(client, robots)
@@ -1297,15 +1432,16 @@ def read_site(out_path, *, previous_path=None, limit=None, site=None, excluded=N
             return set_cache[set_path]
         lastmod = set_lastmods.get(set_path, '')
         noted = prev_sets.get(set_path)
-        if noted is not None and lastmod and noted[1] == lastmod:
+        action = _set_action(set_path, set_lastmods, prev_sets, robots)
+        if action == 'noted':
             new_sets[set_path] = [noted[0], lastmod]
             set_cache[set_path] = (noted[0], False)
             return noted[0], False
-        url = f'{SITE_ORIGIN}{set_path}'
-        if robots is not None and not robots.can_fetch(CLIENT_NAME, url):
+        if action == 'forbidden':
             number = set_number(set_path, b'')
             set_cache[set_path] = (number, False)
             return number, False
+        url = f'{SITE_ORIGIN}{set_path}'
         set_pages_read += 1
         try:
             answer = client.fetch(url, PAGE_LIMIT, kind='page', robots=robots)
@@ -1330,8 +1466,7 @@ def read_site(out_path, *, previous_path=None, limit=None, site=None, excluded=N
     for set_path, (old_number, old_lastmod) in sorted(prev_sets.items()):
         if set_path not in set_lastmods:
             continue
-        cur_lastmod = set_lastmods[set_path]
-        if cur_lastmod and cur_lastmod == old_lastmod:
+        if _set_action(set_path, set_lastmods, prev_sets, robots) == 'noted':
             new_sets[set_path] = [old_number, old_lastmod]
             continue
         new_number, failed = resolve_set(set_path)
@@ -1340,6 +1475,13 @@ def read_site(out_path, *, previous_path=None, limit=None, site=None, excluded=N
                 changed_set_numbers.add(old_number)
             elif new_number is not None:
                 found_set_number = True
+
+    if changed_set_numbers or found_set_number:
+        _check_read_time(
+            entries, set_lastmods, prev_entries, prev_sets, prev_left_out, prev_open,
+            robots=robots, excl=excl, limit=limit, pause=client.pause,
+            changed_set_numbers=changed_set_numbers, found_set_number=found_set_number,
+        )
 
     builds = []
     new_left_out = {}
@@ -1370,14 +1512,14 @@ def read_site(out_path, *, previous_path=None, limit=None, site=None, excluded=N
             stream.write(f'Progress: {checked} pages checked.\n')
             stream.flush()
         url = entry.page
-        if robots is not None and not robots.can_fetch(CLIENT_NAME, url):
-            left_out_counts['forbidden'] += 1
-            continue
 
         action = _page_action(
             entry, prev_entries, prev_left_out, prev_open,
-            excl=excl, changed_set_numbers=changed_set_numbers, found_set_number=found_set_number,
+            robots=robots, excl=excl, changed_set_numbers=changed_set_numbers, found_set_number=found_set_number,
         )
+        if action == 'forbidden':
+            left_out_counts['forbidden'] += 1
+            continue
         if action == 'carried':
             keep_previous(entry, prev_entries[url])
             continue
@@ -1414,6 +1556,8 @@ def read_site(out_path, *, previous_path=None, limit=None, site=None, excluded=N
         page = read_page(answer.body)
         if any(_is_excluded(name, excl) for name in page['names']):
             left_out_counts['excluded'] += 1
+            if prev_entry is not None:
+                dropped_pages.add(url)
             continue
         if page['kind'] == 'not_a_build':
             new_left_out[entry.path] = [entry.lastmod, 'not a build']
@@ -1480,6 +1624,8 @@ def read_site(out_path, *, previous_path=None, limit=None, site=None, excluded=N
         data['partial'] = True
 
     _write_json_atomic(out_path, data)
+    if dropped_path is not None:
+        _write_text_atomic(dropped_path, f'{len(dropped_pages)}\n')
 
     with_io = sum(1 for build in builds if build['io_url'] is not None)
     with_pdf = sum(1 for build in builds if build['pdf'])
@@ -1524,11 +1670,14 @@ def _read_checked_list(path, limit, label, parse_list, omr_error):
     return parsed, data
 
 
-def check_file(new_path, *, previous_path=None, excluded=None, stdout=None):
+def check_file(new_path, *, previous_path=None, excluded=None, dropped=None, stdout=None):
     """Validate a published list file with the app's own parser and report `changed` or `unchanged`."""
     stream = sys.stdout if stdout is None else stdout
     excl = load_excluded() if excluded is None else excluded
     stream.write(f'Left out by name: {len(excl)}\n')
+
+    if dropped is not None and (type(dropped) is not int or dropped < 0):
+        raise SiteBuildsError('The number of dropped builds is not valid.')
 
     root = str(Path(__file__).resolve().parent.parent)
     if root not in sys.path:
@@ -1551,7 +1700,15 @@ def check_file(new_path, *, previous_path=None, excluded=None, stdout=None):
     status = 'changed'
     if previous_path is not None:
         old_parsed, old_data = _read_checked_list(previous_path, LIST_LIMIT, 'previous list', parse_list, OmrError)
-        remaining = sum(1 for build in old_parsed['builds'] if not _is_excluded(build['builder'], excl))
+        old_total = len(old_parsed['builds'])
+        excluded_old = sum(1 for build in old_parsed['builds'] if _is_excluded(build['builder'], excl))
+        if dropped is not None:
+            if dropped > old_total:
+                raise SiteBuildsError('The number of dropped builds is not valid.')
+            dropped_count = max(excluded_old, dropped)
+        else:
+            dropped_count = excluded_old
+        remaining = old_total - dropped_count
         if remaining and len(parsed['builds']) * 10 < remaining * 9:
             raise SiteBuildsError('The new list is more than 10% shorter than the previous list.')
         if same_list(old_data, data):
@@ -1572,10 +1729,12 @@ def _build_parser():
     read_cmd.add_argument('--out', required=True, help='Output JSON file path.')
     read_cmd.add_argument('--previous', help='Previous published JSON file path.')
     read_cmd.add_argument('--limit', type=int, help='Maximum number of non-set pages to request.')
+    read_cmd.add_argument('--dropped', help='Output path for the number of dropped builds.')
 
     check_cmd = sub.add_parser('check', help='Validate a published JSON list.')
     check_cmd.add_argument('new', help='New list JSON file path.')
     check_cmd.add_argument('--previous', help='Previous published JSON file path.')
+    check_cmd.add_argument('--dropped', type=int, help='Number of builds dropped by name.')
     return parser
 
 
@@ -1587,9 +1746,9 @@ def main(argv=None):
         parser.error('--limit must be a positive integer')
     try:
         if args.command == 'read':
-            read_site(args.out, previous_path=args.previous, limit=args.limit)
+            read_site(args.out, previous_path=args.previous, limit=args.limit, dropped_path=args.dropped)
         else:
-            check_file(args.new, previous_path=args.previous)
+            check_file(args.new, previous_path=args.previous, dropped=args.dropped)
     except SiteBuildsError as error:
         message = _WS_RE.sub(' ', str(error)).strip()
         sys.stderr.write(f'{message}\n')

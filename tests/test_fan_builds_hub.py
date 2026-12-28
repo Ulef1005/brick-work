@@ -132,13 +132,20 @@ def test_switched_off_hides_button_and_shows_off_line(client, coll, monkeypatch,
     assert source.calls == []
 
 
-def test_opening_the_hub_and_the_set_list_sends_no_request(client, coll, monkeypatch):
+def test_opening_the_hub_and_the_set_list_sends_no_request(app4, client, coll, monkeypatch):
     coll.add_copy('1000-1')
     source = _use(monkeypatch)
     hub(client)
     sets_page = client.get('/collection/sets')
     assert sets_page.status_code == 200
     assert 'Syn Castle Keep' in sets_page.get_data(as_text=True)
+    set_rules = [
+        rule.rule for rule in app4.url_map.iter_rules()
+        if 'GET' in rule.methods and not rule.arguments and rule.endpoint.startswith('web.') and rule.rule.endswith('/sets')
+    ]
+    assert '/collection/sets' in set_rules
+    for path in set_rules:
+        assert client.get(path).status_code == 200
     assert source.calls == []
 
 

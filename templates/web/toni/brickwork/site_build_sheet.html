@@ -1,0 +1,14 @@
+{#- #1974: the one sheet that asks before a site build is loaded. Included only when `m3.load_url`; bw-site-builds.js fills and runs it. -#}
+{% set site_set_line = [detail.number_text, detail.name]|select|join(' · ') %}
+<dialog id="bw-site-load" class="bw-sheet bw-own" aria-labelledby="bw-site-load-title" data-csrf="{{ csrf_token }}" data-load-url="{{ m3.load_url }}" data-copy="{{ m3['copy'] or '' }}">
+  <div class="stack">
+    <div class="actions"><h2 id="bw-site-load-title">Load this build in 3D?</h2><button type="button" id="bw-site-load-close" class="bw-secondary">Close</button></div>
+    <p class="bw-own-set">{{ site_set_line }}</p>
+    <div><span class="bm-site-logo"><img src="{{ bw_static('brickwork/backoftheboxbuilds.png') }}" width="195" height="60" alt="In partnership with Back of the Box Builds"></span></div>
+    <p class="bw-site-what"><b id="bw-site-load-name"></b><span id="bw-site-load-by"></span> <a id="bw-site-load-page" target="_blank" rel="noopener noreferrer">Its page on Back of the Box Builds{{ toni_icon('external-link') }}</a></p>
+    <p>Brick Work downloads the Studio file from the site to your own server, makes the 3D model and compares its parts{% if s and s.entity=='copy' %} with your copy{% endif %}.</p>
+    <p>Back of the Box Builds allows this with credit to the builder and the site, and as long as nobody makes money with it.</p>
+    <p>The site sees your server’s address and which build you load.</p>
+    <div class="actions bw-own-buttons"><button type="button" id="bw-site-load-cancel" class="bw-secondary">Cancel</button><button type="button" id="bw-site-load-go" class="bw-primary">Load in 3D</button></div>
+  </div>
+</dialog>

@@ -20,7 +20,7 @@ def _load(name):
 
 O, S = _load('x22_frames'), _load('x16_frames')
 X, M, B, ic = O.X, O.M, O.B, O.ic
-LOGO = 'data:image/png;base64,' + base64.b64encode((ROOT / 'not-mit' / 'backoftheboxbuilds' / 'logo.png').read_bytes()).decode()
+LOGO = 'data:image/png;base64,' + base64.b64encode((ROOT / 'static' / 'brickwork' / 'backoftheboxbuilds.png').read_bytes()).decode()
 OUT = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="vertical-align:-1px"><path d="M14 4h6v6M20 4l-9 9M18 14v6H4V6h6"/></svg>'
 
 CSS = '''

@@ -15,6 +15,7 @@ Brick Work is MIT-licensed ([LICENSE](LICENSE)). It was inspired by and started 
 | Demo illustrations (sets, figures, parts of the invented demo collection) | `design/demo-art/` (drawn by `scripts/demo_art.py`) | Original artwork made for the demo; MIT, as the project. Nothing in them comes from, or is traced from, BrickLink, Rebrickable, Brickset or LEGO pictures |
 | three.js 0.181.2 (`build/three.module.min.js`, `build/three.core.min.js`, `examples/jsm/loaders/GLTFLoader.js`, `examples/jsm/utils/BufferGeometryUtils.js`, `examples/jsm/controls/OrbitControls.js`, `examples/jsm/environments/RoomEnvironment.js`, and the other files they import), unmodified; © three.js authors (also includes `examples/jsm/libs/meshopt_decoder.module.js`, © 2016-2024 Arseny Kapoulkine, MIT) | `static/brickwork/vendor/three-0.181.2/` (served from there) | MIT, `static/brickwork/vendor/three-0.181.2/LICENSE` (meshopt_decoder: MIT per its file header) |
 | axe-core 4.14.1 (`axe.min.js`, unmodified), © Deque Systems, Inc. | `not-mit/axe-core-4.14.1/` (development tool for the accessibility measurement; not in the app or the Docker image) | MPL-2.0, `not-mit/axe-core-4.14.1/LICENSE` (third-party parts: `LICENSE-3RD-PARTY.txt`) |
+| Logo of Back of the Box Builds | `static/brickwork/backoftheboxbuilds.png` (part of the app and its Docker image) | Used with permission of [Back of the Box Builds](https://www.backoftheboxbuilds.com/), not under MIT; see [`not-mit/NOTICE.md`](not-mit/NOTICE.md) |
 
 ## Python dependencies
 

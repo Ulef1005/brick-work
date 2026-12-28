@@ -96,6 +96,7 @@ PORTED |= {'web.bw_model_still_save', 'web.bw_model_still'}   # #1488 slice 1: a
 PORTED |= {'web.bw_model_convert_again'}   # #1633: Convert again on a set page whose conversion was cancelled
 PORTED |= {'web.bw_model_stand_in'}   # #1560 slice 2: the Missing parts tab's take and give-back (POST)
 PORTED |= {'web.bw_model_own_read', 'web.bw_model_own_add', 'web.bw_model_own_edit', 'web.bw_model_own_remove', 'web.bw_model_own_undo'}   # #1865: a set's own models
+PORTED |= {'web.bw_model_site_load'}   # #1974: load a build of Back of the Box Builds onto a set
 # #1874: the Add screens of a custom set: the page, its two checks, the write and its Undo (custom_set_views.py).
 PORTED |= {'web.bw_custom_set', 'web.bw_custom_set_details', 'web.bw_custom_set_parts', 'web.bw_custom_set_add', 'web.bw_custom_set_undo'}
 # #1877: the New version page of a custom set: the page, the comparison and the import (custom_version_views.py).

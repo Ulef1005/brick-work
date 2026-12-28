@@ -1,0 +1,30 @@
+/* The builds of Back of the Box Builds in Other models of this set, and the logo in the load sheet (#1974).
+   The prefix is that of bw-model3d.css: a page-wide rule for links and buttons is stronger than a class. */
+#bw-collection[data-type]:not(#_):not(#_) .bm-site [hidden] {display:none}
+#bw-collection[data-type]:not(#_):not(#_) .bm-site-band {display:flex;flex-wrap:wrap;align-items:center;gap:12px 16px;padding:20px 0 14px;border-bottom:1px solid var(--tw-divider)}
+#bw-collection[data-type]:not(#_):not(#_) .bm-site-logo {display:inline-grid;padding:8px 14px;border-radius:var(--tw-r-1);background:#fff;box-shadow:inset 0 0 0 1px var(--tw-divider-strong)}
+#bw-collection[data-type]:not(#_):not(#_) .bm-site-logo img {display:block;width:195px;height:60px}
+#bw-collection[data-type]:not(#_):not(#_) .bm-site-band p {flex:1 1 240px;margin:0;font-weight:400;font-size:14px;line-height:20px;color:var(--tw-text-2)}
+#bw-collection[data-type]:not(#_):not(#_) .bm-site-band p b {display:block;font-weight:600;font-size:16px;line-height:22px;color:var(--tw-text)}
+#bw-collection[data-type]:not(#_):not(#_) .bm-site-row {display:flex;align-items:center;gap:12px;padding:12px 0;border-bottom:1px solid var(--tw-divider)}
+#bw-collection[data-type]:not(#_):not(#_) .bm-site-text {display:flex;flex:1;flex-direction:column;align-items:flex-start;min-width:0}
+#bw-collection[data-type]:not(#_):not(#_) .bm-site-text>* {max-width:100%;overflow-wrap:anywhere}
+#bw-collection[data-type]:not(#_):not(#_) .bm-site-name {font-weight:600;font-size:15px;line-height:20px}
+#bw-collection[data-type]:not(#_):not(#_) .bm-site-line {font-weight:400;font-size:14px;line-height:20px;color:var(--tw-text-2)}
+#bw-collection[data-type]:not(#_):not(#_) .bm-site-result {font-weight:600;color:var(--tw-text)}
+#bw-collection[data-type]:not(#_):not(#_) .bm-site-credit {font-weight:400;font-size:13px;line-height:20px;color:var(--tw-text-2)}
+#bw-collection[data-type]:not(#_):not(#_) .bm-site-link {display:inline-flex;align-items:center;gap:4px;min-height:24px;font-weight:600;font-size:14px;line-height:20px;color:var(--tw-accent-text);text-decoration:none}
+#bw-collection[data-type]:not(#_):not(#_) .bm-site-link svg {flex:none;width:14px;height:14px}
+#bw-collection[data-type]:not(#_):not(#_) .bm-site .bm-others-more>summary {font-weight:600;color:var(--tw-accent-text)}
+#bw-collection[data-type]:not(#_):not(#_) .bm-site-refusal {margin:4px 0 0;font-size:14px;line-height:20px;color:var(--tw-text)}
+#bw-collection[data-type]:not(#_):not(#_) .bm-site-acts {display:flex;flex:none;flex-direction:column;gap:8px}
+#bw-collection[data-type]:not(#_):not(#_) .bm-site-acts>* {display:inline-flex;align-items:center;justify-content:center;min-height:44px;margin:0;text-align:center}
+#bw-collection[data-type]:not(#_):not(#_) .bm-site-acts>[hidden] {display:none}
+#bw-collection[data-type]:not(#_):not(#_) .bw-site-what {overflow-wrap:anywhere}
+#bw-collection[data-type]:not(#_):not(#_) .bw-site-what a {display:inline-flex;align-items:center;gap:4px;min-height:24px;font-weight:600;color:var(--tw-accent-text);text-decoration:none}
+@media (max-width:600px) {
+  #bw-collection[data-type]:not(#_):not(#_) .bm-site-row {flex-wrap:wrap;gap:8px 12px}
+  #bw-collection[data-type]:not(#_):not(#_) .bm-site-text {flex:1 1 239px}
+  #bw-collection[data-type]:not(#_):not(#_) .bm-site-link,
+  #bw-collection[data-type]:not(#_):not(#_) .bw-site-what a {min-height:44px}
+}

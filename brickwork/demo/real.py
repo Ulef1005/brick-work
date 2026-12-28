@@ -13,6 +13,7 @@ set_model rows, with their files under data/models/. When `demo` is true, `part_
 supply the LDraw mappings for the two models' parts and colours.
 """
 import csv
+from datetime import datetime, timezone
 import itertools
 import json
 import random
@@ -20,7 +21,7 @@ import shutil
 import struct
 from pathlib import Path
 
-from ..core import items, models3d, stock
+from ..core import items, models3d, omr_list, omr_source, site_builds, stock
 from ..core.transaction import transaction
 from . import clock, dataset, showcase
 from .showcase import line, mark, seeded_uuids, uid
@@ -34,6 +35,14 @@ MODELS = {
 SOURCE = 'rebrickable_images'
 OWN_SOURCE = 'ldraw_renders'          # our renders of the LDraw models are not Rebrickable's pictures
 CASTLE = '6085-1'                      # a copy in the exported demo only; a wish in the worlds that pin seven sets
+SITE_URL = f'https://{omr_source.SITE_HOST}/'
+DEMO_BUILD_PREFIX = f'{SITE_URL}demo-build-'
+DEMO_BUILDS = (
+    {'page': f'{DEMO_BUILD_PREFIX}1/', 'sets': [CASTLE], 'name': 'Desert Outpost', 'builder': 'Invented Builder A', 'io_url': f'{DEMO_BUILD_PREFIX}1.io', 'pdf': False},
+    {'page': f'{DEMO_BUILD_PREFIX}2/', 'sets': [CASTLE], 'name': 'River Bridge', 'builder': 'Invented Builder B', 'io_url': f'{DEMO_BUILD_PREFIX}2.io', 'pdf': True},
+    {'page': f'{DEMO_BUILD_PREFIX}3/', 'sets': [CASTLE], 'name': 'Market Cart', 'builder': None, 'io_url': None, 'pdf': False},
+    {'page': f'{DEMO_BUILD_PREFIX}4/', 'sets': [CASTLE], 'name': 'Watch Tower', 'builder': 'Invented Builder C', 'io_url': None, 'pdf': True},
+)
 SEED = 20261113
 
 # number: (what the owner did with the copy, storage, purchase place, purchase date, owner, tags)
@@ -220,6 +229,7 @@ class Layer(showcase.Layer):
                     self.illustrate(db)
                     if self.demo and MODELS_FOLDER.is_dir():
                         self.models(db)
+                        self.site_builds(db)
                 if self.demo:
                     self.clear_picture_queue(db)
         finally:
@@ -424,6 +434,35 @@ class Layer(showcase.Layer):
                                    converter_version=2, library_version='2026-11')
                 for suffix in ('.glb', '.glb.gz', '.bw.json'):
                     shutil.copyfile(MODELS_FOLDER / f'{number}{suffix}', folder / f'{model_id}{suffix}')
+
+    def site_builds(self, db):
+        """Write invented site builds for 6085-1 into the stored list and refused-file cache under the media root."""
+        from ..core.media import media_root
+        stamp = _utc_stamp(dataset.STAMP)
+        lastmod = stamp[:10]
+        listed = {
+            'format': omr_list.FORMAT,
+            'etag': None,
+            'last_modified': None,
+            'checked_at': stamp,
+            'published': stamp,
+            'builds': [{**build, 'lastmod': lastmod, 'sets': list(build['sets'])} for build in DEMO_BUILDS],
+        }
+        refused = {
+            'format': 1,
+            'pages': {f'{DEMO_BUILD_PREFIX}2/': {'state': 'locked', 'lastmod': lastmod}},
+        }
+        root = Path(media_root(db))
+        for rel, payload in ((site_builds.LIST_FILE, listed), (site_builds.REFUSED_FILE, refused)):
+            target = root / rel
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_text(json.dumps(payload), encoding='utf-8')
+
+
+def _utc_stamp(stamp):
+    """Format an ISO timestamp the way `core.omr_list` accepts `checked_at` (UTC with milliseconds)."""
+    parsed = stamp[:-1] + '+00:00' if stamp.endswith('Z') else stamp
+    return datetime.fromisoformat(parsed).astimezone(timezone.utc).strftime('%Y-%m-%dT%H:%M:%S.%f')[:-3] + 'Z'
 
 
 def size_of(path):

@@ -1,0 +1,120 @@
+"""Tests for the stored part search descriptions and the measuring script (#1969)."""
+from contextlib import closing
+import csv
+import importlib.util
+import json
+from pathlib import Path
+import re
+import sqlite3
+
+from brickwork.core import part_search as ps
+from tests.store4_mint_fixtures import build_catalogue
+from tests.test_part_search import check_narrowing
+
+ROOT = Path(__file__).resolve().parents[1]
+QUERIES = ROOT / 'tests' / 'fixtures' / 'part_queries.csv'
+
+spec = importlib.util.spec_from_file_location('measure_part_search', ROOT / 'scripts' / 'measure_part_search.py')
+mps = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(mps)
+
+
+def _snapshot(folder):
+    entries = sorted(p.name for p in folder.iterdir())
+    files = {p.name: p.read_bytes() for p in sorted(folder.iterdir()) if p.is_file()}
+    return entries, files
+
+
+def test_the_fixture_has_40_well_formed_rows():
+    with open(QUERIES, encoding='utf-8', newline='') as f:
+        reader = csv.reader(f)
+        header = next(reader)
+        rows = list(reader)
+    assert header == ['text', 'parts', 'note']
+    assert len(rows) == 40
+    for row in rows:
+        assert len(row) == 3
+        text, parts, note = row
+        assert text and text == text.strip()
+        assert parts and parts == parts.strip()
+        assert note and note == note.strip()
+        assert re.fullmatch(r'\S+( \S+)*', parts), parts
+
+
+def test_number_matching_handles_mould_letters_and_composite_numbers():
+    assert mps.normalise_number('3794b') == '3794'
+    assert mps.normalise_number('3794a1') == '3794'
+    assert mps.normalise_number('3829c01') == '3829c01'
+    assert mps.part_matches('3794b', '3794')
+    assert mps.part_matches('3794', '3794')
+    assert mps.part_matches('3829c01', '3829c01')
+    assert mps.part_matches('3829c01a', '3829c01')
+    assert not mps.part_matches('3829', '3829c01')
+    assert not mps.part_matches('3829c02', '3829c01')
+    assert not mps.part_matches('3829c010', '3829c01')
+
+
+def test_script_runs_without_touching_the_catalogue_and_prints_text_and_json(tmp_path, capsys):
+    cat_dir = tmp_path / 'cat'
+    cat_dir.mkdir()
+    catalogue = build_catalogue(cat_dir)
+    before = _snapshot(cat_dir)
+
+    assert mps.main([str(catalogue)]) == 0
+    out = capsys.readouterr().out
+    for expected in (
+        'build time:',
+        'index size:',
+        'parts:',
+        'keywords: no',
+        'colour names left out:',
+        'found among the first 20:',
+        'search time (40 descriptions, first page 50):',
+        'prefix time (all prefixes):',
+        'counts after each finished word:',
+        ' > ',
+        'narrowing: 0 rises',
+    ):
+        assert expected in out
+    assert _snapshot(cat_dir) == before
+
+    assert mps.main([str(catalogue), '--json']) == 0
+    raw = capsys.readouterr().out
+    data = json.loads(raw)
+    assert data['query_count'] == 40
+    assert data['build']['parts'] > 0
+    assert data['build']['keywords'] is False
+    assert data['top20']['total'] == 40
+    assert data['narrowing']['rise_count'] == 0
+    assert len(data['results']) == 40
+    for row in data['results']:
+        assert len(row['prefixes']) == len(row['text'])
+        for step in row['prefixes']:
+            assert {'prefix', 'count', 'missing', 'ms'} <= set(step)
+    assert _snapshot(cat_dir) == before
+
+
+def test_all_40_descriptions_narrow_with_and_without_synonyms(tmp_path, monkeypatch):
+    cat_dir = tmp_path / 'cat'
+    cat_dir.mkdir()
+    catalogue = build_catalogue(cat_dir)
+    queries = mps.load_queries(QUERIES)
+    assert len(queries) == 40
+
+    plain_index = tmp_path / 'plain.db'
+    ps.build(catalogue, plain_index)
+    for row in queries:
+        check_narrowing(plain_index, row['text'])
+
+    with closing(sqlite3.connect(catalogue)) as db:
+        names = [r[0] for r in db.execute("SELECT name FROM item WHERE kind='part' ORDER BY id LIMIT 3")]
+    assert names
+    aliases = {
+        name: phrases
+        for name, phrases in zip(names, (('cheese', 'slope'), ('jumper', 'headlight'), ('barrel', 'croissant', 'wheel')))
+    }
+    monkeypatch.setattr(ps, 'synonym_phrases', lambda name, category, rows: aliases.get(name, ()))
+    syn_index = tmp_path / 'synonyms.db'
+    ps.build(catalogue, syn_index)
+    for row in queries:
+        check_narrowing(syn_index, row['text'])

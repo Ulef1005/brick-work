@@ -65,3 +65,4 @@ One file per decision that binds future work: the API contract, the data model, 
 | [0056](0056-custom-sets-are-local-items-with-versions.md) | Custom sets are local items with their own number; their parts list lives in versions | accepted | 2026-12-26 |
 | [0057](0057-uploaded-files-stay-in-the-backup.md) | Uploaded PDFs and photos stay in the backup | accepted; amends 0032 | 2026-12-26 |
 | [0058](0058-builds-from-one-published-list.md) | Site builds come from one published list, fetched at most weekly; a loaded build is an own model with a fixed credit | accepted; amends 0054 | 2026-12-28 |
+| [0060](0060-the-part-search-index-is-a-derived-file.md) | The part search index is a derived file beside `brickwork.db`, built in the background with bitmaps in order of popularity | accepted | 2026-12-28 |

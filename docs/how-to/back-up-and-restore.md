@@ -24,6 +24,7 @@ The export leaves out:
 - **Your source keys.** BrickLink, Rebrickable and Brickset keys never leave the app, not even encrypted. Keep your keys somewhere safe so you can enter them again.
 - **Media.** Pictures, thumbnails, your own photos, instruction PDFs, identification thumbnails and 3D models are files, not database rows. See below.
 - **The catalogue.** Rebrickable's catalogue is the separate file `catalogue.db` beside the database. It can be built again from Rebrickable's download, so it is not part of the export. Keep `data/catalogue-src/` (the downloaded files, so a rebuild works offline) and `data/mappings/` (your own mapping files, if you have any) with the media.
+- **The part search index.** The file `part_search.db` beside the database holds the words Brick Work looks up parts by. It is made from the catalogue, so it is not part of the export and need not be in your backup. If it is missing, Brick Work makes it again by itself in the background.
 
 An exported database beside a newer or older `catalogue.db` can be refused, because the two do not belong together. So before an upgrade or a **Rebuild**, stop Brick Work and copy `brickwork.db` and `catalogue.db` together, with any `-wal` files beside them.
 

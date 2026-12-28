@@ -22,6 +22,8 @@ __pycache__/
 !not-mit/rebrickable/*_mappings.csv
 # The fixture catalogue's CSVs (real Rebrickable dump rows and mapping rows; the catalogue itself is built at test time)
 !tests/regression/fixtures/catalogue/**/*.csv
+# The part search's stored descriptions for measuring (#1969)
+!tests/fixtures/part_queries.csv
 /local/
 settings.local.json
 

@@ -1,0 +1,386 @@
+"""The word index of the parts and the search over it: the reading of a query, the order, and when the file is built. Invented parts only, no network."""
+from contextlib import closing
+import json
+import logging
+import random
+import re
+import sqlite3
+
+import pytest
+
+from brickwork.core import drainer, part_search as ps
+from brickwork.core.connect import connect
+from brickwork.store4 import ldraw_library, swap
+from brickwork.store4.cli import Paths
+from brickwork.store4.errors import BuildBusy
+from tests.app4 import Coll, make_pair
+
+SHAPE = {'state', 'hits', 'total', 'missing', 'size', 'colour', 'colours', 'colour_start', 'hidden', 'hidden_all', 'keywords', 'left_out_colours'}
+COLOURS = {9101: 'Reddish Brown', 9102: 'Blue-Violet', 9103: 'Medium Dark Flesh', 9104: 'Light Bluish Gray', 9105: 'Dark Red', 9106: 'Coral',
+           9107: 'Vexil', 9108: 'Vexil Deep'}
+PARTS = [('99001', 'Syn Brick 2 x 4', 9001), ('99002', 'Syn Plate 1 x 2', 9002), ('99003', 'Syn Slope 1 x 1 x 2/3', 9001),
+         ('99004', 'Syn Tile 1 1/2 x 2', 9002), ('99005', 'Syn Brick 1 x 10', 9001), ('99794b', 'Syn Plate 1 x 2 with Stud', 9002),
+         ('99010', 'Syn Brick 2 x 4 with Face Print', 9001), ('99011', 'Syn Brick 2 x 4 with Second Print', 9001),
+         ('99012', 'Syn Sticker Sheet', 9058), ('99020', 'Syn Quill Holder', 9001), ('99021', 'Syn Plain Thing', 9003),
+         ('99022', 'Syn Round Thing', 9001), ('99023', 'Syn Odd Thing', 9001), ('99030', 'Syn Batteries Box', 9001),
+         ('99031', 'Syn Tank 1 x 1', 9001), ('99032', 'Syn Light Metal Coral Thing', 9001)]
+USED = [('99001', 9101), ('99001', 9105), ('99001', 9104), ('99002', 9102), ('99002', 9104), ('99003', 9103), ('99005', 9107),
+        ('99794b', 9108), ('99004', 9106), ('99010', 9101), ('99020', 9105)]
+
+
+def _dump():
+    inventories = [[9901 + n, 1, f'99{n}-1'] for n in range(3)]
+    rows = [[9901, part, colour, 1, 'False', ''] for part, colour in USED]
+    rows += [[9902, '99001', 9101, 1, 'False', ''], [9902, '99002', 9102, 1, 'False', ''], [9903, '99001', 9101, 1, 'False', '']]
+    return {
+        'themes': [[9600, 'Syn Theme', '']],
+        'sets': [[f'99{n}-1', f'Syn Search Set {n}', 2000, 9600, 1, ''] for n in range(3)],
+        'inventories': inventories,
+        'inventory_parts': rows,
+        'colors': [[cid, name, '112233', 'False', 0, 0, 2000, 2020] for cid, name in COLOURS.items()],
+        'part_categories': [[9001, 'Syn Bricks'], [9002, 'Syn Plates'], [9003, 'Syn Quill Things'], [9058, 'Stickers']],
+        'parts': [[number, name, category, 'Plastic'] for number, name, category in PARTS],
+        'part_relationships': [['P', '99010', '99001'], ['P', '99011', '99010']],
+    }
+
+
+def _library(folder):
+    """A tiny LDraw library with keywords for one part, and the catalogue's mapping of its file to that part."""
+    release = Paths(folder).ldraw / '2026-01'
+    (release / 'ldraw' / 'parts').mkdir(parents=True)
+    (release / 'ldraw' / 'LDConfig.ldr').write_text('0 invented\n')
+    (release / 'manifest.json').write_text(json.dumps(dict(release='2026-01', downloaded_at='2026-01-01T00:00:00Z')))
+    (release / 'ldraw' / 'parts' / 'syn99023.dat').write_text(
+        '0 Invented\n0 !KEYWORDS quill, ice planet 2002\n0 !KEYWORDS BrickLink 424242, x77\n1 16 0 0 0 1 0 0 0 1 0 0 0 1 a.dat\n'
+        '0 !KEYWORDS toolate\n')
+    with closing(sqlite3.connect(folder / 'catalogue.db')) as db, db:
+        db.execute("INSERT INTO ldraw_part(ldraw_id,item_id,is_import,is_export,build_id) "
+                   "SELECT 'syn99023', id, 1, 1, build_id FROM item WHERE born_namespace='parts' AND born_key='99023'")
+
+
+def _quill(name, category, rows):
+    return ('quill',) if name == 'Syn Round Thing' else ()
+
+
+@pytest.fixture(autouse=True)
+def writable(monkeypatch):
+    monkeypatch.delenv('BW_READ_ONLY', raising=False)
+    monkeypatch.setattr(drainer.site_builds, 'refresh_if_due', lambda db: None)      # a drain must not reach for the network
+
+
+@pytest.fixture(scope='module')
+def world(tmp_path_factory):
+    """(brickwork.db, index, index with synonyms), built once."""
+    folder = tmp_path_factory.mktemp('search')
+    path = make_pair(folder, extra_dump=_dump())
+    _library(folder)
+    library = ldraw_library.current(Paths(folder))
+    with pytest.MonkeyPatch.context() as patch:
+        patch.delenv('BW_READ_ONLY', raising=False)
+        ps.build(folder / 'catalogue.db', ps.index_path(path), ldraw=library)
+        patch.setattr(ps, 'synonym_phrases', _quill)
+        synonyms = folder / 'with_synonyms.db'
+        ps.build(folder / 'catalogue.db', synonyms, ldraw=library)
+    return path, ps.index_path(path), synonyms
+
+
+@pytest.fixture
+def pair(tmp_path):
+    return make_pair(tmp_path, extra_dump=_dump())
+
+
+def _numbers(found):
+    return [hit['number'] for hit in found['hits']]
+
+
+def _find(world, query, **kwargs):
+    return ps.search(world[0], query, **kwargs)
+
+
+# --- the result and the order -----------------------------------------------------------------------------
+
+def test_the_shape_of_the_result(world):
+    found = _find(world, 'syn brick 2 x 4')
+    assert set(found) == SHAPE and found['state'] == 'ready' and found['keywords'] is True
+    assert found['size'] == '2x4'
+    assert found['hits'][0] == dict(item_id=found['hits'][0]['item_id'], number='99001', name='Syn Brick 2 x 4', category='Syn Bricks',
+                                    colours=3, print=False)
+    status = ps.status(world[0])
+    assert status['state'] == 'ready' and status['parts'] >= len(PARTS) and status['built_at'] and status['keywords']
+
+
+def test_name_before_category_before_synonyms_before_keywords(world):
+    assert _numbers(ps.search_index(world[2], 'quill ')) == ['99020', '99021', '99022', '99023']
+    assert _numbers(_find(world, 'quill ')) == ['99020', '99021', '99023']
+
+
+def test_keywords_are_filtered(world):
+    assert _numbers(_find(world, 'ice planet 2002 ')) == ['99023']
+    assert _find(world, '424242 ')['total'] == 0
+    assert _find(world, 'toolate ')['total'] == 0
+    assert [ps.keep_keyword(e) for e in ('fiat 500', 'ice planet 2002', 'Set 6085-1', 'x77', '3001', 'lego')] == [True, True, False, False, False, True]
+
+
+def test_it_works_without_a_library(pair):
+    assert ps.refresh_if_due(pair) is True
+    found = ps.search(pair, 'syn quill ')
+    assert found['keywords'] is False and _numbers(found) == ['99020', '99021']
+
+
+# --- sizes and numbers -------------------------------------------------------------------------------------
+
+def test_sizes_in_any_order_half_typed_and_closed(world):
+    assert _numbers(_find(world, 'syn 4 x 2 ')) == _numbers(_find(world, 'syn 2x4 '))
+    half = set(_numbers(_find(world, 'syn 1 x 1')))
+    assert half >= {'99005', '99003', '99031'} and '99002' not in half
+    assert _numbers(_find(world, 'syn 1 x 1 tank')) == ['99031']
+    assert set(_numbers(_find(world, 'syn x 10 '))) == {'99005'}
+    assert _numbers(_find(world, 'syn 1 1/2 x 2 ')) == ['99004']
+    assert _numbers(_find(world, 'syn 1 x 1 x 2/3 slope')) == ['99003']
+    assert _find(world, 'syn 1 x')['size'] == '1'
+
+
+def test_a_number_comes_first_with_and_without_mould_letters(world):
+    assert _numbers(_find(world, '99794b'))[0] == '99794b'
+    assert _numbers(_find(world, '99794 '))[0] == '99794b'
+    assert _numbers(_find(world, '99001'))[0] == '99001'
+
+
+def _scanned_letters(reading, prefix):
+    fields = (('name', 2), ('category', 4), ('synonyms', 5), ('keywords', 6), ('number', 7))
+    return ps._levels([(level, reading.scan(field, prefix, lambda t: re.search('[a-z]', t))) for field, level in fields])
+
+
+def test_letter_rows_match_the_scan(world):
+    db, info = ps._open(world[1])
+    with closing(db):
+        assert db.execute("SELECT 1 FROM term WHERE field='number#' AND term='99'").fetchone()
+        reading = ps._Reading(db, info, True)
+        seen = 0
+        for prefix in ('1', '2', '99', '990'):
+            got = reading.letter_word(prefix)
+            assert got == _scanned_letters(reading, prefix)
+            seen |= got[0][-1]
+    assert seen
+
+
+def test_long_query_is_cut(world):
+    text = 'syn brick '.ljust(200)
+    assert _find(world, text) == _find(world, text + '2 x 4 zzzz')
+
+
+def test_taking_a_word_away_gives_the_earlier_result(world):
+    first = _find(world, 'syn brick ')
+    _find(world, 'syn brick 2 x 4 ')
+    assert _find(world, 'syn brick ') == first
+
+
+# --- prints ------------------------------------------------------------------------------------------------
+
+def test_prints_are_hidden_counted_and_shown(world):
+    hidden = _find(world, 'syn brick 2 x 4 ')
+    assert _numbers(hidden) == ['99001'] and hidden['hidden'] == 2 and hidden['hidden_all'] == 2
+    shown = _find(world, 'syn brick 2 x 4 ', prints=True)
+    assert shown['total'] == 3 and shown['hidden'] == 0 and [h['print'] for h in shown['hits']] == [False, True, True]
+
+
+def test_the_rule_for_prints_and_stickers(world):
+    assert ps.is_variant({'P'}, 'x') and ps.is_variant({'T'}, 'x') and ps.is_variant(set(), 'Stickers')
+    assert not ps.is_variant({'M', 'A'}, 'Bricks')
+    assert ps._base(3, {3: [2], 2: [1]}, {1: 'a', 2: 'b', 3: 'c'}) == 1
+    assert ps._base(1, {1: [2], 2: [1]}, {1: 'a', 2: 'b'}) == 2
+    with closing(sqlite3.connect(world[1])) as db:
+        rows = {r[0]: r[1:] for r in db.execute('SELECT number, item_id, variant, base_item_id FROM part')}
+    assert rows['99011'][1:] == (1, rows['99001'][0])
+    assert rows['99012'][1:] == (1, None)
+
+
+# --- colours -----------------------------------------------------------------------------------------------
+
+def test_colours_longest_first_and_switched_off(world):
+    found = _find(world, 'syn vexil deep ')
+    assert _numbers(found) == ['99794b'] and found['colour']['name'] == 'Vexil Deep' and found['colour']['exact'] == 1
+    open_one = _find(world, 'syn vexil')
+    assert open_one['colour']['name'] == 'Vexil' and open_one['colour']['open'] and open_one['total'] == 2
+    off = _find(world, 'syn vexil deep ', colour=False)
+    assert off['total'] == _find(world, 'syn ')['total'] and off['colour']['name'] == 'Vexil Deep'
+
+
+def test_shape_words_are_left_out_and_reported(world):
+    found = _find(world, 'syn coral ')
+    assert 'Coral' in found['left_out_colours'] and found['colour'] is None and _numbers(found) == ['99032']
+
+
+def test_dark_and_two_colours(world):
+    found = _find(world, 'syn dark ')
+    assert found['colour_start'] == 'dark' and {'99001', '99020'} <= set(_numbers(found))
+    both = _find(world, 'syn reddish brown dark red ')
+    assert _numbers(both) == ['99001'] and [c['name'] for c in both['colours']] == ['Reddish Brown', 'Dark Red']
+    assert _find(world, 'syn light bluish grey ')['total'] == 2
+
+
+# --- missing words, groups and pages -------------------------------------------------------------------------
+
+def test_a_missing_word_is_named(world):
+    found = _find(world, 'syn tank zzzz')
+    assert found['missing'] == ['zzzz'] and _numbers(found) == ['99031']
+    none = _find(world, 'qqqq zzzz')
+    assert none['total'] == 0 and none['missing'] == ['qqqq', 'zzzz'] and none['hits'] == []
+
+
+def test_within_a_group_of_parts(world):
+    node = ps.Node((9001,), '2x4')
+    assert _numbers(_find(world, '', within=node)) == ['99001']
+    assert _find(world, '', within=node, prints=True)['total'] == 3
+    assert '99002' not in _numbers(_find(world, 'syn', within=ps.Node((9001,)), limit=100))
+
+
+def test_paging_adds_up_and_holds_each_part_once(world):
+    whole = _find(world, '', prints=True, limit=1000)
+    assert len(whole['hits']) == whole['total']
+    paged = [n for at in range(0, whole['total'], 3) for n in _numbers(_find(world, '', prints=True, limit=3, offset=at))]
+    assert paged == _numbers(whole) and len(set(paged)) == len(paged)
+    assert paged.index('99001') < paged.index('99005')
+
+
+def test_sets_of_documents_survive_the_blob():
+    for docs in ([], [0], [5, 700000], list(range(200))):
+        assert ps._unpack(ps._pack(docs)) == sum(1 << d for d in docs)
+    assert ps._bits(sum(1 << d for d in range(0, 20000, 7)), 1000, 3) == [7000, 7007, 7014]
+
+
+# --- adding text never raises the count -------------------------------------------------------------------------
+
+def check_narrowing(index_file, text):
+    """Letter by letter the count never rises, except where no part has every word."""
+    for prints in (False, True):
+        before = None
+        for end in range(len(text) + 1):
+            found = ps.search_index(index_file, text[:end], prints=prints, limit=0)
+            if before and not found['missing'] and not before['missing']:
+                assert found['total'] <= before['total'], (text[:end], prints, before['total'], found['total'])
+            before = found
+
+
+CORNERS = ('tank', 'reddish brown brick', 'blue violet', 'medium dark flesh', 'light bluish gray plate 1 x 2', 'batteries', 'boxes', '1 1/2 x 2',
+           '1 x 1 x 2/3 slope', '1x2 brick', 'x2', 'x81', 'brick with stud', 'dark red', '1 xylophone', '1 x 1 2/3', '3001', '3794b')
+
+
+def _queries():
+    pool = ['1', '2', '4', '10', 'x', '1 x', '1 x 2', '2x4', '1 1/2', '2/3', 'x 1', '99001', '99794b', '99', '3001', 'a', 'with', 'the']
+    for name in [p[1] for p in PARTS] + list(COLOURS.values()):
+        pool += ps.words(name)
+    pick = random.Random(1969)
+    return [' '.join(pick.choice(pool) for _ in range(pick.randint(1, 4))) for _ in range(300)]
+
+
+@pytest.mark.parametrize('which', [1, 2], ids=['plain', 'synonyms'])
+def test_narrowing(world, which):
+    for text in (*CORNERS, *_queries()):
+        check_narrowing(world[which], text)
+
+
+# --- when it is built -----------------------------------------------------------------------------------------
+
+def _listing(folder):
+    return sorted(p.name for p in folder.iterdir())
+
+
+def _rename(pair, number, name):
+    with closing(sqlite3.connect(pair.parent / 'catalogue.db')) as db, db:
+        db.execute("UPDATE item SET name=? WHERE born_namespace='parts' AND born_key=?", (name, number))
+
+
+def test_no_catalogue(tmp_path):
+    path = tmp_path / 'brickwork.db'
+    assert ps.search(path, 'brick')['state'] == 'no_catalogue'
+    assert ps.refresh_if_due(path) is False and ps.due(path) is False
+
+
+def test_a_search_never_builds(pair):
+    before = _listing(pair.parent)
+    found = ps.search(pair, 'brick')
+    assert found['state'] == 'preparing' and set(found) == SHAPE
+    assert _listing(pair.parent) == before
+
+
+def test_read_only_writes_nothing_and_uses_a_file_that_is_there(pair, monkeypatch):
+    monkeypatch.setenv('BW_READ_ONLY', '1')
+    before = _listing(pair.parent)
+    assert ps.refresh_if_due(pair) is False and ps.due(pair) is False
+    assert ps.search(pair, 'brick')['state'] == 'unavailable'
+    assert _listing(pair.parent) == before
+    ps.build(pair.parent / 'catalogue.db', ps.index_path(pair))
+    assert ps.search(pair, 'syn tank')['state'] == 'ready'
+
+
+def test_a_changed_name_rebuilds_and_a_loaded_link_does_not(pair):
+    assert ps.due(pair) is True
+    assert ps.refresh_if_due(pair) is True
+    assert ps.due(pair) is False and ps.refresh_if_due(pair) is False
+    with closing(sqlite3.connect(pair.parent / 'catalogue.db')) as db, db:
+        item = db.execute("SELECT id FROM item WHERE born_namespace='parts' AND born_key='99031'").fetchone()[0]
+        db.execute('''INSERT INTO item_link(item_id,provider,provider_kind,provider_key,status,method,origin,evidence_digest,build_id)
+                      VALUES(?,'bricklink','P','syn-bl','matched','bricklink_list','bricklink_list','x',1)''', (item,))
+    assert ps.refresh_if_due(pair) is False
+    _rename(pair, '99031', 'Syn Barrel 1 x 1')
+    assert ps.refresh_if_due(pair) is True
+    assert _numbers(ps.search(pair, 'syn barrel')) == ['99031']
+
+
+def test_a_second_builder_is_refused_and_the_refresh_stays_quiet(pair, caplog):
+    with swap.build_lock(ps.index_path(pair)):
+        with pytest.raises(BuildBusy):
+            ps.build(pair.parent / 'catalogue.db', ps.index_path(pair))
+        with caplog.at_level(logging.INFO, logger=ps.__name__):
+            assert ps.refresh_if_due(pair) is False
+    assert not ps.due(pair)
+
+
+def test_a_reader_with_the_old_file_goes_on(pair):
+    ps.refresh_if_due(pair)
+    with closing(sqlite3.connect(ps.index_path(pair).as_uri() + '?mode=ro&immutable=1', uri=True)) as old:
+        _rename(pair, '99031', 'Syn Barrel 1 x 1')
+        ps.refresh_if_due(pair)
+        assert old.execute("SELECT name FROM part WHERE number='99031'").fetchone()[0] == 'Syn Tank 1 x 1'
+    assert _numbers(ps.search(pair, 'syn barrel')) == ['99031']
+
+
+def test_a_failed_build_leaves_the_old_file_and_waits(pair, monkeypatch):
+    ps.refresh_if_due(pair)
+    before = ps.index_path(pair).read_bytes()
+    _rename(pair, '99031', 'Syn Barrel 1 x 1')
+
+    def broken(name, category, rows):
+        raise RuntimeError('broken')
+
+    monkeypatch.setattr(ps, 'synonym_phrases', broken)
+    with pytest.raises(RuntimeError):
+        ps.refresh_if_due(pair)
+    assert ps.index_path(pair).read_bytes() == before
+    assert not swap.new_path(ps.index_path(pair)).exists()
+    assert ps.refresh_if_due(pair) is False and ps.due(pair) is False
+
+
+def test_draining_makes_a_deleted_file_again(pair):
+    drainer.drain_once(pair)
+    ps.index_path(pair).unlink()
+    assert ps.due(pair)
+    drainer.drain_once(pair)
+    assert ps.search(pair, 'syn tank')['state'] == 'ready'
+
+
+def test_the_collection_can_be_written_during_the_build(pair, monkeypatch):
+    written = []
+
+    def writing(name, category, rows):
+        if not written:
+            with closing(connect(pair)) as other:
+                other.execute('PRAGMA busy_timeout=0')
+                Coll(other).setting('invented_probe', '1')
+            written.append(True)
+        return ()
+
+    monkeypatch.setattr(ps, 'synonym_phrases', writing)
+    drainer.drain_once(pair)
+    assert written == [True]

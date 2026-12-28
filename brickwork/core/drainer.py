@@ -9,7 +9,7 @@ import time
 from datetime import datetime, timezone
 
 from ..store4 import jobs, reconcile_job
-from . import add, model_convert, models3d, pictures, pipeline, source_ops, instructions, instruction_thumbnails, site_builds
+from . import add, model_convert, models3d, part_search, pictures, pipeline, source_ops, instructions, instruction_thumbnails, site_builds
 from .admin import begin_operation, end_operation, sweep_instruction_parts
 from .connect import connect
 from .media import media_root
@@ -83,7 +83,8 @@ def requeue_configured_keys(db):
 def drain_once(path):
     """One pass of both runners. The fetch jobs go first: a BrickLink or Rebrickable list a pipeline job looks for may have landed.
     Then the copies a finished Fetch from Rebrickable asked for are made (`add.settle_fetches`); their pipeline job runs on the next pass.
-    Last, a due list of site builds is fetched. `poll_delay` and `pending` do not look at it: a due list alone keeps no worker alive."""
+    Last, a due list of site builds is fetched. `poll_delay` and `pending` do not look at it: a due list alone keeps no worker alive.
+    Then, with the collection closed so that no lock is held, a due part search index is built."""
     with closing(connect(path)) as db:
         fetched = jobs.drain(db)
         # #217: a copy that switched to its BrickLink list by itself has new lines; queue the pictures they lack
@@ -96,7 +97,11 @@ def drain_once(path):
             site_builds.refresh_if_due(db)
         except Exception:
             logger.warning('Could not refresh the list of site builds', exc_info=True)
-        return ran
+    try:
+        part_search.refresh_if_due(path)
+    except Exception:
+        logger.warning('Could not refresh the part search', exc_info=True)
+    return ran
 
 
 def loop(path, sleep, *, stop=None):
@@ -150,7 +155,8 @@ def start(app, path, fallback=None):
 
     def pending_work():
         with closing(connect(path)) as db:
-            return poll_delay(db) is not None
+            queued = poll_delay(db) is not None
+        return queued or part_search.due(path)          # a catalogue job may have ended while this drainer was stopping
 
     def run():
         try:

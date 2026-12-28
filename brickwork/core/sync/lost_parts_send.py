@@ -33,7 +33,7 @@ import sqlite3
 
 from .. import items, wishlists
 from ..custom_items import NOT_SENT, without
-from ..sources.base import SourceUnreachable
+from ..sources.base import SourceDisabled, SourceNotConfigured, SourceUnreachable
 from . import adapters, lost_parts
 
 KEY = 'rebrickable_lost_parts_send'
@@ -62,6 +62,7 @@ ADD_ONLY_CHANGE = 'Rebrickable cannot change a count in place, and Add only remo
 SEND_LOCKED = True
 LOCKED_MESSAGE = 'Sending Lost Parts to Rebrickable is not available in this version.'
 UNKNOWN_ID = 'Rebrickable inventory part id unknown'
+LOOKUP_CAP = 20      # part list pages asked while one run is planned: about one a second, inside the page request; the rest wait for the next run
 NOT_MARKED = 'Brick Work could not write down that this Lost Part is being sent, so it was not sent.'
 
 def enabled(db):
@@ -473,6 +474,13 @@ def cut_off_text(row):
     return f"Part {tried.get('part_no')} of set {tried.get('set_no')}: the send was cut off. {check}"
 
 
+def _unsure_text(row):
+    """What the page says of a row whose call was answered with an error: Rebrickable may have carried it out all the same."""
+    before = row.get('before')      # None: not known, so nothing is said of an old count
+    check = 'Check it on Rebrickable.' if before is None else f'It had {before}. Check it there.'
+    return f"Part {row.get('part_no')} of set {row.get('set_no')} may have changed on Rebrickable all the same. {check}"
+
+
 def _go_on(row, **changes):
     """A settled row starts over from `changes`: what an earlier pass said of it is taken off."""
     row.update(added=False, reason=None, **changes)
@@ -550,12 +558,17 @@ def apply(db, client, planned, ticked=None, *, via='web', actor='user'):
             raise ValueError('ticked must be an iterable of hashable keys') from exc
         chosen = [r for r in rows if _matches_tick(r, selected)]
 
+    def _invalid(row, err):      # a row an earlier pass marked keeps its mark, and says what is not known of it
+        if not row.get('tried') or cut_off_text(row) in err:      # `err` may be the row's own reason of an earlier pass
+            return dict(row, reason=err)
+        return dict(row, reason=f"{err.rstrip('.')}. {cut_off_text(row)}")
+
     def _partition_tail(tail_rows):
         for tail in tail_rows:
             copy_row = dict(tail)
             err = _validate_row(copy_row, plan_rule)
             if err is not None:
-                failed.append(dict(copy_row, reason=err))
+                failed.append(_invalid(copy_row, err))
             else:
                 copy_row['ticked'] = True
                 remaining.append(copy_row)
@@ -563,11 +576,11 @@ def apply(db, client, planned, ticked=None, *, via='web', actor='user'):
     sent, failed, remaining = [], [], []
     for idx, orig_row in enumerate(chosen):
         row = dict(orig_row)
-        earlier = row.pop('tried', None)      # a row's result holds no mark, unless it could not be marked again
         err = _validate_row(row, plan_rule)
         if err is not None:
-            failed.append(dict(row, reason=err))
+            failed.append(_invalid(row, err))
             continue
+        earlier = row.pop('tried', None)      # a row's result holds no mark, unless it could not be marked again or its outcome is not known
         mark = getattr(client, 'mark', None)
         if mark is not None:      # outside the try below: with no mark there is no add, no remove and no put-back
             try:
@@ -596,7 +609,6 @@ def apply(db, client, planned, ticked=None, *, via='web', actor='user'):
 
         def _mark_again():      # what Rebrickable holds now is not known: a later pass reads the list and settles the row first
             row['tried'] = dict(part_no=row.get('part_no'), set_no=row.get('set_no'), before=row.get('before'))
-            return cut_off_text(row)
 
         def _warn():
             if state == 'change' and (removed or removed_ids) and not added:      # something of the old count is gone and the new one is not there
@@ -667,8 +679,11 @@ def apply(db, client, planned, ticked=None, *, via='web', actor='user'):
             _save_progress()
             _warn()
             row['ticked'] = True
-            unanswered = _mark_again() if isinstance(exc, SourceUnreachable) else None      # no answer: the call may have gone through
-            failed.append(dict(row, reason=' '.join(filter(None, (str(exc) or 'Rebrickable API unsuccessful', row.get('gone') or unanswered)))))
+            unsure = None
+            if not isinstance(exc, (SourceNotConfigured, SourceDisabled)):      # those two are raised before a request leaves
+                _mark_again()      # no answer, or an error after the write: the call may have gone through
+                unsure = cut_off_text(row) if isinstance(exc, SourceUnreachable) else _unsure_text(row)
+            failed.append(dict(row, reason=' '.join(filter(None, (str(exc) or 'Rebrickable API unsuccessful', row.get('gone') or unsure)))))
             continue
         _save_progress()
         if row.get('reason') is not None:

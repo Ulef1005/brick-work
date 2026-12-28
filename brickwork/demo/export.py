@@ -22,6 +22,8 @@ from .privacy import pattern
 
 ROOT = Path(__file__).resolve().parents[2]
 NOTE = 'Demo with sample data: changes are not saved'
+SYNC_NOTE = 'Demo with an invented Rebrickable account: nothing is sent or saved.'   # the banner of the sync pages, word for word as the owner approved it (#1963)
+FILE_PAGES = ('/workbench/sync/import', '/workbench/sync/export')      # Import & export, rendered with the sync pages
 SEEDS = ['/collection/sets', '/collection/M', '/collection/P', '/collection/G', '/collection/B', '/collection/C', '/collection/purchase-places',
          '/workbench/check-parts', '/workbench/part-picker', '/workbench/part-to-inventory', '/workbench/match', '/workbench/orders', '/workbench/orders/import',
          '/workbench/what-is-this', '/workbench/storage', '/workbench/lot-sorter', '/workbench/build-scout', '/planning/order-missing-parts',
@@ -178,12 +180,12 @@ def render(client, base, data, store):
 
 def sync_pages(client, base, store):
     """The real world's second pass: an invented Rebrickable account is staged in the store, then the sync hub, one preview and one result are
-    rendered. Call it only after everything else is read from the store. Returns {key: page text}."""
+    rendered, with Import & export beside them. Call it only after everything else is read from the store. Returns {key: page text}."""
     from . import frames_rebrickable as rebrickable
     hub, out = '/workbench/sync', {}
     with rebrickable.seams(rebrickable.DemoRemote()):
         rebrickable.stage_demo(store)
-        for key in (hub, *rebrickable.DEMO_PATHS.values()):
+        for key in (hub, *rebrickable.DEMO_PATHS.values(), *FILE_PAGES):
             response = client.get(key, base_url='http://demo.invalid' + base.rstrip('/'))
             if response.status_code != 200 or response.mimetype != 'text/html':
                 raise RuntimeError(f'demo sync page {key} answered {response.status_code} {response.mimetype}')
@@ -195,6 +197,12 @@ def sync_pages(client, base, store):
     links = ''.join(f'<a class="bk-btn bk-outline" href="{base}{rebrickable.DEMO_PATHS[name][1:]}">{label}</a>'
                     for name, label in (('preview', 'Preview'), ('result', 'Result')))
     out[hub] = out[hub].replace(opened, opened + links)
+    # BrickLink has no sync screen in the demo: its card leads to the files instead
+    card, found, rest = out[hub].partition('data-sync-site="bricklink"')
+    actions = '<div class="bk-actions">'
+    if not found or actions not in rest:
+        raise RuntimeError('demo sync hub holds no BrickLink card')
+    out[hub] = card + found + rest.replace(actions, f'{actions}<a class="bk-btn bk-outline" href="{base}{FILE_PAGES[0][1:]}">Import &amp; export</a>', 1)
     return out
 
 
@@ -343,7 +351,7 @@ def export(out, base='/brick-work/demo/', data=dataset.DATA, rich=True, world='s
                 from ..core.sync import adapters, run   # noqa: F401
                 from . import frames_rebrickable
                 other = client.application.test_client()   # its own session: a message flashed for a run not yet there must not reach an exported page
-                for key in frames_rebrickable.DEMO_PATHS.values():
+                for key in (*frames_rebrickable.DEMO_PATHS.values(), *FILE_PAGES):
                     other.get(key, base_url='http://demo.invalid' + base.rstrip('/'))
             patched = clock.freeze_clock()              # prices go stale after a week and pages show relative dates: the demo's "now" is fixed
             counts['checks'] = checks.stage(store, plan if rich else None)
@@ -388,9 +396,9 @@ def export(out, base='/brick-work/demo/', data=dataset.DATA, rich=True, world='s
         gets[key] = name
     counts['crawl_limit'] = LIMIT
     manifest = dict(base=base, note=NOTE, pages={k: file_of(k).removesuffix('index.html') for k in sorted(every)},
-                    gets=gets, skipped=skipped, counts=counts, **({'pictures': types} if types else {}))
+                    gets=gets, skipped=skipped, counts=counts, **({'pictures': types} if types else {}), **({'sync_note': SYNC_NOTE} if again else {}))
     shim = (Path(__file__).with_name('shim.js').read_text(encoding='utf-8')
-            .replace('/*MANIFEST*/null', json.dumps({k: manifest[k] for k in ('base', 'note', 'pages', 'gets', 'pictures') if k in manifest})))
+            .replace('/*MANIFEST*/null', json.dumps({k: manifest[k] for k in ('base', 'note', 'sync_note', 'pages', 'gets', 'pictures') if k in manifest})))
     (out / 'demo-shim.js').write_text(shim, encoding='utf-8')
     start = base + manifest['pages']['/collection/sets']
     (out / 'index.html').write_text(f'<!doctype html><html lang="en"><meta charset="utf-8"><title>Brick Work demo: try it in your browser</title>'

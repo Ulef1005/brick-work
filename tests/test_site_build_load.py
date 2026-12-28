@@ -88,7 +88,7 @@ def _seed(monkeypatch, site, *builds):
     omr_list.reset()
     (site.root / 'data' / 'site-builds' / 'list.json').unlink(missing_ok=True)
     monkeypatch.setattr(site_builds, 'ADAPTER', Source(_file(*builds)))
-    assert site_builds.refresh_if_due(site.db) is True
+    assert site_builds.fetch_list(site.db)['result'] == 'fetched'
 
 
 def _use(monkeypatch, *replies):

@@ -69,7 +69,6 @@ def _quill(name, category, rows):
 @pytest.fixture(autouse=True)
 def writable(monkeypatch):
     monkeypatch.delenv('BW_READ_ONLY', raising=False)
-    monkeypatch.setattr(drainer.site_builds, 'refresh_if_due', lambda db: None)      # a drain must not reach for the network
 
 
 @pytest.fixture(scope='module')

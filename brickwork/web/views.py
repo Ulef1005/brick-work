@@ -225,7 +225,7 @@ def bw_admin_write(page):
         'catalogues': {'source': 'Source toggle', 'key_save': 'Source key', 'key_test_save': 'Source key', 'key_remove': 'Source key',
                        'key_undo': 'Source key', 'key_test': 'Source key test'}.get(action, 'Catalogues & keys'),
         'settings': 'Picture refresh' if action == 'pictures' else 'Settings',
-        'hub': 'Picture refresh',
+        'hub': 'Fan builds' if action == 'fetch_site_builds' else 'Picture refresh',
         'unresolved': 'Identity decision',
         'refresh': 'Price refresh',
         'jobs': 'Job resume' if action == 'resume' else 'Job retry',
@@ -339,6 +339,18 @@ def bw_admin_write(page):
                 flash(f'Checking 3D models for {len(jobs)} sets', 'info')
                 bw_start_worker()
             return redirect(url_for('web.bw_admin', page=page))
+        elif page == 'hub' and request.form.get('action') == 'fetch_site_builds':
+            if not bw_collection_editable():
+                abort(403, 'Changes are switched off on this instance')
+            from ..core import site_builds
+            try:
+                with _database(require_catalogue=False) as db:
+                    result = site_builds.fetch_list(db)
+            except (errors.SourceError, errors.SourceDisabled, errors.ReadOnlyInstance) as exc:
+                flash(str(exc), 'warning')
+            else:
+                flash(result['message'], 'success' if result['result'] == 'fetched' else 'info')
+            return redirect(url_for('web.bw_tools') + '#refresh')
         elif page == 'settings' and request.form.get('action') in ('display_currency', 'rate', 'ecb'):
             # #39: display currency and exchange rates; stored amounts never change.
             if not bw_collection_editable():

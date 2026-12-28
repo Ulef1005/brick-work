@@ -22,7 +22,6 @@ def test_startup_starts_worker_when_index_is_missing(app4, pair, monkeypatch):
     assert ps.due(pair) is True
     monkeypatch.setenv('BW_EMBEDDED_WORKER', '1')
     monkeypatch.setattr(drainer, 'queue_startup_work', lambda path: None)
-    monkeypatch.setattr(drainer.site_builds, 'refresh_if_due', lambda db: None)
     started = []
     monkeypatch.setattr(drainer, 'spawn', started.append)
     with app4.app_context():
@@ -38,7 +37,6 @@ def test_startup_skips_worker_when_index_is_up_to_date(app4, pair, monkeypatch):
         assert not drainer.pending(db)
     monkeypatch.setenv('BW_EMBEDDED_WORKER', '1')
     monkeypatch.setattr(drainer, 'queue_startup_work', lambda path: None)
-    monkeypatch.setattr(drainer.site_builds, 'refresh_if_due', lambda db: None)
     started = []
     monkeypatch.setattr(drainer, 'spawn', started.append)
     with app4.app_context():

@@ -371,7 +371,14 @@ def post_sets_by_number_by_no_models_by_id_restore(db, body, no, id):
     return Done(own_entry(db, model_id), event_id)
 
 
-# ---------- builds of Back of the Box Builds (#1974) ----------
+# ---------- builds of Back of the Box Builds (#1974, #1975) ----------
+
+@route('/site-builds/list', 'POST')
+@write(detached=True)
+def post_site_builds_list(db, body):
+    """Gives the outcome of fetching the published list now, on the user's request. The request is made outside any transaction."""
+    return Done(site_builds.fetch_list(db))
+
 
 @route('/sets/by-number/<no>/site-builds')
 def get_sets_by_number_by_no_site_builds(no):

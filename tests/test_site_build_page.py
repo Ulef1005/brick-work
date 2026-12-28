@@ -1,4 +1,4 @@
-"""#1974: the band of site builds on the set page, its Load route and the refresh of the list. Invented builds only, no network."""
+"""#1974: the band of site builds on the set page, its Load route and that the page does not fetch the list. Invented builds only, no network."""
 import html as html_lib
 import json
 import re
@@ -7,7 +7,7 @@ from types import SimpleNamespace
 from markupsafe import escape
 import pytest
 
-from brickwork.core import collection, drainer, model_parts, models3d, omr_list, omr_source, own_models, site_builds
+from brickwork.core import collection, model_parts, models3d, omr_list, omr_source, own_models, site_builds
 from brickwork.store4.omr import OmrHttpStatus
 from brickwork.web import model_views
 from tests.api2 import app4, call, coll, pair, v2, world  # noqa: F401
@@ -28,7 +28,6 @@ PREPARING = 'The 3D model is being prepared.'
 FIXED = 'The builder and the link of this model stay: it comes from Back of the Box Builds.'
 NO_ANSWER = 'Back of the Box Builds did not answer. Nothing was loaded.'
 FLASH = 'Queued. Run the import worker'
-REAL_START = model_views._start_worker
 
 
 @pytest.fixture(autouse=True)
@@ -111,40 +110,27 @@ def _sheet(page):
 
 # ---------- the refresh ----------
 
-@pytest.fixture
-def drains(env, monkeypatch):  # noqa: F811
-    """The real start of the worker; its thread is collected, and one run of it is one pass of the drainer."""
-    targets = []
+@pytest.mark.parametrize('old', [False, True], ids=['no list', 'old list'])
+def test_opening_the_page_does_not_fetch_the_list_or_start_the_worker(env, monkeypatch, old):  # noqa: F811
+    if old:
+        _store(monkeypatch, env, _listed())
+        path = env['root'] / 'data' / 'site-builds' / 'list.json'
+        data = json.loads(path.read_text())
+        data['checked_at'] = '2020-01-01T00:00:00.000Z'
+        path.write_text(json.dumps(data))
+        omr_list.reset()
+    started = []
     monkeypatch.setenv('BW_EMBEDDED_WORKER', '1')
-    monkeypatch.setattr(model_views, '_start_worker', REAL_START)
-    monkeypatch.setattr(drainer, 'spawn', targets.append)
-    monkeypatch.setattr(drainer, 'loop', lambda path, sleep, **kwargs: drainer.drain_once(path))
-    monkeypatch.setattr(drainer, 'poll_delay', lambda db: None)
-    env['client'].application.extensions.pop('bw_import_worker_active', None)
-    return targets
-
-
-def test_a_stale_list_is_fetched_once_by_the_drainer_and_no_message_shows(env, drains, monkeypatch):  # noqa: F811
-    source = Source(_file(_listed()))
-    monkeypatch.setattr(site_builds, 'ADAPTER', source)
-    first = _page(env)
-    assert len(source.calls) == 0                # the page itself asks nothing
-    assert len(drains) == 1 and BAND not in first
-    drains[0]()
-    assert len(source.calls) == 1
-    second = _page(env)
-    assert len(drains) == 1 and len(source.calls) == 1
-    assert BAND in second
-    assert FLASH not in first and FLASH not in second
-
-
-def test_without_the_embedded_worker_nothing_is_asked_and_no_message_shows(env, drains, monkeypatch):  # noqa: F811
-    monkeypatch.setenv('BW_EMBEDDED_WORKER', '0')
+    monkeypatch.setattr(model_views, '_start_worker', lambda: started.append(True))
     source = Source(_file(_listed()))
     monkeypatch.setattr(site_builds, 'ADAPTER', source)
     pages = _page(env), _page(env)
-    assert drains == [] and len(source.calls) == 0
+    assert started == [] and source.calls == []
     assert all(FLASH not in page for page in pages)
+    if not old:
+        assert all(BAND not in page for page in pages)
+    else:
+        assert all(BAND in page for page in pages)
 
 
 # ---------- the states ----------

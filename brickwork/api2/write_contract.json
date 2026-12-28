@@ -2396,6 +2396,22 @@
       "undo_nullable": true
     },
     {
+      "endpoint": "post_site_builds_list",
+      "event_nullable": true,
+      "if_match": false,
+      "method": "POST",
+      "multipart": false,
+      "path": "/site-builds/list",
+      "piece": "M.11d",
+      "query": [],
+      "required": false,
+      "schema": null,
+      "statuses": [
+        200
+      ],
+      "undo_nullable": true
+    },
+    {
       "endpoint": "patch_sets_by_number_by_no_models_by_id",
       "event_nullable": true,
       "if_match": false,

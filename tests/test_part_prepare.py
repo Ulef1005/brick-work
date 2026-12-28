@@ -143,7 +143,6 @@ def test_queued_job_goes_first_and_later_retry_does_not_block(coll, pair, monkey
         model = add_model(coll.db, item_id, state='pending', fixture='model3d')
     job = _queue(coll.db, model['id'])
     monkeypatch.setattr(drainer.pipeline, 'drain', lambda db: [])
-    monkeypatch.setattr(drainer.site_builds, 'refresh_if_due', lambda db: None)
     calls = _spy(monkeypatch)
     drainer.drain_once(pair)
     assert calls == []                                                             # queued job goes first
@@ -307,7 +306,6 @@ def test_loop_ends_when_all_prepared_and_startup_starts_worker(app4, pair, monke
     assert part_search.due(pair) is False
     clock = _Clock().install(monkeypatch)
     monkeypatch.setattr(part_prepare, 'COMMON_PARTS', 2)
-    monkeypatch.setattr(drainer.site_builds, 'refresh_if_due', lambda db: None)
     monkeypatch.setenv('BW_EMBEDDED_WORKER', '1')
     monkeypatch.setattr(drainer, 'queue_startup_work', lambda path: None)
     started = []
@@ -378,7 +376,6 @@ def test_unexpected_error_pauses_instead_of_spinning(pair, monkeypatch, caplog, 
     part_search.refresh_if_due(pair)
     clock = _Clock().install(monkeypatch)
     monkeypatch.setattr(part_prepare, 'COMMON_PARTS', 2)
-    monkeypatch.setattr(drainer.site_builds, 'refresh_if_due', lambda db: None)
     calls = []
 
     def boom(*args, **kwargs):
@@ -451,7 +448,6 @@ def test_a_background_conversion_gets_less_time_and_its_limit_is_not_remembered(
 def test_a_worker_that_is_waited_for_prepares_nothing(pair, monkeypatch):
     _library(pair)
     calls = _spy(monkeypatch)
-    monkeypatch.setattr(drainer.site_builds, 'refresh_if_due', lambda db: None)
     monkeypatch.setattr(drainer, 'sleep', lambda seconds: pytest.fail(f'slept {seconds}'))
     monkeypatch.setattr(drainer, 'queue_startup_work', lambda path: None)
     drainer.worker(path=pair)

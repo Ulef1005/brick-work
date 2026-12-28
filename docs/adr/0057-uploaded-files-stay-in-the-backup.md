@@ -1,6 +1,6 @@
 # 0057. Uploaded PDFs and photos stay in the backup
 
-- **Status:** accepted; amends [0032](0032-instruction-downloads.md) (its backup proposal)
+- **Status:** accepted; amends [0032](0032-instruction-downloads.md) (its backup proposal); amended by [0061](0061-instruction-pdfs-read-from-a-mounted-folder.md) (the mounted instruction folder is not in the backup)
 - **Date:** 2026-12-26
 - **Decided by:** brick-work session, in [#1873](https://github.com/Ulef1005/brick-work/issues/1873)
 

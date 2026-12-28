@@ -40,7 +40,7 @@ One file per decision that binds future work: the API contract, the data model, 
 
 | [0032](0032-instruction-downloads.md) | Confirmed instruction downloads use the existing job queue | accepted; backup proposal withdrawn by 0057 | 2026-11-16 |
 
-| [0033](0033-instruction-thumbnails.md) | Instruction thumbnails use PDFium in bounded jobs | accepted | 2026-11-16 |
+| [0033](0033-instruction-thumbnails.md) | Instruction thumbnails use PDFium in bounded jobs | accepted; amended by 0061 | 2026-11-16 |
 | [0034](0034-parts-and-minifigures-lists-show-loose-stock.md) | Parts and Minifigures list loose stock by default, with an In sets scope | accepted | 2026-11-17 |
 | [0035](0035-instructions-link-out.md) | Find instructions links out instead of fetching | accepted | 2026-11-19 |
 | [0036](0036-b-prime-tokens-and-type.md) | B′ tokens and type: the layer takes the frames' values, IBM Plex is served | accepted; amends 0022 | 2026-11-19 |
@@ -63,6 +63,7 @@ One file per decision that binds future work: the API contract, the data model, 
 | [0054](0054-own-models-in-the-set-model-table.md) | Own models are rows of `set_model`: an `origin` column, keyed by the file's sha256 | accepted; amends 0049 | 2026-12-25 |
 | [0055](0055-model-files-stay-in-the-backup.md) | The model folder stays in the backup, because it holds the user's own model files | accepted; amends 0032 | 2026-12-25 |
 | [0056](0056-custom-sets-are-local-items-with-versions.md) | Custom sets are local items with their own number; their parts list lives in versions | accepted | 2026-12-26 |
-| [0057](0057-uploaded-files-stay-in-the-backup.md) | Uploaded PDFs and photos stay in the backup | accepted; amends 0032 | 2026-12-26 |
+| [0057](0057-uploaded-files-stay-in-the-backup.md) | Uploaded PDFs and photos stay in the backup | accepted; amends 0032; amended by 0061 | 2026-12-26 |
 | [0058](0058-builds-from-one-published-list.md) | Site builds come from one published list, fetched at most weekly; a loaded build is an own model with a fixed credit | accepted; amends 0054 | 2026-12-28 |
 | [0059](0059-look-for-a-model-of-a-set-nobody-owns-on-a-tap.md) | The 3D model of a set nobody owns is looked for only on a tap | accepted | 2026-12-28 |
+| [0061](0061-instruction-pdfs-read-from-a-mounted-folder.md) | Instruction PDFs read from a mounted folder | accepted; amends 0033 and 0057 | 2026-12-28 |

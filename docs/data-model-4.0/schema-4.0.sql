@@ -248,7 +248,7 @@ CREATE VIRTUAL TABLE item_fts USING fts5(item_id UNINDEXED, kind UNINDEXED, name
 -- =====================================================================
 
 CREATE TABLE meta(key TEXT PRIMARY KEY NOT NULL, value TEXT NOT NULL) STRICT;
--- keys: schema_version='4.15' (4.0 before #131, 4.1 before #167/#155, 4.2 before #31, 4.3 before #25, 4.5 before the instruction thumbnails, 4.6 before copy.checked_by (#489), 4.7 before added_via and synced_from (#551), 4.8 before copy.rating and wish.priority (#690), 4.9 before set_model (#1099), 4.10 before the stand-ins table (#1508), 4.11 before copy_part_substitute.source_stock_id (#1649), 4.12 before copy.build_state and copy_lending (#1819), 4.13 before set_model.origin, link, file_name and removed_at (#1554), 4.14 before the custom sets (#13); connect() upgrades an older file in place); install_id; catalogue_id (bound at the first build; connect()
+-- keys: schema_version='4.16' (4.0 before #131, 4.1 before #167/#155, 4.2 before #31, 4.3 before #25, 4.5 before the instruction thumbnails, 4.6 before copy.checked_by (#489), 4.7 before added_via and synced_from (#551), 4.8 before copy.rating and wish.priority (#690), 4.9 before set_model (#1099), 4.10 before the stand-ins table (#1508), 4.11 before copy_part_substitute.source_stock_id (#1649), 4.12 before copy.build_state and copy_lending (#1819), 4.13 before set_model.origin, link, file_name and removed_at (#1554), 4.14 before the custom sets (#13), 4.15 before the instruction folder (#1458); connect() upgrades an older file in place); install_id; catalogue_id (bound at the first build; connect()
 -- refuses a catalogue whose catalogue_id differs); catalogue_item_high_water and
 -- catalogue_color_high_water (copied at every activation: a rebuild from scratch mints above
 -- them); migrated_from (3.3 file name, sha256, migration report digest) after the migration.
@@ -1368,3 +1368,13 @@ CREATE TRIGGER item_custom_line_kind_guard BEFORE UPDATE OF kind ON item
 CREATE TRIGGER item_custom_born_guard BEFORE UPDATE OF born_provider ON item
  WHEN new.born_provider IS NOT NULL AND EXISTS(SELECT 1 FROM custom_item WHERE item_id=old.id)
  BEGIN SELECT RAISE(ABORT,'a custom item gets no provider number'); END;
+
+-- Instruction folder, schema 4.16 (#1458): the PDFs found in the mounted instruction folder, by their path in it. The same statements the 4.15 to 4.16 upgrade runs.
+-- A linked file names its instruction_file row in file_id; the real file is found only through this table. ignored_at: set aside by the user; missing_at: not found by the last complete scan.
+CREATE TABLE instruction_folder_file(
+ id INTEGER PRIMARY KEY AUTOINCREMENT,
+ path TEXT NOT NULL UNIQUE CHECK(path!='' AND path NOT LIKE '/%' AND '/'||path||'/' NOT LIKE '%/../%'),  -- relative to the folder
+ size INTEGER NOT NULL CHECK(size>=0),
+ mtime_ns INTEGER NOT NULL,
+ file_id INTEGER UNIQUE REFERENCES instruction_file(id),
+ ignored_at TEXT, missing_at TEXT) STRICT;

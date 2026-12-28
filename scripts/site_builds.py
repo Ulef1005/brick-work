@@ -85,10 +85,12 @@ _SET_SLUG_RE = re.compile(r'/set-([0-9]+(?:-[0-9]+)?)/?')
 _PERCENT_HEX_RE = re.compile(r'%([0-9A-Fa-f]{2})')
 _WS_RE = re.compile(r'\s+')
 _INLINE_LABEL_RE = re.compile(r'(?<!\S)(From|Name|Year Released|Submitted by|Instructions):', re.IGNORECASE)
+_CREDIT_END_RE = re.compile(r'\b(From|Name|Year Released|Submitted by|Instructions):', re.IGNORECASE)
 _INLINE_LABEL_HERE_RE = re.compile(r'(From|Name|Year Released|Submitted by|Instructions):', re.IGNORECASE)
 _SET_NUMBER_INLINE_RE = re.compile(r'\s*[0-9]{3,7}(?:-[0-9]+)?\b')
-_CREDIT_SEP = r'(?:[,;&/+|]|\sand\s)'
-_CREDIT_EDGE = r'[^\w,;&/+|]{0,8}'                         # quotes, dots or an @ around a name; bounded, so matching stays linear
+_CREDIT_SEP = r'(?:[,;:&/+|]|(?<!\w)and(?!\w)|(?<!\w)[-\u2013\u2014]|[-\u2013\u2014](?!\w))'
+# Quotes, dots or an @ around a name. No separator is in it, so runs never overlap and matching stays linear.
+_CREDIT_EDGE = r'[^\w,;:&/+|\u2013\u2014-]*'
 _NAME_EDGES = '@ .,;:!?*"\'`\u2018\u2019\u201a\u201c\u201d\u201e\u00ab\u00bb\u2039\u203a'
 _CONTRIB_SUBMITTED_RE = re.compile(r'\bsubmitted on\b', re.IGNORECASE)
 _CONTRIB_BY_RE = re.compile(r'\bby:\s*', re.IGNORECASE)
@@ -1023,7 +1025,7 @@ def read_page(body):
                 raw_name = _clean_text(raw_text[val_start:val_end])
             elif label == 'submitted by':
                 # A "From:" that is no label for the page still ends the credit: the text after it must not hide the name.
-                nested = _INLINE_LABEL_RE.search(raw_text, val_start, val_end)
+                nested = _CREDIT_END_RE.search(raw_text, val_start, val_end)
                 credit = _clean_credit(raw_text[val_start:nested.start() if nested else val_end])
                 if credit is not None:
                     submitted_names.append(credit)

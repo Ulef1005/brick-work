@@ -52,3 +52,17 @@ def test_the_catalogue_images_stay_out_of_git():
         probe = f'design/sources/assets/data/{folder}/x.jpg'
         assert subprocess.run(['git', 'check-ignore', '-q', probe], cwd=ROOT).returncode == 0, probe
     assert not [p for p in _tracked() if p.suffix == '.jpg' and SKILL in p.parents]
+
+
+def test_screens_b_frame_accepts_three_digits(tmp_path, monkeypatch):
+    import importlib.util
+    spec = importlib.util.spec_from_file_location('design_screens', ROOT / 'scripts' / 'design_screens.py')
+    assert spec and spec.loader
+    design_screens = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(design_screens)
+    monkeypatch.setattr(design_screens, 'SCREENS_B', tmp_path)
+    (tmp_path / '161-add-search-open-set').mkdir()
+    (tmp_path / '1000-four-digits').mkdir()
+    assert design_screens.screens_b_frame('b161-add-search-open-set')
+    assert not design_screens.screens_b_frame('b162-missing')
+    assert not design_screens.screens_b_frame('b1000-four-digits')

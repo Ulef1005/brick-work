@@ -55,6 +55,10 @@ _COLUMNS = (
     'origin', 'link', 'file_name', 'removed_at',
 )
 _SELECT = f"SELECT {', '.join(_COLUMNS)} FROM set_model"
+# The single definition of an owned and of a wished item, over `main.item` aliased `i`.
+_OWNED_SQL = "EXISTS (SELECT 1 FROM main.copy c WHERE c.item_id=i.id AND c.archived_at IS NULL)"
+_WISHED_SQL = ("EXISTS (SELECT 1 FROM main.wish w JOIN main.wishlist l ON l.id=w.wishlist_id"
+               " WHERE w.item_id=i.id AND w.kind='set' AND w.archived_at IS NULL AND l.archived_at IS NULL)")
 
 
 def _visible(include_own):
@@ -69,6 +73,17 @@ def _now_iso(now=None):
     if not isinstance(value, datetime) or value.tzinfo is None or value.utcoffset() is None:
         raise ValueError(f'now/fetched_at must be a timezone-aware datetime or None, not {value!r}')
     return value.astimezone(timezone.utc).strftime('%Y-%m-%dT%H:%M:%S.%f')[:-3] + 'Z'
+
+
+def _recheck_cutoff(current):
+    """A `none` answer fetched at or after this stamp is not asked for again yet. The single recheck rule."""
+    return _now_iso(current - RECHECK_AFTER)
+
+
+def answer_is_recent(row, *, now=None):
+    """True when the `none` row's answer is younger than `RECHECK_AFTER` (28 days); `now` defaults to the current UTC time."""
+    current = datetime.now(timezone.utc) if now is None else now
+    return row['fetched_at'] is not None and row['fetched_at'] >= _recheck_cutoff(current)
 
 
 def _need_transaction(db, what):
@@ -137,17 +152,22 @@ def collection_sets(db, *, wished=False):
         rows = db.execute(
             "SELECT i.id FROM main.item i WHERE i.kind='set' AND i.merged_into IS NULL"
             " AND i.id NOT IN (SELECT item_id FROM main.custom_item)"
-            " AND (EXISTS (SELECT 1 FROM main.copy c WHERE c.item_id=i.id AND c.archived_at IS NULL)"
-            " OR EXISTS (SELECT 1 FROM main.wish w JOIN main.wishlist l ON l.id=w.wishlist_id"
-            " WHERE w.item_id=i.id AND w.kind='set' AND w.archived_at IS NULL AND l.archived_at IS NULL)) ORDER BY i.id"
+            f" AND ({_OWNED_SQL} OR {_WISHED_SQL}) ORDER BY i.id"
         ).fetchall()
     else:
         rows = db.execute(
             "SELECT i.id FROM main.item i WHERE i.kind='set' AND i.merged_into IS NULL"
             " AND i.id NOT IN (SELECT item_id FROM main.custom_item)"
-            " AND EXISTS (SELECT 1 FROM main.copy c WHERE c.item_id=i.id AND c.archived_at IS NULL) ORDER BY i.id"
+            f" AND {_OWNED_SQL} ORDER BY i.id"
         ).fetchall()
     return [row[0] for row in rows]
+
+
+def is_held(db, item_id):
+    """True when the item has a copy that is not archived, or a set wish that is not archived on a wishlist that is not archived.
+
+    Unlike `collection_sets` it is also true for an owned or wished custom set."""
+    return db.execute(f'SELECT 1 FROM main.item i WHERE i.id=? AND ({_OWNED_SQL} OR {_WISHED_SQL})', (item_id,)).fetchone() is not None
 
 
 def wished_only(db, item_ids):
@@ -174,7 +194,7 @@ def unchecked_sets(db, *, now=None, wished=False):
     sets = collection_sets(db, wished=wished)
     if not sets:
         return []
-    cutoff = _now_iso(current - RECHECK_AFTER)
+    cutoff = _recheck_cutoff(current)
     checked = {
         row[0]
         for row in db.execute("SELECT DISTINCT item_id FROM set_model WHERE state != 'none' AND origin='omr'")
@@ -246,7 +266,7 @@ def queue_due(db, *, now=None):
         raise ValueError(f'now/fetched_at must be a timezone-aware datetime or None, not {current!r}')
     if omr_source.adapter() is None:
         return []
-    cutoff = _now_iso(current - RECHECK_AFTER)
+    cutoff = _recheck_cutoff(current)
     with nullcontext() if db.in_transaction else transaction(db):    # the sets, the rows, the cancels and the queueing read one snapshot
         sets = collection_sets(db, wished=True)
         if not sets:

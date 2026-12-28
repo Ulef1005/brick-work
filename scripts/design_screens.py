@@ -43,7 +43,7 @@ def screens_b_frame(screen: str) -> bool:
     if not isinstance(screen, str) or not screen.startswith('b'):
         return False
     name = screen[1:]
-    return bool(re.fullmatch(r'\d\d-[a-z0-9-]+', name)) and not name.startswith('00-') and (SCREENS_B / name).is_dir()
+    return bool(re.fullmatch(r'\d{2,3}-[a-z0-9-]+', name)) and not name.startswith('00-') and (SCREENS_B / name).is_dir()
 
 
 def state_problems(folders: set) -> list[str]:

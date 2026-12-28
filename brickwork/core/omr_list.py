@@ -201,19 +201,24 @@ def _pause(path, spec, error, known):
     asked = moment + retry_after(getattr(error, 'value', None), moment) if isinstance(error, RetryAfter) else None
     length = asked - moment if asked is not None else spec.failed_pause
     length = max(length, spec.stale_pause if known is not None else spec.least_pause)
-    try:
-        kept = copy.copy(error)                                                 # a copy: the raised one holds its traceback
-    except Exception:                                                           # an exception that cannot be copied must still pause
-        kept = error
-    _PAUSES[path] = (moment, moment + length, kept, asked)
+    _PAUSES[path] = (moment, moment + length, _copied(error), asked)
     logger.warning('%s could not be read (%s: %s); %s', spec.name, type(error).__name__, error,
-                   'the last good list is used' if known is not None else 'there is no earlier list')
+                   'the last good list is used' if known is not None else 'there is no earlier list',
+                   exc_info=None if isinstance(error, FAILURES) else error)     # an unexpected failure is a fault of ours: say where
+
+
+def _copied(error):
+    """A copy without the traceback of the raised one, or `error` itself when its class cannot be copied."""
+    try:
+        return copy.copy(error)
+    except Exception:
+        return error
 
 
 def _shared(pause, moment):
     """The failure of the last request again, for a lookup that comes during the pause after it."""
     _start, end, error, _asked = pause
-    return _wait_left(end, moment) if isinstance(error, RetryAfter) else copy.copy(error)
+    return _wait_left(end, moment) if isinstance(error, RetryAfter) else _copied(error)
 
 
 def _wait_left(end, moment):

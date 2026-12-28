@@ -1,6 +1,7 @@
 """The list of site builds (#1343): its parser, the weekly copy, the drainer's refresh and the transport. Invented builds only, no network."""
 from contextlib import closing
 from datetime import datetime, timedelta, timezone
+from email.message import Message
 from http.client import HTTPException
 import io
 import json
@@ -8,6 +9,8 @@ import logging
 import threading
 from types import SimpleNamespace
 from urllib.error import HTTPError, URLError
+from urllib.request import HTTPSHandler, build_opener
+from urllib.response import addinfourl
 
 from flask import Flask
 import pytest
@@ -356,7 +359,15 @@ def test_a_failing_refresh_does_not_stop_the_drain(monkeypatch, caplog, pair, er
         assert drainer.drain_once(pair) == [{'job': 'invented'}]
         assert drainer.drain_once(pair) == [{'job': 'invented'}]
     assert len(source.calls) == 1
-    assert len([r for r in caplog.records if r.name == omr_list.__name__]) == 1
+    lines = [r for r in caplog.records if r.name == omr_list.__name__]
+    assert len(lines) == 1
+    assert bool(lines[0].exc_info) == (not isinstance(error, omr_list.FAILURES))       # a fault of ours is logged with its place
+
+
+def test_an_error_that_cannot_be_copied_is_raised_again_in_the_pause():
+    error = Odd('a', 'b')
+    moment = omr_list.utcnow()
+    assert omr_list._shared((moment, moment, omr_list._copied(error), None), moment) is error
 
 
 def test_a_refresh_that_raises_does_not_stop_the_drain(monkeypatch, caplog, pair):
@@ -566,6 +577,25 @@ def test_the_transport_refuses_a_redirect():
     with pytest.raises(OmrHttpStatus) as exc_info:
         omr_source.OmrSource(opener=moved).fetch_list(omr.LIST_URL, 1024)
     assert str(exc_info.value) == 'OMR returned HTTP 302'
+
+
+@pytest.mark.parametrize('host, url', [('brick-work.app', site_builds.LIST_URL), ('library.ldraw.org', omr.LIST_URL)])
+def test_the_real_opener_does_not_follow_a_redirect(monkeypatch, host, url):
+    asked = []
+
+    class Server(HTTPSHandler):
+        def https_open(self, request):
+            asked.append(request.full_url)
+            headers = Message()
+            headers['Location'] = f'https://{host}/elsewhere.json'
+            answer = addinfourl(io.BytesIO(b''), headers, request.full_url, 302)
+            answer.msg = 'moved'
+            return answer
+
+    monkeypatch.setattr(omr_source, 'build_opener', lambda *handlers: build_opener(*handlers, Server()))
+    with pytest.raises(OmrHttpStatus, match='302'):
+        omr_source.OmrSource(host=host).fetch_list(url, 1024)
+    assert asked == [url]
 
 
 def test_the_default_transport_refuses_brick_work_app():

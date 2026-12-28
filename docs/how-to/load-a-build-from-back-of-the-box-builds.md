@@ -19,7 +19,7 @@ The heading shows the counts, for example **2 models · 5 builds**. A count of z
 
 Two rows show first. If there are more builds, choose **+ 1 more build** or **+ N more builds** to open the rest. Loaded builds come first, then builds with a Studio file, then the rest.
 
-Each row shows the build name and a state line. It also shows **Built by ...** (or **builder not stated**) and the link **Its page on Back of the Box Builds**.
+Each row shows the build name and a state line. It also shows **Built by** and the name (or **builder not stated**) and the link **Its page on Back of the Box Builds**.
 
 What the state line means:
 
@@ -45,7 +45,7 @@ Brick Work downloads the Studio file to your server and starts converting it in 
 
 ## Compare it with your copy
 
-When the model is ready, it stays in the Back of the Box Builds band. It does not appear under the other LDraw models and does not show the tag **My file**.
+When the model is ready, it stays in the Back of the Box Builds band. It does not appear under the other LDraw models and is not tagged as your own file.
 
 On a copy's page, the row shows the result for your copy and any notes. Examples are **Every part is there** or **4 parts missing**. Choose **Open in 3D** to open it in the full 3D view. On a set without a copy, the row shows no comparison result.
 
@@ -68,7 +68,7 @@ If a load is refused, the sheet closes and the row shows the reason:
 - **Brick Work cannot read this Studio file. You can open it on its page.**: the downloaded file is damaged or not a Studio file.
 - **Back of the Box Builds did not answer. Nothing was loaded.**: the site timed out or returned an error. The row shows **Try again**.
 - **3D models are not set up yet. Set them up first, then load this build.**: the LDraw parts library is missing. Run **Set up 3D models** in **Manage → Tools & Admin** first.
-- **This file is already on this set as "...".**: the same file is already added to this set.
+- **This file is already on this set**: you added the same file to this set before. The message names it.
 
 ## Edit the name and licence
 

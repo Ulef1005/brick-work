@@ -25,7 +25,7 @@ from .client import HTTPClient, InProcessClient
 INSTRUCTIONS = """\
 Brick Work holds the user's own collection of brick sets, parts and minifigures.
 - Name an item by its number and provider, never by an internal id. If a number fits more than one item, ask the user which one.
-- A change returns an `event_id`. The tool `undo_event` takes that change back.
+- Most changes return an `event_id`. The tool `undo_event` takes such a change back; if it refuses, say so.
 - Never state a condition or completeness the user did not give. Leave it out or ask."""
 INSTRUCTIONS_FILE_LIMIT = 16 * 1024                         # bytes; every session of every client carries the text
 
@@ -37,6 +37,8 @@ def instructions():
     if not name:
         return INSTRUCTIONS
     try:
+        if not Path(name).is_file():                        # a pipe or a device would block the start
+            raise FileNotFoundError(None, 'no such file')
         with open(name, 'rb') as file:
             content = file.read(INSTRUCTIONS_FILE_LIMIT + 1)
     except (OSError, ValueError) as error:

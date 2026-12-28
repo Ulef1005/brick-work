@@ -1216,7 +1216,7 @@ paths:
       operationId: patch_copies_by_id
       x-mcp-tool: update_copy
       summary: Edit condition, completeness, build state, storage, purchase and estimate fields, note.
-      x-mcp-note: "`completeness`: sealed: the box was never opened. complete: every part was counted and nothing is missing. incomplete: parts are known to be missing. Opened and not counted: leave the field out; the copy then reads Not checked, and a part check can work out the rest. A value given here counts as set by hand. Do not guess: use one only when the user said so."
+      x-mcp-note: "`completeness`: sealed: the box was never opened. complete: every part was counted and nothing is missing. incomplete: parts are known to be missing. Opened and not counted: leave the field out; the stored value then stays as it is, and a part check can work out the rest. A value given here counts as set by hand. Do not guess: use one only when the user said so."
       tags:
       - Copies
       security:
@@ -11903,7 +11903,7 @@ components:
           - sealed
           - complete
           - incomplete
-          description: "sealed: the box was never opened. complete: every part was counted and nothing is missing. incomplete: parts are known to be missing. Opened and not counted: leave the field out; the copy then reads Not checked, and a part check can work out the rest. A value given here counts as set by hand. Do not guess: use one only when the user said so."
+          description: "sealed: the box was never opened. complete: every part was counted and nothing is missing. incomplete: parts are known to be missing. Opened and not counted: leave the field out; the stored value then stays as it is, and a part check can work out the rest. A value given here counts as set by hand. Do not guess: use one only when the user said so."
         completeness_source:
           type: string
           enum:

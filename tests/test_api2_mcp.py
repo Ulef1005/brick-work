@@ -95,6 +95,7 @@ def test_the_words_of_completeness_are_explained_where_a_copy_is_written():
     """An assistant that has to guess stores sets as complete that nobody counted (#1919)."""
     says = ('sealed: the box was never opened', 'complete: every part was counted and nothing is missing', 'incomplete: parts are known to be missing',
             'leave the field out', 'Do not guess')
+    left_out = {'add_copies': 'the copy then reads Not checked', 'update_copy': 'the stored value then stays as it is'}
     adapter = Adapter(None)
     adapter.can_write = lambda: True
     tools = {tool.name: tool for tool in adapter.list_tools()}
@@ -103,7 +104,7 @@ def test_the_words_of_completeness_are_explained_where_a_copy_is_written():
     table = mcp_tables()
     for name, field in fields.items():
         row = next(line for line in table.splitlines() if line.startswith(f'| `{name}` |'))
-        for words in says:
+        for words in (*says, left_out[name]):
             assert words in tools[name].description and words in field['description'] and words in row, (name, words)
 
 
@@ -654,7 +655,7 @@ def test_1920_a_file_at_the_limit_a_byte_order_mark_and_an_empty_file(tmp_path, 
     assert instructions() == INSTRUCTIONS
 
 
-@pytest.mark.parametrize('case, words', [('missing', 'cannot read'), ('folder', 'cannot read'), ('unreadable', 'cannot read'),
+@pytest.mark.parametrize('case, words', [('missing', 'cannot read'), ('pipe', 'cannot read'), ('folder', 'cannot read'), ('unreadable', 'cannot read'),
                                          ('latin', 'is not UTF-8 text'), ('large', 'is larger than 16 KB')])
 @pytest.mark.parametrize('transport', ['stdio', 'http'])
 def test_1920_a_file_that_cannot_be_used_stops_the_start(tmp_path, monkeypatch, capsys, case, words, transport):
@@ -665,6 +666,8 @@ def test_1920_a_file_that_cannot_be_used_stops_the_start(tmp_path, monkeypatch, 
     path = tmp_path / 'rules.txt'
     if case == 'folder':
         path.mkdir()
+    elif case == 'pipe':
+        os.mkfifo(path)
     elif case != 'missing':
         path.write_bytes({'latin': b'secret-rule \xe4', 'large': b'x' * (INSTRUCTIONS_FILE_LIMIT + 1), 'unreadable': b'secret-rule'}[case])
     if case == 'unreadable':

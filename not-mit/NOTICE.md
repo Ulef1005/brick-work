@@ -59,3 +59,13 @@ This folder holds display files converted from two models of the [LDraw Official
 | 21028-1 New York City | Damien Roux | [CC BY 2.0](https://creativecommons.org/licenses/by/2.0/) | [21028-1](https://library.ldraw.org/omr/set/21028-1) ([file](https://library.ldraw.org/media/omr_models/284/21028-1.mpd)) |
 
 The parts in them come from the [LDraw.org Parts Library](https://www.ldraw.org/) by its part authors, under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), some of them also under CC BY 2.0. Changes: the models were converted for Brick Work into display files. The pictures of 6085-1, its 6 figures and 20 of the 23 part-and-colour pairs that the Rebrickable download does not hold were rendered by us from the same model and parts library; they are not photos and not Rebrickable's pictures. Three of the 23 have no picture and show the app's missing-picture tile. The models and these renders may be reused under the licences above, with this credit and the changes named. That grants no rights in the designs of the sets or the prints on the parts, which are the LEGO Group's. LDraw.org and the model and part authors do not endorse Brick Work. The set picture `models/images/sets/6085-1.png` is made by `design/sources/x/set_picture.py` (docstring: inputs, size, edge opacity, crop), which renders the converted model with `model_shots.html` and three.js 0.181.2; to redo it run `python3 design/sources/x/set_picture.py not-mit/models/6085-1.glb not-mit/models/images/sets/6085-1.png <node_modules/three> [chrome]`.
+
+## Models outside this folder: Back of the Box Builds
+
+These files are in the website's folders, not in this one. They are used with the permission of [Back of the Box Builds](https://www.backoftheboxbuilds.com/), **not** under the MIT licence.
+
+| Files | Model | Builder | Source |
+|---|---|---|---|
+| `scripts/site/ai-build-off/car-2.ldr`, `car-2-building-steps.pdf` | Car 2 from LEGO Idea Book 6000 | Paul | [pages 2-3](https://www.backoftheboxbuilds.com/book-6000-page-2-3/) |
+| `scripts/site/ai-build-off/house-1.ldr`, `house-1-building-steps.pdf` | House 1 from LEGO Idea Book 6000 | Paul | [pages 2-3](https://www.backoftheboxbuilds.com/book-6000-page-2-3/) |
+| `scripts/site/build-test/`: the entries `car-2` and `house-1` in `builds.json`, and the pictures `img/car-2-*.webp` and `img/house-1-*.webp` of the original models | the same two models | Paul | the same page |

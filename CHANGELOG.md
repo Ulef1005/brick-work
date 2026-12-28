@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **Change many copies or loose parts at once** (#1956, #1957). Tick copies or loose stock in a list, press **Edit** and switch on what should change: storage, condition, completeness, build state, tags and more. The page says before saving what would change, and one Undo takes everything back. The API and the MCP server can do the same, for up to 500 copies or lots of loose stock in one request, and can also archive them.
 - **Find a part by its element number, in the API** (#1958). Search the catalogue for the 5 to 7 digit number from an instruction booklet's parts list. The part comes first, with its colour and the other element numbers it has in that colour.
 - **Add a custom set** (#1874). **Manage → Add** takes a MOC or your own design with its parts list, a photo, and the building instructions as a PDF. Nothing is saved before the last step, and one Undo takes everything back. A new how-to page and a tutorial show the steps.
 - **The page of a custom set, and its open lines** (#1875). Custom sets carry the tag **MOC**. Their page shows the designer, the link, the licence, your photo, and how many lines are not matched. **Unresolved items** lists these lines with **Confirm**, **Not this part**, and **Match by hand**. A match reaches every copy and has one Undo. The API does the same.

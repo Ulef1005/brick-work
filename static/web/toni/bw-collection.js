@@ -65,21 +65,8 @@
     if (new Set(selected.map(c=>c.entity)).size>1) throw new Error('Choose either copies or loose stock');
     return {entity:selected[0]?.entity,ids:[...new Set(selected.flatMap(c=>c.ids))]};
   }
-  // #1820: the bulk bar's Change list. Build state is offered for sets only, and never to a viewer; a sealed copy is counted from the ticked rows' statuses, one per copy.
-  function offerBuildState(select,config) {
-    if(!select||config.type!=='S'||config.editable!=='true')return;
-    const o=document.createElement('option');o.value='build_state';o.textContent='Build state';select.append(o);
-  }
-  function bulkChoices(field,data) {
-    if(field==='build_state')return [{value:'',label:'Not set'},{value:'built',label:'Built'},{value:'in_progress',label:'In progress'},{value:'disassembled',label:'Disassembled'}];
-    if(field==='condition')return [{value:'new',label:'New'},{value:'used',label:'Used'}];
-    return [{value:'',label:field==='lot_id'?'No lot':'Not stored'},...(field==='lot_id'?data.lots:data.storages).map(r=>({value:r.id,label:r.name||r.id}))];
-  }
-  const PART_OUT_NOTE='Parted out: one copy at a time, on the page of the set.';   // #1824: why Value does not offer it
-  function sealedNote(rows) {
-    const n=rows.filter(r=>r.selected).flatMap(r=>r.status||[]).filter(status=>status==='sealed').length;
-    return n?n+(n===1?' sealed copy':' sealed copies')+' will be skipped.':'';
-  }
+  // #1957: a row can be selected when it has ids of set copies or loose stock. Under In sets its ids are the loose stock behind the pieces shown, so no selection (#20 review).
+  const pickable=r=>r.ids.length>0&&(r.entity==='copy'||r.entity==='stock')&&r.scope!=='sets';
   // #463: a row's missing and damaged are the loose pieces; the ones inside set copies sit beside them. The scope (a filter's stock, else the row's own) picks the pair.
   const heldIn=(r,stock)=>(stock||r.scope)==='sets';
   const defect=(r,key,stock)=>Number(heldIn(r,stock)?r['in_sets_'+key]:r[key])||0;
@@ -98,9 +85,9 @@
     const name=r.type==='P'?window.BrickFormatting.partName(r.name):r.name;
     const label=numberLabel(r),displayName=name||label||'Unidentified item';
     const row=el('article','bc-card');row.dataset.bcRow='';row.tabIndex=0;
-    if(config.editable==='true' && r.ids.length && r.scope!=='sets'){   // under In sets a row shows the pieces inside set copies: its ids are the loose stock, so no selection (#20 review)
+    if(config.editable==='true' && pickable(r)){
       const label=el('label','bc-selection'),check=el('input');label.hidden=!selecting;check.type='checkbox';check.dataset.bcSelected='';check.checked=r.selected;
-      check.setAttribute('aria-label','Select '+displayName);check.addEventListener('change',()=>{r.selected=check.checked;changed();});label.append(check,el('span','','Select'));row.append(label);
+      check.setAttribute('aria-label','Select '+displayName);check.addEventListener('change',()=>{r.selected=check.checked;changed(r);});label.append(check,el('span','','Select'));row.append(label);
     }
     const picture=el('div','bc-picture');picture.dataset.itemNo=r.number;
     if(r.image){const button=el('button'),img=el('img');button.type='button';button.dataset.bwLightbox=config.imageBase.replace(/0$/,r.image);button.dataset.caption=displayName+(r.colour?' · '+r.colour:'');button.setAttribute('aria-label','View '+displayName);const full=button.dataset.bwLightbox;img.src=full+'?w=320';img.srcset=full+'?w=320 320w, '+full+'?w=640 640w';img.sizes='160px';img.dataset.full=full;img.alt=button.dataset.caption;img.loading='lazy';button.append(img);picture.append(button);button.addEventListener('click',()=>openPicture(button));}
@@ -196,9 +183,9 @@
     const el=(tag,cls,text)=>BrickRequest.el(tag,text,cls);
     const label=numberLabel(r),displayName=r.name||label||'Unidentified item';
     const tile=el('article','stile bp-tile');tile.dataset.bcRow='';tile.tabIndex=0;
-    if(config.editable==='true' && r.ids.length){
+    if(config.editable==='true' && pickable(r)){
       const pick=el('label','bc-selection bp-select'),check=el('input');pick.hidden=!selecting;check.type='checkbox';check.dataset.bcSelected='';check.checked=r.selected;
-      check.setAttribute('aria-label','Select '+displayName);check.addEventListener('change',()=>{r.selected=check.checked;changed();});pick.append(check,el('span','bc-visually-hidden','Select'));tile.append(pick);
+      check.setAttribute('aria-label','Select '+displayName);check.addEventListener('change',()=>{r.selected=check.checked;changed(r);});pick.append(check,el('span','bc-visually-hidden','Select'));tile.append(pick);
     }
     const picture=el('div','tile bp-pic');picture.dataset.itemNo=r.number;
     if(r.image){const button=el('button'),img=el('img');button.type='button';button.dataset.bwLightbox=config.imageBase.replace(/0$/,r.image);button.dataset.caption=displayName;button.setAttribute('aria-label','View '+displayName);const full=button.dataset.bwLightbox;img.src=full+'?w=320';img.srcset=full+'?w=320 320w, '+full+'?w=640 640w';img.sizes='206px';img.dataset.full=full;img.alt=displayName;img.loading='lazy';button.append(img);picture.append(button);button.addEventListener('click',()=>openPicture(button));}
@@ -291,7 +278,7 @@
   }
   /* Typing in the search box renders on a pause, not on every key. Without timers (the test harness) it runs at once. */
   function debounce(fn,ms){let timer;return (...args)=>{if(typeof setTimeout!=='function'){fn(...args);return;}clearTimeout(timer);timer=setTimeout(()=>fn(...args),ms);};}
-  window.BrickCollection={debounce,groupValue,singularNoun,listStateKey,viewSwitch,nowrapTail,filterRows,selectedInstances,offerBuildState,bulkChoices,sealedNote,decodeRecords,buildRow,priceBasis,inventorySections,scopeHeadline,missingSummary,resultNoun,listNoun,resultCount};
+  window.BrickCollection={debounce,groupValue,singularNoun,listStateKey,viewSwitch,nowrapTail,filterRows,selectedInstances,decodeRecords,buildRow,priceBasis,inventorySections,scopeHeadline,missingSummary,resultNoun,listNoun,resultCount};
   const root=document.querySelector('#bw-collection'); if (!root) return;
   const message=root.querySelector('[data-bc-message]'),undo=root.querySelector('[data-bc-undo]');
   const note=message?.closest?.('[data-bc-note]'),loose=note?.querySelector('[data-bc-loose]');
@@ -310,22 +297,29 @@
   function paintReceipt() {
     const text=receipt?.message||'',cut=receipt?.split?text.indexOf('. '):-1;
     sayInNote(text);
-    if(message&&cut>0) {
-      const lead=document.createElement('b');lead.textContent=text.slice(0,cut+1);
-      message.textContent='';message.append(lead,text.slice(cut+1));
+    if(message&&receipt?.split&&text) {        // #1957: a message of one sentence is bold as a whole
+      const end=cut>0?cut+1:text.length,lead=document.createElement('b');lead.textContent=text.slice(0,end);
+      message.textContent='';message.append(lead,text.slice(end));
     }
     if(undo)undo.hidden=!receipt||receipt.event_id===null;        // no event: nothing was changed, so nothing to undo
     if(loose)loose.hidden=receipt?.loose!==true;
   }
   function showReceipt(data) {receipt={...data,screen:pathOf(data.url||location.pathname+(location.search||''))};keepForNextPage(receiptKey,JSON.stringify(receipt));paintReceipt();}
   if(receipt)paintReceipt();
+  if(receipt?.once){try{sessionStorage.removeItem(receiptKey);}catch(_){}}        // #1957: the line after Undo is shown once
   const taskOf=action=>action==='undo'?'add-undo':'once';   // what a failure says about the request: only Undo may simply be pressed again
   async function send(action,data,quiet=false) {
     const result=await BrickRequest.send(root.dataset.saveUrl.replace('ACTION',action),data,{csrf:root.dataset.csrf,task:taskOf(action)});
     if(action!=='undo'&&!quiet)showReceipt(result);return result;
   }
   // Undo takes back the last thing the Save did first: the photo, then removals and captions, then the details.
-  undo?.addEventListener('click',async()=>{undo.disabled=true;try {for(const id of [...(receipt.also||[])].reverse().concat(receipt.event_id))await send('undo',{event_id:id});try{sessionStorage.removeItem(receiptKey);}catch(_){}sayInNote('Undone');location.reload();}catch(e){sayInNote(BrickRequest.say(e,taskOf('undo')));}finally{undo.disabled=false;}});
+  // #1957: a receipt with `undone` leaves that line for the reloaded page, and says of a refused Undo that nothing was undone.
+  function sayNotUndone(reason) {
+    const lead=document.createElement('b');lead.textContent='Nothing was undone.';
+    if(message){message.textContent='';message.append(lead,' '+reason);}
+    if(note)note.hidden=false;
+  }
+  undo?.addEventListener('click',async()=>{undo.disabled=true;try {for(const id of [...(receipt.also||[])].reverse().concat(receipt.event_id))await send('undo',{event_id:id});if(receipt.undone)showReceipt({event_id:null,message:receipt.undone,split:true,once:true});else{try{sessionStorage.removeItem(receiptKey);}catch(_){}sayInNote('Undone');}location.reload();}catch(e){if(receipt.undone&&(e.kind==='said'||e.kind==='refused'))sayNotUndone(BrickRequest.say(e,taskOf('undo')));else sayInNote(BrickRequest.say(e,taskOf('undo')));}finally{undo.disabled=false;}});
   root.querySelectorAll('[data-bw-open]').forEach(b=>b.addEventListener('click',()=>{const dialog=document.getElementById(b.dataset.bwOpen),swap=b.dataset.bcSwap!==undefined;if(swap)b.closest('dialog')?.close();dialog?.showModal();if(/^[a-z_]+$/.test(b.dataset.bcFocus||'')){const field=(swap&&dialog?.querySelector(`[name=${b.dataset.bcFocus}]:checked`))||dialog?.querySelector(`[name=${b.dataset.bcFocus}]`);const folded=field?.closest?.('details');if(folded)folded.open=true;field?.focus();}}));
   // #1782: ?edit=storage opens the copy's Edit dialog at Storage, once; the parameter then leaves the address, so a reload does not open it again.
   (()=>{
@@ -513,7 +507,8 @@
     // A filter with a default (the Stock scope of Parts and Minifigures, #20) returns to it instead of to Any.
     const preset=c=>c.dataset.bcDefault||'';
     const scopeControl=filterControls.find(c=>c.dataset.bcFilter==='stock'&&c.dataset.bcDefault);
-    const picks=[...list.querySelectorAll('[data-bc-pick]')],groupPicks=[...list.querySelectorAll('[data-bc-group-pick]')];
+    const picks=[...list.querySelectorAll('[data-bc-pick]')].filter(b=>b.dataset.bcPick);   // #1957: the selection bar's link carries the bare attribute
+    const groupPicks=[...list.querySelectorAll('[data-bc-group-pick]')];
     // Quick chips (Parts, kit 7a) set one of a small family of filters; All clears the family.
     const quick=[...list.querySelectorAll('[data-bc-quick]')],quickKeys=[...new Set(quick.map(b=>b.dataset.bcQuick.split(':')[0]).filter(Boolean))];
     const srcButtons=[...list.querySelectorAll('[data-bc-src]')],srcPair=b=>{const t=b.dataset.bcSrc,i=t.indexOf(':');return [t.slice(0,i),t.slice(i+1)];};
@@ -605,7 +600,12 @@
     function filters(){return {...Object.fromEntries(filterControls.map(c=>[c.dataset.bcFilter,c.value])),...(tabs.length && inventory!=='extras'?{inventory}:{})};}
     function selection(){if(virtual)return selectedInstances(records.map(r=>({checked:r.selected,entity:r.entity,ids:r.ids})));return selectedInstances([...list.querySelectorAll('[data-bc-selected]')].map(c=>({checked:c.checked,hidden:c.closest('[data-bc-row]').hidden,entity:c.dataset.entity,ids:JSON.parse(c.value)})));}
     if(virtual)mainSelection=selection;
-    function selectionCount(){const n=list.querySelector('[data-bc-selected-count]');if(n){try{n.textContent=selection().ids.length+' selected';}catch(e){n.textContent=e.message;}}showSealedNote();}
+    // #1957: on a list drawn from records the selection lives in the records; bw-bulk-edit.js mirrors it into the boxes and the bar.
+    let bulk=null,shownResult=[],shownPage=[];
+    function selectionCount(record){
+      if(virtual){if(record)bulk?.picked(record);else bulk?.show();return;}
+      const n=list.querySelector('[data-bc-selected-count]');if(n){try{n.textContent=selection().ids.length+' selected';}catch(e){n.textContent=e.message;}}
+    }
     function saveState(){
       try{sessionStorage.setItem(key,JSON.stringify({query:search?.value,sort:sort?.value,direction:direction?.value,group:group?.value,filters:{...filters(),...(tabs.length?{inventory}:{})},limit,view:container.dataset.view,page:pageSize&&list.hasAttribute('data-bc-main')?page:undefined,scroll:window.scrollY}));}catch(_){}   // full or blocked storage only forgets the view (#1907)
     }
@@ -678,7 +678,7 @@
       }
       const scope=scopeControl?scopeControl.value:'';
       if(virtual&&scope!==shownScope){
-        records.forEach(r=>{r.scope=scope;if(scope==='sets')r.selected=false;if(r.node){r.node.remove();r.node=null;}});shownScope=scope;
+        records.forEach(r=>{r.scope=scope;if(r.node){r.node.remove();r.node=null;}});shownScope=scope;
         if(scopeControl&&list.hasAttribute('data-bc-main')){
           const head=scopeHeadline(root.dataset.type,records,scope),title=root.querySelector('[data-bc-headline]'),sub=root.querySelector('[data-bc-subline]');
           if(title)title.textContent=head.title;if(sub)sub.textContent=head.sub;
@@ -714,8 +714,8 @@
         if(copyCards && split)displayed.push(...sections.missing);
       }
       if(virtual){
-        const matching=new Set(result),shown=new Set(displayed);
-        records.forEach(r=>{if(!matching.has(r))r.selected=false;if(r.node && !shown.has(r))r.node.remove();});
+        const shown=new Set(displayed);shownResult=result;shownPage=displayed;
+        records.forEach(r=>{if(r.node && !shown.has(r))r.node.remove();});
         nodes=[];
       }
       else nodes.forEach(n=>n.hidden=true);container.querySelectorAll('[data-bc-group-heading]').forEach(n=>n.remove());if(bpSets)container.querySelectorAll('[data-bp-group]').forEach(n=>n.remove());   // the tiles are kept by their records and placed again
@@ -749,7 +749,7 @@
       list.querySelectorAll('[data-bc-view-only]').forEach(n=>n.hidden=!copyCards);
       list.querySelectorAll('[data-bc-edit-only]').forEach(n=>n.hidden=copyCards);
       if(focusedRow && nodes.includes(focusedRow) && !focusedRow.hidden && document.activeElement!==focused)focused.focus({preventScroll:true});
-      list.querySelectorAll('[data-bc-selected]').forEach(c=>{if(c.closest('[data-bc-row]').hidden)c.checked=false;});
+      if(!virtual)list.querySelectorAll('[data-bc-selected]').forEach(c=>{if(c.closest('[data-bc-row]').hidden)c.checked=false;});
       if(count){const countKind=root.dataset.bcCollectionList!==undefined?root.dataset.type:'',countNoun=tabs.length?(inventory==='figures'?'minifigures':'parts'):listNoun(countKind),countOne=tabs.length?(inventory==='figures'?'minifigure':'part'):singularNoun(countKind),noun=resultCount(result.length,countNoun,countOne);count.hidden=root.dataset.type==='S' && tabs.length>0;count.textContent=count.hidden?'':(pageSize&&result.length?rangeText(result.length):noun);if(pageSize&&result.length)count.setAttribute('aria-label',rangeText(result.length)+' '+(result.length===1?countOne:countNoun));else count.removeAttribute('aria-label');}
       const summary=list.querySelector('[data-bc-missing-summary]');if(summary){summary.textContent=missingSummary(result);summary.hidden=!summary.textContent;}
       const apply=list.querySelector('[data-bc-apply]');if(apply)apply.textContent='Show '+resultCount(result.length,listNoun(root.dataset.type),singularNoun(root.dataset.type));if(loaded)loaded.textContent='Loaded '+Math.min(limit,result.length)+' of '+result.length;
@@ -824,25 +824,9 @@
     viewSwitch(list,container,'bc',key,root.dataset.type);
     const reveal=()=>{limit+=60;render();};more?.addEventListener('click',reveal);
     if(more && 'IntersectionObserver' in window)new IntersectionObserver(entries=>{if(entries.some(e=>e.isIntersecting)&&!more.hidden)reveal();},{rootMargin:'300px'}).observe(more);
-    list.querySelectorAll('[data-bc-select]').forEach(b=>b.addEventListener('click',()=>{selecting=!selecting;list.querySelectorAll('.bc-selection').forEach(n=>n.hidden=!selecting);list.querySelector('[data-bc-selection-bar]').hidden=!selecting;list.querySelectorAll('[data-bc-select]').forEach(x=>{if(x.getAttribute('role')==='switch')x.setAttribute('aria-checked',String(selecting));});if(!selecting){records.forEach(r=>r.selected=false);list.querySelectorAll('[data-bc-selected]').forEach(c=>c.checked=false);}selectionCount();}));
-    list.querySelectorAll('[data-bc-selected]').forEach(c=>c.addEventListener('change',selectionCount));
-    const bulkField=list.querySelector('[data-bc-bulk-field]'),bulkValue=list.querySelector('[data-bc-bulk-value]');
-    let bulkNote=null;                 // the line below Value, made when Build state is first chosen
-    function showSealedNote(){
-      const chosen=bulkField?.value==='build_state';
-      if(chosen&&!bulkNote){bulkNote=document.createElement('p');bulkNote.className='secondary';bulkNote.dataset.bcBulkNote='';bulkNote.setAttribute('role','status');bulkNote.setAttribute('style','white-space:pre-line');(bulkValue.closest('label')||bulkValue).after(bulkNote);}
-      const sealed=chosen?sealedNote(records):'';
-      if(bulkNote){bulkNote.textContent=sealed?sealed+'\n'+PART_OUT_NOTE:'';bulkNote.hidden=!sealed;}   // #1824: the second sentence on a line of its own (pre-line)
-    }
-    offerBuildState(bulkField,root.dataset);
-    bulkField?.addEventListener('change',()=>{
-      const choices=bulkChoices(bulkField.value,JSON.parse(list.querySelector('[data-bc-bulk-options]').textContent));
-      bulkValue.replaceChildren();choices.forEach(c=>{const o=document.createElement('option');o.value=c.value;o.textContent=c.label;bulkValue.append(o);});
-      showSealedNote();
-    });
-    async function bulk(action,button){button.disabled=true;try{const chosen=selection();if(!chosen.ids.length)throw new Error('Select a copy or loose stock');if(chosen.entity==='wish'&&bulkField.value!=='condition'&&action!=='archive')throw new Error('Edit wish limits and quantities on the wish');if(chosen.entity==='copy'&&bulkField.value==='lot_id'&&action!=='archive')throw new Error('Only loose stock belongs to a lot');let value=bulkValue.value;const build=action==='save'&&bulkField.value==='build_state';if(build&&chosen.entity!=='copy')throw new Error('Only a set copy has a build state');const result=build?await send('build-state',{ids:chosen.ids,value}):await send(action,{...chosen,values:action==='save'?{[bulkField.value]:value}:{}});if(result.url)location.href=result.url;else location.reload();}catch(e){sayInNote(BrickRequest.say(e,'once'));}finally{button.disabled=false;}}
-    list.querySelector('[data-bc-bulk-save]')?.addEventListener('click',e=>bulk('save',e.currentTarget));
-    root.querySelector('[data-bc-bulk-archive]')?.addEventListener('click',e=>bulk('archive',e.currentTarget));
+    list.querySelectorAll('[data-bc-select]').forEach(b=>b.addEventListener('click',()=>{selecting=!selecting;list.querySelectorAll('.bc-selection').forEach(n=>n.hidden=!selecting);const bar=list.querySelector('[data-bc-selection-bar]');if(bar)bar.hidden=!selecting;list.querySelectorAll('[data-bc-select]').forEach(x=>{if(x.getAttribute('role')==='switch')x.setAttribute('aria-checked',String(selecting));});if(!selecting){records.forEach(r=>r.selected=false);list.querySelectorAll('[data-bc-selected]').forEach(c=>c.checked=false);bulk?.clear();}selectionCount();}));
+    if(!virtual)list.querySelectorAll('[data-bc-selected]').forEach(c=>c.addEventListener('change',()=>selectionCount()));
+    if(virtual&&window.BrickBulk)bulk=window.BrickBulk.wire({root,list,records,view:()=>({result:shownResult,page:shownPage}),selection,send,kind:root.dataset.type});   // #1957
     const top=list.querySelector('[data-bc-top]');top?.addEventListener('click',()=>window.scrollTo({top:0,behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'instant':'smooth'}));
     window.addEventListener('scroll',()=>{if(top)top.hidden=window.scrollY<window.innerHeight*3;},{passive:true});
     window.addEventListener('pagehide',()=>{try{const data=JSON.parse(sessionStorage.getItem(key)||'{}');data.scroll=window.scrollY;sessionStorage.setItem(key,JSON.stringify(data));}catch(_){}});
@@ -860,7 +844,7 @@
   root.querySelector('[data-bc-prev]')?.addEventListener('click',()=>showPicture(pictureIndex-1));root.querySelector('[data-bc-next]')?.addEventListener('click',()=>showPicture(pictureIndex+1));
   let pinch;lightbox?.addEventListener('touchstart',e=>{if(e.touches.length===2)pinch=Math.hypot(e.touches[0].clientX-e.touches[1].clientX,e.touches[0].clientY-e.touches[1].clientY);},{passive:true});
   lightbox?.addEventListener('touchmove',e=>{if(e.touches.length===2&&pinch){const distance=Math.hypot(e.touches[0].clientX-e.touches[1].clientX,e.touches[0].clientY-e.touches[1].clientY);changeZoom(distance>pinch?1:-1);pinch=distance;}},{passive:true});
-  root.querySelectorAll('dialog').forEach(d=>d.addEventListener('click',e=>{const r=d.getBoundingClientRect();if(e.target===d&&(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom))d.close();}));
+  root.querySelectorAll('dialog').forEach(d=>d.addEventListener('click',e=>{const r=d.getBoundingClientRect();if(d.dataset.bcHeld===undefined&&e.target===d&&(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom))d.close();}));
   document.addEventListener('keydown',e=>{
     if(lightbox?.open){if(e.key==='ArrowLeft')showPicture(pictureIndex-1);if(e.key==='ArrowRight')showPicture(pictureIndex+1);if(e.key==='+')changeZoom(1);if(e.key==='-')changeZoom(-1);return;}
     if(e.key==='Escape'){lists.forEach(l=>{if(l.sortPanel&&!l.sortPanel.hidden){l.sortPanel.hidden=true;l.list.querySelectorAll('[data-bc-sort-open]').forEach(b=>b.setAttribute('aria-expanded','false'));l.list.querySelector('[data-bc-sort-open]')?.focus();}

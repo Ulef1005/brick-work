@@ -16,7 +16,7 @@ It takes about 20 minutes. You need a Brick Work install with some copies that h
 3. Enter a **Name**, for example *Drawer 14*. Choose **Drawer** under **Type**. If the drawer is in a cabinet or a box, choose that under **Inside**.
 4. Press **Add storage**. The new drawer appears in the list.
 5. Open **Collection → Parts**, turn on **Select mode**, and tick the loose parts that belong in that drawer.
-6. In the bar that appears, under **Change**, choose **Storage**. Under **Value**, choose your drawer. Press **Save**.
+6. In the bar that appears, press **Edit**. Switch on **Storage**, choose your drawer, and press **Save changes**.
 7. Go back to **Workbench → Storage** and select the drawer. The header counts its sets, figures, part lots and pieces, and the list below it shows each one.
 
 <picture data-bw-screens><source media="(max-width: 600px)" srcset="../img/tutorials/tut-storage-phone-390-light.png"><img src="../img/tutorials/tut-storage-desktop-1024-light.png#only-light" alt="Workbench Storage with Drawer 3 open: the header counts its sets, figures, part lots and pieces."></picture>

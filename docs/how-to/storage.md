@@ -39,10 +39,16 @@ On any **Collection** list:
 
 1. Turn on **Select mode**. On **Sets** it is in the **Filter** sheet.
 2. Tick the items.
-3. In the bar that appears, under **Change**, choose **Storage**, then the storage under **Value**.
-4. Press **Save**.
+3. Press **Edit** in the bar.
+4. Switch on **Storage**, choose the storage, and press **Save changes**.
+
+To change other fields at the same time, see [Edit many at once](edit-many-at-once.md).
 
 When you put selected loose stock into a new lot, the **Put selected stock in a lot** sheet also asks for a **Storage**.
+
+### Many changes at once, through the API or an assistant
+
+`PATCH /api/v2/copies` and `PATCH /api/v2/stock` (the assistant tools `bulk_edit_copies` and `bulk_edit_stock`) change up to 500 rows in one save. Copies take storage, condition, purchase location, completeness, build state, tags and statuses. Loose stock takes storage, condition, lot, purchase location and tags. Tags and statuses can be added, removed or replaced; replace swaps only flags of that kind. Archive goes on its own. A build state edit is refused on a sealed copy. A copy with lent parts cannot be archived, sealed or given another build state. Send `dry_run: true` first to see, per field, how many rows it changes and how many already have the value. One **Undo** takes the whole change back. A copy whose completeness or **Set is checked** changes loses **Checked on Rebrickable**, as it does when you edit one copy.
 
 ## Move things between storages
 

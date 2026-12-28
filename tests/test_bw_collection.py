@@ -252,8 +252,8 @@ def test_giving_a_set_a_place_follows_the_storage_how_to(world, coll, client):
     r = post(client, token, 'save', entity='copy', ids=[w.copy_b], values={'storage_id': shelf2})
     assert r.status_code == 200 and row(coll, 'copy', w.copy_b)['storage_id'] == shelf2
     assert 'Drawer 2' in client.get(item_url(w, copy=w.copy_b)).text
-    # many at once: the bar's Change / Storage / Value / Save sends the same call for several ids
-    r = post(client, token, 'save', entity='copy', ids=[w.copy_a, w.copy_b], values={'storage_id': ''})
+    # many at once: the Edit sheet sends bulk-edit with the switched-on fields
+    r = post(client, token, 'bulk-edit', entity='copy', ids=[w.copy_a, w.copy_b], changes={'storage_id': ''})
     assert r.status_code == 200
     assert {row(coll, 'copy', c)['storage_id'] for c in (w.copy_a, w.copy_b)} == {None}
     assert post(client, token, 'undo', event_id=r.json['event_id']).status_code == 200

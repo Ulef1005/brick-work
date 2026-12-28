@@ -214,7 +214,7 @@ This section covers the 88 operations of M.11b (reads) and the 96 of M.11c (writ
 * **Tokens, exchange rates, database.** A token's secret is in the answer of its creation only. The replay record keeps it out: a replay of the creation answers `secret: null`, so a lost answer means revoking the token and creating another. `bootstrap` is reserved and cannot be revoked. A rate is a decimal string per EUR; `PUT` with `null` removes a hand-entered one and the ECB feed keeps hand-entered rates. `GET /database/check` adds `catalogue_integrity_check` when a catalogue is attached. `GET /database/export` is a snapshot of the collection without the stored source keys and refuses (`409`) if a known secret would remain in it; it writes nothing.
 * **v1** answers `410 Gone` and names v2 on every path but `GET /health`; its modules and route table are gone.
 
-**The MCP (M.11e).** The MCP server reads `openapi-v2.yaml` and calls `/api/v2`; its 112 tools are the operations that carry `x-mcp-tool`: the 61 tools of v1 keep their names (decision 7) and `get_set_by_number`, `get_part_by_number`, `get_minifigure_by_number` and `lookup_item` are new. The stand-in tools get_part_alternatives, take_stand_in and give_back_stand_in are new too. So are create_lot, set_copies_build_state and the six for parting out and lending: part_out_copy, lend_part, list_copy_lendings, return_lent_part, return_all_lent_parts, and mark_not_coming_back. The site-build tools `get_set_site_builds` and `load_site_build` are new too. get_part_alternatives lists the other colours of the part first, then its alternate and mould parts, each with a `relation` of colour, alternate, or mould. Its 8 resources are `x-mcp.resources`. How a client uses it is in [mcp.md](mcp.md).
+**The MCP (M.11e).** The MCP server reads `openapi-v2.yaml` and calls `/api/v2`; its 114 tools are the operations that carry `x-mcp-tool`: the 61 tools of v1 keep their names (decision 7) and `get_set_by_number`, `get_part_by_number`, `get_minifigure_by_number` and `lookup_item` are new. The stand-in tools get_part_alternatives, take_stand_in and give_back_stand_in are new too. So are create_lot, set_copies_build_state and the six for parting out and lending: part_out_copy, lend_part, list_copy_lendings, return_lent_part, return_all_lent_parts, and mark_not_coming_back. The site-build tools `get_set_site_builds` and `load_site_build` are new too. get_part_alternatives lists the other colours of the part first, then its alternate and mould parts, each with a `relation` of colour, alternate, or mould. Its 8 resources are `x-mcp.resources`. How a client uses it is in [mcp.md](mcp.md).
 
 * **A tool takes numbers, never a Brick Work item id.** The contract marks the item-id path parameters `x-mcp-item: true` (`/items/{id}` for `get_item`, `import_item`, `get_prices`, `record_price` and `refresh_price`; `item_id` in `/copies/{id}/figures/{item_id}` for `set_figure_missing`) and the `ItemKey` schema `x-mcp-item: key`. A tool with a marked path parameter takes `provider` (`bricklink` by default, or `rebrickable`), `kind` and `no` instead, and the adapter calls `GET /lookup?provider=&kind=&key=` before the call and puts the id into the path. A tool whose body names an item (`add_copies`, `add_stock`, `add_wish`, `take_for_gap`) takes `item` as `{provider, kind, key}` and has no `id` member. The rule is read from the contract, not listed in the adapter.
 * **A lookup that fails is the tool's error, unchanged:** `404 not_found`, or `409 ambiguous` with the `candidates`. Nothing is written then.
@@ -229,7 +229,7 @@ This section covers the 88 operations of M.11b (reads) and the 96 of M.11c (writ
 
 ### 3.1 Summary
 
-257 operations in all; v1 had 179 operations. The table counts the operations by the group and piece they were planned in and does not include every later one. The [API v2 reference](../developer/api-v2-reference.md) lists them all.
+259 operations in all; v1 had 179 operations. The table counts the operations by the group and piece they were planned in and does not include every later one. The [API v2 reference](../developer/api-v2-reference.md) lists them all.
 
 | Group | Operations | Pieces |
 |---|---|---|
@@ -238,9 +238,9 @@ This section covers the 88 operations of M.11b (reads) and the 96 of M.11c (writ
 | Items | 9 | M.11a 1, M.11b 7, M.11d 1 |
 | Identity | 11 | M.11a 4, M.11b 3, M.11c 4 |
 | Images | 1 | M.11b 1 |
-| Copies | 29 | M.11b 10, M.11c 19 |
+| Copies | 30 | M.11b 10, M.11c 19, M.11d 1 |
 | Copy parts | 5 | M.11b 2, M.11c 3 |
-| Loose stock | 13 | M.11b 3, M.11c 10 |
+| Loose stock | 14 | M.11b 3, M.11c 10, M.11d 1 |
 | Minifigures | 2 | M.11b 2 |
 | Instructions | 10 | M.11b 4, M.11c 4, M.11d 2 |
 | Prices | 9 | M.11b 5, M.11c 2, M.11d 2 |
@@ -331,6 +331,7 @@ Scope `none` means no token. Every path is relative to `/api/v2`. The **v1** col
 |---|---|---|---|---|
 | `GET /copies` | Owned set copies; `list` keeps the copies synced from the site list of that exact name. | read | M.11b | same |
 | `POST /copies` | Add owned copies of a set (quantity N makes N copies) and queue its import. | write | M.11c | same |
+| `PATCH /copies` | Bulk edit (#58): the same changes on up to 500 copies, one Undo; `dry_run` previews the counts. MCP tool `bulk_edit_copies`. | write | M.11d | **NEW** |
 | `DELETE /copies/{id}` | Archive the copy (the UI calls this deleting a set). | write | M.11c | same |
 | `GET /copies/{id}` | One copy. | read | M.11b | same |
 | `PATCH /copies/{id}` | Edit condition, completeness, build state, storage, purchase and estimate fields, rating (1 to 5 or null), note. | write | M.11c | same |
@@ -375,6 +376,7 @@ Scope `none` means no token. Every path is relative to `/api/v2`. The **v1** col
 | `POST /found` | Record found parts into copies, a loose line, or a list. | write | M.11c | same |
 | `GET /stock` | Loose stock lines (parts, minifigures, booklets, anything). | read | M.11b | same |
 | `POST /stock` | Add loose stock; identical lines merge. | write | M.11c | same |
+| `PATCH /stock` | Bulk edit (#58): the same changes on up to 500 loose stock rows, one Undo; `dry_run` previews the counts. MCP tool `bulk_edit_stock`. | write | M.11d | **NEW** |
 | `POST /stock/booklets` | Add loose booklets from "set number, quantity" lines. | write | M.11c | same |
 | `DELETE /stock/{id}` | Archive the line. | write | M.11c | same |
 | `GET /stock/{id}` | One stock line. | read | M.11b | same |
@@ -674,7 +676,7 @@ The `?` item type and the `item_type`, `item_no` and `color_id` members are gone
 | **M.11d** | Orders, jobs, sources and keys, sync, imports, identifications, tokens, administration; the dead v1 callers removed | 57 |
 | **M.11e** | The MCP regenerated from this file, the v2 parity test, and the API and MCP docs. **Done** (2026-10-28) | none |
 
-Operations by piece: M.11a 9, M.11b 88, M.11c 96, M.11d 64 (257 in all). The two tables below are generated from the contract and the routes by `scripts/check_api_contract.py --write`, and that check (run by `scripts/check.sh`) fails when the contract, the routes, or these tables disagree. A piece lands by adding itself to `brickwork.api2.DONE`.
+Operations by piece: M.11a 9, M.11b 88, M.11c 96, M.11d 66 (259 in all). The two tables below are generated from the contract and the routes by `scripts/check_api_contract.py --write`, and that check (run by `scripts/check.sh`) fails when the contract, the routes, or these tables disagree. A piece lands by adding itself to `brickwork.api2.DONE`.
 
 ### Implemented
 
@@ -689,6 +691,7 @@ Operations by piece: M.11a 9, M.11b 88, M.11c 96, M.11d 64 (257 in all). The two
 | `GET /api/v2/colors` | M.11b | `brickwork.api2.catalogue.get_colors` |
 | `GET /api/v2/colors/{color_id}` | M.11b | `brickwork.api2.catalogue.get_colors_by_color_id` |
 | `GET /api/v2/copies` | M.11b | `brickwork.api2.copies.get_copies` |
+| `PATCH /api/v2/copies` | M.11d | `brickwork.api2.write_collection.patch_copies` |
 | `POST /api/v2/copies` | M.11c | `brickwork.api2.write_collection.post_copies` |
 | `POST /api/v2/copies/build-state` | M.11c | `brickwork.api2.write_collection.post_copies_build_state` |
 | `DELETE /api/v2/copies/{id}` | M.11c | `brickwork.api2.write_collection.delete_copies_by_id` |
@@ -888,6 +891,7 @@ Operations by piece: M.11a 9, M.11b 88, M.11c 96, M.11d 64 (257 in all). The two
 | `POST /api/v2/sources/{source}/user/test` | M.11d | `brickwork.api2.sources.post_sources_by_source_user_test` |
 | `GET /api/v2/statistics` | M.11b | `brickwork.api2.history.get_statistics` |
 | `GET /api/v2/stock` | M.11b | `brickwork.api2.loose.get_stock` |
+| `PATCH /api/v2/stock` | M.11d | `brickwork.api2.write_collection.patch_stock` |
 | `POST /api/v2/stock` | M.11c | `brickwork.api2.write_collection.post_stock` |
 | `POST /api/v2/stock/booklets` | M.11c | `brickwork.api2.write_collection.post_stock_booklets` |
 | `DELETE /api/v2/stock/{id}` | M.11c | `brickwork.api2.write_collection.delete_stock_by_id` |

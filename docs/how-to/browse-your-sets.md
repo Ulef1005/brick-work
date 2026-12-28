@@ -36,7 +36,7 @@ When no copy has a storage, the label and the index do not appear and the sets s
 
 - The tabs **All**, **Incomplete**, **Not checked**, **Complete** and **Sealed** filter by status. Each shows how many sets it holds.
 - Search by set number or name. Choose **Sort** to order by number, name, year, missing parts, used price or date added. On a phone, search and **Sort** are at the top of the Filter sheet.
-- **Filter** opens a sheet with the other filters, the grouping (storage by default) and **Select mode**. See [Give many things a place](storage.md#give-many-things-a-place) for what Select mode does.
+- **Filter** opens a sheet with the other filters, the grouping (storage by default) and **Select mode**. See [Edit many at once](edit-many-at-once.md) and [Give many things a place](storage.md#give-many-things-a-place) for what Select mode does.
 
 ## Find a part by its element number
 
@@ -65,8 +65,8 @@ To set it for one copy, choose **Build state** on the copy's page. Choose **Not 
 To set it for several sets:
 
 1. Turn on **Select mode** and tick the sets.
-2. Under **Change**, choose **Build state**, then the value.
-3. Choose **Save**. A sealed copy is skipped, and the page says so. One **Undo** puts every copy back.
+2. Choose **Edit** in the bar.
+3. Switch on **Build state**, choose the value, and choose **Save changes**. A sealed copy stops the whole edit, and the sheet says why. One **Undo** puts every copy back.
 
 To find sets by their state, open **Filter** and choose under **Build state**: **Backlog**, **Built**, **In progress**, **Disassembled**, **Parted out** or **Not set**. **Backlog** means sealed or disassembled, so not built.
 

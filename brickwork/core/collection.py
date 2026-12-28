@@ -1698,6 +1698,12 @@ def save(db, entity, ids, data, *, archive=False, create_system_flags=False):
     have among the live flags; links to archived flags are left alone). Stock that ends up with another live row's merge key merges into
     it (`stock.plan_edit`), and the receipt keeps both rows. With `create_system_flags` (the web sheet) a flag entry `system:<name>` stands for
     the system status flag of that name, made in the same transaction when the collection has none yet (a system flag cannot be archived, so Undo drops the link and leaves the flag)."""
+    with transaction(db):
+        return receipt(db, _save_changes(db, entity, ids, data, archive=archive, create_system_flags=create_system_flags), 'archive' if archive else 'save')
+
+
+def _save_changes(db, entity, ids, data, *, archive=False, create_system_flags=False):
+    """`save` without its receipt: checks and writes the change, returns the receipt's `[(table, before, after)]` (#58 joins them)."""
     # Kept simple on purpose: a new check of an edit's value goes into _validate_edits, a new flag rule into _apply_flags, not back into this body.
     table = entity if entity in FIELDS else None
     if not table or not isinstance(ids, list) or not ids or len(ids) > 2000 or len(set(ids)) != len(ids):
@@ -1709,60 +1715,67 @@ def save(db, entity, ids, data, *, archive=False, create_system_flags=False):
         edits['wishlist_id'] = data['list_id'] or None
     if not edits and not archive and 'flags' not in data:
         raise ValueError('Choose a change to save')
-    with transaction(db):
-        old = snapshot(db, table, ids)
-        if len(old) != len(ids) or any(r['archived_at'] for r in old):
-            raise ValueError('Instance is unavailable')
-        _validate_edits(db, table, ids, old, edits)
-        if not edits and not archive and 'flags' not in data:            # a pin left as it is was the only field (#1293)
-            raise ValueError('Choose a change to save')
-        if table == 'copy':
-            _refuse_lent_donor(db, old, edits, archive)
-        changes = []
-        flag_change, hand_check = _apply_flags(db, table, ids, old, data, edits, create_system_flags)
-        stamp = stamp_now()
-        written = dict(edits)
+    old = snapshot(db, table, ids)
+    if len(old) != len(ids) or any(r['archived_at'] for r in old):
+        raise ValueError('Instance is unavailable')
+    _validate_edits(db, table, ids, old, edits)
+    if not edits and not archive and 'flags' not in data:            # a pin left as it is was the only field (#1293)
+        raise ValueError('Choose a change to save')
+    if table == 'copy':
+        _refuse_lent_donor(db, old, edits, archive)
+    changes = []
+    flag_change, hand_check = _apply_flags(db, table, ids, old, data, edits, create_system_flags)
+    stamp = stamp_now()
+    written = dict(edits)
+    if archive:
+        written['archived_at'] = stamp
+    if table in STAMPED:
+        written['updated_at'] = stamp
+    if hand_check:
+        written['checked_by'] = None
+    if table == 'stock' and edits and not archive:
+        changes = _edit_stock(db, old, ids, edits, stamp)
+    elif written:
+        if table == 'copy' and edits.get('completeness') is not None and len(ids) == 1 and 'completeness_source' not in edits:
+            row = old[0]
+            if row['completeness'] != edits['completeness'] or row['completeness_source'] != 'derived':
+                written['completeness_source'] = 'manual'    # a value the user chose stays theirs; the same value of a derived copy stays derived
+        _write_rows(db, table, ids, written)
+    if table == 'copy':
         if archive:
-            written['archived_at'] = stamp
-        if table in STAMPED:
-            written['updated_at'] = stamp
-        if hand_check:
-            written['checked_by'] = None
-        if table == 'stock' and edits and not archive:
-            changes = _edit_stock(db, old, ids, edits, stamp)
-        elif written:
-            if table == 'copy' and edits.get('completeness') is not None and len(ids) == 1 and 'completeness_source' not in edits:
-                row = old[0]
-                if row['completeness'] != edits['completeness'] or row['completeness_source'] != 'derived':
-                    written['completeness_source'] = 'manual'    # a value the user chose stays theirs; the same value of a derived copy stays derived
-            _write_rows(db, table, ids, written)
-        if table == 'copy':
-            if archive:
-                _release_pending(db, old)
-            if any(k in data for k in ('completeness', 'completeness_source', 'flags')):
-                if len(ids) != 1:
-                    raise ValueError('Edit completeness on one copy')
-                state = derived_state(db, ids[0])
-                if state is not None:
-                    db.execute('UPDATE main.copy SET completeness=? WHERE id=?', (state, ids[0]))
-            if 'completeness' in edits:                                  # #1819: a sealed copy has no build state; the same receipt, so one Undo puts both back
-                db.execute("""UPDATE main.copy SET build_state=NULL WHERE completeness='sealed' AND build_state IS NOT NULL
-                              AND id IN (SELECT value FROM json_each(?))""", (json.dumps(ids),))
-        if not changes:                                                  # a stock edit has listed its own rows
-            changes.append((table, old, snapshot(db, table, ids)))
-        if flag_change:
-            changes.append(flag_change)
-        return receipt(db, changes, 'archive' if archive else 'save')
+            _release_pending(db, old)
+        if any(k in data for k in ('completeness', 'completeness_source', 'flags')):
+            if len(ids) != 1:
+                raise ValueError('Edit completeness on one copy')
+            state = derived_state(db, ids[0])
+            if state is not None:
+                db.execute('UPDATE main.copy SET completeness=? WHERE id=?', (state, ids[0]))
+        if 'completeness' in edits:                                  # #1819: a sealed copy has no build state; the same receipt, so one Undo puts both back
+            db.execute("""UPDATE main.copy SET build_state=NULL WHERE completeness='sealed' AND build_state IS NOT NULL
+                          AND id IN (SELECT value FROM json_each(?))""", (json.dumps(ids),))
+    if not changes:                                                  # a stock edit has listed its own rows
+        changes.append((table, old, snapshot(db, table, ids)))
+    if flag_change:
+        changes.append(flag_change)
+    return changes
 
 
-def _refuse_lent_donor(db, old, edits, archive):
-    """Refuse to delete, seal or give another build state to a copy with lent parts (#1822). One such copy refuses the whole save, as an
-    unavailable one does. Only a parted-out copy lends its parts, so no other copy costs a query."""
+def _lent_donor(db, old, edits, archive):
+    """The first copy in `old` with open lent parts that this edit cannot touch (delete, seal, or another build state), or None (#1822).
+    Only a parted-out copy lends its parts, so no other copy costs a query."""
     for row in old:
         if (row['build_state'] == 'parted_out'
                 and (archive or edits.get('completeness') == 'sealed' or edits.get('build_state', 'parted_out') != 'parted_out')
                 and lending.copy_has_open_lendings(db, row['id'])):
-            raise ValueError(build_state.LENT)
+            return row
+    return None
+
+
+def _refuse_lent_donor(db, old, edits, archive):
+    """Refuse to delete, seal or give another build state to a copy with lent parts (#1822). One such copy refuses the whole save, as an
+    unavailable one does."""
+    if _lent_donor(db, old, edits, archive) is not None:
+        raise ValueError(build_state.LENT)
 
 
 def _write_rows(db, table, ids, written):
@@ -1899,20 +1912,58 @@ def _link_owner(table, old, new):
     return rows[0][LINK_TABLES[table]] if rows else None
 
 
+BULK_WORDS = {'copy': 'copies', 'stock': 'lots of loose stock'}
+
+
+def _current_and_expected(db, table, old, new):
+    """`(current, expected)` rows for one receipt entry, with old receipts brought up to date (`as_current`)."""
+    if table not in RECEIPT_TABLES:
+        raise ValueError('Unsupported receipt')
+    if table in LINK_TABLES:
+        owner = _link_owner(table, old, new)
+        current = links(db, table, owner) if owner is not None else []
+    else:
+        current = snapshot(db, table, [r['id'] for r in new['rows']])
+    return current, [as_current(table, r, db) for r in new['rows']]
+
+
+def _refuse_changed_rows(db, pairs):
+    """Only for a bulk edit's receipt (`bulk_update` marks it with a `context` entry holding `bulk`): when more than one copy or stock row is
+    in the receipt, refuse Undo with a count of the rows whose columns or flag links changed since (#58). Receipts of one row or changes only
+    in other tables fall through to `UNDO_CHANGED`."""
+    for table, words in BULK_WORDS.items():
+        total_ids = {r['id'] for _, new in pairs if new['table'] == table for r in new['rows']}
+        if len(total_ids) <= 1:
+            continue
+        changed = set()
+        link_table = ENTITY_FLAGS[table]
+        for old, new in pairs:
+            if new['table'] == table:
+                current, expected = _current_and_expected(db, table, old, new)
+                now_by_id = {r['id']: r for r in current}
+                for row in expected:
+                    if now_by_id.get(row['id']) != row:
+                        changed.add(row['id'])
+            elif new['table'] == link_table:
+                current, expected = _current_and_expected(db, link_table, old, new)
+                if current != expected:
+                    owner = _link_owner(link_table, old, new)
+                    if owner in total_ids:
+                        changed.add(owner)
+        if changed:
+            count = len(changed)
+            verb = 'has' if count == 1 else 'have'
+            raise ValueError(f'{count} of the {len(total_ids)} {words} {verb} changed since.')
+
+
 def _refuse_if_changed(db, pairs):
     """Refuse an Undo when a row of the receipt is no longer what the request left, a wishlist it created holds wishes, or a lot it
     created holds live lines added afterwards (the stock rows of this receipt, which Undo puts back, do not count)."""
     own_stock = _in(r['id'] for old, new in pairs if new['table'] == 'stock' for r in new['rows'])
     for old, new in pairs:
         table = new['table']
-        if table not in RECEIPT_TABLES:
-            raise ValueError('Unsupported receipt')
-        if table in LINK_TABLES:
-            owner = _link_owner(table, old, new)
-            current = links(db, table, owner) if owner is not None else []
-        else:
-            current = snapshot(db, table, [r['id'] for r in new['rows']])
-        if current != [as_current(table, r, db) for r in new['rows']]:          # a receipt from before an upgrade lacks its columns
+        current, expected = _current_and_expected(db, table, old, new)
+        if current != expected:                                             # a receipt from before an upgrade lacks its columns
             raise ValueError(UNDO_CHANGED)
         if table == 'wishlist' and not old['rows'] and db.execute('SELECT 1 FROM main.wish WHERE wishlist_id=? AND archived_at IS NULL', (new['rows'][0]['id'],)).fetchone():
             raise ValueError('Wishlist changed · undo its wishes first')
@@ -1957,6 +2008,8 @@ def _undo_collection(db, event, via, actor):
     # Kept simple on purpose: a new refusal goes into one of the _refuse_ functions, not back into this body.
     before, after = json.loads(event['old_value']), json.loads(event['new_value'])
     pairs = [(old, new) for old, new in zip(before, after) if new['table'] != 'context']          # `context` says what a history row shows; it is no table
+    if any(entry['table'] == 'context' and any('bulk' in row for row in entry['rows']) for entry in after):
+        _refuse_changed_rows(db, pairs)
     _refuse_if_changed(db, pairs)
     _refuse_missing_wishlists(db, pairs)
     _refuse_removed_sets(db, pairs)
@@ -2179,6 +2232,201 @@ def check_photo_edits(db, entity, ids, captions, removals):
     if any(len(v) > MAX_CAPTION for v in captions.values()):
         raise ValueError(f'Keep a caption to {MAX_CAPTION} characters')
     return captions, removals
+
+
+# ---------- bulk edit (#58): several fields on up to BULK_LIMIT copies or loose stock rows, one receipt, so one Undo ----------
+
+BULK_LIMIT = 500                                                 # one edit, one transaction, one Undo stay small (Ulf, 22.11., #58)
+BULK_COLUMNS = {
+    'copy': ('storage_id', 'condition', 'place_id', 'completeness', 'build_state'),
+    'stock': ('storage_id', 'condition', 'lot_id', 'place_id'),
+}
+BULK_FLAGS = {
+    'copy': {'tags': 'tag', 'statuses': 'status'},               # a change of `tags` touches only tags, of `statuses` only statuses
+    'stock': {'tags': 'tag'},
+}
+BULK_MODES = ('add', 'remove', 'replace')
+COMPLETENESS = ('sealed', 'complete', 'incomplete')
+
+
+def _bulk_flags(db, kind, change):
+    """The checked `(mode, flag ids)` of a `tags` or `statuses` change: live flags of that kind (a status may be `system:<name>`, made when missing unless `mode` is `remove`)."""
+    if not isinstance(change, dict) or change.get('mode') not in BULK_MODES or not isinstance(change.get('ids'), list) or len(change['ids']) > 100:
+        raise ValueError(f'Choose add, remove or replace and the {kind}s')
+    mode, raw_ids = change['mode'], change['ids']
+    if mode != 'replace' and not raw_ids:
+        raise ValueError(f'Choose the {kind}s to {mode}')
+    if not all(isinstance(i, str) for i in raw_ids):
+        raise ValueError(f'Unknown {kind}')
+    live = {r[0] for r in db.execute('SELECT id FROM main.flag WHERE archived_at IS NULL AND kind=?', (kind,))}
+    if kind == 'status':
+        wanted = []
+        for entry in raw_ids:
+            if entry.startswith(SYSTEM_PREFIX):
+                name = entry[len(SYSTEM_PREFIX):]
+                if name not in SYSTEM_FLAGS:
+                    raise ValueError('Unknown status')
+                found = system_flag_rows(db, name)
+                if len(found) > 1:
+                    raise ValueError(f'Two status flags are called {name} · keep one')
+                if found:
+                    wanted.append(found[0][0])
+                elif mode != 'remove':                           # remove must not make a system flag nobody holds
+                    wanted.append(entry)
+            else:
+                wanted.append(entry)
+        if not {w for w in wanted if not w.startswith(SYSTEM_PREFIX)} <= live:
+            raise ValueError('Unknown status')
+        if mode != 'remove':
+            wanted = _system_flags_made(db, wanted)
+        return mode, set(wanted)
+    if not set(raw_ids) <= live:
+        raise ValueError(f'Unknown {kind}')
+    return mode, set(raw_ids)
+
+
+def _held(db, table, ids):
+    """`{row id: {live flag id: kind}}` of the rows."""
+    link = ENTITY_FLAGS[table]
+    column = LINK_TABLES[link]
+    held = {i: {} for i in ids}
+    sql = (f'SELECT l.{column}, f.id, f.kind FROM main.{link} l JOIN main.flag f ON f.id=l.flag_id AND f.archived_at IS NULL '
+           f'WHERE l.{column} IN (SELECT value FROM json_each(?))')
+    for owner, flag, kind in db.execute(sql, (json.dumps(ids),)):
+        held[owner][flag] = kind
+    return held
+
+
+def _refuse_bulk_lent_donor(db, old, columns, archive):
+    """Refuse to archive, seal or change the build state of a copy with lent parts, naming the set."""
+    donor = _lent_donor(db, old, columns, archive)
+    if donor is not None:
+        name = (_names(db, [donor['item_id']]).get(donor['item_id']) or {}).get('name') or 'This copy'
+        raise ValueError(f'{name} has lent parts: give them back first.')
+
+
+def _joined(db, changes):
+    """Join receipt entries from several `_save_changes` calls: one entry per ordinary table with each row's earliest `before` and final
+    `after` (both sorted by id, `snapshot`'s order), keeping link entries separate (one owner each, as `_link_owner` needs). The entity's own
+    table stays first (`merge_result` reads entry 0), then any other ordinary table (such as `copy_lending`), then the links."""
+    ordinary, link_entries = {}, []
+    for table, before, after in changes:
+        if table in LINK_TABLES:
+            link_entries.append((table, before, after))
+            continue
+        rows = ordinary.setdefault(table, {})
+        for row in before:
+            rows.setdefault(row['id'], row)                      # earliest `before` row wins
+    joined = []
+    for table, rows in ordinary.items():
+        after = snapshot(db, table, sorted(rows))
+        joined.append((table, [rows[r['id']] for r in after], after))
+    return joined + link_entries
+
+
+def _bulk_receipt(db, entity, changes, field):
+    """Write a bulk edit's receipt, marked last with `context` so `_undo_collection` counts changed rows while `merge_result` still reads entry 0."""
+    mark = dict(bulk=entity)
+    return receipt(db, [*changes, ('context', [mark], [mark])], field)
+
+
+def _bulk_merges(db, old, columns):
+    """`(the stock rows whose columns change, {merged row id: the row that stays})` of a bulk edit, planned before anything is written."""
+    moved = [r for r in old if any(r[k] != v for k, v in columns.items())]
+    plan = stock.plan_edit(db, moved, columns) if moved else []
+    return moved, dict(stock._final_targets([(row_id, target) for row_id, target in plan if target is not None]))
+
+
+def bulk_update(db, entity, ids, changes):
+    """Change the same fields on many copies (`entity` `copy`) or loose stock rows (`stock`) in one transaction under one receipt (#58).
+
+    Each field is written through `_save_changes` so every single-row rule stays in one place: `completeness` becomes `manual`, `checked_by`
+    and a derived copy follow the save, sealing clears `build_state`, and stock merging is planned over all moved rows together. Returns
+    `{event_id, rows, changed, fields}`, where each field names how many rows it changes and how many `already` have it; `event_id` is None
+    when no row changes. The preview of a bulk edit is this call rolled back (API `dry_run`)."""
+    if entity not in BULK_COLUMNS:
+        raise ValueError('Choose copies or loose stock')
+    if not isinstance(ids, list) or not ids or not all(isinstance(i, str) for i in ids) or len(set(ids)) != len(ids):
+        raise ValueError('Choose copies or loose stock')
+    if len(ids) > BULK_LIMIT:
+        raise ValueError(f'{BULK_LIMIT} is the most one edit changes · narrow the filter or select fewer')
+    if not isinstance(changes, dict) or not changes:
+        raise ValueError('Choose a change to save')
+    unknown = set(changes) - set(BULK_COLUMNS[entity]) - set(BULK_FLAGS[entity]) - {'archive'}
+    if unknown:
+        raise ValueError('These fields are not edited in bulk: ' + ', '.join(sorted(unknown)))
+    if 'archive' in changes and (changes['archive'] is not True or len(changes) > 1):
+        raise ValueError('Archive on its own')
+    with transaction(db):
+        old = snapshot(db, entity, ids)
+        if len(old) != len(ids) or any(r['archived_at'] for r in old):
+            raise ValueError('Instance is unavailable')
+        if changes.get('archive') is True:
+            if entity == 'copy':
+                _refuse_bulk_lent_donor(db, old, {}, True)
+            event = _bulk_receipt(db, entity, _save_changes(db, entity, ids, {}, archive=True), 'archive')
+            return dict(event_id=event, rows=len(ids), changed=len(ids), fields=[dict(field='archive', changes=len(ids), already=0)])
+        columns = {k: (changes[k] if changes[k] != '' else None) for k in BULK_COLUMNS[entity] if k in changes}
+        if 'completeness' in columns and columns['completeness'] not in COMPLETENESS:
+            raise ValueError('Choose completeness')
+        if columns:
+            _validate_edits(db, entity, ids, old, columns)
+        if entity == 'copy':
+            _refuse_bulk_lent_donor(db, old, columns, False)
+        plans = {name: _bulk_flags(db, BULK_FLAGS[entity][name], changes[name]) for name in BULK_FLAGS[entity] if name in changes}
+        fields, touched = [], set()
+        for key, value in columns.items():
+            changed_ids = {r['id'] for r in old if r[key] != value}
+            touched |= changed_ids
+            fields.append(dict(field=key, changes=len(changed_ids), already=len(old) - len(changed_ids)))
+        moved_rows, merged_into = _bulk_merges(db, old, columns) if entity == 'stock' else ([], {})
+        held = _held(db, entity, sorted({*ids, *merged_into.values()}))         # read before writing, the rows that stay included
+        flag_sets = {}
+        for name, (mode, chosen) in plans.items():
+            kind, changed_ids = BULK_FLAGS[entity][name], set()
+            for owner in ids:
+                if owner in merged_into:                         # it goes into another row: only the chosen tags reach the one that stays
+                    if mode != 'remove' and not chosen <= set(held[merged_into[owner]]):
+                        changed_ids.add(owner)
+                    continue
+                current = set(flag_sets.get(owner, held[owner]))
+                of_kind = {f for f, k in held[owner].items() if k == kind}
+                after = current | chosen if mode == 'add' else current - chosen if mode == 'remove' else (current - of_kind) | chosen
+                if after != current:
+                    changed_ids.add(owner)
+                    flag_sets[owner] = after
+            touched |= changed_ids
+            fields.append(dict(field=name, changes=len(changed_ids), already=len(old) - len(changed_ids)))
+        if not touched:
+            return dict(event_id=None, rows=len(ids), changed=0, fields=fields)
+        by_id = {r['id']: r for r in old}
+        receipt_changes = []
+        if entity == 'copy':
+            for copy_id in (i for i in ids if i in touched):
+                row = by_id[copy_id]
+                data = {k: v for k, v in columns.items() if row[k] != v}
+                if copy_id in flag_sets:
+                    data['flags'] = sorted(flag_sets[copy_id])
+                receipt_changes.extend(_save_changes(db, 'copy', [copy_id], data))
+        else:
+            if moved_rows:
+                receipt_changes.extend(_save_changes(db, 'stock', [r['id'] for r in moved_rows], columns))
+            extra_for = defaultdict(set)
+            for owner in ids:
+                if owner in merged_into:
+                    stay = merged_into[owner]
+                    for mode, chosen in plans.values():
+                        if mode in ('add', 'replace') and chosen:
+                            extra_for[stay] |= chosen            # chosen tags carry onto the row that stays, even when the merged row already had them
+            for owner in sorted(held):
+                if owner in merged_into:
+                    continue
+                before_set = set(held[owner])
+                wanted = set(flag_sets.get(owner, before_set)) | extra_for.get(owner, set())
+                if wanted != before_set:
+                    receipt_changes.extend(_save_changes(db, 'stock', [owner], {'flags': sorted(wanted)}))
+        event = _bulk_receipt(db, entity, _joined(db, receipt_changes), 'save')
+        return dict(event_id=event, rows=len(ids), changed=len(touched), fields=fields)
 
 
 def save_with_photos(db, entity, ids, values, captions=None, removals=None, *, create_system_flags=False):

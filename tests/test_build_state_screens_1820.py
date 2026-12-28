@@ -89,6 +89,7 @@ def test_a_copy_with_no_build_state_shows_no_tag_and_not_set_is_nowhere(coll, wo
     assert 'Not set' not in json.dumps(built)
     soup = page(client)
     soup.select_one('[data-bc-panel]').extract()                # the filter panel offers Not set as a choice; the list itself never says it
+    soup.select_one('#bc-bulk-edit').extract()                  # #1957: so does the Edit sheet of the selected copies
     assert 'Not set' not in soup.select_one('[data-bp-sets]').get_text()
 
 
@@ -213,20 +214,6 @@ def test_the_script_sorts_build_states_as_the_server_does(direction):
 
 
 OPEN_BOX = 'Open the box first: change completeness.'
-BULK_SCRIPT = SCRIPT.split('const {data,editable}')[0] + r"""
-const {rows,config}=JSON.parse(process.argv[1]),bulk=window.BrickCollection,select=node('select');
-bulk.offerBuildState(select,config);
-console.log(JSON.stringify({offered:select.children.map(o=>[o.value,words(o)]),choices:bulk.bulkChoices('build_state',{}).map(c=>[c.value,c.label]),note:bulk.sealedNote(rows)}));
-"""
-
-
-def bulk_bar(rows=(), kind='S', editable='true'):
-    """What the list script adds to the Change list of a page, its Value choices and the line below them for `rows`."""
-    given = json.dumps({'rows': list(rows), 'config': {'type': kind, 'editable': editable}})
-    done = subprocess.run([rendered.need_node(), '-e', BULK_SCRIPT, given], check=True, capture_output=True, text=True, cwd=ROOT)
-    return json.loads(done.stdout)
-
-
 def in_database(client, work):
     """`work(db)` in one transaction on the collection the client's app uses."""
     from brickwork.core.transaction import transaction
@@ -275,34 +262,42 @@ def bulk_save(client, ids, value):
     return response.get_json()
 
 
-def test_the_bulk_change_list_offers_build_state_with_four_values(coll, world, client):
-    assert page(client).select_one('select[data-bc-bulk-field]') and page(client).select_one('select[data-bc-bulk-value]')
-    bar = bulk_bar()
-    assert bar['offered'] == [['build_state', 'Build state']]
-    assert bar['choices'] == [['', 'Not set'], ['built', 'Built'], ['in_progress', 'In progress'], ['disassembled', 'Disassembled']]
-    assert 'Parted out' not in json.dumps(bar)
-    assert bulk_bar(kind='P')['offered'] == []
+def test_the_edit_sheet_offers_build_state_with_four_values(coll, world, client):
+    field = page(client).select_one('#bc-bulk-edit [data-bc-bulk-field="build_state"]')
+    assert field.select_one('label.bc-sw span').get_text() == 'Build state'
+    choices = field.select('select[data-bc-bulk-value] option:not([data-placeholder])')
+    assert [(o['value'], o.get_text()) for o in choices] == [('', 'Not set'), ('built', 'Built'), ('in_progress', 'In progress'), ('disassembled', 'Disassembled')]
+    assert 'Parted out' not in field.get_text()
+    parts = BeautifulSoup(client.get('/collection/P').data, 'html.parser')
+    assert [f['data-bc-bulk-field'] for f in parts.select('#bc-bulk-edit [data-bc-bulk-field]')] == ['storage_id', 'condition', 'lot_id', 'tags', 'place_id']
 
 
-def test_the_bulk_bar_says_how_many_ticked_copies_are_sealed():
-    sealed, mixed, other = ({'selected': True, 'status': s} for s in (['sealed'], ['incomplete', 'sealed'], ['complete']))
-    assert bulk_bar([sealed, other])['note'] == '1 sealed copy will be skipped.'
-    assert bulk_bar([sealed, mixed, other])['note'] == '2 sealed copies will be skipped.'
-    assert bulk_bar([other, dict(sealed, selected=False)])['note'] == ''
+def test_a_preview_with_a_sealed_copy_is_refused_and_writes_nothing(coll, world, client):
+    """The sheet counts nothing itself: it shows the server's reason."""
+    ids = some_copies(client, world, 2)
+    coll.sql("UPDATE copy SET completeness='sealed' WHERE id=?", (ids[1],))
+    before = events(client)
+    response = post(client, 'bulk-edit', entity='copy', ids=ids, changes={'build_state': 'built'}, preview=True)
+    assert response.status_code == 400 and response.get_json()['message'] == 'This copy is sealed'
+    assert events(client) == before and states(client, ids) == [None, None]
 
 
 def test_a_viewer_is_not_offered_the_change_and_cannot_post_it(coll, world, client, monkeypatch):
-    """The page of a viewer carries the hidden bulk bar, but no Select mode to open it, and the script adds no Build state to it."""
+    """The page of a viewer has no Select mode, no selection bar and none of its dialogs."""
     ids = some_copies(client, world, 1)
     switch = 'button[data-bc-select][role="switch"]'
     soup = page(client)
     assert soup.select_one('#bw-collection')['data-editable'] == 'true' and soup.select(switch)
+    bulk = '[data-bc-selection-bar], #bc-bulk-edit, #bc-delete-selection, #bc-bulk-more'
+    assert len(soup.select(bulk)) == 4
     monkeypatch.setattr('brickwork.web.views.bw_collection_editable', lambda: False)
     soup = page(client)
     editable = soup.select_one('#bw-collection').get('data-editable', '')
     assert editable != 'true' and not soup.select(switch)
-    assert bulk_bar(editable=editable)['offered'] == []
+    assert not soup.select(bulk)
     assert post(client, 'build-state', ids=ids, value='built').status_code == 403
+    for preview in (True, False):
+        assert post(client, 'bulk-edit', entity='copy', ids=ids, changes={'build_state': 'built'}, preview=preview).status_code == 403
     assert states(client, ids) == [None]
 
 
@@ -503,12 +498,14 @@ await until(()=>inside('[data-bc-build-open]')?.textContent==='In progress','one
 BULK = FRAME + """
 const tick=async()=>{const box=await until(()=>[...frame.contentDocument.querySelectorAll('[data-bc-selected]')].find(b=>b.closest('[data-bc-rows]>*')?.textContent.includes('SET_NUMBER')),'the set is not in the list');box.click();};
 (await until(()=>inside('[data-bc-select]'),'no Select mode')).click();await tick();
-const field=inside('[data-bc-bulk-field]'),value=inside('[data-bc-bulk-value]');
-field.value='build_state';field.dispatchEvent(new Event('change',{bubbles:true}));value.value='disassembled';
+inside('[data-bc-edit-open]').click();
+const sheet=await until(()=>inside('#bc-bulk-edit[open]'),'the Edit sheet does not open'),field=sheet.querySelector('[data-bc-bulk-field="build_state"]');
+field.querySelector('[data-bc-bulk-on]').click();
+const value=field.querySelector('[data-bc-bulk-value]');value.value='disassembled';value.dispatchEvent(new Event('change',{bubbles:true}));
 const again=new Promise(r=>frame.addEventListener('load',r,{once:true}));
-inside('[data-bc-bulk-save]').click();
+sheet.querySelector('[data-bc-bulk-save]').click();
 await Promise.race([again,nap(10000)]);
-await until(()=>frame.contentDocument.body.innerText.includes('1 copy set to Disassembled.'),'the page does not name what was saved');
+await until(()=>frame.contentDocument.body.innerText.includes('1 copy changed. Build state: Disassembled.'),'the page does not name what was saved');
 await until(()=>[...frame.contentDocument.querySelectorAll('[data-bc-rows]>*')].find(t=>t.textContent.includes('SET_NUMBER'))?.textContent.includes('Disassembled'),'the tile has no tag');
 """.replace('SET_NUMBER', '21325-1')
 

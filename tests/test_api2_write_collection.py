@@ -39,6 +39,8 @@ def edits(w, pair):
     return [
         ('patch_copies_by_id', 'patch', f'/copies/{w.copy_a}', {'note': 'A new note', 'condition': 'new'}),
         ('post_copies_build_state', 'post', '/copies/build-state', {'copy_ids': [w.copy_a, w.copy_c], 'build_state': 'built'}),
+        ('patch_copies', 'patch', '/copies', {'ids': [w.copy_a, w.copy_c], 'changes': {'condition': 'new', 'tags': {'mode': 'replace', 'ids': []}}}),
+        ('patch_stock', 'patch', '/stock', {'ids': [w.stock_brick, w.stock_plate], 'changes': {'tags': {'mode': 'add', 'ids': [w.tag]}, 'purchase_location_id': w.shop}}),
         ('delete_copies_by_id', 'delete', f'/copies/{w.copy_b}', None),
         ('put_copies_by_id_flags', 'put', f'/copies/{w.copy_a}/flags', {'flags': []}),
         ('put_copies_by_id_pin', 'put', f'/copies/{w.copy_a}/pin', {'pinned': True}),
@@ -600,3 +602,76 @@ def test_a_rating_and_a_priority_are_written_read_and_checked(v2, world):
         assert write(v2, copy_path, 'patch', {'rating': bad}).status_code == 422
         assert write(v2, wish_path, 'patch', {'priority': bad}).status_code == (200 if bad == 6 else 422)   # a priority goes to 999
     assert write(v2, wish_path, 'patch', {'priority': 1000}).status_code == 422
+
+
+# ---------- bulk edit (#58) ----------
+
+def test_a_bulk_edit_previews_its_counts_then_writes_one_undoable_event(v2, world, pair):
+    body = {'ids': [world.copy_a, world.copy_b, world.copy_c], 'changes': {'storage_id': world.shelf, 'purchase_location_id': world.shop,
+            'completeness': 'complete', 'statuses': {'mode': 'add', 'ids': ['system:Box present']}}, 'dry_run': True}
+    before, count = digest(pair), len(events(pair))
+    preview = write(v2, '/copies', 'patch', body)
+    validate(preview, 'patch_copies')
+    fields = {f['field']: (f['changes'], f['already']) for f in preview.json['data']['fields']}
+    assert fields == {'storage_id': (2, 1), 'purchase_location_id': (2, 1), 'completeness': (2, 1), 'statuses': (3, 0)}
+    assert preview.json['data']['dry_run'] is True and preview.json['event_id'] is None and preview.json['undo_url'] is None
+    assert digest(pair) == before and len(events(pair)) == count                                      # a preview leaves nothing at all
+    done = write(v2, '/copies', 'patch', dict(body, dry_run=False))
+    validate(done, 'patch_copies')
+    assert {f['field']: (f['changes'], f['already']) for f in done.json['data']['fields']} == fields
+    assert done.json['data']['changed'] == 3 and done.json['event_id'] == done.json['data']['event_id'] and done.json['undo_url']
+    assert {r['storage_id'] for r in rows(pair, 'SELECT storage_id FROM main.copy WHERE archived_at IS NULL')} == {world.shelf}
+    replay = write(v2, '/copies', 'patch', dict(body, dry_run=False), key=done.request.headers['Idempotency-Key'])
+    assert replay.json['idempotent_replay'] is True and replay.json['event_id'] == done.json['event_id']
+    assert undo(v2, done).status_code == 200
+    assert digest(pair) == before
+
+
+def test_a_bulk_stock_edit_previews_takes_lot_id_and_refuses_statuses(v2, world, pair):
+    body = {'ids': [world.stock_plate, world.stock_brick], 'changes': {'lot_id': world.bag}, 'dry_run': True}
+    before, count = digest(pair), len(events(pair))
+    preview = write(v2, '/stock', 'patch', body)
+    validate(preview, 'patch_stock')
+    expected = {'lot_id': (1, 1)}
+    assert {f['field']: (f['changes'], f['already']) for f in preview.json['data']['fields']} == expected
+    assert preview.json['data']['dry_run'] is True and preview.json['event_id'] is None
+    assert digest(pair) == before and len(events(pair)) == count
+    done = write(v2, '/stock', 'patch', dict(body, dry_run=False))
+    validate(done, 'patch_stock')
+    assert {f['field']: (f['changes'], f['already']) for f in done.json['data']['fields']} == expected
+    assert row(pair, 'SELECT lot_id FROM main.stock WHERE id=?', (world.stock_plate,))['lot_id'] == world.bag
+    assert undo(v2, done).status_code == 200
+    assert digest(pair) == before
+    assert write(v2, '/stock', 'patch', {'ids': [world.stock_plate], 'changes': {'statuses': {'mode': 'add', 'ids': [world.box]}}}).status_code == 422
+
+
+def test_a_refused_bulk_undo_through_the_api_answers_with_the_count(v2, world):
+    done = write(v2, '/copies', 'patch', {'ids': [world.copy_a, world.copy_b, world.copy_c],
+                                          'changes': {'statuses': {'mode': 'add', 'ids': ['system:Box present']}}})
+    assert done.status_code == 200
+    assert write(v2, f'/copies/{world.copy_b}', 'patch', {'note': 'later'}).status_code == 200
+    blocked = undo(v2, done)
+    assert blocked.status_code == 409 and blocked.json['code'] == 'undo_blocked'
+    assert '1 of the 3 copies has changed since.' in blocked.json['detail']
+
+
+@pytest.mark.parametrize('body, status', [
+    ({'ids': [], 'changes': {'condition': 'new'}}, 422),
+    ({'ids': ['x'], 'changes': {}}, 422),
+    ({'ids': 'A', 'changes': {'note': 'no'}}, 422),
+    ({'ids': [f'copy{n}' for n in range(501)], 'changes': {'condition': 'new'}}, 422),
+    ({'ids': ['nope'], 'changes': {'condition': 'new'}}, 422),
+])
+def test_a_bad_bulk_edit_is_refused(v2, world, pair, body, status):
+    before = digest(pair)
+    if body['ids'] == 'A':                                                                            # a real copy: only the field is wrong
+        body = dict(body, ids=[world.copy_a])
+    refused = write(v2, '/copies', 'patch', body)
+    assert refused.status_code == status
+    if len(body['ids']) > 500:
+        assert '500' in str(refused.json), refused.json
+    assert digest(pair) == before
+
+
+def test_completeness_is_not_a_bulk_field_of_loose_stock(v2, world):
+    assert write(v2, '/stock', 'patch', {'ids': [world.stock_plate], 'changes': {'completeness': 'complete'}}).status_code == 422

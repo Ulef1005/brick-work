@@ -1,11 +1,11 @@
-"""The pages of a cut-off Lost Parts send and of the locked send (#1960 part B)."""
+"""The pages of a cut-off Lost Parts send (#1960 part B)."""
 import re
 
 import pytest
 
 from brickwork.core.sync import lost_parts_send
 from tests.app4 import app4, client  # noqa: F401
-from tests.test_lost_parts_send_resume_750 import (KEY, SET, crash, csrf, drain, fake, forget_before, owing, planned,  # noqa: F401
+from tests.test_lost_parts_send_resume_750 import (KEY, SET, crash, csrf, drain, fails_unexpectedly, fake, forget_before, owing, planned,  # noqa: F401
                                                    queued, stage_of)
 from tests.test_sync_rebrickable_page import pair, remote, soup  # noqa: F401
 
@@ -42,19 +42,6 @@ def test_an_unexpected_error_after_the_remove_shows_the_row(client, csrf, fake, 
 
 
 @pytest.mark.parametrize('step', ['progress', 'result'])
-def test_the_lock_back_on_after_a_crash_shows_the_row(client, csrf, fake, pair, monkeypatch, step):  # noqa: F811
-    owing(pair, fake, listed=1)
-    run_id = planned(client, csrf)
-    queued(pair, run_id)
-    fake.crash = ('DELETE', 'after')
-    crash(pair)
-    monkeypatch.setattr(lost_parts_send, 'SEND_LOCKED', True)
-    drain(pair)
-    rows = lost_rows(client, run_id, step)
-    assert len(rows) == 1 and SET in rows[0] and 'Rebrickable had 1.' in rows[0]
-
-
-@pytest.mark.parametrize('step', ['progress', 'result'])
 def test_a_row_with_no_known_old_count_shows_none(client, csrf, fake, pair, monkeypatch, step):  # noqa: F811
     owing(pair, fake)
     run_id = planned(client, csrf)
@@ -62,7 +49,7 @@ def test_a_row_with_no_known_old_count_shows_none(client, csrf, fake, pair, monk
     forget_before(pair, run_id)
     fake.crash = ('POST', 'after')
     crash(pair)
-    monkeypatch.setattr(lost_parts_send, 'SEND_LOCKED', True)
+    fails_unexpectedly(monkeypatch)
     drain(pair)
     rows = lost_rows(client, run_id, step)
     assert len(rows) == 1 and SET in rows[0] and 'Check it on Rebrickable.' in rows[0]
@@ -92,11 +79,3 @@ def test_a_send_resumed_after_the_remove_reads_as_sent(client, csrf, fake, pair)
     assert resumed[0] == clean[0] != refused[0]      # as a send that was never cut off, and not as one that failed
     assert refused[1] and not resumed[1]      # no row of the resumed run is listed as not sent
     assert not any(word in resumed[2] for word in ('cut off', 'may be gone', 'Rebrickable had'))
-
-
-def test_the_locked_preview_offers_no_lost_parts_to_tick(client, csrf, fake, pair, monkeypatch):  # noqa: F811
-    owing(pair, fake)
-    run_id = planned(client, csrf)
-    assert page_of(client, run_id, 'preview').select('input[name="lostsend"]')
-    monkeypatch.setattr(lost_parts_send, 'SEND_LOCKED', True)
-    assert not page_of(client, run_id, 'preview').select('input[name="lostsend"]')

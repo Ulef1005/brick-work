@@ -9,7 +9,6 @@ import re
 import pytest
 
 from brickwork.core.sources import base
-from brickwork.core.sync import lost_parts_send
 from brickwork.demo import clock, frames_rebrickable
 from brickwork.demo.export import make_app
 
@@ -127,15 +126,12 @@ def test_frame_22_puts_the_copy_picker_beside_the_lost_row_text(world):
 def test_the_seams_put_everything_back():
     prev_token = os.environ.get('BW_REBRICKABLE_USER_TOKEN')
     prev_transport = base.transport
-    prev_send_locked = lost_parts_send.SEND_LOCKED
 
     with frames_rebrickable.seams():
         assert os.environ.get('BW_REBRICKABLE_USER_TOKEN')
-        assert lost_parts_send.SEND_LOCKED == prev_send_locked      # the lock stays as shipped (#525)
 
     assert os.environ.get('BW_REBRICKABLE_USER_TOKEN') == prev_token
     assert base.transport is prev_transport
-    assert lost_parts_send.SEND_LOCKED == prev_send_locked
 
 
 def test_lost_parts_result_card(world):
@@ -160,14 +156,12 @@ def test_lost_parts_result_card(world):
 
 
 def test_page_at_rest_names_one_day_and_only_into_for_lost_parts(world):
-    """b18 (#525): the head's last run and the newest Last runs row name the same day, and Lost Parts read Into Brick Work while their send is
-    locked: the page never shows a direction the run ignores."""
+    """b18 (#525): the head's last run and the newest Last runs row name the same day, and Lost Parts read Into Brick Work because their send is
+    off by default."""
     from bs4 import BeautifulSoup
-    assert lost_parts_send.SEND_LOCKED is True
     patched = clock.freeze_clock()
     try:
         with frames_rebrickable.seams():
-            assert lost_parts_send.SEND_LOCKED is True
             resp = make_app(world).test_client().get('/workbench/sync/rebrickable')
             assert resp.status_code == 200
             text = BeautifulSoup(resp.get_data(as_text=True), 'html.parser').get_text(' ', strip=True)

@@ -11,7 +11,7 @@ from tests.conftest import _current_item, _fresh_login_throttle, _pipeline_handl
 from tests.test_sync_brickowl_lots_522 import BrickOwl, db, remote as bo_remote  # noqa: F401
 from tests.test_sync_brickset_page import choose as bs_choose, connected as bs_connected, remote as bs_remote  # noqa: F401
 from tests.test_sync_rebrickable_page import connected, db_of, pair, remote, start, token  # noqa: F401
-from tests.test_sync_run_job import _lost_parts_send_unlocked, form_for, three_sends  # noqa: F401
+from tests.test_sync_run_job import form_for, three_sends  # noqa: F401
 
 
 def _rewrite_response(resp, transform):

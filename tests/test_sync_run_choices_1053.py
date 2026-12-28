@@ -37,7 +37,7 @@ def test_save_choices_keeps_the_stored_set_and_part_links_and_their_names(db, ke
     assert (form['owned'], form['wishlist'], form['send_to'], form['part_lists']) == (link['owned'], link['wishlist'], link['send_to'], link['part_lists'])
 
 
-def test_save_choices_refuses_in_order_and_saves_nothing(db, monkeypatch):
+def test_save_choices_refuses_in_order_and_saves_nothing(db):
     from brickwork.core import errors
     form = _rebrickable_form(db)
     with pytest.raises(errors.ValidationFailed, match='Choose a direction for owned'):
@@ -46,11 +46,6 @@ def test_save_choices_refuses_in_order_and_saves_nothing(db, monkeypatch):
         sync_run.save_choices(db, dict(form, lost_rule='nonsense'))
     with pytest.raises(errors.ValidationFailed, match='Choose a direction for owned'):
         sync_run.save_choices(db, dict(form, owned_dir='x', lost_rule='nonsense'))
-    monkeypatch.setattr(lost_parts_send, 'SEND_LOCKED', True)
-    with pytest.raises(errors.ValidationFailed) as locked:
-        sync_run.save_choices(db, dict(form, lost_dir='to', owned_dir='x'))
-    assert str(locked.value) == lost_parts_send.LOCKED_MESSAGE
-    monkeypatch.undo()
     with pytest.raises(KeyError):
         sync_run.save_choices(db, {k: v for k, v in form.items() if k != 'lost_rule'})
     with pytest.raises(KeyError):

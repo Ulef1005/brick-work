@@ -127,6 +127,8 @@ A set that was on a wishlist before is not looked up by itself. The first lookup
 
 **Converting 3D models.** After a 3D model is downloaded, Brick Work converts it to a 3D file in the background. This needs the LDraw parts library, so until the library is downloaded the model stays pending and **Jobs** shows **Waiting for the LDraw parts library**. When the library or the converter is updated, Brick Work converts every model again in the background when the app starts. A model that failed is tried again only after such an update; one whose download was not found has no file to convert and is not tried again this way. A conversion cancelled in **Jobs** is not queued again when the app starts. To start it again, choose **Convert again** on the set page.
 
+**3D shapes of common parts.** With the LDraw parts library present, Brick Work prepares the 3D shapes of about 600 common parts in the background, so they open at once. Other parts are made when you open them. It starts again after a new library.
+
 ## BrickLink item lists
 
 **Tools & Admin → Maintenance → BrickLink item lists** is optional. BrickLink's own catalogue lists confirm BrickLink numbers for sets, offer same-number candidates and correct the kind of zero-part sets. Loading them adds no item by itself. They also help **Orders**. An order e-mail's item names are matched against BrickLink's names. A line naming an item only BrickLink has (an instruction booklet, some sticker and printed parts) becomes an item of Brick Work's own when the order is read (#154). See [Receive a parts order](receive-an-order.md). Put BrickLink's catalogue XML files (all eight item types) in a folder under `bricklink-lists/` beside your collection, choose the folder and press **Load lists**.

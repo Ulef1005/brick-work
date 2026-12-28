@@ -9,7 +9,7 @@ import time
 from datetime import datetime, timezone
 
 from ..store4 import jobs, reconcile_job
-from . import add, model_convert, models3d, part_search, pictures, pipeline, source_ops, instructions, instruction_thumbnails, site_builds
+from . import add, model_convert, models3d, part_prepare, part_search, pictures, pipeline, source_ops, instructions, instruction_thumbnails, site_builds
 from .admin import begin_operation, end_operation, sweep_instruction_parts
 from .connect import connect
 from .media import media_root
@@ -84,7 +84,8 @@ def drain_once(path):
     """One pass of both runners. The fetch jobs go first: a BrickLink or Rebrickable list a pipeline job looks for may have landed.
     Then the copies a finished Fetch from Rebrickable asked for are made (`add.settle_fetches`); their pipeline job runs on the next pass.
     Last, a due list of site builds is fetched. `poll_delay` and `pending` do not look at it: a due list alone keeps no worker alive.
-    Then, with the collection closed so that no lock is held, a due part search index is built."""
+    Then, with the collection closed so that no lock is held, a due part search index is built and, when no job can run now, one common
+    part's 3D shape is prepared."""
     with closing(connect(path)) as db:
         fetched = jobs.drain(db)
         # #217: a copy that switched to its BrickLink list by itself has new lines; queue the pictures they lack
@@ -97,15 +98,22 @@ def drain_once(path):
             site_builds.refresh_if_due(db)
         except Exception:
             logger.warning('Could not refresh the list of site builds', exc_info=True)
+        delay = poll_delay(db)
     try:
         part_search.refresh_if_due(path)
     except Exception:
         logger.warning('Could not refresh the part search', exc_info=True)
+    if delay is None or delay > 1:
+        try:
+            part_prepare.step(path)
+        except Exception:
+            logger.warning('Could not prepare a 3D part shape', exc_info=True)
     return ran
 
 
 def loop(path, sleep, *, stop=None):
-    """Drain due jobs, then sleep until the next deadline (including a busy part search build); return when nothing is pending."""
+    """Drain due jobs, then sleep until the next deadline (including a busy part search build or part shape preparation); return when nothing
+    is pending and nothing is left to prepare."""
     with audit_origin('app'):
         begin_operation()
         try:
@@ -113,10 +121,10 @@ def loop(path, sleep, *, stop=None):
                 drain_once(path)
                 with closing(connect(path)) as db:
                     delay = poll_delay(db)
-                wait = part_search.wait(path)
-                if wait is not None:
-                    wait = max(1, wait)
-                    delay = wait if delay is None else min(delay, wait)
+                for wait in (part_search.wait(path), part_prepare.wait(path)):
+                    if wait is not None:
+                        wait = max(1, wait)
+                        delay = wait if delay is None else min(delay, wait)
                 if delay is None:
                     return
                 sleep(delay)
@@ -160,7 +168,8 @@ def start(app, path, fallback=None):
     def pending_work():
         with closing(connect(path)) as db:
             queued = poll_delay(db) is not None
-        return queued or part_search.due(path)          # a catalogue job may have ended while this drainer was stopping
+        # a catalogue job may have ended while this drainer was stopping
+        return queued or part_search.due(path) or part_prepare.due(path)
 
     def run():
         try:

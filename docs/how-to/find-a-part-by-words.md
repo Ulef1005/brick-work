@@ -52,7 +52,7 @@ Press a result to see the part.
 
 - **Turn** it with the mouse or one finger. Zoom with the wheel, two fingers or the buttons. **Reset the view** goes back to the start, and **Spin** turns the part by itself.
 - **Colours:** press a colour to see the part in it. `4×` means you have 4 loose pieces in that colour.
-- The shapes come from **LDraw.org**, so your server needs the LDraw parts library. A shape is made the first time you open a part, which takes a moment.
+- The shapes come from **LDraw.org**, so your server needs the LDraw parts library. Common parts are prepared beforehand in the background. Other shapes are made the first time you open a part, which takes a moment.
 - The credit under the view names who made the shape and its licence.
 
 Where there is no shape, you see the catalogue's picture. **Open the part's page** leads to everything else about the part. The page of a part has **See in 3D** when there is a shape.

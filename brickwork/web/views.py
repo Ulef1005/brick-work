@@ -771,7 +771,7 @@ def bw_resume_imports(app):
         path = brickwork_path()
         if not path.is_file():
             return
-        from ..core import drainer, orders, part_search
+        from ..core import drainer, orders, part_prepare, part_search
         from ..api import read_only
         if not read_only():
             try:
@@ -782,7 +782,7 @@ def bw_resume_imports(app):
         queued = drainer.queue_startup_work(path) is not None            # a catalogue not reconciled yet: one job for the drainer (design 6.2)
         with _database(read_only=True, require_catalogue=False) as db:
             pending = drainer.pending(db)                                  # after the start-up work, which queues jobs of its own
-        if pending or queued or part_search.due(path):
+        if pending or queued or part_search.due(path) or part_prepare.due(path):
             bw_start_worker()
 
 

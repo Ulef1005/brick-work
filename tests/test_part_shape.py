@@ -173,7 +173,7 @@ def test_the_size_limit_removes_the_least_recently_used_only(coll, pair, lib, tm
     monkeypatch.setattr(part_shape, 'STORE_LIMIT', 0)
     made = _folder(db, part_shape.convert(db, plate))
     assert made.is_dir() and not first.exists() and not third.exists()
-    assert {p.name for p in store.iterdir()} == {made.name, 'notes.txt', 'other', 'link-2025-01-v1'}
+    assert {p.name for p in store.iterdir()} == {made.name, 'notes.txt', 'other', 'link-2025-01-v1', part_shape._ASKED}
     assert (outside / 'keep.txt').read_text() == 'keep'
 
 
@@ -404,3 +404,81 @@ def test_ready_folders_without_a_library_is_empty(coll):
 def test_a_part_the_catalogue_does_not_know_has_no_shape(coll, lib):
     local = coll.local('part', 'Only on BrickLink', born_key='3001')
     assert part_shape.convert(coll.db, local)['state'] == 'none'
+
+
+def test_prepare_sets_oldest_mtime_and_never_marks_used(coll, lib):
+    db, brick = coll.db, coll.item('parts', '3001')
+    library = model_convert.library(db)
+    assert part_shape.prepare(db, brick, library) == 'made'
+    folder = _store(db) / f'3001-2025-01-v{part_shape.CONVERTER_VERSION}'
+    assert folder.is_dir() and folder.stat().st_mtime == 0
+    assert part_shape.prepare(db, brick, library) == 'already' and folder.stat().st_mtime == 0
+    assert part_shape.state(db, brick)['state'] == 'ready' and folder.stat().st_mtime > 0
+
+
+def test_prepare_reports_not_own_busy_failed_and_save_failed(tmp_path, monkeypatch):
+    path = make_pair(tmp_path, extra_dump={'part_categories': [['700', 'Syn Category']], 'parts': [['syn-p1', 'Syn p1', '700', 'Plastic']],
+                                           'part_relationships': [['P', 'syn-p1', '3001']]})
+    _library(path)
+    with closing(connect(path)) as db:
+        library = model_convert.library(db)
+        ids = {r[1]: r[0] for r in db.execute("SELECT id, born_key FROM catalogue.item WHERE born_namespace='parts'")}
+        assert part_shape.prepare(db, ids['syn-p1'], library) == 'not_own'
+        with model_convert.conversion_lock(media_root(db)) as ours:
+            assert ours
+            assert part_shape.prepare(db, ids['3001'], library) == 'busy'
+        _spy(monkeypatch, lambda *args, **kwargs: (_ for _ in ()).throw(OSError('No space left on device')))
+        assert part_shape.prepare(db, ids['3001'], library) == 'save_failed'
+        _spy(monkeypatch, lambda *args, **kwargs: subprocess.CompletedProcess(args[0], 1, stdout=b'', stderr=b'broken part\n'))
+        assert part_shape.prepare(db, ids['3001'], library) == 'failed'
+
+
+def test_prune_removes_old_release_and_converter_version_before_used_shapes(coll, pair, lib, monkeypatch):
+    db, brick, plate = coll.db, coll.item('parts', '3001'), coll.item('parts', '3023')
+    library = model_convert.library(db)
+    user_folder = _folder(db, part_shape.convert(db, brick))
+    os.utime(user_folder, (5000, 5000))
+    assert part_shape.prepare(db, plate, library) == 'made'
+    prepared_folder = _store(db) / f'3023-2025-01-v{part_shape.CONVERTER_VERSION}'
+    assert prepared_folder.stat().st_mtime == 0
+    old_release = _store(db) / f'3001-2024-01-v{part_shape.CONVERTER_VERSION}'
+    old_converter = _store(db) / f'3001-2025-01-v{part_shape.CONVERTER_VERSION + 1}'
+    for old in (old_release, old_converter):
+        old.mkdir(parents=True)
+        (old / 'shape.glb').write_bytes(b'x' * _size(user_folder))
+        os.utime(old, (999999, 999999))                                          # newer mtime than user_folder, still removed first
+    _part(lib, 'syn-third')
+    _map(pair, brick, ('syn-third', 1))
+    third_size = _size(user_folder)
+    monkeypatch.setattr(part_shape, 'STORE_LIMIT', _size(user_folder) + third_size + third_size // 2)
+    third = _folder(db, part_shape.convert(db, brick))
+    assert not old_release.exists() and not old_converter.exists()
+    assert not prepared_folder.exists()
+    assert user_folder.is_dir() and third.is_dir()
+
+
+def test_convert_touches_asked_marker_only_when_making(coll, lib, monkeypatch):
+    db, brick, plate = coll.db, coll.item('parts', '3001'), coll.item('parts', '3023')
+    root = Path(media_root(db))
+    marker = _store(db) / part_shape._ASKED
+    assert part_shape.asked_at(root) is None
+    monkeypatch.setenv('BW_READ_ONLY', '1')
+    assert part_shape.convert(db, brick)['state'] == 'unavailable'
+    assert part_shape.asked_at(root) is None
+    monkeypatch.delenv('BW_READ_ONLY', raising=False)
+    with model_convert.conversion_lock(root) as ours:
+        assert ours
+        assert part_shape.convert(db, brick)['state'] == 'busy'
+    assert marker.is_file() and part_shape.asked_at(root) is not None
+    assert part_shape.convert(db, brick)['state'] == 'ready'
+    marker.unlink()
+    assert part_shape.convert(db, brick)['state'] == 'ready'
+    assert not marker.exists()
+    assert part_shape.ready_folders(db, [brick]) == {brick: f'3001-2025-01-v{part_shape.CONVERTER_VERSION}'}
+    marker.mkdir()                                                                # touch() raises IsADirectoryError: ignored
+    assert part_shape.convert(db, plate)['state'] == 'ready'
+    marker.rmdir()
+    marker.write_text('')
+    (_store(db) / '.new-left').mkdir(parents=True)
+    part_shape._remove_leftovers(_store(db))
+    assert marker.is_file() and not (_store(db) / '.new-left').exists()

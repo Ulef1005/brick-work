@@ -33,6 +33,7 @@ SAVE_FAILED_MESSAGE = 'The 3D shape could not be saved'
 _FILES = {'file': 'shape.glb', 'gz': 'shape.glb.gz', 'info': 'shape.bw.json'}
 _FAILURE = 'failed.json'
 _STAGING = '.new-'
+_ASKED = '.asked'                                                   # touched when a user asks for a shape to be made
 _NAME = re.compile('[a-z0-9][a-z0-9_-]{0,63}')                      # a name that may become a path
 _FOLDER = re.compile(rf'{_NAME.pattern}-[A-Za-z0-9._-]+-v\d+')      # `{number}-{release}-v{converter}`
 _MOVED = re.compile(r'0\s+~Moved to\s+(\S+)')
@@ -202,9 +203,56 @@ def _publish(staging, folder):
     os.rename(staging, folder)
 
 
-def _prune(store, keep):
-    """Remove whole shape folders, least recently used first, until the store is within `STORE_LIMIT`; never `keep`, never anything
-    that is not a shape folder of the store. Errors are ignored."""
+def _mark_asked(store):
+    """Note that a user asked for a shape to be made, so the background keeps away. Errors are ignored."""
+    try:
+        store.mkdir(parents=True, exist_ok=True)
+        (store / _ASKED).touch()
+    except OSError:
+        pass
+
+
+def asked_at(root):
+    """When a user last asked for a shape to be made (POSIX seconds), or None."""
+    try:
+        return (Path(root) / STORE / _ASKED).stat().st_mtime
+    except OSError:
+        return None
+
+
+def _is_current(name, library):
+    return name.endswith(f'-{library["release"]}-v{CONVERTER_VERSION}')
+
+
+def store_usage(root, library):
+    """`(count, bytes)` of the shapes of the current library release and converter version. Never writes or touches mtime."""
+    try:
+        with os.scandir(Path(root) / STORE) as found:
+            entries = list(found)
+    except OSError:
+        return 0, 0
+    count, total = 0, 0
+    for entry in entries:
+        try:
+            if not _is_current(entry.name, library) or not _FOLDER.fullmatch(entry.name) or not entry.is_dir(follow_symlinks=False):
+                continue
+            with os.scandir(entry.path) as files:
+                names = set()
+                for f in files:
+                    if f.is_file(follow_symlinks=False):
+                        names.add(f.name)
+                        total += f.stat(follow_symlinks=False).st_size
+            if all(name in names for name in _FILES.values()):
+                count += 1
+        except OSError:
+            pass
+    return count, total
+
+
+def _prune(store, keep, *, library=None):
+    """Remove whole shape folders until the store is within `STORE_LIMIT`: folders of another library release or converter version first,
+    then the least recently used (so unused prepared shapes go before any a user opened). Never `keep`, never anything that is not a shape
+    folder of the store. Errors are ignored."""
     try:
         with os.scandir(store) as found:
             entries = list(found)
@@ -217,11 +265,12 @@ def _prune(store, keep):
                 continue
             with os.scandir(entry.path) as files:
                 size = sum(f.stat(follow_symlinks=False).st_size for f in files if f.is_file(follow_symlinks=False))
-            folders.append((entry.stat(follow_symlinks=False).st_mtime_ns, entry.name, size, entry.path))
+            current = library is None or _is_current(entry.name, library)
+            folders.append((current, entry.stat(follow_symlinks=False).st_mtime_ns, entry.name, size, entry.path))
         except OSError:
             pass
-    total = sum(size for _, _, size, _ in folders)
-    for _, name, size, path in sorted(folders):
+    total = sum(size for _, _, _, size, _ in folders)
+    for _, _, name, size, path in sorted(folders):
         if total <= STORE_LIMIT:
             break
         if name != keep.name:
@@ -259,7 +308,7 @@ def _convert_into(staging, number, library, lock=None):
     return None
 
 
-def _make(folder, number, library, lock=None):
+def _make(folder, number, library, lock=None, *, unused=False):
     """Convert the part into `folder`, or record there why it failed (definite at once, passing errors counted). Returns the failure message,
     or None when the shape is ready. The caller holds the conversion lock."""
     store = folder.parent
@@ -282,7 +331,12 @@ def _make(folder, number, library, lock=None):
         _publish(staging, folder)
     finally:
         shutil.rmtree(staging, ignore_errors=True)      # gone already when it was published
-    _prune(store, folder)
+    if unused and failure is None:
+        try:
+            os.utime(folder, (0, 0))
+        except OSError:
+            pass
+    _prune(store, folder, library=library)
     return None if failure is None else failure[0]
 
 
@@ -358,6 +412,7 @@ def convert(db, item_id, *, retry=False, library=None):
     if not _to_make(found, retry):
         return found
     root = Path(media_root(db))
+    _mark_asked(root / STORE)                           # not reached in read-only: state() answers unavailable
     try:
         with model_convert.conversion_lock(root) as lock:
             if lock is None:
@@ -372,3 +427,29 @@ def convert(db, item_id, *, retry=False, library=None):
     if message is not None:
         return {**found, 'state': 'failed', 'message': message}
     return state(db, item_id, library=library)
+
+
+def prepare(db, item_id, library):
+    """Make the shape of a part in the background, only from its own file and without marking it used. Answers one of
+    `made`, `already`, `failed`, `busy`, `not_own`, `save_failed`."""
+    choice = _choose(db, item_id, library)
+    if choice is None or choice[1] != 'own':
+        return 'not_own'
+    number = choice[0]
+    root = Path(media_root(db))
+    folder = _folder(root, number, library)
+    if _stored(folder) or _failure(folder) is not None:
+        return 'already'
+    try:
+        with model_convert.conversion_lock(root) as lock:
+            if lock is None:
+                return 'busy'
+            if _stored(folder) or _failure(folder) is not None:
+                return 'already'
+            message = _make(folder, number, library, lock=lock, unused=True)
+    except OSError:
+        logger.warning('The 3D shape of part %s could not be saved', number, exc_info=True)
+        return 'save_failed'
+    if message == SAVE_FAILED_MESSAGE:
+        return 'save_failed'
+    return 'made' if message is None else 'failed'

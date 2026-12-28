@@ -75,6 +75,7 @@ const ASSETS = [
   "/static/web/toni/bw-add.js",
   "/static/web/toni/bw-admin.css",
   "/static/web/toni/bw-admin.js",
+  "/static/web/toni/bw-barcode.js",
   "/static/web/toni/bw-tokens.css",
   "/static/web/toni/bw-tokens.js",
   "/static/web/toni/bw-checker.css",

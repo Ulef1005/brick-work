@@ -201,7 +201,8 @@ def test_a_print_keeps_the_neutral_tile(client, coll, shapes, tmp_path):
 
 
 def test_busy_then_ready(client, shapes, tmp_path):
-    v = _play(client, tmp_path, '?q=lump', BUSY % 2, [
+    number = next(n for n, *rest in BOULDERS if any('lump' in str(x).lower() for x in rest))
+    v = _play(client, tmp_path, f'?q={number}', BUSY % 2, [
         {'waitFor': DRAWN + ' === 1', 'timeoutMs': 90000},
         {'eval': POSTS, 'as': 'posts'},
     ])
@@ -209,7 +210,8 @@ def test_busy_then_ready(client, shapes, tmp_path):
 
 
 def test_busy_for_ever_ends(client, shapes, tmp_path):
-    v = _play(client, tmp_path, '?q=lump', BUSY % 1000, [
+    number = next(n for n, *rest in BOULDERS if any('lump' in str(x).lower() for x in rest))
+    v = _play(client, tmp_path, f'?q={number}', BUSY % 1000, [
         {'waitFor': _posted(5), 'timeoutMs': 30000},
         {'sleep': 2500},
         {'eval': POSTS, 'as': 'posts'},

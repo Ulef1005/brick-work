@@ -40,11 +40,6 @@ MODE_LABELS = (('all', 'All linked'), ('list', 'By list'), ('theme', 'By theme')
 MODES = tuple(m for m, _ in MODE_LABELS)
 _NO_LISTS = tuple(m for m in MODE_LABELS if m[0] != 'list')      # Brickset and Brick Owl have no set lists to pick by
 MODE_LABELS_BY = {'rebrickable': MODE_LABELS, 'brickset': _NO_LISTS, 'brickowl': _NO_LISTS}
-def segments():
-    """`SEGMENTS` as offered now: without a way out for Lost Parts while their send is locked."""
-    return dict(SEGMENTS, lost=('into', 'off')) if lost_parts_send.SEND_LOCKED else SEGMENTS
-
-
 KINDS_BY = {'rebrickable': tuple(SEGMENTS), 'brickset': ('owned', 'wishlist'), 'brickowl': ('owned', 'wishlist')}       # the kinds of data each site has a direction for
 LIST_WORDS = {'rename': 'Rename it', 'keep': 'Keep', 'drop': 'Drop the name', 'skip': 'Skip'}
 LOG = logging.getLogger(__name__)
@@ -52,7 +47,6 @@ FAILURES = (errors.BrickWorkError, ValueError, SourceError, sqlite3.Error)
 MINIFIG_ERROR = 'Minifigures were not read: Brickset did not answer'
 MINIFIG_PARTIAL = 'Minifigures were read only in part: Remove and Fewer are not offered this run'
 NONE_SENT = 'No Lost Part was sent.'
-NOT_AVAILABLE = 'Not sent: sending Lost Parts is not available in this version.'
 NOT_LOOKED_UP = dict(budget='the daily budget is used up, so it was not looked up. Start a new run later.',
                      key='Rebrickable rejected the key, so it was not looked up. Check the key and start a new run.',
                      limit='not looked up yet. Start a new run to go on.')
@@ -131,10 +125,8 @@ def save_choices(db, form, source=SOURCE):
 
 def _check_choices(form):
     """The checks of step 2 before the transaction opens; single place, use it rather than writing a copy."""
-    if lost_parts_send.SEND_LOCKED and form.get('lost_dir') in ('to', 'both'):
-        raise errors.ValidationFailed(lost_parts_send.LOCKED_MESSAGE)
     for kind in SEGMENTS:
-        if form.get(kind + '_dir') not in segments()[kind]:
+        if form.get(kind + '_dir') not in SEGMENTS[kind]:
             raise errors.ValidationFailed('Choose a direction for ' + kind)
     try:
         lost_parts.valid_rule(form['lost_rule'])
@@ -915,7 +907,7 @@ def lost_in(run, plans):
 
 def lost_out(run):
     """The Lost Parts send plan, narrowed to the sets picked (None when Lost Parts do not go out)."""
-    section = None if lost_parts_send.SEND_LOCKED else run.get('lost_out')      # a run planned before the lock keeps its plan and sends nothing of it
+    section = run.get('lost_out')
     picked = picked_ids(run)
     if not section:
         return None
@@ -1440,28 +1432,6 @@ def lost_out_stopped(run, wanted, stage):
     unsent = _fail_unsent(rows, 'Stopped at your request')
     gone = [r['gone'] for r in unsent if r.get('gone') and not r.get('tried')]
     return dict(stage, counts=_lost_counts(rows), failed=failed_entries(unsent), message=' '.join(['Stopped at your request.', *cut, *gone]))
-
-
-def lost_out_unavailable(run, stage):
-    """The Lost Parts stage of a job the send lock came in front of: what went and what failed stays, every other chosen row fails too."""
-    wanted = (run.get('job_form') or {}).get('lostsend') or []
-    if not wanted:
-        return dict(status='none')
-    rows = _chosen_rows(run, wanted)
-    unsent = [r for r in rows if r.get('outcome') != 'sent']
-    notes = []
-    for row in unsent:
-        known = row.get('outcome') == 'failed' and row.get('reason')      # it failed already: its reason stays
-        note = (known or lost_parts_send.cut_off_text(row)) if row.get('tried') else row.get('gone')
-        if note:
-            notes.append(note)
-        if not known:
-            row.update(outcome='failed', reason=note or NOT_AVAILABLE)
-    message = None
-    if unsent:
-        many = '1 Lost Part was' if len(unsent) == 1 else f'{len(unsent)} Lost Parts were'
-        message = ' '.join([f'Sending Lost Parts is not available in this version: {many} not sent.', *notes])
-    return dict(stage, status='stopped', counts=_lost_counts(rows), message=message, failed=failed_entries(unsent))
 
 
 def _settle_tried(db, run, wanted, http, should_stop, on_call):

@@ -4490,7 +4490,7 @@
         },
         "rebrickable_lost_parts_send": {
           "default": false,
-          "description": "Whether Brick Work may send your missing parts to Rebrickable's Lost Parts list (#469). Locked in this version: it reads false, and true is refused.",
+          "description": "Whether Brick Work may send your missing parts to Rebrickable's Lost Parts list (#469). Off by default.",
           "type": "boolean"
         },
         "rebrickable_lost_parts_send_rule": {

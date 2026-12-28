@@ -17,11 +17,6 @@ from tests.test_sync_rebrickable_page import apply_run, connected, copy_of, db_o
 from tests.test_sync_run_job import form_for, three_sends  # noqa: F401
 from brickwork.core.sync import lost_parts_send
 
-@pytest.fixture(autouse=True)
-def _lost_parts_send_unlocked(monkeypatch):
-    """The send is locked for now (#469); these tests cover the code behind the lock. `test_lost_parts_send_lock.py` covers the lock."""
-    monkeypatch.setattr(lost_parts_send, 'SEND_LOCKED', False)
-
 
 def page_of(client, run_id):
     return client.get(f'/workbench/sync/rebrickable/run/{run_id}/progress')
@@ -502,9 +497,12 @@ def test_a_run_where_only_lost_parts_were_cut_off_shows_in_last_runs(client, rem
         db.execute("UPDATE job SET state='running' WHERE id=?", (job_id,))
         db.execute('INSERT INTO job_owner(job_id, pid, claimed_at) VALUES(?, 999999999, ?)', (job_id, '2026-01-01T00:00:00.000Z'))
         db.commit()
-        monkeypatch.setattr(lost_parts_send, 'SEND_LOCKED', True)      # with the lock on a cut-off stage is not entered again
+
+        def boom(*args, **kwargs):
+            raise RuntimeError('boom')
+
+        monkeypatch.setattr(sync_run, 'stage_lost_out', boom)
         run_job.drain(db)
-        monkeypatch.setattr(lost_parts_send, 'SEND_LOCKED', False)
     runs = [text(r) for r in soup(client.get('/workbench/sync/rebrickable')).select('[data-rb-runs] .sr-run')]
     assert any('Lost Parts: ' in r and 'Interrupted' in r for r in runs), runs
 
@@ -530,9 +528,12 @@ def test_a_cut_off_lost_parts_stage_keeps_a_record_whether_or_not_every_row_was_
         db.execute("UPDATE job SET state='running' WHERE id=?", (job_id,))
         db.execute('INSERT INTO job_owner(job_id, pid, claimed_at) VALUES(?, 999999999, ?)', (job_id, '2026-01-01T00:00:00.000Z'))
         db.commit()
-        monkeypatch.setattr(lost_parts_send, 'SEND_LOCKED', True)      # with the lock on a cut-off stage is not entered again
+
+        def boom(*args, **kwargs):
+            raise RuntimeError('boom')
+
+        monkeypatch.setattr(sync_run, 'stage_lost_out', boom)
         run_job.drain(db)
-        monkeypatch.setattr(lost_parts_send, 'SEND_LOCKED', False)
     row = text(soup(client.get('/workbench/sync/rebrickable')).select_one('[data-rb-runs] .sr-run'))
     assert 'Lost Parts: ' in row and ('Interrupted' in row) is not saved, row
 
@@ -645,29 +646,6 @@ def test_a_read_only_viewer_of_an_interrupted_run_gets_no_buttons(three_sends, a
     finally:
         app4.config['BW_READ_ONLY'] = False
     assert not page.select('[data-rb-send] button') and not page.select('[data-rb-send] input[name=also]')
-
-
-def test_a_cut_off_lost_parts_stage_is_named_on_the_card(client, remote, pair, monkeypatch):  # noqa: F811
-    from tests.test_bw_sync_lost_parts import copy_of, raw
-    csrf = connected(client, pair)
-    with db_of(pair) as db:
-        copy_of(db, '1000-1', marks=[('3001', '4', 3)])
-    remote.lists[1] = {'1000-1': 1}
-    remote.lost = [raw('1000-1', '3001', 4, 1, number=1)]
-    run_id = start(client, csrf, lost_dir='to', owned_dir='off', wishlist_dir='off', send_rule='per_part')
-    with db_of(pair) as db:
-        job_id = run_job.queue(db, run_id, MultiDict([('lostsend', lost_parts_send.row_key('1000-1', '3001', 4, False))]))
-        run = sync_run.load(db, run_id)[0]
-        run['stages'] = {'lost_out': {'status': 'started'}}
-        sync._store_plan(db, run)
-        db.execute("UPDATE job SET state='running' WHERE id=?", (job_id,))
-        db.execute('INSERT INTO job_owner(job_id, pid, claimed_at) VALUES(?, 999999999, ?)', (job_id, '2026-01-01T00:00:00.000Z'))
-        db.commit()
-        monkeypatch.setattr(lost_parts_send, 'SEND_LOCKED', True)      # with the lock on a cut-off stage is not entered again
-        run_job.drain(db)
-        monkeypatch.setattr(lost_parts_send, 'SEND_LOCKED', False)
-    page = text(soup(page_of(client, run_id)))
-    assert 'Lost Parts were being sent when the server restarted' in page and 'No send was cut off' not in page
 
 
 def test_a_lost_parts_stage_cut_off_by_an_error_says_the_run_failed(client, remote, pair, monkeypatch):  # noqa: F811

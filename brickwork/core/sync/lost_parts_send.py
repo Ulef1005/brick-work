@@ -55,20 +55,13 @@ UNDO_NOTE = 'Undo cannot reverse a remote change on Rebrickable.'
 
 ADD_ONLY_CHANGE = 'Rebrickable cannot change a count in place, and Add only removes nothing.'
 
-# Locked for 1.2.1 (the owner, 2026-11-26, #469). The code no longer has the two gaps that locked it (the inventory id of a part that is not
-# listed yet is looked up while planning, and a cut-off send is marked and settles). It stays locked until it was checked on a real account
-# and the owner has agreed. While True the setting reads off, a run planned earlier sends no Lost Parts, and no route can switch the send on.
-# Pulling Lost Parts in is not affected.
-SEND_LOCKED = True
-LOCKED_MESSAGE = 'Sending Lost Parts to Rebrickable is not available in this version.'
 UNKNOWN_ID = 'Rebrickable inventory part id unknown'
 LOOKUP_CAP = 20      # part list pages asked while one run is planned: about one a second, inside the page request; the rest wait for the next run
 NOT_MARKED = 'Brick Work could not write down that this Lost Part is being sent, so it was not sent.'
 
+
 def enabled(db):
-    """Whether sending Lost Parts to Rebrickable is switched on in `main.setting` (off by default; never while `SEND_LOCKED`)."""
-    if SEND_LOCKED:
-        return False
+    """Whether sending Lost Parts to Rebrickable is switched on in `main.setting` (off by default)."""
     row = db.execute('SELECT value FROM main.setting WHERE key=?', (KEY,)).fetchone()
     return bool(row and str(row[0]).strip().lower() in ('1', 'true', 'yes', 'on'))
 

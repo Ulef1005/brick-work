@@ -4,7 +4,7 @@ import pytest
 from werkzeug.datastructures import MultiDict
 
 from brickwork.core import errors, sync
-from brickwork.core.sync import lost_parts_send, run as sync_run
+from brickwork.core.sync import run as sync_run
 from tests.test_bw_sync import key, pair, rebrickable_ready, store  # noqa: F401
 
 
@@ -12,8 +12,7 @@ def _plan(**fields):
     return dict(created_at=sync.now().isoformat(), **fields)
 
 
-def test_extract_form_freezes_every_field_kind_of_the_preview(monkeypatch):
-    monkeypatch.setattr(lost_parts_send, 'SEND_LOCKED', False)
+def test_extract_form_freezes_every_field_kind_of_the_preview():
     sets = [dict(set_no=n, item_id=i, state='pick', parts=1, pieces=1) for i, n in enumerate(('S1', 'S2', 'S3'), 1)]
     pull = dict(lost=dict(sets=sets, summary=dict(), unmatched_sets=[]),
                 lists=dict(preview=[dict(key='a', choices=['keep', 'x']), dict(key='b', choices=['x']), dict(key='c', choices=['x']),

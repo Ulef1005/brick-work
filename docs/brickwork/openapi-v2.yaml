@@ -16923,7 +16923,7 @@ components:
         rebrickable_lost_parts_send:
           type: boolean
           default: false
-          description: 'Whether Brick Work may send your missing parts to Rebrickable''s Lost Parts list (#469). Locked in this version: it reads false, and true is refused.'
+          description: Whether Brick Work may send your missing parts to Rebrickable's Lost Parts list (#469). Off by default.
         rebrickable_lost_parts_send_rule:
           type: string
           enum: [add_only, per_part, per_set, everything]
@@ -16990,7 +16990,7 @@ components:
         rebrickable_lost_parts_send:
           type: boolean
           default: false
-          description: 'Whether Brick Work may send your missing parts to Rebrickable''s Lost Parts list (#469). Locked in this version: it reads false, and true is refused.'
+          description: Whether Brick Work may send your missing parts to Rebrickable's Lost Parts list (#469). Off by default.
         rebrickable_lost_parts_send_rule:
           type: string
           enum: [add_only, per_part, per_set, everything]

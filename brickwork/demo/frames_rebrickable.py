@@ -145,8 +145,7 @@ class DemoRemote(Remote):
 
 @contextmanager
 def seams(remote=None):
-    """The invented key, secret and user token and the fake Rebrickable (`remote`, else the shared FAKE), put back afterwards. The Lost Parts send lock stays as the app ships it
-    (#525): the pages offer Lost Parts only Into or Off, never a direction the run ignores. The adapter keeps no spacing here:
+    """The invented key, secret and user token and the fake Rebrickable (`remote`, else the shared FAKE), put back afterwards. The adapter keeps no spacing here:
     under the gate's frozen clock no time passes, so a spaced call would wait for ever."""
     from ..core.sources import base
     from ..core.sync import adapters

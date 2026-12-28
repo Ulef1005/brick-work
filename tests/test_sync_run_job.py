@@ -16,13 +16,7 @@ from brickwork.core.sync import run_job
 from brickwork.store4 import jobs
 from tests.app4 import Coll, app4, client  # noqa: F401
 from tests.test_sync_rebrickable_page import connected, db_of, pair, remote, start, token  # noqa: F401
-from brickwork.core.sync import lost_parts_send
 from brickwork.core.sources.base import KeyRejected
-
-@pytest.fixture(autouse=True)
-def _lost_parts_send_unlocked(monkeypatch):
-    """The send is locked for now (#469); these tests cover the code behind the lock. `test_lost_parts_send_lock.py` covers the lock."""
-    monkeypatch.setattr(lost_parts_send, 'SEND_LOCKED', False)
 
 
 def sends(db, run_id):
@@ -847,7 +841,6 @@ def test_a_real_per_key_lost_out_send_marks_a_failing_later_key_and_sends_the_ke
                 raise SourceError('Rebrickable could not be reached.')
             return dict(id=inv_part_id * 10)
 
-    monkeypatch.setattr(lost_parts_send, 'SEND_LOCKED', False)
     monkeypatch.setattr(adapters, 'adapter', lambda db, source, http: Client())
     monkeypatch.setattr(sync_run, '_audit_lost_out', lambda db, run, counts: None)
     monkeypatch.setattr(sync, '_store_plan', lambda db, run, **kw: None)

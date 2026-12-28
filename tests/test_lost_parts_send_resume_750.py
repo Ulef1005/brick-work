@@ -1,5 +1,4 @@
-"""The Lost Parts send with its lock off (#1960 part A): the id lookup while planning, a cut-off send that settles, and the end of a job the
-lock came in front of. Every end state is read from the fake's own list."""
+"""The Lost Parts send (#1960 part A): the id lookup while planning, and a cut-off send that settles. Every end state is read from the fake's own list."""
 import json
 from urllib.parse import parse_qs
 
@@ -99,7 +98,6 @@ class Stateful:
 
 @pytest.fixture
 def fake(remote, monkeypatch):  # noqa: F811
-    monkeypatch.setattr(lost_parts_send, 'SEND_LOCKED', False)
     stateful = Stateful(remote)
     monkeypatch.setattr(adapters, 'transport', stateful)
     return stateful
@@ -139,6 +137,13 @@ def queued(pair, run_id, keys=(KEY,)):  # noqa: F811
 def drain(pair):  # noqa: F811
     with db_of(pair) as db:
         run_job.drain(db)
+
+
+def fails_unexpectedly(monkeypatch):
+    """The next pass of the stage hits an unexpected error, so a cut-off stage ends and is not entered again."""
+    def boom(*args, **kwargs):
+        raise RuntimeError('boom')
+    monkeypatch.setattr(sync_run, 'stage_lost_out', boom)
 
 
 def crash(pair):  # noqa: F811
@@ -466,7 +471,7 @@ def test_a_cut_off_stage_counts_and_lists_every_failed_row(client, csrf, fake, p
         by_key[OTHER]['tried'] = dict(part_no='3023', set_no=SET, before=0)
         run['stages'] = {'lost_out': dict(status='started')}
         sync._store_plan(db, run)
-    monkeypatch.setattr(lost_parts_send, 'SEND_LOCKED', True)
+    fails_unexpectedly(monkeypatch)
     drain(pair)
     stage = stage_of(pair, run_id)
     assert stage['counts'] == dict(sent=0, failed=2, waiting=0)
@@ -586,7 +591,7 @@ def test_a_put_back_that_gets_no_answer_keeps_the_mark(client, csrf, fake, pair,
 
 
 @pytest.mark.parametrize('error', [adapters.WaitingForBudget(), adapters.KeyRejected('refused')])
-def test_the_settling_read_and_the_lock_leave_an_earlier_reason(client, csrf, fake, pair, monkeypatch, error):  # noqa: F811
+def test_the_settling_read_leaves_an_earlier_reason(client, csrf, fake, pair, monkeypatch, error):  # noqa: F811
     keys = two_owing(pair, fake)
     run_id = planned(client, csrf)
 
@@ -602,8 +607,6 @@ def test_the_settling_read_and_the_lock_leave_an_earlier_reason(client, csrf, fa
         sync_run._settle_tried(db, run, keys, None, None, None)
         assert (rows[KEY]['outcome'], rows[KEY]['reason']) == ('failed', 'Rebrickable lists 2.')
         assert rows[OTHER]['outcome'] == ('waiting' if isinstance(error, adapters.WaitingForBudget) else 'failed')
-        stage = sync_run.lost_out_unavailable(run, {})
-    assert rows[KEY]['reason'] == 'Rebrickable lists 2.' and 'Rebrickable lists 2.' in stage['message']
 
 
 def test_an_unreadable_list_names_the_marked_row_and_sends_the_other(client, csrf, fake, pair):  # noqa: F811
@@ -636,19 +639,6 @@ def test_an_unexpected_error_after_the_remove_names_the_row(client, csrf, fake, 
     assert fake.listed() == [] and stage['status'] == 'failed' and stage['message'] == sync_run.INTERRUPTED_MESSAGE and named(stage)
 
 
-def test_the_lock_back_on_after_a_crash_names_the_row_and_sends_nothing(client, csrf, fake, pair, monkeypatch):  # noqa: F811
-    owing(pair, fake, listed=1)
-    run_id = planned(client, csrf)
-    job_id = queued(pair, run_id)
-    fake.crash = ('DELETE', 'after')
-    crash(pair)
-    monkeypatch.setattr(lost_parts_send, 'SEND_LOCKED', True)
-    drain(pair)
-    assert fake.listed() == [] and fake.posts == [] and named(stage_of(pair, run_id))
-    job, step = job_of(pair, job_id)
-    assert 'may be gone' in job['error'] and (step['state'], step['count']) == ('failed', 0)
-
-
 def forget_before(pair, run_id):  # noqa: F811
     """The stored run's planned row no longer knows the old count."""
     with db_of(pair) as db:
@@ -676,7 +666,7 @@ def test_a_cut_off_row_with_no_known_old_count_says_nothing_of_it(client, csrf, 
     crash(pair)
     assert rows_of(pair, run_id)[KEY]['tried'] == dict(part_no='3001', set_no=SET, before=None)
     assert fake.listed() == [(1, 3)]
-    monkeypatch.setattr(lost_parts_send, 'SEND_LOCKED', True)
+    fails_unexpectedly(monkeypatch)
     drain(pair)
     reason = stage_of(pair, run_id)['failed'][0]['reason']
     assert '3001' in reason and SET in reason and 'the send was cut off' in reason
@@ -746,46 +736,6 @@ def test_refused_rows(client, csrf, fake, pair, how, refused, status):  # noqa: 
     assert status != 'failed' or stage['message']
 
 
-@pytest.mark.parametrize('stop', [False, True])
-def test_a_queued_job_the_lock_came_in_front_of_says_so(client, csrf, fake, pair, monkeypatch, stop):  # noqa: F811
-    owing(pair, fake, listed=1)
-    run_id = planned(client, csrf)
-    job_id = queued(pair, run_id)
-    monkeypatch.setattr(lost_parts_send, 'SEND_LOCKED', True)
-    if stop:
-        with db_of(pair) as db:
-            run_job.request_stop(db, run_id)
-    drain(pair)
-    job, step = job_of(pair, job_id)
-    stage = stage_of(pair, run_id)
-    assert job['state'] == 'done' and 'not sent' in job['error'] and ('Stopped at your request' in job['error']) is stop
-    assert (step['state'], step['count']) == ('done', 0) and step['error']
-    assert stage['status'] == 'stopped' and stage['counts'] == dict(sent=0, failed=1, waiting=0) and fake.listed() == [(1, 1)]
-
-
-def test_a_paused_job_counts_what_went_and_keeps_what_may_be_gone(client, csrf, fake, pair, monkeypatch):  # noqa: F811
-    keys = two_owing(pair, fake)
-    run_id = planned(client, csrf)
-    job_id = queued(pair, run_id, keys)
-    with db_of(pair) as db:
-        run = sync_run.load(db, run_id)[0]
-        by_key = {r['key']: r for r in run['lost_out']['rows']}
-        by_key[keys[0]]['outcome'] = 'sent'
-        by_key[keys[1]].update(outcome='waiting', gone='It may be gone.')
-        run['stages'] = {'lost_out': dict(status='waiting', counts=dict(sent=1, failed=0, waiting=1), message='Rebrickable is paused: 1 Lost Part waits.')}
-        sync._store_plan(db, run)
-        db.execute("UPDATE job SET state='waiting_for_budget', retry_at=? WHERE id=?", (PAST, job_id))
-        db.execute("UPDATE job_step SET state='waiting_for_budget' WHERE job_id=?", (job_id,))
-        db.commit()
-    monkeypatch.setattr(lost_parts_send, 'SEND_LOCKED', True)
-    drain(pair)
-    job, step = job_of(pair, job_id)
-    stage = stage_of(pair, run_id)
-    assert stage['counts'] == dict(sent=1, failed=1, waiting=0) and (step['state'], step['count']) == ('done', 1)
-    assert 'It may be gone.' in stage['message'] and 'paused' not in stage['message'] and 'waits' not in stage['message']
-    assert 'not sent' in job['error'] and fake.posts == []
-
-
 def test_a_crash_before_the_step_is_written_leaves_no_open_step(client, csrf, fake, pair, monkeypatch):  # noqa: F811
     owing(pair, fake)
     run_id = planned(client, csrf)
@@ -806,11 +756,26 @@ def test_a_crash_before_the_step_is_written_leaves_no_open_step(client, csrf, fa
     assert job['state'] == 'done' and (step['state'], step['count']) == ('done', 1) and fake.listed() == [(1, 3)]
 
 
-def test_a_takeover_of_a_settled_run_closes_its_step_and_keeps_the_note(client, csrf, fake, pair, monkeypatch):  # noqa: F811
+@pytest.mark.parametrize('how', ['in one call', 'as a queued job'])
+def test_an_add_the_person_unticked_is_not_sent(client, csrf, fake, pair, how):  # noqa: F811
+    """The plan ticks an add at first; a form that comes without the tick wins."""
+    owing(pair, fake)
+    run_id = planned(client, csrf)
+    assert rows_of(pair, run_id)[KEY]['ticked'] and rows_of(pair, run_id)[KEY]['tickable']
+    if how == 'as a queued job':
+        queued(pair, run_id, keys=())
+    else:
+        with db_of(pair) as db:
+            sync_run.apply(db, run_id, MultiDict())
+    drain(pair)
+    assert fake.posts == [] and fake.deletes == [] and fake.listed() == []
+
+
+def test_a_takeover_of_a_settled_run_closes_its_lost_parts_step(client, csrf, fake, pair, monkeypatch):  # noqa: F811
+    """The run was settled and the process stopped before its job was closed: the next pass closes job and step and sends nothing again."""
     owing(pair, fake, listed=1)
     run_id = planned(client, csrf)
     job_id = queued(pair, run_id)
-    monkeypatch.setattr(lost_parts_send, 'SEND_LOCKED', True)
     real = sync_run.audit_run
 
     def dies(db, run, events, via, actor):
@@ -820,12 +785,13 @@ def test_a_takeover_of_a_settled_run_closes_its_step_and_keeps_the_note(client, 
     crash(pair)
     monkeypatch.setattr(sync_run, 'audit_run', real)
     with db_of(pair) as db:
-        db.execute("UPDATE job_step SET state='running' WHERE job_id=?", (job_id,))
+        assert sync_run.load(db, run_id)[0].get('applied')
+        db.execute("UPDATE job_step SET state='running', count=0 WHERE job_id=?", (job_id,))
         db.commit()
     drain(pair)
     job, step = job_of(pair, job_id)
-    assert job['state'] == 'done' and 'not sent' in job['error'] and (step['state'], step['count']) == ('done', 0)
-    assert fake.listed() == [(1, 1)] and fake.posts == [] and fake.deletes == []
+    assert job['state'] == 'done' and (step['state'], step['count']) == ('done', 1)
+    assert fake.listed() == [(1, 3)] and fake.posts == [(1, 3)] and fake.deletes == [1]
 
 
 @pytest.mark.parametrize('listed,call', [(1, '_remove'), (None, '_add')])
@@ -892,22 +858,14 @@ def test_a_cut_off_stage_with_a_sent_row_reads_partial(client, csrf, fake, pair,
             by_key[OTHER]['tried'] = dict(part_no='3023', set_no=SET, before=0)
         run['stages'] = {'lost_out': dict(status='started')}
         sync._store_plan(db, run)
-    monkeypatch.setattr(lost_parts_send, 'SEND_LOCKED', True)
+    fails_unexpectedly(monkeypatch)
     drain(pair)
     stage, (job, step) = stage_of(pair, run_id), job_of(pair, job_id)
     assert (stage['status'], stage['message']) == ('partial', sync_run.INTERRUPTED_MESSAGE)
     assert stage['counts'] == dict(sent=1, failed=1, waiting=0) and [f['key'] for f in stage['failed']] == [OTHER]
-    assert step['count'] == 1 and 'Lost Parts were not sent' not in job['error']
+    assert step['count'] == 1
     page = client.get(f'/workbench/sync/rebrickable/run/{run_id}/progress')
     assert page.status_code == 200 and 'Interrupted' in soup(page).get_text()
-
-
-def test_a_stopped_send_says_that_some_were_not_sent():
-    row = dict(key=KEY, outcome='sent')
-    run = dict(job_form=dict(lostsend=[KEY, OTHER]), stages=dict(lost_out=dict(status='stopped')), lost_out=dict(rows=[row, dict(key=OTHER, outcome='failed')]))
-    assert lost_parts_send.SEND_LOCKED and run_job._lost_note(run) == 'Some Lost Parts were not sent; see the result'
-    row['outcome'] = 'failed'
-    assert run_job._lost_note(run) == 'Lost Parts were not sent; see the result'
 
 
 @pytest.mark.parametrize('place', ['taken up', 'after a pause'])

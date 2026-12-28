@@ -6,12 +6,15 @@ from flask import g, send_file
 
 from ..core import admin, errors
 from ..core.custom_items import readable_sql
+from ..core.instruction_folder import FolderError
 from ..core.media import media_root
+from ..web.instruction_serve import send_linked
 from . import route
 from .items import known_kind, live
 from .read import (also, arguments, bodies, flag, identity_filter, integer_id, narrow, page, reading, record, respond)
 
-SELECT = '''SELECT f.*, i.name, i.kind FROM main.instruction_file f JOIN main.item i ON i.id=f.item_id'''
+SELECT = '''SELECT f.*, i.name, i.kind, l.path AS folder_path, l.missing_at AS folder_missing_at
+    FROM main.instruction_file f JOIN main.item i ON i.id=f.item_id LEFT JOIN main.instruction_folder_file l ON l.file_id=f.id'''
 
 
 def on_disk(root, row):
@@ -19,8 +22,13 @@ def on_disk(root, row):
     return target.is_relative_to(root / 'data/instructions') and target.is_file()
 
 
+def has_file(root, row):
+    """A linked file is taken from the last scan: a list never looks into the folder."""
+    return row['folder_missing_at'] is None if row['folder_path'] is not None else on_disk(root, row)
+
+
 def file_body(book, root, r):
-    present = not r['archived_at'] and on_disk(root, r)
+    present = not r['archived_at'] and has_file(root, r)
     return {'archived_at': r['archived_at'], 'id': r['id'], 'item': book.item(r['item_id']), 'name': r['name'], 'label': r['label'], 'added_at': r['added_at'],
             'content_url': f"/api/v2/instruction-files/{r['id']}/content" if present else None}
 
@@ -40,7 +48,7 @@ def get_instruction_files(db):
     for r in files:
         body = book.item(r['item_id'])
         records.append(record(r['id'], (body['rebrickable'] or {}).get('key') or '', also=also(body), name=r['name'], kind=r['kind'], archived_at=r['archived_at'],
-                              has_file=on_disk(root, r), item_id=r['item_id'], color_id=None, _body=file_body(book, root, r)))
+                              has_file=has_file(root, r), item_id=r['item_id'], color_id=None, _body=file_body(book, root, r)))
     records = narrow(records, items, color)
     if wanted is not None:
         records = [r for r in records if r['has_file'] == wanted]
@@ -71,8 +79,15 @@ def get_instruction_files_by_id(db, id):
 def get_instruction_files_by_id_content(db, id):
     arguments()
     row = one(db, id)
+    if row['archived_at']:
+        raise errors.NotFound('No such instruction file')
+    if row['folder_path'] is not None:
+        try:
+            return send_linked(row['folder_path'])      # also when the last scan missed it: the file may be back
+        except FolderError:
+            raise errors.NotFound('No such instruction file') from None
     root = media_root(db)
-    if row['archived_at'] or not on_disk(root, row):
+    if not on_disk(root, row):
         raise errors.NotFound('No such instruction file')
     return send_file((root / row['path']).resolve(), mimetype='application/pdf', as_attachment=True, download_name='instructions.pdf')
 

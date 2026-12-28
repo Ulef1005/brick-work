@@ -1236,17 +1236,23 @@ def _matching(db, item_id, kind, colour, selected, all_instances, consists):
 def instruction_files(db, item_ids, *, archived=False):
     """`{item id: [files]}`: a booklet shares its files with the set of the same number, in both directions (concept: Boxes and instructions)."""
     found = defaultdict(list)
-    for r in db.execute("""SELECT a.id AS owner,f.* FROM main.item a JOIN main.item b ON b.id=a.id
+    for r in db.execute("""SELECT a.id AS owner,f.*,l.file_id AS folder_link,l.size AS folder_size,l.missing_at AS folder_missing_at
+        FROM main.item a JOIN main.item b ON b.id=a.id
         OR (b.born_key=a.born_key AND a.born_key IS NOT NULL AND b.kind IN ('set','instructions') AND a.kind IN ('set','instructions'))
         JOIN instruction_file f ON f.item_id=b.id AND (f.archived_at IS NOT NULL)=?
+        LEFT JOIN main.instruction_folder_file l ON l.file_id=f.id
         WHERE a.id IN (SELECT value FROM json_each(?)) ORDER BY f.id""", (int(archived), _in(item_ids))):
         file = dict(r)
-        from .media import media_root
-        target = (media_root(db) / r['path']).resolve()
-        try:
-            file['size_kb'] = round(target.stat().st_size / 1024) if target.is_relative_to(media_root(db) / 'data/instructions') else None
-        except OSError:
-            file['size_kb'] = None
+        linked, size, missing_at = (file.pop(key) for key in ('folder_link', 'folder_size', 'folder_missing_at'))
+        if linked is not None:      # the size of the last scan: a list never looks into the folder
+            file['size_kb'] = round(size / 1024) if missing_at is None else None
+        else:
+            from .media import media_root
+            target = (media_root(db) / r['path']).resolve()
+            try:
+                file['size_kb'] = round(target.stat().st_size / 1024) if target.is_relative_to(media_root(db) / 'data/instructions') else None
+            except OSError:
+                file['size_kb'] = None
         found[r['owner']].append(file)
     return found
 

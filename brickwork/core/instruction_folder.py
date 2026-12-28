@@ -171,6 +171,12 @@ def _listed(reason, possible=()):
     return Match('listed', None, possible, reason)
 
 
+def linked_path(db, file_id):
+    """The path in the folder of a linked `instruction_file` row, or None when the row is not linked."""
+    row = db.execute('SELECT path FROM main.instruction_folder_file WHERE file_id=?', (file_id,)).fetchone()
+    return row[0] if row else None
+
+
 class FolderError(OSError):
     """Why a file was not opened; `reason` is 'bad_path', 'no_folder', 'missing', 'refused' or 'unreadable'."""
 

@@ -1,10 +1,12 @@
 """Derived page previews, parsed only by a bounded job child process."""
-from contextlib import closing
+from contextlib import closing, nullcontext
 import json
+import os
 from pathlib import Path
 import subprocess
 import sys
 
+from .instruction_folder import FolderError, linked_path, open_file
 from .pipeline import Pipeline
 from .transaction import transaction
 from ..store4.connect import now
@@ -32,17 +34,23 @@ def limit_child(memory=MEMORY_LIMIT, cpu=CPU_LIMIT):
 
 
 def render(source, target):
-    """Render page one without document actions or JavaScript; used only in the job child."""
+    """Render page one without document actions or JavaScript; used only in the job child.
+
+    `source` is a path, or `fd:N` for a descriptor the parent opened: a linked file is never opened again by its path.
+    """
     import pypdfium2 as pdfium
-    if Path(source).stat().st_size > MAX_BYTES:
-        raise ValueError('PDF exceeds preview limit')
-    with pdfium.PdfDocument(str(source)) as document:
-        with closing(document[0]) as page:
-            width, height = page.get_size()
-            if width <= 0 or height <= 0 or height / width > 10:
-                raise ValueError('Unsupported page dimensions')
-            with closing(page.render(scale=240 / width)) as bitmap:
-                bitmap.to_pil().convert('RGB').save(target, format='PNG')
+    descriptor = int(str(source)[3:]) if str(source).startswith('fd:') else None
+    with nullcontext(str(source)) if descriptor is None else os.fdopen(descriptor, 'rb') as pdf:
+        size = Path(source).stat().st_size if descriptor is None else os.fstat(descriptor).st_size
+        if size > MAX_BYTES:
+            raise ValueError('PDF exceeds preview limit')
+        with pdfium.PdfDocument(pdf) as document:
+            with closing(document[0]) as page:
+                width, height = page.get_size()
+                if width <= 0 or height <= 0 or height / width > 10:
+                    raise ValueError('Unsupported page dimensions')
+                with closing(page.render(scale=240 / width)) as bitmap:
+                    bitmap.to_pil().convert('RGB').save(target, format='PNG')
 
 
 def queue(db, identifier):
@@ -51,7 +59,11 @@ def queue(db, identifier):
     if db.execute("SELECT 1 FROM main.job WHERE kind=? AND payload=? AND state IN ('queued','running')", (KIND, payload)).fetchone():
         return
     stamp = now()
-    row = db.execute('SELECT item_id FROM main.instruction_file WHERE id=?', (identifier,)).fetchone()
+    row = db.execute('''SELECT f.item_id,l.size FROM main.instruction_file f LEFT JOIN main.instruction_folder_file l ON l.file_id=f.id
+        WHERE f.id=?''', (identifier,)).fetchone()
+    if row[1] is not None and row[1] > MAX_BYTES:      # a linked file this large opens, but has no preview
+        db.execute("UPDATE main.instruction_file SET thumbnail_state='failed',thumbnail_path=NULL WHERE id=?", (identifier,))
+        return
     job = db.execute("""INSERT INTO main.job(source,kind,item_id,state,payload,via,created_at,updated_at)
         VALUES('import',?,?,'queued',?,'app',?,?)""", (KIND, row[0], payload, stamp, stamp)).lastrowid
     db.execute("INSERT INTO main.job_step(job_id,name,position,sources,updated_at) VALUES(?,'thumbnail',0,'[]',?)", (job, stamp))
@@ -63,7 +75,8 @@ def queue_missing(db):
     from .media import media_root
     root = media_root(db)
     with transaction(db):
-        for row in db.execute("SELECT * FROM main.instruction_file WHERE archived_at IS NULL AND (thumbnail_state IS NULL OR thumbnail_state='ready')").fetchall():
+        for row in db.execute("""SELECT f.* FROM main.instruction_file f LEFT JOIN main.instruction_folder_file l ON l.file_id=f.id
+                WHERE f.archived_at IS NULL AND (f.thumbnail_state IS NULL OR f.thumbnail_state='ready') AND l.missing_at IS NULL""").fetchall():
             if not row['thumbnail_path'] or not (root / row['thumbnail_path']).is_file():
                 queue(db, row['id'])
 
@@ -77,11 +90,16 @@ class Thumbnails(Pipeline):
             identifier = json.loads(self.status(job)['payload'])['file_id']
             self.db.execute("UPDATE main.instruction_file SET thumbnail_state='pending' WHERE id=?", (identifier,))
 
+    def _no_preview(self, job, saved, identifier, message):
+        with transaction(self.db):
+            self.db.execute("UPDATE main.instruction_file SET thumbnail_path=NULL,thumbnail_state='failed' WHERE id=?", (identifier,))
+            self._put(job['id'], saved['name'], 'failed', code='invalid_reply', error=message)
+
     def _step(self, job, saved):
         from .media import media_root
         identifier = json.loads(job['payload'])['file_id']
         row = self.db.execute('SELECT * FROM main.instruction_file WHERE id=?', (identifier,)).fetchone()
-        target = temporary = None
+        target = temporary = descriptor = None
         try:
             if not row:
                 self._put(job['id'], saved['name'], 'done', count=0)
@@ -89,22 +107,34 @@ class Thumbnails(Pipeline):
             # An archived file is rendered too: Undo or restore brings it back, and a skipped job would leave it 'pending' for good.
             root = media_root(self.db).resolve()
             source = (root / row['path']).resolve()
-            if not source.is_relative_to(root / 'data/instructions') or source.stat().st_size > MAX_BYTES:
-                raise ValueError('PDF exceeds preview limit or has an invalid path')
+            if not source.is_relative_to(root / 'data/instructions'):
+                raise ValueError('PDF has an invalid path')
+            linked = linked_path(self.db, identifier)
+            if linked is None:
+                argument, handed, size = str(source), {}, source.stat().st_size
+            else:
+                descriptor = open_file(linked)
+                argument, handed, size = f'fd:{descriptor}', {'pass_fds': (descriptor,)}, os.fstat(descriptor).st_size
+            if size > MAX_BYTES:
+                raise ValueError('PDF exceeds preview limit')
             target = source.with_suffix('.thumb.png')
+            if linked is not None:
+                target.parent.mkdir(parents=True, exist_ok=True)      # no PDF is stored there, so nothing else makes the folder
             temporary = target.with_name(target.name + f'.{job["id"]}.tmp')
-            subprocess.run([sys.executable, '-m', __name__, str(source), str(temporary)],
-                           timeout=TIMEOUT, check=True, env=CHILD_ENV, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            subprocess.run([sys.executable, '-m', __name__, argument, str(temporary)],
+                           timeout=TIMEOUT, check=True, env=CHILD_ENV, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, **handed)
             temporary.replace(target)
             with transaction(self.db):
                 self.db.execute("UPDATE main.instruction_file SET thumbnail_path=?,thumbnail_state='ready' WHERE id=?",
                                 (target.relative_to(root).as_posix(), identifier))
                 self._put(job['id'], saved['name'], 'done', count=1)
+        except FolderError:
+            self._no_preview(job, saved, identifier, 'Preview unavailable · the PDF is not in the folder now')
         except Exception:
-            with transaction(self.db):
-                self.db.execute("UPDATE main.instruction_file SET thumbnail_path=NULL,thumbnail_state='failed' WHERE id=?", (identifier,))
-                self._put(job['id'], saved['name'], 'failed', code='invalid_reply', error='Preview unavailable · the PDF still opens')
+            self._no_preview(job, saved, identifier, 'Preview unavailable · the PDF still opens')
         finally:
+            if descriptor is not None:
+                os.close(descriptor)
             if temporary:
                 try:
                     temporary.unlink(missing_ok=True)

@@ -216,6 +216,12 @@ def test_workflows_hub_keeps_every_old_anchor(site):
         assert text.count(f'id="{card_id}"') == 1, card_id
 
 
+def test_the_sync_page_leads_to_the_demo(site):
+    body = (site / 'workflows/sync/index.html').read_text()
+    assert re.search(r'href="[^"]*demo/workbench/sync/">Try it in the demo</a>', body)
+    assert (site / 'demo/workbench/sync/index.html').is_file()
+
+
 def test_sync_page_gates_swap_only_their_own_copy(site, tmp_path, monkeypatch):
     """#815: build_pages resolves the gates before it reads the header, so a gated title works and each flag swaps only its own copy."""
     import scripts.build_site as build_site

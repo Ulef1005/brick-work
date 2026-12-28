@@ -7,7 +7,7 @@ verified: 1.0
 
 *Since 1.4.0.*
 
-Use **3D parts** when you know what a part looks like or what it is for, but not its number. You describe it in your own words, or you go through the groups. Each result opens the page of the part.
+Use **3D parts** when you know what a part looks like or what it is for, but not its number. You describe it in your own words, or you go through the groups. Each result opens the part in 3D.
 
 The words stay on your server. No other site is asked.
 
@@ -42,6 +42,17 @@ The parts with the most colours come first.
 ## Search inside a group
 
 While a group or a category is open, **Find** looks only there. Press **Find in all parts** to search everything with the same words.
+
+## Look at a part in 3D
+
+Press a result to see the part.
+
+- **Turn** it with the mouse or one finger. Zoom with the wheel, two fingers or the buttons. **Reset the view** goes back to the start, and **Spin** turns the part by itself.
+- **Colours:** press a colour to see the part in it. `4×` means you have 4 loose pieces in that colour.
+- The shapes come from **LDraw.org**, so your server needs the LDraw parts library. A shape is made the first time you open a part, which takes a moment.
+- The credit under the view names who made the shape and its licence.
+
+Where there is no shape, you see the catalogue's picture. **Open the part's page** leads to everything else about the part.
 
 ## What the search knows
 

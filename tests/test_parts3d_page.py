@@ -248,7 +248,7 @@ def test_pictures_stay_local(client, coll, monkeypatch):
     monkeypatch.setattr(part_views.add, 'decorate_rows', lambda db, rows: [dict(r, image=1 if r['item_id'] == wanted else None) for r in rows])
     soup = _get(client, q='boulder')
     assert soup.select_one(f'#p-{wanted} img') and len(soup.select('.bw-p3d-nopic')) == 8
-    assert soup.select_one(f'#p-{wanted}')['href'] == f'/collection/item/{wanted}'
+    assert soup.select_one(f'#p-{wanted}')['href'] == f'/workbench/3d-parts/part/{wanted}?q=boulder'
     for image in soup.select('img'):
         assert not re.search(r'https?://', image.get('src', '') + image.get('srcset', ''))
 

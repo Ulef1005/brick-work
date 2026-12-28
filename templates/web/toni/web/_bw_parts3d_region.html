@@ -1,5 +1,5 @@
 {% macro tile(t) %}
-<a class="bw-p3d-c" id="p-{{ t.item_id }}" href="{{ url_for('web.bw_collection_item', item_id=t.item_id) }}">
+<a class="bw-p3d-c" id="p-{{ t.item_id }}" href="{{ t.href }}">
   <span class="bw-p3d-t">{% if t.image %}<img {{ bw_picture_attrs(t.image) }} alt="" loading="lazy">{% else %}<span class="bw-p3d-nopic">No picture</span>{% endif %}</span>
   <span class="bw-p3d-num">{{ t.number }}</span>
   <span class="bw-p3d-n">{{ toni_part_name(t.name)|replace(' x ', ' × ') }}</span>

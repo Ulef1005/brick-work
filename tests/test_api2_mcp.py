@@ -18,7 +18,8 @@ from brickwork.core import custom_items, labels, tokens
 from brickwork.core.connect import connect
 from brickwork.core.mcp import Adapter, contract
 from brickwork.core.mcp.client import HTTPClient, InProcessClient
-from brickwork.core.mcp.server import http_app, protocol
+from brickwork.core.errors import BrickWorkError
+from brickwork.core.mcp.server import INSTRUCTIONS, INSTRUCTIONS_FILE_LIMIT, http_app, instructions, protocol
 from scripts.docs_reference import mcp_tables
 from tests.api2 import BOOTSTRAP, CONTRACT, call, events, row, rows, stored_token, v2, validate, write  # noqa: F401
 from tests.api2 import app4, coll, pair, world  # noqa: F401
@@ -529,11 +530,15 @@ def test_stdio_offline_token_file(app4, v2, pair, world, tmp_path, monkeypatch):
     code = "import socket; socket.socket.connect=lambda *a, **k: (_ for _ in ()).throw(AssertionError('Network disabled')); from brickwork.web.cli import main; main()"
     params = StdioServerParameters(command=sys.executable, env=dict(os.environ, BW_DB_PATH=str(pair), BW_EMBEDDED_WORKER='0'),
                                    args=['-c', code, 'mcp', '--in-process', '--allow-write', '--token-file', str(path)])
+    rules = tmp_path / 'rules.txt'
+    rules.write_text('Ask before you archive.\n', encoding='utf-8')
+    params.env['BW_MCP_INSTRUCTIONS_FILE'] = str(rules)
 
     async def run():
         async with stdio_client(params) as (reader, writer):
             async with ClientSession(reader, writer) as session:
-                await session.initialize()
+                first = await session.initialize()
+                assert first.instructions.startswith(INSTRUCTIONS) and first.instructions.endswith('\nAsk before you archive.')
                 assert len((await session.list_tools()).tools) == len(READS) + len(WRITES)
                 made = await session.call_tool('create_storage', {'name': 'Synthetic stdio'})
                 assert not made.isError
@@ -554,7 +559,7 @@ def test_cli_flags_and_environment(app4, v2, pair, monkeypatch, tmp_path):
     assert main(['mcp', '--in-process', '--allow-write', '--token-file', 'synthetic-token']) == 0
     assert received[0]['in_process'] and received[0]['allow_write'] and received[0]['token_file'] == 'synthetic-token'
     captured = []
-    monkeypatch.setattr(server.anyio, 'run', lambda func, adapter: captured.append(adapter))
+    monkeypatch.setattr(server.anyio, 'run', lambda func, adapter, text: captured.append(adapter))
     monkeypatch.setenv('BW_MCP_WRITE', '1')
     token_file = tmp_path / 'synthetic-read-token'
     token_file.write_text(stored_token(pair, ['read'], 'cli-reader'))
@@ -595,3 +600,80 @@ def test_1652_clients_reject_lone_surrogate_text(app4):
     expected = (422, {'code': 'validation_failed', 'status': 422, 'detail': 'The text is not valid UTF-8 (a lone surrogate).'})
     assert InProcessClient(app4, BOOTSTRAP).request('POST', '/items', text='a\ud800b') == expected
     assert HTTPClient('http://127.0.0.1:9/api/v2', 'x').request('POST', '/items', text='a\ud800b') == expected
+
+
+# ---------- instructions (#1920) ----------
+
+def _http_initialize(app):
+    with TestClient(app) as client:
+        answer = client.post('/mcp', headers={'Authorization': 'Bearer ' + BOOTSTRAP, 'Accept': 'application/json, text/event-stream'},
+                             json={'jsonrpc': '2.0', 'id': 1, 'method': 'initialize',
+                                   'params': {'protocolVersion': '2025-06-18', 'capabilities': {}, 'clientInfo': {'name': 'synthetic', 'version': '1'}}})
+    assert answer.status_code == 200, answer.text
+    return answer.json()['result']
+
+
+def test_1920_the_built_in_text_names_real_tools_and_the_three_rules(monkeypatch):
+    monkeypatch.delenv('BW_MCP_INSTRUCTIONS_FILE', raising=False)
+    assert instructions() == INSTRUCTIONS
+    assert 'undo_event' in DEFINITIONS
+    for word in ('number and provider', '`undo_event`', 'condition or completeness'):
+        assert word in INSTRUCTIONS
+
+
+@pytest.mark.parametrize('own', [None, 'Prices in euros. Größe zählt.'])
+def test_1920_http_start_sends_the_instructions(app4, v2, tmp_path, monkeypatch, own):
+    """Through `run`, so the wiring from the setting to the answer is held too."""
+    import uvicorn
+    from brickwork import app as app_module, settings
+    from brickwork.core.mcp import server
+    monkeypatch.delenv('BW_MCP_INSTRUCTIONS_FILE', raising=False)
+    if own:
+        path = tmp_path / 'rules.txt'
+        path.write_text(own, encoding='utf-8')
+        monkeypatch.setenv('BW_MCP_INSTRUCTIONS_FILE', str(path))
+    served = []
+    monkeypatch.setattr(app_module, 'setup_app', lambda app: None)
+    monkeypatch.setattr(settings, 'load_env_file', lambda: None)
+    monkeypatch.setattr(settings, 'exposure_problem', lambda config: None)
+    monkeypatch.setattr(server, 'http_app', lambda flask_app, **kwargs: http_app(app4, **kwargs))
+    monkeypatch.setattr(uvicorn, 'run', lambda app, **kwargs: served.append(app))
+    server.run(transport='http')
+    text = _http_initialize(served[0])['instructions']
+    assert text == (f'{INSTRUCTIONS}\n\nRules of the owner of this collection:\n{own}' if own else INSTRUCTIONS)
+
+
+def test_1920_a_file_at_the_limit_a_byte_order_mark_and_an_empty_file(tmp_path, monkeypatch):
+    path = tmp_path / 'rules.txt'
+    monkeypatch.setenv('BW_MCP_INSTRUCTIONS_FILE', str(path))
+    path.write_bytes(b'x' * INSTRUCTIONS_FILE_LIMIT)
+    assert instructions().endswith('x' * INSTRUCTIONS_FILE_LIMIT)
+    path.write_bytes(b'\xef\xbb\xbfRule')
+    assert instructions().endswith('\nRule')
+    path.write_bytes(b' \n')
+    assert instructions() == INSTRUCTIONS
+
+
+@pytest.mark.parametrize('case, words', [('missing', 'cannot read'), ('folder', 'cannot read'), ('unreadable', 'cannot read'),
+                                         ('latin', 'is not UTF-8 text'), ('large', 'is larger than 16 KB')])
+@pytest.mark.parametrize('transport', ['stdio', 'http'])
+def test_1920_a_file_that_cannot_be_used_stops_the_start(tmp_path, monkeypatch, capsys, case, words, transport):
+    import os
+    import uvicorn
+    from brickwork.core.mcp import server
+    from brickwork.web.cli import main
+    path = tmp_path / 'rules.txt'
+    if case == 'folder':
+        path.mkdir()
+    elif case != 'missing':
+        path.write_bytes({'latin': b'secret-rule \xe4', 'large': b'x' * (INSTRUCTIONS_FILE_LIMIT + 1), 'unreadable': b'secret-rule'}[case])
+    if case == 'unreadable':
+        path.chmod(0)
+        if os.access(path, os.R_OK):
+            pytest.skip('this user reads every file')
+    monkeypatch.setenv('BW_MCP_INSTRUCTIONS_FILE', str(path))
+    monkeypatch.setattr(uvicorn, 'run', lambda *args, **kwargs: pytest.fail('started'))
+    monkeypatch.setattr(server.anyio, 'run', lambda *args, **kwargs: pytest.fail('started'))
+    assert main(['mcp', '--transport', transport]) == 1
+    error = capsys.readouterr().err
+    assert words in error and str(path) in error and 'secret-rule' not in error

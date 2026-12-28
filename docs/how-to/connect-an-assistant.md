@@ -94,6 +94,51 @@ brickwork mcp --transport http --host 127.0.0.1 --port 5000
 
 The endpoint is `/mcp`. Each request must carry its own token as `Authorization: Bearer YOUR_TOKEN`; the server never falls back to another token. It refuses to start when no login password is set, unless `BW_ALLOW_NO_LOGIN=1`. Put TLS in front of it before you expose it, and set `BW_TRUSTED_PROXIES` behind a reverse proxy.
 
+### Through a sign-in proxy
+
+Some assistants are cloud services and sign in with OAuth. Brick Work's MCP server has no OAuth sign-in: it wants a Brick Work token on every request. A small proxy of your own can join the two. This is a pattern, not a supported part of Brick Work: you build, run and update the proxy yourself.
+
+A request passes four stations:
+
+1. The cloud assistant.
+2. Your sign-in service and your tunnel. The person signs in here, and the service adds a signed sign-in token to the request.
+3. The proxy. It checks the sign-in token, removes it, and sets `Authorization: Bearer YOUR_TOKEN` with the stored Brick Work token.
+4. `brickwork mcp --transport http`, which answers at `/mcp`.
+
+Keep these rules:
+
+- **Check the sign-in token on every request:** its signature, issuer, audience and expiry. Refuse the request when one of them is wrong. A plain forwarded header with a name or an email address proves nothing, because anyone who reaches the proxy can send it.
+- **Allow only your own account.** Everyone who passes the sign-in acts with the one stored Brick Work token.
+- **Use a token with the read scope only,** unless the assistant may write.
+- **Leave no other way in.** The MCP server and the proxy are reachable only through the tunnel. Publish neither port on your network or your router. The MCP server's port also serves the whole app.
+- **Keep the Brick Work token in a file that only the proxy can read,** never in the assistant's settings.
+
+## Give the assistant your own rules
+
+*Since 1.4.0.*
+
+Every assistant gets a short text from Brick Work when it connects. It says to name items by number, to use `undo_event` to take a change back, and never to state a condition you did not give. You can add rules of your own.
+
+1. Write them in a text file, for example `data/mcp-rules.txt`:
+
+   ```text
+   Give prices in euros.
+   New loose parts go to the storage "Inbox" unless I name another one.
+   Ask me before you archive anything.
+   ```
+
+2. Add the file to `data/.env`, with its path inside the container:
+
+   ```sh
+   BW_MCP_INSTRUCTIONS_FILE=/app/data/mcp-rules.txt
+   ```
+
+3. Restart the assistant, or the MCP server when you serve it over the network. The file is read only at the start.
+
+The file is UTF-8 text of at most 16 KB. If it is missing, unreadable, too large or not UTF-8, the MCP server does not start and names the reason.
+
+**Rules guide the assistant; they do not stop it.** An assistant can overlook them. Only the token's scopes and `--allow-write` decide what it can do. The rules go to the assistant's provider like everything else it reads, so put no password or token in the file.
+
 ## How the assistant names things
 
 An assistant names a set or a part by number, with a provider (`bricklink` unless it says `rebrickable`), never by a Brick Work id. You can say "what is the price of 3001?" and it works. If a number fits more than one item, the assistant is told which, and nothing is changed. Your copies, stock lines and wishes keep their ids; the assistant reads them from the lists.
@@ -107,5 +152,5 @@ The assistant sees whatever its token can read: sets, parts, prices, storage loc
 - [MCP tools and resources](../developer/mcp-reference.md) lists every tool and resource.
 - The [API v2 reference](../developer/api-v2-reference.md) for calling the API directly.
 - [Undo a change](undo-a-change.md) an assistant made.
-- [Settings](../reference/settings.md) for `BW_MCP_WRITE`, `BW_API_TOKEN` and `BW_TRUSTED_PROXIES`.
+- [Settings](../reference/settings.md) for `BW_MCP_WRITE`, `BW_MCP_INSTRUCTIONS_FILE`, `BW_API_TOKEN` and `BW_TRUSTED_PROXIES`.
 - [Commands](../reference/cli.md) for `brickwork mcp` and `brickwork token`.

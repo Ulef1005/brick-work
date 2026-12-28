@@ -5,8 +5,9 @@ from urllib.parse import parse_qs, urlsplit
 from bs4 import BeautifulSoup
 import pytest
 
-from brickwork.core import part_inventory, part_search as ps, part_tree as pt
+from brickwork.core import part_inventory, part_search as ps, part_shape, part_tree as pt
 from tests.app4 import app4, client, coll, make_pair  # noqa: F401  (the fixtures)
+from tests.test_part_shape import _library, _part
 
 URL = '/workbench/3d-parts'
 ROCK, THINGS = 9009, 9003
@@ -251,6 +252,75 @@ def test_pictures_stay_local(client, coll, monkeypatch):
     assert soup.select_one(f'#p-{wanted}')['href'] == f'/workbench/3d-parts/part/{wanted}?q=boulder'
     for image in soup.select('img'):
         assert not re.search(r'https?://', image.get('src', '') + image.get('srcset', ''))
+
+
+def test_tiles_without_a_picture_can_be_drawn(client, coll, pair, monkeypatch):
+    from brickwork.web import part_views
+    assert not _get(client, q='boulder').select('[data-p3d-draw]')                  # no library
+    _part(_library(pair), '99301')
+    boulder, other = coll.item('parts', '99301'), coll.item('parts', '99302')
+    response = client.get(URL, query_string={'q': 'boulder'})
+    assert 'no-store' in response.headers['Cache-Control']
+    soup = BeautifulSoup(response.text, 'html.parser')
+    assert len(soup.select('.bw-p3d-c[data-p3d-draw]')) == 9 and not soup.select('.bw-p3d-c[data-shape]')
+    assert soup.select_one(f'#p-{boulder}')['data-post'] == f'{URL}/part/{boulder}/shape'
+    assert soup.select_one('#bw-p3d-form')['data-csrf'] and soup.select_one('script[type="importmap"]')
+    assert soup.select_one('script[type="module"][src*="bw-parts3d-tiles.js"]')
+    credit = soup.select_one('p.bw-p3d-note[data-p3d-shapes-credit]')
+    assert credit.has_attr('hidden') and _text(credit) == 'Shapes: LDraw.org , CC BY 4.0'
+    assert [a['rel'] for a in credit.select('a')] == [['noopener', 'noreferrer']] * 2
+    assert credit.select_one('a')['href'] == 'https://www.ldraw.org/'
+
+    assert part_shape.convert(coll.db, boulder)['state'] == 'ready'
+    shape = _get(client, q='boulder').select_one(f'#p-{boulder}')['data-shape']
+    assert shape.startswith(f'{URL}/part/{boulder}/shape.glb?v=99301-')
+
+    with monkeypatch.context() as patch:
+        patch.setattr(part_views.add, 'decorate_rows', lambda db, rows: [dict(r, image=1 if r['item_id'] == other else None) for r in rows])
+        assert not _get(client, q='boulder').select_one(f'#p-{other}').has_attr('data-p3d-draw')
+    monkeypatch.setattr(part_views, '_is_read_only', lambda: True)
+    soup = _get(client, q='boulder')
+    assert [t['id'] for t in soup.select('[data-p3d-draw]')] == [f'p-{boulder}']
+    assert not soup.select('[data-post]') and not soup.select_one('#bw-p3d-form').has_attr('data-csrf')
+
+
+def test_the_region_has_the_one_colour_of_the_search(client):
+    region = _region(client, q='boulder zorv')
+    assert region['data-rgb'] == '445566' and not region.has_attr('data-transparent')
+    assert not _region(client, q='boulder zorv', every_colour='1').has_attr('data-rgb')
+    assert not _region(client, q='boulder').has_attr('data-rgb')
+
+
+def test_a_post_for_a_tile_never_makes_the_shape_of_a_base_part(client, coll, pair):
+    _part(_library(pair), '99301')
+    glyph = coll.item('parts', '99320')
+    token = _get(client).select_one('#bw-p3d-form')['data-csrf']
+
+    def post(body):
+        return client.post(f'{URL}/part/{glyph}/shape', json=body, headers={'X-CSRF-Token': token}).get_json()
+
+    answer = post({'own': True})
+    assert (answer['state'], answer['url']) == ('none', None) and part_shape.state(coll.db, glyph)['state'] == 'not_made'
+    assert post({})['state'] == 'ready'
+    assert post({'own': True})['state'] == 'none'
+
+
+def test_made_shapes_are_looked_up_with_as_many_queries_for_any_number_of_parts(coll, pair):
+    _part(_library(pair), '99301')
+    ids = [coll.item('parts', number) for number, _, _ in BOULDERS]
+    assert part_shape.convert(coll.db, ids[0])['state'] == 'ready'
+
+    def asked(items):
+        statements = []
+        coll.db.set_trace_callback(statements.append)
+        try:
+            found = part_shape.ready_folders(coll.db, items)
+        finally:
+            coll.db.set_trace_callback(None)
+        return len(statements), list(found)
+
+    one, many = asked(ids[:1]), asked(ids)
+    assert one == many and many[1] == [ids[0]]
 
 
 def test_the_tree(client):

@@ -369,6 +369,38 @@ def test_without_a_library_nothing_is_known(coll, monkeypatch):
     assert part_shape.state(coll.db, brick)['state'] == 'unavailable'
 
 
+def test_ready_folders_agrees_with_state(coll, pair, lib):
+    db, brick, plate = coll.db, coll.item('parts', '3001'), coll.item('parts', '3023')
+    assert part_shape.ready_folders(db, [brick, plate]) == {}                       # no store yet
+    made = part_shape.convert(db, brick)
+    ready = {brick: _folder(db, made).name}
+    assert part_shape.ready_folders(db, [brick, plate]) == ready and part_shape.state(db, plate)['state'] == 'not_made'
+    assert part_shape.ready_folders(db, []) == {}
+    _part(lib, 'zz-export')
+    _map(pair, brick, ('zz-export', 1))                                             # another file is chosen now, not made yet
+    assert part_shape.ready_folders(db, [brick]) == {} and part_shape.state(db, brick)['state'] == 'not_made'
+    (lib / 'parts' / 'zz-export.dat').unlink()
+    assert part_shape.ready_folders(db, [brick]) == ready and part_shape.state(db, brick)['state'] == 'ready'
+    (Path(media_root(db)) / made['gz']).unlink()
+    assert part_shape.ready_folders(db, [brick]) == {} and part_shape.state(db, brick)['state'] == 'not_made'
+
+
+def test_ready_folders_leaves_the_shape_of_a_base_part_out(tmp_path):
+    path = make_pair(tmp_path, extra_dump={'part_categories': [['700', 'Syn Category']], 'parts': [['syn-p1', 'Syn p1', '700', 'Plastic']],
+                                           'part_relationships': [['P', 'syn-p1', '3001']]})
+    _library(path)
+    with closing(connect(path)) as db:
+        ids = {r[1]: r[0] for r in db.execute("SELECT id, born_key FROM catalogue.item WHERE born_namespace='parts'")}
+        assert part_shape.convert(db, ids['3001'])['state'] == 'ready'
+        found = part_shape.state(db, ids['syn-p1'])
+        assert (found['state'], found['shape']) == ('ready', 'plain')
+        assert list(part_shape.ready_folders(db, [ids['syn-p1'], ids['3001']])) == [ids['3001']]
+
+
+def test_ready_folders_without_a_library_is_empty(coll):
+    assert part_shape.ready_folders(coll.db, [coll.item('parts', '3001')]) == {}
+
+
 def test_a_part_the_catalogue_does_not_know_has_no_shape(coll, lib):
     local = coll.local('part', 'Only on BrickLink', born_key='3001')
     assert part_shape.convert(coll.db, local)['state'] == 'none'

@@ -8,7 +8,7 @@ import sqlite3
 from flask import abort, jsonify, redirect, render_template, request, send_file, url_for
 from flask_login import login_required
 
-from ..core import add, part_inventory, part_search, part_shape, part_tree
+from ..core import add, model_convert, part_inventory, part_search, part_shape, part_tree
 from ..core.media import media_root
 from ..store4.connect import has_catalogue
 from .admin_ops import brickwork_path, open_collection
@@ -109,26 +109,51 @@ def _look_up(tiles):
         tile['image'], tile['owned'] = images.get(tile['item_id']), owned.get(tile['item_id'], 0)
 
 
-def _colour_id(name):
-    """The id of the one colour of a search; None when it cannot be read."""
+def _colour(name):
+    """`(id, rgb, is_trans)` of the one colour of a search; None when it cannot be read."""
     try:
         with open_collection(read_only=True) as db:
-            row = db.execute('SELECT id FROM main.color WHERE name=?', (name,)).fetchone()
+            row = db.execute('SELECT id, rgb, is_trans FROM main.color WHERE name=?', (name,)).fetchone()
             if row is None and has_catalogue(db):
-                row = db.execute('SELECT id FROM catalogue.color WHERE name=?', (name,)).fetchone()
+                row = db.execute('SELECT id, rgb, is_trans FROM catalogue.color WHERE name=?', (name,)).fetchone()
     except (sqlite3.Error, OSError, ValueError):
         logger.warning('No colour id for the 3D parts page', exc_info=True)
         return None
-    return row[0] if row else None
+    return row
 
 
 def _link_tiles(page, state):
     """Each tile leads to the part in 3D, with the colour of the search when it has exactly one."""
     tiles = page['tiles'] + page['near']
     names = page.get('colours') or []
-    colour = _colour_id(names[0]) if tiles and len(names) == 1 and not state['every_colour'] else None
+    found = _colour(names[0]) if tiles and len(names) == 1 and not state['every_colour'] else None
+    colour = found[0] if found else None
+    if found and re.fullmatch('[0-9A-Fa-f]{6}', found[1] or ''):
+        page['rgb'], page['transparent'] = found[1], bool(found[2])
     for tile in tiles:
         tile['href'] = url_for('web.bw_parts3d_one', item_id=tile['item_id'], **_query(state), **({} if colour is None else {'colour': colour}))
+
+
+def _draw_tiles(tiles):
+    """What the script needs to draw the tiles without a stored picture from the part's shape; nothing without the LDraw library."""
+    blank = [t for t in tiles if not t['image']]
+    if not blank:
+        return
+    try:
+        with open_collection(read_only=True) as db:
+            library = model_convert.library(db)
+            if library is None:
+                return
+            ready = part_shape.ready_folders(db, [t['item_id'] for t in blank], library=library)
+    except (sqlite3.Error, OSError, ValueError):
+        logger.warning('No shapes for the tiles of the 3D parts page', exc_info=True)
+        return
+    read_only = _is_read_only()
+    for tile in blank:
+        if not read_only:
+            tile['post_url'] = url_for('web.bw_parts3d_shape', item_id=tile['item_id'])
+        if tile['item_id'] in ready:
+            tile['shape_url'] = url_for('web.bw_parts3d_file', item_id=tile['item_id'], v=ready[tile['item_id']])
 
 
 def _paged(state, fetch, rows):
@@ -328,13 +353,18 @@ def bw_parts3d():
         _tree(page, state, path, target)
     _look_up(page['tiles'] + page['near'])
     _link_tiles(page, state)
+    _draw_tiles(page['tiles'] + page['near'])
     page.update(q=state['q'], node=state['node'], prints=state['prints'], every_colour=state['every_colour'], address=_address(state),
                 clear_href=_link(state, q='', exact=False, unfinished=False, every_colour=False),
                 groups_href=_link(state, q='', node='', sizes=False, exact=False, unfinished=False, every_colour=False),
                 spotter_href=url_for('web.bw_inventory'), admin_href=None if _is_read_only() else url_for('web.bw_admin', page='catalogue'))
     if request.args.get('fragment') == '1':
         return render_template('web/toni/web/_bw_parts3d_region.html', p3d=page).strip()
-    return render_template('web/toni/web/bw_parts3d.html', p3d=page)
+    page['licence_url'] = _LICENCE_URLS.get('CC BY 4.0')
+    if _is_read_only():
+        return render_template('web/toni/web/bw_parts3d.html', p3d=page)
+    page['csrf'] = bw_add_token()
+    return render_no_store('web/toni/web/bw_parts3d.html', p3d=page)
 
 
 # --- one part in 3D ---------------------------------------------------------------------------------------------
@@ -490,7 +520,11 @@ def bw_parts3d_shape(item_id):
     with open_collection(read_only=True) as db:
         if _part(db, item_id) is None:
             abort(404)
-        found = part_shape.convert(db, item_id, retry=body.get('retry') is True)
+        found = part_shape.state(db, item_id) if body.get('own') is True else None
+        if found and found['shape'] == 'plain':                  # a tile wants the part's own shape only
+            found = {**found, 'state': 'none'}
+        else:
+            found = part_shape.convert(db, item_id, retry=body.get('retry') is True)
         if found['state'] == 'ready':
             key = 'plain' if found['shape'] == 'plain' else None
         else:

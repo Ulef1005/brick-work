@@ -22,6 +22,8 @@ The words stay on your server. No other site is asked.
 - A colour narrows the results to parts that exist in that colour. Press **Show every colour** to lift it.
 - **Show more** adds more results to the page.
 
+A part without a stored picture is drawn from its 3D shape, for the tiles you see. The first time it takes a moment. The shapes come from **LDraw.org**.
+
 ## What the lines above the results mean
 
 - **No part has every word.** A word was left out. The line names it, and the results fit all the others.

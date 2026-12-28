@@ -1,8 +1,11 @@
 {% extends 'web/toni/base.html' %}
+{% from 'web/toni/brickwork/collection_modules.html' import model3d_assets with context %}
 {% block title %} · 3D parts{% endblock %}
 {% block page_assets %}
 <link rel="stylesheet" href="{{ bw_static('web/toni/bw-parts3d.css') }}">
+{{ model3d_assets() }}
 <script src="{{ bw_static('web/toni/bw-parts3d.js') }}" defer></script>
+<script type="module" src="{{ bw_static('web/toni/bw-parts3d-tiles.js') }}"></script>
 {% endblock %}
 {% block main %}
 <div class="bw-p3d b-prime">
@@ -11,7 +14,7 @@
     <h1>3D parts</h1>
     <p>Describe a part in your own words, or click through the groups</p>
   </header>
-  <form id="bw-p3d-form" class="bw-p3d-form" method="get" action="{{ url_for('web.bw_parts3d') }}">
+  <form id="bw-p3d-form" class="bw-p3d-form" method="get" action="{{ url_for('web.bw_parts3d') }}"{% if p3d.csrf %} data-csrf="{{ p3d.csrf }}"{% endif %}>
     {% if p3d.node %}<input type="hidden" name="node" value="{{ p3d.node }}">{% endif %}
     {% if p3d.prints %}<input type="hidden" name="prints" value="1">{% endif %}
     <div class="bw-p3d-find">
@@ -34,6 +37,7 @@
     </div>
   </form>
   {% include 'web/toni/web/_bw_parts3d_region.html' %}
+  <p class="bw-p3d-note" data-p3d-shapes-credit hidden>Shapes: <a class="bw-p3d-a" href="https://www.ldraw.org/" target="_blank" rel="noopener noreferrer">LDraw.org</a>, <a class="bw-p3d-a" href="{{ p3d.licence_url }}" target="_blank" rel="noopener noreferrer">CC BY 4.0</a></p>
   <p id="bw-p3d-status" class="bw-p3d-sr" role="status"></p>
 </div>
 {% endblock %}

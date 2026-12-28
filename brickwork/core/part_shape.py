@@ -44,18 +44,32 @@ def _has_file(parts, number):
     return bool(_NAME.fullmatch(number)) and (parts / f'{number}.dat').is_file()
 
 
-def _numbers(db, item_id):
-    """The LDraw numbers a part may have, the likeliest first: its mapped ids (the export one first), then its own Rebrickable number."""
-    if not has_catalogue(db):
-        return []
+def _numbers_of(db, item_ids):
+    """`{item id: the LDraw numbers it may have, the likeliest first}`: its mapped ids (the export one first), then its own Rebrickable number."""
+    found = {item_id: [] for item_id in item_ids}
+    if not found or not has_catalogue(db):
+        return found
+    marks = ','.join('?' * len(found))
+    own = f"SELECT id AS item, born_key AS number, 1 AS own, 0 AS export FROM catalogue.item WHERE id IN ({marks}) AND born_namespace='parts'"
+    mapped = f'SELECT item_id, ldraw_id, 0, is_export FROM catalogue.ldraw_part WHERE item_id IN ({marks})'
+    order = ' ORDER BY item, own, export DESC, number'
     try:
-        found = [r[0] for r in db.execute('SELECT ldraw_id FROM catalogue.ldraw_part WHERE item_id=? ORDER BY is_export DESC, ldraw_id', (item_id,))]
+        rows = db.execute(f'{own} UNION ALL {mapped}{order}', [*found, *found]).fetchall()
     except sqlite3.OperationalError:
-        found = []                                                  # an older catalogue file has no such table
-    own = db.execute("SELECT born_key FROM catalogue.item WHERE id=? AND born_namespace='parts'", (item_id,)).fetchone()
-    if own and own[0]:
-        found.append(own[0].lower())
+        rows = db.execute(own + order, list(found)).fetchall()      # an older catalogue file has no such table
+    for item_id, number, is_own, _ in rows:
+        if number:
+            found[item_id].append(number.lower() if is_own else number)
     return found
+
+
+def _numbers(db, item_id):
+    return _numbers_of(db, [item_id])[item_id]
+
+
+def _own_number(parts, numbers):
+    """The first of a part's own numbers that has a file, or None."""
+    return next((number for number in numbers if _has_file(parts, number)), None)
 
 
 def _base_of(db, item_id):
@@ -77,14 +91,14 @@ def _base_of(db, item_id):
 def _choose(db, item_id, library):
     """`(LDraw number, 'own' | 'plain')` of the file to convert, or None; `plain` is the base part of a print."""
     parts = Path(library['dir']) / 'parts'
-    for number in _numbers(db, item_id):
-        if _has_file(parts, number):
-            return number, 'own'
+    number = _own_number(parts, _numbers(db, item_id))
+    if number is not None:
+        return number, 'own'
     base = _base_of(db, item_id)
     if base is not None:
-        for number in _numbers(db, base):
-            if _has_file(parts, number):
-                return number, 'plain'
+        number = _own_number(parts, _numbers(db, base))
+        if number is not None:
+            return number, 'plain'
     return None
 
 
@@ -303,6 +317,32 @@ def state(db, item_id, *, library=None):
     if message is not None:
         return _answer('failed', **known, message=message)
     return _answer('not_made', **known)
+
+
+def ready_folders(db, item_ids, *, library=None):
+    """`{item id: folder name}` of the parts whose own shape (not that of a print's base part) is made. It writes nothing and takes no lock."""
+    library = library or model_convert.library(db)
+    if library is None:
+        return {}
+    root = Path(media_root(db))
+    try:
+        with os.scandir(root / STORE) as entries:
+            names = {entry.name for entry in entries}
+    except OSError:
+        return {}
+    if not names:
+        return {}
+    parts, ready = Path(library['dir']) / 'parts', {}
+    for item_id, numbers in _numbers_of(db, item_ids).items():
+        if not any(_folder(root, number, library).name in names for number in numbers):
+            continue
+        number = _own_number(parts, numbers)
+        if number is None:
+            continue
+        folder = _folder(root, number, library)
+        if folder.name in names and _stored(folder):
+            ready[item_id] = folder.name
+    return ready
 
 
 def _to_make(found, retry):

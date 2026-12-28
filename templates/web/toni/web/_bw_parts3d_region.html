@@ -1,5 +1,5 @@
 {% macro tile(t) %}
-<a class="bw-p3d-c" id="p-{{ t.item_id }}" href="{{ t.href }}">
+<a class="bw-p3d-c" id="p-{{ t.item_id }}" href="{{ t.href }}"{% if t.post_url or t.shape_url %} data-p3d-draw{% if t.post_url %} data-post="{{ t.post_url }}"{% endif %}{% if t.shape_url %} data-shape="{{ t.shape_url }}"{% endif %}{% endif %}>
   <span class="bw-p3d-t">{% if t.image %}<img {{ bw_picture_attrs(t.image) }} alt="" loading="lazy">{% else %}<span class="bw-p3d-nopic">No picture</span>{% endif %}</span>
   <span class="bw-p3d-num">{{ t.number }}</span>
   <span class="bw-p3d-n">{{ toni_part_name(t.name)|replace(' x ', ' × ') }}</span>
@@ -63,7 +63,7 @@
 {% endif %}
 {% endmacro %}
 
-<div id="bw-p3d-region" data-address="{{ p3d.address }}" data-total="{{ p3d.total }}" data-say="{{ p3d.say }}"{% if p3d.state == 'preparing' %} data-p3d-wait{% endif %}>
+<div id="bw-p3d-region" data-address="{{ p3d.address }}" data-total="{{ p3d.total }}" data-say="{{ p3d.say }}"{% if p3d.rgb %} data-rgb="{{ p3d.rgb }}"{% if p3d.transparent %} data-transparent="1"{% endif %}{% endif %}{% if p3d.state == 'preparing' %} data-p3d-wait{% endif %}>
 {% if p3d.state == 'no_catalogue' %}
   <div class="bw-p3d-box">
     <h2>There is no catalogue yet</h2>

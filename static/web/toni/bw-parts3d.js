@@ -99,6 +99,7 @@
     region = next;
     history.replaceState(history.state, '', region.dataset.address);
     links();
+    root.dispatchEvent(new CustomEvent('bw-p3d:results'));
     if (how === 'more') {
       tiles(region).find(tile => !before.has(tile.id))?.focus({preventScroll: true});
       status.textContent = `Showing ${tiles(region).length.toLocaleString('en-GB')} of ${Number(region.dataset.total).toLocaleString('en-GB')}`;
@@ -116,6 +117,7 @@
     const mine = number;
     controller = new AbortController();
     region.setAttribute('aria-busy', 'true');
+    root.dispatchEvent(new CustomEvent('bw-p3d:leaving'));
     const target = new URL(url);
     target.searchParams.set('fragment', '1');
     try {
@@ -164,6 +166,7 @@
     clearTimeout(waitTimer);
     typeTimer = 0;
     quiet();
+    root.dispatchEvent(new CustomEvent('bw-p3d:leaving'));
     if (clear) clear.hidden = !field.value;
     unfinished = /[\p{L}\p{N}]$/u.test(field.value);
     if (!composing) typeTimer = setTimeout(go, 250);

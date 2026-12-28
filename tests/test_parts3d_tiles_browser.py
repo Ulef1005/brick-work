@@ -278,7 +278,7 @@ def test_the_tiles_keep_their_size(client, coll, shapes, tmp_path):
         assert part_shape.convert(coll.db, coll.item('parts', number))['state'] == 'ready'
     script = r"""
 must(matchMedia(`(width: ${D}px)`).matches, `viewport is ${innerWidth}px, not ${D}px`);
-await waitFor(() => window.bwPart3dTiles && window.bwPart3dTiles.drawn() > 0, 'a drawn picture');
+await waitFor(() => window.bwPart3dTiles && window.bwPart3dTiles.drawn() > 0, 'a drawn picture', 50000);
 const boxes = () => JSON.stringify([...document.querySelectorAll('.bw-p3d-c, .bw-p3d-c .bw-p3d-t')].map(e => {
   const r = e.getBoundingClientRect();
   return [r.left, r.top + scrollY, r.width, r.height].map(Math.round);

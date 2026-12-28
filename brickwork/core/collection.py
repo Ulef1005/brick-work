@@ -21,6 +21,7 @@ from .currency import configured_currency, display_currency, rates as currency_r
 from .retail import country as retail_country, lookup as retail_lookup
 from .admin import SYSTEM_FLAGS, audit, audit_returning_id, origin
 from .completeness import derived_state
+from .instruction_folder import LINKED_PREFIX
 from .listing import number_key
 from .sources.base import now
 from ..store4 import copies as store_copies, custom_items as store_custom, custom_match as store_match, found_copy, identity, origins, part_list_read
@@ -1493,13 +1494,16 @@ def search(db, query, limit=20):
 LINK_TABLES = {'copy_flag': 'copy_id', 'stock_flag': 'stock_id', 'wish_flag': 'wish_id'}      # a flag link has no id: its owner column keys it
 ENTITY_FLAGS = {'copy': 'copy_flag', 'stock': 'stock_flag', 'wish': 'wish_flag'}
 RECEIPT_TABLES = {'copy', 'stock', 'wish', 'lot', 'wishlist', 'flag', 'storage', 'place', 'instruction_file', 'photo', 'copy_part', 'copy_figure',
-                  'stock_part', 'copy_part_substitute', 'copy_lending', 'set_model', 'custom_item', 'custom_item_version', 'custom_item_line', *LINK_TABLES}  # copy_part to copy_part_substitute are what Take and Give change (M.8e)
+                  'stock_part', 'copy_part_substitute', 'copy_lending', 'set_model', 'custom_item', 'custom_item_version', 'custom_item_line',
+                  'instruction_folder_file', *LINK_TABLES}  # copy_part to copy_part_substitute are what Take and Give change (M.8e)
+                                                               # instruction_folder_file: a file of the instruction folder, assigned or ignored (#1458)
                                                                # copy_part_substitute: the stand-ins of a part line (#1508)
                                                                # copy_lending: the parts a parted-out copy has lent (#1819)
                                                                # set_model: a set's own 3D models (#1554)
                                                                # custom_item, its versions and lines: a set no catalogue knows (#13)
 INTEGER_IDS = {'instruction_file', 'copy_part', 'copy_figure', 'stock_part', 'copy_part_substitute', 'copy_lending', 'set_model',
-               'custom_item', 'custom_item_version', 'custom_item_line'}
+               'custom_item', 'custom_item_version', 'custom_item_line',
+               'instruction_folder_file'}                                     # not restorable: its rows are never archived (#1458)
 RESTORABLE = {'copy', 'stock', 'wish', 'lot', 'wishlist', 'flag', 'storage', 'place', 'instruction_file', 'photo'}
 FIELDS = {
     'copy': {'condition', 'storage_id', 'place_id', 'purchase_date', 'purchase_price', 'purchase_currency', 'note', 'completeness',
@@ -2093,8 +2097,13 @@ def _put_back(db, pairs, stamp):
                 continue
             if 'archived_at' not in names:
                 raise ValueError('Unsupported created record')
+            created = new['rows']
+            if table == 'instruction_file':       # a linked PDF's row is deleted (#1458): archived without its link it could be restored to a PDF that never opens
+                linked = [r for r in created if r['path'].startswith(LINKED_PREFIX)]
+                created = [r for r in created if not r['path'].startswith(LINKED_PREFIX)]
+                db.executemany(f'DELETE FROM main.{table} WHERE id=?', [(r['id'],) for r in linked])
             sets = 'archived_at=?' + (', updated_at=?' if 'updated_at' in names else '')
-            db.executemany(f'UPDATE main.{table} SET {sets} WHERE id=?', [((stamp, stamp, r['id']) if 'updated_at' in names else (stamp, r['id'])) for r in new['rows']])
+            db.executemany(f'UPDATE main.{table} SET {sets} WHERE id=?', [((stamp, stamp, r['id']) if 'updated_at' in names else (stamp, r['id'])) for r in created])
         else:
             names = [c for c in columns(db, table) if c != 'id']
             for r in map(lambda row: as_current(table, row, db), old['rows']):

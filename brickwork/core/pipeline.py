@@ -43,7 +43,7 @@ DEFAULT_PRIORITY = {                            # design 6.8 for the pictures; s
 }
 LABELS = {'identity': 'Checking identity', 'inventory': 'Checking the part list', 'matching': 'Matching ids',
           'pictures': 'Downloading images', 'metadata': 'Fetching set metadata', 'market_price': 'Fetching market price',
-          'omr': 'Looking up 3D models', 'convert': 'Converting the 3D model'}
+          'omr': 'Looking up 3D models', 'convert': 'Converting the 3D model', 'scan': 'Scanning the instruction folder'}
 NAMES = {'bricklink': 'BrickLink', 'rebrickable': 'Rebrickable', 'rebrickable_dump': 'Rebrickable', 'rebrickable_api': 'Rebrickable',
          'brickset': 'Brickset', 'catalogue': 'Catalogue', 'picture_refresh': 'Pictures'}
 LEGACY_PICTURE_SOURCES = {'rebrickable': ('rebrickable_dump', 'rebrickable_api')}

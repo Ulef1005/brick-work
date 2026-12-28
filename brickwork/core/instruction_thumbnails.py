@@ -6,7 +6,7 @@ from pathlib import Path
 import subprocess
 import sys
 
-from .instruction_folder import FolderError, linked_path, open_file
+from .instruction_folder import LINKED_PREFIX, FolderError, linked_path, open_file
 from .pipeline import Pipeline
 from .transaction import transaction
 from ..store4.connect import now
@@ -90,15 +90,17 @@ class Thumbnails(Pipeline):
             identifier = json.loads(self.status(job)['payload'])['file_id']
             self.db.execute("UPDATE main.instruction_file SET thumbnail_state='pending' WHERE id=?", (identifier,))
 
-    def _no_preview(self, job, saved, identifier, message):
+    def _no_preview(self, job, saved, identifier, path, message):
         with transaction(self.db):
-            self.db.execute("UPDATE main.instruction_file SET thumbnail_path=NULL,thumbnail_state='failed' WHERE id=?", (identifier,))
+            self.db.execute("UPDATE main.instruction_file SET thumbnail_path=NULL,thumbnail_state='failed' WHERE id=? AND path=?",
+                            (identifier, path))
             self._put(job['id'], saved['name'], 'failed', code='invalid_reply', error=message)
 
     def _step(self, job, saved):
         from .media import media_root
         identifier = json.loads(job['payload'])['file_id']
         row = self.db.execute('SELECT * FROM main.instruction_file WHERE id=?', (identifier,)).fetchone()
+        path = row['path'] if row else None
         target = temporary = descriptor = None
         try:
             if not row:
@@ -106,7 +108,7 @@ class Thumbnails(Pipeline):
                 return
             # An archived file is rendered too: Undo or restore brings it back, and a skipped job would leave it 'pending' for good.
             root = media_root(self.db).resolve()
-            source = (root / row['path']).resolve()
+            source = (root / path).resolve()
             if not source.is_relative_to(root / 'data/instructions'):
                 raise ValueError('PDF has an invalid path')
             linked = linked_path(self.db, identifier)
@@ -125,13 +127,18 @@ class Thumbnails(Pipeline):
                            timeout=TIMEOUT, check=True, env=CHILD_ENV, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, **handed)
             temporary.replace(target)
             with transaction(self.db):
-                self.db.execute("UPDATE main.instruction_file SET thumbnail_path=?,thumbnail_state='ready' WHERE id=?",
-                                (target.relative_to(root).as_posix(), identifier))
+                updated = self.db.execute("UPDATE main.instruction_file SET thumbnail_path=?,thumbnail_state='ready' WHERE id=? AND path=?",
+                                          (target.relative_to(root).as_posix(), identifier, path)).rowcount
                 self._put(job['id'], saved['name'], 'done', count=1)
+            if not updated and path.startswith(LINKED_PREFIX):
+                try:
+                    target.unlink(missing_ok=True)
+                except OSError:
+                    pass  # Cleanup failure must not replace the recorded render result.
         except FolderError:
-            self._no_preview(job, saved, identifier, 'Preview unavailable · the PDF is not in the folder now')
+            self._no_preview(job, saved, identifier, path, 'Preview unavailable · the PDF is not in the folder now')
         except Exception:
-            self._no_preview(job, saved, identifier, 'Preview unavailable · the PDF still opens')
+            self._no_preview(job, saved, identifier, path, 'Preview unavailable · the PDF still opens')
         finally:
             if descriptor is not None:
                 os.close(descriptor)
@@ -145,6 +152,9 @@ class Thumbnails(Pipeline):
 def runner_for(db, kind):
     """Select the durable runner for a job, including preview retries."""
     from .instructions import Downloads, DOWNLOAD_KIND
+    from .instruction_scan import Scans, KIND as SCAN_KIND
+    if kind == SCAN_KIND:
+        return Scans(db)
     return Thumbnails(db) if kind == KIND else Downloads(db) if kind == DOWNLOAD_KIND else Pipeline(db)
 
 

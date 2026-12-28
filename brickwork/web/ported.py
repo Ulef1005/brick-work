@@ -102,7 +102,11 @@ PORTED |= {'web.bw_model_site_load'}   # #1974: load a build of Back of the Box 
 PORTED |= {'web.bw_custom_set', 'web.bw_custom_set_details', 'web.bw_custom_set_parts', 'web.bw_custom_set_add', 'web.bw_custom_set_undo'}
 # #1877: the New version page of a custom set: the page, the comparison and the import (custom_version_views.py).
 PORTED |= {'web.bw_custom_version', 'web.bw_custom_version_compare', 'web.bw_custom_version_import'}
+# #1458: the writes of the instruction folder: scan, assign, assign the suggested, ignore and stop ignoring (instruction_folder_views.py).
+PORTED |= {'web.bw_instruction_folder_scan', 'web.bw_instruction_folder_assign', 'web.bw_instruction_folder_assign_suggested',
+           'web.bw_instruction_folder_ignore', 'web.bw_instruction_folder_stop_ignoring'}
 
 from . import model_views  # noqa: E402,F401 — the 3D model file of a set (#1101 slice 1)
 from . import custom_set_views  # noqa: E402,F401 — the Add screens of a custom set (#1874)
 from . import custom_version_views  # noqa: E402,F401 — the New version page of a custom set (#1877)
+from . import instruction_folder_views  # noqa: E402,F401 — the writes of the instruction folder (#1458)

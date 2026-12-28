@@ -11,6 +11,7 @@ from pathlib import Path
 from typing import NamedTuple
 
 DEFAULT_FOLDER = '/app/instructions'
+LINKED_PREFIX = 'data/instructions/folder/'  # the random keys of linked rows
 
 # [^\W_] is a letter or digit of any script, so `_` separates numbers like a space does.
 _VERSIONED = re.compile(r'(?<![^\W_])([0-9]{3,7})-[1-9][0-9]{0,2}(?![^\W_]|-[0-9])')
@@ -195,17 +196,34 @@ def open_file(path, folder=None):
     renamed or swapped in the meantime can lead outside the folder.
     """
     parts = path.split('/')
-    if any(part in ('', '.', '..') or '\0' in part for part in parts):
-        raise FolderError('bad_path', 'not a plain path inside the instruction folder')
-    parent = _open_folder(instruction_folder() if folder is None else folder)
+    _check_parts(parts)
+    parent = open_directory(parts[:-1], folder)
     try:
-        for part in parts[:-1]:
-            child = _open_below(part, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC, parent)
-            previous, parent = parent, child
-            os.close(previous)
         return _open_regular(parts[-1], parent)
     finally:
         os.close(parent)
+
+
+def open_directory(parts, folder=None):
+    """Open a directory below the instruction folder, the folder itself for no parts; the caller closes the descriptor."""
+    _check_parts(parts)
+    parent = _open_folder(instruction_folder() if folder is None else folder)
+    keep = False
+    try:
+        for part in parts:
+            child = _open_below(part, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC, parent)
+            previous, parent = parent, child
+            os.close(previous)
+        keep = True
+        return parent
+    finally:
+        if not keep:
+            os.close(parent)
+
+
+def _check_parts(parts):
+    if any(part in ('', '.', '..') or '\0' in part for part in parts):
+        raise FolderError('bad_path', 'not a plain path inside the instruction folder')
 
 
 def _open_folder(folder):

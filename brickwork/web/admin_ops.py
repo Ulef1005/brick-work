@@ -312,11 +312,12 @@ def jobs_list(failed=False):
 def jobs_retry(job, step=None, progress=None):
     from ..core import source_ops
     from ..core.pipeline import retry
+    from ..core.instruction_scan import KIND as SCAN_KIND
     from ..core.instruction_thumbnails import runner_for
     source_ops.register_handlers()
     with open_collection() as db:
         row = db.execute('SELECT kind FROM main.job WHERE id=?', (job,)).fetchone()
-        if row and row['kind'] in ('instruction_download', 'instruction_thumbnail'):
+        if row and row['kind'] in ('instruction_download', 'instruction_thumbnail', SCAN_KIND):
             return runner_for(db, row['kind']).retry(job, step)
     return retry(job, step, path=brickwork_path())
 

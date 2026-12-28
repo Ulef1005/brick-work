@@ -295,6 +295,11 @@ def as_current(table, row, db=None):
         derived = db.execute('SELECT thumbnail_path,thumbnail_state FROM main.instruction_file WHERE id=?', (row['id'],)).fetchone()
         if derived:
             row = {**row, 'thumbnail_path': derived[0], 'thumbnail_state': derived[1]}
+    if table == 'instruction_folder_file' and row is not None and db is not None:
+        # The scan owns these columns (#1458): Undo compares and restores only `file_id` and `ignored_at`.
+        scanned = db.execute('SELECT path,size,mtime_ns,missing_at FROM main.instruction_folder_file WHERE id=?', (row['id'],)).fetchone()
+        if scanned:
+            row = {**row, 'path': scanned[0], 'size': scanned[1], 'mtime_ns': scanned[2], 'missing_at': scanned[3]}
     if table == 'storage' and row is not None and 'short_id' not in row and db is not None:
         found = db.execute('SELECT short_id FROM main.storage WHERE id=?', (row['id'],)).fetchone()
         row = {**row, 'short_id': found[0] if found else None}

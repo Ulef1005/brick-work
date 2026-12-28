@@ -1,4 +1,5 @@
-"""API v2 and MCP tests for listing and loading builds of Back of the Box Builds (#1974). Invented builds only, no network."""
+"""API v2 and MCP tests for fetching the list of builds of Back of the Box Builds (#1975) and for listing and loading them (#1974).
+Invented builds only, no network."""
 import json
 from pathlib import Path
 import socket
@@ -16,8 +17,10 @@ from tests.api2 import BOOTSTRAP, CLOSED, app4, call, coll, events, pair, rows, 
 from tests.test_model_parts import _set_flag_bit
 from tests.test_own_models import AS, LINK, MODELS, NUMBER, PATCH, _io, api_set  # noqa: F401
 from tests.test_site_build_load import FILE, FIXED, GONE, MB, NO_ANSWER, PAGE, UNREADABLE, _seed, _use
-from tests.test_site_builds import SITE, _build, _refuse_network
+from tests.test_site_builds import SITE, Source, _build, _file, _refuse_network
 
+LIST_OP = 'post_site_builds_list'
+LIST_PATH = '/site-builds/list'
 GET_OP = 'get_sets_by_number_by_no_site_builds'
 POST_OP = 'post_sets_by_number_by_no_site_builds'
 SITE_BUILDS = f'/sets/by-number/{NUMBER}/site-builds'
@@ -83,6 +86,98 @@ def _state_snapshot(pair):  # noqa: F811
 
 def _post_build(client, body=None, key=True, token=BOOTSTRAP, path=SITE_BUILDS):
     return write(client, path, 'post', body={'page': PAGE} if body is None else body, key=key, token=token)
+
+
+def _list_source(monkeypatch, *replies):
+    """A fake source of the list, with nothing held from earlier requests."""
+    source = Source(*replies)
+    monkeypatch.setattr(site_builds, 'ADAPTER', source)
+    omr_list.reset()
+    return source
+
+
+def _fetch(client, key=True, token=BOOTSTRAP):
+    return write(client, LIST_PATH, 'post', key=key, token=token)
+
+
+def test_fetching_the_list_answers_fetched_then_unchanged(v2, api_site, monkeypatch):  # noqa: F811
+    source = _list_source(monkeypatch, _file(_build(), _build('invented-gate')), None)
+
+    first = validate(_fetch(v2), LIST_OP, '200')
+    data = first.json['data']
+    assert (data['result'], data['message'], data['builds']) == ('fetched', 'The list has 2 builds.', 2)
+    assert first.json['event_id'] is None and first.json['undo_url'] is None
+    assert len(source.calls) == 1
+
+    second = validate(_fetch(v2), LIST_OP, '200')
+    data = second.json['data']
+    assert (data['result'], data['message'], data['builds']) == ('unchanged', 'The list is up to date.', 2)
+    assert len(source.calls) == 2
+
+
+@pytest.mark.parametrize('reply, stored, detail', [
+    (OmrHttpStatus(500), True, 'GitHub did not answer. The stored list stays.'),
+    (OmrHttpStatus(500), False, 'GitHub did not answer. There is no list yet.'),
+    (OmrHttpStatus(404), False, 'There is no list yet.'),
+])
+def test_a_failed_fetch_is_502_and_keeps_the_stored_list(v2, api_site, monkeypatch, reply, stored, detail):  # noqa: F811
+    path = api_site.root / site_builds.LIST_FILE
+    if not stored:
+        path.unlink()
+    before = path.read_bytes() if stored else None
+    source = _list_source(monkeypatch, reply)
+
+    response = validate(_fetch(v2), LIST_OP, '502')
+    _assert_problem(response, 502, 'source_error', detail)
+    assert len(source.calls) == 1
+    assert (path.read_bytes() if path.exists() else None) == before
+
+
+def test_fetching_the_list_switched_off_is_424_and_read_only_is_403_without_request(v2, api_site, monkeypatch):  # noqa: F811
+    source = _list_source(monkeypatch)
+
+    monkeypatch.setenv('BW_OMR_FETCH', '0')
+    _assert_problem(_fetch(v2), 424, 'source_disabled', site_builds.FETCH_OFF)
+
+    monkeypatch.setenv('BW_OMR_FETCH', '1')
+    monkeypatch.setenv('BW_READ_ONLY', '1')
+    _assert_problem(validate(_fetch(v2), LIST_OP, '403'), 403, 'read_only_instance')
+
+    assert source.calls == []
+
+
+def test_a_read_token_cannot_fetch_the_list(v2, api_site, pair, monkeypatch):  # noqa: F811
+    source = _list_source(monkeypatch)
+    response = validate(_fetch(v2, token=stored_token(pair, ['read'])), LIST_OP, '403')
+    _assert_problem(response, 403, 'forbidden')
+    assert source.calls == []
+
+
+def test_the_same_key_fetches_the_list_once(v2, api_site, monkeypatch):  # noqa: F811
+    source = _list_source(monkeypatch, _file(_build()))
+    first = validate(_fetch(v2, key='site-list-once'), LIST_OP, '200')
+    again = validate(_fetch(v2, key='site-list-once'), LIST_OP, '200')
+    assert again.json == dict(first.json, idempotent_replay=True)
+    assert len(source.calls) == 1
+
+
+def test_mcp_fetches_the_list_without_an_address(app4, v2, api_site, monkeypatch):  # noqa: F811
+    source = _list_source(monkeypatch, _file(_build(), _build('invented-gate')))
+    adapter = Adapter(InProcessClient(app4, BOOTSTRAP), allow_write=True)
+    result = adapter.call_tool('fetch_site_builds', {})
+    assert not result.isError, result.content
+    text = result.content[0].text
+    assert 'http' not in text and 'io_url' not in text and '/files/' not in text
+    data = json.loads(text)['data']
+    assert (data['result'], data['builds']) == ('fetched', 2)
+    assert len(source.calls) == 1
+
+
+def test_get_site_builds_of_a_set_sends_no_request_for_the_list(v2, api_site, monkeypatch):  # noqa: F811
+    source = _list_source(monkeypatch)
+    response = validate(call(v2, SITE_BUILDS), GET_OP, '200')
+    assert len(response.json['data']['builds']) == 1
+    assert source.calls == []
 
 
 def test_get_returns_every_state_in_list_order_without_requests_or_writes(v2, api_site, pair, monkeypatch):  # noqa: F811

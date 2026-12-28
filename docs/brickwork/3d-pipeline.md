@@ -18,6 +18,8 @@ How a set gets its 3D model: lookup, download, conversion, and display. The deci
 - A `Retry-After` answer makes the job wait, at most an hour at a time. A network error is tried again, and the job fails after three attempts.
 - A model file is stored as `data/models/<id>.mpd` under the media folder, where `<id>` is the `set_model` row. Author and licence are read from its header, the row becomes `pending` and a `convert` job is queued.
 
+The list of fan builds is not part of this pipeline. It is fetched only on request through `core/site_builds.fetch_list`: no drainer pass and no page asks for it. `omr_list.fetch` shares one request between callers at the same time. A `ListSpec` without an age or pauses is a list that is only fetched on request.
+
 ## Conversion: the `convert` step
 
 `core.model_convert` converts one model at a time in a child process (`brickwork.core.model_convert_child`, the same options as [`python -m brickwork.ldraw3d`](../reference/cli.md#ldraw3d)).

@@ -8262,6 +8262,33 @@ paths:
         default:
           $ref: '#/components/responses/Problem'
       x-piece: M.11c
+  /site-builds/list:
+    post:
+      operationId: post_site_builds_list
+      tags:
+      - Items
+      summary: Fetch the published list of fan builds of Back of the Box Builds from GitHub now, with one request; nothing fetches it by itself.
+      description: '`result` is `fetched` when a new list was stored and `unchanged` when the stored list is up to date. A failure keeps the stored list. 424 `source_disabled` when fetching is switched off on this installation; 502 `source_error` when GitHub does not answer or the list cannot be read.'
+      security:
+      - bearerAuth:
+        - write
+      parameters:
+      - $ref: '#/components/parameters/IdempotencyKey'
+      responses:
+        '200':
+          description: Fetched, or already up to date.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WrittenSiteBuildsFetch'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '502':
+          $ref: '#/components/responses/Problem'
+        default:
+          $ref: '#/components/responses/Problem'
+      x-mcp-tool: fetch_site_builds
+      x-piece: M.11d
   /sets/by-number/{no}/models/{id}:
     patch:
       operationId: patch_sets_by_number_by_no_models_by_id
@@ -13572,6 +13599,52 @@ components:
           type: string
           maxLength: 500
           description: 'The `page` of a build from `get_set_site_builds`.'
+    SiteBuildsFetch:
+      type: object
+      additionalProperties: false
+      required:
+      - result
+      - message
+      - builds
+      - fetched_at
+      properties:
+        result:
+          type: string
+          enum:
+          - fetched
+          - unchanged
+          description: Whether a new list was stored or the stored one is up to date.
+        message:
+          type: string
+          description: What happened, as a sentence.
+        builds:
+          type: integer
+          description: The number of builds in the stored list.
+        fetched_at:
+          type: string
+          format: date-time
+          description: When the list was last fetched or checked.
+    WrittenSiteBuildsFetch:
+      type: object
+      additionalProperties: false
+      required:
+      - data
+      - event_id
+      - undo_url
+      - idempotent_replay
+      properties:
+        data:
+          $ref: '#/components/schemas/SiteBuildsFetch'
+        event_id:
+          type:
+          - integer
+          - 'null'
+        undo_url:
+          type:
+          - string
+          - 'null'
+        idempotent_replay:
+          type: boolean
     InstructionUpload:
       type: object
       properties:

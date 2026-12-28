@@ -4,7 +4,7 @@ The parsed list is kept in `data/omr/list.json` under the media root and in memo
 the last good list. Without one the failure is raised, never answered as "no model", and the next lookups share it for a while, so a check
 of many sets sends one request and not one per set.
 
-`ListSpec` says what differs between cached lists; `core.site_builds` keeps a second one here.
+`ListSpec` says what differs between cached lists; `core.site_builds` keeps a second one here, fetched only on request.
 """
 import copy
 from dataclasses import dataclass
@@ -36,26 +36,29 @@ FAILURES = (RetryAfter, omr.OmrError, omr.OmrHttpStatus, HTTPException, OSError,
 
 @dataclass(frozen=True)
 class ListSpec:
-    """One cached list: where it comes from and lies, how long it holds, and how it is read."""
+    """One cached list: where it comes from and lies, how it is read, and (when asked for by itself) how long it holds."""
 
     file: str                                   # under the media root
     url: str
     limit: int
-    max_age: timedelta
-    stale_pause: timedelta                      # the shortest pause after a failure, with a stored list
-    failed_pause: timedelta                     # the pause after a failure that names no wait
-    least_pause: timedelta                      # the shortest pause without a stored list
-    failures: tuple                             # what starts a pause
     parse: Callable                             # (body, stored content or None) -> the list's own keys of the content
     is_good: Callable                           # (stored content) -> are the list's own keys good
     name: str                                   # in log lines
+    # A list fetched only on request has none of these.
+    max_age: timedelta | None = None
+    stale_pause: timedelta | None = None        # the shortest pause after a failure, with a stored list
+    failed_pause: timedelta | None = None       # the pause after a failure that names no wait
+    least_pause: timedelta | None = None        # the shortest pause without a stored list
+    failures: tuple | None = None               # what starts a pause
 
 
+_BOOKKEEPING = ('format', 'checked_at', 'etag', 'last_modified')
 _GUARD = threading.Lock()                       # held only to find or make a lock below
 _REQUEST_LOCKS = {}                             # path -> lock held during a request, so threads share one request
 _STATE_LOCKS = {}                               # path -> lock of `_HELD`, `_PAUSES` and the file; never held during a request
 _HELD = {}                                      # path -> (stamp of the file, content or None)
 _PAUSES = {}                                    # path -> (start, end, the failure, end of the wait the host asked for or None)
+_FETCHES = {}                                   # path -> (number of finished fetches, outcome of the last)
 
 
 def utcnow():
@@ -67,6 +70,7 @@ def reset():
     with _GUARD:
         _HELD.clear()
         _PAUSES.clear()
+        _FETCHES.clear()
 
 
 def models_for(db, source, number, *, request):
@@ -94,26 +98,37 @@ def stored(db, spec):
         return _stored(path, spec)
 
 
-def is_due(db, spec):
-    """Would a lookup ask now: no list or an old one, and no pause after a failure. No request, and no wait for one."""
+def fetch(db, spec, source, *, request):
+    """Ask for a list now, whatever its age; `(content, changed)`. Waiting threads share the one request; failures are raised."""
     path = _path(db, spec)
-    with _lock(_STATE_LOCKS, path):
-        content = _stored(path, spec)
-        moment = utcnow()
-        return not _is_fresh(content, spec, moment) and not _is_paused(_PAUSES.get(path), moment)
-
-
-def refresh(db, spec, source, *, request):
-    """Ask for a list that is due, at most once; whether it asked. A failure in `spec.failures` is kept here, not raised."""
-    path = _path(db, spec)
+    with _GUARD:
+        seen = _FETCHES.get(path, (0, None))[0]
     with _lock(_REQUEST_LOCKS, path):
-        if not is_due(db, spec):                # another thread may have asked while this one waited for the lock
-            return False
+        with _GUARD:
+            count, outcome = _FETCHES.get(path, (0, None))
+        if count != seen:
+            if outcome[0] == 'error':
+                raise _copied(outcome[1])
+            return outcome[1]
+        with _lock(_STATE_LOCKS, path):
+            known = _stored(path, spec)
         try:
-            _current(path, spec, source, request)
-        except spec.failures:
-            pass                                # logged and paused by `_current`; there is no list to answer with
-        return True
+            content = _ask(spec, source, request, known)
+            changed = known is None or _body(content) != _body(known)
+            with _lock(_STATE_LOCKS, path):
+                _save(path, spec, content)
+        except BaseException as error:
+            with _GUARD:
+                _FETCHES[path] = (count + 1, ('error', _copied(error)))
+            raise
+        result = (content, changed)
+        with _GUARD:
+            _FETCHES[path] = (count + 1, ('ok', result))
+        return result
+
+
+def _body(content):
+    return {key: value for key, value in content.items() if key not in _BOOKKEEPING}
 
 
 def retry_after(value, moment):

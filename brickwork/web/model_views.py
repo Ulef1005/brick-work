@@ -11,7 +11,7 @@ from flask_login import login_required
 from werkzeug.routing import BuildError
 
 from ..api import read_only
-from ..core import build_scout, custom_items, drainer, endcard, errors, model_convert, model_fetch, model_instance, models3d, omr_source, own_models, pipeline, share_card, omr_list, site_builds, undo, workbench
+from ..core import build_scout, custom_items, endcard, errors, model_convert, model_fetch, model_instance, models3d, omr_source, own_models, pipeline, share_card, omr_list, site_builds, undo, workbench
 from ..core.errors import StaleMatch
 from ..core.media import media_root
 from ..core.model_instance import _detail_attr, _shown_copy
@@ -1124,8 +1124,6 @@ def set_page_model(detail, args):
     shown, completeness = _shown_copy(detail)
 
     with _db() as db:
-        if drainer.enabled() and site_builds.is_due(db):
-            _start_worker()      # the drainer fetches the list of site builds; the page does not wait for it
         rows = models3d.for_item(db, item_id)
         ready_rows = [row for row in rows if row['state'] == 'ready']
         chosen = _pick_ready_model(db, item_id, ready_rows, args.get('model') if args else None) if ready_rows else None

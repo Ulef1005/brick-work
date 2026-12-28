@@ -19,7 +19,7 @@ from urllib.parse import urlsplit
 from ..ldraw3d import CONVERTER_VERSION
 from ..store4 import omr
 from ..store4.connect import now
-from . import custom_items, model_convert, models3d, omr_list, omr_source, pipeline
+from . import custom_items, errors, items, model_convert, models3d, omr_list, omr_source, pipeline
 from .instruction_sources import RetryAfter
 from .pipeline import KIND, LIVE_STATES, Pipeline
 from .transaction import transaction
@@ -96,6 +96,92 @@ def _live_jobs(db, item_id):
     return db.execute(f"""SELECT j.id, j.payload FROM main.job j WHERE j.kind=? AND j.item_id=? AND j.state IN {LIVE_STATES}
         AND EXISTS (SELECT 1 FROM main.job_step s WHERE s.job_id=j.id AND s.name=?) ORDER BY j.id""",
                       (KIND, item_id, STEP)).fetchall()
+
+
+def latest_lookup(db, item_id):
+    """The set's latest `omr` job as `dict(job, state, error, code, ended_at)`, or None when there never was one. A pure read.
+
+    A live job wins over every other one; the others are ordered as `pipeline.cancelled_last` orders them."""
+    row = db.execute(f"""SELECT j.id, j.state IN {LIVE_STATES} AS live, s.state, s.error, s.error_code, s.updated_at
+        FROM main.job j JOIN main.job_step s ON s.job_id=j.id AND s.name=? WHERE j.kind=? AND j.item_id=?
+        ORDER BY live DESC, s.updated_at DESC, s.state='failed' AND s.error IS ? ASC, j.id DESC LIMIT 1""",
+                     (STEP, KIND, item_id, pipeline.CANCELLED)).fetchone()
+    if row is None:
+        return None
+    job, live, step, error, code, updated_at = row
+    if live:
+        state = 'live'
+    elif step == 'failed':
+        state = 'cancelled' if error == pipeline.CANCELLED else 'failed'
+    else:
+        state = {NO_NUMBER: 'no_number', NO_SOURCE: 'no_source'}.get(error, 'done')
+    return dict(job=job, state=state, error=error, code=code, ended_at=None if live else updated_at)
+
+
+_UNFINISHED = {'failed': 'lookup_failed', 'cancelled': 'lookup_cancelled', 'no_number': 'no_number'}
+
+
+def model_state(db, item_id):
+    """`(state, may_ask)`: the one word for what is known of a set's repository model, and whether a tap would queue a lookup.
+
+    A pure read. The source, the custom set and read-only are for the callers to check."""
+    latest = latest_lookup(db, item_id)
+    if latest is not None and latest['state'] == 'live':
+        return 'looking', False
+    rows = models3d.for_item(db, item_id)
+    states = {row['state'] for row in rows}
+    for state in ('ready', 'pending', 'failed'):
+        if state in states:
+            return state, False
+    if 'found' in states:
+        return 'found', True
+    none = next((row for row in rows if row['state'] == 'none'), None)
+    may_ask = none is None or not models3d.answer_is_recent(none)
+    word = _UNFINISHED.get(latest['state']) if latest is not None else None
+    if word is not None and (none is None or none['fetched_at'] is None or latest['ended_at'] > none['fetched_at']):
+        return word, may_ask
+    if none is not None:
+        return 'none', may_ask
+    return 'not_asked', True
+
+
+def held(db, item_id):
+    """Whether the set is owned or wished (`models3d.is_held`)."""
+    return models3d.is_held(db, item_id)
+
+
+def _check_set(db, item_id):
+    """Refuse an id that is no set a lookup can be asked for; the collection is read first, then the catalogue."""
+    for store in items.stores(db):
+        merged = 'merged_into' if store == 'main' else 'NULL'
+        row = db.execute(f'SELECT kind, {merged} AS merged_into FROM {store}.item WHERE id=?', (item_id,)).fetchone()
+        if row is not None:
+            break
+    else:
+        raise errors.NotFound(f'No item {item_id}')
+    if row['kind'] != 'set' or row['merged_into'] is not None:
+        raise errors.ValidationFailed('Choose an existing set')
+    if custom_items.is_custom(db, item_id):
+        raise errors.Conflict(custom_items.REFUSED['fetch'])
+
+
+def start_lookup(db, item_id, *, via, actor=None):
+    """Start the lookup for one set, inside the caller's open write transaction; returns one word.
+
+    `queued` when a new job was made, else what keeps it from being made: `no_source` or the state of `model_state`."""
+    if not db.in_transaction:
+        raise ValueError("start_lookup needs the caller's open write transaction")
+    _check_set(db, item_id)
+    if omr_source.adapter() is None:
+        return 'no_source'
+    state, may_ask = model_state(db, item_id)
+    if state == 'looking':                      # `queue` upgrades a live lookup without download
+        return 'queued' if queue(db, [item_id], download=True, via=via, actor=actor) else 'looking'
+    if not may_ask:
+        return state
+    items.ensure(db, item_id)
+    queue(db, [item_id], download=True, via=via, actor=actor)
+    return 'queued'
 
 
 def _check_ids(db, download):

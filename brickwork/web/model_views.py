@@ -11,7 +11,7 @@ from flask_login import login_required
 from werkzeug.routing import BuildError
 
 from ..api import read_only
-from ..core import build_scout, drainer, endcard, errors, model_convert, model_instance, models3d, omr_source, own_models, pipeline, share_card, omr_list, site_builds, undo, workbench
+from ..core import build_scout, custom_items, drainer, endcard, errors, model_convert, model_fetch, model_instance, models3d, omr_source, own_models, pipeline, share_card, omr_list, site_builds, undo, workbench
 from ..core.errors import StaleMatch
 from ..core.media import media_root
 from ..core.model_instance import _detail_attr, _shown_copy
@@ -787,6 +787,72 @@ def bw_model_convert_again(item_id):
     return redirect(url_for('web.bw_collection_item', item_id=item_id, **extra))
 
 
+@web_page.post('/collection/item/<int:item_id>/3d/look-up')
+@login_required
+def bw_model_look_up(item_id):
+    """Look up and download the 3D model of one set, on a tap (#1979)."""
+    _own_guard(item_id)
+    extra = {}
+    try:
+        with open_collection() as db, transaction(db):
+            outcome = model_fetch.start_lookup(db, item_id, via='app')
+    except errors.NotFound:
+        abort(404)
+    except (ValueError, errors.BrickWorkError) as exc:
+        abort(400, public(exc))
+    except sqlite3.Error:
+        current_app.logger.exception('The 3D model lookup could not be queued')
+        extra['lookup_failed'] = 1
+    else:
+        if outcome in ('queued', 'looking'):
+            _start_worker()      # after the commit; `looking` too: the worker may not have started the first time
+    return redirect(url_for('web.bw_collection_item', item_id=item_id, **extra))
+
+
+LOOK_UP_BUTTON = 'Find and download 3D model'
+_LOOKING_LINE = 'Looking for a 3D model of this set. Reload the page to see the result.'
+_MODEL_FAILED_LINE = 'The 3D model of this set could not be loaded or converted.'
+_LOOKUP_UNFINISHED_LINE = 'The last search for a 3D model did not finish.'
+_LOOKUP_CANCELLED_LINE = 'The last search for a 3D model was cancelled.'
+_FOUND_LINE = 'A 3D model was found but not downloaded.'
+_ON_TAP_LINES = {
+    'looking': _LOOKING_LINE,
+    'failed': _MODEL_FAILED_LINE,
+    'lookup_failed': _LOOKUP_UNFINISHED_LINE,
+    'no_number': _LOOKUP_UNFINISHED_LINE,
+    'lookup_cancelled': _LOOKUP_CANCELLED_LINE,
+    'found': _FOUND_LINE,
+}
+
+
+def _on_tap(db, detail, item_id, args):
+    """What a set page knows of the model of a set nobody owns or wishes (#1979), or `None` for any other set."""
+    if _detail_attr(detail, 'wish'):
+        return None
+    try:
+        if model_fetch.held(db, item_id):
+            return None
+        custom = custom_items.is_custom(db, item_id)
+        state, may_ask = ('custom', False) if custom else model_fetch.model_state(db, item_id)
+    except sqlite3.OperationalError:
+        return None
+    read_only_instance = _is_read_only()
+    has_source = omr_source.adapter() is not None
+    if state == 'not_asked' and read_only_instance:
+        state = 'read_only'
+    elif state in ('not_asked', 'none') and not has_source:
+        state = 'no_source'      # without a source the page must not claim that there is no model
+    offered = may_ask and not read_only_instance and has_source
+    post_url = _own_url('web.bw_model_look_up', item_id=item_id) if offered else None
+    return {
+        'state': state,
+        'sentence': _ON_TAP_LINES.get(state),
+        'button': LOOK_UP_BUTTON if post_url else None,
+        'post_url': post_url,
+        'queue_failed': bool(args) and args.get('lookup_failed') == '1',
+    }
+
+
 _OWN_WRITE = {'via': 'app', 'actor': None}
 _PREPARING_LINE = 'The 3D model is being prepared.'
 _CANCELLED_LINE = 'Converting this 3D model was cancelled.'
@@ -1102,6 +1168,9 @@ def set_page_model(detail, args):
             'site_url': SITE_URL,
             'submit_url': SUBMIT_URL,
         }
+        on_tap = _on_tap(db, detail, item_id, args)
+        if on_tap is not None:
+            listed['on_tap'] = on_tap
         if not ready_rows:
             pending_ids = [row['id'] for row in rows if row['state'] == 'pending']
             if pending_ids:
@@ -1123,7 +1192,7 @@ def set_page_model(detail, args):
                 }
             if any(row['state'] == 'none' for row in rows):
                 return {'state': 'none', 'url': None, 'builder_app': _builder_app_hint(detail), **listed}
-            return {'state': 'unknown', 'url': None, **listed} if other_views or can_add or builds else None
+            return {'state': 'unknown', 'url': None, **listed} if other_views or can_add or builds or on_tap else None
         triangles = chosen.get('triangles')
         under_cap = triangles is None or triangles <= models3d.HERO_MAX_TRIANGLES
         url = _display_url(chosen) if under_cap else None

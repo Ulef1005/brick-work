@@ -2994,7 +2994,7 @@
               ]
             },
             "completeness": {
-              "description": "Becomes the person's own (manual); takes \"Checked on Rebrickable\" off a copy whose completeness changes.",
+              "description": "sealed: the box was never opened. complete: every part was counted and nothing is missing. incomplete: parts are known to be missing. Opened and not counted: leave the field out; the stored value then stays as it is, and a part check can work out the rest. A value given here counts as set by hand. Do not guess: use one only when the user said so. A change takes Checked on Rebrickable off the copy.",
               "enum": [
                 "sealed",
                 "complete",

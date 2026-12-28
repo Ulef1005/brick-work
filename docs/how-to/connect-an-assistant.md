@@ -107,14 +107,14 @@ A request passes four stations:
 
 Keep these rules:
 
-- **Forward only `/mcp`** and answer 404 to every other path. The MCP server's port also serves the whole app and the API, and `--allow-write` holds back only the tools, not the API.
+- **Forward only the exact path `/mcp`** and answer 404 to every other path. Do not use a prefix rule: an address such as `/mcp/../api/v2/` could pass it. The MCP server's port also serves the whole app and the API, and `--allow-write` holds back only the tools, not the API.
 - **Check the sign-in token on every request:** its signature, issuer, audience and expiry. Fix the signing method and the provider's keys in the proxy, and never take them from the token. Refuse the request when a check fails, when the token is missing, or when the keys cannot be loaded. A plain forwarded header with a name or an email address proves nothing, because anyone who reaches the proxy can send it.
 - **Allow only your own account.** At a public sign-in provider, anyone can get a valid token. Compare the account id in the token (`sub`) with your own and refuse all others. Everyone who passes acts with the one stored Brick Work token.
 - **Use a token with the read scope only,** unless the assistant may write. Never use one with the admin scope, and that includes `BW_API_TOKEN`.
-- **Pass on nothing else that identifies the caller.** Drop the `Cookie` header and any `Authorization` header that came in.
+- **Pass on nothing else that identifies the caller.** Drop the `Cookie` header, the sign-in token and any `Authorization` or `X-Forwarded-` header that came in.
 - **Keep a login password set.** Do not run this server with `BW_ALLOW_NO_LOGIN=1`.
-- **Leave no other way in.** The MCP server and the proxy are reachable only through the tunnel. Publish neither port on your network or your router; in a Docker `ports:` entry, put `127.0.0.1:` in front.
-- **Keep the Brick Work token in a file that only the proxy can read,** never in the assistant's settings.
+- **Leave no other way in.** The MCP server and the proxy are reachable only through the tunnel. Publish neither port on your network or your router; in a Docker `ports:` entry, put `127.0.0.1:` in front. Other containers on the same Docker network can still reach the ports, so give the proxy and the MCP server a network of their own.
+- **Keep the Brick Work token in a file that only the proxy can read,** never in the assistant's settings. Keep the `Authorization` header out of the proxy's log.
 
 ## Give the assistant your own rules
 

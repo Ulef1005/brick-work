@@ -3,6 +3,7 @@ from contextlib import asynccontextmanager
 from contextvars import ContextVar
 import os
 from pathlib import Path
+import stat
 
 import anyio
 from mcp import types
@@ -37,9 +38,10 @@ def instructions():
     if not name:
         return INSTRUCTIONS
     try:
-        if not Path(name).is_file():                        # a pipe or a device would block the start
-            raise FileNotFoundError(None, 'no such file')
-        with open(name, 'rb') as file:
+        # Without O_NONBLOCK, opening a pipe would block the start.
+        with open(name, 'rb', opener=lambda path, flags: os.open(path, flags | os.O_NONBLOCK)) as file:
+            if not stat.S_ISREG(os.fstat(file.fileno()).st_mode):
+                raise OSError(None, 'not a regular file')
             content = file.read(INSTRUCTIONS_FILE_LIMIT + 1)
     except (OSError, ValueError) as error:
         reason = getattr(error, 'strerror', None) or 'not a valid path'

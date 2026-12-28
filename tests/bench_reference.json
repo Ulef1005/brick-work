@@ -26,7 +26,7 @@
  "web export wishlist bl xml": "c7be5933f1a80c9d4deb092e0d1bbbd5045a222ff0e4c69e49cf899412f80c11",
  "web export wishlist csv": "2a3ae09ff7d434fd4ca66d515dee9af81b72def14e72ac4e4043ae498d10cb99",
  "web item page (set copy)": "7c960c12476af861503384d5a22a6c4bafb9c4cc13b65fb79219378a9203c426",
- "web lot page": "5a271a274699ba597b7b43a37e34df41314739192c54c7994f3304c07115b2cd",
+ "web lot page": "7e23c52f7913b2567220932aa9dc1980c2a8b6de348d2dcd10b64e665ffb55a6",
  "web planning complete sets": "0cb87f62195869a018e55ef6b254560e103079c9e6f868074103db751ddd751a",
  "web planning price records": "2d8e8a4046b8ec1d982c71403b1e0ef98bfb1c25d6d29e0bf0613ad3398588f9",
  "web planning prices": "080592c174efe0546a2fd8edfe3f7941cbc2cad0821ee0490d321c37b88a9860",
@@ -35,7 +35,7 @@
  "web search jump (copy id)": "87326e864d4a68b79e46fddebdf9a73fb34f231327ec429ab0a07752a61a933c",
  "web search jump (number)": "bdcadebdf6dbb80593c0b37f7d7f1b14b914dca04a6390acb0b2e6d19d6888f7",
  "web wish page": "3f6e021c05445a56d36b29102a23f3df45d07a58f169ecaf7497a5066dcd6085",
- "web workbench check parts": "0420b6dfb725563252d95aae65c7efe789742103d79db6b902c819ec0903794f",
- "web workbench matcher": "a0b2306d9d1a0936224134a164754f36441493e78b246505a79b4fea07d618d2",
- "web workbench storage": "75596b1cbdc1e47dd034bd02aad972ee6688fdf2b941bc41f0e453a67fb07a8b"
+ "web workbench check parts": "9f2b631e9b0548cb83dec8d7b0bc2a3809eebde165bc1be97a22ff8c23ecd1ff",
+ "web workbench matcher": "c550bf76627f0cd3837845382a8fc40137d99bcb86322c46b8cd2ad06256b533",
+ "web workbench storage": "e305bc844014890fb0acf7bc7a34f48bf203b8e73993ee4608f5485b93583348"
 }

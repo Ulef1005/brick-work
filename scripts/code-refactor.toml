@@ -256,7 +256,7 @@ title = "ldraw3d: LDraw to 3D converter and model conversion helpers"
 files = [
     "brickwork/ldraw3d/*.py", "brickwork/core/model_convert.py", "brickwork/core/model_convert_child.py",
     "brickwork/core/model_parts.py", "brickwork/core/model_parts_child.py", "brickwork/core/io_file.py",
-    "brickwork/core/part_shape.py",
+    "brickwork/core/part_shape.py", "brickwork/core/part_prepare.py",
 ]
 
 [[chunk]]

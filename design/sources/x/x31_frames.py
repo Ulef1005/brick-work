@@ -12,7 +12,7 @@ For approval, round 1.
 
 Frames: 255 instruction folder after a scan; 256 the other states of the section; 257 the set page's booklets from the folder;
 258 scan before the first scan; 259 scanned sets; 260 when a scan finds nothing; 261 the camera; 262 views on the Sets page;
-263 saving a view; 264 the two new filters and an empty view.
+263 saving a view; 264 the new filter and an empty view.
 """
 import importlib.util, pathlib, re, sys
 
@@ -250,6 +250,13 @@ select.v-in{appearance:none!important;-webkit-appearance:none!important;padding-
  .v-file{grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:16px}
  .v-acts{flex-wrap:nowrap;flex:none}
 }
+.bc-booklet-actions .v-link{padding:0!important;text-align:left!important}
+@media(max-width:767px){.v-row-box .v-rctrl .v-ctrl{grid-column:1/-1}}
+.v-rsum{grid-column:1/-1;display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:44px;padding:0 12px;border:1px solid var(--tw-divider);border-radius:var(--tw-r-1);background:var(--tw-surface);color:var(--tw-text);font:400 15px/20px var(--tw-font);text-align:left}
+.v-rsum b{color:var(--tw-accent);font:600 15px/20px var(--tw-font)}
+@media(max-width:959px){.v-row-scan:not(.open) .v-rctrl{display:none}}
+@media(min-width:960px){.v-rsum{display:none}}
+@media(min-width:768px){.v-row-box .v-rctrl{grid-template-columns:repeat(3,auto)!important}.v-row-box .v-rctrl .v-ctrl{width:320px}.v-scan-segs{grid-template-columns:1fr 1fr 1.5fr!important}}
 @media(min-width:960px){
  .v-row-scan{grid-template-columns:64px minmax(0,1fr) auto;align-items:center}
  .v-row-scan .v-rctrl{grid-column:auto;grid-template-columns:72px 104px 132px auto;align-items:end}
@@ -308,7 +315,7 @@ def sheet(title, body, sub='', bottom=False):
 
 # --- 255 & 256: instruction folder --------------------------------------------------------------------------------------------------
 
-SCAN_LINE = 'Last scan 28.12.2026, 18:40 · 1,204 PDFs found · 1,167 linked to a set · 35 to assign · 2 missing'
+SCAN_LINE = 'Last scan 28.12.2026, 18:40 · 1,206 PDFs found · 1,167 linked to a set · 35 to assign · 4 ignored · 2 missing'
 READ_NOTE = 'Brick Work only reads this folder. It never changes, moves or deletes a file.'
 
 FILES = (
@@ -358,8 +365,8 @@ def f256():
     d = folder_sec(btn('Scan again'),
                    (f'<p class="v-warn">{WARN}<span>The instruction folder cannot be opened. Nothing was changed.</span></p>',))
     e = folder_sec(btn('Scan the folder'),
-                   ('Last scan 28.12.2026, 18:40 · 1,204 PDFs found · 1,202 linked to a set · 0 to assign · 2 missing',
-                    'Every PDF belongs to a set.'))
+                   ('Last scan 28.12.2026, 18:40 · 1,206 PDFs found · 1,202 linked to a set · 0 to assign · 4 ignored · 2 missing',
+                    'Every PDF belongs to a set or is ignored.'))
     picks = ''.join(
         f'<label class="v-pick"><input type="radio" name="pick_set" value="{no}"{" checked" if on else ""}>'
         f'<img src="{pic(no)}" alt="{nm}"><span><span class="v-mono">{no}</span><b>{nm}</b><small>{meta}</small></span></label>'
@@ -398,7 +405,7 @@ def f256():
 
 def f257():
     fm = f'<span class="v-from">{FOLDER}From your folder</span>'
-    acts = '<div class="bc-booklet-actions"><details><summary>Rename</summary></details><details><summary>Archive</summary></details></div>'
+    acts = '<div class="bc-booklet-actions"><button type="button" class="v-link">Remove from this set</button></div>'
     c1 = (f'<article class="bc-booklet bc-booklet-card"><div class="bc-booklet-tile v-cover">{COVER}</div>'
           f'<div class="bc-booklet-info"><strong>Booklet 1 of 3</strong>{fm}<p class="mono">14 MB</p>'
           f'<a class="button bc-outline" href="#">Open</a>{acts}</div></article>')
@@ -408,7 +415,7 @@ def f257():
     c3 = (f'<article class="bc-booklet bc-booklet-card"><div class="bc-booklet-tile bc-no-image">No preview</div>'
           f'<div class="bc-booklet-info"><strong>Booklet 3 of 3</strong>{fm}'
           f'<p class="v-gone">Not in the folder now · it opens again when the file is back</p>'
-          f'<div class="bc-booklet-actions">{btn("Remove from this set", "v-rm")}</div></div></article>')
+          f'<div class="bc-booklet-actions"><button type="button" class="v-link">Remove from this set</button></div></div></article>')
     pat = r'<div class="bc-booklets" data-bc-booklets="">.*?(?=<a href="/manage/instructions/find\?item=1">)'
     return swap_re(base('set'), pat, f'<div class="bc-booklets" data-bc-booklets="">{c1}{c2}{c3}</div>\n')
 
@@ -430,8 +437,9 @@ def seg_field(legend, name, opts, chosen):
 def scan_top():
     cond = seg_field('Condition', 'scan_condition', (('new', 'New'), ('used', 'Used')), 'new')
     comp = seg_field('Completeness', 'scan_completeness', (('sealed', 'Sealed'), ('complete', 'Complete'), ('incomplete', 'Incomplete')), 'sealed')
+    where = seg_field('Where', 'scan_where', (('owned', 'Owned'), ('wishlist', 'Wishlist')), 'owned')
     return (f'<section class="v-scan" aria-label="Scan a barcode">'
-            f'<div class="v-scan-segs">{cond}{comp}</div>'
+            f'<div class="v-scan-segs">{where}{cond}{comp}</div>'
             f'<p class="v-scan-note">For every set you scan. You can change it per set.</p>'
             f'<div class="v-scan-field"><label for="v-barcode">Barcode or set number</label>'
             f'<div class="v-barcode-wrap"><input id="v-barcode" class="v-barcode-in" type="text" value="" autocomplete="off">'
@@ -443,6 +451,8 @@ def scan_top():
 def scan_page(scanned_html, bar_text, bar_btn, bar_dis=False):
     html = scan_how(base('add'))
     html = swap_re(html, r'<section data-mode="search" aria-label="Catalogue search field">.*?</section>', scan_top())
+    html = swap_re(html, r'<a class="bw-add-custom".*?</a>', '')
+    html = swap_re(html, r'<div class="bw-add-choices">.*?</div></fieldset>\s*</div>(?=\s*<label data-where-only)', '')
     html = swap_re(html, r'<section data-mode="search" class="stack" aria-label="Catalogue search results">.*?</section>', scanned_html)
     old_bar = '<p data-queued="" class="mono" role="status">Nothing selected yet</p><button data-review="" type="button" class="button primary" disabled="">Review 0 items</button>'
     dis = ' disabled=""' if bar_dis else ''
@@ -459,7 +469,7 @@ def sel(opts, chosen):
     return ''.join(f'<option{" selected" if o == chosen else ""}>{o}</option>' for o in opts)
 
 
-def scan_row(pic_no, no, title, meta, note, note_ic, qty, cond, comp):
+def scan_row(pic_no, no, title, meta, note, note_ic, qty, cond, comp, is_open=False):
     if pic_no:
         media = f'<img class="bw-add-picture v-pic" src="{pic(pic_no)}" alt="{title}">'
     else:
@@ -473,16 +483,18 @@ def scan_row(pic_no, no, title, meta, note, note_ic, qty, cond, comp):
             f'<label class="v-ctrl"><span>Condition</span><select class="v-in">{sel(("New", "Used"), cond)}</select></label>'
             f'<label class="v-ctrl"><span>Completeness</span><select class="v-in">{sel(("Sealed", "Complete", "Incomplete"), comp)}</select></label>'
             f'{btn("Remove")}</div>')
-    return f'<div class="v-row v-row-scan">{media}<div class="v-rtext">{no_h}{t_h}{meta_h}{note_h}</div>{ctrl}</div>'
+    return (f'<div class="v-row v-row-scan{" open" if is_open else ""}">{media}<div class="v-rtext">{no_h}{t_h}{meta_h}{note_h}</div>'
+            f'<button type="button" class="v-rsum" aria-expanded="{"true" if is_open else "false"}"><span>{qty} × {cond} · {comp}</span>'
+            f'<b>{"Close" if is_open else "Change"}</b></button>{ctrl}</div>')
 
 
 def f259():
     rows = ''.join((
         scan_row('', '', 'Looking up 5702017153261', '', '', '', 1, 'New', 'Sealed'),
-        scan_row('99102-1', '99102-1', 'Fishing Cutter', 'Harbour · 2012', 'Scanned again, now 2', CHECK_C, 2, 'New', 'Sealed'),
+        scan_row('99102-1', '99102-1', 'Fishing Cutter', 'Harbour · 2012', 'Scanned again, now 2', CHECK_C, 2, 'New', 'Sealed', True),
         scan_row('99112-1', '99112-1', 'Mountain Outpost', 'Frontier · 2019', '', '', 1, 'New', 'Sealed'),
         scan_row('99101-1', '99101-1', 'Harbour Lighthouse', 'Harbour · 2009', 'You own 1 already', INFO, 1, 'Used', 'Complete'),
-        scan_row('', '99190-1', 'Canal House', 'Harbour · 2024', 'Not in your catalogue · you can still add it', INFO, 1, 'New', 'Sealed'),
+        scan_row('', '99190-1', 'Canal House', 'Harbour · 2024', 'Not in your catalogue, can still be added', INFO, 1, 'New', 'Sealed'),
     ))
     return scan_page(f'<section class="v-scanned" aria-label="Scanned sets">{rows}</section>', '5 sets scanned', 'Review 5 sets')
 
@@ -509,12 +521,12 @@ def f260():
     )
     states = ''.join(state(lbl, body) for lbl, body in (
         ('a · Unknown barcode', bc_row('4006381333931', 'No set found for 4006381333931. Type the set number instead.',
-                                       ctrl=f'<label class="v-ctrl"><span>Set number</span><input class="v-in" type="text" placeholder="Set number"></label>{btn("Remove")}')),
+                                       ctrl=f'<label class="v-ctrl"><span>Set number</span><input class="v-in" type="text" placeholder="10305-1"></label>{btn("Look up")}{btn("Remove")}')),
         ('b · Two sets', bc_row('5702017153261', 'This barcode belongs to more than one set. Choose yours.', extra=f'<div class="v-cands">{cands}</div>')),
         ('c · Cut-off barcode', notice(WARN, 'This is not a full barcode. Scan it again.')),
-        ('d · Brickset is away', bc_row('5702017153261', 'Brickset did not answer. The barcode stays here.', ctrl=btn('Try again'))),
-        ('e · No key', notice(KEY, 'Scanning needs a Brickset key. Barcodes are looked up there.', btn('Add a key'))),
-        ('f · Daily limit', bc_row('5702017153261', "Brickset's daily limit is used up. Try again tomorrow. The barcode stays here.")),
+        ('d · Brickset is away', bc_row('5702017153261', 'Brickset did not answer. The barcode stays here.', ctrl=btn('Try again') + btn('Remove'))),
+        ('e · No key', notice(KEY, 'Scanning needs a Brickset key. Barcodes are looked up there. Set numbers work without a key.', btn('Add a key'))),
+        ('f · Daily limit', bc_row('5702017153261', "Brickset's daily limit is used up. Try again tomorrow. The barcode stays here.", ctrl=btn('Try again') + btn('Remove'))),
         ('g · Read-only', notice(LOCK, 'This copy of Brick Work is read-only.')),
         ('h · Demo', notice(INFO, 'Scanning is not part of the demo.')),
     ))
@@ -531,7 +543,7 @@ def f261():
     live = (f'<div class="v-viewfinder">{CAM_SVG}</div>'
             f'<p>Hold the barcode inside the frame</p>'
             f'<div class="v-last"><img src="{pic("99110-1")}" alt="Dragon Keep Gatehouse">'
-            f'<span>10305-1 Lion Knights\' Castle · added to the list</span>'
+            f'<span>99110-1 Dragon Keep Gatehouse · added to the list</span>'
             f'<button type="button" class="v-link">Undo</button></div>'
             f'{btn("Done · 3 sets", "v v-cam-full")}')
     msg_panel = lambda ic, txt: f'<div class="v-cam-msg">{ic}<p>{txt}</p></div><div class="v-cam-act">{btn("Take a photo")}</div>'  # noqa: E731
@@ -557,7 +569,7 @@ MISSING = {
 VIEWS = (
     ('All sets', '214', False),
     ('Incomplete in Shelf A2', '12', True),
-    ('Not checked', '31', False),
+    ('Castle, used', '18', False),
     ('Missing more than 10 parts', '7', False),
 )
 
@@ -634,7 +646,7 @@ def f263(w):
     a = (f'<div class="v-chips-row">{chips_html(("Storage: Shelf A2", "Status: Incomplete"))}'
          f'<button type="button" class="v-link">Clear filters</button>{btn("Save as a view")}</div>')
     b_body = (f'<label class="v-field">Name<input class="v-in" type="text" value="Incomplete in Shelf A2"></label>'
-              f'<p>Shows sets that match: Incomplete · Storage: Shelf A2 · Sorted by name</p>'
+              f'<p>Shows sets that match: Incomplete · Storage: Shelf A2 · Sorted by number</p>'
               f'<div class="v-foot">{btn("Save", "v")}</div>')
     b = f'<div class="v-stage" style="height:340px">{sheet("Save as a view", b_body)}</div>'
     c = (f'<div class="v-changed-row">{view_btn("Incomplete in Shelf A2", "12", True)}<span class="v-changed">Changed</span></div>'
@@ -642,7 +654,7 @@ def f263(w):
          f'<div class="v-acts">{btn("Save changes", "v")}{btn("Save as a new view")}</div>')
     d_body = (f'<label class="v-field">Name<input class="v-in v-err" type="text" value="Incomplete in Shelf A2" aria-invalid="true"></label>'
               f'<p class="v-errline">{WARN}<span>You already have a view with this name.</span></p>'
-              f'<p>Shows sets that match: Incomplete · Storage: Shelf A2 · Sorted by name</p>'
+              f'<p>Shows sets that match: Incomplete · Storage: Shelf A2 · Sorted by number</p>'
               f'<div class="v-foot">{btn("Save", "v")}</div>')
     d = f'<div class="v-stage" style="height:340px">{sheet("Save as a view", d_body)}</div>'
     e = '<p class="v-note" role="status"><span>View deleted</span><button type="button">Undo</button></p>'
@@ -672,16 +684,12 @@ def f264(w):
     panel = m.group(0).replace(' hidden=""', '', 1).replace('Show 4 sets', 'Show 7 sets', 1)
     html = html[:m.start()] + html[m.end():]
     mp_chips = ''.join(f'<button type="button" aria-pressed="{"true" if t == "More than 10" else "false"}">{TICK if t == "More than 10" else ""}{t}</button>'
-                       for t in ('Any', 'More than 0', 'More than 10', 'More than 50'))
+                       for t in ('All sets', 'More than 10', 'More than 50'))
     extra = (f'<div class="bc-filter-group"><h4 aria-level="3">Missing parts</h4><div class="bc-filter-chips">{mp_chips}</div>'
-             f'<label class="v-num"><span>Or a number of your own</span><input class="v-in" type="number" min="0" inputmode="numeric" value=""></label></div>'
-             f'<div class="bc-filter-group"><div class="bc-select-mode"><span class="bc-select-text">'
-             f'<strong id="v-unchecked">Not checked yet</strong><small>Sets that nobody has counted</small></span>'
-             f'<button type="button" role="switch" aria-checked="false" aria-labelledby="v-unchecked" class="bc-switch">'
-             f'<span class="bc-switch-knob" aria-hidden="true"></span></button></div></div>')
+             f'<label class="v-num"><span>Or a number of your own</span><input class="v-in" type="number" min="0" inputmode="numeric" value=""></label></div>')
     status_end = panel.index('</div></div>', panel.index('Status</h4>')) + len('</div></div>')
     panel = panel[:status_end] + extra + panel[status_end:]
-    a = f'<div class="v-stage v-fstage" style="height:{1584 if w == 1440 else 1842}px"><div class="v-dim v-fdim" data-bc-main="">{panel}</div></div>'
+    a = f'<div class="v-stage v-fstage" style="height:{1470 if w == 1440 else 1776}px"><div class="v-dim v-fdim" data-bc-main="">{panel}</div></div>'
     b = (f'<div class="v-changed-row">{view_btn("Missing more than 10 parts", "0", True)}</div>'
          f'<div class="v-empty">No set matches this view now. It fills by itself when one does.</div>')
     states = ''.join(state(lbl, body) for lbl, body in (
@@ -698,13 +706,13 @@ def frames():
         '255-instruction-folder': (both(f255()), {1440: 1528, 390: 2121}),
         '256-instruction-folder-states': (both(f256()), {1440: 3051, 390: 3696}),
         '257-set-booklets-from-folder': (both(f257()), {1440: 1567, 390: 2602}),
-        '258-scan-before-first': (both(f258()), {1440: 1104, 390: 1598}),
-        '259-scan-list': (both(f259()), {1440: 1551, 390: 2805}),
-        '260-scan-finds-nothing': (both(f260()), {1440: 1882, 390: 2165}),
+        '258-scan-before-first': (both(f258()), {1440: 940, 390: 1330}),
+        '259-scan-list': (both(f259()), {1440: 1400, 390: 2030}),
+        '260-scan-finds-nothing': (both(f260()), {1440: 1900, 390: 2240}),
         '261-scan-camera': (both(f261()), {1440: 1522, 390: 2223}),
         '262-views-on-sets': (each(f262), {1440: 1402, 390: 2660}),
         '263-saving-a-view': (each(f263), {1440: 1544, 390: 2261}),
-        '264-view-filters-and-empty': (each(f264), {1440: 2047, 390: 2481}),
+        '264-view-filters-and-empty': (each(f264), {1440: 1933, 390: 2415}),
     }
 
 

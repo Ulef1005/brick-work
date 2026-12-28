@@ -2477,6 +2477,13 @@ select.v-in{appearance:none!important;-webkit-appearance:none!important;padding-
  .v-file{grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:16px}
  .v-acts{flex-wrap:nowrap;flex:none}
 }
+.bc-booklet-actions .v-link{padding:0!important;text-align:left!important}
+@media(max-width:767px){.v-row-box .v-rctrl .v-ctrl{grid-column:1/-1}}
+.v-rsum{grid-column:1/-1;display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:44px;padding:0 12px;border:1px solid var(--tw-divider);border-radius:var(--tw-r-1);background:var(--tw-surface);color:var(--tw-text);font:400 15px/20px var(--tw-font);text-align:left}
+.v-rsum b{color:var(--tw-accent);font:600 15px/20px var(--tw-font)}
+@media(max-width:959px){.v-row-scan:not(.open) .v-rctrl{display:none}}
+@media(min-width:960px){.v-rsum{display:none}}
+@media(min-width:768px){.v-row-box .v-rctrl{grid-template-columns:repeat(3,auto)!important}.v-row-box .v-rctrl .v-ctrl{width:320px}.v-scan-segs{grid-template-columns:1fr 1fr 1.5fr!important}}
 @media(min-width:960px){
  .v-row-scan{grid-template-columns:64px minmax(0,1fr) auto;align-items:center}
  .v-row-scan .v-rctrl{grid-column:auto;grid-template-columns:72px 104px 132px auto;align-items:end}

@@ -221,6 +221,19 @@ def test_a_copy_edit_checks_the_etag_the_row_and_the_values(v2, world, pair):
     assert write(v2, path, 'patch', {'purchase_location_id': world.shop, 'completeness': 'complete'}).json['data']['completeness_source'] == 'manual'
 
 
+def test_a_copy_edit_without_completeness_leaves_it_and_its_source(v2, world):
+    """The assistant is told so (#1919)."""
+    path = f'/copies/{world.copy_a}'
+    keys = ('completeness', 'completeness_source')
+    for value in (None, 'incomplete'):
+        if value:
+            assert write(v2, path, 'patch', {'completeness': value}).status_code == 200
+        before = call(v2, path).json['data']
+        assert write(v2, path, 'patch', {'note': f'after {value}'}).status_code == 200
+        after = call(v2, path).json['data']
+        assert [after[key] for key in keys] == [before[key] for key in keys]
+
+
 def test_a_copy_is_archived_restored_and_an_archived_one_refuses_writes(v2, world):
     path = f'/copies/{world.copy_b}'
     archived = write(v2, path, 'delete')

@@ -172,6 +172,7 @@ WORKFLOW_PAGES = (   # the Workbench rail's order (design R-01, #731)
     ('Sync', 'web.bw_sync_hub', ()),
     ('Set Inspector', 'web.bw_check_parts', ('Check Set Parts',)),
     ('Part Spotter', 'web.bw_inventory', ('Part to Inventory',)),
+    ('3D parts', 'web.bw_parts3d', ()),
     ('Lot Sorter', 'web.bw_lot_sorter', ()),
     ('Part Runner', 'web.bw_picker', ('Part Picker',)),
     ('Matchmaker', 'web.bw_matcher', ('Matcher',)),
@@ -221,6 +222,7 @@ _NAV_PREFIXES = (
     ('web.bw_custom_version', 'Sets'),
     ('web.bw_order', 'Orders'),
     ('web.bw_storage', 'Storage'),
+    ('web.bw_parts3d', '3D parts'),
     (('web.bw_sync_rb_', 'web.bw_sync_bs_', 'web.bw_sync_bo_', 'web.bw_sync_bl_'), 'Sync'),
 )
 _NAV_PLANNING = {'wishlist': 'Wishlist', 'prices': 'Prices', 'complete-sets': 'Complete sets'}
@@ -272,6 +274,7 @@ def navigation():
         ('Workbench', [
             ('Sync', 'web.bw_sync_hub', 'match', (), {}),
             ('Part Spotter', 'web.bw_inventory', 'scan', (), {}),
+            ('3D parts', 'web.bw_parts3d', 'box', (), {}),
             ('Lot Sorter', 'web.bw_lot_sorter', 'lot-sorter', (), {}),
             ('Part Runner', 'web.bw_picker', 'pick', (), {}),
             ('Matchmaker', 'web.bw_matcher', 'match', (), {}),

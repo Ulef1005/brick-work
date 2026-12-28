@@ -83,6 +83,7 @@ For a set without a model, Brick Work links to the repository, where anyone can 
 - **Build Scout** ranks every set by how much your loose stock already makes. *"What can I build?" has an answer.*
 - **Set detection** ranks the sets a bulk lot may hold, and a pull list takes you through them. *A bag of unknown bricks becomes sets.*
 - **Part Spotter** names a piece from a photo (the photo goes to Brickognize, an outside service). *No more paging through catalogues.*
+- **3D parts** finds a part from your own words, or through its group and size. *You find the number without knowing the name.*
 - **Order missing parts** combines the gaps of the sets you choose into one order list, with a BrickLink wanted list and a Pick a Brick file. *One order instead of many.*
 - **Value and selling** shows what a copy cost and is worth, and drafts an asking price and listing text (nothing is posted). *You decide to keep, sell or part out with numbers.*
 - **3D models** show a set with the missing parts of your copy in colour, and its building instructions step by step. *You see where the gaps are and how far you can build.*

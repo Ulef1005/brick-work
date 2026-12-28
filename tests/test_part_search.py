@@ -889,6 +889,21 @@ def test_a_word_is_not_corrected_to_one_that_finds_nothing_shown(tmp_path):
     assert ps.search_index(index_file, 'clerp ', prints=True)['corrected'] == [{'typed': 'clerp', 'word': 'clarp'}]
 
 
+def test_a_correction_fits_the_other_words(tmp_path):
+    index_file = _made(tmp_path, [('99101', 'Florpa Lid'), ('99102', 'Florpa Box'), ('99103', 'Flurpa Zib')])
+    assert ps.search_index(index_file, 'flrpa ')['corrected'] == [{'typed': 'flrpa', 'word': 'florpa'}]
+    found = ps.search_index(index_file, 'flrpa zib ')
+    assert found['corrected'] == [{'typed': 'flrpa', 'word': 'flurpa'}] and _numbers(found) == ['99103']
+    none_fits = ps.search_index(index_file, 'flrpa qqqq ')
+    assert none_fits['corrected'] == [{'typed': 'flrpa', 'word': 'florpa'}] and none_fits['missing'] == ['qqqq']
+
+
+def test_correction_can_be_switched_off(tmp_path):
+    index_file = _made(tmp_path, [('99101', 'Florpa Lid')])
+    found = ps.search_index(index_file, 'flrpa ', correct=False)
+    assert found['corrected'] == [] and found['missing'] == ['flrpa'] and found['total'] == 0
+
+
 def test_near_is_empty_in_every_other_state(tmp_path, pair, monkeypatch):
     assert ps.search(tmp_path / 'none' / 'brickwork.db', 'syn tank')['near'] == []
     assert ps.search(pair, 'syn tank')['near'] == []

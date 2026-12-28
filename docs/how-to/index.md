@@ -21,6 +21,7 @@ One task per page, for someone who already knows the app.
 - [Decide which set to repair first](plan-repairs.md)
 - [Order the parts all your sets are missing](order-missing-parts.md)
 - [Identify a minifigure from a photo](identify-a-minifigure.md)
+- [Find a part by words](find-a-part-by-words.md)
 - [Find the sets in a bulk lot](find-the-sets-in-a-bulk-lot.md)
 - [Mark a sticker](mark-a-sticker.md)
 - [Pull a set out of a lot](pull-a-set-out-of-a-lot.md)

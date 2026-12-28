@@ -43,6 +43,7 @@ CASES = [
     ('web.bw_add_set', None, None, 'Add'),
     ('web.bw_inventory', None, None, 'Part Spotter'),
     ('web.bw_what_is_this', None, None, 'Part Spotter'),
+    ('web.bw_parts3d', None, None, '3D parts'),
     ('web.bw_check_parts', None, None, 'Set Inspector'),
     ('web.bw_check_copy', None, None, 'Set Inspector'),
     ('web.bw_check_write', None, None, 'Set Inspector'),

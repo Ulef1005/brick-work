@@ -1,6 +1,6 @@
-# Not MIT: Rebrickable, LEGO and LDraw material, axe-core, and outside this folder the logo of Back of the Box Builds
+# Not MIT: Rebrickable, LEGO and LDraw material, axe-core, and outside this folder the logo of Back of the Box Builds and the group pictures
 
-Everything in this folder is **not** under the MIT licence that covers the rest of this repository. Apart from axe-core, it is third-party material that the public demo and the website pictures use: Rebrickable and LEGO material, two 3D models of the LDraw Official Model Repository (CC BY 2.0), and pictures we rendered from LDraw files. axe-core (MPL-2.0) is a development tool for the accessibility measurement (`scripts/axe_states.py`); the demo and the website never use it. The logo of Back of the Box Builds is the one file of this notice that does not lie in this folder: it lies at `static/brickwork/backoftheboxbuilds.png`, is part of the app and its Docker image, belongs to the site, is used with its permission and is not under the MIT licence.
+Everything in this folder is **not** under the MIT licence that covers the rest of this repository. Apart from axe-core, it is third-party material that the public demo and the website pictures use: Rebrickable and LEGO material, two 3D models of the LDraw Official Model Repository (CC BY 2.0), and pictures we rendered from LDraw files. axe-core (MPL-2.0) is a development tool for the accessibility measurement (`scripts/axe_states.py`); the demo and the website never use it. Two things of this notice do not lie in this folder. The logo of Back of the Box Builds lies at `static/brickwork/backoftheboxbuilds.png`, is part of the app and its Docker image, belongs to the site, is used with its permission and is not under the MIT licence. The 12 group pictures of the page 3D parts lie in `static/web/toni/parts3d/`, are part of the app and its Docker image and are drawn from LDraw part files (see their section below).
 
 ## Who owns what
 
@@ -11,6 +11,7 @@ Everything in this folder is **not** under the MIT licence that covers the rest 
 | 3D models of 6085-1 and 21028-1, and our renders | `models/` | The model authors and the LDraw part authors, under CC BY 2.0 and CC BY 4.0. The renders are made by Brick Work from those models and parts and carry the same credit and licences (see the section on `models/` below). |
 | axe-core 4.14.1, unmodified | `axe-core-4.14.1/` | Deque Systems, Inc., under MPL-2.0 (`LICENSE`; third-party parts: `LICENSE-3RD-PARTY.txt`). Source: https://registry.npmjs.org/axe-core/-/axe-core-4.14.1.tgz; SHA-256 of `axe.min.js`: `29348999450cdf2849a8e70b7912fc2da85a849da39c0d0d5394f51d4a9ed95c`. |
 | Logo of Back of the Box Builds | `static/brickwork/backoftheboxbuilds.png` (outside this folder; in the app and its Docker image) | [Back of the Box Builds](https://www.backoftheboxbuilds.com/), used with permission, not under MIT (see the section below). |
+| 12 group pictures of the page 3D parts | `static/web/toni/parts3d/` (outside this folder; in the app and its Docker image) | The LDraw part authors, under CC BY 4.0, some also CC BY 2.0; drawn by Brick Work (see the section below). |
 
 LEGO® is a trademark of the LEGO Group of companies, which does not sponsor, authorize or endorse this project. Rebrickable is a trademark of its owner.
 
@@ -63,13 +64,17 @@ The parts in them come from the [LDraw.org Parts Library](https://www.ldraw.org/
 
 ## The logo of Back of the Box Builds (`static/brickwork/backoftheboxbuilds.png`)
 
-The logo is the one file of this notice that does not lie in this folder. `static/brickwork/backoftheboxbuilds.png` is the logo of [Back of the Box Builds](https://www.backoftheboxbuilds.com/). It is part of the app and its Docker image, belongs to the site, is used with its permission and is not under the MIT licence. From 1.4.0, Brick Work shows it beside the links to the site's builds (#1343).
+The logo does not lie in this folder, like the group pictures of the page 3D parts. `static/brickwork/backoftheboxbuilds.png` is the logo of [Back of the Box Builds](https://www.backoftheboxbuilds.com/). It is part of the app and its Docker image, belongs to the site, is used with its permission and is not under the MIT licence. From 1.4.0, Brick Work shows it beside the links to the site's builds (#1343).
 
 Permission was given by Back of the Box Builds, as reported by the repository owner on 2026-12-27. Conditions: credit, and no money made with it. The app, its image and the demo hold no Studio file, PDF or picture of a build. The website's files of two builds are named in the next section.
 
 ## Part pictures in the design frames (`design/screens-b/parts-1969/`)
 
 The part pictures in this folder, and in the frames `249` to `254` that show them, are drawn by Brick Work from part files of the [LDraw.org Parts Library](https://www.ldraw.org/) by its part authors, under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), some of them also under CC BY 2.0. Changes: each part is drawn as a still picture in one colour. They are design files only, and are not part of the app or its Docker image.
+
+## Group pictures of the page 3D parts (`static/web/toni/parts3d/`)
+
+The 12 pictures in this folder, outside `not-mit/`, are part of the app and its Docker image. They are drawn by Brick Work from part files of the [LDraw.org Parts Library](https://www.ldraw.org/) by its part authors, under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), some of them also under CC BY 2.0. Changes: each is a still picture of a part in one colour. LDraw.org and the part authors do not endorse Brick Work.
 
 ## Models outside this folder: Back of the Box Builds
 

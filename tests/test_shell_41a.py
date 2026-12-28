@@ -25,7 +25,7 @@ def test_groups_order_and_copy_chooser(app4, client, world):
         groups = navigation()
         assert [(name, [link['title'] for link in links]) for name, links in groups] == [
             ('Collection', ['Sets', 'Minifigures', 'Parts', 'Instructions', 'Boxes', 'Gear']),
-            ('Workbench', ['Sync', 'Set Inspector', 'Part Spotter', 'Lot Sorter', 'Part Runner', 'Matchmaker', 'Build Scout', 'Orders', 'Storage']),
+            ('Workbench', ['Sync', 'Set Inspector', 'Part Spotter', '3D parts', 'Lot Sorter', 'Part Runner', 'Matchmaker', 'Build Scout', 'Orders', 'Storage']),
             ('Planning', ['Wishlist', 'Prices', 'Complete sets', 'Order missing parts']),
             ('Manage', ['Add', 'Tools & Admin', 'Appearance'])]
         check = groups[1][1][1]

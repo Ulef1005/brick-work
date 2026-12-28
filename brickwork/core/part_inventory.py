@@ -67,6 +67,14 @@ def _loose_rows(db, item_id):
                                            ORDER BY s.quantity DESC, st.name, s.id''', (item_id,))]
 
 
+def owned_counts(db, item_ids):
+    """`{item id: pieces}`: live copies plus live loose stock, over all colours, in one query; an item with nothing is left out."""
+    return {r[0]: r[1] for r in db.execute('''SELECT item_id, sum(n) FROM (
+        SELECT item_id, count(*) AS n FROM main.copy WHERE archived_at IS NULL AND item_id IN (SELECT value FROM json_each(:ids)) GROUP BY item_id
+        UNION ALL SELECT item_id, coalesce(sum(quantity), 0) FROM main.stock WHERE archived_at IS NULL AND item_id IN (SELECT value FROM json_each(:ids))
+        GROUP BY item_id) GROUP BY item_id HAVING sum(n)>0''', {'ids': json.dumps(list(item_ids))})}
+
+
 def known_colours(db, item_id):
     """`{colours, single, known}`: the colours the catalogue knows a part in plus those owned, so the review can preselect. `single` is set only
     when the catalogue knows exactly one and nothing owned says otherwise; a wish is not owned. Each colour also says whether the catalogue knows

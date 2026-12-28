@@ -990,6 +990,15 @@ class _Reading:
             return True
         return bool(self.colour_docs([t for t in self.info['full'] if word in t]) & scope)
 
+    def _pick(self, pieces, i, token, growing, scope):
+        """The word for the mistyped `token` at `i`: the first that fits the other words too, else the first that finds anything, else None."""
+        accepted = list(itertools.islice((w for w in self.suggest(token) if self._finds(w, scope)), 6))
+        if len(pieces) > 1:
+            for word in accepted:
+                if self.evaluate(pieces[:i] + [_Word(word, word)] + pieces[i + 1:], growing)[0][-1] & scope:
+                    return word
+        return accepted[0] if accepted else None
+
     def _correct(self, pieces, growing, scope):
         """(pieces with mistyped finished words replaced, [{'typed': ..., 'word': ...}] in text order)."""
         out, corrected = list(pieces), []
@@ -1003,7 +1012,7 @@ class _Reading:
                 continue
             if token in self.info['colour_words'] or self.closed_word(token)[0][-1]:
                 continue
-            word = next((w for w in self.suggest(token) if self._finds(w, scope)), None)
+            word = self._pick(out, i, token, growing, scope)
             if word is not None and word != token:
                 out[i] = _Word(word, word)
                 corrected.append(dict(typed=piece.typed, word=word))
@@ -1370,7 +1379,7 @@ def _colours_of(reading, pieces, growing, hits):
     return out, start
 
 
-def search_index(index_file, query, *, prints=False, colour=True, within=None, limit=50, offset=0):
+def search_index(index_file, query, *, prints=False, colour=True, within=None, limit=50, offset=0, correct=True):
     """`search` on an index file itself."""
     opened = _open(index_file)
     if opened is None:
@@ -1392,7 +1401,7 @@ def search_index(index_file, query, *, prints=False, colour=True, within=None, l
                 pieces, growing = pieces[:MAX_WORDS], False
                 if isinstance(pieces[-1], _Run):
                     pieces[-1].final = False
-            pieces, corrected = reading._correct(pieces, growing, scope)
+            pieces, corrected = reading._correct(pieces, growing, scope) if correct else (pieces, [])
             value, used, dropped = _best(reading, pieces, growing, scope)
             used_growing = growing and bool(used) and used[-1] is pieces[-1]
             hits = value[0][-1] & scope
@@ -1413,11 +1422,11 @@ def search_index(index_file, query, *, prints=False, colour=True, within=None, l
         return _empty(_away())
 
 
-def search(path, query, *, prints=False, colour=True, within=None, limit=50, offset=0):
+def search(path, query, *, prints=False, colour=True, within=None, limit=50, offset=0, correct=True):
     """The parts that fit `query`, best first. `path` is that of brickwork.db; nothing is ever built here."""
     if not catalogue_path(path).is_file():
         return _empty('no_catalogue')
-    return search_index(index_path(path), query, prints=prints, colour=colour, within=within, limit=limit, offset=offset)
+    return search_index(index_path(path), query, prints=prints, colour=colour, within=within, limit=limit, offset=offset, correct=correct)
 
 
 def open_index(path):

@@ -718,7 +718,7 @@ def _wake_worker():
 def _interrupted_stage(stages, name):
     from ..core.sync import run as sync_run
     stage = stages.get(name) or {}
-    return stage.get('status') == 'failed' and stage.get('message') == sync_run.INTERRUPTED_MESSAGE
+    return stage.get('status') in ('failed', 'partial') and stage.get('message') == sync_run.INTERRUPTED_MESSAGE
 
 
 def _is_interrupted(stages):

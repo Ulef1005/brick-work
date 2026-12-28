@@ -1,10 +1,13 @@
-"""The OMR's list of 3D models, shared by every lookup and asked for at most once a day (#1811).
+"""The OMR's list of 3D models, shared by every lookup and asked for at most once a day (#1811), and the cache it is kept in.
 
 The parsed list is kept in `data/omr/list.json` under the media root and in memory. A failed request never replaces it: lookups go on with
 the last good list. Without one the failure is raised, never answered as "no model", and the next lookups share it for a while, so a check
 of many sets sends one request and not one per set.
+
+`ListSpec` says what differs between cached lists; `core.site_builds` keeps a second one here.
 """
 import copy
+from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from email.utils import parsedate_to_datetime
 from http.client import HTTPException
@@ -14,6 +17,7 @@ import math
 import os
 from pathlib import Path
 import threading
+from typing import Callable
 
 from ..store4 import omr
 from .instruction_sources import RetryAfter
@@ -29,9 +33,29 @@ FAILED_PAUSE = timedelta(minutes=10)            # the same without one; `model_f
 MAX_RETRY_AFTER = timedelta(days=1)
 FAILURES = (RetryAfter, omr.OmrError, omr.OmrHttpStatus, HTTPException, OSError, ValueError)
 
-_LOCK = threading.Lock()
+
+@dataclass(frozen=True)
+class ListSpec:
+    """One cached list: where it comes from and lies, how long it holds, and how it is read."""
+
+    file: str                                   # under the media root
+    url: str
+    limit: int
+    max_age: timedelta
+    stale_pause: timedelta                      # the shortest pause after a failure, with a stored list
+    failed_pause: timedelta                     # the pause after a failure that names no wait
+    least_pause: timedelta                      # the shortest pause without a stored list
+    failures: tuple                             # what starts a pause
+    parse: Callable                             # (body, stored content or None) -> the list's own keys of the content
+    is_good: Callable                           # (stored content) -> are the list's own keys good
+    name: str                                   # in log lines
+
+
+_GUARD = threading.Lock()                       # held only to find or make a lock below
+_REQUEST_LOCKS = {}                             # path -> lock held during a request, so threads share one request
+_STATE_LOCKS = {}                               # path -> lock of `_HELD`, `_PAUSES` and the file; never held during a request
 _HELD = {}                                      # path -> (stamp of the file, content or None)
-_PAUSES = {}                                    # path -> (start, end, the failure, end of the wait the OMR asked for or None)
+_PAUSES = {}                                    # path -> (start, end, the failure, end of the wait the host asked for or None)
 
 
 def utcnow():
@@ -39,8 +63,8 @@ def utcnow():
 
 
 def reset():
-    """Forget the lists and the failures held in memory (for tests)."""
-    with _LOCK:
+    """Forget the lists and the failures held in memory (for tests). The locks stay: a thread may hold one."""
+    with _GUARD:
         _HELD.clear()
         _PAUSES.clear()
 
@@ -49,18 +73,47 @@ def models_for(db, source, number, *, request):
     """The models the list has for the set `number`; `[]` when the set is not in it.
 
     `request(url, send)` makes the one request, spaced from the others to the host. Call this outside a write transaction."""
-    path = Path(media_root(db)) / LIST_FILE
-    with _LOCK:
-        return list(_current(path, source, request)['sets'].get(number, ()))
+    path = _path(db, LDRAW)
+    with _lock(_REQUEST_LOCKS, path):
+        return list(_current(path, LDRAW, source, request)['sets'].get(number, ()))
 
 
 def asked_to_wait(db):
     """A `RetryAfter` with the time left while the OMR asked to wait at the last list request, else `None`: model files wait as well."""
-    path = Path(media_root(db)) / LIST_FILE
-    with _LOCK:
+    path = _path(db, LDRAW)
+    with _lock(_REQUEST_LOCKS, path), _lock(_STATE_LOCKS, path):               # a running list request may be about to be told to wait
         start, _end, _error, asked = _PAUSES.get(path, (None, None, None, None))
         moment = utcnow()
         return _wait_left(asked, moment) if asked is not None and start <= moment < asked else None
+
+
+def stored(db, spec):
+    """The last good content of a list, or `None`. No request, and no wait for one."""
+    path = _path(db, spec)
+    with _lock(_STATE_LOCKS, path):
+        return _stored(path, spec)
+
+
+def is_due(db, spec):
+    """Would a lookup ask now: no list or an old one, and no pause after a failure. No request, and no wait for one."""
+    path = _path(db, spec)
+    with _lock(_STATE_LOCKS, path):
+        content = _stored(path, spec)
+        moment = utcnow()
+        return not _is_fresh(content, spec, moment) and not _is_paused(_PAUSES.get(path), moment)
+
+
+def refresh(db, spec, source, *, request):
+    """Ask for a list that is due, at most once; whether it asked. A failure in `spec.failures` is kept here, not raised."""
+    path = _path(db, spec)
+    with _lock(_REQUEST_LOCKS, path):
+        if not is_due(db, spec):                # another thread may have asked while this one waited for the lock
+            return False
+        try:
+            _current(path, spec, source, request)
+        except spec.failures:
+            pass                                # logged and paused by `_current`; there is no list to answer with
+        return True
 
 
 def retry_after(value, moment):
@@ -79,77 +132,105 @@ def retry_after(value, moment):
     return min(max(deadline - moment, timedelta(seconds=1)), MAX_RETRY_AFTER)
 
 
-def _current(path, source, request):
-    stored = _stored(path)
-    moment = utcnow()
-    if stored is not None and timedelta(0) <= moment - _moment(stored['checked_at']) < MAX_AGE:
-        return stored
-    pause = _PAUSES.get(path)
-    if pause is not None and pause[0] <= moment < pause[1]:
-        if stored is not None:
-            return stored
-        raise _shared(pause, moment)
+def _path(db, spec):
+    return Path(media_root(db)) / spec.file
+
+
+def _lock(table, path):
+    with _GUARD:
+        return table.setdefault(path, threading.Lock())
+
+
+def _is_fresh(content, spec, moment):
+    return content is not None and timedelta(0) <= moment - _moment(content['checked_at']) < spec.max_age
+
+
+def _is_paused(pause, moment):
+    return pause is not None and pause[0] <= moment < pause[1]
+
+
+def _current(path, spec, source, request):
+    """The content to answer with, asked for when due. The caller holds the request lock of `path`."""
+    with _lock(_STATE_LOCKS, path):
+        known = _stored(path, spec)
+        moment = utcnow()
+        if _is_fresh(known, spec, moment):
+            return known
+        pause = _PAUSES.get(path)
+        if _is_paused(pause, moment):
+            if known is not None:
+                return known
+            raise _shared(pause, moment)
     try:
-        content = _ask(source, request, stored)
-    except FAILURES as error:
-        _pause(path, error, stored)
-        if stored is None:
+        content = _ask(spec, source, request, known)
+    except spec.failures as error:
+        with _lock(_STATE_LOCKS, path):
+            _pause(path, spec, error, known)
+        if known is None:
             raise
-        return stored
-    _PAUSES.pop(path, None)
-    _save(path, content)
+        return known
+    with _lock(_STATE_LOCKS, path):
+        _PAUSES.pop(path, None)
+        _save(path, spec, content)
     return content
 
 
-def _ask(source, request, stored):
+def _ask(spec, source, request, known):
     """The content after one request; conditional only when there is a good list to keep."""
-    known = stored or {}
-    reply = request(omr.LIST_URL, lambda: source.fetch_list(
-        omr.LIST_URL, omr.LIST_LIMIT, etag=known.get('etag'), last_modified=known.get('last_modified')))
+    validators = known or {}
+    reply = request(spec.url, lambda: source.fetch_list(
+        spec.url, spec.limit, etag=validators.get('etag'), last_modified=validators.get('last_modified')))
     checked_at = _stamp(utcnow())
     if reply is None:
-        if stored is None:
+        if known is None:
             raise omr.OmrError('The list was answered as not changed, but there is no stored list')
-        return {**stored, 'checked_at': checked_at}
-    sets = omr.parse_list(reply['body'], previous=known.get('rows', 0))
+        return {**known, 'checked_at': checked_at}
+    parsed = spec.parse(reply['body'], known)
     return {
         'format': FORMAT,
         'checked_at': checked_at,
         'etag': reply['etag'],
         'last_modified': reply['last_modified'],
-        'rows': _count(sets),
-        'sets': sets,
+        **parsed,
     }
 
 
-def _pause(path, error, stored):
+def _pause(path, spec, error, known):
     moment = utcnow()
     moment = moment.replace(microsecond=moment.microsecond // 1000 * 1000)       # a job's `retry_at` has milliseconds: it must not come before the end
     asked = moment + retry_after(getattr(error, 'value', None), moment) if isinstance(error, RetryAfter) else None
-    length = asked - moment if asked is not None else FAILED_PAUSE
-    if stored is not None:
-        length = max(length, STALE_PAUSE)
-    _PAUSES[path] = (moment, moment + length, copy.copy(error), asked)           # a copy: the raised one holds its traceback
-    logger.warning('The list of 3D models could not be read (%s: %s); %s', type(error).__name__, error,
-                   'the last good list is used' if stored is not None else 'there is no earlier list')
+    length = asked - moment if asked is not None else spec.failed_pause
+    length = max(length, spec.stale_pause if known is not None else spec.least_pause)
+    _PAUSES[path] = (moment, moment + length, _copied(error), asked)
+    logger.warning('%s could not be read (%s: %s); %s', spec.name, type(error).__name__, error,
+                   'the last good list is used' if known is not None else 'there is no earlier list',
+                   exc_info=None if isinstance(error, FAILURES) else error)     # an unexpected failure is a fault of ours: say where
+
+
+def _copied(error):
+    """A copy without the traceback of the raised one, or `error` itself when its class cannot be copied."""
+    try:
+        return copy.copy(error)
+    except Exception:
+        return error
 
 
 def _shared(pause, moment):
     """The failure of the last request again, for a lookup that comes during the pause after it."""
     _start, end, error, _asked = pause
-    return _wait_left(end, moment) if isinstance(error, RetryAfter) else copy.copy(error)
+    return _wait_left(end, moment) if isinstance(error, RetryAfter) else _copied(error)
 
 
 def _wait_left(end, moment):
     return RetryAfter(str(max(1, math.ceil((end - moment).total_seconds()))))
 
 
-def _stored(path):
+def _stored(path, spec):
     """The last good list, read again only when the file changed; `None` when there is none."""
     stamp = _file_stamp(path)
     held = _HELD.get(path)
     if held is None or held[0] != stamp:
-        held = _HELD[path] = (stamp, _load(path) if stamp is not None else None)
+        held = _HELD[path] = (stamp, _load(path, spec) if stamp is not None else None)
     return held[1]
 
 
@@ -161,20 +242,31 @@ def _file_stamp(path):
     return info.st_mtime_ns, info.st_size
 
 
-def _load(path):
+def _load(path, spec):
     try:
         content = json.loads(path.read_text(encoding='utf-8'))
-        return content if _is_good(content) else None
-    except (OSError, ValueError, TypeError, KeyError, AttributeError, omr.OmrError):          # unreadable or another shape: as no file
+        return content if _is_good(content, spec) else None
+    except (OSError, ValueError, TypeError, KeyError, AttributeError, RecursionError, omr.OmrError):  # unreadable or another shape: as no file
         return None
 
 
-def _is_good(content):
-    if content['format'] != FORMAT or content['rows'] < omr.MIN_ROWS or content['rows'] != _count(content['sets']) or not all(content['sets'].values()):
+def _is_good(content, spec):
+    if content['format'] != FORMAT:
         return False
     if any(content[key] is not None and not isinstance(content[key], str) for key in ('etag', 'last_modified')):
         return False
     _moment(content['checked_at'])
+    return spec.is_good(content)
+
+
+def _parse_ldraw(body, known):
+    sets = omr.parse_list(body, previous=known['rows'] if known else 0)
+    return {'rows': _count(sets), 'sets': sets}
+
+
+def _is_good_ldraw(content):
+    if content['rows'] < omr.MIN_ROWS or content['rows'] != _count(content['sets']) or not all(content['sets'].values()):
+        return False
     return all(_is_model(model) for models in content['sets'].values() for model in models)
 
 
@@ -191,7 +283,7 @@ def _count(sets):
     return sum(len(models) for models in sets.values())
 
 
-def _save(path, content):
+def _save(path, spec, content):
     """Write the list and hold it; a failed write keeps the new list in memory, beside the file as it is."""
     partial = path.with_name(path.name + '.part')
     try:
@@ -199,7 +291,7 @@ def _save(path, content):
         partial.write_text(json.dumps(content), encoding='utf-8')
         os.replace(partial, path)
     except OSError:
-        logger.warning('The list of 3D models could not be saved', exc_info=True)
+        logger.warning('%s could not be saved', spec.name, exc_info=True)
         try:
             partial.unlink(missing_ok=True)
         except OSError:
@@ -213,3 +305,8 @@ def _stamp(moment):
 
 def _moment(stamp):
     return datetime.strptime(stamp, '%Y-%m-%dT%H:%M:%S.%fZ').replace(tzinfo=timezone.utc)
+
+
+LDRAW = ListSpec(file=LIST_FILE, url=omr.LIST_URL, limit=omr.LIST_LIMIT, max_age=MAX_AGE, stale_pause=STALE_PAUSE,
+                 failed_pause=FAILED_PAUSE, least_pause=timedelta(0), failures=FAILURES, parse=_parse_ldraw, is_good=_is_good_ldraw,
+                 name='The list of 3D models')

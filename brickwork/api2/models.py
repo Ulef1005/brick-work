@@ -1,7 +1,7 @@
 """3D set model reads (#1100 slice 4) and the writes of a set's own models (#1554)."""
 from flask import jsonify, request
 
-from ..core import admin, collection, errors, model_instance, model_parts, models3d, own_models, share_card
+from ..core import admin, collection, errors, model_instance, model_parts, models3d, own_models, share_card, site_builds
 from ..core.media import media_root
 from ..core.secrets import secret_values
 from . import database, items, route
@@ -369,3 +369,30 @@ def post_sets_by_number_by_no_models_by_id_restore(db, body, no, id):
     via, actor = admin.origin()
     event_id = own_models.restore(db, item_id, model_id, via=via, actor=actor)
     return Done(own_entry(db, model_id), event_id)
+
+
+# ---------- builds of Back of the Box Builds (#1974) ----------
+
+@route('/sets/by-number/<no>/site-builds')
+def get_sets_by_number_by_no_site_builds(no):
+    provider, kind = items.numbered('set')
+    db = database()
+    with items.snapshot(db):
+        set_item = items.resolve(db, provider, kind, no, request.args.get('color')).get_json()['data']
+        allowed = site_builds.loading_allowed()
+        builds = [{**build, 'can_load': build['state'] == 'file' and allowed}
+                  for build in site_builds.for_set(db, set_item['id'])]
+        return jsonify(data=clean(_json_safe({
+            'builds': builds,
+            'credit': site_builds.CREDIT,
+        }), secret_values()))
+
+
+@route('/sets/by-number/<no>/site-builds', 'POST')
+@write(detached=True)
+def post_sets_by_number_by_no_site_builds(db, body, no):
+    item_id = _set_id(db, no)
+    via, actor = admin.origin()
+    model_id, event_id = site_builds.load(db, media_root(db), item_id, body['page'], via=via, actor=actor)
+    # `load` commits the row while it holds the page's lock, so a second caller finds it.
+    return Done(own_entry(db, model_id), event_id, status=200 if event_id is None else 201)

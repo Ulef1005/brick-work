@@ -32,6 +32,7 @@ One task per page, for someone who already knows the app.
 - [Manage wishlists](manage-wishlists.md)
 - [Browse your sets](browse-your-sets.md)
 - [Edit many at once](edit-many-at-once.md)
+- [Load a build from Back of the Box Builds](load-a-build-from-back-of-the-box-builds.md)
 - [Know where things are](storage.md)
 - [Pictures, prices and where they come from](pictures-and-prices.md)
 - [Make an insurance report](insurance-report.md)

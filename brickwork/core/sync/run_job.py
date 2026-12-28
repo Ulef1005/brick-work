@@ -87,19 +87,20 @@ def _interrupted(db, run, plans, form_data, name):
 
 
 def _interrupted_lost_out(run, form_data):
-    """The `done` stage when the restart came after the last Lost Part was saved (nothing is left to check), the failed one that names the marked
-    rows, else None."""
+    """The `done` stage when the restart came after the last Lost Part was saved (nothing is left to check), the `failed` or (some went)
+    `partial` one that names the marked rows, None when nothing went and nothing is marked."""
     wanted = set(form_data.get('lostsend') or ())
     saved = [r for r in (run.get('lost_out') or {}).get('rows', ()) if r.get('key') in wanted and r.get('outcome') == 'sent']
     if wanted and len(saved) == len(wanted):
         return dict(status='done', counts=dict(sent=len(saved), failed=0, waiting=0))
     chosen = form_data.get('lostsend') or ()
-    if not sync_run.cut_off_rows(run, chosen):
+    if not saved and not sync_run.cut_off_rows(run, chosen):
         return None
     sync_run._fail_tried(run, chosen)
     rows = sync_run._chosen_rows(run, chosen)
     unsent = sync_run._fail_unsent(rows, INTERRUPTED_MESSAGE)      # the stage does not go on: nothing of it waits
-    return dict(status='failed', message=INTERRUPTED_MESSAGE, counts=sync_run._lost_counts(rows), failed=sync_run.failed_entries(unsent))
+    counts = sync_run._lost_counts(rows)
+    return dict(status=sync_run._lost_status(counts), message=INTERRUPTED_MESSAGE, counts=counts, failed=sync_run.failed_entries(unsent))
 
 
 def _interrupted_send(db, run, plans, form_data):
@@ -355,7 +356,7 @@ def _lost_note(run):
     if not lost_parts_send.SEND_LOCKED or _lost_sent(run) >= len(wanted):
         return None
     if (run['stages'].get('lost_out') or {}).get('status') == 'stopped':
-        return 'Lost Parts were not sent; see the result'
+        return 'Some Lost Parts were not sent; see the result' if _lost_sent(run) else 'Lost Parts were not sent; see the result'
     return 'Some Lost Parts failed or may be gone; see the result'
 
 
@@ -381,8 +382,8 @@ def _close_open_steps(db, job_id, run):
             count = sum(1 for r in stage.get('results') or () if r.get('result') in sync.WENT)
         else:
             count = step['total'] if status == 'done' else None
-        _set_step(db, job_id, name, 'failed' if status == 'failed' else 'done', count=count,
-                  error=stage.get('message') if status in ('failed', 'stopped') else None)
+        failed = status == 'failed' or (status == 'partial' and stage.get('message') == INTERRUPTED_MESSAGE)      # as `_flush_cut_off_steps` closes it
+        _set_step(db, job_id, name, 'failed' if failed else 'done', count=count, error=stage.get('message') if failed or status == 'stopped' else None)
 
 
 def _drop_unsent_lost_parts(db, job_id, run):

@@ -6,11 +6,13 @@ import os
 import random
 import re
 import socket
+import subprocess
 from types import SimpleNamespace
 
 import pytest
 
 from brickwork.demo import export, frames_rebrickable, showcase
+from tests import rendered
 
 BASE = '/brick-work/demo/'
 # Each fixture is an export of the real world (about 45 s): one group, so one worker builds each once
@@ -87,8 +89,8 @@ def differences(names, one, other):
 
 def test_the_hub_the_preview_and_the_result_are_exported(full):
     pages = full.manifest['pages']
-    assert {k for k in pages if k.startswith(HUB)} == {HUB, *RUNS}
-    for key in (HUB, *RUNS):
+    assert {k for k in pages if k.startswith(HUB)} == {HUB, *RUNS, *export.FILE_PAGES}
+    for key in (HUB, *RUNS, *export.FILE_PAGES):
         assert (full.out / pages[key] / 'index.html').is_file(), key
 
 
@@ -121,7 +123,11 @@ def test_every_other_file_is_the_same_with_and_without_the_second_pass(full, pla
     assert not different, f'{len(different)} files differ, for example {list(different.items())[:3]}'
     manifest = json.loads(steady(with_runs['demo-manifest.json']))
     shim = steady(with_runs['demo-shim.js'])
-    for key in RUNS:
+    assert manifest.pop('sync_note') == export.SYNC_NOTE
+    note = f', "sync_note": {json.dumps(export.SYNC_NOTE)}'.encode()
+    assert note in shim
+    shim = shim.replace(note, b'')
+    for key in (*RUNS, *export.FILE_PAGES):
         folder = manifest['pages'].pop(key)
         entry = f', {json.dumps(key)}: {json.dumps(folder)}'.encode()
         assert entry in shim
@@ -185,3 +191,27 @@ def test_a_result_with_a_failed_row_stops_the_export(monkeypatch, tmp_path):
     with pytest.raises(RuntimeError, match='not the expected one'):
         export.export(tmp_path / 'site', BASE, world='real')
     assert not (tmp_path / 'site').exists()
+
+
+def test_the_bricklink_card_leads_to_import_and_export(full, plain):
+    card = page(full, HUB).split('data-sync-site="bricklink"', 1)[1].split('</section>', 1)[0]
+    href = re.search(r'<a\s[^>]*href="([^"]*)"[^>]*>Import &amp; export</a>', card)[1]
+    assert href == BASE + full.manifest['pages']['/workbench/sync/import']
+    assert 'Import &amp; export</a>' not in page(plain, HUB)
+
+
+def test_only_the_pages_of_the_invented_account_say_so():
+    """The banner's sentence, chosen in shim.js (run in Node): the owner's words on the hub and the runs, today's note everywhere else."""
+    node = rendered.need_node()
+    shim = (export.ROOT / 'brickwork/demo/shim.js').read_text(encoding='utf-8')
+    key_js = shim[shim.index('  const keyOf = href => {'):shim.index('  const isPage')]
+    choice = shim[shim.index('    const onSync = '):shim.index("    const install = document")]
+    shown = {}
+    for key in (HUB, *RUNS, *export.FILE_PAGES, '/collection/sets'):
+        for note in (export.SYNC_NOTE, None):
+            program = (f"const base = '/demo/', demo = {json.dumps({'sync_note': note})}, said = [], bar = {{append: t => said.push(t)}};\n"
+                       f"const location = {{href: 'https://demo.test/demo{key}/', origin: 'https://demo.test'}};\n{key_js}{choice}console.log(said.join());")
+            shown[key, note] = subprocess.run([node, '-e', program], capture_output=True, text=True, check=True).stdout.strip()
+    usual = 'Demo with sample data, changes are not saved.'
+    assert export.SYNC_NOTE == 'Demo with an invented Rebrickable account: nothing is sent or saved.'
+    assert all(text == (export.SYNC_NOTE if note and key in (HUB, *RUNS) else usual) for (key, note), text in shown.items()), shown

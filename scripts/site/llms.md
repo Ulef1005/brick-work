@@ -24,9 +24,9 @@ Facts an assistant is most often asked:
 <!--/gate brickowl-->
 - **For scripts and assistants:** a versioned REST API at `/api/v2` with an OpenAPI contract and scoped tokens, an admin CLI (`brickwork`), and an MCP server (`brickwork mcp`, stdio or HTTP). MCP write tools are off unless the token has the `write` scope and the server runs with `--allow-write`. Health and version: `/api/v2/health`.
 <!--gate brickowl off-->
-- **What it contacts:** no telemetry and no account. Rebrickable's public files when you download the catalogue; pictures of the items you add from BrickLink and Rebrickable (plain downloads, no key); with your keys BrickLink, Rebrickable and Brickset for prices, part lists, orders and sync; Brickognize only for a photo you choose to identify.
+- **What it contacts:** no telemetry and no account. Rebrickable's public files when you download the catalogue; pictures of the items you add from BrickLink and Rebrickable (plain downloads, no key); with your keys BrickLink, Rebrickable and Brickset for prices, part lists, orders and sync; Brickognize only for a photo you choose to identify; with `BW_OMR_FETCH=1`, a file with the list of builds from brick-work.app, at most once a week; a build is downloaded from www.backoftheboxbuilds.com only when you load it.
 <!--gate brickowl on-->
-- **What it contacts:** no telemetry and no account. Rebrickable's public files when you download the catalogue; pictures of the items you add from BrickLink and Rebrickable (plain downloads, no key); with your keys BrickLink, Rebrickable, Brickset and Brick Owl for prices, part lists, orders and sync; Brickognize only for a photo you choose to identify.
+- **What it contacts:** no telemetry and no account. Rebrickable's public files when you download the catalogue; pictures of the items you add from BrickLink and Rebrickable (plain downloads, no key); with your keys BrickLink, Rebrickable, Brickset and Brick Owl for prices, part lists, orders and sync; Brickognize only for a photo you choose to identify; with `BW_OMR_FETCH=1`, a file with the list of builds from brick-work.app, at most once a week; a build is downloaded from www.backoftheboxbuilds.com only when you load it.
 <!--/gate brickowl-->
 
 ## Try it

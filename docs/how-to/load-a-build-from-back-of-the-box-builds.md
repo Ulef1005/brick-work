@@ -1,0 +1,121 @@
+---
+audience: user
+verified: 1.0
+---
+
+# Load a build from Back of the Box Builds
+
+*Since 1.4.0.*
+
+Some sets have fan builds on Back of the Box Builds. You can see them on the set page and load a build with a Studio file into Brick Work in 3D.
+
+## What you see
+
+On the set page, open **Other models of this set**. Under any LDraw models and **Add a model from a file**, Brick Work shows the Back of the Box Builds logo and this line:
+
+*More models for this set, designed by fans and shown with the site's permission.*
+
+The heading shows the counts, for example **2 models · 5 builds**. A count of zero is left out.
+
+Two rows show first. If there are more builds, choose **+ 1 more build** or **+ N more builds** to open the rest. Loaded builds come first, then builds with a Studio file, then the rest.
+
+Each row shows the build name and a state line. It also shows **Built by** and the name (or **builder not stated**) and the link **Its page on Back of the Box Builds**.
+
+What the state line means:
+
+- **Studio file for a 3D model**: the build has a Studio file you can load with **Load in 3D**.
+- **Instructions on its page**: the site has a PDF for this build. Brick Work does not link directly to the PDF.
+- **No instructions yet**: no file or PDF is listed yet. The row also shows **Submit instructions there**.
+- **The Studio file is locked.**: the file has a password, so Brick Work cannot open it. If the page has instructions, the line adds **The instructions are on its page.**
+- **The file is no longer on the site.**: the file was removed from the site.
+- **The 3D model is being prepared.**: you loaded the build and Brick Work is converting it.
+
+When a set has no builds from the site, the logo and the band do not show.
+
+## Load a build in 3D
+
+1. Open the set page and open **Other models of this set**.
+2. On a row with **Studio file for a 3D model**, choose **Load in 3D**.
+3. Read the sheet **Load this build in 3D?**. It shows the set, the logo, the build name, the builder, and the link to its page. It also states the credit rules and what the site sees.
+4. Choose **Load in 3D** in the sheet to start. Or choose **Cancel** or **Close**.
+
+While the file downloads and prepares, the button is busy and the sheet cannot be closed. Pressing the button again sends nothing.
+
+Brick Work downloads the Studio file to your server and starts converting it in the background. The row then reads **The 3D model is being prepared.**
+
+## Compare it with your copy
+
+When the model is ready, it stays in the Back of the Box Builds band. It does not appear under the other LDraw models and is not tagged as your own file.
+
+On a copy's page, the row shows the result for your copy and any notes. Examples are **Every part is there** or **4 parts missing**. Choose **Open in 3D** to open it in the full 3D view. On a set without a copy, the row shows no comparison result.
+
+If converting was cancelled, the row says **Converting this 3D model was cancelled.** and shows **Convert again**. If converting failed, the row says **The 3D model could not be converted**. The row says the same when the finished 3D files cannot be read any more. Take the build off again and load it once more.
+
+A loaded build never becomes the set's main 3D picture.
+
+## What a locked file means
+
+Some Studio files on the site are protected by a password. Brick Work never opens a file around its password.
+
+A locked build has no **Load in 3D** button. If the site page has PDF instructions, open **Its page on Back of the Box Builds** to read them there. Brick Work remembers the lock and skips the file until the build changes on the site.
+
+## What else can go wrong
+
+If a load is refused, the sheet closes and the row shows the reason:
+
+- **The file is no longer on the site.**: the download returned not found. Brick Work notes it until the build changes on the site.
+- **This Studio file is too large for Brick Work. You can open it on its page.**: the file is larger than 5 MB.
+- **Brick Work cannot read this Studio file. You can open it on its page.**: the downloaded file is damaged or not a Studio file.
+- **Back of the Box Builds did not answer. Nothing was loaded.**: the site timed out or returned an error. The row shows **Try again**.
+- **3D models are not set up yet. Set them up first, then load this build.**: the LDraw parts library is missing. Run **Set up 3D models** in **Manage → Tools & Admin** first.
+- **This file is already on this set**: you added the same file to this set before. The message names it.
+
+## Edit the name and licence
+
+Choose **Edit** on a loaded build to change its **Name** and **Licence**. The builder and the link to its page stay and cannot be changed.
+
+## Take it off again
+
+1. On the loaded build, choose **Edit**.
+2. Choose **Remove model**. Brick Work removes it without asking first.
+3. Choose **Undo** in the message on the set page if you want it back right away.
+
+After a removal, the row shows **Load in 3D** again if loading is allowed on your server.
+
+## Where Load in 3D is missing
+
+The band still shows on all of these pages, but **Load in 3D** is hidden:
+
+- **A wished set**: **Load in 3D**, **Edit**, and **Remove model** are missing.
+- **A read-only instance**: **Load in 3D**, **Edit**, and **Remove model** are missing.
+- **When fetching is switched off** (`BW_OMR_FETCH=0`): an already stored list still shows, but **Load in 3D** is missing.
+
+If the background worker is off (`BW_EMBEDDED_WORKER=0`), **Load in 3D** still shows. The page never asks for the list. A loaded build is saved, but its 3D model waits (**The 3D model is being prepared.**) until the import worker (`brickwork worker`) runs.
+
+## What the site sees
+
+When you load a build, your server downloads the Studio file from `www.backoftheboxbuilds.com`. The site sees your server's address and which build you load.
+
+When you follow a link such as **Its page on Back of the Box Builds** or **Submit instructions there**, your browser opens the site in a new tab. It does not tell the site which page you came from.
+
+Brick Work never puts direct `.pdf` or `.io` file addresses from the site on the set page.
+
+## Switch it off
+
+Set `BW_OMR_FETCH=0` to turn this off. Brick Work then never asks for the list of builds from `brick-work.app`. An already stored list still shows, but **Load in 3D** is gone.
+
+## Where the list comes from
+
+Brick Work does not crawl Back of the Box Builds. The list comes from `brick-work.app` at most once a week while the background worker runs.
+
+Opening a set page starts a background check when the list is more than a week old. The page itself makes no request and does not wait. If a check fails, Brick Work keeps the last good list.
+
+## Credit and no money made
+
+Back of the Box Builds allows this with credit to the builder and the site, and as long as nobody makes money with it.
+
+Under a loaded build, Brick Work shows the licence of the file when there is one. Otherwise it shows:
+
+*Shown with the permission of Back of the Box Builds: credit, no money made.*
+
+To see all alternate models of a set, read [Alternate models](browse-your-sets.md#alternate-models).

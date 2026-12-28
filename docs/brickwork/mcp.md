@@ -99,6 +99,7 @@ A resource is a read-only document an assistant can open by its address, for exa
 - Writing: `check_set_models` queues the lookup of models.
 - A model file of your own: `read_model_parts_list` returns its parts list and the number of pieces and building steps. It also returns what the file says about itself: name, builder, licence. It stores nothing; it needs write tools.
 - Stand-ins: `get_part_alternatives` (read), `take_stand_in` and `give_back_stand_in` (write).
+- Builds of Back of the Box Builds: `get_set_site_builds` (read) lists the builds from the stored list without asking any site. `load_site_build` (write) downloads the Studio file of one listed build by its `page` and adds it as an own model of the set. Its builder and link stay fixed.
 
 ### Custom sets
 

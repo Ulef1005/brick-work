@@ -14,10 +14,19 @@ from .sources.base import NoRedirect, USER_AGENT
 ADAPTER = None
 
 
-class OmrSource:
-    """HTTPS transport restricted to library.ldraw.org with no redirects."""
+LDRAW_HOST = 'library.ldraw.org'
+SITE_HOST = 'www.backoftheboxbuilds.com'        # the website of the site builds; here, so `own_models` and `site_builds` both read it
 
-    def __init__(self, *, opener=None, monotonic=None):
+
+class OverLimit(ValueError):
+    """The body is longer than the caller's limit."""
+
+
+class OmrSource:
+    """HTTPS transport restricted to one host (library.ldraw.org unless said otherwise) with no redirects."""
+
+    def __init__(self, *, host=LDRAW_HOST, opener=None, monotonic=None):
+        self._host = host
         self._opener = opener
         self._monotonic = monotonic
 
@@ -39,11 +48,12 @@ class OmrSource:
 
     def _request(self, url, limit, extra_headers, opener, monotonic):
         """One GET: `(body, response headers)`."""
+        refused = f'Choose an HTTPS {self._host} URL within the download limit'
         if not isinstance(url, str) or not isinstance(limit, int) or isinstance(limit, bool) or limit <= 0:
-            raise ValueError('Choose an HTTPS library.ldraw.org URL within the download limit')
+            raise ValueError(refused)
         parts = urlsplit(url)
-        if parts.scheme != 'https' or parts.netloc not in ('library.ldraw.org', 'library.ldraw.org:443'):
-            raise ValueError('Choose an HTTPS library.ldraw.org URL within the download limit')
+        if parts.scheme != 'https' or parts.netloc not in (self._host, f'{self._host}:443'):
+            raise ValueError(refused)
         request = Request(url, headers={'User-Agent': USER_AGENT, **extra_headers})
         open_request = opener or self._opener or build_opener(NoRedirect()).open
         clock = monotonic or self._monotonic or time.monotonic
@@ -58,14 +68,14 @@ class OmrSource:
                     retry_after = headers.get('Retry-After')
                     if status == 429 or (status == 503 and retry_after):
                         raise RetryAfter(retry_after)
-                    raise OmrHttpStatus(status)
+                    raise self._status(status)
                 size = headers.get('Content-Length')
                 try:
                     size = int(size) if size else None
                 except ValueError:
                     raise ValueError('Invalid Content-Length header') from None
                 if size is not None and size > limit:
-                    raise ValueError('Response exceeds the download limit')
+                    raise OverLimit('Response exceeds the download limit')
                 read_fn = getattr(response, 'read1', response.read)
                 chunks = []
                 total = 0
@@ -77,7 +87,7 @@ class OmrSource:
                         break
                     total += len(chunk)
                     if total > limit:
-                        raise ValueError('Response exceeds the download limit')
+                        raise OverLimit('Response exceeds the download limit')
                     chunks.append(chunk)
                 body = b''.join(chunks)
                 if size is not None and total < size:        # `read1` ends without an error when the connection is cut
@@ -89,15 +99,24 @@ class OmrSource:
                 retry_after = headers.get('Retry-After')
                 if error.code == 429 or (error.code == 503 and retry_after):
                     raise RetryAfter(retry_after) from None
-                raise OmrHttpStatus(error.code) from None
+                raise self._status(error.code) from None
             finally:
                 error.close()
+
+    def _status(self, status):
+        """The error of a non-200 answer; another host than the OMR's is named."""
+        return OmrHttpStatus(status, None if self._host == LDRAW_HOST else f'{self._host} returned HTTP {status}')
+
+
+def allowed():
+    """The one reader of `BW_OMR_FETCH`: live list and model requests are on only when it is exactly `1`."""
+    return os.environ.get('BW_OMR_FETCH') == '1'
 
 
 def adapter():
     """Return the active OMR adapter, or None when live fetching is disabled."""
     if ADAPTER is not None:
         return ADAPTER
-    if os.environ.get('BW_OMR_FETCH') == '1':
+    if allowed():
         return OmrSource()
     return None

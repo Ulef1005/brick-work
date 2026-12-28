@@ -15,7 +15,7 @@ On the set page, open **Other models of this set**. Under any LDraw models and *
 
 *More models for this set, designed by fans and shown with the site's permission.*
 
-The box header shows the counts, for example **2 models · 5 builds**. A count of zero is left out.
+The heading shows the counts, for example **2 models · 5 builds**. A count of zero is left out.
 
 Two rows show first. If there are more builds, choose **+ 1 more build** or **+ N more builds** to open the rest. Loaded builds come first, then builds with a Studio file, then the rest.
 

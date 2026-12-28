@@ -258,7 +258,8 @@ def prepare(db, root, item_id, content, file_name, *, name=None, builder=None, l
 def record(db, prepared, *, via, actor):
     """Gives `(model_id, event_id)` after writing the row of a `prepare`d file, its receipt and the job that converts it in one transaction.
 
-    A removed row with the fixed credit keeps its builder and link, unless `site_builds` prepared the file (`site_build`)."""
+    A removed row with the fixed credit keeps its builder and link, unless `site_builds` prepared the file (`site_build`):
+    then it takes the list's credit of the page that is loaded."""
     from .collection import snapshot
 
     item_id, key, values = prepared['item_id'], prepared['key'], prepared['values']

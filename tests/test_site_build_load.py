@@ -204,6 +204,10 @@ def test_long_names_of_the_list_are_cut(monkeypatch, site):
     ('get?file=x.io', 'get.io'),
     ('files/', 'model.io'),
     ('files/.io', 'model.io'),
+    ('files/%2F.io', 'model.io'),
+    ('files/%00.io', 'model.io'),
+    ('files/a%5Cb%2Ftower.io', 'tower.io'),
+    ('files/%E2%80%AEtow%E2%80%A8er.io', 'tower.io'),
 ])
 def test_the_file_name_comes_from_the_address(monkeypatch, site, path, file_name):
     _seed(monkeypatch, site, _build(io_url=f'{SITE}/{path}'))
@@ -400,6 +404,25 @@ def test_a_noted_build_is_refused_without_a_request_until_its_page_changes(monke
     assert len(files.calls) == 2
 
 
+def test_a_file_that_ends_the_reader_with_an_error_is_unreadable(monkeypatch, site):
+    failed = SimpleNamespace(returncode=1, stdout=b'', stderr=b'KeyError')
+    monkeypatch.setattr(model_parts.subprocess, 'run', lambda *args, **kwargs: failed)
+    _use(monkeypatch, _io())
+    _refused(site, errors.SiteBuildUnreadable, UNREADABLE)
+    assert _notes(site) is None
+
+
+def test_a_note_keeps_the_others_while_the_list_cannot_be_read(monkeypatch, site):
+    other = f'{SITE}/builds/other'
+    _seed(monkeypatch, site, _build(), _build('other'))
+    _use(monkeypatch, OmrHttpStatus(404))
+    _refused(site, errors.SiteBuildGone, GONE, other)
+    with monkeypatch.context() as patch:
+        patch.setattr(omr_list, 'stored', lambda *args: None)
+        site_builds._note(site.db, _build(), 'locked')
+    assert set(_notes(site)['pages']) == {PAGE, other}
+
+
 def test_a_note_drops_the_pages_that_left_the_list(monkeypatch, site):
     other = f'{SITE}/builds/other'
     _use(monkeypatch, OmrHttpStatus(404), OmrHttpStatus(410))
@@ -462,6 +485,18 @@ def test_the_transport_asks_for_the_address_of_the_list_without_a_referrer(monke
     assert [request.full_url for request in asked] == [FILE]
     assert not asked[0].has_header('Referer')
     assert site_builds.SITE_HOST == omr_source.SITE_HOST == 'www.backoftheboxbuilds.com'
+
+
+@pytest.mark.parametrize('address', [
+    'https://example.com/files/castle.io', 'http://www.backoftheboxbuilds.com/files/castle.io',
+    'https://www.backoftheboxbuilds.com.example.com/castle.io', 'https://www.backoftheboxbuilds.com@example.com/castle.io',
+    'https://www.backoftheboxbuilds.com:8443/castle.io'])
+def test_the_transport_refuses_any_other_address_before_it_asks(address):
+    asked = []
+    source = omr_source.OmrSource(host=site_builds.SITE_HOST, opener=lambda request, timeout=20: asked.append(request))
+    with pytest.raises(ValueError, match='Choose an HTTPS www.backoftheboxbuilds.com URL'):
+        source.fetch(address, 5 * MB)
+    assert asked == []
 
 
 @pytest.mark.parametrize('stated', [True, False])

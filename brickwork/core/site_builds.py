@@ -361,6 +361,8 @@ def _prepare(db, root, item_id, build, content):
         raise
     except ValueError:
         raise errors.SiteBuildUnreadable(UNREADABLE) from None
+    except RuntimeError:                        # the child that reads the model ended with an error, logged there
+        raise errors.SiteBuildUnreadable(UNREADABLE) from None
     return dict(prepared, site_build=True)      # `record` gives it the list's credit
 
 
@@ -371,7 +373,8 @@ def _cut(value):
 
 def _file_name(url):
     """The last part of the address's path as the name of a Studio file."""
-    name = unquote(urlsplit(url).path.rsplit('/', 1)[-1])
+    name = unquote(urlsplit(url).path.rsplit('/', 1)[-1]).replace('\\', '/').rsplit('/', 1)[-1]
+    name = ''.join(ch for ch in name if unicodedata.category(ch) not in _REFUSED_CATEGORIES and ch not in _BIDI)
     if not name.lower().endswith('.io'):
         name += '.io'
     return 'model.io' if name.lower() == '.io' else name
@@ -399,8 +402,10 @@ def _note(db, build, state):
         with _NOTES_LOCK:
             path = _notes_path(db)
             content = omr_list.stored(db, LIST)
-            listed = {entry['page'] for entry in content['builds']} if content else set()
-            pages = {page: entry for page, entry in _read_notes(path).items() if page in listed}
+            pages = _read_notes(path)
+            if content is not None:             # without a readable list nothing can be said to have left it
+                listed = {entry['page'] for entry in content['builds']}
+                pages = {page: entry for page, entry in pages.items() if page in listed}
             pages[build['page']] = {'state': state, 'lastmod': build['lastmod']}
             path.parent.mkdir(parents=True, exist_ok=True)
             partial = path.with_name(f'{path.name}.{uuid.uuid4().hex}.part')

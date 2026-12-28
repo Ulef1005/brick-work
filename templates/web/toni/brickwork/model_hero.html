@@ -12,7 +12,7 @@
 {%- endif -%}
 {%- endmacro %}
 {% macro model_picker(detail, model3d, group=false) -%}
-<div class="bm-picker"{% if group %} data-bm-group="model"{% endif %}><label for="bm-model-select">Model</label><select id="bm-model-select" data-bm-model-select autocomplete="off">{% for m in model3d.models %}<option value="{{ url_for('web.bw_collection_item',item_id=detail.item_id,model=m.id,**({'copy':model3d['copy']} if model3d['copy'] else {})) }}"{% if m.id==model3d.id %} selected{% endif %}>{{ m.title or ('Model ' ~ m.id) }}</option>{% endfor %}</select></div>
+<div class="bm-picker"{% if group %} data-bm-group="model"{% endif %}><label for="bm-model-select">Model</label><select id="bm-model-select" data-bm-model-select autocomplete="off">{% for m in model3d.models %}<option value="{{ url_for('web.bw_collection_item',item_id=detail.item_id,model=m.id,**dict({'copy':model3d['copy']} if model3d['copy'] else {},**(model3d.kept or {}))) }}"{% if m.id==model3d.id %} selected{% endif %}>{{ m.title or ('Model ' ~ m.id) }}</option>{% endfor %}</select></div>
 {%- endmacro %}
 
 {% macro model_rows(model3d) -%}
@@ -99,7 +99,7 @@
 {#- #1586: what the page of a set nobody owns or wishes knows of its model, and the tap that looks for one. A shown model (a fan build) is not called failed. -#}
 {% macro on_tap_note(model3d) -%}
 {%- set tap = model3d.on_tap -%}
-{%- set line = none if tap.state=='failed' and model3d.state=='ready' else tap.sentence -%}
+{%- set line = none if tap.state=='failed' and model3d.builds|selectattr('state','equalto','loaded')|list else tap.sentence -%}
 {%- if line or tap.button -%}
 <div class="bm-on-tap">{% if line %}<p class="bm-note">{{ line }}</p>{% endif %}{% if tap.button %}<form method="post" action="{{ tap.post_url }}"><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><button type="submit" class="bm-share-btn">{{ tap.button }}</button></form>{% if tap.queue_failed %}<p class="bm-note" role="alert">The search could not be started · try again</p>{% endif %}{% endif %}</div>
 {%- endif -%}

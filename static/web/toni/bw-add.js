@@ -71,7 +71,7 @@
  const stripUrl = () => {try {window.history?.replaceState?.(null, '', root.dataset.url);} catch (_) {}};
  const forgetSearch = () => {try {window.sessionStorage?.removeItem(SEARCH_KEPT);} catch (_) {}};
  const saveSearch = () => {
-  try {window.sessionStorage?.setItem(SEARCH_KEPT, JSON.stringify({q:$('search').value, type:value('type'), sort:$('sort').value, queued}));} catch (_) {}
+  try {window.sessionStorage?.setItem(SEARCH_KEPT, JSON.stringify({q:$('search').value, type:value('type'), where:value('where'), list:$('wishlist-target')?.value, sort:$('sort').value, queued}));} catch (_) {}
   try {window.history?.replaceState?.(null, '', root.dataset.url + '?back=search');} catch (_) {}
  };
  const cleanQueued = raw => {
@@ -91,11 +91,15 @@
   try {saved = JSON.parse(window.sessionStorage?.getItem(SEARCH_KEPT));} catch (_) {return null;}
   if (!saved || typeof saved !== 'object' || Array.isArray(saved)) return null;
   const types = [...root.querySelectorAll('input[name=type]')].map(r => r.value);
+  const wheres = [...root.querySelectorAll('input[name=where]')].map(r => r.value);
+  const lists = JSON.parse(root.dataset.wishlists || '[]').map(l => String(l.id));
   const sortSelect = $('sort');
   const sorts = sortSelect?.options ? [...sortSelect.options].map(o => o.value) : null;
   return {
    q: typeof saved.q === 'string' ? saved.q.slice(0, 100) : null,
    type: typeof saved.type === 'string' && types.includes(saved.type) ? saved.type : null,
+   where: typeof saved.where === 'string' && wheres.includes(saved.where) ? saved.where : null,
+   list: typeof saved.list === 'string' && lists.includes(saved.list) ? saved.list : null,
    sort: typeof saved.sort === 'string' && (!sorts || sorts.includes(saved.sort)) ? saved.sort : null,
    queued: cleanQueued(saved.queued),
   };
@@ -639,8 +643,8 @@ const chips=(row,offers)=>{
   kept=null;forget();rows=[];queued=[];proposal=null;token='';candidate=null;bought=freshBought();syncBoughtInputs();
   $('paste').value='';['file','photo'].forEach(name=>{$(name).value='';});
   renderKept();message('');$('review-panel').hidden=true;$('unresolved').hidden=true;$('intake').hidden=false;step('find');countQueue();
-  if(openWaiting){openFromAddress();return;}
   if(value('mode')==='search')runSearch();
+  if(openWaiting){openFromAddress();return;}
   root.querySelector('input[name="mode"]:checked').focus();
  });
  const restoreReview=()=>{
@@ -687,6 +691,8 @@ const chips=(row,offers)=>{
   setMode('search');
   if(backSearch.q!==null)$('search').value=backSearch.q;
   if(backSearch.type!==null)root.querySelectorAll('input[name=type]').forEach(r=>{r.checked=r.value===backSearch.type;});
+  if(backSearch.where!==null)root.querySelectorAll('input[name=where]').forEach(r=>{r.checked=r.value===backSearch.where;});
+  if(backSearch.list!==null && $('wishlist-target'))$('wishlist-target').value=backSearch.list;
   if(backSearch.sort!==null)$('sort').value=backSearch.sort;
   queued=backSearch.queued;
  }
@@ -694,7 +700,7 @@ const chips=(row,offers)=>{
  countQueue();syncOptions();
  restoreReview();
  if(backSearch){
-  if(kept)showIntake();
+  if(kept && !kept.sent)showIntake();   // a review that may have been added already stays in view with its warning; Back leads to the search
   queued=backSearch.queued;countQueue();syncOptions();
  }
  if(value('mode')==='search')runSearch();

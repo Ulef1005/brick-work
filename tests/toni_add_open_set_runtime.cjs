@@ -334,7 +334,7 @@ const scenarios = {
   assert.equal(app.nodes.queued.textContent, '1 selected');
   assert.equal(app.nodes.results.children[0].children[1].textContent, 'Select');
   const saved = JSON.parse(app.store.get('bw-add-search'));
-  assert.deepEqual(saved, {q: 'castle', type: 'set', sort: 'name', queued: [{item_id: 8, color_id: null, quantity: 1}]});
+  assert.deepEqual(saved, {q: 'castle', type: 'set', where: 'owned', list: 'gifts', sort: 'name', queued: [{item_id: 8, color_id: null, quantity: 1}]});
   assert.equal(app.historyCalls.at(-1).url, '/manage/add?back=search');
 
   // Blocked storage must not throw or stop replaceState.
@@ -409,6 +409,34 @@ const scenarios = {
   assert.equal(app.nodes.queued.textContent, '1 selected');
   assert.equal(store.has('bw-add-search'), false);
   assert.equal(app.historyCalls.at(-1).url, '/manage/add');
+
+  // Where and the wishlist come back too; a value the page does not offer is dropped.
+  for (const [saved, where, list] of [[{where: 'wishlist', list: 'default'}, 'wishlist', 'default'], [{where: 'attic', list: 'nobody'}, 'owned', 'gifts']]) {
+   const wished = createApp({
+    store: new Map([['bw-add-search', JSON.stringify({q: 'castle', type: 'set', sort: 'name', ...saved, queued: [{item_id: 7, color_id: null, quantity: 1}]})]]),
+    search: '?back=search', dataset: {backSearch: ''}, searchItems: [setRow()],
+    onReview: () => ({ok: true, json: async () => ({token: 't', batch: 'b', items: [], unresolved: []})}),
+   });
+   await settle();
+   await wished.nodes.review.trigger('click');
+   const body = wished.requests.find(r => r.url.endsWith('/review')).body;
+   assert.deepEqual([body.where, body.list_id], [where, list]);
+  }
+
+  // A review that may have been added already stays in view with its warning.
+  const unsure = createApp({
+   store: new Map([
+    ['bw-add-review', JSON.stringify({batch: 'b-8', token: 'kept-8', candidate: null, sent: true, unresolved: [], rows: [setRow({item_id: 98, number: '98-1', label: '98-1', name: 'Sent set'})], queued: []})],
+    ['bw-add-search', JSON.stringify({q: 'castle', type: 'set', sort: 'name', queued: [{item_id: 7, color_id: null, quantity: 1}]})],
+   ]),
+   search: '?back=search', dataset: {backSearch: ''}, searchItems: [setRow()],
+  });
+  await settle();
+  assert.equal(unsure.nodes['review-panel'].hidden, false);
+  assert.match(unsure.nodes['kept-line'].textContent, /not certain whether this was added/);
+  await unsure.nodes.back.trigger('click');
+  assert.equal(unsure.nodes.intake.hidden, false);
+  assert.equal(unsure.nodes.results.children[0].children[1].textContent, 'Selected');
 
   // With a kept review too, the review stays kept and the search is visible.
   const keptStore = new Map([

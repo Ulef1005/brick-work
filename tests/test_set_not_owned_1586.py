@@ -196,6 +196,25 @@ def test_a_loaded_fan_build_is_not_called_no_model(source, client, coll, keep, m
     assert len(_forms(soup, keep)) == 1
     assert text.count(BUTTON) == 1
 
+    # Nor does the page say that the model failed when only the repository's did.
+    coll.sql("UPDATE main.set_model SET state='failed', omr_file='1000-1.mpd' WHERE item_id=? AND id<>?", (keep, model_id))
+    _soup, text = _get(client, f'/collection/item/{keep}')
+    assert FAILED not in text
+
+
+def test_the_model_picker_and_convert_again_keep_the_way_back_to_add(source, client, coll, keep):
+    for position in (1, 2):
+        _row(coll, keep, 'ready', position=position)
+    for query, expected in (('', None), ('?from=add', ['add'])):
+        soup, _text = _get(client, f'/collection/item/{keep}{query}')
+        options = [option['value'] for option in soup.select('select[data-bm-model-select] option')]
+        assert len(options) == 2
+        assert all(parse_qs(urlsplit(option).query).get('from') == expected for option in options)
+    for query, expected in (('', None), ('?from=add', ['add'])):
+        answer = client.post(f'/collection/item/{keep}/3d/convert-again{query}', data={'csrf_token': csrf(client)})
+        assert answer.status_code == 302
+        assert parse_qs(urlsplit(answer.headers['Location']).query).get('from') == expected
+
 
 def test_a_model_file_can_be_added_unless_read_only(source, client, coll, keep, monkeypatch):
     _soup, text = _get(client, f'/collection/item/{keep}')

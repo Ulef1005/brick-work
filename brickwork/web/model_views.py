@@ -733,11 +733,11 @@ def _cancelled_converts(db):
         return set()
 
 
-def _convert_again_url(item_id):
+def _convert_again_url(item_id, **kept):
     if _is_read_only():
         return None
     try:
-        return url_for('web.bw_model_convert_again', item_id=item_id)
+        return url_for('web.bw_model_convert_again', item_id=item_id, **kept)
     except (BuildError, RuntimeError):
         return None
 
@@ -784,6 +784,8 @@ def bw_model_convert_again(item_id):
         extra['copy'] = copy
     if failed:
         extra['convert_failed'] = 1
+    if from_add(request.args):
+        extra['from'] = 'add'
     return redirect(url_for('web.bw_collection_item', item_id=item_id, **extra))
 
 
@@ -1144,7 +1146,7 @@ def set_page_model(detail, args):
         unready += [row for row in all_rows if row.get('origin') == 'own' and row['state'] == 'ready' and row['id'] not in seen
                     and own_models._has_fixed_credit(row)]
         cancelled = _cancelled_converts(db) if any(row['state'] == 'pending' for row in unready) else set()
-        retry_url = _convert_again_url(item_id) if can_add else None
+        retry_url = _convert_again_url(item_id, **kept) if can_add else None
         other_views += [_unready_own_view(row, set_number, cancelled, retry_url) for row in unready]
         if can_add:
             for view in other_views:
@@ -1159,6 +1161,7 @@ def set_page_model(detail, args):
         # 'copy' would get the dict's own method.
         listed = {
             'copy': copy,
+            'kept': kept,
             'other_models': other_views,
             'can_add': can_add,
             'read_url': _own_url('web.bw_model_own_read', item_id=item_id) if can_add else None,
@@ -1184,7 +1187,7 @@ def set_page_model(detail, args):
                     return {
                         'state': 'cancelled',
                         'url': None,
-                        'retry_url': _convert_again_url(item_id),
+                        'retry_url': _convert_again_url(item_id, **kept),
                         'queue_failed': queue_failed,
                         **listed,
                     }

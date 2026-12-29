@@ -51,8 +51,19 @@ def _scope_params():
     """The list query string, ready for the next step's form or URL (#470)."""
     if not request.args.get('from'):
         return {}
-    return {key: value for key, value in request.args.items()
-            if value and (key in ('from', 'q') or key.startswith('f_'))}
+    out = {}
+    for key in request.args:
+        if not (key in ('from', 'q') or key.startswith('f_')):
+            continue
+        if key == 'f_flag':
+            values = list(dict.fromkeys(value for value in request.args.getlist(key) if value))
+            if values:
+                out[key] = values[0] if len(values) == 1 else values
+        else:
+            value = request.args.get(key)
+            if value:
+                out[key] = value
+    return out
 
 
 def _render(screen, step, **context):

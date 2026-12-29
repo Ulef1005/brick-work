@@ -104,6 +104,55 @@ def test_flag_scope_uses_the_flag_name_and_only_its_copy(client, coll, copies, e
     assert export_state(query)['scope_line']['labels'] == ['Keep assembled']
 
 
+def test_two_flag_scope_requires_both_flags_on_the_same_copy(client, coll, copies, export_state):
+    flag_a = 'e4700000000000000000000000000003'
+    flag_b = 'e4700000000000000000000000000004'
+    other = coll.add_copy('1000-1', condition='used')
+    coll.db.executemany(
+        'INSERT INTO main.flag(id, name, kind, shown_on_grid, system, created_at) VALUES (?, ?, ?, 1, 0, ?)',
+        [(flag_a, 'Alpha', 'tag', STAMP), (flag_b, 'Beta', 'status', STAMP)],
+    )
+    coll.db.executemany(
+        'INSERT INTO main.copy_flag(copy_id, flag_id) VALUES (?, ?)',
+        [(copies[0], flag_a), (copies[1], flag_a), (copies[1], flag_b), (other, flag_b)],
+    )
+    coll.db.commit()
+
+    query = [('table', 'set'), ('from', 'S'), ('f_flag', flag_a), ('f_flag', flag_b)]
+    reverse_query = [('table', 'set'), ('from', 'S'), ('f_flag', flag_b), ('f_flag', flag_a)]
+
+    choose = client.get(FORMATS, query_string=query)
+    assert choose.status_code == 200
+    text = choose.get_data(as_text=True)
+    assert 'Alpha' in text and 'Beta' in text and '1 line in the file' in text
+
+    go = client.get('/workbench/sync/export/go', query_string=[('kind', 'formats')] + query)
+    assert go.status_code == 302
+    assert urlsplit(go.location).path == FORMATS
+    assert parse_qs(urlsplit(go.location).query)['f_flag'] == [flag_a, flag_b]
+
+    page = download(client, query)
+    assert csv_rows(page.get_data(as_text=True))[1:] == [['2070-1', '1']]
+    state = export_state(query)
+    assert state['scope_params'] == {'from': 'S', 'f_flag': [flag_a, flag_b]}
+    assert state['scope_line'] == {'title': 'Sets', 'labels': ['Alpha', 'Beta'], 'count': 1}
+
+    reversed_page = download(client, reverse_query)
+    assert csv_rows(reversed_page.get_data(as_text=True))[1:] == [['2070-1', '1']]
+    assert export_state(reverse_query)['scope_line'] == {'title': 'Sets', 'labels': ['Beta', 'Alpha'], 'count': 1}
+
+    preview = client.get(FORMATS + '/preview', query_string=query)
+    assert preview.status_code == 200
+    result_links = [href for href in re.findall(r'href="([^"]+)"', preview.get_data(as_text=True)) if '/result' in href]
+    assert result_links
+    for href in result_links:
+        assert href_params(href)['f_flag'] == [flag_a, flag_b]
+
+    repeated_single = [('table', 'set'), ('from', 'S'), ('f_flag', flag_a), ('f_flag', flag_a)]
+    assert export_state(repeated_single)['scope_params'] == {'from': 'S', 'f_flag': flag_a}
+    assert csv_rows(download(client, repeated_single).get_data(as_text=True))[1:] == [['2070-1', '2']]
+
+
 def test_no_filters_and_mismatched_list_export_the_whole_table(client, copies, export_state):
     whole = download(client, {'table': 'set'}).data
     assert download(client, SETS).data == whole

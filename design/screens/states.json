@@ -1843,6 +1843,33 @@
    "path": "/collection/item/set/6085-1",
    "built": true,
    "approved": false
+  },
+  {
+   "screen": "b258-scan-before-first",
+   "state": "",
+   "world": "demo",
+   "path": "/manage/add",
+   "script": "document.querySelector('input[name=mode][value=scan]').click();await new Promise(r=>setTimeout(r,200));",
+   "built": true,
+   "approved": false
+  },
+  {
+   "screen": "b259-scan-list",
+   "state": "",
+   "world": "demo",
+   "path": "/manage/add",
+   "script": "document.querySelector('input[name=mode][value=scan]').click();await new Promise(r=>setTimeout(r,200));",
+   "built": true,
+   "approved": false
+  },
+  {
+   "screen": "b260-scan-finds-nothing",
+   "state": "",
+   "world": "demo",
+   "path": "/manage/add",
+   "script": "document.querySelector('input[name=mode][value=scan]').click();await new Promise(r=>setTimeout(r,200));",
+   "built": true,
+   "approved": false
   }
  ]
 }

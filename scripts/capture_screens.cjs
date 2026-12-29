@@ -18,7 +18,7 @@ A job with tap or report (and scripts on) has window.__bwVitals={lcp,lcpBeforeTa
 "deterministic" (the screenshot gate, scripts/screen_gate.py) starts every capture from an empty browser (no cache, no stored data, empty web storage), loads every declared font face, turns animations and transitions off, hides the caret, asks for reduced motion and, with "now",
 fixes the page's clock (Date) at that instant. The theme is the system preference (the app's default mode). A page is captured whole with the viewport grown to its height (fixed
 bars at its foot), clipped to its first `max` px; with a sheet open (`dialog[open]`) one viewport is captured, as the device shows it; so is a job below its `sheet_below` width. */
-const fs=require('node:fs'),path=require('node:path'),{launch}=require('./chrome_launch.cjs');
+const fs=require('node:fs'),path=require('node:path'),{launch}=require('./chrome_launch.cjs'),{seedScriptFor}=require('./bw_scan_seed.cjs');
 const [chrome,jobsFile]=process.argv.slice(2);
 if(!chrome||!jobsFile){console.error('usage: node scripts/capture_screens.cjs CHROME JOBS.json');process.exit(2);}
 const {headers={},jobs,deterministic=false,now=null}=JSON.parse(fs.readFileSync(jobsFile,'utf8'));
@@ -70,6 +70,8 @@ let browser=null;
    await call('Network.emulateNetworkConditions',{offline:false,latency:t.latency||0,downloadThroughput:t.download||-1,uploadThroughput:t.upload||-1});
    throttled=!!job.throttle;
   }
+  const seed=job.javascript!==false?seedScriptFor(job):null;
+  const seedId=seed?(await call('Page.addScriptToEvaluateOnNewDocument',{source:seed})).identifier:null;
   const vitals=(job.tap||job.report)&&job.javascript!==false?(await call('Page.addScriptToEvaluateOnNewDocument',{source:VITALS})).identifier:null;
   await call('Page.navigate',{url:job.url});
   const strict=!!(job.tap||job.press||job.throttle),loadWait=job.load_wait||10000;
@@ -174,6 +176,7 @@ let browser=null;
    fs.writeFileSync(job.report_out,JSON.stringify(value===undefined?null:value));
   }
   if(vitals!==null)await call('Page.removeScriptToEvaluateOnNewDocument',{identifier:vitals});
+  if(seedId!==null)await call('Page.removeScriptToEvaluateOnNewDocument',{identifier:seedId});
   console.log(job.out);
  }
  socket.close();await browser.stop();

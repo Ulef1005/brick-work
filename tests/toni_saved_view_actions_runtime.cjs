@@ -318,6 +318,7 @@ const createApp = ({
   return {ok: true, json: async () => ({})};
  };
  const window = {
+  performance: {getEntriesByType: () => [{type: 'navigate'}]},    // a fresh press, as a browser reports it
   BrickFormatting: {nowrapTail: s => s, resultCount: (n, many, one) => n + ' ' + (n === 1 ? one : many)},
   BrickRequest: {},
   BrickWidths: {},

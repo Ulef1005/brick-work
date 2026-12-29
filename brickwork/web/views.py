@@ -1009,15 +1009,17 @@ def bw_add():
                 open_item = _open_item(db, request.args)
     except (ValueError, sqlite3.Error, OSError):
         error = 'Brick Work database is not available. Check BW_DB_PATH and try again.'
+    from ..api import read_only
     from ..core import items, instruction_sources
     asked = request.args.get('type', '')
     asked = items.TYPE_KIND.get(asked, asked) if len(asked) == 1 else asked          # old links carry the BrickLink letter
     mode, where = request.args.get('mode'), request.args.get('where')
     return render_no_store('web/toni/web/bw_add.html',
         initial_kind='set' if open_item else asked if asked in add.KIND_NAMES else 'set',
-        initial_mode='search' if open_item else mode if mode in ('search', 'paste', 'file', 'photo') else 'paste' if request.args.get('number') else 'search',
+        initial_mode='search' if open_item else mode if mode in ('search', 'paste', 'file', 'photo', 'scan') else 'paste' if request.args.get('number') else 'search',
         initial_where=open_item['where'] if open_item else where if where in add.WHERE else 'owned',
         open_item=open_item,
+        read_only=read_only(),
         kinds=add.KIND_NAMES, colours=colours, wishlists=lists, lots=lots, places=places, storages=storages, currency=currency,
         error=error, csrf_token=bw_add_token(),
         instruction_sources_ready=any(getattr(a, 'unavailable', None) is None for a in instruction_sources.registry.adapters.values()),
@@ -1182,7 +1184,8 @@ def _review_answer(db, data, kind, where, mode):
     def resolve():
         rows, photo, file_origin, missed = _review_rows(db, mode, kind, where, data)
         proposal = add.resolve(db, rows, where, list_id=data.get('list_id') or 'default',
-                               map_wanted_ids=data.get('map_wanted_ids', 'true') not in (False, 'false'))
+                               map_wanted_ids=data.get('map_wanted_ids', 'true') not in (False, 'false'),
+                               barcode_states=data.get('scan') is True)
         if mode == 'file' and not proposal['items'] and not proposal['unresolved']:
             raise ValueError(NO_FILE_LINES)
         if photo:

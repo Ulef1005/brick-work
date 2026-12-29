@@ -4,23 +4,48 @@
 <link rel="stylesheet" href="{{ bw_static('web/toni/bw-add.css') }}"><link rel="stylesheet" href="{{ bw_static('web/toni/bw-add-b.css') }}"><link rel="stylesheet" href="{{ bw_static('web/toni/bw-custom-set.css') }}">
 <script src="{{ bw_static('web/toni/import-progress.js') }}" defer></script>
 <script src="{{ bw_static('web/toni/bw-add.js') }}" defer></script>
+<script src="{{ bw_static('web/toni/bw-add-scan.js') }}" defer></script>
 {% endblock %}
 {% block main %}
-<div id="bw-add" class="stack" data-url="{{ url_for('web.bw_add') }}" data-csrf="{{ csrf_token }}" data-colours="{{ colours|tojson|forceescape }}" data-wishlists="{{ wishlists|tojson|forceescape }}" data-lots="{{ lots|tojson|forceescape }}" data-currency="{{ currency|default('', true) }}"{% if open_item %} data-open-item="{{ open_item.item_id }}" data-open-where="{{ open_item.where }}"{% endif %}{% if request.args.get('back') == 'search' %} data-back-search{% endif %}>
+<div id="bw-add" class="stack" data-url="{{ url_for('web.bw_add') }}" data-keys-url="{{ url_for('web.bw_admin', page='catalogues') }}" data-csrf="{{ csrf_token }}" data-colours="{{ colours|tojson|forceescape }}" data-wishlists="{{ wishlists|tojson|forceescape }}" data-lots="{{ lots|tojson|forceescape }}" data-currency="{{ currency|default('', true) }}"{% if read_only %} data-read-only{% endif %}{% if open_item %} data-open-item="{{ open_item.item_id }}" data-open-where="{{ open_item.where }}"{% endif %}{% if request.args.get('back') == 'search' %} data-back-search{% endif %}>
   <header><div class="bc-eyebrow">Manage · Add</div><h1>Add</h1><p class="secondary">Find what you have, select it, review the details, then add it. Nothing is saved before the last step, except the pictures fetched to show you.</p></header>
   <ol class="bw-add-steps" aria-label="Steps"><li data-step="find" aria-current="step">Find and select</li><li data-step="review">Review and add</li><li data-step="added">Added</li></ol>
   {% if error %}<p class="notice" role="alert">{{ error }}</p>{% endif %}
   {% set initial_type = initial_kind %}
   <div data-intake class="stack">
-    <fieldset aria-label="How"><div class="bw-add-segments bw-add-continuous">{% for key, name in [('search','Search'),('paste','Paste'),('file','File'),('photo','Photo')] %}<label><input type="radio" name="mode" value="{{ key }}"{% if key == initial_mode %} checked{% endif %}><span>{{ name }}</span></label>{% endfor %}</div></fieldset>
-    {% set custom_url = custom_set_url() %}{% if custom_url %}<a class="bw-add-custom" href="{{ custom_url }}"><span><strong class="bw-add-custom-title">Not in the catalogue? Add a custom set</strong><span class="bw-add-custom-text">A MOC, your own design or a published one, with its parts list</span></span>{{ toni_icon('chevron-right') }}</a>{% endif %}
+    <fieldset aria-label="How"><div class="bw-add-segments bw-add-continuous">{% for key, name in [('search','Search'),('paste','Paste'),('file','File'),('photo','Photo'),('scan','Scan')] %}<label><input type="radio" name="mode" value="{{ key }}"{% if key == initial_mode %} checked{% endif %}><span>{{ name }}</span></label>{% endfor %}</div></fieldset>
+    {% set custom_url = custom_set_url() %}{% if custom_url %}<a class="bw-add-custom" data-hide-mode="scan"{% if initial_mode == 'scan' %} hidden{% endif %} href="{{ custom_url }}"><span><strong class="bw-add-custom-title">Not in the catalogue? Add a custom set</strong><span class="bw-add-custom-text">A MOC, your own design or a published one, with its parts list</span></span>{{ toni_icon('chevron-right') }}</a>{% endif %}
     <section data-mode="search" aria-label="Catalogue search field">
       <div class="bw-add-search-field">{{ toni_icon('search') }}<input data-search id="catalogue-query" name="catalogue-query" type="search" aria-label="Search the catalogue" placeholder="Search the catalogue" maxlength="100" autocomplete="off"></div>
     </section>
     <section data-mode="paste" hidden><label class="field">One per line, number and optional quantity<textarea data-paste rows="6" placeholder="10305-1&#10;2260-1 x2">{{ request.args.get("number","") }}</textarea></label><p id="bw-add-booklet-hint" class="secondary" data-booklet-hint hidden>For more than one of a booklet, add x2 or a comma: 4819-1 x2 or 4819-1, 2. Use the full number when a set has several booklets.</p></section>
     <section data-mode="file" hidden><label class="bw-add-drop">Choose a file<input data-file type="file" accept=".xml,.csv"><span class="secondary">BrickLink XML · Rebrickable CSV · Brickset CSV</span></label><p class="secondary" data-add-import-link>More formats and a preview: <a href="{{ url_for('web.bw_import_page') }}">Import</a></p></section>
     <section data-mode="photo" hidden><label class="bw-add-drop">Choose a photo<input data-photo type="file" accept="image/*"><span class="secondary">Brickognize · sets, minifigures and parts</span></label><label class="check-field"><input data-keep type="checkbox">Keep photo</label><p class="secondary">Choose a candidate by hand. Your photo is saved only when you add and tick Keep photo.</p></section>
-    <div class="bw-add-choices">
+    <section data-mode="scan"{% if initial_mode != 'scan' %} hidden{% endif %} class="stack bw-add-scan" aria-label="Scan barcode or set number">
+      {% if read_only %}
+      <p class="bw-scan-alert" data-scan-blocked role="status"><svg class="bw-scan-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 11h14v10H5zM8 11V7a4 4 0 0 1 8 0v4"/></svg><span>This installation is read-only.</span></p>
+      {% else %}
+      <p class="bw-scan-alert" data-scan-demo role="status" hidden><svg class="bw-scan-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18a9 9 0 0 0 0-18zM12 11v5M12 8h.01"/></svg><span>Scanning is not part of the demo.</span></p>
+      <div class="stack bw-scan-body" data-scan-body>
+        <div class="bw-scan-defaults">
+          <fieldset><legend class="label">Where</legend><div class="bw-add-segments bw-add-continuous">{% for key, name in [('owned','Owned'),('wishlist','Wishlist')] %}<label><input type="radio" name="scan-where" value="{{ key }}"{% if key == 'owned' %} checked{% endif %}><span>{{ name }}</span></label>{% endfor %}</div></fieldset>
+          <fieldset data-scan-detail><legend class="label">Condition</legend><div class="bw-add-segments bw-add-continuous">{% for key, name in [('new','New'),('used','Used')] %}<label><input type="radio" name="scan-condition" value="{{ key }}"{% if key == 'new' %} checked{% endif %}><span>{{ name }}</span></label>{% endfor %}</div></fieldset>
+          <fieldset data-scan-detail><legend class="label">Completeness</legend><div class="bw-add-segments bw-add-continuous">{% for key, name in [('sealed','Sealed'),('complete','Complete'),('incomplete','Incomplete')] %}<label><input type="radio" name="scan-completeness" value="{{ key }}"{% if key == 'sealed' %} checked{% endif %}><span>{{ name }}</span></label>{% endfor %}</div></fieldset>
+        </div>
+        <p class="secondary bw-scan-hint" data-scan-defaults-hint>For every set you scan. You can change it per set.</p>
+        <div class="bw-scan-entry">
+          <label for="scan-code">Barcode or set number</label>
+          <input id="scan-code" data-scan-input type="text" autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="40" aria-describedby="bw-scan-field-hint">
+          <p id="bw-scan-field-hint" class="secondary bw-scan-hint">Scan with a USB or Bluetooth scanner, or type the number below the barcode.</p>
+          <div data-scan-camera-slot hidden></div>
+        </div>
+        <p class="bw-add-full-name" data-scan-announce role="status" aria-live="polite"></p>
+        <div class="bw-scan-alert" data-scan-alert hidden></div>
+        <div class="bw-scan-list" data-scan-list></div>
+      </div>
+      {% endif %}
+    </section>
+    <div class="bw-add-choices" data-hide-mode="scan">
       <fieldset><legend class="label">What</legend><div class="bw-add-segments" data-types>{% for key, name in kinds.items() %}<label><input type="radio" name="type" value="{{ key }}"{% if key == initial_type %} checked{% endif %}><span>{{ name }}</span></label>{% endfor %}</div></fieldset>
       <fieldset><legend class="label">Where</legend><div class="bw-add-segments bw-add-continuous">{% for key, name in [('owned','Owned'),('loose','Loose'),('wishlist','Wishlist')] %}<label><input type="radio" name="where" value="{{ key }}"{% if key == initial_where %} checked{% endif %}><span>{{ name }}</span></label>{% endfor %}</div></fieldset>
     </div>

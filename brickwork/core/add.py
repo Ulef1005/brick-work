@@ -388,6 +388,7 @@ def quantity(value):
 
 PASTE_LINE = re.compile(r'\s*([A-Za-z0-9.-]{1,32})(?:\s+[x×]\s*([0-9]+)|\s*,\s*([1-9][0-9]?))?\s*')
 BARCODE = re.compile(r'[0-9]{12,13}')
+BARCODE_LIKE = re.compile(r'[0-9]{8,14}')                      # set numbers go up to seven digits
 
 
 def paste(text, kind):
@@ -912,11 +913,16 @@ def _proposal(db, row, where, context, resolved):
     if row.get('unresolved'):
         raise ValueError(row['reason'])
     item_id, color = _identify(db, row)
-    if item_id is None and row.get('barcode') is True and row.get('kind') == 'set':
-        from .sources import brickset
-        row['number'] = _barcode_number(db, row['number'], context['barcodes'])
-        linked = brickset.linked_item(db, row['number'])
-        item_id, color = _identify(db, row if linked is None else {**row, 'item_id': linked})
+    if item_id is None and row.get('kind') == 'set':
+        number = str(row.get('number') or '')
+        if row.get('barcode') is True:
+            from .sources import brickset
+            row['number'] = _barcode_number(db, row['number'], context['barcodes'])
+            linked = brickset.linked_item(db, row['number'])
+            item_id, color = _identify(db, row if linked is None else {**row, 'item_id': linked})
+        elif context['barcode_states'] and BARCODE_LIKE.fullmatch(number) and not BARCODE.fullmatch(number):
+            from .sources import brickset
+            raise _BarcodeUnresolved(brickset.BARCODE_ERROR, 'check')
     target, wanted_id = _wanted_target(row, where, context['list_id'], context['linked'], context['map_wanted_ids'])
     list_name = next((l['name'] for l in context['lists'] if l['id'] == target), 'BrickLink ' + (wanted_id or ''))
     maximum = _max_price_text(row.get('max_price'))
@@ -942,12 +948,16 @@ def _proposal(db, row, where, context, resolved):
         resolved[-1]['import_notes'] += _list_note(db, resolved[-1], where)
         resolved[-1]['part_list'] = part_list_options(db, item_id) if resolved[-1]['kind'] == 'set' else None
         resolved[-1]['no_picture'] = picture_warning(db, resolved[-1])
+        if context['barcode_states'] and resolved[-1]['kind'] == 'set':                     # the Scan list shows them (#2005)
+            shown = db.execute('SELECT t.name, i.year FROM catalogue.item i LEFT JOIN catalogue.theme t ON t.id=i.theme_id WHERE i.id=?', (item_id,)).fetchone()
+            resolved[-1]['theme'], resolved[-1]['year'] = tuple(shown) if shown else (None, None)
 
 
-def resolve(db, rows, where, *, list_id='default', map_wanted_ids=True):
+def resolve(db, rows, where, *, list_id='default', map_wanted_ids=True, barcode_states=False):
     """Review proposal for input rows: `{items, unresolved}`. Writes no collection data; with a BrickLink key it makes up to `BOX_CHECKS`
     BrickLink lookups for box and instruction picks, which count against the source's daily budget (#382); a booklet the loaded item list names needs none (#1788).
-    It may also make up to `BARCODE_LOOKUPS` Brickset lookups for pasted barcodes, which count against Brickset's daily budget. New branches go into
+    It may also make up to `BARCODE_LOOKUPS` Brickset lookups for pasted barcodes, which count against Brickset's daily budget. With
+    `barcode_states`, an unresolved row of a failed barcode also carries `barcode: {state[, sets]}` (#2005). New branches go into
     `_proposal` and its helpers, not back into this body."""
     if where not in WHERE:
         raise ValueError('Choose where to add')
@@ -962,7 +972,7 @@ def resolve(db, rows, where, *, list_id='default', map_wanted_ids=True):
         _require_wishlist(db, list_id)
     resolved, unresolved = [], []
     context = dict(list_id=list_id, map_wanted_ids=map_wanted_ids, lists=lists, linked=linked, currency=currency, box_checks=[0],
-                   barcodes=dict(asked=0, stopped=False))
+                   barcodes=dict(asked=0, stopped=False), barcode_states=bool(barcode_states))
     for row in rows:
         if not isinstance(row, dict):
             raise ValueError('Choose items from the catalogue')
@@ -971,6 +981,8 @@ def resolve(db, rows, where, *, list_id='default', map_wanted_ids=True):
             _proposal(db, row, where, context, resolved)
         except (ValueError, Store4Error, TypeError, KeyError) as error:
             unresolved.append({'number': original.get('unresolved') or original.get('number') or original.get('item_id'), 'reason': str(error)})
+            if barcode_states and isinstance(error, _BarcodeUnresolved):
+                unresolved[-1]['barcode'] = _barcode_detail(db, error)
     return dict(items=resolved, unresolved=unresolved)
 
 
@@ -1403,31 +1415,70 @@ def _barcode_failure(error):
     return 'Brickset gave no usable answer · review again, or use the set number', True, False
 
 
-def _barcode_number(db, code, lookups):
-    """The set number for a pasted EAN or UPC barcode, or a ValueError explaining why it could not be resolved."""
+class _BarcodeUnresolved(ValueError):
+    """A barcode that gave no set number: the message for the row's `reason`, the row's barcode `state` and, once checked, the `code`."""
+
+    def __init__(self, message, state, code=None):
+        super().__init__(message)
+        self.state, self.code = state, code
+
+
+def _barcode_failure_state(error):
+    """The row state of a failed Brickset barcode lookup, beside `_barcode_failure`'s message. An unusable answer counts as `unreachable`."""
+    from .sources.base import KeyRejected, SourceDisabled, SourceNotConfigured, WaitingForBudget
+    for kind, state in ((SourceNotConfigured, 'key'), (SourceDisabled, 'off'), (WaitingForBudget, 'limit'), (KeyRejected, 'refused')):
+        if isinstance(error, kind):
+            return state
+    return 'unreachable'
+
+
+def _barcode_detail(db, error):
+    """The `barcode` value of an unresolved row: `{state}`, and for `several` the sets of the stored reply."""
+    if error.state != 'several':
+        return dict(state=error.state)
     from .sources import brickset
-    code = brickset.barcode(code)                                     # check digit first, before touching the source client
+    sets = brickset.stored_barcode_sets(db, error.code)
+    for option in sets:                                               # the catalogue's picture: the page loads none from Brickset
+        item_id = brickset.linked_item(db, option['number'])
+        if item_id is None:
+            try:
+                item_id, _ = _identify(db, dict(kind='set', number=option['number']))
+            except ValueError:                                        # one odd number must not refuse the whole review
+                item_id = None
+        shown = decorate(db, dict(item_id=item_id, kind='set')) if item_id is not None else {}
+        option.update(number=shown.get('number') or option['number'], image=shown.get('image'))      # Choose sends this number
+    return dict(state=error.state, sets=sets)
+
+
+def _barcode_number(db, code, lookups):
+    """The set number for a pasted EAN or UPC barcode, or a `_BarcodeUnresolved` explaining why it could not be resolved."""
+    from .sources import brickset
+    try:
+        code = brickset.barcode(code)                                 # check digit first, before touching the source client
+    except ValueError as error:
+        raise _BarcodeUnresolved(brickset.BARCODE_ERROR, 'check') from error
     try:
         answer = brickset.stored_barcode(db, code)                    # before the client: a wrong budget setting must not hide it
         if answer is None:
             if lookups['stopped'] or lookups['asked'] >= BARCODE_LOOKUPS:
-                raise ValueError('Not looked up yet · review again')
+                raise _BarcodeUnresolved('Not looked up yet · review again', 'later')
             try:
                 client = brickset.Brickset(db)
             except SourceError:
-                raise ValueError('The daily limit for Brickset is not valid · check BW_BRICKSET_DAILY_BUDGET, or use the set number') from None
+                raise _BarcodeUnresolved('The daily limit for Brickset is not valid · check BW_BRICKSET_DAILY_BUDGET, or use the set number',
+                                         'limit') from None
             answer = client.by_barcode(code)
             lookups['asked'] += 1
     except (SourceError, OSError, sqlite3.Error) as error:
         message, asked, stop = _barcode_failure(error)
         lookups['asked'] += asked
         lookups['stopped'] = lookups['stopped'] or stop
-        raise ValueError(message) from None
+        raise _BarcodeUnresolved(message, _barcode_failure_state(error)) from None
     state, number = answer
     if state == 'none':
-        raise ValueError('Brickset knows no set with this barcode · use the set number')
+        raise _BarcodeUnresolved('Brickset knows no set with this barcode · use the set number', 'none')
     if state == 'several':
-        raise ValueError('Brickset names several sets for this barcode · use the set number')
+        raise _BarcodeUnresolved('Brickset names several sets for this barcode · use the set number', 'several', code)
     return number
 
 

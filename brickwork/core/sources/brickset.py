@@ -89,13 +89,33 @@ def _read_barcode_reply(reply, code):
     return ('several' if found else 'none'), None
 
 
+def _stored_barcode_record(db, code):
+    # The newest successful stored reply for a canonical barcode, as `(payload, fetched_at)`, or None.
+    key = json.dumps(_barcode_params(code), sort_keys=True)
+    return db.execute("""SELECT payload, fetched_at FROM main.source_record
+                         WHERE source='brickset' AND kind='getSets' AND status='success' AND key=?
+                         ORDER BY fetched_at DESC, id DESC LIMIT 1""", (key,)).fetchone()
+
+
+def stored_barcode_sets(db, code):
+    """The sets of the stored barcode reply whose EAN or UPC equals the code, in the reply's order, as `{number, name}`. Never asks Brickset."""
+    code = barcode(code)
+    row = _stored_barcode_record(db, code)
+    if row is None:
+        return []
+    found = []
+    for entry in json.loads(row[0])['sets']:
+        if not _matches_barcode(entry, code):
+            continue
+        name = entry.get('name')
+        found.append(dict(number=f"{entry['number']}-{entry['numberVariant']}", name=name if isinstance(name, str) else None))
+    return found
+
+
 def stored_barcode(db, code, *, clock=base.now):
     """`(state, number)` from the newest successful stored barcode reply, or None when Brickset must be asked. Needs no key and no valid setting."""
     code = barcode(code)
-    key = json.dumps(_barcode_params(code), sort_keys=True)
-    row = db.execute("""SELECT payload, fetched_at FROM main.source_record
-                        WHERE source='brickset' AND kind='getSets' AND status='success' AND key=?
-                        ORDER BY fetched_at DESC, id DESC LIMIT 1""", (key,)).fetchone()
+    row = _stored_barcode_record(db, code)
     if row is None:
         return None
     answer = _read_barcode_reply(json.loads(row[0]), code)

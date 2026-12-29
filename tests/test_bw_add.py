@@ -672,7 +672,7 @@ def test_add_review_frames(world, client):
     assert [i['value'] for i in where.select('input')] == ['owned', 'loose', 'wishlist']
     assert not root.select('[data-filters], [data-filter-panel], [data-type-filter]')
     assert root.select_one('fieldset[aria-label=How]') and not root.select_one('fieldset[aria-label=How] legend')
-    assert [i['value'] for i in root.select('fieldset[aria-label=How] input')] == ['search', 'paste', 'file', 'photo']
+    assert [i['value'] for i in root.select('fieldset[aria-label=How] input')] == ['search', 'paste', 'file', 'photo', 'scan']
     assert root.select_one('.bw-add-search-field input[aria-label]')
     assert root.select_one('[data-candidates][hidden]') and root.select_one('[data-mode=photo][hidden] input[type=file][accept="image/*"]')       # the photo mode's candidates (M.8h)
 

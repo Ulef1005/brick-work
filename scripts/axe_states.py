@@ -69,7 +69,7 @@ def measure(entries: list[dict], chrome: str, pairs: tuple[tuple[int, str], ...]
                 for width, theme in own:
                     target = Path(scratch) / f'report-{len(jobs)}.json'
                     places.append((screen_gate.label(entry), width, theme, target))
-                    jobs.append({'url': base + entry['path'], 'out': str(target.with_suffix('.png')), 'width': width, 'theme': theme,
+                    jobs.append({'url': base + entry['path'], 'state': entry['screen'], 'out': str(target.with_suffix('.png')), 'width': width, 'theme': theme,
                                  'max': screen_gate.MAX_HEIGHT, **{k: entry[k] for k in JOB_KEYS if k in entry},
                                  'screenshot': False, 'report_files': [str(AXE)], 'report': REPORT, 'report_out': str(target)})
             screen_gate.run_jobs(jobs, scratch, chrome)

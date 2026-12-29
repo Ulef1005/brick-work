@@ -48,7 +48,7 @@
   where: 'owned',
   condition: 'new',
   completeness: 'sealed',
-  reviewed: null,      // {batch, rows: [[code, quantity]]} of the review on the page
+  reviewed: null,      // {batch, rows: [[row id, quantity]]} of the review on the page
   rows: [],
  });
 
@@ -71,6 +71,7 @@
   const code = typeof raw.code === 'string' ? raw.code.trim() : '';
   if (!code) return null;
   return {
+   id: typeof raw.id === 'string' && raw.id ? raw.id : code,
    code,
    lookup: typeof raw.lookup === 'string' && raw.lookup.trim() ? raw.lookup.trim() : code,
    number: typeof raw.number === 'string' && raw.number ? raw.number : null,
@@ -100,8 +101,8 @@
   if (Array.isArray(saved.rows)) {
    for (const raw of saved.rows) {
     const row = cleanRow(raw);
-    if (!row || seen.has(row.code) || ALERTS[row.problem?.state]) continue;
-    seen.add(row.code);
+    if (!row || seen.has(row.id) || ALERTS[row.problem?.state]) continue;
+    seen.add(row.id);
     rows.push(row);
    }
   }
@@ -187,20 +188,24 @@
   qa('[data-scan-detail]').forEach(node => { node.hidden = isWish; });
  };
 
- const findRowByCode = code => state.rows.find(r => r.code === code) || null;
- const findMatchingRow = (item, exclude) => {
-  if (item.item_id != null) {
-   return state.rows.find(r => r !== exclude && !r.pending && !r.problem && r.item_id === item.item_id) || null;
-  }
+ const findRow = id => state.rows.find(r => r.id === id) || null;
+ // Two scans of one set share a row only in the same condition and completeness; a wish has neither.
+ const sameState = (a, b) => state.where === 'wishlist' || (a.condition === b.condition && a.completeness === b.completeness);
+ const findMatchingRow = (item, live) => {
   const num = item.number || item.label || '';
-  if (!num) return null;
-  return state.rows.find(r => r !== exclude && !r.pending && !r.problem && r.number === num) || null;
+  return state.rows.find(r => r !== live && !r.pending && !r.problem && sameState(r, live)
+   && (item.item_id != null ? r.item_id === item.item_id : Boolean(num) && r.number === num)) || null;
+ };
+ const newId = code => {
+  let id = code;
+  for (let n = 2; findRow(id); n += 1) id = `${code}#${n}`;
+  return id;
  };
 
  const queue = [];
  let inFlight = false;
  const waiting = [];
- let expandedCode = null;
+ let expandedId = null;
 
  const makeSelect = (options, current, label, attrName, attrVal, onChange) => {
   const select = el('select');
@@ -216,12 +221,13 @@
   return select;
  };
 
- const removeRow = code => {
-  const idx = state.rows.findIndex(r => r.code === code);
+ const removeRow = id => {
+  const idx = state.rows.findIndex(r => r.id === id);
   if (idx === -1) return;
   const removed = state.rows[idx];
   state.rows.splice(idx, 1);
-  if (expandedCode === code) expandedCode = null;
+  if (expandedId === id) expandedId = null;
+  if (state.reviewed) state.reviewed.rows = state.reviewed.rows.filter(([reviewed]) => reviewed !== id);      // a later scan can get this id
   save();
   render();
   api.countQueue();
@@ -232,13 +238,26 @@
  const dropRow = row => {
   const idx = state.rows.indexOf(row);
   if (idx !== -1) state.rows.splice(idx, 1);
-  if (expandedCode === row.code) expandedCode = null;
+  if (expandedId === row.id) expandedId = null;
  };
 
- const enqueueLookup = (code, lookupCode) => {
-  const existing = queue.find(entry => entry.code === code);
+ // A full EAN-13 or UPC-A with a right check digit.
+ const isBarcode = text => {
+  if (!/^[0-9]{12,13}$/.test(text)) return false;
+  const digits = Array.from(text.padStart(13, '0'), Number);
+  return digits.reduce((sum, d, i) => sum + d * (i % 2 ? 3 : 1), 0) % 10 === 0;
+ };
+ // "10305-1 x2" or "10305-1, 2", as Paste reads it.
+ const readTyped = raw => {
+  const text = String(raw || '').trim();
+  const match = text.match(/^(\S+?)(?:\s+[x×]\s*([0-9]+)|\s*,\s*([1-9][0-9]?))$/);
+  return match ? {code: match[1], count: Math.min(9999, api.rowCopies({quantity: match[2] || match[3]}))} : {code: text, count: 1};
+ };
+
+ const enqueueLookup = (id, lookupCode) => {
+  const existing = queue.find(entry => entry.id === id);
   if (existing) existing.lookup = lookupCode;
-  else queue.push({code, lookup: lookupCode});
+  else queue.push({id, lookup: lookupCode});
   drainQueue();
  };
 
@@ -254,7 +273,7 @@
   api.countQueue();
   input?.focus();
   announce(`Looking up ${target}`);
-  enqueueLookup(row.code, target);
+  enqueueLookup(row.id, target);
  };
 
  const askRowPicture = row => {
@@ -270,7 +289,7 @@
    set image(val) {
     if (!val) return;
     row.picture = val;
-    if (findRowByCode(row.code) === row) {
+    if (findRow(row.id) === row) {
      save();
      syncRowSnapshot(row);
     }
@@ -293,7 +312,7 @@
   if (inFlight || readOnly || isDemo) return;
   while (queue.length) {
    const entry = queue.shift();
-   const row = findRowByCode(entry.code);
+   const row = findRow(entry.id);
    if (!row || !row.pending) continue;
    inFlight = true;
    try {
@@ -306,7 +325,7 @@
      map_wanted_ids: false,
      text: entry.lookup,
     }, 'read');
-    const live = findRowByCode(entry.code);
+    const live = findRow(entry.id);
     if (!live) continue;
     if (result && Array.isArray(result.items) && result.items.length > 0) {
      const item = result.items[0];
@@ -351,7 +370,7 @@
      }
     }
    } catch (error) {
-    const live = findRowByCode(entry.code);
+    const live = findRow(entry.id);
     if (live) {
      live.pending = false;
      live.before = null;
@@ -387,7 +406,7 @@
  const renderProblemCard = row => {
   const p = row.problem;
   const card = el('article', undefined, 'bw-scan-row bw-scan-box');
-  card.setAttribute('data-scan-code', row.code);
+  card.setAttribute('data-scan-code', row.id);
   const media = put(el('span', undefined, 'bw-scan-bc'), icon('barcode'));
   const body = put(el('div', undefined, 'bw-scan-rtext'),
    el('span', row.code, 'bw-scan-code'),
@@ -407,25 +426,27 @@
   }
 
   const ctrl = el('div', undefined, 'bw-scan-rctrl');
-  const remove = makeButton('Remove', 'button', {'data-scan-remove': row.code}, () => removeRow(row.code));
+  const remove = makeButton('Remove', 'button', {'data-scan-remove': row.id}, () => removeRow(row.id));
   if (p.state === 'none') {
    const setInput = el('input');
    setInput.type = 'text';
-   setInput.setAttribute('data-scan-set-input', row.code);
+   setInput.setAttribute('data-scan-set-input', row.id);
    setInput.setAttribute('autocomplete', 'off');
    setInput.setAttribute('placeholder', '10305-1');
    const submitLookup = () => {
-    const typed = String(setInput.value || '').trim();
-    if (!typed) { setInput.focus(); return; }
-    retryRow(row, typed);
+    const typed = readTyped(setInput.value);
+    if (!typed.code) { setInput.focus(); return; }
+    if (isBarcode(typed.code)) { setInput.value = ''; submitCode(typed.code); return; }      // the next box, scanned into this field
+    if (typed.count > 1) row.quantity = typed.count;
+    retryRow(row, typed.code);
    };
    setInput.addEventListener('keydown', event => {
     if (event.key === 'Enter') { event.preventDefault(); submitLookup(); }
    });
    ctrl.append(field('Set number', setInput, 'bw-scan-setno'),
-    makeButton('Look up', 'button', {'data-scan-lookup': row.code}, submitLookup), remove);
+    makeButton('Look up', 'button', {'data-scan-lookup': row.id}, submitLookup), remove);
   } else {
-   ctrl.append(makeButton('Try again', 'button', {'data-scan-retry': row.code}, () => retryRow(row, row.lookup || row.code)), remove);
+   ctrl.append(makeButton('Try again', 'button', {'data-scan-retry': row.id}, () => retryRow(row, row.lookup || row.code)), remove);
   }
   card.append(ctrl);
   return card;
@@ -439,22 +460,21 @@
 
  // A found or a pending set: the text, the Change bar (narrow screens) and the controls.
  const renderRow = row => {
-  const isOpen = expandedCode === row.code;
+  const isOpen = expandedId === row.id;
   const card = el('article', undefined, `bw-scan-row bw-scan-item${isOpen ? ' bw-scan-open' : ''}`);
-  card.setAttribute('data-scan-code', row.code);
+  card.setAttribute('data-scan-code', row.id);
   const picture = row.pending
    ? el('span', 'No image', 'bw-add-picture bw-add-no-image')
    : tile({image: row.picture, item_id: row.item_id, name: row.name, label: row.number, number: row.number, unknown: row.unknown});
 
   const body = el('div', undefined, 'bw-scan-rtext');
   const notes = [];
-  let repeatNote = null;
   const addNote = (text, iconName) => {
    const note = put(el('p', undefined, 'bw-scan-note'), icon(iconName), el('span', text));
    notes.push(note);
    return note;
   };
-  if (row.notice) repeatNote = addNote(row.notice, 'check');
+  if (row.notice) addNote(row.notice, 'check').setAttribute('data-scan-repeat', '');
   if (row.pending) {
    const spinner = el('span', undefined, 'bw-scan-spinner');
    spinner.setAttribute('aria-hidden', 'true');
@@ -470,18 +490,20 @@
   body.append(...notes);
 
   const sumEl = el('span', summaryText(row));
+  sumEl.setAttribute('data-scan-summary', '');
   const attr = isOpen ? 'data-scan-close' : 'data-scan-toggle';
-  const sum = makeButton('', 'bw-scan-sum', {[attr]: row.code, 'aria-expanded': String(isOpen)}, () => {
-   expandedCode = isOpen ? null : row.code;
+  const sum = makeButton('', 'bw-scan-sum', {[attr]: row.id, 'aria-expanded': String(isOpen)}, () => {
+   expandedId = isOpen ? null : row.id;
    render();
    const wanted = isOpen ? 'scanToggle' : 'scanQty';
    const selector = isOpen ? '[data-scan-toggle]' : '[data-scan-qty]';
-   Array.from(listEl?.querySelectorAll(selector) || []).find(n => n.dataset[wanted] === row.code)?.focus();
+   Array.from(listEl?.querySelectorAll(selector) || []).find(n => n.dataset[wanted] === row.id)?.focus();
   });
   sum.append(sumEl, el('b', isOpen ? 'Close' : 'Change'));
 
   const changed = () => {
-   sumEl.textContent = summaryText(row);
+   const shown = card.querySelector('[data-scan-summary]');      // keepControls can have replaced the first one
+   if (shown) shown.textContent = summaryText(row);
    save();
    syncRowSnapshot(row);
   };
@@ -491,7 +513,7 @@
   qtyInput.min = '1';
   qtyInput.max = '9999';
   qtyInput.value = String(api.rowCopies(row));
-  qtyInput.setAttribute('data-scan-qty', row.code);
+  qtyInput.setAttribute('data-scan-qty', row.id);
   // A scanner can type into this field: select what stands there, and take more than four digits with Enter as a scan.
   let held = api.rowCopies(row);
   const setQuantity = quantity => {
@@ -507,14 +529,17 @@
    event.preventDefault();
    const typed = String(qtyInput.value || '').trim();
    if (!/^[0-9]{5,}$/.test(typed)) return;
-   setQuantity(held);
-   submitCode(typed);
+   // A quantity typed just before stands in front of the barcode.
+   const code = [typed.slice(-13), typed.slice(-12)].find(isBarcode) || typed;
+   const front = typed.slice(0, typed.length - code.length);
+   setQuantity(/^[0-9]{1,4}$/.test(front) && Number(front) ? Number(front) : held);
+   submitCode(code);
   });
   qtyInput.addEventListener('input', () => {
    if (Number(qtyInput.value) > 9999) { row.quantity = held; changed(); api.countQueue(); return; }
    row.quantity = api.rowCopies({quantity: qtyInput.value});
    row.notice = '';
-   repeatNote?.remove();
+   card.querySelector('[data-scan-repeat]')?.remove();
    changed();
    api.countQueue();
   });
@@ -522,22 +547,23 @@
   if (state.where !== 'wishlist') {
    const name = row.name || row.number || row.code;
    ctrl.append(
-    field('Condition', makeSelect(Object.entries(COND_LABELS), row.condition, `Condition for ${name}`, 'data-scan-cond', row.code, val => {
+    field('Condition', makeSelect(Object.entries(COND_LABELS), row.condition, `Condition for ${name}`, 'data-scan-cond', row.id, val => {
      if (VALID_COND.includes(val)) row.condition = val;
      changed();
     }), 'bw-scan-cond'),
-    field('Completeness', makeSelect(Object.entries(COMP_LABELS), row.completeness, `Completeness for ${name}`, 'data-scan-comp', row.code, val => {
+    field('Completeness', makeSelect(Object.entries(COMP_LABELS), row.completeness, `Completeness for ${name}`, 'data-scan-comp', row.id, val => {
      if (VALID_COMP.includes(val)) row.completeness = val;
      changed();
     }), 'bw-scan-comp'));
   }
-  ctrl.append(makeButton('Remove', 'button', {'data-scan-remove': row.code}, () => removeRow(row.code)));
+  ctrl.append(makeButton('Remove', 'button', {'data-scan-remove': row.id}, () => removeRow(row.id)));
   card.append(picture, body, sum, ctrl);
   return card;
  };
 
  const renderedRows = new Map();
  const rowSnapshot = row => JSON.stringify({
+  id: row.id,
   code: row.code,
   lookup: row.lookup,
   number: row.number,
@@ -554,16 +580,32 @@
   unknown: row.unknown,
   pending: row.pending,
   notice: row.notice,
-  open: expandedCode === row.code,
+  open: expandedId === row.id,
   where: state.where,
  });
  const syncRowSnapshot = row => {
-  const entry = renderedRows.get(row.code);
+  const entry = renderedRows.get(row.id);
   if (entry) entry.snapshot = rowSnapshot(row);
  };
  const buildRowNode = row => (
   !row.pending && row.problem ? renderProblemCard(row) : renderRow(row)
  );
+
+ // A row whose quantity, condition or completeness has the focus keeps those controls: only the rest is drawn again.
+ const keepControls = (old, fresh) => {
+  const ctrl = old.querySelector('.bw-scan-rctrl'), next = fresh.querySelector('.bw-scan-rctrl');
+  if (!ctrl || !next || !document.activeElement?.closest?.('.bw-scan-ctrl') || document.activeElement.closest('[data-scan-code]') !== old) return false;
+  if (old.classList.contains('bw-scan-box') || fresh.classList.contains('bw-scan-box')) return false;
+  Array.from(old.children).forEach(child => { if (child !== ctrl) child.remove(); });
+  Array.from(fresh.children).forEach(child => { if (child !== next) ctrl.before(child); });
+  Array.from(next.querySelectorAll('input, select')).forEach((control, index) => {
+   const mine = ctrl.querySelectorAll('input, select')[index];
+   if (!mine) return;
+   if (control.hasAttribute('aria-label')) mine.setAttribute('aria-label', control.getAttribute('aria-label'));
+   if (mine !== document.activeElement || api.rowCopies({quantity: mine.value}) !== api.rowCopies({quantity: control.value})) mine.value = control.value;
+  });
+  return true;
+ };
 
  const render = () => {
   if (!listEl) return;
@@ -590,28 +632,29 @@
   }
   const emptyEl = listEl.querySelector('[data-scan-empty]');
   if (emptyEl) emptyEl.remove();
-  const liveCodes = new Set(state.rows.map(r => r.code));
+  const liveIds = new Set(state.rows.map(r => r.id));
   Array.from(listEl.querySelectorAll('[data-scan-code]')).forEach(node => {
-   if (!liveCodes.has(node.dataset.scanCode)) node.remove();
+   if (!liveIds.has(node.dataset.scanCode)) node.remove();
   });
   for (const code of Array.from(renderedRows.keys())) {
-   if (!liveCodes.has(code)) renderedRows.delete(code);
+   if (!liveIds.has(code)) renderedRows.delete(code);
   }
   state.rows.forEach((row, index) => {
    const snap = rowSnapshot(row);
-   const prev = renderedRows.get(row.code);
+   const prev = renderedRows.get(row.id);
    let node;
    if (prev && prev.node.parentElement === listEl) {
     if (prev.snapshot === snap) {
      node = prev.node;
     } else {
      node = buildRowNode(row);
-     prev.node.replaceWith(node);
-     renderedRows.set(row.code, {node, snapshot: snap});
+     if (keepControls(prev.node, node)) node = prev.node;
+     else prev.node.replaceWith(node);
+     renderedRows.set(row.id, {node, snapshot: snap});
     }
    } else {
     node = buildRowNode(row);
-    renderedRows.set(row.code, {node, snapshot: snap});
+    renderedRows.set(row.id, {node, snapshot: snap});
     const ref = listEl.children[index];
     if (ref) ref.before(node);
     else listEl.append(node);
@@ -625,16 +668,17 @@
  };
 
  const submitCode = raw => {
-  const code = String(raw || '').trim();
+  const {code, count} = readTyped(raw);
   if (input) {
    input.value = '';
    input.focus();
   }
   if (!code || readOnly || isDemo) return;
   clearAlert();
-  const existing = findRowByCode(code);
+  const existing = state.rows.find(r => r.code === code && sameState(r, state)) || null;
+  const known = existing ? null : state.rows.find(r => r.code === code && !r.pending && !r.problem);
   if (existing && !existing.problem) {
-   existing.quantity = api.rowCopies(existing) + 1;
+   existing.quantity = api.rowCopies(existing) + count;
    existing.notice = `Scanned again, now ${existing.quantity}`;
    save();
    render();
@@ -643,34 +687,33 @@
    return;
   }
   if (existing && existing.problem) {
-   existing.quantity = api.rowCopies(existing) + 1;
+   existing.quantity = api.rowCopies(existing) + count;
    retryRow(existing, code);
    return;
   }
-  state.rows.unshift({
+  const row = {
+   ...(known || {lookup: code, number: null, item_id: null, name: '', theme: '', year: null, picture: null, owned: 0, unknown: false}),
+   id: newId(code),
    code,
-   lookup: code,
-   number: null,
-   item_id: null,
-   name: '',
-   theme: '',
-   year: null,
-   picture: null,
-   quantity: 1,
+   quantity: count,
    condition: state.condition,
    completeness: state.completeness,
    problem: null,
    before: null,
-   owned: 0,
-   unknown: false,
-   pending: true,
+   pending: !known,
    notice: '',
-  });
+  };
+  state.rows.unshift(row);
   save();
   render();
   api.countQueue();
+  if (known) {      // the same set in another condition: nothing to look up
+   announce(`${row.name || row.number || code}, ${summaryText(row)}`);
+   askRowPicture(row);
+   return;
+  }
   announce(`Looking up ${code}`);
-  enqueueLookup(code, code);
+  enqueueLookup(row.id, code);
  };
 
  const review = async () => {
@@ -705,10 +748,10 @@
    const index = remaining.findIndex(({row}) => (item.item_id != null && row.item_id === item.item_id) || row.number === item.number);
    if (index === -1) return item;
    const [src] = remaining.splice(index, 1);
-   reviewedRows.push([src.row.code, src.quantity]);
+   reviewedRows.push([src.row.id, src.quantity]);
    return isWish ? item : {...item, condition: src.condition, completeness: src.completeness};
   });
-  state.reviewed = {batch: result.batch, rows: reviewedRows};
+  if (reviewedRows.length) state.reviewed = {batch: result.batch, rows: reviewedRows};      // else the page keeps the review before
   save();
   api.applyScanReview(result, () => lines);
  };
@@ -719,13 +762,13 @@
   if (!reviewed || reviewed.batch !== batch) return;
   const added = new Map(reviewed.rows);
   state.rows = state.rows.filter(row => {
-   if (!added.has(row.code)) return true;
-   const left = api.rowCopies(row) - added.get(row.code);
+   if (!added.has(row.id)) return true;
+   const left = api.rowCopies(row) - added.get(row.id);
    if (left > 0) Object.assign(row, {quantity: left, notice: ''});
    return left > 0;
   });
   state.reviewed = null;
-  if (expandedCode && !findRowByCode(expandedCode)) expandedCode = null;
+  if (expandedId && !findRow(expandedId)) expandedId = null;
   save();
   render();
   api.countQueue();
@@ -775,6 +818,16 @@
   }
  });
 
+ // A scanner types wherever the focus is. While Scan is open, a digit typed outside a text field belongs to the scan field.
+ document.addEventListener('keydown', event => {
+  if (!input || !/^[0-9]$/.test(event.key || '') || event.ctrlKey || event.metaKey || event.altKey) return;
+  if (!q('input[name="mode"][value="scan"]')?.checked || q('[data-intake]')?.hidden) return;
+  const at = document.activeElement;
+  if (at?.isContentEditable || at?.tagName === 'TEXTAREA' || at?.closest?.('dialog')) return;
+  if (at?.tagName === 'INPUT' && !['radio', 'checkbox', 'button', 'submit'].includes(at.type)) return;
+  input.focus();
+ });
+
  syncDefaultsUI();
  render();
  api.countQueue();
@@ -786,5 +839,5 @@
  if (q('input[name="mode"][value="scan"]')?.checked) input?.focus();
 
  // Re-ask any lookup interrupted by a page reload, in order.
- state.rows.filter(r => r.pending).forEach(r => enqueueLookup(r.code, r.lookup || r.code));
+ state.rows.filter(r => r.pending).forEach(r => enqueueLookup(r.id, r.lookup || r.code));
 })();

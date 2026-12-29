@@ -264,3 +264,14 @@ def test_a_seven_digit_set_number_is_no_cut_off_barcode(coll, monkeypatch):
 def only_barcode(result):
     (row,) = result['unresolved']
     return row['barcode']
+
+
+def test_two_conditions_of_one_set_are_saved_as_two_copies(coll):
+    """The Scan page sends one row per condition; the second one is another copy."""
+    item = coll.item('sets', '1000-1')
+    proposal = add.resolve(coll.db, [dict(item_id=item, color_id=None, quantity=1, condition=c) for c in ('new', 'used')], 'owned')['items']
+    edits = [{**row, 'condition': c, 'completeness': done, 'decision': d}
+             for row, c, done, d in zip(proposal, ('new', 'used'), ('sealed', 'complete'), ('', 'another'))]
+    add.confirm(coll.db, add.validate_edits(coll.db, proposal, edits, batch='scan'), batch='scan')
+    saved = coll.db.execute('SELECT condition, completeness FROM main.copy WHERE item_id=? ORDER BY condition', (item,)).fetchall()
+    assert [tuple(r) for r in saved] == [('new', 'sealed'), ('used', 'complete')]

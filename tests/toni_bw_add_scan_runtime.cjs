@@ -977,6 +977,19 @@ const unknownSetB = {
   assert.equal(h.q('[data-queued]').textContent, '4 sets scanned');
  }
 
+ // 18b. A reply that lands in the middle of a scan into the row's quantity leaves the digits alone.
+ {
+  let release;
+  const h = createHarness({handler: async () => { await new Promise(resolve => { release = resolve; }); return setReply({...fishingCutter}); }});
+  await h.scan('8');
+  const field = h.q('[data-scan-qty="8"]');
+  field.focus(); field.value = '57020'; await field.trigger('input');
+  release(); await flush(); await flush();
+  assert.ok(textOf(h.q('[data-scan-code="8"]')).includes('Fishing Cutter'));
+  assert.equal(h.q('[data-scan-qty="8"]'), field);
+  assert.equal(field.value, '57020');
+ }
+
  // 19. Problem cards: a second box counts, a wrong typed number keeps the card, no sets to choose from asks for the number, a refusal shows its reason.
  {
   const replies = {
@@ -1069,7 +1082,7 @@ const unknownSetB = {
    : setReply({...fishingCutter, item_id: Number(body.text.slice(0, 9)), number: `${body.text}-1`, label: `${body.text}-1`, name: `Set ${body.text}`, owned: 0}))});
   await h.scan('7');
   const qty = () => h.q('[data-scan-qty="7"]');
-  for (const [typed, code, left] of [['35702017153261', '5702017153261', '3'], ['4036000291452', '036000291452', '4']]) {
+  for (const [typed, code, left] of [['35702017153261', '5702017153261', '3'], ['10036000291452', '036000291452', '10'], ['0036000291452', '0036000291452', '10']]) {
    qty().focus();
    qty().value = typed; await qty().trigger('input');
    await qty().trigger('keydown', {key: 'Enter'});
@@ -1081,6 +1094,10 @@ const unknownSetB = {
   field.value = '4006381333931';
   await field.trigger('keydown', {key: 'Enter'});
   assert.ok(h.q('[data-scan-code="4006381333931"]') && h.q('[data-scan-set-input="miss"]'));
+  field.value = '4644006381333931 x3';
+  await field.trigger('keydown', {key: 'Enter'});
+  assert.equal(field.value, '464');
+  assert.equal(h.q('[data-scan-qty="4006381333931"]').value, '4');
 
   const type = key => h.document.events.keydown.forEach(fn => fn({key}));
   const scanField = h.q('[data-scan-input]');

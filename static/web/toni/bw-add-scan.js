@@ -247,6 +247,13 @@
   const digits = Array.from(text.padStart(13, '0'), Number);
   return digits.reduce((sum, d, i) => sum + d * (i % 2 ? 3 : 1), 0) % 10 === 0;
  };
+ // A barcode scanned behind something typed: {front, code}, or null. Behind a typed 10 the twelve digits count, not "0" and the twelve.
+ const splitScan = text => {
+  if (isBarcode(text)) return {front: '', code: text};
+  const tails = [text.slice(-13), text.slice(-12)].filter(isBarcode);
+  const code = tails.length > 1 && tails[0][0] === '0' ? tails[1] : tails[0];
+  return code ? {front: text.slice(0, text.length - code.length), code} : null;
+ };
  // "10305-1 x2" or "10305-1, 2", as Paste reads it.
  const readTyped = raw => {
   const text = String(raw || '').trim();
@@ -436,7 +443,8 @@
    const submitLookup = () => {
     const typed = readTyped(setInput.value);
     if (!typed.code) { setInput.focus(); return; }
-    if (isBarcode(typed.code)) { setInput.value = ''; submitCode(typed.code); return; }      // the next box, scanned into this field
+    const scanned = splitScan(typed.code);
+    if (scanned) { setInput.value = scanned.front; submitCode(scanned.code, typed.count); return; }      // the next box, scanned into this field
     if (typed.count > 1) row.quantity = typed.count;
     retryRow(row, typed.code);
    };
@@ -530,8 +538,7 @@
    const typed = String(qtyInput.value || '').trim();
    if (!/^[0-9]{5,}$/.test(typed)) return;
    // A quantity typed just before stands in front of the barcode.
-   const code = [typed.slice(-13), typed.slice(-12)].find(isBarcode) || typed;
-   const front = typed.slice(0, typed.length - code.length);
+   const {front, code} = splitScan(typed) || {front: '', code: typed};
    setQuantity(/^[0-9]{1,4}$/.test(front) && Number(front) ? Number(front) : held);
    submitCode(code);
   });
@@ -602,6 +609,7 @@
    const mine = ctrl.querySelectorAll('input, select')[index];
    if (!mine) return;
    if (control.hasAttribute('aria-label')) mine.setAttribute('aria-label', control.getAttribute('aria-label'));
+   if (mine === document.activeElement && Number(mine.value) > 9999) return;      // a scan is on its way into this field
    if (mine !== document.activeElement || api.rowCopies({quantity: mine.value}) !== api.rowCopies({quantity: control.value})) mine.value = control.value;
   });
   return true;
@@ -667,8 +675,8 @@
   });
  };
 
- const submitCode = raw => {
-  const {code, count} = readTyped(raw);
+ const submitCode = (raw, times) => {
+  const {code, count: typedCount} = readTyped(raw), count = times || typedCount;
   if (input) {
    input.value = '';
    input.focus();

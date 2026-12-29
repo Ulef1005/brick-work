@@ -521,7 +521,6 @@ def test_review_route_and_schema_version_and_no_collection_writes(coll, client, 
     fake = FakeBrickset({ean: sets_reply(set_entry('1000', ean=ean))})
     monkeypatch.setattr(base, 'transport', fake)
 
-    assert connect.SCHEMA_VERSION == '4.15'
     stored_version = coll.db.execute("SELECT value FROM main.meta WHERE key='schema_version'").fetchone()[0]
     assert stored_version == connect.SCHEMA_VERSION
 

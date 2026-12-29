@@ -1910,6 +1910,33 @@
    "max": 2400,
    "built": true,
    "approved": false
+  },
+  {
+   "screen": "b262-views-on-sets",
+   "state": "",
+   "world": "showcase",
+   "path": "/collection/sets",
+   "script": "const t=document.querySelector('[data-csrf]').dataset.csrf;const r=await fetch('/collection/views/create',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({csrf_token:t,name:\"Incomplete in Shelf A2\",query:\"\",filters:{},sort:'name',direction:'asc'})});const j=await r.json();location.href='/collection/sets?view='+j.view_id;",
+   "built": true,
+   "approved": false
+  },
+  {
+   "screen": "b263-saving-a-view",
+   "state": "",
+   "world": "showcase",
+   "path": "/collection/sets",
+   "script": "const q=document.querySelector('[data-bc-search]');q.value='Lion';q.dispatchEvent(new Event('input'));await new Promise(r=>setTimeout(r,300));document.querySelector('[data-bp-save-view]').hidden=false;document.querySelector('[data-bp-save-view]').click();await new Promise(r=>setTimeout(r,300));",
+   "built": true,
+   "approved": false
+  },
+  {
+   "screen": "b264-view-filters-and-empty",
+   "state": "",
+   "world": "showcase",
+   "path": "/collection/sets",
+   "script": "const t=document.querySelector('[data-csrf]').dataset.csrf;const r=await fetch('/collection/views/create',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({csrf_token:t,name:\"Nothing yet\",query:\"zzz no set\",filters:{},sort:'name',direction:'asc'})});const j=await r.json();location.href='/collection/sets?view='+j.view_id;",
+   "built": true,
+   "approved": false
   }
  ]
 }

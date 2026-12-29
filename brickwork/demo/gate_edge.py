@@ -15,6 +15,7 @@ count stays); only states that name `edge-value` see it, and the `edge` worlds' 
 The worlds themselves are named in scripts/screen_gate.py: `edge` (this layer), `edge-read-only` (the same data on an instance switched to
 read-only, screen 19) and `edge-empty` (no copy at all, screen 36). Everything is invented and deterministic (its own seed and the demo clock); the
 numbers sit in a range no catalogue uses (998xx-1 and up)."""
+import os
 import random
 import sqlite3
 from contextlib import closing
@@ -243,6 +244,45 @@ class InstructionLayer(Layer):
 
 def instruction_layer(data=dataset.DATA, pictures=True):
     return InstructionLayer(showcase.Path(data), pictures)
+
+
+FOLDER_FILES = ('Castle/99101-1 booklet 1.pdf', 'Castle/99101-1 booklet 2.pdf', 'Castle/99101-1 booklet 3.pdf',   # one set: a preview, one too large for it, one gone
+                'Castle/99104.pdf', 'Old scans/1999.pdf', 'Old scans/castle-booklet.pdf', 'Old scans/price-list.pdf', 'Old scans/gone.pdf')
+
+
+def folder_of(store: Path) -> Path:
+    """The instruction folder of the edge-folder world, beside its store."""
+    return Path(store).parent / 'instruction-folder'
+
+
+def stage_folder(store: Path) -> None:
+    """An instruction folder of invented PDFs, scanned twice by the app's own job (#1995): the second scan misses two files."""
+    from ..core import instruction_scan, instruction_thumbnails
+    from ..core.admin import database
+    folder, before = folder_of(store), os.environ.get('BW_INSTRUCTION_FOLDER')
+    for n, name in enumerate(FOLDER_FILES):
+        path = folder / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(invented_pdf(path.stem, n))
+    with open(folder / FOLDER_FILES[1], 'r+b') as large:
+        large.truncate(21 * 1024 * 1024)
+    os.environ['BW_INSTRUCTION_FOLDER'] = str(folder)
+    patched = clock.freeze_clock()
+    try:
+        with database(store) as db:
+            for gone in ((), (FOLDER_FILES[2], FOLDER_FILES[7])):
+                for name in gone:
+                    (folder / name).unlink()
+                instruction_scan.Scans(db).run(instruction_scan.queue_scan(db, via='app'))
+                instruction_thumbnails.Thumbnails(db).drain()
+            ignored = db.execute('SELECT id FROM instruction_folder_file WHERE path=?', (FOLDER_FILES[6],)).fetchone()[0]
+            instruction_scan.ignore(db, ignored, True)
+    finally:
+        clock.thaw_clock(patched)
+        if before is None:
+            os.environ.pop('BW_INSTRUCTION_FOLDER', None)
+        else:
+            os.environ['BW_INSTRUCTION_FOLDER'] = before
 
 
 def stage_wish_parts(store: Path) -> None:

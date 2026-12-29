@@ -170,7 +170,7 @@ def test_the_band_and_a_builder_that_is_not_stated(env, monkeypatch):  # noqa: F
     assert section.index('Add a model from a file') < section.index(BAND)
     assert 'alt="In partnership with Back of the Box Builds"' in section
     assert '<b aria-hidden="true">In partnership with Back of the Box Builds</b>' in section
-    assert 'More models for this set, designed by fans and shown with the site’s permission.' in section
+    assert 'Builds for this set on Back of the Box Builds, shown with the site’s permission.' in section
     assert 'backoftheboxbuilds.png' in section
     assert 'builder not stated' in _words(_chunks(page)[0]) and 'Built by' not in section
 

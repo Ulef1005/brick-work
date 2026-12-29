@@ -101,6 +101,8 @@ WORLDS = WORLDS + ('showcase-labels',)   # screen 34's address-warning state: th
 WORLDS = WORLDS + ('demo-wish-parts',)   # screen 46 [wish-detail-parts] (#1317): the demo world plus a wish for an owned set and grouped part lists
 WORLDS = WORLDS + ('real-demo',)   # the 'real' world built as the exported demo builds it (brickwork/demo/export.py): 6085-1 is a copy with four missing pieces and a ready 3D model; the 3D tutorial pictures of scripts/site_shots.py
 WORLDS = WORLDS + ('frames-set-not-owned',)   # frame 162 (#1586): the exported demo without a copy or wish of 6085-1, with its picture, ready 3D model and loose parts covering 517 of 631 pieces
+WORLDS = WORLDS + ('edge-folder',)   # the edge world with a scanned instruction folder (#1995): brickwork/demo/gate_edge.py stage_folder
+
 
 def build_store(name: str, store: Path) -> None:
     """Build the invented collection of world `name` at `store` (and its catalogue beside it), with its staged checks. The one place a gate world's data
@@ -110,6 +112,7 @@ def build_store(name: str, store: Path) -> None:
     layers['frames-brickowl'] = frames_brickowl.layer   # frame 72's catalogue holds 31109-1 Pirate Ship
     layers['frames-import'] = frames.layer
     layers['demo-wish-parts'] = None
+    layers['edge-folder'] = gate_edge.layer
     layers['real-demo'] = lambda: real.layer(demo=True)
     layers['frames-set-not-owned'] = frames.not_owned_layer
     dataset.build(store, layer=layers[name]() if layers[name] else None)
@@ -140,6 +143,8 @@ def build_store(name: str, store: Path) -> None:
     if name == 'frames-import':
         from brickwork.demo import frames_import
         frames_import.stage(store)   # frames 74, 75, 82-85: the Import page's staged files and its finished import
+    if name == 'edge-folder':
+        gate_edge.stage_folder(store)   # the Instruction folder section and the booklets from it (#1995)
     if name == 'demo-wish-parts':
         gate_edge.stage_wish_parts(store)   # screen 46 [wish-detail-parts] (#1317): wish for an owned set and grouped part lists
 
@@ -191,8 +196,8 @@ def world(name: str, warm_up: list[str] = ()):
     brickwork/demo/gate_edge.py, #268; 'real', the real-sets demo world of brickwork/demo/real.py, #332; 'real-demo', the same world as the exported demo builds it, with the copy of 6085-1 and its 3D model); yields its base URL. The `warm_up` paths are requested once before the clock is frozen,
     so that every module a page imports lazily has been imported by then."""
     from brickwork.core import secrets
-    saved = {k: os.environ.get(k) for k in ('BW_DB_PATH', 'BW_EMBEDDED_WORKER', 'BW_ALLOW_NO_LOGIN', 'BW_AUTHENTICATION_PASSWORD', *secrets.CREDENTIAL_NAMES)}
-    for key in secrets.CREDENTIAL_NAMES:
+    saved = {k: os.environ.get(k) for k in ('BW_DB_PATH', 'BW_EMBEDDED_WORKER', 'BW_ALLOW_NO_LOGIN', 'BW_AUTHENTICATION_PASSWORD', 'BW_INSTRUCTION_FOLDER', *secrets.CREDENTIAL_NAMES)}
+    for key in ('BW_INSTRUCTION_FOLDER', *secrets.CREDENTIAL_NAMES):
         os.environ.pop(key, None)
     try:
         with world_folder() as scratch, edge_seams(name):
@@ -200,6 +205,9 @@ def world(name: str, warm_up: list[str] = ()):
                 raise ValueError(f'unknown world {name}')
             store = Path(scratch) / 'brickwork.db'
             build_store(name, store)
+            if name == 'edge-folder':
+                from brickwork.demo import gate_edge
+                os.environ['BW_INSTRUCTION_FOLDER'] = str(gate_edge.folder_of(store))
             from brickwork.core import thumbnails
             thumbnails.pregenerate(store)   # every thumbnail exists before the first capture: the first request for a picture is answered with the original file while the thumbnail is built, so the first capture to show a picture would differ from the rest (#268)
             from brickwork.demo.export import make_app

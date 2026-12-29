@@ -15,7 +15,7 @@ The website Back of the Box Builds shows builds that use the parts of one or mor
 - **A build's file is loaded only when a user taps.**
 - **A loaded build is an own model with a fixed credit:** the builder and the link. This amends [0054](0054-own-models-in-the-set-model-table.md), where the user types the link.
 - **A script reads the site once a month.** In the workflow `site-builds`, `scripts/site_builds.py` fetches one page at a time, at least a second apart. It obeys `robots.txt`. Later runs read only pages that changed.
-- **Only build facts are kept:** address, name, builder, set numbers and file address. No page and no picture is stored.
+- **Only build facts are kept:** address, name, builder, set numbers, file address, the date of the last change, and whether there is a PDF. No page and no picture is stored.
 - **Builders can ask to be left out.** Their names stay in a secret of the repository, not in the list. The notes in the list hold nothing about their pages either. While at least one name is left out, every run reads all pages with a note again, so the run takes longer. A deleted secret or a lost line lists the builder again, so the maintainer checks the printed number.
 - **The list sits on its own branch, not in a release.** Releases of the project cannot be changed after publishing.
 - **One commit replaces the branch.** It has no parent, so every new list replaces the old one.

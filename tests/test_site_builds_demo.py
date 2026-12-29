@@ -58,7 +58,7 @@ def test_castle_page_shows_band_four_states_and_load_button(exported):
     assert re.search(r'\sdata-bm-site(?![\w-])', text)
     assert text.count('data-bm-build') == 4
     assert 'alt="In partnership with Back of the Box Builds"' in text
-    assert 'More models for this set, designed by fans and shown with the site’s permission.' in text
+    assert 'Builds for this set on Back of the Box Builds, shown with the site’s permission.' in text
     assert '+ 2 more builds' in text
 
     for snippet in (

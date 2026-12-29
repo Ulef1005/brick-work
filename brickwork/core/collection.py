@@ -1245,6 +1245,8 @@ def instruction_files(db, item_ids, *, archived=False):
         WHERE a.id IN (SELECT value FROM json_each(?)) ORDER BY f.id""", (int(archived), _in(item_ids))):
         file = dict(r)
         linked, size, missing_at = (file.pop(key) for key in ('folder_link', 'folder_size', 'folder_missing_at'))
+        file['from_folder'] = linked is not None
+        file['missing_from_folder'] = linked is not None and missing_at is not None
         if linked is not None:      # the size of the last scan: a list never looks into the folder
             file['size_kb'] = round(size / 1024) if missing_at is None else None
         else:

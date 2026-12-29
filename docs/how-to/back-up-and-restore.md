@@ -64,6 +64,8 @@ Copy those folders with your usual file backup. The database stores only relativ
 
 The photo and the PDF of a custom set, and every PDF you uploaded, are your own. They lie in `data/images/own` and `data/instructions`, and no download brings them back. Keep both folders in the backup.
 
+**Your own instruction folder is not in the backup** (since 1.4.0). If Brick Work [reads PDFs from a folder](add-a-box-or-instructions.md#read-pdfs-from-a-folder), the database knows only which file belongs to which set. Back that folder up yourself. After a restore, connect the same folder with the same file names, and the PDFs open again.
+
 Keep `secret.key` too if you copy the data folder or `brickwork.db` itself (a file copy, not the export above). Brick Work makes it beside `brickwork.db` the first time key entry is needed (opening Catalogues & keys or Get started step 2), and it is the key that encrypts them. Restore the two together: without the matching `secret.key` the stored source keys cannot be decrypted and must be entered again. If you set `BW_SECRET_KEY` instead, there is no file and that variable is what you keep. The database export and the API export leave out the stored source keys, so they need no `secret.key`.
 
 Also keep your settings file (`data/.env`, or wherever you set your `BW_*` variables).

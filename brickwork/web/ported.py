@@ -104,7 +104,8 @@ PORTED |= {'web.bw_custom_set', 'web.bw_custom_set_details', 'web.bw_custom_set_
 PORTED |= {'web.bw_custom_version', 'web.bw_custom_version_compare', 'web.bw_custom_version_import'}
 # #1458: the writes of the instruction folder: scan, assign, assign the suggested, ignore and stop ignoring (instruction_folder_views.py).
 PORTED |= {'web.bw_instruction_folder_scan', 'web.bw_instruction_folder_assign', 'web.bw_instruction_folder_assign_suggested',
-           'web.bw_instruction_folder_ignore', 'web.bw_instruction_folder_stop_ignoring'}
+           'web.bw_instruction_folder_ignore', 'web.bw_instruction_folder_stop_ignoring',
+           'web.bw_instruction_folder_state', 'web.bw_instruction_folder_files', 'web.bw_instruction_folder_sets'}
 PORTED |= {'web.bw_parts3d', 'web.bw_parts3d_one', 'web.bw_parts3d_shape', 'web.bw_parts3d_file',
            'web.bw_parts3d_missed', 'web.bw_parts3d_searches', 'web.bw_parts3d_searches_clear'}   # #1969: the page "3D parts": search and tree (part_views.py)
 

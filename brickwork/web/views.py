@@ -116,7 +116,7 @@ def bw_admin(page):
     if page not in titles:
         abort(404)
     group = request.args.get('group', 'owners')
-    error, data = None, None
+    error, data, folder = None, None, None
     try:
         if page in admin_ops.CATALOGUE_PAGES:
             data = admin_ops.catalogue_pages(page)
@@ -154,6 +154,11 @@ def bw_admin(page):
                     data['labels_address'] = data['labels_address'][0] if data['labels_address'] else ''
                     data['saved'] = settings_undo_offer(rdb, request.args.get('saved', ''))
                 data['summary'] = admin_ops.settings_summaries(data)
+            if page == 'instructions':
+                from ..core import instruction_folder_page
+                with _database(read_only=True, require_catalogue=False) as idb:
+                    folder = instruction_folder_page.state(idb)
+                    instruction_folder_page.mark_booklets(idb, data)
             if page == 'catalogues':
                 from ..core import keys as key_store, secrets as key_secrets
                 data['view'] = admin_ops.catalogues_view(data, key_store.field_map(), key_secrets.entry_available(),
@@ -171,7 +176,7 @@ def bw_admin(page):
     from ..core.admin import SOURCE_STEPS
     from ..core import keys, secrets
     return render_no_store('web/toni/web/bw_admin.html',
-        page=page, title=titles[page], data=data, error=error, group=group,
+        page=page, title=titles[page], data=data, error=error, group=group, folder=folder,
         steps=SOURCE_STEPS, item_types=sorted(TYPES), type_letters=sorted(KIND_TYPE.values()), csrf_token=bw_add_token(), can_edit=bw_collection_editable(),
         key_fields=keys.field_map(), key_entry=secrets.entry_available())
 

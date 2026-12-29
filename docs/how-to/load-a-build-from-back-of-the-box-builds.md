@@ -13,7 +13,7 @@ Some sets have fan builds on Back of the Box Builds. You can see them on the set
 
 On the set page, open **Other models of this set**. Under any LDraw models and **Add a model from a file**, Brick Work shows the Back of the Box Builds logo and this line:
 
-*More models for this set, designed by fans and shown with the site's permission.*
+*Builds for this set on Back of the Box Builds, shown with the site's permission.*
 
 The heading shows the counts, for example **2 models · 5 builds**. A count of zero is left out.
 

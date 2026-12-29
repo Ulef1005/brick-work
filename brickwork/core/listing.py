@@ -165,7 +165,7 @@ def _missing_over(r, key, value, filters):
     return float(r.get('missing_parts') or 0) > int(value)     # parts only, never figures
 
 
-_PREDICATES = {'missing_over': _missing_over, 'build_state': _build_state,'inventory': _inventory, 'problem': _problem, 'duplicates': _is_flag, 'archived': _archived, 'since': _since,
+_PREDICATES = {'missing_over': _missing_over, 'build_state': _build_state, 'inventory': _inventory, 'problem': _problem, 'duplicates': _is_flag, 'archived': _archived, 'since': _since,
                'under_max': _under_max, 'entity': _entity, **{k: _is_flag for k in ('completes', 'has_file', 'owned', 'spare', 'undoable', 'failed')}}
 
 

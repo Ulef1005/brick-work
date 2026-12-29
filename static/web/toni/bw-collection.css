@@ -1341,3 +1341,11 @@ p.tw-donor-line:not(#_):not(#_):not(#_) a { display:inline-flex;align-items:cent
 
 /* MOC tag outside .b-prime: wishlist rows, Complete sets and the set page (#1875). */
 :is(#bw-collection,#bw-planning,#bw-workbench) .tag.bp-self { display:inline-flex;align-items:center;align-self:flex-start;justify-self:start;flex:none;height:22px;padding:0 7px;border:1.5px solid var(--tw-text);border-radius:3px;color:var(--tw-text);font:600 11px var(--tw-font-label);letter-spacing:.08em;text-transform:uppercase;white-space:nowrap; }
+
+/* Frame 264 a: Missing parts in the filter panel of Sets, the tick of the chosen button and the own number (#2015). */
+#bw-collection:not(#_):not(#_) .bc-over-tick { display:none; width:16px; height:16px; flex:none; }
+#bw-collection:not(#_):not(#_) [aria-pressed=true]>.bc-over-tick { display:inline-block; vertical-align:-3px; }
+#bw-collection:not(#_):not(#_) .bc-over-own { display:flex; flex-direction:row; align-items:center; justify-content:space-between; gap:12px; margin:10px 0 0; text-align:left; font:400 15px/20px var(--tw-font); color:var(--tw-text); }
+#bw-collection:not(#_):not(#_) .bc-over-own input { flex:none; width:96px; height:44px; min-height:44px; margin:0; padding:0 12px; box-sizing:border-box; border:1px solid var(--tw-text-muted); border-radius:var(--tw-r-1); background:var(--tw-field); color:var(--tw-text); font:400 15px/1.3 var(--tw-font); text-align:right; box-shadow:none; }
+#bw-collection:not(#_):not(#_) .bc-over-own input[aria-invalid=true] { border-color:var(--tw-text); box-shadow:inset 0 0 0 1px var(--tw-text); }
+#bw-collection:not(#_):not(#_) [data-bc-over-message] { margin:6px 0 0; font:400 14px/20px var(--tw-font); color:var(--tw-text); }

@@ -100,5 +100,5 @@ def payload(rows, query="", filters=None, sort="index", direction="asc"):
     # The last field (`copies`) is named only when a record holds it: a list without such a row is written as before.
     fields = FIELDS if any(KEYS[-1] in record for record in records) else FIELDS[:-1]
     # Same script-safe escaping as Jinja tojson, with compact separators.
-    encoded = json.dumps({'fields':fields, 'rows':records},separators=(',', ':'), ensure_ascii=False)
+    encoded = json.dumps({'fields':fields, 'rows':records}, separators=(',', ':'), ensure_ascii=False)
     return Markup(encoded.replace('&', '\\u0026').replace('<', '\\u003c').replace('>', '\\u003e').replace("'", '\\u0027'))

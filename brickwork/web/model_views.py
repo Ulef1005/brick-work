@@ -1091,6 +1091,7 @@ def _site_rows(db, item_id, on_site, can_add):
             found = []
     on_site = dict(on_site)
     may_load = can_add and site_builds.loading_allowed()
+    old = site_builds.may_be_locked(db, item_id) if found and may_load else set()
     loaded, files, rest = [], [], []
     for build in found:
         state = build['state']
@@ -1103,7 +1104,7 @@ def _site_rows(db, item_id, on_site, can_add):
             line = site_builds.GONE if state == 'gone' else _SITE_LINES[state]
         (files if state == 'file' else rest).append({
             'page': build['page'], 'name': build['name'], 'builder': build['builder'], 'state': state, 'line': line,
-            'can_load': state == 'file' and may_load,
+            'can_load': state == 'file' and may_load, 'may_be_locked': build['page'] in old,
         })
     loaded += [_loaded_build(view['link'], view) for view in on_site.values()]
     return loaded + files + rest

@@ -71,7 +71,7 @@ A loaded build never becomes the set's main 3D picture.
 
 ## What a locked file means
 
-Some Studio files on the site are protected by a password. Brick Work never opens a file around its password.
+Many Studio files uploaded before 2024 are locked with a password, and the instructions are on the build's page. Next to **Load in 3D**, **may be locked** marks a file from before 2024. You can still try to load it. Brick Work never opens a file around its password.
 
 A locked build has no **Load in 3D** button. If the site page has PDF instructions, open **Its page on Back of the Box Builds** to read them there. Brick Work remembers the lock and skips the file until the build changes on the site.
 

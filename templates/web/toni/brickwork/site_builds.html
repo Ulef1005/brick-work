@@ -27,7 +27,8 @@
 {%- if b.can_load or (v and (v.url or model3d.can_add)) -%}
 <div class="bm-site-acts">
 {%- if b.can_load -%}
-<button type="button" class="bm-ext-btn bm-own-btn" data-bm-site-load aria-label="Load in 3D: {{ b.name }}">Load in 3D</button>
+<button type="button" class="bm-ext-btn bm-own-btn" data-bm-site-load aria-label="Load in 3D: {{ b.name }}{% if b.may_be_locked %}, may be locked{% endif %}">Load in 3D</button>
+{%- if b.may_be_locked %}<span class="bm-site-hint">may be locked</span>{% endif -%}
 {%- endif -%}
 {%- if v and v.url -%}
 <a class="bm-ext-btn bm-own-btn" href="{{ v.url }}" aria-label="Open in 3D: {{ b.name }}">Open in 3D</a>

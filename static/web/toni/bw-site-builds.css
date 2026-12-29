@@ -20,6 +20,7 @@
 #bw-collection[data-type]:not(#_):not(#_) .bm-site-acts {display:flex;flex:none;flex-direction:column;gap:8px}
 #bw-collection[data-type]:not(#_):not(#_) .bm-site-acts>* {display:inline-flex;align-items:center;justify-content:center;min-height:44px;margin:0;text-align:center}
 #bw-collection[data-type]:not(#_):not(#_) .bm-site-acts>[hidden] {display:none}
+#bw-collection[data-type]:not(#_):not(#_) .bm-site-acts>.bm-site-hint {min-height:0;margin-top:-4px;font-weight:400;font-size:13px;line-height:20px;color:var(--tw-text-2)}
 #bw-collection[data-type]:not(#_):not(#_) .bw-site-what {overflow-wrap:anywhere}
 #bw-collection[data-type]:not(#_):not(#_) .bw-site-what a {display:inline-flex;align-items:center;gap:4px;min-height:24px;font-weight:600;color:var(--tw-accent-text);text-decoration:none}
 @media (max-width:600px) {

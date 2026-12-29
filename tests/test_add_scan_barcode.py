@@ -1,0 +1,171 @@
+"""Issue #2005, part A: the barcode state on unresolved rows of Add's Paste, asked for with `resolve(..., barcode_states=True)`.
+
+Invented replies only; the HTTP seam is `brickwork.core.sources.base.transport`. An autouse fixture fails any unexpected request."""
+import json
+
+import pytest
+
+from brickwork.core import add
+from brickwork.core.sources import base, brickset
+from tests.app4 import app4, client, coll, csrf, pair, read  # noqa: F401
+from tests.sources4 import keyed, unkeyed
+from tests.test_add_barcode import (MSG_CHECK_DIGIT, MSG_DISABLED, MSG_LATER, MSG_NO_KEY, MSG_NONE, MSG_REFUSED, MSG_SEVERAL,
+                                    MSG_UNREACHABLE, MSG_UNUSABLE, FakeBrickset, disable_brickset, gs1, set_entry,
+                                    sets_reply, wrong)
+
+SECRET = 'made-up-exception-text'
+MSG_PAUSED = 'Brickset is paused: the daily budget is used up.'
+
+
+@pytest.fixture(autouse=True)
+def no_unexpected_http(monkeypatch):
+    def fail(request):
+        raise AssertionError(f'unexpected HTTP request: {request.full_url}')
+    monkeypatch.setattr(base, 'transport', fail)
+
+
+def review(db, text):
+    return add.resolve(db, add.paste(text, 'set'), 'owned', barcode_states=True)
+
+
+def answer_with(monkeypatch, answers=None, default=None):
+    fake = FakeBrickset(answers, default)
+    monkeypatch.setattr(base, 'transport', fake)
+    return fake
+
+
+def only_row(result):
+    assert result['items'] == []
+    (row,) = result['unresolved']
+    return row
+
+
+def named(number, name, variant=1, image=None, **codes):
+    entry = {**set_entry(number, variant, **codes), 'name': name}
+    if image is not None:
+        entry['image'] = image
+    return entry
+
+
+def test_no_set_gives_none(coll, monkeypatch):
+    keyed(monkeypatch, 'brickset')
+    code = gs1('570000000101')
+    answer_with(monkeypatch, {code: sets_reply()})
+    assert only_row(review(coll.db, code)) == {'number': code, 'reason': MSG_NONE, 'barcode': {'state': 'none'}}
+
+
+def test_several_lists_matching_sets_from_the_stored_reply(coll, monkeypatch):
+    keyed(monkeypatch, 'brickset')
+    code = gs1('570000000102')
+    other = gs1('570000000103')
+    reply = sets_reply(
+        named('1000', 'Invented One', ean=code, image={'thumbnailURL': 'https://example.invalid/1.jpg', 'imageURL': 'https://example.invalid/big.jpg'}),
+        named('2000', 'Invented Other', ean=other),
+        named('3000', 'Invented Two', 2, upc=code, image={'imageURL': 'https://example.invalid/3.jpg'}),
+        named('4000', 'Invented Bare'),
+        named('5000', 'Invented Three', ean=code),
+    )
+    fake = answer_with(monkeypatch, {code: reply})
+    expected = {'number': code, 'reason': MSG_SEVERAL, 'barcode': {'state': 'several', 'sets': [
+        {'number': '1000-1', 'name': 'Invented One', 'image': 'https://example.invalid/1.jpg'},
+        {'number': '3000-2', 'name': 'Invented Two', 'image': 'https://example.invalid/3.jpg'},
+        {'number': '5000-1', 'name': 'Invented Three', 'image': None},
+    ]}}
+    assert only_row(review(coll.db, code)) == expected
+    assert len(fake.requests) == 1
+    assert only_row(review(coll.db, code)) == expected
+    assert len(fake.requests) == 1
+
+
+def test_several_by_match_count_leaves_out_sets_without_the_code(coll, monkeypatch):
+    keyed(monkeypatch, 'brickset')
+    code = gs1('570000000104')
+    answer_with(monkeypatch, {code: sets_reply(named('1000', 'Invented One', ean=gs1('570000000105')), matches=7)})
+    row = only_row(review(coll.db, code))
+    assert row['reason'] == MSG_SEVERAL
+    assert row['barcode'] == {'state': 'several', 'sets': []}
+
+
+def test_wrong_check_digit_and_cut_off_code_give_check(coll, monkeypatch):
+    keyed(monkeypatch, 'brickset')
+    bad = wrong(gs1('570000000106'))
+    assert only_row(review(coll.db, bad)) == {'number': bad, 'reason': MSG_CHECK_DIGIT, 'barcode': {'state': 'check'}}
+    short = gs1('570000000107')[:11]
+    result = add.resolve(coll.db, [dict(kind='set', number=short, quantity=1, barcode=True)], 'owned', barcode_states=True)
+    assert only_row(result) == {'number': short, 'reason': MSG_CHECK_DIGIT, 'barcode': {'state': 'check'}}
+
+
+def test_no_key_and_disabled(coll, monkeypatch):
+    code = gs1('570000000108')
+    unkeyed(monkeypatch)
+    assert only_row(review(coll.db, code)) == {'number': code, 'reason': MSG_NO_KEY, 'barcode': {'state': 'key'}}
+    keyed(monkeypatch, 'brickset')
+    disable_brickset(coll.db)
+    assert only_row(review(coll.db, code)) == {'number': code, 'reason': MSG_DISABLED, 'barcode': {'state': 'off'}}
+
+
+@pytest.mark.parametrize('reply, state, reason', [
+    (OSError(SECRET), 'unreachable', MSG_UNREACHABLE),
+    ({'status': 'error', 'message': f'Invalid API key {SECRET}'}, 'refused', MSG_REFUSED),
+    ({'status': 'error', 'message': SECRET}, 'unreachable', MSG_UNUSABLE),
+    ({'status': 'success', 'sets': SECRET}, 'unreachable', MSG_UNUSABLE),
+])
+def test_failed_lookups_never_expose_the_exception_text(coll, monkeypatch, reply, state, reason):
+    keyed(monkeypatch, 'brickset')
+    code = gs1('570000000109')
+    answer_with(monkeypatch, {code: reply})
+    row = only_row(review(coll.db, code))
+    assert row == {'number': code, 'reason': reason, 'barcode': {'state': state}}
+    assert SECRET not in json.dumps(row)
+
+
+def test_used_up_budget_gives_limit(coll, monkeypatch):
+    keyed(monkeypatch, 'brickset')
+    code = gs1('570000000110')
+    answer_with(monkeypatch, {code: {'status': 'error', 'message': 'API limit exceeded'}})
+    row = only_row(review(coll.db, code))
+    assert row['reason'].startswith(MSG_PAUSED)
+    assert row['barcode'] == {'state': 'limit'}
+
+
+def test_invalid_budget_setting_gives_limit(coll, monkeypatch):
+    keyed(monkeypatch, 'brickset')
+    monkeypatch.setenv('BW_BRICKSET_DAILY_BUDGET', 'many')
+    row = only_row(review(coll.db, gs1('570000000111')))
+    assert row['reason'] == 'The daily limit for Brickset is not valid · check BW_BRICKSET_DAILY_BUDGET, or use the set number'
+    assert row['barcode'] == {'state': 'limit'}
+
+
+def test_stop_after_a_source_failure_gives_later(coll, monkeypatch):
+    keyed(monkeypatch, 'brickset')
+    first, second = gs1('570000000112'), gs1('570000000113')
+    fake = answer_with(monkeypatch, {first: OSError(SECRET)})
+    rows = review(coll.db, f'{first}\n{second}')['unresolved']
+    assert rows[1] == {'number': second, 'reason': MSG_LATER, 'barcode': {'state': 'later'}}
+    assert len(fake.requests) == 1
+
+
+def test_lookup_budget_of_one_review_gives_later(coll, monkeypatch):
+    keyed(monkeypatch, 'brickset')
+    codes = [gs1(f'57000004{i:04d}') for i in range(add.BARCODE_LOOKUPS + 1)]
+    fake = answer_with(monkeypatch, default=sets_reply())
+    rows = review(coll.db, '\n'.join(codes))['unresolved']
+    assert [r['barcode'] for r in rows] == [{'state': 'none'}] * add.BARCODE_LOOKUPS + [{'state': 'later'}]
+    assert rows[-1]['reason'] == MSG_LATER
+    assert len(fake.requests) == add.BARCODE_LOOKUPS
+
+
+def test_rows_that_are_not_barcode_failures_have_no_barcode_key(coll, monkeypatch):
+    keyed(monkeypatch, 'brickset')
+    assert set(only_row(review(coll.db, 'not a line !'))) == {'number', 'reason'}
+
+
+def test_without_barcode_states_the_row_is_unchanged(coll, monkeypatch):
+    keyed(monkeypatch, 'brickset')
+    code = gs1('570000000115')
+    answer_with(monkeypatch, {code: sets_reply()})
+    assert only_row(add.resolve(coll.db, add.paste(code, 'set'), 'owned')) == {'number': code, 'reason': MSG_NONE}
+
+
+def test_stored_barcode_sets_is_empty_without_a_stored_reply(coll):
+    assert brickset.stored_barcode_sets(coll.db, gs1('570000000114')) == []

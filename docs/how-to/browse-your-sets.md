@@ -40,6 +40,10 @@ When no copy has a storage, the label and the index do not appear and the sets s
 - Under **Missing parts**, choose **More than 10**, **More than 50** or type a number of your own. It counts the missing parts of one copy, not figures. **All sets** turns it off.
 - When a set has several copies, one copy must meet all the copy filters together, such as storage and status. So the page and **Export these** show the same sets.
 
+## Save the filters as a view
+
+Press **Save as a view** in the row of chips to keep the filters, the search and the sort under a name. The views sit in a row above the list; see [Save a view of your sets](save-a-view-of-sets.md).
+
 ## Find a part by its element number
 
 *Since 1.4.0.*

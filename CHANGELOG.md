@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **Saved views on Sets** (#2017). Keep the filters, search and sort of **Sets** under a name with **Save as a view**. The views sit in a row above the list: open one with a tap, rename it, change it, delete it with **Undo**, or download it as CSV. A filter that is gone stays as a chip, and a view never widens to all sets. See [Save a view of your sets](docs/how-to/save-a-view-of-sets.md).
 - **Saved views are in your export** (#2016). A full own export and import carry your saved views of the Sets page. This needs a new database version, 4.17; the upgrade happens at start.
 - **Saved views in the API and MCP** (#2016). The API v2 and the MCP tools list, read, create, rename, change, delete and restore a saved view, and read its sets; each change has an Undo like the other writes.
 - **Find sets by their missing parts** (#2015). The filters of **Sets** have **Missing parts**: more than 10, more than 50, or a number of your own.

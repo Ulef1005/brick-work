@@ -1349,3 +1349,58 @@ p.tw-donor-line:not(#_):not(#_):not(#_) a { display:inline-flex;align-items:cent
 #bw-collection:not(#_):not(#_) .bc-over-own input { flex:none; width:96px; height:44px; min-height:44px; margin:0; padding:0 12px; box-sizing:border-box; border:1px solid var(--tw-text-muted); border-radius:var(--tw-r-1); background:var(--tw-field); color:var(--tw-text); font:400 15px/1.3 var(--tw-font); text-align:right; box-shadow:none; }
 #bw-collection:not(#_):not(#_) .bc-over-own input[aria-invalid=true] { border-color:var(--tw-text); box-shadow:inset 0 0 0 1px var(--tw-text); }
 #bw-collection:not(#_):not(#_) [data-bc-over-message] { margin:6px 0 0; font:400 14px/20px var(--tw-font); color:var(--tw-text); }
+
+/* #2017: saved views on the Sets page (frames 262 to 264). */
+#bw-collection:not(#_):not(#_):not(#_) .v-btn,
+body:has(#bw-collection[data-bp-sets]) .v-sheet .v-btn { display:inline-flex; align-items:center; justify-content:center; gap:8px; min-height:44px; padding:0 14px; margin:0; border:0; border-radius:var(--tw-r-1); font:600 15px/1.2 var(--tw-font); letter-spacing:0; text-transform:none; text-decoration:none; background:transparent; color:var(--tw-text); box-shadow:inset 0 0 0 1.5px var(--tw-text); box-sizing:border-box; cursor:pointer; white-space:nowrap; }
+#bw-collection:not(#_):not(#_):not(#_) .v-btn.v,
+body:has(#bw-collection[data-bp-sets]) .v-sheet .v-btn.v { background:var(--tw-accent); color:var(--tw-on-accent); box-shadow:none; }
+#bw-collection:not(#_):not(#_):not(#_) .v-btn[disabled],
+body:has(#bw-collection[data-bp-sets]) .v-sheet .v-btn[disabled] { opacity:.5; cursor:default; box-shadow:none; }
+#bw-collection:not(#_):not(#_):not(#_) .v-note { display:flex; align-items:center; flex-wrap:wrap; gap:4px 12px; margin:0; padding:8px 14px; box-sizing:border-box; border-radius:var(--tw-r-1); background:var(--tw-surface); box-shadow:inset 0 0 0 1.5px var(--tw-text); font:400 15px/1.4 var(--tw-font); color:var(--tw-text); }
+#bw-collection:not(#_):not(#_):not(#_) .v-note button { min-height:44px; padding:0 4px; border:0; background:transparent; box-shadow:none; font:600 15px/1.2 var(--tw-font); color:var(--tw-accent-text); cursor:pointer; }
+#bw-collection:not(#_):not(#_):not(#_) .v-views { position:relative; display:flex; align-items:center; gap:8px; flex-wrap:wrap; margin:10px 0 12px; min-width:0; }
+#bw-collection:not(#_):not(#_):not(#_) .v-view { display:inline-flex; align-items:center; justify-content:center; gap:6px; min-height:44px; padding:0 12px; margin:0; border:0; border-radius:var(--tw-r-1); background:transparent; color:var(--tw-text); box-shadow:inset 0 0 0 1.5px var(--tw-text); font:600 14px/1.2 var(--tw-font); letter-spacing:0; text-transform:none; cursor:pointer; white-space:nowrap; }
+#bw-collection:not(#_):not(#_):not(#_) .v-view.on { background:var(--tw-text); color:var(--tw-surface); box-shadow:none; }
+#bw-collection:not(#_):not(#_):not(#_) .v-view .v-n { font:500 13px/1 var(--tw-mono); opacity:.85; }
+#bw-collection:not(#_):not(#_):not(#_) .v-menu { position:absolute; top:calc(100% + 6px); right:0; z-index:30; width:min(240px,calc(100vw - 32px)); padding:6px; box-sizing:border-box; background:var(--tw-surface); border:1.5px solid var(--tw-text); border-radius:var(--tw-r-2); }
+#bw-collection:not(#_):not(#_):not(#_) .v-menu a,
+#bw-collection:not(#_):not(#_):not(#_) .v-menu button { display:flex; align-items:center; width:100%; min-height:44px; padding:0 10px; margin:0; border:0; border-radius:var(--tw-r-1); background:transparent; box-shadow:none; font:600 15px/1.3 var(--tw-font); color:var(--tw-text); text-decoration:none; text-align:left; box-sizing:border-box; cursor:pointer; }
+#bw-collection:not(#_):not(#_):not(#_) .v-menu :is(a,button)+:is(a,button) { border-top:1px solid var(--tw-divider); border-radius:0; }
+#bw-collection:not(#_):not(#_):not(#_) .v-changed-row { display:flex; flex-wrap:wrap; align-items:center; gap:8px 12px; }
+#bw-collection:not(#_):not(#_):not(#_) .v-changed { font:600 13px/18px var(--tw-font); color:var(--tw-text-2); }
+#bw-collection:not(#_):not(#_):not(#_) .v-acts { display:flex; flex-wrap:wrap; gap:8px; align-items:center; }
+#bw-collection:not(#_):not(#_):not(#_) .v-empty { display:grid; place-items:center; text-align:center; min-height:96px; padding:24px 16px; border:1.5px dashed var(--tw-text-muted); border-radius:var(--tw-r-2); font:400 15px/21px var(--tw-font); color:var(--tw-text-2); box-sizing:border-box; }
+body:has(#bw-collection[data-bp-sets]) .v-sheet { position:fixed; top:0; right:0; bottom:0; z-index:41; display:flex; flex-direction:column; gap:14px; width:min(420px,100%); height:100%; max-height:100%; box-sizing:border-box; padding:24px; overflow:auto; background:var(--tw-surface); color:var(--tw-text); border-left:1px solid var(--tw-divider); }
+body:has(#bw-collection[data-bp-sets]) .v-sheet [hidden] { display:none; }
+body:has(#bw-collection[data-bp-sets]) .v-sheet .v-head { display:flex; align-items:flex-start; justify-content:space-between; gap:12px; }
+body:has(#bw-collection[data-bp-sets]) .v-sheet h2 { margin:0; padding:0; border:0; font:600 20px/26px var(--tw-font); letter-spacing:0; text-transform:none; color:var(--tw-text); }
+body:has(#bw-collection[data-bp-sets]) .v-sheet form { display:flex; flex-direction:column; gap:14px; margin:0; }
+body:has(#bw-collection[data-bp-sets]) .v-sheet p { margin:0; font:400 14px/20px var(--tw-font); color:var(--tw-text-2); }
+body:has(#bw-collection[data-bp-sets]) .v-sheet .v-x { flex:none; width:44px; height:44px; min-height:44px; margin:-8px -8px 0 0; padding:0; border:0; background:transparent; box-shadow:none; color:var(--tw-text); display:grid; place-items:center; font:400 24px/1 var(--tw-font); cursor:pointer; }
+body:has(#bw-collection[data-bp-sets]) .v-sheet .v-field { display:grid; gap:6px; font:600 14px/20px var(--tw-font); color:var(--tw-text); margin:0; }
+body:has(#bw-collection[data-bp-sets]) .v-sheet .v-in { display:block; width:100%; min-height:44px; height:44px; padding:0 12px; margin:0; border:1px solid var(--tw-text-muted); border-radius:var(--tw-r-1); background:var(--tw-field); color:var(--tw-text); font:400 15px/1.3 var(--tw-font); box-shadow:none; box-sizing:border-box; }
+body:has(#bw-collection[data-bp-sets]) .v-sheet .v-in.v-err { border-color:var(--tw-text); box-shadow:inset 0 0 0 1px var(--tw-text); }
+body:has(#bw-collection[data-bp-sets]) .v-sheet p.v-errline { display:flex; align-items:center; gap:6px; margin:0; font:400 14px/20px var(--tw-font); color:var(--tw-text); }
+body:has(#bw-collection[data-bp-sets]) .v-sheet .v-foot { display:flex; gap:8px; margin-top:4px; }
+body:has(#bw-collection[data-bp-sets]) .v-sheet .v-foot .v-btn { flex:1; }
+body:has(#bw-collection[data-bp-sets]) .v-sheet .v-vlist { display:grid; border-top:1px solid var(--tw-divider); margin:0 -16px; }
+body:has(#bw-collection[data-bp-sets]) .v-sheet .v-vrow { display:flex; align-items:center; justify-content:space-between; gap:12px; width:100%; min-height:52px; padding:0 16px; margin:0; border:0; border-bottom:1px solid var(--tw-divider); border-radius:0; background:transparent; box-shadow:none; font:400 15px/20px var(--tw-font); color:var(--tw-text); text-align:left; box-sizing:border-box; cursor:pointer; }
+body:has(#bw-collection[data-bp-sets]) .v-sheet .v-vrow.on { font-weight:600; }
+body:has(#bw-collection[data-bp-sets]) .v-sheet .v-vrow>span:first-child { display:inline-flex; align-items:center; gap:8px; min-width:0; }
+body:has(#bw-collection[data-bp-sets]) .v-sheet .v-vrow .v-n { font:500 14px/1 var(--tw-mono); color:var(--tw-text-2); }
+@media(min-width:900px) {
+  #bw-collection:not(#_):not(#_):not(#_) .v-acts { flex-wrap:nowrap; flex:none; }
+}
+@media(min-width:768px) {
+  #bw-collection:not(#_):not(#_):not(#_) .v-views .v-view-pick { display:none; }
+  #bw-collection:not(#_):not(#_):not(#_) .v-views [data-bp-view-more] { margin-left:auto; }
+}
+@media(max-width:767px) {
+  #bw-collection:not(#_):not(#_):not(#_) .v-views { flex-wrap:nowrap; }
+  #bw-collection:not(#_):not(#_):not(#_) .v-views .v-view[data-bp-view] { display:none; }
+  #bw-collection:not(#_):not(#_):not(#_) .v-views .v-view-pick { flex:1 1 auto; min-width:0; justify-content:space-between; overflow:hidden; text-overflow:ellipsis; }
+  #bw-collection:not(#_):not(#_):not(#_) .v-views .v-view-pick>span { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  #bw-collection:not(#_):not(#_):not(#_) .v-views [data-bp-view-more] { flex:none; }
+  body:has(#bw-collection[data-bp-sets]) .v-sheet { top:auto; left:0; width:100%; height:auto; max-height:92%; border-left:0; border-top:1px solid var(--tw-divider); border-radius:16px 16px 0 0; padding:20px 16px 24px; }
+}

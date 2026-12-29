@@ -515,7 +515,7 @@
     let nodes=[...container.querySelectorAll('[data-bc-row]')];
     const records=virtual?decodeRecords(JSON.parse(source.textContent)):nodes.map((node,i)=>({...JSON.parse(node.dataset.record||'{}'),node,index:i}));
     const search=list.querySelector('[data-bc-search]'),sort=list.querySelector('[data-bc-sort]'),direction=list.querySelector('[data-bc-direction]'),group=list.querySelector('[data-bc-group]');
-    const filterControls=[...list.querySelectorAll('[data-bc-filter]')],chips=list.querySelector('[data-bc-chips]'),saveViewBtn=chips?.querySelector('[data-bp-save-view]'),count=list.querySelector('[data-bc-count]'),panel=list.querySelector('[data-bc-panel]');
+    const filterControls=[...list.querySelectorAll('[data-bc-filter]')],chips=list.querySelector('[data-bc-chips]'),clearFiltersBtn=chips?.querySelector('[data-bp-clear-filters]'),saveViewBtn=chips?.querySelector('[data-bp-save-view]'),count=list.querySelector('[data-bc-count]'),panel=list.querySelector('[data-bc-panel]');
     let inventory='parts',shownScope;
     // A filter with a default (the Stock scope of Parts and Minifigures, #20) returns to it instead of to Any.
     const preset=c=>c.dataset.bcDefault||'';
@@ -685,7 +685,7 @@
       const chosen=goneFilters.storage!==undefined?'':(bpStorageFilter?bpStorageFilter.value:'');
       list.querySelectorAll('[data-bp-storage]').forEach(b=>{const on=b.dataset.bpStorage===chosen;b.setAttribute('aria-pressed',String(on));b.classList.toggle('on',on);});
       const pick=list.querySelector('[data-bp-storage-select]');if(pick)pick.value=chosen;
-      const label=list.querySelector('[data-bp-storage-label]');if(label)label.textContent='Storage: '+(goneFilters.storage!==undefined?goneFilters.storage+' (deleted)':chosen===''?'all':chosen==='null'?'none':(bpById.get(chosen)?.name||'chosen'));
+      const label=list.querySelector('[data-bp-storage-label]');if(label)label.textContent='Storage: '+(goneFilters.storage!==undefined?(bpOpenView?.gone_names?.storage??goneFilters.storage)+' (deleted)':chosen===''?'all':chosen==='null'?'none':(bpById.get(chosen)?.name||'chosen'));
       const sorted=list.querySelector('[data-bp-sort-label]');if(sorted&&sort)sorted.textContent=(sort.options[sort.selectedIndex]?.textContent||'').toLowerCase();
     }
     list.querySelectorAll('[data-bp-storage]').forEach(b=>b.addEventListener('click',()=>{delete goneFilters.storage;if(bpStorageFilter){bpStorageFilter.value=b.dataset.bpStorage;render(true);}}));
@@ -795,7 +795,7 @@
       if(more)more.hidden=limit>=result.length;updatePager(result.length);
       const viewEmpty=list.querySelector('[data-bp-view-empty]');if(viewEmpty)viewEmpty.hidden=!(bpOpenView&&result.length===0);
       const empty=list.querySelector('[data-bc-empty]');if(empty)empty.hidden=result.length>0||!!bpOpenView;
-      if(chips){chips.replaceChildren();const active=[...(search?.value?[{label:'Search: '+search.value,clear:()=>search.value=''}]:[]),...Object.entries(goneFilters).map(([k,v])=>({label:filterLabel(k,filterControls.find(c=>c.dataset.bcFilter===k))+': '+v+' (deleted)',gone:[k,v],clear:()=>{delete goneFilters[k];}})),...filterControls.filter(c=>c.options&&c.value&&c.value!==preset(c)&&c.selectedIndex>=0).map(c=>({label:c.parentElement.firstChild.textContent.trim()+': '+c.options[c.selectedIndex].textContent,clear:()=>c.value=preset(c)})),...(overControl?.value?[{label:'Missing parts: more than '+overControl.value,clear:()=>{overControl.value='';refuseOver(false);}}]:[])];active.forEach(a=>{const b=document.createElement('button');b.type='button';b.textContent=a.label+' ×';b.setAttribute('aria-label','Remove '+a.label);if(a.gone){b.dataset.bcGoneFilter=a.gone[0];b.dataset.bcGoneValue=a.gone[1];}b.addEventListener('click',()=>{a.clear();render(true);});chips.append(b);});if(saveViewBtn)chips.append(saveViewBtn);}
+      if(chips){chips.replaceChildren();const active=[...(search?.value?[{label:'Search: '+search.value,clear:()=>search.value=''}]:[]),...Object.entries(goneFilters).map(([k,v])=>({label:filterLabel(k,filterControls.find(c=>c.dataset.bcFilter===k))+': '+(bpOpenView?.gone_names?.[k]??v)+' (deleted)',gone:[k,v],clear:()=>{delete goneFilters[k];}})),...filterControls.filter(c=>c.options&&c.value&&c.value!==preset(c)&&c.selectedIndex>=0).map(c=>({label:c.parentElement.firstChild.textContent.trim()+': '+c.options[c.selectedIndex].textContent,clear:()=>c.value=preset(c)})),...(overControl?.value?[{label:'Missing parts: more than '+overControl.value,clear:()=>{overControl.value='';refuseOver(false);}}]:[])];active.forEach(a=>{const b=document.createElement('button');b.type='button';b.textContent=a.label+' ×';b.setAttribute('aria-label','Remove '+a.label);if(a.gone){b.dataset.bcGoneFilter=a.gone[0];b.dataset.bcGoneValue=a.gone[1];}b.addEventListener('click',()=>{a.clear();render(true);});chips.append(b);});if(clearFiltersBtn)chips.append(clearFiltersBtn);if(saveViewBtn)chips.append(saveViewBtn);}
       picks.forEach(b=>b.setAttribute('aria-pressed',String(filters()[b.dataset.bcPick]===b.dataset.value)));
       if(overOwn&&overControl&&!overRefused)overOwn.value=overPresets.includes(overControl.value)?'':overControl.value;   // a chip's number is not repeated in the field
       groupPicks.forEach(b=>b.setAttribute('aria-pressed',String((group?.value||'')===b.dataset.bcGroupPick)));

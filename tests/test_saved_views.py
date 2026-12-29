@@ -408,6 +408,7 @@ def test_storage_renamed_and_deleted(coll):
     view = saved_views.get(coll.db, vid)
     assert view['stored_filters'] == {'storage': shelf}
     assert view['gone'] == {'storage': False}
+    assert view['gone_names'] == {}
     assert view['has_gone'] is False
     matched, _, data_rows = _assert_counts(coll.db, vid, 1)
     assert matched['rows'][0]['matching_ids'] == [copy_id]
@@ -416,6 +417,7 @@ def test_storage_renamed_and_deleted(coll):
     coll.sql('UPDATE main.storage SET archived_at=? WHERE id=?', (STAMP, shelf))
     view = saved_views.get(coll.db, vid)
     assert view['gone'] == {'storage': True}
+    assert view['gone_names'] == {'storage': 'Top Shelf'}
     assert view['has_gone'] is True
     _assert_counts(coll.db, vid, 0)
 

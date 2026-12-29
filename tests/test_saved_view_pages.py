@@ -3,8 +3,6 @@ from contextlib import closing
 import csv
 import io
 
-import pytest
-
 # The app fixtures come before any `brickwork.web` import, so the web package is loaded the way the other page tests load it.
 from tests.app4 import app4, client, coll, csrf, pair, world  # noqa: F401 (fixtures)
 
@@ -110,6 +108,21 @@ def test_the_csv_has_the_header_and_a_line_per_set(world, coll, client, pair):
     assert client.get('/collection/views/' + '0' * 32 + '/export.csv').status_code == 404
 
 
-@pytest.mark.skip(reason='the storage UI tests have no read-only setup to reuse')
-def test_a_read_only_instance_refuses_the_write():
-    pass
+def test_a_read_only_instance_refuses_the_write(world, coll, client, pair, app4):
+    token = csrf(client)
+    calls = (
+        ('create', dict(name='Read only')),
+        ('rename', dict(id='0' * 32, name='Read only')),
+        ('change', dict(id='0' * 32, sort='name')),
+        ('delete', dict(id='0' * 32)),
+        ('restore', dict(id='0' * 32)),
+        ('undo', dict(event_id=1)),
+    )
+    app4.config['BW_READ_ONLY'] = True
+    try:
+        for action, fields in calls:
+            response = post(client, token, action, **fields)
+            assert response.status_code == 403, f'{action}: {response.status_code} {response.text[-500:]}'
+    finally:
+        app4.config['BW_READ_ONLY'] = False
+    assert views_of(pair)[0] == []

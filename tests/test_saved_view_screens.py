@@ -66,9 +66,10 @@ def _sample_rows():
     ]
 
 
-def _sample_view(view_id='v1', name='Incomplete sets', count=1, gone=None, filters=None):
+def _sample_view(view_id='v1', name='Incomplete sets', count=1, gone=None, filters=None, gone_names=None):
     view_filters = {'status': 'incomplete'} if filters is None else filters
     view_gone = {} if gone is None else gone
+    view_gone_names = {} if gone_names is None else gone_names
     return {
         'id': view_id,
         'name': name,
@@ -78,6 +79,7 @@ def _sample_view(view_id='v1', name='Incomplete sets', count=1, gone=None, filte
         'sort': 'number',
         'direction': 'asc',
         'gone': view_gone,
+        'gone_names': view_gone_names,
         'has_gone': any(view_gone.values()),
         'count': count,
         'created_at': '2026-01-01T00:00:00Z',
@@ -223,6 +225,36 @@ def test_bw_collection_includes_bw_views_for_kind_s_only(kind, expected):
 
     script_tag = '<script src="/static/web/toni/bw-views.js" defer></script>'
     assert (script_tag in html) is expected
+
+
+def test_a_deleted_storage_shows_its_name_on_the_chip():
+    view = _sample_view(gone={'storage': True}, filters={'storage': '7'})
+    view['gone_names'] = {'storage': 'Old drawer'}
+    client = _make_app([view]).test_client()
+
+    resp = client.get('/collection/sets?view=v1')
+    assert resp.status_code == 200
+    html = resp.get_data(as_text=True)
+
+    assert _island(html, 'data-bp-open-view')['gone_names'] == {'storage': 'Old drawer'}
+    js = (ROOT / 'static/web/toni/bw-collection.js').read_text(encoding='utf-8')
+    assert 'gone_names' in js
+    assert '(deleted)' in js
+
+
+def test_sets_page_views_row_order_and_check_mark():
+    client = _make_app([_sample_view()]).test_client()
+
+    resp = client.get('/collection/sets?view=v1')
+    assert resp.status_code == 200
+    html = resp.get_data(as_text=True)
+
+    assert '<span class="lbl">Views</span>' in html
+    assert html.index('data-bp-view-pick') < html.index('data-bp-view-more')
+    open_btn = re.search(r'<button[^>]*data-bp-view="v1"[^>]*>(.*?)</button>', html, re.DOTALL)
+    assert open_btn is not None
+    assert '<path d="M5 12l5 5 9-10"/>' in open_btn.group(1)
+    assert 'class="v-more-wrap"' in html
 
 
 def test_js_syntax_checks():

@@ -99,7 +99,7 @@
     const chips = list.querySelector('[data-bc-chips]');
     if (!chips) return [];
     return [...chips.querySelectorAll('button')]
-      .filter(btn => !btn.hasAttribute('data-bp-save-view'))
+      .filter(btn => !btn.hasAttribute('data-bp-save-view') && !btn.hasAttribute('data-bp-clear-filters'))
       .map(btn => btn.textContent.replace(/\s*×\s*$/, '').trim())
       .filter(Boolean);
   }
@@ -201,6 +201,7 @@
   const views = readIsland(list, 'data-bp-views-data', []);
   let openView = readIsland(list, 'data-bp-open-view', null);
   const saveBtn = list.querySelector('[data-bp-save-view]');
+  const clearFiltersBtn = list.querySelector('[data-bp-clear-filters]');
   const moreBtn = list.querySelector('[data-bp-view-more]');
   const pickBtn = list.querySelector('[data-bp-view-pick]');
   const allSetsCount = (() => {
@@ -317,12 +318,9 @@
     input.addEventListener('input', clearErr);
 
     const foot = el('div', 'v-foot');
-    const cancel = el('button', 'v-btn', 'Cancel');
-    cancel.type = 'button';
-    cancel.addEventListener('click', closeSheet);
     const submit = el('button', 'v-btn v', 'Save');
     submit.type = 'submit';
-    foot.append(cancel, submit);
+    foot.append(submit);
 
     form.append(field);
     if (!isRename) form.append(el('p', '', summaryText(list, state)));
@@ -475,7 +473,7 @@
     deleteBtn.addEventListener('click', deleteOpenView);
 
     menu.append(renameBtn, csvLink, deleteBtn);
-    moreBtn.after(menu);
+    moreBtn.parentElement.append(menu);
     moreBtn.setAttribute('aria-expanded', 'true');
     activeMenu = menu;
     renameBtn.focus();
@@ -483,7 +481,9 @@
 
   function sync() {
     const state = readState(list);
-    if (saveBtn) saveBtn.hidden = !canEdit || !!openView || !hasCriteria(state);
+    const showSave = !openView && hasCriteria(state);
+    if (saveBtn) saveBtn.hidden = !canEdit || !showSave;
+    if (clearFiltersBtn) clearFiltersBtn.hidden = !showSave;
     syncChangedBar(state);
   }
 
@@ -491,6 +491,7 @@
     btn.addEventListener('click', () => openViewById(btn.dataset.bpView || ''));
   });
   saveBtn?.addEventListener('click', () => openNameSheet('create', readState(list), saveBtn));
+  clearFiltersBtn?.addEventListener('click', () => list.querySelector('[data-bc-reset]')?.click());
   moreBtn?.addEventListener('click', e => {
     e.stopPropagation();
     toggleMoreMenu();

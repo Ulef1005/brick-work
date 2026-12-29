@@ -89,6 +89,32 @@ def _read_barcode_reply(reply, code):
     return ('several' if found else 'none'), None
 
 
+def stored_barcode(db, code, *, clock=base.now):
+    """`(state, number)` from the newest successful stored barcode reply, or None when Brickset must be asked. Needs no key and no valid setting."""
+    code = barcode(code)
+    key = json.dumps(_barcode_params(code), sort_keys=True)
+    row = db.execute("""SELECT payload, fetched_at FROM main.source_record
+                        WHERE source='brickset' AND kind='getSets' AND status='success' AND key=?
+                        ORDER BY fetched_at DESC, id DESC LIMIT 1""", (key,)).fetchone()
+    if row is None:
+        return None
+    answer = _read_barcode_reply(json.loads(row[0]), code)
+    if answer[0] == 'one':
+        return answer
+    from .. import models3d                                        # heavy import, only needed for the recheck window
+    if clock() - base.parse(row[1]) > models3d.RECHECK_AFTER:
+        return None
+    return answer
+
+
+def linked_item(db, number):
+    """The one set whose confirmed `brickset` link names this Brickset number, or None (also when several do)."""
+    found = db.execute("""SELECT DISTINCT l.item_id FROM main.item_link l JOIN main.item i ON i.id=l.item_id
+                          WHERE l.provider='brickset' AND l.provider_key=? AND l.status IN ('manual','matched','inferred') AND i.kind='set'
+                          LIMIT 2""", (number,)).fetchall()
+    return found[0][0] if len(found) == 1 else None
+
+
 class Brickset(Source):
     label = 'Brickset'
     source = 'brickset'
@@ -122,27 +148,10 @@ class Brickset(Source):
     def check_key(self):
         return self.call('checkKey')
 
-    def stored_barcode(self, code):
-        """`(state, number)` from the newest successful stored barcode reply, or None when Brickset must be asked."""
-        code = barcode(code)
-        key = json.dumps(_barcode_params(code), sort_keys=True)
-        row = self.db.execute("""SELECT payload, fetched_at FROM main.source_record
-                                 WHERE source='brickset' AND kind='getSets' AND status='success' AND key=?
-                                 ORDER BY fetched_at DESC, id DESC LIMIT 1""", (key,)).fetchone()
-        if row is None:
-            return None
-        answer = _read_barcode_reply(json.loads(row[0]), code)
-        if answer[0] == 'one':
-            return answer
-        from .. import models3d                                    # heavy import, only needed for the recheck window
-        if self.clock() - base.parse(row[1]) > models3d.RECHECK_AFTER:
-            return None
-        return answer
-
     def by_barcode(self, code):
         """Look up a set by its EAN or UPC barcode: `(state, number)` (`'one'`, `'none'` or `'several'`)."""
         code = barcode(code)
-        stored = self.stored_barcode(code)
+        stored = stored_barcode(self.db, code, clock=self.clock)
         if stored is not None:
             return stored
         reply = self.call('getSets', _barcode_params(code), normalize=_check_barcode_reply)

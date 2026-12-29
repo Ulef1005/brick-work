@@ -913,8 +913,10 @@ def _proposal(db, row, where, context, resolved):
         raise ValueError(row['reason'])
     item_id, color = _identify(db, row)
     if item_id is None and row.get('barcode') is True and row.get('kind') == 'set':
+        from .sources import brickset
         row['number'] = _barcode_number(db, row['number'], context['barcodes'])
-        item_id, color = _identify(db, row)
+        linked = brickset.linked_item(db, row['number'])
+        item_id, color = _identify(db, row if linked is None else {**row, 'item_id': linked})
     target, wanted_id = _wanted_target(row, where, context['list_id'], context['linked'], context['map_wanted_ids'])
     list_name = next((l['name'] for l in context['lists'] if l['id'] == target), 'BrickLink ' + (wanted_id or ''))
     maximum = _max_price_text(row.get('max_price'))
@@ -1385,19 +1387,20 @@ BARCODE_LOOKUPS = 20                               # new Brickset lookups one re
 
 
 def _barcode_failure(error):
-    """`(message, stop)` for a failed Brickset barcode lookup: never exposes `str(error)` of an unexpected fault."""
+    """`(message, asked, stop)` for a failed Brickset barcode lookup: `asked` when a request may have gone out, `stop` when the next barcode would
+    fail the same way (no answer at all, or a refused key). Never exposes `str(error)` of an unexpected fault."""
     from .sources.base import KeyRejected, SourceDisabled, SourceNotConfigured, SourceUnreachable, WaitingForBudget
     if isinstance(error, SourceNotConfigured):
-        return 'A barcode needs a Brickset key · add one in Tools & Admin, or use the set number', False
+        return 'A barcode needs a Brickset key · add one in Tools & Admin, or use the set number', False, False
     if isinstance(error, SourceDisabled):
-        return 'Brickset is turned off · use the set number', False
+        return 'Brickset is turned off · use the set number', False, False
     if isinstance(error, WaitingForBudget):
-        return error.paused('Brickset'), False
+        return error.paused('Brickset'), False, False
     if isinstance(error, SourceUnreachable):
-        return error.cause + ' · review again, or use the set number', True
+        return error.cause + ' · review again, or use the set number', True, True
     if isinstance(error, KeyRejected):
-        return 'Brickset refused the key · check it in Tools & Admin', True
-    return 'Brickset gave no usable answer · review again, or use the set number', True
+        return 'Brickset refused the key · check it in Tools & Admin', True, True
+    return 'Brickset gave no usable answer · review again, or use the set number', True, False
 
 
 def _barcode_number(db, code, lookups):
@@ -1405,18 +1408,20 @@ def _barcode_number(db, code, lookups):
     from .sources import brickset
     code = brickset.barcode(code)                                     # check digit first, before touching the source client
     try:
-        client = brickset.Brickset(db)
-        answer = client.stored_barcode(code)
+        answer = brickset.stored_barcode(db, code)                    # before the client: a wrong budget setting must not hide it
         if answer is None:
             if lookups['stopped'] or lookups['asked'] >= BARCODE_LOOKUPS:
                 raise ValueError('Not looked up yet · review again')
+            try:
+                client = brickset.Brickset(db)
+            except SourceError:
+                raise ValueError('The daily limit for Brickset is not valid · check BW_BRICKSET_DAILY_BUDGET, or use the set number') from None
             answer = client.by_barcode(code)
             lookups['asked'] += 1
     except (SourceError, OSError, sqlite3.Error) as error:
-        message, stop = _barcode_failure(error)
-        if stop:
-            lookups['asked'] += 1
-            lookups['stopped'] = True
+        message, asked, stop = _barcode_failure(error)
+        lookups['asked'] += asked
+        lookups['stopped'] = lookups['stopped'] or stop
         raise ValueError(message) from None
     state, number = answer
     if state == 'none':

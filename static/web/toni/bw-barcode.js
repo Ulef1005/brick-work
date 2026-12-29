@@ -30,8 +30,12 @@ function load(reader, wasm) {
 export async function readBarcode(image, formats, { reader, wasm } = {}) {
   // Without both addresses the library's own CDN default could be used, so nothing is loaded.
   if (!reader || !wasm) throw new TypeError('readBarcode needs the addresses of the reader and of the wasm file');
+  // The library reads an empty list as "every format", so the caller must name what it wants.
+  if (!Array.isArray(formats) || !formats.length) throw new TypeError('readBarcode needs a list of formats');
+  const canvas = typeof image.getContext === 'function';
+  if (canvas && !(image.width > 0 && image.height > 0)) throw new TypeError('readBarcode needs a canvas with a size');
   // A canvas is read at once, before the picture on it can change.
-  const input = typeof image.getContext === 'function'
+  const input = canvas
     ? image.getContext('2d').getImageData(0, 0, image.width, image.height)
     : image;
   const library = await load(reader, wasm);

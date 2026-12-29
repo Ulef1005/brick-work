@@ -98,7 +98,15 @@ async function main() {
   for (const addresses of [undefined, {}, { reader: ADDRESSES.reader }, { wasm: ADDRESSES.wasm }]) {
     await assert.rejects(readBarcode(blob('ean13.png'), ALL, addresses), TypeError);
   }
-  assert.equal(fetched.length, 0, 'a missing address loads nothing');
+  for (const formats of [undefined, null, [], 'EAN13']) {
+    await assert.rejects(readBarcode(blob('ean13.png'), formats, ADDRESSES), TypeError);
+  }
+  for (const size of [{ width: 0 }, { height: 0 }]) {
+    const asked = [];
+    await assert.rejects(readBarcode({ ...canvas('ean13.png', asked), ...size }, ALL, ADDRESSES), TypeError);
+    assert.equal(asked.length, 0);
+  }
+  assert.equal(fetched.length, 0, 'a missing address, format or size loads nothing');
 
   const failure = await readBarcode(blob('ean13.png'), ALL, ADDRESSES).then(() => null, (error) => error);
   assert.ok(failure, 'a failed load reaches the caller');
@@ -129,8 +137,10 @@ async function main() {
     assert.deepEqual(await readBarcode(imageData(name), ALL, ADDRESSES), expected, `ImageData of ${name}`);
     const asked = [];
     const drawn = canvas(name, asked);
-    assert.deepEqual(await readBarcode(drawn, ALL, ADDRESSES), expected, `canvas of ${name}`);
-    assert.deepEqual(asked, [[0, 0, drawn.width, drawn.height]]);
+    const reading = readBarcode(drawn, ALL, ADDRESSES);
+    assert.deepEqual(asked, [[0, 0, drawn.width, drawn.height]], 'the canvas is read before the call gives control back');
+    assert.deepEqual(await reading, expected, `canvas of ${name}`);
+    assert.equal(asked.length, 1);
   }
 
   assert.equal(served, 1, 'later reads share the loaded module');

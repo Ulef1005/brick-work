@@ -97,7 +97,7 @@ def test_gitignore_keeps_the_dist_folder():
 
 def test_the_notices_and_licences():
     notices = (ROOT / 'THIRD_PARTY_NOTICES.md').read_text(encoding='utf-8')
-    for words in ('zxing-wasm 3.1.9', 'zxing-cpp', 'libzueci'):
+    for words in ('zxing-wasm 3.1.9', 'zxing-cpp', 'libzueci', 'stb_image'):
         assert words in notices
     for name, words in LICENCES.items():
         assert f'static/brickwork/vendor/zxing-wasm-3.1.9/{name}' in notices

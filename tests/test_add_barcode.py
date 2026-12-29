@@ -367,7 +367,10 @@ def test_known_twelve_digit_catalogue_number_makes_no_call_even_with_wrong_check
     assert result['items'][0]['item_id'] == target
 
 
-def test_other_kinds_and_file_imports_are_not_marked_and_make_no_call(coll):
+def test_other_kinds_and_file_imports_are_not_marked_and_make_no_call(coll, monkeypatch):
+    keyed(monkeypatch, 'brickset')
+    fake = FakeBrickset(default=sets_reply())
+    monkeypatch.setattr(base, 'transport', fake)
     ean = gs1('570000000025')
     assert 'barcode' not in add.paste('1000-1', 'set')[0]
     for kind in ('part', 'minifigure', 'instructions', 'box', 'gear', 'book', 'catalog'):
@@ -383,6 +386,11 @@ def test_other_kinds_and_file_imports_are_not_marked_and_make_no_call(coll):
     xml_rows = add.file_rows(xml_data, 'sets.xml', 'set', 'owned')
     assert 'barcode' not in xml_rows[0]
     add.resolve(coll.db, xml_rows, 'owned')
+    assert fake.requests == []
+
+    # The same key and fake do answer a set line, so the empty list above means something.
+    review(coll.db, ean)
+    assert fake.queries == [ean]
 
 
 def test_twenty_five_unknown_codes_cap_and_stored_answers_do_not_count(coll, monkeypatch):
@@ -434,6 +442,56 @@ def test_unreachable_stops_further_requests_but_stored_barcode_still_resolves(co
         {'number': first_bad, 'reason': MSG_UNREACHABLE},
         {'number': after_bad, 'reason': MSG_LATER},
     ]
+
+
+def test_an_unusable_reply_does_not_stop_the_barcodes_below_it(coll, monkeypatch):
+    keyed(monkeypatch, 'brickset')
+    broken = gs1('570000000033')
+    good = gs1('570000000034')
+    fake = FakeBrickset({broken: {'status': 'success', 'sets': 'not-a-list'}, good: sets_reply(set_entry('1000', ean=good))})
+    monkeypatch.setattr(base, 'transport', fake)
+    result = review(coll.db, f'{broken}\n{good}')
+    assert fake.queries == [broken, good]
+    assert [r['item_id'] for r in result['items']] == [coll.item('sets', '1000-1')]
+    assert result['unresolved'] == [{'number': broken, 'reason': MSG_UNUSABLE}]
+
+
+def test_unusable_replies_count_towards_the_limit_of_one_review(coll, monkeypatch):
+    keyed(monkeypatch, 'brickset')
+    codes = [gs1(f'57000003{i:04d}') for i in range(add.BARCODE_LOOKUPS + 2)]
+    fake = FakeBrickset(default={'status': 'success', 'sets': 'not-a-list'})
+    monkeypatch.setattr(base, 'transport', fake)
+    reasons = [r['reason'] for r in review(coll.db, '\n'.join(codes))['unresolved']]
+    assert len(fake.requests) == add.BARCODE_LOOKUPS
+    assert reasons == [MSG_UNUSABLE] * add.BARCODE_LOOKUPS + [MSG_LATER] * 2
+
+
+def test_a_wrong_budget_setting_keeps_stored_answers_and_names_the_setting(coll, monkeypatch):
+    keyed(monkeypatch, 'brickset')
+    stored = gs1('570000000035')
+    new = gs1('570000000036')
+    fake = FakeBrickset({stored: sets_reply(set_entry('1000', ean=stored))})
+    monkeypatch.setattr(base, 'transport', fake)
+    review(coll.db, stored)
+    monkeypatch.setenv('BW_BRICKSET_DAILY_BUDGET', 'many')
+    result = review(coll.db, f'{new}\n{stored}')
+    assert [r['item_id'] for r in result['items']] == [coll.item('sets', '1000-1')]
+    assert result['unresolved'] == [{'number': new, 'reason': 'The daily limit for Brickset is not valid · check BW_BRICKSET_DAILY_BUDGET, or use the set number'}]
+    assert len(fake.requests) == 1
+
+
+def test_a_confirmed_brickset_link_names_the_set(coll, monkeypatch):
+    keyed(monkeypatch, 'brickset')
+    code = gs1('570000000037')
+    monkeypatch.setattr(base, 'transport', FakeBrickset({code: sets_reply(set_entry('7777', ean=code))}))
+    target = coll.item('sets', '1000-1')
+    add.items.ensure(coll.db, target)                                 # a link belongs to an item of the user's own store
+    coll.sql("INSERT INTO main.item_link(item_id, provider, provider_kind, provider_key, status, method, origin, decided_at) "
+             "VALUES(?, 'brickset', 'S', '7777-1', 'to_check', 'user', 'user', '2026-12-01T00:00:00Z')", (target,))
+    assert review(coll.db, code)['items'][0]['item_id'] is None
+    coll.sql("UPDATE main.item_link SET status='manual' WHERE provider='brickset'")
+    (row,) = review(coll.db, code)['items']
+    assert row['item_id'] == target
 
 
 def test_api_key_never_leaks_to_messages_records_or_logs(coll, monkeypatch, caplog):

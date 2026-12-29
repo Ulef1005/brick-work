@@ -73,11 +73,11 @@ def test_413_file_upgrades_to_the_schema_of_a_fresh_file_and_only_once(tmp_path)
     assert version(old) == '4.13'
     assert not set(ADDED) & {r[1] for r in columns(old)}
     upgrade(old)
-    assert version(old) == '4.16' == SCHEMA_VERSION
+    assert version(old) == '4.17' == SCHEMA_VERSION
     assert master(old) == master(fresh)
     assert columns(old) == columns(fresh)
     before = master(old)
-    assert upgrade(old) == '4.16'
+    assert upgrade(old) == '4.17'
     assert master(old) == before
 
 
@@ -86,7 +86,7 @@ def test_413_file_with_models_keeps_its_rows_as_repository_rows(tmp_path):
     seed_models(path)
     before = rows(path)
     assert len(before) == 5
-    assert bring_up_to_date(path) == '4.16'
+    assert bring_up_to_date(path) == '4.17'
     assert rows(path) == [row + ('omr', None, None, None) for row in before]
     with closing(sqlite3.connect(path)) as db:
         assert db.execute('PRAGMA integrity_check').fetchone()[0] == 'ok'

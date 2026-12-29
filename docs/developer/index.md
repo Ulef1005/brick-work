@@ -34,6 +34,10 @@ On your machine the gate runs every check except the test suite. It runs the nam
 
 Decisions that bind future work are recorded as ADRs in [`docs/adr/`](https://github.com/Ulef1005/brick-work/tree/main/docs/adr) in the repository.
 
+## Schema 4.17
+
+Schema 4.17 adds the table `saved_view` (#2016): saved searches and filters for the collection lists. Each row holds a trimmed `name` (1 to 60 characters), `query`, `filters` (a JSON object storing storage, place, lot, flag and tag by id), `sort`, `direction` (`asc` or `desc`), `created_at`, `updated_at` and `archived_at`. No count is stored. Live names are unique without regard to case, including non-ASCII letters: the core compares `casefold()` inside the write transaction, and a unique partial index on the exact `name` of live rows (`WHERE archived_at IS NULL`) is the backstop. Nothing writes the table yet. The upgrade is additive and runs in place at the first read/write start. An older version refuses the upgraded file, so the way back is the backup taken before. The reasons are in [ADR 0063](https://github.com/Ulef1005/brick-work/blob/main/docs/adr/0063-saved-views-keep-filters-by-id.md).
+
 ## Schema 4.16
 
 Schema 4.16 adds the table `instruction_folder_file` (#1458): the PDFs found in the mounted instruction folder, by their relative `path` in it. `size` and `mtime_ns` hold what the last scan saw, and `file_id` names the `instruction_file` row of a linked PDF. `ignored_at` marks a file set aside by the user, and `missing_at` marks one not found by the last complete scan. A linked `instruction_file` row keeps a random key under `data/instructions/folder/`; no PDF is stored under that key, and the real file is found only through `instruction_folder_file`. The upgrade is additive and runs in place at the first read/write start. An older version refuses the upgraded file, so the way back is the backup taken before. The reasons are in [ADR 0061](https://github.com/Ulef1005/brick-work/blob/main/docs/adr/0061-instruction-pdfs-read-from-a-mounted-folder.md).

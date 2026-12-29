@@ -532,6 +532,42 @@ const scenarios = {
   assert.equal('tag' in app.requests[0].body.filters, false);
   assert.equal(app.location.href, '/collection/sets?view=v-new');
  },
+
+ async save_changes_keeps_flag_and_tag_ids() {
+  const openView = {
+   id: 'v1',
+   name: 'Rare view',
+   query: '',
+   sort: 'number',
+   direction: 'asc',
+   filters: {flag: 'Rare', tag: 'Rare'},
+   flag_ids: {flag: 'f-rare', tag: 't-rare'},
+  };
+  const app = createApp({
+   search: '?view=v1',
+   openView,
+   views: [{id: 'v1', name: 'Rare view', count: 0}],
+   tagOptions: [{value: 'Rare', textContent: 'Rare'}],
+  });
+
+  assert.equal(app.list.querySelector('[data-bp-view-changed]'), null);
+  app.theme.value = 'Space';
+  await app.theme.trigger('change');
+  const saveChangesBtn = app.list.querySelector('[data-bp-view-save-changes]');
+  assert.ok(saveChangesBtn);
+  await saveChangesBtn.trigger('click');
+
+  assert.equal(app.requests.length, 1);
+  assert.equal(app.requests[0].url, '/collection/views/change');
+  assert.deepEqual(app.requests[0].body, {
+   id: 'v1',
+   query: '',
+   filters: {flag: 'f-rare', tag: 't-rare', theme: 'Space'},
+   sort: 'number',
+   direction: 'asc',
+   csrf_token: 'csrf',
+  });
+ },
 };
 
 (async () => {

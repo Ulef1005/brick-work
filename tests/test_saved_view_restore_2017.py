@@ -3,6 +3,7 @@ from contextlib import closing
 from pathlib import Path
 import subprocess
 import threading
+import time
 from uuid import uuid4
 
 import pytest
@@ -86,14 +87,45 @@ def seed(db, scenario):
             db.execute('UPDATE main.flag SET archived_at=? WHERE id=?', (now(), old))
         add_flag(db, 'Vintage', 'tag')
         return identifier
+    if scenario == 'deleted_target_in_other_tab_shows_deleted_chip':
+        rare = add_flag(db, 'Rare', 'status')
+        return saved_views.create(db, 'Synthetic view', filters={'flag': rare})['id']
+    if scenario == 'pre_deploy_saved_without_gone_keeps_server_gone':
+        rare = add_flag(db, 'Rare', 'status')
+        identifier = saved_views.create(db, 'Synthetic view', filters={'flag': rare})['id']
+        with transaction(db):
+            db.execute('UPDATE main.flag SET archived_at=? WHERE id=?', (now(), rare))
+        return identifier
+    if scenario == 'same_named_flag_and_tag_keep_ids_on_save':
+        flag_id = add_flag(db, 'Rare', 'status')
+        tag_id = add_flag(db, 'Rare', 'tag')
+        return saved_views.create(db, 'Synthetic view', filters={'flag': flag_id, 'tag': tag_id})['id']
     return saved_views.create(db, 'Synthetic view', filters={'theme': 'Space'})['id']
 
 
 @pytest.fixture
-def served(client):
+def served(client, pair):
     """The app on a local port; every request goes through the test client, with its session."""
     def application(environ, start_response):
         request = Request(environ)
+        if request.method == 'POST' and request.path.startswith('/__test__/archive/'):
+            flag_id = request.path.removeprefix('/__test__/archive/')
+            with closing(connect(pair)) as db, transaction(db):
+                db.execute('UPDATE main.flag SET archived_at=? WHERE id=?', (now(), flag_id))
+            body = b'ok'
+            start_response('200 OK', [('Content-Type', 'text/plain'), ('Content-Length', str(len(body)))])
+            return [body]
+        if request.method == 'POST' and request.path.startswith('/__test__/update_view/'):
+            view_id = request.path.removeprefix('/__test__/update_view/')
+            with closing(connect(pair)) as db:
+                before = saved_views.get(db, view_id).get('updated_at')
+                saved_views.change(db, view_id, filters={}, direction='desc')
+                if saved_views.get(db, view_id).get('updated_at') == before:
+                    time.sleep(1.1)
+                    saved_views.change(db, view_id, filters={}, direction='desc')
+            body = b'ok'
+            start_response('200 OK', [('Content-Type', 'text/plain'), ('Content-Length', str(len(body)))])
+            return [body]
         answer = client.open(request.full_path.rstrip('?'), method=request.method, data=request.get_data(),
                              content_type=request.content_type)
         body = answer.get_data()
@@ -116,6 +148,10 @@ def served(client):
     'reload_restores_unsaved_changes',
     'stored_filter_without_control_is_live',
     'recreated_tag_after_back_is_live',
+    'deleted_target_in_other_tab_shows_deleted_chip',
+    'pre_deploy_saved_without_gone_keeps_server_gone',
+    'stale_updated_at_dropped_on_reload',
+    'same_named_flag_and_tag_keep_ids_on_save',
 ])
 def test_saved_view_restore(scenario, world, coll, pair, served, monkeypatch):
     chrome = rendered.chrome()
@@ -125,3 +161,9 @@ def test_saved_view_restore(scenario, world, coll, pair, served, monkeypatch):
     result = subprocess.run([rendered.need_node(), str(RUNTIME), chrome, served, scenario, identifier],
                             capture_output=True, text=True, encoding='utf-8', timeout=180)
     assert result.returncode == 0, result.stderr or result.stdout
+    if scenario == 'recreated_tag_after_back_is_live':
+        with closing(connect(pair)) as db:
+            live_id = db.execute("SELECT id FROM main.flag WHERE name='Vintage' AND kind='tag' AND archived_at IS NULL").fetchone()[0]
+            view = saved_views.get(db, identifier)
+            assert not (view.get('gone') or {}).get('tag')
+            assert view['stored_filters'].get('tag') == live_id

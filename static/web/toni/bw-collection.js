@@ -647,7 +647,7 @@
     let bpOpenView=null;
     if(!allView&&openViewNode){try{const parsed=JSON.parse(openViewNode.textContent||'null');if(parsed&&typeof parsed==='object'&&parsed.id&&parsed.id!=='all')bpOpenView=parsed;}catch(_){}}
     // The state this tab left for the same view (page, scroll, unsaved changes) stands; any other state gives way to the view's own.
-    const openViewId=bpOpenView?.id,sameView=!!bpOpenView&&saved?.openViewId===openViewId;
+    const openViewId=bpOpenView?.id,openViewUpdatedAt=bpOpenView?.updated_at,sameView=!!bpOpenView&&saved?.openViewId===openViewId&&saved?.updatedAt===openViewUpdatedAt;
     if(bpOpenView&&!sameView){saved={query:bpOpenView.query||'',sort:bpOpenView.sort||'number',direction:bpOpenView.direction||'asc',group:saved?.group??list.dataset?.bcDefaultGroup??'',filters:{...(bpOpenView.filters||{})},view:saved?.view};}
     // A view's filters the controls do not carry: `goneFilters` name a deleted target (the view is empty), `liveFilters` filter like any other.
     const goneFilters={},liveFilters={};
@@ -657,7 +657,7 @@
     if(bpOpenView){
       FLAG_ID_KEYS.forEach(k=>{
         const id=viewIds[k];
-        if(!id||params.has(k))return;
+        if(!id||params.has(k)||bpOpenView.gone?.[k])return;
         // A restored state takes the stored id back only while it was in use: not for a gone chip, nor after the value was picked again.
         if(sameView&&(saved.gone?.includes(k)||String(saved.filters?.[k]??'')!==String(bpOpenView.filters?.[k]??'')||(saved.flagIds&&saved.flagIds[k]!==String(id))))return;
         openFlagIds[k]=String(id);
@@ -694,7 +694,9 @@
       Object.entries((sameView?saved.filters:bpOpenView.filters)||{}).forEach(([k,v])=>{
         if(params.has(k)||v===null||v===undefined||v===''||(k==='inventory'&&tabs.length))return;
         const text=String(v),ctrl=filterControls.find(c=>c.dataset.bcFilter===k);
-        const gone=sameView?!!saved.gone?.includes(k):!!bpOpenView.gone?.[k]&&text===String(bpOpenView.filters?.[k]);
+        const serverGone=!!bpOpenView.gone?.[k]&&text===String(bpOpenView.filters?.[k]);
+        const recreatedFlag=sameView&&FLAG_ID_KEYS.includes(k)&&Array.isArray(saved.gone)&&saved.flagIds&&typeof saved.flagIds==='object'&&!!viewIds[k]&&saved.flagIds[k]!==String(viewIds[k]);
+        const gone=(serverGone&&!recreatedFlag)||(!bpOpenView.gone?.[k]&&sameView&&!!saved.gone?.includes(k));
         const carried=!!ctrl&&ctrl.value===text&&(!ctrl.options||[...ctrl.options].some(o=>o.value===text));
         if(!gone&&carried)return;
         (gone?goneFilters:liveFilters)[k]=text;if(ctrl)ctrl.value=preset(ctrl);
@@ -719,7 +721,7 @@
       const n=list.querySelector('[data-bc-selected-count]');if(n){try{n.textContent=selection().ids.length+' selected';}catch(e){n.textContent=e.message;}}
     }
     function saveState(){
-      try{sessionStorage.setItem(key,JSON.stringify({query:search?.value,sort:sort?.value,direction:direction?.value,group:group?.value,filters:{...filters(),...(tabs.length?{inventory}:{})},limit,view:container.dataset.view,page:pageSize&&list.hasAttribute('data-bc-main')?page:undefined,scroll:window.scrollY,openViewId,gone:Object.keys(goneFilters),flagIds:openFlagIds}));}catch(_){}   // full or blocked storage only forgets the view (#1907)
+      try{sessionStorage.setItem(key,JSON.stringify({query:search?.value,sort:sort?.value,direction:direction?.value,group:group?.value,filters:{...filters(),...(tabs.length?{inventory}:{})},limit,view:container.dataset.view,page:pageSize&&list.hasAttribute('data-bc-main')?page:undefined,scroll:window.scrollY,openViewId,updatedAt:openViewUpdatedAt,gone:Object.keys(goneFilters),flagIds:openFlagIds}));}catch(_){}   // full or blocked storage only forgets the view (#1907)
     }
     const canFilter=()=>inventory!=='extras';
     // The Sets page (R3-01, #494): the sets sit under their storage's label tape in the storage index's order, under a plain label for another grouping, or in
@@ -948,7 +950,7 @@
     if(virtual&&window.BrickBulk)bulk=window.BrickBulk.wire({root,list,records,view:()=>({result:shownResult,page:shownPage}),selection,send,kind:root.dataset.type});   // #1957
     const top=list.querySelector('[data-bc-top]');top?.addEventListener('click',()=>window.scrollTo({top:0,behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'instant':'smooth'}));
     window.addEventListener('scroll',()=>{if(top)top.hidden=window.scrollY<window.innerHeight*3;},{passive:true});
-    window.addEventListener('pagehide',()=>{try{const data=JSON.parse(sessionStorage.getItem(key)||'{}');data.scroll=window.scrollY;data.openViewId=openViewId;sessionStorage.setItem(key,JSON.stringify(data));}catch(_){}});
+    window.addEventListener('pagehide',()=>{try{const data=JSON.parse(sessionStorage.getItem(key)||'{}');data.scroll=window.scrollY;data.openViewId=openViewId;data.updatedAt=openViewUpdatedAt;sessionStorage.setItem(key,JSON.stringify(data));}catch(_){}});
     function bindRow(n){if(n.dataset.bcKeyboard)return;n.dataset.bcKeyboard='true';n.addEventListener('keydown',e=>{if(e.target!==n)return;const visible=nodes.filter(x=>!x.hidden),i=visible.indexOf(n);if(e.key==='ArrowDown'||e.key==='ArrowUp'){e.preventDefault();visible[Math.max(0,Math.min(visible.length-1,i+(e.key==='ArrowDown'?1:-1)))]?.focus();}else if(e.key==='Enter')n.querySelector('[data-bc-item-link],a')?.click();});}
     try{render();}finally{list.removeAttribute('data-bc-pending');}if(saved?.scroll && list.hasAttribute('data-bc-main') && (!pageSize || (Number(saved.page)||1)===page))requestAnimationFrame(()=>window.scrollTo(0,saved.scroll));
     lists.push({list,search,panel,sortPanel,desktop,togglePanel,canFilter,syncSheets});

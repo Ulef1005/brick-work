@@ -52,8 +52,35 @@
     };
   }
 
+  function goneKeys(state) {
+    const raw = state && state.gone;
+    if (Array.isArray(raw)) return [...new Set(raw.filter(Boolean).map(String))].sort();
+    if (raw && typeof raw === 'object') return Object.keys(raw).filter(k => raw[k]).sort();
+    return [];
+  }
+
+  function applyIds(filters, state, gone) {
+    const ids = (state && (state.flag_ids || state.stored_filters)) || {};
+    const out = { ...filters };
+    ['flag', 'flags', 'tag'].forEach(key => {
+      if (gone.includes(key)) return;
+      if (ids[key] && key in out) out[key] = String(ids[key]);
+    });
+    return out;
+  }
+
+  function compareState(state) {
+    const norm = normalizeState(state);
+    const gone = goneKeys(state);
+    return {
+      ...norm,
+      filters: applyIds(norm.filters, state, gone),
+      gone,
+    };
+  }
+
   function statesEqual(a, b) {
-    return sortedStringify(normalizeState(a)) === sortedStringify(normalizeState(b));
+    return sortedStringify(compareState(a)) === sortedStringify(compareState(b));
   }
 
   function hasCriteria(state) {
@@ -88,6 +115,7 @@
     const sortLabel = list.querySelector('[data-bp-sort-label]');
     const direction = list.querySelector('[data-bc-direction]');
     const filters = {};
+    const gone = {};
     list.querySelectorAll('[data-bc-filter]').forEach(ctrl => {
       const key = ctrl.dataset.bcFilter;
       if (key && ctrl.value !== '') filters[key] = ctrl.value;
@@ -95,19 +123,36 @@
     list.querySelectorAll('[data-bc-gone-filter]').forEach(chip => {
       const key = chip.dataset.bcGoneFilter;
       const value = chip.dataset.bcGoneValue;
-      if (key && value !== undefined && value !== '') filters[key] = value;
+      if (key && value !== undefined && value !== '') {
+        filters[key] = value;
+        gone[key] = true;
+      }
     });
+    if (list.bcGoneFilters) {
+      Object.keys(list.bcGoneFilters()).forEach(key => {
+        if (key) gone[key] = true;
+      });
+    }
     if (!filters.status) {
       const activeStatus = [...list.querySelectorAll('[data-bc-status]')].find(b => b.getAttribute('aria-pressed') === 'true');
       if (activeStatus && activeStatus.dataset.bcStatus) filters.status = activeStatus.dataset.bcStatus;
     }
     const sortValue = sort && sort.value ? sort.value : (sortLabel ? readSortFromLabel(sortLabel.textContent) : 'number');
-    return normalizeState({
+    const state = normalizeState({
       query: search ? search.value : '',
       filters,
       sort: sortValue,
       direction: direction && direction.value ? direction.value : 'asc',
     });
+    const flagIds = {};
+    if (list.bcFlagIds) {
+      Object.entries(list.bcFlagIds()).forEach(([k, v]) => {
+        if (v !== '' && v !== null && v !== undefined) flagIds[k] = String(v);
+      });
+    }
+    if (Object.keys(flagIds).length) state.flag_ids = flagIds;
+    if (Object.keys(gone).length) state.gone = gone;
+    return state;
   }
 
   function chipTexts(list, includeGone = true) {
@@ -424,7 +469,7 @@
       await postView(root, 'change', {
         id: openView.id,
         query: state.query,
-        filters: state.filters,
+        filters: idFilters(list, state.filters),
         sort: state.sort,
         direction: state.direction,
       });

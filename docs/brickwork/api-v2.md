@@ -466,7 +466,7 @@ The find tool follows the item convention: provider, kind and key, resolved thro
 
 #### Saved views
 
-A saved view is a named set of Sets-page filters (#2016). Its sets and count are read at request time. So a storage, place or tag that is renamed or deleted is followed or leaves the view empty; `GET /views/{id}/sets` total is the count of the view, and its CSV has the same lines.
+A saved view is a named set of Sets-page filters (#2016). Its sets and count are read at request time. A renamed storage, place or tag is followed. A deleted one leaves the view empty. The total of `GET /views/{id}/sets` is the count of the view, and its CSV has the same lines.
 
 | Operation | What it does | Scope | Piece | v1 |
 |---|---|---|---|---|

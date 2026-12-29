@@ -19,9 +19,9 @@ def test_scan_tab_and_panel_are_rendered(world, client):  # noqa: F811
     root = soup.select_one('#bw-add')
     assert root is not None
     assert root['data-keys-url'] == '/manage/catalogues'
-    # All five mode radios exist in order with Scan fifth; How fieldset keeps its four original inputs.
+    # All five mode radios exist in the one How fieldset, with Scan fifth.
     assert [i['value'] for i in root.select('input[name=mode]')] == ['search', 'paste', 'file', 'photo', 'scan']
-    assert [i['value'] for i in root.select('fieldset[aria-label=How] input')] == ['search', 'paste', 'file', 'photo']
+    assert [i['value'] for i in root.select('fieldset[aria-label=How] input')] == ['search', 'paste', 'file', 'photo', 'scan']
     panel = root.select_one('section[data-mode=scan]')
     assert panel is not None
     assert panel.has_attr('hidden')

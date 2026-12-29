@@ -67,8 +67,8 @@ def test_several_lists_matching_sets_from_the_stored_reply(coll, monkeypatch):
     )
     fake = answer_with(monkeypatch, {code: reply})
     expected = {'number': code, 'reason': MSG_SEVERAL, 'barcode': {'state': 'several', 'sets': [
-        {'number': '1000-1', 'name': 'Invented One', 'image': 'https://example.invalid/1.jpg'},
-        {'number': '3000-2', 'name': 'Invented Two', 'image': 'https://example.invalid/3.jpg'},
+        {'number': '1000-1', 'name': 'Invented One', 'image': None},
+        {'number': '3000-2', 'name': 'Invented Two', 'image': None},
         {'number': '5000-1', 'name': 'Invented Three', 'image': None},
     ]}}
     assert only_row(review(coll.db, code)) == expected
@@ -207,3 +207,22 @@ def test_catalogue_set_number_with_and_without_variant_gives_item_without_barcod
 def test_valid_twelve_and_thirteen_digit_codes_take_barcode_path(coll, monkeypatch, code):
     unkeyed(monkeypatch)
     assert only_row(review(coll.db, code)) == {'number': code, 'reason': MSG_NO_KEY, 'barcode': {'state': 'key'}}
+
+
+def test_a_found_set_carries_its_theme_and_year_only_when_asked(coll):
+    (row,) = review(coll.db, '1000-1')['items']
+    assert (row['item_id'], row['theme'], row['year']) == (coll.item('sets', '1000-1'), 'Castle', 1990)
+    (plain,) = add.resolve(coll.db, add.paste('1000-1', 'set'), 'owned')['items']
+    assert 'theme' not in plain and 'year' not in plain
+
+
+def test_the_sets_to_choose_from_show_the_catalogues_picture(coll, monkeypatch):
+    """The page can only load the app's own pictures, never Brickset's address."""
+    keyed(monkeypatch, 'brickset')
+    code = gs1('570000000104')
+    answer_with(monkeypatch, {code: sets_reply(named('1000', 'Invented One', ean=code, image={'thumbnailURL': 'https://example.invalid/1.jpg'}),
+                                               named('7999', 'Not in the catalogue', ean=code))})
+    known = coll.item('sets', '1000-1')
+    monkeypatch.setattr(add, 'decorate', lambda db, row: {**row, 'image': 'syn.jpg' if row['item_id'] == known else None})
+    sets = only_row(review(coll.db, code))['barcode']['sets']
+    assert [(s['number'], s['image']) for s in sets] == [('1000-1', 'syn.jpg'), ('7999-1', None)]

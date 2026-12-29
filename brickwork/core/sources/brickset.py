@@ -98,7 +98,7 @@ def _stored_barcode_record(db, code):
 
 
 def stored_barcode_sets(db, code):
-    """The sets of the stored barcode reply whose EAN or UPC equals the code, in the reply's order, as `{number, name, image}`. Never asks Brickset."""
+    """The sets of the stored barcode reply whose EAN or UPC equals the code, in the reply's order, as `{number, name}`. Never asks Brickset."""
     code = barcode(code)
     row = _stored_barcode_record(db, code)
     if row is None:
@@ -107,10 +107,8 @@ def stored_barcode_sets(db, code):
     for entry in json.loads(row[0])['sets']:
         if not _matches_barcode(entry, code):
             continue
-        name, images = entry.get('name'), entry.get('image')
-        images = images if isinstance(images, dict) else {}
-        image = next((images[k] for k in ('thumbnailURL', 'imageURL') if isinstance(images.get(k), str) and images[k]), None)
-        found.append(dict(number=f"{entry['number']}-{entry['numberVariant']}", name=name if isinstance(name, str) else None, image=image))
+        name = entry.get('name')
+        found.append(dict(number=f"{entry['number']}-{entry['numberVariant']}", name=name if isinstance(name, str) else None))
     return found
 
 

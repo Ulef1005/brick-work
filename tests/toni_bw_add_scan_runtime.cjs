@@ -302,8 +302,9 @@ function createHarness({readOnly = false, demo = false, storage = makeStorage(),
   const scanInput = makeEl('input', {'data-scan-input': '', id: 'scan-code'});
   const cameraSlot = makeEl('div', {'data-scan-camera-slot': '', hidden: ''});
   const announce = makeEl('p', {'data-scan-announce': '', role: 'status', 'aria-live': 'polite'});
+  const alertBox = makeEl('div', {'data-scan-alert': '', hidden: ''});
   const scanList = makeEl('div', {'data-scan-list': ''});
-  scanBody.append(whereSet, condSet, compSet, hint, scanInput, cameraSlot, announce, scanList);
+  scanBody.append(whereSet, condSet, compSet, hint, scanInput, cameraSlot, announce, alertBox, scanList);
   scanPanel.append(demoMsg, scanBody);
  }
  intake.append(scanPanel);
@@ -413,7 +414,7 @@ const unknownSetB = {
   assert.equal(h.q('[data-review]').textContent, 'Review 0 sets');
   assert.equal(h.q('[data-review]').disabled, true);
   assert.ok(textOf(h.q('[data-scan-empty]')).includes('Scanned sets appear here.'));
-  assert.ok(textOf(h.q('[data-scan-empty]')).includes('Nothing scanned yet'));
+  assert.ok(!textOf(h.q('[data-scan-empty]')).includes('Nothing scanned yet'));
 
   await h.scan('5702017153261');
   assert.equal(h.q('[data-scan-input]').value, '');
@@ -460,15 +461,16 @@ const unknownSetB = {
   assert.ok(textOf(h.q('[data-scan-code="111"]')).includes('Looking up 111'));
   assert.ok(textOf(h.q('[data-scan-code="222"]')).includes('Looking up 222'));
   assert.ok(textOf(h.q('[data-scan-code="333"]')).includes('Looking up 333'));
-  assert.equal(h.q('[data-queued]').textContent, 'Nothing scanned yet');
+  assert.equal(h.q('[data-queued]').textContent, '3 sets scanned');
+  assert.equal(h.q('[data-review]').disabled, true);   // no set is ready yet
 
   gates[0](); await flush(); await flush();
   assert.deepEqual(order, ['111', '222']);
-  assert.equal(h.q('[data-queued]').textContent, '1 set scanned');
+  assert.equal(h.q('[data-queued]').textContent, '3 sets scanned');
 
   gates[1](); await flush(); await flush();
   assert.deepEqual(order, ['111', '222', '333']);
-  assert.equal(h.q('[data-queued]').textContent, '2 sets scanned');
+  assert.equal(h.q('[data-queued]').textContent, '3 sets scanned');
 
   gates[2](); await flush(); await flush();
   assert.equal(h.q('[data-queued]').textContent, '3 sets scanned');
@@ -608,21 +610,27 @@ const unknownSetB = {
    '4642-1': setReply({...fishingCutter}),
   };
   const h = createHarness({handler: async (url, body) => replies[body.text]});
-  for (const code of ['100', '200', '300', '400', '500', '600', '700', '800', '900']) await h.scan(code);
+  const notice = () => h.q('[data-scan-alert]');
+  await h.scan('300');
+  assert.equal(h.q('[data-scan-code="300"]'), null);
+  assert.ok(!notice().hidden && textOf(notice()).includes('This is not a full barcode. Scan it again.'));
+  await h.scan('500');
+  assert.equal(h.q('[data-scan-code="500"]'), null);
+  assert.ok(textOf(notice()).includes('Scanning needs a Brickset key. Barcodes are looked up there. Set numbers work without a key.'));
+  assert.ok(!textOf(notice()).includes('This is not a full barcode'));
+  assert.equal(notice().querySelector('a').href, '/manage/catalogues');
+  await h.scan('100');
+  assert.equal(notice().hidden, true);   // the next scan takes the notice away
+  for (const code of ['200', '400', '600', '700', '800', '900']) await h.scan(code);
 
   const c1 = textOf(h.q('[data-scan-code="100"]'));
-  assert.ok(c1.includes('Unknown barcode') && c1.includes('No set found for 100. Type the set number instead.') && c1.includes('Set number') && c1.includes('Look up') && c1.includes('Remove'));
+  assert.ok(!c1.includes('Unknown barcode') && c1.includes('No set found for 100. Type the set number instead.') && c1.includes('Set number') && c1.includes('Look up') && c1.includes('Remove'));
   const c2 = textOf(h.q('[data-scan-code="200"]'));
-  assert.ok(c2.includes('Two sets') && c2.includes('This barcode belongs to more than one set. Choose yours.') && c2.includes('4642-1') && c2.includes('4643-1') && c2.includes('Choose'));
-  const c3 = textOf(h.q('[data-scan-code="300"]'));
-  assert.ok(c3.includes('Cut-off barcode') && c3.includes('This is not a full barcode. Scan it again.'));
+  assert.ok(!c2.includes('Two sets') && c2.includes('This barcode belongs to more than one set. Choose yours.') && c2.includes('4642-1') && c2.includes('4643-1') && c2.includes('Choose'));
   const c4 = textOf(h.q('[data-scan-code="400"]'));
-  assert.ok(c4.includes('Brickset is away') && c4.includes('Brickset did not answer. The barcode stays here.') && c4.includes('Try again') && c4.includes('Remove'));
-  const c5 = h.q('[data-scan-code="500"]');
-  assert.ok(textOf(c5).includes('No key') && textOf(c5).includes('Scanning needs a Brickset key. Barcodes are looked up there. Set numbers work without a key.') && textOf(c5).includes('Add a key'));
-  assert.equal(c5.querySelector('a').href, '/manage/catalogues');
+  assert.ok(!c4.includes('Brickset is away') && c4.includes('Brickset did not answer. The barcode stays here.') && c4.includes('Try again') && c4.includes('Remove'));
   const c6 = textOf(h.q('[data-scan-code="600"]'));
-  assert.ok(c6.includes('Daily limit') && c6.includes("Brickset's daily limit is used up. Try again tomorrow. The barcode stays here.") && c6.includes('Try again') && c6.includes('Remove'));
+  assert.ok(!c6.includes('Daily limit') && c6.includes("Brickset's daily limit is used up. Try again tomorrow. The barcode stays here.") && c6.includes('Try again') && c6.includes('Remove'));
   for (const [code, reason] of [['700', 'Brickset refused the request.'], ['800', 'Brickset is turned off.'], ['900', 'Try again in a few minutes.']]) {
    const t = textOf(h.q(`[data-scan-code="${code}"]`));
    assert.ok(t.includes(reason) && t.includes('Try again') && t.includes('Remove'));
@@ -639,9 +647,31 @@ const unknownSetB = {
   assert.ok(textOf(h.q('[data-scan-code="200"]')).includes('Scanned again, now 2'));
 
   // Removing a row moves focus sensibly.
-  await h.q('[data-scan-remove="300"]').trigger('click');
-  assert.equal(h.q('[data-scan-code="300"]'), null);
+  await h.q('[data-scan-remove="400"]').trigger('click');
+  assert.equal(h.q('[data-scan-code="400"]'), null);
   assert.ok(h.document.activeElement);
+ }
+
+ // 6b. Review waits for the lookup that is still running, and stays on the list when that one finds nothing.
+ for (const found of [true, false]) {
+  let release;
+  const h = createHarness({handler: async (url, body) => {
+   if (body.mode === 'search') return okJson({token: 't', items: body.items.map(i => ({...fishingCutter, item_id: i.item_id, completeness: ''})), unresolved: [], candidates: false});
+   if (body.text === '902') {
+    await new Promise(resolve => { release = resolve; });
+    return found ? setReply({...fishingCutter, item_id: 902, number: '902-1', label: '902-1', name: 'Late Set'}) : problemReply('902', 'No match', {state: 'none'});
+   }
+   return setReply({...fishingCutter});
+  }});
+  await h.scan('901');
+  await h.scan('902');
+  const pressed = h.q('[data-review]').trigger('click');
+  await flush();
+  assert.equal(h.requests.filter(r => r.body.mode === 'search').length, 0);
+  release(); await pressed; await flush();
+  const reviews = h.requests.filter(r => r.body.mode === 'search');
+  assert.equal(reviews.length, found ? 1 : 0);
+  if (found) assert.equal(reviews[0].body.items.length, 2);
  }
 
  // 7. Wishlist mode hides condition/completeness and does not send them.
@@ -699,7 +729,7 @@ const unknownSetB = {
   assert.equal(h.document.activeElement, h.q('[data-scan-toggle="102"]'));
  }
 
- // 10. (A2) Counter and Review button sum ready quantities, ignoring pending and problem rows.
+ // 10. (A2) Counter and Review button sum the quantities, the row still being looked up included, problem rows not.
  {
   let releasePending;
   const h = createHarness({handler: async (url, body) => {
@@ -724,17 +754,17 @@ const unknownSetB = {
   await h.scan('3');
   await h.scan('bad-code');
   await h.scan('pending-code');
-  // Five rows total: 1 (qty 1), 2 (qty 2), 3 (qty 1), bad-code (problem), pending-code (pending) => ready qty = 4.
+  // Five rows total: 1 (qty 1), 2 (qty 2), 3 (qty 1), bad-code (problem), pending-code (pending, qty 1) => 5.
   assert.equal(h.qa('[data-scan-code]').length, 5);
-  assert.equal(h.q('[data-queued]').textContent, '4 sets scanned');
-  assert.equal(h.q('[data-review]').textContent, 'Review 4 sets');
+  assert.equal(h.q('[data-queued]').textContent, '5 sets scanned');
+  assert.equal(h.q('[data-review]').textContent, 'Review 5 sets');
 
   await h.q('[data-scan-toggle="2"]').trigger('click');
   const qty2 = h.q('[data-scan-qty="2"]');
   qty2.value = '4';
   await qty2.trigger('input');
-  assert.equal(h.q('[data-queued]').textContent, '6 sets scanned');
-  assert.equal(h.q('[data-review]').textContent, 'Review 6 sets');
+  assert.equal(h.q('[data-queued]').textContent, '7 sets scanned');
+  assert.equal(h.q('[data-review]').textContent, 'Review 7 sets');
 
   releasePending(); await flush(); await flush();
   assert.equal(h.q('[data-queued]').textContent, '7 sets scanned');

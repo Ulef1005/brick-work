@@ -1859,6 +1859,7 @@
    "world": "demo",
    "path": "/manage/add",
    "script": "document.querySelector('input[name=mode][value=scan]').click();await new Promise(r=>setTimeout(r,200));",
+   "max": 2400,
    "built": true,
    "approved": false
   },
@@ -1868,6 +1869,7 @@
    "world": "demo",
    "path": "/manage/add",
    "script": "document.querySelector('input[name=mode][value=scan]').click();await new Promise(r=>setTimeout(r,200));",
+   "max": 2400,
    "built": true,
    "approved": false
   }

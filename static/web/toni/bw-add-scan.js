@@ -17,6 +17,18 @@
  const VALID_WHERE = ['owned', 'wishlist'];
  const VALID_COND = ['new', 'used'];
  const VALID_COMP = ['sealed', 'complete', 'incomplete'];
+ // These two answers leave no row: a notice above the list says what to do, until the next scan.
+ const ALERTS = {
+  check: {icon: 'warn', text: 'This is not a full barcode. Scan it again.'},
+  key: {icon: 'key', text: 'Scanning needs a Brickset key. Barcodes are looked up there. Set numbers work without a key.'},
+ };
+ const ICONS = {
+  check: 'M12 3a9 9 0 1 0 0 18a9 9 0 0 0 0-18zM8.5 12.5l2.5 2.5 4.5-5',
+  info: 'M12 3a9 9 0 1 0 0 18a9 9 0 0 0 0-18zM12 11v5M12 8h.01',
+  warn: 'M12 3L2 20h20zM12 9v5M12 17h.01',
+  key: 'M8 11a4 4 0 1 0 0 8a4 4 0 0 0 0-8zM11 12l9-9M16 7l3 3',
+  barcode: 'M4 6v12M7 6v12M10 6v12M12 6v12M15 6v12M17 6v12M20 6v12',
+ };
 
  const readOnly = root.hasAttribute('data-read-only');
  const isDemo = window.BrickWorkDemo?.isDemo === true;
@@ -28,6 +40,7 @@
  const bodyWrap = q('[data-scan-body]');
  const input = q('[data-scan-input]');
  const announceEl = q('[data-scan-announce]');
+ const alertEl = q('[data-scan-alert]');
  const listEl = q('[data-scan-list]');
 
  const freshState = () => ({
@@ -85,7 +98,7 @@
   if (Array.isArray(saved.rows)) {
    for (const raw of saved.rows) {
     const row = cleanRow(raw);
-    if (!row || seen.has(row.code)) continue;
+    if (!row || seen.has(row.code) || ALERTS[row.problem?.state]) continue;
     seen.add(row.code);
     rows.push(row);
    }
@@ -112,14 +125,52 @@
   if (announceEl) announceEl.textContent = String(text || '');
  };
 
+ const put = (node, ...children) => {
+  node.append(...children);
+  return node;
+ };
+
+ const icon = name => {
+  if (!document.createElementNS) return el('span', undefined, 'bw-scan-icon');
+  const ns = 'http://www.w3.org/2000/svg';
+  const svg = document.createElementNS(ns, 'svg');
+  svg.setAttribute('class', 'bw-scan-icon');
+  svg.setAttribute('viewBox', '0 0 24 24');
+  svg.setAttribute('aria-hidden', 'true');
+  const line = document.createElementNS(ns, 'path');
+  line.setAttribute('d', ICONS[name]);
+  svg.append(line);
+  return svg;
+ };
+
+ const clearAlert = () => {
+  if (!alertEl) return;
+  alertEl.replaceChildren();
+  alertEl.hidden = true;
+ };
+
+ const showAlert = kind => {
+  const {icon: iconName, text} = ALERTS[kind];
+  announce(text);
+  if (!alertEl) return;
+  alertEl.replaceChildren(icon(iconName), el('span', text));
+  if (kind === 'key') {
+   const link = el('a', 'Add a key', 'button');
+   link.href = keysUrl;
+   alertEl.append(link);
+  }
+  alertEl.hidden = false;
+ };
+
  const readyRows = () => state.rows.filter(r => !r.pending && !r.problem);
  const countWord = n => `${n} ${n === 1 ? 'set' : 'sets'}`;
  const summary = () => {
-  const n = readyRows().reduce((total, r) => total + api.rowCopies(r), 0);
+  // A set still being looked up counts (frame 259); Review waits for its answer.
+  const n = state.rows.filter(r => !r.problem).reduce((total, r) => total + api.rowCopies(r), 0);
   return {
    line: n ? `${countWord(n)} scanned` : 'Nothing scanned yet',
    label: `Review ${countWord(n)}`,
-   disabled: n === 0,
+   disabled: readyRows().length === 0,
   };
  };
 
@@ -143,6 +194,7 @@
 
  const queue = [];
  let inFlight = false;
+ const waiting = [];
  let expandedCode = null;
 
  const makeSelect = (options, current, label, attrName, attrVal, onChange) => {
@@ -163,7 +215,8 @@
   const nextRow = state.rows[removedIndex] || state.rows[removedIndex - 1];
   if (nextRow && listEl) {
    const rowEl = Array.from(listEl.querySelectorAll('[data-scan-code]')).find(n => n.dataset.scanCode === nextRow.code);
-   const target = rowEl?.querySelector('button, input, a');
+   // The Change bar is not displayed on a wide screen: take the first control that is.
+   const target = Array.from(rowEl?.querySelectorAll('button, input, a') || []).find(n => n.offsetParent !== null);
    if (target) { target.focus(); return; }
   }
   input?.focus();
@@ -181,6 +234,12 @@
   api.countQueue();
   announce(`Removed ${removed.name || removed.number || removed.code}`);
   focusAfterRemove(idx);
+ };
+
+ const dropRow = row => {
+  const idx = state.rows.indexOf(row);
+  if (idx !== -1) state.rows.splice(idx, 1);
+  if (expandedCode === row.code) expandedCode = null;
  };
 
  const enqueueLookup = (code, lookupCode) => {
@@ -225,6 +284,15 @@
   api.askPicture(target);
  };
 
+ const problemSentence = (problem, code) => {
+  if (problem.state === 'none') return `No set found for ${code}. Type the set number instead.`;
+  if (problem.state === 'several') return 'This barcode belongs to more than one set. Choose yours.';
+  if (problem.state === 'unreachable') return 'Brickset did not answer. The barcode stays here.';
+  if (problem.state === 'limit') return "Brickset's daily limit is used up. Try again tomorrow. The barcode stays here.";
+  // States refused, off, later and failed requests (no frame): the server reason or the say() text.
+  return problem.reason || 'Could not look up this barcode.';
+ };
+
  const drainQueue = async () => {
   if (inFlight || readOnly || isDemo) return;
   while (queue.length) {
@@ -249,9 +317,7 @@
      if (match) {
       match.quantity = api.rowCopies(match) + api.rowCopies(live);
       match.notice = `Scanned again, now ${match.quantity}`;
-      const idx = state.rows.indexOf(live);
-      if (idx !== -1) state.rows.splice(idx, 1);
-      if (expandedCode === live.code) expandedCode = null;
+      dropRow(live);
       announce(`${match.name || match.number}, Scanned again, now ${match.quantity}`);
      } else {
       live.number = item.number || item.label || entry.lookup;
@@ -269,24 +335,25 @@
        askRowPicture(live);
       }
      }
-    } else if (result && Array.isArray(result.unresolved) && result.unresolved.length > 0) {
-     const u = result.unresolved[0];
-     const bc = u.barcode && typeof u.barcode === 'object' ? u.barcode : {state: 'none'};
-     live.pending = false;
-     live.problem = cleanProblem({state: bc.state || 'none', reason: u.reason || '', sets: bc.sets});
-     announce(problemTitle(live.problem.state, live.code));
     } else {
-     live.pending = false;
-     live.problem = {state: 'none', reason: 'No set found.', sets: []};
-     announce('Unknown barcode');
+     const u = result?.unresolved?.[0];
+     const bc = u?.barcode && typeof u.barcode === 'object' ? u.barcode : {state: 'none'};
+     const problem = cleanProblem({state: bc.state || 'none', reason: u?.reason || '', sets: bc.sets});
+     if (ALERTS[problem.state]) {
+      dropRow(live);
+      showAlert(problem.state);
+     } else {
+      live.pending = false;
+      live.problem = problem;
+      announce(problemSentence(problem, live.code));
+     }
     }
    } catch (error) {
     const live = findRowByCode(entry.code);
     if (live) {
-     const reason = say(error, 'read');
      live.pending = false;
-     live.problem = {state: 'error', reason, sets: []};
-     announce(reason || problemTitle('error', live.code));
+     live.problem = {state: 'error', reason: say(error, 'read'), sets: []};
+     announce(problemSentence(live.problem, live.code));
     }
    } finally {
     inFlight = false;
@@ -295,16 +362,8 @@
     api.countQueue();
    }
   }
+  waiting.splice(0).forEach(done => done());
  };
-
- const problemTitle = (problemState, code) => ({
-  none: 'Unknown barcode',
-  several: 'Two sets',
-  check: 'Cut-off barcode',
-  unreachable: 'Brickset is away',
-  key: 'No key',
-  limit: 'Daily limit',
- }[problemState] || code);
 
  const makeButton = (label, className, attrs, onClick) => {
   const btn = el('button', label, className);
@@ -314,28 +373,44 @@
   return btn;
  };
 
+ const tile = picRow => {
+  const node = api.picture(picRow);
+  if (!picRow.image) node.textContent = 'No image';
+  return node;
+ };
+
+ const field = (text, control, className) => put(el('label', undefined, `bw-scan-ctrl ${className}`), el('span', text), control);
+
  const renderProblemCard = row => {
   const p = row.problem;
-  const card = el('article', undefined, 'bw-scan-row bw-scan-problem');
+  const card = el('article', undefined, 'bw-scan-row bw-scan-box');
   card.setAttribute('data-scan-code', row.code);
-  const head = el('div', undefined, 'bw-scan-problem-head');
-  head.append(el('h3', problemTitle(p.state, row.code), 'bw-scan-problem-title'));
-  if (problemTitle(p.state, row.code) !== row.code) {
-   head.append(el('span', row.code, 'bw-scan-problem-code'));
+  const media = put(el('span', undefined, 'bw-scan-bc'), icon('barcode'));
+  const body = put(el('div', undefined, 'bw-scan-rtext'),
+   el('span', row.code, 'bw-scan-code'),
+   el('p', problemSentence(p, row.code), 'bw-scan-why'));
+  card.append(media, body);
+
+  if (p.state === 'several') {
+   const cands = el('div', undefined, 'bw-scan-cands');
+   p.sets.forEach(option => {
+    const picture = tile({image: option.image, item_id: null, name: option.name, label: option.number, number: option.number});
+    const info = put(el('div'), el('span', option.number, 'bw-scan-code'), el('b', option.name));
+    const choose = makeButton('Choose', 'button', {'data-scan-choose': option.number}, () => retryRow(row, option.number));
+    cands.append(put(el('div', undefined, 'bw-scan-cand'), picture, info, choose));
+   });
+   card.append(cands);
+   return card;
   }
-  card.append(head);
 
-  const removeBtn = () => makeButton('Remove', 'button', {'data-scan-remove': row.code}, () => removeRow(row.code));
-  const retryBtn = () => makeButton('Try again', 'button', {'data-scan-retry': row.code}, () => retryRow(row, row.lookup || row.code));
-
+  const ctrl = el('div', undefined, 'bw-scan-rctrl');
+  const remove = makeButton('Remove', 'button', {'data-scan-remove': row.code}, () => removeRow(row.code));
   if (p.state === 'none') {
-   card.append(el('p', `No set found for ${row.code}. Type the set number instead.`, 'bw-scan-problem-text'));
-   const form = el('div', undefined, 'bw-scan-problem-form');
-   const label = el('label', 'Set number');
    const setInput = el('input');
    setInput.type = 'text';
    setInput.setAttribute('data-scan-set-input', row.code);
    setInput.setAttribute('autocomplete', 'off');
+   setInput.setAttribute('placeholder', '10305-1');
    const submitLookup = () => {
     const typed = String(setInput.value || '').trim();
     if (!typed) { setInput.focus(); return; }
@@ -344,174 +419,98 @@
    setInput.addEventListener('keydown', event => {
     if (event.key === 'Enter') { event.preventDefault(); submitLookup(); }
    });
-   label.append(setInput);
-   form.append(label, makeButton('Look up', 'button', {'data-scan-lookup': row.code}, submitLookup));
-   card.append(form);
-   const actions = el('div', undefined, 'bw-scan-problem-actions');
-   actions.append(removeBtn());
-   card.append(actions);
-  } else if (p.state === 'several') {
-   card.append(el('p', 'This barcode belongs to more than one set. Choose yours.', 'bw-scan-problem-text'));
-   const setsWrap = el('div', undefined, 'bw-scan-problem-sets');
-   p.sets.forEach(option => {
-    const line = el('div', undefined, 'bw-scan-problem-set');
-    const info = el('span', [option.number, option.name].filter(Boolean).join(' · '));
-    const chooseBtn = makeButton('Choose', 'button', {'data-scan-choose': option.number}, () => retryRow(row, option.number));
-    line.append(info, chooseBtn);
-    setsWrap.append(line);
-   });
-   card.append(setsWrap);
-   const actions = el('div', undefined, 'bw-scan-problem-actions');
-   actions.append(removeBtn());
-   card.append(actions);
-  } else if (p.state === 'check') {
-   card.append(el('p', 'This is not a full barcode. Scan it again.', 'bw-scan-problem-text'));
-   const actions = el('div', undefined, 'bw-scan-problem-actions');
-   actions.append(removeBtn());
-   card.append(actions);
-  } else if (p.state === 'unreachable') {
-   card.append(el('p', 'Brickset did not answer. The barcode stays here.', 'bw-scan-problem-text'));
-   const actions = el('div', undefined, 'bw-scan-problem-actions');
-   actions.append(retryBtn(), removeBtn());
-   card.append(actions);
-  } else if (p.state === 'key') {
-   card.append(el('p', 'Scanning needs a Brickset key. Barcodes are looked up there. Set numbers work without a key.', 'bw-scan-problem-text'));
-   const actions = el('div', undefined, 'bw-scan-problem-actions');
-   const link = el('a', 'Add a key', 'button');
-   link.href = keysUrl;
-   actions.append(link, removeBtn());
-   card.append(actions);
-  } else if (p.state === 'limit') {
-   card.append(el('p', "Brickset's daily limit is used up. Try again tomorrow. The barcode stays here.", 'bw-scan-problem-text'));
-   const actions = el('div', undefined, 'bw-scan-problem-actions');
-   actions.append(retryBtn(), removeBtn());
-   card.append(actions);
+   ctrl.append(field('Set number', setInput, 'bw-scan-setno'),
+    makeButton('Look up', 'button', {'data-scan-lookup': row.code}, submitLookup), remove);
   } else {
-   // States refused, off, later and failed requests (no frame): show server reason or say() text with Try again and Remove.
-   card.append(el('p', p.reason || 'Could not look up this barcode.', 'bw-scan-problem-text'));
-   const actions = el('div', undefined, 'bw-scan-problem-actions');
-   actions.append(retryBtn(), removeBtn());
-   card.append(actions);
+   ctrl.append(makeButton('Try again', 'button', {'data-scan-retry': row.code}, () => retryRow(row, row.lookup || row.code)), remove);
   }
+  card.append(ctrl);
   return card;
  };
 
  const summaryText = row => {
   const qty = api.rowCopies(row);
-  if (state.where === 'wishlist') return `${qty} × Wishlist`;
+  if (state.where === 'wishlist') return `${qty} ×`;
   return `${qty} × ${COND_LABELS[row.condition] || 'New'} · ${COMP_LABELS[row.completeness] || 'Sealed'}`;
  };
 
- const renderResolvedRow = row => {
-  const card = el('article', undefined, 'bw-scan-row');
-  card.setAttribute('data-scan-code', row.code);
-  const main = el('div', undefined, 'bw-scan-row-main');
-  const picRow = {
-   image: row.picture,
-   item_id: row.item_id,
-   name: row.name,
-   label: row.number,
-   number: row.number,
-   unknown: row.unknown,
-   kind: 'set',
-  };
-  const tile = api.picture(picRow);
-  if (!row.picture) tile.textContent = 'No image';
-  main.append(tile);
-
-  const body = el('div', undefined, 'bw-scan-row-body');
-  body.append(el('p', row.name || row.number || row.code, 'bw-scan-name'));
-  const meta = [row.theme, row.year].filter(v => v != null && String(v).trim() !== '').join(' · ');
-  if (meta) body.append(el('p', meta, 'bw-scan-meta'));
-  if (row.notice) body.append(el('p', row.notice, 'bw-scan-notice'));
-  if (row.owned > 0) body.append(el('p', `You own ${row.owned} already`, 'bw-scan-meta'));
-  if (row.unknown) body.append(el('p', 'Not in your catalogue, can still be added', 'bw-scan-meta'));
-  const sumEl = el('p', summaryText(row), 'bw-scan-summary');
-  body.append(sumEl);
-  main.append(body);
-
+ // A found or a pending set: the text, the Change bar (narrow screens) and the controls.
+ const renderRow = row => {
   const isOpen = expandedCode === row.code;
-  const actions = el('div', undefined, 'bw-scan-row-actions');
-  if (isOpen) {
-   actions.append(makeButton('Close', 'button', {'data-scan-close': row.code}, () => {
-    expandedCode = null;
-    render();
-    const reopened = listEl ? Array.from(listEl.querySelectorAll('[data-scan-toggle]')).find(n => n.dataset.scanToggle === row.code) : null;
-    reopened?.focus();
-   }));
-  } else {
-   actions.append(makeButton('Change', 'button', {'data-scan-toggle': row.code}, () => {
-    expandedCode = row.code;
-    render();
-    const qtyField = listEl ? Array.from(listEl.querySelectorAll('[data-scan-qty]')).find(n => n.dataset.scanQty === row.code) : null;
-    qtyField?.focus();
-   }));
-  }
-  main.append(actions);
-  card.append(main);
-
-  if (isOpen) {
-   const edit = el('div', undefined, 'bw-scan-edit');
-   const grid = el('div', undefined, 'bw-scan-edit-grid');
-   const qtyLabel = el('label', 'Quantity', 'bw-scan-edit-field');
-   const qtyInput = el('input');
-   qtyInput.type = 'number';
-   qtyInput.min = '1';
-   qtyInput.max = '9999';
-   qtyInput.value = String(api.rowCopies(row));
-   qtyInput.setAttribute('data-scan-qty', row.code);
-   qtyInput.addEventListener('input', () => {
-    row.quantity = api.rowCopies({quantity: qtyInput.value});
-    row.notice = '';
-    sumEl.textContent = summaryText(row);
-    save();
-    syncRowSnapshot(row);
-    api.countQueue();
-   });
-   qtyLabel.append(qtyInput);
-   grid.append(qtyLabel);
-
-   if (state.where !== 'wishlist') {
-    const condLabel = el('label', 'Condition', 'bw-scan-edit-field');
-    condLabel.append(makeSelect([['new', 'New'], ['used', 'Used']], row.condition, `Condition for ${row.name || row.number}`, 'data-scan-cond', row.code, val => {
-     if (VALID_COND.includes(val)) row.condition = val;
-     sumEl.textContent = summaryText(row);
-     save();
-     syncRowSnapshot(row);
-    }));
-    grid.append(condLabel);
-
-    const compLabel = el('label', 'Completeness', 'bw-scan-edit-field');
-    compLabel.append(makeSelect([['sealed', 'Sealed'], ['complete', 'Complete'], ['incomplete', 'Incomplete']], row.completeness, `Completeness for ${row.name || row.number}`, 'data-scan-comp', row.code, val => {
-     if (VALID_COMP.includes(val)) row.completeness = val;
-     sumEl.textContent = summaryText(row);
-     save();
-     syncRowSnapshot(row);
-    }));
-    grid.append(compLabel);
-   }
-
-   edit.append(grid);
-   const editActions = el('div', undefined, 'bw-scan-edit-actions');
-   editActions.append(makeButton('Remove', 'button', {'data-scan-remove': row.code}, () => removeRow(row.code)));
-   edit.append(editActions);
-   card.append(edit);
-  }
-  return card;
- };
-
- const renderPendingRow = row => {
-  const card = el('article', undefined, 'bw-scan-row');
+  const card = el('article', undefined, `bw-scan-row bw-scan-item${isOpen ? ' bw-scan-open' : ''}`);
   card.setAttribute('data-scan-code', row.code);
-  const main = el('div', undefined, 'bw-scan-row-main');
-  const body = el('div', undefined, 'bw-scan-row-body');
-  body.append(el('p', `Looking up ${row.lookup || row.code}`, 'bw-scan-meta'));
-  if (row.notice) body.append(el('p', row.notice, 'bw-scan-notice'));
-  main.append(body);
-  const actions = el('div', undefined, 'bw-scan-row-actions');
-  actions.append(makeButton('Remove', 'button', {'data-scan-remove': row.code}, () => removeRow(row.code)));
-  main.append(actions);
-  card.append(main);
+  const picture = row.pending
+   ? el('span', 'No image', 'bw-add-picture bw-add-no-image')
+   : tile({image: row.picture, item_id: row.item_id, name: row.name, label: row.number, number: row.number, unknown: row.unknown});
+
+  const body = el('div', undefined, 'bw-scan-rtext');
+  const notes = [];
+  let repeatNote = null;
+  const addNote = (text, iconName) => {
+   const note = put(el('p', undefined, 'bw-scan-note'), icon(iconName), el('span', text));
+   notes.push(note);
+   return note;
+  };
+  if (row.notice) repeatNote = addNote(row.notice, 'check');
+  if (row.pending) {
+   const spinner = el('span', undefined, 'bw-scan-spinner');
+   spinner.setAttribute('aria-hidden', 'true');
+   body.append(put(el('strong'), spinner, el('span', `Looking up ${row.lookup || row.code}`)));
+  } else {
+   if (row.number && row.number !== row.name) body.append(el('span', row.number, 'bw-scan-code'));
+   body.append(el('strong', row.name || row.number || row.code));
+   const meta = [row.theme, row.year].filter(v => v != null && String(v).trim() !== '').join(' · ');
+   if (meta) body.append(el('span', meta, 'bw-scan-meta'));
+   if (row.owned > 0) addNote(`You own ${row.owned} already`, 'info');
+   if (row.unknown) addNote('Not in your catalogue, can still be added', 'info');
+  }
+  body.append(...notes);
+
+  const sumEl = el('span', summaryText(row));
+  const attr = isOpen ? 'data-scan-close' : 'data-scan-toggle';
+  const sum = makeButton('', 'bw-scan-sum', {[attr]: row.code, 'aria-expanded': String(isOpen)}, () => {
+   expandedCode = isOpen ? null : row.code;
+   render();
+   const wanted = isOpen ? 'scanToggle' : 'scanQty';
+   const selector = isOpen ? '[data-scan-toggle]' : '[data-scan-qty]';
+   Array.from(listEl?.querySelectorAll(selector) || []).find(n => n.dataset[wanted] === row.code)?.focus();
+  });
+  sum.append(sumEl, el('b', isOpen ? 'Close' : 'Change'));
+
+  const changed = () => {
+   sumEl.textContent = summaryText(row);
+   save();
+   syncRowSnapshot(row);
+  };
+  const ctrl = el('div', undefined, 'bw-scan-rctrl');
+  const qtyInput = el('input');
+  qtyInput.type = 'number';
+  qtyInput.min = '1';
+  qtyInput.max = '9999';
+  qtyInput.value = String(api.rowCopies(row));
+  qtyInput.setAttribute('data-scan-qty', row.code);
+  qtyInput.addEventListener('input', () => {
+   row.quantity = api.rowCopies({quantity: qtyInput.value});
+   row.notice = '';
+   repeatNote?.remove();
+   changed();
+   api.countQueue();
+  });
+  ctrl.append(field('Quantity', qtyInput, 'bw-scan-qty'));
+  if (state.where !== 'wishlist') {
+   const name = row.name || row.number || row.code;
+   ctrl.append(
+    field('Condition', makeSelect(Object.entries(COND_LABELS), row.condition, `Condition for ${name}`, 'data-scan-cond', row.code, val => {
+     if (VALID_COND.includes(val)) row.condition = val;
+     changed();
+    }), 'bw-scan-cond'),
+    field('Completeness', makeSelect(Object.entries(COMP_LABELS), row.completeness, `Completeness for ${name}`, 'data-scan-comp', row.code, val => {
+     if (VALID_COMP.includes(val)) row.completeness = val;
+     changed();
+    }), 'bw-scan-comp'));
+  }
+  ctrl.append(makeButton('Remove', 'button', {'data-scan-remove': row.code}, () => removeRow(row.code)));
+  card.append(picture, body, sum, ctrl);
   return card;
  };
 
@@ -541,7 +540,7 @@
   if (entry) entry.snapshot = rowSnapshot(row);
  };
  const buildRowNode = row => (
-  row.pending ? renderPendingRow(row) : row.problem ? renderProblemCard(row) : renderResolvedRow(row)
+  !row.pending && row.problem ? renderProblemCard(row) : renderRow(row)
  );
 
  const render = () => {
@@ -551,7 +550,7 @@
    if (!listEl.querySelector('[data-scan-empty]')) {
     const empty = el('div', undefined, 'bw-scan-empty');
     empty.setAttribute('data-scan-empty', '');
-    empty.append(el('p', 'Scanned sets appear here.'), el('p', 'Nothing scanned yet', 'secondary'));
+    empty.append(el('p', 'Scanned sets appear here.'));
     listEl.replaceChildren(empty);
    }
    return;
@@ -599,6 +598,7 @@
    input.focus();
   }
   if (!code || readOnly || isDemo) return;
+  clearAlert();
   const existing = findRowByCode(code);
   if (existing && !existing.problem) {
    existing.quantity = api.rowCopies(existing) + 1;
@@ -639,6 +639,10 @@
  };
 
  const review = async () => {
+  const problems = () => state.rows.filter(r => r.problem).length;
+  const before = problems();
+  if (state.rows.some(r => r.pending)) await new Promise(done => { waiting.push(done); });
+  if (problems() > before) return;      // the new card needs an answer first
   const ready = readyRows();
   if (!ready.length) return;
   const isWish = state.where === 'wishlist';
@@ -738,6 +742,12 @@
  syncDefaultsUI();
  render();
  api.countQueue();
+
+ // The field has the focus when Scan opens, so a scanner can type at once.
+ qa('input[name="mode"]').forEach(radio => radio.addEventListener('change', () => {
+  if (radio.value === 'scan' && radio.checked) input?.focus();
+ }));
+ if (q('input[name="mode"][value="scan"]')?.checked) input?.focus();
 
  // Re-ask any lookup interrupted by a page reload, in order.
  state.rows.filter(r => r.pending).forEach(r => enqueueLookup(r.code, r.lookup || r.code));

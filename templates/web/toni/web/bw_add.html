@@ -13,12 +13,8 @@
   {% if error %}<p class="notice" role="alert">{{ error }}</p>{% endif %}
   {% set initial_type = initial_kind %}
   <div data-intake class="stack">
-    {# Scan sits beside the How fieldset so the existing four-input fieldset contract in test_bw_add.py stays intact while all five mode radios share name="mode". #}
-    <div class="bw-add-mode-row">
-      <fieldset aria-label="How"><div class="bw-add-segments bw-add-continuous">{% for key, name in [('search','Search'),('paste','Paste'),('file','File'),('photo','Photo')] %}<label><input type="radio" name="mode" value="{{ key }}"{% if key == initial_mode %} checked{% endif %}><span>{{ name }}</span></label>{% endfor %}</div></fieldset>
-      <label class="bw-add-scan-tab"><input type="radio" name="mode" value="scan"{% if initial_mode == 'scan' %} checked{% endif %}><span>Scan</span></label>
-    </div>
-    {% set custom_url = custom_set_url() %}{% if custom_url %}<a class="bw-add-custom" href="{{ custom_url }}"><span><strong class="bw-add-custom-title">Not in the catalogue? Add a custom set</strong><span class="bw-add-custom-text">A MOC, your own design or a published one, with its parts list</span></span>{{ toni_icon('chevron-right') }}</a>{% endif %}
+    <fieldset aria-label="How"><div class="bw-add-segments bw-add-continuous">{% for key, name in [('search','Search'),('paste','Paste'),('file','File'),('photo','Photo'),('scan','Scan')] %}<label><input type="radio" name="mode" value="{{ key }}"{% if key == initial_mode %} checked{% endif %}><span>{{ name }}</span></label>{% endfor %}</div></fieldset>
+    {% set custom_url = custom_set_url() %}{% if custom_url %}<a class="bw-add-custom" data-hide-mode="scan"{% if initial_mode == 'scan' %} hidden{% endif %} href="{{ custom_url }}"><span><strong class="bw-add-custom-title">Not in the catalogue? Add a custom set</strong><span class="bw-add-custom-text">A MOC, your own design or a published one, with its parts list</span></span>{{ toni_icon('chevron-right') }}</a>{% endif %}
     <section data-mode="search" aria-label="Catalogue search field">
       <div class="bw-add-search-field">{{ toni_icon('search') }}<input data-search id="catalogue-query" name="catalogue-query" type="search" aria-label="Search the catalogue" placeholder="Search the catalogue" maxlength="100" autocomplete="off"></div>
     </section>
@@ -27,9 +23,9 @@
     <section data-mode="photo" hidden><label class="bw-add-drop">Choose a photo<input data-photo type="file" accept="image/*"><span class="secondary">Brickognize · sets, minifigures and parts</span></label><label class="check-field"><input data-keep type="checkbox">Keep photo</label><p class="secondary">Choose a candidate by hand. Your photo is saved only when you add and tick Keep photo.</p></section>
     <section data-mode="scan"{% if initial_mode != 'scan' %} hidden{% endif %} class="stack bw-add-scan" aria-label="Scan barcode or set number">
       {% if read_only %}
-      <p class="notice bw-scan-blocked" data-scan-blocked role="status">This installation is read-only.</p>
+      <p class="bw-scan-alert" data-scan-blocked role="status"><svg class="bw-scan-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 11h14v10H5zM8 11V7a4 4 0 0 1 8 0v4"/></svg><span>This installation is read-only.</span></p>
       {% else %}
-      <p class="notice bw-scan-blocked" data-scan-demo role="status" hidden>Scanning is not part of the demo.</p>
+      <p class="bw-scan-alert" data-scan-demo role="status" hidden><svg class="bw-scan-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18a9 9 0 0 0 0-18zM12 11v5M12 8h.01"/></svg><span>Scanning is not part of the demo.</span></p>
       <div class="stack bw-scan-body" data-scan-body>
         <div class="bw-scan-defaults">
           <fieldset><legend class="label">Where</legend><div class="bw-add-segments bw-add-continuous">{% for key, name in [('owned','Owned'),('wishlist','Wishlist')] %}<label><input type="radio" name="scan-where" value="{{ key }}"{% if key == 'owned' %} checked{% endif %}><span>{{ name }}</span></label>{% endfor %}</div></fieldset>
@@ -38,15 +34,14 @@
         </div>
         <p class="secondary bw-scan-hint" data-scan-defaults-hint>For every set you scan. You can change it per set.</p>
         <div class="bw-scan-entry">
-          <label class="label" for="scan-code">Barcode or set number</label>
-          <div class="bw-scan-field-row">
-            <input id="scan-code" data-scan-input type="text" autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="40" aria-describedby="bw-scan-field-hint">
-            <div data-scan-camera-slot hidden></div>
-          </div>
+          <label for="scan-code">Barcode or set number</label>
+          <input id="scan-code" data-scan-input type="text" autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="40" aria-describedby="bw-scan-field-hint">
           <p id="bw-scan-field-hint" class="secondary bw-scan-hint">Scan with a USB or Bluetooth scanner, or type the number below the barcode.</p>
+          <div data-scan-camera-slot hidden></div>
         </div>
         <p class="bw-add-full-name" data-scan-announce role="status" aria-live="polite"></p>
-        <div class="stack bw-scan-list" data-scan-list></div>
+        <div class="bw-scan-alert" data-scan-alert hidden></div>
+        <div class="bw-scan-list" data-scan-list></div>
       </div>
       {% endif %}
     </section>

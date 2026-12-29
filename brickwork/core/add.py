@@ -948,6 +948,9 @@ def _proposal(db, row, where, context, resolved):
         resolved[-1]['import_notes'] += _list_note(db, resolved[-1], where)
         resolved[-1]['part_list'] = part_list_options(db, item_id) if resolved[-1]['kind'] == 'set' else None
         resolved[-1]['no_picture'] = picture_warning(db, resolved[-1])
+        if context['barcode_states'] and resolved[-1]['kind'] == 'set':                     # the Scan list shows them (#2005)
+            shown = db.execute('SELECT t.name, i.year FROM catalogue.item i LEFT JOIN catalogue.theme t ON t.id=i.theme_id WHERE i.id=?', (item_id,)).fetchone()
+            resolved[-1]['theme'], resolved[-1]['year'] = tuple(shown) if shown else (None, None)
 
 
 def resolve(db, rows, where, *, list_id='default', map_wanted_ids=True, barcode_states=False):
@@ -1434,7 +1437,13 @@ def _barcode_detail(db, error):
     if error.state != 'several':
         return dict(state=error.state)
     from .sources import brickset
-    return dict(state=error.state, sets=brickset.stored_barcode_sets(db, error.code))
+    sets = brickset.stored_barcode_sets(db, error.code)
+    for option in sets:                                               # the catalogue's picture: the page loads none from Brickset
+        item_id = brickset.linked_item(db, option['number'])
+        if item_id is None:
+            item_id, _ = _identify(db, dict(kind='set', number=option['number']))
+        option['image'] = decorate(db, dict(item_id=item_id, kind='set')).get('image') if item_id is not None else None
+    return dict(state=error.state, sets=sets)
 
 
 def _barcode_number(db, code, lookups):

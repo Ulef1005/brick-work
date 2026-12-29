@@ -67,32 +67,18 @@ def test_seed_contains_only_invented_rows_for_frames_258_to_260() -> None:
     assert seeds['b258-scan-before-first']['rows'] == []
 
     list_rows = seeds['b259-scan-list']['rows']
-    assert len(list_rows) == 5
-    for row in list_rows:
-        assert row['code'].startswith('000000099')
-        assert row['item_id'] is None
-        assert row['picture'] is None
-        if row['number'] is not None:
-            assert row['number'].startswith('99')
+    assert [r['number'] for r in list_rows] == [None, '99102-1', '99112-1', '99101-1', '99190-1']
+    assert list_rows[0]['pending'] is True and not any(r['pending'] for r in list_rows[1:])
+    assert sum(r['quantity'] for r in list_rows) == 6                    # frame 259: "6 sets scanned"
+    assert list_rows[1]['notice'] == 'Scanned again, now 2'
+    assert list_rows[3]['owned'] == 1 and list_rows[4]['unknown'] is True
 
-    assert any(not r['pending'] and r['problem'] is None and r['owned'] == 0 and not r['unknown'] and r['quantity'] == 1 for r in list_rows)
-    assert any(r['pending'] is True for r in list_rows)
-    assert any(r['quantity'] == 2 and r['notice'] == 'Scanned again, now 2' for r in list_rows)
-    assert any(r['owned'] == 1 for r in list_rows)
-    assert any(r['unknown'] is True for r in list_rows)
-
+    # A cut-off code and a missing key are notices without a row, so a stored list never holds them.
     problem_rows = seeds['b260-scan-finds-nothing']['rows']
-    assert {r['problem']['state'] for r in problem_rows} == {
-        'none', 'several', 'check', 'unreachable', 'key', 'limit',
-    }
-    for row in problem_rows:
-        assert row['code'].startswith('000000099')
-        assert row['pending'] is False
-        assert row['item_id'] is None
-        assert row['picture'] is None
-        for option in row['problem']['sets']:
-            assert option['number'].startswith('99')
-            assert option['image'] is None
+    assert [r['problem']['state'] for r in problem_rows] == ['none', 'several', 'unreachable', 'limit']
+    assert [o['number'] for o in problem_rows[1]['problem']['sets']] == ['99103-1', '99106-1']
+    for row in list_rows + problem_rows:
+        assert row['item_id'] is None and row['picture'] is None
 
 
 def test_seed_and_capture_make_no_external_requests() -> None:

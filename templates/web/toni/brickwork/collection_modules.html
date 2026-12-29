@@ -158,8 +158,7 @@
 {% endmacro %}
 
 {% macro instruction_cards(row) %}
-{% set preview_limit_mb = 20 %}
-{% if row.instructions|length==1 and not row.instructions[0].from_folder %}{% set f=row.instructions[0] %}<a class="button" href="{{ url_for('web.bw_instruction_download',identifier=f.id) }}">Open PDF · {{ f.label or f.path }}</a>
+{% set preview_limit_mb = 20 %}{% if row.instructions|length==1 and not row.instructions[0].from_folder %}{% set f=row.instructions[0] %}<a class="button" href="{{ url_for('web.bw_instruction_download',identifier=f.id) }}">Open PDF · {{ f.label or f.path }}</a>
 {% elif row.instructions %}{% if row.instructions|length>1 %}<p class="bc-booklets-label">Instruction files · {{ row.instructions|length }} booklets</p>{% endif %}
 <div class="bc-booklets" data-bc-booklets>
 {% for f in row.instructions %}

@@ -168,6 +168,9 @@ async function main() {
    assert.ok(!labels.some(l => l.includes(flagId)), 'must not show raw uuid: ' + labels.join(', '));
    assert.equal((await rows()).length, 0, 'list is empty when target is deleted');
    assert.equal(await changed(), false, 'no Changed bar on unmodified server-gone view');
+   await reload();    // the state saved with the chip must keep it
+   assert.ok((await chips()).includes('Flag: Rare (deleted) ×'), 'still deleted after a second reload');
+   assert.equal((await rows()).length, 0, 'still empty after a second reload');
   },
 
   async pre_deploy_saved_without_gone_keeps_server_gone() {

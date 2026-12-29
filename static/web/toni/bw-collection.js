@@ -659,7 +659,7 @@
         const id=viewIds[k];
         if(!id||params.has(k)||bpOpenView.gone?.[k])return;
         // A restored state takes the stored id back only while it was in use: not for a gone chip, nor after the value was picked again.
-        if(sameView&&(saved.gone?.includes(k)||String(saved.filters?.[k]??'')!==String(bpOpenView.filters?.[k]??'')||(saved.flagIds&&saved.flagIds[k]!==String(id))))return;
+        if(sameView&&!saved.gone?.includes(k)&&(String(saved.filters?.[k]??'')!==String(bpOpenView.filters?.[k]??'')||(saved.flagIds&&saved.flagIds[k]!==String(id))))return;
         openFlagIds[k]=String(id);
       });
     }
@@ -695,8 +695,8 @@
         if(params.has(k)||v===null||v===undefined||v===''||(k==='inventory'&&tabs.length))return;
         const text=String(v),ctrl=filterControls.find(c=>c.dataset.bcFilter===k);
         const serverGone=!!bpOpenView.gone?.[k]&&text===String(bpOpenView.filters?.[k]);
-        const recreatedFlag=sameView&&FLAG_ID_KEYS.includes(k)&&Array.isArray(saved.gone)&&saved.flagIds&&typeof saved.flagIds==='object'&&!!viewIds[k]&&saved.flagIds[k]!==String(viewIds[k]);
-        const gone=(serverGone&&!recreatedFlag)||(!bpOpenView.gone?.[k]&&sameView&&!!saved.gone?.includes(k));
+        const recreatedFlag=sameView&&FLAG_ID_KEYS.includes(k)&&Array.isArray(saved.gone)&&!saved.gone.includes(k)&&saved.flagIds&&typeof saved.flagIds==='object'&&!!viewIds[k]&&saved.flagIds[k]!==String(viewIds[k]);
+        const gone=serverGone&&!recreatedFlag;    // only the server says what is deleted
         const carried=!!ctrl&&ctrl.value===text&&(!ctrl.options||[...ctrl.options].some(o=>o.value===text));
         if(!gone&&carried)return;
         (gone?goneFilters:liveFilters)[k]=text;if(ctrl)ctrl.value=preset(ctrl);

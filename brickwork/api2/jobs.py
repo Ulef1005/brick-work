@@ -7,7 +7,7 @@ import json
 
 from flask import g
 
-from ..core import admin, custom_items, errors, model_fetch, pictures, pipeline, source_ops
+from ..core import admin, custom_items, errors, instruction_scan, model_fetch, pictures, pipeline, source_ops
 from ..core.pipeline import Pipeline
 from ..store4 import jobs as fetch_jobs
 from . import route
@@ -97,8 +97,8 @@ def get_jobs_by_id(db, id):
 # ---------- writes ----------
 
 def pipeline_job(db, identifier):
-    row = db.execute(f"SELECT e.id FROM main.job e WHERE e.id=? AND e.kind IN (?,?,?) AND {custom_items.readable_jobs_sql('e', g.api_identity)}",
-                     (integer_id(identifier, 'job'), pipeline.KIND, 'instruction_download', 'instruction_thumbnail')).fetchone()
+    row = db.execute(f"SELECT e.id FROM main.job e WHERE e.id=? AND e.kind IN (?,?,?,?) AND {custom_items.readable_jobs_sql('e', g.api_identity)}",
+                     (integer_id(identifier, 'job'), pipeline.KIND, 'instruction_download', 'instruction_thumbnail', instruction_scan.KIND)).fetchone()
     if row is None:
         raise errors.NotFound('No such job')
     return row['id']
@@ -109,7 +109,7 @@ def pipeline_job(db, identifier):
 def post_jobs_by_id_retry(db, body, id):
     """Queue the failed steps again (all, or one); the worker is woken after the commit."""
     identifier, step = pipeline_job(db, id), body.get('step')
-    if step is not None and step not in pipeline.STEPS + pipeline.OPTIONAL_STEPS and step != 'thumbnail' and not step.isdecimal():
+    if step is not None and step not in pipeline.STEPS + pipeline.OPTIONAL_STEPS and step not in ('thumbnail', instruction_scan.STEP) and not step.isdecimal():
         raise errors.ValidationFailed('Unknown step')
     job = job_body(db, identifier)
     if step is not None and step not in {s['name'] for s in job['steps']}:
@@ -147,7 +147,8 @@ def post_jobs_drain(db, body):
     source_ops.register_handlers()
     from ..core.instructions import Downloads
     from ..core.instruction_thumbnails import Thumbnails
-    ran = fetch_jobs.drain(db) + Pipeline(db).drain(100) + Downloads(db).drain() + Thumbnails(db).drain()
+    ran = (fetch_jobs.drain(db) + Pipeline(db).drain(100) + Downloads(db).drain() + instruction_scan.Scans(db).drain()
+           + Thumbnails(db).drain())
     identifiers = [r['id'] for r in ran if 'id' in r]
     with transaction(db):
         admin.audit(db, 'jobs', 'drained', new={'jobs': identifiers})

@@ -1,6 +1,6 @@
 # 0033. Instruction thumbnails use PDFium in bounded jobs
 
-- **Status:** accepted
+- **Status:** accepted; amended by [0061](0061-instruction-pdfs-read-from-a-mounted-folder.md) (the preview of a PDF from the mounted folder lies in the data folder, not beside the PDF)
 - **Date:** 2026-11-16
 - **Decided by:** Ulf, issue #25
 

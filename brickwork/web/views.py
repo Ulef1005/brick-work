@@ -896,15 +896,23 @@ def bw_guess_picture_fetch():
 @login_required
 def bw_instruction_download(identifier):
     from .admin_ops import brickwork_path
+    from ..core.instruction_folder import FolderError, linked_path
     from ..core.media import root_for
+    from .instruction_serve import send_linked
     from flask import send_file
     path = brickwork_path()
     with _database(read_only=True) as db:
         row = db.execute('SELECT path,thumbnail_path FROM instruction_file WHERE id=? AND archived_at IS NULL', (identifier,)).fetchone()
+        linked = linked_path(db, identifier) if row else None
     if not row:
         abort(404)
     root = root_for(path)
     thumbnail = request.args.get('thumbnail') == '1'
+    if linked is not None and not thumbnail:
+        try:
+            return send_linked(linked)
+        except FolderError:
+            abort(404)
     if thumbnail and not row['thumbnail_path']:
         abort(404)
     target = (root / (row['thumbnail_path'] if thumbnail else row['path'])).resolve()

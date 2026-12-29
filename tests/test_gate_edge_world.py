@@ -105,10 +105,11 @@ def digest(name):
 # only the schema version row in `meta` differs in each world, catalogue.db not at all.
 # Refreshed for schema 4.15 (#13): `copy.custom_version_id` is a new NULL column and the three `custom_item` tables are new and empty; compared table
 # by table with main, only `meta` (the version row), `copy` (that column) and the new tables differ in each world, catalogue.db not at all.
+# Refreshed for schema 4.16 (#1458): the table instruction_folder_file is new and empty; compared table by table with main, only meta (the version row) and the new table differ in each world, catalogue.db not at all.
 BEFORE = {
-    'demo': '3f6f6fa619e2114b2b30e039477e989637d230955130677f351a44e85f7f3649',
-    'showcase': '0f7bab100a54f0fabbd5386dbcbe14832be8e5a0219e376107a4750b2e49d156',
-    'extras': 'e6c63fe15b8ca96dafd4169b353b2ab02592d3b4a284833d4f6452b0d70da5ca',
+    'demo': 'c0c9c3d368b058904b781fc06a1eca2c80e0a8d3523831f3a261040036dc187f',
+    'showcase': '7ea33f39df83a8522ca55032be383de43603212600184a41f6f8b611969ffd70',
+    'extras': 'fcae5cd6d52e022fb0fb9e124a5c7a9d3b6edb29602fd9777e62d3ed6dff25f0',
 }
 
 

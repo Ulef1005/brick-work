@@ -61,6 +61,21 @@
     return !!(norm.query || Object.keys(norm.filters).length || norm.sort !== 'number' || norm.direction !== 'asc');
   }
 
+  function hasFilters(state) {
+    const norm = normalizeState(state);
+    return !!(norm.query || Object.keys(norm.filters).length);
+  }
+
+  // Tag and flag filters the page still holds by id are sent as ids, so two flags with one name stay apart.
+  function idFilters(list, filters) {
+    const ids = list.bcFlagIds ? list.bcFlagIds() : {};
+    const out = { ...filters };
+    ['flag', 'flags', 'tag'].forEach(key => {
+      if (ids[key] && key in out) out[key] = ids[key];
+    });
+    return out;
+  }
+
   function readSortFromLabel(labelText) {
     const clean = String(labelText || '').trim().toLowerCase();
     const match = Object.entries(SORT_LABELS).find(([, label]) => label === clean);
@@ -377,7 +392,7 @@
           const result = await postView(root, 'create', {
             name,
             query: sheetState.query,
-            filters: sheetState.filters,
+            filters: idFilters(list, sheetState.filters),
             sort: sheetState.sort,
             direction: sheetState.direction,
           });
@@ -463,20 +478,13 @@
     const spans = [...(pickBtn.querySelectorAll('span') || [])];
     const labelEl = spans.find(s => s !== countEl && s.getAttribute('aria-hidden') !== 'true')
       || spans.find(s => s !== countEl);
+    // The same words the server renders (bw_sets.html): the count is part of the label.
+    const label = 'View: All sets · ' + allSetsCount;
     if (labelEl) {
-      labelEl.textContent = countEl ? 'All sets' : 'All sets · ' + allSetsCount;
-      if (countEl) countEl.textContent = allSetsCount;
-      return;
-    }
-    const textNode = [...(pickBtn.childNodes || [])].find(n => n.nodeType === 3 && n.textContent.trim());
-    if (countEl) {
-      if (textNode) textNode.textContent = 'All sets ';
-      else pickBtn.prepend(el('span', '', 'All sets'));
-      countEl.textContent = allSetsCount;
-    } else if (textNode) {
-      textNode.textContent = 'All sets · ' + allSetsCount;
+      labelEl.textContent = label;
+      if (countEl) countEl.remove();
     } else {
-      pickBtn.textContent = 'All sets · ' + allSetsCount;
+      pickBtn.textContent = label;
     }
   }
 
@@ -555,7 +563,7 @@
     const state = readState(list);
     const showSave = !openView && hasCriteria(state);
     if (saveBtn) saveBtn.hidden = !canEdit || !showSave;
-    if (clearFiltersBtn) clearFiltersBtn.hidden = !showSave;
+    if (clearFiltersBtn) clearFiltersBtn.hidden = !!openView || !hasFilters(state);
     if (!openView) {
       const viewEmpty = list.querySelector('[data-bp-view-empty]');
       if (viewEmpty) viewEmpty.hidden = true;

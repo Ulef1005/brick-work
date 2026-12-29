@@ -359,9 +359,26 @@ def _wish_rows(db, items, colors, secrets):
     ]
 
 
+VIEW_TARGETS = {'storage': 'storage', 'place': 'place', 'lot': 'lot', 'flag': 'flag', 'flags': 'flag', 'tag': 'flag'}
+
+
+def storage_paths(rows):
+    """For each storage row id, the names of its parents, outermost first: what tells two storages of one name apart."""
+    by_id = {r['id']: r for r in rows if isinstance(r.get('id'), str)}
+    out = {}
+    for ident, row in by_id.items():
+        names, seen, parent = [], {ident}, row.get('parent_id')
+        while isinstance(parent, str) and parent in by_id and parent not in seen:
+            seen.add(parent)
+            names.append(by_id[parent].get('name'))
+            parent = by_id[parent].get('parent_id')
+        out[ident] = names[::-1]
+    return out
+
+
 def _view_rows(db):
     """Live saved views with id-based filter values translated to their live target's name,
-    plus the live storage, place, lot and flag ids those views need."""
+    plus the live storage, place, lot and flag ids those views need. `hints` carries a storage's parent path and a flag's kind."""
     raw = db.execute('''SELECT name, query, filters, sort, direction
                         FROM main.saved_view
                         WHERE archived_at IS NULL
@@ -376,21 +393,26 @@ def _view_rows(db):
         'flag': {r['id']: r['name'] for r in db.execute('SELECT id, name FROM main.flag WHERE archived_at IS NULL')},
     }
     special = {'storage': ('null',), 'place': ('null',), 'lot': ('null', 'any')}
-    id_table = {'storage': 'storage', 'place': 'place', 'lot': 'lot', 'flag': 'flag', 'flags': 'flag', 'tag': 'flag'}
+    paths = storage_paths([dict(r) for r in db.execute('SELECT id, name, parent_id FROM main.storage WHERE archived_at IS NULL')])
+    kinds = {r['id']: r['kind'] for r in db.execute('SELECT id, kind FROM main.flag WHERE archived_at IS NULL')}
     out = []
     for r in raw:
         try:
             raw_filters = json.loads(r['filters']) if r['filters'] else {}
         except (TypeError, ValueError):
             raw_filters = {}
-        filters = {}
+        filters, hints = {}, {}
         if isinstance(raw_filters, dict):
             for key, value in raw_filters.items():
-                if key in id_table and isinstance(value, str) and value not in special.get(key, ()):
-                    table = id_table[key]
+                if key in VIEW_TARGETS and isinstance(value, str) and value not in special.get(key, ()):
+                    table = VIEW_TARGETS[key]
                     if value in live[table]:
                         filters[key] = live[table][value]
                         needed[table].add(value)
+                        if table == 'storage':
+                            hints[key] = {'path': paths[value]}
+                        elif table == 'flag':
+                            hints[key] = {'kind': kinds[value]}
                     else:
                         filters[key] = value
                 else:
@@ -401,6 +423,7 @@ def _view_rows(db):
             'filters': filters,
             'sort': r['sort'],
             'direction': r['direction'],
+            'hints': hints,
         })
     return out, needed
 
@@ -417,7 +440,14 @@ def _add_view_support(db, tables, needed, secrets):
             existing['flag'].sort(key=lambda r: r['id'])
     support = []
     if 'storage' not in existing and needed['storage']:
-        rows = [r for r in _storage_rows(db, secrets) if r['id'] in needed['storage']]
+        every = _storage_rows(db, secrets)
+        by_id = {r['id']: r for r in every}
+        wanted = set()
+        for ident in needed['storage']:
+            while ident in by_id and ident not in wanted:       # with its parents: the path tells same-named storages apart
+                wanted.add(ident)
+                ident = by_id[ident]['parent_id']
+        rows = [r for r in every if r['id'] in wanted]
         if rows:
             support.append(('storage', rows))
     if 'place' not in existing and needed['place']:
@@ -547,6 +577,8 @@ def build(db, sections=None):
             tables.append(('saved_view', view_rows))
         elif 'views' in chosen:
             chosen = [s for s in chosen if s != 'views']
+            if not chosen:                                  # a file with no section could not be imported
+                raise errors.ValidationFailed('There are no views to export')
     counts = {name: len(rows) for name, rows in tables}
     manifest = {
         'format': FORMAT,

@@ -17,7 +17,7 @@ from tests.model3d_helpers import add_model
 
 READS = sorted(op for op, o in OPERATION_BY_ID.items() if o['x-piece'] == 'M.11b')
 FILES = {'get_images_by_id_content', 'get_instruction_files_by_id_content', 'get_export_missing_csv', 'get_export_missing_xml', 'get_export_picker_csv',
-         'get_export_wishlist_csv', 'get_export_brickwork_zip', 'get_export_collection_csv', 'get_export_collection_xml', 'get_export_collection_rebrickable_csv', 'get_wishlists_by_id_export_xml', 'get_wishlists_by_id_export_csv', 'get_storages_labels_pdf'}
+         'get_export_wishlist_csv', 'get_export_brickwork_zip', 'get_views_by_id_export_csv', 'get_export_collection_csv', 'get_export_collection_xml', 'get_export_collection_rebrickable_csv', 'get_wishlists_by_id_export_xml', 'get_wishlists_by_id_export_csv', 'get_storages_labels_pdf'}
 
 
 def save_label_address(pair, operation):
@@ -51,6 +51,7 @@ def paths(w):
         'get_lots_by_id': f'/lots/{w.bag}', 'get_places': '/places', 'get_flags': '/flags', 'get_planning_ranking': '/planning/ranking', 'get_planning_set_scores': '/planning/set-scores?loose=true', 'get_planning_build_scout': '/planning/build-scout', 'get_valuation': '/valuation', 'get_export_insurance_csv': '/export/insurance.csv', 'get_lots_by_id_candidate_sets': f'/lots/{w.bag}/candidate-sets', 'get_lots_by_id_stock_by_stock_id_stickers': f'/lots/{w.bag}/stock/{w.stock_brick}/stickers', 'get_lots_by_id_pull_list_by_set_id': f'/lots/{w.bag}/pull-list/{w.keep}',
         'get_export_missing_csv': f'/export/missing.csv?copy_id={copy}', 'get_export_missing_json': f'/export/missing.json?copy_id={copy}',
         'get_export_missing_xml': f'/export/missing.xml?ids={copy}', 'get_export_picker_csv': f'/export/picker.csv?copy_id={copy}', 'get_export_wishlist_csv': '/export/wishlist.csv', 'get_export_brickwork_zip': '/export/brickwork.zip', 'get_export_collection_csv': '/export/collection.csv?kind=set', 'get_export_collection_xml': '/export/collection.xml?kind=set', 'get_export_collection_rebrickable_csv': '/export/collection.rebrickable.csv?kind=set',
+        'get_views': '/views', 'get_views_by_id': '/views/reads-view', 'get_views_by_id_sets': '/views/reads-view/sets', 'get_views_by_id_export_csv': '/views/reads-view/export.csv',
         'get_events': '/events', 'get_events_by_id': '/events/1', 'get_statistics': '/statistics', 'get_items_by_id_detail': f'/items/{w.keep}/detail',
         'get_items_by_id_links': f'/items/{w.keep}/links', 'get_items_by_id_provider_status': f'/items/{w.keep}/provider-status', 'get_links': '/links',
         'get_sets_by_number_by_no_models': '/sets/by-number/1000-1/models',
@@ -79,12 +80,13 @@ def full(coll, world, pair):
     coll.sql("INSERT INTO instruction_file(item_id,path,label,added_at) VALUES(?,'data/instructions/missing.pdf','Not on disk','2026-10-26T12:00:00.000Z')", (world.gate,))
     coll.mark(world.copy_b, '3023', '15', missing=1)
     add_model(coll.db, world.keep, state='ready')
+    coll.sql("INSERT INTO saved_view(id,name,sort,direction,created_at,updated_at) VALUES('reads-view','Reads','number','asc','2026-10-26T12:00:00.000Z','2026-10-26T12:00:00.000Z')")
     coll.db.commit()
     return world
 
 
 def test_every_read_operation_has_a_case(world):
-    assert len(READS) == 88 and set(paths(world)) == set(READS)
+    assert len(READS) == 92 and set(paths(world)) == set(READS)
 
 
 @pytest.mark.parametrize('operation', READS)

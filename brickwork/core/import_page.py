@@ -1288,11 +1288,8 @@ def _listed_total(plan):
 
 
 def _skipped_views_total(plan):
-    """How many views the plan leaves out because the name is already in use."""
-    return sum(
-        1 for row in plan['rows'].get(own_import.VIEWS) or ()
-        if row.get('status') == 'unresolved' and row.get('reason') == own_import.saved_views.NAME_TAKEN
-    )
+    """How many views the plan leaves out. The exact count: the plan's rows stop at its row cap."""
+    return _num((plan['counts'].get(own_import.VIEWS) or {}).get('unresolved'))
 
 
 def _own_model_lines(plan):

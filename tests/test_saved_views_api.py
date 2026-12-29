@@ -1,8 +1,11 @@
 """API v2: saved views of the Sets list (#2016)."""
+from contextlib import closing
 import csv
 import io
 
+from brickwork.core.connect import connect
 from tests.api2 import app4, call, coll, events, pair, stored_token, v2, validate, world, write  # noqa: F401 — the fixtures
+from tests.app4 import STAMP, Coll
 
 TAKEN = 'You already have a view with this name.'
 
@@ -90,6 +93,42 @@ def test_a_name_in_use_is_refused(v2, world):
     for response in (write(v2, '/views', body={'name': 'synthetic VIEW'}),
                      write(v2, f'/views/{other}', 'patch', body={'name': 'Synthetic view'})):
         assert response.status_code == 409 and TAKEN in response.get_data(as_text=True)
+
+
+def test_restore_and_undo_refuse_a_taken_name(v2, world):
+    identifier = create(v2)['data']['id']
+    deleted = write(v2, f'/views/{identifier}', 'delete')
+    create(v2, 'synthetic VIEW')
+    restored = write(v2, f'/views/{identifier}/restore')
+    assert restored.status_code == 409 and TAKEN in restored.get_data(as_text=True)
+    undone = write(v2, f"/events/{deleted.json['event_id']}/undo")
+    assert undone.status_code >= 400 and TAKEN in undone.get_data(as_text=True)
+    assert call(v2, f'/views/{identifier}').status_code == 404
+
+
+def test_patch_keeps_a_filter_whose_target_is_gone(v2, world, pair):
+    with closing(connect(pair)) as db:
+        shelf = Coll(db).storage('Gone shelf')
+    identifier = create(v2, filters={'storage': shelf})['data']['id']
+    with closing(connect(pair)) as db:
+        Coll(db).sql('UPDATE main.storage SET archived_at=? WHERE id=?', (STAMP, shelf))
+    changed = write(v2, f'/views/{identifier}', 'patch', body={'direction': 'desc'})
+    validate(changed, 'patch_views_by_id')
+    assert changed.json['data']['direction'] == 'desc' and changed.json['data']['filters'] == {'storage': shelf}
+    refused = write(v2, f'/views/{identifier}', 'patch', body={'filters': {'storage': 'does-not-exist'}})
+    assert refused.status_code >= 400 and 'Unknown storage' in refused.get_data(as_text=True)
+
+
+def test_the_csv_never_carries_a_stored_source_key(v2, world, pair, monkeypatch):
+    secret = 'synthetic-stored-source-key-2016'
+    identifier = create(v2)['data']['id']
+    with closing(connect(pair)) as db:
+        c = Coll(db)
+        c.sql('UPDATE main.copy SET storage_id=? WHERE archived_at IS NULL', (c.storage(secret),))
+    # `known_secrets` is what reads the stored source keys; it stands in for one here.
+    monkeypatch.setattr('brickwork.api2.views.known_secrets', lambda db: [secret], raising=False)
+    exported = call(v2, f'/views/{identifier}/export.csv')
+    assert secret not in exported.get_data(as_text=True)
 
 
 def test_a_read_only_token_cannot_write(v2, world, pair):

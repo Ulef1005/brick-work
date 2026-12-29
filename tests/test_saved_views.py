@@ -2,6 +2,9 @@
 from contextlib import closing
 import csv
 import io
+from pathlib import Path
+import subprocess
+import sys
 import uuid
 
 import pytest
@@ -342,7 +345,6 @@ def test_sets_page_filters_save_and_read_back(coll):
         ('type', 'C'),
         ('colour', 'Red'),
         ('stock', 'loose'),
-        ('stock', 'sets'),
         ('category', 'Castle'),
     ):
         vid = saved_views.create(coll.db, f'{key} {value}', filters={key: value})['id']
@@ -360,6 +362,7 @@ def test_sets_page_filter_refusal_values(coll):
         ('type', 'set'),
         ('type', 'X'),
         ('stock', 'all'),
+        ('stock', 'sets'),
         ('stock', 'boxed'),
     ):
         with pytest.raises(errors.UnknownFilter) as exc:
@@ -513,6 +516,86 @@ def test_counts_match_sets_and_csv(coll):
     matched_un, export_un, _ = _assert_counts(coll.db, split_used_null, 1)
     assert matched_un['rows'][0]['matching_ids'] == [copy_used_none]
     assert export_un[0]['copies'] == 1
+
+    # Renamed, then deleted, storage, place and tag keep count, sets and CSV together.
+    shop = coll.place('Shop', kind='Shop')
+    tag = coll.flag('counted', 'tag')
+    coll.sql('UPDATE main.copy SET place_id=? WHERE id=?', (shop, copy_new_shelf))
+    coll.tag('copy', copy_new_shelf, tag)
+    for table, key, ident in (('storage', 'storage', shelf), ('place', 'place', shop), ('flag', 'tag', tag)):
+        vid = saved_views.create(coll.db, f'Target {key}', query='2070-1', filters={key: ident})['id']
+        _assert_counts(coll.db, vid, 1)
+        coll.sql(f'UPDATE main.{table} SET name=? WHERE id=?', (f'Renamed {key}', ident))
+        _assert_counts(coll.db, vid, 1)
+        coll.sql(f'UPDATE main.{table} SET archived_at=? WHERE id=?', (STAMP, ident))
+        _assert_counts(coll.db, vid, 0)
+
+
+def test_saved_filters_change_the_sets(coll):
+    coll.add_copy('1000-1', condition='used', completeness='complete')
+    coll.add_copy('2070-1', condition='new', completeness='sealed')
+    everything = saved_views.create(coll.db, 'All')['id']
+    assert saved_views.sets(coll.db, everything)['count'] == 2
+
+    for key, value in (('colour', 'No such colour'), ('category', 'No such category')):
+        vid = saved_views.create(coll.db, key, filters={key: value})['id']
+        assert saved_views.sets(coll.db, vid)['count'] == 0
+
+    # Loose stock keeps the rows with a quantity.
+    loose = saved_views.create(coll.db, 'Loose', filters={'stock': 'loose'})['id']
+    rows = collection.listing(coll.db, 'S')
+    rows[0]['quantity'] = 0
+    assert saved_views.sets(coll.db, everything, rows=rows)['count'] == 2
+    assert saved_views.sets(coll.db, loose, rows=rows)['count'] == 1
+    assert len(saved_views.listing(coll.db)) == 4
+
+
+def test_view_sets_follow_the_view_order(coll):
+    for name, year in (('Order B', 2001), ('Order C', 2003), ('Order A', 2002)):
+        _add_custom_copy(coll, name, year=year)
+    for sort, direction, expected in (
+        ('name', 'asc', ['Order A', 'Order B', 'Order C']),
+        ('name', 'desc', ['Order C', 'Order B', 'Order A']),
+        ('year', 'asc', ['Order B', 'Order A', 'Order C']),
+    ):
+        vid = saved_views.create(coll.db, f'{sort} {direction}', query='Order', sort=sort, direction=direction)['id']
+        assert [r['name'] for r in saved_views.sets(coll.db, vid)['rows']] == expected
+        assert [r['name'] for r in list_exports.view(coll.db, vid)] == expected
+
+
+def test_change_keeps_a_gone_filter_and_checks_a_new_one(coll):
+    shelf = coll.storage('Shelf A')
+    tag = coll.flag('Vintage', 'tag')
+    vid = saved_views.create(coll.db, 'Gone', filters={'storage': shelf, 'tag': tag})['id']
+    coll.sql('UPDATE main.storage SET archived_at=? WHERE id=?', (STAMP, shelf))
+    coll.sql('UPDATE main.flag SET archived_at=? WHERE id=?', (STAMP, tag))
+
+    for sent, direction in ((tag, 'desc'), ('Vintage', 'asc')):
+        saved_views.change(coll.db, vid, filters={'storage': shelf, 'tag': sent}, direction=direction)
+        view = saved_views.get(coll.db, vid)
+        assert view['stored_filters'] == {'storage': shelf, 'tag': tag}
+        assert view['direction'] == direction
+    with pytest.raises(errors.ValidationFailed) as exc:
+        saved_views.change(coll.db, vid, filters={'storage': 'does-not-exist', 'tag': tag})
+    assert str(exc.value) == 'Unknown storage'
+
+
+def test_nul_in_a_name_is_refused_with_its_own_message(coll):
+    with pytest.raises(errors.ValidationFailed) as exc:
+        saved_views.create(coll.db, 'a\x00b')
+    assert str(exc.value) == 'A name cannot contain a NUL character.'
+    vid = saved_views.create(coll.db, 'Fine')['id']
+    with pytest.raises(errors.ValidationFailed) as exc:
+        saved_views.rename(coll.db, vid, 'a\x00b')
+    assert str(exc.value) == 'A name cannot contain a NUL character.'
+
+
+@pytest.mark.parametrize('first', ['undo', 'saved_views', 'export_page'])
+def test_a_fresh_process_has_the_view_undoers(first):
+    code = (f'from brickwork.core import {first}; from brickwork.core import undo; '
+            "assert ('saved_view', 'create') in undo.REGISTRY")
+    done = subprocess.run([sys.executable, '-c', code], cwd=Path(__file__).resolve().parents[1], capture_output=True, text=True)
+    assert done.returncode == 0, done.stderr
 
 
 def test_five_views_read_collection_once(coll, monkeypatch):

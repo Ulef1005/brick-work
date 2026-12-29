@@ -5,7 +5,7 @@ receipts; a missing or deleted view is 404."""
 from flask import Response
 
 from ..core import collection, list_exports, saved_views
-from ..core.secrets import secret_values
+from ..core.known_secrets import known_secrets
 from . import route
 from .read import arguments, bodies, flag, page, reading, record, respond
 from .writes import Done, write
@@ -73,7 +73,7 @@ def get_views_by_id_sets(db, id):
 def get_views_by_id_export_csv(db, id):
     arguments()
     rows = list_exports.view(db, saved_views.get(db, id))
-    content = list_exports.to_csv('view', rows, secrets=secret_values())
+    content = list_exports.to_csv('view', rows, secrets=known_secrets(db))
     return Response(content, mimetype='text/csv', headers={'Content-Disposition': 'attachment; filename=view.csv'})
 
 

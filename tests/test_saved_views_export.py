@@ -6,7 +6,7 @@ import zipfile
 
 import pytest
 
-from brickwork.core import export_page, import_page, own_export, own_import, saved_views
+from brickwork.core import errors, export_page, import_page, own_export, own_import, saved_views
 from brickwork.core.connect import connect
 from tests.app4 import Coll, coll, make_pair, pair  # noqa: F401 (fixtures)
 
@@ -108,7 +108,7 @@ def test_view_survives_export_and_import_into_empty_collection_and_rebound_tag(c
         exported_views = {r['name']: r for r in _jsonl(zf, 'data/saved_view.jsonl')}
         assert set(exported_views) == {'Castle finds', 'Unused tag view'}
         castle = exported_views['Castle finds']
-        assert set(castle) == {'name', 'query', 'filters', 'sort', 'direction'}
+        assert set(castle) == {'name', 'query', 'filters', 'sort', 'direction', 'hints'}
         assert castle['query'] == 'Castle'
         assert castle['sort'] == 'year'
         assert castle['direction'] == 'desc'
@@ -224,7 +224,7 @@ def test_views_only_import_reuses_existing_storage_and_place_by_name(coll, tmp_p
         assert view['stored_filters']['place'] == existing_place
 
 
-def test_file_without_views_section_and_unknown_section_or_column_still_import(coll, tmp_path):
+def test_file_without_views_section_or_with_an_unknown_column_still_imports(coll, tmp_path):
     coll.add_copy('1000-1', condition='used', completeness='complete')
     legacy = own_export.build(coll.db)['content']
     with _open_zip(legacy) as zf:
@@ -236,15 +236,11 @@ def test_file_without_views_section_and_unknown_section_or_column_still_import(c
         assert applied['counts']['copies'] == 1
         assert 'views' not in applied['counts']
 
-    # Newer export with an unknown manifest section and extra column on a view row imports cleanly.
+    # An extra column on a view row does not stop the import (an unknown section does: test_own_import_split.py).
     saved_views.create(coll.db, 'Future view', query='Castle')
     with_view = own_export.build(coll.db)['content']
 
     def add_unknowns(name, data):
-        if name == 'manifest.json':
-            m = json.loads(data)
-            m['sections'].append('future_section')
-            return json.dumps(m).encode('utf-8')
         if name == 'data/saved_view.jsonl':
             rows = [json.loads(line) for line in data.decode('utf-8').splitlines() if line.strip()]
             for r in rows:
@@ -367,6 +363,136 @@ def test_undo_import_archives_added_views_and_refuses_when_changed(coll, tmp_pat
         assert str(exc.value) == saved_views.UNDO_CHANGED
         assert saved_views.get(db_changed, vid)['name'] == 'Changed name'
         assert db_changed.execute('SELECT 1 FROM main.event_undo WHERE event_id=?', (applied['event_id'],)).fetchone() is None
+
+
+def test_a_tag_is_kept_over_letter_case(coll, tmp_path):
+    tag = coll.flag('vintage', 'tag')
+    coll.tag('copy', coll.add_copy('1000-1', condition='used', completeness='complete'), tag)
+    saved_views.create(coll.db, 'Cased', filters={'tag': tag})
+    built = own_export.build(coll.db, sections=['views'])
+
+    with closing(connect(_fresh_db(tmp_path, 'cased'))) as db_target:
+        tc = Coll(db_target)
+        other = tc.flag('Vintage', 'tag')
+        tc.tag('copy', tc.add_copy('1000-1', condition='used', completeness='complete'), other)
+        _import_all(db_target, built['content'])
+        view = saved_views.listing(db_target)[0]
+        assert view['stored_filters'] == {'tag': other}
+        assert view['has_gone'] is False
+        assert view['count'] == 1
+
+
+def _two_boxes(c):
+    boxes = []
+    for shelf_name in ('Shelf Left', 'Shelf Right'):
+        shelf, box = c.storage(shelf_name), c.storage('Box 1')
+        c.sql('UPDATE main.storage SET parent_id=? WHERE id=?', (shelf, box))
+        boxes.append(box)
+    return boxes
+
+
+def _parent_name(db, ident):
+    return db.execute('SELECT p.name FROM main.storage s JOIN main.storage p ON p.id=s.parent_id WHERE s.id=?', (ident,)).fetchone()[0]
+
+
+@pytest.mark.parametrize('held', [False, True])
+def test_views_bind_to_the_right_one_of_two_names(coll, tmp_path, held):
+    left, right = _two_boxes(coll)
+    status, tag = coll.flag('Rare', 'status'), coll.flag('Rare', 'tag')
+    saved_views.create(coll.db, 'Left', filters={'storage': left})
+    saved_views.create(coll.db, 'Right', filters={'storage': right})
+    saved_views.create(coll.db, 'Status', filters={'flag': status})
+    saved_views.create(coll.db, 'Tag', filters={'flag': tag})
+    built = own_export.build(coll.db, sections=['views'])
+
+    with closing(connect(_fresh_db(tmp_path, 'two'))) as db_target:
+        if held:
+            tc = Coll(db_target)
+            _two_boxes(tc)
+            tc.flag('Rare', 'status')
+            tc.flag('Rare', 'tag')
+        applied, _ = _import_all(db_target, built['content'])
+        assert applied['counts']['views'] == 4
+        stored = {v['name']: v['stored_filters'] for v in saved_views.listing(db_target)}
+        assert _parent_name(db_target, stored['Left']['storage']) == 'Shelf Left'
+        assert _parent_name(db_target, stored['Right']['storage']) == 'Shelf Right'
+        for name, kind in (('Status', 'status'), ('Tag', 'tag')):
+            assert db_target.execute('SELECT kind FROM main.flag WHERE id=?', (stored[name]['flag'],)).fetchone()[0] == kind
+
+
+def test_an_ambiguous_view_is_skipped_with_a_reason_and_brings_no_rows(coll, tmp_path):
+    box, lone = coll.storage('Box 1'), coll.storage('Lone')
+    saved_views.create(coll.db, 'Unclear', filters={'storage': box, 'place': coll.place('Skipped Shop', kind='Shop')})
+    saved_views.create(coll.db, 'Clear', filters={'storage': lone})
+    content = own_export.build(coll.db, sections=['views'])['content']
+
+    with closing(connect(_fresh_db(tmp_path, 'unclear'))) as db_target:
+        _two_boxes(Coll(db_target))
+        job = import_page.create(db_target, 'brickwork_zip', 'export.zip', data=content)
+        import_page.preview(db_target, job['id'])
+        result = import_page.run(db_target, job['id'])
+        assert '1 view not imported' in result['summary']
+        assert f"Unclear · {own_import.VIEW_AMBIGUOUS.format('storage', 'Box 1')}" in result['unresolved_lines']
+        assert [v['name'] for v in saved_views.listing(db_target)] == ['Clear']
+        assert db_target.execute("SELECT count(*) FROM main.storage WHERE name='Box 1'").fetchone()[0] == 2
+        assert db_target.execute("SELECT count(*) FROM main.storage WHERE name='Lone'").fetchone()[0] == 1
+        assert db_target.execute("SELECT count(*) FROM main.place WHERE name='Skipped Shop'").fetchone()[0] == 0
+
+
+def test_a_view_skipped_for_its_name_brings_no_rows(coll, tmp_path):
+    saved_views.create(coll.db, 'Taken', filters={'storage': coll.storage('Skipped Shelf')})
+    saved_views.create(coll.db, 'Added', filters={'storage': coll.storage('Added Shelf')})
+    built = own_export.build(coll.db, sections=['views'])
+
+    with closing(connect(_fresh_db(tmp_path, 'rows'))) as db_target:
+        saved_views.create(db_target, 'Taken')
+        applied, _ = _import_all(db_target, built['content'])
+        assert applied['counts']['views'] == 1
+        assert applied['counts']['storages'] == 1
+        names = {r[0] for r in db_target.execute('SELECT name FROM main.storage')}
+        assert 'Added Shelf' in names and 'Skipped Shelf' not in names
+
+
+def test_a_list_parent_id_and_a_nul_name_are_refused_rows(coll, tmp_path):
+    saved_views.create(coll.db, 'Nul', query='x')
+    saved_views.create(coll.db, 'Shelved', filters={'storage': coll.storage('Odd Shelf')})
+    built = own_export.build(coll.db, sections=['views'])
+
+    def mutate(member, data):
+        if member not in ('data/saved_view.jsonl', 'data/storage.jsonl'):
+            return data
+        rows = [json.loads(line) for line in data.decode('utf-8').splitlines() if line.strip()]
+        for row in rows:
+            if member == 'data/storage.jsonl':
+                row['parent_id'] = ['list']
+            elif row['name'] == 'Nul':
+                row['name'] = 'Nu\x00l'
+        return ''.join(json.dumps(row) + '\n' for row in rows).encode('utf-8')
+
+    with closing(connect(_fresh_db(tmp_path, 'odd'))) as db_target:
+        applied, planned = _import_all(db_target, _repack(built['content'], mutate=mutate))
+        assert applied['counts']['views'] == 1
+        assert planned['rows']['storage'][0]['reason'] == 'Parent storage not found'
+        assert planned['rows']['saved_view'][0]['reason'] == saved_views.NAME_NUL
+
+
+def test_a_views_only_export_without_a_live_view_is_refused(coll):
+    with pytest.raises(errors.ValidationFailed) as exc:
+        own_export.build(coll.db, sections=['views'])
+    assert str(exc.value) == 'There are no views to export'
+
+
+def test_the_summary_counts_every_skipped_view_over_the_row_cap(coll, tmp_path):
+    with closing(connect(_fresh_db(tmp_path, 'many'))) as db_target:
+        for number in range(250):
+            saved_views.create(coll.db, f'View {number}')
+            saved_views.create(db_target, f'View {number}')
+        built = own_export.build(coll.db, sections=['views'])
+        job = import_page.create(db_target, 'brickwork_zip', 'export.zip', data=built['content'])
+        import_page.preview(db_target, job['id'])
+        summary = import_page.run(db_target, job['id'])['summary']
+        assert '250 views not imported' in summary
+        assert 'not matched and skipped' not in summary
 
 
 def test_complete_export_offers_views_only_when_one_is_live(coll):

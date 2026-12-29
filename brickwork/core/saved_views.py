@@ -8,7 +8,9 @@ import json
 import sqlite3
 from uuid import uuid4
 
-from . import build_state, collection, errors, export_page, list_records, listing as listing_rules
+# `undo` imports this module to register its undoers, so `export_page`, `list_records` and `listing` (which lead back into modules
+# that import `undo`) are imported inside the functions that use them.
+from . import build_state, collection, errors
 from . import undo as undoing
 from .transaction import transaction
 from ..store4.connect import now as stamp_now
@@ -21,6 +23,7 @@ MAX_TEXT = 200
 NAME_EMPTY = 'Enter a name.'
 NAME_LONG = 'Use at most 60 characters.'
 NAME_TAKEN = 'You already have a view with this name.'
+NAME_NUL = 'A name cannot contain a NUL character.'
 UNDO_CHANGED = 'View changed · undo the later change first'
 
 # The filter keys offered on the Sets page (type S, templates/web/toni/brickwork/collection_modules.html macro toolbar:
@@ -65,7 +68,7 @@ FIXED_CHOICES = {
     'duplicates': frozenset(('true', 'false')),
     'has': frozenset(('Box present', 'Instructions present')),
     'type': frozenset(('S', 'M', 'P', 'I', 'O', 'G', 'B', 'C')),
-    'stock': frozenset(('loose', 'sets')),
+    'stock': frozenset(('loose',)),                    # `export_page.filter_collection` refuses 'sets' for the Sets list
 }
 UNDO_FIELDS = ('create', 'rename', 'change', 'archive', 'restore')
 
@@ -78,6 +81,8 @@ def _check_name(value):
     name = value.strip()
     if not name:
         raise errors.ValidationFailed(NAME_EMPTY)
+    if '\x00' in name:                                  # SQLite's length() stops at NUL, so the table's CHECK would refuse it
+        raise errors.ValidationFailed(NAME_NUL)
     if len(name) > MAX_NAME:
         raise errors.ValidationFailed(NAME_LONG)
     return name
@@ -135,13 +140,28 @@ def _resolve_id_value(db, key, value):
     raise errors.ValidationFailed('Unknown flag')
 
 
-def _normalize_filters(db, raw):
+def _same_as_stored(db, key, value, kept):
+    """Whether a sent filter value is the stored one: the same text, or for tag and flags the stored flag's name."""
+    if value == kept:
+        return True
+    if key not in NAME_FLAG_FILTERS or not isinstance(value, str):
+        return False
+    row = db.execute('SELECT name FROM main.flag WHERE id=?', (kept,)).fetchone()
+    return row is not None and row['name'] == value
+
+
+def _normalize_filters(db, raw, stored=None):
+    """The filters to store. A value unchanged from `stored` is kept without a new check, so a gone target stays."""
+    from . import listing as listing_rules
     if raw is None:
         return {}
     if not isinstance(raw, dict):
         raise errors.UnknownFilter('Filters must be an object')
     cleaned = {}
     for key, value in raw.items():
+        if stored and key in stored and _same_as_stored(db, key, value, stored[key]):
+            cleaned[key] = stored[key]
+            continue
         if not isinstance(key, str) or key not in SETS_FILTERS:
             raise errors.UnknownFilter('Unknown filter')
         if value is None:
@@ -190,6 +210,7 @@ def _lookup_maps(db):
 
 
 def _collection_context(db, rows=None):
+    from . import list_records
     if rows is None:
         rows = collection.listing(db, 'S')
     records = json.loads(list_records.payload(rows))['rows']
@@ -328,7 +349,7 @@ def change(db, identifier, query='', filters=None, sort='number', direction='asc
             raise errors.NotFound('View not found')
         if before['archived_at'] is not None:
             raise errors.Archived('View is deleted')
-        clean_filters = _normalize_filters(db, filters)
+        clean_filters = _normalize_filters(db, filters, stored=json.loads(before['filters']))
         filters_json = _dump_filters(clean_filters)
         if (before['query'] == clean_query
                 and _canonical_json(before['filters']) == filters_json
@@ -381,6 +402,7 @@ def restore(db, identifier):
 
 def listing(db):
     """The live saved views, ordered by name (casefold), each with its count. Reads the collection once for all views."""
+    from . import export_page
     raw_rows = [dict(r) for r in db.execute(f"SELECT {','.join(COLUMNS)} FROM main.saved_view WHERE archived_at IS NULL")]
     raw_rows.sort(key=lambda r: (r['name'].casefold(), r['id']))
     if not raw_rows:
@@ -419,6 +441,7 @@ def sets(db, view, rows=None):
 
     A gone target makes the view empty (`dict(rows=[], count=0)`); it never widens to all sets.
     """
+    from . import export_page
     if isinstance(view, str):
         view = get(db, view)
     if view.get('has_gone') or any((view.get('gone') or {}).values()):

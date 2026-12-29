@@ -660,13 +660,7 @@ const chips=(row,offers)=>{
   kept=null;forget();rows=[];queued=[];proposal=null;token='';candidate=null;bought=freshBought();syncBoughtInputs();
   $('paste').value='';['file','photo'].forEach(name=>{$(name).value='';});
   renderKept();message('');$('review-panel').hidden=true;$('unresolved').hidden=true;$('intake').hidden=false;step('find');scanHook?.onDiscarded?.();countQueue();
-  // Contract shared with bw-add-scan.js (Scan tab): only these helpers are exposed for the scan session.
- window.BrickAdd.scan = {
-  root, post, picture, identity, askPicture, rowCopies, listId, value, message,
-  guarded, barOf, countQueue, applyScanReview,
-  setHook(hook) { scanHook = hook; },
- };
- if(value('mode')==='search')runSearch();
+  if(value('mode')==='search')runSearch();
   if(openWaiting){openFromAddress();return;}
   root.querySelector('input[name="mode"]:checked').focus();
  });

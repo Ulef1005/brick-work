@@ -58,6 +58,7 @@
   if (!code) return null;
   return {
    code,
+   lookup: typeof raw.lookup === 'string' && raw.lookup.trim() ? raw.lookup.trim() : code,
    number: typeof raw.number === 'string' && raw.number ? raw.number : null,
    item_id: Number.isInteger(raw.item_id) ? raw.item_id : null,
    name: typeof raw.name === 'string' ? raw.name : '',
@@ -114,7 +115,7 @@
  const readyRows = () => state.rows.filter(r => !r.pending && !r.problem);
  const countWord = n => `${n} ${n === 1 ? 'set' : 'sets'}`;
  const summary = () => {
-  const n = readyRows().length;
+  const n = readyRows().reduce((total, r) => total + api.rowCopies(r), 0);
   return {
    line: n ? `${countWord(n)} scanned` : 'Nothing scanned yet',
    label: `Review ${countWord(n)}`,
@@ -161,7 +162,7 @@
  const focusAfterRemove = removedIndex => {
   const nextRow = state.rows[removedIndex] || state.rows[removedIndex - 1];
   if (nextRow && listEl) {
-   const rowEl = listEl.querySelectorAll('[data-scan-code]').find(n => n.dataset.scanCode === nextRow.code);
+   const rowEl = Array.from(listEl.querySelectorAll('[data-scan-code]')).find(n => n.dataset.scanCode === nextRow.code);
    const target = rowEl?.querySelector('button, input, a');
    if (target) { target.focus(); return; }
   }
@@ -190,14 +191,38 @@
  };
 
  const retryRow = (row, lookupCode) => {
+  const target = String(lookupCode || row.code).trim();
+  row.lookup = target;
   row.pending = true;
   row.problem = null;
   row.notice = '';
   save();
   render();
   api.countQueue();
-  announce(`Looking up ${lookupCode}`);
-  enqueueLookup(row.code, lookupCode);
+  announce(`Looking up ${target}`);
+  enqueueLookup(row.code, target);
+ };
+
+ const askRowPicture = row => {
+  if (row.picture || row.item_id == null || row.unknown) return;
+  const target = {
+   item_id: row.item_id,
+   name: row.name,
+   label: row.number,
+   number: row.number,
+   unknown: row.unknown,
+   kind: 'set',
+   get image() { return row.picture; },
+   set image(val) {
+    if (!val) return;
+    row.picture = val;
+    if (findRowByCode(row.code) === row) {
+     save();
+     syncRowSnapshot(row);
+    }
+   },
+  };
+  api.askPicture(target);
  };
 
  const drainQueue = async () => {
@@ -241,7 +266,7 @@
       live.pending = false;
       announce(`${live.name}, ${live.number}`);
       if (!live.picture && live.item_id != null && !live.unknown) {
-       api.askPicture({image: live.picture, item_id: live.item_id, unknown: live.unknown, kind: 'set'});
+       askRowPicture(live);
       }
      }
     } else if (result && Array.isArray(result.unresolved) && result.unresolved.length > 0) {
@@ -258,9 +283,10 @@
    } catch (error) {
     const live = findRowByCode(entry.code);
     if (live) {
+     const reason = say(error, 'read');
      live.pending = false;
-     live.problem = {state: 'unreachable', reason: say(error, 'read'), sets: []};
-     announce('Brickset is away');
+     live.problem = {state: 'error', reason, sets: []};
+     announce(reason || problemTitle('error', live.code));
     }
    } finally {
     inFlight = false;
@@ -300,7 +326,7 @@
   card.append(head);
 
   const removeBtn = () => makeButton('Remove', 'button', {'data-scan-remove': row.code}, () => removeRow(row.code));
-  const retryBtn = () => makeButton('Try again', 'button', {'data-scan-retry': row.code}, () => retryRow(row, row.code));
+  const retryBtn = () => makeButton('Try again', 'button', {'data-scan-retry': row.code}, () => retryRow(row, row.lookup || row.code));
 
   if (p.state === 'none') {
    card.append(el('p', `No set found for ${row.code}. Type the set number instead.`, 'bw-scan-problem-text'));
@@ -361,7 +387,7 @@
    actions.append(retryBtn(), removeBtn());
    card.append(actions);
   } else {
-   // States refused, off and later (no frame): show server reason with Try again and Remove.
+   // States refused, off, later and failed requests (no frame): show server reason or say() text with Try again and Remove.
    card.append(el('p', p.reason || 'Could not look up this barcode.', 'bw-scan-problem-text'));
    const actions = el('div', undefined, 'bw-scan-problem-actions');
    actions.append(retryBtn(), removeBtn());
@@ -410,14 +436,14 @@
    actions.append(makeButton('Close', 'button', {'data-scan-close': row.code}, () => {
     expandedCode = null;
     render();
-    const reopened = listEl?.querySelectorAll('[data-scan-toggle]').find(n => n.dataset.scanToggle === row.code);
+    const reopened = listEl ? Array.from(listEl.querySelectorAll('[data-scan-toggle]')).find(n => n.dataset.scanToggle === row.code) : null;
     reopened?.focus();
    }));
   } else {
    actions.append(makeButton('Change', 'button', {'data-scan-toggle': row.code}, () => {
     expandedCode = row.code;
     render();
-    const qtyField = listEl?.querySelectorAll('[data-scan-qty]').find(n => n.dataset.scanQty === row.code);
+    const qtyField = listEl ? Array.from(listEl.querySelectorAll('[data-scan-qty]')).find(n => n.dataset.scanQty === row.code) : null;
     qtyField?.focus();
    }));
   }
@@ -439,6 +465,7 @@
     row.notice = '';
     sumEl.textContent = summaryText(row);
     save();
+    syncRowSnapshot(row);
     api.countQueue();
    });
    qtyLabel.append(qtyInput);
@@ -450,6 +477,7 @@
      if (VALID_COND.includes(val)) row.condition = val;
      sumEl.textContent = summaryText(row);
      save();
+     syncRowSnapshot(row);
     }));
     grid.append(condLabel);
 
@@ -458,6 +486,7 @@
      if (VALID_COMP.includes(val)) row.completeness = val;
      sumEl.textContent = summaryText(row);
      save();
+     syncRowSnapshot(row);
     }));
     grid.append(compLabel);
    }
@@ -476,7 +505,7 @@
   card.setAttribute('data-scan-code', row.code);
   const main = el('div', undefined, 'bw-scan-row-main');
   const body = el('div', undefined, 'bw-scan-row-body');
-  body.append(el('p', `Looking up ${row.code}`, 'bw-scan-meta'));
+  body.append(el('p', `Looking up ${row.lookup || row.code}`, 'bw-scan-meta'));
   if (row.notice) body.append(el('p', row.notice, 'bw-scan-notice'));
   main.append(body);
   const actions = el('div', undefined, 'bw-scan-row-actions');
@@ -486,18 +515,81 @@
   return card;
  };
 
+ const renderedRows = new Map();
+ const rowSnapshot = row => JSON.stringify({
+  code: row.code,
+  lookup: row.lookup,
+  number: row.number,
+  item_id: row.item_id,
+  name: row.name,
+  theme: row.theme,
+  year: row.year,
+  picture: row.picture,
+  quantity: api.rowCopies(row),
+  condition: row.condition,
+  completeness: row.completeness,
+  problem: row.problem,
+  owned: row.owned,
+  unknown: row.unknown,
+  pending: row.pending,
+  notice: row.notice,
+  open: expandedCode === row.code,
+  where: state.where,
+ });
+ const syncRowSnapshot = row => {
+  const entry = renderedRows.get(row.code);
+  if (entry) entry.snapshot = rowSnapshot(row);
+ };
+ const buildRowNode = row => (
+  row.pending ? renderPendingRow(row) : row.problem ? renderProblemCard(row) : renderResolvedRow(row)
+ );
+
  const render = () => {
   if (!listEl) return;
   if (!state.rows.length) {
-   const empty = el('div', undefined, 'bw-scan-empty');
-   empty.setAttribute('data-scan-empty', '');
-   empty.append(el('p', 'Scanned sets appear here.'), el('p', 'Nothing scanned yet', 'secondary'));
-   listEl.replaceChildren(empty);
+   renderedRows.clear();
+   if (!listEl.querySelector('[data-scan-empty]')) {
+    const empty = el('div', undefined, 'bw-scan-empty');
+    empty.setAttribute('data-scan-empty', '');
+    empty.append(el('p', 'Scanned sets appear here.'), el('p', 'Nothing scanned yet', 'secondary'));
+    listEl.replaceChildren(empty);
+   }
    return;
   }
-  listEl.replaceChildren(...state.rows.map(row => (
-   row.pending ? renderPendingRow(row) : row.problem ? renderProblemCard(row) : renderResolvedRow(row)
-  )));
+  const emptyEl = listEl.querySelector('[data-scan-empty]');
+  if (emptyEl) emptyEl.remove();
+  const liveCodes = new Set(state.rows.map(r => r.code));
+  Array.from(listEl.querySelectorAll('[data-scan-code]')).forEach(node => {
+   if (!liveCodes.has(node.dataset.scanCode)) node.remove();
+  });
+  for (const code of Array.from(renderedRows.keys())) {
+   if (!liveCodes.has(code)) renderedRows.delete(code);
+  }
+  state.rows.forEach((row, index) => {
+   const snap = rowSnapshot(row);
+   const prev = renderedRows.get(row.code);
+   let node;
+   if (prev && prev.node.parentElement === listEl) {
+    if (prev.snapshot === snap) {
+     node = prev.node;
+    } else {
+     node = buildRowNode(row);
+     prev.node.replaceWith(node);
+     renderedRows.set(row.code, {node, snapshot: snap});
+    }
+   } else {
+    node = buildRowNode(row);
+    renderedRows.set(row.code, {node, snapshot: snap});
+    const ref = listEl.children[index];
+    if (ref) ref.before(node);
+    else listEl.append(node);
+   }
+   const atIndex = listEl.children[index];
+   if (atIndex !== node) {
+    if (atIndex) atIndex.before(node);
+    else listEl.append(node);
+   }
+  });
  };
 
  const submitCode = raw => {
@@ -521,8 +613,9 @@
    retryRow(existing, code);
    return;
   }
-  state.rows.push({
+  state.rows.unshift({
    code,
+   lookup: code,
    number: null,
    item_id: null,
    name: '',
@@ -647,5 +740,5 @@
  api.countQueue();
 
  // Re-ask any lookup interrupted by a page reload, in order.
- state.rows.filter(r => r.pending).forEach(r => enqueueLookup(r.code, r.code));
+ state.rows.filter(r => r.pending).forEach(r => enqueueLookup(r.code, r.lookup || r.code));
 })();

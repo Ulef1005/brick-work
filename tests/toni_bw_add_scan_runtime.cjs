@@ -63,6 +63,16 @@ function matchesSimple(node, sel) {
  return true;
 }
 
+function makeNodeList(items) {
+ const list = {
+  length: items.length,
+  forEach(fn, thisArg) { for (let i = 0; i < items.length; i++) fn.call(thisArg, items[i], i, list); },
+  [Symbol.iterator]() { return items[Symbol.iterator](); },
+ };
+ for (let i = 0; i < items.length; i++) list[i] = items[i];
+ return list;
+}
+
 class Element {
  constructor(tag = 'div', attrs = {}) {
   this.tagName = tag.toUpperCase();
@@ -189,7 +199,7 @@ class Element {
     if (ok && !matched.includes(node)) matched.push(node);
    }
   }
-  return matched;
+  return makeNodeList(matched);
  }
  querySelector(selector) {
   return this.querySelectorAll(selector)[0] || null;
@@ -538,15 +548,15 @@ const unknownSetB = {
   const reviewReq = h2.requests.find(r => r.url.endsWith('/review'));
   assert.equal(reviewReq.body.mode, 'search');
   assert.equal(reviewReq.body.items.length, 3);
-  assert.deepEqual(reviewReq.body.items[0], {item_id: 101, color_id: null, quantity: 1, condition: 'used'});
+  assert.deepEqual(reviewReq.body.items[0], {item_id: null, kind: 'set', number: '88802-1', color_id: null, quantity: 1, condition: 'used'});
   assert.deepEqual(reviewReq.body.items[1], {item_id: null, kind: 'set', number: '88801-1', color_id: null, quantity: 1, condition: 'new'});
-  assert.deepEqual(reviewReq.body.items[2], {item_id: null, kind: 'set', number: '88802-1', color_id: null, quantity: 1, condition: 'used'});
+  assert.deepEqual(reviewReq.body.items[2], {item_id: 101, color_id: null, quantity: 1, condition: 'used'});
 
   await h2.q('[data-confirm]').trigger('click');
   const confirmReq = h2.requests.find(r => r.url.endsWith('/confirm'));
   assert.deepEqual(
    confirmReq.body.items.map(i => [i.number, i.condition, i.completeness]),
-   [['4642-1', 'used', 'complete'], ['88801-1', 'new', 'incomplete'], ['88802-1', 'used', 'complete']]
+   [['88802-1', 'used', 'complete'], ['88801-1', 'new', 'incomplete'], ['4642-1', 'used', 'complete']]
   );
   assert.equal(h2.qa('[data-scan-code]').length, 0);
  }
@@ -642,7 +652,7 @@ const unknownSetB = {
   }});
   h.qa('input[name="scan-where"]').forEach(r => { r.checked = r.value === 'wishlist'; });
   await h.q('input[name="scan-where"][value="wishlist"]').trigger('change');
-  assert.ok(h.qa('[data-scan-detail]').every(el => el.hidden));
+  assert.ok(Array.from(h.qa('[data-scan-detail]')).every(el => el.hidden));
   await h.scan('4642');
   await h.q('[data-review]').trigger('click');
   const rev = h.requests.find(r => r.body.mode === 'search').body;
@@ -663,6 +673,203 @@ const unknownSetB = {
   assert.equal(dm.q('[data-scan-body]').hidden, true);
   assert.ok(textOf(dm.q('[data-scan-demo]')).includes('Scanning is not part of the demo.'));
   assert.equal(dm.requests.length, 0);
+ }
+
+ // 9. (A1) querySelectorAll returns a NodeList without Array methods (no find/filter/map).
+ {
+  const h = createHarness({handler: async (url, body) => setReply({...fishingCutter, item_id: Number(body.text) || 101, number: `${body.text}-1`, label: `${body.text}-1`, name: `Set ${body.text}`, owned: 0})});
+  const nl = h.qa('input[name="scan-where"]');
+  assert.equal(typeof nl.find, 'undefined');
+  assert.equal(typeof nl.filter, 'undefined');
+  assert.equal(typeof nl.map, 'undefined');
+  assert.equal(typeof nl.forEach, 'function');
+  assert.equal(typeof nl.length, 'number');
+  assert.ok(nl[0]);
+  assert.equal(Array.from(nl).length, nl.length);
+
+  await h.scan('101');
+  await h.scan('102');
+  await h.q('[data-scan-toggle="101"]').trigger('click');
+  assert.equal(h.document.activeElement, h.q('[data-scan-qty="101"]'));
+  await h.q('[data-scan-close="101"]').trigger('click');
+  assert.equal(h.document.activeElement, h.q('[data-scan-toggle="101"]'));
+  await h.q('[data-scan-toggle="101"]').trigger('click');
+  await h.q('[data-scan-remove="101"]').trigger('click');
+  assert.equal(h.q('[data-scan-code="101"]'), null);
+  assert.equal(h.document.activeElement, h.q('[data-scan-toggle="102"]'));
+ }
+
+ // 10. (A2) Counter and Review button sum ready quantities, ignoring pending and problem rows.
+ {
+  let releasePending;
+  const h = createHarness({handler: async (url, body) => {
+   if (body.text === 'pending-code') {
+    await new Promise(resolve => { releasePending = resolve; });
+    return setReply({...fishingCutter, item_id: 905, number: '905-1', label: '905-1', name: 'Late Set', owned: 0});
+   }
+   if (body.text === 'bad-code') return problemReply('bad-code', 'No match', {state: 'none'});
+   return setReply({...fishingCutter, item_id: 900 + Number(body.text), number: `${body.text}-1`, label: `${body.text}-1`, name: `Set ${body.text}`, owned: 0});
+  }});
+  assert.equal(h.q('[data-queued]').textContent, 'Nothing scanned yet');
+  assert.equal(h.q('[data-review]').textContent, 'Review 0 sets');
+  assert.equal(h.q('[data-review]').disabled, true);
+
+  await h.scan('1');
+  assert.equal(h.q('[data-queued]').textContent, '1 set scanned');
+  assert.equal(h.q('[data-review]').textContent, 'Review 1 set');
+  assert.equal(h.q('[data-review]').disabled, false);
+
+  await h.scan('2');
+  await h.scan('2'); // quantity becomes 2
+  await h.scan('3');
+  await h.scan('bad-code');
+  await h.scan('pending-code');
+  // Five rows total: 1 (qty 1), 2 (qty 2), 3 (qty 1), bad-code (problem), pending-code (pending) => ready qty = 4.
+  assert.equal(h.qa('[data-scan-code]').length, 5);
+  assert.equal(h.q('[data-queued]').textContent, '4 sets scanned');
+  assert.equal(h.q('[data-review]').textContent, 'Review 4 sets');
+
+  await h.q('[data-scan-toggle="2"]').trigger('click');
+  const qty2 = h.q('[data-scan-qty="2"]');
+  qty2.value = '4';
+  await qty2.trigger('input');
+  assert.equal(h.q('[data-queued]').textContent, '6 sets scanned');
+  assert.equal(h.q('[data-review]').textContent, 'Review 6 sets');
+
+  releasePending(); await flush(); await flush();
+  assert.equal(h.q('[data-queued]').textContent, '7 sets scanned');
+  assert.equal(h.q('[data-review]').textContent, 'Review 7 sets');
+ }
+
+ // 11. (A4) Failed request shows say(error, 'read') text (not "Brickset did not answer") with Try again and Remove.
+ {
+  const h = createHarness({handler: async (url, body) => {
+   if (body.text === 'away') return problemReply('away', 'Away', {state: 'unreachable'});
+   throw new TypeError('Failed to fetch');
+  }});
+  await h.scan('netfail');
+  await h.scan('away');
+
+  let caught;
+  try { await h.window.BrickRequest.send('/manage/add/review', {}, {csrf: 'csrf', task: 'read'}); }
+  catch (err) { caught = err; }
+  const expectedSay = h.window.BrickRequest.say(caught, 'read');
+  assert.ok(expectedSay);
+
+  const failText = textOf(h.q('[data-scan-code="netfail"]'));
+  assert.ok(failText.includes(expectedSay));
+  assert.ok(!failText.includes('Brickset did not answer'));
+  assert.ok(failText.includes('Try again'));
+  assert.ok(failText.includes('Remove'));
+
+  const awayText = textOf(h.q('[data-scan-code="away"]'));
+  assert.ok(awayText.includes('Brickset did not answer. The barcode stays here.'));
+ }
+
+ // 12. (A5) Reload after interrupted "Look up" (card a) or "Choose" (card b) re-asks with the stored lookup text.
+ {
+  const storage = makeStorage();
+  let releaseTyped;
+  let releaseChosen;
+  const h1 = createHarness({storage, handler: async (url, body) => {
+   if (body.text === '100') return problemReply('100', 'No match', {state: 'none'});
+   if (body.text === '200') return problemReply('200', 'Two sets', {state: 'several', sets: [{number: '4642-1', name: 'Fishing Cutter'}, {number: '4643-1', name: 'Boat Transporter'}]});
+   if (body.text === '4642-1') {
+    await new Promise(resolve => { releaseTyped = resolve; });
+    return setReply({...fishingCutter});
+   }
+   if (body.text === '4643-1') {
+    await new Promise(resolve => { releaseChosen = resolve; });
+    return setReply({...fishingCutter, item_id: 102, number: '4643-1', label: '4643-1', name: 'Boat Transporter'});
+   }
+   throw Error('Unexpected ' + body.text);
+  }});
+  await h1.scan('100');
+  await h1.scan('200');
+  h1.q('[data-scan-set-input="100"]').value = '4642-1';
+  await h1.q('[data-scan-lookup="100"]').trigger('click');
+  await h1.q('[data-scan-choose="4643-1"]').trigger('click');
+
+  const saved = JSON.parse(storage.getItem('bw-add-scan'));
+  assert.equal(saved.rows.find(r => r.code === '100').lookup, '4642-1');
+  assert.equal(saved.rows.find(r => r.code === '100').pending, true);
+  assert.equal(saved.rows.find(r => r.code === '200').lookup, '4643-1');
+  assert.equal(saved.rows.find(r => r.code === '200').pending, true);
+
+  // Reload before replies arrive: second instance must re-ask with '4642-1' and '4643-1', not '100' and '200'.
+  const h2 = createHarness({storage, handler: async (url, body) => {
+   if (body.text === '4642-1') return setReply({...fishingCutter});
+   if (body.text === '4643-1') return setReply({...fishingCutter, item_id: 102, number: '4643-1', label: '4643-1', name: 'Boat Transporter'});
+   throw Error('Wrong lookup text after reload: ' + body.text);
+  }});
+  await flush(); await flush(); await flush();
+  assert.deepEqual(h2.requests.map(r => r.body.text).sort(), ['4642-1', '4643-1']);
+  assert.ok(textOf(h2.q('[data-scan-code="100"]')).includes('Fishing Cutter'));
+  assert.ok(textOf(h2.q('[data-scan-code="200"]')).includes('Boat Transporter'));
+  releaseTyped?.();
+  releaseChosen?.();
+ }
+
+ // 13. (A6) Another row's lookup finishing preserves focus and half-typed text in a "Set number" field.
+ {
+  let releaseSecond;
+  const h = createHarness({handler: async (url, body) => {
+   if (body.text === 'miss') return problemReply('miss', 'No match', {state: 'none'});
+   if (body.text === 'slow') {
+    await new Promise(resolve => { releaseSecond = resolve; });
+    return setReply({...fishingCutter, item_id: 303, number: '303-1', label: '303-1', name: 'Slow Set', owned: 0});
+   }
+   throw Error('Unexpected ' + body.text);
+  }});
+  await h.scan('miss');
+  await h.scan('slow');
+  const setInput = h.q('[data-scan-set-input="miss"]');
+  setInput.value = '464';
+  setInput.focus();
+  assert.equal(h.document.activeElement, setInput);
+
+  releaseSecond(); await flush(); await flush();
+  assert.ok(textOf(h.q('[data-scan-code="slow"]')).includes('Slow Set'));
+  assert.equal(h.q('[data-scan-set-input="miss"]'), setInput);
+  assert.equal(setInput.value, '464');
+  assert.equal(h.document.activeElement, setInput);
+ }
+
+ // 14. (A7) askPicture writes fetched image back to row.picture and saves to sessionStorage.
+ {
+  const storage = makeStorage();
+  const h = createHarness({storage, handler: async (url, body) => {
+   if (url.endsWith('/picture')) return okJson({image: 99});
+   return setReply({...fishingCutter, item_id: 404, number: '404-1', label: '404-1', name: 'Pic Set', image: null, owned: 0});
+  }});
+  await h.scan('404');
+  await flush(); await flush();
+  const saved = JSON.parse(storage.getItem('bw-add-scan'));
+  assert.equal(saved.rows[0].picture, 99);
+  const img = h.q('[data-scan-code="404"] img');
+  assert.ok(img);
+  assert.ok(String(img.src).includes('/manage/images/99'));
+ }
+
+ // 15. (A10) New scans appear at the top of the list (newest first) while lookups run in scan order.
+ {
+  const order = [];
+  const gates = [];
+  const h = createHarness({handler: async (url, body) => {
+   order.push(body.text);
+   await new Promise(resolve => { gates.push(resolve); });
+   return setReply({...fishingCutter, item_id: 500 + order.length, number: `${body.text}-1`, label: `${body.text}-1`, name: `Set ${body.text}`, owned: 0});
+  }});
+  await h.scan('first');
+  await h.scan('second');
+  await h.scan('third');
+  assert.deepEqual(Array.from(h.qa('[data-scan-code]')).map(el => el.dataset.scanCode), ['third', 'second', 'first']);
+  assert.deepEqual(order, ['first']);
+  gates[0](); await flush(); await flush();
+  gates[1](); await flush(); await flush();
+  gates[2](); await flush(); await flush();
+  assert.deepEqual(order, ['first', 'second', 'third']);
+  assert.deepEqual(Array.from(h.qa('[data-scan-code]')).map(el => el.dataset.scanCode), ['third', 'second', 'first']);
  }
 
  console.log('Brick Work Scan runtime: queue, repeat, reload, long session, problem cards, wishlist, read-only and demo passed');

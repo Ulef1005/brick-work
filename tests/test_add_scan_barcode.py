@@ -169,3 +169,41 @@ def test_without_barcode_states_the_row_is_unchanged(coll, monkeypatch):
 
 def test_stored_barcode_sets_is_empty_without_a_stored_reply(coll):
     assert brickset.stored_barcode_sets(coll.db, gs1('570000000114')) == []
+
+
+@pytest.mark.parametrize('code', ['1234567', '12345678901234'])
+def test_barcode_like_digits_not_in_catalogue_give_check(coll, monkeypatch, code):
+    keyed(monkeypatch, 'brickset')
+    assert only_row(review(coll.db, code)) == {'number': code, 'reason': MSG_CHECK_DIGIT, 'barcode': {'state': 'check'}}
+
+
+def test_catalogue_set_number_with_and_without_variant_gives_item_without_barcode(coll, monkeypatch):
+    target = coll.item('sets', '1000-1')
+    with_variant = review(coll.db, '1000-1')
+    assert with_variant['unresolved'] == []
+    assert [r['item_id'] for r in with_variant['items']] == [target]
+    assert 'barcode' not in with_variant['items'][0]
+
+    ambiguous = review(coll.db, '1000')
+    assert ambiguous['items'] == []
+    assert len(ambiguous['unresolved']) == 1
+    assert 'barcode' not in ambiguous['unresolved'][0]
+
+    real_find = add.items.find
+
+    def find_unique(db, kind, number, limit=20, **kwargs):
+        if kind == 'set' and number in ('1000', '1234567'):
+            return [{'item_id': target, 'matched_by': 'born' if number == '1234567' else 'link'}]
+        return real_find(db, kind, number, limit=limit, **kwargs)
+
+    monkeypatch.setattr(add.items, 'find', find_unique)
+    result = review(coll.db, '1000-1\n1000\n1234567')
+    assert result['unresolved'] == []
+    assert [r['item_id'] for r in result['items']] == [target, target, target]
+    assert all('barcode' not in r for r in result['items'])
+
+
+@pytest.mark.parametrize('code', [gs1('67340000011'), gs1('570000000116')])
+def test_valid_twelve_and_thirteen_digit_codes_take_barcode_path(coll, monkeypatch, code):
+    unkeyed(monkeypatch)
+    assert only_row(review(coll.db, code)) == {'number': code, 'reason': MSG_NO_KEY, 'barcode': {'state': 'key'}}

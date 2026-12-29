@@ -388,6 +388,7 @@ def quantity(value):
 
 PASTE_LINE = re.compile(r'\s*([A-Za-z0-9.-]{1,32})(?:\s+[x×]\s*([0-9]+)|\s*,\s*([1-9][0-9]?))?\s*')
 BARCODE = re.compile(r'[0-9]{12,13}')
+BARCODE_LIKE = re.compile(r'[0-9]{7,14}')
 
 
 def paste(text, kind):
@@ -912,11 +913,16 @@ def _proposal(db, row, where, context, resolved):
     if row.get('unresolved'):
         raise ValueError(row['reason'])
     item_id, color = _identify(db, row)
-    if item_id is None and row.get('barcode') is True and row.get('kind') == 'set':
-        from .sources import brickset
-        row['number'] = _barcode_number(db, row['number'], context['barcodes'])
-        linked = brickset.linked_item(db, row['number'])
-        item_id, color = _identify(db, row if linked is None else {**row, 'item_id': linked})
+    if item_id is None and row.get('kind') == 'set':
+        number = str(row.get('number') or '')
+        if row.get('barcode') is True:
+            from .sources import brickset
+            row['number'] = _barcode_number(db, row['number'], context['barcodes'])
+            linked = brickset.linked_item(db, row['number'])
+            item_id, color = _identify(db, row if linked is None else {**row, 'item_id': linked})
+        elif context['barcode_states'] and BARCODE_LIKE.fullmatch(number) and not BARCODE.fullmatch(number):
+            from .sources import brickset
+            raise _BarcodeUnresolved(brickset.BARCODE_ERROR, 'check')
     target, wanted_id = _wanted_target(row, where, context['list_id'], context['linked'], context['map_wanted_ids'])
     list_name = next((l['name'] for l in context['lists'] if l['id'] == target), 'BrickLink ' + (wanted_id or ''))
     maximum = _max_price_text(row.get('max_price'))
@@ -963,7 +969,7 @@ def resolve(db, rows, where, *, list_id='default', map_wanted_ids=True, barcode_
         _require_wishlist(db, list_id)
     resolved, unresolved = [], []
     context = dict(list_id=list_id, map_wanted_ids=map_wanted_ids, lists=lists, linked=linked, currency=currency, box_checks=[0],
-                   barcodes=dict(asked=0, stopped=False))
+                   barcodes=dict(asked=0, stopped=False), barcode_states=bool(barcode_states))
     for row in rows:
         if not isinstance(row, dict):
             raise ValueError('Choose items from the catalogue')

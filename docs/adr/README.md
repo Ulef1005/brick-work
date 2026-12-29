@@ -68,3 +68,4 @@ One file per decision that binds future work: the API contract, the data model, 
 | [0059](0059-look-for-a-model-of-a-set-nobody-owns-on-a-tap.md) | The 3D model of a set nobody owns is looked for only on a tap | accepted | 2026-12-28 |
 | [0060](0060-the-part-search-index-is-a-derived-file.md) | The part search index is a derived file beside `brickwork.db`, built in the background with bitmaps in order of popularity | accepted | 2026-12-28 |
 | [0061](0061-instruction-pdfs-read-from-a-mounted-folder.md) | Instruction PDFs read from a mounted folder | accepted; amends 0033 and 0057 | 2026-12-28 |
+| [0062](0062-read-codes-with-zxing-wasm.md) | Barcodes and Data Matrix codes are read with a vendored zxing-wasm, the same in every browser | accepted | 2026-12-28 |

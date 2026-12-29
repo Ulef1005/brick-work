@@ -124,9 +124,9 @@ VENDORED = {
 
 def test_the_vendor_folder_holds_exactly_the_pinned_files():
     """The brand asset check skips vendor/, so a stray or missing file is caught here."""
-    root = STATIC_DIR / 'brickwork/vendor'
+    root = VENDOR_DIR
     found = {p.relative_to(root).as_posix() for p in root.rglob('*') if p.is_file()}
-    assert found == {f'three-0.181.2/{name}' for name in VENDORED}
+    assert found == VENDORED
 
 
 def test_vendored_files_are_served():

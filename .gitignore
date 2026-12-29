@@ -73,3 +73,4 @@ uploads/
 
 # Vendored upstream files keep their own folder layout (#1101)
 !static/brickwork/vendor/*/build/
+!static/brickwork/vendor/*/dist/

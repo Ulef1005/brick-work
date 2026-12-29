@@ -990,6 +990,26 @@ const unknownSetB = {
   assert.equal(field.value, '57020');
  }
 
+ // 18c. A copy that joins the row in the middle of such a scan is kept.
+ {
+  let release;
+  const h = createHarness({handler: async (url, body) => {
+   if (body.text === '9') await new Promise(resolve => { release = resolve; });
+   return setReply(body.text.length > 1 ? {...fishingCutter, item_id: 99, number: '99-1', name: 'Other'} : {...fishingCutter});
+  }});
+  await h.scan('8');
+  await h.scan('9');
+  const field = h.q('[data-scan-qty="8"]');
+  field.focus(); field.value = '57020'; await field.trigger('input');
+  release(); await flush(); await flush();
+  field.value = '5702017153261'; await field.trigger('input');
+  await field.trigger('keydown', {key: 'Enter'});
+  await flush();
+  assert.equal(h.q('[data-scan-code="9"]'), null);
+  assert.equal(h.q('[data-scan-qty="8"]').value, '2');
+  assert.ok(h.q('[data-scan-code="5702017153261"]'));
+ }
+
  // 19. Problem cards: a second box counts, a wrong typed number keeps the card, no sets to choose from asks for the number, a refusal shows its reason.
  {
   const replies = {
@@ -1082,7 +1102,8 @@ const unknownSetB = {
    : setReply({...fishingCutter, item_id: Number(body.text.slice(0, 9)), number: `${body.text}-1`, label: `${body.text}-1`, name: `Set ${body.text}`, owned: 0}))});
   await h.scan('7');
   const qty = () => h.q('[data-scan-qty="7"]');
-  for (const [typed, code, left] of [['35702017153261', '5702017153261', '3'], ['10036000291452', '036000291452', '10'], ['0036000291452', '0036000291452', '10']]) {
+  for (const [typed, code, left] of [['35702017153261', '5702017153261', '3'], ['4036000291452', '036000291452', '4'], ['10036000291452', '036000291452', '10'],
+   ['0036000291452', '0036000291452', '10'], ['30036000291452', '0036000291452', '3']]) {
    qty().focus();
    qty().value = typed; await qty().trigger('input');
    await qty().trigger('keydown', {key: 'Enter'});

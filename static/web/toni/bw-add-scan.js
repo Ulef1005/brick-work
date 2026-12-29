@@ -247,11 +247,13 @@
   const digits = Array.from(text.padStart(13, '0'), Number);
   return digits.reduce((sum, d, i) => sum + d * (i % 2 ? 3 : 1), 0) % 10 === 0;
  };
- // A barcode scanned behind something typed: {front, code}, or null. Behind a typed 10 the twelve digits count, not "0" and the twelve.
+ // A barcode scanned behind something typed: {front, code}, or null. Behind a typed 10 the twelve digits count, not "0" and the twelve,
+ // unless this scanner sends its codes with that zero, as a row on the list shows.
  const splitScan = text => {
   if (isBarcode(text)) return {front: '', code: text};
   const tails = [text.slice(-13), text.slice(-12)].filter(isBarcode);
-  const code = tails.length > 1 && tails[0][0] === '0' ? tails[1] : tails[0];
+  const zeros = state.rows.some(row => /^0[0-9]{12}$/.test(row.code));
+  const code = tails.length > 1 && tails[0][0] === '0' && !zeros ? tails[1] : tails[0];
   return code ? {front: text.slice(0, text.length - code.length), code} : null;
  };
  // "10305-1 x2" or "10305-1, 2", as Paste reads it.
@@ -315,6 +317,8 @@
   return problem.reason || 'Could not look up this barcode.';
  };
 
+ // The quantity a row had before digits were typed into its field: a scan into that field puts it back.
+ const held = new WeakMap();
  const drainQueue = async () => {
   if (inFlight || readOnly || isDemo) return;
   while (queue.length) {
@@ -339,6 +343,7 @@
      const match = findMatchingRow(item, live);
      if (match) {
       match.quantity = api.rowCopies(match) + api.rowCopies(live);
+      if (held.has(match)) held.set(match, held.get(match) + api.rowCopies(live));
       match.notice = `Scanned again, now ${match.quantity}`;
       dropRow(live);
       announce(`${match.name || match.number}, Scanned again, now ${match.quantity}`);
@@ -523,15 +528,15 @@
   qtyInput.value = String(api.rowCopies(row));
   qtyInput.setAttribute('data-scan-qty', row.id);
   // A scanner can type into this field: select what stands there, and take more than four digits with Enter as a scan.
-  let held = api.rowCopies(row);
+  if (!held.has(row)) held.set(row, api.rowCopies(row));
   const setQuantity = quantity => {
    row.quantity = quantity;
    qtyInput.value = String(quantity);
    changed();
    api.countQueue();
   };
-  qtyInput.addEventListener('focus', () => { held = api.rowCopies(row); qtyInput.select?.(); });
-  qtyInput.addEventListener('change', () => { held = api.rowCopies(row); qtyInput.value = String(held); });
+  qtyInput.addEventListener('focus', () => { held.set(row, api.rowCopies(row)); qtyInput.select?.(); });
+  qtyInput.addEventListener('change', () => { held.set(row, api.rowCopies(row)); qtyInput.value = String(held.get(row)); });
   qtyInput.addEventListener('keydown', event => {
    if (event.key !== 'Enter') return;
    event.preventDefault();
@@ -539,11 +544,11 @@
    if (!/^[0-9]{5,}$/.test(typed)) return;
    // A quantity typed just before stands in front of the barcode.
    const {front, code} = splitScan(typed) || {front: '', code: typed};
-   setQuantity(/^[0-9]{1,4}$/.test(front) && Number(front) ? Number(front) : held);
+   setQuantity(/^[0-9]{1,4}$/.test(front) && Number(front) ? Number(front) : held.get(row));
    submitCode(code);
   });
   qtyInput.addEventListener('input', () => {
-   if (Number(qtyInput.value) > 9999) { row.quantity = held; changed(); api.countQueue(); return; }
+   if (Number(qtyInput.value) > 9999) { row.quantity = held.get(row); changed(); api.countQueue(); return; }
    row.quantity = api.rowCopies({quantity: qtyInput.value});
    row.notice = '';
    card.querySelector('[data-scan-repeat]')?.remove();

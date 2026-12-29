@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **Find sets by their missing parts** (#2015). The filters of **Sets** have **Missing parts**: more than 10, more than 50, or a number of your own.
+- **Filters on Sets look at one copy** (#2015). With several copies of a set, one copy must now meet all filters together, as in **Export these**. Before, "Incomplete" and a storage also listed a set whose incomplete copy was in another storage.
 - **Scan the barcodes on your set boxes** (#2005). **Manage → Add → Scan** takes a USB or Bluetooth barcode scanner, or the number typed by hand. Each scan adds a set to the list with its picture, and a second scan of the same set counts it up. Choose once whether the sets are owned or wanted, their condition and their completeness, and change it per set. Barcodes need a Brickset key; set numbers work without one.
 - **Scan barcodes with the camera** (#2006). **Use the camera** on the **Scan** page reads the barcodes with your phone or computer, one box after the other, and **Undo** takes the last one back. The live camera needs `https`; on a plain `http` address, take a photo of the barcode instead. The picture stays on your device. A new how-to page explains scanning.
 - **Read instruction PDFs from your own folder** (#1458). Connect a folder with your PDFs, press **Scan the folder** on **Instruction files**, and Brick Work links each PDF whose name points to one of your sets. The others are listed for you to assign or ignore. Brick Work only reads the folder: nothing is copied, changed or deleted, and the folder is not in the backup.

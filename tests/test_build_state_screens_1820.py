@@ -165,7 +165,7 @@ def test_the_filter_panel_has_the_build_state_group(coll, world, client):
     assert [(b['data-value'], b.get_text()) for b in group.select('button[data-bc-pick="build_state"]')] == CHOICES
     assert len(group.select('button')) == len(CHOICES)
     assert group.p.get_text() == 'Backlog: sealed or disassembled, so not built.'
-    assert group.find_previous_sibling(class_='bc-filter-group').h4.get_text() == 'Status'
+    assert group.find_previous_sibling(class_='bc-filter-group').h4.get_text() == 'Missing parts'
 
 
 def test_the_build_state_buttons_drive_a_select_that_words_the_chip(coll, world, client):

@@ -443,6 +443,23 @@ assert.equal(applySets.textContent,'Show 2 sets');
 await copiesPick.trigger();assert.equal(count.textContent,'1 set');assert.equal(copiesControl.value,'true');assert.equal(copiesPick['aria-pressed'],'true');
 assert.equal(summaryNode.textContent,'Missing in view: 1 part, 2 figs in 2260-1');
 await reset.trigger();assert.equal(applySets.textContent,'Show 2 sets');assert.equal(copiesControl.value,'');assert.equal(copiesPick['aria-pressed'],'false');
+{ // #2015: Missing parts takes a number of your own; a wrong one is refused in words and leaves the filter as it was.
+ const over=new Node(),own=new Node(),refusal=new Node(),ten=new Node(),keepFilters=list.groups['[data-bc-filter]'],keepPicks=list.groups['[data-bc-pick]'];
+ over.dataset.bcFilter='missing_over';over.type='hidden';over.parentElement={firstChild:{textContent:''}};delete over.options;ten.dataset={bcPick:'missing_over',value:'10'};
+ list.groups['[data-bc-filter]']=[...keepFilters,over];list.groups['[data-bc-pick]']=[...keepPicks,ten];
+ list.nodes['[data-bc-over-own]']=own;list.nodes['[data-bc-over-message]']=refusal;
+ const load=()=>vm.runInNewContext((fs.readFileSync('static/web/toni/formatting.js','utf8')+fs.readFileSync('static/web/toni/bw-collection.js','utf8')),context);load();
+ const type=async value=>{own.value=value;await own.trigger('change');};
+ await type('14');assert.equal(over.value,'14');assert.equal(count.textContent,'1 set');assert.equal(chips.children[0].textContent,'Missing parts: more than 14 ×');
+ await type('15');assert.equal(count.textContent,'0 sets','more than, not at least');
+ await type('0');assert.equal(over.value,'0');assert.equal(count.textContent,'2 sets');assert.equal(chips.children[0].textContent,'Missing parts: more than 0 ×');
+ await type('14');
+ for(const wrong of ['12.5','-1','1000001']){await type(wrong);assert.equal(refusal.textContent,'Enter a whole number from 0 to 1000000');assert.equal(refusal.hidden,false);assert.equal(own['aria-invalid'],'true');assert.equal(over.value,'14');assert.equal(count.textContent,'1 set');}
+ await reset.trigger();assert.equal(refusal.hidden,true);assert.equal(own['aria-invalid'],'false');assert.equal(over.value,'');assert.equal(own.value,'');assert.equal(count.textContent,'2 sets');
+ await ten.trigger();assert.equal(over.value,'10');assert.equal(ten['aria-pressed'],'true');assert.equal(own.value,'');assert.equal(count.textContent,'1 set');
+ await chips.children[0].trigger();assert.equal(over.value,'');assert.equal(count.textContent,'2 sets');
+ list.groups['[data-bc-filter]']=keepFilters;list.groups['[data-bc-pick]']=keepPicks;delete list.nodes['[data-bc-over-own]'];delete list.nodes['[data-bc-over-message]'];load();
+}
 search.value='Dragon';await search.trigger('input');assert.equal(applySets.textContent,'Show 1 set');assert.equal(summaryNode.textContent,'Missing in view: 1 part, 2 figs in 2260-1');
 search.value='absent';await search.trigger('input');assert.equal(summaryNode.hidden,true);assert.equal(applySets.textContent,'Show 0 sets');
 await filters.trigger();assert.equal(sheetScrim.hidden,false);assert.equal(panel.hidden,false);

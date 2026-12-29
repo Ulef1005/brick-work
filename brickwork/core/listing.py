@@ -9,7 +9,7 @@ import re
 from . import build_state
 from .errors import BadRequest, UnknownFilter
 
-FILTERS = set('type condition status build_state storage place flag flags tag has stock lot problem duplicates theme category year colour inventory item_no archived under_max since color_id source guide currency kind state entity field copy_id source_id item_type completes has_file owned spare parent bricklink_order_id via undoable failed list'.split())
+FILTERS = set('type condition status build_state storage place flag flags tag has stock lot problem duplicates theme category year colour inventory item_no archived under_max since color_id source guide currency kind state entity field copy_id source_id item_type completes has_file owned spare parent bricklink_order_id via undoable failed list missing_over'.split())
 SORTS = set('number name year quantity missing damaged used_price colour index ranking added build_state'.split())
 
 
@@ -151,7 +151,21 @@ def _build_state(r, key, value, filters):
     return any(state in wanted for state in _build_states(r))
 
 
-_PREDICATES = {'build_state': _build_state, 'inventory': _inventory, 'problem': _problem, 'duplicates': _is_flag, 'archived': _archived, 'since': _since,
+MISSING_OVER_MAX = 1000000
+
+
+def _missing_over_value(value):
+    """`missing_over` is a whole number from 0 to MISSING_OVER_MAX, written in ASCII digits; anything else is refused."""
+    if not re.fullmatch(r'[0-9]{1,7}', value) or int(value) > MISSING_OVER_MAX:
+        raise UnknownFilter('Unknown filter value')
+    return int(value)
+
+
+def _missing_over(r, key, value, filters):
+    return float(r.get('missing_parts') or 0) > int(value)     # parts only, never figures
+
+
+_PREDICATES = {'missing_over': _missing_over, 'build_state': _build_state, 'inventory': _inventory, 'problem': _problem, 'duplicates': _is_flag, 'archived': _archived, 'since': _since,
                'under_max': _under_max, 'entity': _entity, **{k: _is_flag for k in ('completes', 'has_file', 'owned', 'spare', 'undoable', 'failed')}}
 
 
@@ -181,6 +195,8 @@ def filter_rows(rows, query='', filters=None, sort='number', direction='asc', gr
                **{k: {'true', 'false'} for k in ('completes', 'has_file', 'owned', 'spare', 'undoable', 'failed')}}
     if any(filters.get(key) not in (None, '') and str(filters[key]) not in values for key, values in choices.items()):
         raise UnknownFilter('Unknown filter value')
+    if filters.get('missing_over') not in (None, ''):
+        _missing_over_value(str(filters['missing_over']))
     from .size_search import parse
     full, partial, rest = parse(query)
     # New branches go into the helpers above, not back into this body.

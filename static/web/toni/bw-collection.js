@@ -9,22 +9,35 @@
   const BUILD_ORDER=['sealed','in_progress','built','disassembled','parted_out',''],BUILD_BACKLOG=['sealed','disassembled'];
   const buildStates=r=>r.build_state?.length?r.build_state:[''];
   const buildRank=r=>Math.min(...buildStates(r).map(state=>BUILD_ORDER.indexOf(state||'')));
+  // `missing_over`: a whole number from 0 to 1000000, as core/listing.py reads it.
+  const wholeLimit=value=>/^[0-9]{1,7}$/.test(value)&&Number(value)<=1000000;
+  // The filters about one copy: a set row with several copies (`copies`) needs ONE copy that meets all of them, as Export these does.
+  const COPY_KEYS=['condition','storage','place','lot','status','build_state','flags','tag','has','problem','via','list','missing_over'];
+  // One packed copy (core/export_page.py `copy_entries`, empty values left out) seen as a row, so one predicate serves both.
+  const copyRow=(r,c)=>({...r,condition:[c.condition||''],status:[c.status||''],storage:[c.storage||'null'],place:[c.place||'null'],lot:[c.lot||'null'],flags:c.flags||[],via:c.via?[c.via]:[],list:c.list||[],build_state:c.build_state||[''],missing:c.missing||0,damaged:c.damaged||0,missing_parts:c.missing_parts||0});
+  function passes(r,key,value,filters) {
+    if (!value) return true;
+    if (key==='inventory') return (value==='parts'?!['M','?','I','O'].includes(r.type):value==='figures'?['M','?'].includes(r.type):['I','O'].includes(r.type));
+    if (key==='status' && value==='unknown') return (r.status||[]).includes('');
+    if (key==='build_state') return buildStates(r).some(state=>value==='backlog'?BUILD_BACKLOG.includes(state):(state||'')===(value==='not_set'?'':value));
+    if (key==='tag' || key==='has') return (r.flags||[]).includes(value);
+    if (key==='lot' && value==='any') return (r.lot||[]).some(x=>String(x)!=='null');
+    if (key==='problem') return defect(r,value,filters.stock)>0;
+    if (key==='duplicates') return String(!!r.duplicates)===value;
+    if (key==='missing_over') return !wholeLimit(value) || Number(r.missing_parts||0)>Number(value);
+    return (Array.isArray(r[key])?r[key].map(String):[String(r[key]??'')]).includes(value);
+  }
+  function oneCopyPasses(r,filters) {
+    if(!r.copies)return true;
+    const own=Object.entries(filters).filter(([key,value])=>value&&COPY_KEYS.includes(key));
+    return !own.length||r.copies.some(c=>{const copy=copyRow(r,c);return own.every(([key,value])=>passes(copy,key,value,filters));});
+  }
   function filterRows(rows, query='',filters={}, sort='number', direction='asc', group='', rank=null) {   // `rank`: storage id -> place in the Sets page's storage order (#494)
     // #41: a size in the query ("2x1", "1 2", "1*2", "x2") matches by size key; other words as text.
     const size=(typeof window!=='undefined'&&window.BrickSize)?window.BrickSize.parse(query):{full:null,partial:null,rest:query};
     const sized=size.full||size.partial,term=(sized?size.rest:query).trim().toLocaleLowerCase();
     const text=r=>[r.name,r.number,r.also,r.colour,r.category,r.theme,r.year].join(' ').toLocaleLowerCase();
-    const matches=rows.filter(r => (!sized || window.BrickSize.matches(r.name,size)) && (!term || (sized?term.split(/\s+/).every(w=>text(r).includes(w)):text(r).includes(term))) && Object.entries(filters).every(([key,value]) => {
-      if (!value) return true;
-      if (key==='inventory') return (value==='parts'?!['M','?','I','O'].includes(r.type):value==='figures'?['M','?'].includes(r.type):['I','O'].includes(r.type));
-      if (key==='status' && value==='unknown') return (r.status||[]).includes('');
-      if (key==='build_state') return buildStates(r).some(state=>value==='backlog'?BUILD_BACKLOG.includes(state):(state||'')===(value==='not_set'?'':value));
-      if (key==='tag' || key==='has') return (r.flags||[]).includes(value);
-      if (key==='lot' && value==='any') return (r.lot||[]).some(x=>String(x)!=='null');
-      if (key==='problem') return defect(r,value,filters.stock)>0;
-      if (key==='duplicates') return String(!!r.duplicates)===value;
-      return (Array.isArray(r[key])?r[key].map(String):[String(r[key]??'')]).includes(value);
-    }));
+    const matches=rows.filter(r => (!sized || window.BrickSize.matches(r.name,size)) && (!term || (sized?term.split(/\s+/).every(w=>text(r).includes(w)):text(r).includes(term))) && Object.entries(filters).every(([key,value]) => passes(r,key,value,filters)) && oneCopyPasses(r,filters));
     const compare=(a,b,key)=>key==='storage'&&rank?(rank.get(groupValue(a,key))??1e9)-(rank.get(groupValue(b,key))??1e9):['lot','storage','place'].includes(key)?(groupValue(a,key)==='null')-(groupValue(b,key)==='null')||groupValue(a,key).localeCompare(groupValue(b,key),undefined,{numeric:true}):key==='index'?Number(a.index||0)-Number(b.index||0):key==='build_state'?buildRank(a)-buildRank(b):key==='used_price'?comparePrice(a,b):key==='missing'?(defect(a,'missing')+defect(a,'damaged'))-(defect(b,'missing')+defect(b,'damaged')):key==='quantity'?Number((filters.stock==='sets'?a.in_sets:a.quantity)||0)-Number((filters.stock==='sets'?b.in_sets:b.quantity)||0):['missing','damaged'].includes(key)?defect(a,key)-defect(b,key):key==='year'?Number(a[key]||0)-Number(b[key]||0):String(a[key]||'').localeCompare(String(b[key]||''),undefined,{numeric:true});
     return matches.sort((a,b)=> (group?compare(a,b,group):0) || (sort==='used_price' && (!a.price || !b.price)?Number(!a.price)-Number(!b.price):0) || (compare(a,b,sort)*(direction==='desc' || sort==='missing'?-1:1)) || compare(a,b,'number') || compare(a,b,'id'));
   }
@@ -595,8 +608,19 @@
     const params=new URLSearchParams(location.search);
     if(tabs.length){const requested=params.get('inventory')||saved?.filters?.inventory;if(tabs.some(t=>t.dataset.bcTab===requested))inventory=requested;}
     filterControls.forEach(c=>{if(params.has(c.dataset.bcFilter)){c.value=params.get(c.dataset.bcFilter);if(!c.value)c.value=preset(c);}});
+    // Missing parts: the filter's value sits in a hidden control; the number field writes to it only with a whole number.
+    const overControl=filterControls.find(c=>c.dataset.bcFilter==='missing_over'),overOwn=list.querySelector('[data-bc-over-own]'),overMessage=list.querySelector('[data-bc-over-message]');
+    const overPresets=picks.filter(b=>b.dataset.bcPick==='missing_over').map(b=>b.dataset.value);
+    let overRefused=false;
+    const refuseOver=refused=>{overRefused=refused;if(overMessage){overMessage.textContent=refused?'Enter a whole number from 0 to 1000000':'';overMessage.hidden=!refused;}overOwn?.setAttribute('aria-invalid',String(refused));};
+    if(overControl?.value&&!wholeLimit(overControl.value)){if(overOwn)overOwn.value=overControl.value;overControl.value='';refuseOver(true);}
+    overOwn?.addEventListener('change',()=>{
+      const text=overOwn.value.trim(),refused=!!overOwn.validity?.badInput||(text!==''&&!wholeLimit(text));
+      refuseOver(refused);
+      if(!refused&&overControl){overControl.value=text===''?'':String(Number(text));render(true);}
+    });
     // #551: a Source filter that no chip offers any more (a set archived, a run undone, a stale link) is dropped, not kept invisible; a select drops it by itself.
-    filterControls.forEach(c=>{if(c.type==='hidden'&&c.value&&!srcButtons.some(b=>{const [k,v]=srcPair(b);return k===c.dataset.bcFilter&&v===c.value;}))c.value='';});
+    filterControls.forEach(c=>{if(c!==overControl&&c.type==='hidden'&&c.value&&!srcButtons.some(b=>{const [k,v]=srcPair(b);return k===c.dataset.bcFilter&&v===c.value;}))c.value='';});
     function filters(){return {...Object.fromEntries(filterControls.map(c=>[c.dataset.bcFilter,c.value])),...(tabs.length && inventory!=='extras'?{inventory}:{})};}
     function selection(){if(virtual)return selectedInstances(records.map(r=>({checked:r.selected,entity:r.entity,ids:r.ids})));return selectedInstances([...list.querySelectorAll('[data-bc-selected]')].map(c=>({checked:c.checked,hidden:c.closest('[data-bc-row]').hidden,entity:c.dataset.entity,ids:JSON.parse(c.value)})));}
     if(virtual)mainSelection=selection;
@@ -755,8 +779,9 @@
       const apply=list.querySelector('[data-bc-apply]');if(apply)apply.textContent='Show '+resultCount(result.length,listNoun(root.dataset.type),singularNoun(root.dataset.type));if(loaded)loaded.textContent='Loaded '+Math.min(limit,result.length)+' of '+result.length;
       if(more)more.hidden=limit>=result.length;updatePager(result.length);
       const empty=list.querySelector('[data-bc-empty]');if(empty)empty.hidden=result.length>0;
-      if(chips){chips.replaceChildren();const active=[...(search?.value?[{label:'Search: '+search.value,clear:()=>search.value=''}]:[]),...filterControls.filter(c=>c.options&&c.value&&c.value!==preset(c)).map(c=>({label:c.parentElement.firstChild.textContent.trim()+': '+c.options[c.selectedIndex].textContent,clear:()=>c.value=preset(c)}))];active.forEach(a=>{const b=document.createElement('button');b.type='button';b.textContent=a.label+' ×';b.setAttribute('aria-label','Remove '+a.label);b.addEventListener('click',()=>{a.clear();render(true);});chips.append(b);});}
+      if(chips){chips.replaceChildren();const active=[...(search?.value?[{label:'Search: '+search.value,clear:()=>search.value=''}]:[]),...filterControls.filter(c=>c.options&&c.value&&c.value!==preset(c)).map(c=>({label:c.parentElement.firstChild.textContent.trim()+': '+c.options[c.selectedIndex].textContent,clear:()=>c.value=preset(c)})),...(overControl?.value?[{label:'Missing parts: more than '+overControl.value,clear:()=>{overControl.value='';refuseOver(false);}}]:[])];active.forEach(a=>{const b=document.createElement('button');b.type='button';b.textContent=a.label+' ×';b.setAttribute('aria-label','Remove '+a.label);b.addEventListener('click',()=>{a.clear();render(true);});chips.append(b);});}
       picks.forEach(b=>b.setAttribute('aria-pressed',String(filters()[b.dataset.bcPick]===b.dataset.value)));
+      if(overOwn&&overControl&&!overRefused)overOwn.value=overPresets.includes(overControl.value)?'':overControl.value;   // a chip's number is not repeated in the field
       groupPicks.forEach(b=>b.setAttribute('aria-pressed',String((group?.value||'')===b.dataset.bcGroupPick)));
       quick.forEach(b=>{const [k,v]=b.dataset.bcQuick.split(':');b.setAttribute('aria-pressed',String(k?filters()[k]===v:quickKeys.every(x=>!filters()[x])));});
       srcButtons.forEach(b=>{const [k,v]=srcPair(b);b.setAttribute('aria-pressed',String((filters()[k]||'')===v));});
@@ -810,7 +835,7 @@
     list.querySelector('[data-bc-apply]')?.addEventListener('click',()=>{closeSheets();([...list.querySelectorAll('[data-bc-filters]')].find(b=>b.offsetParent)||list.querySelector('[data-bc-filters]'))?.focus();});
     list.querySelectorAll('[data-bc-sort-pick]').forEach(b=>b.addEventListener('click',()=>{sort.value=b.dataset.bcSortPick;sorted();}));
     list.querySelectorAll('[data-bc-order-pick]').forEach(b=>b.addEventListener('click',()=>{direction.value=b.dataset.bcOrderPick;render(true);}));
-    picks.forEach(b=>b.addEventListener('click',()=>{const control=filterControls.find(c=>c.dataset.bcFilter===b.dataset.bcPick);if(control)control.value=control.value===b.dataset.value?preset(control):b.dataset.value;render(true);}));
+    picks.forEach(b=>b.addEventListener('click',()=>{const control=filterControls.find(c=>c.dataset.bcFilter===b.dataset.bcPick);if(control)control.value=control.value===b.dataset.value?preset(control):b.dataset.value;if(b.dataset.bcPick==='missing_over')refuseOver(false);render(true);}));
     groupPicks.forEach(b=>b.addEventListener('click',()=>{if(group){group.value=b.dataset.bcGroupPick;render(true);}}));
     quick.forEach(b=>b.addEventListener('click',()=>{
       const setFilter=(k,v)=>{const control=filterControls.find(c=>c.dataset.bcFilter===k);if(control)control.value=v;};
@@ -820,7 +845,7 @@
     srcButtons.forEach(b=>b.addEventListener('click',()=>{const [k,v]=srcPair(b),control=filterControls.find(c=>c.dataset.bcFilter===k);if(control){const on=control.value===v;srcButtons.forEach(o=>{if(srcPair(o)[0]===k)o.setAttribute('aria-pressed','false');});control.value=on?'':v;}render(true);}));
     statusButtons.forEach(b=>b.addEventListener('click',()=>{const control=filterControls.find(c=>c.dataset.bcFilter==='status');if(control)control.value=b.dataset.bcStatus;render(true);}));
     tabs.forEach(b=>b.addEventListener('click',()=>{inventory=b.dataset.bcTab;render(true);const query=new URLSearchParams(location.search);query.set('inventory',inventory);try{window.history?.replaceState(null,'',location.pathname+'?'+query.toString()+ (location.hash||''));}catch(_){}}));
-    list.querySelector('[data-bc-reset]')?.addEventListener('click',()=>{filterControls.forEach(c=>c.value=preset(c));if(search)search.value='';render(true);});
+    list.querySelector('[data-bc-reset]')?.addEventListener('click',()=>{filterControls.forEach(c=>c.value=preset(c));if(search)search.value='';refuseOver(false);render(true);});
     viewSwitch(list,container,'bc',key,root.dataset.type);
     const reveal=()=>{limit+=60;render();};more?.addEventListener('click',reveal);
     if(more && 'IntersectionObserver' in window)new IntersectionObserver(entries=>{if(entries.some(e=>e.isIntersecting)&&!more.hidden)reveal();},{rootMargin:'300px'}).observe(more);

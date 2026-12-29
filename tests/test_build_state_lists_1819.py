@@ -60,8 +60,8 @@ def numbers(rows):
 
 # ---------- the packed field ----------
 
-def test_the_field_is_the_last_one_with_one_entry_per_copy(owned):
-    assert KEY == '46' and list_records.FIELDS[-1] == 'build_state' and list_records.DEFAULTS[46] == ['']
+def test_the_field_has_one_entry_per_copy(owned):
+    assert KEY == '46' and list_records.FIELDS[46] == 'build_state' and list_records.DEFAULTS[46] == ['']
     rows = {r['number']: r for r in rows_of(owned)}
     assert {number: r['build_state'] for number, r in rows.items()} == {
         '1000-1': ['sealed', 'built'], '1000-2': ['disassembled', 'in_progress'], '1000-3': [''], '2070-1': ['parted_out']}

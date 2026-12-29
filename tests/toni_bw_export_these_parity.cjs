@@ -43,7 +43,10 @@ if (typeof window.BrickCollection?.filterRows !== 'function') {
   throw new Error('bw-collection.js did not export BrickCollection.filterRows');
 }
 
-const rows = JSON.parse(process.argv[2]);
+// The first argument is either rows already named, or the packed payload, which the browser's own decoder reads.
+const data = JSON.parse(process.argv[2]);
+const rows = Array.isArray(data) ? data
+  : window.BrickCollection.decodeRecords(data).map((row, index) => ({ ...row, id: String(index), index }));
 const cases = JSON.parse(process.argv[3]);
 console.log(JSON.stringify(cases.map(({ query, filters }) =>
   window.BrickCollection.filterRows(rows, query, filters).map(row => row.id))));

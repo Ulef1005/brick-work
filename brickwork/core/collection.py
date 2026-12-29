@@ -517,6 +517,7 @@ def _set_extras(db, rows):
     sources = origins.sources_of(db, 'copy', [i['id'] for r in rows for i in r['instances']])   # #551: the Source filter of the Sets page
     for row in rows:
         row['via'] = sorted({i.get('added_via') or 'before' for i in row['instances']})
+        row['copy_lists'] = {i['id']: [origins.list_value(s) for s in sources[i['id']]] for i in row['instances']}
         found = {origins.list_value(s): origins.list_label(s) for i in row['instances'] for s in sources[i['id']]}
         row['list'] = sorted(found)
         row['list_labels'] = found

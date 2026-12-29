@@ -24,7 +24,7 @@ The number on a view is the number of sets the page lists for it. A view never w
 
 ## When a filter value is gone
 
-A storage, tag, lot, theme or year you saved may be gone later: you deleted it, or no set has it any more. The view does not drop that filter and does not show all sets. It keeps a chip such as **Storage: A2 (deleted)**, and the list stays empty for that part of the view until the value comes back.
+A storage, tag, lot, theme, or year you saved may be gone later: you deleted it, or no set has it any more. The view does not drop that filter and does not show all sets. It keeps a chip such as **Storage: A2 (deleted)**, and the list stays empty for that part of the view until the value comes back.
 
 ## Change, rename or delete a view
 
@@ -37,7 +37,7 @@ Open the **More** button, which only shows on an open view, to:
 
 - **Rename**: the same sheet with the name filled in. A name you already use for another view is refused with **You already have a view with this name.**
 - **Delete**: the view goes; **View deleted** shows with **Undo** next to it, which brings it back.
-- **Download as CSV**: a file of the sets the view lists, with the number, name, theme, year, copies in the view, status, storage and missing parts. An empty view gives the header only.
+- **Download as CSV**: a file of the sets the view lists, with the number, name, theme, year, copies, status, storage, and missing parts. An empty view gives the header only.
 
 ## Read-only
 

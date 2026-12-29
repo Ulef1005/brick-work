@@ -27,7 +27,8 @@
   camera: 'M4 8h3l2-3h6l2 3h3v11H4zM12 10a3.5 3.5 0 1 0 0 7a3.5 3.5 0 0 0 0-7z',
   close: 'M6 6l12 12M18 6L6 18',
   info: 'M12 3a9 9 0 1 0 0 18a9 9 0 0 0 0-18zM12 11v5M12 8h.01',
-  guide: 'M14 30V16h16M70 16h16v14M86 45v14H70M30 59H14V45',
+  warn: 'M12 3L2 20h20zM12 9v5M12 17h.01',
+  guide: 'M68 90V64h26M252 90V64h-26M68 150v26h26M252 150v26h-26',
  };
 
  const icon = (name, className = 'bw-scan-icon', box = '0 0 24 24') => {
@@ -73,7 +74,7 @@
  const closeButton = button(undefined, 'bw-cam-close', () => close(true));
  closeButton.setAttribute('aria-label', 'Close');
  closeButton.append(icon('close'));
- head.append(el('h3', 'Scan with the camera'), closeButton);
+ head.append(el('h2', 'Scan with the camera'), closeButton);
 
  const finder = el('div', undefined, 'bw-cam-finder');
  const video = document.createElement('video');
@@ -81,7 +82,7 @@
  video.playsInline = true;
  video.muted = true;
  video.autoplay = true;
- const guide = icon('guide', 'bw-cam-guide', '0 0 100 75');
+ const guide = icon('guide', 'bw-cam-guide', '0 0 320 240');
  guide.setAttribute('aria-hidden', 'true');
  finder.append(video, guide);
  const hint = el('p', 'Hold the barcode inside the frame');
@@ -89,7 +90,8 @@
  const box = el('div', undefined, 'bw-cam-msg');
  const boxText = el('p');
  boxText.setAttribute('role', 'status');
- box.append(icon('info'), boxText);
+ const boxIcons = {info: icon('info'), warn: icon('warn')};      // a photo without a code is no fault (frame 261 d)
+ box.append(boxIcons.warn, boxText);
 
  // The line is never display:none, so that a screen reader notices its first text.
  const last = el('div', undefined, 'bw-cam-last bw-cam-none');
@@ -152,6 +154,7 @@
   actions.hidden = live || !notice;
   const message = !live && notice ? notice.text : '';
   if (boxText.textContent !== message) boxText.textContent = message;
+  if (message) box.replaceChildren(message === NO_CODE ? boxIcons.info : boxIcons.warn, boxText);
   action.textContent = notice?.action || 'Take a photo';
   const n = session.count();
   done.textContent = n ? `Done · ${n} ${n === 1 ? 'set' : 'sets'}` : 'Done';

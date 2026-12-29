@@ -768,6 +768,7 @@
     row.quantity = quantity - 1;
     row.notice = '';
     if (held.has(row)) held.set(row, row.quantity);
+    announce(`${row.name || row.number || row.code}, now ${row.quantity}`);
     save();
     render();
     api.countQueue();

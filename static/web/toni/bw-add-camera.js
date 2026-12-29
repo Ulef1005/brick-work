@@ -14,8 +14,10 @@
  const addresses = {module: slot.dataset.camModule, reader: slot.dataset.camReader, wasm: slot.dataset.camWasm};
 
  const FORMATS = ['EAN13', 'UPCA'];
- const LIVE_SIDE = 1280;
- const PHOTO_SIDE = 2000;
+ // One read misses a code that the next one finds, so each picture gets several, until one succeeds. `most`: longest side in pixels;
+ // `middle`: only the half with the guide, in full sharpness; `diagonal`: turned by 45°, which the reader cannot do itself.
+ const LIVE_TRIES = [{most: 1280, middle: true}, {most: 1280}, {most: 1280, binarizer: 'FixedThreshold'}];
+ const PHOTO_TRIES = [{most: 2000}, {most: 1280}, {most: 4032}, {most: 2000, binarizer: 'FixedThreshold'}, {most: 2000, diagonal: true}, {most: 1280, diagonal: true}];
  const NEXT_FRAME_MS = 150;
  const LEFT_VIEW_MS = 1500;
  const DENIED = 'The camera is not allowed for this page. Allow it in your browser, or take a photo.';
@@ -154,7 +156,9 @@
   actions.hidden = live || !notice;
   const message = !live && notice ? notice.text : '';
   if (boxText.textContent !== message) boxText.textContent = message;
-  if (message) box.replaceChildren(message === NO_CODE ? boxIcons.info : boxIcons.warn, boxText);
+  // Only the icon is changed: a text put in again would be announced again.
+  const boxIcon = message === NO_CODE ? boxIcons.info : boxIcons.warn;
+  if (message && box.children[0] !== boxIcon) box.children[0].replaceWith(boxIcon);
   action.textContent = notice?.action || 'Take a photo';
   const n = session.count();
   done.textContent = n ? `Done · ${n} ${n === 1 ? 'set' : 'sets'}` : 'Done';
@@ -164,9 +168,10 @@
   const words = line ? lineText(row) : '';
   if (text.textContent !== words) text.textContent = words;      // the same words are not announced again
   last.classList.toggle('bw-cam-none', !line);
-  undoButton.hidden = !row;
-  pictureSlot.hidden = !row;
-  drawPicture(row);
+  const shown = line?.alert ? null : row;      // an alert is about the key or the code, not about a row
+  undoButton.hidden = !shown;
+  pictureSlot.hidden = !shown;
+  drawPicture(shown);
  };
 
  const show = next => {
@@ -207,18 +212,26 @@
  };
 
  const canvas = document.createElement('canvas');
- const readImage = async (source, width, height, most) => {
+ const readImage = async (source, fullWidth, fullHeight, {most, middle = false, diagonal = false, binarizer}) => {
   if (!library) {
    const importer = api.importModule || (url => import(url));
    try { library = await importer(address(addresses.module)); } catch (_) { throw notLoaded(); }
   }
+  const width = middle ? fullWidth / 2 : fullWidth, height = middle ? fullHeight / 2 : fullHeight;
   const scale = Math.min(1, most / Math.max(width, height));
-  canvas.width = Math.round(width * scale);
-  canvas.height = Math.round(height * scale);
-  canvas.getContext('2d').drawImage(source, 0, 0, canvas.width, canvas.height);
+  const w = Math.max(1, Math.round(width * scale)), h = Math.max(1, Math.round(height * scale));
+  canvas.width = diagonal ? Math.ceil((w + h) * Math.SQRT1_2) : w;      // sets the canvas back, its turn too
+  canvas.height = diagonal ? canvas.width : h;
+  const pen = canvas.getContext('2d');
+  if (diagonal) {
+   pen.translate(canvas.width / 2, canvas.height / 2);
+   pen.rotate(Math.PI / 4);
+   pen.translate(-w / 2, -h / 2);
+  }
+  pen.drawImage(source, (fullWidth - width) / 2, (fullHeight - height) / 2, width, height, 0, 0, w, h);
   let found;
   try {
-   found = await library.readBarcode(canvas, FORMATS, {reader: address(addresses.reader), wasm: addresses.wasm});
+   found = await library.readBarcode(canvas, FORMATS, {reader: address(addresses.reader), wasm: address(addresses.wasm), binarizer});
   } catch (error) {
    throw loaded ? error : notLoaded();
   }
@@ -226,13 +239,22 @@
   return found;
  };
 
- // Never two reads at once: they share the canvas.
+ // The first code that one of the tries finds. Never two pictures at once: they share the canvas.
  let previous = Promise.resolve();
  const inTurn = job => {
   const next = previous.then(job);
   previous = next.catch(() => {});
   return next;
  };
+
+ const readCode = (mine, tries, source, width, height) => inTurn(async () => {
+  for (const one of tries) {
+   if (mine !== run) return '';
+   const code = digits(await readImage(source, width, height, one));
+   if (code) return code;
+  }
+  return '';
+ });
 
  const stopCamera = () => {
   run += 1;
@@ -251,9 +273,9 @@
  const readFrame = async mine => {
   if (mine !== run) return;
   if (!video.videoWidth) { schedule(mine); return; }
-  let found = null;
+  let code = '';
   try {
-   found = await inTurn(() => mine === run ? readImage(video, video.videoWidth, video.videoHeight, LIVE_SIDE) : null);
+   code = await readCode(mine, LIVE_TRIES, video, video.videoWidth, video.videoHeight);
   } catch (error) {
    if (mine !== run) return;
    if (error?.load) {
@@ -263,7 +285,6 @@
    }
   }
   if (mine !== run) return;
-  const code = digits(found);
   if (code) held(code);
   schedule(mine);
  };
@@ -280,7 +301,7 @@
   show(null);
   let got;
   try {
-   got = await navigator.mediaDevices.getUserMedia({video: {facingMode: 'environment', width: {ideal: 1280}}, audio: false});
+   got = await navigator.mediaDevices.getUserMedia({video: {facingMode: 'environment', width: {ideal: 1920}}, audio: false});
   } catch (error) {
    if (mine !== run) return;
    live = false;
@@ -323,11 +344,11 @@
 
  const readPhoto = async blob => {
   const mine = run;
-  let picture = null, found = null;
+  let picture = null, code = '';
   try {
    picture = await decode(blob);
    if (mine === run && picture.width && picture.height) {
-    found = await inTurn(() => mine === run ? readImage(picture.source, picture.width, picture.height, PHOTO_SIDE) : null);
+    code = await readCode(mine, PHOTO_TRIES, picture.source, picture.width, picture.height);
    }
   } catch (error) {
    if (mine === run && error?.load) {
@@ -338,7 +359,6 @@
    picture?.release();
   }
   if (mine !== run) return;
-  const code = digits(found);
   if (!code) { show({text: NO_CODE}); return; }
   notice = base;
   count(code);      // a photo always counts

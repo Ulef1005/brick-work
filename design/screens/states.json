@@ -414,7 +414,7 @@
    "state": "upload-sheet",
    "world": "extras",
    "path": "/manage/instructions",
-   "script": "document.querySelector(\"summary\").click();await new Promise(r=>setTimeout(r,300));",
+   "script": "document.querySelector(\"#upload summary\").click();await new Promise(r=>setTimeout(r,300));",
    "built": true,
    "approved": true
   },

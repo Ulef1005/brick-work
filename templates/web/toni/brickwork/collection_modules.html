@@ -158,20 +158,24 @@
 {% endmacro %}
 
 {% macro instruction_cards(row) %}
-{% if row.instructions|length==1 %}{% set f=row.instructions[0] %}<a class="button" href="{{ url_for('web.bw_instruction_download',identifier=f.id) }}">Open PDF · {{ f.label or f.path }}</a>
-{% elif row.instructions %}<p class="bc-booklets-label">Instruction files · {{ row.instructions|length }} booklets</p>
+{% set preview_limit_mb = 20 %}
+{% if row.instructions|length==1 and not row.instructions[0].from_folder %}{% set f=row.instructions[0] %}<a class="button" href="{{ url_for('web.bw_instruction_download',identifier=f.id) }}">Open PDF · {{ f.label or f.path }}</a>
+{% elif row.instructions %}{% if row.instructions|length>1 %}<p class="bc-booklets-label">Instruction files · {{ row.instructions|length }} booklets</p>{% endif %}
 <div class="bc-booklets" data-bc-booklets>
 {% for f in row.instructions %}
-<article class="bc-booklet{{ ' bc-booklet-card' if row.instructions|length>1 else '' }}" data-file-id="{{ f.id }}" data-thumbnail-state="{{ f.thumbnail_state or 'pending' }}">
-{% if row.instructions|length>1 %}
-{% if f.thumbnail_state=='ready' %}<div class="bc-booklet-tile"><img src="{{ url_for('web.bw_instruction_download',identifier=f.id,thumbnail=1) }}" alt="Page one · {{ f.label }}" width="240" loading="lazy"></div>
-{% elif f.thumbnail_state=='failed' %}<div class="bc-booklet-tile bc-no-image">No image</div>
+{% set too_large = f.from_folder and not f.missing_from_folder and f.size_kb is not none and f.size_kb > preview_limit_mb * 1024 %}
+<article class="bc-booklet bc-booklet-card" data-file-id="{{ f.id }}" data-thumbnail-state="{{ 'failed' if (f.missing_from_folder or too_large) else (f.thumbnail_state or 'pending') }}">
+{% if f.missing_from_folder %}<div class="bc-booklet-tile bc-no-image">No preview</div>
+{% elif too_large %}<div class="bc-booklet-tile bc-no-image">No preview · larger than {{ preview_limit_mb }} MB</div>
+{% elif f.thumbnail_state=='ready' %}<div class="bc-booklet-tile"><img src="{{ url_for('web.bw_instruction_download',identifier=f.id,thumbnail=1) }}" alt="Page one · {{ f.label }}" width="240" loading="lazy"></div>
+{% elif f.thumbnail_state=='failed' %}<div class="bc-booklet-tile bc-no-image">{{ 'No preview' if f.from_folder else 'No image' }}</div>
 {% else %}<div class="bc-booklet-tile bc-making" role="status" aria-label="Rendering preview"><span>Making preview</span><progress aria-label="Rendering preview"></progress></div>{% endif %}
-{% endif %}
-<div class="bc-booklet-info"><strong>{{ f.label }}</strong><p class="mono">{{ 'Size unavailable' if f.size_kb is none else ((f.size_kb / 1024)|round(1) ~ ' MB' if f.size_kb >= 1024 else f.size_kb ~ ' KB') }}</p>
-<a class="button bc-outline" href="{{ url_for('web.bw_instruction_download',identifier=f.id) }}">Open</a>
-{% if can_edit %}<div class="bc-booklet-actions"><details><summary>Rename</summary><form data-bc-action="instruction-rename"><input type="hidden" name="identifier" value="{{ f.id }}"><label>Booklet title<input name="label" value="{{ f.label }}" required maxlength="120"></label><button>Save</button><p data-bc-form-message role="status"></p></form></details>
-<details><summary>Archive</summary><form data-bc-action="instruction-archive"><input type="hidden" name="identifier" value="{{ f.id }}"><p>Archive this booklet?</p><button>Archive booklet</button><p data-bc-form-message role="status"></p></form></details></div>{% endif %}</div>
+<div class="bc-booklet-info"><strong>{{ f.label }}</strong>{% if f.from_folder %}<span class="bw-folder-from"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7a2 2 0 012-2h4l2 2h8a2 2 0 012 2v8a2 2 0 01-2 2H5a2 2 0 01-2-2z"/></svg>From your folder</span>{% endif %}
+{% if f.missing_from_folder %}<p class="bw-folder-gone">Not in the folder now · it opens again when the file is back</p>
+{% else %}<p class="mono">{{ 'Size unavailable' if f.size_kb is none else ((f.size_kb / 1024)|round(1) ~ ' MB' if f.size_kb >= 1024 else f.size_kb ~ ' KB') }}</p>
+<a class="button bc-outline" href="{{ url_for('web.bw_instruction_download',identifier=f.id) }}">Open</a>{% endif %}
+{% if can_edit %}<div class="bc-booklet-actions">{% if f.from_folder %}<form data-bc-action="instruction-archive"><input type="hidden" name="identifier" value="{{ f.id }}"><button type="submit" class="bw-folder-link">Remove from this set</button><p data-bc-form-message role="status"></p></form>{% else %}<details><summary>Rename</summary><form data-bc-action="instruction-rename"><input type="hidden" name="identifier" value="{{ f.id }}"><label>Booklet title<input name="label" value="{{ f.label }}" required maxlength="120"></label><button>Save</button><p data-bc-form-message role="status"></p></form></details>
+<details><summary>Archive</summary><form data-bc-action="instruction-archive"><input type="hidden" name="identifier" value="{{ f.id }}"><p>Archive this booklet?</p><button>Archive booklet</button><p data-bc-form-message role="status"></p></form></details>{% endif %}</div>{% endif %}</div>
 </article>{% endfor %}
 </div>{% endif %}
 {% if row.archived_instructions %}<details class="kit-disclosure"><summary>Show archived · {{ row.archived_instructions|length }}</summary>{% for f in row.archived_instructions %}<div class="bc-archived-booklet"><p>{{ f.label }} · Archived</p>{% if can_edit %}<form data-bc-action="instruction-restore"><input type="hidden" name="identifier" value="{{ f.id }}"><button class="bc-outline" aria-label="Restore {{ f.label }}">Restore</button><p data-bc-form-message role="status"></p></form>{% endif %}</div>{% endfor %}</details>{% endif %}

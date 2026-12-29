@@ -11,7 +11,7 @@ from flask import Flask
 from flask_login import LoginManager
 import pytest
 
-from brickwork.core import add, errors, instruction_folder_page as page, instruction_scan, models3d
+from brickwork.core import add, collection, errors, instruction_folder_page as page, instruction_scan, media, models3d
 from brickwork.core.instruction_folder import Match
 from brickwork.web import instruction_folder_views as folder_views, ported, views
 
@@ -710,3 +710,141 @@ def test_styles_and_template_avoid_frame_classes_and_important():
     assert '!important' not in css
     assert not re.search(r'\.v-[a-z]', css)
     assert not re.search(r'\bv-[a-z]', tpl)
+
+
+def _render_instruction_cards(app, row, *, can_edit=True):
+    with app.app_context(), app.test_request_context('/collection/item/1'):
+        tpl = app.jinja_env.from_string(
+            "{% from 'web/toni/brickwork/collection_modules.html' import instruction_cards with context %}{{ instruction_cards(row) }}"
+        )
+        return tpl.render(row=row, can_edit=can_edit)
+
+
+def test_instruction_files_sets_folder_flags(monkeypatch, tmp_path):
+    db = sqlite3.connect(':memory:')
+    db.row_factory = sqlite3.Row
+    db.executescript('''
+        CREATE TABLE item (id INTEGER PRIMARY KEY, kind TEXT NOT NULL, born_key TEXT, merged_into INTEGER);
+        CREATE TABLE instruction_file (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            item_id INTEGER NOT NULL,
+            path TEXT NOT NULL,
+            label TEXT,
+            added_at TEXT,
+            archived_at TEXT
+        );
+        CREATE TABLE instruction_folder_file (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            path TEXT NOT NULL UNIQUE,
+            size INTEGER NOT NULL,
+            mtime_ns INTEGER NOT NULL,
+            file_id INTEGER,
+            ignored_at TEXT,
+            missing_at TEXT
+        );
+    ''')
+    db.execute("INSERT INTO item(id,kind,born_key) VALUES(1,'set','6085-1')")
+    db.execute("INSERT INTO item(id,kind,born_key) VALUES(2,'instructions','6085-1')")
+    upload = tmp_path / 'data/instructions/up.pdf'
+    upload.parent.mkdir(parents=True)
+    upload.write_bytes(b'x' * 2048)
+    monkeypatch.setattr(media, 'media_root', lambda _db: tmp_path)
+
+    f_live = db.execute("INSERT INTO instruction_file(item_id,path,label) VALUES(1,'folder:a.pdf','Booklet 1')").lastrowid
+    f_miss = db.execute("INSERT INTO instruction_file(item_id,path,label) VALUES(1,'folder:b.pdf','Booklet 2')").lastrowid
+    f_up = db.execute("INSERT INTO instruction_file(item_id,path,label) VALUES(1,'data/instructions/up.pdf','Upload')").lastrowid
+    f_arch = db.execute(
+        "INSERT INTO instruction_file(item_id,path,label,archived_at) VALUES(1,'folder:c.pdf','Removed','2026-12-28')"
+    ).lastrowid
+    db.execute('INSERT INTO instruction_folder_file(path,size,mtime_ns,file_id) VALUES(?,?,1,?)', ('a.pdf', 14 * 1024 * 1024, f_live))
+    db.execute(
+        "INSERT INTO instruction_folder_file(path,size,mtime_ns,file_id,missing_at) VALUES(?,?,1,?,'2026-12-28')",
+        ('b.pdf', 5 * 1024 * 1024, f_miss),
+    )
+    db.execute('INSERT INTO instruction_folder_file(path,size,mtime_ns,file_id) VALUES(?,?,1,?)', ('c.pdf', 1024, f_arch))
+
+    by_item = collection.instruction_files(db, [1, 2])
+    assert [f['id'] for f in by_item[1]] == [f_live, f_miss, f_up]
+    assert [f['id'] for f in by_item[2]] == [f_live, f_miss, f_up]
+    assert not [k for f in by_item[1] for k in f if k.startswith('folder_')]
+    live, miss, up = by_item[1]
+    assert (live['from_folder'], live['missing_from_folder'], live['size_kb']) == (True, False, 14 * 1024)
+    assert (miss['from_folder'], miss['missing_from_folder'], miss['size_kb']) == (True, True, None)
+    assert (up['from_folder'], up['missing_from_folder'], up['size_kb']) == (False, False, 2)
+
+    archived = collection.instruction_files(db, [1], archived=True)[1]
+    assert [(f['id'], f['from_folder'], f['missing_from_folder']) for f in archived] == [(f_arch, True, False)]
+
+
+def test_instruction_cards_linked_over_limit_and_missing(client_env):
+    app, _, _, _, _ = client_env
+    row = {
+        'instructions': [
+            {'id': 1, 'label': 'Booklet 1 of 3', 'path': 'folder:1.pdf', 'size_kb': 14 * 1024,
+             'thumbnail_state': 'ready', 'from_folder': True, 'missing_from_folder': False},
+            {'id': 2, 'label': 'Booklet 2 of 3', 'path': 'folder:2.pdf', 'size_kb': 32 * 1024,
+             'thumbnail_state': 'pending', 'from_folder': True, 'missing_from_folder': False},
+            {'id': 3, 'label': 'Booklet 3 of 3', 'path': 'folder:3.pdf', 'size_kb': None,
+             'thumbnail_state': 'pending', 'from_folder': True, 'missing_from_folder': True},
+            {'id': 4, 'label': 'At limit', 'path': 'folder:4.pdf', 'size_kb': 20 * 1024,
+             'thumbnail_state': 'ready', 'from_folder': True, 'missing_from_folder': False},
+        ],
+        'archived_instructions': [],
+    }
+    html = _render_instruction_cards(app, row, can_edit=True)
+    assert html.count('From your folder') == 4
+    assert html.count('Remove from this set') == 4
+    assert html.count('data-bc-action="instruction-archive"') == 4
+    assert 'Rename' not in html
+    assert '<summary>Archive</summary>' not in html
+    assert html.count('No preview · larger than 20 MB') == 1
+    assert 'data-file-id="2" data-thumbnail-state="failed"' in html
+    assert 'data-file-id="3" data-thumbnail-state="failed"' in html
+    assert 'Making preview' not in html
+    assert 'Not in the folder now · it opens again when the file is back' in html
+    assert '<div class="bc-booklet-tile bc-no-image">No preview</div>' in html
+    assert 'Size unavailable' not in html
+    assert html.count('>Open</a>') == 3
+    assert 'thumbnail=1' in html
+    assert 'alt="Page one · At limit"' in html
+    assert not re.search(r'\bv-[a-z]', html)
+
+    read_only = _render_instruction_cards(app, row, can_edit=False)
+    assert 'From your folder' in read_only
+    assert 'Remove from this set' not in read_only
+    assert '<form' not in read_only
+
+
+def test_instruction_cards_single_linked_vs_uploaded_and_archived(client_env):
+    app, _, _, _, _ = client_env
+    single_linked = {
+        'instructions': [
+            {'id': 10, 'label': '<img src=x onerror=1>', 'path': 'folder:a.pdf', 'size_kb': 512,
+             'thumbnail_state': 'failed', 'from_folder': True, 'missing_from_folder': False},
+        ],
+        'archived_instructions': [
+            {'id': 11, 'label': 'Old linked', 'path': 'folder:old.pdf', 'size_kb': 512,
+             'thumbnail_state': 'ready', 'from_folder': True, 'missing_from_folder': False},
+        ],
+    }
+    linked_html = _render_instruction_cards(app, single_linked, can_edit=True)
+    assert 'bc-booklet-card' in linked_html
+    assert 'Open PDF ·' not in linked_html
+    assert 'From your folder' in linked_html
+    assert 'Remove from this set' in linked_html
+    assert '<div class="bc-booklet-tile bc-no-image">No preview</div>' in linked_html
+    assert '<img src=x' not in linked_html
+    assert '&lt;img src=x onerror=1&gt;' in linked_html
+    assert 'Show archived · 1' in linked_html
+    assert 'data-bc-action="instruction-restore"' in linked_html
+    assert 'Restore' in linked_html
+
+    for file_item in (
+        {'id': 12, 'label': 'Uploaded', 'path': 'data/instructions/u.pdf', 'size_kb': 512,
+         'from_folder': False, 'missing_from_folder': False},
+        {'id': 13, 'label': 'Legacy', 'path': 'data/instructions/l.pdf', 'size_kb': 512},
+    ):
+        up_html = _render_instruction_cards(app, {'instructions': [file_item], 'archived_instructions': []}, can_edit=True)
+        assert 'Open PDF · ' + file_item['label'] in up_html
+        assert 'bc-booklet-card' not in up_html
+        assert 'Remove from this set' not in up_html

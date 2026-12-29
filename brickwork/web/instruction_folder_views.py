@@ -85,15 +85,24 @@ def bw_instruction_folder_state():
     can_edit = views.bw_collection_editable()
     with open_collection(read_only=True, require_catalogue=False) as db:
         st = instruction_folder_page.state(db)
-    if st['status'] == 'scanning':
-        payload = dict(status='scanning', found=st['scanning_count'], html=None)
-    else:
-        html = render_template(
-            'web/toni/web/instruction_folder_section.html',
-            folder=st, can_edit=can_edit, csrf_token=views.bw_add_token(), only_rows=False,
-        )
-        payload = dict(status=st['status'], found=st['found'], html=html)
-    response = jsonify(payload)
+    html = render_template('web/toni/web/instruction_folder_section.html',
+                           folder=st, can_edit=can_edit, csrf_token=views.bw_add_token(), only_rows=False)
+    found = st['scanning_count'] if st['status'] == 'scanning' else st['found']
+    response = jsonify(status=st['status'], found=found, html=html)
+    response.headers['Cache-Control'] = 'no-store'
+    return response
+
+
+@web_page.get('/manage/instructions/folder/sets')
+@login_required
+def bw_instruction_folder_sets():
+    """The sets that match a search, for the Choose a set sheet."""
+    try:
+        with open_collection(read_only=True, require_catalogue=False) as db:
+            found = instruction_folder_page.sets(db, request.args.get('q', '')[:100])
+    except (ValueError, sqlite3.Error, OSError) as exc:
+        return jsonify(message=public(exc, 'Catalogue is not available')), 400
+    response = jsonify(items=found)
     response.headers['Cache-Control'] = 'no-store'
     return response
 

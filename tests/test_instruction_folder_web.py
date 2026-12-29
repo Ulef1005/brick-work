@@ -256,3 +256,89 @@ def test_api_drains_a_queued_scan(app4, coll, pair, folder):
     assert state(coll, job) == 'done'
     [file] = files(coll)
     assert file['item_id'] == coll.item('sets', '1000-1') and rows(coll)['1000-1.pdf']['file_id'] == file['id']
+
+
+# ---------- the page itself (#1995) ----------
+
+def scanned(coll):
+    """A scan as the app runs it: the page reads its state from the job."""
+    job = scans.queue_scan(coll.db, via='app')
+    scans.Scans(coll.db).run(job)
+    assert state(coll, job) == 'done'
+
+
+def page(client):
+    response = client.get('/manage/instructions')
+    assert response.status_code == 200
+    return response.get_data(as_text=True)
+
+
+def test_the_page_shows_the_folder_and_the_linked_booklet(client, coll, folder):
+    coll.add_copy('1000-1')
+    put(folder, 'Castle/1000-1.pdf')
+    put(folder, 'castle-booklet.pdf')
+    scanned(coll)
+    html = page(client)
+    assert 'data-bw-folder-section' in html and 'To assign · 1' in html and 'castle-booklet.pdf' in html
+    assert 'From your folder' in html and 'PDF available' in html
+    assert 'bw-instructions.js' in html and 'bw-instructions.css' in html
+    assert 'Every PDF belongs to a set or is ignored.' not in html
+
+
+def test_a_booklet_that_left_the_folder_is_not_available(client, coll, folder):
+    coll.add_copy('1000-1')
+    gone = put(folder, '1000-1.pdf')
+    put(folder, 'other.pdf')
+    scanned(coll)
+    gone.unlink()
+    scanned(coll)
+    html = page(client)
+    assert 'Not in the folder now' in html and 'No PDF' in html and 'PDF available' not in html
+
+
+def test_the_all_done_sentence_is_not_said_for_a_removed_booklet(client, coll, folder):
+    coll.add_copy('1000-1')
+    put(folder, '1000-1.pdf')
+    scanned(coll)
+    assert 'Every PDF belongs to a set or is ignored.' in page(client)
+    assert post(client, csrf(client), 'instruction-archive', identifier=files(coll)[0]['id']).status_code == 200
+    html = page(client)
+    assert '0 linked to a set · 0 to assign' in html and 'Every PDF belongs to a set or is ignored.' not in html
+
+
+def test_the_set_page_loads_the_styles_of_a_linked_booklet(client, coll, folder):
+    copy = coll.add_copy('1000-1')
+    item = coll.db.execute('SELECT item_id FROM copy').fetchone()[0]
+    assert copy and 'bw-instructions.css' not in client.get(f'/collection/item/{item}').get_data(as_text=True)
+    put(folder, '1000-1.pdf')
+    scanned(coll)
+    html = client.get(f'/collection/item/{item}').get_data(as_text=True)
+    assert 'Remove from this set' in html and 'bw-instructions.css' in html
+
+
+def test_the_sheet_finds_sets_with_theme_and_year(client, coll, folder):
+    found = client.get(BASE + 'sets?q=1000').json['items']
+    assert '1000-1' in [row['number'] for row in found]
+    assert all(set(row) == {'number', 'name', 'image', 'theme', 'year'} for row in found)
+    year = coll.db.execute("SELECT year FROM catalogue.item WHERE kind='set' AND born_key='1000-1'").fetchone()[0]
+    assert next(row for row in found if row['number'] == '1000-1')['year'] == year
+    assert client.get(BASE + 'sets?q=').json['items'] == []
+
+
+def test_a_busy_database_does_not_stop_the_scan(coll, folder, monkeypatch):
+    import sqlite3
+    monkeypatch.setattr(scans, 'BATCH', 1)
+    for name in ('a.pdf', 'b.pdf'):
+        put(folder, name)
+    job = scans.queue_scan(coll.db, via='app')
+    real, refused = scans.Scans._put, []
+
+    def put_step(self, *args, **kwargs):
+        if args[2] == 'running' and kwargs.get('count'):
+            refused.append(1)
+            raise sqlite3.OperationalError('database is locked')
+        return real(self, *args, **kwargs)
+
+    monkeypatch.setattr(scans.Scans, '_put', put_step)
+    scans.Scans(coll.db).run(job)
+    assert refused and state(coll, job) == 'done' and len(rows(coll)) == 2

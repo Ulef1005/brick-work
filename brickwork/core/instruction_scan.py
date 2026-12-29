@@ -7,6 +7,7 @@ import json
 import logging
 import os
 import re
+import sqlite3
 from time import monotonic
 from typing import NamedTuple
 from uuid import uuid4
@@ -383,8 +384,12 @@ class Scans(Pipeline):
         self._put(job['id'], name, 'running')
 
         def report(count):
-            if not self.db.in_transaction:
+            if self.db.in_transaction:
+                return
+            try:
                 self._put(job['id'], name, 'running', count=count)
+            except sqlite3.OperationalError:      # a busy database: the page misses one number, the scan goes on
+                logger.info('The progress of the instruction scan was not saved')
 
         try:
             result = scan(self.db, progress=report)

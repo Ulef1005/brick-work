@@ -88,7 +88,7 @@ On Unraid, [add the folder to the container](install-unraid.md#your-own-instruct
 1. Open **Tools & Admin → Instruction files** and press **Scan the folder**. Subfolders are read too. Brick Work needs the [catalogue](settings-and-maintenance.md) for this.
 2. A PDF whose name points to one set that you own, or that is on your wishlist, is linked to that set at once.
 3. Every other PDF stands under **To assign** with the reason. Press **Assign to** with the suggested number, choose another set, or press **Ignore**.
-4. **Assign all suggested** links every PDF that has one clear suggestion, up to 500 at a time.
+4. **Assign all suggested** links every PDF that has one clear suggestion, up to 500 at a time and fewer from a slow folder. Tap again for the rest.
 
 After you assign or ignore a file, **Undo** takes it back. Brick Work does not watch the folder: scan again after you add files.
 

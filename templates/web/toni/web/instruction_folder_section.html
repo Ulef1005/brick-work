@@ -17,7 +17,7 @@
 {% set st = folder.status %}
 <section class="bw-folder" data-bw-folder-section data-bw-folder-status="{{ st }}" aria-labelledby="bw-folder-heading">
 <div class="bw-folder-head">
-<h2 id="bw-folder-heading">Instruction folder</h2>
+<h2 id="bw-folder-heading" tabindex="-1">Instruction folder</h2>
 {% if can_edit and st != 'none' %}
 <form method="post" action="{{ url_for('web.bw_instruction_folder_scan') }}" data-bw-folder-scan-form><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><button type="submit" class="bw-folder-btn"{% if st == 'scanning' %} disabled{% endif %}>{{ 'Scan again' if st == 'failed' else 'Scan the folder' }}</button></form>
 {% endif %}
@@ -27,7 +27,7 @@
 {% elif st == 'never' %}
 <p>Folder connected. Not scanned yet.</p>
 {% elif st == 'scanning' %}
-<p data-bw-folder-progress-text>{% if folder.scanning_count %}Scanning the instruction folder · {{ '{:,}'.format(folder.scanning_count) }} PDFs so far{% else %}Scanning the instruction folder{% endif %}</p>
+<p data-bw-folder-progress-text>{% if folder.scanning_count %}Scanning the instruction folder · {{ '{:,}'.format(folder.scanning_count) }} {{ 'PDF' if folder.scanning_count == 1 else 'PDFs' }} so far{% else %}Scanning the instruction folder{% endif %}</p>
 {% elif st == 'failed' %}
 <p class="bw-folder-warn">{{ warn_icon() }}<span>{{ folder.message }}</span></p>
 {% else %}
@@ -40,7 +40,7 @@
 {% if folder.ignored %}{% set _ = parts.append('{:,}'.format(folder.ignored) ~ ' ignored') %}{% endif %}
 {% if folder.missing %}{% set _ = parts.append('{:,}'.format(folder.missing) ~ ' missing') %}{% endif %}
 <p>{{ parts|join(' · ') }}</p>
-{% if can_edit and folder.to_assign == 0 %}<p>Every PDF belongs to a set or is ignored.</p>
+{% if can_edit and folder.found and folder.found == folder.linked + folder.ignored %}<p>Every PDF belongs to a set or is ignored.</p>
 {% elif can_edit %}<p>Brick Work only reads this folder. It never changes, moves or deletes a file.</p>{% endif %}
 {% endif %}
 </div>

@@ -145,6 +145,7 @@ def _render_section(app, folder, *, can_edit=True):
 def test_new_routes_are_in_ported():
     assert 'web.bw_instruction_folder_state' in ported.PORTED
     assert 'web.bw_instruction_folder_files' in ported.PORTED
+    assert 'web.bw_instruction_folder_sets' in ported.PORTED
 
 
 def test_state_a_no_folder(client_env):
@@ -190,7 +191,7 @@ def test_state_c_scanning(client_env):
     body = resp.get_json()
     assert body['status'] == 'scanning'
     assert body['found'] == 640
-    assert body['html'] is None
+    assert 'Scanning the instruction folder · 640 PDFs so far' in body['html']
     html640 = _render_section(app, page.state(db))
     assert 'Scanning the instruction folder · 640 PDFs so far' in html640
 
@@ -565,140 +566,148 @@ function mkEl(tag, attrs = {}) {
   return el;
 }
 
-const section = mkEl('section', { dataset: { bwFolderStatus: 'scanning' }, qs: {} });
-const progText = mkEl('p');
-const openList = mkEl('div');
+
+const section = mkEl('section', { dataset: { bwFolderStatus: 'scanning' } });
+const heading = mkEl('h2'), progText = mkEl('p'), openList = mkEl('div');
 openList.parentElement = section;
-section.querySelector = (sel) => {
-  if (sel === '[data-bw-folder-progress-text]') return progText;
-  if (sel === '[data-bw-folder-list="open"]') return openList;
-  return null;
-};
-
-const slot = mkEl('div', { qs: { '[data-bw-folder-section]': section } });
-const noteText = mkEl('span');
-const undoBtn = mkEl('button', { hidden: true });
-const note = mkEl('p', { hidden: true });
-const sheetSub = mkEl('p');
-const sheetClose = mkEl('button');
-const searchInput = mkEl('input');
-const searchMsg = mkEl('p', { hidden: true });
-const picks = mkEl('fieldset', { hidden: true });
-const assignBtn = mkEl('button', { disabled: true });
-const dialog = mkEl('dialog', { qsa: { 'button,input,select,textarea,a[href],[tabindex]:not([tabindex="-1"])': [sheetClose, searchInput, assignBtn] } });
-
+const slot = mkEl('div', { qs: { '[data-bw-folder-section]': section, 'h2': heading, '[data-bw-folder-progress-text]': progText, '[data-bw-folder-list="open"]': openList } });
+slot.contains = () => false;
+const names = ['note', 'note-text', 'undo', 'dialog', 'sheet-sub', 'sheet-close', 'search', 'search-msg', 'picks', 'assign'];
+const parts = Object.fromEntries(names.map((n) => [n, mkEl('div', { hidden: n === 'undo' || n === 'note' })]));
 const root = mkEl('div', {
-  dataset: {
-    csrf: 'tok',
-    stateUrl: '/manage/instructions/folder/state',
-    filesUrl: '/manage/instructions/folder/files',
-    searchUrl: '/manage/add/search',
-    undoUrl: '/collection/save/undo',
-  },
-  qs: {
-    '[data-bw-folder-slot]': slot,
-    '[data-bw-folder-note]': note,
-    '[data-bw-folder-note-text]': noteText,
-    '[data-bw-folder-undo]': undoBtn,
-    '[data-bw-folder-dialog]': dialog,
-    '[data-bw-folder-sheet-sub]': sheetSub,
-    '[data-bw-folder-sheet-close]': sheetClose,
-    '[data-bw-folder-search]': searchInput,
-    '[data-bw-folder-search-msg]': searchMsg,
-    '[data-bw-folder-picks]': picks,
-    '[data-bw-folder-assign]': assignBtn,
-  },
+  dataset: { csrf: 'tok', stateUrl: '/state', filesUrl: '/files', searchUrl: '/sets', undoUrl: '/undo' },
+  qs: { '[data-bw-folder-slot]': slot, ...Object.fromEntries(names.map((n) => [`[data-bw-folder-${n}]`, parts[n]])) },
 });
 
-const timers = [];
-let hidden = false;
-const docListeners = {};
+const timers = [], docListeners = {}, asked = [], replies = {}, storage = { 'bw-folder-note': '{"message":"Ignored","event":7}' };
+let hidden = false, reloads = 0, active = null;
 const doc = {
-  activeElement: null,
+  get activeElement() { return active; }, set activeElement(v) { active = v; },
   get hidden() { return hidden; },
   querySelector(sel) { return sel === '[data-bw-folder-root]' ? root : null; },
-  addEventListener(type, fn) { docListeners[type] = docListeners[type] || []; docListeners[type].push(fn); },
+  addEventListener(type, fn) { (docListeners[type] = docListeners[type] || []).push(fn); },
   createElement(tag) {
-    if (tag === 'template') {
-      const tpl = {
-        _html: '',
-        content: {
-          querySelectorAll(sel) { return sel === '.bw-folder-file' ? [mkEl('div', { dataset: { loaded: '1' } })] : []; },
-          querySelector() { return null; },
-        },
-        set innerHTML(v) { tpl._html = v; },
-      };
-      return tpl;
-    }
-    return mkEl(tag);
+    const made = mkEl(tag);
+    if (tag === 'template') made.content = { querySelectorAll: () => [mkEl('div')], querySelector: () => null };
+    return made;
   },
 };
-
-const fetched = [];
-const fetch = async (url, opts = {}) => {
-  fetched.push({ url, opts });
-  if (url.includes('/folder/files')) {
-    return { ok: true, text: async () => '<div class="bw-folder-file"></div>' };
-  }
-  if (url.includes('/folder/state')) {
-    return { ok: true, json: async () => ({ status: 'done', found: 1, html: '<section data-bw-folder-section data-bw-folder-status="done"></section>' }) };
-  }
-  return { ok: true, json: async () => ({ message: 'Linked to the set', event_id: 7 }) };
+class Failure extends Error {}
+const answer = async (url) => {
+  asked.push(url);
+  const reply = replies[url.split('?')[0]];
+  if (reply instanceof Error) throw reply;
+  return typeof reply === 'function' ? reply(url) : reply;
 };
-
+const window = { BrickRequest: {
+  read: answer, send: answer, say: (error, task) => `${error.message} (${task})`,
+  el: (tag, text) => { const made = mkEl(tag); if (text != null) made.textContent = String(text); made.append = (...kids) => made.children.push(...kids); return made; },
+} };
 vm.runInNewContext(code, {
-  window: {},
-  document: doc,
-  localStorage: {},
-  location: { href: 'http://localhost/manage/instructions' },
-  history: {},
-  URL,
-  URLSearchParams,
-  FormData: function () {},
-  fetch,
-  matchMedia: () => ({ matches: false }),
-  setTimeout: (fn, ms) => { timers.push({ fn, ms, cleared: false }); return timers.length - 1; },
-  clearTimeout: (id) => { if (timers[id]) timers[id].cleared = true; },
+  window, document: doc, URLSearchParams, URL, history: {}, localStorage: {}, matchMedia: () => ({ matches: false }),
+  location: { href: 'http://localhost/', reload() { reloads += 1; } },
+  sessionStorage: { getItem: (k) => storage[k] || null, setItem: (k, v) => { storage[k] = v; }, removeItem: (k) => { delete storage[k]; } },
+  FormData: function () { this.append = () => {}; },
+  setTimeout: (fn, ms) => { timers.push({ fn, ms, cleared: false }); return timers.length; },
+  clearTimeout: (id) => { if (timers[id - 1]) timers[id - 1].cleared = true; },
 });
-
-// Polling started while scanning and stops when document becomes hidden.
-assert.strictEqual(timers.length, 1);
-assert.strictEqual(timers[0].ms, 2000);
-hidden = true;
-for (const fn of docListeners.visibilitychange) fn();
-assert.strictEqual(timers[0].cleared, true);
-
-// Dialog opens, focuses search, traps Escape, and restores focus to trigger.
-const trigger = mkEl('button', { dataset: { fileName: 'misc.pdf', fileFolder: 'Castle', assignUrl: '/assign/1' } });
-const chooseWrap = { closest: (sel) => sel === '[data-bw-folder-choose]' ? trigger : null };
-root.emit('click', { target: chooseWrap });
-assert.strictEqual(dialog.open, true);
-assert.strictEqual(sheetSub.textContent, 'misc.pdf · Castle');
-assert.strictEqual(searchInput.focused, true);
-dialog.emit('keydown', { key: 'Escape' });
-assert.strictEqual(dialog.open, false);
-assert.strictEqual(trigger.focused, true);
-
-// Show more appends fetched row and removes old button wrapper.
-const moreWrap = mkEl('div', { dataset: { which: 'open', offset: '5' }, qs: { '[data-bw-folder-more-btn]': mkEl('button') } });
-const moreBtn = { closest: (sel) => sel === '[data-bw-folder-more-btn]' ? moreBtn : sel === '[data-bw-folder-more]' ? moreWrap : null };
-root.emit('click', { target: moreBtn });
+const settle = () => new Promise((r) => setImmediate(() => setImmediate(r)));
+const live = () => timers.filter((x) => !x.cleared && x.ms === 2000);
+const poll = async () => { const next = live().pop(); next.cleared = true; await next.fn(); await settle(); };
 
 (async () => {
-  await new Promise((r) => setImmediate(r));
-  assert.ok(fetched.some((f) => f.url.includes('/folder/files?which=open&offset=5&limit=30')));
-  assert.strictEqual(openList.children.length, 1);
-  assert.strictEqual(moreWrap.removed, true);
-  // Submit inline form shows note with Undo and focuses the note.
-  const form = mkEl('form', { matches: ['[data-bw-folder-form]'], qs: { 'button[type="submit"]': mkEl('button') } });
-  form.action = '/manage/instructions/folder/1/ignore';
+  // The note of the change before the reload is shown once, with its Undo.
+  assert.strictEqual(parts['note-text'].textContent, 'Ignored');
+  assert.strictEqual(parts.undo.hidden, false);
+  assert.strictEqual(parts.note.focused, true);
+  assert.strictEqual(storage['bw-folder-note'], undefined);
+
+  // Polling runs while the scan runs, and not on a hidden tab.
+  assert.strictEqual(live().length, 1);
+  hidden = true; docListeners.visibilitychange[0]();
+  assert.strictEqual(live().length, 0);
+  hidden = false; docListeners.visibilitychange[0]();
+  replies['/state'] = { status: 'scanning', found: 1500, html: 'x' };
+  await poll();
+  assert.strictEqual(progText.textContent, 'Scanning the instruction folder · 1,500 PDFs so far');
+
+  // It gives up after five failures in a row, and at once when signed out.
+  replies['/state'] = new Failure('Offline');
+  for (let n = 0; n < 5; n += 1) await poll();
+  assert.strictEqual(live().length, 0);
+  assert.strictEqual(parts['note-text'].textContent, 'Offline (read)');
+  assert.strictEqual(parts.undo.hidden, true);
+  docListeners.visibilitychange[0]();
+  replies['/state'] = Object.assign(new Failure('Signed out'), { login: true });
+  await poll();
+  assert.strictEqual(live().length, 0);
+
+  // A finished scan reads the page again, but not under a field someone is typing in.
+  docListeners.visibilitychange[0]();
+  replies['/state'] = { status: 'done', found: 1, html: 'done-html' };
+  active = { tagName: 'INPUT' };
+  await poll();
+  assert.strictEqual(reloads, 0);
+  assert.strictEqual(slot.innerHTML, 'done-html');
+  active = null;
+  docListeners.visibilitychange[0]();
+  await poll();
+  assert.strictEqual(reloads, 1);
+
+  // Scan: the section turns to scanning at once and keeps the focus. A lost connection gives the button back.
+  section.dataset.bwFolderStatus = 'done';
+  const scanBtn = mkEl('button'), scan = mkEl('form', { matches: ['[data-bw-folder-scan-form]'], qs: { 'button[type="submit"]': scanBtn } });
+  scan.action = '/scan';
+  replies['/scan'] = {};
+  replies['/state'] = () => { section.dataset.bwFolderStatus = 'scanning'; return { status: 'scanning', found: 0, html: 'scanning-html' }; };
+  section.dataset.bwFolderStatus = 'done';
+  root.emit('submit', { target: scan });
+  await settle();
+  assert.strictEqual(heading.focused, true);
+  assert.strictEqual(live().length, 1);
+  replies['/scan'] = new Failure('Offline');
+  root.emit('submit', { target: scan });
+  await settle();
+  assert.strictEqual(scanBtn.disabled, false);
+
+  // A change reloads the page and leaves its note.
+  const formBtn = mkEl('button'), form = mkEl('form', { matches: ['[data-bw-folder-form]'], qs: { 'button[type="submit"]': formBtn } });
+  form.action = '/ignore';
+  replies['/ignore'] = { message: 'Ignored', event_id: 8 };
   root.emit('submit', { target: form });
-  await new Promise((r) => setImmediate(r));
-  assert.strictEqual(note.hidden, false);
-  assert.strictEqual(undoBtn.hidden, false);
-  assert.strictEqual(note.focused, true);
-  assert.strictEqual(noteText.textContent, 'Linked to the set');
-})();
+  await settle();
+  assert.strictEqual(reloads, 2);
+  assert.deepStrictEqual(JSON.parse(storage['bw-folder-note']), { message: 'Ignored', event: 8 });
+
+  // Show more moves the focus to the first new row.
+  const wrap = mkEl('div', { dataset: { which: 'open', offset: '5' }, qs: { '[data-bw-folder-more-btn]': mkEl('button') } });
+  replies['/files'] = '<div></div>';
+  root.emit('click', { target: { closest: (sel) => (sel === '[data-bw-folder-more-btn]' ? { closest: () => wrap } : null) } });
+  await settle();
+  assert.ok(asked.includes('/files?which=open&offset=5&limit=30'));
+  assert.strictEqual(wrap.removed, true);
+  assert.strictEqual(openList.children[0].focused, true);
+
+  // The sheet: focus in the search and back, and a slow older answer never replaces a newer one.
+  const trigger = mkEl('button', { dataset: { fileName: 'misc.pdf', fileFolder: 'Castle', assignUrl: '/assign/1' } });
+  root.emit('click', { target: { closest: (sel) => (sel === '[data-bw-folder-choose]' ? trigger : null) } });
+  assert.strictEqual(parts.dialog.open, true);
+  assert.strictEqual(parts['sheet-sub'].textContent, 'misc.pdf · Castle');
+  assert.strictEqual(active, parts.search);
+  let slow;
+  const found = (number) => ({ items: [{ number, name: 'A set', image: 5, theme: 'Castle', year: 1992 }] });
+  replies['/sets'] = (url) => (url.includes('old') ? new Promise((r) => { slow = () => r(found('1-1')); }) : found('6085-1'));
+  const typed = async (text) => { parts.search.value = text; parts.search.emit('input'); timers[timers.length - 1].fn(); await settle(); };
+  await typed('old'); await typed('new'); slow(); await settle();
+  assert.strictEqual(parts.picks.children.length, 1);
+  const [radio, picture, text] = parts.picks.children[0].children;
+  assert.strictEqual(radio.value, '6085-1');
+  assert.strictEqual(picture.src, '/manage/images/5?w=320');
+  assert.strictEqual(text.children[2].textContent, 'Castle · 1992');
+  parts.dialog.emit('cancel');
+  assert.strictEqual(parts.dialog.open, false);
+  assert.strictEqual(active, trigger);
+})().catch((error) => { console.error(error); process.exit(1); });
 '''
     result = subprocess.run([node, '-e', harness, str(js_path)], capture_output=True, text=True)
     assert result.returncode == 0, result.stderr

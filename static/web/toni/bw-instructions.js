@@ -108,400 +108,235 @@
  if(jobs.length){results();if(download)$('results').hidden=true;poll();}else if(editable&&/^\d+$/.test(root.dataset.item)){find({item_ids:[Number(root.dataset.item)]});}
 })();
 
+// The Instruction folder section of the Instruction files page (#1995).
 (() => {
  'use strict';
  if (typeof document === 'undefined' || typeof document.querySelector !== 'function') return;
  const root = document.querySelector('[data-bw-folder-root]');
  if (!root || !root.dataset || !root.dataset.stateUrl) return;
- const slot = root.querySelector('[data-bw-folder-slot]');
- const note = root.querySelector('[data-bw-folder-note]');
- const noteText = root.querySelector('[data-bw-folder-note-text]');
- const undoBtn = root.querySelector('[data-bw-folder-undo]');
- const dialog = root.querySelector('[data-bw-folder-dialog]');
- const sheetSub = root.querySelector('[data-bw-folder-sheet-sub]');
- const sheetClose = root.querySelector('[data-bw-folder-sheet-close]');
- const searchInput = root.querySelector('[data-bw-folder-search]');
- const searchMsg = root.querySelector('[data-bw-folder-search-msg]');
- const picks = root.querySelector('[data-bw-folder-picks]');
- const assignBtn = root.querySelector('[data-bw-folder-assign]');
- const csrf = root.dataset.csrf || '';
- const stateUrl = root.dataset.stateUrl;
- const filesUrl = root.dataset.filesUrl;
- const searchUrl = root.dataset.searchUrl;
- const undoUrl = root.dataset.undoUrl;
- let pollTimer = null;
- let lastEventId = null;
- let activeAssignUrl = null;
- let activeTrigger = null;
- let searchTimer = null;
+ const part = (name) => root.querySelector(`[data-bw-folder-${name}]`);
+ const slot = part('slot'), note = part('note'), noteText = part('note-text'), undoBtn = part('undo');
+ const dialog = part('dialog'), sheetSub = part('sheet-sub'), sheetClose = part('sheet-close');
+ const searchInput = part('search'), searchMsg = part('search-msg'), picks = part('picks'), assignBtn = part('assign');
+ const { csrf, stateUrl, filesUrl, searchUrl, undoUrl } = root.dataset;
+ const Request = window.BrickRequest;
+ const KEPT = 'bw-folder-note', FAILED_POLLS = 5;
+ let pollTimer = null, failedPolls = 0, lastEventId = null;
+ let activeAssignUrl = null, activeTrigger = null, searchTimer = null, searchTurn = 0;
 
  const showNote = (message, eventId = null) => {
-  if (!note || !noteText) return;
   noteText.textContent = message || '';
-  lastEventId = eventId == null ? null : eventId;
-  if (undoBtn) undoBtn.hidden = lastEventId == null;
+  lastEventId = eventId;
+  undoBtn.hidden = eventId == null;
   note.hidden = false;
-  if (typeof note.focus === 'function') note.focus();
+  note.focus();
+ };
+ const failed = (error, task) => showNote(Request.say(error, task));
+
+ // A change also moves the Booklets list and the headline: the page is read again, and the note waits in the tab's storage.
+ const reloadWith = (kept) => {
+  try { sessionStorage.setItem(KEPT, JSON.stringify(kept)); } catch {}
+  location.reload();
+ };
+ const showKept = () => {
+  let kept = null;
+  try { kept = JSON.parse(sessionStorage.getItem(KEPT)); sessionStorage.removeItem(KEPT); } catch {}
+  if (!kept) return;
+  if (kept.message) showNote(kept.message, kept.event == null ? null : kept.event);
+  else focusHeading();
  };
 
- const stopPolling = () => {
-  if (pollTimer != null) {
-   clearTimeout(pollTimer);
-   pollTimer = null;
-  }
- };
+ const section = () => slot.querySelector('[data-bw-folder-section]');
+ const scanning = () => { const now = section(); return Boolean(now) && now.dataset.bwFolderStatus === 'scanning'; };
+ const focusHeading = () => { const heading = slot.querySelector('h2'); if (heading) heading.focus({ preventScroll: true }); };
 
- const currentSection = () => slot ? slot.querySelector('[data-bw-folder-section]') : null;
-
- const updateProgress = (count) => {
-  const sec = currentSection();
-  const text = sec && sec.querySelector('[data-bw-folder-progress-text]');
-  if (!text) return;
-  text.textContent = count > 0
-   ? `Scanning the instruction folder · ${Number(count).toLocaleString()} PDFs so far`
-   : 'Scanning the instruction folder';
- };
-
+ const stopPolling = () => { clearTimeout(pollTimer); pollTimer = null; };
  const schedulePoll = () => {
   stopPolling();
-  const sec = currentSection();
-  if (!sec || sec.dataset.bwFolderStatus !== 'scanning' || document.hidden) return;
-  pollTimer = setTimeout(pollOnce, 2000);
+  if (scanning() && !document.hidden) pollTimer = setTimeout(pollOnce, 2000);
  };
-
+ // Someone is filling in the upload form or a search: the page is not read again under their hands.
+ const busy = () => {
+  const upload = document.querySelector('#upload'), field = document.activeElement;
+  return Boolean(upload && upload.open || dialog && dialog.open || field && ['INPUT', 'SELECT', 'TEXTAREA'].includes(field.tagName));
+ };
  const applyState = (data) => {
-  if (!data) return;
-  if (data.status === 'scanning') {
-   updateProgress(data.found || 0);
-   const sec = currentSection();
-   if (sec) sec.dataset.bwFolderStatus = 'scanning';
-   schedulePoll();
+  const was = scanning();
+  if (was && data.status === 'scanning') {
+   const text = slot.querySelector('[data-bw-folder-progress-text]');
+   if (text && data.found > 0) text.textContent = `Scanning the instruction folder · ${Number(data.found).toLocaleString('en-US')} ${data.found === 1 ? 'PDF' : 'PDFs'} so far`;
+  } else if (was && !busy()) {
+   reloadWith({});
    return;
+  } else {
+   const held = slot.contains(document.activeElement);
+   slot.innerHTML = data.html;
+   if (held) focusHeading();
   }
-  stopPolling();
-  if (typeof data.html === 'string' && slot) slot.innerHTML = data.html;
+  schedulePoll();
  };
-
- const refreshState = async () => {
-  const res = await fetch(stateUrl, { credentials: 'same-origin', headers: { Accept: 'application/json' } });
-  const data = await res.json();
-  applyState(data);
-  return data;
- };
-
  const pollOnce = async () => {
-  pollTimer = null;
-  if (document.hidden) return;
   try {
-   await refreshState();
-  } catch {
-   schedulePoll();
+   applyState(await Request.read(stateUrl, { task: 'read' }));
+   failedPolls = 0;
+  } catch (error) {
+   failedPolls += 1;
+   if (error.login || failedPolls >= FAILED_POLLS) failed(error, 'read');
+   else schedulePoll();
   }
  };
 
- const appendHtmlRows = (list, html, oldMore) => {
+ const rowsOf = async (which, offset) => Request.read(
+  `${filesUrl}?${new URLSearchParams({ which, offset, limit: 30 })}`, { as: 'text', task: 'read' });
+ const appendRows = (list, html, oldMore) => {
   const tpl = document.createElement('template');
   tpl.innerHTML = html;
   const rows = Array.from(tpl.content.querySelectorAll('.bw-folder-file'));
+  const more = tpl.content.querySelector('[data-bw-folder-more]');
   for (const row of rows) list.appendChild(row);
-  const newMore = tpl.content.querySelector('[data-bw-folder-more]');
   if (oldMore) oldMore.remove();
-  if (newMore && list.parentElement) list.after(newMore);
+  if (more) list.after(more);
+  return rows;
  };
-
- const loadMore = async (moreWrap) => {
-  const which = moreWrap.dataset.which;
-  const offset = moreWrap.dataset.offset || '0';
-  const btn = moreWrap.querySelector('[data-bw-folder-more-btn]');
-  if (btn) btn.disabled = true;
+ const loadMore = async (wrap) => {
+  const btn = wrap.querySelector('[data-bw-folder-more-btn]'), which = wrap.dataset.which;
+  btn.disabled = true;
   try {
-   const url = `${filesUrl}?which=${encodeURIComponent(which)}&offset=${encodeURIComponent(offset)}&limit=30`;
-   const res = await fetch(url, { credentials: 'same-origin', headers: { Accept: 'text/html' } });
-   if (!res.ok) throw new Error('Request failed');
-   const html = await res.text();
-   const sec = currentSection();
-   const list = sec && sec.querySelector(`[data-bw-folder-list="${which}"]`);
-   if (list) appendHtmlRows(list, html, moreWrap);
-  } catch {
-   if (btn) btn.disabled = false;
-   showNote('Could not load more files. Try again.');
+   const rows = appendRows(slot.querySelector(`[data-bw-folder-list="${which}"]`), await rowsOf(which, wrap.dataset.offset), wrap);
+   if (rows.length) { rows[0].tabIndex = -1; rows[0].focus({ preventScroll: true }); }
+  } catch (error) {
+   btn.disabled = false;
+   failed(error, 'read');
   }
  };
-
  const loadFold = async (fold) => {
   if (fold.dataset.loaded === '1') return;
   fold.dataset.loaded = '1';
   const which = fold.dataset.bwFolderFold;
-  const list = fold.querySelector(`[data-bw-folder-list="${which}"]`);
-  if (!list) return;
   try {
-   const url = `${filesUrl}?which=${encodeURIComponent(which)}&offset=0&limit=30`;
-   const res = await fetch(url, { credentials: 'same-origin', headers: { Accept: 'text/html' } });
-   if (!res.ok) throw new Error('Request failed');
-   appendHtmlRows(list, await res.text(), null);
-  } catch {
+   appendRows(fold.querySelector(`[data-bw-folder-list="${which}"]`), await rowsOf(which, 0), null);
+  } catch (error) {
    fold.dataset.loaded = '';
-   showNote('Could not load files. Try again.');
+   failed(error, 'read');
   }
  };
-
- const postForm = async (url, formData) => {
-  const res = await fetch(url, {
-   method: 'POST',
-   body: formData,
-   credentials: 'same-origin',
-   headers: { Accept: 'application/json' },
-  });
-  let data = {};
-  try { data = await res.json(); } catch {}
-  return { ok: res.ok, data };
- };
-
- const focusables = () => dialog
-  ? Array.from(dialog.querySelectorAll('button,input,select,textarea,a[href],[tabindex]:not([tabindex="-1"])'))
-   .filter((el) => !el.disabled && el.offsetParent !== null)
-  : [];
 
  const closeDialog = () => {
-  if (!dialog) return;
   clearTimeout(searchTimer);
-  if (typeof dialog.close === 'function' && dialog.open) dialog.close();
-  else dialog.removeAttribute('open');
+  searchTurn += 1;
+  dialog.close();
   activeAssignUrl = null;
-  if (activeTrigger && typeof activeTrigger.focus === 'function') activeTrigger.focus();
+  if (activeTrigger) activeTrigger.focus();
   activeTrigger = null;
  };
-
- const openDialog = (trigger) => {
-  if (!dialog) return;
-  activeTrigger = trigger;
-  activeAssignUrl = trigger.dataset.assignUrl || null;
-  const name = trigger.dataset.fileName || '';
-  const folder = trigger.dataset.fileFolder || '';
-  if (sheetSub) sheetSub.textContent = folder ? `${name} · ${folder}` : name;
-  if (searchInput) searchInput.value = '';
-  if (searchMsg) { searchMsg.textContent = ''; searchMsg.hidden = true; }
-  if (picks) { picks.replaceChildren(); picks.hidden = true; }
-  if (assignBtn) assignBtn.disabled = true;
-  if (typeof dialog.showModal === 'function') dialog.showModal();
-  else dialog.setAttribute('open', '');
-  if (searchInput && typeof searchInput.focus === 'function') searchInput.focus();
- };
-
- const renderPicks = (items) => {
-  if (!picks || !searchMsg) return;
+ const clearPicks = (message) => {
   picks.replaceChildren();
-  const sets = (items || []).filter((item) => !item.custom && item.number_source !== 'custom' && item.source !== 'custom');
-  if (!sets.length) {
-   picks.hidden = true;
-   searchMsg.textContent = 'No matching sets.';
-   searchMsg.hidden = false;
-   if (assignBtn) assignBtn.disabled = true;
-   return;
-  }
-  searchMsg.hidden = true;
-  for (const item of sets) {
-   const label = document.createElement('label');
-   label.className = 'bw-folder-pick';
-   const radio = document.createElement('input');
-   radio.type = 'radio';
-   radio.name = 'bw_folder_pick';
-   radio.value = item.number || item.item_no || '';
-   const img = item.image
-    ? Object.assign(document.createElement('img'), { src: item.image, alt: '' })
-    : Object.assign(document.createElement('span'), { className: 'bw-folder-pick-ph' });
-   const text = document.createElement('span');
-   const mono = document.createElement('span');
-   mono.className = 'bw-folder-mono';
-   mono.textContent = radio.value;
-   const title = document.createElement('b');
-   title.textContent = item.name || radio.value;
-   const meta = document.createElement('small');
-   meta.textContent = [item.theme, item.year].filter(Boolean).join(' · ');
-   text.append(mono, title, meta);
-   label.append(radio, img, text);
-   picks.appendChild(label);
-  }
-  picks.hidden = false;
-  if (assignBtn) assignBtn.disabled = true;
+  picks.hidden = true;
+  searchMsg.textContent = message || '';
+  searchMsg.hidden = !message;
+  assignBtn.disabled = true;
  };
-
+ const openDialog = (trigger) => {
+  activeTrigger = trigger;
+  activeAssignUrl = trigger.dataset.assignUrl;
+  sheetSub.textContent = [trigger.dataset.fileName, trigger.dataset.fileFolder].filter(Boolean).join(' · ');
+  searchInput.value = '';
+  clearPicks();
+  dialog.showModal();
+  searchInput.focus();
+ };
+ const pick = (item) => {
+  const label = Request.el('label', null, 'bw-folder-pick'), radio = Request.el('input'), text = Request.el('span');
+  radio.type = 'radio';
+  radio.name = 'bw_folder_pick';
+  radio.value = item.number;
+  const picture = Request.el(item.image ? 'img' : 'span', null, item.image ? '' : 'bw-folder-pick-ph');
+  if (item.image) { picture.src = `/manage/images/${item.image}?w=320`; picture.alt = ''; }
+  text.append(Request.el('span', item.number, 'bw-folder-mono'), Request.el('b', item.name));
+  const facts = [item.theme, item.year].filter(Boolean).join(' · ');
+  if (facts) text.append(Request.el('small', facts));
+  label.append(radio, picture, text);
+  return label;
+ };
  const runSearch = async () => {
-  if (!searchInput || !searchMsg || !picks) return;
-  const q = searchInput.value.trim();
-  if (!q) {
-   picks.replaceChildren();
-   picks.hidden = true;
-   searchMsg.hidden = true;
-   if (assignBtn) assignBtn.disabled = true;
-   return;
-  }
+  const query = searchInput.value.trim(), turn = searchTurn += 1;
+  if (!query) { clearPicks(); return; }
   try {
-   const url = `${searchUrl}?type=set&q=${encodeURIComponent(q)}`;
-   const res = await fetch(url, { credentials: 'same-origin', headers: { Accept: 'application/json' } });
-   const data = await res.json();
-   if (!res.ok) {
-    picks.replaceChildren();
-    picks.hidden = true;
-    searchMsg.textContent = data.error || 'Catalogue is not available';
-    searchMsg.hidden = false;
-    return;
-   }
-   renderPicks(data.items || []);
-  } catch {
-   picks.replaceChildren();
-   picks.hidden = true;
-   searchMsg.textContent = 'Catalogue is not available';
-   searchMsg.hidden = false;
+   const data = await Request.read(`${searchUrl}?${new URLSearchParams({ q: query })}`, { task: 'read' });
+   if (turn !== searchTurn) return;
+   clearPicks(data.items.length ? '' : 'No matching sets.');
+   for (const item of data.items) picks.appendChild(pick(item));
+   picks.hidden = !data.items.length;
+  } catch (error) {
+   if (turn === searchTurn) clearPicks(Request.say(error, 'read'));
   }
  };
 
+ const post = (form) => Request.send(form.action, new FormData(form), { task: 'once' });
  root.addEventListener('click', (event) => {
-  const moreBtn = event.target.closest('[data-bw-folder-more-btn]');
-  if (moreBtn) {
-   const wrap = moreBtn.closest('[data-bw-folder-more]');
-   if (wrap) loadMore(wrap);
-   return;
-  }
-  const chooseBtn = event.target.closest('[data-bw-folder-choose]');
-  if (chooseBtn) openDialog(chooseBtn);
+  const more = event.target.closest('[data-bw-folder-more-btn]');
+  if (more) { loadMore(more.closest('[data-bw-folder-more]')); return; }
+  const choose = event.target.closest('[data-bw-folder-choose]');
+  if (choose) openDialog(choose);
  });
-
  root.addEventListener('toggle', (event) => {
   const fold = event.target;
-  if (fold && fold.matches && fold.matches('[data-bw-folder-fold]') && fold.open) loadFold(fold);
+  if (fold.matches && fold.matches('[data-bw-folder-fold]') && fold.open) loadFold(fold);
  }, true);
-
  root.addEventListener('submit', async (event) => {
-  const form = event.target;
-  if (form.matches('[data-bw-folder-scan-form]')) {
-   event.preventDefault();
-   const btn = form.querySelector('button[type="submit"]');
-   if (btn) btn.disabled = true;
-   const { ok, data } = await postForm(form.action, new FormData(form));
-   if (!ok) {
-    if (btn) btn.disabled = false;
-    showNote(data.message || 'Nothing was saved · review the values and try again');
-    return;
-   }
-   try { await refreshState(); } catch { schedulePoll(); }
-   return;
-  }
-  if (form.matches('[data-bw-folder-form]')) {
-   event.preventDefault();
-   const btn = form.querySelector('button[type="submit"]');
-   if (btn) btn.disabled = true;
-   const { ok, data } = await postForm(form.action, new FormData(form));
-   if (!ok) {
-    if (btn) btn.disabled = false;
-    showNote(data.message || 'Nothing was saved · review the values and try again');
-    return;
-   }
-   try { await refreshState(); } catch {}
-   showNote(data.message || 'Saved', data.event_id);
+  const form = event.target, scan = form.matches('[data-bw-folder-scan-form]');
+  if (!scan && !form.matches('[data-bw-folder-form]')) return;
+  event.preventDefault();
+  const btn = form.querySelector('button[type="submit"]');
+  btn.disabled = true;
+  try {
+   const data = await post(form);
+   if (!scan) { reloadWith({ message: data.message, event: data.event_id }); return; }
+   failedPolls = 0;
+   applyState(await Request.read(stateUrl, { task: 'read' }));
+   focusHeading();
+  } catch (error) {
+   btn.disabled = false;
+   failed(error, scan ? 'read' : 'once');
   }
  });
-
- if (undoBtn) {
-  undoBtn.addEventListener('click', async () => {
-   if (lastEventId == null) return;
-   undoBtn.disabled = true;
-   try {
-    const res = await fetch(undoUrl, {
-     method: 'POST',
-     credentials: 'same-origin',
-     headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
-     body: JSON.stringify({ event_id: lastEventId, csrf_token: csrf }),
-    });
-    const data = await res.json();
-    if (!res.ok) {
-     showNote(data.message || 'Nothing was undone');
-     return;
-    }
-    try { await refreshState(); } catch {}
-    showNote(data.message || 'Undone', null);
-   } catch {
-    showNote('Nothing was undone');
-   } finally {
-    undoBtn.disabled = false;
-   }
-  });
- }
+ undoBtn.addEventListener('click', async () => {
+  if (lastEventId == null) return;
+  undoBtn.disabled = true;
+  try {
+   const data = await Request.send(undoUrl, { event_id: lastEventId }, { csrf, task: 'add-undo' });
+   reloadWith({ message: data.message || 'Undone' });
+  } catch (error) {
+   showNote(Request.say(error, 'add-undo'), lastEventId);
+  } finally {
+   undoBtn.disabled = false;
+  }
+ });
 
  if (dialog) {
-  if (sheetClose) sheetClose.addEventListener('click', closeDialog);
-  dialog.addEventListener('cancel', (event) => {
-   event.preventDefault();
-   closeDialog();
-  });
-  dialog.addEventListener('keydown', (event) => {
-   if (event.key === 'Escape') {
-    event.preventDefault();
-    closeDialog();
-    return;
-   }
-   if (event.key === 'Tab') {
-    const items = focusables();
-    if (!items.length) return;
-    const first = items[0];
-    const last = items[items.length - 1];
-    if (event.shiftKey && document.activeElement === first) {
-     event.preventDefault();
-     last.focus();
-    } else if (!event.shiftKey && document.activeElement === last) {
-     event.preventDefault();
-     first.focus();
-    }
-   }
-  });
-  dialog.addEventListener('click', (event) => {
-   if (event.target === dialog) closeDialog();
-  });
- }
-
- if (searchInput) {
-  searchInput.addEventListener('input', () => {
-   clearTimeout(searchTimer);
-   searchTimer = setTimeout(runSearch, 200);
-  });
- }
-
- if (picks) {
-  picks.addEventListener('change', (event) => {
-   if (assignBtn && event.target && event.target.name === 'bw_folder_pick') {
-    assignBtn.disabled = !event.target.value;
-   }
-  });
- }
-
- if (assignBtn) {
+  sheetClose.addEventListener('click', closeDialog);
+  dialog.addEventListener('cancel', (event) => { event.preventDefault(); closeDialog(); });
+  dialog.addEventListener('click', (event) => { if (event.target === dialog) closeDialog(); });
+  searchInput.addEventListener('input', () => { clearTimeout(searchTimer); searchTimer = setTimeout(runSearch, 200); });
+  picks.addEventListener('change', () => { assignBtn.disabled = false; });
   assignBtn.addEventListener('click', async () => {
-   if (!activeAssignUrl || !picks) return;
    const chosen = picks.querySelector('input[name="bw_folder_pick"]:checked');
-   if (!chosen || !chosen.value) return;
+   if (!chosen || !activeAssignUrl) return;
    assignBtn.disabled = true;
-   const fd = new FormData();
-   fd.append('csrf_token', csrf);
-   fd.append('number', chosen.value);
-   const { ok, data } = await postForm(activeAssignUrl, fd);
-   if (!ok) {
-    if (searchMsg) {
-     searchMsg.textContent = data.message || 'Nothing was saved · review the values and try again';
-     searchMsg.hidden = false;
-    }
+   const data = new FormData();
+   data.append('number', chosen.value);
+   try {
+    const answer = await Request.send(activeAssignUrl, data, { csrf, task: 'once' });
+    reloadWith({ message: answer.message, event: answer.event_id });
+   } catch (error) {
+    searchMsg.textContent = Request.say(error, 'once');
+    searchMsg.hidden = false;
     assignBtn.disabled = false;
-    return;
    }
-   closeDialog();
-   try { await refreshState(); } catch {}
-   showNote(data.message || 'Linked to the set', data.event_id);
   });
  }
 
- document.addEventListener('visibilitychange', () => {
-  if (document.hidden) stopPolling();
-  else schedulePoll();
- });
-
+ document.addEventListener('visibilitychange', () => { if (document.hidden) stopPolling(); else schedulePoll(); });
+ showKept();
  schedulePoll();
 })();

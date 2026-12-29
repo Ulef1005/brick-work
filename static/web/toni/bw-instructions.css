@@ -49,7 +49,7 @@
  box-sizing:border-box;border-radius:var(--tw-r-1);background:var(--tw-surface);
  box-shadow:inset 0 0 0 1.5px var(--tw-text);font:400 15px/1.4 var(--tw-font);color:var(--tw-text);
 }
-.bw-folder-note[hidden] {display:none;}
+.bw-folder-note[hidden],.bw-folder-link[hidden] {display:none;}
 .bw-folder-note .bw-folder-link {min-height:44px;padding:0 4px;}
 .bw-folder {
  display:grid;gap:12px;margin:0 0 24px;padding:18px;border:1px solid var(--tw-divider);
@@ -64,7 +64,7 @@
 .bw-folder p {margin:0;font:400 15px/21px var(--tw-font);color:var(--tw-text-2);}
 .bw-folder .bw-folder-link {padding:0;}
 .bw-folder-head {display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px 16px;align-items:start;}
-.bw-folder-head h2 {grid-column:1;align-self:center;}
+.bw-folder-head h2 {grid-column:1;align-self:center;outline-offset:4px;}
 .bw-folder-head>form {grid-column:2;grid-row:1;margin:0;}
 .bw-folder-lines {grid-column:1/-1;display:grid;gap:4px;}
 .bw-folder-warn {display:flex;align-items:flex-start;gap:8px;color:var(--tw-text);}

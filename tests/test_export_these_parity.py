@@ -251,3 +251,21 @@ def test_list_and_storage_split_between_real_copies(coll):
         assert ids == expected, case['filters']
         assert scope['count'] == len(expected), case['filters']
     assert [sorted(found) for found in browser] == [[], ['0'], ['0']]
+
+
+def test_real_missing_parts_reach_the_page_and_the_export(coll):
+    """Both read a copy's own count from the database: 3 parts missing in one copy, none in the other."""
+    from brickwork.core import collection, export_page
+    short, _ = coll.add_copy('1000-1', condition='used'), coll.add_copy('1000-1', condition='new')
+    line = coll.db.execute('SELECT id FROM copy_part WHERE copy_id=? AND is_spare=0 AND copy_figure_id IS NULL AND quantity>=3 LIMIT 1',
+                           (short,)).fetchone()
+    coll.db.execute('UPDATE copy_part SET missing=3 WHERE id=?', (line[0],))
+    coll.db.commit()
+    rows = collection.listing(coll.db, 'S')
+    cases = [{'query': '', 'filters': filters} for filters in (
+        {'missing_over': '2'}, {'missing_over': '3'}, {'missing_over': '2', 'condition': 'used'}, {'missing_over': '2', 'condition': 'new'})]
+    done = subprocess.run([rendered.need_node(), str(RUNNER), str(payload(rows)), json.dumps(cases)],
+                          check=True, capture_output=True, text=True, cwd=ROOT)
+    for case, shown, expected in zip(cases, json.loads(done.stdout), ([short], [], [short], [])):
+        ids, _ = export_page.collection_scope(coll.db, 'set', 'S', case['query'], case['filters'])
+        assert ids == expected and bool(shown) == bool(expected), case['filters']

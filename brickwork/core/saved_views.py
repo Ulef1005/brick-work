@@ -23,7 +23,10 @@ NAME_LONG = 'Use at most 60 characters.'
 NAME_TAKEN = 'You already have a view with this name.'
 UNDO_CHANGED = 'View changed · undo the later change first'
 
-# The filter keys offered on the Sets page (type S), matching listing._filter_passes and export_page.PACKED_COPY_KEYS, plus subtheme.
+# The filter keys offered on the Sets page (type S, templates/web/toni/brickwork/collection_modules.html macro toolbar:
+# main controls status, missing_over, build_state, condition, duplicates, tag, has, theme, storage, year; "Other filters"
+# s_type, s_condition, s_status, s_build_state, s_colour, s_problem, s_place, s_flags, s_lot, s_dup, s_stock, s_category),
+# matching listing._filter_passes and export_page.PACKED_COPY_KEYS (flag, via, list), plus subtheme.
 SETS_FILTERS = frozenset((
     'theme',
     'subtheme',
@@ -37,6 +40,11 @@ SETS_FILTERS = frozenset((
     'flag',
     'flags',
     'tag',
+    'has',
+    'type',
+    'colour',
+    'stock',
+    'category',
     'problem',
     'duplicates',
     'via',
@@ -55,6 +63,9 @@ FIXED_CHOICES = {
     'build_state': frozenset((*filter(None, build_state.ORDER), 'backlog', 'not_set')),
     'problem': frozenset(('missing', 'damaged')),
     'duplicates': frozenset(('true', 'false')),
+    'has': frozenset(('Box present', 'Instructions present')),
+    'type': frozenset(('S', 'M', 'P', 'I', 'O', 'G', 'B', 'C')),
+    'stock': frozenset(('loose', 'sets')),
 }
 UNDO_FIELDS = ('create', 'rename', 'change', 'archive', 'restore')
 

@@ -328,6 +328,45 @@ def test_refusal_texts(coll):
         assert str(exc.value) == expected
 
 
+def test_sets_page_filters_save_and_read_back(coll):
+    for key, value in (
+        ('has', 'Box present'),
+        ('has', 'Instructions present'),
+        ('type', 'S'),
+        ('type', 'M'),
+        ('type', 'P'),
+        ('type', 'I'),
+        ('type', 'O'),
+        ('type', 'G'),
+        ('type', 'B'),
+        ('type', 'C'),
+        ('colour', 'Red'),
+        ('stock', 'loose'),
+        ('stock', 'sets'),
+        ('category', 'Castle'),
+    ):
+        vid = saved_views.create(coll.db, f'{key} {value}', filters={key: value})['id']
+        view = saved_views.get(coll.db, vid)
+        assert view['stored_filters'] == {key: value}
+        assert view['filters'] == {key: value}
+        assert view['has_gone'] is False
+
+
+def test_sets_page_filter_refusal_values(coll):
+    # Follows test_refusal_texts: values not offered by the Sets page are refused with UnknownFilter.
+    for key, bad in (
+        ('has', 'Stickers'),
+        ('has', 'box present'),
+        ('type', 'set'),
+        ('type', 'X'),
+        ('stock', 'all'),
+        ('stock', 'boxed'),
+    ):
+        with pytest.raises(errors.UnknownFilter) as exc:
+            saved_views.create(coll.db, f'Bad {key} {bad}', filters={key: bad})
+        assert str(exc.value) == 'Unknown filter value'
+
+
 def test_tag_renamed_and_deleted(coll):
     tag = coll.flag('Vintage', 'tag')
     copy_id = coll.add_copy('1000-1', condition='used', completeness='complete')

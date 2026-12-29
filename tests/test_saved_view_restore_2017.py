@@ -30,7 +30,7 @@ def shape_rows(monkeypatch, clones=0):
         rows = real(db, kind, *args, **kwargs)
         if kind != 'S':
             return rows
-        rows = [dict(row, theme='Space', subtheme='Castle') for row in rows]
+        rows = [dict(row, theme='Space', properties={**(row.get('properties') or {}), 'subtheme': {'value': 'Castle'}}) for row in rows]    # the subtheme is a property
         for n in range(clones):
             first = rows[0]
             instances = [dict(i, id=f"{i['id']}-{n}") for i in first.get('instances', ())]

@@ -97,14 +97,25 @@ def _stored_barcode_record(db, code):
                          ORDER BY fetched_at DESC, id DESC LIMIT 1""", (key,)).fetchone()
 
 
+def _stored_barcode_reply(db, code):
+    # The newest stored reply, parsed and checked, as `(reply, fetched_at)`; None when there is none or it is damaged.
+    row = _stored_barcode_record(db, code)
+    if row is None:
+        return None
+    try:
+        return _check_barcode_reply(json.loads(row[0])), row[1]
+    except ValueError:
+        return None
+
+
 def stored_barcode_sets(db, code):
     """The sets of the stored barcode reply whose EAN or UPC equals the code, in the reply's order, as `{number, name}`. Never asks Brickset."""
     code = barcode(code)
-    row = _stored_barcode_record(db, code)
-    if row is None:
+    stored = _stored_barcode_reply(db, code)
+    if stored is None:
         return []
     found = []
-    for entry in json.loads(row[0])['sets']:
+    for entry in stored[0]['sets']:
         if not _matches_barcode(entry, code):
             continue
         name = entry.get('name')
@@ -115,14 +126,15 @@ def stored_barcode_sets(db, code):
 def stored_barcode(db, code, *, clock=base.now):
     """`(state, number)` from the newest successful stored barcode reply, or None when Brickset must be asked. Needs no key and no valid setting."""
     code = barcode(code)
-    row = _stored_barcode_record(db, code)
-    if row is None:
+    stored = _stored_barcode_reply(db, code)
+    if stored is None:
         return None
-    answer = _read_barcode_reply(json.loads(row[0]), code)
+    reply, fetched_at = stored
+    answer = _read_barcode_reply(reply, code)
     if answer[0] == 'one':
         return answer
     from .. import models3d                                        # heavy import, only needed for the recheck window
-    if clock() - base.parse(row[1]) > models3d.RECHECK_AFTER:
+    if clock() - base.parse(fetched_at) > models3d.RECHECK_AFTER:
         return None
     return answer
 
@@ -131,7 +143,7 @@ def linked_item(db, number):
     """The one set whose confirmed `brickset` link names this Brickset number, or None (also when several do)."""
     found = db.execute("""SELECT DISTINCT l.item_id FROM main.item_link l JOIN main.item i ON i.id=l.item_id
                           WHERE l.provider='brickset' AND l.provider_key=? AND l.status IN ('manual','matched','inferred') AND i.kind='set'
-                          LIMIT 2""", (number,)).fetchall()
+                          AND i.merged_into IS NULL LIMIT 2""", (number,)).fetchall()
     return found[0][0] if len(found) == 1 else None
 
 

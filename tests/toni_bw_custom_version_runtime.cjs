@@ -262,11 +262,27 @@ const number=row=>row.children[1].children[1].children.at(-1).textContent;
   p.press('cs-import');
   p.sent[1].reject(failure('said','No.',{import:'No.'}));await settle();
   p.sent[2].reject(failure('said','Gone.',{parts:'Gone.'}));await settle();
+  p.sent[3].reject(failure('said','Gone.',{parts:'Gone.'}));await settle();
   assert.equal(p.$('cs-error-import').hidden,true);
   assert.equal(p.$('cs-error-parts').textContent,'Gone.');
   assert.equal(p.$('cs-result').hidden,true);
   assert.equal(p.$('cs-import').disabled,true);
   assert.equal(p.document.activeElement,p.$('cs-parts-change'));
+
+  // An answered line was matched elsewhere: the file is read anew, without the old answers, and the refusal stays.
+  p=page();await p.read(answer());
+  p.press('cs-import');
+  p.sent[1].reject(failure('said','The list changed.',{import:'The list changed.'}));await settle();
+  assert.equal(p.sent[2].form.has('choices'),true);
+  p.sent[2].reject(failure('said','Nothing to confirm.',{parts:'Line 1 has nothing to confirm.'}));await settle();
+  assert.equal(p.sent[3].url,'/compare');
+  assert.equal(p.sent[3].form.has('choices'),false);
+  p.sent[3].resolve(answer({base_version_id:9}));await settle();
+  assert.equal(p.$('cs-error-import').textContent,'The list changed.');
+  assert.equal(p.$('cs-error-parts').hidden,true);
+  assert.equal(p.$('cs-import').disabled,false);
+  p.press('cs-import');
+  assert.equal(p.sent[4].form.get('base_version_id'),'9');
 
   // A refused comparison keeps the file; the focus leaves what is hidden.
   p=page();await p.read(answer());

@@ -988,18 +988,20 @@ def test_dropped_count_flows_through_both_jobs(tmp_path):
     published = _list_payload([_entry(i) for i in range(100)])
     new_80 = _list_payload([_entry(i) for i in range(80)])
 
-    ok_run = _run_workflow(tmp_path / 'ok', published, new_80, dropped=15)
+    ok_run = _run_workflow(tmp_path / 'ok', published, new_80, secret='Hidden Maker', dropped=15)
     assert ok_run['ok'] and ok_run['published']
     _assert_published_new_list(ok_run, new_80)
 
-    read_stop = _run_workflow(tmp_path / 'read_stop', published, new_80, dropped=5)
+    read_stop = _run_workflow(tmp_path / 'read_stop', published, new_80, secret='Hidden Maker', dropped=5)
     assert not read_stop['ok']
     assert read_stop['failed_job'] == 'read'
     assert read_stop['failed_step'] == 'Check the list'
     _assert_no_writes(read_stop)
 
     new_70 = _list_payload([_entry(i) for i in range(70)])
-    pub_stop = _run_workflow(tmp_path / 'pub_stop', published, new_80, downloaded_text=new_70, dropped=15)
+    pub_stop = _run_workflow(
+        tmp_path / 'pub_stop', published, new_80, downloaded_text=new_70, secret='Hidden Maker', dropped=15
+    )
     assert not pub_stop['ok']
     assert pub_stop['failed_job'] == 'publish'
     assert pub_stop['failed_step'] == 'Check the list'

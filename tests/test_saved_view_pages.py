@@ -2,11 +2,12 @@
 from contextlib import closing
 import csv
 import io
+import uuid
 
 # The app fixtures come before any `brickwork.web` import, so the web package is loaded the way the other page tests load it.
-from tests.app4 import app4, client, coll, csrf, pair, world  # noqa: F401 (fixtures)
+from tests.app4 import STAMP, app4, client, coll, csrf, pair, world  # noqa: F401 (fixtures)
 
-from brickwork.core import collection, list_exports
+from brickwork.core import collection, export_page, list_exports, saved_views
 from brickwork.core.connect import connect
 
 TAKEN = 'You already have a view with this name.'
@@ -126,3 +127,100 @@ def test_a_read_only_instance_refuses_the_write(world, coll, client, pair, app4)
     finally:
         app4.config['BW_READ_ONLY'] = False
     assert views_of(pair)[0] == []
+
+
+def _add_custom_copy(coll, name, *, year=2024):
+    item_id = coll.local('set', name, year=year)
+    cols = {r[1] for r in coll.db.execute('PRAGMA main.table_xinfo("copy")') if r[6] == 0}
+    values = dict(
+        id=uuid.uuid4().hex,
+        item_id=item_id,
+        inventory_source='none',
+        inventory_version=None,
+        inventory_digest='none',
+        condition='used',
+        completeness='complete',
+        storage_id=None,
+        place_id=None,
+        created_at=coll.tick(),
+        updated_at=STAMP,
+        archived_at=None,
+    )
+    values = {k: v for k, v in values.items() if k in cols}
+    placeholders = ','.join('?' for _ in values)
+    coll.sql(f'INSERT INTO main.copy({",".join(values)}) VALUES({placeholders})', tuple(values.values()))
+    return item_id, values['id']
+
+
+def test_page_views_counts_once_and_matches_sets(coll, monkeypatch):
+    from brickwork.web import saved_view_views
+
+    status_id = coll.flag('Rare', 'status')
+    tag_id = coll.flag('Rare', 'tag')
+    single = coll.add_copy('1000-1', condition='used', completeness='complete')
+    coll.tag('copy', single, status_id)
+    coll.add_copy('2070-1', condition='used', completeness='complete')
+    _, custom_copy = _add_custom_copy(coll, 'Custom Castle', year=2024)
+    coll.tag('copy', custom_copy, status_id)
+    coll.tag('copy', custom_copy, tag_id)
+
+    v_all = saved_views.create(coll.db, 'All')['id']
+    v_two = saved_views.create(coll.db, 'Both rare', filters={'flag': status_id, 'tag': tag_id})['id']
+    v_custom = saved_views.create(coll.db, 'Custom', query='Custom Castle')['id']
+
+    rows = collection.listing(coll.db, 'S')
+    expected_live = {vid: saved_views.sets(coll.db, vid, rows=rows)['count'] for vid in (v_all, v_two, v_custom)}
+    assert expected_live == {v_all: 3, v_two: 1, v_custom: 1}
+
+    listing_calls = 0
+    filter_calls = 0
+    real_listing = collection.listing
+    real_filter = export_page.filter_collection
+
+    def counting_listing(*args, **kwargs):
+        nonlocal listing_calls
+        listing_calls += 1
+        return real_listing(*args, **kwargs)
+
+    def counting_filter(*args, **kwargs):
+        nonlocal filter_calls
+        filter_calls += 1
+        return real_filter(*args, **kwargs)
+
+    monkeypatch.setattr(collection, 'listing', counting_listing)
+    monkeypatch.setattr(export_page, 'filter_collection', counting_filter)
+
+    views, opened = saved_view_views.page_views(coll.db, rows, v_two)
+    assert listing_calls == 0
+    assert filter_calls == len(views) == 3
+    assert opened is not None and opened['id'] == v_two
+    assert {v['id']: v['count'] for v in views} == expected_live
+
+    shelf = coll.storage('Gone shelf')
+    v_gone = saved_views.create(coll.db, 'Gone', filters={'storage': shelf})['id']
+    coll.sql('UPDATE main.storage SET archived_at=? WHERE id=?', (STAMP, shelf))
+
+    filter_calls = 0
+    views, opened = saved_view_views.page_views(coll.db, rows, v_gone)
+    assert listing_calls == 0
+    assert filter_calls == 3
+    assert opened is not None and opened['id'] == v_gone and opened['count'] == 0
+    expected_all = {**expected_live, v_gone: saved_views.sets(coll.db, v_gone, rows=rows)['count']}
+    assert expected_all[v_gone] == 0
+    assert {v['id']: v['count'] for v in views} == expected_all
+
+
+def test_page_views_carries_flag_names_and_api_body_omits_them(coll):
+    from brickwork.api2 import views as api_views
+    from brickwork.web import saved_view_views
+
+    status_id = coll.flag('Alpha', 'status')
+    tag_id = coll.flag('Beta', 'tag')
+    vid = saved_views.create(coll.db, 'Flagged', filters={'flag': status_id, 'tag': tag_id})['id']
+    rows = collection.listing(coll.db, 'S')
+    _, opened = saved_view_views.page_views(coll.db, rows, vid)
+    assert opened['flag_names'] == {'flag': 'Alpha', 'tag': 'Beta'}
+    body = api_views.view_body(opened)
+    assert 'flag_names' not in body
+    assert 'flag_ids' not in body
+    assert 'gone_names' not in body

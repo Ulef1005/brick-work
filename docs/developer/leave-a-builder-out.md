@@ -29,6 +29,6 @@ An installation keeps its last list until its user fetches the list again. A 3D 
 
 ## A limit
 
-The script does not read an unchanged page again. Some pages name several builders, and the list shows one of them. If the shown builder is somebody else, that build leaves the list only once its page changes.
+The script does not read an unchanged page again. Some pages name several builders, and the list shows one of them. If the shown builder is somebody else, that build leaves the list only once its page changes. The same holds for a name on a line of its own below the credit line.
 
 See [ADR 0058](https://github.com/Ulef1005/brick-work/blob/main/docs/adr/0058-builds-from-one-published-list.md) for the design of the list.

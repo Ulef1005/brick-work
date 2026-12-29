@@ -473,6 +473,64 @@ const scenarios = {
   assert.deepEqual(app.shown(), ['1000-1', '2070-1']);
   assert.equal(app.exportParams().get('f_tag'), 'Rare');
  },
+
+ async flag_chip_uses_flag_names_when_no_copy_carries_flag() {
+  const app = createApp({
+   openView: {
+    id: 'v1',
+    name: 'Unused flag',
+    query: '',
+    sort: 'number',
+    direction: 'asc',
+    filters: {flag: 'f-unused'},
+    stored_filters: {flag: 'f-unused'},
+    flag_ids: {flag: 'f-unused'},
+    flag_names: {flag: 'Unworn'},
+    gone: {flag: false},
+    gone_names: {},
+   },
+   views: [{id: 'v1', name: 'Unused flag', count: 0}],
+   records: [
+    {id: 1, number: '1000-1', name: 'Other set', ids: ['c-1'], flags: ['Other']},
+   ],
+   copyFlags: {'c-1': ['f-other']},
+  });
+
+  assert.deepEqual(app.shown(), []);
+  assert.equal(app.viewEmpty.hidden, false);
+  assert.deepEqual(app.filterChips().map(b => b.textContent), ['Flag: Unworn ×']);
+  assert.equal(app.exportParams().get('f_flag'), 'f-unused');
+ },
+
+ async flag_chip_uses_flag_names_when_two_flags_share_all_copies() {
+  // flags are ordered alphabetically while flag_ids are reversed, so guessing from copies swaps both names.
+  for (const [id, name] of [['f-a', 'Alpha'], ['f-b', 'Beta']]) {
+   const app = createApp({
+    openView: {
+     id: 'v-' + id,
+     name: name + ' view',
+     query: '',
+     sort: 'number',
+     direction: 'asc',
+     filters: {flag: id},
+     stored_filters: {flag: id},
+     flag_ids: {flag: id},
+     flag_names: {flag: name},
+     gone: {flag: false},
+     gone_names: {},
+    },
+    views: [{id: 'v-' + id, name: name + ' view', count: 2}],
+    records: [
+     {id: 1, number: '1000-1', name: 'Set A', ids: ['c-1'], flags: ['Alpha', 'Beta']},
+     {id: 2, number: '2070-1', name: 'Set B', ids: ['c-2'], flags: ['Alpha', 'Beta']},
+    ],
+    copyFlags: {'c-1': ['f-b', 'f-a'], 'c-2': ['f-b', 'f-a']},
+   });
+
+   assert.deepEqual(app.shown(), ['1000-1', '2070-1']);
+   assert.deepEqual(app.filterChips().map(b => b.textContent), [`Flag: ${name} ×`]);
+  }
+ },
 };
 
 (async () => {

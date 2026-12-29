@@ -332,7 +332,8 @@ def _link(db, row, item_id):
     items.ensure(db, item_id)
     identifier = db.execute('INSERT INTO main.instruction_file(item_id,path,label,added_at) VALUES(?,?,?,?)',
                             (item_id, LINKED_PREFIX + uuid4().hex + '.pdf', _label(row['path']), now())).lastrowid
-    db.execute('UPDATE main.instruction_folder_file SET file_id=? WHERE id=?', (identifier, row['id']))
+    # every caller has just seen or opened the file, so it is not missing
+    db.execute('UPDATE main.instruction_folder_file SET file_id=?,missing_at=NULL WHERE id=?', (identifier, row['id']))
     instruction_thumbnails.queue(db, identifier)
     return identifier
 

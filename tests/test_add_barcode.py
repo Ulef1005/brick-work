@@ -4,6 +4,7 @@ Invented replies only; the HTTP seam is `brickwork.core.sources.base.transport`.
 from datetime import timedelta
 import json
 import logging
+import sqlite3
 from urllib.parse import parse_qs
 
 import pytest
@@ -25,6 +26,7 @@ MSG_UNUSABLE = 'Brickset gave no usable answer · review again, or use the set n
 MSG_LATER = 'Not looked up yet · review again'
 MSG_UNREACHABLE = 'Brickset did not answer · review again, or use the set number'
 MSG_TIMEOUT = 'Brickset did not answer · timeout · review again, or use the set number'
+MSG_LOCAL = 'The barcode could not be looked up because of an error on this server · review again, or use the set number'
 
 
 def gs1(prefix):
@@ -492,6 +494,79 @@ def test_a_confirmed_brickset_link_names_the_set(coll, monkeypatch):
     coll.sql("UPDATE main.item_link SET status='manual' WHERE provider='brickset'")
     (row,) = review(coll.db, code)['items']
     assert row['item_id'] == target
+
+
+def test_a_link_on_a_merged_item_does_not_hide_the_live_one(coll):
+    target = coll.item('sets', '1000-1')
+    add.items.ensure(coll.db, target)
+    other = add._unidentified_item(coll.db, 'set', 'merged-one', 'app', None)
+    for item_id in (target, other):
+        coll.db.execute("INSERT INTO main.item_link(item_id, provider, provider_kind, provider_key, status, method, origin, decided_at) "
+                        "VALUES(?, 'brickset', 'S', '7777-1', 'manual', 'user', 'user', '2026-12-01T00:00:00Z')", (item_id,))
+    coll.db.commit()
+    assert brickset.linked_item(coll.db, '7777-1') is None             # two live items
+    # A real merge moves every link first; drop its guard to leave one behind on the merged item.
+    guards = coll.db.execute("""SELECT name FROM main.sqlite_master WHERE type='trigger' AND sql LIKE '%merge:%'
+                                UNION SELECT name FROM temp.sqlite_master WHERE type='trigger' AND sql LIKE '%merge:%'""").fetchall()
+    for guard in guards:
+        coll.db.execute(f'DROP TRIGGER "{guard[0]}"')
+    coll.db.execute('UPDATE main.item SET merged_into=? WHERE id=?', (target, other))
+    coll.db.commit()
+    assert brickset.linked_item(coll.db, '7777-1') == target
+
+
+@pytest.mark.parametrize('payload', ['not json', '{"sets": "not-a-list"}'])
+def test_a_damaged_stored_reply_is_asked_again(coll, monkeypatch, payload):
+    keyed(monkeypatch, 'brickset')
+    code = gs1('570000000060')
+    first = sets_reply(set_entry('1000', ean=code))
+    second = sets_reply(dict(set_entry('1000', ean=code), name='Invented'))
+    fake = FakeBrickset({code: [first, second]})
+    monkeypatch.setattr(base, 'transport', fake)
+    review(coll.db, code)
+    coll.db.execute("UPDATE main.source_record SET payload=? WHERE source='brickset' AND kind='getSets'", (payload,))
+    coll.db.commit()
+
+    assert brickset.stored_barcode(coll.db, code) is None
+    assert brickset.stored_barcode_sets(coll.db, code) == []
+    result = review(coll.db, code)
+    assert result['unresolved'] == []
+    assert result['items'][0]['item_id'] == coll.item('sets', '1000-1')
+    assert len(fake.requests) == 2
+    assert brickset.stored_barcode(coll.db, code) == ('one', '1000-1')
+
+
+@pytest.mark.parametrize('failure', [sqlite3.OperationalError('database is locked'), OSError('disk error')])
+@pytest.mark.parametrize('asked', [False, True])
+def test_a_local_error_is_not_worded_as_a_brickset_answer(coll, monkeypatch, failure, asked):
+    keyed(monkeypatch, 'brickset')
+    monkeypatch.setattr(add, 'BARCODE_LOOKUPS', 1)
+    bad = gs1('570000000061')
+    good = gs1('570000000062')
+    fake = FakeBrickset({good: sets_reply(set_entry('1000', ean=good))})
+    monkeypatch.setattr(base, 'transport', fake)
+    real_stored = brickset.stored_barcode
+    real_by_barcode = brickset.Brickset.by_barcode
+
+    def stored(db, code, **kwargs):
+        if code == bad and not asked:
+            raise failure
+        return real_stored(db, code, **kwargs)
+
+    def by_barcode(self, code):
+        if code == bad:
+            raise failure
+        return real_by_barcode(self, code)
+
+    monkeypatch.setattr(brickset, 'stored_barcode', stored)
+    monkeypatch.setattr(brickset.Brickset, 'by_barcode', by_barcode)
+
+    result = add.resolve(coll.db, add.paste(f'{bad}\n{good}', 'set'), 'owned', barcode_states=True)
+    expected = [{'number': bad, 'reason': MSG_LOCAL, 'barcode': {'state': 'error'}}]
+    if asked:                                                          # the failed request used the one lookup of this review
+        expected.append({'number': good, 'reason': MSG_LATER, 'barcode': {'state': 'later'}})
+    assert result['unresolved'] == expected
+    assert len(result['items']) == (0 if asked else 1)
 
 
 def test_api_key_never_leaks_to_messages_records_or_logs(coll, monkeypatch, caplog):

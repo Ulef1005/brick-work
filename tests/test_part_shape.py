@@ -291,6 +291,16 @@ def test_a_failure_without_whole_tries_counts_as_remembered(coll, lib, monkeypat
     assert part_shape.convert(db, brick) == found and calls == []
 
 
+def test_a_passing_error_on_a_retry_keeps_the_failure_of_the_part(coll, lib, monkeypatch):
+    db, plate = coll.db, coll.item('parts', '3023')
+    _part(lib, '3023', '2 24 0 0 0 20 0 0\n')                                       # no surface
+    failed = part_shape.convert(db, plate)
+    assert failed['message'] == part_shape.NO_SURFACE_MESSAGE
+    _spy(monkeypatch, lambda *args, **kwargs: (_ for _ in ()).throw(subprocess.TimeoutExpired(args[0], 1)))
+    assert part_shape.convert(db, plate, retry=True)['message'] == model_convert.TIMEOUT_MESSAGE
+    assert part_shape.state(db, plate) == failed and _no_staging(db)
+
+
 def test_a_full_disk_is_not_remembered(coll, lib, monkeypatch, caplog):
     if os.geteuid() == 0:
         pytest.skip('root ignores read-only folders')

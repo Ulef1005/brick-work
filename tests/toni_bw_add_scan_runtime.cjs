@@ -680,6 +680,56 @@ const unknownSetB = {
   if (found) assert.equal(reviews[0].body.items.length, 2);
  }
 
+ // 6c. A card removed during the wait does not hide the card another lookup brings.
+ {
+  let release;
+  const h = createHarness({handler: async (url, body) => {
+   if (body.mode === 'search') return okJson({token: 't', items: [{...fishingCutter}], unresolved: [], candidates: false});
+   if (body.text === 'old') return problemReply('old', 'No match', {state: 'none'});
+   if (body.text === 'late') {
+    await new Promise(resolve => { release = resolve; });
+    return problemReply('late', 'No match', {state: 'none'});
+   }
+   return setReply({...fishingCutter});
+  }});
+  await h.scan('901');
+  await h.scan('old');
+  await h.scan('late');
+  const pressed = h.q('[data-review]').trigger('click');
+  await flush();
+  await h.q('[data-scan-remove="old"]').trigger('click');
+  release(); await pressed; await flush();
+  assert.ok(h.q('[data-scan-set-input="late"]'));
+  assert.equal(h.requests.filter(r => r.body.mode === 'search').length, 0);
+ }
+
+ // 6d. A lookup that ends in a notice gives the row its old quantity back, with its old problem.
+ {
+  const h = createHarness({handler: async (url, body) => {
+   if (body.text === 'miss') return problemReply('miss', 'No match', {state: 'none'});
+   return problemReply(body.text, 'Short', {state: body.text === '12345678' ? 'check' : 'key'});
+  }});
+  await h.scan('miss');
+  await h.scan('miss');
+  for (const typed of ['12345678 x3', '87654321, 5']) {
+   h.q('[data-scan-set-input="miss"]').value = typed;
+   await h.q('[data-scan-lookup="miss"]').trigger('click');
+   await flush();
+   assert.ok(h.q('[data-scan-set-input="miss"]'));
+   assert.equal(JSON.parse(h.storage.getItem('bw-add-scan')).rows[0].quantity, 2, typed);
+  }
+ }
+
+ // 6e. An error on the server itself is said in the server's words, not as Brickset's silence.
+ {
+  const reason = 'The barcode could not be looked up because of an error on this server';
+  const h = createHarness({handler: async (url, body) => problemReply(body.text, reason, {state: 'error'})});
+  await h.scan('5702016668001');
+  assert.equal(JSON.parse(h.storage.getItem('bw-add-scan')).rows[0].problem.state, 'error');
+  assert.ok(h.q('[data-scan-retry="5702016668001"]'));
+  assert.equal(h.q('.bw-scan-why').textContent, reason);
+ }
+
  // 7. Wishlist mode hides condition/completeness and does not send them.
  {
   const h = createHarness({handler: async (url, body) => {

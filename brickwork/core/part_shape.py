@@ -327,6 +327,8 @@ def _make(folder, number, library, lock=None, *, unused=False):
                 record = {'message': message}
             else:
                 previous = _read_failure(folder)
+                if previous and previous[1] is None:     # the part itself is at fault: a passing error on a retry does not undo that
+                    return message
                 tries = (previous[1] if previous and previous[1] is not None else 0) + 1
                 record = {'message': message, 'tries': tries}
             shutil.rmtree(staging)

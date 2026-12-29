@@ -85,6 +85,7 @@
    completeness: VALID_COMP.includes(raw.completeness) ? raw.completeness : 'sealed',
    problem: cleanProblem(raw.problem),
    before: cleanProblem(raw.before),
+   added: Number.isInteger(raw.added) ? raw.added : 0,      // copies a typed quantity put on the row for this lookup
    owned: Number.isFinite(Number(raw.owned)) ? Math.max(0, Number(raw.owned)) : 0,
    unknown: raw.unknown === true,
    pending: raw.pending === true,
@@ -370,6 +371,7 @@
       live.unknown = Boolean(item.unknown || live.item_id == null);
       live.problem = null;
       live.before = null;
+      live.added = 0;
       live.pending = false;
       announce(`${live.name}, ${live.number}`, live.id);
       if (!live.picture && live.item_id != null && !live.unknown) {
@@ -383,12 +385,13 @@
      // Without sets to choose from the card asks for the number.
      if (bc && (problem.state === 'none' || (problem.state === 'several' && !problem.sets.length))) Object.assign(problem, {state: 'none', reason: ''});
      if (ALERTS[problem.state]) {
-      if (live.before) Object.assign(live, {problem: live.before, before: null, pending: false, lookup: live.code});
+      if (live.before) Object.assign(live, {problem: live.before, before: null, pending: false, lookup: live.code, quantity: Math.max(1, api.rowCopies(live) - (live.added || 0)), added: 0});
       else dropRow(live);
       showAlert(problem.state, live.id);
      } else {
       live.pending = false;
       live.before = null;
+      live.added = 0;
       live.problem = problem;
       announce(problemSentence(problem, live.code), live.id);
      }
@@ -398,6 +401,7 @@
     if (live) {
      live.pending = false;
      live.before = null;
+     live.added = 0;
      live.problem = {state: 'error', reason: say(error, 'read'), sets: []};
      announce(problemSentence(live.problem, live.code), live.id);
     }
@@ -462,7 +466,10 @@
     if (!typed.code) { setInput.focus(); return; }
     const scanned = splitScan(typed.code);
     if (scanned) { setInput.value = scanned.front; submitCode(scanned.code, typed.count); return; }      // the next box, scanned into this field
-    if (typed.count > 1) row.quantity = typed.count;
+    if (typed.count > 1) {
+     row.added = typed.count - api.rowCopies(row);
+     row.quantity = typed.count;
+    }
     retryRow(row, typed.code);
    };
    setInput.addEventListener('keydown', event => {
@@ -544,6 +551,7 @@
   if (!held.has(row)) held.set(row, api.rowCopies(row));
   const setQuantity = quantity => {
    row.quantity = quantity;
+   row.added = 0;
    qtyInput.value = String(quantity);
    changed();
    api.countQueue();
@@ -563,6 +571,7 @@
   qtyInput.addEventListener('input', () => {
    if (Number(qtyInput.value) > 9999) { row.quantity = held.get(row); changed(); api.countQueue(); return; }
    row.quantity = api.rowCopies({quantity: qtyInput.value});
+   row.added = 0;      // the number typed here is the one that counts
    row.notice = '';
    card.querySelector('[data-scan-repeat]')?.remove();
    changed();
@@ -788,10 +797,10 @@
 
  const review = async () => {
   reviewHooks.forEach(fn => fn());
-  const problems = () => state.rows.filter(r => r.problem).length;
-  const before = problems(), alertsBefore = alerts;
+  // Row by row: one card removed while another lookup fails leaves the number of cards the same.
+  const before = new Map(state.rows.filter(r => r.problem).map(r => [r.id, r.problem])), alertsBefore = alerts;
   if (state.rows.some(r => r.pending)) await new Promise(done => { waiting.push(done); });
-  if (problems() > before || alerts > alertsBefore) return;      // the new card or notice needs an answer first
+  if (state.rows.some(r => r.problem && before.get(r.id) !== r.problem) || alerts > alertsBefore) return;      // the new card or notice needs an answer first
   const ready = readyRows().slice(0, MOST);
   if (!ready.length) return;
   const isWish = state.where === 'wishlist';

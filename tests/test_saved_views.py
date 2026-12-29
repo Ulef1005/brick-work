@@ -729,3 +729,35 @@ def test_change_re_resolves_tag_name_to_new_live_tag(coll):
     coll.sql('UPDATE main.saved_view SET filters=? WHERE id=?', (saved_views._dump_filters({'tag': old_tag}), vid))
     saved_views.change(coll.db, vid, filters={'tag': 'Vintage   '})
     assert saved_views.get(coll.db, vid)['stored_filters'] == {'tag': live_tag}
+
+
+def test_listing_with_rows_reuses_rows_and_matches_sets(coll, monkeypatch):
+    coll.add_copy('1000-1', condition='used', completeness='complete')
+    _, custom_copy = _add_custom_copy(coll, 'Custom Keep', year=2024)
+    status_id = coll.flag('Rare', 'status')
+    tag_id = coll.flag('Rare', 'tag')
+    coll.tag('copy', custom_copy, status_id)
+    coll.tag('copy', custom_copy, tag_id)
+    shelf = coll.storage('Gone shelf')
+
+    v_all = saved_views.create(coll.db, 'All')['id']
+    v_gone = saved_views.create(coll.db, 'Gone', filters={'storage': shelf})['id']
+    coll.sql('UPDATE main.storage SET archived_at=? WHERE id=?', (STAMP, shelf))
+    v_two = saved_views.create(coll.db, 'Both rare', filters={'flag': status_id, 'tag': tag_id})['id']
+    v_custom = saved_views.create(coll.db, 'Custom', query='Custom Keep')['id']
+
+    rows = collection.listing(coll.db, 'S')
+    expected = {vid: saved_views.sets(coll.db, vid, rows=rows)['count'] for vid in (v_all, v_gone, v_two, v_custom)}
+    assert expected == {v_all: 2, v_gone: 0, v_two: 1, v_custom: 1}
+
+    calls = 0
+
+    def fail_listing(*args, **kwargs):
+        nonlocal calls
+        calls += 1
+        raise AssertionError('collection.listing should not be called when rows are given')
+
+    monkeypatch.setattr(collection, 'listing', fail_listing)
+    listed = saved_views.listing(coll.db, rows=rows)
+    assert calls == 0
+    assert {v['id']: v['count'] for v in listed} == expected

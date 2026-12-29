@@ -12,6 +12,7 @@ from tests.app4 import coll, pair, world  # noqa: F401
 from tests.test_instruction_folder_serve import folder, snapshot  # noqa: F401
 from tests.test_instruction_thumbnails import attach, pdf
 from brickwork.core import collection, custom_items, drainer, instruction_folder, instruction_scan as scans, instruction_thumbnails as thumbs
+from brickwork.core import instruction_folder_page
 from brickwork.core.connect import connect
 from brickwork.core.media import media_root
 from brickwork.core.transaction import transaction
@@ -550,6 +551,15 @@ def test_a_failed_scan_runs_again(coll, folder, tmp_path, how):
         assert isinstance(runner, scans.Scans)
         runner.retry(job)
     assert scans.Scans(coll.db).status(job)['state'] == 'done'
+
+
+@pytest.mark.parametrize('step', ['queued', 'running'])
+def test_a_failed_job_reads_as_failed_before_its_step_does(coll, folder, step):
+    job = scans.queue_scan(coll.db)
+    coll.sql("UPDATE job SET state='failed' WHERE id=?", (job,))
+    coll.sql('UPDATE job_step SET state=? WHERE job_id=?', (step, job))
+    found = instruction_folder_page.state(coll.db)
+    assert found['status'] == 'failed' and found['message'] == scans.STOPPED
 
 
 # ---------- the user's actions ----------

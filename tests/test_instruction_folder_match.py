@@ -3,6 +3,10 @@ import os
 
 import pytest
 
+from tests.app4 import coll, pair, world  # noqa: F401
+from tests.test_instruction_folder_scan import files, own, put, rows
+from tests.test_instruction_folder_serve import folder  # noqa: F401
+from brickwork.core import collection, instruction_scan as scans
 from brickwork.core.instruction_folder import Match, match_path
 
 CATALOGUE = {
@@ -263,3 +267,22 @@ def test_the_catalogue_is_only_asked_for_ascii_digits():
     match_path('\u0666\u0660\u0668\u0665 Castle 6085-1/\uff16\uff10\uff19\uff10 6090 abc.pdf', lookup, set())
     assert sorted(asked) == ['6085', '6090']
     assert all(number.isascii() and number.isdigit() for number in asked)
+
+
+# Linking a file that was marked missing.
+def test_linking_a_row_marked_missing_clears_the_mark_and_undo_unlinks_it(coll, folder, tmp_path):
+    item = own(coll)
+    path = put(folder, 'castle.pdf')
+    put(folder, 'kept.pdf')
+    scans.scan(coll.db)
+    path.rename(tmp_path / 'aside.pdf')
+    scans.scan(coll.db)
+    before = rows(coll)['castle.pdf']
+    assert before['missing_at'] and before['file_id'] is None
+    (tmp_path / 'aside.pdf').rename(path)      # back again, and no scan since
+    event = scans.assign(coll.db, before['id'], item)
+    row = rows(coll)['castle.pdf']
+    assert row['missing_at'] is None and row['file_id'] == files(coll)[0]['id']
+    collection.undo(coll.db, event)
+    # Undo releases the file; the mark stays cleared, as the file was just seen.
+    assert rows(coll)['castle.pdf'] == dict(before, missing_at=None) and not files(coll)

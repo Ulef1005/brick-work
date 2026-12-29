@@ -302,6 +302,7 @@ def _present_view(row, lookups, context):
     stored_filters = json.loads(row['filters'])
     page_filters = {}
     flag_ids = {}
+    flag_names = {}
     gone = {}
     gone_names = {}
     for key, value in stored_filters.items():
@@ -309,6 +310,10 @@ def _present_view(row, lookups, context):
         page_filters[key] = page_value
         if key in ('flag', 'flags', 'tag'):
             flag_ids[key] = value
+            if not is_gone:
+                entry = lookups[key].get(value)
+                if entry is not None:
+                    flag_names[key] = entry['name']
         gone[key] = is_gone
         if is_gone and key in lookups:
             entry = lookups[key].get(value)
@@ -321,6 +326,7 @@ def _present_view(row, lookups, context):
         filters=page_filters,
         stored_filters=stored_filters,
         flag_ids=flag_ids,
+        flag_names=flag_names,
         sort=row['sort'],
         direction=row['direction'],
         gone=gone,
@@ -439,7 +445,7 @@ def restore(db, identifier):
     return dict(id=identifier, event_id=event_id)
 
 
-def listing(db):
+def listing(db, rows=None):
     """The live saved views, ordered by name (casefold), each with its count. Reads the collection once for all views."""
     from . import export_page
     raw_rows = [dict(r) for r in db.execute(f"SELECT {','.join(COLUMNS)} FROM main.saved_view WHERE archived_at IS NULL")]
@@ -447,7 +453,7 @@ def listing(db):
     if not raw_rows:
         return []
     lookups = _lookup_maps(db)
-    context = _collection_context(db)
+    context = _collection_context(db, rows)
     out = []
     for row in raw_rows:
         view = _present_view(row, lookups, context)

@@ -666,6 +666,79 @@ def test_dropped_count_file_and_ten_percent_rule(tmp_path, monkeypatch, capsys):
     assert capsys.readouterr().out.strip().splitlines()[-1] == 'changed'
 
 
+def test_credit_lines_leave_out_excluded_builders(tmp_path):
+    set_url = f'{SITE}/set-9001/'
+    excl = sb.load_excluded({'SITE_BUILDS_EXCLUDE': 'Builder Two'})
+
+    for idx, body in enumerate((
+        _build_html(name='Invented Tower', submitted='Builder One<br>Builder Two'),
+        _build_html(name='Invented Tower', submitted='Builder One<br>and Builder Two (photos)'),
+        _build_html(name='Invented Tower', submitted='<br>Builder Two'),
+        _build_html(name='Invented Tower', submitted='Builder One<br>Build\u200ber Two'),
+    )):
+        routes = _default_routes(
+            [(f'{SITE}/b1/', '2026-05-01'), (set_url, '2026-05-01')],
+            {f'{SITE}/b1/': body, set_url: _set_html()},
+        )
+        out = tmp_path / f'excl_{idx}.json'
+        log = io.StringIO()
+        fake = FakeSite(routes)
+        data = sb.read_site(out, site=fake.make_site(), excluded=excl, now=NOW, stdout=log)
+        raw = out.read_text(encoding='utf-8')
+        output = log.getvalue()
+        assert data['builds'] == []
+        assert set_url not in fake.urls
+        assert 'builder two' not in raw.lower() and 'builder one' not in raw.lower() and '/b1/' not in raw
+        assert 'builder two' not in output.lower() and 'builder one' not in output.lower() and '/b1/' not in output
+        assert 'Left out, excluded: 1' in output
+
+    for idx, (body, used_excl) in enumerate((
+        (_build_html(name='Invented Tower', submitted='Builder One<br>Builder Two'), frozenset()),
+        (_build_html(name='Invented Tower', submitted='Builder One<br>Ordinary text line'), excl),
+        (
+            f'<div class="entry-content"><p>From: <a href="{set_url}">9001</a><br>'
+            'Name: Invented Tower<br>'
+            'Submitted by: Builder One<br>Year Released: 2020<br>Builder Two</p></div>'.encode('utf-8'),
+            excl,
+        ),
+        (
+            f'<div class="entry-content"><p>From: <a href="{set_url}">9001</a><br>'
+            'Name: Invented Tower<br>'
+            'Submitted by: Builder One<br>Instructions: PDF<br>Builder Two</p></div>'.encode('utf-8'),
+            excl,
+        ),
+        (_build_html(name='Invented Tower', submitted='Builder One<br>xBuilder Two'), excl),
+        (_build_html(name='Invented Tower', submitted='Builder One<br>Builder Twox'), excl),
+        (_build_html(name='Invented Tower', submitted='Builder One<br>Builder Twos'), excl),
+    )):
+        routes = _default_routes(
+            [(f'{SITE}/b1/', '2026-05-01'), (set_url, '2026-05-01')],
+            {f'{SITE}/b1/': body, set_url: _set_html()},
+        )
+        out = tmp_path / f'kept_{idx}.json'
+        data = sb.read_site(out, site=FakeSite(routes).make_site(), excluded=used_excl, now=NOW, stdout=io.StringIO())
+        assert [b['builder'] for b in data['builds']] == ['Builder One']
+
+
+def test_check_file_refuses_dropped_without_excluded_names(tmp_path, monkeypatch, capsys):
+    old = _write_list(tmp_path / 'old.json', [_entry(i, builder='Testa') for i in range(10)])
+    new = _write_list(tmp_path / 'new.json', [_entry(i, builder='Testa') for i in range(9)])
+
+    with pytest.raises(sb.SiteBuildsError) as exc_with_prev:
+        sb.check_file(new, previous_path=old, excluded=frozenset(), dropped=1, stdout=io.StringIO())
+    assert str(exc_with_prev.value) == 'The number of dropped builds is not valid.'
+
+    with pytest.raises(sb.SiteBuildsError) as exc_no_prev:
+        sb.check_file(new, excluded=frozenset(), dropped=1, stdout=io.StringIO())
+    assert str(exc_no_prev.value) == 'The number of dropped builds is not valid.'
+
+    assert sb.check_file(new, previous_path=old, excluded=frozenset(), dropped=0, stdout=io.StringIO()) == 'changed'
+
+    monkeypatch.delenv('SITE_BUILDS_EXCLUDE', raising=False)
+    assert sb.main(['check', str(new), '--previous', str(old), '--dropped', '1']) == 1
+    assert capsys.readouterr().err == 'The number of dropped builds is not valid.\n'
+
+
 # --- 8. set numbers -----------------------------------------------------------------------------------
 
 

@@ -36,5 +36,6 @@
 <script type="application/json" data-bp-storages>{{ storage_index|tojson }}</script>
 <script type="application/json" data-bp-views-data>{{ views|tojson }}</script>
 <script type="application/json" data-bp-open-view>{{ opened|tojson }}</script>
+<script type="application/json" data-bp-copy-flags>{% set comma=namespace(on=false) %}{ {% for row in rows %}{% for inst in row.get('instances') or [] %}{% if comma.on %},{% endif %}{% set comma.on=true %}{{ inst.id|tojson }}:{{ (inst.get('flags') or [])|map(attribute='id')|list|tojson }}{% endfor %}{% endfor %} }</script>
 {% if can_edit %}{{ bulk_bar('S') }}{% endif %}
 </div>

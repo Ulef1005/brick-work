@@ -12,32 +12,56 @@
   // `missing_over`: a whole number from 0 to 1000000, as core/listing.py reads it.
   const wholeLimit=value=>/^[0-9]{1,7}$/.test(value)&&Number(value)<=1000000;
   // The filters about one copy: a set row with several copies (`copies`) needs ONE copy that meets all of them, as Export these does.
-  const COPY_KEYS=['condition','storage','place','lot','status','build_state','flags','tag','has','problem','via','list','missing_over'];
+  const COPY_KEYS=['condition','storage','place','lot','status','build_state','flag','flags','tag','has','problem','via','list','missing_over'];
+  const FLAG_ID_KEYS=['flag','flags','tag'];
   // One packed copy (core/export_page.py `copy_entries`, empty values left out) seen as a row, so one predicate serves both.
-  const copyRow=(r,c)=>({...r,condition:[c.condition||''],status:[c.status||''],storage:[c.storage||'null'],place:[c.place||'null'],lot:[c.lot||'null'],flags:c.flags||[],via:c.via?[c.via]:[],list:c.list||[],build_state:c.build_state||[''],missing:c.missing||0,damaged:c.damaged||0,missing_parts:c.missing_parts||0});
-  function passes(r,key,value,filters) {
+  const copyRow=(r,c)=>({...r,condition:[c.condition||''],status:[c.status||''],storage:[c.storage||'null'],place:[c.place||'null'],lot:[c.lot||'null'],flags:c.flags||[],flag_ids:c.flag_ids||[],via:c.via?[c.via]:[],list:c.list||[],build_state:c.build_state||[''],missing:c.missing||0,damaged:c.damaged||0,missing_parts:c.missing_parts||0});
+  function passes(r,key,value,filters,flagIds) {
     if (!value) return true;
     if (key==='inventory') return (value==='parts'?!['M','?','I','O'].includes(r.type):value==='figures'?['M','?'].includes(r.type):['I','O'].includes(r.type));
     if (key==='status' && value==='unknown') return (r.status||[]).includes('');
     if (key==='build_state') return buildStates(r).some(state=>value==='backlog'?BUILD_BACKLOG.includes(state):(state||'')===(value==='not_set'?'':value));
-    if (key==='tag' || key==='has') return (r.flags||[]).includes(value);
+    if (key==='has') return (r.flags||[]).includes(value);
+    if (key==='flag') return (r.flag_ids||r.flags||[]).includes(flagIds?.flag||value);
+    if (key==='tag' || key==='flags') {
+      const id=flagIds?.[key];
+      if (id) return (r.flag_ids||[]).includes(id);
+      return (r.flags||[]).includes(value);
+    }
     if (key==='lot' && value==='any') return (r.lot||[]).some(x=>String(x)!=='null');
     if (key==='problem') return defect(r,value,filters.stock)>0;
     if (key==='duplicates') return String(!!r.duplicates)===value;
     if (key==='missing_over') return !wholeLimit(value) || Number(r.missing_parts||0)>Number(value);
     return (Array.isArray(r[key])?r[key].map(String):[String(r[key]??'')]).includes(value);
   }
-  function oneCopyPasses(r,filters) {
+  function oneCopyPasses(r,filters,flagIds) {
     if(!r.copies)return true;
     const own=Object.entries(filters).filter(([key,value])=>value&&COPY_KEYS.includes(key));
-    return !own.length||r.copies.some(c=>{const copy=copyRow(r,c);return own.every(([key,value])=>passes(copy,key,value,filters));});
+    return !own.length||r.copies.some(c=>{const copy=copyRow(r,c);return own.every(([key,value])=>passes(copy,key,value,filters,flagIds));});
   }
-  function filterRows(rows, query='',filters={}, sort='number', direction='asc', group='', rank=null) {   // `rank`: storage id -> place in the Sets page's storage order (#494)
+  function exportParams(f, flagIds, gone) {
+    const out=[],wantedFlags=[];
+    Object.entries(f).forEach(([key,value])=>{
+      if(!value)return;
+      if(FLAG_ID_KEYS.includes(key)&&flagIds?.[key]){
+        if(!wantedFlags.includes(flagIds[key]))wantedFlags.push(flagIds[key]);
+        return;
+      }
+      if(FLAG_ID_KEYS.includes(key)&&gone?.[key])return;
+      out.push(['f_'+key,value]);
+    });
+    Object.entries(gone||{}).forEach(([key,value])=>{
+      if(value&&FLAG_ID_KEYS.includes(key)&&flagIds?.[key]&&!wantedFlags.includes(flagIds[key]))wantedFlags.push(flagIds[key]);
+    });
+    wantedFlags.forEach(id=>out.push(['f_flag',id]));
+    return out;
+  }
+  function filterRows(rows, query='',filters={}, sort='number', direction='asc', group='', rank=null, flagIds=null) {   // `rank`: storage id -> place in the Sets page's storage order (#494)
     // #41: a size in the query ("2x1", "1 2", "1*2", "x2") matches by size key; other words as text.
     const size=(typeof window!=='undefined'&&window.BrickSize)?window.BrickSize.parse(query):{full:null,partial:null,rest:query};
     const sized=size.full||size.partial,term=(sized?size.rest:query).trim().toLocaleLowerCase();
     const text=r=>[r.name,r.number,r.also,r.colour,r.category,r.theme,r.year].join(' ').toLocaleLowerCase();
-    const matches=rows.filter(r => (!sized || window.BrickSize.matches(r.name,size)) && (!term || (sized?term.split(/\s+/).every(w=>text(r).includes(w)):text(r).includes(term))) && Object.entries(filters).every(([key,value]) => passes(r,key,value,filters)) && oneCopyPasses(r,filters));
+    const matches=rows.filter(r => (!sized || window.BrickSize.matches(r.name,size)) && (!term || (sized?term.split(/\s+/).every(w=>text(r).includes(w)):text(r).includes(term))) && Object.entries(filters).every(([key,value]) => passes(r,key,value,filters,flagIds)) && oneCopyPasses(r,filters,flagIds));
     const compare=(a,b,key)=>key==='storage'&&rank?(rank.get(groupValue(a,key))??1e9)-(rank.get(groupValue(b,key))??1e9):['lot','storage','place'].includes(key)?(groupValue(a,key)==='null')-(groupValue(b,key)==='null')||groupValue(a,key).localeCompare(groupValue(b,key),undefined,{numeric:true}):key==='index'?Number(a.index||0)-Number(b.index||0):key==='build_state'?buildRank(a)-buildRank(b):key==='used_price'?comparePrice(a,b):key==='missing'?(defect(a,'missing')+defect(a,'damaged'))-(defect(b,'missing')+defect(b,'damaged')):key==='quantity'?Number((filters.stock==='sets'?a.in_sets:a.quantity)||0)-Number((filters.stock==='sets'?b.in_sets:b.quantity)||0):['missing','damaged'].includes(key)?defect(a,key)-defect(b,key):key==='year'?Number(a[key]||0)-Number(b[key]||0):String(a[key]||'').localeCompare(String(b[key]||''),undefined,{numeric:true});
     return matches.sort((a,b)=> (group?compare(a,b,group):0) || (sort==='used_price' && (!a.price || !b.price)?Number(!a.price)-Number(!b.price):0) || (compare(a,b,sort)*(direction==='desc' || sort==='missing'?-1:1)) || compare(a,b,'number') || compare(a,b,'id'));
   }
@@ -514,6 +538,25 @@
     const source=list.querySelector('[data-bc-records]'),virtual=!!source;
     let nodes=[...container.querySelectorAll('[data-bc-row]')];
     const records=virtual?decodeRecords(JSON.parse(source.textContent)):nodes.map((node,i)=>({...JSON.parse(node.dataset.record||'{}'),node,index:i}));
+    const copyFlagsNode=list.querySelector('[data-bp-copy-flags]');
+    let copyFlags=null;
+    if(copyFlagsNode){try{const parsed=JSON.parse(copyFlagsNode.textContent||'{}');if(parsed&&typeof parsed==='object'&&!Array.isArray(parsed))copyFlags=parsed;}catch(_){}}
+    if(copyFlags){
+      const flagsForIds=ids=>[...new Set((Array.isArray(ids)?ids:[]).flatMap(id=>Array.isArray(copyFlags[id])?copyFlags[id]:[]))];
+      records.forEach(r=>{
+        if(Array.isArray(r.copies)){
+          r.copies.forEach((c,i)=>{
+            if(Array.isArray(c.flag_ids))return;
+            const cid=c.id||(Array.isArray(r.ids)?r.ids[i]:null);
+            if(cid&&Array.isArray(copyFlags[cid]))c.flag_ids=copyFlags[cid];
+            else c.flag_ids=[];
+          });
+        }
+        if(!Array.isArray(r.flag_ids)&&Array.isArray(r.ids)&&r.ids.some(id=>Array.isArray(copyFlags[id]))){
+          r.flag_ids=flagsForIds(r.ids);
+        }
+      });
+    }
     const search=list.querySelector('[data-bc-search]'),sort=list.querySelector('[data-bc-sort]'),direction=list.querySelector('[data-bc-direction]'),group=list.querySelector('[data-bc-group]');
     const filterControls=[...list.querySelectorAll('[data-bc-filter]')],chips=list.querySelector('[data-bc-chips]'),clearFiltersBtn=chips?.querySelector('[data-bp-clear-filters]'),saveViewBtn=chips?.querySelector('[data-bp-save-view]'),count=list.querySelector('[data-bc-count]'),panel=list.querySelector('[data-bc-panel]');
     let inventory='parts',shownScope;
@@ -605,6 +648,15 @@
     const openViewId=bpOpenView?.id,sameView=!!bpOpenView&&saved?.openViewId===openViewId;
     if(bpOpenView&&!sameView){saved={query:bpOpenView.query||'',sort:bpOpenView.sort||'number',direction:bpOpenView.direction||'asc',group:saved?.group??list.dataset?.bcDefaultGroup??'',filters:{...(bpOpenView.filters||{})},view:saved?.view};}
     const goneFilters={};
+    const openFlagIds={};
+    if(bpOpenView){
+      const sourceIds=bpOpenView.flag_ids||bpOpenView.stored_filters||{};
+      FLAG_ID_KEYS.forEach(k=>{
+        const id=sourceIds[k];
+        if(!id||params.has(k))return;
+        if(!sameView||String(saved?.filters?.[k]??'')===String(bpOpenView.filters?.[k]??''))openFlagIds[k]=String(id);
+      });
+    }
     const GONE_LABELS={storage:'Storage',place:'Place',lot:'Lot',flag:'Flag',flags:'Flags',tag:'Tag',theme:'Theme',subtheme:'Subtheme',year:'Year',status:'Status',build_state:'Build state',condition:'Condition',has:'Has',type:'Type',colour:'Colour',stock:'Stock',category:'Category',problem:'Problem',duplicates:'Duplicates',via:'Added via',list:'Last synced from',missing_over:'Missing parts'};
     const filterLabel=(k,c)=>{const t=c?.parentElement?.firstChild?.textContent?.trim();return t||GONE_LABELS[k]||(k.charAt(0).toUpperCase()+k.slice(1).replace(/_/g,' '));};
     filterControls.filter(c=>c.hasAttribute('data-bc-options')).forEach(c=>{
@@ -730,7 +782,7 @@
       // #551: the Added via row of a loose-stock list is about loose stock: under In sets it is gone and filters nothing.
       const sourceRow=list.querySelector('[data-bc-source]');
       if(sourceRow){sourceRow.hidden=scope==='sets';if(scope==='sets')sourceRow.querySelector('input').value='';}
-      const result=Object.keys(goneFilters).length?[]:filterRows(records,search?.value||'',filters(),sort?sort.value:'index',direction?.value,group?.value,bpRank);
+      const result=Object.keys(goneFilters).length?[]:filterRows(records,search?.value||'',filters(),sort?sort.value:'index',direction?.value,group?.value,bpRank,openFlagIds);
       if(pageSize)page=Math.min(Math.max(1,page),Math.max(1,Math.ceil(result.length/pageSize)));
       const focused=document.activeElement,focusedRow=focused?.closest?.('[data-bc-row]');
       const copyCards=groupedInventory && root.hasAttribute('data-b-copy') && !list.hasAttribute('data-bc-pl-editing') && inventory!=='figures' && !!list.querySelector('[data-bc-missing]');
@@ -798,7 +850,7 @@
       if(more)more.hidden=limit>=result.length;updatePager(result.length);
       const viewEmpty=list.querySelector('[data-bp-view-empty]');if(viewEmpty)viewEmpty.hidden=!(bpOpenView&&result.length===0);
       const empty=list.querySelector('[data-bc-empty]');if(empty)empty.hidden=result.length>0||!!bpOpenView;
-      if(chips){chips.replaceChildren();const active=[...(search?.value?[{label:'Search: '+search.value,clear:()=>search.value=''}]:[]),...Object.entries(goneFilters).map(([k,v])=>({label:filterLabel(k,filterControls.find(c=>c.dataset.bcFilter===k))+': '+(bpOpenView?.gone_names?.[k]??v)+' (deleted)',gone:[k,v],clear:()=>{delete goneFilters[k];}})),...filterControls.filter(c=>c.options&&c.value&&c.value!==preset(c)&&c.selectedIndex>=0).map(c=>({label:c.parentElement.firstChild.textContent.trim()+': '+c.options[c.selectedIndex].textContent,clear:()=>c.value=preset(c)})),...filterControls.filter(c=>['via','list'].includes(c.dataset.bcFilter)&&!c.options&&c.value).map(c=>{const k=c.dataset.bcFilter,button=srcButtons.find(b=>{const [sk,sv]=srcPair(b);return sk===k&&sv===c.value;});return {label:GONE_LABELS[k]+': '+(button?.textContent?.trim()||c.value),clear:()=>c.value=''};}),...(overControl?.value?[{label:'Missing parts: more than '+overControl.value,clear:()=>{overControl.value='';refuseOver(false);}}]:[])];active.forEach(a=>{const b=document.createElement('button');b.type='button';b.textContent=a.label+' ×';b.setAttribute('aria-label','Remove '+a.label);if(a.gone){b.dataset.bcGoneFilter=a.gone[0];b.dataset.bcGoneValue=a.gone[1];}b.addEventListener('click',()=>{a.clear();render(true);});chips.append(b);});if(clearFiltersBtn)chips.append(clearFiltersBtn);if(saveViewBtn)chips.append(saveViewBtn);}
+      if(chips){chips.replaceChildren();const active=[...(search?.value?[{label:'Search: '+search.value,clear:()=>search.value=''}]:[]),...Object.entries(goneFilters).map(([k,v])=>({label:filterLabel(k,filterControls.find(c=>c.dataset.bcFilter===k))+': '+(bpOpenView?.gone_names?.[k]??v)+' (deleted)',gone:[k,v],clear:()=>{delete goneFilters[k];delete openFlagIds[k];}})),...filterControls.filter(c=>c.options&&c.value&&c.value!==preset(c)&&c.selectedIndex>=0).map(c=>({label:c.parentElement.firstChild.textContent.trim()+': '+c.options[c.selectedIndex].textContent,clear:()=>{c.value=preset(c);delete openFlagIds[c.dataset.bcFilter];}})),...filterControls.filter(c=>['via','list'].includes(c.dataset.bcFilter)&&!c.options&&c.value).map(c=>{const k=c.dataset.bcFilter,button=srcButtons.find(b=>{const [sk,sv]=srcPair(b);return sk===k&&sv===c.value;});return {label:GONE_LABELS[k]+': '+(button?.textContent?.trim()||c.value),clear:()=>c.value=''};}),...(overControl?.value?[{label:'Missing parts: more than '+overControl.value,clear:()=>{overControl.value='';refuseOver(false);}}]:[])];active.forEach(a=>{const b=document.createElement('button');b.type='button';b.textContent=a.label+' ×';b.setAttribute('aria-label','Remove '+a.label);if(a.gone){b.dataset.bcGoneFilter=a.gone[0];b.dataset.bcGoneValue=a.gone[1];}b.addEventListener('click',()=>{a.clear();render(true);});chips.append(b);});if(clearFiltersBtn)chips.append(clearFiltersBtn);if(saveViewBtn)chips.append(saveViewBtn);}
       picks.forEach(b=>b.setAttribute('aria-pressed',String(filters()[b.dataset.bcPick]===b.dataset.value)));
       if(overOwn&&overControl&&!overRefused)overOwn.value=overPresets.includes(overControl.value)?'':overControl.value;   // a chip's number is not repeated in the field
       groupPicks.forEach(b=>b.setAttribute('aria-pressed',String((group?.value||'')===b.dataset.bcGroupPick)));
@@ -814,7 +866,7 @@
       if(exportThese){
         const base=exportThese.dataset.bcExportBase,params=new URLSearchParams(),f=filters();
         if(search?.value.trim())params.set('q',search.value.trim());
-        Object.entries(f).forEach(([key,value])=>{if(value)params.set('f_'+key,value);});
+        exportParams(f,openFlagIds,goneFilters).forEach(([key,value])=>params.append(key,value));
         const suffix=params.toString();
         exportThese.setAttribute('href',base+(suffix?'&'+suffix:''));
         exportThese.hidden=f.stock==='sets';
@@ -827,7 +879,7 @@
     const searchRender=debounce(()=>render(true),120);
     // #226: Date added starts newest first; the order buttons still turn it round.
     const sorted=()=>{if(sort?.value==='added'&&direction)direction.value='desc';render(true);};
-    [...filterControls,search,sort,direction,group].filter(Boolean).forEach(c=>c.addEventListener(c===search?'input':'change',c===search?searchRender:c===sort?sorted:()=>{if(c.dataset?.bcFilter)delete goneFilters[c.dataset.bcFilter];render(true);}));
+    [...filterControls,search,sort,direction,group].filter(Boolean).forEach(c=>c.addEventListener(c===search?'input':'change',c===search?searchRender:c===sort?sorted:()=>{if(c.dataset?.bcFilter){delete goneFilters[c.dataset.bcFilter];delete openFlagIds[c.dataset.bcFilter];}render(true);}));
     const scrim=list.querySelector('[data-bc-sheet-scrim]');
     const sortPanel=list.querySelector('[data-bc-sort-panel]');
     function syncSheets(){if(scrim)scrim.hidden=(panel.hidden||desktop())&&(!sortPanel||sortPanel.hidden||desktop());}
@@ -855,17 +907,17 @@
     list.querySelector('[data-bc-apply]')?.addEventListener('click',()=>{closeSheets();([...list.querySelectorAll('[data-bc-filters]')].find(b=>b.offsetParent)||list.querySelector('[data-bc-filters]'))?.focus();});
     list.querySelectorAll('[data-bc-sort-pick]').forEach(b=>b.addEventListener('click',()=>{sort.value=b.dataset.bcSortPick;sorted();}));
     list.querySelectorAll('[data-bc-order-pick]').forEach(b=>b.addEventListener('click',()=>{direction.value=b.dataset.bcOrderPick;render(true);}));
-    picks.forEach(b=>b.addEventListener('click',()=>{const control=filterControls.find(c=>c.dataset.bcFilter===b.dataset.bcPick);delete goneFilters[b.dataset.bcPick];if(control)control.value=control.value===b.dataset.value?preset(control):b.dataset.value;if(b.dataset.bcPick==='missing_over')refuseOver(false);render(true);}));
+    picks.forEach(b=>b.addEventListener('click',()=>{const control=filterControls.find(c=>c.dataset.bcFilter===b.dataset.bcPick);delete goneFilters[b.dataset.bcPick];delete openFlagIds[b.dataset.bcPick];if(control)control.value=control.value===b.dataset.value?preset(control):b.dataset.value;if(b.dataset.bcPick==='missing_over')refuseOver(false);render(true);}));
     groupPicks.forEach(b=>b.addEventListener('click',()=>{if(group){group.value=b.dataset.bcGroupPick;render(true);}}));
     quick.forEach(b=>b.addEventListener('click',()=>{
       const setFilter=(k,v)=>{const control=filterControls.find(c=>c.dataset.bcFilter===k);if(control)control.value=v;};
-      quickKeys.forEach(k=>{setFilter(k,'');delete goneFilters[k];});const [k,v]=b.dataset.bcQuick.split(':');if(k)setFilter(k,v);render(true);
+      quickKeys.forEach(k=>{setFilter(k,'');delete goneFilters[k];delete openFlagIds[k];});const [k,v]=b.dataset.bcQuick.split(':');if(k)setFilter(k,v);render(true);
     }));
     // #551 (frame 45): the two Source chip rows, Added via and Last synced from, combine with each other and with the status tabs; a pressed chip clears its row.
-    srcButtons.forEach(b=>b.addEventListener('click',()=>{const [k,v]=srcPair(b),control=filterControls.find(c=>c.dataset.bcFilter===k);delete goneFilters[k];if(control){const on=control.value===v;srcButtons.forEach(o=>{if(srcPair(o)[0]===k)o.setAttribute('aria-pressed','false');});control.value=on?'':v;}render(true);}));
+    srcButtons.forEach(b=>b.addEventListener('click',()=>{const [k,v]=srcPair(b),control=filterControls.find(c=>c.dataset.bcFilter===k);delete goneFilters[k];delete openFlagIds[k];if(control){const on=control.value===v;srcButtons.forEach(o=>{if(srcPair(o)[0]===k)o.setAttribute('aria-pressed','false');});control.value=on?'':v;}render(true);}));
     statusButtons.forEach(b=>b.addEventListener('click',()=>{delete goneFilters.status;const control=filterControls.find(c=>c.dataset.bcFilter==='status');if(control)control.value=b.dataset.bcStatus;render(true);}));
     tabs.forEach(b=>b.addEventListener('click',()=>{inventory=b.dataset.bcTab;render(true);const query=new URLSearchParams(location.search);query.set('inventory',inventory);try{window.history?.replaceState(null,'',location.pathname+'?'+query.toString()+ (location.hash||''));}catch(_){}}));
-    list.querySelector('[data-bc-reset]')?.addEventListener('click',()=>{Object.keys(goneFilters).forEach(k=>delete goneFilters[k]);filterControls.forEach(c=>c.value=preset(c));if(search)search.value='';refuseOver(false);render(true);});
+    list.querySelector('[data-bc-reset]')?.addEventListener('click',()=>{Object.keys(goneFilters).forEach(k=>delete goneFilters[k]);Object.keys(openFlagIds).forEach(k=>delete openFlagIds[k]);filterControls.forEach(c=>c.value=preset(c));if(search)search.value='';refuseOver(false);render(true);});
     viewSwitch(list,container,'bc',key,root.dataset.type);
     const reveal=()=>{limit+=60;render();};more?.addEventListener('click',reveal);
     if(more && 'IntersectionObserver' in window)new IntersectionObserver(entries=>{if(entries.some(e=>e.isIntersecting)&&!more.hidden)reveal();},{rootMargin:'300px'}).observe(more);

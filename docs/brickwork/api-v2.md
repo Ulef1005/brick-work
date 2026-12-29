@@ -466,15 +466,15 @@ The find tool follows the item convention: provider, kind and key, resolved thro
 
 #### Saved views
 
-A saved view is a named set of Sets-page filters (#2016). Its sets and count are read at request time, so a storage, place or tag that is renamed or deleted is followed or leaves the view empty; `GET /views/{id}/sets` total is the count of the view, and its CSV has the same lines.
+A saved view is a named set of Sets-page filters (#2016). Its sets and count are read at request time. So a storage, place or tag that is renamed or deleted is followed or leaves the view empty; `GET /views/{id}/sets` total is the count of the view, and its CSV has the same lines.
 
 | Operation | What it does | Scope | Piece | v1 |
 |---|---|---|---|---|
 | `GET /views` | The saved views by name, each with its set count; `archived=true` includes the deleted ones. | read | M.11b | none |
-| `POST /views` | Create a view with its name, query, filters, sort and direction. | write | M.11c | none |
+| `POST /views` | Create a view with its name, query, filters, sort, and direction. | write | M.11c | none |
 | `DELETE /views/{id}` | Delete (archive) a view. | write | M.11c | none |
 | `GET /views/{id}` | One view with its filters and a `gone` flag for each. | read | M.11b | none |
-| `PATCH /views/{id}` | Rename and/or change the query, filters, sort or direction. | write | M.11c | none |
+| `PATCH /views/{id}` | Rename and/or change the query, filters, sort, or direction. | write | M.11c | none |
 | `GET /views/{id}/export.csv` | The view's sets as CSV, one line per set. | read | M.11b | none |
 | `POST /views/{id}/restore` | Restore a deleted view. | write | M.11c | none |
 | `GET /views/{id}/sets` | The sets of the view, paged; `total` is the count. | read | M.11b | none |

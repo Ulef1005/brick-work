@@ -33,10 +33,10 @@ An export from the Tools page is recorded in the event log. On a read-only insta
 
 ### Through the API
 
-`GET /api/v2/database/export` returns the same snapshot. It is not recorded in the event log; only the export from the Tools page is. It needs a token with the `admin` scope:
+`GET /api/v2/database/export` returns the same snapshot. It is not recorded in the event log; only the export from the Tools page is. It needs a token with the `admin` scope, here in the shell variable `TOKEN`:
 
 ```sh
-curl -H "Authorization: Bearer YOUR_ADMIN_TOKEN" -o brickwork.db \
+curl -H "Authorization: Bearer $TOKEN" -o brickwork.db \
   http://127.0.0.1:3333/api/v2/database/export
 ```
 

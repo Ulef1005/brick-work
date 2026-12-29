@@ -302,6 +302,7 @@
    failedPolls = 0;
    reloadDue = false;
    unread = true;
+   stopPolling();
    await pollOnce();
    if (!unread) focusHeading();
   } catch (error) {

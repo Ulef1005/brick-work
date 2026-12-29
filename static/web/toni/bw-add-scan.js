@@ -385,7 +385,7 @@
      // Without sets to choose from the card asks for the number.
      if (bc && (problem.state === 'none' || (problem.state === 'several' && !problem.sets.length))) Object.assign(problem, {state: 'none', reason: ''});
      if (ALERTS[problem.state]) {
-      if (live.before) Object.assign(live, {problem: live.before, before: null, pending: false, lookup: live.code, quantity: api.rowCopies(live) - (live.added || 0), added: 0});
+      if (live.before) Object.assign(live, {problem: live.before, before: null, pending: false, lookup: live.code, quantity: Math.max(1, api.rowCopies(live) - (live.added || 0)), added: 0});
       else dropRow(live);
       showAlert(problem.state, live.id);
      } else {

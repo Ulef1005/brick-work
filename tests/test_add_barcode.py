@@ -562,7 +562,7 @@ def test_a_local_error_is_not_worded_as_a_brickset_answer(coll, monkeypatch, fai
     monkeypatch.setattr(brickset.Brickset, 'by_barcode', by_barcode)
 
     result = add.resolve(coll.db, add.paste(f'{bad}\n{good}', 'set'), 'owned', barcode_states=True)
-    expected = [{'number': bad, 'reason': MSG_LOCAL, 'barcode': {'state': 'unreachable'}}]
+    expected = [{'number': bad, 'reason': MSG_LOCAL, 'barcode': {'state': 'error'}}]
     if asked:                                                          # the failed request used the one lookup of this review
         expected.append({'number': good, 'reason': MSG_LATER, 'barcode': {'state': 'later'}})
     assert result['unresolved'] == expected

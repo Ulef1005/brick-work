@@ -720,6 +720,16 @@ const unknownSetB = {
   }
  }
 
+ // 6e. An error on the server itself is said in the server's words, not as Brickset's silence.
+ {
+  const reason = 'The barcode could not be looked up because of an error on this server';
+  const h = createHarness({handler: async (url, body) => problemReply(body.text, reason, {state: 'error'})});
+  await h.scan('5702016668001');
+  assert.equal(JSON.parse(h.storage.getItem('bw-add-scan')).rows[0].problem.state, 'error');
+  assert.ok(h.q('[data-scan-retry="5702016668001"]'));
+  assert.equal(h.q('.bw-scan-why').textContent, reason);
+ }
+
  // 7. Wishlist mode hides condition/completeness and does not send them.
  {
   const h = createHarness({handler: async (url, body) => {

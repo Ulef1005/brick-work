@@ -1479,7 +1479,7 @@ def _barcode_number(db, code, lookups):
     except (OSError, sqlite3.Error):                                  # this server's fault: network errors arrive as SourceUnreachable
         lookups['asked'] += asking                                    # a request may have gone out
         raise _BarcodeUnresolved('The barcode could not be looked up because of an error on this server · review again, or use the set number',
-                                 'unreachable') from None
+                                 'error') from None
     state, number = answer
     if state == 'none':
         raise _BarcodeUnresolved('Brickset knows no set with this barcode · use the set number', 'none')

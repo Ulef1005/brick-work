@@ -586,6 +586,26 @@ def _list_sources(db, table, candidates, copy_filters):
     return {}
 
 
+def _flag_values(value):
+    """Non-empty flag ids from one value or a sequence, in order, repeats once."""
+    if isinstance(value, (list, tuple)):
+        return tuple(dict.fromkeys(item for item in value if item not in (None, '')))
+    return (value,) if value not in (None, '') else ()
+
+
+def _clean_filters(filters):
+    """Drop empty entries and keep multiple flag ids as a list (a single id stays a string)."""
+    cleaned = {}
+    for key, value in (filters or {}).items():
+        if key == 'flag':
+            flags = _flag_values(value)
+            if flags:
+                cleaned[key] = flags[0] if len(flags) == 1 else list(flags)
+        elif value not in (None, ''):
+            cleaned[key] = value
+    return cleaned
+
+
 def _matching_groups(db, table, shown, filters, *, instances=None, list_sources=None):
     """Per-row matching instance ids for rows with `ids`, keeping instances that meet the copy filters together (#470)."""
     copy_filters = {key: value for key, value in filters.items() if key in COPY_FIELDS}
@@ -598,7 +618,12 @@ def _matching_groups(db, table, shown, filters, *, instances=None, list_sources=
         for row in pool:
             if row['id'] in candidates:
                 probes.append(_probe(row, len(probes), copy_filters, sources))
-        kept = {row['id'] for row in listing.filter_rows(probes, filters=copy_filters, sort='index')}
+        required_flags = _flag_values(copy_filters.get('flag'))
+        single_filters = dict(copy_filters, flag=required_flags[0]) if len(required_flags) > 1 else copy_filters
+        kept = {row['id'] for row in listing.filter_rows(probes, filters=single_filters, sort='index')}
+        if len(required_flags) > 1:
+            wanted = set(required_flags)
+            kept = {row['id'] for row in probes if row['id'] in kept and wanted <= set(row.get('flag_ids') or ())}
         groups = [[ident for ident in group if ident in kept] for group in groups]
     return groups
 
@@ -640,7 +665,11 @@ def _scope_line(db, from_kind, query, filters, rows, count):
     for key, value in filters.items():
         if key == 'stock':
             continue                                       # stock is implicit in the file, not a filter label
-        labels.append(_filter_label(db, key, value, rows))
+        if key == 'flag' and isinstance(value, (list, tuple)):
+            names = collection_export._lookup_names(db, 'flag', list(value))
+            labels.extend(names.get(ident) or 'Unknown flag' for ident in value)
+        else:
+            labels.append(_filter_label(db, key, value, rows))
     return dict(title=collection.TYPES[from_kind], labels=labels, count=count)
 
 
@@ -659,7 +688,7 @@ def filter_collection(db, table, from_kind, query='', filters=None, *, sort='ind
 
     Returns `(matched, ids, count, rows)`: `matched` is `[(source_row, matching_ids), ...]` in the requested order
     for rows with at least one matching instance; `ids` and `count` are the flat instance ids and matching row count."""
-    filters = {key: value for key, value in (filters or {}).items() if value not in (None, '')}
+    filters = _clean_filters(filters)
     stock = filters.get('stock')
     if stock == 'sets':
         raise errors.UnknownFilter('Parts and minifigures inside sets cannot be exported from this list')
@@ -674,9 +703,12 @@ def filter_collection(db, table, from_kind, query='', filters=None, *, sort='ind
         work = [dict(row) for row in decoded]
     by_id = {id(entry): source for entry, source in zip(work, rows)}
     _annotate(work, rows, filters, stock)
+    required_flags = _flag_values(filters.get('flag'))
+    query_filters = {key: value for key, value in filters.items() if key != 'subtheme'}
+    if len(required_flags) > 1:
+        query_filters['flag'] = required_flags[0]
     # Subtheme is a list facet, but is not in the shared filter registry.
-    shown = listing.filter_rows(work, query, {key: value for key, value in filters.items() if key != 'subtheme'},
-                                sort=sort, direction=direction)
+    shown = listing.filter_rows(work, query, query_filters, sort=sort, direction=direction)
     if 'subtheme' in filters:
         shown = [row for row in shown if row.get('subtheme') == filters['subtheme']]
     groups = _matching_groups(db, table, shown, filters, instances=instances, list_sources=list_sources)
@@ -694,7 +726,7 @@ def collection_scope(db, table, from_kind, query='', filters=None):
     """Export these (#470): return selected ids and scope data, or neither for a whole table. New branches go into its helpers, not back into the body."""
     if table not in collection_export.KINDS or collection.TYPE_KIND.get(from_kind) != table:
         return None, None
-    filters = {key: value for key, value in (filters or {}).items() if value not in (None, '')}
+    filters = _clean_filters(filters)
     _, ids, count, rows = filter_collection(db, table, from_kind, query, filters)
     return ids, _scope_line(db, from_kind, query, filters, rows, count)
 

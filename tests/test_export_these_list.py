@@ -54,7 +54,7 @@ def test_export_these_script_builds_the_href_and_hides_under_in_sets():
     js = (ROOT / 'static/web/toni/bw-collection.js').read_text()
     assert "root.querySelector('[data-bc-export-these]')" in js
     assert "params.set('q',search.value.trim())" in js
-    assert "params.set('f_'+key,value)" in js
+    assert "exportParams(f,{...goneIds,...openFlagIds},goneFilters)" in js
     assert "exportThese.hidden=f.stock==='sets'" in js
 
 

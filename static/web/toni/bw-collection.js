@@ -12,32 +12,56 @@
   // `missing_over`: a whole number from 0 to 1000000, as core/listing.py reads it.
   const wholeLimit=value=>/^[0-9]{1,7}$/.test(value)&&Number(value)<=1000000;
   // The filters about one copy: a set row with several copies (`copies`) needs ONE copy that meets all of them, as Export these does.
-  const COPY_KEYS=['condition','storage','place','lot','status','build_state','flags','tag','has','problem','via','list','missing_over'];
+  const COPY_KEYS=['condition','storage','place','lot','status','build_state','flag','flags','tag','has','problem','via','list','missing_over'];
+  const FLAG_ID_KEYS=['flag','flags','tag'];
   // One packed copy (core/export_page.py `copy_entries`, empty values left out) seen as a row, so one predicate serves both.
-  const copyRow=(r,c)=>({...r,condition:[c.condition||''],status:[c.status||''],storage:[c.storage||'null'],place:[c.place||'null'],lot:[c.lot||'null'],flags:c.flags||[],via:c.via?[c.via]:[],list:c.list||[],build_state:c.build_state||[''],missing:c.missing||0,damaged:c.damaged||0,missing_parts:c.missing_parts||0});
-  function passes(r,key,value,filters) {
+  const copyRow=(r,c)=>({...r,condition:[c.condition||''],status:[c.status||''],storage:[c.storage||'null'],place:[c.place||'null'],lot:[c.lot||'null'],flags:c.flags||[],flag_ids:c.flag_ids||[],via:c.via?[c.via]:[],list:c.list||[],build_state:c.build_state||[''],missing:c.missing||0,damaged:c.damaged||0,missing_parts:c.missing_parts||0});
+  function passes(r,key,value,filters,flagIds) {
     if (!value) return true;
     if (key==='inventory') return (value==='parts'?!['M','?','I','O'].includes(r.type):value==='figures'?['M','?'].includes(r.type):['I','O'].includes(r.type));
     if (key==='status' && value==='unknown') return (r.status||[]).includes('');
     if (key==='build_state') return buildStates(r).some(state=>value==='backlog'?BUILD_BACKLOG.includes(state):(state||'')===(value==='not_set'?'':value));
-    if (key==='tag' || key==='has') return (r.flags||[]).includes(value);
+    if (key==='has') return (r.flags||[]).includes(value);
+    if (key==='flag') return (r.flag_ids||r.flags||[]).includes(flagIds?.flag||value);
+    if (key==='tag' || key==='flags') {
+      const id=flagIds?.[key];
+      if (id) return (r.flag_ids||[]).includes(id);
+      return (r.flags||[]).includes(value);
+    }
     if (key==='lot' && value==='any') return (r.lot||[]).some(x=>String(x)!=='null');
     if (key==='problem') return defect(r,value,filters.stock)>0;
     if (key==='duplicates') return String(!!r.duplicates)===value;
     if (key==='missing_over') return !wholeLimit(value) || Number(r.missing_parts||0)>Number(value);
     return (Array.isArray(r[key])?r[key].map(String):[String(r[key]??'')]).includes(value);
   }
-  function oneCopyPasses(r,filters) {
+  function oneCopyPasses(r,filters,flagIds) {
     if(!r.copies)return true;
     const own=Object.entries(filters).filter(([key,value])=>value&&COPY_KEYS.includes(key));
-    return !own.length||r.copies.some(c=>{const copy=copyRow(r,c);return own.every(([key,value])=>passes(copy,key,value,filters));});
+    return !own.length||r.copies.some(c=>{const copy=copyRow(r,c);return own.every(([key,value])=>passes(copy,key,value,filters,flagIds));});
   }
-  function filterRows(rows, query='',filters={}, sort='number', direction='asc', group='', rank=null) {   // `rank`: storage id -> place in the Sets page's storage order (#494)
+  function exportParams(f, flagIds, gone) {
+    const out=[],wantedFlags=[];
+    Object.entries(f).forEach(([key,value])=>{
+      if(!value)return;
+      if(FLAG_ID_KEYS.includes(key)&&flagIds?.[key]){
+        if(!wantedFlags.includes(flagIds[key]))wantedFlags.push(flagIds[key]);
+        return;
+      }
+      if(FLAG_ID_KEYS.includes(key)&&gone?.[key])return;
+      out.push(['f_'+key,value]);
+    });
+    Object.entries(gone||{}).forEach(([key,value])=>{
+      if(value&&FLAG_ID_KEYS.includes(key)&&flagIds?.[key]&&!wantedFlags.includes(flagIds[key]))wantedFlags.push(flagIds[key]);
+    });
+    wantedFlags.forEach(id=>out.push(['f_flag',id]));
+    return out;
+  }
+  function filterRows(rows, query='',filters={}, sort='number', direction='asc', group='', rank=null, flagIds=null) {   // `rank`: storage id -> place in the Sets page's storage order (#494)
     // #41: a size in the query ("2x1", "1 2", "1*2", "x2") matches by size key; other words as text.
     const size=(typeof window!=='undefined'&&window.BrickSize)?window.BrickSize.parse(query):{full:null,partial:null,rest:query};
     const sized=size.full||size.partial,term=(sized?size.rest:query).trim().toLocaleLowerCase();
     const text=r=>[r.name,r.number,r.also,r.colour,r.category,r.theme,r.year].join(' ').toLocaleLowerCase();
-    const matches=rows.filter(r => (!sized || window.BrickSize.matches(r.name,size)) && (!term || (sized?term.split(/\s+/).every(w=>text(r).includes(w)):text(r).includes(term))) && Object.entries(filters).every(([key,value]) => passes(r,key,value,filters)) && oneCopyPasses(r,filters));
+    const matches=rows.filter(r => (!sized || window.BrickSize.matches(r.name,size)) && (!term || (sized?term.split(/\s+/).every(w=>text(r).includes(w)):text(r).includes(term))) && Object.entries(filters).every(([key,value]) => passes(r,key,value,filters,flagIds)) && oneCopyPasses(r,filters,flagIds));
     const compare=(a,b,key)=>key==='storage'&&rank?(rank.get(groupValue(a,key))??1e9)-(rank.get(groupValue(b,key))??1e9):['lot','storage','place'].includes(key)?(groupValue(a,key)==='null')-(groupValue(b,key)==='null')||groupValue(a,key).localeCompare(groupValue(b,key),undefined,{numeric:true}):key==='index'?Number(a.index||0)-Number(b.index||0):key==='build_state'?buildRank(a)-buildRank(b):key==='used_price'?comparePrice(a,b):key==='missing'?(defect(a,'missing')+defect(a,'damaged'))-(defect(b,'missing')+defect(b,'damaged')):key==='quantity'?Number((filters.stock==='sets'?a.in_sets:a.quantity)||0)-Number((filters.stock==='sets'?b.in_sets:b.quantity)||0):['missing','damaged'].includes(key)?defect(a,key)-defect(b,key):key==='year'?Number(a[key]||0)-Number(b[key]||0):String(a[key]||'').localeCompare(String(b[key]||''),undefined,{numeric:true});
     return matches.sort((a,b)=> (group?compare(a,b,group):0) || (sort==='used_price' && (!a.price || !b.price)?Number(!a.price)-Number(!b.price):0) || (compare(a,b,sort)*(direction==='desc' || sort==='missing'?-1:1)) || compare(a,b,'number') || compare(a,b,'id'));
   }
@@ -514,8 +538,27 @@
     const source=list.querySelector('[data-bc-records]'),virtual=!!source;
     let nodes=[...container.querySelectorAll('[data-bc-row]')];
     const records=virtual?decodeRecords(JSON.parse(source.textContent)):nodes.map((node,i)=>({...JSON.parse(node.dataset.record||'{}'),node,index:i}));
+    const copyFlagsNode=list.querySelector('[data-bp-copy-flags]');
+    let copyFlags=null;
+    if(copyFlagsNode){try{const parsed=JSON.parse(copyFlagsNode.textContent||'{}');if(parsed&&typeof parsed==='object'&&!Array.isArray(parsed))copyFlags=parsed;}catch(_){}}
+    if(copyFlags){
+      const flagsForIds=ids=>[...new Set((Array.isArray(ids)?ids:[]).flatMap(id=>Array.isArray(copyFlags[id])?copyFlags[id]:[]))];
+      records.forEach(r=>{
+        if(Array.isArray(r.copies)){
+          r.copies.forEach((c,i)=>{
+            if(Array.isArray(c.flag_ids))return;
+            const cid=c.id||(Array.isArray(r.ids)?r.ids[i]:null);
+            if(cid&&Array.isArray(copyFlags[cid]))c.flag_ids=copyFlags[cid];
+            else c.flag_ids=[];
+          });
+        }
+        if(!Array.isArray(r.flag_ids)&&Array.isArray(r.ids)&&r.ids.some(id=>Array.isArray(copyFlags[id]))){
+          r.flag_ids=flagsForIds(r.ids);
+        }
+      });
+    }
     const search=list.querySelector('[data-bc-search]'),sort=list.querySelector('[data-bc-sort]'),direction=list.querySelector('[data-bc-direction]'),group=list.querySelector('[data-bc-group]');
-    const filterControls=[...list.querySelectorAll('[data-bc-filter]')],chips=list.querySelector('[data-bc-chips]'),count=list.querySelector('[data-bc-count]'),panel=list.querySelector('[data-bc-panel]');
+    const filterControls=[...list.querySelectorAll('[data-bc-filter]')],chips=list.querySelector('[data-bc-chips]'),clearFiltersBtn=chips?.querySelector('[data-bp-clear-filters]'),saveViewBtn=chips?.querySelector('[data-bp-save-view]'),count=list.querySelector('[data-bc-count]'),panel=list.querySelector('[data-bc-panel]');
     let inventory='parts',shownScope;
     // A filter with a default (the Stock scope of Parts and Minifigures, #20) returns to it instead of to Any.
     const preset=c=>c.dataset.bcDefault||'';
@@ -594,8 +637,34 @@
       const drawNext=()=>{const body=waiting.shift();if(body){body.style.contentVisibility='visible';idle(drawNext);}};
       if(document.readyState==='complete')idle(drawNext);else window.addEventListener('load',()=>idle(drawNext),{once:true});
     }
+    const params=new URLSearchParams(location.search);
+    const allView=params.get('view')==='all';
     const key=listStateKey(index);let saved;
-    try {saved=JSON.parse(sessionStorage.getItem(key));}catch(_){}
+    // The state the tab kept comes back only on Back, forward and reload; any other arrival starts from the page's own settings.
+    const arrival=window.performance?.getEntriesByType?.('navigation')?.[0]?.type;   // every browser names it; with none to ask, the state is kept
+    if(!arrival||arrival==='back_forward'||arrival==='reload'){try {saved=JSON.parse(sessionStorage.getItem(key));}catch(_){}}
+    const openViewNode=list.querySelector('[data-bp-open-view]');
+    let bpOpenView=null;
+    if(!allView&&openViewNode){try{const parsed=JSON.parse(openViewNode.textContent||'null');if(parsed&&typeof parsed==='object'&&parsed.id&&parsed.id!=='all')bpOpenView=parsed;}catch(_){}}
+    // The state this tab left for the same view (page, scroll, unsaved changes) stands; any other state gives way to the view's own.
+    const openViewId=bpOpenView?.id,openViewUpdatedAt=bpOpenView?.updated_at,sameView=!!bpOpenView&&saved?.openViewId===openViewId&&saved?.updatedAt===openViewUpdatedAt;
+    if(bpOpenView&&!sameView){saved={query:bpOpenView.query||'',sort:bpOpenView.sort||'number',direction:bpOpenView.direction||'asc',group:saved?.group??list.dataset?.bcDefaultGroup??'',filters:{...(bpOpenView.filters||{})},view:saved?.view};}
+    // A view's filters the controls do not carry: `goneFilters` name a deleted target (the view is empty), `liveFilters` filter like any other.
+    const goneFilters={},liveFilters={};
+    const unset=k=>{delete goneFilters[k];delete liveFilters[k];};
+    const openFlagIds={};
+    const viewIds=bpOpenView?.flag_ids||bpOpenView?.stored_filters||{};
+    if(bpOpenView){
+      FLAG_ID_KEYS.forEach(k=>{
+        const id=viewIds[k];
+        if(!id||params.has(k)||bpOpenView.gone?.[k])return;
+        // A restored state takes the stored id back only while it was in use: not for a gone chip, nor after the value was picked again.
+        if(sameView&&!saved.gone?.includes(k)&&(String(saved.filters?.[k]??'')!==String(bpOpenView.filters?.[k]??'')||(saved.flagIds&&saved.flagIds[k]!==String(id))))return;
+        openFlagIds[k]=String(id);
+      });
+    }
+    const GONE_LABELS={storage:'Storage',place:'Place',lot:'Lot',flag:'Flag',flags:'Flags',tag:'Tag',theme:'Theme',subtheme:'Subtheme',year:'Year',status:'Status',build_state:'Build state',condition:'Condition',has:'Has',type:'Type',colour:'Colour',stock:'Stock',category:'Category',problem:'Problem',duplicates:'Duplicates',via:'Added via',list:'Last synced from',missing_over:'Missing parts'};
+    const filterLabel=(k,c)=>{const t=c?.parentElement?.firstChild?.textContent?.trim();return t||GONE_LABELS[k]||(k.charAt(0).toUpperCase()+k.slice(1).replace(/_/g,' '));};
     filterControls.filter(c=>c.hasAttribute('data-bc-options')).forEach(c=>{
       [...new Set(records.map(r=>String(r[c.dataset.bcFilter]||'')).filter(Boolean))].sort().forEach(value=>{const o=document.createElement('option');o.value=value;o.textContent=value;c.append(o);});
     });
@@ -605,7 +674,6 @@
     if(!saved && list.dataset?.bcDefaultGroup && group)group.value=list.dataset.bcDefaultGroup;
     // A grouping the list does not offer (Lot on Sets and the Wishlist) falls back to None.
     if(group && group.value && group.options?.length && ![...group.options].some(o=>o.value===group.value))group.value='';
-    const params=new URLSearchParams(location.search);
     if(tabs.length){const requested=params.get('inventory')||saved?.filters?.inventory;if(tabs.some(t=>t.dataset.bcTab===requested))inventory=requested;}
     filterControls.forEach(c=>{if(params.has(c.dataset.bcFilter)){c.value=params.get(c.dataset.bcFilter);if(!c.value)c.value=preset(c);}});
     // Missing parts: the filter's value sits in a hidden control; the number field writes to it only with a whole number.
@@ -617,11 +685,33 @@
     overOwn?.addEventListener('change',()=>{
       const text=overOwn.value.trim(),refused=!!overOwn.validity?.badInput||(text!==''&&!wholeLimit(text));
       refuseOver(refused);
-      if(!refused&&overControl){overControl.value=text===''?'':String(Number(text));render(true);}
+      if(!refused&&overControl){unset('missing_over');overControl.value=text===''?'':String(Number(text));render(true);}
     });
     // #551: a Source filter that no chip offers any more (a set archived, a run undone, a stale link) is dropped, not kept invisible; a select drops it by itself.
     filterControls.forEach(c=>{if(c!==overControl&&c.type==='hidden'&&c.value&&!srcButtons.some(b=>{const [k,v]=srcPair(b);return k===c.dataset.bcFilter&&v===c.value;}))c.value='';});
-    function filters(){return {...Object.fromEntries(filterControls.map(c=>[c.dataset.bcFilter,c.value])),...(tabs.length && inventory!=='extras'?{inventory}:{})};}
+    // A view keeps every stored value: what no control carries is applied and chipped by name. A restored state has its own gone marks.
+    if(bpOpenView){
+      Object.entries((sameView?saved.filters:bpOpenView.filters)||{}).forEach(([k,v])=>{
+        if(params.has(k)||v===null||v===undefined||v===''||(k==='inventory'&&tabs.length))return;
+        const text=String(v),ctrl=filterControls.find(c=>c.dataset.bcFilter===k);
+        const serverGone=!!bpOpenView.gone?.[k]&&text===String(bpOpenView.filters?.[k]);
+        const recreatedFlag=sameView&&FLAG_ID_KEYS.includes(k)&&Array.isArray(saved.gone)&&!saved.gone.includes(k)&&saved.flagIds&&typeof saved.flagIds==='object'&&!!viewIds[k]&&saved.flagIds[k]!==String(viewIds[k]);
+        const gone=serverGone&&!recreatedFlag;    // only the server says what is deleted
+        const carried=!!ctrl&&ctrl.value===text&&(!ctrl.options||[...ctrl.options].some(o=>o.value===text));
+        if(!gone&&carried)return;
+        (gone?goneFilters:liveFilters)[k]=text;if(ctrl)ctrl.value=preset(ctrl);
+      });
+    }
+    // The page has no list of flag names: the name of an id is the one its copies share and no other copy has.
+    function flagName(id){
+      const units=records.flatMap(r=>[...(r.copies||[]),r]),has=u=>(u.flag_ids||[]).includes(id);
+      let names=null;
+      units.filter(has).forEach(u=>{names=(names||u.flags||[]).filter(n=>(u.flags||[]).includes(n));});
+      units.filter(u=>!has(u)).forEach(u=>{names=names&&names.filter(n=>!(u.flags||[]).includes(n));});
+      const first=units.find(has),paired=first?.flags?.[first.flag_ids.indexOf(id)];
+      return names?.includes(paired)?paired:names?.[0]??paired??id;
+    }
+    function filters(){return {...Object.fromEntries(filterControls.map(c=>[c.dataset.bcFilter,c.value])),...liveFilters,...goneFilters,...(tabs.length && inventory!=='extras'?{inventory}:{})};}
     function selection(){if(virtual)return selectedInstances(records.map(r=>({checked:r.selected,entity:r.entity,ids:r.ids})));return selectedInstances([...list.querySelectorAll('[data-bc-selected]')].map(c=>({checked:c.checked,hidden:c.closest('[data-bc-row]').hidden,entity:c.dataset.entity,ids:JSON.parse(c.value)})));}
     if(virtual)mainSelection=selection;
     // #1957: on a list drawn from records the selection lives in the records; bw-bulk-edit.js mirrors it into the boxes and the bar.
@@ -631,7 +721,7 @@
       const n=list.querySelector('[data-bc-selected-count]');if(n){try{n.textContent=selection().ids.length+' selected';}catch(e){n.textContent=e.message;}}
     }
     function saveState(){
-      try{sessionStorage.setItem(key,JSON.stringify({query:search?.value,sort:sort?.value,direction:direction?.value,group:group?.value,filters:{...filters(),...(tabs.length?{inventory}:{})},limit,view:container.dataset.view,page:pageSize&&list.hasAttribute('data-bc-main')?page:undefined,scroll:window.scrollY}));}catch(_){}   // full or blocked storage only forgets the view (#1907)
+      try{sessionStorage.setItem(key,JSON.stringify({query:search?.value,sort:sort?.value,direction:direction?.value,group:group?.value,filters:{...filters(),...(tabs.length?{inventory}:{})},limit,view:container.dataset.view,page:pageSize&&list.hasAttribute('data-bc-main')?page:undefined,scroll:window.scrollY,openViewId,updatedAt:openViewUpdatedAt,gone:Object.keys(goneFilters),flagIds:openFlagIds}));}catch(_){}   // full or blocked storage only forgets the view (#1907)
     }
     const canFilter=()=>inventory!=='extras';
     // The Sets page (R3-01, #494): the sets sit under their storage's label tape in the storage index's order, under a plain label for another grouping, or in
@@ -667,14 +757,14 @@
     function bpState(result){
       const copies=result.reduce((n,r)=>n+Number(r.quantity||0),0),lost=result.reduce((n,r)=>n+Number(r.missing_parts||0),0);
       const summary=list.querySelector('[data-bp-view-summary]');if(summary)summary.textContent=copies+' '+(copies===1?'copy':'copies')+' · '+lost+' '+(lost===1?'part':'parts')+' missing in view';
-      const chosen=bpStorageFilter?bpStorageFilter.value:'';
+      const chosen=goneFilters.storage!==undefined?'':(bpStorageFilter?bpStorageFilter.value:'');
       list.querySelectorAll('[data-bp-storage]').forEach(b=>{const on=b.dataset.bpStorage===chosen;b.setAttribute('aria-pressed',String(on));b.classList.toggle('on',on);});
       const pick=list.querySelector('[data-bp-storage-select]');if(pick)pick.value=chosen;
-      const label=list.querySelector('[data-bp-storage-label]');if(label)label.textContent='Storage: '+(chosen===''?'all':chosen==='null'?'none':(bpById.get(chosen)?.name||'chosen'));
+      const label=list.querySelector('[data-bp-storage-label]');if(label)label.textContent='Storage: '+(goneFilters.storage!==undefined?(bpOpenView?.gone_names?.storage??goneFilters.storage)+' (deleted)':chosen===''?'all':chosen==='null'?'none':(bpById.get(chosen)?.name||'chosen'));
       const sorted=list.querySelector('[data-bp-sort-label]');if(sorted&&sort)sorted.textContent=(sort.options[sort.selectedIndex]?.textContent||'').toLowerCase();
     }
-    list.querySelectorAll('[data-bp-storage]').forEach(b=>b.addEventListener('click',()=>{if(bpStorageFilter){bpStorageFilter.value=b.dataset.bpStorage;render(true);}}));
-    list.querySelector('[data-bp-storage-select]')?.addEventListener('change',e=>{if(bpStorageFilter){bpStorageFilter.value=e.target.value;render(true);}});
+    list.querySelectorAll('[data-bp-storage]').forEach(b=>b.addEventListener('click',()=>{unset('storage');if(bpStorageFilter){bpStorageFilter.value=b.dataset.bpStorage;render(true);}}));
+    list.querySelector('[data-bp-storage-select]')?.addEventListener('change',e=>{unset('storage');if(bpStorageFilter){bpStorageFilter.value=e.target.value;render(true);}});
     // Search and Sort sit beside the tabs on a desktop and at the top of the Filter sheet on a phone.
     const bpFind=list.querySelector('[data-bp-find]');
     if(bpFind&&panel&&typeof matchMedia==='function'){
@@ -712,7 +802,7 @@
       // #551: the Added via row of a loose-stock list is about loose stock: under In sets it is gone and filters nothing.
       const sourceRow=list.querySelector('[data-bc-source]');
       if(sourceRow){sourceRow.hidden=scope==='sets';if(scope==='sets')sourceRow.querySelector('input').value='';}
-      const result=filterRows(records,search?.value||'',filters(),sort?sort.value:'index',direction?.value,group?.value,bpRank);
+      const result=Object.keys(goneFilters).length?[]:filterRows(records,search?.value||'',filters(),sort?sort.value:'index',direction?.value,group?.value,bpRank,openFlagIds);
       if(pageSize)page=Math.min(Math.max(1,page),Math.max(1,Math.ceil(result.length/pageSize)));
       const focused=document.activeElement,focusedRow=focused?.closest?.('[data-bc-row]');
       const copyCards=groupedInventory && root.hasAttribute('data-b-copy') && !list.hasAttribute('data-bc-pl-editing') && inventory!=='figures' && !!list.querySelector('[data-bc-missing]');
@@ -778,8 +868,9 @@
       const summary=list.querySelector('[data-bc-missing-summary]');if(summary){summary.textContent=missingSummary(result);summary.hidden=!summary.textContent;}
       const apply=list.querySelector('[data-bc-apply]');if(apply)apply.textContent='Show '+resultCount(result.length,listNoun(root.dataset.type),singularNoun(root.dataset.type));if(loaded)loaded.textContent='Loaded '+Math.min(limit,result.length)+' of '+result.length;
       if(more)more.hidden=limit>=result.length;updatePager(result.length);
-      const empty=list.querySelector('[data-bc-empty]');if(empty)empty.hidden=result.length>0;
-      if(chips){chips.replaceChildren();const active=[...(search?.value?[{label:'Search: '+search.value,clear:()=>search.value=''}]:[]),...filterControls.filter(c=>c.options&&c.value&&c.value!==preset(c)).map(c=>({label:c.parentElement.firstChild.textContent.trim()+': '+c.options[c.selectedIndex].textContent,clear:()=>c.value=preset(c)})),...(overControl?.value?[{label:'Missing parts: more than '+overControl.value,clear:()=>{overControl.value='';refuseOver(false);}}]:[])];active.forEach(a=>{const b=document.createElement('button');b.type='button';b.textContent=a.label+' ×';b.setAttribute('aria-label','Remove '+a.label);b.addEventListener('click',()=>{a.clear();render(true);});chips.append(b);});}
+      const viewEmpty=list.querySelector('[data-bp-view-empty]');if(viewEmpty)viewEmpty.hidden=!(bpOpenView&&result.length===0);
+      const empty=list.querySelector('[data-bc-empty]');if(empty)empty.hidden=result.length>0||!!bpOpenView;
+      if(chips){chips.replaceChildren();const active=[...(search?.value?[{label:'Search: '+search.value,clear:()=>search.value=''}]:[]),...Object.entries(goneFilters).map(([k,v])=>({label:filterLabel(k,filterControls.find(c=>c.dataset.bcFilter===k))+': '+(bpOpenView?.gone_names?.[k]??v)+' (deleted)',gone:[k,v],clear:()=>{delete goneFilters[k];delete openFlagIds[k];}})),...Object.entries(liveFilters).map(([k,v])=>({label:filterLabel(k,filterControls.find(c=>c.dataset.bcFilter===k&&c.options))+': '+(k==='flag'?flagName(v):v),live:[k,v],clear:()=>{delete liveFilters[k];delete openFlagIds[k];}})),...filterControls.filter(c=>c.options&&c.value&&c.value!==preset(c)&&c.selectedIndex>=0).map(c=>({label:c.parentElement.firstChild.textContent.trim()+': '+c.options[c.selectedIndex].textContent,clear:()=>{c.value=preset(c);delete openFlagIds[c.dataset.bcFilter];}})),...filterControls.filter(c=>['via','list'].includes(c.dataset.bcFilter)&&!c.options&&c.value).map(c=>{const k=c.dataset.bcFilter,button=srcButtons.find(b=>{const [sk,sv]=srcPair(b);return sk===k&&sv===c.value;});return {label:GONE_LABELS[k]+': '+(button?.textContent?.trim()||c.value),clear:()=>c.value=''};}),...(overControl?.value?[{label:'Missing parts: more than '+overControl.value,clear:()=>{overControl.value='';refuseOver(false);}}]:[])];active.forEach(a=>{const b=document.createElement('button');b.type='button';b.textContent=a.label+' ×';b.setAttribute('aria-label','Remove '+a.label);if(a.gone){b.dataset.bcGoneFilter=a.gone[0];b.dataset.bcGoneValue=a.gone[1];}if(a.live){b.dataset.bcFilter=a.live[0];b.value=a.live[1];}b.addEventListener('click',()=>{a.clear();render(true);});chips.append(b);});if(clearFiltersBtn)chips.append(clearFiltersBtn);if(saveViewBtn)chips.append(saveViewBtn);}
       picks.forEach(b=>b.setAttribute('aria-pressed',String(filters()[b.dataset.bcPick]===b.dataset.value)));
       if(overOwn&&overControl&&!overRefused)overOwn.value=overPresets.includes(overControl.value)?'':overControl.value;   // a chip's number is not repeated in the field
       groupPicks.forEach(b=>b.setAttribute('aria-pressed',String((group?.value||'')===b.dataset.bcGroupPick)));
@@ -795,19 +886,24 @@
       if(exportThese){
         const base=exportThese.dataset.bcExportBase,params=new URLSearchParams(),f=filters();
         if(search?.value.trim())params.set('q',search.value.trim());
-        Object.entries(f).forEach(([key,value])=>{if(value)params.set('f_'+key,value);});
+        // A gone flag keeps its stored id in the export, so that the file is as empty as the page.
+        const goneIds=Object.fromEntries(Object.keys(goneFilters).filter(k=>viewIds[k]).map(k=>[k,String(viewIds[k])]));
+        exportParams(f,{...goneIds,...openFlagIds},goneFilters).forEach(([key,value])=>params.append(key,value));
         const suffix=params.toString();
         exportThese.setAttribute('href',base+(suffix?'&'+suffix:''));
         exportThese.hidden=f.stock==='sets';
       }
       selectionCount();saveState();
+      if(typeof list.bcOnRender==='function')list.bcOnRender();
     }
     list.bcRender=()=>render();
+    list.bcFlagIds=()=>({...openFlagIds});
+    list.bcGoneFilters=()=>({...goneFilters});
     list.querySelector('[data-bc-missing-more]')?.addEventListener('click',()=>{missingExpanded=!missingExpanded;render();});
     const searchRender=debounce(()=>render(true),120);
     // #226: Date added starts newest first; the order buttons still turn it round.
     const sorted=()=>{if(sort?.value==='added'&&direction)direction.value='desc';render(true);};
-    [...filterControls,search,sort,direction,group].filter(Boolean).forEach(c=>c.addEventListener(c===search?'input':'change',c===search?searchRender:c===sort?sorted:()=>render(true)));
+    [...filterControls,search,sort,direction,group].filter(Boolean).forEach(c=>c.addEventListener(c===search?'input':'change',c===search?searchRender:c===sort?sorted:()=>{if(c.dataset?.bcFilter){unset(c.dataset.bcFilter);delete openFlagIds[c.dataset.bcFilter];}render(true);}));
     const scrim=list.querySelector('[data-bc-sheet-scrim]');
     const sortPanel=list.querySelector('[data-bc-sort-panel]');
     function syncSheets(){if(scrim)scrim.hidden=(panel.hidden||desktop())&&(!sortPanel||sortPanel.hidden||desktop());}
@@ -835,17 +931,17 @@
     list.querySelector('[data-bc-apply]')?.addEventListener('click',()=>{closeSheets();([...list.querySelectorAll('[data-bc-filters]')].find(b=>b.offsetParent)||list.querySelector('[data-bc-filters]'))?.focus();});
     list.querySelectorAll('[data-bc-sort-pick]').forEach(b=>b.addEventListener('click',()=>{sort.value=b.dataset.bcSortPick;sorted();}));
     list.querySelectorAll('[data-bc-order-pick]').forEach(b=>b.addEventListener('click',()=>{direction.value=b.dataset.bcOrderPick;render(true);}));
-    picks.forEach(b=>b.addEventListener('click',()=>{const control=filterControls.find(c=>c.dataset.bcFilter===b.dataset.bcPick);if(control)control.value=control.value===b.dataset.value?preset(control):b.dataset.value;if(b.dataset.bcPick==='missing_over')refuseOver(false);render(true);}));
+    picks.forEach(b=>b.addEventListener('click',()=>{const control=filterControls.find(c=>c.dataset.bcFilter===b.dataset.bcPick);unset(b.dataset.bcPick);delete openFlagIds[b.dataset.bcPick];if(control)control.value=control.value===b.dataset.value?preset(control):b.dataset.value;if(b.dataset.bcPick==='missing_over')refuseOver(false);render(true);}));
     groupPicks.forEach(b=>b.addEventListener('click',()=>{if(group){group.value=b.dataset.bcGroupPick;render(true);}}));
     quick.forEach(b=>b.addEventListener('click',()=>{
       const setFilter=(k,v)=>{const control=filterControls.find(c=>c.dataset.bcFilter===k);if(control)control.value=v;};
-      quickKeys.forEach(k=>setFilter(k,''));const [k,v]=b.dataset.bcQuick.split(':');if(k)setFilter(k,v);render(true);
+      quickKeys.forEach(k=>{setFilter(k,'');unset(k);delete openFlagIds[k];});const [k,v]=b.dataset.bcQuick.split(':');if(k)setFilter(k,v);render(true);
     }));
     // #551 (frame 45): the two Source chip rows, Added via and Last synced from, combine with each other and with the status tabs; a pressed chip clears its row.
-    srcButtons.forEach(b=>b.addEventListener('click',()=>{const [k,v]=srcPair(b),control=filterControls.find(c=>c.dataset.bcFilter===k);if(control){const on=control.value===v;srcButtons.forEach(o=>{if(srcPair(o)[0]===k)o.setAttribute('aria-pressed','false');});control.value=on?'':v;}render(true);}));
-    statusButtons.forEach(b=>b.addEventListener('click',()=>{const control=filterControls.find(c=>c.dataset.bcFilter==='status');if(control)control.value=b.dataset.bcStatus;render(true);}));
+    srcButtons.forEach(b=>b.addEventListener('click',()=>{const [k,v]=srcPair(b),control=filterControls.find(c=>c.dataset.bcFilter===k);unset(k);delete openFlagIds[k];if(control){const on=control.value===v;srcButtons.forEach(o=>{if(srcPair(o)[0]===k)o.setAttribute('aria-pressed','false');});control.value=on?'':v;}render(true);}));
+    statusButtons.forEach(b=>b.addEventListener('click',()=>{unset('status');const control=filterControls.find(c=>c.dataset.bcFilter==='status');if(control)control.value=b.dataset.bcStatus;render(true);}));
     tabs.forEach(b=>b.addEventListener('click',()=>{inventory=b.dataset.bcTab;render(true);const query=new URLSearchParams(location.search);query.set('inventory',inventory);try{window.history?.replaceState(null,'',location.pathname+'?'+query.toString()+ (location.hash||''));}catch(_){}}));
-    list.querySelector('[data-bc-reset]')?.addEventListener('click',()=>{filterControls.forEach(c=>c.value=preset(c));if(search)search.value='';refuseOver(false);render(true);});
+    list.querySelector('[data-bc-reset]')?.addEventListener('click',()=>{[...Object.keys(goneFilters),...Object.keys(liveFilters)].forEach(unset);Object.keys(openFlagIds).forEach(k=>delete openFlagIds[k]);filterControls.forEach(c=>c.value=preset(c));if(search)search.value='';refuseOver(false);render(true);});
     viewSwitch(list,container,'bc',key,root.dataset.type);
     const reveal=()=>{limit+=60;render();};more?.addEventListener('click',reveal);
     if(more && 'IntersectionObserver' in window)new IntersectionObserver(entries=>{if(entries.some(e=>e.isIntersecting)&&!more.hidden)reveal();},{rootMargin:'300px'}).observe(more);
@@ -854,7 +950,7 @@
     if(virtual&&window.BrickBulk)bulk=window.BrickBulk.wire({root,list,records,view:()=>({result:shownResult,page:shownPage}),selection,send,kind:root.dataset.type});   // #1957
     const top=list.querySelector('[data-bc-top]');top?.addEventListener('click',()=>window.scrollTo({top:0,behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'instant':'smooth'}));
     window.addEventListener('scroll',()=>{if(top)top.hidden=window.scrollY<window.innerHeight*3;},{passive:true});
-    window.addEventListener('pagehide',()=>{try{const data=JSON.parse(sessionStorage.getItem(key)||'{}');data.scroll=window.scrollY;sessionStorage.setItem(key,JSON.stringify(data));}catch(_){}});
+    window.addEventListener('pagehide',()=>{try{const data=JSON.parse(sessionStorage.getItem(key)||'{}');data.scroll=window.scrollY;data.openViewId=openViewId;data.updatedAt=openViewUpdatedAt;sessionStorage.setItem(key,JSON.stringify(data));}catch(_){}});
     function bindRow(n){if(n.dataset.bcKeyboard)return;n.dataset.bcKeyboard='true';n.addEventListener('keydown',e=>{if(e.target!==n)return;const visible=nodes.filter(x=>!x.hidden),i=visible.indexOf(n);if(e.key==='ArrowDown'||e.key==='ArrowUp'){e.preventDefault();visible[Math.max(0,Math.min(visible.length-1,i+(e.key==='ArrowDown'?1:-1)))]?.focus();}else if(e.key==='Enter')n.querySelector('[data-bc-item-link],a')?.click();});}
     try{render();}finally{list.removeAttribute('data-bc-pending');}if(saved?.scroll && list.hasAttribute('data-bc-main') && (!pageSize || (Number(saved.page)||1)===page))requestAnimationFrame(()=>window.scrollTo(0,saved.scroll));
     lists.push({list,search,panel,sortPanel,desktop,togglePanel,canFilter,syncSheets});

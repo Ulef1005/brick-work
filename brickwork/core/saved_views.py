@@ -301,20 +301,30 @@ def _narrow_flag_ids(matched, context, required):
 def _present_view(row, lookups, context):
     stored_filters = json.loads(row['filters'])
     page_filters = {}
+    flag_ids = {}
     gone = {}
+    gone_names = {}
     for key, value in stored_filters.items():
         page_value, is_gone = _resolve_filter(key, value, lookups, context, stored=True)
         page_filters[key] = page_value
+        if key in ('flag', 'flags', 'tag'):
+            flag_ids[key] = value
         gone[key] = is_gone
+        if is_gone and key in lookups:
+            entry = lookups[key].get(value)
+            if entry is not None:
+                gone_names[key] = entry['name']
     return dict(
         id=row['id'],
         name=row['name'],
         query=row['query'],
         filters=page_filters,
         stored_filters=stored_filters,
+        flag_ids=flag_ids,
         sort=row['sort'],
         direction=row['direction'],
         gone=gone,
+        gone_names=gone_names,
         has_gone=any(gone.values()),
         created_at=row['created_at'],
         updated_at=row['updated_at'],

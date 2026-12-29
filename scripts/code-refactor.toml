@@ -233,7 +233,7 @@ files = [
 id = "web-views-sync"           # about 85k
 title = "web: views.py and the sync pages"
 files = [
-    "brickwork/web/views.py", "brickwork/web/add_kept.py", "brickwork/web/sync_*.py", "brickwork/web/token_rows.py",
+    "brickwork/web/views.py", "brickwork/web/saved_view_views.py", "brickwork/web/add_kept.py", "brickwork/web/sync_*.py", "brickwork/web/token_rows.py",
 ]
 
 [[chunk]]

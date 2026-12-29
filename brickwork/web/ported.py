@@ -108,6 +108,8 @@ PORTED |= {'web.bw_instruction_folder_scan', 'web.bw_instruction_folder_assign',
            'web.bw_instruction_folder_state', 'web.bw_instruction_folder_files', 'web.bw_instruction_folder_sets'}
 PORTED |= {'web.bw_parts3d', 'web.bw_parts3d_one', 'web.bw_parts3d_shape', 'web.bw_parts3d_file',
            'web.bw_parts3d_missed', 'web.bw_parts3d_searches', 'web.bw_parts3d_searches_clear'}   # #1969: the page "3D parts": search and tree (part_views.py)
+# #2017: the saved views' writes (create, rename, change, delete, restore, undo) and the view's CSV (saved_view_views.py).
+PORTED |= {'web.bw_saved_view_action', 'web.bw_saved_view_export'}
 
 from . import model_views  # noqa: E402,F401 — the 3D model file of a set (#1101 slice 1)
 from . import custom_set_views  # noqa: E402,F401 — the Add screens of a custom set (#1874)

@@ -2170,6 +2170,7 @@ def bw_collection(kind):
         abort(404)
     error = None
     rows, choices = [], dict(storages=[], places=[], lots=[], flags=[], colours=[])
+    saved_views_list, open_view = [], None
     try:
         if brickwork_path().is_file():                                 # no file yet: the first-run page, as with no catalogue
             with _database(read_only=True) as db:
@@ -2177,6 +2178,7 @@ def bw_collection(kind):
                 from .model_views import attach_stills
                 attach_stills(db, rows)
                 choices = collection.options(db)
+                saved_views_list, open_view = saved_view_views.page_views(db, rows, request.args.get('view')) if kind == 'S' else ([], None)
     except NoCatalogue:
         pass                                                           # first run: the page says how to get a catalogue
     except (sqlite3.Error, OSError, ValueError) as exc:
@@ -2186,7 +2188,7 @@ def bw_collection(kind):
         storage_index=collection.storage_index(rows, choices['storages']) if kind == 'S' else [],
         source_chips=collection.source_chips(rows), source_words=collection.source_words(),
         lot_total=ui.lot_total(rows) if kind == 'P' else 0,
-        csrf_token=bw_add_token(), can_edit=bw_collection_editable(), detail=None,
+        csrf_token=bw_add_token(), can_edit=bw_collection_editable(), detail=None, saved_views=saved_views_list, open_view=open_view,
         first_run=setup_state.first_run(bw_collection_editable()) if kind == 'S' and not rows and not error else None)
 
 
@@ -3385,6 +3387,7 @@ from . import import_views  # noqa: E402,F401 — Import from BrickTracker (#11)
 
 from . import list_views  # noqa: E402,F401 — printable lists and CSV (#43)
 from . import valuation_views  # noqa: E402,F401 — value and gain, Paid vs value, the insurance report (#57)
+from . import saved_view_views  # noqa: E402,F401 — the saved views of the Sets list (#2017)
 
 
 @web_page.get('/collection/item/<int:item_id>/supersets')

@@ -42,7 +42,7 @@
 
 {% macro site_band(model3d) -%}
 {%- set builds = model3d.builds -%}
-<div class="bm-site" data-bm-site><div class="bm-site-band"><a class="bm-site-logo" href="{{ model3d.site_url }}" target="_blank" rel="noopener noreferrer"><img src="{{ bw_static('brickwork/backoftheboxbuilds.png') }}" width="195" height="60" alt="In partnership with Back of the Box Builds"></a><p><b aria-hidden="true">In partnership with Back of the Box Builds</b>More models for this set, designed by fans and shown with the site’s permission.</p></div>
+<div class="bm-site" data-bm-site><div class="bm-site-band"><a class="bm-site-logo" href="{{ model3d.site_url }}" target="_blank" rel="noopener noreferrer"><img src="{{ bw_static('brickwork/backoftheboxbuilds.png') }}" width="195" height="60" alt="In partnership with Back of the Box Builds"></a><p><b aria-hidden="true">In partnership with Back of the Box Builds</b>Builds for this set on Back of the Box Builds, shown with the site’s permission.</p></div>
 {%- for b in builds[:2] -%}
 {{ site_build_row(model3d, b) }}
 {%- endfor -%}

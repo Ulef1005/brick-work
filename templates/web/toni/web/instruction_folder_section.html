@@ -1,0 +1,70 @@
+{% macro warn_icon() %}<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3L2 20h20z"/><path d="M12 9v5M12 17h.01"/></svg>{% endmacro %}
+{% macro file_row(item, can_edit, csrf_token) -%}
+<div class="bw-folder-file" data-bw-folder-id="{{ item.id }}">
+<div class="bw-folder-finfo"><strong>{{ item.name }}</strong>{% if item.folder %}<span class="bw-folder-dir">{{ item.folder }}</span>{% endif %}{% if item.why %}<p class="bw-folder-why">{{ item.why }}</p>{% endif %}</div>
+{% if can_edit and (item.primary or item.can_ignore or item.can_stop_ignoring) %}<div class="bw-folder-acts">
+{% if item.primary %}{% if item.primary.kind == 'assign' %}<form method="post" action="{{ url_for('web.bw_instruction_folder_assign', identifier=item.id) }}" data-bw-folder-form><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><input type="hidden" name="number" value="{{ item.primary.number }}"><button type="submit" class="bw-folder-btn">{{ item.primary.label }}</button></form>{% else %}<button type="button" class="bw-folder-btn" data-bw-folder-choose data-file-id="{{ item.id }}" data-file-name="{{ item.name }}" data-file-folder="{{ item.folder }}" data-assign-url="{{ url_for('web.bw_instruction_folder_assign', identifier=item.id) }}">{{ item.primary.label }}</button>{% endif %}{% endif %}
+{% if item.secondary %}<button type="button" class="bw-folder-btn" data-bw-folder-choose data-file-id="{{ item.id }}" data-file-name="{{ item.name }}" data-file-folder="{{ item.folder }}" data-assign-url="{{ url_for('web.bw_instruction_folder_assign', identifier=item.id) }}">{{ item.secondary.label }}</button>{% endif %}
+{% if item.can_ignore %}<form method="post" action="{{ url_for('web.bw_instruction_folder_ignore', identifier=item.id) }}" data-bw-folder-form><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><button type="submit" class="bw-folder-quiet">Ignore</button></form>{% endif %}
+{% if item.can_stop_ignoring %}<form method="post" action="{{ url_for('web.bw_instruction_folder_stop_ignoring', identifier=item.id) }}" data-bw-folder-form><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><button type="submit" class="bw-folder-btn">Stop ignoring</button></form>{% endif %}
+</div>{% endif %}
+</div>
+{%- endmacro %}
+{% if only_rows %}
+{% for item in page.rows %}{{ file_row(item, can_edit, csrf_token) }}{% endfor %}
+{% if page.remaining > 0 %}<div class="bw-folder-more" data-bw-folder-more data-which="{{ page.which }}" data-offset="{{ page.next_offset }}" data-remaining="{{ page.remaining }}"><button type="button" class="bw-folder-btn" data-bw-folder-more-btn>Show {{ page.next_count }} more</button></div>{% endif %}
+{% else %}
+{% set st = folder.status %}
+<section class="bw-folder" data-bw-folder-section data-bw-folder-status="{{ st }}" aria-labelledby="bw-folder-heading">
+<div class="bw-folder-head">
+<h2 id="bw-folder-heading" tabindex="-1">Instruction folder</h2>
+{% if can_edit and st != 'none' %}
+<form method="post" action="{{ url_for('web.bw_instruction_folder_scan') }}" data-bw-folder-scan-form><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><button type="submit" class="bw-folder-btn"{% if st == 'scanning' %} disabled{% endif %}>{{ 'Scan again' if st == 'failed' else 'Scan the folder' }}</button></form>
+{% endif %}
+<div class="bw-folder-lines">
+{% if st == 'none' %}
+<p>No instruction folder is connected. Mount a folder with your PDFs into Brick Work, then scan it here.</p>
+{% elif st == 'never' %}
+<p>Folder connected. Not scanned yet.</p>
+{% elif st == 'scanning' %}
+<p data-bw-folder-progress-text>{% if folder.scanning_count %}Scanning the instruction folder · {{ '{:,}'.format(folder.scanning_count) }} {{ 'PDF' if folder.scanning_count == 1 else 'PDFs' }} so far{% else %}Scanning the instruction folder{% endif %}</p>
+{% elif st == 'failed' %}
+<p class="bw-folder-warn">{{ warn_icon() }}<span>{{ folder.message }}</span></p>
+{% else %}
+{% set scan_time = (toni_stamp(folder.scanned_at_iso, with_time=True) if toni_stamp is defined and folder.scanned_at_iso else folder.scanned_at) %}
+{% set parts = [] %}
+{% if scan_time %}{% set _ = parts.append('Last scan ' ~ scan_time) %}{% endif %}
+{% set _ = parts.append('{:,}'.format(folder.found) ~ (' PDF found' if folder.found == 1 else ' PDFs found')) %}
+{% set _ = parts.append('{:,}'.format(folder.linked) ~ ' linked to a set') %}
+{% set _ = parts.append('{:,}'.format(folder.to_assign) ~ ' to assign') %}
+{% if folder.ignored %}{% set _ = parts.append('{:,}'.format(folder.ignored) ~ ' ignored') %}{% endif %}
+{% if folder.missing %}{% set _ = parts.append('{:,}'.format(folder.missing) ~ ' missing') %}{% endif %}
+<p>{{ parts|join(' · ') }}</p>
+{% if can_edit and folder.found and folder.found == folder.linked + folder.ignored %}<p>Every PDF belongs to a set or is ignored.</p>
+{% elif can_edit %}<p>Brick Work only reads this folder. It never changes, moves or deletes a file.</p>{% endif %}
+{% endif %}
+</div>
+</div>
+{% if st == 'none' %}
+<div><a class="bw-folder-link" href="{{ folder.docs_url }}">How to connect a folder</a></div>
+{% elif st == 'scanning' %}
+<div class="bw-folder-prog" role="progressbar" aria-label="Scanning"><i></i></div>
+{% endif %}
+{% if st in ('done', 'failed') %}
+{% if folder.to_assign > 0 %}
+<div class="bw-folder-subhead">
+<h3>To assign · {{ '{:,}'.format(folder.to_assign) }}</h3>
+{% if can_edit and folder.suggested > 0 %}<form method="post" action="{{ url_for('web.bw_instruction_folder_assign_suggested') }}" data-bw-folder-form><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><button type="submit" class="bw-folder-btn bw-folder-btn-primary">Assign all suggested · {{ '{:,}'.format(folder.suggested) }}</button></form>{% endif %}
+</div>
+<div class="bw-folder-files" data-bw-folder-list="open">{% for item in folder.files %}{{ file_row(item, can_edit, csrf_token) }}{% endfor %}</div>
+{% if folder.open_remaining > 0 %}<div class="bw-folder-more" data-bw-folder-more data-which="open" data-offset="{{ folder.files|length }}" data-remaining="{{ folder.open_remaining }}"><button type="button" class="bw-folder-btn" data-bw-folder-more-btn>Show {{ folder.open_next }} more</button></div>{% endif %}
+{% endif %}
+{% if folder.ignored > 0 or folder.missing > 0 %}
+<div class="bw-folder-folds">
+{% if folder.ignored > 0 %}<details class="kit-disclosure bw-folder-fold" data-bw-folder-fold="ignored"><summary>Ignored · {{ '{:,}'.format(folder.ignored) }}</summary><div class="bw-folder-files" data-bw-folder-list="ignored"></div></details>{% endif %}
+{% if folder.missing > 0 %}<details class="kit-disclosure bw-folder-fold" data-bw-folder-fold="missing"><summary>Missing · {{ '{:,}'.format(folder.missing) }}</summary><div class="bw-folder-files" data-bw-folder-list="missing"></div></details>{% endif %}
+</div>
+{% endif %}
+{% endif %}
+</section>
+{% endif %}

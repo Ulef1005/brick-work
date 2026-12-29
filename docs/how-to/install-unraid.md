@@ -34,6 +34,18 @@ When the container shows as started, select its icon and choose **WebUI**, or op
 
 Brick Work is for a home network or a VPN: do not forward its port to the internet.
 
+## Your own instruction PDFs
+
+*Since 1.4.0.*
+
+If you keep instruction PDFs in a share, Brick Work can read them there:
+
+1. On the **Docker** tab, edit the container and choose **Add another Path, Port, Variable, Label or Device**.
+2. Choose the type **Path**. Set the container path to `/app/instructions`, the host path to your folder, for example `/mnt/user/instructions`, and the access mode to **Read Only**.
+3. Apply, then open **Tools & Admin → Instruction files** and press **Scan the folder**.
+
+The user `99:100` must be able to read the folder. It is not part of the **Data** folder, so back it up yourself. See [Read PDFs from a folder](add-a-box-or-instructions.md#read-pdfs-from-a-folder).
+
 ## Keeping it up to date
 
 The template uses the image tag `latest`, so Unraid offers each new release on the **Docker** tab. Read the [upgrade guide](upgrade.md) first and back up the **Data** folder before you update. To stay on one release, edit the container and put its version after the repository name, for example `ghcr.io/ulef1005/brick-work:1.3.1`. The upgrade guide's Git steps do not apply to you.

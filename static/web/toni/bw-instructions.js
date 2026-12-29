@@ -107,3 +107,240 @@
  const initialDownload=new URL(location.href).searchParams.get('download');if(initialDownload&&/^\d+$/.test(initialDownload)){download=Number(initialDownload);$('progress').hidden=false;}
  if(jobs.length){results();if(download)$('results').hidden=true;poll();}else if(editable&&/^\d+$/.test(root.dataset.item)){find({item_ids:[Number(root.dataset.item)]});}
 })();
+
+// The Instruction folder section of the Instruction files page (#1995).
+(() => {
+ 'use strict';
+ if (typeof document === 'undefined' || typeof document.querySelector !== 'function') return;
+ const root = document.querySelector('[data-bw-folder-root]');
+ if (!root || !root.dataset || !root.dataset.stateUrl) return;
+ const part = (name) => root.querySelector(`[data-bw-folder-${name}]`);
+ const slot = part('slot'), note = part('note'), noteText = part('note-text'), undoBtn = part('undo');
+ const dialog = part('dialog'), sheetSub = part('sheet-sub'), sheetClose = part('sheet-close');
+ const searchInput = part('search'), searchMsg = part('search-msg'), picks = part('picks'), assignBtn = part('assign');
+ const { csrf, stateUrl, filesUrl, searchUrl, undoUrl } = root.dataset;
+ const Request = window.BrickRequest;
+ const KEPT = 'bw-folder-note', FAILED_POLLS = 5;
+ let pollTimer = null, failedPolls = 0, lastEventId = null, reloadDue = false;
+ let activeAssignUrl = null, activeTrigger = null, searchTimer = null, searchTurn = 0;
+
+ const showNote = (message, eventId = null) => {
+  noteText.textContent = message || '';
+  lastEventId = eventId;
+  undoBtn.hidden = eventId == null;
+  note.hidden = false;
+  note.focus();
+ };
+ const failed = (error, task) => showNote(Request.say(error, task));
+
+ // A change also moves the Booklets list and the headline: the page is read again, and the note waits in the tab's storage.
+ const reloadWith = (kept) => {
+  try { sessionStorage.setItem(KEPT, JSON.stringify(kept)); } catch {}
+  location.reload();
+ };
+ const showKept = () => {
+  let kept = null;
+  try { kept = JSON.parse(sessionStorage.getItem(KEPT)); sessionStorage.removeItem(KEPT); } catch {}
+  if (!kept) return;
+  if (kept.message) showNote(kept.message, kept.event == null ? null : kept.event);
+  else focusHeading();
+ };
+
+ const section = () => slot.querySelector('[data-bw-folder-section]');
+ const scanning = () => { const now = section(); return Boolean(now) && now.dataset.bwFolderStatus === 'scanning'; };
+ const focusHeading = () => { const heading = slot.querySelector('h2'); if (heading) heading.focus({ preventScroll: true }); };
+
+ const stopPolling = () => { clearTimeout(pollTimer); pollTimer = null; };
+ const schedulePoll = () => {
+  stopPolling();
+  if ((reloadDue || scanning()) && !document.hidden) pollTimer = setTimeout(pollOnce, 2000);
+ };
+ // Someone is filling in the upload form or a search: the page is not read again under their hands.
+ const busy = () => {
+  const upload = document.querySelector('#upload'), field = document.activeElement;
+  return Boolean(upload && upload.open || dialog && dialog.open || field && ['INPUT', 'SELECT', 'TEXTAREA'].includes(field.tagName));
+ };
+ // A scan that ended (also one too short for a poll to see) reads the page again, at once or as soon as nobody is typing.
+ const applyState = (data, started = false) => {
+  const was = scanning(), ended = data.status !== 'scanning' && (was || started);
+  if (ended && !busy()) { reloadWith({}); return; }
+  reloadDue = ended;                                       // a new scan is followed again, and its end reads the page
+  if (was && data.status === 'scanning') {
+   const text = slot.querySelector('[data-bw-folder-progress-text]');
+   if (text && data.found > 0) text.textContent = `Scanning the instruction folder · ${Number(data.found).toLocaleString('en-US')} ${data.found === 1 ? 'PDF' : 'PDFs'} so far`;
+  } else {
+   const held = slot.contains(document.activeElement);
+   slot.innerHTML = data.html;
+   if (held) focusHeading();
+  }
+  schedulePoll();
+ };
+ const pollOnce = async () => {
+  if (reloadDue) {
+   if (busy()) schedulePoll(); else reloadWith({});
+   return;
+  }
+  try {
+   applyState(await Request.read(stateUrl, { task: 'read' }));
+   failedPolls = 0;
+  } catch (error) {
+   failedPolls += 1;
+   if (error.login || failedPolls >= FAILED_POLLS) failed(error, 'read');
+   else schedulePoll();
+  }
+ };
+
+ const rowsOf = async (which, offset) => Request.read(
+  `${filesUrl}?${new URLSearchParams({ which, offset, limit: 30 })}`, { as: 'text', task: 'read' });
+ const appendRows = (list, html, oldMore) => {
+  const tpl = document.createElement('template');
+  tpl.innerHTML = html;
+  const rows = Array.from(tpl.content.querySelectorAll('.bw-folder-file'));
+  const more = tpl.content.querySelector('[data-bw-folder-more]');
+  for (const row of rows) list.appendChild(row);
+  if (oldMore) oldMore.remove();
+  if (more) list.after(more);
+  return rows;
+ };
+ const loadMore = async (wrap) => {
+  const btn = wrap.querySelector('[data-bw-folder-more-btn]'), which = wrap.dataset.which;
+  btn.disabled = true;
+  try {
+   const rows = appendRows(slot.querySelector(`[data-bw-folder-list="${which}"]`), await rowsOf(which, wrap.dataset.offset), wrap);
+   if (rows.length) { rows[0].tabIndex = -1; rows[0].focus({ preventScroll: true }); }
+  } catch (error) {
+   btn.disabled = false;
+   failed(error, 'read');
+  }
+ };
+ const loadFold = async (fold) => {
+  if (fold.dataset.loaded === '1') return;
+  fold.dataset.loaded = '1';
+  const which = fold.dataset.bwFolderFold;
+  try {
+   appendRows(fold.querySelector(`[data-bw-folder-list="${which}"]`), await rowsOf(which, 0), null);
+  } catch (error) {
+   fold.dataset.loaded = '';
+   failed(error, 'read');
+  }
+ };
+
+ const closeDialog = () => {
+  clearTimeout(searchTimer);
+  searchTurn += 1;
+  dialog.close();
+  activeAssignUrl = null;
+  if (activeTrigger) activeTrigger.focus();
+  activeTrigger = null;
+ };
+ const clearPicks = (message) => {
+  picks.replaceChildren();
+  picks.hidden = true;
+  searchMsg.textContent = message || '';
+  searchMsg.hidden = !message;
+  assignBtn.disabled = true;
+ };
+ const openDialog = (trigger) => {
+  activeTrigger = trigger;
+  activeAssignUrl = trigger.dataset.assignUrl;
+  sheetSub.textContent = [trigger.dataset.fileName, trigger.dataset.fileFolder].filter(Boolean).join(' · ');
+  searchInput.value = '';
+  clearPicks();
+  dialog.showModal();
+  searchInput.focus();
+ };
+ const pick = (item) => {
+  const label = Request.el('label', null, 'bw-folder-pick'), radio = Request.el('input'), text = Request.el('span');
+  radio.type = 'radio';
+  radio.name = 'bw_folder_pick';
+  radio.value = item.number;
+  const picture = Request.el(item.image ? 'img' : 'span', null, item.image ? '' : 'bw-folder-pick-ph');
+  if (item.image) { picture.src = `/manage/images/${item.image}?w=320`; picture.alt = ''; }
+  text.append(Request.el('span', item.number, 'bw-folder-mono'), Request.el('b', item.name));
+  const facts = [item.theme, item.year].filter(Boolean).join(' · ');
+  if (facts) text.append(Request.el('small', facts));
+  label.append(radio, picture, text);
+  return label;
+ };
+ const runSearch = async () => {
+  const query = searchInput.value.trim(), turn = searchTurn += 1;
+  if (!query) { clearPicks(); return; }
+  try {
+   const data = await Request.read(`${searchUrl}?${new URLSearchParams({ q: query })}`, { task: 'read' });
+   if (turn !== searchTurn) return;
+   clearPicks(data.items.length ? '' : 'No matching sets.');
+   for (const item of data.items) picks.appendChild(pick(item));
+   picks.hidden = !data.items.length;
+  } catch (error) {
+   if (turn === searchTurn) clearPicks(Request.say(error, 'read'));
+  }
+ };
+
+ const post = (form) => Request.send(form.action, new FormData(form), { task: 'once' });
+ root.addEventListener('click', (event) => {
+  const more = event.target.closest('[data-bw-folder-more-btn]');
+  if (more) { loadMore(more.closest('[data-bw-folder-more]')); return; }
+  const choose = event.target.closest('[data-bw-folder-choose]');
+  if (choose) openDialog(choose);
+ });
+ root.addEventListener('toggle', (event) => {
+  const fold = event.target;
+  if (fold.matches && fold.matches('[data-bw-folder-fold]') && fold.open) loadFold(fold);
+ }, true);
+ root.addEventListener('submit', async (event) => {
+  const form = event.target, scan = form.matches('[data-bw-folder-scan-form]');
+  if (!scan && !form.matches('[data-bw-folder-form]')) return;
+  event.preventDefault();
+  const btn = form.querySelector('button[type="submit"]');
+  btn.disabled = true;
+  try {
+   const data = await post(form);
+   if (!scan) { reloadWith({ message: data.message, event: data.event_id }); return; }
+   failedPolls = 0;
+   applyState(await Request.read(stateUrl, { task: 'read' }), true);
+   focusHeading();
+  } catch (error) {
+   btn.disabled = false;
+   failed(error, scan ? 'read' : 'once');
+  }
+ });
+ undoBtn.addEventListener('click', async () => {
+  if (lastEventId == null) return;
+  undoBtn.disabled = true;
+  try {
+   const data = await Request.send(undoUrl, { event_id: lastEventId }, { csrf, task: 'add-undo' });
+   reloadWith({ message: data.message || 'Undone' });
+  } catch (error) {
+   showNote(Request.say(error, 'add-undo'), lastEventId);
+  } finally {
+   undoBtn.disabled = false;
+  }
+ });
+
+ if (dialog) {
+  sheetClose.addEventListener('click', closeDialog);
+  dialog.addEventListener('cancel', (event) => { event.preventDefault(); closeDialog(); });
+  dialog.addEventListener('click', (event) => { if (event.target === dialog) closeDialog(); });
+  searchInput.addEventListener('input', () => { clearTimeout(searchTimer); searchTimer = setTimeout(runSearch, 200); });
+  picks.addEventListener('change', () => { assignBtn.disabled = false; });
+  assignBtn.addEventListener('click', async () => {
+   const chosen = picks.querySelector('input[name="bw_folder_pick"]:checked');
+   if (!chosen || !activeAssignUrl) return;
+   assignBtn.disabled = true;
+   const data = new FormData();
+   data.append('number', chosen.value);
+   try {
+    const answer = await Request.send(activeAssignUrl, data, { csrf, task: 'once' });
+    reloadWith({ message: answer.message, event: answer.event_id });
+   } catch (error) {
+    searchMsg.textContent = Request.say(error, 'once');
+    searchMsg.hidden = false;
+    assignBtn.disabled = false;
+   }
+  });
+ }
+
+ document.addEventListener('visibilitychange', () => { if (document.hidden) stopPolling(); else schedulePoll(); });
+ showKept();
+ schedulePoll();
+})();

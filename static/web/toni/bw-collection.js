@@ -515,7 +515,7 @@
     let nodes=[...container.querySelectorAll('[data-bc-row]')];
     const records=virtual?decodeRecords(JSON.parse(source.textContent)):nodes.map((node,i)=>({...JSON.parse(node.dataset.record||'{}'),node,index:i}));
     const search=list.querySelector('[data-bc-search]'),sort=list.querySelector('[data-bc-sort]'),direction=list.querySelector('[data-bc-direction]'),group=list.querySelector('[data-bc-group]');
-    const filterControls=[...list.querySelectorAll('[data-bc-filter]')],chips=list.querySelector('[data-bc-chips]'),count=list.querySelector('[data-bc-count]'),panel=list.querySelector('[data-bc-panel]');
+    const filterControls=[...list.querySelectorAll('[data-bc-filter]')],chips=list.querySelector('[data-bc-chips]'),saveViewBtn=chips?.querySelector('[data-bp-save-view]'),count=list.querySelector('[data-bc-count]'),panel=list.querySelector('[data-bc-panel]');
     let inventory='parts',shownScope;
     // A filter with a default (the Stock scope of Parts and Minifigures, #20) returns to it instead of to Any.
     const preset=c=>c.dataset.bcDefault||'';
@@ -596,6 +596,13 @@
     }
     const key=listStateKey(index);let saved;
     try {saved=JSON.parse(sessionStorage.getItem(key));}catch(_){}
+    const openViewNode=list.querySelector('[data-bp-open-view]');
+    let bpOpenView=null;
+    if(openViewNode){try{const parsed=JSON.parse(openViewNode.textContent||'null');if(parsed&&typeof parsed==='object'&&parsed.id)bpOpenView=parsed;}catch(_){}}
+    if(bpOpenView){saved={query:bpOpenView.query||'',sort:bpOpenView.sort||'number',direction:bpOpenView.direction||'asc',group:saved?.group||list.dataset?.bcDefaultGroup||'',filters:{...(bpOpenView.filters||{})},view:saved?.view};}
+    const goneFilters={};
+    const GONE_LABELS={storage:'Storage',place:'Place',lot:'Lot',flag:'Flag',flags:'Flags',tag:'Tag',theme:'Theme',subtheme:'Subtheme',year:'Year',status:'Status',build_state:'Build state',condition:'Condition',has:'Has',type:'Type',colour:'Colour',stock:'Stock',category:'Category',problem:'Problem',duplicates:'Duplicates',via:'Added via',list:'Last synced from',missing_over:'Missing parts'};
+    const filterLabel=(k,c)=>{const t=c?.parentElement?.firstChild?.textContent?.trim();return t||GONE_LABELS[k]||(k.charAt(0).toUpperCase()+k.slice(1).replace(/_/g,' '));};
     filterControls.filter(c=>c.hasAttribute('data-bc-options')).forEach(c=>{
       [...new Set(records.map(r=>String(r[c.dataset.bcFilter]||'')).filter(Boolean))].sort().forEach(value=>{const o=document.createElement('option');o.value=value;o.textContent=value;c.append(o);});
     });
@@ -617,11 +624,19 @@
     overOwn?.addEventListener('change',()=>{
       const text=overOwn.value.trim(),refused=!!overOwn.validity?.badInput||(text!==''&&!wholeLimit(text));
       refuseOver(refused);
-      if(!refused&&overControl){overControl.value=text===''?'':String(Number(text));render(true);}
+      if(!refused&&overControl){delete goneFilters.missing_over;overControl.value=text===''?'':String(Number(text));render(true);}
     });
+    if(bpOpenView){
+      Object.entries(bpOpenView.filters||{}).forEach(([k,v])=>{
+        if(params.has(k)||v===null||v===undefined||v==='')return;
+        const text=String(v),ctrl=filterControls.find(c=>c.dataset.bcFilter===k),serverGone=!!bpOpenView.gone?.[k];
+        const offered=ctrl?(ctrl.options?[...ctrl.options].some(o=>o.value===text):(ctrl.type==='hidden'&&ctrl!==overControl?(['via','list'].includes(k)?srcButtons.some(b=>{const [sk,sv]=srcPair(b);return sk===k&&sv===text;}):true):ctrl===overControl?wholeLimit(text):true)):false;
+        if(serverGone||(ctrl&&!offered)){goneFilters[k]=text;if(ctrl)ctrl.value=preset(ctrl);}
+      });
+    }
     // #551: a Source filter that no chip offers any more (a set archived, a run undone, a stale link) is dropped, not kept invisible; a select drops it by itself.
     filterControls.forEach(c=>{if(c!==overControl&&c.type==='hidden'&&c.value&&!srcButtons.some(b=>{const [k,v]=srcPair(b);return k===c.dataset.bcFilter&&v===c.value;}))c.value='';});
-    function filters(){return {...Object.fromEntries(filterControls.map(c=>[c.dataset.bcFilter,c.value])),...(tabs.length && inventory!=='extras'?{inventory}:{})};}
+    function filters(){return {...Object.fromEntries(filterControls.map(c=>[c.dataset.bcFilter,c.value])),...goneFilters,...(tabs.length && inventory!=='extras'?{inventory}:{})};}
     function selection(){if(virtual)return selectedInstances(records.map(r=>({checked:r.selected,entity:r.entity,ids:r.ids})));return selectedInstances([...list.querySelectorAll('[data-bc-selected]')].map(c=>({checked:c.checked,hidden:c.closest('[data-bc-row]').hidden,entity:c.dataset.entity,ids:JSON.parse(c.value)})));}
     if(virtual)mainSelection=selection;
     // #1957: on a list drawn from records the selection lives in the records; bw-bulk-edit.js mirrors it into the boxes and the bar.
@@ -667,14 +682,14 @@
     function bpState(result){
       const copies=result.reduce((n,r)=>n+Number(r.quantity||0),0),lost=result.reduce((n,r)=>n+Number(r.missing_parts||0),0);
       const summary=list.querySelector('[data-bp-view-summary]');if(summary)summary.textContent=copies+' '+(copies===1?'copy':'copies')+' · '+lost+' '+(lost===1?'part':'parts')+' missing in view';
-      const chosen=bpStorageFilter?bpStorageFilter.value:'';
+      const chosen=goneFilters.storage!==undefined?'':(bpStorageFilter?bpStorageFilter.value:'');
       list.querySelectorAll('[data-bp-storage]').forEach(b=>{const on=b.dataset.bpStorage===chosen;b.setAttribute('aria-pressed',String(on));b.classList.toggle('on',on);});
       const pick=list.querySelector('[data-bp-storage-select]');if(pick)pick.value=chosen;
-      const label=list.querySelector('[data-bp-storage-label]');if(label)label.textContent='Storage: '+(chosen===''?'all':chosen==='null'?'none':(bpById.get(chosen)?.name||'chosen'));
+      const label=list.querySelector('[data-bp-storage-label]');if(label)label.textContent='Storage: '+(goneFilters.storage!==undefined?goneFilters.storage+' (deleted)':chosen===''?'all':chosen==='null'?'none':(bpById.get(chosen)?.name||'chosen'));
       const sorted=list.querySelector('[data-bp-sort-label]');if(sorted&&sort)sorted.textContent=(sort.options[sort.selectedIndex]?.textContent||'').toLowerCase();
     }
-    list.querySelectorAll('[data-bp-storage]').forEach(b=>b.addEventListener('click',()=>{if(bpStorageFilter){bpStorageFilter.value=b.dataset.bpStorage;render(true);}}));
-    list.querySelector('[data-bp-storage-select]')?.addEventListener('change',e=>{if(bpStorageFilter){bpStorageFilter.value=e.target.value;render(true);}});
+    list.querySelectorAll('[data-bp-storage]').forEach(b=>b.addEventListener('click',()=>{delete goneFilters.storage;if(bpStorageFilter){bpStorageFilter.value=b.dataset.bpStorage;render(true);}}));
+    list.querySelector('[data-bp-storage-select]')?.addEventListener('change',e=>{delete goneFilters.storage;if(bpStorageFilter){bpStorageFilter.value=e.target.value;render(true);}});
     // Search and Sort sit beside the tabs on a desktop and at the top of the Filter sheet on a phone.
     const bpFind=list.querySelector('[data-bp-find]');
     if(bpFind&&panel&&typeof matchMedia==='function'){
@@ -712,7 +727,7 @@
       // #551: the Added via row of a loose-stock list is about loose stock: under In sets it is gone and filters nothing.
       const sourceRow=list.querySelector('[data-bc-source]');
       if(sourceRow){sourceRow.hidden=scope==='sets';if(scope==='sets')sourceRow.querySelector('input').value='';}
-      const result=filterRows(records,search?.value||'',filters(),sort?sort.value:'index',direction?.value,group?.value,bpRank);
+      const result=Object.keys(goneFilters).length?[]:filterRows(records,search?.value||'',filters(),sort?sort.value:'index',direction?.value,group?.value,bpRank);
       if(pageSize)page=Math.min(Math.max(1,page),Math.max(1,Math.ceil(result.length/pageSize)));
       const focused=document.activeElement,focusedRow=focused?.closest?.('[data-bc-row]');
       const copyCards=groupedInventory && root.hasAttribute('data-b-copy') && !list.hasAttribute('data-bc-pl-editing') && inventory!=='figures' && !!list.querySelector('[data-bc-missing]');
@@ -778,8 +793,9 @@
       const summary=list.querySelector('[data-bc-missing-summary]');if(summary){summary.textContent=missingSummary(result);summary.hidden=!summary.textContent;}
       const apply=list.querySelector('[data-bc-apply]');if(apply)apply.textContent='Show '+resultCount(result.length,listNoun(root.dataset.type),singularNoun(root.dataset.type));if(loaded)loaded.textContent='Loaded '+Math.min(limit,result.length)+' of '+result.length;
       if(more)more.hidden=limit>=result.length;updatePager(result.length);
-      const empty=list.querySelector('[data-bc-empty]');if(empty)empty.hidden=result.length>0;
-      if(chips){chips.replaceChildren();const active=[...(search?.value?[{label:'Search: '+search.value,clear:()=>search.value=''}]:[]),...filterControls.filter(c=>c.options&&c.value&&c.value!==preset(c)).map(c=>({label:c.parentElement.firstChild.textContent.trim()+': '+c.options[c.selectedIndex].textContent,clear:()=>c.value=preset(c)})),...(overControl?.value?[{label:'Missing parts: more than '+overControl.value,clear:()=>{overControl.value='';refuseOver(false);}}]:[])];active.forEach(a=>{const b=document.createElement('button');b.type='button';b.textContent=a.label+' ×';b.setAttribute('aria-label','Remove '+a.label);b.addEventListener('click',()=>{a.clear();render(true);});chips.append(b);});}
+      const viewEmpty=list.querySelector('[data-bp-view-empty]');if(viewEmpty)viewEmpty.hidden=!(bpOpenView&&result.length===0);
+      const empty=list.querySelector('[data-bc-empty]');if(empty)empty.hidden=result.length>0||!!bpOpenView;
+      if(chips){chips.replaceChildren();const active=[...(search?.value?[{label:'Search: '+search.value,clear:()=>search.value=''}]:[]),...Object.entries(goneFilters).map(([k,v])=>({label:filterLabel(k,filterControls.find(c=>c.dataset.bcFilter===k))+': '+v+' (deleted)',gone:[k,v],clear:()=>{delete goneFilters[k];}})),...filterControls.filter(c=>c.options&&c.value&&c.value!==preset(c)&&c.selectedIndex>=0).map(c=>({label:c.parentElement.firstChild.textContent.trim()+': '+c.options[c.selectedIndex].textContent,clear:()=>c.value=preset(c)})),...(overControl?.value?[{label:'Missing parts: more than '+overControl.value,clear:()=>{overControl.value='';refuseOver(false);}}]:[])];active.forEach(a=>{const b=document.createElement('button');b.type='button';b.textContent=a.label+' ×';b.setAttribute('aria-label','Remove '+a.label);if(a.gone){b.dataset.bcGoneFilter=a.gone[0];b.dataset.bcGoneValue=a.gone[1];}b.addEventListener('click',()=>{a.clear();render(true);});chips.append(b);});if(saveViewBtn)chips.append(saveViewBtn);}
       picks.forEach(b=>b.setAttribute('aria-pressed',String(filters()[b.dataset.bcPick]===b.dataset.value)));
       if(overOwn&&overControl&&!overRefused)overOwn.value=overPresets.includes(overControl.value)?'':overControl.value;   // a chip's number is not repeated in the field
       groupPicks.forEach(b=>b.setAttribute('aria-pressed',String((group?.value||'')===b.dataset.bcGroupPick)));
@@ -801,13 +817,14 @@
         exportThese.hidden=f.stock==='sets';
       }
       selectionCount();saveState();
+      if(typeof list.bcOnRender==='function')list.bcOnRender();
     }
     list.bcRender=()=>render();
     list.querySelector('[data-bc-missing-more]')?.addEventListener('click',()=>{missingExpanded=!missingExpanded;render();});
     const searchRender=debounce(()=>render(true),120);
     // #226: Date added starts newest first; the order buttons still turn it round.
     const sorted=()=>{if(sort?.value==='added'&&direction)direction.value='desc';render(true);};
-    [...filterControls,search,sort,direction,group].filter(Boolean).forEach(c=>c.addEventListener(c===search?'input':'change',c===search?searchRender:c===sort?sorted:()=>render(true)));
+    [...filterControls,search,sort,direction,group].filter(Boolean).forEach(c=>c.addEventListener(c===search?'input':'change',c===search?searchRender:c===sort?sorted:()=>{if(c.dataset?.bcFilter)delete goneFilters[c.dataset.bcFilter];render(true);}));
     const scrim=list.querySelector('[data-bc-sheet-scrim]');
     const sortPanel=list.querySelector('[data-bc-sort-panel]');
     function syncSheets(){if(scrim)scrim.hidden=(panel.hidden||desktop())&&(!sortPanel||sortPanel.hidden||desktop());}
@@ -835,17 +852,17 @@
     list.querySelector('[data-bc-apply]')?.addEventListener('click',()=>{closeSheets();([...list.querySelectorAll('[data-bc-filters]')].find(b=>b.offsetParent)||list.querySelector('[data-bc-filters]'))?.focus();});
     list.querySelectorAll('[data-bc-sort-pick]').forEach(b=>b.addEventListener('click',()=>{sort.value=b.dataset.bcSortPick;sorted();}));
     list.querySelectorAll('[data-bc-order-pick]').forEach(b=>b.addEventListener('click',()=>{direction.value=b.dataset.bcOrderPick;render(true);}));
-    picks.forEach(b=>b.addEventListener('click',()=>{const control=filterControls.find(c=>c.dataset.bcFilter===b.dataset.bcPick);if(control)control.value=control.value===b.dataset.value?preset(control):b.dataset.value;if(b.dataset.bcPick==='missing_over')refuseOver(false);render(true);}));
+    picks.forEach(b=>b.addEventListener('click',()=>{const control=filterControls.find(c=>c.dataset.bcFilter===b.dataset.bcPick);delete goneFilters[b.dataset.bcPick];if(control)control.value=control.value===b.dataset.value?preset(control):b.dataset.value;if(b.dataset.bcPick==='missing_over')refuseOver(false);render(true);}));
     groupPicks.forEach(b=>b.addEventListener('click',()=>{if(group){group.value=b.dataset.bcGroupPick;render(true);}}));
     quick.forEach(b=>b.addEventListener('click',()=>{
       const setFilter=(k,v)=>{const control=filterControls.find(c=>c.dataset.bcFilter===k);if(control)control.value=v;};
-      quickKeys.forEach(k=>setFilter(k,''));const [k,v]=b.dataset.bcQuick.split(':');if(k)setFilter(k,v);render(true);
+      quickKeys.forEach(k=>{setFilter(k,'');delete goneFilters[k];});const [k,v]=b.dataset.bcQuick.split(':');if(k)setFilter(k,v);render(true);
     }));
     // #551 (frame 45): the two Source chip rows, Added via and Last synced from, combine with each other and with the status tabs; a pressed chip clears its row.
-    srcButtons.forEach(b=>b.addEventListener('click',()=>{const [k,v]=srcPair(b),control=filterControls.find(c=>c.dataset.bcFilter===k);if(control){const on=control.value===v;srcButtons.forEach(o=>{if(srcPair(o)[0]===k)o.setAttribute('aria-pressed','false');});control.value=on?'':v;}render(true);}));
-    statusButtons.forEach(b=>b.addEventListener('click',()=>{const control=filterControls.find(c=>c.dataset.bcFilter==='status');if(control)control.value=b.dataset.bcStatus;render(true);}));
+    srcButtons.forEach(b=>b.addEventListener('click',()=>{const [k,v]=srcPair(b),control=filterControls.find(c=>c.dataset.bcFilter===k);delete goneFilters[k];if(control){const on=control.value===v;srcButtons.forEach(o=>{if(srcPair(o)[0]===k)o.setAttribute('aria-pressed','false');});control.value=on?'':v;}render(true);}));
+    statusButtons.forEach(b=>b.addEventListener('click',()=>{delete goneFilters.status;const control=filterControls.find(c=>c.dataset.bcFilter==='status');if(control)control.value=b.dataset.bcStatus;render(true);}));
     tabs.forEach(b=>b.addEventListener('click',()=>{inventory=b.dataset.bcTab;render(true);const query=new URLSearchParams(location.search);query.set('inventory',inventory);try{window.history?.replaceState(null,'',location.pathname+'?'+query.toString()+ (location.hash||''));}catch(_){}}));
-    list.querySelector('[data-bc-reset]')?.addEventListener('click',()=>{filterControls.forEach(c=>c.value=preset(c));if(search)search.value='';refuseOver(false);render(true);});
+    list.querySelector('[data-bc-reset]')?.addEventListener('click',()=>{Object.keys(goneFilters).forEach(k=>delete goneFilters[k]);filterControls.forEach(c=>c.value=preset(c));if(search)search.value='';refuseOver(false);render(true);});
     viewSwitch(list,container,'bc',key,root.dataset.type);
     const reveal=()=>{limit+=60;render();};more?.addEventListener('click',reveal);
     if(more && 'IntersectionObserver' in window)new IntersectionObserver(entries=>{if(entries.some(e=>e.isIntersecting)&&!more.hidden)reveal();},{rootMargin:'300px'}).observe(more);

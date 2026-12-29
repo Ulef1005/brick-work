@@ -83,6 +83,8 @@ _NOTES_LOCK = threading.Lock()
 # Printable ASCII without space, quotes, angle brackets and backslash. A full match: `urlsplit` drops tabs and newlines.
 _ADDRESS = re.compile(r'https://' + re.escape(SITE_HOST) + r'(?::443)?/[!#-&(-;=?-\[\]-~]*')
 _SET_NUMBER = re.compile(r'.+-[0-9]+')
+_UPLOADED = re.compile(r'/uploads/([0-9]{4})/[0-9]{2}/')       # year and month of the upload, in a file's address
+_OPEN_SINCE = 2024                              # many files uploaded before this year are locked with a password
 _PUBLISHED = re.compile(r'([0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}(?::[0-9]{2})?)(?:\.[0-9]{1,9})?(?:Z|\+00:00)')
 _REFUSED_CATEGORIES = ('Cc', 'Cs', 'Zl', 'Zp')
 _BIDI = frozenset(map(chr, (*range(0x202A, 0x202F), *range(0x2066, 0x206A))))
@@ -275,6 +277,12 @@ def for_set(db, item_id):
     return [{'page': build['page'], 'name': build['name'], 'builder': build['builder'], 'pdf': build['pdf'],
              'state': state, 'model_id': model_id}
             for build, (state, model_id) in zip(builds, _states(db, item_id, builds))]
+
+
+def may_be_locked(db, item_id):
+    """The pages of the set's builds whose file was uploaded before 2024, by the year in its address. A guess, and no request."""
+    years = ((build['page'], _UPLOADED.search(build['io_url'] or '')) for build in _of_item(db, item_id))
+    return {page for page, year in years if year and int(year[1]) < _OPEN_SINCE}
 
 
 def prepare_load(db, root, item_id, page):

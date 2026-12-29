@@ -49,9 +49,9 @@ def _write_site_builds(root: Path) -> None:
     (loaded shares the same .bm-site-acts button layout and is not seeded here to avoid duplicating set_model schema.)"""
     checked_at = screen_gate.FIXED_NOW.strftime('%Y-%m-%dT%H:%M:%S.%f')[:-3] + 'Z'
     builds = [
-        _build('long-nospace', LONG_NAME_NOSPACE, LONG_BUILDER_NOSPACE, io_url=f'{SITE}/files/long-nospace.io', pdf=True),
+        _build('long-nospace', LONG_NAME_NOSPACE, LONG_BUILDER_NOSPACE, io_url=f'{SITE}/wp-content/uploads/2023/12/long-nospace.io', pdf=True),
         _build('long-spaced', LONG_NAME_SPACED, LONG_BUILDER_SPACED, io_url=f'{SITE}/files/long-spaced.io', pdf=False),
-        _build('no-builder', 'Alternate Truck', None, io_url=f'{SITE}/files/alternate-truck.io', pdf=True),
+        _build('no-builder', 'Alternate Truck', None, io_url=f'{SITE}/wp-content/uploads/2022/05/alternate-truck.io', pdf=True),
         _build('pdf-only', 'PDF Only Build', 'Testa Builder', io_url=None, pdf=True),
         _build('none-yet', 'No Instructions Build', 'Testa Builder', io_url=None, pdf=False),
         _build('locked-pdf', 'Locked Build With PDF', 'Testa Builder', io_url=f'{SITE}/files/locked-pdf.io', pdf=True),

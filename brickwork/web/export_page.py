@@ -81,9 +81,9 @@ def _loose_stock(db):
     return bool(price_settings.read(db)['repair_use_loose_stock'])
 
 
-def _complete_sections():
-    """Selected sections from `sections=...`, defaulting to all four when `sections` is absent."""
-    valid = [ident for ident, _label in service.COMPLETE_SECTIONS]
+def _complete_sections(offered=None):
+    """Selected sections from `sections=...`, defaulting to all offered sections when `sections` is absent."""
+    valid = [ident for ident, _label in (offered if offered is not None else service.COMPLETE_SECTIONS)]
     if 'sections' not in request.args:
         return valid
     raw = [value.strip() for value in request.args.getlist('sections')]
@@ -117,9 +117,9 @@ def _export_name(kind, fmt, named):
     return (posted_name if (posted_name and posted_name != posted_auto) else auto_name), auto_name
 
 
-def _shown_sections():
-    """The sections a bad link still shows ticked: all four when `sections` is absent, else the valid ones asked for."""
-    valid = [ident for ident, _label in service.COMPLETE_SECTIONS]
+def _shown_sections(offered=None):
+    """The sections a bad link still shows ticked: all offered when `sections` is absent, else the valid ones asked for."""
+    valid = [ident for ident, _label in (offered if offered is not None else service.COMPLETE_SECTIONS)]
     if 'sections' not in request.args:
         return valid
     wanted = {value.strip() for value in request.args.getlist('sections') if value.strip() in valid}
@@ -153,7 +153,8 @@ def _bad(exc, fallback, kind):
     scope = request.args.get('scope') if request.args.get('scope') in ('all', 'one') else 'all'
     fmt = request.args.get('format') if request.args.get('format') in formats else next(iter(formats))
     pick, copies = None, []
-    sections = _shown_sections() if kind == 'complete' else []
+    offered = [(entry['id'], entry['name']) for entry in choices] if kind == 'complete' else ()
+    sections = _shown_sections(offered) if kind == 'complete' else []
     if kind == 'orders':
         pick = _orders_pick(choices)[0]
         copies = _orders_copies(runner_choices, request.args.getlist('copy'))
@@ -225,7 +226,8 @@ def _choice_table(db, info, choices, screen):
 
 def _choice_sections(db, info, choices, screen):
     """(choice, build_choice, extras) for the complete export: the sections ticked."""
-    sections = _complete_sections()
+    offered = [(entry['id'], entry['name']) for entry in choices]
+    sections = _complete_sections(offered)
     return None, sections, dict(sections=sections)
 
 
@@ -276,7 +278,7 @@ def _state(db, kind, make=None, screen=None):
         else:
             options['ids'] = ids
     built = (make or service.summary)(db, kind, build_choice, fmt, price=price, **options)
-    chosen_labels = [label for ident, label in service.COMPLETE_SECTIONS if ident in sections] if kind == 'complete' else []
+    chosen_labels = [entry['name'] for entry in choices if entry['id'] in sections] if kind == 'complete' else []
     return dict(kind=kind, kinds=service.KINDS, choices=choices, choice=choice, scope=scope,
                 scope_line=scope_line, scope_params=scope_params,
                 every_set=_missing_counts(choices) if kind == 'missing' else None,

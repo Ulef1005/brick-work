@@ -119,6 +119,12 @@ COMPLETE_SECTIONS = (
     ('flags', 'Tags and flags'),
     ('wishes', 'Wishes'),
 )
+VIEWS_SECTION = ('views', 'Views')
+
+
+def complete_sections(db):
+    """The Complete export sections offered for this collection: Views is included only when at least one live view exists."""
+    return COMPLETE_SECTIONS + (VIEWS_SECTION,) if own_export.live_view_count(db) else COMPLETE_SECTIONS
 COMPLETE_LOCKED = (
     'Orders',
     'Prices and history',
@@ -178,7 +184,7 @@ def orders_choices(db):
 
 
 def _complete_choices(db):
-    """The four portable-export sections with their live counts."""
+    """The portable-export sections with their live counts; Views is offered only when there is a live view."""
     set_rows = collection.instances(db, 'set')
     part_rows = collection.instances(db, 'part')
     fig_rows = collection.instances(db, 'minifigure')
@@ -189,6 +195,7 @@ def _complete_choices(db):
     places = db.execute('SELECT count(*) FROM main.place WHERE archived_at IS NULL').fetchone()[0]
     flags = len(own_export._flag_rows(db))
     wishes = db.execute('SELECT count(*) FROM main.wishlist WHERE archived_at IS NULL').fetchone()[0]
+    views = own_export.live_view_count(db)
     counts = {
         'collection': (
             f"{copies:,} {'copy' if copies == 1 else 'copies'} · "
@@ -198,15 +205,18 @@ def _complete_choices(db):
         'places': f'{storages + places:,}',
         'flags': f'{flags:,}',
         'wishes': f"{wishes:,} {'list' if wishes == 1 else 'lists'}",
+        'views': f'{views:,}',
     }
     raw_counts = {
         'collection': dict(copies=copies, parts=parts, figures=figures),
         'places': storages + places,
         'flags': flags,
         'wishes': wishes,
+        'views': views,
     }
+    offered = COMPLETE_SECTIONS + (VIEWS_SECTION,) if views else COMPLETE_SECTIONS
     return [dict(id=ident, name=label, count=raw_counts[ident], count_text=counts[ident])
-            for ident, label in COMPLETE_SECTIONS]
+            for ident, label in offered]
 
 
 def choices(db, kind):

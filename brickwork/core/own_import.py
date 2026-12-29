@@ -7,7 +7,7 @@ import zlib
 
 from ..store4 import custom_items, origins
 from ..store4.connect import as_current, has_catalogue, now as store_now
-from . import add, build_state, errors, items, ledger, own_export, own_import_custom, stock, sync
+from . import add, build_state, errors, items, ledger, listing, own_export, own_import_custom, saved_views, stock, sync
 from . import undo as undoing
 from .admin import audit, audit_returning_id, origin
 from . import collection
@@ -26,6 +26,8 @@ CHANGED_ERROR = 'Something from this import has changed since · undo the later 
 
 WRITE_ORDER = ('storage', 'place', 'flag', 'lot', 'wishlist', 'copy', 'stock', 'wish')
 LISTED = 'set_model'                      # #1866: a set's own models are listed for the person and never written
+VIEWS = 'saved_view'                      # #2016: saved views, matched by name (casefold), never overwritten
+SUPPORT_TABLES = ('storage', 'place', 'lot', 'flag')
 OWN_MODEL_REASON = "The file is not in the export. Add it again on the set's page."
 TABLE_SECTION = {
     'storage': 'places',
@@ -38,8 +40,9 @@ TABLE_SECTION = {
     'wish': 'wishes',
     LISTED: 'collection',
     own_import_custom.TABLE: 'collection',      # #1878: not in WRITE_ORDER, its rows have no id
+    VIEWS: 'views',
 }
-ALLOWED_MEMBERS = frozenset({'manifest.json'} | {f'data/{t}.jsonl' for t in (*WRITE_ORDER, LISTED, own_import_custom.TABLE)})
+ALLOWED_MEMBERS = frozenset({'manifest.json'} | {f'data/{t}.jsonl' for t in (*WRITE_ORDER, LISTED, own_import_custom.TABLE, VIEWS)})
 PLAIN_FIELDS = {
     'storage': ('name', 'type', 'parent_id', 'note'),
     'place': ('name', 'kind'),
@@ -153,7 +156,7 @@ def _manifest_of(raw):
     if not isinstance(manifest.get('counts'), (dict, type(None))):     # #1306: read with .get() per table
         raise errors.ValidationFailed('This is not a Brick Work export file')
     sections = manifest.get('sections')
-    if not isinstance(sections, list) or not sections or any(not isinstance(s, str) or s not in own_export.SECTIONS for s in sections):
+    if not isinstance(sections, list) or not sections or any(not isinstance(s, str) or not s for s in sections):
         raise errors.ValidationFailed('Export manifest has unknown sections')
     return manifest
 
@@ -715,14 +718,168 @@ def _list_own_models(entries, counts, rows_out, new_rows, unresolved):
         unresolved.append({'table': LISTED, 'id': row['id'], 'reason': row['reason']})
 
 
+def _needed_support_names(view_rows):
+    """Names of storage, place, lot and flag targets referenced by `view_rows` filters."""
+    needed = {t: set() for t in SUPPORT_TABLES}
+    id_table = {'storage': 'storage', 'place': 'place', 'lot': 'lot', 'flag': 'flag', 'flags': 'flag', 'tag': 'flag'}
+    for row in view_rows:
+        filters = row.get('filters')
+        if not isinstance(filters, dict):
+            continue
+        for key, value in filters.items():
+            if key not in id_table or not isinstance(value, str):
+                continue
+            text = value.strip()
+            if not text or text in saved_views.SPECIAL_VALUES.get(key, ()):
+                continue
+            needed[id_table[key]].add(text)
+    return needed
+
+
+def _keep_views_and_support(parsed_tables, manifest, chosen, kept_tables):
+    """Check the `saved_view` member and keep supporting rows its views need when their section is not chosen."""
+    if VIEWS not in parsed_tables:
+        raise errors.ValidationFailed(f'Export file is missing data/{VIEWS}.jsonl')
+    view_rows = list(parsed_tables[VIEWS])
+    declared = (manifest.get('counts') or {}).get(VIEWS)
+    if type(declared) is int and declared != len(view_rows):
+        raise errors.ValidationFailed(f'data/{VIEWS}.jsonl holds {len(view_rows)} rows and the manifest says {declared}')
+    kept_tables[VIEWS] = view_rows
+    needed = _needed_support_names(view_rows)
+    for table in SUPPORT_TABLES:
+        if table in kept_tables or table not in parsed_tables:
+            continue
+        all_rows = list(parsed_tables[table])
+        declared_t = (manifest.get('counts') or {}).get(table)
+        if type(declared_t) is int and declared_t != len(all_rows):
+            raise errors.ValidationFailed(f'data/{table}.jsonl holds {len(all_rows)} rows and the manifest says {declared_t}')
+        wanted = needed[table]
+        if not wanted:
+            continue
+        if table == 'flag':
+            norm_wanted = {shared.norm(n) for n in wanted}
+            picked = [dict(r) for r in all_rows if isinstance(r.get('name'), str) and (r['name'] in wanted or shared.norm(r['name']) in norm_wanted)]
+        else:
+            picked = [dict(r) for r in all_rows if isinstance(r.get('name'), str) and r['name'] in wanted]
+        if table == 'storage':
+            picked = _order_storage(picked)
+        if picked:
+            kept_tables[table] = picked
+    support_ids = {t: {r['id'] for r in kept_tables[t] if isinstance(r.get('id'), str)} for t in SUPPORT_TABLES if t in kept_tables}
+    for table, column, parent in own_export.REFERENCES:
+        if table not in SUPPORT_TABLES or TABLE_SECTION[table] in chosen or table not in kept_tables:
+            continue
+        known = support_ids.get(parent, set())
+        for r in kept_tables[table]:
+            if r.get(column) is not None and r[column] not in known:
+                r[column] = None
+
+
+def _check_view_row(row):
+    """Validate a `saved_view` row from an export file; returns `(cleaned_dict, reason)`.
+    Unknown top-level columns are ignored; id-based filter targets are resolved in `_write_views`."""
+    raw_name = row.get('name')
+    if not isinstance(raw_name, str) or not _scalar(raw_name):
+        return None, saved_views.NAME_EMPTY
+    try:
+        name = saved_views._check_name(raw_name)
+    except errors.ValidationFailed as exc:
+        return None, str(exc)
+    raw_query = row.get('query')
+    if raw_query is not None and (not isinstance(raw_query, str) or not _scalar(raw_query)):
+        return None, 'Search text must be text'
+    try:
+        query = saved_views._check_query(raw_query)
+    except errors.UnknownFilter as exc:
+        return None, str(exc)
+    raw_sort = 'number' if row.get('sort') is None else row.get('sort')
+    raw_direction = 'asc' if row.get('direction') is None else row.get('direction')
+    try:
+        sort, direction = saved_views._check_sort(raw_sort, raw_direction)
+    except errors.UnknownFilter as exc:
+        return None, str(exc)
+    raw_filters = row.get('filters')
+    if raw_filters is None:
+        raw_filters = {}
+    if not isinstance(raw_filters, dict):
+        return None, 'Filters must be an object'
+    filters = {}
+    for key, value in raw_filters.items():
+        if not isinstance(key, str) or key not in saved_views.SETS_FILTERS:
+            return None, 'Unknown filter'
+        if value is None:
+            continue
+        if not isinstance(value, str) or not _scalar(value):
+            return None, 'Filter value must be text'
+        if len(value) > saved_views.MAX_TEXT:
+            return None, 'Filter value is too long'
+        text = value.strip()
+        if not text:
+            continue
+        if key == 'missing_over':
+            try:
+                text = str(listing._missing_over_value(text))
+            except (errors.UnknownFilter, ValueError) as exc:
+                return None, str(exc)
+        elif key in saved_views.FIXED_CHOICES and text not in saved_views.FIXED_CHOICES[key]:
+            return None, 'Unknown filter value'
+        filters[key] = text
+    return dict(name=name, query=query, filters=filters, sort=sort, direction=direction), None
+
+
+def _classify_views(db, view_rows, counts, rows_out, new_rows, unresolved):
+    """Classify saved views by casefolded name against live views; never overwrites an existing name."""
+    existing_names = {
+        r[0].casefold()
+        for r in db.execute('SELECT name FROM main.saved_view WHERE archived_at IS NULL')
+    }
+    t_counts = {'new': 0, 'here': 0, 'difference': 0, 'unresolved': 0}
+    t_rows, t_new = [], []
+    for row in view_rows:
+        cleaned, reason = _check_view_row(row)
+        if reason is not None:
+            t_counts['unresolved'] += 1
+            if len(unresolved) < ROW_CAP:
+                unresolved.append({'table': VIEWS, 'id': None, 'reason': reason})
+            if len(t_rows) < ROW_CAP:
+                t_rows.append({'id': None, 'name': _row_name(row), 'status': 'unresolved', 'reason': reason})
+            continue
+        folded = cleaned['name'].casefold()
+        if folded in existing_names:
+            t_counts['unresolved'] += 1
+            if len(unresolved) < ROW_CAP:
+                unresolved.append({'table': VIEWS, 'id': None, 'reason': saved_views.NAME_TAKEN})
+            if len(t_rows) < ROW_CAP:
+                t_rows.append({'id': None, 'name': cleaned['name'], 'status': 'unresolved', 'reason': saved_views.NAME_TAKEN})
+            continue
+        t_counts['new'] += 1
+        existing_names.add(folded)
+        t_new.append({'row': cleaned, 'item_id': None, 'color_id': None})
+    counts[VIEWS] = t_counts
+    rows_out[VIEWS] = t_rows
+    new_rows[VIEWS] = t_new
+
+
 def _classify(db, parsed_tables, chosen, in_file=None):
     """Classify rows against the live store and return counts, rows, new entries and resolvers."""
     # The loop keeps the id checks, record and the planned-new bookkeeping: a new reason goes into _new_row_reason, not back into this body.
-    selected_tables = [t for t in WRITE_ORDER if TABLE_SECTION[t] in chosen]
+    selected_tables = [t for t in WRITE_ORDER if TABLE_SECTION[t] in chosen or t in parsed_tables]
     live_ids = {
         t: {r[0] for r in db.execute(f'SELECT id FROM main.{t} WHERE archived_at IS NULL')}
         for t in ('storage', 'place', 'lot', 'wishlist')
     }
+    live_support_names = {
+        t: {r[0] for r in db.execute(f'SELECT name FROM main.{t} WHERE archived_at IS NULL')}
+        for t in ('storage', 'place', 'lot')
+        if t in parsed_tables and TABLE_SECTION[t] not in chosen
+    }
+    support_parent_map = {}
+    for t in ('storage', 'place'):
+        if t in live_support_names:
+            by_name = {r['name']: r['id'] for r in db.execute(f'SELECT id, name FROM main.{t} WHERE archived_at IS NULL')}
+            for r in parsed_tables[t]:
+                if isinstance(r.get('id'), str) and isinstance(r.get('name'), str) and r['name'] in by_name:
+                    support_parent_map[(t, r['id'])] = by_name[r['name']]
     need_refs = any(t in ('copy', 'stock', 'wish') for t in selected_tables)
     main_items = own_export._items(db) if need_refs else {}
     main_colors = own_export._colors(db) if need_refs else {}
@@ -799,6 +956,17 @@ def _classify(db, parsed_tables, chosen, in_file=None):
                 else:
                     record(row, 'here')
                 continue
+            if table in live_support_names and isinstance(row.get('name'), str) and row['name'] in live_support_names[table]:
+                record(row, 'here')
+                continue
+            if table in live_support_names and support_parent_map:
+                remapped = {
+                    col: support_parent_map[(parent_table, row[col])]
+                    for col, parent_table, _ in PARENTS.get(table, ())
+                    if (parent_table, row.get(col)) in support_parent_map
+                }
+                if remapped:
+                    row = {**row, **remapped}
             reason, item_id, color_id = _new_row_reason(db, table, row, live_ids, planned_new, find_item, find_color, custom_sets)
             if reason is not None:
                 record(row, 'unresolved', reason=reason)
@@ -814,6 +982,8 @@ def _classify(db, parsed_tables, chosen, in_file=None):
         counts[table] = t_counts
         rows_out[table] = t_rows
         new_rows[table] = t_new
+    if VIEWS in parsed_tables:
+        _classify_views(db, parsed_tables[VIEWS], counts, rows_out, new_rows, unresolved)
     if LISTED in parsed_tables:
         _list_own_models(parsed_tables[LISTED], counts, rows_out, new_rows, unresolved)
     return {
@@ -832,7 +1002,7 @@ def plan(db, content, sections=None, store=True):
     parsed = read_zip(content)
     manifest = parsed['manifest']
     if sections is None:
-        chosen = [s for s in own_export.SECTIONS if s in manifest['sections']]
+        chosen = [s for s in own_export.ALL_SECTIONS if s in manifest['sections']]
     else:
         chosen = own_export._parse_sections(sections)
         missing = [s for s in chosen if s not in manifest['sections']]
@@ -854,6 +1024,8 @@ def plan(db, content, sections=None, store=True):
         _keep_own_models(parsed['tables'], manifest, kept_tables)
     if TABLE_SECTION[own_import_custom.TABLE] in chosen:
         own_import_custom.keep(parsed['tables'], manifest, kept_tables)
+    if TABLE_SECTION[VIEWS] in chosen:
+        _keep_views_and_support(parsed['tables'], manifest, chosen, kept_tables)
     classified = _classify(db, kept_tables, chosen, in_file=_tables_in(manifest))
     result = {
         'id': uuid4().hex,
@@ -1208,6 +1380,56 @@ def _write_wish(db, entry, receipt, flag_rows, wishlist_map, via, actor):
     return 0
 
 
+def _resolve_view_target(db, key, value):
+    """Resolve a view's id-based filter value by live name (then live id); unmatched values stay as-is (core treats them as gone/empty)."""
+    if value in saved_views.SPECIAL_VALUES.get(key, ()):
+        return value
+    if key in ('storage', 'place', 'lot'):
+        row = db.execute(f'SELECT id FROM main.{key} WHERE archived_at IS NULL AND name=? ORDER BY id LIMIT 1', (value,)).fetchone()
+        if row is not None:
+            return row['id']
+        row = db.execute(f'SELECT id FROM main.{key} WHERE archived_at IS NULL AND id=? LIMIT 1', (value,)).fetchone()
+        return row['id'] if row is not None else value
+    if key == 'tag':
+        named = db.execute(
+            "SELECT id FROM main.flag WHERE archived_at IS NULL AND kind='tag' AND name=? ORDER BY id LIMIT 1",
+            (value,),
+        ).fetchone()
+        if named is not None:
+            return named['id']
+    named = db.execute('SELECT id FROM main.flag WHERE archived_at IS NULL AND name=? ORDER BY id LIMIT 1', (value,)).fetchone()
+    if named is not None:
+        return named['id']
+    by_id = db.execute('SELECT id FROM main.flag WHERE archived_at IS NULL AND id=? LIMIT 1', (value,)).fetchone()
+    return by_id['id'] if by_id is not None else value
+
+
+def _write_views(db, new_rows, receipt, stamp, via, actor):
+    """Insert new saved views after plain tables so storage, place, lot and flag targets resolve by name."""
+    entries = new_rows.get(VIEWS, ())
+    if not entries:
+        return
+    receipt.setdefault('views', [])
+    receipt['rows'].setdefault(VIEWS, [])
+    for entry in entries:
+        row = entry['row']
+        filters = {
+            key: (_resolve_view_target(db, key, value) if key in saved_views.ID_FILTERS else value)
+            for key, value in row['filters'].items()
+        }
+        filters_json = saved_views._dump_filters(filters)
+        identifier = uuid4().hex
+        db.execute(
+            '''INSERT INTO main.saved_view(id, name, query, filters, sort, direction, created_at, updated_at, archived_at)
+               VALUES(?, ?, ?, ?, ?, ?, ?, ?, NULL)''',
+            (identifier, row['name'], row['query'], filters_json, row['sort'], row['direction'], stamp, stamp),
+        )
+        payload = saved_views._snapshot(db, identifier)
+        audit(db, f'{saved_views.ENTITY}:{identifier}', 'created', None, payload, via=via, actor=actor)
+        receipt['rows'][VIEWS].append(payload)
+        receipt['views'].append(identifier)
+
+
 def _applied_counts(receipt, live_counts, extra_skipped, lines_unmatched, list_lines):
     counts = dict(
         storages=len(receipt['storages']),
@@ -1227,6 +1449,8 @@ def _applied_counts(receipt, live_counts, extra_skipped, lines_unmatched, list_l
     if own_import_custom.TABLE in live_counts:                   # #1878: without the member the answer keeps its keys
         counts.update(custom_sets=len(receipt.get('custom_sets', ())), list_lines_unmatched=list_lines,
                       lines_unmatched=lines_unmatched + list_lines)
+    if VIEWS in live_counts:
+        counts['views'] = len(receipt.get('views', ()))
     return counts
 
 
@@ -1296,6 +1520,7 @@ def apply(db, plan_id, *, via=None, actor=None, queue=True):
         find_item, find_color = classified['find_item'], classified['find_color']
         receipt['unresolved'] = classified['unresolved']
         wishlist_map, extra_skipped = _write_plain_tables(db, new_rows, receipt, stamp, via, actor)
+        _write_views(db, new_rows, receipt, stamp, via, actor)
         made, list_lines = own_import_custom.write(db, classified['custom_sets'], receipt, stamp)
         for table in ('copy', 'wish'):
             for entry in new_rows.get(table, ()):
@@ -1351,13 +1576,21 @@ def apply(db, plan_id, *, via=None, actor=None, queue=True):
 
 
 def _check_undo_guards(db, r):
-    """Refuse Undo when any copy, stock row or wish from this import changed since."""
+    """Refuse Undo when any copy, stock row, wish or view from this import changed since."""
     # One guard per kind of row, in this order: a new check goes into its guard, not back into this body.
     _guard_wishes(db, r)
     _guard_stock(db, r)
     _guard_copies(db, r)
+    _guard_views(db, r)
     _guard_plain_rows(db, r)
     own_import_custom.guard(db, r)
+
+
+def _guard_views(db, r):
+    for recorded in r.get('rows', {}).get(VIEWS, ()):
+        current = saved_views._snapshot(db, recorded['id'])
+        if current != recorded:
+            raise ValueError(saved_views.UNDO_CHANGED)
 
 
 def _guard_wishes(db, r):
@@ -1426,6 +1659,8 @@ def undo_receipt(db, event, via, actor):
             db.execute(f'DELETE FROM main.{table} WHERE {col}=? AND flag_id=?', (owner_id, flag_id))
     shared.archive_copies(db, r, stamp, via, actor)
     own_import_custom.take_back(db, r, stamp)
+    for ident in r.get('views', ()):
+        db.execute('UPDATE main.saved_view SET archived_at=?, updated_at=? WHERE id=? AND archived_at IS NULL', (stamp, stamp, ident))
     for lot in r['lots']:
         if not shared.used(db, 'SELECT 1 FROM main.stock WHERE lot_id=? AND archived_at IS NULL LIMIT 1', lot):
             db.execute('UPDATE main.lot SET archived_at=?, updated_at=? WHERE id=? AND archived_at IS NULL', (stamp, stamp, lot))

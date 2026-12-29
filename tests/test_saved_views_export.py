@@ -556,7 +556,8 @@ def test_a_copy_in_one_of_two_same_named_boxes_keeps_its_box(coll, tmp_path):
     with closing(connect(_fresh_db(tmp_path, 'only_left'))) as db_target:
         tc = Coll(db_target)
         tc.sql('UPDATE main.storage SET parent_id=? WHERE id=?', (tc.storage('Shelf Left'), tc.storage('Box 1')))
-        applied, _ = _import_all(db_target, built['content'])
+        planned = own_import.plan(db_target, built['content'], sections=['collection', 'views'])    # Places unticked: the box comes along as support
+        applied = own_import.apply(db_target, planned['id'], queue=False)
         assert applied['counts']['copies'] == 1
         box = db_target.execute('SELECT storage_id FROM main.copy WHERE archived_at IS NULL').fetchone()[0]
         assert _parent_name(db_target, box) == 'Shelf Right'

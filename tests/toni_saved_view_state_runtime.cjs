@@ -62,10 +62,10 @@ const RECORDS = Array.from({length: 14}, (_, i) => ({
  id: i + 1, number: String(100 + i), name: 'Set ' + (100 + i), theme: i < 10 ? 'Space' : 'Castle', via: [i % 2 ? 'manual' : 'sync'],
 }));
 
-const createApp = ({view, saved, source = false, defaultGroup = ''} = {}) => {
+const createApp = ({view, saved, source = false, defaultGroup = '', records = RECORDS, arrival = 'reload'} = {}) => {
  const store = new Map(saved ? [[KEY, JSON.stringify(saved)]] : []);
  const container = make('div', {dataset: {}});
- const rows = RECORDS.map(record => make('article', {dataset: {record: JSON.stringify(record)}}));
+ const rows = records.map(record => make('article', {dataset: {record: JSON.stringify(record)}}));
  container.append(...rows);
  container.querySelectorAll = selector => selector === '[data-bc-row]' ? [...rows] : [];
  const theme = select('theme', 'Theme', ['Space', 'Castle']);
@@ -80,7 +80,7 @@ const createApp = ({view, saved, source = false, defaultGroup = ''} = {}) => {
  const single = {'[data-bc-rows]': container, '[data-bc-sort]': sort, '[data-bc-group]': group, '[data-bc-chips]': chips, '[data-bp-open-view]': island};
  list.querySelector = selector => single[selector] || null;
  list.querySelectorAll = selector => {
-  if (selector === '[data-bc-filter]') return controls;
+  if (selector === '[data-bc-filter]') return [...controls, ...chips.children.filter(c => c.dataset.bcFilter !== undefined)];
   if (selector === '[data-bc-src]') return buttons;
   if (selector === '[data-bc-gone-filter]') return chips.children.filter(c => c.dataset.bcGoneFilter !== undefined);
   return [];
@@ -105,6 +105,7 @@ const createApp = ({view, saved, source = false, defaultGroup = ''} = {}) => {
  const window = {
   BrickFormatting: {nowrapTail: s => s, resultCount: (n, many, one) => n + ' ' + (n === 1 ? one : many)},
   BrickRequest: {}, BrickWidths: {}, scrollY: 0,
+  performance: {getEntriesByType: () => [{type: arrival}]},
   scrollTo: (x, y) => scrolls.push(y),
   addEventListener(name, fn) {(windowEvents[name] ||= []).push(fn);},
  };
@@ -124,19 +125,29 @@ const createApp = ({view, saved, source = false, defaultGroup = ''} = {}) => {
 const view = (filters = {}) => ({id: 'v1', name: 'Synthetic view', query: '', sort: 'number', direction: 'asc', filters});
 
 const scenarios = {
- // F1: a stored filter with no control on the page stays, as a gone filter.
+ // A stored filter with no control on the page is applied and named; only what the server marks gone is "(deleted)".
  filter_without_control() {
-  for (const key of ['via', 'list', 'subtheme']) {
-   const stored = view({[key]: 'X'});
-   const app = createApp({view: stored});
-   assert.equal(app.state().filters[key], 'X');
-   const chip = app.chips.children.find(c => c.dataset.bcGoneFilter === key);
-   assert.ok(chip, 'gone chip for ' + key);
-   assert.equal(chip.dataset.bcGoneValue, 'X');
-   assert.deepEqual(app.shown(), []);
+  const records = RECORDS.map((r, i) => ({...r, subtheme: i < 3 ? 'Moon' : '', list: i === 4 ? ['L1'] : []}));
+  for (const [key, value, label, shown] of [
+   ['via', 'manual', 'Added via: manual ×', ['101', '103']],
+   ['list', 'L1', 'Last synced from: L1 ×', ['104']],
+   ['subtheme', 'Moon', 'Subtheme: Moon ×', ['100', '101']],
+  ]) {
+   const stored = view({[key]: value});
+   const app = createApp({view: stored, records});
+   assert.equal(app.state().filters[key], value);
+   assert.deepEqual(app.chipLabels(), [label]);
+   assert.deepEqual(app.shown(), shown);
    const read = app.views().readState(app.list);
-   assert.equal(read.filters[key], 'X');
+   assert.equal(read.filters[key], value);
    assert.equal(app.views().statesEqual(read, stored), true);
+   app.chips.children[0].trigger('click');
+   assert.equal(app.state().filters[key] || '', '');
+   assert.deepEqual(app.chipLabels(), []);
+
+   const gone = createApp({view: {...stored, gone: {[key]: true}}, records});
+   assert.deepEqual(gone.chipLabels(), [label.replace(' ×', ' (deleted) ×')]);
+   assert.deepEqual(gone.shown(), []);
   }
  },
 

@@ -132,7 +132,7 @@ id = "core-orders-export"       # about 66k
 title = "core: orders, exports, listings, selling, pull list"
 files = [
     "brickwork/core/orders.py", "brickwork/core/order_words.py", "brickwork/core/order_missing.py", "brickwork/core/order_exports.py", "brickwork/core/export_page.py",
-    "brickwork/core/collection_export.py", "brickwork/core/own_export.py", "brickwork/core/list_exports.py", "brickwork/core/list_records.py",
+    "brickwork/core/collection_export.py", "brickwork/core/own_export.py", "brickwork/core/list_exports.py", "brickwork/core/list_records.py", "brickwork/core/saved_views.py",
     "brickwork/core/listing.py", "brickwork/core/selling.py", "brickwork/core/partout.py", "brickwork/core/pull_list.py",
     "brickwork/core/csv_safe.py", "brickwork/core/retail.py",
 ]

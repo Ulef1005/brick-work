@@ -164,7 +164,7 @@
  const applyState = (data, started = false) => {
   const was = scanning(), ended = data.status !== 'scanning' && (was || started);
   if (ended && !busy()) { reloadWith({}); return; }
-  if (ended) reloadDue = true;
+  reloadDue = ended;                                       // a new scan is followed again, and its end reads the page
   if (was && data.status === 'scanning') {
    const text = slot.querySelector('[data-bw-folder-progress-text]');
    if (text && data.found > 0) text.textContent = `Scanning the instruction folder · ${Number(data.found).toLocaleString('en-US')} ${data.found === 1 ? 'PDF' : 'PDFs'} so far`;

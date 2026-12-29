@@ -672,6 +672,10 @@ const poll = async () => { const next = live().pop(); next.cleared = true; await
   await settle();
   assert.strictEqual(heading.focused, true);
   assert.strictEqual(live().length, 1);
+  const looks = asked.length;                      // a reload was still due from the scan before: the new one is followed all the same
+  await poll();
+  assert.strictEqual(asked.length, looks + 1);
+  assert.strictEqual(reloads, 1);
   replies['/scan'] = new Failure('Offline');
   root.emit('submit', { target: scan });
   await settle();

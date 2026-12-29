@@ -1,0 +1,669 @@
+/* Scan page controller runtime test (#2005) against a minimal DOM with real query semantics. */
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const vm = require('node:vm');
+const path = require('node:path');
+
+const toDataKey = attr => attr.slice(5).replace(/-([a-z])/g, (_, c) => c.toUpperCase());
+
+function splitSelectors(selector) {
+ const out = [];
+ let cur = '', bracket = 0;
+ for (const ch of selector) {
+  if (ch === '[') bracket++;
+  else if (ch === ']') bracket--;
+  if (ch === ',' && bracket === 0) { out.push(cur.trim()); cur = ''; }
+  else cur += ch;
+ }
+ if (cur.trim()) out.push(cur.trim());
+ return out;
+}
+
+function matchesSimple(node, sel) {
+ if (!(node instanceof Element)) return false;
+ let rest = sel.trim();
+ if (!rest) return false;
+ const tagMatch = rest.match(/^[a-zA-Z0-9-]+/);
+ if (tagMatch) {
+  if (node.tagName !== tagMatch[0].toUpperCase()) return false;
+  rest = rest.slice(tagMatch[0].length);
+ }
+ while (rest) {
+  if (rest[0] === '#') {
+   const m = rest.slice(1).match(/^[a-zA-Z0-9_-]+/);
+   if (!m || node.id !== m[0]) return false;
+   rest = rest.slice(1 + m[0].length);
+  } else if (rest[0] === '.') {
+   const m = rest.slice(1).match(/^[a-zA-Z0-9_-]+/);
+   if (!m || !node.classList.contains(m[0])) return false;
+   rest = rest.slice(1 + m[0].length);
+  } else if (rest[0] === '[') {
+   const end = rest.indexOf(']');
+   const expr = rest.slice(1, end);
+   rest = rest.slice(end + 1);
+   const eq = expr.indexOf('=');
+   if (eq === -1) {
+    if (!node.hasAttribute(expr.trim())) return false;
+   } else {
+    const key = expr.slice(0, eq).trim();
+    const expected = expr.slice(eq + 1).trim().replace(/^["']|["']$/g, '');
+    const actual = key.startsWith('data-') ? node.dataset[toDataKey(key)] : node.attributes[key];
+    if (String(actual ?? '') !== expected) return false;
+   }
+  } else if (rest.startsWith(':checked')) {
+   if (!node.checked) return false;
+   rest = rest.slice(':checked'.length);
+  } else if (rest.startsWith(':hidden')) {
+   if (!node.hidden) return false;
+   rest = rest.slice(':hidden'.length);
+  } else {
+   return false;
+  }
+ }
+ return true;
+}
+
+class Element {
+ constructor(tag = 'div', attrs = {}) {
+  this.tagName = tag.toUpperCase();
+  this.children = [];
+  this.parent = null;
+  this.events = {};
+  this.style = {};
+  this.dataset = {};
+  this.attributes = {};
+  this.id = '';
+  this.name = '';
+  this.value = '';
+  this.hidden = false;
+  this.checked = false;
+  this.disabled = false;
+  this.files = [];
+  this.textContent = '';
+  this.open = false;
+  this._doc = null;
+  this._classes = new Set();
+  const self = this;
+  this.classList = {
+   contains: n => self._classes.has(n),
+   add: (...ns) => ns.forEach(n => self._classes.add(n)),
+   remove: (...ns) => ns.forEach(n => self._classes.delete(n)),
+   toggle: (n, on) => (on ?? !self._classes.has(n)) ? self._classes.add(n) : self._classes.delete(n),
+  };
+  Object.entries(attrs).forEach(([k, v]) => this.setAttribute(k, v));
+ }
+ get className() { return [...this._classes].join(' '); }
+ set className(v) { this._classes = new Set(String(v || '').split(/\s+/).filter(Boolean)); }
+ adopt(children) {
+  children.forEach(c => {
+   if (c instanceof Element) {
+    if (c.parent) c.remove();
+    c.parent = this;
+   }
+  });
+  return children;
+ }
+ append(...children) { this.children.push(...this.adopt(children)); }
+ prepend(...children) { this.children.unshift(...this.adopt(children)); }
+ replaceChildren(...children) {
+  this.children.forEach(c => { if (c instanceof Element) c.parent = null; });
+  this.children = [...this.adopt(children)];
+ }
+ get childNodes() { return this.children; }
+ get parentElement() { return this.parent || null; }
+ get nextElementSibling() { return this.parent?.children[this.parent.children.indexOf(this) + 1] || null; }
+ before(...nodes) {
+  if (!this.parent) return;
+  nodes.forEach(n => { if (n instanceof Element) n.remove(); });
+  this.parent.children.splice(this.parent.children.indexOf(this), 0, ...this.parent.adopt(nodes));
+ }
+ insertBefore(node, next) {
+  if (next) next.before(node);
+  else { node.remove(); this.append(node); }
+ }
+ remove() {
+  if (this.parent) this.parent.children = this.parent.children.filter(c => c !== this);
+  this.parent = null;
+ }
+ replaceWith(...nodes) {
+  if (!this.parent) return;
+  const idx = this.parent.children.indexOf(this);
+  this.parent.children.splice(idx, 1, ...this.parent.adopt(nodes));
+  this.parent = null;
+ }
+ closest(selector) {
+  let node = this;
+  while (node && !matchesSimple(node, selector)) node = node.parent;
+  return node || null;
+ }
+ setAttribute(k, v) {
+  const val = String(v);
+  this.attributes[k] = val;
+  if (k === 'id') this.id = val;
+  else if (k === 'class') this.className = val;
+  else if (k === 'name') this.name = val;
+  else if (k === 'value') this.value = val;
+  else if (k === 'hidden') this.hidden = true;
+  else if (k === 'checked') this.checked = true;
+  else if (k === 'disabled') this.disabled = true;
+  else if (k.startsWith('data-')) this.dataset[toDataKey(k)] = val;
+ }
+ hasAttribute(k) {
+  if (k.startsWith('data-')) return Object.prototype.hasOwnProperty.call(this.dataset, toDataKey(k));
+  return Object.prototype.hasOwnProperty.call(this.attributes, k);
+ }
+ removeAttribute(k) {
+  delete this.attributes[k];
+  if (k === 'hidden') this.hidden = false;
+  else if (k === 'checked') this.checked = false;
+  else if (k === 'disabled') this.disabled = false;
+  else if (k.startsWith('data-')) delete this.dataset[toDataKey(k)];
+ }
+ addEventListener(k, fn) { (this.events[k] ||= []).push(fn); }
+ focus() { if (this._doc) this._doc.activeElement = this; }
+ showModal() { this.open = true; }
+ close() { this.open = false; (this.events.close || []).forEach(fn => fn()); }
+ _descendants() {
+  const out = [];
+  for (const c of this.children) {
+   if (c instanceof Element) {
+    out.push(c, ...c._descendants());
+   }
+  }
+  return out;
+ }
+ querySelectorAll(selector) {
+  const all = this._descendants();
+  const matched = [];
+  for (const part of splitSelectors(selector)) {
+   const chain = part.split(/\s+/).filter(Boolean);
+   for (const node of all) {
+    if (!matchesSimple(node, chain[chain.length - 1])) continue;
+    let ok = true;
+    let cur = node.parent;
+    for (let i = chain.length - 2; i >= 0; i--) {
+     while (cur && !matchesSimple(cur, chain[i])) cur = cur.parent;
+     if (!cur) { ok = false; break; }
+     cur = cur.parent;
+    }
+    if (ok && !matched.includes(node)) matched.push(node);
+   }
+  }
+  return matched;
+ }
+ querySelector(selector) {
+  return this.querySelectorAll(selector)[0] || null;
+ }
+ async trigger(event = 'click', extra = {}) {
+  const ev = {key: '', preventDefault() {}, ...extra};
+  for (const fn of this.events[event] || []) await fn(ev);
+  await flush();
+ }
+}
+
+const flush = () => new Promise(resolve => setImmediate(resolve));
+const textOf = node => {
+ if (!node) return '';
+ if (typeof node === 'string') return node.replace(/\u00a0/g, ' ');
+ return [node.textContent || '', ...(node.children || []).map(textOf)].join(' ').replace(/\u00a0/g, ' ');
+};
+
+function makeStorage() {
+ const map = new Map();
+ return {
+  getItem: k => map.has(k) ? map.get(k) : null,
+  setItem: (k, v) => map.set(k, String(v)),
+  removeItem: k => map.delete(k),
+  _map: map,
+ };
+}
+
+function createHarness({readOnly = false, demo = false, storage = makeStorage(), handler} = {}) {
+ const document = {activeElement: null, addEventListener() {}};
+ const makeEl = (tag, attrs) => {
+  const node = new Element(tag, attrs);
+  node._doc = document;
+  return node;
+ };
+ document.createElement = tag => makeEl(tag);
+ document.createTextNode = text => Object.assign(makeEl('span'), {textContent: text});
+
+ const root = makeEl('div', {id: 'bw-add', 'data-url': '/manage/add', 'data-keys-url': '/manage/catalogues', 'data-csrf': 'csrf'});
+ root.dataset.wishlists = JSON.stringify([{id: 'default', name: 'Wishlist'}, {id: 'gifts', name: 'Gifts'}]);
+ root.dataset.colours = JSON.stringify([]);
+ root.dataset.lots = JSON.stringify([]);
+ root.dataset.currency = 'EUR';
+ if (readOnly) root.setAttribute('data-read-only', '');
+
+ const makeRadio = (name, value, checked = false) => {
+  const r = makeEl('input', {name, value});
+  r.type = 'radio';
+  r.checked = checked;
+  return r;
+ };
+
+ const message = makeEl('p', {'data-message': ''});
+ const intake = makeEl('div', {'data-intake': ''});
+ const modeRow = makeEl('div', {class: 'bw-add-mode-row'});
+ const howFieldset = makeEl('fieldset', {'aria-label': 'How'});
+ ['search', 'paste', 'file', 'photo'].forEach(m => howFieldset.append(makeRadio('mode', m, false)));
+ const scanTab = makeEl('label', {class: 'bw-add-scan-tab'});
+ scanTab.append(makeRadio('mode', 'scan', true));
+ modeRow.append(howFieldset, scanTab);
+ intake.append(modeRow);
+
+ const choices = makeEl('div', {'data-hide-mode': 'scan'});
+ ['set', 'minifigure', 'part'].forEach(t => choices.append(makeRadio('type', t, t === 'set')));
+ ['owned', 'loose', 'wishlist'].forEach(w => choices.append(makeRadio('where', w, w === 'owned')));
+ intake.append(choices);
+
+ const wishWrap = makeEl('label', {'data-where-only': 'wishlist'});
+ const wishSelect = makeEl('select', {'data-wishlist-target': ''});
+ wishSelect.value = 'default';
+ wishWrap.append(wishSelect);
+ intake.append(wishWrap);
+
+ const searchPanel = makeEl('section', {'data-mode': 'search'});
+ searchPanel.append(makeEl('input', {'data-search': ''}), makeEl('div', {'data-chips': ''}), makeEl('p', {'data-result-count': ''}), makeEl('select', {'data-sort': ''}), makeEl('div', {'data-results': ''}));
+ const pastePanel = makeEl('section', {'data-mode': 'paste'});
+ pastePanel.append(makeEl('textarea', {'data-paste': ''}));
+ const filePanel = makeEl('section', {'data-mode': 'file'});
+ filePanel.append(makeEl('input', {'data-file': ''}));
+ const photoPanel = makeEl('section', {'data-mode': 'photo'});
+ photoPanel.append(makeEl('input', {'data-photo': ''}), makeEl('input', {'data-keep': ''}));
+ intake.append(searchPanel, pastePanel, filePanel, photoPanel);
+
+ const scanPanel = makeEl('section', {'data-mode': 'scan'});
+ if (readOnly) {
+  const blocked = makeEl('p', {'data-scan-blocked': ''});
+  blocked.textContent = 'This installation is read-only.';
+  scanPanel.append(blocked);
+ } else {
+  const demoMsg = makeEl('p', {'data-scan-demo': '', hidden: ''});
+  demoMsg.textContent = 'Scanning is not part of the demo.';
+  const scanBody = makeEl('div', {'data-scan-body': ''});
+  const whereSet = makeEl('fieldset');
+  whereSet.append(makeRadio('scan-where', 'owned', true), makeRadio('scan-where', 'wishlist', false));
+  const condSet = makeEl('fieldset', {'data-scan-detail': ''});
+  condSet.append(makeRadio('scan-condition', 'new', true), makeRadio('scan-condition', 'used', false));
+  const compSet = makeEl('fieldset', {'data-scan-detail': ''});
+  compSet.append(makeRadio('scan-completeness', 'sealed', true), makeRadio('scan-completeness', 'complete', false), makeRadio('scan-completeness', 'incomplete', false));
+  const hint = makeEl('p', {'data-scan-defaults-hint': ''});
+  const scanInput = makeEl('input', {'data-scan-input': '', id: 'scan-code'});
+  const cameraSlot = makeEl('div', {'data-scan-camera-slot': '', hidden: ''});
+  const announce = makeEl('p', {'data-scan-announce': '', role: 'status', 'aria-live': 'polite'});
+  const scanList = makeEl('div', {'data-scan-list': ''});
+  scanBody.append(whereSet, condSet, compSet, hint, scanInput, cameraSlot, announce, scanList);
+  scanPanel.append(demoMsg, scanBody);
+ }
+ intake.append(scanPanel);
+
+ const bar = makeEl('div', {class: 'bw-add-bar'});
+ bar.append(makeEl('p', {'data-queued': ''}), makeEl('button', {'data-review': ''}));
+ intake.append(bar);
+
+ const candidates = makeEl('section', {'data-candidates': '', hidden: ''});
+ candidates.append(makeEl('input', {'data-candidate-search': ''}), makeEl('select', {'data-candidate-filter': ''}), makeEl('select', {'data-candidate-sort': ''}), makeEl('div', {'data-candidate-chips': ''}), makeEl('p', {'data-candidate-count': ''}), makeEl('div', {'data-candidate-list': ''}));
+ const unresolved = makeEl('section', {'data-unresolved': '', hidden: ''});
+ unresolved.append(makeEl('input', {'data-unresolved-search': ''}), makeEl('select', {'data-unresolved-filter': ''}), makeEl('select', {'data-unresolved-sort': ''}), makeEl('div', {'data-unresolved-chips': ''}), makeEl('p', {'data-unresolved-count': ''}), makeEl('ul', {'data-unresolved-list': ''}));
+ const reviewPanel = makeEl('section', {'data-review-panel': '', hidden: ''});
+ const h2 = makeEl('h2');
+ const kept = makeEl('div', {'data-kept': '', hidden: ''});
+ kept.append(makeEl('p', {'data-kept-line': ''}), makeEl('button', {'data-kept-discard': ''}));
+ const reviewBar = makeEl('div', {class: 'bw-add-bar'});
+ reviewBar.append(makeEl('button', {'data-back': ''}), makeEl('button', {'data-confirm': ''}));
+ reviewPanel.append(h2, makeEl('input', {'data-review-search': ''}), makeEl('select', {'data-review-filter': ''}), makeEl('select', {'data-review-sort': ''}), makeEl('button', {'data-review-clear': ''}), makeEl('div', {'data-review-chips': ''}), makeEl('p', {'data-review-count': ''}), kept, makeEl('tbody', {'data-review-rows': ''}), reviewBar);
+ const jobs = makeEl('section', {'data-jobs': '', hidden: ''});
+ const overall = makeEl('div', {'data-overall': ''});
+ overall.append(makeEl('div', {'data-import-bar': ''}), makeEl('div', {'data-import-fill': ''}), makeEl('p', {'data-import-message': ''}));
+ jobs.append(overall, makeEl('div', {'data-job-list': ''}), makeEl('button', {'data-undo': ''}), makeEl('button', {'data-again': ''}));
+ const colourDialog = makeEl('dialog', {'data-colour-dialog': ''});
+ colourDialog.append(makeEl('button', {'data-colour-close': ''}), makeEl('input', {'data-colour-search': ''}), makeEl('select', {'data-colour-filter': ''}), makeEl('select', {'data-colour-sort': ''}), makeEl('div', {'data-colour-chips': ''}), makeEl('p', {'data-colour-count': ''}), makeEl('div', {'data-colour-list': ''}));
+ const progressTemplate = makeEl('template', {'data-progress-template': ''});
+ progressTemplate.content = {cloneNode: () => makeEl('div')};
+
+ root.append(message, intake, candidates, unresolved, reviewPanel, jobs, colourDialog, progressTemplate);
+ document.querySelector = s => s === '#bw-add' ? root : null;
+ document.activeElement = makeEl('body');
+
+ const requests = [];
+ const fetch = async (url, opts = {}) => {
+  const body = opts.body ? JSON.parse(opts.body) : null;
+  requests.push({url, body});
+  return handler(url, body, requests);
+ };
+
+ const window = {
+  addEventListener() {},
+  matchMedia: () => ({matches: false}),
+  sessionStorage: storage,
+  ...(demo ? {BrickWorkDemo: {isDemo: true, note: 'Demo'}} : {}),
+ };
+ window.BrickImportProgress = class {
+  constructor(el, ch, opts) { Object.assign(this, {el, ch, ...opts}); this.syncButton = () => {}; }
+  destroy() {}
+ };
+
+ const context = {
+  window, document, navigator: {onLine: true}, fetch, URLSearchParams,
+  FormData: class {}, setTimeout, clearTimeout, setInterval: () => 1, clearInterval,
+  location: {}, CSS: {escape: s => String(s)},
+ };
+ for (const name of ['formatting', 'widths', 'bw-request', 'bw-add', 'bw-add-scan']) {
+  vm.runInNewContext(fs.readFileSync(path.join(__dirname, `../static/web/toni/${name}.js`), 'utf8'), context);
+ }
+
+ const q = sel => root.querySelector(sel);
+ const qa = sel => root.querySelectorAll(sel);
+ const scan = async code => {
+  const input = q('[data-scan-input]');
+  input.value = code;
+  await input.trigger('keydown', {key: 'Enter'});
+ };
+ return {root, document, window, storage, requests, q, qa, scan};
+}
+
+const okJson = data => ({ok: true, json: async () => data});
+const setReply = (item, extra = {}) => okJson({token: 't-' + (item.number || 'x'), items: [item], unresolved: [], candidates: false, ...extra});
+const problemReply = (code, reason, barcode) => okJson({token: 't-p', items: [], unresolved: [{number: code, reason, ...(barcode ? {barcode} : {})}], candidates: false});
+
+const fishingCutter = {
+ item_id: 101, kind: 'set', number: '4642-1', label: '4642-1', name: 'Fishing Cutter',
+ theme: 'Harbour', year: 2012, image: 55, type_name: 'Set', quantity: 1, where: 'owned',
+ condition: 'used', completeness: '', decision: '', owned: 1, wished: false, color_id: null,
+};
+const unknownSetA = {
+ item_id: null, unknown: true, kind: 'set', number: '88801-1', label: '88801-1', name: 'Mystery Boat',
+ theme: 'City', year: 2026, image: null, type_name: 'Set', quantity: 1, where: 'owned',
+ condition: 'used', completeness: '', decision: '', owned: 0, wished: false, color_id: null,
+};
+const unknownSetB = {
+ item_id: null, unknown: true, kind: 'set', number: '88802-1', label: '88802-1', name: 'Mystery Crane',
+ theme: 'Technic', year: 2025, image: null, type_name: 'Set', quantity: 1, where: 'owned',
+ condition: 'used', completeness: '', decision: '', owned: 0, wished: false, color_id: null,
+};
+
+(async () => {
+ // 1. Replacing markup changes what later queries find (real DOM semantics).
+ {
+  const h = createHarness({handler: async () => okJson({token: 't', items: [], unresolved: [], candidates: false})});
+  const list = h.q('[data-scan-list]');
+  assert.ok(h.q('[data-scan-empty]'));
+  list.replaceChildren();
+  assert.equal(h.q('[data-scan-empty]'), null);
+ }
+
+ // 2. Digits + Enter add one row, empty the field, keep focus, and same code raises qty without request.
+ {
+  const h = createHarness({handler: async (url, body) => {
+   if (url.endsWith('/review') && body.mode === 'paste') return setReply({...fishingCutter});
+   throw Error('Unexpected ' + url);
+  }});
+  assert.equal(h.q('[data-queued]').textContent, 'Nothing scanned yet');
+  assert.equal(h.q('[data-review]').textContent, 'Review 0 sets');
+  assert.equal(h.q('[data-review]').disabled, true);
+  assert.ok(textOf(h.q('[data-scan-empty]')).includes('Scanned sets appear here.'));
+  assert.ok(textOf(h.q('[data-scan-empty]')).includes('Nothing scanned yet'));
+
+  await h.scan('5702017153261');
+  assert.equal(h.q('[data-scan-input]').value, '');
+  assert.equal(h.document.activeElement, h.q('[data-scan-input]'));
+  assert.equal(h.requests.length, 1);
+  assert.equal(h.requests[0].body.mode, 'paste');
+  assert.equal(h.requests[0].body.type, 'set');
+  assert.equal(h.requests[0].body.text, '5702017153261');
+  assert.equal(h.q('[data-queued]').textContent, '1 set scanned');
+  assert.equal(h.q('[data-review]').textContent, 'Review 1 set');
+  assert.equal(h.q('[data-review]').disabled, false);
+
+  const cardText = textOf(h.q('[data-scan-code="5702017153261"]'));
+  assert.ok(cardText.includes('Fishing Cutter'));
+  assert.ok(cardText.includes('Harbour · 2012'));
+  assert.ok(cardText.includes('1 × New · Sealed'));
+  assert.ok(cardText.includes('You own 1 already'));
+  assert.ok(h.q('[data-scan-announce]').textContent.includes('Fishing Cutter'));
+
+  // Scan same code again: quantity rises, no request.
+  await h.scan('5702017153261');
+  assert.equal(h.requests.length, 1);
+  const againText = textOf(h.q('[data-scan-code="5702017153261"]'));
+  assert.ok(againText.includes('Scanned again, now 2'));
+  assert.ok(againText.includes('2 × New · Sealed'));
+  assert.equal(h.qa('[data-scan-code]').length, 1);
+ }
+
+ // 3. Scans during a lookup are queued in order, one lookup at a time, none lost.
+ {
+  const order = [];
+  const gates = [];
+  const h = createHarness({handler: async (url, body) => {
+   if (url.endsWith('/picture')) return okJson({image: null});
+   order.push(body.text);
+   let release;
+   await new Promise(resolve => { release = resolve; gates.push(release); });
+   return setReply({...fishingCutter, item_id: 200 + order.length, number: `${body.text}-1`, label: `${body.text}-1`, name: `Set ${body.text}`, image: null, owned: 0});
+  }});
+  await h.scan('111');
+  await h.scan('222');
+  await h.scan('333');
+  assert.deepEqual(order, ['111']);
+  assert.ok(textOf(h.q('[data-scan-code="111"]')).includes('Looking up 111'));
+  assert.ok(textOf(h.q('[data-scan-code="222"]')).includes('Looking up 222'));
+  assert.ok(textOf(h.q('[data-scan-code="333"]')).includes('Looking up 333'));
+  assert.equal(h.q('[data-queued]').textContent, 'Nothing scanned yet');
+
+  gates[0](); await flush(); await flush();
+  assert.deepEqual(order, ['111', '222']);
+  assert.equal(h.q('[data-queued]').textContent, '1 set scanned');
+
+  gates[1](); await flush(); await flush();
+  assert.deepEqual(order, ['111', '222', '333']);
+  assert.equal(h.q('[data-queued]').textContent, '2 sets scanned');
+
+  gates[2](); await flush(); await flush();
+  assert.equal(h.q('[data-queued]').textContent, '3 sets scanned');
+  assert.equal(h.q('[data-review]').textContent, 'Review 3 sets');
+  assert.ok(textOf(h.q('[data-scan-code="333"]')).includes('No image'));
+ }
+
+ // 4. Condition & completeness of session and changed row reach confirm; reload keeps two unknown sets; session > 1h still reviews.
+ {
+  const storage = makeStorage();
+  const makeHandler = () => async (url, body) => {
+   if (url.endsWith('/review') && body.mode === 'paste') {
+    if (body.text === '88801') return setReply({...unknownSetA});
+    if (body.text === '88802') return setReply({...unknownSetB});
+    return setReply({...fishingCutter, condition: 'used', completeness: ''});
+   }
+   if (url.endsWith('/review') && body.mode === 'search') {
+    return okJson({
+     token: 'fresh-token-after-hour',
+     items: body.items.map(it => ({
+      item_id: it.item_id ?? null,
+      unknown: it.item_id == null,
+      kind: 'set',
+      number: it.number || '4642-1',
+      label: it.number || '4642-1',
+      name: it.item_id ? 'Fishing Cutter' : (it.number === '88801-1' ? 'Mystery Boat' : 'Mystery Crane'),
+      type_name: 'Set',
+      quantity: it.quantity,
+      where: body.where,
+      condition: it.condition || 'used',
+      completeness: '',
+      decision: '',
+      owned: 0,
+      wished: false,
+      color_id: null,
+     })),
+     unresolved: [],
+     candidates: false,
+    });
+   }
+   if (url.endsWith('/confirm')) {
+    return okJson({batch: 'b1', receipts: body.items.map((it, i) => ({job_id: 10 + i, label: it.number, name: it.name, kind: 'set', url: '/x'}))});
+   }
+   if (url.includes('/jobs/')) return okJson({events: []});
+   throw Error('Unexpected ' + url);
+  };
+
+  const h1 = createHarness({storage, handler: makeHandler()});
+  h1.qa('input[name="scan-condition"]').forEach(r => { r.checked = r.value === 'used'; });
+  await h1.q('input[name="scan-condition"][value="used"]').trigger('change');
+  h1.qa('input[name="scan-completeness"]').forEach(r => { r.checked = r.value === 'complete'; });
+  await h1.q('input[name="scan-completeness"][value="complete"]').trigger('change');
+
+  await h1.scan('4642');
+  await h1.scan('88801');
+  await h1.scan('88802');
+  assert.ok(textOf(h1.q('[data-scan-code="88801"]')).includes('Not in your catalogue, can still be added'));
+  assert.ok(textOf(h1.q('[data-scan-code="88802"]')).includes('Not in your catalogue, can still be added'));
+
+  await h1.q('[data-scan-toggle="88801"]').trigger('click');
+  assert.equal(h1.document.activeElement, h1.q('[data-scan-qty="88801"]'));
+  h1.q('[data-scan-cond="88801"]').value = 'new';
+  await h1.q('[data-scan-cond="88801"]').trigger('change');
+  h1.q('[data-scan-comp="88801"]').value = 'incomplete';
+  await h1.q('[data-scan-comp="88801"]').trigger('change');
+  await h1.q('[data-scan-close="88801"]').trigger('click');
+  assert.equal(h1.document.activeElement, h1.q('[data-scan-toggle="88801"]'));
+
+  const h2 = createHarness({storage, handler: makeHandler()});
+  assert.equal(h2.qa('[data-scan-code]').length, 3);
+  assert.ok(textOf(h2.q('[data-scan-code="4642"]')).includes('1 × Used · Complete'));
+  assert.ok(textOf(h2.q('[data-scan-code="88801"]')).includes('1 × New · Incomplete'));
+  assert.ok(textOf(h2.q('[data-scan-code="88802"]')).includes('1 × Used · Complete'));
+  assert.equal(h2.requests.length, 0, 'reload does not re-ask finished lookups');
+
+  await h2.q('[data-review]').trigger('click');
+  const reviewReq = h2.requests.find(r => r.url.endsWith('/review'));
+  assert.equal(reviewReq.body.mode, 'search');
+  assert.equal(reviewReq.body.items.length, 3);
+  assert.deepEqual(reviewReq.body.items[0], {item_id: 101, color_id: null, quantity: 1, condition: 'used'});
+  assert.deepEqual(reviewReq.body.items[1], {item_id: null, kind: 'set', number: '88801-1', color_id: null, quantity: 1, condition: 'new'});
+  assert.deepEqual(reviewReq.body.items[2], {item_id: null, kind: 'set', number: '88802-1', color_id: null, quantity: 1, condition: 'used'});
+
+  await h2.q('[data-confirm]').trigger('click');
+  const confirmReq = h2.requests.find(r => r.url.endsWith('/confirm'));
+  assert.deepEqual(
+   confirmReq.body.items.map(i => [i.number, i.condition, i.completeness]),
+   [['4642-1', 'used', 'complete'], ['88801-1', 'new', 'incomplete'], ['88802-1', 'used', 'complete']]
+  );
+  assert.equal(h2.qa('[data-scan-code]').length, 0);
+ }
+
+ // 5. Interrupted lookup is re-asked after reload; discard keeps scan list; problem rows stay after Add.
+ {
+  const storage = makeStorage();
+  storage.setItem('bw-add-scan', JSON.stringify({
+   where: 'owned', condition: 'new', completeness: 'sealed', reviewedCodes: [],
+   rows: [{code: '777', number: null, item_id: null, name: '', theme: '', year: null, picture: null, quantity: 1, condition: 'new', completeness: 'sealed', problem: null, owned: 0, unknown: false, pending: true, notice: ''}],
+  }));
+  const h = createHarness({storage, handler: async (url, body) => {
+   if (url.endsWith('/review') && body.mode === 'paste' && body.text === '777') return setReply({...fishingCutter, item_id: 777, number: '777-1', label: '777-1', name: '<script>Safe</script>'});
+   if (url.endsWith('/review') && body.mode === 'paste' && body.text === '000') return problemReply('000', 'Unknown', {state: 'unreachable'});
+   if (url.endsWith('/review') && body.mode === 'search') return okJson({token: 't2', items: [{...fishingCutter, item_id: 777, number: '777-1', label: '777-1', completeness: ''}], unresolved: [], candidates: false});
+   if (url.endsWith('/confirm')) return okJson({batch: 'b2', receipts: [{job_id: 1, label: '777-1', name: 'Fishing Cutter', kind: 'set', url: '/x'}]});
+   if (url.includes('/jobs/')) return okJson({events: []});
+   throw Error('Unexpected ' + url);
+  }});
+  await flush(); await flush();
+  assert.equal(h.requests.length, 1);
+  assert.equal(h.requests[0].body.text, '777');
+  assert.ok(textOf(h.q('[data-scan-code="777"]')).includes('<script>Safe</script>'));
+  await h.scan('000');
+  assert.equal(h.q('[data-queued]').textContent, '1 set scanned');
+
+  await h.q('[data-review]').trigger('click');
+  await h.q('[data-kept-discard]').trigger('click');
+  assert.equal(h.qa('[data-scan-code]').length, 2);
+
+  await h.q('[data-review]').trigger('click');
+  await h.q('[data-confirm]').trigger('click');
+  assert.equal(h.qa('[data-scan-code]').length, 1);
+  assert.ok(h.q('[data-scan-code="000"]'));
+ }
+
+ // 6. Problem cards: none, several, check, unreachable, key, limit, refused, off, later.
+ {
+  const replies = {
+   '100': problemReply('100', 'No match', {state: 'none'}),
+   '200': problemReply('200', 'Two sets', {state: 'several', sets: [{number: '4642-1', name: 'Fishing Cutter'}, {number: '4643-1', name: 'Boat Transporter'}]}),
+   '300': problemReply('300', 'Short', {state: 'check'}),
+   '400': problemReply('400', 'Away', {state: 'unreachable'}),
+   '500': problemReply('500', 'Missing key', {state: 'key'}),
+   '600': problemReply('600', 'Limit', {state: 'limit'}),
+   '700': problemReply('700', 'Brickset refused the request.', {state: 'refused'}),
+   '800': problemReply('800', 'Brickset is turned off.', {state: 'off'}),
+   '900': problemReply('900', 'Try again in a few minutes.', {state: 'later'}),
+   '4642-1': setReply({...fishingCutter}),
+  };
+  const h = createHarness({handler: async (url, body) => replies[body.text]});
+  for (const code of ['100', '200', '300', '400', '500', '600', '700', '800', '900']) await h.scan(code);
+
+  const c1 = textOf(h.q('[data-scan-code="100"]'));
+  assert.ok(c1.includes('Unknown barcode') && c1.includes('No set found for 100. Type the set number instead.') && c1.includes('Set number') && c1.includes('Look up') && c1.includes('Remove'));
+  const c2 = textOf(h.q('[data-scan-code="200"]'));
+  assert.ok(c2.includes('Two sets') && c2.includes('This barcode belongs to more than one set. Choose yours.') && c2.includes('4642-1') && c2.includes('4643-1') && c2.includes('Choose'));
+  const c3 = textOf(h.q('[data-scan-code="300"]'));
+  assert.ok(c3.includes('Cut-off barcode') && c3.includes('This is not a full barcode. Scan it again.'));
+  const c4 = textOf(h.q('[data-scan-code="400"]'));
+  assert.ok(c4.includes('Brickset is away') && c4.includes('Brickset did not answer. The barcode stays here.') && c4.includes('Try again') && c4.includes('Remove'));
+  const c5 = h.q('[data-scan-code="500"]');
+  assert.ok(textOf(c5).includes('No key') && textOf(c5).includes('Scanning needs a Brickset key. Barcodes are looked up there. Set numbers work without a key.') && textOf(c5).includes('Add a key'));
+  assert.equal(c5.querySelector('a').href, '/manage/catalogues');
+  const c6 = textOf(h.q('[data-scan-code="600"]'));
+  assert.ok(c6.includes('Daily limit') && c6.includes("Brickset's daily limit is used up. Try again tomorrow. The barcode stays here.") && c6.includes('Try again') && c6.includes('Remove'));
+  for (const [code, reason] of [['700', 'Brickset refused the request.'], ['800', 'Brickset is turned off.'], ['900', 'Try again in a few minutes.']]) {
+   const t = textOf(h.q(`[data-scan-code="${code}"]`));
+   assert.ok(t.includes(reason) && t.includes('Try again') && t.includes('Remove'));
+  }
+
+  // Card b "Choose" turns row into Fishing Cutter; card a "Look up" of same set merges quantity to 2 with no second row.
+  await h.q('[data-scan-choose="4642-1"]').trigger('click');
+  await flush();
+  assert.equal(h.q('[data-scan-code="200"]') && textOf(h.q('[data-scan-code="200"]')).includes('Fishing Cutter'), true);
+  h.q('[data-scan-set-input="100"]').value = '4642-1';
+  await h.q('[data-scan-lookup="100"]').trigger('click');
+  await flush();
+  assert.equal(h.q('[data-scan-code="100"]'), null);
+  assert.ok(textOf(h.q('[data-scan-code="200"]')).includes('Scanned again, now 2'));
+
+  // Removing a row moves focus sensibly.
+  await h.q('[data-scan-remove="300"]').trigger('click');
+  assert.equal(h.q('[data-scan-code="300"]'), null);
+  assert.ok(h.document.activeElement);
+ }
+
+ // 7. Wishlist mode hides condition/completeness and does not send them.
+ {
+  const h = createHarness({handler: async (url, body) => {
+   if (body.mode === 'paste') return setReply({...fishingCutter});
+   return okJson({token: 'tw', items: [{...fishingCutter, where: 'wishlist', completeness: ''}], unresolved: [], candidates: false});
+  }});
+  h.qa('input[name="scan-where"]').forEach(r => { r.checked = r.value === 'wishlist'; });
+  await h.q('input[name="scan-where"][value="wishlist"]').trigger('change');
+  assert.ok(h.qa('[data-scan-detail]').every(el => el.hidden));
+  await h.scan('4642');
+  await h.q('[data-review]').trigger('click');
+  const rev = h.requests.find(r => r.body.mode === 'search').body;
+  assert.equal(rev.where, 'wishlist');
+  assert.equal('condition' in rev.items[0], false);
+  assert.equal('completeness' in rev.items[0], false);
+ }
+
+ // 8. Read-only and Demo show no field and make no request.
+ {
+  const ro = createHarness({readOnly: true, handler: async () => { throw Error('No request allowed'); }});
+  assert.equal(ro.q('[data-scan-input]'), null);
+  assert.ok(textOf(ro.q('[data-scan-blocked]')).includes('This installation is read-only.'));
+  assert.equal(ro.requests.length, 0);
+
+  const dm = createHarness({demo: true, handler: async () => { throw Error('No request allowed'); }});
+  assert.equal(dm.q('[data-scan-demo]').hidden, false);
+  assert.equal(dm.q('[data-scan-body]').hidden, true);
+  assert.ok(textOf(dm.q('[data-scan-demo]')).includes('Scanning is not part of the demo.'));
+  assert.equal(dm.requests.length, 0);
+ }
+
+ console.log('Brick Work Scan runtime: queue, repeat, reload, long session, problem cards, wishlist, read-only and demo passed');
+})().catch(error => { console.error(error); process.exitCode = 1; });

@@ -53,7 +53,7 @@
   messageLine.textContent = text;
  };
  let queued = [], proposal = null, rows = [], token = '', candidate = null, batch = null, busy = false, searchTimer, searchVersion = 0, jobTimer, monitors = [];
- let searchingTimer;
+ let searchingTimer, scanHook = null;
  // #1794: the review survives a reload. One key holds the request key, the signed rows, the choices and whether Add was pressed without a reply;
  // never a photo or a file. Storage that is full or blocked keeps nothing, and Add works as before.
  const KEPT = 'bw-add-review';
@@ -139,7 +139,15 @@
   finally {busy = false; button.disabled = false; button.removeAttribute('aria-busy');}
  };
  const countQueue = () => {
-  const mode = value('mode'), lines = $('paste').value.split('\n').filter(l => l.trim()).length;
+  const mode = value('mode');
+  if (mode === 'scan') {
+   const info = scanHook?.summary ? scanHook.summary() : {line: 'Nothing scanned yet', label: 'Review 0 sets', disabled: true};
+   $('queued').textContent = info.line;
+   $('review').textContent = info.label;
+   $('review').disabled = info.disabled;
+   return;
+  }
+  const lines = $('paste').value.split('\n').filter(l => l.trim()).length;
   if (mode === 'file' || mode === 'photo') {
    const state = chosenState(mode, $(mode).files), short = mode === 'file' ? cutName(state.line) : state.line;
    $('queued').textContent = short === state.line ? state.line : '';
@@ -156,7 +164,9 @@
  };
  // The wishlist destination and the wanted-list ids apply only where they change something (Ulf, 2026-10-28).
  const syncOptions = () => {
-  root.querySelectorAll('[data-where-only]').forEach(e => { e.hidden = e.dataset.whereOnly !== value('where') || (e.dataset.modeOnly && e.dataset.modeOnly !== value('mode')); });
+  const mode = value('mode');
+  root.querySelectorAll('[data-hide-mode]').forEach(e => { e.hidden = e.dataset.hideMode === mode; });
+  root.querySelectorAll('[data-where-only]').forEach(e => { e.hidden = mode === 'scan' || e.dataset.whereOnly !== value('where') || (e.dataset.modeOnly && e.dataset.modeOnly !== mode); });
   const hint = $('booklet-hint');   // #1788: read out with the field only while it stands there
   if (hint) {hint.hidden = value('type') !== 'instructions'; if (hint.hidden) $('paste').removeAttribute('aria-describedby'); else $('paste').setAttribute('aria-describedby', hint.id);}
  };
@@ -508,8 +518,15 @@ const chips=(row,offers)=>{
    renderCandidates();
   }else if(result.items.length)showReview(result.items);else message(NO_RESOLVED);
  };
+ const applyScanReview = (result, patch) => {
+  proposal=result;token=result.token;candidate=null;
+  $('unresolved').hidden=!result.unresolved.length;renderUnresolved();
+  if(result.items.length)showReview(typeof patch==='function'?patch(result.items):result.items);else message(NO_RESOLVED);
+ };
  $('review').addEventListener('click',()=>guarded($('review'),async()=>{
-  const mode=value('mode');const data={type:value('type'),where:value('where'),mode,list_id:listId(),map_wanted_ids:root.querySelector('[data-map-wanted]')?.checked!==false};
+  const mode=value('mode');
+  if(mode==='scan' && scanHook?.review){await scanHook.review();return;}
+  const data={type:value('type'),where:value('where'),mode,list_id:listId(),map_wanted_ids:root.querySelector('[data-map-wanted]')?.checked!==false};
   if(mode==='search')data.items=queued;
   if(mode==='paste')data.text=$('paste').value;
   let result;
@@ -571,7 +588,7 @@ const chips=(row,offers)=>{
    if(review){review.sent=!['said','refused'].includes(error.kind) || unsure || !!error.data?.receipts?.length;keepReview();renderKept();}
    throw error;
   }
-  batch=result.batch;kept=null;forget();
+  batch=result.batch;kept=null;forget();scanHook?.onConfirmed?.();
   if(hasOpenItem && !openWaiting)stripUrl();
   $('review-panel').hidden=true;$('intake').hidden=true;$('jobs').hidden=false;step('added');$('job-list').replaceChildren();$('undo').disabled=false;$('undo').hidden=false;
   const instructionLine=$('instruction-result');undone=false;
@@ -642,8 +659,14 @@ const chips=(row,offers)=>{
   if(busy)return;   // an Add is on its way: its answer decides
   kept=null;forget();rows=[];queued=[];proposal=null;token='';candidate=null;bought=freshBought();syncBoughtInputs();
   $('paste').value='';['file','photo'].forEach(name=>{$(name).value='';});
-  renderKept();message('');$('review-panel').hidden=true;$('unresolved').hidden=true;$('intake').hidden=false;step('find');countQueue();
-  if(value('mode')==='search')runSearch();
+  renderKept();message('');$('review-panel').hidden=true;$('unresolved').hidden=true;$('intake').hidden=false;step('find');scanHook?.onDiscarded?.();countQueue();
+  // Contract shared with bw-add-scan.js (Scan tab): only these helpers are exposed for the scan session.
+ window.BrickAdd.scan = {
+  root, post, picture, identity, askPicture, rowCopies, listId, value, message,
+  guarded, barOf, countQueue, applyScanReview,
+  setHook(hook) { scanHook = hook; },
+ };
+ if(value('mode')==='search')runSearch();
   if(openWaiting){openFromAddress();return;}
   root.querySelector('input[name="mode"]:checked').focus();
  });
@@ -703,6 +726,12 @@ const chips=(row,offers)=>{
   if(kept && !kept.sent)showIntake();   // a review that may have been added already stays in view with its warning; Back leads to the search
   queued=backSearch.queued;countQueue();syncOptions();
  }
+ // Contract shared with bw-add-scan.js (Scan tab): only these helpers are exposed for the scan session.
+ window.BrickAdd.scan = {
+  root, post, picture, identity, askPicture, rowCopies, listId, value, message,
+  guarded, barOf, countQueue, applyScanReview,
+  setHook(hook) { scanHook = hook; },
+ };
  if(value('mode')==='search')runSearch();
  if(openWaiting)openFromAddress();
 })();

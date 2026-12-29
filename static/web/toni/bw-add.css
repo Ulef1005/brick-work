@@ -156,3 +156,66 @@
 
 .bw-add-instruction-switch {min-height:64px;border-top:.5px solid var(--tw-divider);padding:8px 0}
 .bw-add-instruction-switch small {display:block;color:var(--tw-text-muted)}
+
+/* #2005: five-tab mode bar (Search, Paste, File, Photo, Scan) and Scan panel. */
+#bw-add:not(#_):not(#_):not(#_) .bw-add-mode-row {display:flex;align-items:stretch;border:1.5px solid var(--tw-text);border-radius:3px;background:none}
+#bw-add:not(#_):not(#_):not(#_) .bw-add-mode-row>fieldset {flex:4 1 0;min-width:0;margin:0;padding:0;border:0}
+#bw-add:not(#_):not(#_):not(#_) .bw-add-mode-row .bw-add-segments.bw-add-continuous {height:100%;gap:0;padding:0;border:0;border-radius:0;background:none}
+#bw-add:not(#_):not(#_):not(#_) .bw-add-mode-row .bw-add-segments.bw-add-continuous label:last-child span {border-radius:0}
+#bw-add:not(#_):not(#_):not(#_) .bw-add-mode-row .bw-add-segments.bw-add-continuous span {min-height:44px;padding:0 10px}
+#bw-add:not(#_):not(#_):not(#_) .bw-add-scan-tab {position:relative;display:flex;flex:1 1 0;min-width:0;cursor:pointer}
+#bw-add:not(#_):not(#_):not(#_) .bw-add-scan-tab input {position:absolute;opacity:0;width:1px;height:1px;margin:0}
+#bw-add:not(#_):not(#_):not(#_) .bw-add-scan-tab span {flex:1;display:flex;align-items:center;justify-content:center;min-height:44px;padding:0 10px;border-left:1.5px solid var(--tw-text);border-radius:0 1.5px 1.5px 0;background:transparent;color:var(--tw-text);font:600 12px var(--tw-font-label);letter-spacing:.08em;text-transform:uppercase;white-space:nowrap}
+#bw-add:not(#_):not(#_):not(#_) .bw-add-scan-tab input:checked+span {background:var(--tw-text);color:var(--tw-bg)}
+#bw-add:not(#_):not(#_):not(#_) .bw-add-scan-tab input:focus-visible+span {outline:2px solid var(--tw-focus-color);outline-offset:-4px}
+#bw-add:not(#_):not(#_):not(#_) .bw-add-scan-tab input:checked:focus-visible+span {outline:2px solid var(--tw-bg);outline-offset:-4px}
+@media(max-width:767.98px) {
+ #bw-add:not(#_):not(#_):not(#_) .bw-add-mode-row .bw-add-segments.bw-add-continuous span,
+ #bw-add:not(#_):not(#_):not(#_) .bw-add-scan-tab span {min-height:44px;padding:0 4px;font-size:11px;letter-spacing:.05em}
+}
+
+#bw-add .bw-add-scan {gap:16px}
+#bw-add .bw-scan-defaults {display:flex;flex-wrap:wrap;gap:12px 24px;align-items:flex-end}
+#bw-add .bw-scan-defaults fieldset {min-width:0}
+#bw-add .bw-scan-hint {margin:0;font:400 14px/20px var(--tw-font);color:var(--tw-text-2)}
+#bw-add .bw-scan-entry {display:grid;gap:6px;max-width:560px}
+#bw-add .bw-scan-field-row {display:flex;align-items:center;gap:10px}
+#bw-add .bw-scan-field-row input {box-sizing:border-box;flex:1;min-width:0;min-height:44px;padding:0 12px;border:1px solid var(--tw-text-muted);border-radius:var(--tw-r-1);background:var(--tw-field);color:var(--tw-text);font:400 16px var(--tw-mono)}
+#bw-add .bw-scan-field-row input:focus-visible {outline:2px solid var(--tw-focus-color);outline-offset:2px}
+#bw-add .bw-scan-blocked {margin:0;padding:14px 16px;border:1px solid var(--tw-divider-strong);border-radius:var(--tw-r-2);background:var(--tw-surface);color:var(--tw-text)}
+#bw-add .bw-scan-list {gap:10px}
+#bw-add .bw-scan-empty {padding:24px 16px;border:1.5px dashed var(--tw-text-muted);border-radius:var(--tw-r-2);text-align:center}
+#bw-add .bw-scan-empty p {margin:0}
+#bw-add .bw-scan-empty p+p {margin-top:4px}
+#bw-add .bw-scan-row {display:grid;gap:10px;padding:12px 14px;border:1px solid var(--tw-divider);border-radius:var(--tw-r-2);background:var(--tw-surface)}
+#bw-add .bw-scan-row-main {display:flex;align-items:center;gap:12px;min-width:0}
+#bw-add .bw-scan-row-body {flex:1;min-width:0;display:grid;gap:2px}
+#bw-add .bw-scan-name {margin:0;font:600 15px/20px var(--tw-font);color:var(--tw-text);overflow-wrap:anywhere}
+#bw-add .bw-scan-meta {margin:0;font:400 13px/18px var(--tw-font);color:var(--tw-text-2);overflow-wrap:anywhere}
+#bw-add .bw-scan-notice {margin:0;font:600 13px/18px var(--tw-font);color:var(--tw-accent-text)}
+#bw-add .bw-scan-summary {margin:2px 0 0;font:500 13px/18px var(--tw-mono);color:var(--tw-text)}
+#bw-add .bw-scan-row-actions {display:flex;align-items:center;gap:8px;flex:none}
+#bw-add .bw-scan-edit {display:grid;gap:12px;padding-top:10px;border-top:1px solid var(--tw-divider)}
+#bw-add .bw-scan-edit-grid {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+#bw-add .bw-scan-edit-field {display:grid;gap:4px;font:600 13px/18px var(--tw-font);color:var(--tw-text)}
+#bw-add .bw-scan-edit-field input,
+#bw-add .bw-scan-edit-field select {box-sizing:border-box;width:100%;min-width:0;min-height:44px;padding:0 10px;border:1px solid var(--tw-text-muted);border-radius:var(--tw-r-1);background:var(--tw-field);color:var(--tw-text);font:400 15px var(--tw-font)}
+#bw-add .bw-scan-edit-actions {display:flex;flex-wrap:wrap;gap:8px;justify-content:space-between}
+#bw-add .bw-scan-problem {border-color:var(--tw-divider-strong)}
+#bw-add .bw-scan-problem-head {display:flex;flex-wrap:wrap;align-items:baseline;gap:6px 12px}
+#bw-add .bw-scan-problem-title {margin:0;font:600 15px/20px var(--tw-font);color:var(--tw-text)}
+#bw-add .bw-scan-problem-code {font:500 13px/18px var(--tw-mono);color:var(--tw-text-2)}
+#bw-add .bw-scan-problem-text {margin:0;font:400 14px/20px var(--tw-font);color:var(--tw-text-2);overflow-wrap:anywhere}
+#bw-add .bw-scan-problem-form {display:flex;flex-wrap:wrap;align-items:flex-end;gap:8px 10px}
+#bw-add .bw-scan-problem-form label {display:grid;gap:4px;flex:1 1 180px;min-width:0;font:600 13px/18px var(--tw-font);color:var(--tw-text)}
+#bw-add .bw-scan-problem-form input {box-sizing:border-box;width:100%;min-height:44px;padding:0 10px;border:1px solid var(--tw-text-muted);border-radius:var(--tw-r-1);background:var(--tw-field);color:var(--tw-text);font:400 15px var(--tw-mono)}
+#bw-add .bw-scan-problem-sets {display:grid;gap:8px}
+#bw-add .bw-scan-problem-set {display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px 12px;padding:8px 10px;border:1px solid var(--tw-divider);border-radius:var(--tw-r-1);background:var(--tw-bg)}
+#bw-add .bw-scan-problem-actions {display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+#bw-add .bw-scan-row button,
+#bw-add .bw-scan-row a.button {min-height:44px}
+@media(max-width:767.98px) {
+ #bw-add .bw-scan-row-main {flex-wrap:wrap}
+ #bw-add .bw-scan-row-actions {width:100%;justify-content:flex-end}
+ #bw-add .bw-scan-edit-grid {grid-template-columns:1fr}
+}

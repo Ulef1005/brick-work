@@ -165,5 +165,5 @@
     })).observe(document.body, {childList: true, subtree: true, characterData: true});
   });
 
-  window.BrickWorkDemo = {keyOf, toast, note: demo.note};
+  window.BrickWorkDemo = {isDemo: true, keyOf, toast, note: demo.note};
 })();

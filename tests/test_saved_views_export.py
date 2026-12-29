@@ -521,3 +521,46 @@ def test_complete_export_offers_views_only_when_one_is_live(coll):
     choices_after = export_page.choices(coll.db, 'complete')
     assert [c['id'] for c in choices_after] == ['collection', 'places', 'flags', 'wishes']
     assert 'Views' not in [c['name'] for c in choices_after]
+
+
+def test_views_only_import_does_not_bind_storage_with_different_parent_path(coll, tmp_path):
+    right_shelf = coll.storage('Shelf Right')
+    right_box = coll.storage('Box 1')
+    coll.sql('UPDATE main.storage SET parent_id=? WHERE id=?', (right_shelf, right_box))
+    saved_views.create(coll.db, 'Right box', filters={'storage': right_box})
+    built = own_export.build(coll.db, sections=['views'])
+
+    with closing(connect(_fresh_db(tmp_path, 'left_only'))) as db_target:
+        tc = Coll(db_target)
+        left_shelf = tc.storage('Shelf Left')
+        left_box = tc.storage('Box 1')
+        tc.sql('UPDATE main.storage SET parent_id=? WHERE id=?', (left_shelf, left_box))
+
+        job = import_page.create(db_target, 'brickwork_zip', 'export.zip', data=built['content'])
+        import_page.preview(db_target, job['id'])
+        result = import_page.run(db_target, job['id'])
+
+        assert '1 view not imported' in result['summary']
+        assert f"Right box · {own_import.VIEW_STORAGE_PATH.format('Box 1')}" in result['unresolved_lines']
+        assert saved_views.listing(db_target) == []
+        assert db_target.execute('SELECT count(*) FROM main.saved_view WHERE archived_at IS NULL').fetchone()[0] == 0
+        assert db_target.execute("SELECT count(*) FROM main.storage WHERE name='Shelf Right'").fetchone()[0] == 0
+
+
+def test_skipped_view_storage_not_created_when_collection_ticked(coll, tmp_path):
+    skipped_shelf = coll.storage('Skipped Shelf')
+    copy_shelf = coll.storage('Copy Shelf')
+    coll.add_copy('1000-1', condition='used', completeness='complete', storage=copy_shelf)
+    saved_views.create(coll.db, 'Taken', filters={'storage': skipped_shelf})
+    built = own_export.build(coll.db)
+    assert {'collection', 'places', 'views'} <= set(built['sections'])
+
+    with closing(connect(_fresh_db(tmp_path, 'coll_and_views'))) as db_target:
+        saved_views.create(db_target, 'Taken')
+        planned = own_import.plan(db_target, built['content'], sections=['collection', 'views'])
+        applied = own_import.apply(db_target, planned['id'], queue=False)
+        assert applied['counts']['copies'] == 1
+        assert applied['counts']['views'] == 0
+        names = {r[0] for r in db_target.execute('SELECT name FROM main.storage WHERE archived_at IS NULL')}
+        assert 'Copy Shelf' in names
+        assert 'Skipped Shelf' not in names

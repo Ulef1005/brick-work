@@ -141,13 +141,21 @@ def _resolve_id_value(db, key, value):
 
 
 def _same_as_stored(db, key, value, kept):
-    """Whether a sent filter value is the stored one: the same text, or for tag and flags the stored flag's name."""
+    """Whether a sent filter value is the stored one: the same text, or for tag and flags the stored flag's name.
+
+    When the stored flag is archived, its name counts as unchanged only while no live flag has that name; if a live
+    flag was created under the same name, the sent name resolves to the live one instead."""
     if value == kept:
         return True
     if key not in NAME_FLAG_FILTERS or not isinstance(value, str):
         return False
-    row = db.execute('SELECT name FROM main.flag WHERE id=?', (kept,)).fetchone()
-    return row is not None and row['name'] == value
+    text = value.strip()
+    row = db.execute('SELECT name, archived_at FROM main.flag WHERE id=?', (kept,)).fetchone()
+    if row is None or row['name'] != text:
+        return False
+    if row['archived_at'] is None:
+        return True
+    return db.execute('SELECT 1 FROM main.flag WHERE archived_at IS NULL AND name=?', (text,)).fetchone() is None
 
 
 def _normalize_filters(db, raw, stored=None):
@@ -257,16 +265,37 @@ def _resolve_filter(key, value, lookups, context, *, stored=True):
     return value, False
 
 
+def _required_flag_ids(stored_filters):
+    return tuple(dict.fromkeys(
+        stored_filters[key] for key in ('flag', 'tag', 'flags') if key in stored_filters
+    ))
+
+
 def _filters_for_query(stored_filters, page_filters):
     query_filters = dict(page_filters)
-    has_flag_id = 'flag' in stored_filters
-    for key in ('tag', 'flags'):
-        if key in stored_filters and not has_flag_id:
-            # Use the stored flag id so two flags with the same name never widen the match.
-            query_filters.pop(key, None)
-            query_filters['flag'] = stored_filters[key]
-            has_flag_id = True
+    required = _required_flag_ids(stored_filters)
+    if required:
+        # Use stored flag ids (never names) so flags with the same name never widen the match.
+        query_filters.pop('tag', None)
+        query_filters.pop('flags', None)
+        query_filters['flag'] = required[0]
     return query_filters
+
+
+def _narrow_flag_ids(matched, context, required):
+    if len(required) <= 1:
+        return matched
+    wanted = set(required)
+    flags_by_copy = {
+        inst['id']: {f['id'] for f in inst.get('flags') or ()}
+        for inst in context['instances']
+    }
+    narrowed = []
+    for row, matching_ids in matched:
+        keep = [cid for cid in matching_ids if wanted <= flags_by_copy.get(cid, set())]
+        if keep:
+            narrowed.append((row, keep))
+    return narrowed
 
 
 def _present_view(row, lookups, context):
@@ -415,12 +444,16 @@ def listing(db):
         if view['has_gone']:
             view['count'] = 0
         else:
-            _, _, count, _ = export_page.filter_collection(
+            required_flags = _required_flag_ids(view['stored_filters'])
+            matched, _, count, _ = export_page.filter_collection(
                 db, 'set', 'S', view['query'], _filters_for_query(view['stored_filters'], view['filters']),
                 sort=view['sort'], direction=view['direction'],
                 rows=context['rows'], decoded=context['decoded'],
                 instances=context['instances'], list_sources=context['list_sources'],
             )
+            if len(required_flags) > 1:
+                matched = _narrow_flag_ids(matched, context, required_flags)
+                count = len(matched)
             view['count'] = count
         out.append(view)
     return out
@@ -460,12 +493,16 @@ def sets(db, view, rows=None):
         query_filters = _filters_for_query(raw_filters, page_filters) if has_stored else page_filters
     else:
         query_filters = {}
+    required_flags = _required_flag_ids(raw_filters) if has_stored else ()
     matched, _, count, _ = export_page.filter_collection(
         db, 'set', 'S', view.get('query') or '', query_filters,
         sort=view.get('sort') or 'number', direction=view.get('direction') or 'asc',
         rows=context['rows'], decoded=context['decoded'],
         instances=context['instances'], list_sources=context['list_sources'],
     )
+    if len(required_flags) > 1:
+        matched = _narrow_flag_ids(matched, context, required_flags)
+        count = len(matched)
     return dict(rows=[dict(row, matching_ids=list(matching_ids)) for row, matching_ids in matched], count=count)
 
 

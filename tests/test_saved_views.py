@@ -673,3 +673,57 @@ def test_view_sorted_by_price_follows_the_price(coll):
         vid = saved_views.create(coll.db, f'Price {direction}', sort='used_price', direction=direction)['id']
         assert [r['item_no'] for r in saved_views.sets(coll.db, vid)['rows']] == expected
         assert [r['item_no'] for r in list_exports.view(coll.db, vid)] == expected
+
+
+def test_two_flag_filters_with_same_name_require_both_ids(coll):
+    status_id = coll.flag('Rare', 'status')
+    tag_id = coll.flag('Rare', 'tag')
+
+    # Copy with only status Rare: must not match.
+    only_status = coll.add_copy('1000-1', condition='used', completeness='complete')
+    coll.tag('copy', only_status, status_id)
+
+    # Copy with only tag Rare: must not match.
+    only_tag = coll.add_copy('1000-2', condition='used', completeness='complete')
+    coll.tag('copy', only_tag, tag_id)
+
+    # Set with two copies where neither single copy has both ids: must not match.
+    split_status = coll.add_copy('2070-1', condition='used', completeness='complete')
+    split_tag = coll.add_copy('2070-1', condition='new', completeness='sealed')
+    coll.tag('copy', split_status, status_id)
+    coll.tag('copy', split_tag, tag_id)
+
+    # Custom set with one copy carrying both ids: must match.
+    _, both_copy = _add_custom_copy(coll, 'Both Rare')
+    coll.tag('copy', both_copy, status_id)
+    coll.tag('copy', both_copy, tag_id)
+
+    vid = saved_views.create(coll.db, 'Both rare', filters={'flag': status_id, 'tag': tag_id})['id']
+    matched, _, _ = _assert_counts(coll.db, vid, 1)
+    assert matched['rows'][0]['name'] == 'Both Rare'
+    assert matched['rows'][0]['matching_ids'] == [both_copy]
+
+
+def test_change_re_resolves_tag_name_to_new_live_tag(coll):
+    old_tag = coll.flag('Vintage', 'tag')
+    vid = saved_views.create(coll.db, 'Tagged', filters={'tag': 'Vintage'})['id']
+    assert saved_views.get(coll.db, vid)['stored_filters'] == {'tag': old_tag}
+
+    coll.sql('UPDATE main.flag SET archived_at=? WHERE id=?', (STAMP, old_tag))
+    # Insert a new live tag row directly because Coll.flag reuses existing (name, kind) rows.
+    old_row = dict(coll.db.execute('SELECT * FROM main.flag WHERE id=?', (old_tag,)).fetchone())
+    live_tag = uuid.uuid4().hex
+    old_row['id'] = live_tag
+    old_row['archived_at'] = None
+    cols = ','.join(old_row)
+    marks = ','.join('?' for _ in old_row)
+    coll.sql(f'INSERT INTO main.flag({cols}) VALUES({marks})', tuple(old_row.values()))
+    assert live_tag != old_tag
+
+    saved_views.change(coll.db, vid, filters={'tag': 'Vintage'})
+    assert saved_views.get(coll.db, vid)['stored_filters'] == {'tag': live_tag}
+
+    # Same resolution when the sent name has trailing spaces.
+    coll.sql('UPDATE main.saved_view SET filters=? WHERE id=?', (saved_views._dump_filters({'tag': old_tag}), vid))
+    saved_views.change(coll.db, vid, filters={'tag': 'Vintage   '})
+    assert saved_views.get(coll.db, vid)['stored_filters'] == {'tag': live_tag}

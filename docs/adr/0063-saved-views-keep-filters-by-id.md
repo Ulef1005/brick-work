@@ -18,7 +18,7 @@ People filter the collection lists again and again by the same search text, stor
 
 ## Consequences
 
-- The 4.16 to 4.17 step is additive: it adds one empty `STRICT` table and one partial unique index. No existing row changes. Nothing writes the table yet; the core, API, screens and CLI come in later steps of #2016.
+- The 4.16 to 4.17 step is additive: it adds one empty `STRICT` table and one partial unique index. No existing row changes. The core and the API write the table; the screens and the CLI come in later steps of #2016.
 - A view name is trimmed and 1 to 60 characters long; `filters` must be valid JSON representing an object; `direction` is `asc` or `desc`.
 - An archived view frees its name for a new live view and stays recoverable.
 - The table uses text ids and is not in `AUTOINCREMENT_TABLES`.

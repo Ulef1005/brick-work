@@ -119,7 +119,7 @@ def _export_name(kind, fmt, named):
 
 def _shown_sections(offered=None):
     """The sections a bad link still shows ticked: all offered when `sections` is absent, else the valid ones asked for."""
-    valid = [ident for ident, _label in (offered if offered is not None else service.COMPLETE_SECTIONS)]
+    valid = [ident for ident, _label in (offered or service.COMPLETE_SECTIONS)]
     if 'sections' not in request.args:
         return valid
     wanted = {value.strip() for value in request.args.getlist('sections') if value.strip() in valid}

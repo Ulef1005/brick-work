@@ -128,6 +128,7 @@ def test_the_csv_never_carries_a_stored_source_key(v2, world, pair, monkeypatch)
     # `known_secrets` is what reads the stored source keys; it stands in for one here.
     monkeypatch.setattr('brickwork.api2.views.known_secrets', lambda db: [secret], raising=False)
     exported = call(v2, f'/views/{identifier}/export.csv')
+    assert exported.status_code == 409
     assert secret not in exported.get_data(as_text=True)
 
 

@@ -29,6 +29,7 @@ LISTED = 'set_model'                      # #1866: a set's own models are listed
 VIEWS = 'saved_view'                      # #2016: saved views, matched by name (casefold), never overwritten
 SUPPORT_TABLES = ('storage', 'place', 'lot', 'flag')
 VIEW_AMBIGUOUS = "More than one {} is called '{}'"
+VIEW_STORAGE_PATH = "Storage '{}' has a different parent path"
 OWN_MODEL_REASON = "The file is not in the export. Add it again on the set's page."
 TABLE_SECTION = {
     'storage': 'places',
@@ -747,6 +748,15 @@ def _keep_views_and_support(parsed_tables, manifest, chosen, kept_tables):
         raise errors.ValidationFailed(f'data/{VIEWS}.jsonl holds {len(view_rows)} rows and the manifest says {declared}')
     kept_tables[VIEWS] = view_rows
     needed = _needed_support_names(view_rows)
+    needed_ids = {t: set() for t in SUPPORT_TABLES}
+    for owner in ('lot', 'copy', 'stock', 'wish'):
+        for row in kept_tables.get(owner, ()):
+            for col, parent_table, _ in PARENTS.get(owner, ()):
+                if parent_table in needed_ids and isinstance(row.get(col), str):
+                    needed_ids[parent_table].add(row[col])
+            flags = row.get('flags')
+            if isinstance(flags, list):
+                needed['flag'].update(n.strip() for n in flags if isinstance(n, str) and n.strip())
     for table in SUPPORT_TABLES:
         if table in kept_tables or table not in parsed_tables:
             continue
@@ -755,13 +765,14 @@ def _keep_views_and_support(parsed_tables, manifest, chosen, kept_tables):
         if type(declared_t) is int and declared_t != len(all_rows):
             raise errors.ValidationFailed(f'data/{table}.jsonl holds {len(all_rows)} rows and the manifest says {declared_t}')
         wanted = needed[table]
-        if not wanted:
+        wanted_ids = needed_ids[table]
+        if not wanted and not wanted_ids:
             continue
         if table == 'flag':
             norm_wanted = {shared.norm(n) for n in wanted}
             picked = [dict(r) for r in all_rows if isinstance(r.get('name'), str) and (r['name'] in wanted or shared.norm(r['name']) in norm_wanted)]
         else:
-            picked = [dict(r) for r in all_rows if isinstance(r.get('name'), str) and r['name'] in wanted]
+            picked = [dict(r) for r in all_rows if (isinstance(r.get('name'), str) and r['name'] in wanted) or (isinstance(r.get('id'), str) and r['id'] in wanted_ids)]
         if table == 'storage':
             by_id = {r['id']: r for r in all_rows if isinstance(r.get('id'), str)}
             have = {r['id'] for r in picked if isinstance(r.get('id'), str)}
@@ -817,22 +828,18 @@ def _support_here(db, parsed_tables, support):
         parent = ', parent_id' if table == 'storage' else ''
         live_rows = [dict(r) for r in db.execute(f'SELECT id, name{parent} FROM main.{table} WHERE archived_at IS NULL ORDER BY id')]
         live_paths, file_paths = own_export.storage_paths(live_rows), own_export.storage_paths(rows)
-        by_name, in_file = {}, {}
+        by_name = {}
         for r in live_rows:
             by_name.setdefault(r['name'], []).append(r['id'])
-        for r in rows:
-            in_file[r['name']] = in_file.get(r['name'], 0) + 1
         for r in rows:
             found = by_name.get(r['name'], [])
             if table == 'storage':
                 same = [i for i in found if live_paths[i] == file_paths[r['id']]]
-                if len(same) != 1 and len(found) == 1 and in_file[r['name']] == 1:
-                    same = found
             else:
                 same = found
             if len(same) == 1:
                 here[table][r['id']] = same[0]
-            elif len(found) > 1:
+            elif found:
                 unclear[table].add(r['id'])
     return here, unclear
 
@@ -878,8 +885,12 @@ def _bind_view(targets, filters, hints):
             found = [r for r in found if r['name'] == value] or found
         else:
             found = [r for r in targets[table] if r['name'] == value]
-            if len(found) > 1 and table == 'storage' and 'path' in hint:
-                found = [r for r in found if r['path'] == hint['path']] or found
+            if table == 'storage' and 'path' in hint:
+                matching = [r for r in found if r['path'] == hint['path']]
+                if matching:
+                    found = matching
+                elif found:
+                    return None, VIEW_AMBIGUOUS.format(table, value) if len(found) > 1 else VIEW_STORAGE_PATH.format(value)
             unclear = len(found) > 1
         if unclear:
             return None, VIEW_AMBIGUOUS.format('tag' if key == 'tag' else table, value)
@@ -889,16 +900,27 @@ def _bind_view(targets, filters, hints):
 
 
 def _prune_support(new_rows, counts, support):
-    """Keep only the supporting rows that an added view uses, with what those rows hang on."""
+    """Keep only the supporting rows that an added view, lot, copy, stock line or wish uses, with what those rows hang on."""
     keep = {value for entry in new_rows.get(VIEWS, ()) for key, value in entry['row']['filters'].items()
             if key in saved_views.ID_FILTERS}
+    keep_flags = set()
+    for table in ('lot', 'copy', 'stock', 'wish'):
+        if table in support:
+            continue
+        for entry in new_rows.get(table, ()):
+            row = entry['row']
+            keep.update(row[col] for col, _, _ in PARENTS.get(table, ()) if isinstance(row.get(col), str))
+            flags = row.get('flags')
+            if isinstance(flags, list):
+                keep_flags.update(shared.norm(name) for name in flags if isinstance(name, str))
     for table in ('lot', 'storage', 'place', 'flag'):             # a lot first: it names a storage and a place
         if table not in support:
             continue
         kept = []
         for entry in reversed(new_rows[table]):                   # children before parents
             row = entry['row']
-            if row['id'] in keep:
+            needed = row['id'] in keep or (table == 'flag' and isinstance(row.get('name'), str) and shared.norm(row['name']) in keep_flags)
+            if needed:
                 kept.append(entry)
                 keep.update(row[col] for col, _, _ in PARENTS.get(table, ()) if isinstance(row.get(col), str))
         counts[table]['new'] -= len(new_rows[table]) - len(kept)
@@ -1111,8 +1133,7 @@ def _classify(db, parsed_tables, chosen, in_file=None):
         new_rows[table] = t_new
     if VIEWS in parsed_tables:
         _classify_views(db, parsed_tables[VIEWS], _view_targets(db, new_rows), counts, rows_out, new_rows, unresolved)
-        if not {'collection', 'wishes'} & set(chosen):         # copies, stock and wishes may use a supporting row too
-            _prune_support(new_rows, counts, support)
+        _prune_support(new_rows, counts, support)
     if LISTED in parsed_tables:
         _list_own_models(parsed_tables[LISTED], counts, rows_out, new_rows, unresolved)
     return {

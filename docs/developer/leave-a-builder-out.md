@@ -25,7 +25,7 @@ While at least one name is left out, every run reads all pages with a note again
 
 ## What it does not do
 
-An installation keeps its last list until its user fetches the list again. A 3D model a user has already loaded stays in that installation. GitHub can keep an older version of the file reachable by its hash for a while.
+An installation keeps its last list until its user fetches the list again. A 3D model a user has already loaded stays in that installation. GitHub can keep an older version of the file reachable by its hash for a while. The file of an earlier run also stays with that run under **Actions** for 7 days, where a signed-in GitHub user can download it.
 
 ## A limit
 

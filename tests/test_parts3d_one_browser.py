@@ -158,9 +158,10 @@ def test_shape_colours_and_turning(client, boulder, printed, three_colours, tmp_
         {'eval': _key('0'), 'as': 'zero'},
         {'eval': 'bwPart3d.azimuth()', 'as': 'still0'},
         {'sleep': 500},
-        {'eval': 'bwPart3d.azimuth()', 'as': 'still1'},
+        {'eval': 'window.__still = bwPart3d.azimuth()', 'as': 'still1'},
         {'eval': _click('[data-p3d-spin]')},
-        {'sleep': 1200},
+        # A step per frame is capped, so a slow machine turns the part slowly: wait for the turn, not for a time.
+        {'waitFor': 'Math.abs(bwPart3d.azimuth() - window.__still) > 0.02', 'timeoutMs': 30000},
         {'eval': 'bwPart3d.azimuth()', 'as': 'spun'},
         {'eval': _drag('mouse', 1)},
         {'eval': 'document.querySelector("[data-p3d-spin]").getAttribute("aria-pressed")', 'as': 'after_drag'},

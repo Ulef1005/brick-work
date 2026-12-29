@@ -594,11 +594,13 @@
       const drawNext=()=>{const body=waiting.shift();if(body){body.style.contentVisibility='visible';idle(drawNext);}};
       if(document.readyState==='complete')idle(drawNext);else window.addEventListener('load',()=>idle(drawNext),{once:true});
     }
+    const params=new URLSearchParams(location.search);
+    const allView=params.get('view')==='all';
     const key=listStateKey(index);let saved;
-    try {saved=JSON.parse(sessionStorage.getItem(key));}catch(_){}
+    if(!allView){try {saved=JSON.parse(sessionStorage.getItem(key));}catch(_){}}
     const openViewNode=list.querySelector('[data-bp-open-view]');
     let bpOpenView=null;
-    if(openViewNode){try{const parsed=JSON.parse(openViewNode.textContent||'null');if(parsed&&typeof parsed==='object'&&parsed.id)bpOpenView=parsed;}catch(_){}}
+    if(!allView&&openViewNode){try{const parsed=JSON.parse(openViewNode.textContent||'null');if(parsed&&typeof parsed==='object'&&parsed.id&&parsed.id!=='all')bpOpenView=parsed;}catch(_){}}
     // The state this tab left for the same view (page, scroll, unsaved changes) stands; any other state gives way to the view's own.
     const openViewId=bpOpenView?.id,sameView=!!bpOpenView&&saved?.openViewId===openViewId;
     if(bpOpenView&&!sameView){saved={query:bpOpenView.query||'',sort:bpOpenView.sort||'number',direction:bpOpenView.direction||'asc',group:saved?.group??list.dataset?.bcDefaultGroup??'',filters:{...(bpOpenView.filters||{})},view:saved?.view};}
@@ -614,7 +616,6 @@
     if(!saved && list.dataset?.bcDefaultGroup && group)group.value=list.dataset.bcDefaultGroup;
     // A grouping the list does not offer (Lot on Sets and the Wishlist) falls back to None.
     if(group && group.value && group.options?.length && ![...group.options].some(o=>o.value===group.value))group.value='';
-    const params=new URLSearchParams(location.search);
     if(tabs.length){const requested=params.get('inventory')||saved?.filters?.inventory;if(tabs.some(t=>t.dataset.bcTab===requested))inventory=requested;}
     filterControls.forEach(c=>{if(params.has(c.dataset.bcFilter)){c.value=params.get(c.dataset.bcFilter);if(!c.value)c.value=preset(c);}});
     // Missing parts: the filter's value sits in a hidden control; the number field writes to it only with a whole number.

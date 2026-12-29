@@ -95,13 +95,43 @@
     });
   }
 
-  function chipTexts(list) {
+  function chipTexts(list, includeGone = true) {
     const chips = list.querySelector('[data-bc-chips]');
     if (!chips) return [];
     return [...chips.querySelectorAll('button')]
       .filter(btn => !btn.hasAttribute('data-bp-save-view') && !btn.hasAttribute('data-bp-clear-filters'))
+      .filter(btn => includeGone || !btn.hasAttribute('data-bc-gone-filter'))
       .map(btn => btn.textContent.replace(/\s*×\s*$/, '').trim())
       .filter(Boolean);
+  }
+
+  function readGone(list) {
+    const pairs = new Map();
+    const items = [];
+    list.querySelectorAll('[data-bc-gone-filter]').forEach(chip => {
+      const key = chip.dataset.bcGoneFilter;
+      const value = chip.dataset.bcGoneValue;
+      if (!key || value === undefined || value === '') return;
+      pairs.set(key, String(value));
+      const label = String(chip.textContent || '').replace(/\s*×\s*$/, '').trim();
+      if (label) items.push(label);
+    });
+    return { pairs, items };
+  }
+
+  function withoutGone(list, state) {
+    const gone = readGone(list);
+    const filters = {};
+    Object.entries((state && state.filters) || {}).forEach(([k, v]) => {
+      if (v === '' || v === null || v === undefined) return;
+      const text = String(v);
+      if (gone.pairs.has(k) && gone.pairs.get(k) === text) return;
+      filters[k] = text;
+    });
+    return {
+      state: normalizeState({ ...state, filters }),
+      omitted: gone.items,
+    };
   }
 
   function sortText(list, state) {
@@ -114,14 +144,16 @@
     return base.trim().toLowerCase() + (state.direction === 'desc' ? ' (descending)' : '');
   }
 
-  function summaryText(list, state) {
-    const parts = chipTexts(list);
+  function summaryText(list, state, omitted) {
+    const hasOmitted = Array.isArray(omitted) && omitted.length > 0;
+    const parts = chipTexts(list, !hasOmitted);
     const matchText = parts.length ? parts.join(' · ') : 'All sets';
-    return 'Shows sets that match: ' + matchText + ' · Sorted by ' + sortText(list, state);
+    const base = 'Shows sets that match: ' + matchText + ' · Sorted by ' + sortText(list, state);
+    return hasOmitted ? base + ' · Leaves out: ' + omitted.join(' · ') : base;
   }
 
   function proposeName(list, state) {
-    const parts = chipTexts(list);
+    const parts = chipTexts(list, false);
     if (parts.length) {
       const text = parts.map(p => p.replace(/^[^:]+:\s*/, '')).join(' · ');
       return text.slice(0, 60);
@@ -169,7 +201,7 @@
   }
 
   function openViewById(id) {
-    location.href = id ? location.pathname + '?view=' + encodeURIComponent(id) : location.pathname;
+    location.href = location.pathname + '?view=' + encodeURIComponent(id || 'all');
   }
 
   function showNote(list, text, onUndo) {
@@ -198,8 +230,10 @@
   if (!list) return;
 
   const canEdit = root.dataset.editable === 'true';
-  const views = readIsland(list, 'data-bp-views-data', []);
-  let openView = readIsland(list, 'data-bp-open-view', null);
+  let views = readIsland(list, 'data-bp-views-data', []);
+  const isAllParam = new URLSearchParams(location.search).get('view') === 'all';
+  let openView = isAllParam ? null : readIsland(list, 'data-bp-open-view', null);
+  if (openView && openView.id === 'all') openView = null;
   const saveBtn = list.querySelector('[data-bp-save-view]');
   const clearFiltersBtn = list.querySelector('[data-bp-clear-filters]');
   const moreBtn = list.querySelector('[data-bp-view-more]');
@@ -261,7 +295,7 @@
     const vlist = el('div', 'v-vlist');
     const items = [{ id: '', name: 'All sets', count: allSetsCount }].concat(views);
     items.forEach(item => {
-      const active = item.id ? (openView && openView.id === item.id) : !openView;
+      const active = item.id ? !!(openView && openView.id === item.id) : !openView;
       const row = el('button', 'v-vrow' + (active ? ' on' : ''));
       row.type = 'button';
       row.setAttribute('aria-pressed', String(active));
@@ -281,6 +315,9 @@
   function openNameSheet(mode, state, opener) {
     if (!canEdit) return;
     const isRename = mode === 'rename';
+    const cleaned = isRename ? { state, omitted: [] } : withoutGone(list, state);
+    const sheetState = cleaned.state;
+    const omitted = cleaned.omitted;
     const sheet = el('section', 'v-sheet');
     sheet.setAttribute('role', 'dialog');
     sheet.setAttribute('aria-modal', 'true');
@@ -294,7 +331,7 @@
     input.type = 'text';
     input.maxLength = 60;
     input.required = true;
-    input.value = isRename && openView ? openView.name : proposeName(list, state);
+    input.value = isRename && openView ? openView.name : proposeName(list, sheetState);
     field.append(input);
 
     const errLine = el('p', 'v-errline');
@@ -323,7 +360,7 @@
     foot.append(submit);
 
     form.append(field);
-    if (!isRename) form.append(el('p', '', summaryText(list, state)));
+    if (!isRename) form.append(el('p', '', summaryText(list, sheetState, omitted)));
     form.append(errLine, foot);
 
     form.addEventListener('submit', async e => {
@@ -339,10 +376,10 @@
         } else {
           const result = await postView(root, 'create', {
             name,
-            query: state.query,
-            filters: state.filters,
-            sort: state.sort,
-            direction: state.direction,
+            query: sheetState.query,
+            filters: sheetState.filters,
+            sort: sheetState.sort,
+            direction: sheetState.direction,
           });
           closeSheet();
           location.href = result.url || (location.pathname + '?view=' + encodeURIComponent(result.view_id));
@@ -416,20 +453,55 @@
     anchor.after(changedRow, acts);
   }
 
+  function resetPickLabel(deletedName) {
+    if (!pickBtn) return;
+    const aria = pickBtn.getAttribute?.('aria-label');
+    if (aria && deletedName && aria.includes(deletedName)) {
+      pickBtn.setAttribute('aria-label', aria.replace(deletedName, 'All sets'));
+    }
+    const countEl = pickBtn.querySelector('.v-n');
+    const spans = [...(pickBtn.querySelectorAll('span') || [])];
+    const labelEl = spans.find(s => s !== countEl && s.getAttribute('aria-hidden') !== 'true')
+      || spans.find(s => s !== countEl);
+    if (labelEl) {
+      labelEl.textContent = countEl ? 'All sets' : 'All sets · ' + allSetsCount;
+      if (countEl) countEl.textContent = allSetsCount;
+      return;
+    }
+    const textNode = [...(pickBtn.childNodes || [])].find(n => n.nodeType === 3 && n.textContent.trim());
+    if (countEl) {
+      if (textNode) textNode.textContent = 'All sets ';
+      else pickBtn.prepend(el('span', '', 'All sets'));
+      countEl.textContent = allSetsCount;
+    } else if (textNode) {
+      textNode.textContent = 'All sets · ' + allSetsCount;
+    } else {
+      pickBtn.textContent = 'All sets · ' + allSetsCount;
+    }
+  }
+
   async function deleteOpenView() {
     if (!canEdit || !openView) return;
     const deletedId = openView.id;
+    const deletedName = openView.name;
     closeMenu();
     try {
       const result = await postView(root, 'delete', { id: deletedId });
+      views = views.filter(v => v.id !== deletedId);
       list.querySelectorAll('[data-bp-view]').forEach(btn => {
         if (btn.dataset.bpView === deletedId) btn.remove();
+        else if (!btn.dataset.bpView) {
+          btn.setAttribute('aria-pressed', 'true');
+          btn.classList?.add('on');
+        }
       });
       if (moreBtn) moreBtn.hidden = true;
       clearChangedBar();
       const viewEmpty = list.querySelector('[data-bp-view-empty]');
       if (viewEmpty) viewEmpty.hidden = true;
       openView = null;
+      resetPickLabel(deletedName);
+      sync();
       showNote(list, 'View deleted', async undoBtn => {
         undoBtn.disabled = true;
         try {
@@ -484,6 +556,10 @@
     const showSave = !openView && hasCriteria(state);
     if (saveBtn) saveBtn.hidden = !canEdit || !showSave;
     if (clearFiltersBtn) clearFiltersBtn.hidden = !showSave;
+    if (!openView) {
+      const viewEmpty = list.querySelector('[data-bp-view-empty]');
+      if (viewEmpty) viewEmpty.hidden = true;
+    }
     syncChangedBar(state);
   }
 

@@ -62,10 +62,11 @@ class _Listing(NamedTuple):
     empty: bool      # True when the folder holds no entry at all, except names starting with '.'
 
 
-def read_folder(db, folder=None):
+def read_folder(db, folder=None, progress=None):
     """Every PDF below the instruction folder, in name order. Links are never followed and no file is opened."""
     folder = instruction_folder() if folder is None else folder
     files, not_utf8, complete, empty = {}, 0, True, False
+    last_reported = 0
     pending = [()]
     while pending:
         parts = pending.pop()
@@ -90,6 +91,9 @@ def read_folder(db, folder=None):
                 return Found(files, not_utf8, False, True, False)
             else:
                 files[path] = size, mtime_ns
+                if progress is not None and len(files) - last_reported >= BATCH:
+                    last_reported = len(files)
+                    progress(last_reported)
         pending.extend((*parts, name) for name in reversed(listing.folders))
     return Found(files, not_utf8, complete, False, empty)
 
@@ -183,10 +187,10 @@ class Change(NamedTuple):
     item_id: int | None  # the set to link to, when the name is clear
 
 
-def scan(db, folder=None):
+def scan(db, folder=None, progress=None):
     """Bring the table up to date with the folder, link what is clear, and return the counts."""
     match, owned = _matcher(db)
-    found = read_folder(db, folder)
+    found = read_folder(db, folder) if progress is None else read_folder(db, folder, progress=progress)
     rows = [dict(row) for row in db.execute('SELECT * FROM main.instruction_folder_file ORDER BY id')]
     if found.empty and any(row['missing_at'] is None for row in rows):
         raise FolderError('empty', 'the instruction folder is empty')
@@ -377,8 +381,13 @@ class Scans(Pipeline):
         """A failure ends the step as failed and never raises, so a job is not run again for ever."""
         name = saved['name']
         self._put(job['id'], name, 'running')
+
+        def report(count):
+            if not self.db.in_transaction:
+                self._put(job['id'], name, 'running', count=count)
+
         try:
-            result = scan(self.db)
+            result = scan(self.db, progress=report)
             with transaction(self.db):
                 self.db.execute("UPDATE main.job SET payload=json_set(payload,'$.result',json(?)) WHERE id=?",
                                 (json.dumps(result), job['id']))

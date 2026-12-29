@@ -1,10 +1,10 @@
 """#1458: the writes of the instruction folder: scan it, assign a file to a set or ignore it. Undo runs through the collection's Undo."""
 import sqlite3
 
-from flask import jsonify, request
+from flask import abort, jsonify, render_template, request
 from flask_login import login_required
 
-from ..core import admin, instruction_scan
+from ..core import admin, instruction_folder_page, instruction_scan
 from ..core.sources.base import audit_origin
 from . import views
 from .admin_ops import open_collection
@@ -76,3 +76,52 @@ def bw_instruction_folder_stop_ignoring(identifier):
     """List an ignored file again."""
     _guard()
     return _written(lambda db: dict(message='Listed again', event_id=instruction_scan.ignore(db, identifier, False)))
+
+
+@web_page.get('/manage/instructions/folder/state')
+@login_required
+def bw_instruction_folder_state():
+    """The current state of the instruction folder section, as JSON for polling and refreshing."""
+    can_edit = views.bw_collection_editable()
+    with open_collection(read_only=True, require_catalogue=False) as db:
+        st = instruction_folder_page.state(db)
+    if st['status'] == 'scanning':
+        payload = dict(status='scanning', found=st['scanning_count'], html=None)
+    else:
+        html = render_template(
+            'web/toni/web/instruction_folder_section.html',
+            folder=st, can_edit=can_edit, csrf_token=views.bw_add_token(), only_rows=False,
+        )
+        payload = dict(status=st['status'], found=st['found'], html=html)
+    response = jsonify(payload)
+    response.headers['Cache-Control'] = 'no-store'
+    return response
+
+
+@web_page.get('/manage/instructions/folder/files')
+@login_required
+def bw_instruction_folder_files():
+    """Next page of rows for the instruction folder section as HTML."""
+    which = request.args.get('which', 'open')
+    if which not in ('open', 'ignored', 'missing'):
+        abort(400)
+    raw_offset = request.args.get('offset', '0')
+    raw_limit = request.args.get('limit', str(instruction_folder_page.PAGE_SIZE))
+    try:
+        offset = int(raw_offset)
+        limit = int(raw_limit)
+    except (TypeError, ValueError):
+        abort(400)
+    if offset < 0 or limit < 1:
+        abort(400)
+    limit = min(limit, instruction_folder_page.MAX_LIMIT)
+    can_edit = views.bw_collection_editable()
+    with open_collection(read_only=True, require_catalogue=False) as db:
+        result = instruction_folder_page.files(db, which, offset, limit)
+    html = render_template(
+        'web/toni/web/instruction_folder_section.html',
+        page=result, can_edit=can_edit, csrf_token=views.bw_add_token(), only_rows=True,
+    )
+    response = views.current_app.response_class(html, mimetype='text/html')
+    response.headers['Cache-Control'] = 'no-store'
+    return response

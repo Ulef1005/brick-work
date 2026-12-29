@@ -661,3 +661,15 @@ def test_view_survives_reopen(pair):
         matched = saved_views.sets(db2, vid)
         assert matched['count'] == 1
         assert len(matched['rows']) == 1
+
+
+def test_view_sorted_by_price_follows_the_price(coll):
+    """2070-1 is priced below 1000-1, against the number order, so a fall back to the numbers fails."""
+    coll.add_copy('1000-1')
+    coll.add_copy('2070-1')
+    coll.price(coll.item('sets', '1000-1'), '30', condition='used', observed='2026-10-08')
+    coll.price(coll.item('sets', '2070-1'), '12', condition='used', observed='2026-10-08')
+    for direction, expected in (('asc', ['2070-1', '1000-1']), ('desc', ['1000-1', '2070-1'])):
+        vid = saved_views.create(coll.db, f'Price {direction}', sort='used_price', direction=direction)['id']
+        assert [r['item_no'] for r in saved_views.sets(coll.db, vid)['rows']] == expected
+        assert [r['item_no'] for r in list_exports.view(coll.db, vid)] == expected

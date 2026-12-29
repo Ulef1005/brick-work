@@ -121,7 +121,7 @@
  const { csrf, stateUrl, filesUrl, searchUrl, undoUrl } = root.dataset;
  const Request = window.BrickRequest;
  const KEPT = 'bw-folder-note', FAILED_POLLS = 5;
- let pollTimer = null, failedPolls = 0, lastEventId = null;
+ let pollTimer = null, failedPolls = 0, lastEventId = null, reloadDue = false;
  let activeAssignUrl = null, activeTrigger = null, searchTimer = null, searchTurn = 0;
 
  const showNote = (message, eventId = null) => {
@@ -153,21 +153,21 @@
  const stopPolling = () => { clearTimeout(pollTimer); pollTimer = null; };
  const schedulePoll = () => {
   stopPolling();
-  if (scanning() && !document.hidden) pollTimer = setTimeout(pollOnce, 2000);
+  if ((reloadDue || scanning()) && !document.hidden) pollTimer = setTimeout(pollOnce, 2000);
  };
  // Someone is filling in the upload form or a search: the page is not read again under their hands.
  const busy = () => {
   const upload = document.querySelector('#upload'), field = document.activeElement;
   return Boolean(upload && upload.open || dialog && dialog.open || field && ['INPUT', 'SELECT', 'TEXTAREA'].includes(field.tagName));
  };
- const applyState = (data) => {
-  const was = scanning();
+ // A scan that ended (also one too short for a poll to see) reads the page again, at once or as soon as nobody is typing.
+ const applyState = (data, started = false) => {
+  const was = scanning(), ended = data.status !== 'scanning' && (was || started);
+  if (ended && !busy()) { reloadWith({}); return; }
+  if (ended) reloadDue = true;
   if (was && data.status === 'scanning') {
    const text = slot.querySelector('[data-bw-folder-progress-text]');
    if (text && data.found > 0) text.textContent = `Scanning the instruction folder · ${Number(data.found).toLocaleString('en-US')} ${data.found === 1 ? 'PDF' : 'PDFs'} so far`;
-  } else if (was && !busy()) {
-   reloadWith({});
-   return;
   } else {
    const held = slot.contains(document.activeElement);
    slot.innerHTML = data.html;
@@ -176,6 +176,10 @@
   schedulePoll();
  };
  const pollOnce = async () => {
+  if (reloadDue) {
+   if (busy()) schedulePoll(); else reloadWith({});
+   return;
+  }
   try {
    applyState(await Request.read(stateUrl, { task: 'read' }));
    failedPolls = 0;
@@ -293,7 +297,7 @@
    const data = await post(form);
    if (!scan) { reloadWith({ message: data.message, event: data.event_id }); return; }
    failedPolls = 0;
-   applyState(await Request.read(stateUrl, { task: 'read' }));
+   applyState(await Request.read(stateUrl, { task: 'read' }), true);
    focusHeading();
   } catch (error) {
    btn.disabled = false;

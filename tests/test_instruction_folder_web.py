@@ -294,6 +294,7 @@ def test_a_booklet_that_left_the_folder_is_not_available(client, coll, folder):
     scanned(coll)
     html = page(client)
     assert 'Not in the folder now' in html and 'No PDF' in html and 'PDF available' not in html and '0 of 1 booklets have a PDF' in html
+    assert 'data-state="to_check"' in html and 'data-state="done"' not in html     # the list's filter agrees with the pill
 
 
 def test_the_all_done_sentence_is_not_said_for_a_removed_booklet(client, coll, folder):
@@ -323,6 +324,14 @@ def test_the_sheet_finds_sets_with_theme_and_year(client, coll, folder):
     year = coll.db.execute("SELECT year FROM catalogue.item WHERE kind='set' AND born_key='1000-1'").fetchone()[0]
     assert next(row for row in found if row['number'] == '1000-1')['year'] == year
     assert client.get(BASE + 'sets?q=').json['items'] == []
+
+
+def test_the_sheet_leaves_out_a_set_without_a_number(coll, monkeypatch):
+    from brickwork.core import instruction_folder_page
+    item = coll.db.execute("SELECT id FROM catalogue.item WHERE kind='set' AND born_key='1000-1'").fetchone()[0]
+    row = dict(item_id=item, name='A set', image=None)
+    monkeypatch.setattr(instruction_folder_page.add, 'search', lambda *a: dict(items=[dict(row, number=None), dict(row, number='1000-1')]))
+    assert [found['number'] for found in instruction_folder_page.sets(coll.db, 'set')] == ['1000-1']
 
 
 def test_a_busy_database_does_not_stop_the_scan(coll, folder, monkeypatch):

@@ -323,7 +323,7 @@ def test_reason_texts_and_actions(world):
     assert page.reason_text(Match('listed', None, (), 'several')) == 'The name holds more than one set number.'
     assert page.reason_text(Match('listed', None, (), 'disagree')) == 'The file and its folder name different sets.'
     assert page.reason_text(Match('listed', None, (), 'unknown_version')) == 'The catalogue does not know this version.'
-    assert page.reason_text(Match('matched', '6085-1', ('6085-1',), 'number')) == 'Belongs to 6085-1.'
+    assert page.reason_text(Match('matched', '6085-1', ('6085-1',), 'number')) == 'The name has the set number 6085-1.'
 
     _add_set(db, 1, '6085-1', owned=True)
     _add_set(db, 2, '6085-2')
@@ -570,8 +570,11 @@ function mkEl(tag, attrs = {}) {
 const section = mkEl('section', { dataset: { bwFolderStatus: 'scanning' } });
 const heading = mkEl('h2'), progText = mkEl('p'), openList = mkEl('div');
 openList.parentElement = section;
+let slotHtml = '';
 const slot = mkEl('div', { qs: { '[data-bw-folder-section]': section, 'h2': heading, '[data-bw-folder-progress-text]': progText, '[data-bw-folder-list="open"]': openList } });
 slot.contains = () => false;
+// As in a browser, new markup brings its own status.
+Object.defineProperty(slot, 'innerHTML', { get: () => slotHtml, set(html) { slotHtml = html; section.dataset.bwFolderStatus = html.startsWith('scanning') ? 'scanning' : 'done'; } });
 const names = ['note', 'note-text', 'undo', 'dialog', 'sheet-sub', 'sheet-close', 'search', 'search-msg', 'picks', 'assign'];
 const parts = Object.fromEntries(names.map((n) => [n, mkEl('div', { hidden: n === 'undo' || n === 'note' })]));
 const root = mkEl('div', {
@@ -649,10 +652,14 @@ const poll = async () => { const next = live().pop(); next.cleared = true; await
   await poll();
   assert.strictEqual(reloads, 0);
   assert.strictEqual(slot.innerHTML, 'done-html');
+  assert.strictEqual(section.dataset.bwFolderStatus, 'done');
+  const before = asked.length;
+  await poll();                                    // still typing: it waits, and asks the server nothing
+  assert.strictEqual(reloads, 0);
   active = null;
-  docListeners.visibilitychange[0]();
   await poll();
   assert.strictEqual(reloads, 1);
+  assert.strictEqual(asked.length, before);
 
   // Scan: the section turns to scanning at once and keeps the focus. A lost connection gives the button back.
   section.dataset.bwFolderStatus = 'done';
@@ -670,13 +677,21 @@ const poll = async () => { const next = live().pop(); next.cleared = true; await
   await settle();
   assert.strictEqual(scanBtn.disabled, false);
 
+  // A scan that is over before the first look reads the page again too.
+  section.dataset.bwFolderStatus = 'done';
+  replies['/scan'] = {};
+  replies['/state'] = { status: 'done', found: 1, html: 'done-html' };
+  root.emit('submit', { target: scan });
+  await settle();
+  assert.strictEqual(reloads, 2);
+
   // A change reloads the page and leaves its note.
   const formBtn = mkEl('button'), form = mkEl('form', { matches: ['[data-bw-folder-form]'], qs: { 'button[type="submit"]': formBtn } });
   form.action = '/ignore';
   replies['/ignore'] = { message: 'Ignored', event_id: 8 };
   root.emit('submit', { target: form });
   await settle();
-  assert.strictEqual(reloads, 2);
+  assert.strictEqual(reloads, 3);
   assert.deepStrictEqual(JSON.parse(storage['bw-folder-note']), { message: 'Ignored', event: 8 });
 
   // Show more moves the focus to the first new row.

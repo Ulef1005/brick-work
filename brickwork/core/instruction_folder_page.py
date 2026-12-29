@@ -147,7 +147,7 @@ def reason_text(match, *, owned=frozenset(), wished_only=frozenset()):
     if reason == 'unknown_version':
         return 'The catalogue does not know this version.'
     if reason == 'number' and match.set_number:
-        return f'Belongs to {match.set_number}.'
+        return f'The name has the set number {match.set_number}.'
     return ''
 
 
@@ -326,11 +326,11 @@ def files(db, which, offset=0, limit=PAGE_SIZE):
 
 
 def sets(db, query):
-    """The first sets of the Add search that can take a PDF (a custom set cannot), each with its theme and year."""
+    """The first sets of the Add search that can take a PDF (a custom set or one without a number cannot), each with its theme and year."""
     from . import custom_items
     if not query.strip():
         return []
-    rows = [row for row in add.search(db, 'set', query)['items'] if row['item_id'] and not custom_items.is_custom(db, row['item_id'])][:PAGE_SIZE]
+    rows = [row for row in add.search(db, 'set', query)['items'] if row['item_id'] and row['number'] and not custom_items.is_custom(db, row['item_id'])][:PAGE_SIZE]
     facts = {r[0]: (r[1], r[2]) for r in db.execute(
         '''SELECT i.id, t.name, i.year FROM catalogue.item i LEFT JOIN catalogue.theme t ON t.id=i.theme_id
            WHERE i.id IN (SELECT value FROM json_each(?))''', (json.dumps([row['item_id'] for row in rows]),))}

@@ -37,6 +37,8 @@ A second scan of the same set counts it up. If you changed the condition or the 
 
 The picture stays on your device. Only the digits of the barcode go to your server.
 
+The camera was tested in Chromium and WebKit, the engines of Chrome and Safari. It was not tried on a real Android phone yet.
+
 **Without https:** browsers allow the live camera only on a secure address (`https`), or on the computer that runs Brick Work. On a plain `http` address, choose **Take a photo** and photograph the barcode. If no barcode is found, go closer and use more light.
 
 ## Check the list and add

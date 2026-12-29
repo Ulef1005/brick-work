@@ -163,6 +163,24 @@ def test_the_words_buttons_and_links_of_each_state(env, monkeypatch, changes, no
     assert 'bw-site-builds.css' in page and 'bw-model3d.css' in page
 
 
+@pytest.mark.parametrize('path, hint', [
+    ('wp-content/uploads/2019/01/a.io', True), ('wp-content/uploads/2023/12/a.io', True), ('wp-content/uploads/2024/01/a.io', False),
+    ('files/2019.io', False), ('uploads/19/01/a.io', False),
+])
+def test_an_old_file_may_be_locked_and_can_still_be_loaded(env, monkeypatch, path, hint):  # noqa: F811
+    _store(monkeypatch, env, _listed(io_url=f'{SITE}/{path}'))
+    [row] = _chunks(_page(env))
+    assert _words(row)[-1] == ('may be locked' if hint else 'Load in 3D') and 'Load in 3D' in _words(row)
+    assert ('aria-label="Load in 3D: Invented Tower, may be locked"' in row) is hint
+    assert 'data-bm-site-load' in row and 'disabled' not in row
+
+
+def test_the_hint_goes_with_the_button(env, monkeypatch):  # noqa: F811
+    _store(monkeypatch, env, _listed(io_url=f'{SITE}/wp-content/uploads/2019/01/a.io'))
+    _note(env, **{'invented-tower': 'locked'})
+    assert 'may be locked' not in _page(env)
+
+
 def test_the_band_and_a_builder_that_is_not_stated(env, monkeypatch):  # noqa: F811
     _store(monkeypatch, env, _listed(builder=None))
     page = _page(env)

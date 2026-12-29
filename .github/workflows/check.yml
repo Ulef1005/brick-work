@@ -26,7 +26,7 @@ jobs:
     name: check shard ${{ matrix.shard }}
     if: github.event_name != 'pull_request' || !github.event.pull_request.draft
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 45  # the same shard took 18 to 30 minutes on 2026-12-29, depending on the runner; at 30 a good run was cancelled
     strategy:
       fail-fast: false
       matrix:

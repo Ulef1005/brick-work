@@ -175,13 +175,13 @@ The BrickLink file adds up rows of the same item, colour and condition; the Rebr
 Writes Brick Work's own export file: a zip with a manifest and one JSON Lines file per table. Run `brickwork setup` first. It reads only, so it works on a read-only instance.
 
 ```text
-brickwork export-all --output FILE [--sections places,flags,collection,wishes]
+brickwork export-all --output FILE [--sections places,flags,collection,wishes,views]
 ```
 
 | Argument | Meaning |
 |---|---|
 | `--output` | Required. The zip file to write. |
-| `--sections` | Comma-separated sections. All four when absent. |
+| `--sections` | Comma-separated sections. All four when absent, plus `views` when there is a saved view. |
 
 The file holds places and storage, flags, lots, copies with their part-line marks, loose stock, and wishlists with their wishes. Items and colours are named by provider and number, not by this install's ids. With the `collection` section, it also holds live custom sets with every version of their parts lists, in `data/custom_set.jsonl`. Their photo, PDF and 3D model files are not in it. Orders, part checks, market prices, photos, secrets and history are not in it. The prices you paid and the values you recorded are. A summary of row counts goes to standard error. The same file comes from `GET /export/brickwork.zip`. The export is refused, and no file is written, when a value in it (a name, for example) holds a secret Brick Work knows of. The source keys stored in Brick Work count too. A secret in a note is masked instead (#836, #842).
 
@@ -190,7 +190,7 @@ The file holds places and storage, flags, lots, copies with their part-line mark
 Shows what importing a Brick Work export file would do, and with `--apply` adds what is new. Run `brickwork setup` first.
 
 ```text
-brickwork import-file FILE [--sections places,flags,collection,wishes] [--apply]
+brickwork import-file FILE [--sections places,flags,collection,wishes,views] [--apply]
 ```
 
 | Argument | Meaning |

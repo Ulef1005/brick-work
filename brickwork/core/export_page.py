@@ -119,6 +119,12 @@ COMPLETE_SECTIONS = (
     ('flags', 'Tags and flags'),
     ('wishes', 'Wishes'),
 )
+VIEWS_SECTION = ('views', 'Views')
+
+
+def complete_sections(db):
+    """The Complete export sections offered for this collection: Views is included only when at least one live view exists."""
+    return COMPLETE_SECTIONS + (VIEWS_SECTION,) if own_export.live_view_count(db) else COMPLETE_SECTIONS
 COMPLETE_LOCKED = (
     'Orders',
     'Prices and history',
@@ -178,7 +184,7 @@ def orders_choices(db):
 
 
 def _complete_choices(db):
-    """The four portable-export sections with their live counts."""
+    """The portable-export sections with their live counts; Views is offered only when there is a live view."""
     set_rows = collection.instances(db, 'set')
     part_rows = collection.instances(db, 'part')
     fig_rows = collection.instances(db, 'minifigure')
@@ -189,6 +195,7 @@ def _complete_choices(db):
     places = db.execute('SELECT count(*) FROM main.place WHERE archived_at IS NULL').fetchone()[0]
     flags = len(own_export._flag_rows(db))
     wishes = db.execute('SELECT count(*) FROM main.wishlist WHERE archived_at IS NULL').fetchone()[0]
+    views = own_export.live_view_count(db)
     counts = {
         'collection': (
             f"{copies:,} {'copy' if copies == 1 else 'copies'} · "
@@ -198,15 +205,18 @@ def _complete_choices(db):
         'places': f'{storages + places:,}',
         'flags': f'{flags:,}',
         'wishes': f"{wishes:,} {'list' if wishes == 1 else 'lists'}",
+        'views': f'{views:,}',
     }
     raw_counts = {
         'collection': dict(copies=copies, parts=parts, figures=figures),
         'places': storages + places,
         'flags': flags,
         'wishes': wishes,
+        'views': views,
     }
+    offered = COMPLETE_SECTIONS + (VIEWS_SECTION,) if views else COMPLETE_SECTIONS
     return [dict(id=ident, name=label, count=raw_counts[ident], count_text=counts[ident])
-            for ident, label in COMPLETE_SECTIONS]
+            for ident, label in offered]
 
 
 def choices(db, kind):
@@ -576,19 +586,26 @@ def _list_sources(db, table, candidates, copy_filters):
     return {}
 
 
-def _matching_instance_ids(db, table, shown, filters):
-    """Keep instances that meet the copy filters together (#470); duplicates describe the grouped item. New branches go into its helpers, not back into the body."""
+def _matching_groups(db, table, shown, filters, *, instances=None, list_sources=None):
+    """Per-row matching instance ids for rows with `ids`, keeping instances that meet the copy filters together (#470)."""
     copy_filters = {key: value for key, value in filters.items() if key in COPY_FIELDS}
     groups = [row['ids'] for row in shown if row.get('ids')]
     if copy_filters and groups:
         candidates = {ident for group in groups for ident in group}
-        sources = _list_sources(db, table, candidates, copy_filters)
+        sources = list_sources if list_sources is not None else _list_sources(db, table, candidates, copy_filters)
+        pool = instances if instances is not None else collection.instances(db, table)
         probes = []
-        for row in collection.instances(db, table):
+        for row in pool:
             if row['id'] in candidates:
                 probes.append(_probe(row, len(probes), copy_filters, sources))
         kept = {row['id'] for row in listing.filter_rows(probes, filters=copy_filters, sort='index')}
         groups = [[ident for ident in group if ident in kept] for group in groups]
+    return groups
+
+
+def _matching_instance_ids(db, table, shown, filters):
+    """Keep instances that meet the copy filters together (#470); duplicates describe the grouped item. New branches go into its helpers, not back into the body."""
+    groups = _matching_groups(db, table, shown, filters)
     return [ident for group in groups for ident in group], sum(bool(group) for group in groups)
 
 
@@ -636,25 +653,49 @@ def _annotate(decoded, rows, filters, stock):
             row['stock'] = ['all', 'loose'] if row.get('quantity') else ['all']
 
 
-def collection_scope(db, table, from_kind, query='', filters=None):
-    """Export these (#470): return selected ids and scope data, or neither for a whole table. New branches go into its helpers, not back into the body."""
-    if table not in collection_export.KINDS or collection.TYPE_KIND.get(from_kind) != table:
-        return None, None
+def filter_collection(db, table, from_kind, query='', filters=None, *, sort='index', direction='asc',
+                      rows=None, decoded=None, instances=None, list_sources=None):
+    """Filter a collection list with the single rule shared by Export these and saved views.
+
+    Returns `(matched, ids, count, rows)`: `matched` is `[(source_row, matching_ids), ...]` in the requested order
+    for rows with at least one matching instance; `ids` and `count` are the flat instance ids and matching row count."""
     filters = {key: value for key, value in (filters or {}).items() if value not in (None, '')}
     stock = filters.get('stock')
     if stock == 'sets':
         raise errors.UnknownFilter('Parts and minifigures inside sets cannot be exported from this list')
     if stock not in (None, 'loose', 'all'):
         raise errors.UnknownFilter('Unknown stock filter')
-    rows = collection.listing(db, from_kind)
-    records = json.loads(list_records.payload(rows))['rows']
-    decoded = list_records.decode(records)
-    _annotate(decoded, rows, filters, stock)
+    if rows is None:
+        rows = collection.listing(db, from_kind)
+    if decoded is None:
+        records = json.loads(list_records.payload(rows))['rows']
+        work = list_records.decode(records)
+    else:
+        work = [dict(row) for row in decoded]
+    by_id = {id(entry): source for entry, source in zip(work, rows)}
+    _annotate(work, rows, filters, stock)
     # Subtheme is a list facet, but is not in the shared filter registry.
-    shown = listing.filter_rows(decoded, query, {key: value for key, value in filters.items() if key != 'subtheme'}, sort='index')
+    shown = listing.filter_rows(work, query, {key: value for key, value in filters.items() if key != 'subtheme'},
+                                sort=sort, direction=direction)
     if 'subtheme' in filters:
         shown = [row for row in shown if row.get('subtheme') == filters['subtheme']]
-    ids, count = _matching_instance_ids(db, table, shown, filters)
+    groups = _matching_groups(db, table, shown, filters, instances=instances, list_sources=list_sources)
+    group_iter = iter(groups)
+    matched = []
+    for row in shown:
+        if row.get('ids'):
+            group = next(group_iter)
+            if group:
+                matched.append((by_id[id(row)], group))
+    return matched, [ident for group in groups for ident in group], sum(bool(group) for group in groups), rows
+
+
+def collection_scope(db, table, from_kind, query='', filters=None):
+    """Export these (#470): return selected ids and scope data, or neither for a whole table. New branches go into its helpers, not back into the body."""
+    if table not in collection_export.KINDS or collection.TYPE_KIND.get(from_kind) != table:
+        return None, None
+    filters = {key: value for key, value in (filters or {}).items() if value not in (None, '')}
+    _, ids, count, rows = filter_collection(db, table, from_kind, query, filters)
     return ids, _scope_line(db, from_kind, query, filters, rows, count)
 
 

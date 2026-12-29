@@ -10,6 +10,12 @@ from .sources.base import redact, stamp
 FORMAT = 'brickwork-export'
 FORMAT_VERSION = 1
 SECTIONS = ('places', 'flags', 'collection', 'wishes')
+OPTIONAL_SECTIONS = ('views',)
+ALL_SECTIONS = SECTIONS + OPTIONAL_SECTIONS
+
+
+def live_view_count(db):
+    return db.execute('SELECT count(*) FROM main.saved_view WHERE archived_at IS NULL').fetchone()[0]
 
 
 def _parse_sections(sections):
@@ -17,12 +23,12 @@ def _parse_sections(sections):
         return list(SECTIONS)
     raw = [s.strip() for s in sections.split(',')] if isinstance(sections, str) else [str(s).strip() for s in sections]
     if not raw or any(not s for s in raw):
-        raise errors.ValidationFailed('Choose sections from: ' + ', '.join(SECTIONS))
-    unknown = [s for s in raw if s not in SECTIONS]
+        raise errors.ValidationFailed('Choose sections from: ' + ', '.join(ALL_SECTIONS))
+    unknown = [s for s in raw if s not in ALL_SECTIONS]
     if unknown:
         raise errors.ValidationFailed('Unknown export section: ' + ', '.join(unknown))
     wanted = set(raw)
-    return [s for s in SECTIONS if s in wanted]
+    return [s for s in ALL_SECTIONS if s in wanted]
 
 
 def _note(text, secrets):
@@ -117,18 +123,34 @@ def _place_rows(db):
     ]
 
 
-def _flag_rows(db):
-    rows = db.execute('''SELECT f.id, f.name, f.kind, f.shown_on_grid, f.system, f.created_at
-                         FROM main.flag f
-                         WHERE f.archived_at IS NULL AND (
-                             EXISTS(SELECT 1 FROM main.copy_flag cf JOIN main.copy c ON c.id=cf.copy_id
-                                    WHERE cf.flag_id=f.id AND c.archived_at IS NULL)
-                             OR EXISTS(SELECT 1 FROM main.stock_flag sf JOIN main.stock s ON s.id=sf.stock_id
-                                       WHERE sf.flag_id=f.id AND s.archived_at IS NULL)
-                             OR EXISTS(SELECT 1 FROM main.wish_flag wf JOIN main.wish w ON w.id=wf.wish_id
-                                       JOIN main.wishlist wl ON wl.id=w.wishlist_id
-                                       WHERE wf.flag_id=f.id AND w.archived_at IS NULL AND wl.archived_at IS NULL))
-                         ORDER BY f.id''')
+def _flag_rows(db, include_ids=()):
+    extra = sorted(set(include_ids))
+    if extra:
+        marks = ','.join('?' for _ in extra)
+        rows = db.execute(f'''SELECT f.id, f.name, f.kind, f.shown_on_grid, f.system, f.created_at
+                              FROM main.flag f
+                              WHERE f.archived_at IS NULL AND (
+                                  f.id IN ({marks})
+                                  OR EXISTS(SELECT 1 FROM main.copy_flag cf JOIN main.copy c ON c.id=cf.copy_id
+                                            WHERE cf.flag_id=f.id AND c.archived_at IS NULL)
+                                  OR EXISTS(SELECT 1 FROM main.stock_flag sf JOIN main.stock s ON s.id=sf.stock_id
+                                            WHERE sf.flag_id=f.id AND s.archived_at IS NULL)
+                                  OR EXISTS(SELECT 1 FROM main.wish_flag wf JOIN main.wish w ON w.id=wf.wish_id
+                                            JOIN main.wishlist wl ON wl.id=w.wishlist_id
+                                            WHERE wf.flag_id=f.id AND w.archived_at IS NULL AND wl.archived_at IS NULL))
+                              ORDER BY f.id''', tuple(extra))
+    else:
+        rows = db.execute('''SELECT f.id, f.name, f.kind, f.shown_on_grid, f.system, f.created_at
+                             FROM main.flag f
+                             WHERE f.archived_at IS NULL AND (
+                                 EXISTS(SELECT 1 FROM main.copy_flag cf JOIN main.copy c ON c.id=cf.copy_id
+                                        WHERE cf.flag_id=f.id AND c.archived_at IS NULL)
+                                 OR EXISTS(SELECT 1 FROM main.stock_flag sf JOIN main.stock s ON s.id=sf.stock_id
+                                           WHERE sf.flag_id=f.id AND s.archived_at IS NULL)
+                                 OR EXISTS(SELECT 1 FROM main.wish_flag wf JOIN main.wish w ON w.id=wf.wish_id
+                                           JOIN main.wishlist wl ON wl.id=w.wishlist_id
+                                           WHERE wf.flag_id=f.id AND w.archived_at IS NULL AND wl.archived_at IS NULL))
+                             ORDER BY f.id''')
     return [
         {
             'id': r['id'],
@@ -337,6 +359,123 @@ def _wish_rows(db, items, colors, secrets):
     ]
 
 
+VIEW_TARGETS = {'storage': 'storage', 'place': 'place', 'lot': 'lot', 'flag': 'flag', 'flags': 'flag', 'tag': 'flag'}
+
+
+def storage_paths(rows):
+    """For each storage row id, the names of its parents, outermost first: what tells two storages of one name apart."""
+    by_id = {r['id']: r for r in rows if isinstance(r.get('id'), str)}
+    out = {}
+    for ident, row in by_id.items():
+        names, seen, parent = [], {ident}, row.get('parent_id')
+        while isinstance(parent, str) and parent in by_id and parent not in seen:
+            seen.add(parent)
+            names.append(by_id[parent].get('name'))
+            parent = by_id[parent].get('parent_id')
+        out[ident] = names[::-1]
+    return out
+
+
+def _view_rows(db):
+    """Live saved views with id-based filter values translated to their live target's name,
+    plus the live storage, place, lot and flag ids those views need. `hints` carries a storage's parent path and a flag's kind."""
+    raw = db.execute('''SELECT name, query, filters, sort, direction
+                        FROM main.saved_view
+                        WHERE archived_at IS NULL
+                        ORDER BY name COLLATE NOCASE, id''').fetchall()
+    needed = {'storage': set(), 'place': set(), 'lot': set(), 'flag': set()}
+    if not raw:
+        return [], needed
+    live = {
+        'storage': {r['id']: r['name'] for r in db.execute('SELECT id, name FROM main.storage WHERE archived_at IS NULL')},
+        'place': {r['id']: r['name'] for r in db.execute('SELECT id, name FROM main.place WHERE archived_at IS NULL')},
+        'lot': {r['id']: r['name'] for r in db.execute('SELECT id, name FROM main.lot WHERE archived_at IS NULL')},
+        'flag': {r['id']: r['name'] for r in db.execute('SELECT id, name FROM main.flag WHERE archived_at IS NULL')},
+    }
+    special = {'storage': ('null',), 'place': ('null',), 'lot': ('null', 'any')}
+    paths = storage_paths([dict(r) for r in db.execute('SELECT id, name, parent_id FROM main.storage WHERE archived_at IS NULL')])
+    kinds = {r['id']: r['kind'] for r in db.execute('SELECT id, kind FROM main.flag WHERE archived_at IS NULL')}
+    out = []
+    for r in raw:
+        try:
+            raw_filters = json.loads(r['filters']) if r['filters'] else {}
+        except (TypeError, ValueError):
+            raw_filters = {}
+        filters, hints = {}, {}
+        if isinstance(raw_filters, dict):
+            for key, value in raw_filters.items():
+                if key in VIEW_TARGETS and isinstance(value, str) and value not in special.get(key, ()):
+                    table = VIEW_TARGETS[key]
+                    if value in live[table]:
+                        filters[key] = live[table][value]
+                        needed[table].add(value)
+                        if table == 'storage':
+                            hints[key] = {'path': paths[value]}
+                        elif table == 'flag':
+                            hints[key] = {'kind': kinds[value]}
+                    else:
+                        filters[key] = value
+                else:
+                    filters[key] = value
+        out.append({
+            'name': r['name'],
+            'query': r['query'],
+            'filters': filters,
+            'sort': r['sort'],
+            'direction': r['direction'],
+            'hints': hints,
+        })
+    return out, needed
+
+
+def _add_view_support(db, tables, needed, secrets):
+    """Add live storage, place, lot and flag rows that exported views need and the chosen sections left out."""
+    existing = dict(tables)
+    if 'flag' in existing and needed['flag']:
+        have_flags = {r['id'] for r in existing['flag']}
+        missing_flags = needed['flag'] - have_flags
+        if missing_flags:
+            extra = [r for r in _flag_rows(db, missing_flags) if r['id'] in missing_flags]
+            existing['flag'].extend(extra)
+            existing['flag'].sort(key=lambda r: r['id'])
+    support = []
+    if 'storage' not in existing and needed['storage']:
+        every = _storage_rows(db, secrets)
+        by_id = {r['id']: r for r in every}
+        wanted = set()
+        for ident in needed['storage']:
+            while ident in by_id and ident not in wanted:       # with its parents: the path tells same-named storages apart
+                wanted.add(ident)
+                ident = by_id[ident]['parent_id']
+        rows = [r for r in every if r['id'] in wanted]
+        if rows:
+            support.append(('storage', rows))
+    if 'place' not in existing and needed['place']:
+        rows = [r for r in _place_rows(db) if r['id'] in needed['place']]
+        if rows:
+            support.append(('place', rows))
+    if 'flag' not in existing and needed['flag']:
+        rows = [r for r in _flag_rows(db, needed['flag']) if r['id'] in needed['flag']]
+        if rows:
+            support.append(('flag', rows))
+    if 'lot' not in existing and needed['lot']:
+        rows = [r for r in _lot_rows(db, secrets) if r['id'] in needed['lot']]
+        if rows:
+            support.append(('lot', rows))
+    if support:
+        support_names = {name for name, _ in support}
+        combined = dict(tables)
+        combined.update(support)
+        for table, column, parent in REFERENCES:
+            if table not in support_names:
+                continue
+            known = {r['id'] for r in combined[parent]} if parent in combined else set()
+            for r in combined[table]:
+                if r.get(column) is not None and r[column] not in known:
+                    r[column] = None
+        tables.extend(support)
+
+
 def _own_model_rows(db, items):
     """#1866: the live models a person added to a set, by name only: no file, path or checksum goes into the export."""
     rows = db.execute('''SELECT item_id, title, author, licence, link, file_name FROM main.set_model
@@ -429,6 +568,17 @@ def build(db, sections=None):
             ('wish', _wish_rows(db, items, colors, secrets)),
         ])
     _drop_dangling(tables)
+    if sections is None or 'views' in chosen:
+        view_rows, view_needed = _view_rows(db)
+        if view_rows:
+            if 'views' not in chosen:
+                chosen.append('views')
+            _add_view_support(db, tables, view_needed, secrets)
+            tables.append(('saved_view', view_rows))
+        elif 'views' in chosen:
+            chosen = [s for s in chosen if s != 'views']
+            if not chosen:                                  # a file with no section could not be imported
+                raise errors.ValidationFailed('There are no views to export')
     counts = {name: len(rows) for name, rows in tables}
     manifest = {
         'format': FORMAT,

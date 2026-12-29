@@ -46,13 +46,13 @@ def test_414_file_upgrades_to_the_schema_of_a_fresh_file_and_only_once(tmp_path)
     assert version(old) == '4.14'
     assert 'custom_version_id' not in {r[1] for r in columns(old, 'copy')}
     assert not (set(CUSTOM_TABLES) & {r[1] for r in master(old) if r[0] == 'table'})
-    assert upgrade(old) == '4.16' == SCHEMA_VERSION
-    assert version(old) == '4.16' == SCHEMA_VERSION
+    assert upgrade(old) == '4.17' == SCHEMA_VERSION
+    assert version(old) == '4.17' == SCHEMA_VERSION
     assert master(old) == master(fresh)
     for table in ('copy', *CUSTOM_TABLES):
         assert columns(old, table) == columns(fresh, table)
     before = master(old)
-    assert upgrade(old) == '4.16'
+    assert upgrade(old) == '4.17'
     assert master(old) == before
 
 
@@ -73,7 +73,7 @@ def test_414_file_with_an_item_and_copy_keeps_the_copy_with_null_custom_version_
         db.commit()
         db.row_factory = sqlite3.Row
         before = dict(db.execute("SELECT * FROM copy WHERE id='c1'").fetchone())
-    assert bring_up_to_date(path) == '4.16'
+    assert bring_up_to_date(path) == '4.17'
     with closing(sqlite3.connect(path)) as db:
         db.row_factory = sqlite3.Row
         after = dict(db.execute("SELECT * FROM copy WHERE id='c1'").fetchone())

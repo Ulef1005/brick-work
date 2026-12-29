@@ -63,13 +63,14 @@ _OWN_TABLES = {
     'wish': 'Wish',
     'set_model': 'Own model',
     'custom_set': 'Custom set',
+    'saved_view': 'View',
 }
 _OWN_STATES = {
     'here': 'same',
     'difference': 'changed',
     'unresolved': 'not matched',
 }
-_OWN_APPLIED_ROW_KEYS = ('storages', 'places', 'flags', 'lots', 'wishlists', 'custom_sets', 'copies', 'stock_lines', 'wishes')
+_OWN_APPLIED_ROW_KEYS = ('storages', 'places', 'flags', 'lots', 'wishlists', 'custom_sets', 'copies', 'stock_lines', 'wishes', 'views')
 
 
 def _clock():
@@ -722,16 +723,19 @@ def _inspect_brickwork_zip(db, stored, name):
     tables = plan['tables']
     manifest_counts = manifest.get('counts') or {}
     present = set(manifest.get('sections') or ())
-    section_labels = dict(export_page.COMPLETE_SECTIONS)
+    section_labels = dict((*export_page.COMPLETE_SECTIONS, export_page.VIEWS_SECTION))
     carries = []
-    for section in own_export.SECTIONS:
+    for section in own_export.ALL_SECTIONS:
         if section not in present:
             continue
-        section_tables = [table for table, sec in own_import.TABLE_SECTION.items() if sec == section]
-        count = sum(
-            _num(manifest_counts[table]) if manifest_counts.get(table) is not None else len(tables.get(table) or ())
-            for table in section_tables
-        )
+        if section == 'views':
+            count = _num(manifest_counts[own_import.VIEWS]) if manifest_counts.get(own_import.VIEWS) is not None else len(tables.get(own_import.VIEWS) or ())
+        else:
+            section_tables = [table for table, sec in own_import.TABLE_SECTION.items() if sec == section]
+            count = sum(
+                _num(manifest_counts[table]) if manifest_counts.get(table) is not None else len(tables.get(table) or ())
+                for table in section_tables
+            )
         carries.append(dict(key=section, label=section_labels.get(section, section), count=count, tickable=True))
     rows_found = sum(len(rows) for rows in tables.values())
     return dict(rows_found=rows_found, columns_read=None, kind='brickwork_zip', carries=carries)
@@ -1060,6 +1064,8 @@ def _preview_brickwork_zip(db, meta, ticks):
             state = _OWN_STATES.get(row.get('status'), row.get('status') or 'same')
             if table == own_import.LISTED:
                 state = 'file not included'               # #1866: listed by name, there is nothing to match
+            elif table == own_import.VIEWS and row.get('status') == 'unresolved':
+                state = 'not imported'
             items.append(dict(label=label, number='', quantity='', condition='', where=where, name=label, state=state))
     total = new + changed + same + not_matched
     notes = [f'and {total - len(items)} more'] if total > len(items) else []
@@ -1281,6 +1287,11 @@ def _listed_total(plan):
     return _num((plan['counts'].get(own_import.LISTED) or {}).get('unresolved'))
 
 
+def _skipped_views_total(plan):
+    """How many views the plan leaves out. The exact count: the plan's rows stop at its row cap."""
+    return _num((plan['counts'].get(own_import.VIEWS) or {}).get('unresolved'))
+
+
 def _own_model_lines(plan):
     """One line for every own model of the plan, and one for those over the plan's row cap."""
     rows = plan['rows'].get(own_import.LISTED) or []
@@ -1337,12 +1348,14 @@ def _kept_clause(changed, names_text):
     return clause
 
 
-def _unmatched_clauses(not_matched, listed):
-    """The summary's clauses for unresolved rows: own models are listed, not called "not matched"."""
+def _unmatched_clauses(not_matched, listed, skipped_views=0):
+    """The summary's clauses for unresolved rows: own models and skipped views are named as what they are."""
     clauses = []
-    others = max(not_matched - listed, 0)
+    others = max(not_matched - listed - skipped_views, 0)
     if others:
         clauses.append(f'{others} not matched and skipped')
+    if skipped_views:
+        clauses.append(f"{skipped_views} {'view' if skipped_views == 1 else 'views'} not imported")
     if listed:
         clauses.append(f"{listed} own {'model listed without its file' if listed == 1 else 'models listed without their files'}")
     return clauses
@@ -1366,7 +1379,7 @@ def _brickwork_zip_summary(plan, applied, names, counts):
         clauses.append(_kept_clause(changed, names_text))
     if same:
         clauses.append(f'{same} same and skipped')
-    clauses.extend(_unmatched_clauses(not_matched, _listed_total(plan)))
+    clauses.extend(_unmatched_clauses(not_matched, _listed_total(plan), _skipped_views_total(plan)))
     list_lines = _num(applied.get('list_lines_unmatched'))      # counted in lines_unmatched too
     marks = lines_unmatched - list_lines
     if marks:

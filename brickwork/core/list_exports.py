@@ -13,6 +13,7 @@ from . import csv_safe
 MISSING = ('Item type', 'Item number', 'Name', 'Colour', 'Colour id', 'Condition', 'Quantity', 'Note')
 PICKER = ('Rank', 'Item type', 'Item number', 'Name', 'Colour', 'Colour id', 'Quantity', 'Sets', 'Storage')
 WISHLIST = ('List', 'Item type', 'Item number', 'Name', 'Colour', 'Colour id', 'Quantity', 'Condition', 'Max price', 'Currency', 'Max with box', 'Max with box currency', 'Note')
+VIEW = ('Number', 'Name', 'Theme', 'Year', 'Copies', 'Status', 'Storage', 'Missing parts')
 
 
 def _shown(db, rows):
@@ -59,6 +60,37 @@ def wishlist(db, list_id='all'):
     return sorted(shown, key=lambda r: (r['list_sort'], r['list_name'], r['item_type'], (r['number_text'] or r['name'] or '').lower(), r['color_id'] or 0, r['id']))
 
 
+def view(db, view_id, *, rows=None):
+    """Rows of a saved view for the CSV export, in the view's order; an empty or gone view returns `[]`."""
+    from . import saved_views
+    loaded = saved_views.get(db, view_id) if isinstance(view_id, str) else view_id
+    matched = saved_views.sets(db, loaded, rows=rows)['rows']
+    if not matched:
+        return []
+    labels = items.labels(db, {(r['item_id'], r.get('color_id')) for r in matched})
+    out = []
+    for r in matched:
+        keep = set(r['matching_ids'])
+        copies = [inst for inst in r.get('instances', ()) if inst['id'] in keep]
+        statuses = sorted({('incomplete' if inst.get('lent') else (inst.get('completeness') or '')).capitalize()
+                           for inst in copies if inst.get('lent') or inst.get('completeness')})
+        storages = sorted({inst['storage_name'] for inst in copies if inst.get('storage_name')})
+        out.append(dict(
+            item_id=r['item_id'],
+            item_no=r.get('item_no') or r.get('number') or '',
+            name=r.get('name') or '',
+            theme=r.get('theme') or '',
+            year=r.get('year'),
+            copies=len(copies),
+            status=' · '.join(statuses),
+            storage=' · '.join(storages),
+            missing_parts=sum(inst.get('missing_parts') or 0 for inst in copies),
+            unresolved=bool(r.get('unresolved')),
+            user_named=items.user_named(labels.get((r['item_id'], r.get('color_id')))),
+        ))
+    return out
+
+
 def _name_refused(r, columns):
     """The Name column when the row is user-named or unresolved, else none. The single place for it: use it rather than writing a copy."""
     return (columns.index('Name'),) if r.get('user_named') or r.get('unresolved') else ()
@@ -87,7 +119,14 @@ def _wishlist_cells(r):
     return cells, (12,), (0,) + _name_refused(r, WISHLIST)
 
 
-_KINDS = {'missing': (MISSING, _missing_cells), 'picker': (PICKER, _picker_cells), 'wishlist': (WISHLIST, _wishlist_cells)}
+def _view_cells(r):
+    """Cells, mask and refuse of a saved view row; Storage is user text, so is a user-named or unresolved Name."""
+    cells = [r['item_no'], r['name'] or '', r['theme'] or '', '' if r['year'] is None else r['year'],
+             r['copies'], r['status'] or '', r['storage'] or '', r['missing_parts']]
+    return cells, (), (6,) + _name_refused(r, VIEW)
+
+
+_KINDS = {'missing': (MISSING, _missing_cells), 'picker': (PICKER, _picker_cells), 'wishlist': (WISHLIST, _wishlist_cells), 'view': (VIEW, _view_cells)}
 
 
 def to_csv(kind, rows, *, secrets):

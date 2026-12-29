@@ -80,14 +80,14 @@ def test_415_file_upgrades_to_the_schema_of_a_fresh_file_and_only_once(tmp_path)
     old = file_415(tmp_path)
     assert version(old) == '4.15'
     assert 'instruction_folder_file' not in {r[1] for r in master(old) if r[0] == 'table'}
-    assert upgrade(old) == '4.16' == SCHEMA_VERSION
-    assert version(old) == '4.16' == SCHEMA_VERSION
+    assert upgrade(old) == '4.17' == SCHEMA_VERSION
+    assert version(old) == '4.17' == SCHEMA_VERSION
     assert master(old) == master(fresh)
     assert columns(old, 'instruction_folder_file') == columns(fresh, 'instruction_folder_file')
     before = master(old)
     with closing(sqlite3.connect(old)) as db:
         meta_before = dict(db.execute('SELECT key, value FROM meta').fetchall())
-    assert upgrade(old) == '4.16'
+    assert upgrade(old) == '4.17'
     with closing(sqlite3.connect(old)) as db:
         meta_after = dict(db.execute('SELECT key, value FROM meta').fetchall())
     assert master(old) == before and meta_after == meta_before
@@ -105,28 +105,31 @@ def test_415_file_with_instruction_files_keeps_every_row_except_meta(tmp_path):
         with transaction(db):
             db.execute("UPDATE instruction_file SET thumbnail_state='ready', thumbnail_path=? WHERE id=?", (thumb_path, ready_id))
         admin.instruction_archive(db, archived_id)
+        db.execute('DROP TABLE saved_view')
         db.execute('DROP TABLE instruction_folder_file')
         db.execute("UPDATE meta SET value='4.15' WHERE key='schema_version'")
-        db.execute("DELETE FROM meta WHERE key='upgraded_to_4.16'")
+        db.execute("DELETE FROM meta WHERE key IN ('upgraded_to_4.16', 'upgraded_to_4.17')")
         db.commit()
 
     before = all_rows(path)
     meta_before = dict(before['meta'])
     assert 'instruction_folder_file' not in before
     assert len(before['instruction_file']) == 2
-    assert bring_up_to_date(path) == '4.16'
+    assert bring_up_to_date(path) == '4.17'
 
     after = all_rows(path)
     meta_after = dict(after['meta'])
-    assert set(after) == set(before) | {'instruction_folder_file'}
+    assert set(after) == set(before) | {'instruction_folder_file', 'saved_view'}
     assert after['instruction_folder_file'] == []
+    assert after['saved_view'] == []
     for table, rows in before.items():
         if table != 'meta':
             assert after[table] == rows, table
-    assert set(meta_after) == set(meta_before) | {'upgraded_to_4.16'}
-    assert meta_after['schema_version'] == '4.16'
+    assert set(meta_after) == set(meta_before) | {'upgraded_to_4.16', 'upgraded_to_4.17'}
+    assert meta_after['schema_version'] == '4.17'
     assert meta_after['upgraded_to_4.16'].endswith('Z')
-    assert {k: v for k, v in meta_after.items() if k not in ('schema_version', 'upgraded_to_4.16')} == {k: v for k, v in meta_before.items() if k != 'schema_version'}
+    assert meta_after['upgraded_to_4.17'].endswith('Z')
+    assert {k: v for k, v in meta_after.items() if k not in ('schema_version', 'upgraded_to_4.16', 'upgraded_to_4.17')} == {k: v for k, v in meta_before.items() if k != 'schema_version'}
 
     with closing(sqlite3.connect(path)) as db:
         assert db.execute('PRAGMA integrity_check').fetchone()[0] == 'ok'
@@ -150,8 +153,8 @@ def test_failed_415_upgrade_rolls_back_and_can_be_retried(tmp_path, monkeypatch)
     with closing(sqlite3.connect(old)) as db:
         assert db.execute('PRAGMA integrity_check').fetchone()[0] == 'ok'
     monkeypatch.undo()
-    assert upgrade(old) == '4.16' == SCHEMA_VERSION
-    assert version(old) == '4.16' == SCHEMA_VERSION
+    assert upgrade(old) == '4.17' == SCHEMA_VERSION
+    assert version(old) == '4.17' == SCHEMA_VERSION
     assert master(old) == master(fresh)
     assert columns(old, 'instruction_folder_file') == columns(fresh, 'instruction_folder_file')
 
@@ -206,6 +209,6 @@ def test_ids_are_never_reused_and_table_is_not_in_autoincrement_tables(tmp_path)
 
 
 def test_instruction_folder_sql_is_the_tail_of_brickwork_sql():
-    tail = (HERE / 'instruction_folder.sql').read_text()
-    full = (HERE / 'brickwork.sql').read_text()
+    tail = (HERE / 'instruction_folder.sql').read_text().rstrip('\n')
+    full = (HERE / 'brickwork.sql').read_text().split('-- Saved views, schema 4.17')[0].rstrip('\n')
     assert full.endswith('\n\n' + tail)

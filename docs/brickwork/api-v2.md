@@ -154,7 +154,7 @@ As v1: `Authorization: Bearer <token>`; `read` < `write` < `admin`; `BW_API_TOKE
 ### 2.10 Reads (M.11b) and writes (M.11c)
 <!-- vale Google.Headings = YES -->
 
-This section covers the 88 operations of M.11b (reads) and the 96 of M.11c (writes, further down). It says what they do beyond v1, and where the first contract text changed when they were built. Each is also in `openapi-v2.yaml`.
+This section covers the 92 operations of M.11b (reads) and the 100 of M.11c (writes, further down). It says what they do beyond v1, and where the first contract text changed when they were built. Each is also in `openapi-v2.yaml`.
 
 * **The query is the contract's.** A query name an operation does not declare is `400 unknown_filter`, a name given twice is `400 bad_request` unless the contract declares it an array (`copy_id` on the exports). `limit`, `direction`, `cursor` and `sort` are accepted where the operation lists them.
 * **Filters on an item or colour** take the provider space of decision 4. `number` (with `provider`, `bricklink` by default, `rebrickable`) finds the live items that number stands for in any kind, or in `kind`. `color` is read in the same `provider` space, and `provider=brickwork` is for `color` only (a Brick Work id is not a number: `number` with it is `422`). A filter that names nothing is an empty list; a colour that does not exist is `422`.
@@ -231,7 +231,7 @@ This section covers the 88 operations of M.11b (reads) and the 96 of M.11c (writ
 
 ### 3.1 Summary
 
-260 operations in all; v1 had 179 operations. The table counts the operations by the group and piece they were planned in and does not include every later one. The [API v2 reference](../developer/api-v2-reference.md) lists them all.
+268 operations in all; v1 had 179 operations. The table counts the operations by the group and piece they were planned in and does not include every later one. The [API v2 reference](../developer/api-v2-reference.md) lists them all.
 
 | Group | Operations | Pieces |
 |---|---|---|
@@ -247,6 +247,7 @@ This section covers the 88 operations of M.11b (reads) and the 96 of M.11c (writ
 | Instructions | 10 | M.11b 4, M.11c 4, M.11d 2 |
 | Prices | 9 | M.11b 5, M.11c 2, M.11d 2 |
 | Wishlist | 16 | M.11b 5, M.11c 11 |
+| Saved views | 8 | M.11b 4, M.11c 4 |
 | Storages | 7 | M.11b 2, M.11c 5 |
 | Lots | 7 | M.11b 3, M.11c 4 |
 | Places | 5 | M.11b 1, M.11c 4 |
@@ -462,6 +463,21 @@ The find tool follows the item convention: provider, kind and key, resolved thro
 | `GET /wishlists/{id}/export.xml` | Export wishlist as BrickLink wanted list XML | read | M.11b | same |
 | `POST /wishlists/{id}/restore` | post wishlists id restore | write | M.11c | same |
 | `POST /wishlists/{id}/transfer` | post wishlists id transfer | write | M.11c | same |
+
+#### Saved views
+
+A saved view is a named set of Sets-page filters (#2016). Its sets and count are read at request time. A renamed storage, place or tag is followed. A deleted one leaves the view empty. The total of `GET /views/{id}/sets` is the count of the view, and its CSV has the same lines.
+
+| Operation | What it does | Scope | Piece | v1 |
+|---|---|---|---|---|
+| `GET /views` | The saved views by name, each with its set count; `archived=true` includes the deleted ones. | read | M.11b | none |
+| `POST /views` | Create a view with its name, query, filters, sort, and direction. | write | M.11c | none |
+| `DELETE /views/{id}` | Delete (archive) a view. | write | M.11c | none |
+| `GET /views/{id}` | One view with its filters and a `gone` flag for each. | read | M.11b | none |
+| `PATCH /views/{id}` | Rename and/or change the query, filters, sort, or direction. | write | M.11c | none |
+| `GET /views/{id}/export.csv` | The view's sets as CSV, one line per set. | read | M.11b | none |
+| `POST /views/{id}/restore` | Restore a deleted view. | write | M.11c | none |
+| `GET /views/{id}/sets` | The sets of the view, paged; `total` is the count. | read | M.11b | none |
 
 #### Storages
 
@@ -679,7 +695,7 @@ The `?` item type and the `item_type`, `item_no` and `color_id` members are gone
 | **M.11d** | Orders, jobs, sources and keys, sync, imports, identifications, tokens, administration; the dead v1 callers removed | 57 |
 | **M.11e** | The MCP regenerated from this file, the v2 parity test, and the API and MCP docs. **Done** (2026-10-28) | none |
 
-Operations by piece: M.11a 9, M.11b 88, M.11c 96, M.11d 67 (260 in all). The two tables below are generated from the contract and the routes by `scripts/check_api_contract.py --write`, and that check (run by `scripts/check.sh`) fails when the contract, the routes, or these tables disagree. A piece lands by adding itself to `brickwork.api2.DONE`.
+Operations by piece: M.11a 9, M.11b 92, M.11c 100, M.11d 67 (268 in all). The two tables below are generated from the contract and the routes by `scripts/check_api_contract.py --write`, and that check (run by `scripts/check.sh`) fails when the contract, the routes, or these tables disagree. A piece lands by adding itself to `brickwork.api2.DONE`.
 
 ### Implemented
 
@@ -930,6 +946,14 @@ Operations by piece: M.11a 9, M.11b 88, M.11c 96, M.11d 67 (260 in all). The two
 | `DELETE /api/v2/tokens/{id}` | M.11d | `brickwork.api2.system.delete_tokens_by_id` |
 | `GET /api/v2/valuation` | M.11b | `brickwork.api2.valuation.get_valuation` |
 | `GET /api/v2/version` | M.11a | `brickwork.api2.get_version` |
+| `GET /api/v2/views` | M.11b | `brickwork.api2.views.get_views` |
+| `POST /api/v2/views` | M.11c | `brickwork.api2.views.post_views` |
+| `DELETE /api/v2/views/{id}` | M.11c | `brickwork.api2.views.delete_views_by_id` |
+| `GET /api/v2/views/{id}` | M.11b | `brickwork.api2.views.get_views_by_id` |
+| `PATCH /api/v2/views/{id}` | M.11c | `brickwork.api2.views.patch_views_by_id` |
+| `GET /api/v2/views/{id}/export.csv` | M.11b | `brickwork.api2.views.get_views_by_id_export_csv` |
+| `POST /api/v2/views/{id}/restore` | M.11c | `brickwork.api2.views.post_views_by_id_restore` |
+| `GET /api/v2/views/{id}/sets` | M.11b | `brickwork.api2.views.get_views_by_id_sets` |
 | `GET /api/v2/wishes` | M.11b | `brickwork.api2.wishes.get_wishes` |
 | `POST /api/v2/wishes` | M.11c | `brickwork.api2.write_collection.post_wishes` |
 | `DELETE /api/v2/wishes/{id}` | M.11c | `brickwork.api2.write_collection.delete_wishes_by_id` |

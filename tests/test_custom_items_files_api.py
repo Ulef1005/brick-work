@@ -125,12 +125,13 @@ def _traces(client, pair, made, admin):  # noqa: F811
     _ok(write(client, f'/instruction-files/{file_id}/restore', token=admin))
 
 
-def _samples(pair, made, world):  # noqa: F811
+def _samples(client, admin, pair, made, world):  # noqa: F811
     """(first path segment, parameter name) -> sample values."""
     item = made['item']
     photos = [r['id'] for r in _photos(pair, item)]
     files = [r['id'] for r in _pdfs(pair, item)]
     jobs = _job_ids(pair, item)
+    view = _ok(write(client, '/views', body={'name': 'Walked'}, token=admin), 201).get_json()['data']['id']    # before `happened`: its event is walked too
     happened = [e['id'] for e in _changes(pair, made['event'] - 1)]
     copies = [made['copy'], world.copy_a]
     numbers = [made['number'], '1000-1']
@@ -140,6 +141,7 @@ def _samples(pair, made, world):  # noqa: F811
         ('instruction-files', 'id'): [*files, 999],
         ('jobs', 'id'): [*jobs, 999], ('jobs', 'batch_id'): ['absent'], ('jobs', 'batch'): ['absent'],
         ('events', 'id'): [*happened, 1],
+        ('views', 'id'): [view],
         ('copies', 'id'): copies, ('copies', 'part_id'): [1],
         ('sets', 'no'): numbers, ('sets', 'id'): [1], ('sets', 'n'): [0],
         ('parts', 'no'): ['3001'], ('minifigures', 'no'): ['fig-000004'], ('minifigures', 'id'): [world.figure, item],
@@ -244,7 +246,7 @@ def test_no_read_gives_a_file_of_a_custom_set_to_a_token_without_admin(v2, world
     for found in pdfs:
         needles += [found['path'], hashlib.sha256((_media(pair) / found['path']).read_bytes()).hexdigest(),
                     f"/instruction-files/{found['id']}/content"]
-    answers = _walk(v2, tokens[scope], _samples(pair, made, world), _query_samples(made, world))
+    answers = _walk(v2, tokens[scope], _samples(v2, tokens['admin'], pair, made, world), _query_samples(made, world))
     assert answers
     for path, response in answers:
         assert response.data not in stored, path
@@ -259,7 +261,7 @@ def test_the_same_walk_with_an_admin_token_finds_the_files(v2, world, pair, made
     photo, pdf = _live(_photos(pair, item)), _live(_pdfs(pair, item))
     job = _job_ids(pair, item)[-1]
     answers = {}
-    for path, response in _walk(v2, tokens['admin'], _samples(pair, made, world), _query_samples(made, world), admin=True):
+    for path, response in _walk(v2, tokens['admin'], _samples(v2, tokens['admin'], pair, made, world), _query_samples(made, world), admin=True):
         answers.setdefault(path, response)
     assert photo['id'].encode() in _ok(answers[f'/items/{item}/images']).data
     assert _ok(answers[f"/images/{photo['id']}/content"]).data == (_media(pair) / photo['local_path']).read_bytes()

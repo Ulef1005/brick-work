@@ -147,7 +147,11 @@ function harness({readOnly = false, demo = false, secure = true, media = true, h
  const make = (tag, attrs) => new Element(tag, attrs, document);
  document.createElement = tag => {
   const node = make(tag);
-  if (tag === 'canvas') node.getContext = () => ({drawImage() {}, translate() {}, rotate() { node.turned = true; }});
+  if (tag === 'canvas') {
+   node.getContext = () => ({drawImage() {}, translate() {}, rotate() { node.turned = true; }});
+   let width = 0;
+   Object.defineProperty(node, 'width', {get: () => width, set: v => { width = v; node.turned = false; }});      // as a real canvas
+  }
   if (tag === 'video') {
    h.video = node;
    Object.defineProperty(node, 'videoWidth', {get: () => h.videoWidth});
@@ -262,7 +266,7 @@ function harness({readOnly = false, demo = false, secure = true, media = true, h
    h.imports.push(url);
    if (h.failImports) { h.failImports -= 1; throw Error('offline'); }
    return {readBarcode: async (canvas, formats, options) => {
-    h.reads.push({width: canvas.width, height: canvas.height, formats: Array.from(formats), reader: options.reader, wasm: options.wasm, ...(options.binarizer ? {binarizer: options.binarizer} : {})});
+    h.reads.push({width: canvas.width, height: canvas.height, ...(canvas.turned ? {turned: true} : {}), formats: Array.from(formats), reader: options.reader, wasm: options.wasm, ...(options.binarizer ? {binarizer: options.binarizer} : {})});
     if (h.failReads) { h.failReads -= 1; throw Error('no reader'); }
     const sees = h.seesAt && h.reads.length < h.seesAt ? null : h.sees;
     if (h.readGate) await h.readGate;
@@ -538,7 +542,12 @@ const NO_READER = 'The barcode reader could not be loaded. Check your connection
   assert.equal(h.q('.bw-cam-action').hidden, false);
   assert.deepEqual(h.bitmaps, ['from-image']);
   assert.deepEqual(h.reads.map(r => [r.width, r.height]), [[2000, 1500], [1280, 960], [4000, 3000], [2000, 1500], [2475, 2475], [1584, 1584]]);
-  assert.equal(h.q('.bw-cam-msg').children[1].getAttribute('role'), 'status');
+  assert.deepEqual(h.reads.map(r => [r.binarizer, Boolean(r.turned)]), [[undefined, false], [undefined, false], [undefined, false], ['FixedThreshold', false], [undefined, true], [undefined, true]]);
+  const status = h.q('.bw-cam-msg').children[1];
+  assert.equal(status.getAttribute('role'), 'status');
+  let putIn = 0;
+  const adopt = h.q('.bw-cam-msg').adopt;
+  h.q('.bw-cam-msg').adopt = function (nodes) { if (nodes.includes(status)) putIn += 1; return adopt.call(this, nodes); };
   assert.equal(h.q('input[data-cam-file]').value, '');
   h.document.focused.length = 0;
   h.sees = '0036000291452';
@@ -546,6 +555,7 @@ const NO_READER = 'The barcode reader could not be loaded. Check your connection
   await h.photo();
   assert.equal(h.quantity('036000291452'), 2);
   assert.equal(h.message(), INSECURE);
+  assert.equal(putIn, 0, 'the message text is not put in again');
   assert.equal(h.q('.bw-cam-done').textContent, 'Done · 2 sets');
   assert.deepEqual(h.document.focused, []);
   h.badImage = true;
@@ -573,6 +583,20 @@ const NO_READER = 'The barcode reader could not be loaded. Check your connection
   await h.open();
   h.sees = A;
   h.seesAt = 3;
+  await h.photo();
+  assert.equal(h.reads.length, 3);
+  assert.equal(h.quantity(A), 1);
+ }
+
+ // A try that fails once the reader works (a large photo, too little memory) does not end the others.
+ {
+  const h = harness({secure: false});
+  await h.open();
+  h.sees = null;
+  await h.photo();
+  h.reads.length = 0;
+  h.sees = A;
+  h.failReads = 2;
   await h.photo();
   assert.equal(h.reads.length, 3);
   assert.equal(h.quantity(A), 1);

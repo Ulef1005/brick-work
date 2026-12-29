@@ -250,7 +250,9 @@
  const readCode = (mine, tries, source, width, height) => inTurn(async () => {
   for (const one of tries) {
    if (mine !== run) return '';
-   const code = digits(await readImage(source, width, height, one));
+   let code = '';
+   try { code = digits(await readImage(source, width, height, one)); }
+   catch (error) { if (error?.load) throw error; }      // too large for this phone's memory: the next try is smaller
    if (code) return code;
   }
   return '';

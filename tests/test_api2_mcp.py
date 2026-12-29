@@ -14,7 +14,7 @@ from mcp.shared.memory import create_connected_server_and_client_session
 import pytest
 from starlette.testclient import TestClient
 
-from brickwork.core import custom_items, labels, tokens
+from brickwork.core import custom_items, labels, saved_views, tokens
 from brickwork.core.connect import connect
 from brickwork.core.mcp import Adapter, contract
 from brickwork.core.mcp.client import HTTPClient, InProcessClient
@@ -52,7 +52,7 @@ def test_the_tool_surface_is_generated_from_the_v2_contract():
     marked = {op['x-mcp-tool']: (method.upper(), path) for path, methods in CONTRACT['paths'].items()
               for method, op in methods.items() if isinstance(op, dict) and 'x-mcp-tool' in op}
     assert {n: (m, p) for n, (m, p, _) in DEFINITIONS.items()} == marked
-    assert len(READS) + len(WRITES) == 115
+    assert len(READS) + len(WRITES) == 122
     for name, (method, path, op) in DEFINITIONS.items():
         assert op['security'] == [{'bearerAuth': ['read' if method == 'GET' else 'write']}], name   # admin work is never a tool
         assert op['summary'], name
@@ -267,7 +267,11 @@ def test_revocation_and_read_only(app4, v2, pair, world, monkeypatch):
 
 def read_arguments(w, pair):
     rebrickable = {'source': 'rebrickable'}
+    with closing(connect(pair)) as db:
+        existing = db.execute('SELECT id FROM main.saved_view WHERE archived_at IS NULL ORDER BY id LIMIT 1').fetchone()
+        view = existing['id'] if existing else saved_views.create(db, 'Synthetic read view')['id']
     return {
+        'list_views': {}, 'get_view': {'id': view}, 'list_view_sets': {'id': view},
         'get_part_supersets': {'kind': 'part', 'no': '3001', 'color': RED},
         'storage_labels': {'ids': w.shelf, 'layout': 'a4-21'},
         'get_wishlists': {}, 'export_wishlist_xml': {'id': 'default'}, 'export_wishlist_csv': {'id': 'default'}, 'search_catalogue': {'q': '1000'}, 'resolve_ldraw': {'part': '3001', 'color': 4},
@@ -303,6 +307,9 @@ def write_arguments(w, pair, v2):
     extra = write(v2, '/wishlists', body={'name': 'Extra'}).json['data']['id']
     gone = write(v2, '/wishlists', body={'name': 'Gone'}).json['data']['id']
     write(v2, f'/wishlists/{gone}', 'delete')
+    extra_view = write(v2, '/views', body={'name': 'Extra view'}).json['data']['id']
+    gone_view = write(v2, '/views', body={'name': 'Gone view'}).json['data']['id']
+    write(v2, f'/views/{gone_view}', 'delete')
     with closing(connect(pair)) as db:
         custom = custom_items.add(db, name='Harbour', own_design=True, via='app', actor=None)
         custom_no = db.execute('SELECT number FROM main.custom_item WHERE item_id=?', (custom['item_id'],)).fetchone()[0]
@@ -312,6 +319,8 @@ def write_arguments(w, pair, v2):
         'check_set_models': {},
         'fetch_site_builds': {},
         'load_site_build': {'no': '1000-1', 'page': 'https://www.backoftheboxbuilds.com/builds/invented-tower'},
+        'create_view': {'name': 'Synthetic view', 'query': '1000', 'filters': {}}, 'edit_view': {'id': extra_view, 'name': 'Synthetic view renamed'},
+        'archive_view': {'id': extra_view}, 'restore_view': {'id': gone_view},
         'create_wishlist': {'name': 'Synthetic wishlist'}, 'edit_wishlist': {'id': extra, 'name': 'Synthetic renamed'},
         'archive_wishlist': {'id': extra}, 'restore_wishlist': {'id': gone},
         'transfer_wishes': {'id': extra, 'ids': [w.wish_part]},

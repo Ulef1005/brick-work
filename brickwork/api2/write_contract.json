@@ -123,6 +123,74 @@
       "undo_nullable": false
     },
     {
+      "endpoint": "post_views",
+      "event_nullable": true,
+      "if_match": false,
+      "method": "POST",
+      "multipart": false,
+      "path": "/views",
+      "piece": "M.11c",
+      "query": [],
+      "required": true,
+      "schema": {
+        "$ref": "#/components/schemas/ViewCreate"
+      },
+      "statuses": [
+        201
+      ],
+      "undo_nullable": true
+    },
+    {
+      "endpoint": "patch_views_by_id",
+      "event_nullable": true,
+      "if_match": false,
+      "method": "PATCH",
+      "multipart": false,
+      "path": "/views/{id}",
+      "piece": "M.11c",
+      "query": [],
+      "required": true,
+      "schema": {
+        "$ref": "#/components/schemas/ViewPatch"
+      },
+      "statuses": [
+        200
+      ],
+      "undo_nullable": true
+    },
+    {
+      "endpoint": "delete_views_by_id",
+      "event_nullable": true,
+      "if_match": false,
+      "method": "DELETE",
+      "multipart": false,
+      "path": "/views/{id}",
+      "piece": "M.11c",
+      "query": [],
+      "required": true,
+      "schema": null,
+      "statuses": [
+        200
+      ],
+      "undo_nullable": true
+    },
+    {
+      "endpoint": "post_views_by_id_restore",
+      "event_nullable": true,
+      "if_match": false,
+      "method": "POST",
+      "multipart": false,
+      "path": "/views/{id}/restore",
+      "piece": "M.11c",
+      "query": [],
+      "required": true,
+      "schema": null,
+      "statuses": [
+        200
+      ],
+      "undo_nullable": true
+    },
+    {
       "endpoint": "post_items_by_id_import",
       "event_nullable": true,
       "if_match": false,
@@ -5128,6 +5196,84 @@
         "merge_id": {
           "description": "The merge to undo; default the latest of this item.",
           "type": "integer"
+        }
+      },
+      "type": "object"
+    },
+    "ViewCreate": {
+      "properties": {
+        "direction": {
+          "enum": [
+            "asc",
+            "desc"
+          ],
+          "type": "string"
+        },
+        "filters": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "type": "object"
+        },
+        "name": {
+          "type": "string"
+        },
+        "query": {
+          "type": "string"
+        },
+        "sort": {
+          "enum": [
+            "number",
+            "name",
+            "year",
+            "quantity",
+            "missing",
+            "used_price",
+            "added",
+            "build_state"
+          ],
+          "type": "string"
+        }
+      },
+      "required": [
+        "name"
+      ],
+      "type": "object"
+    },
+    "ViewPatch": {
+      "minProperties": 1,
+      "properties": {
+        "direction": {
+          "enum": [
+            "asc",
+            "desc"
+          ],
+          "type": "string"
+        },
+        "filters": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "type": "object"
+        },
+        "name": {
+          "type": "string"
+        },
+        "query": {
+          "type": "string"
+        },
+        "sort": {
+          "enum": [
+            "number",
+            "name",
+            "year",
+            "quantity",
+            "missing",
+            "used_price",
+            "added",
+            "build_state"
+          ],
+          "type": "string"
         }
       },
       "type": "object"

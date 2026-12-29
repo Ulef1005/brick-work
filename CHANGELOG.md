@@ -3,6 +3,7 @@
 ## Unreleased
 
 - **Saved views are in your export** (#2016). A full own export and import carry your saved views of the Sets page. This needs a new database version, 4.17; the upgrade happens at start.
+- **Saved views in the API and MCP** (#2016). The API v2 and the MCP tools list, read, create, rename, change, delete and restore a saved view, and read its sets and CSV; each change has an Undo like the other writes.
 - **Find sets by their missing parts** (#2015). The filters of **Sets** have **Missing parts**: more than 10, more than 50, or a number of your own.
 - **Filters on Sets look at one copy** (#2015). With several copies of a set, one copy must now meet all filters together, as in **Export these**. Before, "Incomplete" and a storage also listed a set whose incomplete copy was in another storage.
 - **Scan the barcodes on your set boxes** (#2005). **Manage → Add → Scan** takes a USB or Bluetooth barcode scanner, or the number typed by hand. Each scan adds a set to the list with its picture, and a second scan of the same set counts it up. Choose once whether the sets are owned or wanted, their condition and their completeness, and change it per set. Barcodes need a Brickset key; set numbers work without one.

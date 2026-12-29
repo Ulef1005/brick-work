@@ -75,6 +75,7 @@ tags:
 - name: Instructions
 - name: Prices
 - name: Wishlist
+- name: Views
 - name: Storages
 - name: Lots
 - name: Places
@@ -478,6 +479,227 @@ paths:
           $ref: '#/components/responses/Problem'
       x-v1: export_wishlist_csv
       x-piece: M.11b
+  /views:
+    get:
+      operationId: get_views
+      x-mcp-tool: list_views
+      x-piece: M.11b
+      summary: get views
+      description: The saved views by name, each with its set count; `archived=true` includes the deleted ones.
+      tags:
+      - Views
+      security:
+      - bearerAuth:
+        - read
+      parameters:
+      - $ref: '#/components/parameters/Cursor'
+      - $ref: '#/components/parameters/Limit'
+      - name: archived
+        in: query
+        schema:
+          type: boolean
+      - $ref: '#/components/parameters/Direction'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ListOfView'
+        default:
+          $ref: '#/components/responses/Problem'
+    post:
+      operationId: post_views
+      x-mcp-tool: create_view
+      x-piece: M.11c
+      summary: Create a saved view
+      tags:
+      - Views
+      security:
+      - bearerAuth:
+        - write
+      parameters:
+      - $ref: '#/components/parameters/IdempotencyKeyRequired'
+      responses:
+        '201':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WrittenView'
+        default:
+          $ref: '#/components/responses/Problem'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ViewCreate'
+  /views/{id}:
+    get:
+      operationId: get_views_by_id
+      x-mcp-tool: get_view
+      x-piece: M.11b
+      summary: get one view
+      tags:
+      - Views
+      security:
+      - bearerAuth:
+        - read
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OneView'
+        default:
+          $ref: '#/components/responses/Problem'
+    patch:
+      operationId: patch_views_by_id
+      x-mcp-tool: edit_view
+      x-piece: M.11c
+      summary: Rename a saved view or change its search, filters and sort
+      tags:
+      - Views
+      security:
+      - bearerAuth:
+        - write
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      - $ref: '#/components/parameters/IdempotencyKeyRequired'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WrittenView'
+        default:
+          $ref: '#/components/responses/Problem'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ViewPatch'
+    delete:
+      operationId: delete_views_by_id
+      x-mcp-tool: archive_view
+      x-piece: M.11c
+      summary: Delete a saved view
+      tags:
+      - Views
+      security:
+      - bearerAuth:
+        - write
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      - $ref: '#/components/parameters/IdempotencyKeyRequired'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WrittenView'
+        default:
+          $ref: '#/components/responses/Problem'
+  /views/{id}/sets:
+    get:
+      operationId: get_views_by_id_sets
+      x-mcp-tool: list_view_sets
+      x-piece: M.11b
+      summary: get the sets of a view
+      tags:
+      - Views
+      security:
+      - bearerAuth:
+        - read
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      - $ref: '#/components/parameters/Cursor'
+      - $ref: '#/components/parameters/Limit'
+      - $ref: '#/components/parameters/Direction'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ListOfViewSet'
+        default:
+          $ref: '#/components/responses/Problem'
+  /views/{id}/export.csv:
+    get:
+      operationId: get_views_by_id_export_csv
+      x-piece: M.11b
+      summary: Export the sets of a view as CSV
+      tags:
+      - Views
+      security:
+      - bearerAuth:
+        - read
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: OK
+          content:
+            text/csv:
+              schema:
+                type: string
+        default:
+          $ref: '#/components/responses/Problem'
+  /views/{id}/restore:
+    post:
+      operationId: post_views_by_id_restore
+      x-mcp-tool: restore_view
+      x-piece: M.11c
+      summary: Restore a deleted saved view
+      tags:
+      - Views
+      security:
+      - bearerAuth:
+        - write
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      - $ref: '#/components/parameters/IdempotencyKeyRequired'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WrittenView'
+        default:
+          $ref: '#/components/responses/Problem'
   /health:
     get:
       operationId: get_health
@@ -14008,6 +14230,162 @@ components:
       required:
       - data
       - event_id
+      type: object
+    View:
+      type: object
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+        query:
+          type: string
+        filters:
+          type: object
+          additionalProperties:
+            type: string
+        sort:
+          type: string
+        direction:
+          type: string
+          enum:
+          - asc
+          - desc
+        gone:
+          type: object
+          additionalProperties:
+            type: boolean
+        has_gone:
+          type: boolean
+        created_at:
+          type:
+          - string
+          - 'null'
+        updated_at:
+          type:
+          - string
+          - 'null'
+        archived_at:
+          type:
+          - string
+          - 'null'
+        count:
+          type: integer
+    ViewCreate:
+      type: object
+      properties:
+        name:
+          type: string
+        query:
+          type: string
+        filters:
+          type: object
+          additionalProperties:
+            type: string
+        sort:
+          type: string
+          enum:
+          - number
+          - name
+          - year
+          - quantity
+          - missing
+          - used_price
+          - added
+          - build_state
+        direction:
+          type: string
+          enum:
+          - asc
+          - desc
+      required:
+      - name
+    ViewPatch:
+      type: object
+      properties:
+        name:
+          type: string
+        query:
+          type: string
+        filters:
+          type: object
+          additionalProperties:
+            type: string
+        sort:
+          type: string
+          enum:
+          - number
+          - name
+          - year
+          - quantity
+          - missing
+          - used_price
+          - added
+          - build_state
+        direction:
+          type: string
+          enum:
+          - asc
+          - desc
+      minProperties: 1
+    ViewSet:
+      type: object
+      properties:
+        set:
+          type: object
+        copy_ids:
+          type: array
+          items: {}
+      required:
+      - set
+      - copy_ids
+    ListOfView:
+      properties:
+        data:
+          items:
+            $ref: '#/components/schemas/View'
+          type: array
+        page:
+          $ref: '#/components/schemas/PageInfo'
+      required:
+      - data
+      - page
+      type: object
+    ListOfViewSet:
+      properties:
+        data:
+          items:
+            $ref: '#/components/schemas/ViewSet'
+          type: array
+        page:
+          $ref: '#/components/schemas/PageInfo'
+      required:
+      - data
+      - page
+      type: object
+    OneView:
+      properties:
+        data:
+          $ref: '#/components/schemas/View'
+      required:
+      - data
+      type: object
+    WrittenView:
+      properties:
+        data:
+          $ref: '#/components/schemas/View'
+        event_id:
+          type:
+          - integer
+          - 'null'
+        undo_url:
+          type:
+          - string
+          - 'null'
+        idempotent_replay:
+          type: boolean
+      required:
+      - data
       type: object
     Wish:
       type: object

@@ -247,6 +247,7 @@ This section covers the 88 operations of M.11b (reads) and the 96 of M.11c (writ
 | Instructions | 10 | M.11b 4, M.11c 4, M.11d 2 |
 | Prices | 9 | M.11b 5, M.11c 2, M.11d 2 |
 | Wishlist | 16 | M.11b 5, M.11c 11 |
+| Saved views | 8 | M.11b 4, M.11c 4 |
 | Storages | 7 | M.11b 2, M.11c 5 |
 | Lots | 7 | M.11b 3, M.11c 4 |
 | Places | 5 | M.11b 1, M.11c 4 |
@@ -462,6 +463,21 @@ The find tool follows the item convention: provider, kind and key, resolved thro
 | `GET /wishlists/{id}/export.xml` | Export wishlist as BrickLink wanted list XML | read | M.11b | same |
 | `POST /wishlists/{id}/restore` | post wishlists id restore | write | M.11c | same |
 | `POST /wishlists/{id}/transfer` | post wishlists id transfer | write | M.11c | same |
+
+#### Saved views
+
+A saved view is a named set of Sets-page filters (#2016). Its sets and count are read at request time, so a storage, place or tag that is renamed or deleted is followed or leaves the view empty; `GET /views/{id}/sets` total is the count of the view, and its CSV has the same lines.
+
+| Operation | What it does | Scope | Piece | v1 |
+|---|---|---|---|---|
+| `GET /views` | The saved views by name, each with its set count; `archived=true` includes the deleted ones. | read | M.11b | none |
+| `POST /views` | Create a view with its name, query, filters, sort and direction. | write | M.11c | none |
+| `DELETE /views/{id}` | Delete (archive) a view. | write | M.11c | none |
+| `GET /views/{id}` | One view with its filters and a `gone` flag for each. | read | M.11b | none |
+| `PATCH /views/{id}` | Rename and/or change the query, filters, sort or direction. | write | M.11c | none |
+| `GET /views/{id}/export.csv` | The view's sets as CSV, one line per set. | read | M.11b | none |
+| `POST /views/{id}/restore` | Restore a deleted view. | write | M.11c | none |
+| `GET /views/{id}/sets` | The sets of the view, paged; `total` is the count. | read | M.11b | none |
 
 #### Storages
 
@@ -930,6 +946,14 @@ Operations by piece: M.11a 9, M.11b 88, M.11c 96, M.11d 67 (260 in all). The two
 | `DELETE /api/v2/tokens/{id}` | M.11d | `brickwork.api2.system.delete_tokens_by_id` |
 | `GET /api/v2/valuation` | M.11b | `brickwork.api2.valuation.get_valuation` |
 | `GET /api/v2/version` | M.11a | `brickwork.api2.get_version` |
+| `GET /api/v2/views` | M.11b | `brickwork.api2.views.get_views` |
+| `POST /api/v2/views` | M.11c | `brickwork.api2.views.post_views` |
+| `DELETE /api/v2/views/{id}` | M.11c | `brickwork.api2.views.delete_views_by_id` |
+| `GET /api/v2/views/{id}` | M.11b | `brickwork.api2.views.get_views_by_id` |
+| `PATCH /api/v2/views/{id}` | M.11c | `brickwork.api2.views.patch_views_by_id` |
+| `GET /api/v2/views/{id}/export.csv` | M.11b | `brickwork.api2.views.get_views_by_id_export_csv` |
+| `POST /api/v2/views/{id}/restore` | M.11c | `brickwork.api2.views.post_views_by_id_restore` |
+| `GET /api/v2/views/{id}/sets` | M.11b | `brickwork.api2.views.get_views_by_id_sets` |
 | `GET /api/v2/wishes` | M.11b | `brickwork.api2.wishes.get_wishes` |
 | `POST /api/v2/wishes` | M.11c | `brickwork.api2.write_collection.post_wishes` |
 | `DELETE /api/v2/wishes/{id}` | M.11c | `brickwork.api2.write_collection.delete_wishes_by_id` |

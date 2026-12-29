@@ -138,6 +138,7 @@ def register(app):
     from . import catalogue, copies, history, instructions, item_views, loose, own_export, places, prices, pull_list, ranking, stickers, valuation, wishes  # noqa: F401 — the routes of M.11b
     from . import custom_sets, write_collection, write_identity, write_money, write_where  # noqa: F401 — the routes of M.11c
     from . import identifications, jobs, orders, sources, sync, system  # noqa: F401 — the routes of M.11d
+    from . import views  # noqa: F401 — the routes of saved views (#2016)
     app.register_blueprint(blueprint())
     previous = {404: _previous(app, 404), 405: _previous(app, 405)}
 

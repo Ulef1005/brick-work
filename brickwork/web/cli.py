@@ -133,14 +133,14 @@ def build_parser():
     sub.add_argument('--format', choices=('csv', 'bricklink', 'rebrickable'), default='csv')
     sub.add_argument('--id', action='append', dest='ids', help='export only this copy or stock row id (repeat for more)')
     sub = parser(commands, 'export-all', 'collection_export_all')
-    sub.add_argument('--sections', help='comma-separated sections: places, flags, collection, wishes')
+    sub.add_argument('--sections', help='comma-separated sections: places, flags, collection, wishes, views')
     sub.add_argument('--output', help='output zip file path')
     sub = parser(commands, 'import-file', 'collection_import_file',
                  help='Shows what an import would do; with --apply it adds the new rows.',
                  description='Shows what an import would do and writes nothing. With --apply it adds the rows that are new; Undo takes them back.')
     sub.add_argument('file', help='Brick Work export zip file')
     sub.add_argument('--apply', action='store_true', help='add the new rows (as one undoable event)')
-    sub.add_argument('--sections', help='comma-separated sections: places, flags, collection, wishes')
+    sub.add_argument('--sections', help='comma-separated sections: places, flags, collection, wishes, views')
     return root
 
 

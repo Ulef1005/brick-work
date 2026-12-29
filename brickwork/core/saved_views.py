@@ -151,7 +151,7 @@ def _same_as_stored(db, key, value, kept):
         return False
     text = value.strip()
     row = db.execute('SELECT name, archived_at FROM main.flag WHERE id=?', (kept,)).fetchone()
-    if row is None or row['name'] != text:
+    if row is None or row['name'].strip() != text:
         return False
     if row['archived_at'] is None:
         return True

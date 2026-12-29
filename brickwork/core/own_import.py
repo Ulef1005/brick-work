@@ -839,8 +839,8 @@ def _support_here(db, parsed_tables, support):
                 same = found
             if len(same) == 1:
                 here[table][r['id']] = same[0]
-            elif found:
-                unclear[table].add(r['id'])
+            elif found and (table != 'storage' or len(same) > 1):
+                unclear[table].add(r['id'])    # a box of this name under another parent is another box: it is created from the file
     return here, unclear
 
 

@@ -427,7 +427,8 @@ def test_an_ambiguous_view_is_skipped_with_a_reason_and_brings_no_rows(coll, tmp
     content = own_export.build(coll.db, sections=['views'])['content']
 
     with closing(connect(_fresh_db(tmp_path, 'unclear'))) as db_target:
-        _two_boxes(Coll(db_target))
+        for _ in range(2):    # two boxes of one name in one place: nothing tells them apart
+            Coll(db_target).storage('Box 1')
         job = import_page.create(db_target, 'brickwork_zip', 'export.zip', data=content)
         import_page.preview(db_target, job['id'])
         result = import_page.run(db_target, job['id'])
@@ -523,7 +524,7 @@ def test_complete_export_offers_views_only_when_one_is_live(coll):
     assert 'Views' not in [c['name'] for c in choices_after]
 
 
-def test_views_only_import_does_not_bind_storage_with_different_parent_path(coll, tmp_path):
+def test_views_only_import_creates_the_box_under_its_own_parent(coll, tmp_path):
     right_shelf = coll.storage('Shelf Right')
     right_box = coll.storage('Box 1')
     coll.sql('UPDATE main.storage SET parent_id=? WHERE id=?', (right_shelf, right_box))
@@ -540,11 +541,25 @@ def test_views_only_import_does_not_bind_storage_with_different_parent_path(coll
         import_page.preview(db_target, job['id'])
         result = import_page.run(db_target, job['id'])
 
-        assert '1 view not imported' in result['summary']
-        assert f"Right box · {own_import.VIEW_STORAGE_PATH.format('Box 1')}" in result['unresolved_lines']
-        assert saved_views.listing(db_target) == []
-        assert db_target.execute('SELECT count(*) FROM main.saved_view WHERE archived_at IS NULL').fetchone()[0] == 0
-        assert db_target.execute("SELECT count(*) FROM main.storage WHERE name='Shelf Right'").fetchone()[0] == 0
+        assert '1 view not imported' not in result['summary']
+        stored = saved_views.listing(db_target)[0]['stored_filters']['storage']
+        assert stored != left_box
+        assert _parent_name(db_target, stored) == 'Shelf Right'
+
+
+def test_a_copy_in_one_of_two_same_named_boxes_keeps_its_box(coll, tmp_path):
+    left, right = _two_boxes(coll)
+    coll.add_copy('1000-1', condition='used', completeness='complete', storage=right)
+    saved_views.create(coll.db, 'Right', filters={'storage': right})
+    built = own_export.build(coll.db)
+
+    with closing(connect(_fresh_db(tmp_path, 'only_left'))) as db_target:
+        tc = Coll(db_target)
+        tc.sql('UPDATE main.storage SET parent_id=? WHERE id=?', (tc.storage('Shelf Left'), tc.storage('Box 1')))
+        applied, _ = _import_all(db_target, built['content'])
+        assert applied['counts']['copies'] == 1
+        box = db_target.execute('SELECT storage_id FROM main.copy WHERE archived_at IS NULL').fetchone()[0]
+        assert _parent_name(db_target, box) == 'Shelf Right'
 
 
 def test_skipped_view_storage_not_created_when_collection_ticked(coll, tmp_path):

@@ -76,6 +76,13 @@
       found = await window.BrickRequest.send(data.compareUrl, form, {csrf, task: 'read'});
     } catch (error) {
       if (mine !== turn) return;
+      // An answered line can have been matched elsewhere since: read the file anew instead of sending the old answers again.
+      if (why === 'silent' && first && first.to_confirm.entries.length && error.data && error.data.refusals && error.data.refusals.parts) {
+        first = null;
+        checks.reset();
+        opened.clear();
+        return compare('silent');
+      }
       const active = document.activeElement;
       const gone = $('cs-result').contains(active) || active === $('cs-import') || (held && nowhere());
       held = false;

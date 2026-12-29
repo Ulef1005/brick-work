@@ -247,9 +247,9 @@ def state(db):
     if live is not None:
         status = 'scanning'
         scanning_count = int(live['count'] or 0)
-    elif latest is not None and latest['step_state'] == 'failed':
-        status = 'failed'
-        message = latest['error'] or instruction_scan.STOPPED
+    elif latest is not None and 'failed' in (latest['job_state'], latest['step_state']):
+        status = 'failed'      # a job can end as failed before its step is marked so
+        message = latest['step_state'] == 'failed' and latest['error'] or instruction_scan.STOPPED
     elif latest is not None:
         status = 'done'
     elif has_folder:

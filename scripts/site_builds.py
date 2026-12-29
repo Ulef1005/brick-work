@@ -355,6 +355,16 @@ def _excluded_pattern(excluded):
     return re.compile(rf'(?:^|{_CREDIT_SEP}){_CREDIT_EDGE}(?:{joined}){_CREDIT_EDGE}(?:$|{_CREDIT_SEP})')
 
 
+@lru_cache(maxsize=8)
+def _excluded_word_pattern(excluded):
+    """Compile one whole-word matcher for all normalised excluded builder keys."""
+    keys = sorted((key for key in excluded if key), key=len, reverse=True)
+    if not keys:
+        return None
+    joined = '|'.join(re.escape(key) for key in keys)
+    return re.compile(rf'(?<!\w)(?:{joined})(?!\w)')
+
+
 def _is_excluded(text, excluded):
     if not excluded or not text:
         return False
@@ -362,6 +372,16 @@ def _is_excluded(text, excluded):
     if not normalised:
         return False
     pattern = _excluded_pattern(excluded)
+    return pattern is not None and pattern.search(normalised) is not None
+
+
+def _is_excluded_in_text(text, excluded):
+    if not excluded or not text:
+        return False
+    normalised = _normalise_builder_key(text)
+    if not normalised:
+        return False
+    pattern = _excluded_word_pattern(excluded)
     return pattern is not None and pattern.search(normalised) is not None
 
 
@@ -1001,7 +1021,7 @@ def _parse_footnotes(items):
 
 
 def read_page(body):
-    """Parse a page body into kind, set_paths, name, name_from_heading, builder, names, io_url and pdf."""
+    """Parse a page body into kind, set_paths, name, name_from_heading, builder, names, credit_lines, io_url and pdf."""
     parser = _PageParser()
     parser.feed(_decode_html(body))
     parser.close()
@@ -1011,11 +1031,22 @@ def read_page(body):
     raw_name = None
     submitted_names = []
     submitted_builder = None
+    credit_lines = []
+    after_submitted = False
 
     for raw_text, links in lines:
         sorted_links = sorted(links, key=lambda link: link.start_offset)
         link_starts = [link.start_offset for link in sorted_links]
-        for label, label_start, val_start, val_end in _label_spans(raw_text, sorted_links):
+        spans = list(_label_spans(raw_text, sorted_links))
+        if not spans:
+            if after_submitted:
+                text = _clean_text(raw_text)
+                if text:
+                    credit_lines.append(text)
+            continue
+        after_submitted = False
+        for label, label_start, val_start, val_end in spans:
+            after_submitted = False
             if label == 'from' and from_line is None:
                 from_text = _clean_text(raw_text[val_start:val_end])
                 lo = bisect_left(link_starts, label_start)
@@ -1031,6 +1062,7 @@ def read_page(body):
                     submitted_names.append(credit)
                     if submitted_builder is None and len(credit) <= BUILDER_LIMIT:
                         submitted_builder = credit
+                after_submitted = nested is None
 
     set_paths = []
     if from_line is None:
@@ -1086,6 +1118,7 @@ def read_page(body):
         'name_from_heading': name_from_heading,
         'builder': builder,
         'names': names,
+        'credit_lines': credit_lines,
         'io_url': io_url,
         'pdf': pdf,
     }
@@ -1560,7 +1593,8 @@ def read_site(
             continue
 
         page = read_page(answer.body)
-        if any(_is_excluded(name, excl) for name in page['names']):
+        if (any(_is_excluded(name, excl) for name in page['names'])
+                or any(_is_excluded_in_text(line, excl) for line in page['credit_lines'])):
             left_out_counts['excluded'] += 1
             if prev_entry is not None:
                 dropped_pages.add(url)
@@ -1682,7 +1716,7 @@ def check_file(new_path, *, previous_path=None, excluded=None, dropped=None, std
     excl = load_excluded() if excluded is None else excluded
     stream.write(f'Left out by name: {len(excl)}\n')
 
-    if dropped is not None and (type(dropped) is not int or dropped < 0):
+    if dropped is not None and (type(dropped) is not int or dropped < 0 or (dropped > 0 and not excl)):
         raise SiteBuildsError('The number of dropped builds is not valid.')
 
     root = str(Path(__file__).resolve().parent.parent)

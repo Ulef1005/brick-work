@@ -1457,6 +1457,7 @@ def _barcode_number(db, code, lookups):
         code = brickset.barcode(code)                                 # check digit first, before touching the source client
     except ValueError as error:
         raise _BarcodeUnresolved(brickset.BARCODE_ERROR, 'check') from error
+    asking = False
     try:
         answer = brickset.stored_barcode(db, code)                    # before the client: a wrong budget setting must not hide it
         if answer is None:
@@ -1467,13 +1468,18 @@ def _barcode_number(db, code, lookups):
             except SourceError:
                 raise _BarcodeUnresolved('The daily limit for Brickset is not valid · check BW_BRICKSET_DAILY_BUDGET, or use the set number',
                                          'limit') from None
+            asking = True
             answer = client.by_barcode(code)
             lookups['asked'] += 1
-    except (SourceError, OSError, sqlite3.Error) as error:
+    except SourceError as error:
         message, asked, stop = _barcode_failure(error)
         lookups['asked'] += asked
         lookups['stopped'] = lookups['stopped'] or stop
         raise _BarcodeUnresolved(message, _barcode_failure_state(error)) from None
+    except (OSError, sqlite3.Error):                                  # this server's fault: network errors arrive as SourceUnreachable
+        lookups['asked'] += asking                                    # a request may have gone out
+        raise _BarcodeUnresolved('The barcode could not be looked up because of an error on this server · review again, or use the set number',
+                                 'unreachable') from None
     state, number = answer
     if state == 'none':
         raise _BarcodeUnresolved('Brickset knows no set with this barcode · use the set number', 'none')

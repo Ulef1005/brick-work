@@ -702,8 +702,10 @@
         (gone?goneFilters:liveFilters)[k]=text;if(ctrl)ctrl.value=preset(ctrl);
       });
     }
-    // The page has no list of flag names: the name of an id is the one its copies share and no other copy has.
+    // First use the opened view's name for this id, then guess from the listed copies.
     function flagName(id){
+      const known=FLAG_ID_KEYS.find(k=>bpOpenView?.flag_ids?.[k]===id&&bpOpenView?.flag_names?.[k]);
+      if(known)return bpOpenView.flag_names[known];
       const units=records.flatMap(r=>[...(r.copies||[]),r]),has=u=>(u.flag_ids||[]).includes(id);
       let names=null;
       units.filter(has).forEach(u=>{names=(names||u.flags||[]).filter(n=>(u.flags||[]).includes(n));});

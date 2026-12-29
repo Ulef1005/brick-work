@@ -16,7 +16,7 @@ _REFUSALS = (ValueError, errors.BrickWorkError, sqlite3.Error)
 
 def page_views(db, rows, identifier=None):
     """`(views, opened)` for the Sets page: the live views with their counts over `rows`, and the one whose id is `identifier`."""
-    views = [dict(view, count=saved_views.sets(db, view, rows=rows)['count']) for view in saved_views.listing(db)]
+    views = saved_views.listing(db, rows=rows)
     return views, next((view for view in views if view['id'] == identifier), None)
 
 

@@ -79,3 +79,56 @@ for(const country of ['UK','GB'])for(const candidateRegion of ['UK','GB','Europe
  assert.equal(get('message').textContent,'No network · progress could not be loaded. Your job is kept.');
  console.log('Instruction browser: live-owner retry, fresh search URL and failure words pass');
 })().catch(error=>{console.error(error);process.exitCode=1;});
+
+// The folder section's Scan button: an accepted scan is followed even when the state read after it fails.
+(async()=>{
+ const source=fs.readFileSync('static/web/toni/bw-instructions.js','utf8');
+ const flush=()=>new Promise(resolve=>setImmediate(resolve));
+ const folderPage=({post,reads})=>{
+  const listeners={},timers=[],parts=new Map(),seen={reloads:0};
+  const part=()=>({hidden:true,disabled:false,textContent:'',addEventListener(){},focus(){}});
+  const slot={innerHTML:'done',contains:()=>false,
+   querySelector:selector=>selector==='[data-bw-folder-section]'?{dataset:{bwFolderStatus:slot.innerHTML}}:null};
+  const root={dataset:{stateUrl:'/state'},addEventListener(name,fn){listeners[name]=fn;},
+   querySelector(selector){const name=selector.match(/data-bw-folder-(.+)\]/)[1];if(name==='slot')return slot;if(name==='dialog')return null;if(!parts.has(name))parts.set(name,part());return parts.get(name);}};
+  const BrickRequest={send:async()=>post(),read:async()=>reads.shift()(),say:()=>'Could not read'};
+  vm.runInNewContext(source,{window:{BrickRequest},
+   document:{querySelector:selector=>selector==='[data-bw-folder-root]'?root:null,addEventListener(){},activeElement:null,hidden:false},
+   sessionStorage:{getItem:()=>null,setItem(){},removeItem(){}},location:{reload(){seen.reloads+=1;}},FormData:class{},
+   setTimeout:(fn,ms)=>{timers.push({fn,ms});return timers.length;},clearTimeout(){}});
+  const button={disabled:false};
+  const form={action:'/scan',matches:selector=>selector==='[data-bw-folder-scan-form]',querySelector:()=>button};
+  const press=async()=>{await listeners.submit({target:form,preventDefault(){}});await flush();};
+  const tick=async()=>{const timer=timers.shift();assert.equal(timer.ms,2000);timer.fn();await flush();};
+  return {press,tick,timers,button,seen,note:()=>parts.get('note-text')?.textContent};
+ };
+ const lost=()=>{throw new TypeError('Failed to fetch');};
+ const state=status=>()=>({status,html:status});
+
+ // The first read fails, a later one finds the scan running, and its end reads the page.
+ let page=folderPage({post:()=>({}),reads:[lost,state('scanning'),state('done')]});
+ await page.press();
+ assert.equal(page.button.disabled,true);
+ await page.tick();await page.tick();
+ assert.equal(page.seen.reloads,1);
+
+ // The scan ended before a read got through.
+ page=folderPage({post:()=>({}),reads:[lost,state('done')]});
+ await page.press();await page.tick();
+ assert.equal(page.seen.reloads,1);
+
+ // Five failed reads end the polling with a note.
+ page=folderPage({post:()=>({}),reads:[lost,lost,lost,lost,lost]});
+ await page.press();
+ for(let n=0;n<4;n++)await page.tick();
+ assert.equal(page.timers.length,0);
+ assert.equal(page.note(),'Could not read');
+ assert.equal(page.button.disabled,true);
+
+ // A scan that was not accepted leaves the button usable.
+ page=folderPage({post:lost,reads:[]});
+ await page.press();
+ assert.equal(page.button.disabled,false);
+ assert.equal(page.timers.length,0);
+ console.log('Instruction folder: a scan is followed after a failed state read');
+})().catch(error=>{console.error(error);process.exitCode=1;});

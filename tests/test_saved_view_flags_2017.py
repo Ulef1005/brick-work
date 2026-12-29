@@ -31,6 +31,7 @@ def test_present_view_gives_stored_flag_id_with_same_named_flag(coll):
     assert view['filters'] == {'tag': 'Rare'}
     assert view['stored_filters'] == {'tag': tag_id}
     assert view['flag_ids'] == {'tag': tag_id}
+    assert view['flag_names'] == {'tag': 'Rare'}
     assert view['gone'] == {'tag': False}
     assert view['has_gone'] is False
 
@@ -60,6 +61,7 @@ def test_present_view_keeps_deleted_flag_id_when_same_name_recreated(coll):
     assert view['filters'] == {'tag': 'Vintage'}
     assert view['stored_filters'] == {'tag': old_tag}
     assert view['flag_ids'] == {'tag': old_tag}
+    assert view['flag_names'] == {}
     assert view['gone'] == {'tag': True}
     assert view['gone_names'] == {'tag': 'Vintage'}
     assert view['has_gone'] is True
@@ -81,6 +83,32 @@ def test_bw_sets_template_emits_copy_flag_ids():
     ]
     assert json.loads(template.render(rows=rows)) == {'c1': ['f1', 'f2'], 'c2': []}
     assert json.loads(template.render(rows=[])) == {}
+
+
+def test_present_view_flag_names_for_live_flag_flags_and_tag(coll):
+    status_id = coll.flag('Alpha', 'status')
+    owner_id = coll.flag('Beta', 'owner')
+    tag_id = coll.flag('Gamma', 'tag')
+    shelf = coll.storage('Shelf A')
+
+    vid = saved_views.create(
+        coll.db,
+        'All flag keys',
+        filters={'flag': status_id, 'flags': owner_id, 'tag': tag_id, 'storage': shelf, 'condition': 'used'},
+    )['id']
+    view = saved_views.get(coll.db, vid)
+    assert view['flag_ids'] == {'flag': status_id, 'flags': owner_id, 'tag': tag_id}
+    assert view['flag_names'] == {'flag': 'Alpha', 'flags': 'Beta', 'tag': 'Gamma'}
+
+    coll.sql('UPDATE main.flag SET name=? WHERE id=?', ('Beta Renamed', owner_id))
+    view = saved_views.get(coll.db, vid)
+    assert view['flag_names'] == {'flag': 'Alpha', 'flags': 'Beta Renamed', 'tag': 'Gamma'}
+
+    coll.sql('UPDATE main.flag SET archived_at=? WHERE id=?', (STAMP, status_id))
+    view = saved_views.get(coll.db, vid)
+    assert view['flag_ids'] == {'flag': status_id, 'flags': owner_id, 'tag': tag_id}
+    assert view['flag_names'] == {'flags': 'Beta Renamed', 'tag': 'Gamma'}
+    assert view['gone_names'] == {'flag': 'Alpha'}
 
 
 def test_sets_page_flag_id_matching_runtime():

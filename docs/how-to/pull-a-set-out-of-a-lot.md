@@ -42,7 +42,7 @@ The page you return to shows **Open the copy** and **Undo**. Undo puts the piece
 
 A [custom set](add-a-custom-set.md) has a pull list once at least one line of its latest parts list is matched. Only matched lines count, and spare parts are left out. The list names the lines that are not matched and does not count them: **1 more line is not matched and does not count.** or **3 more lines are not matched and do not count.** **Make it a copy** uses the latest version of the list.
 
-**Which sets are in this lot?** shows catalogue sets only, so it has no link to the pull list of a custom set yet. Open the address `/collection/lots/<lot id>/pull/<item id>` yourself, or use the API.
+**Which sets are in this lot?** lists custom sets too, with the same **Pull list** button.
 
 ## When it is refused
 

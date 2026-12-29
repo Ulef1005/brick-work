@@ -123,6 +123,7 @@
  const KEPT = 'bw-folder-note', FAILED_POLLS = 5;
  let pollTimer = null, failedPolls = 0, lastEventId = null, reloadDue = false;
  let activeAssignUrl = null, activeTrigger = null, searchTimer = null, searchTurn = 0;
+ let unread = false;      // a scan was accepted and its state has not been read yet
 
  const showNote = (message, eventId = null) => {
   noteText.textContent = message || '';
@@ -153,7 +154,7 @@
  const stopPolling = () => { clearTimeout(pollTimer); pollTimer = null; };
  const schedulePoll = () => {
   stopPolling();
-  if ((reloadDue || scanning()) && !document.hidden) pollTimer = setTimeout(pollOnce, 2000);
+  if ((unread || reloadDue || scanning()) && !document.hidden) pollTimer = setTimeout(pollOnce, 2000);
  };
  // Someone is filling in the upload form or a search: the page is not read again under their hands.
  const busy = () => {
@@ -163,6 +164,7 @@
  // A scan that ended (also one too short for a poll to see) reads the page again, at once or as soon as nobody is typing.
  const applyState = (data, started = false) => {
   const was = scanning(), ended = data.status !== 'scanning' && (was || started);
+  unread = false;
   if (ended && !busy()) { reloadWith({}); return; }
   reloadDue = ended;                                       // a new scan is followed again, and its end reads the page
   if (was && data.status === 'scanning') {
@@ -181,7 +183,7 @@
    return;
   }
   try {
-   applyState(await Request.read(stateUrl, { task: 'read' }));
+   applyState(await Request.read(stateUrl, { task: 'read' }), unread);
    failedPolls = 0;
   } catch (error) {
    failedPolls += 1;
@@ -296,9 +298,12 @@
   try {
    const data = await post(form);
    if (!scan) { reloadWith({ message: data.message, event: data.event_id }); return; }
+   // The scan runs: a state read that fails is a failed poll, and the button stays off.
    failedPolls = 0;
-   applyState(await Request.read(stateUrl, { task: 'read' }), true);
-   focusHeading();
+   reloadDue = false;
+   unread = true;
+   await pollOnce();
+   if (!unread) focusHeading();
   } catch (error) {
    btn.disabled = false;
    failed(error, scan ? 'read' : 'once');

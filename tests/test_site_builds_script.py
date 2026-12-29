@@ -1031,3 +1031,43 @@ def test_failed_reread_after_set_change_clears_lastmod_across_three_runs(tmp_pat
     d3 = sb.read_site(r3, previous_path=r2, site=fake3.make_site(), now=NOW, stdout=io.StringIO())
     assert f'{SITE}/b1/' in fake3.urls and f'{SITE}/set-9001/' not in fake3.urls
     assert d3['builds'][0]['sets'] == ['9002-1'] and d3['builds'][0]['lastmod'] == '2026-05-01'
+
+
+def test_read_page_collects_credit_lines():
+    two_lines = sb.read_page(_build_html(submitted='Builder One<br>Builder Two'))
+    assert two_lines['builder'] == 'Builder One'
+    assert two_lines['names'] == ['Builder One']
+    assert two_lines['credit_lines'] == ['Builder Two']
+
+    multi_before_label = sb.read_page(
+        f'<div class="entry-content"><p>From: <a href="{SITE}/set-9001">9001</a><br>'
+        'Name: Invented Tower<br>'
+        'Submitted by: Builder One<br>and Builder Two (photos)<br>more notes<br>'
+        'Year Released: 2020<br>After label</p></div>'.encode('utf-8')
+    )
+    assert multi_before_label['builder'] == 'Builder One'
+    assert multi_before_label['names'] == ['Builder One']
+    assert multi_before_label['credit_lines'] == ['and Builder Two (photos)', 'more notes']
+
+    empty_first = sb.read_page(_build_html(submitted='<br>Builder Two'))
+    assert empty_first['builder'] is None
+    assert empty_first['names'] == []
+    assert empty_first['credit_lines'] == ['Builder Two']
+
+    to_end = sb.read_page(
+        f'<div class="entry-content"><p>From: <a href="{SITE}/set-9001">9001</a><br>'
+        'Name: Invented Tower<br>'
+        'Submitted by: Builder One<br>Builder Two</p></div>'.encode('utf-8')
+    )
+    assert to_end['credit_lines'] == ['Builder Two']
+
+    nested_end = sb.read_page(
+        f'<div class="entry-content"><p>From: <a href="{SITE}/set-9001">9001</a><br>'
+        'Name: Invented Tower<br>'
+        'Submitted by: Builder One From: Germany<br>After nested</p></div>'.encode('utf-8')
+    )
+    assert nested_end['builder'] == 'Builder One'
+    assert nested_end['credit_lines'] == []
+
+    no_submitted = sb.read_page(_build_html(submitted=None))
+    assert no_submitted['credit_lines'] == []

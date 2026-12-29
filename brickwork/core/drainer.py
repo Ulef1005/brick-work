@@ -9,7 +9,7 @@ import time
 from datetime import datetime, timezone
 
 from ..store4 import jobs, reconcile_job
-from . import add, model_convert, models3d, part_prepare, part_search, pictures, pipeline, source_ops, instructions, instruction_thumbnails
+from . import add, model_convert, models3d, part_prepare, part_search, pictures, pipeline, source_ops, instructions, instruction_scan, instruction_thumbnails
 from .admin import begin_operation, end_operation, sweep_instruction_parts
 from .connect import connect
 from .media import media_root
@@ -20,7 +20,7 @@ logger = logging.getLogger(__name__)
 
 # Two runners share the `job` table and each ignores the other's kinds: `store4.jobs` runs the two fetch kinds, `core.pipeline` the
 # app's own `item` jobs (M.8c). Both are looked at here: one poll, one stop.
-PENDING_SQL = (f"SELECT state, retry_at FROM job WHERE (kind IN {jobs.OWN_KINDS} OR kind IN ('{pipeline.KIND}', '{reconcile_job.KIND}', '{instructions.DOWNLOAD_KIND}', '{instruction_thumbnails.KIND}', '{run_job.KIND}')) "
+PENDING_SQL = (f"SELECT state, retry_at FROM job WHERE (kind IN {jobs.OWN_KINDS} OR kind IN ('{pipeline.KIND}', '{reconcile_job.KIND}', '{instructions.DOWNLOAD_KIND}', '{instruction_thumbnails.KIND}', '{instruction_scan.KIND}', '{run_job.KIND}')) "
                f"AND {jobs.ACTIVE}")
 
 
@@ -89,7 +89,7 @@ def drain_once(path, *, prepare=True):
         fetched = jobs.drain(db)
         # #217: a copy that switched to its BrickLink list by itself has new lines; queue the pictures they lack
         switched = [s['copy_id'] for r in fetched for s in r.get('settled') or () if s.get('outcome') == 'switched']
-        ran = fetched + pipeline.drain(db) + instructions.Downloads(db).drain() + instruction_thumbnails.Thumbnails(db).drain() + run_job.drain(db)    # a sync run takes minutes: after the quick runners
+        ran = fetched + pipeline.drain(db) + instructions.Downloads(db).drain() + instruction_scan.Scans(db).drain() + instruction_thumbnails.Thumbnails(db).drain() + run_job.drain(db)    # a sync run takes minutes: after the quick runners
         reconcile_job.drain(db)
         add.settle_fetches(db)
         pictures.queue_for_copies(db, switched)

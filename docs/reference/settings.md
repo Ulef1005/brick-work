@@ -62,6 +62,7 @@ The `BW_HIDE_*` settings only remove the entry; the pages still open from a link
 | `BW_DB_PATH` | `data/brickwork.db` | The database file. The catalogue (`catalogue.db`), the session key, import and sync plans live in the same folder. |
 | `BW_MEDIA_PATH` | the database folder | Where pictures, thumbnails, your own photos, identification thumbnails, instruction PDFs, 3D models (`data/models/`) and the 3D shapes of parts (`data/part-shapes/`) live, under its `data/` folder. Moving media means moving `data/images`, `data/thumbs`, `data/instructions`, `data/identifications` and `data/models` there; nothing in the database changes. |
 | `BW_MIGRATION_REPORT` | `migration-report/` beside the database | The folder Tools & Admin reads the migration report from (`summary.md`, `proof.json` and the CSV files a 3.3 to 4.0 migration writes). Read only; the report download links serve only files in this folder. |
+| `BW_INSTRUCTION_FOLDER` | `/app/instructions` | The folder with your own instruction PDFs. Brick Work only reads it, never writes to it, and does not include it in the backup. |
 
 To keep the database on fast local storage and the pictures and PDFs on a NAS, set `BW_MEDIA_PATH` and mount both folders:
 

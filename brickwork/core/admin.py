@@ -623,7 +623,7 @@ def count_jobs(db, *, batches=True):
     return db.execute("SELECT count(*) FROM main.job" + ('' if batches else f' WHERE {BATCH_SQL} IS NULL')).fetchone()[0]
 
 
-FETCH_HEADINGS = {'instruction_thumbnail': 'Instruction preview', 'instruction_download': 'Download instructions', 'rebrickable_set': 'Rebrickable set', 'bricklink_subsets': 'BrickLink part list', 'reconcile': 'Reconcile with the catalogue'}
+FETCH_HEADINGS = {'instruction_thumbnail': 'Instruction preview', 'instruction_download': 'Download instructions', 'instruction_scan': 'Scan the instruction folder', 'rebrickable_set': 'Rebrickable set', 'bricklink_subsets': 'BrickLink part list', 'reconcile': 'Reconcile with the catalogue'}
 
 
 def jobs(db, limit=300, *, batches=True):

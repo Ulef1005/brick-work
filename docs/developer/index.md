@@ -34,6 +34,10 @@ On your machine the gate runs every check except the test suite. It runs the nam
 
 Decisions that bind future work are recorded as ADRs in [`docs/adr/`](https://github.com/Ulef1005/brick-work/tree/main/docs/adr) in the repository.
 
+## Schema 4.16
+
+Schema 4.16 adds the table `instruction_folder_file` (#1458): the PDFs found in the mounted instruction folder, by their relative `path` in it. `size` and `mtime_ns` hold what the last scan saw, and `file_id` names the `instruction_file` row of a linked PDF. `ignored_at` marks a file set aside by the user, and `missing_at` marks one not found by the last complete scan. A linked `instruction_file` row keeps a random key under `data/instructions/folder/`; no PDF is stored under that key, and the real file is found only through `instruction_folder_file`. The upgrade is additive and runs in place at the first read/write start. An older version refuses the upgraded file, so the way back is the backup taken before. The reasons are in [ADR 0061](https://github.com/Ulef1005/brick-work/blob/main/docs/adr/0061-instruction-pdfs-read-from-a-mounted-folder.md).
+
 ## Schema 4.15
 
 Schema 4.15 adds custom sets (#13): sets that no catalogue knows. `custom_item` holds the number, designer, link, and licence the user gave a local set. The table `custom_item_version` holds the versions of its parts list. The table `custom_item_line` holds each line as it was read, with the part and colour the app found for it. The column `copy.custom_version_id` names the version a copy was built from. Every older copy has an empty value there. Triggers keep a version and its lines as they were read, and refuse a merge, another kind or a provider number for a custom set. Nothing writes these tables yet. The upgrade is additive and runs in place at the first read/write start. An older version refuses the upgraded file, so the way back is the backup taken before. The reasons are in [ADR 0056](https://github.com/Ulef1005/brick-work/blob/main/docs/adr/0056-custom-sets-are-local-items-with-versions.md).

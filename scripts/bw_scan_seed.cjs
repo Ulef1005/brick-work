@@ -1,4 +1,4 @@
-/* Local session-storage seeds for the Scan tab screenshot states (frames 258-260, #2005).
+/* Local session-storage seeds for the Scan tab screenshot states (frames 258-261, #2005, #2006).
    Contains invented rows only and makes no network requests: pending rows intercept /review locally
    so captures never contact Brickset or any other host. */
 'use strict';
@@ -37,6 +37,11 @@ const SEEDS = Object.freeze({
   ]),
   problem('5702017153278', 'unreachable'),
   problem('5702017153285', 'limit'),
+ ]),
+ // Frame 261: the state's script shows the camera a drawn barcode, a second copy of the first set.
+ 'b261-scan-camera': baseState([
+  row({code: '5702017153261', number: '99110-1', name: 'Dragon Keep Gatehouse', theme: 'Dragon Keep', year: 2003}),
+  row({code: '99112-1', number: '99112-1', name: 'Mountain Outpost', theme: 'Frontier', year: 2019}),
  ]),
 });
 

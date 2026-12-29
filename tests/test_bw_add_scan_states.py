@@ -16,6 +16,7 @@ EXPECTED_STATES = (
     'b258-scan-before-first',
     'b259-scan-list',
     'b260-scan-finds-nothing',
+    'b261-scan-camera',
 )
 
 
@@ -59,7 +60,7 @@ def test_seed_storage_key_matches_scan_script() -> None:
     assert seed['STORAGE_KEY'] == match.group(1)
 
 
-def test_seed_contains_only_invented_rows_for_frames_258_to_260() -> None:
+def test_seed_contains_only_invented_rows_for_frames_258_to_261() -> None:
     seed = _load_seed_module()
     seeds = seed['SEEDS']
     assert set(seeds) == set(EXPECTED_STATES)
@@ -77,7 +78,9 @@ def test_seed_contains_only_invented_rows_for_frames_258_to_260() -> None:
     problem_rows = seeds['b260-scan-finds-nothing']['rows']
     assert [r['problem']['state'] for r in problem_rows] == ['none', 'several', 'unreachable', 'limit']
     assert [o['number'] for o in problem_rows[1]['problem']['sets']] == ['99103-1', '99106-1']
-    for row in list_rows + problem_rows:
+    camera_rows = seeds['b261-scan-camera']['rows']
+    assert sum(r['quantity'] for r in camera_rows) == 2                  # the state scans one more: "Done · 3 sets"
+    for row in list_rows + problem_rows + camera_rows:
         assert row['item_id'] is None and row['picture'] is None
 
 

@@ -5,6 +5,7 @@
 <script src="{{ bw_static('web/toni/import-progress.js') }}" defer></script>
 <script src="{{ bw_static('web/toni/bw-add.js') }}" defer></script>
 <script src="{{ bw_static('web/toni/bw-add-scan.js') }}" defer></script>
+<script src="{{ bw_static('web/toni/bw-add-camera.js') }}" defer></script>
 {% endblock %}
 {% block main %}
 <div id="bw-add" class="stack" data-url="{{ url_for('web.bw_add') }}" data-keys-url="{{ url_for('web.bw_admin', page='catalogues') }}" data-csrf="{{ csrf_token }}" data-colours="{{ colours|tojson|forceescape }}" data-wishlists="{{ wishlists|tojson|forceescape }}" data-lots="{{ lots|tojson|forceescape }}" data-currency="{{ currency|default('', true) }}"{% if read_only %} data-read-only{% endif %}{% if open_item %} data-open-item="{{ open_item.item_id }}" data-open-where="{{ open_item.where }}"{% endif %}{% if request.args.get('back') == 'search' %} data-back-search{% endif %}>
@@ -37,7 +38,7 @@
           <label for="scan-code">Barcode or set number</label>
           <input id="scan-code" data-scan-input type="text" autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="40" aria-describedby="bw-scan-field-hint">
           <p id="bw-scan-field-hint" class="secondary bw-scan-hint">Scan with a USB or Bluetooth scanner, or type the number below the barcode.</p>
-          <div data-scan-camera-slot hidden></div>
+          <div class="bw-cam-slot" data-scan-camera-slot data-cam-module="{{ bw_static('web/toni/bw-barcode.js') }}" data-cam-reader="{{ bw_static('brickwork/vendor/zxing-wasm-3.1.9/dist/es/reader/index.js') }}" data-cam-wasm="{{ bw_static('brickwork/vendor/zxing-wasm-3.1.9/dist/reader/zxing_reader.wasm') }}" hidden></div>
         </div>
         <p class="bw-add-full-name" data-scan-announce role="status" aria-live="polite"></p>
         <div class="bw-scan-alert" data-scan-alert hidden></div>

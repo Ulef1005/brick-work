@@ -27,7 +27,8 @@ function load(reader, wasm) {
   return loading;
 }
 
-export async function readBarcode(image, formats, { reader, wasm } = {}) {
+// binarizer: how the library tells black from white; LocalAverage is its own default.
+export async function readBarcode(image, formats, { reader, wasm, binarizer = 'LocalAverage' } = {}) {
   // Without both addresses the library's own CDN default could be used, so nothing is loaded.
   if (!reader || !wasm) throw new TypeError('readBarcode needs the addresses of the reader and of the wasm file');
   // The library reads an empty list as "every format", so the caller must name what it wants.
@@ -39,6 +40,6 @@ export async function readBarcode(image, formats, { reader, wasm } = {}) {
     ? image.getContext('2d').getImageData(0, 0, image.width, image.height)
     : image;
   const library = await load(reader, wasm);
-  const [code] = await library.readBarcodes(input, { formats, tryHarder: true, maxNumberOfSymbols: 1 });
+  const [code] = await library.readBarcodes(input, { formats, tryHarder: true, maxNumberOfSymbols: 1, binarizer });
   return code ? { format: code.format, text: code.text } : null;
 }

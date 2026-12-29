@@ -1900,6 +1900,16 @@
    "max": 2400,
    "built": true,
    "approved": false
+  },
+  {
+   "screen": "b261-scan-camera",
+   "state": "",
+   "world": "demo",
+   "path": "/manage/add",
+   "script": "document.querySelector('input[name=mode][value=scan]').click();const c=document.createElement('canvas');c.width=1280;c.height=960;const x=c.getContext('2d'),bars='10101110110100111001101100011010011001001000101010110011010011101000010110110010100001100110101';const draw=()=>{x.fillStyle='#1e2222';x.fillRect(0,0,1280,960);x.fillStyle='#464b4b';x.fillRect(168,168,944,624);x.fillStyle='#fff';x.fillRect(384,368,512,248);x.fillStyle='#1a1e1e';[...bars].forEach((b,i)=>{if(b==='1')x.fillRect(450+i*4,400,4,170);});};draw();navigator.mediaDevices.getUserMedia=async()=>c.captureStream(10);const t=setInterval(draw,50);document.querySelector('.bw-cam-use').click();for(let i=0;i<100&&document.querySelector('.bw-cam-none');i+=1)await new Promise(r=>setTimeout(r,100));clearInterval(t);",
+   "max": 2400,
+   "built": true,
+   "approved": false
   }
  ]
 }

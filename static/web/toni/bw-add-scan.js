@@ -125,7 +125,14 @@
   try { window.sessionStorage?.setItem(STORAGE_KEY, JSON.stringify(state)); } catch (_) {}
  };
 
- const announce = text => {
+ // The camera (bw-add-camera.js) scans without a field: it takes no focus, and its own line says what happened.
+ const changeHooks = [], reviewHooks = [];
+ const merged = new Map();      // row id -> id of the row its lookup joined it to
+ let noFocus = false, muted = false, spoken = null;
+ const notify = (text, id) => changeHooks.forEach(fn => fn(text, id));
+ const forgetMerged = id => merged.forEach((into, from) => { if (into === id) merged.delete(from); });
+ const announce = (text, id) => {
+  if (muted || (id != null && spoken?.(id))) return;
   if (announceEl) announceEl.textContent = String(text || '');
  };
 
@@ -154,10 +161,11 @@
   alertEl.hidden = true;
  };
 
- const showAlert = kind => {
+ const showAlert = (kind, id) => {
   const {icon: iconName, text} = ALERTS[kind];
   alerts += 1;
-  announce(text);
+  announce(text, id);
+  notify(text, id);
   if (!alertEl) return;
   alertEl.replaceChildren(icon(iconName), el('span', text));
   if (kind === 'key') {
@@ -170,9 +178,10 @@
 
  const readyRows = () => state.rows.filter(r => !r.pending && !r.problem);
  const countWord = n => `${n} ${n === 1 ? 'set' : 'sets'}`;
+ // A set still being looked up counts (frame 259); Review waits for its answer.
+ const setCount = () => state.rows.filter(r => !r.problem).reduce((total, r) => total + api.rowCopies(r), 0);
  const summary = () => {
-  // A set still being looked up counts (frame 259); Review waits for its answer.
-  const n = state.rows.filter(r => !r.problem).reduce((total, r) => total + api.rowCopies(r), 0);
+  const n = setCount();
   return {
    line: n ? `${countWord(n)} scanned` : 'Nothing scanned yet',
    label: `Review ${countWord(n)}`,
@@ -198,7 +207,7 @@
  };
  const newId = code => {
   let id = code;
-  for (let n = 2; findRow(id); n += 1) id = `${code}#${n}`;
+  for (let n = 2; findRow(id) || merged.has(id); n += 1) id = `${code}#${n}`;
   return id;
  };
 
@@ -226,18 +235,20 @@
   if (idx === -1) return;
   const removed = state.rows[idx];
   state.rows.splice(idx, 1);
+  forgetMerged(id);
   if (expandedId === id) expandedId = null;
   if (state.reviewed) state.reviewed.rows = state.reviewed.rows.filter(([reviewed]) => reviewed !== id);      // a later scan can get this id
   save();
   render();
   api.countQueue();
   announce(`Removed ${removed.name || removed.number || removed.code}`);
-  input?.focus();      // the next scan must land in the field, never in a quantity
+  if (!noFocus) input?.focus();      // the next scan must land in the field, never in a quantity
  };
 
  const dropRow = row => {
   const idx = state.rows.indexOf(row);
   if (idx !== -1) state.rows.splice(idx, 1);
+  forgetMerged(row.id);
   if (expandedId === row.id) expandedId = null;
  };
 
@@ -280,7 +291,7 @@
   save();
   render();
   api.countQueue();
-  input?.focus();
+  if (!noFocus) input?.focus();
   announce(`Looking up ${target}`);
   enqueueLookup(row.id, target);
  };
@@ -346,7 +357,8 @@
       if (held.has(match)) held.set(match, held.get(match) + api.rowCopies(live));
       match.notice = `Scanned again, now ${match.quantity}`;
       dropRow(live);
-      announce(`${match.name || match.number}, Scanned again, now ${match.quantity}`);
+      merged.set(live.id, match.id);
+      announce(`${match.name || match.number}, Scanned again, now ${match.quantity}`, live.id);
      } else {
       live.number = item.number || item.label || entry.lookup;
       live.item_id = Number.isInteger(item.item_id) ? item.item_id : null;
@@ -359,7 +371,7 @@
       live.problem = null;
       live.before = null;
       live.pending = false;
-      announce(`${live.name}, ${live.number}`);
+      announce(`${live.name}, ${live.number}`, live.id);
       if (!live.picture && live.item_id != null && !live.unknown) {
        askRowPicture(live);
       }
@@ -373,12 +385,12 @@
      if (ALERTS[problem.state]) {
       if (live.before) Object.assign(live, {problem: live.before, before: null, pending: false, lookup: live.code});
       else dropRow(live);
-      showAlert(problem.state);
+      showAlert(problem.state, live.id);
      } else {
       live.pending = false;
       live.before = null;
       live.problem = problem;
-      announce(problemSentence(problem, live.code));
+      announce(problemSentence(problem, live.code), live.id);
      }
     }
    } catch (error) {
@@ -387,7 +399,7 @@
      live.pending = false;
      live.before = null;
      live.problem = {state: 'error', reason: say(error, 'read'), sets: []};
-     announce(problemSentence(live.problem, live.code));
+     announce(problemSentence(live.problem, live.code), live.id);
     }
    } finally {
     inFlight = false;
@@ -519,6 +531,7 @@
    if (shown) shown.textContent = summaryText(row);
    save();
    syncRowSnapshot(row);
+   notify();
   };
   const ctrl = el('div', undefined, 'bw-scan-rctrl');
   const qtyInput = el('input');
@@ -625,11 +638,13 @@
   const active = document.activeElement;
   const inList = Boolean(active?.closest?.('[data-scan-list]'));
   renderList();
-  if (!inList || active.closest('[data-scan-list]')) return;
-  // The control in use was drawn again: its successor keeps the focus, else the scan field gets it.
-  const key = ['scanQty', 'scanCond', 'scanComp', 'scanRemove', 'scanToggle', 'scanClose'].find(k => active.dataset[k]);
-  const next = key && Array.from(listEl.querySelectorAll('button, input, select')).find(n => n.dataset[key] === active.dataset[key]);
-  (next || input)?.focus();
+  if (inList && !active.closest('[data-scan-list]')) {
+   // The control in use was drawn again: its successor keeps the focus, else the scan field gets it.
+   const key = ['scanQty', 'scanCond', 'scanComp', 'scanRemove', 'scanToggle', 'scanClose'].find(k => active.dataset[k]);
+   const next = key && Array.from(listEl.querySelectorAll('button, input, select')).find(n => n.dataset[key] === active.dataset[key]);
+   (next || (noFocus ? null : input))?.focus();
+  }
+  notify();
  };
 
  const renderList = () => {
@@ -680,13 +695,14 @@
   });
  };
 
+ // Returns the id of the row it created or raised.
  const submitCode = (raw, times) => {
   const {code, count: typedCount} = readTyped(raw), count = times || typedCount;
-  if (input) {
+  if (input && !noFocus) {
    input.value = '';
    input.focus();
   }
-  if (!code || readOnly || isDemo) return;
+  if (!code || readOnly || isDemo) return null;
   clearAlert();
   const existing = state.rows.find(r => r.code === code && sameState(r, state)) || null;
   const known = existing ? null : state.rows.find(r => r.code === code && !r.pending && !r.problem);
@@ -697,12 +713,12 @@
    render();
    api.countQueue();
    announce(`${existing.name || existing.number || code}, Scanned again, now ${existing.quantity}`);
-   return;
+   return existing.id;
   }
   if (existing && existing.problem) {
    existing.quantity = api.rowCopies(existing) + count;
    retryRow(existing, code);
-   return;
+   return existing.id;
   }
   const row = {
    ...(known || {lookup: code, number: null, item_id: null, name: '', theme: '', year: null, picture: null, owned: 0, unknown: false}),
@@ -723,13 +739,55 @@
   if (known) {      // the same set in another condition: nothing to look up
    announce(`${row.name || row.number || code}, ${summaryText(row)}`);
    askRowPicture(row);
-   return;
+   return row.id;
   }
   announce(`Looking up ${code}`);
   enqueueLookup(row.id, code);
+  return row.id;
+ };
+
+ // The row an id stands for now, also after its lookup joined it to another.
+ const follow = id => {
+  let at = id;
+  while (!findRow(at) && merged.has(at)) at = merged.get(at);
+  return findRow(at);
+ };
+ const cameraSession = {
+  scan(code) {
+   noFocus = muted = true;
+   try { return submitCode(String(code), 1); }
+   finally { noFocus = muted = false; }
+  },
+  undo(id) {
+   const row = follow(id);
+   if (!row) return;
+   noFocus = true;
+   try {
+    const quantity = api.rowCopies(row);
+    if (quantity < 2) { removeRow(row.id); return; }
+    row.quantity = quantity - 1;
+    row.notice = '';
+    if (held.has(row)) held.set(row, row.quantity);
+    announce(`${row.name || row.number || row.code}, now ${row.quantity}`);
+    save();
+    render();
+    api.countQueue();
+   } finally {
+    noFocus = false;
+   }
+  },
+  row(id) {
+   const row = follow(id);
+   return row ? {...row, sentence: !row.pending && row.problem ? problemSentence(row.problem, row.code) : ''} : null;
+  },
+  count: setCount,
+  onChange(fn) { changeHooks.push(fn); },
+  onReview(fn) { reviewHooks.push(fn); },
+  setSpoken(fn) { spoken = fn; },      // fn(id): something else already announces that row
  };
 
  const review = async () => {
+  reviewHooks.forEach(fn => fn());
   const problems = () => state.rows.filter(r => r.problem).length;
   const before = problems(), alertsBefore = alerts;
   if (state.rows.some(r => r.pending)) await new Promise(done => { waiting.push(done); });
@@ -778,6 +836,7 @@
    if (!added.has(row.id)) return true;
    const left = api.rowCopies(row) - added.get(row.id);
    if (left > 0) Object.assign(row, {quantity: left, notice: ''});
+   else forgetMerged(row.id);
    return left > 0;
   });
   state.reviewed = null;
@@ -805,6 +864,8 @@
   api.countQueue();
   return;
  }
+
+ api.session = cameraSession;
 
  qa('input[name="scan-where"]').forEach(radio => radio.addEventListener('change', () => {
   if (!VALID_WHERE.includes(radio.value) || !radio.checked) return;

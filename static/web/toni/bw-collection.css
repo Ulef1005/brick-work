@@ -1091,7 +1091,7 @@ main .key-need a:not(.button) { min-height:44px;display:inline-flex;align-items:
 #bw-collection .bc-booklet-card { min-width:0;border:.5px solid var(--tw-divider);border-radius:10px;overflow:hidden; }
 #bw-collection .bc-booklet-tile { aspect-ratio:3/4;display:flex;align-items:center;justify-content:center;background:#fff;padding:12px;box-sizing:border-box; }
 #bw-collection .bc-booklet-tile img { width:100%;height:100%;object-fit:contain; }
-#bw-collection .bc-booklet-tile.bc-no-image { background:var(--tw-surface-2);color:var(--tw-text-muted);border:.5px dashed var(--tw-divider); }
+#bw-collection .bc-booklet-tile.bc-no-image { background:var(--tw-surface-2);color:var(--tw-text-muted);border:.5px dashed var(--tw-divider);text-align:center; }
 #bw-collection .bc-booklet-info { padding:12px;overflow-wrap:anywhere; }
 #bw-collection .bc-booklet-info a,#bw-collection .bc-booklet-info summary,#bw-collection .bc-booklet-info button { min-height:44px; }
 @media(max-width:600px) { #bw-collection .bc-booklets { grid-template-columns:repeat(2,minmax(0,1fr));gap:12px; } }

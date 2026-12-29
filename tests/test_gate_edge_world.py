@@ -300,9 +300,27 @@ BOOKLETS = {('10-Set-detail', f'booklet-thumbnails-{k}') for k in ('ready', 'pen
 BOUGHT = {('20-Add-into-a-lot', 'add-part-lot'), ('47-Add', 'sets-bought-together')}
 
 
+FOLDER = {('b255-instruction-folder', ''), ('b256-instruction-folder-states', 'choose-a-set'), ('b257-set-booklets-from-folder', '')}
+
+
+def test_the_folder_world_holds_linked_open_ignored_and_missing_files():
+    """The world of the instruction folder screens (#1995): what the app's own two scans made of the invented PDFs."""
+    with tempfile.TemporaryDirectory() as scratch:
+        store = Path(scratch) / 'brickwork.db'
+        gate.build_store('edge-folder', store)
+        with closing(sqlite3.connect(store)) as db:
+            rows = {path: (file_id is not None, ignored is not None, missing is not None) for path, file_id, ignored, missing in
+                    db.execute('SELECT path, file_id, ignored_at, missing_at FROM instruction_folder_file')}
+    linked, ignored, missing = ({path for path, row in rows.items() if row[n]} for n in range(3))
+    files = gate_edge.FOLDER_FILES
+    assert set(rows) == set(files)
+    assert linked == set(files[:4])                      # three booklets of one set and one of another
+    assert ignored == {files[6]} and missing == {files[2], files[7]}
+
+
 def test_only_the_new_states_use_an_edge_world():
     """No state approved before the edge worlds existed was moved into one: its baseline would then depend on the edge data."""
-    assert {(e['screen'], e['state']) for e in gate.load()['states'] if e.get('world', '').startswith('edge')} <= NEW | VALUE | SOURCE | FIGURES | LABELS | {('48-Tools-and-admin', 'find-instructions-read-only')} | BOOKLETS | BOUGHT
+    assert {(e['screen'], e['state']) for e in gate.load()['states'] if e.get('world', '').startswith('edge')} <= NEW | VALUE | SOURCE | FIGURES | LABELS | {('48-Tools-and-admin', 'find-instructions-read-only')} | BOOKLETS | BOUGHT | FOLDER
 
 
 def test_the_states_of_303_are_built_in_the_edge_world():

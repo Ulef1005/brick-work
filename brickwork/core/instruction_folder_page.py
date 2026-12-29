@@ -342,7 +342,7 @@ def sets(db, query):
 
 
 def mark_booklets(db, data):
-    """Annotate files in `admin.tools_read('instructions')` data with `from_folder` and `folder_missing`."""
+    """Mark the files of `admin.tools_read('instructions')` with `from_folder` and `folder_missing`, and count every row of the list in `coverage`."""
     if not isinstance(data, dict):
         return data
     linked = {
@@ -358,4 +358,7 @@ def mark_booklets(db, data):
         fid = item.get('id')
         item['from_folder'] = fid in linked
         item['folder_missing'] = bool(linked.get(fid, False))
+    if 'coverage' in data:      # a PDF of a set is a row of its own beside the booklets; one that left the folder is no PDF now
+        shown = [booklet.get('files') or () for booklet in data.get('booklets') or ()] + [(item,) for item in data.get('files') or ()]
+        data['coverage'] = dict(total=len(shown), covered=sum(any(not item['folder_missing'] for item in row) for row in shown))
     return data

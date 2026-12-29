@@ -27,7 +27,7 @@ LIMIT = 50_000  # PDFs
 BATCH = 500
 
 NO_CATALOGUE = 'No catalogue is loaded · get the catalogue, then scan again'
-NO_FOLDER = 'The instruction folder cannot be opened · nothing was changed'
+NO_FOLDER = 'The instruction folder cannot be opened. Nothing was changed.'
 EMPTY_FOLDER = 'The instruction folder is empty · nothing was changed · check that it is connected'
 STOPPED = 'The scan stopped with an error · scan again'
 GONE = 'That file is not in the list any more · scan the folder again'

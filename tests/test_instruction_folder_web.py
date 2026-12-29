@@ -280,7 +280,7 @@ def test_the_page_shows_the_folder_and_the_linked_booklet(client, coll, folder):
     scanned(coll)
     html = page(client)
     assert 'data-bw-folder-section' in html and 'To assign · 1' in html and 'castle-booklet.pdf' in html
-    assert 'From your folder' in html and 'PDF available' in html
+    assert 'From your folder' in html and 'PDF available' in html and '1 of 1 booklets have a PDF' in html
     assert 'bw-instructions.js' in html and 'bw-instructions.css' in html
     assert 'Every PDF belongs to a set or is ignored.' not in html
 
@@ -293,7 +293,7 @@ def test_a_booklet_that_left_the_folder_is_not_available(client, coll, folder):
     gone.unlink()
     scanned(coll)
     html = page(client)
-    assert 'Not in the folder now' in html and 'No PDF' in html and 'PDF available' not in html
+    assert 'Not in the folder now' in html and 'No PDF' in html and 'PDF available' not in html and '0 of 1 booklets have a PDF' in html
 
 
 def test_the_all_done_sentence_is_not_said_for_a_removed_booklet(client, coll, folder):

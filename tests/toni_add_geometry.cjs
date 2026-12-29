@@ -1,4 +1,4 @@
-/* Add segmented control geometry (#1487): How and Where groups at 390, 1024 and 1440 in light and dark against an offline page; no screenshots. */
+/* Add segmented control geometry (#1487): How, Where and Scan groups at 390, 1024 and 1440 in light and dark against an offline page; no screenshots. */
 const path=require('node:path'),assert=require('node:assert/strict');
 const [chrome,dir]=process.argv.slice(2);
 const {launch}=require('../scripts/chrome_launch.cjs');   // starts Chrome and retries a failed start (#293)
@@ -23,6 +23,8 @@ const delay=ms=>new Promise(resolve=>setTimeout(resolve,ms));
    // Every segment in turn (a checked one is what the user sees): its bottom is the container's inner bottom and it lies inside the viewport.
    const rows=await evaluate(`(()=>{
     const out=[];
+    // The Scan page is hidden until it is chosen: shown here, so that its switches are measured too.
+    document.querySelectorAll('#bw-add section[data-mode="scan"]').forEach(section=>{section.hidden=false;});
     [...document.querySelectorAll('#bw-add .bw-add-segments.bw-add-continuous')].forEach((c,i)=>{
      const cs=getComputedStyle(c);
      const innerBottom=c.getBoundingClientRect().bottom-parseFloat(cs.borderBottomWidth)-parseFloat(cs.paddingBottom);
@@ -36,7 +38,7 @@ const delay=ms=>new Promise(resolve=>setTimeout(resolve,ms));
     });
     return out;
    })()`);
-   if(rows.length<7)failures.push(`width=${width} theme=${theme}: expected the 4 How and 3 Where segments, got ${rows.length}`);
+   if(rows.length<15)failures.push(`width=${width} theme=${theme}: expected 5 How, 3 Where and 7 Scan segments, got ${rows.length}`);
    for(const row of rows){
     const diff=row.checkedBottom-row.innerBottom;
     const ok=Number.isFinite(diff)&&Math.abs(diff)<=0.5&&row.right<=row.viewport+0.5;

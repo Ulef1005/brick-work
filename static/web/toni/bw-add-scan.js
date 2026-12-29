@@ -17,6 +17,7 @@
  const VALID_WHERE = ['owned', 'wishlist'];
  const VALID_COND = ['new', 'used'];
  const VALID_COMP = ['sealed', 'complete', 'incomplete'];
+ const MOST = 500;      // the server's limit for one review; the rest stays on the list
  // These two answers leave no row: a notice above the list says what to do, until the next scan.
  const ALERTS = {
   check: {icon: 'warn', text: 'This is not a full barcode. Scan it again.'},
@@ -47,7 +48,7 @@
   where: 'owned',
   condition: 'new',
   completeness: 'sealed',
-  reviewedCodes: [],
+  reviewed: null,      // {batch, rows: [[code, quantity]]} of the review on the page
   rows: [],
  });
 
@@ -82,6 +83,7 @@
    condition: VALID_COND.includes(raw.condition) ? raw.condition : 'new',
    completeness: VALID_COMP.includes(raw.completeness) ? raw.completeness : 'sealed',
    problem: cleanProblem(raw.problem),
+   before: cleanProblem(raw.before),
    owned: Number.isFinite(Number(raw.owned)) ? Math.max(0, Number(raw.owned)) : 0,
    unknown: raw.unknown === true,
    pending: raw.pending === true,
@@ -103,14 +105,15 @@
     rows.push(row);
    }
   }
-  const reviewedCodes = Array.isArray(saved.reviewedCodes)
-   ? saved.reviewedCodes.filter(c => typeof c === 'string' && seen.has(c))
-   : [];
+  const old = saved.reviewed;
+  const reviewed = typeof old?.batch === 'string' && Array.isArray(old.rows)
+   ? {batch: old.batch, rows: old.rows.filter(r => Array.isArray(r) && seen.has(r[0]) && Number.isInteger(r[1]))}
+   : null;
   return {
    where: VALID_WHERE.includes(saved.where) ? saved.where : 'owned',
    condition: VALID_COND.includes(saved.condition) ? saved.condition : 'new',
    completeness: VALID_COMP.includes(saved.completeness) ? saved.completeness : 'sealed',
-   reviewedCodes,
+   reviewed,
    rows,
   };
  };
@@ -143,6 +146,7 @@
   return svg;
  };
 
+ let alerts = 0;
  const clearAlert = () => {
   if (!alertEl) return;
   alertEl.replaceChildren();
@@ -151,6 +155,7 @@
 
  const showAlert = kind => {
   const {icon: iconName, text} = ALERTS[kind];
+  alerts += 1;
   announce(text);
   if (!alertEl) return;
   alertEl.replaceChildren(icon(iconName), el('span', text));
@@ -211,29 +216,17 @@
   return select;
  };
 
- const focusAfterRemove = removedIndex => {
-  const nextRow = state.rows[removedIndex] || state.rows[removedIndex - 1];
-  if (nextRow && listEl) {
-   const rowEl = Array.from(listEl.querySelectorAll('[data-scan-code]')).find(n => n.dataset.scanCode === nextRow.code);
-   // The Change bar is not displayed on a wide screen: take the first control that is.
-   const target = Array.from(rowEl?.querySelectorAll('button, input, a') || []).find(n => n.offsetParent !== null);
-   if (target) { target.focus(); return; }
-  }
-  input?.focus();
- };
-
  const removeRow = code => {
   const idx = state.rows.findIndex(r => r.code === code);
   if (idx === -1) return;
   const removed = state.rows[idx];
   state.rows.splice(idx, 1);
   if (expandedCode === code) expandedCode = null;
-  state.reviewedCodes = state.reviewedCodes.filter(c => c !== code);
   save();
   render();
   api.countQueue();
   announce(`Removed ${removed.name || removed.number || removed.code}`);
-  focusAfterRemove(idx);
+  input?.focus();      // the next scan must land in the field, never in a quantity
  };
 
  const dropRow = row => {
@@ -253,11 +246,13 @@
   const target = String(lookupCode || row.code).trim();
   row.lookup = target;
   row.pending = true;
+  row.before = row.problem;
   row.problem = null;
   row.notice = '';
   save();
   render();
   api.countQueue();
+  input?.focus();
   announce(`Looking up ${target}`);
   enqueueLookup(row.code, target);
  };
@@ -285,6 +280,7 @@
  };
 
  const problemSentence = (problem, code) => {
+  if (problem.state === 'none' && problem.reason) return problem.reason;      // a typed number the server refused
   if (problem.state === 'none') return `No set found for ${code}. Type the set number instead.`;
   if (problem.state === 'several') return 'This barcode belongs to more than one set. Choose yours.';
   if (problem.state === 'unreachable') return 'Brickset did not answer. The barcode stays here.';
@@ -304,6 +300,7 @@
     const result = await api.post('/review', {
      mode: 'paste',
      type: 'set',
+     scan: true,
      where: state.where,
      list_id: api.listId(),
      map_wanted_ids: false,
@@ -329,6 +326,7 @@
       live.owned = Number.isFinite(Number(item.owned)) ? Math.max(0, Number(item.owned)) : 0;
       live.unknown = Boolean(item.unknown || live.item_id == null);
       live.problem = null;
+      live.before = null;
       live.pending = false;
       announce(`${live.name}, ${live.number}`);
       if (!live.picture && live.item_id != null && !live.unknown) {
@@ -337,13 +335,17 @@
      }
     } else {
      const u = result?.unresolved?.[0];
-     const bc = u?.barcode && typeof u.barcode === 'object' ? u.barcode : {state: 'none'};
-     const problem = cleanProblem({state: bc.state || 'none', reason: u?.reason || '', sets: bc.sets});
+     const bc = u?.barcode && typeof u.barcode === 'object' ? u.barcode : null;
+     const problem = cleanProblem({state: bc?.state || 'none', reason: u?.reason || '', sets: bc?.sets});
+     // Without sets to choose from the card asks for the number.
+     if (bc && (problem.state === 'none' || (problem.state === 'several' && !problem.sets.length))) Object.assign(problem, {state: 'none', reason: ''});
      if (ALERTS[problem.state]) {
-      dropRow(live);
+      if (live.before) Object.assign(live, {problem: live.before, before: null, pending: false, lookup: live.code});
+      else dropRow(live);
       showAlert(problem.state);
      } else {
       live.pending = false;
+      live.before = null;
       live.problem = problem;
       announce(problemSentence(problem, live.code));
      }
@@ -352,6 +354,7 @@
     const live = findRowByCode(entry.code);
     if (live) {
      live.pending = false;
+     live.before = null;
      live.problem = {state: 'error', reason: say(error, 'read'), sets: []};
      announce(problemSentence(live.problem, live.code));
     }
@@ -489,7 +492,26 @@
   qtyInput.max = '9999';
   qtyInput.value = String(api.rowCopies(row));
   qtyInput.setAttribute('data-scan-qty', row.code);
+  // A scanner can type into this field: select what stands there, and take more than four digits with Enter as a scan.
+  let held = api.rowCopies(row);
+  const setQuantity = quantity => {
+   row.quantity = quantity;
+   qtyInput.value = String(quantity);
+   changed();
+   api.countQueue();
+  };
+  qtyInput.addEventListener('focus', () => { held = api.rowCopies(row); qtyInput.select?.(); });
+  qtyInput.addEventListener('change', () => { held = api.rowCopies(row); qtyInput.value = String(held); });
+  qtyInput.addEventListener('keydown', event => {
+   if (event.key !== 'Enter') return;
+   event.preventDefault();
+   const typed = String(qtyInput.value || '').trim();
+   if (!/^[0-9]{5,}$/.test(typed)) return;
+   setQuantity(held);
+   submitCode(typed);
+  });
   qtyInput.addEventListener('input', () => {
+   if (Number(qtyInput.value) > 9999) { row.quantity = held; changed(); api.countQueue(); return; }
    row.quantity = api.rowCopies({quantity: qtyInput.value});
    row.notice = '';
    repeatNote?.remove();
@@ -545,6 +567,17 @@
 
  const render = () => {
   if (!listEl) return;
+  const active = document.activeElement;
+  const inList = Boolean(active?.closest?.('[data-scan-list]'));
+  renderList();
+  if (!inList || active.closest('[data-scan-list]')) return;
+  // The control in use was drawn again: its successor keeps the focus, else the scan field gets it.
+  const key = ['scanQty', 'scanCond', 'scanComp', 'scanRemove', 'scanToggle', 'scanClose'].find(k => active.dataset[k]);
+  const next = key && Array.from(listEl.querySelectorAll('button, input, select')).find(n => n.dataset[key] === active.dataset[key]);
+  (next || input)?.focus();
+ };
+
+ const renderList = () => {
   if (!state.rows.length) {
    renderedRows.clear();
    if (!listEl.querySelector('[data-scan-empty]')) {
@@ -610,6 +643,7 @@
    return;
   }
   if (existing && existing.problem) {
+   existing.quantity = api.rowCopies(existing) + 1;
    retryRow(existing, code);
    return;
   }
@@ -626,6 +660,7 @@
    condition: state.condition,
    completeness: state.completeness,
    problem: null,
+   before: null,
    owned: 0,
    unknown: false,
    pending: true,
@@ -640,10 +675,10 @@
 
  const review = async () => {
   const problems = () => state.rows.filter(r => r.problem).length;
-  const before = problems();
+  const before = problems(), alertsBefore = alerts;
   if (state.rows.some(r => r.pending)) await new Promise(done => { waiting.push(done); });
-  if (problems() > before) return;      // the new card needs an answer first
-  const ready = readyRows();
+  if (problems() > before || alerts > alertsBefore) return;      // the new card or notice needs an answer first
+  const ready = readyRows().slice(0, MOST);
   if (!ready.length) return;
   const isWish = state.where === 'wishlist';
   const items = ready.map(row => {
@@ -661,44 +696,45 @@
    map_wanted_ids: false,
    items,
   };
-  state.reviewedCodes = ready.map(r => r.code);
-  save();
+  // What was sent, by value: the list can change while the request runs.
+  const remaining = ready.map((row, index) => ({row: {...row}, quantity: items[index].quantity, condition: row.condition, completeness: row.completeness}));
   const result = await api.post('/review', payload, 'read');
-  api.applyScanReview(result, returned => {
-   if (isWish) return returned;
-   const remaining = [...ready];
-   return returned.map((item, idx) => {
-    let matchedIndex = -1;
-    if (remaining[idx] && ((item.item_id != null && remaining[idx].item_id === item.item_id) || (item.item_id == null && remaining[idx].number === item.number))) {
-     matchedIndex = idx;
-    } else {
-     matchedIndex = remaining.findIndex(r => r && ((item.item_id != null && r.item_id === item.item_id) || (item.item_id == null && r.number === item.number)));
-    }
-    const src = matchedIndex !== -1 ? remaining[matchedIndex] : null;
-    if (matchedIndex !== -1) remaining[matchedIndex] = null;
-    if (!src) return item;
-    return {...item, condition: src.condition, completeness: src.completeness};
-   });
+  // Each returned line belongs to one row; a row the server refused has none, and stays on the list after Add.
+  const reviewedRows = [];
+  const lines = (Array.isArray(result.items) ? result.items : []).map(item => {
+   const index = remaining.findIndex(({row}) => (item.item_id != null && row.item_id === item.item_id) || row.number === item.number);
+   if (index === -1) return item;
+   const [src] = remaining.splice(index, 1);
+   reviewedRows.push([src.row.code, src.quantity]);
+   return isWish ? item : {...item, condition: src.condition, completeness: src.completeness};
   });
+  state.reviewed = {batch: result.batch, rows: reviewedRows};
+  save();
+  api.applyScanReview(result, () => lines);
  };
 
- const onConfirmed = () => {
-  if (!state.reviewedCodes.length) return;
-  const drop = new Set(state.reviewedCodes);
-  state.rows = state.rows.filter(r => !drop.has(r.code));
-  state.reviewedCodes = [];
-  if (expandedCode && drop.has(expandedCode)) expandedCode = null;
+ // Only the Add of the scan's own review takes sets off the list, and only as many as it held: a scan made meanwhile stays.
+ const onConfirmed = batch => {
+  const reviewed = state.reviewed;
+  if (!reviewed || reviewed.batch !== batch) return;
+  const added = new Map(reviewed.rows);
+  state.rows = state.rows.filter(row => {
+   if (!added.has(row.code)) return true;
+   const left = api.rowCopies(row) - added.get(row.code);
+   if (left > 0) Object.assign(row, {quantity: left, notice: ''});
+   return left > 0;
+  });
+  state.reviewed = null;
+  if (expandedCode && !findRowByCode(expandedCode)) expandedCode = null;
   save();
   render();
   api.countQueue();
  };
 
  const onDiscarded = () => {
-  if (!state.reviewedCodes.length) return;
-  state.reviewedCodes = [];
+  if (!state.reviewed) return;
+  state.reviewed = null;
   save();
-  render();
-  api.countQueue();
  };
 
  api.setHook({summary, review, onConfirmed, onDiscarded});

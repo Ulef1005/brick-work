@@ -171,7 +171,7 @@ def test_stored_barcode_sets_is_empty_without_a_stored_reply(coll):
     assert brickset.stored_barcode_sets(coll.db, gs1('570000000114')) == []
 
 
-@pytest.mark.parametrize('code', ['1234567', '12345678901234'])
+@pytest.mark.parametrize('code', ['12345678901234'])
 def test_barcode_like_digits_not_in_catalogue_give_check(coll, monkeypatch, code):
     keyed(monkeypatch, 'brickset')
     assert only_row(review(coll.db, code)) == {'number': code, 'reason': MSG_CHECK_DIGIT, 'barcode': {'state': 'check'}}
@@ -226,3 +226,41 @@ def test_the_sets_to_choose_from_show_the_catalogues_picture(coll, monkeypatch):
     monkeypatch.setattr(add, 'decorate', lambda db, row: {**row, 'image': 'syn.jpg' if row['item_id'] == known else None})
     sets = only_row(review(coll.db, code))['barcode']['sets']
     assert [(s['number'], s['image']) for s in sets] == [('1000-1', 'syn.jpg'), ('7999-1', None)]
+
+
+def test_one_odd_candidate_does_not_refuse_the_review(coll, monkeypatch):
+    keyed(monkeypatch, 'brickset')
+    code = gs1('570000000111')
+    answer_with(monkeypatch, {code: sets_reply(named('1000', 'Invented One', ean=code), named('7999', 'Own number', ean=code))})
+    identify = add._identify
+
+    def picky(db, row):
+        if row.get('number') == '7999-1':
+            raise ValueError('This number belongs to your own set')
+        return identify(db, row)
+
+    monkeypatch.setattr(add, '_identify', picky)
+    result = review(coll.db, code + '\n1000-1')
+    assert [r['number'] for r in result['items']] == ['1000-1']
+    assert [(s['number'], s['image']) for s in only_barcode(result)['sets']] == [('1000-1', None), ('7999-1', None)]
+
+
+def test_a_linked_candidate_carries_the_catalogues_number(coll, monkeypatch):
+    """Choose sends the number of the card: it must be the set that the card shows."""
+    from brickwork.core.sources import brickset
+    keyed(monkeypatch, 'brickset')
+    code = gs1('570000000112')
+    answer_with(monkeypatch, {code: sets_reply(named('7998', 'Linked', ean=code), named('7999', 'Other', ean=code))})
+    monkeypatch.setattr(brickset, 'linked_item', lambda db, number: coll.item('sets', '1000-1') if number == '7998-1' else None)
+    assert [s['number'] for s in only_barcode(review(coll.db, code))['sets']] == ['1000-1', '7999-1']
+
+
+def test_a_seven_digit_set_number_is_no_cut_off_barcode(coll, monkeypatch):
+    keyed(monkeypatch, 'brickset')
+    assert review(coll.db, '5006744')['items'][0]['unknown'] is True
+    assert only_row(review(coll.db, '50067441'))['barcode'] == {'state': 'check'}
+
+
+def only_barcode(result):
+    (row,) = result['unresolved']
+    return row['barcode']

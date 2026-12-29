@@ -489,7 +489,7 @@ const unknownSetB = {
    }
    if (url.endsWith('/review') && body.mode === 'search') {
     return okJson({
-     token: 'fresh-token-after-hour',
+     batch: 'b1', token: 'fresh-token-after-hour',
      items: body.items.map(it => ({
       item_id: it.item_id ?? null,
       unknown: it.item_id == null,
@@ -567,13 +567,13 @@ const unknownSetB = {
  {
   const storage = makeStorage();
   storage.setItem('bw-add-scan', JSON.stringify({
-   where: 'owned', condition: 'new', completeness: 'sealed', reviewedCodes: [],
+   where: 'owned', condition: 'new', completeness: 'sealed', reviewed: null,
    rows: [{code: '777', number: null, item_id: null, name: '', theme: '', year: null, picture: null, quantity: 1, condition: 'new', completeness: 'sealed', problem: null, owned: 0, unknown: false, pending: true, notice: ''}],
   }));
   const h = createHarness({storage, handler: async (url, body) => {
    if (url.endsWith('/review') && body.mode === 'paste' && body.text === '777') return setReply({...fishingCutter, item_id: 777, number: '777-1', label: '777-1', name: '<script>Safe</script>'});
    if (url.endsWith('/review') && body.mode === 'paste' && body.text === '000') return problemReply('000', 'Unknown', {state: 'unreachable'});
-   if (url.endsWith('/review') && body.mode === 'search') return okJson({token: 't2', items: [{...fishingCutter, item_id: 777, number: '777-1', label: '777-1', completeness: ''}], unresolved: [], candidates: false});
+   if (url.endsWith('/review') && body.mode === 'search') return okJson({batch: 'b2', token: 't2', items: [{...fishingCutter, item_id: 777, number: '777-1', label: '777-1', completeness: ''}], unresolved: [], candidates: false});
    if (url.endsWith('/confirm')) return okJson({batch: 'b2', receipts: [{job_id: 1, label: '777-1', name: 'Fishing Cutter', kind: 'set', url: '/x'}]});
    if (url.includes('/jobs/')) return okJson({events: []});
    throw Error('Unexpected ' + url);
@@ -649,7 +649,7 @@ const unknownSetB = {
   // Removing a row moves focus sensibly.
   await h.q('[data-scan-remove="400"]').trigger('click');
   assert.equal(h.q('[data-scan-code="400"]'), null);
-  assert.ok(h.document.activeElement);
+  assert.equal(h.document.activeElement, h.q('[data-scan-input]'));
  }
 
  // 6b. Review waits for the lookup that is still running, and stays on the list when that one finds nothing.
@@ -726,7 +726,7 @@ const unknownSetB = {
   await h.q('[data-scan-toggle="101"]').trigger('click');
   await h.q('[data-scan-remove="101"]').trigger('click');
   assert.equal(h.q('[data-scan-code="101"]'), null);
-  assert.equal(h.document.activeElement, h.q('[data-scan-toggle="102"]'));
+  assert.equal(h.document.activeElement, h.q('[data-scan-input]'));   // ready for the next scan
  }
 
  // 10. (A2) Counter and Review button sum the quantities, the row still being looked up included, problem rows not.
@@ -900,6 +900,94 @@ const unknownSetB = {
   gates[2](); await flush(); await flush();
   assert.deepEqual(order, ['first', 'second', 'third']);
   assert.deepEqual(Array.from(h.qa('[data-scan-code]')).map(el => el.dataset.scanCode), ['third', 'second', 'first']);
+ }
+
+ // 16. Only the Add of the scan's own review takes rows off the list, only the lines it held, and only their quantity.
+ {
+  let hold = null, batches = 0;
+  const h = createHarness({handler: async (url, body) => {
+   if (url.endsWith('/picture')) return okJson({image: null});
+   if (url.endsWith('/confirm')) return okJson({batch: body.token, receipts: []});
+   if (body.mode === 'search') {
+    if (hold) await hold;
+    const batch = `b${++batches}`;
+    const kept = body.items.filter(i => i.item_id !== 3);      // the server refuses set 3
+    return okJson({batch, token: batch, items: kept.map(i => ({...fishingCutter, item_id: i.item_id, number: `${i.item_id}-1`, label: `${i.item_id}-1`, quantity: i.quantity, completeness: ''})),
+     unresolved: body.items.filter(i => i.item_id === 3).map(() => ({number: '3-1', reason: 'Refused'})), candidates: false});
+   }
+   return setReply({...fishingCutter, item_id: Number(body.text), number: `${body.text}-1`, label: `${body.text}-1`, name: `Set ${body.text}`, owned: 0});
+  }});
+  for (const code of ['1', '2', '3']) await h.scan(code);
+  assert.equal(h.requests[0].body.scan, true);
+  await h.q('[data-review]').trigger('click');
+  const codes = () => Array.from(h.qa('[data-scan-code]')).map(n => n.dataset.scanCode);
+  const other = JSON.parse(h.storage.getItem('bw-add-scan'));
+  assert.deepEqual(other.reviewed, {batch: 'b1', rows: [['2', 1], ['1', 1]]});
+
+  // Another review replaced it on the page: its Add leaves the scanned sets alone.
+  h.window.BrickAdd.scan.applyScanReview({batch: 'other', token: 'other', items: [{...fishingCutter}], unresolved: [], candidates: false});
+  await h.q('[data-confirm]').trigger('click');
+  assert.deepEqual(codes(), ['3', '2', '1']);
+
+  // Set 1 is scanned again while the request runs: Add takes one, one stays. Set 3 was refused and stays too.
+  let release;
+  hold = new Promise(resolve => { release = resolve; });
+  const pressed = h.q('[data-review]').trigger('click');
+  await flush();
+  await h.scan('1');
+  release(); await pressed; await flush();
+  await h.q('[data-confirm]').trigger('click');
+  assert.deepEqual(codes(), ['3', '1']);
+  assert.ok(textOf(h.q('[data-scan-code="1"]')).includes('1 × New'));
+ }
+
+ // 17. A scan that lands in a quantity field is a scan, and the quantity stays.
+ {
+  const h = createHarness({handler: async (url, body) => setReply({...fishingCutter, item_id: Number(body.text), number: `${body.text}-1`, label: `${body.text}-1`, name: `Set ${body.text}`, owned: 0})});
+  await h.scan('7');
+  await h.q('[data-scan-toggle="7"]').trigger('click');
+  const qty = h.q('[data-scan-qty="7"]');
+  for (const typed of ['5', '57020', '5702017153261']) { qty.value = typed; await qty.trigger('input'); }
+  await qty.trigger('keydown', {key: 'Enter'});
+  assert.equal(h.q('[data-scan-qty="7"]').value, '1');
+  assert.ok(h.q('[data-scan-code="5702017153261"]'));
+  assert.equal(h.document.activeElement, h.q('[data-scan-input]'));
+ }
+
+ // 18. A lookup that ends while its own quantity has the focus gives the focus to the new field, not to the page.
+ {
+  let release;
+  const h = createHarness({handler: async () => { await new Promise(resolve => { release = resolve; }); return setReply({...fishingCutter}); }});
+  await h.scan('8');
+  await h.q('[data-scan-toggle="8"]').trigger('click');
+  const old = h.q('[data-scan-qty="8"]');
+  release(); await flush(); await flush();
+  assert.notEqual(h.q('[data-scan-qty="8"]'), old);
+  assert.equal(h.document.activeElement, h.q('[data-scan-qty="8"]'));
+ }
+
+ // 19. Problem cards: a second box counts, a wrong typed number keeps the card, no sets to choose from asks for the number, a refusal shows its reason.
+ {
+  const replies = {
+   miss: problemReply('miss', 'No match', {state: 'none'}),
+   '12345678': problemReply('12345678', 'Short', {state: 'check'}),
+   mine: problemReply('mine', 'This number belongs to your own set'),
+   '4642-1': setReply({...fishingCutter}),
+   empty: problemReply('empty', 'Two sets', {state: 'several', sets: []}),
+  };
+  const h = createHarness({handler: async (url, body) => replies[body.text]});
+  const look = async text => { h.q('[data-scan-set-input="miss"]').value = text; await h.q('[data-scan-lookup="miss"]').trigger('click'); await flush(); };
+  await h.scan('empty');
+  assert.ok(h.q('[data-scan-set-input="empty"]') && h.q('[data-scan-remove="empty"]'));
+  await h.scan('miss');
+  await h.scan('miss');
+  await look('12345678');
+  assert.ok(h.q('[data-scan-set-input="miss"]'));
+  assert.equal(h.q('[data-scan-alert]').hidden, false);
+  await look('mine');
+  assert.ok(textOf(h.q('[data-scan-code="miss"]')).includes('This number belongs to your own set'));
+  await look('4642-1');
+  assert.ok(textOf(h.q('[data-scan-code="miss"]')).includes('2 × New'));
  }
 
  console.log('Brick Work Scan runtime: queue, repeat, reload, long session, problem cards, wishlist, read-only and demo passed');

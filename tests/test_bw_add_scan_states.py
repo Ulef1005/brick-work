@@ -25,8 +25,8 @@ def _load_seed_module() -> dict:
         "console.log(JSON.stringify({"
         "STORAGE_KEY:s.STORAGE_KEY,"
         "SEEDS:s.SEEDS,"
-        "unrelated:s.seedScriptFor({url:'http://127.0.0.1:5000/manage/add',out:'/tmp/other/other-1440-light.png'}),"
-        "scripts:Object.fromEntries(Object.keys(s.SEEDS).map(k=>[k,s.seedScriptFor({url:'http://127.0.0.1:5000/manage/add',out:'/tmp/'+k+'/'+k+'-1440-light.png'})]))"
+        "unrelated:s.seedScriptFor({url:'http://127.0.0.1:5000/manage/add',state:'b1-other'}),"
+        "scripts:Object.fromEntries(Object.keys(s.SEEDS).map(k=>[k,s.seedScriptFor({url:'http://127.0.0.1:5000/manage/add',state:k})]))"
         "}));"
     )
     result = subprocess.run(['node', '-e', script], check=True, capture_output=True, text=True)

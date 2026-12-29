@@ -388,7 +388,7 @@ def quantity(value):
 
 PASTE_LINE = re.compile(r'\s*([A-Za-z0-9.-]{1,32})(?:\s+[x×]\s*([0-9]+)|\s*,\s*([1-9][0-9]?))?\s*')
 BARCODE = re.compile(r'[0-9]{12,13}')
-BARCODE_LIKE = re.compile(r'[0-9]{7,14}')
+BARCODE_LIKE = re.compile(r'[0-9]{8,14}')                      # set numbers go up to seven digits
 
 
 def paste(text, kind):
@@ -1441,8 +1441,12 @@ def _barcode_detail(db, error):
     for option in sets:                                               # the catalogue's picture: the page loads none from Brickset
         item_id = brickset.linked_item(db, option['number'])
         if item_id is None:
-            item_id, _ = _identify(db, dict(kind='set', number=option['number']))
-        option['image'] = decorate(db, dict(item_id=item_id, kind='set')).get('image') if item_id is not None else None
+            try:
+                item_id, _ = _identify(db, dict(kind='set', number=option['number']))
+            except ValueError:                                        # one odd number must not refuse the whole review
+                item_id = None
+        shown = decorate(db, dict(item_id=item_id, kind='set')) if item_id is not None else {}
+        option.update(number=shown.get('number') or option['number'], image=shown.get('image'))      # Choose sends this number
     return dict(state=error.state, sets=sets)
 
 

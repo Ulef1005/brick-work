@@ -3,15 +3,13 @@
    so captures never contact Brickset or any other host. */
 'use strict';
 
-const path = require('node:path');
-
 const STORAGE_KEY = 'bw-add-scan';
 
 const baseState = rows => ({
  where: 'owned',
  condition: 'new',
  completeness: 'sealed',
- reviewedCodes: [],
+ reviewed: null,
  rows,
 });
 
@@ -42,14 +40,7 @@ const SEEDS = Object.freeze({
  ]),
 });
 
-const stateNameFor = job => {
- if (job?.state && Object.prototype.hasOwnProperty.call(SEEDS, job.state)) return job.state;
- if (typeof job?.out === 'string') {
-  const folder = path.basename(path.dirname(job.out));
-  if (Object.prototype.hasOwnProperty.call(SEEDS, folder)) return folder;
- }
- return null;
-};
+const stateNameFor = job => (Object.prototype.hasOwnProperty.call(SEEDS, job?.state) ? job.state : null);
 
 const seedScriptFor = job => {
  const name = stateNameFor(job);

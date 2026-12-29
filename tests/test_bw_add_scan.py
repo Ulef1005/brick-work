@@ -73,6 +73,12 @@ def test_demo_shim_sets_demo_flag():
     assert 'window.BrickWorkDemo' in shim
 
 
-def test_review_answer_passes_barcode_states():
-    views = (ROOT / 'brickwork/web/views.py').read_text(encoding='utf-8')
-    assert 'barcode_states=True' in views
+def test_only_the_scan_page_gets_barcode_states(client, monkeypatch):
+    from brickwork.core import add
+    asked, resolve = [], add.resolve
+    monkeypatch.setattr(add, 'resolve', lambda *args, **more: asked.append(more['barcode_states']) or resolve(*args, **more))
+    token = _soup(client, '/manage/add?mode=scan').select_one('#bw-add')['data-csrf']
+    for extra in ({'scan': True}, {}):
+        answer = client.post('/manage/add/review', json={'csrf_token': token, 'mode': 'paste', 'type': 'set', 'where': 'owned', 'text': '12345678', **extra})
+        assert answer.status_code == 200, answer.get_json()
+    assert asked == [True, False]

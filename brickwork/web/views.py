@@ -1180,7 +1180,7 @@ def _review_answer(db, data, kind, where, mode):
         rows, photo, file_origin, missed = _review_rows(db, mode, kind, where, data)
         proposal = add.resolve(db, rows, where, list_id=data.get('list_id') or 'default',
                                map_wanted_ids=data.get('map_wanted_ids', 'true') not in (False, 'false'),
-                               barcode_states=True)
+                               barcode_states=data.get('scan') is True)
         if mode == 'file' and not proposal['items'] and not proposal['unresolved']:
             raise ValueError(NO_FILE_LINES)
         if photo:

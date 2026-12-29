@@ -588,7 +588,7 @@ const chips=(row,offers)=>{
    if(review){review.sent=!['said','refused'].includes(error.kind) || unsure || !!error.data?.receipts?.length;keepReview();renderKept();}
    throw error;
   }
-  batch=result.batch;kept=null;forget();scanHook?.onConfirmed?.();
+  batch=result.batch;kept=null;forget();scanHook?.onConfirmed?.(batch);
   if(hasOpenItem && !openWaiting)stripUrl();
   $('review-panel').hidden=true;$('intake').hidden=true;$('jobs').hidden=false;step('added');$('job-list').replaceChildren();$('undo').disabled=false;$('undo').hidden=false;
   const instructionLine=$('instruction-result');undone=false;

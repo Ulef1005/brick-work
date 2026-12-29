@@ -106,10 +106,11 @@ def digest(name):
 # Refreshed for schema 4.15 (#13): `copy.custom_version_id` is a new NULL column and the three `custom_item` tables are new and empty; compared table
 # by table with main, only `meta` (the version row), `copy` (that column) and the new tables differ in each world, catalogue.db not at all.
 # Refreshed for schema 4.16 (#1458): the table instruction_folder_file is new and empty; compared table by table with main, only meta (the version row) and the new table differ in each world, catalogue.db not at all.
+# Refreshed for schema 4.17 (#2016): the table saved_view is new and empty; compared table by table with main, only meta (the version row) and the new table differ in each world, catalogue.db not at all.
 BEFORE = {
-    'demo': 'c0c9c3d368b058904b781fc06a1eca2c80e0a8d3523831f3a261040036dc187f',
-    'showcase': '7ea33f39df83a8522ca55032be383de43603212600184a41f6f8b611969ffd70',
-    'extras': 'fcae5cd6d52e022fb0fb9e124a5c7a9d3b6edb29602fd9777e62d3ed6dff25f0',
+    'demo': '60c24be031ba4ef4148ab3eed8003156f2aabe11b41a7a21767e3db52b6a93ba',
+    'showcase': '5677ef8efd99cf5f336245174b82986a34a70341c756c8da6169e067b84304ea',
+    'extras': '600ab538f6430bda2543337d15389aaa14690ce684170710175f5c67ffd4965d',
 }
 
 

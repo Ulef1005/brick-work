@@ -16,7 +16,7 @@ from .collection import defects
 from ..web.formatting import money, short_age
 
 FIELDS = ('type number name colour color_id rgb ink category theme year quantity missing damaged in_sets image unresolved entity ids condition status storage place '
-          'flags lot duplicates price lot_links defects price_basis missing_parts missing_figures pdf_available max_price subtheme tags item_id also source added in_sets_missing in_sets_damaged in_sets_defects bars via list still build_state').split()
+          'flags lot duplicates price lot_links defects price_basis missing_parts missing_figures pdf_available max_price subtheme tags item_id also source added in_sets_missing in_sets_damaged in_sets_defects bars via list still build_state copies').split()
 DEFAULTS = {18: [''], 19: [''], 20: ['null'], 21: ['null'], 22: [], 23: ['null'], 43: [], 44: [], 46: ['']}   # what the browser decoder restores for an omitted field
 KEYS = [str(i) for i in range(len(FIELDS))]
 EMPTY = (None, '', False, 0, [])
@@ -57,8 +57,17 @@ def _price_group(r, p, wish, wanted, missing):
             [p.get('condition'), p.get('guide'), p.get('source')] if p else None]
 
 
+def _copies(r, wish):
+    """Field 47, only for a set row with several copies: what the copy filters read of each, so one copy can be asked to meet them all (#2015)."""
+    instances = r.get('instances', [])
+    if wish or r['item_type'] != 'S' or (r.get('quantity') or 0) <= 1 or len(instances) <= 1:
+        return []
+    from .export_page import copy_entries   # not at the top: export_page imports this module
+    return copy_entries(instances, r.get('copy_lists', {}))
+
+
 def _rest(r, wish):
-    """Fields 29-46: the rest; single place, use it rather than writing a copy."""
+    """Fields 29-47: the rest; single place, use it rather than writing a copy."""
     return [r.get('missing_parts') or 0, r.get('missing_figures') or 0, r.get('pdf_available') or False,
             (money(r.get('max_price'), r.get('max_price_currency') or '', fixed=True) if wish and r.get('max_price') is not None else None),
             ((r.get('properties') or {}).get('subtheme') or {}).get('value') if r['item_type'] == 'S' and not wish else None,
@@ -67,7 +76,8 @@ def _rest(r, wish):
             r.get('added'), r.get('in_sets_missing') or 0, r.get('in_sets_damaged') or 0, defects(r.get('in_sets_missing'), r.get('in_sets_damaged')),
             r.get('bars') or [], r.get('via') or [], r.get('list') or [],   # a set row's bars: [found, missing, total, figures missing] per copy (null: a copy with no part list), in the order of its statuses (core/collection.py `_copy_bars`)
             None if r.get('image') else r.get('still'),   # the 3D model still {url, credit}, only where there is no picture
-            r.get('build_states') or [build_state.shown(r) or '']]   # #1819: one per copy, in the order of its statuses ('' = not set)
+            r.get('build_states') or [build_state.shown(r) or ''],   # #1819: one per copy, in the order of its statuses ('' = not set)
+            _copies(r, wish)]
 
 
 def _record(r):
@@ -87,6 +97,8 @@ def payload(rows, query="", filters=None, sort="index", direction="asc"):
         # No query, filter or sort keeps every row in its order (`filter_rows` by index ascending): only another view decodes and orders.
         ordered = filter_rows(decode(records), query, filters, sort, direction)
         records = [records[int(row['id'])] for row in ordered]
+    # The last field (`copies`) is named only when a record holds it: a list without such a row is written as before.
+    fields = FIELDS if any(KEYS[-1] in record for record in records) else FIELDS[:-1]
     # Same script-safe escaping as Jinja tojson, with compact separators.
-    encoded = json.dumps({'fields':FIELDS, 'rows':records}, separators=(',', ':'), ensure_ascii=False)
+    encoded = json.dumps({'fields':fields, 'rows':records},separators=(',', ':'), ensure_ascii=False)
     return Markup(encoded.replace('&', '\\u0026').replace('<', '\\u003c').replace('>', '\\u003e').replace("'", '\\u0027'))

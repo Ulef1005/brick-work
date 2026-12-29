@@ -13,7 +13,7 @@ import re
 from collections import OrderedDict
 from datetime import date
 
-from . import collection, collection_export, errors, gaps, items, list_exports, list_records, listing, own_export, planning, wishlists
+from . import build_state, collection, collection_export, errors, gaps, items, list_exports, list_records, listing, own_export, planning, wishlists
 from .known_secrets import known_secrets
 
 EXTENSIONS = {'bricklink_xml': 'xml', 'csv': 'csv', 'sqlite': 'sqlite'}
@@ -527,7 +527,18 @@ def _collection_omitted(skipped):
 
 COPY_FIELDS = {'condition': 'condition', 'storage': 'storage_id', 'place': 'place_id', 'lot': 'lot_id',
                'status': 'completeness', 'flag': 'flags', 'flags': 'flags', 'tag': 'flags', 'has': 'flags',
-               'problem': None, 'via': 'added_via', 'list': None}
+               'problem': None, 'via': 'added_via', 'list': None, 'build_state': 'build_state', 'missing_over': 'missing_parts'}
+
+# What a packed Sets row holds per copy (#2015); flag ids are not filtered on the page.
+PACKED_COPY_KEYS = ('condition', 'storage', 'place', 'lot', 'status', 'build_state', 'flags', 'problem', 'via', 'list', 'missing_over')
+
+
+def copy_entries(instances, lists=None):
+    """One compact entry per copy for the browser's filters, made by `_probe` so both sides read a copy the same way; empty values are left out."""
+    sources = lists or {}
+    probes = (_probe(instance, 0, PACKED_COPY_KEYS, sources) for instance in instances)
+    return [{key: value for key, value in probe.items() if key not in ('id', 'index') and value not in (None, '', 0, [], [''], 'null')}
+            for probe in probes]
 
 
 def _probe(row, index, copy_filters, sources):
@@ -547,6 +558,10 @@ def _probe(row, index, copy_filters, sources):
             own['via'] = (value or 'before') if row.get('quantity') != 0 else None
         elif key == 'status':
             own['status'] = 'incomplete' if row.get('lent') else value or ''      # the shown completeness (#1821)
+        elif key == 'build_state':
+            own['build_state'] = [build_state.shown(row) or '']                   # a list: `listing` reads a single value as a copy record
+        elif key == 'missing_over':
+            own['missing_parts'] = value or 0                                     # the field the predicate reads: parts, not figures
         else:
             own[key] = value or ('null' if key in ('storage', 'place', 'lot') else '')
     return own
@@ -593,6 +608,8 @@ def _filter_label(db, key, value, rows):
         return collection.source_words().get(value, value)
     if key in ('type', 'item_type'):
         return collection.TYPES.get(value, value)
+    if key == 'missing_over':
+        return 'More than ' + str(int(value))
     if key == 'duplicates':
         return 'Duplicates' if value == 'true' else 'No duplicates'
     if key in ('condition', 'status', 'inventory', 'problem'):

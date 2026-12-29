@@ -37,6 +37,8 @@ When no copy has a storage, the label and the index do not appear and the sets s
 - The tabs **All**, **Incomplete**, **Not checked**, **Complete** and **Sealed** filter by status. Each shows how many sets it holds.
 - Search by set number or name. Choose **Sort** to order by number, name, year, missing parts, used price or date added. On a phone, search and **Sort** are at the top of the Filter sheet.
 - **Filter** opens a sheet with the other filters, the grouping (storage by default) and **Select mode**. See [Edit many at once](edit-many-at-once.md) and [Give many things a place](storage.md#give-many-things-a-place) for what Select mode does.
+- Under **Missing parts**, choose **More than 10**, **More than 50** or type a number of your own. It counts the missing parts of one copy, not figures. **All sets** turns it off.
+- When a set has several copies, one copy must meet all the copy filters together, such as storage and status. So the page and **Export these** show the same sets.
 
 ## Find a part by its element number
 

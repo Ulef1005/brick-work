@@ -1,6 +1,6 @@
 /* #2017: the Sets page's list state in a real browser, on the page the server renders.
 
-    node tests/toni_saved_view_restore_runtime.cjs CHROME BASE_URL SCENARIO VIEW_ID */
+    node tests/toni_saved_view_restore_browser.cjs CHROME BASE_URL SCENARIO VIEW_ID */
 const assert = require('node:assert/strict');
 const {launch} = require('../scripts/chrome_launch.cjs');
 

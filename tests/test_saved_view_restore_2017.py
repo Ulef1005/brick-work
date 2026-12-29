@@ -19,7 +19,7 @@ from brickwork.core.connect import connect
 from brickwork.core.transaction import transaction
 from brickwork.store4.connect import now
 
-RUNTIME = Path(__file__).resolve().parent / 'toni_saved_view_restore_runtime.cjs'
+RUNTIME = Path(__file__).resolve().parent / 'toni_saved_view_restore_browser.cjs'
 CLONES = 150   # more than two pages of the Sets list
 
 

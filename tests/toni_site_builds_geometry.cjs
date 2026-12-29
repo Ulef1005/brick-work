@@ -76,6 +76,7 @@ let child=null;
       }
       const sheet=document.getElementById('bw-site-load');
       if(!sheet||!sheet.open)return {wait:true};
+      sheet.getAnimations().forEach(a=>a.finish());   // it slides in: measure where it ends
       const logoMeasure=root=>{
        const tile=root.querySelector('.bm-site-logo');
        const img=tile?tile.querySelector('img'):null;

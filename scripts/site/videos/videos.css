@@ -1,7 +1,8 @@
 /* The video cards, and the page "Tutorial videos": violet over the whole width, under the yellow header. The cards' rules stand on their own, so that
-   another page can use them; the page's rules are under `main.videos`. The media query at the end must stay last: it wins by order. */
+   another page can use them; the page's rules are under `main.videos` and the yellow header's under `html.tw-light[data-theme-fixed]:has(main.videos)`.
+   The media query at the end must stay last: it wins by order. */
 
-html.tw-light[data-theme-fixed] {
+html.tw-light[data-theme-fixed]:has(main.videos) {
   --vd-ink: #1A1E1E;
   --vd-yellow: #FFC629;
 

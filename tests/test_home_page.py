@@ -1,6 +1,8 @@
 """Checks for the home page (/), its progressive 3D part wall and its shared three.js copy."""
 import json
 import re
+import shutil
+from pathlib import Path
 
 from scripts import build_site, build_test_site, home_site, videos_site
 
@@ -203,6 +205,10 @@ def test_build_test_preserves_existing_three(tmp_path):
     bt_data = tmp_path / 'bt-data'
     (bt_data / 'img').mkdir(parents=True)
     (bt_data / 'runs').mkdir()
+    (bt_data / 'models').mkdir()
+    glb = Path(__file__).resolve().parent / 'fixtures' / 'model3d' / 'fixture.glb'
+    shutil.copy(glb, bt_data / 'models' / 'instructions.glb')
+    shutil.copy(glb, bt_data / 'models' / 'r1-1.glb')
     (bt_data / 'img/b1.png').write_bytes(b'\x89PNG\r\n\x1a\n')
     (bt_data / 'builds.json').write_text(json.dumps({
         'schema': 1,
@@ -217,6 +223,7 @@ def test_build_test_preserves_existing_three(tmp_path):
             'designer': 'Designer',
             'moc_url': 'https://example.com/moc',
             'picture': 'b1.png',
+            'model_3d': 'instructions.glb',
         }],
     }), encoding='utf-8')
     (bt_data / 'runs/r1.json').write_text(json.dumps({
@@ -231,13 +238,31 @@ def test_build_test_preserves_existing_three(tmp_path):
         'place_any_colour': {'4': 6, '8': 6, '20': 6},
         'steps_before_first_mistake': 1,
         'run_date': '2026-01-01',
+        'model_3d': 'r1-1.glb',
     }), encoding='utf-8')
 
     out = tmp_path / 'site'
     build_test_site.copy_three(out)
     build_test_site.build_test(out, bt_data)
+    out_3d = out / 'build-test/3d'
+    assert (out_3d / 'instructions.glb').is_file()
+    assert (out_3d / 'r1-1.glb').is_file()
+    assert (out_3d / 'build-test-3d.js').is_file()
     for rel in build_test_site.THREE_FILES:
-        assert (out / 'build-test/3d/three' / rel).is_file()
+        assert (out_3d / 'three' / rel).is_file()
+
+
+def _declarations_for(block, target):
+    """Return the declarations dict for `target` inside a CSS media block body (handles comma-separated selector lists)."""
+    clean = re.sub(r'/\*.*?\*/', '', block, flags=re.S)
+    decls = {}
+    for selectors, body in re.findall(r'([^{}]+)\{([^{}]*)\}', clean):
+        if target in [' '.join(part.split()) for part in selectors.split(',')]:
+            for item in body.split(';'):
+                if ':' in item:
+                    prop, value = item.split(':', 1)
+                    decls[prop.strip().lower()] = ' '.join(value.split())
+    return decls
 
 
 def test_home_css_fixes():
@@ -245,8 +270,9 @@ def test_home_css_fixes():
     six_card_selector = ':has(> .vd-card:nth-child(6)):not(:has(> .vd-card:nth-child(7)))'
     desktop_801 = re.search(r'@media \(min-width: 801px\)\s*\{(.*?)\n\}', css, re.S)
     assert desktop_801
-    assert f'.hm-vg{six_card_selector}' in desktop_801[1]
+    assert _declarations_for(desktop_801[1], f'.hm-vg{six_card_selector}').get('grid-template-columns') == 'repeat(3, minmax(0, 1fr))'
     phone_800 = re.search(r'@media \(max-width: 800px\)\s*\{(.*?)\n\}', css, re.S)
     assert phone_800
-    assert 'main.hm-home .hm-hero' in phone_800[1]
-    assert f'.hm-vg{six_card_selector} .vd-card:nth-child(6)' in phone_800[1]
+    assert _declarations_for(phone_800[1], f'.hm-vg{six_card_selector} .vd-card:nth-child(6)').get('display') == 'none'
+    assert _declarations_for(phone_800[1], 'main.hm-home .hm-hero').get('grid-template-columns') == 'minmax(0, 1fr)'
+    assert _declarations_for(phone_800[1], '.hm-vg').get('grid-template-columns') == 'repeat(2, minmax(0, 1fr))'

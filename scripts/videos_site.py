@@ -111,7 +111,10 @@ def home_videos(data, limit=9):
 
 
 def sentence(data):
-    return f'{len(data["videos"])} short videos, about a minute each.'
+    count = len(data['videos'])
+    if count == 1:
+        return '1 short video, about a minute long.'
+    return f'{count} short videos, about a minute each.'
 
 
 # ---------------------------------------------------------------- markup

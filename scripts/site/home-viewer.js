@@ -49,7 +49,7 @@ function applyColour(root, hex) {
   });
 }
 
-export function stage(canvas, { onLost, reducedMotion = false } = {}) {
+export function stage(canvas, { onLost, still = matchMedia('(prefers-reduced-motion: reduce)') } = {}) {
   const renderer = new THREE.WebGLRenderer({ canvas, alpha: true, antialias: true });
   renderer.toneMapping = THREE.NeutralToneMapping;
   const scene = new THREE.Scene();
@@ -100,8 +100,15 @@ export function stage(canvas, { onLost, reducedMotion = false } = {}) {
     camera.updateProjectionMatrix();
   };
 
-  const isDamping = () => !reducedMotion && (!pointer || pointer.mode !== 'drag') && (Math.abs(velTheta) > VEL_EPS || Math.abs(velPhi) > VEL_EPS);
-  const shouldRun = () => alive && part !== null && inView && tabVisible && (dirty || (autoSpin && !reducedMotion) || isDamping());
+  const isDamping = () => !still.matches && (!pointer || pointer.mode !== 'drag') && (Math.abs(velTheta) > VEL_EPS || Math.abs(velPhi) > VEL_EPS);
+  const shouldRun = () => alive && part !== null && inView && tabVisible && (dirty || (autoSpin && !still.matches) || isDamping());
+
+  const clearPart = () => {
+    if (!part) return;
+    scene.remove(part);
+    disposeObject(part);
+    part = null;
+  };
 
   const stopLoop = () => {
     if (rafId) {
@@ -126,7 +133,7 @@ export function stage(canvas, { onLost, reducedMotion = false } = {}) {
     }
     const dt = typeof now === 'number' && lastTime !== null ? Math.max(0, now - lastTime) : 0;
     lastTime = typeof now === 'number' ? now : null;
-    if (autoSpin && !reducedMotion) {
+    if (autoSpin && !still.matches) {
       const step = Math.min(dt, Math.max(0, SPIN_MS - spinElapsed));
       spinElapsed += step;
       part.rotation.y += (SPIN_SPEED * step) / 1000;
@@ -157,7 +164,8 @@ export function stage(canvas, { onLost, reducedMotion = false } = {}) {
   // Custom pointer handling keeps vertical touch swipes scrolling the page without wheel or zoom capture.
   const onPointerDown = (event) => {
     if (pointer || (event.pointerType === 'mouse' && event.button !== 0)) return;
-    stopSpin();
+    velTheta = 0;
+    velPhi = 0;
     pointer = {
       id: event.pointerId,
       startX: event.clientX,
@@ -167,9 +175,10 @@ export function stage(canvas, { onLost, reducedMotion = false } = {}) {
       mode: event.pointerType === 'touch' ? 'decide' : 'drag',
     };
     if (pointer.mode === 'drag') {
-      velTheta = 0;
-      velPhi = 0;
+      stopSpin();
       canvas.setPointerCapture(event.pointerId);
+    } else if (!shouldRun()) {
+      stopLoop();
     }
   };
 
@@ -199,7 +208,7 @@ export function stage(canvas, { onLost, reducedMotion = false } = {}) {
     const dPhi = -dy * 0.008;
     theta += dTheta;
     phi = Math.min(MAX_PHI, Math.max(MIN_PHI, phi + dPhi));
-    if (!reducedMotion) {
+    if (!still.matches) {
       velTheta = dTheta;
       velPhi = dPhi;
     }
@@ -207,14 +216,19 @@ export function stage(canvas, { onLost, reducedMotion = false } = {}) {
     kick();
   };
 
-  const onPointerUp = (event) => {
+  const endPointer = (event, cancelled) => {
     if (!pointer || event.pointerId !== pointer.id) return;
     if (pointer.mode === 'drag' && canvas.hasPointerCapture(event.pointerId)) {
       canvas.releasePointerCapture(event.pointerId);
+    } else if (!cancelled && pointer.mode === 'decide') {
+      stopSpin();
     }
     pointer = null;
     kick();
   };
+
+  const onPointerUp = (event) => endPointer(event, false);
+  const onPointerCancel = (event) => endPointer(event, true);
 
   const onKeyDown = (event) => {
     if (event.key === 'ArrowLeft') theta += KEY_STEP;
@@ -234,6 +248,14 @@ export function stage(canvas, { onLost, reducedMotion = false } = {}) {
     tabVisible = !document.hidden;
     if (tabVisible) kick();
     else stopLoop();
+  };
+
+  const onMotionChange = () => {
+    if (!still.matches) return;
+    autoSpin = false;
+    velTheta = 0;
+    velPhi = 0;
+    if (!dirty) stopLoop();
   };
 
   const onContextLost = (event) => {
@@ -261,13 +283,20 @@ export function stage(canvas, { onLost, reducedMotion = false } = {}) {
   canvas.addEventListener('pointerdown', onPointerDown);
   canvas.addEventListener('pointermove', onPointerMove);
   canvas.addEventListener('pointerup', onPointerUp);
-  canvas.addEventListener('pointercancel', onPointerUp);
+  canvas.addEventListener('pointercancel', onPointerCancel);
   canvas.addEventListener('keydown', onKeyDown);
   canvas.addEventListener('webglcontextlost', onContextLost);
   document.addEventListener('visibilitychange', onVisibilityChange);
+  still.addEventListener('change', onMotionChange);
 
   async function show(url) {
     const token = ++loadToken;
+    clearPart();
+    autoSpin = false;
+    velTheta = 0;
+    velPhi = 0;
+    dirty = false;
+    stopLoop();
     const { scene: next } = await loader.loadAsync(url);
     if (!alive || token !== loadToken) {
       disposeObject(next);
@@ -281,17 +310,13 @@ export function stage(canvas, { onLost, reducedMotion = false } = {}) {
     group.add(next);
     group.scale.setScalar(1 / radius);
     if (chosenColour) applyColour(group, chosenColour);
-    if (part) {
-      scene.remove(part);
-      disposeObject(part);
-    }
     part = group;
     scene.add(part);
     theta = START_SPHERICAL.theta;
     phi = START_SPHERICAL.phi;
     velTheta = 0;
     velPhi = 0;
-    autoSpin = !reducedMotion;
+    autoSpin = !still.matches;
     spinElapsed = 0;
     lastTime = null;
     size();
@@ -316,15 +341,12 @@ export function stage(canvas, { onLost, reducedMotion = false } = {}) {
     canvas.removeEventListener('pointerdown', onPointerDown);
     canvas.removeEventListener('pointermove', onPointerMove);
     canvas.removeEventListener('pointerup', onPointerUp);
-    canvas.removeEventListener('pointercancel', onPointerUp);
+    canvas.removeEventListener('pointercancel', onPointerCancel);
     canvas.removeEventListener('keydown', onKeyDown);
     canvas.removeEventListener('webglcontextlost', onContextLost);
     document.removeEventListener('visibilitychange', onVisibilityChange);
-    if (part) {
-      scene.remove(part);
-      disposeObject(part);
-      part = null;
-    }
+    still.removeEventListener('change', onMotionChange);
+    clearPart();
     envTarget.dispose();
     renderer.dispose();
   }

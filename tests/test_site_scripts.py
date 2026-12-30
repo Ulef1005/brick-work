@@ -398,6 +398,35 @@ class Element {
     }
     return out;
   }
+  decode() {
+    decodeCalls += 1;
+    if (globalThis.__decodeHook) return globalThis.__decodeHook(this);
+    return Promise.resolve();
+  }
+}
+
+let decodeCalls = 0;
+
+function makeMediaQuery(initial = false) {
+  const listeners = new Map();
+  const mq = {
+    matches: initial,
+    addEventListener(type, fn) {
+      if (!listeners.has(type)) listeners.set(type, new Set());
+      listeners.get(type).add(fn);
+    },
+    removeEventListener(type, fn) {
+      listeners.get(type)?.delete(fn);
+    },
+    set(value) {
+      mq.matches = value;
+      for (const fn of [...(listeners.get('change') || [])]) fn({ matches: value });
+    },
+    listenerCount(type = 'change') {
+      return listeners.get(type)?.size || 0;
+    },
+  };
+  return mq;
 }
 
 const PARTS = [
@@ -407,6 +436,13 @@ const PARTS = [
 ];
 
 const root = new Element('main');
+const castle = new Element('div');
+castle.className = 'hm-castle';
+const firstCastle = new Element('img');
+firstCastle.src = 'https://example.test/life-of-a-set/s00.webp';
+castle.append(firstCastle);
+root.append(castle);
+
 const partsSection = new Element('section');
 partsSection.id = 'parts';
 const stageEl = new Element('div');
@@ -469,9 +505,22 @@ class FakeIntersectionObserver {
   fire(entries) { this.callback(entries, this); }
 }
 
+const timers = [];
+const mediaQuery = makeMediaQuery(scenario === 'castle_reduced_at_load');
+
 globalThis.window = globalThis;
 globalThis.IntersectionObserver = FakeIntersectionObserver;
-globalThis.matchMedia = () => ({ matches: false });
+globalThis.matchMedia = () => mediaQuery;
+globalThis.setTimeout = (fn, ms) => {
+  const timer = { fn, ms };
+  timers.push(timer);
+  return timer;
+};
+function runNextTimer() {
+  assert.ok(timers.length > 0, 'expected a pending timer');
+  const { fn } = timers.shift();
+  fn();
+}
 globalThis.addEventListener = (type, fn) => {
   if (type === 'load') loadListeners.push(fn);
 };
@@ -575,6 +624,7 @@ if (scenario === 'loading') {
   await flush();
   assert.equal(obs.disconnected, true);
   assert.equal(globalThis.__fakeViewer.moduleLoads, 1);
+  assert.equal(globalThis.__fakeViewer.stageCalls[0].options.still, mediaQuery);
   assert.equal(stageEl.classList.contains('hm-3d-ready'), true);
   assert.equal(swatches.hidden, false);
   assert.equal(document.getElementById('hm-part').tabIndex, 0);
@@ -588,6 +638,7 @@ if (scenario === 'loading') {
   fireLoad();
   observers[0].fire([{ isIntersecting: true, intersectionRatio: 0.01 }]);
   await flush();
+  assert.equal(globalThis.__fakeViewer.stageCalls[0].options.still, mediaQuery);
   assert.equal(stageEl.classList.contains('hm-3d-ready'), true);
   tiles()[1].click();
   await flush();
@@ -596,21 +647,28 @@ if (scenario === 'loading') {
   assert.match(globalThis.__fakeViewer.viewer.showCalls.at(-1), /\/3002\.glb$/);
 } else if (scenario === 'first_glb_fails') {
   const ctrl = globalThis.__fakeViewer;
-  ctrl.onShow = (url) => (url.endsWith('/3001.glb') ? Promise.reject(new Error('missing 3001')) : Promise.resolve('shown'));
+  const first = deferred();
+  ctrl.onShow = (url) => (url.endsWith('/3001.glb') ? first.promise : Promise.resolve('shown'));
   fireLoad();
   observers[0].fire([{ isIntersecting: true, intersectionRatio: 0.01 }]);
+  await flush();
+  assert.equal(ctrl.stageCalls[0].options.still, mediaQuery);
+  assert.equal(swatches.hidden, true);
+
+  first.reject(new Error('missing 3001'));
   await flush();
   assert.equal(stageEl.classList.contains('hm-3d-ready'), false);
   assertStill(0, false);
   assert.equal(ctrl.viewer.disposed, false);
   assert.ok(document.getElementById('hm-part'));
-  assert.equal(swatches.hidden, false);
+  assert.equal(swatches.hidden, true);
   assertLabels(true);
 
   tiles()[1].click();
   await flush();
   assertStill(1, true);
   assert.equal(stageEl.classList.contains('hm-3d-ready'), true);
+  assert.equal(swatches.hidden, false);
   assert.equal(document.getElementById('hm-part').tabIndex, 0);
 } else if (scenario === 'later_and_stale_glb_fail') {
   const ctrl = globalThis.__fakeViewer;
@@ -624,7 +682,9 @@ if (scenario === 'loading') {
   fireLoad();
   observers[0].fire([{ isIntersecting: true, intersectionRatio: 0.01 }]);
   await flush();
+  assert.equal(ctrl.stageCalls[0].options.still, mediaQuery);
   assert.equal(stageEl.classList.contains('hm-3d-ready'), true);
+  assert.equal(swatches.hidden, false);
 
   mode = 'fail2';
   tiles()[1].click();
@@ -633,7 +693,7 @@ if (scenario === 'loading') {
   assertStill(1, true);
   assert.equal(ctrl.viewer.disposed, false);
   assert.ok(document.getElementById('hm-part'));
-  assert.equal(swatches.hidden, false);
+  assert.equal(swatches.hidden, true);
   assertLabels(true);
 
   mode = 'ok';
@@ -641,27 +701,35 @@ if (scenario === 'loading') {
   await flush();
   assertStill(2, true);
   assert.equal(stageEl.classList.contains('hm-3d-ready'), true);
+  assert.equal(swatches.hidden, false);
 
-  // Older pick fails late: must not disturb the current part or hm-3d-ready.
+  // Older pick fails late: must not disturb the current part, hm-3d-ready or swatches.
   mode = 'stale2';
   tiles()[1].click();
+  await flush();
+  assert.equal(swatches.hidden, false);
   mode = 'ok';
   tiles()[2].click();
   await flush();
   assertStill(2, true);
   assert.equal(stageEl.classList.contains('hm-3d-ready'), true);
+  assert.equal(swatches.hidden, false);
   assert.equal(document.getElementById('hm-part').tabIndex, 0);
 
   stale.reject(new Error('late failure'));
   await flush();
   assertStill(2, true);
   assert.equal(stageEl.classList.contains('hm-3d-ready'), true);
+  assert.equal(swatches.hidden, false);
   assert.equal(document.getElementById('hm-part').tabIndex, 0);
   assert.equal(ctrl.viewer.disposed, false);
 } else if (scenario === 'missing' || scenario === 'stage_throws') {
   fireLoad();
   observers[0].fire([{ isIntersecting: true, intersectionRatio: 0.01 }]);
   await flush();
+  if (scenario === 'stage_throws') {
+    assert.equal(globalThis.__fakeViewer.stageCalls[0].options.still, mediaQuery);
+  }
   assert3DGone();
   tiles()[1].click();
   await flush();
@@ -671,6 +739,7 @@ if (scenario === 'loading') {
   fireLoad();
   observers[0].fire([{ isIntersecting: true, intersectionRatio: 0.01 }]);
   await flush();
+  assert.equal(globalThis.__fakeViewer.stageCalls[0].options.still, mediaQuery);
   assert.equal(stageEl.classList.contains('hm-3d-ready'), true);
   assert.equal(swatches.hidden, false);
   const viewer = globalThis.__fakeViewer.viewer;
@@ -683,6 +752,56 @@ if (scenario === 'loading') {
   assertStill(2, true);
   assert3DGone();
   assert.equal(viewer.showCalls.length, callsBefore);
+} else if (scenario === 'castle_animates') {
+  fireLoad();
+  await flush();
+  assert.equal(castle.children.length, 8);
+  assert.equal(castle.children[0], firstCastle);
+  assert.equal(firstCastle.style.opacity, '0');
+  assert.equal(castle.children[7].style.opacity, '1');
+  let steps = 0;
+  while (timers.length > 0 && steps < 20) {
+    runNextTimer();
+    steps += 1;
+  }
+  assert.equal(timers.length, 0);
+  assert.equal(steps, 7);
+  assert.equal(firstCastle.style.opacity, '1');
+  for (const img of castle.children.slice(1)) {
+    assert.equal(img.style.opacity, '0');
+  }
+} else if (scenario === 'castle_reduced_mid_animation') {
+  fireLoad();
+  await flush();
+  assert.equal(castle.children.length, 8);
+  assert.equal(timers.length, 1);
+  mediaQuery.set(true);
+  runNextTimer();
+  assert.equal(timers.length, 0);
+  assert.equal(firstCastle.style.opacity, '1');
+  for (const img of castle.children.slice(1)) {
+    assert.equal(img.style.opacity, '0');
+  }
+} else if (scenario === 'castle_reduced_at_load') {
+  fireLoad();
+  await flush();
+  assert.equal(decodeCalls, 0);
+  assert.equal(castle.children.length, 1);
+  assert.equal(castle.children[0], firstCastle);
+  assert.equal(timers.length, 0);
+} else if (scenario === 'castle_reduced_during_decode') {
+  const gate = deferred();
+  globalThis.__decodeHook = () => gate.promise;
+  fireLoad();
+  await flush();
+  assert.ok(decodeCalls > 0);
+  assert.equal(castle.children.length, 1);
+  mediaQuery.set(true);
+  gate.resolve();
+  await flush();
+  assert.equal(castle.children.length, 1);
+  assert.equal(castle.children[0], firstCastle);
+  assert.equal(timers.length, 0);
 } else {
   throw new Error(`unknown scenario: ${scenario}`);
 }
@@ -709,6 +828,10 @@ def _run_home_scenario(tmp_path, scenario, with_viewer=True):
     'later_and_stale_glb_fail',
     'stage_throws',
     'context_lost',
+    'castle_animates',
+    'castle_reduced_mid_animation',
+    'castle_reduced_at_load',
+    'castle_reduced_during_decode',
 ])
 def test_home_script(tmp_path, scenario):
     _run_home_scenario(tmp_path, scenario, with_viewer=True)
@@ -842,15 +965,40 @@ globalThis.IntersectionObserver = class FakeIntersectionObserver {
   fire(entries) { this.callback(entries, this); }
 };
 
+const resizeObservers = [];
 globalThis.ResizeObserver = class FakeResizeObserver {
   constructor(callback) {
     this.callback = callback;
     this.observed = [];
     this.disconnected = false;
+    resizeObservers.push(this);
   }
   observe(target) { this.observed.push(target); }
   disconnect() { this.disconnected = true; }
+  fire(entries = []) { this.callback(entries, this); }
 };
+
+function makeMediaQuery(initial = false) {
+  const listeners = new Map();
+  const mq = {
+    matches: initial,
+    addEventListener(type, fn) {
+      if (!listeners.has(type)) listeners.set(type, new Set());
+      listeners.get(type).add(fn);
+    },
+    removeEventListener(type, fn) {
+      listeners.get(type)?.delete(fn);
+    },
+    set(value) {
+      mq.matches = value;
+      for (const fn of [...(listeners.get('change') || [])]) fn({ matches: value });
+    },
+    listenerCount(type = 'change') {
+      return listeners.get(type)?.size || 0;
+    },
+  };
+  return mq;
+}
 
 function makeCanvas() {
   const listeners = new Map();
@@ -891,7 +1039,8 @@ const { stage } = await import('./home-viewer.js');
 
 if (scenario === 'spin_and_visibility') {
   const canvas = makeCanvas();
-  const viewer = stage(canvas, { onLost() {}, reducedMotion: false });
+  const still = makeMediaQuery(false);
+  const viewer = stage(canvas, { onLost() {}, still });
   const renderer = globalThis.__fakeRenderers.at(-1);
   const viewObs = viewObservers.find((obs) => obs.observed.includes(canvas));
 
@@ -929,18 +1078,23 @@ if (scenario === 'spin_and_visibility') {
   stepFrame(20000);
   assert.equal(part.rotation.y, rotAfter1s);
 
-  // Remaining active time (up to 4000ms more, 5000ms total) must end the spin.
-  let t = 20000;
-  for (let i = 0; i < 8 && rafQueue.size > 0; i += 1) {
-    t += 500;
-    stepFrame(t);
-  }
-  assert.equal(rafQueue.size, 0, 'spin must stop and request no further frame within 5 seconds');
-  assert.ok(part.rotation.y > rotAfter1s);
+  // Check spin length closely: 1000 ms shown so far.
+  // After 3400 ms more (4400 ms total shown time), spin must still run.
+  stepFrame(23400);
+  assert.equal(rafQueue.size, 1, 'spin must still run at 4400 ms');
+  const rotAt4400 = part.rotation.y;
+  assert.ok(rotAt4400 > rotAfter1s);
+
+  // After 200 ms more (4600 ms total shown time), spin must have ended.
+  stepFrame(23600);
+  assert.equal(rafQueue.size, 0, 'spin must end by 4600 ms');
+  assert.ok(part.rotation.y > rotAt4400);
   viewer.dispose();
 } else if (scenario === 'interactions') {
   const canvas = makeCanvas();
-  const viewer = stage(canvas, { onLost() {}, reducedMotion: false });
+  const still = makeMediaQuery(false);
+  const viewer = stage(canvas, { onLost() {}, still });
+  const renderer = globalThis.__fakeRenderers.at(-1);
 
   // Touch tap without movement stops the spin and takes no capture.
   assert.equal(await viewer.show('a.glb'), 'shown');
@@ -961,18 +1115,82 @@ if (scenario === 'spin_and_visibility') {
   canvas.dispatch('pointerup', { pointerId: 2, pointerType: 'mouse', button: 0, clientX: 50, clientY: 50 });
   assert.equal(rafQueue.size, 0);
 
-  // Vertical touch swipe takes no pointer capture.
+  // Vertical touch swipe ending with pointerup takes no capture and leaves the spin running.
+  assert.equal(await viewer.show('c.glb'), 'shown');
+  const partC = partOf(renderer);
+  stepFrame(0);
+  stepFrame(100);
+  const rotC = partC.rotation.y;
   canvas.captureCalls.length = 0;
   canvas.dispatch('pointerdown', { pointerId: 3, pointerType: 'touch', clientX: 50, clientY: 50 });
   canvas.dispatch('pointermove', { pointerId: 3, pointerType: 'touch', clientX: 52, clientY: 70 });
   canvas.dispatch('pointermove', { pointerId: 3, pointerType: 'touch', clientX: 53, clientY: 110 });
   canvas.dispatch('pointerup', { pointerId: 3, pointerType: 'touch', clientX: 53, clientY: 110 });
   assert.equal(canvas.captureCalls.length, 0);
+  assert.equal(rafQueue.size, 1);
+  stepFrame(200);
+  assert.ok(partC.rotation.y > rotC, 'spin should continue after vertical swipe pointerup');
+  assert.equal(rafQueue.size, 1);
+
+  // Vertical touch swipe ending with pointercancel takes no capture and leaves the spin running.
+  const rotC2 = partC.rotation.y;
+  canvas.captureCalls.length = 0;
+  canvas.dispatch('pointerdown', { pointerId: 4, pointerType: 'touch', clientX: 50, clientY: 50 });
+  canvas.dispatch('pointermove', { pointerId: 4, pointerType: 'touch', clientX: 51, clientY: 80 });
+  canvas.dispatch('pointercancel', { pointerId: 4, pointerType: 'touch', clientX: 51, clientY: 80 });
+  assert.equal(canvas.captureCalls.length, 0);
+  assert.equal(rafQueue.size, 1);
+  stepFrame(300);
+  assert.ok(partC.rotation.y > rotC2, 'spin should continue after vertical swipe pointercancel');
+  assert.equal(rafQueue.size, 1);
+
+  // pointercancel without any move takes no capture and leaves the spin running.
+  const rotC3 = partC.rotation.y;
+  canvas.captureCalls.length = 0;
+  canvas.dispatch('pointerdown', { pointerId: 5, pointerType: 'touch', clientX: 50, clientY: 50 });
+  canvas.dispatch('pointercancel', { pointerId: 5, pointerType: 'touch', clientX: 50, clientY: 50 });
+  assert.equal(canvas.captureCalls.length, 0);
+  assert.equal(rafQueue.size, 1);
+  stepFrame(400);
+  assert.ok(partC.rotation.y > rotC3, 'spin should continue after pointercancel without move');
+  assert.equal(rafQueue.size, 1);
+
+  // Horizontal touch turn stops the spin and takes the capture.
+  canvas.captureCalls.length = 0;
+  canvas.dispatch('pointerdown', { pointerId: 6, pointerType: 'touch', clientX: 50, clientY: 50 });
+  canvas.dispatch('pointermove', { pointerId: 6, pointerType: 'touch', clientX: 90, clientY: 52 });
+  assert.deepEqual(canvas.captureCalls, [6]);
+  stepFrame(416);
+  assert.equal(rafQueue.size, 0, 'horizontal touch turn must stop the spin');
+  canvas.dispatch('pointerup', { pointerId: 6, pointerType: 'touch', clientX: 90, clientY: 52 });
+
+  // Running fling (mouse drag released with speed, after the spin ended) ends at first touch pointerdown.
+  assert.equal(await viewer.show('d.glb'), 'shown');
+  stepFrame(0);
+  stepFrame(4600);
+  assert.equal(rafQueue.size, 0, 'spin should have ended before fling test');
+  canvas.dispatch('pointerdown', { pointerId: 7, pointerType: 'mouse', button: 0, clientX: 100, clientY: 100 });
+  canvas.dispatch('pointermove', { pointerId: 7, pointerType: 'mouse', button: 1, clientX: 140, clientY: 105 });
+  canvas.dispatch('pointerup', { pointerId: 7, pointerType: 'mouse', button: 0, clientX: 140, clientY: 105 });
+  assert.equal(rafQueue.size, 1, 'fling should be running after mouse release');
+  stepFrame(4616);
+  const camBeforeTouch = renderer.lastCamera.position.toArray();
+  assert.equal(rafQueue.size, 1, 'fling should still be running before touch');
+  canvas.dispatch('pointerdown', { pointerId: 8, pointerType: 'touch', clientX: 60, clientY: 60 });
+  assert.equal(rafQueue.size, 0, 'touch pointerdown must stop the fling loop immediately');
+  stepFrame(4632);
+  stepFrame(4648);
+  assert.deepEqual(renderer.lastCamera.position.toArray(), camBeforeTouch);
+  assert.equal(rafQueue.size, 0);
+  canvas.dispatch('pointerup', { pointerId: 8, pointerType: 'touch', clientX: 60, clientY: 60 });
+  assert.equal(rafQueue.size, 0);
   viewer.dispose();
 } else if (scenario === 'restart_and_reduced_motion') {
   const canvas = makeCanvas();
-  const viewer = stage(canvas, { onLost() {}, reducedMotion: false });
+  const still = makeMediaQuery(false);
+  const viewer = stage(canvas, { onLost() {}, still });
   const renderer = globalThis.__fakeRenderers.at(-1);
+  assert.equal(still.listenerCount('change'), 1);
 
   assert.equal(await viewer.show('first.glb'), 'shown');
   canvas.dispatch('pointerdown', { pointerId: 1, pointerType: 'mouse', button: 0, clientX: 10, clientY: 10 });
@@ -992,12 +1210,64 @@ if (scenario === 'spin_and_visibility') {
     stepFrame(t);
   }
   assert.equal(rafQueue.size, 0, 'second spin must stop within 5 seconds');
+
+  // Reduced motion switched on while spinning: no more frames.
+  assert.equal(await viewer.show('spin_then_still.glb'), 'shown');
+  const spinPart = partOf(renderer);
+  stepFrame(0);
+  stepFrame(500);
+  assert.equal(rafQueue.size, 1);
+  const rotBeforeStill = spinPart.rotation.y;
+  still.set(true);
+  assert.equal(rafQueue.size, 0, 'switching reduced motion on during spin must stop frames');
+  stepFrame(1000);
+  assert.equal(spinPart.rotation.y, rotBeforeStill);
+
+  // Switched off again: nothing moves until the next show(), which spins.
+  still.set(false);
+  assert.equal(rafQueue.size, 0);
+  stepFrame(1500);
+  assert.equal(spinPart.rotation.y, rotBeforeStill);
+
+  assert.equal(await viewer.show('after_off.glb'), 'shown');
+  const afterOffPart = partOf(renderer);
+  const afterOffStart = afterOffPart.rotation.y;
+  assert.equal(rafQueue.size, 1);
+  stepFrame(0);
+  stepFrame(500);
+  assert.ok(afterOffPart.rotation.y > afterOffStart, 'next show() after reduced motion off should spin');
+
+  // Reduced motion switched on while a fling runs: no more frames.
+  stepFrame(5000);
+  assert.equal(rafQueue.size, 0);
+  canvas.dispatch('pointerdown', { pointerId: 2, pointerType: 'mouse', button: 0, clientX: 100, clientY: 100 });
+  canvas.dispatch('pointermove', { pointerId: 2, pointerType: 'mouse', button: 1, clientX: 140, clientY: 100 });
+  canvas.dispatch('pointerup', { pointerId: 2, pointerType: 'mouse', button: 0, clientX: 140, clientY: 100 });
+  assert.equal(rafQueue.size, 1);
+  stepFrame(5016);
+  const camBeforeStill = renderer.lastCamera.position.toArray();
+  assert.equal(rafQueue.size, 1);
+  still.set(true);
+  assert.equal(rafQueue.size, 0, 'switching reduced motion on during fling must stop frames');
+  stepFrame(5032);
+  assert.deepEqual(renderer.lastCamera.position.toArray(), camBeforeStill);
+
+  // Switched off again after fling: nothing moves until the next show(), which spins.
+  still.set(false);
+  assert.equal(rafQueue.size, 0);
+  assert.deepEqual(renderer.lastCamera.position.toArray(), camBeforeStill);
+
+  assert.equal(await viewer.show('after_fling_off.glb'), 'shown');
+  assert.equal(rafQueue.size, 1);
   viewer.dispose();
+  assert.equal(still.listenerCount('change'), 0, 'dispose() must remove media query listener');
 
   // Reduced motion: never spins, also after a second show().
   const reducedCanvas = makeCanvas();
-  const reducedViewer = stage(reducedCanvas, { onLost() {}, reducedMotion: true });
+  const reducedStill = makeMediaQuery(true);
+  const reducedViewer = stage(reducedCanvas, { onLost() {}, still: reducedStill });
   const reducedRenderer = globalThis.__fakeRenderers.at(-1);
+  assert.equal(reducedStill.listenerCount('change'), 1);
 
   assert.equal(await reducedViewer.show('first.glb'), 'shown');
   assert.equal(rafQueue.size, 0);
@@ -1007,18 +1277,51 @@ if (scenario === 'spin_and_visibility') {
   assert.equal(rafQueue.size, 0);
   assert.equal(partOf(reducedRenderer).rotation.y, 0);
   reducedViewer.dispose();
+  assert.equal(reducedStill.listenerCount('change'), 0, 'dispose() must remove media query listener');
 } else if (scenario === 'failed_show') {
   const canvas = makeCanvas();
-  const viewer = stage(canvas, { onLost() {}, reducedMotion: false });
+  const still = makeMediaQuery(false);
+  const viewer = stage(canvas, { onLost() {}, still });
   const renderer = globalThis.__fakeRenderers.at(-1);
+  const resizeObs = resizeObservers.find((obs) => obs.observed.includes(canvas));
+
+  assert.equal(await viewer.show('initial.glb'), 'shown');
+  stepFrame(0);
+  stepFrame(500);
+  assert.equal(rafQueue.size, 1);
 
   globalThis.__fakeLoader.failUrls.add('bad.glb');
   await assert.rejects(() => viewer.show('bad.glb'));
+  assert.equal(rafQueue.size, 0, 'failing show() must stop the loop');
+  assert.equal(
+    renderer.lastScene.children.find((child) => child.isGroup),
+    undefined,
+    'failing show() must remove the old part group from the scene',
+  );
+
+  const rendersAfterFail = renderer.renderCalls;
+  viewer.colour('#C91A09');
+  resizeObs.fire([]);
+  document.hidden = true;
+  fireDoc('visibilitychange');
+  document.hidden = false;
+  fireDoc('visibilitychange');
+  canvas.dispatch('pointerdown', { pointerId: 1, pointerType: 'mouse', button: 0, clientX: 20, clientY: 20 });
+  canvas.dispatch('pointermove', { pointerId: 1, pointerType: 'mouse', button: 1, clientX: 60, clientY: 30 });
+  canvas.dispatch('pointerup', { pointerId: 1, pointerType: 'mouse', button: 0, clientX: 60, clientY: 30 });
+  canvas.dispatch('keydown', { key: 'ArrowLeft' });
+  assert.equal(rafQueue.size, 0);
+  assert.equal(renderer.renderCalls, rendersAfterFail, 'nothing must render after a failed show()');
 
   const result = await viewer.show('good.glb');
   assert.equal(result, 'shown');
-  assert.ok(renderer.renderCalls >= 1);
-  assert.ok(partOf(renderer));
+  assert.ok(renderer.renderCalls > rendersAfterFail);
+  const goodPart = partOf(renderer);
+  assert.equal(rafQueue.size, 1);
+  const startY = goodPart.rotation.y;
+  stepFrame(0);
+  stepFrame(500);
+  assert.ok(goodPart.rotation.y > startY, 'next good show() should spin again');
   viewer.dispose();
 } else {
   throw new Error(`unknown scenario: ${scenario}`);

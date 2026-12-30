@@ -91,6 +91,12 @@ def test_an_unready_video_appears_nowhere(made):
     assert videos_site.sentence(data) == '2 short videos, about a minute each.'
 
 
+def test_sentence_for_one_and_two_videos(made):
+    data = made()
+    assert videos_site.sentence(data) == '2 short videos, about a minute each.'
+    assert videos_site.sentence({**data, 'videos': data['videos'][:1]}) == '1 short video, about a minute long.'
+
+
 def test_chapters_in_story_order_and_empty_ones_left_out(made):
     text = main_of(videos_site.render(made([video(40, 'one'), video()], home=[31])))
     assert re.findall(r'<h2>(.*?)</h2>', text) == ['First step', 'Third step']
@@ -238,9 +244,66 @@ def test_the_words_elsewhere():
     assert f'- [Tutorial videos]({address}): every short video by chapter' in build_site.llms_txt()
 
 
+def _css_blocks(css):
+    """Yield (outer_selectors, selector, declarations_text) for every rule block in CSS, stripping comments."""
+    text = re.sub(r'/\*.*?\*/', '', css, flags=re.S)
+    stack = []
+    buf = []
+    for ch in text:
+        if ch == '{':
+            selector = ' '.join(''.join(buf).split())
+            buf = []
+            stack.append((selector, []))
+        elif ch == '}':
+            if buf and stack:
+                stack[-1][1].append(''.join(buf))
+            buf = []
+            selector, decls = stack.pop()
+            outer = tuple(item[0] for item in stack)
+            yield outer, selector, ''.join(decls).strip()
+        elif ch == ';':
+            buf.append(ch)
+            if stack:
+                stack[-1][1].append(''.join(buf))
+            buf = []
+        else:
+            buf.append(ch)
+
+
+def _declarations(body):
+    decls = {}
+    for item in body.split(';'):
+        if ':' in item:
+            prop, value = item.split(':', 1)
+            decls[prop.strip().lower()] = ' '.join(value.split())
+    return decls
+
+
 def test_the_stylesheet():
     css = (videos_site.FOLDER / 'videos.css').read_text(encoding='utf-8')
     assert css.count('{') == css.count('}')
     for banned in ('!important', 'http', 'url(', '@import'):
         assert banned not in css
     assert 'hyphens: manual' in css and '-webkit-hyphens: manual' in css and 'hyphens: auto' not in css
+
+
+def test_header_rules_only_apply_to_the_videos_page():
+    css = (videos_site.FOLDER / 'videos.css').read_text(encoding='utf-8')
+    blocks = list(_css_blocks(css))
+    header_rules = [(outer, selector, _declarations(decls)) for outer, selector, decls in blocks
+                    if re.search(r'\.(?:top|menu)(?![\w-])', selector)]
+    assert header_rules
+    for outer, selector, _ in header_rules:
+        assert any(':has(main.videos)' in part for part in outer), (outer, selector)
+    scoped = [_declarations(decls) for outer, selector, decls in blocks
+              if not outer and ':has(main.videos)' in selector]
+    assert scoped
+    top_bgs = [decls['background'] for outer, selector, decls in header_rules
+               if outer and ':has(main.videos)' in outer[0]
+               and '.top' in [' '.join(part.split()) for part in selector.split(',')]
+               and 'background' in decls]
+    assert top_bgs
+    bg = top_bgs[-1]
+    if bg.startswith('var(') and bg.endswith(')'):
+        bg = scoped[0].get(bg[4:-1].strip().lower(), '')
+    assert bg.upper() == videos_site.YELLOW

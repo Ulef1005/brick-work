@@ -153,6 +153,7 @@ def test_landing_sections_and_copy(site):
     from brickwork.version import __version__
     assert f'{__version__} · tested on a real collection' in body and f'Brick Work {__version__}' in body
     assert len(text.encode()) + sum((site / 'assets' / n).stat().st_size for n in ('site.css', 'marketing.css', 'site.js')) < 130_000
+    assert len(home_text.encode()) + sum((site / 'assets' / n).stat().st_size for n in ('home.css', 'home.js', 'home-viewer.js', 'videos.css', 'videos.js')) < 65_000
 
 
 def test_landing_workbench_is_three_up_at_desktop(site):
@@ -526,6 +527,11 @@ def test_shared_chrome_and_theme_script(site):
         assert f'>{label}</a>' in home_header, label
     assert 'assets/logo-ink.svg' in home_header
     assert 'lockup-horizontal' not in home
+
+    videos = (site / 'videos/index.html').read_text()
+    assert '<html lang="en" class="tw-light" data-theme-fixed>' in videos
+    assert 'data-theme-toggle' not in videos
+    assert re.findall(r'<meta name="theme-color"[^>]*>', videos) == ['<meta name="theme-color" content="#FFC629">']
 
     # docs/ is the Zensical user-docs site with its own chrome (App Standard, Maintenance § User docs).
     for name in ('features/index.html', 'use-cases/index.html', 'workflows/index.html', 'api/index.html', 'mcp/index.html'):

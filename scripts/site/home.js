@@ -1,5 +1,5 @@
 // Home page enhancements: mobile menu closing, hero castle animation after load, and progressive 3D part encyclopedia.
-const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
+const still = matchMedia('(prefers-reduced-motion: reduce)');  // read when it matters: it can change while the page is open
 
 // ---------------------------------------------------------------- mobile menu
 const menu = document.querySelector('.hm-menu');
@@ -23,7 +23,7 @@ const firstCastle = castle?.querySelector('img');
 const FRAME_NAMES = ['s02.webp', 's04.webp', 's06.webp', 's08.webp', 's10.webp', 's12.webp', 's14.webp'];
 
 function loadCastleFrames() {
-  if (!castle || !firstCastle || reducedMotion) return;
+  if (!castle || !firstCastle || still.matches) return;
   const added = FRAME_NAMES.map((name) => {
     const img = document.createElement('img');
     img.src = new URL(name, firstCastle.src).href;
@@ -35,10 +35,12 @@ function loadCastleFrames() {
     return img;
   });
   Promise.all(added.map((img) => img.decode())).then(() => {
+    if (still.matches) return;
     castle.append(...added);
     const frames = [firstCastle, ...added];
     let i = frames.length - 1;
     const step = () => {
+      if (still.matches) i = 0;
       frames.forEach((img, k) => { img.style.opacity = k === i ? '1' : '0'; });
       if (i-- > 0) setTimeout(step, i > frames.length - 3 ? 260 : 110);
     };
@@ -155,11 +157,13 @@ if (partsSection && stageEl && stillImg && ptEl && pnEl && swatches && wall) {
       if (result === 'shown') {
         if (selectedColour) viewer.colour(selectedColour);
         if (canvas) canvas.tabIndex = 0;
+        swatches.hidden = false;
         stageEl.classList.add('hm-3d-ready');
       }
     } catch {
       if (viewerFailed || seq !== pickSeq) return;
       if (canvas) canvas.tabIndex = -1;
+      swatches.hidden = true;
     }
   }
 
@@ -197,8 +201,7 @@ if (partsSection && stageEl && stillImg && ptEl && pnEl && swatches && wall) {
       helpEl.textContent = 'Use the arrow keys to turn the part.';
       stageEl.append(canvas);
       stageEl.after(helpEl);
-      viewer = mod.stage(canvas, { onLost: failViewer, reducedMotion });
-      swatches.hidden = false;
+      viewer = mod.stage(canvas, { onLost: failViewer, still });
       pickSeq += 1;
       await showCurrentInViewer(pickSeq);
     } catch {

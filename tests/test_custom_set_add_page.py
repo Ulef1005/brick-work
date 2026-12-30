@@ -150,11 +150,11 @@ def test_the_page_carries_the_words_and_the_ids(env):
     ids += [f'cs-step-{n}' for n in (1, 2, 3)] + [f'cs-title-{n}' for n in (1, 2, 3)]
     ids += [f'cs-{name}' for name in ('name', 'number', 'designer', 'link', 'licence')]
     ids += [f'cs-photo-{name}' for name in ('file', 'choose', 'remove', 'box', 'none', 'image', 'name')]
-    ids += [f'cs-parts-{name}' for name in ('file', 'pick', 'choose', 'chosen', 'name', 'change', 'facts', 'format', 'lines', 'parts')]
+    ids += [f'cs-parts-{name}' for name in ('file', 'pick', 'choose', 'chosen', 'name', 'change', 'facts', 'format', 'lines', 'parts', 'note')]
     ids += [f'cs-check{name}' for name in ('', '-title', '-text', '-rows', '-more', '-all')]
     ids += [f'cs-matched{name}' for name in ('', '-title', '-rows', '-more', '-text')]
     ids += [f'cs-unmatched{name}' for name in ('', '-title', '-text', '-rows', '-more')]
-    ids += [f'cs-pdf-{name}' for name in ('file', 'choose', 'chosen', 'name', 'size', 'change', 'remove')]
+    ids += [f'cs-pdf-{name}' for name in ('file', 'choose', 'chosen', 'name', 'size', 'change', 'remove', 'note')]
     ids += [f'cs-sum-{name}{row}' for name in ('set', 'parts', 'unmatched', 'copies') for row in ('', '-row')]
     ids += [f'cs-error-{name}' for name in ('name', 'number', 'designer', 'link', 'licence', 'photo', 'parts', 'pdf', 'add', '1', '2', 'undo')]
     for name in ids:

@@ -45,8 +45,8 @@ class FormDataMock {
 }
 
 const BUTTONS=['cs-photo-choose','cs-photo-remove','cs-next-1','cs-parts-choose','cs-skip','cs-parts-change','cs-check-more','cs-check-all','cs-matched-more','cs-unmatched-more','cs-back-2','cs-next-2','cs-pdf-choose','cs-pdf-change','cs-pdf-remove','cs-back-3','cs-add','cs-undo'];
-const OTHERS=['cs-lead','cs-pstep','cs-status','cs-step-1','cs-step-2','cs-step-3','cs-done','cs-title-1','cs-title-2','cs-title-3','cs-title-done','cs-kind-own','cs-kind-published','cs-name','cs-number','cs-designer','cs-link','cs-licence','cs-photo-file','cs-photo-none','cs-photo-image','cs-photo-name','cs-parts-file','cs-parts-pick','cs-parts-chosen','cs-parts-name','cs-parts-facts','cs-parts-format','cs-parts-lines','cs-parts-parts','cs-check','cs-check-title','cs-check-text','cs-check-rows','cs-matched','cs-matched-title','cs-matched-rows','cs-matched-text','cs-unmatched','cs-unmatched-title','cs-unmatched-text','cs-unmatched-rows','cs-none','cs-pdf-file','cs-pdf-chosen','cs-pdf-name','cs-pdf-size','cs-sum-set-row','cs-sum-parts-row','cs-sum-unmatched-row','cs-sum-copies-row','cs-sum-set','cs-sum-parts','cs-sum-unmatched','cs-sum-copies','cs-open','cs-undone','cs-error-name','cs-error-number','cs-error-designer','cs-error-link','cs-error-licence','cs-error-photo','cs-error-parts','cs-error-pdf','cs-error-add','cs-error-1','cs-error-2','cs-error-undo'];
-const HIDDEN=['cs-step-2','cs-step-3','cs-done','cs-photo-remove','cs-photo-image','cs-photo-name','cs-parts-chosen','cs-parts-facts','cs-check','cs-matched','cs-unmatched','cs-none','cs-next-2','cs-pdf-chosen','cs-undone'];
+const OTHERS=['cs-lead','cs-pstep','cs-status','cs-step-1','cs-step-2','cs-step-3','cs-done','cs-title-1','cs-title-2','cs-title-3','cs-title-done','cs-kind-own','cs-kind-published','cs-name','cs-number','cs-designer','cs-link','cs-licence','cs-photo-file','cs-photo-none','cs-photo-image','cs-photo-name','cs-parts-file','cs-parts-note','cs-parts-pick','cs-parts-chosen','cs-parts-name','cs-parts-facts','cs-parts-format','cs-parts-lines','cs-parts-parts','cs-check','cs-check-title','cs-check-text','cs-check-rows','cs-matched','cs-matched-title','cs-matched-rows','cs-matched-text','cs-unmatched','cs-unmatched-title','cs-unmatched-text','cs-unmatched-rows','cs-none','cs-pdf-file','cs-pdf-note','cs-pdf-chosen','cs-pdf-name','cs-pdf-size','cs-sum-set-row','cs-sum-parts-row','cs-sum-unmatched-row','cs-sum-copies-row','cs-sum-set','cs-sum-parts','cs-sum-unmatched','cs-sum-copies','cs-open','cs-undone','cs-error-name','cs-error-number','cs-error-designer','cs-error-link','cs-error-licence','cs-error-photo','cs-error-parts','cs-error-pdf','cs-error-add','cs-error-1','cs-error-2','cs-error-undo'];
+const HIDDEN=['cs-parts-note','cs-pdf-note','cs-step-2','cs-step-3','cs-done','cs-photo-remove','cs-photo-image','cs-photo-name','cs-parts-chosen','cs-parts-facts','cs-check','cs-matched','cs-unmatched','cs-none','cs-next-2','cs-pdf-chosen','cs-undone'];
 
 const page=()=>{
   const document={activeElement:null},nodes={},sent=[],revoked=[];
@@ -209,8 +209,11 @@ const shown=(p,id)=>p.$(id).children.filter(node=>!node.hidden).length;
   }
   let reading=p.partsFile('bad.csv');
   assert.equal(p.$('cs-status').textContent,'Reading the file…');
+  assert.equal(p.$('cs-parts-note').textContent,'Reading the file…');
+  assert.equal(p.$('cs-parts-note').hidden,false);
   p.sent[1].reject(failure('said','No.',{parts:'No lines.'}));await reading;
   assert.equal(p.$('cs-error-parts').textContent,'No lines.');
+  assert.equal(p.$('cs-parts-note').hidden,true);
   assert.equal(p.$('cs-parts-pick').hidden,false);
   assert.equal(p.$('cs-next-2').hidden,true);
   reading=p.partsFile();p.sent[2].reject(failure('offline'));await reading;
@@ -221,6 +224,7 @@ const shown=(p,id)=>p.$(id).children.filter(node=>!node.hidden).length;
   p.submit(2);
   assert.equal(p.$('cs-step-3').hidden,true);
   p.sent[4].resolve(answer(lines(1,1),[],[]));await second;
+  assert.equal(p.$('cs-parts-note').textContent,'Parts list read. 1 line · 1 part. It is saved when you add the set.');
   p.sent[3].resolve(answer(lines(9,1),[],[]));await first;
   assert.equal(p.$('cs-parts-name').textContent,'second.csv');
   assert.equal(p.$('cs-parts-lines').textContent,'1');
@@ -230,6 +234,7 @@ const shown=(p,id)=>p.$(id).children.filter(node=>!node.hidden).length;
   p=page();await p.toStep2();
   await p.read(answer(lines(1,1),lines(1,2),lines(1,3,false)));
   assert.equal(p.$('cs-matched-title').textContent,'Matched · 1 line · 1 part');
+  assert.equal(p.$('cs-parts-note').textContent,'Parts list read. 3 lines · 3 parts. It is saved when you add the set.');
   assert.equal(p.$('cs-check-title').textContent,'Check these · 1 line · 1 part');
   assert.equal(p.$('cs-unmatched-title').textContent,'Not matched · 1 line · 1 part');
   assert.match(p.$('cs-check-text').textContent,/^This was not found exactly.*A line you do not confirm is kept/);
@@ -251,6 +256,7 @@ const shown=(p,id)=>p.$(id).children.filter(node=>!node.hidden).length;
   assert.equal(p.$('cs-status').textContent,'Matched · 6 lines · 1,425 parts. Check these · 6 lines · 12 parts. Not matched · 3 lines · 3 parts');
   assert.equal(p.$('cs-parts-lines').textContent,'15');
   assert.equal(p.$('cs-parts-parts').textContent,'1,440');
+  assert.equal(p.$('cs-parts-note').textContent,'Parts list read. 15 lines · 1,440 parts. It is saved when you add the set.');
   assert.match(p.$('cs-check-text').textContent,/^These were not found exactly/);
   assert.match(p.$('cs-unmatched-text').textContent,/^The catalogue does not know these\./);
   assert.equal(shown(p,'cs-matched-rows'),4);
@@ -359,11 +365,13 @@ const shown=(p,id)=>p.$(id).children.filter(node=>!node.hidden).length;
   await p.pdfFile('x.pdf',100,'PK..');
   assert.equal(p.$('cs-add').disabled,false);
   assert.equal(p.$('cs-error-pdf').textContent,'Bad PDF.');
+  assert.equal(p.$('cs-pdf-note').hidden,true);
   assert.equal(p.$('cs-pdf-chosen').hidden,true);
   await p.pdfFile('x.pdf',20*1024*1024+1);
   assert.equal(p.$('cs-pdf-chosen').hidden,true);
   await p.pdfFile('small.pdf',640*1024);
   assert.equal(p.$('cs-pdf-size').textContent,'640 KB');
+  assert.equal(p.$('cs-pdf-note').textContent,'PDF chosen. It is saved when you add the set.');
   await p.pdfFile('steps.pdf',Math.round(18.2*1024*1024));
   assert.equal(p.$('cs-pdf-size').textContent,'18.2 MB');
   assert.equal(p.$('cs-pdf-name').textContent,'steps.pdf');

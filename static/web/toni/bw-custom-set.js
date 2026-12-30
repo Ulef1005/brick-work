@@ -196,6 +196,7 @@
     parts = null;
     checks.reset();
     clearField('parts');
+    clearRefusal($('cs-parts-note'));
     clearRefusal($('cs-error-2'));
     $('cs-parts-pick').hidden = false;
     ['cs-parts-chosen', 'cs-parts-facts', 'cs-check', 'cs-matched', 'cs-unmatched', 'cs-none', 'cs-next-2'].forEach(id => { $(id).hidden = true; });
@@ -212,6 +213,7 @@
     const mine = partsTurn;
     reading = true;
     announce('Reading the file…');
+    refuse($('cs-parts-note'), 'Reading the file…');
     const form = new FormData();
     form.append('parts_file', picked, picked.name);
     let found;
@@ -221,6 +223,7 @@
       if (mine !== partsTurn) return;
       reading = false;
       announce('');
+      clearRefusal($('cs-parts-note'));
       const said = error.data && error.data.refusals && error.data.refusals.parts;
       if (said) showField('parts', said);
       else refuse($('cs-error-2'), window.BrickRequest.say(error, 'read'));
@@ -234,6 +237,8 @@
     $('cs-parts-chosen').hidden = false;
     $('cs-next-2').hidden = false;
     preview(found);
+    const {matched, to_confirm: check, not_matched: unmatched} = found;
+    refuse($('cs-parts-note'), 'Parts list read. ' + totals(matched.lines + check.lines + unmatched.lines, matched.parts + check.parts + unmatched.parts) + '. It is saved when you add the set.');
     moveFocus([$('cs-parts-choose'), $('cs-skip')], $('cs-parts-change'));
   };
 
@@ -253,6 +258,10 @@
     $('cs-pdf-chosen').hidden = !picked;
     $('cs-pdf-name').textContent = picked ? picked.name : '';
     $('cs-pdf-size').textContent = picked ? sizeText(picked.size) : '';
+    if (picked) {
+      refuse($('cs-pdf-note'), 'PDF chosen. It is saved when you add the set.');
+      announce('PDF chosen.');
+    } else clearRefusal($('cs-pdf-note'));
   };
   const readPdf = async picked => {
     pdfTurn += 1;

@@ -351,6 +351,9 @@ def test_find_takes_both_numbers_born_key_first(db):
     assert items.find(db, 'minifigure', 'SYN-FIG-0004')[0]['item_id'] == item_id(db, 'minifigs', 'fig-000004')
     assert items.find(db, 'part', '') == [] and items.find(db, 'part', '  ') == [] and items.find(db, None, '"-"') == []
     assert len(items.find(db, None, '3001', limit=0)) == 0
+    assert items.find(db, 'part', '970C03') == by_born and items.find(db, 'part', '970C11') == by_bricklink                # any case
+    assert items._cases('a1B') == ['a1b', 'a1B', 'A1b', 'A1B'] and items._cases('ABCDEF') is None and items._cases('\u00e91') == ['\u00e91']
+    assert items.find(db, 'minifigure', 'FIG-000004') == items.find(db, 'minifigure', 'fig-000004')
     with pytest.raises(errors.ValidationFailed):
         items.find(db, 'S', '3001')
 

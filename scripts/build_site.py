@@ -101,9 +101,11 @@ def rewrite_links(text, base, depth=0):
     return re.sub(r'(?<!!)\[([^\]]+)\]\(([^)\s]+)\)', link, text)
 
 
-def render(text):
-    return markdown.markdown(text, extensions=['fenced_code', 'tables', 'toc', 'sane_lists'],
-                             extension_configs={'toc': {'permalink': False}})
+def render(text, up=''):
+    rendered = markdown.markdown(text, extensions=['fenced_code', 'tables', 'toc', 'sane_lists'],
+                                 extension_configs={'toc': {'permalink': False}})
+    from scripts import models_site
+    return models_site.replace_tokens(rendered, up)
 
 
 # Cloudflare Web Analytics (cookieless, public site token): on the pages built here and, through `add_top_bar`, on the docs and the demo (Ulf, 07.12.); the privacy page says so.
@@ -157,6 +159,12 @@ def page(title, body, depth, *, current, head='', main='doc', absolute=False, pa
     `suffix=False` keeps ' · Brick Work' off the title and the share title. `credit` is the HTML of one more paragraph in the footer, after the
     trademark line. `top`, when given, is finished header HTML that replaces the shared top bar."""
     up = site_base() if absolute else '../' * depth
+    from scripts import models_site
+    if models_site.uses(body):
+        head = head + models_site.head_markup(up)
+        extra_credit = models_site.credit(body, up)
+        if extra_credit:
+            credit = f'{credit}\n{extra_credit}' if credit else extra_credit
     repo = repository()
     description = description or DEFAULT_DESCRIPTION
     if suffix:
@@ -332,8 +340,11 @@ def fill(text, up):
             name = name.lstrip('!')
             spec, at, crop = name.partition('@')   # {pic:name@x,y,w,h|alt}: a region of the PNG, in its own pixels
             return picture(spec, alt, up, eager=eager, crop=crop if at else None)
+        if key.startswith(('model:', 'models:', 'part:', 'parts:')):
+            from scripts import models_site
+            return models_site.markup(key, up)
         return values.get(key, match[0])
-    return re.sub(r'\{([A-Za-z_]+|pic:[^|}]+\|[^}]+)\}', token, text)
+    return re.sub(r'\{([A-Za-z_]+|pic:[^|}]+\|[^}]+|(?:models?|parts?):[^}]*)\}', token, text)
 
 
 def home(up):
@@ -656,7 +667,7 @@ def build_changelog(out):
         pill = '<span class="pill">Latest</span>' if index == 0 else '<span></span>'
         rows.append(f'<details class="rel" id="v{version}"{" open" if index == 0 else ""}><summary><span class="v">{version}</span>'
                     f'<span class="dt">{date} · <span class="sch">{html.escape(schema)}</span></span>{pill}</summary>'
-                    f'<div class="body">{render(markdown_body)}<a class="link" href="https://github.com/{repository()}/releases/tag/v{version}">Release {version} on GitHub</a></div></details>')
+                    f'<div class="body">{render(markdown_body, "../")}<a class="link" href="https://github.com/{repository()}/releases/tag/v{version}">Release {version} on GitHub</a></div></details>')
     oldest = releases()[-1]
     body = (f'<div class="site"><div class="sec"><div class="inner"><div class="pagehead"><span class="label">Home / Changelog</span>'
             f'<h1 class="display page">Changelog</h1><p class="lede">Every release since the first public one on {oldest[2]}, newest first.</p>'
@@ -839,7 +850,7 @@ def build(out, preview_matches=False):
     for name, title, current in (('use-cases', 'Use cases: nine moments a collector knows', 'Use cases'),
                                  ('impressum', 'Impressum', None), ('privacy', 'Privacy', None)):
         text = (SITE / f'{name}.md').read_text().replace('{repository}', repository())
-        (out / name / 'index.html').write_text(page(title, render(text), 1, current=current, main='marketing', path=f'{name}/', description=MD_DESCRIPTIONS[name]))
+        (out / name / 'index.html').write_text(page(title, render(text, '../'), 1, current=current, main='marketing', path=f'{name}/', description=MD_DESCRIPTIONS[name]))
 
     missing = (SITE / '404.md').read_text().replace('{base}', base)
     (out / '404.html').write_text(page('Page not found', render(missing), 0, current=None, absolute=True))
@@ -851,6 +862,8 @@ def build(out, preview_matches=False):
     videos_site.build(out)
     from scripts import home_site
     home_site.build(out)
+    from scripts import models_site
+    models_site.build(out)
     if has_build_test():
         from scripts import build_test_site
         build_test_site.build_test(out, SITE / 'build-test', SITE / 'ai-build-off', preview=preview_matches)

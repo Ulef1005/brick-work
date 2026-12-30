@@ -49,7 +49,7 @@ function applyColour(root, hex) {
   });
 }
 
-export function stage(canvas, { onLost, still = matchMedia('(prefers-reduced-motion: reduce)') } = {}) {
+export function stage(canvas, { zoom = 1, onLost, still = matchMedia('(prefers-reduced-motion: reduce)') } = {}) {
   const renderer = new THREE.WebGLRenderer({ canvas, alpha: true, antialias: true });
   renderer.toneMapping = THREE.NeutralToneMapping;
   const scene = new THREE.Scene();
@@ -308,7 +308,7 @@ export function stage(canvas, { onLost, still = matchMedia('(prefers-reduced-mot
     next.position.sub(center);
     const group = new THREE.Group();
     group.add(next);
-    group.scale.setScalar(1 / radius);
+    group.scale.setScalar(zoom / radius);
     if (chosenColour) applyColour(group, chosenColour);
     part = group;
     scene.add(part);

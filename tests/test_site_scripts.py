@@ -14,6 +14,7 @@ SITE = ROOT / 'scripts' / 'site'
 VIDEOS_JS = SITE / 'videos' / 'videos.js'
 HOME_JS = SITE / 'home.js'
 HOME_VIEWER_JS = SITE / 'home-viewer.js'
+VIEWER3D_JS = SITE / 'viewer3d.js'
 
 
 def run_node(args, *, cwd):
@@ -1323,6 +1324,27 @@ if (scenario === 'spin_and_visibility') {
   stepFrame(500);
   assert.ok(goodPart.rotation.y > startY, 'next good show() should spin again');
   viewer.dispose();
+} else if (scenario === 'zoom') {
+  const defaultCanvas = makeCanvas();
+  const zoomedCanvas = makeCanvas();
+  const still = makeMediaQuery(true);
+  const defaultViewer = stage(defaultCanvas, { onLost() {}, still });
+  const defaultRenderer = globalThis.__fakeRenderers.at(-1);
+  assert.equal(await defaultViewer.show('a.glb'), 'shown');
+  const defaultScale = partOf(defaultRenderer).scale.toArray();
+  defaultViewer.dispose();
+
+  const zoomedViewer = stage(zoomedCanvas, { zoom: 1.05, onLost() {}, still });
+  const zoomedRenderer = globalThis.__fakeRenderers.at(-1);
+  assert.equal(await zoomedViewer.show('a.glb'), 'shown');
+  const zoomedScale = partOf(zoomedRenderer).scale.toArray();
+  zoomedViewer.dispose();
+
+  const expectedRadius = Math.sqrt(3) / 2;
+  for (let i = 0; i < 3; i += 1) {
+    assert.ok(Math.abs(defaultScale[i] - 1 / expectedRadius) < 1e-6);
+    assert.ok(Math.abs(zoomedScale[i] - 1.05 / expectedRadius) < 1e-6);
+  }
 } else {
   throw new Error(`unknown scenario: ${scenario}`);
 }
@@ -1365,10 +1387,543 @@ def _prepare_home_viewer(work):
     'interactions',
     'restart_and_reduced_motion',
     'failed_show',
+    'zoom',
 ])
 def test_home_viewer_script(tmp_path, scenario):
     work = tmp_path / scenario
     _prepare_home_viewer(work)
     harness = work / 'harness.mjs'
     harness.write_text(HOME_VIEWER_HARNESS, encoding='utf-8')
+    run_node([str(harness), scenario], cwd=work)
+
+
+# ---------------------------------------------------------------- viewer3d.js
+
+FAKE_VIEWER3D_STAGE_JS = r'''
+globalThis.__fakeV3.moduleLoads += 1;
+
+export function stage(canvas, options) {
+  const ctrl = globalThis.__fakeV3;
+  const entry = { canvas, options, viewer: null };
+  ctrl.stageCalls.push(entry);
+  if (ctrl.throwInStage) {
+    throw new Error('WebGL unavailable');
+  }
+  const viewer = {
+    disposed: false,
+    colours: [],
+    showCalls: [],
+    show(url) {
+      viewer.showCalls.push(url);
+      return ctrl.onShow(url, entry);
+    },
+    colour(hex) {
+      viewer.colours.push(hex);
+    },
+    dispose() {
+      viewer.disposed = true;
+    },
+  };
+  entry.viewer = viewer;
+  return viewer;
+}
+'''
+
+VIEWER3D_HARNESS = r'''
+import assert from 'node:assert/strict';
+
+const scenario = process.argv[2];
+
+class ClassList {
+  constructor() { this.set = new Set(); }
+  add(...names) { for (const name of names) if (name) this.set.add(name); }
+  remove(...names) { for (const name of names) this.set.delete(name); }
+  contains(name) { return this.set.has(name); }
+}
+
+function matches(node, selector) {
+  if (selector === '[data-v3]') return Object.prototype.hasOwnProperty.call(node.dataset, 'v3');
+  if (selector.startsWith('.')) return node.classList.contains(selector.slice(1));
+  return node.tagName === selector.toUpperCase();
+}
+
+class Element {
+  constructor(tagName) {
+    this.tagName = tagName.toUpperCase();
+    this.children = [];
+    this.parent = null;
+    this.dataset = {};
+    this.classList = new ClassList();
+    this.attributes = {};
+    this.listeners = new Map();
+    this.styles = new Map();
+    this.style = {
+      setProperty: (k, v) => { this.styles.set(k, v); },
+    };
+    this.hidden = false;
+    this.tabIndex = 0;
+    this.textContent = '';
+    this.type = '';
+    this.src = '';
+    this.alt = '';
+  }
+  get className() { return [...this.classList.set].join(' '); }
+  set className(value) {
+    this.classList.set.clear();
+    for (const part of String(value || '').split(/\s+/)) {
+      if (part) this.classList.set.add(part);
+    }
+  }
+  setAttribute(name, value) { this.attributes[name] = String(value); }
+  getAttribute(name) { return Object.prototype.hasOwnProperty.call(this.attributes, name) ? this.attributes[name] : null; }
+  addEventListener(type, fn) {
+    if (!this.listeners.has(type)) this.listeners.set(type, new Set());
+    this.listeners.get(type).add(fn);
+  }
+  click() {
+    for (const fn of [...(this.listeners.get('click') || [])]) fn({ target: this });
+  }
+  append(...nodes) {
+    for (const node of nodes) {
+      node.remove();
+      node.parent = this;
+      this.children.push(node);
+    }
+  }
+  remove() {
+    if (!this.parent) return;
+    const index = this.parent.children.indexOf(this);
+    if (index >= 0) this.parent.children.splice(index, 1);
+    this.parent = null;
+  }
+  replaceWith(other) {
+    assert.ok(this.parent, 'replaceWith called on detached node');
+    other.remove();
+    const index = this.parent.children.indexOf(this);
+    this.parent.children[index] = other;
+    other.parent = this.parent;
+    this.parent = null;
+  }
+  querySelector(selector) {
+    for (const child of this.children) {
+      if (matches(child, selector)) return child;
+      const found = child.querySelector(selector);
+      if (found) return found;
+    }
+    return null;
+  }
+  querySelectorAll(selector) {
+    const out = [];
+    for (const child of this.children) {
+      if (matches(child, selector)) out.push(child);
+      out.push(...child.querySelectorAll(selector));
+    }
+    return out;
+  }
+}
+
+function makeMediaQuery(initial = false) {
+  const listeners = new Map();
+  return {
+    matches: initial,
+    addEventListener(type, fn) {
+      if (!listeners.has(type)) listeners.set(type, new Set());
+      listeners.get(type).add(fn);
+    },
+    removeEventListener(type, fn) {
+      listeners.get(type)?.delete(fn);
+    },
+  };
+}
+
+function makeModelComponent(items, firstIndex = 0) {
+  const first = items[firstIndex];
+  const comp = new Element('div');
+  comp.className = 'v3';
+  comp.dataset.v3 = 'model';
+  comp.dataset.n = first.n;
+  const main = new Element('div');
+  main.className = 'v3-main';
+  const stageEl = new Element('div');
+  stageEl.className = 'v3-st';
+  const stillImg = new Element('img');
+  stillImg.src = `https://example.test/assets/models3d/${first.n}-still.webp`;
+  stillImg.alt = `${first.t}, set ${first.n}`;
+  stageEl.append(stillImg);
+  const cap = new Element('p');
+  cap.className = 'v3-cap';
+  const nameEl = new Element('b');
+  nameEl.textContent = first.t;
+  const numEl = new Element('span');
+  numEl.textContent = first.n;
+  cap.append(nameEl, numEl);
+  const liveEl = new Element('p');
+  liveEl.className = 'v3-sr';
+  main.append(stageEl, cap, liveEl);
+  const mt = new Element('div');
+  mt.className = 'v3-mt';
+  for (const item of items) {
+    const tile = new Element('div');
+    tile.className = 'v3-t';
+    tile.dataset.n = item.n;
+    tile.dataset.t = item.t;
+    const img = new Element('img');
+    img.src = `https://example.test/assets/models3d/${item.n}.webp`;
+    img.alt = '';
+    const span = new Element('span');
+    span.textContent = item.t;
+    tile.append(img, span);
+    mt.append(tile);
+  }
+  comp.append(main, mt);
+  return { comp, stageEl, stillImg, nameEl, numEl, liveEl, mt, swatches: null };
+}
+
+function makePartComponent(items, firstIndex = 0) {
+  const first = items[firstIndex];
+  const comp = new Element('div');
+  comp.className = 'v3';
+  comp.dataset.v3 = 'part';
+  comp.dataset.n = first.n;
+  const main = new Element('div');
+  main.className = 'v3-main';
+  const stageEl = new Element('div');
+  stageEl.className = 'v3-st';
+  const stillImg = new Element('img');
+  stillImg.src = `https://example.test/assets/parts/${first.n}.webp`;
+  stillImg.alt = first.t;
+  stageEl.append(stillImg);
+  const cap = new Element('p');
+  cap.className = 'v3-cap';
+  const nameEl = new Element('b');
+  nameEl.textContent = first.t;
+  const numEl = new Element('span');
+  numEl.textContent = first.n;
+  cap.append(nameEl, numEl);
+  const swatches = new Element('div');
+  swatches.className = 'v3-sw';
+  swatches.hidden = true;
+  for (const [hex, label] of [['#C91A09', 'Red'], ['#0055BF', 'Blue']]) {
+    const s = new Element('span');
+    s.className = 'v3-s';
+    s.dataset.c = hex;
+    s.dataset.label = label;
+    swatches.append(s);
+  }
+  const liveEl = new Element('p');
+  liveEl.className = 'v3-sr';
+  main.append(stageEl, cap, swatches, liveEl);
+  const pt = new Element('div');
+  pt.className = 'v3-pt';
+  for (const item of items) {
+    const tile = new Element('div');
+    tile.className = 'v3-t';
+    tile.dataset.n = item.n;
+    tile.dataset.t = item.t;
+    const img = new Element('img');
+    img.src = `https://example.test/assets/parts/${item.n}.webp`;
+    img.alt = item.t;
+    tile.append(img);
+    pt.append(tile);
+  }
+  comp.append(main, pt);
+  return { comp, stageEl, stillImg, nameEl, numEl, liveEl, pt, swatches };
+}
+
+const MODELS = [
+  { n: '6085-1', t: "Black Monarch's Castle" },
+  { n: '924-1', t: 'Space Transporter' },
+];
+const PARTS = [
+  { n: '3001', t: 'Brick 2 x 4' },
+  { n: '3002', t: 'Brick 2 x 3' },
+];
+
+const root = new Element('main');
+const modelUI = makeModelComponent(MODELS);
+const partUI = makePartComponent(PARTS);
+root.append(modelUI.comp, partUI.comp);
+
+const loadListeners = [];
+const observers = [];
+class FakeIntersectionObserver {
+  constructor(callback, options) {
+    this.callback = callback;
+    this.options = options;
+    this.observed = [];
+    this.disconnected = false;
+    observers.push(this);
+  }
+  observe(target) { this.observed.push(target); }
+  disconnect() { this.disconnected = true; }
+  fire(entries) { this.callback(entries, this); }
+}
+
+const mediaQuery = makeMediaQuery(false);
+const saveData = scenario === 'save_data_button' || scenario === 'save_data_tile_tap';
+
+globalThis.window = globalThis;
+globalThis.IntersectionObserver = FakeIntersectionObserver;
+globalThis.matchMedia = () => mediaQuery;
+Object.defineProperty(globalThis, 'navigator', {
+  value: { connection: { saveData } },
+  configurable: true,
+});
+globalThis.addEventListener = (type, fn) => {
+  if (type === 'load') loadListeners.push(fn);
+};
+globalThis.document = {
+  readyState: 'loading',
+  createElement: (tag) => new Element(tag),
+  querySelectorAll: (sel) => root.querySelectorAll(sel),
+};
+
+function fireLoad() {
+  for (const fn of loadListeners.splice(0)) fn({});
+}
+
+async function flush(turns = 12) {
+  for (let i = 0; i < turns; i += 1) {
+    await new Promise((resolve) => setImmediate(resolve));
+  }
+}
+
+function deferred() {
+  let resolve;
+  let reject;
+  const promise = new Promise((res, rej) => { resolve = res; reject = rej; });
+  return { promise, resolve, reject };
+}
+
+globalThis.__fakeV3 = {
+  moduleLoads: 0,
+  stageCalls: [],
+  throwInStage: scenario === 'stage_throws',
+  onShow: async () => 'shown',
+};
+
+const unhandled = [];
+process.on('unhandledRejection', (err) => unhandled.push(err));
+
+await import('./viewer3d.js');
+
+// Tiles and dots are upgraded immediately.
+const modelTiles = modelUI.mt.querySelectorAll('.v3-t');
+const partTiles = partUI.pt.querySelectorAll('.v3-t');
+const partDots = partUI.swatches.querySelectorAll('.v3-s');
+for (const btn of [...modelTiles, ...partTiles, ...partDots]) {
+  assert.equal(btn.tagName, 'BUTTON');
+  assert.equal(btn.type, 'button');
+}
+for (const btn of modelTiles) {
+  assert.equal(btn.querySelector('img').alt, '');
+  assert.equal(btn.getAttribute('aria-label'), `Show ${btn.dataset.t} in 3D`);
+  assert.ok(btn.querySelector('span'));
+}
+for (const btn of partTiles) {
+  assert.equal(btn.querySelector('img').alt, '');
+  assert.equal(btn.getAttribute('aria-label'), `Show ${btn.dataset.t} in 3D`);
+}
+assert.equal(partUI.swatches.hidden, true);
+assert.equal(globalThis.__fakeV3.moduleLoads, 0);
+
+if (scenario === 'upgrade_and_observe') {
+  assert.equal(observers.length, 0);
+  fireLoad();
+  assert.equal(observers.length, 2);
+  assert.equal(observers[0].options?.rootMargin, '200px');
+  assert.deepEqual(observers[0].observed, [modelUI.stageEl]);
+  assert.deepEqual(observers[1].observed, [partUI.stageEl]);
+  assert.equal(globalThis.__fakeV3.moduleLoads, 0);
+
+  observers[0].fire([{ isIntersecting: true }]);
+  await flush();
+  assert.equal(globalThis.__fakeV3.moduleLoads, 1);
+  assert.equal(globalThis.__fakeV3.stageCalls.length, 1);
+  const modelCall = globalThis.__fakeV3.stageCalls[0];
+  assert.equal(modelCall.options.zoom, 1.05);
+  assert.equal(modelCall.options.still, mediaQuery);
+  assert.equal(modelUI.stageEl.classList.contains('v3-on'), true);
+  assert.equal(modelCall.canvas.getAttribute('role'), 'application');
+  assert.equal(modelCall.canvas.tabIndex, 0);
+  assert.equal(modelCall.canvas.getAttribute('aria-label'), "Black Monarch's Castle in 3D. Drag or use the arrow keys to turn it.");
+
+  observers[1].fire([{ isIntersecting: true }]);
+  await flush();
+  assert.equal(globalThis.__fakeV3.moduleLoads, 1);
+  assert.equal(globalThis.__fakeV3.stageCalls.length, 2);
+  const partCall = globalThis.__fakeV3.stageCalls[1];
+  assert.equal(partCall.options.zoom, 1);
+  assert.equal(partCall.options.still, mediaQuery);
+  assert.equal(partUI.stageEl.classList.contains('v3-on'), true);
+  assert.equal(partUI.swatches.hidden, false);
+  assert.equal(partCall.canvas.tabIndex, 0);
+} else if (scenario === 'two_independent') {
+  fireLoad();
+  observers[0].fire([{ isIntersecting: true }]);
+  observers[1].fire([{ isIntersecting: true }]);
+  await flush();
+  assert.equal(globalThis.__fakeV3.moduleLoads, 1);
+  modelTiles[1].click();
+  await flush();
+  assert.equal(modelUI.numEl.textContent, '924-1');
+  assert.equal(modelUI.stillImg.src, 'https://example.test/assets/models3d/924-1-still.webp');
+  assert.equal(modelUI.stillImg.alt, 'Space Transporter, set 924-1');
+  assert.equal(modelUI.liveEl.textContent, 'Space Transporter');
+  assert.equal(globalThis.__fakeV3.stageCalls[0].canvas.getAttribute('aria-label'), 'Space Transporter in 3D. Drag or use the arrow keys to turn it.');
+  assert.equal(partUI.numEl.textContent, '3001');
+  assert.equal(partUI.liveEl.textContent, '');
+  assert.equal(globalThis.__fakeV3.stageCalls[0].viewer.colours.length, 0);
+} else if (scenario === 'pick_before_start') {
+  fireLoad();
+  modelTiles[1].click();
+  await flush();
+  assert.equal(modelUI.numEl.textContent, '924-1');
+  assert.equal(modelUI.stillImg.src, 'https://example.test/assets/models3d/924-1-still.webp');
+  assert.equal(modelUI.stillImg.alt, 'Space Transporter, set 924-1');
+  assert.equal(modelUI.liveEl.textContent, 'Space Transporter');
+  assert.equal(observers[0].disconnected, true);
+  assert.equal(globalThis.__fakeV3.stageCalls.length, 1);
+  assert.equal(globalThis.__fakeV3.stageCalls[0].viewer.showCalls.at(-1), 'https://example.test/assets/models3d/924-1.glb');
+  assert.equal(modelUI.stageEl.classList.contains('v3-on'), true);
+} else if (scenario === 'stale_wins') {
+  const first = deferred();
+  const second = deferred();
+  globalThis.__fakeV3.onShow = (url) => {
+    if (url.endsWith('/3001.glb')) return first.promise;
+    if (url.endsWith('/3002.glb')) return second.promise;
+    return Promise.resolve('shown');
+  };
+  fireLoad();
+  observers[1].fire([{ isIntersecting: true }]);
+  await flush();
+  partTiles[1].click();
+  await flush();
+  second.resolve('shown');
+  await flush();
+  assert.equal(partUI.numEl.textContent, '3002');
+  assert.equal(partUI.stageEl.classList.contains('v3-on'), true);
+  assert.equal(partUI.swatches.hidden, false);
+  first.reject(new Error('late error'));
+  await flush();
+  assert.equal(partUI.numEl.textContent, '3002');
+  assert.equal(partUI.stageEl.classList.contains('v3-on'), true);
+  assert.equal(partUI.swatches.hidden, false);
+  assert.equal(globalThis.__fakeV3.stageCalls[0].canvas.tabIndex, 0);
+} else if (scenario === 'failed_glb') {
+  globalThis.__fakeV3.onShow = (url) => (url.endsWith('/3002.glb') ? Promise.reject(new Error('missing')) : Promise.resolve('shown'));
+  fireLoad();
+  observers[1].fire([{ isIntersecting: true }]);
+  await flush();
+  assert.equal(partUI.stageEl.classList.contains('v3-on'), true);
+  partTiles[1].click();
+  await flush();
+  assert.equal(partUI.numEl.textContent, '3002');
+  assert.equal(partUI.stageEl.classList.contains('v3-on'), false);
+  assert.equal(partUI.swatches.hidden, true);
+  assert.equal(globalThis.__fakeV3.stageCalls[0].viewer.disposed, false);
+  partTiles[0].click();
+  await flush();
+  assert.equal(partUI.numEl.textContent, '3001');
+  assert.equal(partUI.stageEl.classList.contains('v3-on'), true);
+  assert.equal(partUI.swatches.hidden, false);
+} else if (scenario === 'stage_throws') {
+  fireLoad();
+  observers[1].fire([{ isIntersecting: true }]);
+  await flush();
+  assert.equal(partUI.stageEl.querySelector('canvas'), null);
+  assert.equal(partUI.stageEl.classList.contains('v3-on'), false);
+  assert.equal(partUI.swatches.hidden, true);
+  for (const btn of partTiles) {
+    assert.equal(btn.getAttribute('aria-label'), `Show ${btn.dataset.t}`);
+  }
+  partTiles[1].click();
+  await flush();
+  assert.equal(partUI.numEl.textContent, '3002');
+  assert.equal(partUI.stillImg.src, 'https://example.test/assets/parts/3002.webp');
+} else if (scenario === 'context_lost') {
+  fireLoad();
+  observers[1].fire([{ isIntersecting: true }]);
+  await flush();
+  const call = globalThis.__fakeV3.stageCalls[0];
+  assert.equal(partUI.stageEl.classList.contains('v3-on'), true);
+  call.options.onLost();
+  assert.equal(call.viewer.disposed, true);
+  assert.equal(partUI.stageEl.querySelector('canvas'), null);
+  assert.equal(partUI.stageEl.classList.contains('v3-on'), false);
+  assert.equal(partUI.swatches.hidden, true);
+  for (const btn of partTiles) {
+    assert.equal(btn.getAttribute('aria-label'), `Show ${btn.dataset.t}`);
+  }
+  const before = call.viewer.showCalls.length;
+  partTiles[1].click();
+  await flush();
+  assert.equal(partUI.numEl.textContent, '3002');
+  assert.equal(call.viewer.showCalls.length, before);
+} else if (scenario === 'save_data_button') {
+  fireLoad();
+  await flush();
+  assert.equal(observers.length, 0);
+  assert.equal(globalThis.__fakeV3.moduleLoads, 0);
+  const loadBtn = modelUI.stageEl.querySelector('.v3-load');
+  assert.ok(loadBtn);
+  assert.equal(loadBtn.tagName, 'BUTTON');
+  assert.equal(loadBtn.textContent, 'Show in 3D');
+  loadBtn.click();
+  await flush();
+  assert.equal(modelUI.stageEl.querySelector('.v3-load'), null);
+  assert.equal(globalThis.__fakeV3.moduleLoads, 1);
+  assert.equal(modelUI.stageEl.classList.contains('v3-on'), true);
+} else if (scenario === 'save_data_tile_tap') {
+  fireLoad();
+  await flush();
+  assert.equal(globalThis.__fakeV3.moduleLoads, 0);
+  const loadBtn = partUI.stageEl.querySelector('.v3-load');
+  assert.ok(loadBtn);
+  partTiles[1].click();
+  await flush();
+  assert.equal(partUI.stageEl.querySelector('.v3-load'), null);
+  assert.equal(globalThis.__fakeV3.moduleLoads, 1);
+  assert.equal(partUI.numEl.textContent, '3002');
+  assert.equal(globalThis.__fakeV3.stageCalls[0].viewer.showCalls.at(-1), 'https://example.test/assets/parts/3002.glb');
+  assert.equal(partUI.stageEl.classList.contains('v3-on'), true);
+} else if (scenario === 'colour_kept') {
+  fireLoad();
+  observers[1].fire([{ isIntersecting: true }]);
+  await flush();
+  const viewer = globalThis.__fakeV3.stageCalls[0].viewer;
+  partDots[0].click();
+  assert.equal(partDots[0].getAttribute('aria-pressed'), 'true');
+  assert.deepEqual(viewer.colours, ['#C91A09']);
+  partTiles[1].click();
+  await flush();
+  assert.deepEqual(viewer.colours, ['#C91A09', '#C91A09']);
+} else {
+  throw new Error(`unknown scenario: ${scenario}`);
+}
+
+assert.deepEqual(unhandled, []);
+'''
+
+
+@pytest.mark.parametrize('scenario', [
+    'upgrade_and_observe',
+    'two_independent',
+    'pick_before_start',
+    'stale_wins',
+    'failed_glb',
+    'stage_throws',
+    'context_lost',
+    'save_data_button',
+    'save_data_tile_tap',
+    'colour_kept',
+])
+def test_viewer3d_script(tmp_path, scenario):
+    work = tmp_path / f'v3-{scenario}'
+    work.mkdir()
+    (work / 'package.json').write_text('{"type": "module"}\n', encoding='utf-8')
+    shutil.copy(VIEWER3D_JS, work / 'viewer3d.js')
+    (work / 'home-viewer.js').write_text(FAKE_VIEWER3D_STAGE_JS, encoding='utf-8')
+    harness = work / 'harness.mjs'
+    harness.write_text(VIEWER3D_HARNESS, encoding='utf-8')
     run_node([str(harness), scenario], cwd=work)

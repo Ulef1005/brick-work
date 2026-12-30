@@ -55,6 +55,7 @@
     if (DETAIL_FIELDS.includes(field)) fieldTarget(field).removeAttribute('aria-invalid');
   };
   const showField = (field, text) => {
+    if (field === 'parts' || field === 'pdf') clearRefusal($('cs-' + field + '-note'));   // a refused file is not saved
     refuse($('cs-error-' + field), text);
     if (DETAIL_FIELDS.includes(field)) fieldTarget(field).setAttribute('aria-invalid', 'true');
   };
@@ -261,7 +262,10 @@
     if (picked) {
       refuse($('cs-pdf-note'), 'PDF chosen. It is saved when you add the set.');
       announce('PDF chosen.');
-    } else clearRefusal($('cs-pdf-note'));
+    } else {
+      clearRefusal($('cs-pdf-note'));
+      announce('');
+    }
   };
   const readPdf = async picked => {
     pdfTurn += 1;

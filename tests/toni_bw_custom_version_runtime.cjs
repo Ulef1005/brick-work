@@ -136,6 +136,7 @@ const number=row=>row.children[1].children[1].children.at(-1).textContent;
   assert.equal(p.$('cs-info').textContent,'<b>second</b>.csv · 214 lines · 1,446 parts. Nothing has been changed yet.');
   assert.equal(p.$('cs-info').children[0].tag,'b');
   assert.equal(p.$('cs-info').children[0].textContent,'<b>second</b>.csv');
+  assert.equal(p.$('cs-parts-note').hidden,true);
   assert.equal(p.$('cs-result').hidden,false);
   assert.equal(p.$('cs-import').disabled,false);
   assert.equal(p.document.activeElement,p.$('cs-info'));

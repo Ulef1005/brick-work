@@ -159,6 +159,8 @@ def test_the_page_carries_the_words_and_the_ids(env):
     ids += [f'cs-error-{name}' for name in ('name', 'number', 'designer', 'link', 'licence', 'photo', 'parts', 'pdf', 'add', '1', '2', 'undo')]
     for name in ids:
         assert page.count(f' id="{name}"') == 1, name
+    for name in ('parts', 'pdf'):
+        assert re.search(rf'<p[^>]*id="cs-{name}-note"[^>]*\shidden', page), name
     assert not re.search(r'<form[^>]*id="cs-step-1"[^>]*\shidden', page)
     for step in (2, 3):
         assert re.search(rf'<form[^>]*id="cs-step-{step}"[^>]*\shidden', page)

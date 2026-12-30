@@ -372,7 +372,12 @@ const shown=(p,id)=>p.$(id).children.filter(node=>!node.hidden).length;
   await p.pdfFile('small.pdf',640*1024);
   assert.equal(p.$('cs-pdf-size').textContent,'640 KB');
   assert.equal(p.$('cs-pdf-note').textContent,'PDF chosen. It is saved when you add the set.');
+  assert.equal(p.$('cs-status').textContent,'PDF chosen.');
+  p.$('cs-pdf-remove').click();
+  assert.equal(p.$('cs-pdf-note').hidden,true);
+  assert.equal(p.$('cs-status').textContent,'');
   await p.pdfFile('steps.pdf',Math.round(18.2*1024*1024));
+  assert.equal(p.$('cs-pdf-note').hidden,false);
   assert.equal(p.$('cs-pdf-size').textContent,'18.2 MB');
   assert.equal(p.$('cs-pdf-name').textContent,'steps.pdf');
   assert.equal(p.$('cs-error-pdf').hidden,true);
@@ -408,7 +413,12 @@ const shown=(p,id)=>p.$(id).children.filter(node=>!node.hidden).length;
 
   // A parts refusal keeps the file and the preview.
   p=page();await p.toStep2();await p.read(mixed);p.submit(2);
-  adding=p.submit(3);p.sent.at(-1).reject(failure('said','No.',{parts:'The list changed.'}));await adding;
+  await p.pdfFile('steps.pdf');
+  assert.equal(p.$('cs-parts-note').hidden,false);
+  adding=p.submit(3);p.sent.at(-1).reject(failure('said','No.',{parts:'The list changed.',pdf:'Bad PDF.'}));await adding;
+  assert.equal(p.$('cs-parts-note').hidden,true);
+  assert.equal(p.$('cs-pdf-note').hidden,true);
+  assert.equal(p.$('cs-error-parts').hidden,false);
   assert.equal(p.$('cs-step-2').hidden,false);
   assert.equal(p.$('cs-parts-chosen').hidden,false);
   assert.equal(p.$('cs-check').hidden,false);

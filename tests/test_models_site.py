@@ -172,7 +172,8 @@ def test_page_head_and_credit_only_when_used():
     assert 'Cafe Corner' not in credits[0]
     assert 'https://creativecommons.org/licenses/by/2.0/' in credits[0]
     assert 'href="../assets/models3d/CREDITS.txt"' in credits[0]
-    assert 'LDraw.org Parts Library' not in credits[0]
+    assert 'Parts: LDraw.org Parts Library' in credits[0] and 'https://creativecommons.org/licenses/by/4.0/' in credits[0]
+    assert 'assets/parts/CREDITS.txt' not in credits[0]      # that file lists only the authors of the single parts
 
     # models: lists all seven once; duplicate single model still listed once.
     multi_body = build_site.fill('{models:6085-1}{model:6085-1}{part:3001}', '../')
@@ -186,6 +187,12 @@ def test_page_head_and_credit_only_when_used():
     assert 'LDraw.org Parts Library' in part_credit
     assert 'https://creativecommons.org/licenses/by/4.0/' in part_credit
     assert 'href="../assets/parts/CREDITS.txt"' in part_credit
+
+
+def test_a_text_may_name_a_token():
+    for text in ('Use `{model:NUMBER}` for a set.', '```\n{part:3001}\n```', 'A {model:6085-1} in a sentence.'):
+        rendered = build_site.render(text, '../')
+        assert 'data-v3' not in rendered and '{' in rendered, text
 
 
 def test_markdown_token_not_wrapped_in_p():
@@ -253,9 +260,8 @@ def test_notice_and_brand_records():
     }
     assert present <= allowed
 
-    areas = getattr(build_site, 'AREAS', None)
-    if areas:
-        brand = (repo / 'design' / 'BRAND.md').read_text(encoding='utf-8').lower()
-        for area, value in areas.items():
-            for colour in re.findall(r'#[0-9a-fA-F]{6}\b', str(value)):
-                assert colour.lower() in brand, f'BRAND.md missing {colour} for area {area!r}'
+    assert build_site.AREAS
+    brand = (repo / 'design' / 'BRAND.md').read_text(encoding='utf-8').lower()
+    for area, value in build_site.AREAS.items():
+        for colour in re.findall(r'#[0-9a-fA-F]{6}\b', str(value)):
+            assert colour.lower() in brand, f'BRAND.md missing {colour} for area {area!r}'

@@ -111,7 +111,7 @@ def render(text, up=''):
     rendered = markdown.markdown(text, extensions=['fenced_code', 'tables', 'toc', 'sane_lists'],
                                  extension_configs={'toc': {'permalink': False}})
     from scripts import models_site
-    return models_site.replace_tokens(rendered, up)
+    return models_site.replace_paragraph_tokens(rendered, up)      # never inside code or a sentence, so a text may name a token
 
 
 # Cloudflare Web Analytics (cookieless, public site token): on the pages built here and, through `add_top_bar`, on the docs and the demo (Ulf, 07.12.); the privacy page says so.

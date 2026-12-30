@@ -332,7 +332,7 @@ main:is(.hm-home, [data-area="features"]) .hm-duo :is(.v3-mt, .v3-pt) {
     grid-template-columns: repeat(4, minmax(0, 1fr));
   }
 
-  .hm-duo .v3-mt span {
+  .hm-duo .v3-mt button span {      /* without JavaScript the names stay */
     display: none;
   }
 }

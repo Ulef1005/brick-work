@@ -6,6 +6,7 @@ let viewerModPromise = null;
 function loadViewerMod() {
   if (!viewerModPromise) {
     viewerModPromise = import(new URL('./home-viewer.js', import.meta.url).href);
+    viewerModPromise.catch(() => { viewerModPromise = null; });      // the next stage on the page tries again
   }
   return viewerModPromise;
 }

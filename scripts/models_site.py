@@ -4,7 +4,8 @@
     glb_path(number)          path to a model's GLB in not-mit/site-models/ or not-mit/models/
     credits_text(models)      the text of out/assets/models3d/CREDITS.txt
     markup(token, up)         HTML for model:NUMBER, models:NUMBER, part:NUMBER, parts:NUMBER[:COUNT]; "!" before NUMBER: not lazy
-    replace_tokens(html, up)  resolve 3D tokens after Markdown conversion, unwrapping standalone <p>
+    replace_tokens(html, up)  resolve every 3D token of an HTML template
+    replace_paragraph_tokens(html, up)  the same after Markdown conversion, only for a token that is its own paragraph
     uses(body)                True when HTML contains a 3D component (data-v3=")
     head_markup(up)           stylesheet, three.js import map and viewer3d.js module script
     credit(body, up)          footer credit paragraph(s) for the models and/or parts shown in body
@@ -212,10 +213,14 @@ def markup(token, up=''):
     )
 
 
+def replace_paragraph_tokens(html_text, up=''):
+    """Replace the 3D viewer tokens that are a paragraph of their own in rendered Markdown, with their <p>."""
+    return TOKEN_PARA_RE.sub(lambda match: markup(match[1], up), html_text)
+
+
 def replace_tokens(html_text, up=''):
-    """Replace 3D viewer tokens in rendered Markdown HTML, unwrapping standalone <p> tags."""
-    replaced = TOKEN_PARA_RE.sub(lambda match: markup(match[1], up), html_text)
-    return TOKEN_RE.sub(lambda match: markup(match[1], up), replaced)
+    """Replace every 3D viewer token in an HTML template."""
+    return TOKEN_RE.sub(lambda match: markup(match[1], up), html_text)
 
 
 def uses(body):
@@ -295,6 +300,7 @@ def credit(body, up=''):
                 f'From the LDraw Official Model Repository, '
                 f'<a href="{OMR_LICENCE_URL}">CC BY 2.0</a>, '
                 f'converted to GLB for Brick Work. '
+                f'Parts: LDraw.org Parts Library, <a href="{PARTS_LICENCE_URL}">CC BY 4.0</a>. '
                 f'<a href="{esc_up}{MODELS_OUT}/{CREDITS_FILE}">Model credits</a>.</p>'
             )
     if scanner.has_parts:

@@ -822,7 +822,8 @@ def test_the_header_marks_the_item_of_the_page(site, path, label):
 
 
 def test_the_build_off_pages_keep_their_bar(site):
-    pages = [p for p in (site / 'build-test').rglob('index.html')]
+    pages = list((site / 'build-test').rglob('index.html'))
+    assert pages
     for file in pages:
         text = file.read_text()
         assert '<header class="top">' in text and '<header class="hm-top">' not in text and 'shell.css' not in text, file

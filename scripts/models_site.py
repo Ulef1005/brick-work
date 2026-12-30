@@ -3,7 +3,7 @@
     load_models(folder)       the checked list of models in not-mit/site-models/models.json
     glb_path(number)          path to a model's GLB in not-mit/site-models/ or not-mit/models/
     credits_text(models)      the text of out/assets/models3d/CREDITS.txt
-    markup(token, up)         HTML for model:NUMBER, models:NUMBER, part:NUMBER, parts:NUMBER[:COUNT]
+    markup(token, up)         HTML for model:NUMBER, models:NUMBER, part:NUMBER, parts:NUMBER[:COUNT]; "!" before NUMBER: not lazy
     replace_tokens(html, up)  resolve 3D tokens after Markdown conversion, unwrapping standalone <p>
     uses(body)                True when HTML contains a 3D component (data-v3=")
     head_markup(up)           stylesheet, three.js import map and viewer3d.js module script
@@ -162,6 +162,9 @@ def _swatches():
 def markup(token, up=''):
     """Return the progressive HTML markup for one 3D component token (without braces)."""
     kind, number, count = _parse_token(token)
+    eager = number.startswith('!')      # {model:!NUMBER}: the stage is above the fold, load its picture first (as {pic:!name|alt})
+    number = number.removeprefix('!')
+    lazy = '' if eager else ' loading="lazy"'
     if kind in ('model', 'models'):
         models = load_models()
         by_number = {entry['number']: entry for entry in models}
@@ -171,7 +174,7 @@ def markup(token, up=''):
         esc_num = escape(entry['number'], quote=True)
         esc_name = escape(entry['name'], quote=True)
         still_src = f'{up}{MODELS_OUT}/{escape(quote(entry["number"]), quote=True)}-still.webp'
-        stage_img = f'<img src="{still_src}" width="900" height="760" alt="{esc_name}, set {esc_num}" decoding="async">'
+        stage_img = f'<img src="{still_src}" width="900" height="760" alt="{esc_name}, set {esc_num}"{lazy} decoding="async">'
         extras = _model_tiles(models, up) if kind == 'models' else ''
         return (
             f'<div class="v3" data-v3="model" data-n="{esc_num}">'
@@ -193,7 +196,7 @@ def markup(token, up=''):
     esc_num = escape(entry['number'], quote=True)
     esc_name = escape(entry['name'], quote=True)
     still_src = f'{up}{PARTS_OUT}/{escape(quote(entry["number"]), quote=True)}.webp'
-    stage_img = f'<img src="{still_src}" width="320" height="320" alt="{esc_name}" decoding="async">'
+    stage_img = f'<img src="{still_src}" width="320" height="320" alt="{esc_name}"{lazy} decoding="async">'
     shown_parts = parts[:count] if count is not None else parts
     extras = _part_tiles(shown_parts, up) if kind == 'parts' else ''
     return (

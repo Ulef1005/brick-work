@@ -171,13 +171,13 @@ def test_workflow_walkthroughs_are_complete_without_javascript(site):
 
 
 def test_workflows_hub_cards_groups_anchors_and_retired_names(site):
-    """#815: the hub shows Sync first with 'New in 1.2.1', then the ten workflow cards in three groups in order, keeping the four old anchors and dropping retired names."""
+    """#815: the hub shows Sync first, then the ten workflow cards in three groups in order, keeping the four old anchors and dropping retired names."""
     text = (site / 'workflows/index.html').read_text()
     body = text.split('<main', 1)[1].split('</main>', 1)[0]
     cards = re.findall(r'<a class="card wf-card[^"]*"[^>]*>.*?</a>', body, re.S)
     assert len(cards) == 11
     assert 'id="sync"' in cards[0]
-    assert 'New in 1.2.1' in cards[0]
+    assert 'New in' not in cards[0]
     assert re.search(r'href="(?:\.\./)?workflows/sync/"', cards[0])
     assert re.findall(r'<h3>([^<]+)</h3>', cards[0]) == ['Sync']
     groups = (

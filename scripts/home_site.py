@@ -87,9 +87,8 @@ def body(up='', data=None):
         'video_cards': cards,
     }
     text = models_site.replace_tokens(build_site.apply_gates(TEMPLATE.read_text(encoding='utf-8')), up)
-    # The hero's still is the largest picture above the fold; the still of the part is far below it.
+    # The hero's still is the largest picture above the fold.
     text = text.replace('-still.webp" ', '-still.webp" fetchpriority="high" ', 1)
-    text = text.replace('width="320" height="320" ', 'width="320" height="320" loading="lazy" ', 1)
     return re.sub(r'\{([A-Za-z_]+)\}', lambda match: values.get(match[1], match[0]), text)
 
 

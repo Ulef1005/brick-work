@@ -72,7 +72,7 @@
    "path": "/collection/sets",
    "script": "document.querySelector(\"[data-open=\\\"global-jump\\\"]\").click();await new Promise(r=>setTimeout(r,300));",
    "built": true,
-   "approved": false
+   "approved": true
   },
   {
    "screen": "07-New-navigation-icons",
@@ -98,7 +98,7 @@
    "world": "demo",
    "path": "/collection/sets",
    "built": true,
-   "approved": false
+   "approved": true
   },
   {
    "screen": "10-Set-detail",
@@ -107,7 +107,7 @@
    "world": "demo",
    "path": "/collection/item/set/7286-1?copy=56325b99-16bc-549b-bb98-f7be2ab38829",
    "built": true,
-   "approved": false
+   "approved": true
   },
   {
    "screen": "10-Set-detail",
@@ -118,7 +118,7 @@
    "script": "window.BrickSetBoxes.open('value');",
    "max": 2600,
    "built": true,
-   "approved": false
+   "approved": true
   },
   {
    "screen": "10-Set-detail",
@@ -129,7 +129,7 @@
    "script": "window.BrickSetBoxes.open('value');",
    "max": 2600,
    "built": true,
-   "approved": false
+   "approved": true
   },
   {
    "screen": "10-Set-detail",
@@ -140,7 +140,7 @@
    "script": "window.BrickSetBoxes.open('value');",
    "max": 2600,
    "built": true,
-   "approved": false
+   "approved": true
   },
   {
    "screen": "10-Set-detail",
@@ -151,7 +151,7 @@
    "script": "window.BrickSetBoxes.open('value');",
    "max": 2600,
    "built": true,
-   "approved": false
+   "approved": true
   },
   {
    "screen": "10-Set-detail",
@@ -162,7 +162,7 @@
    "script": "window.BrickSetBoxes.open('value');",
    "max": 2600,
    "built": true,
-   "approved": false
+   "approved": true
   },
   {
    "screen": "10-Set-detail",
@@ -173,7 +173,7 @@
    "script": "window.BrickSetBoxes.open('value');",
    "max": 2600,
    "built": true,
-   "approved": false
+   "approved": true
   },
   {
    "screen": "11-Edit-sheet",
@@ -183,7 +183,7 @@
    "path": "/collection/item/set/7286-1?copy=56325b99-16bc-549b-bb98-f7be2ab38829",
    "script": "document.querySelector(\".bc-info-edit\").click();await new Promise(r=>setTimeout(r,300));",
    "built": true,
-   "approved": false
+   "approved": true
   },
   {
    "screen": "12-Minifigure-detail",
@@ -192,7 +192,7 @@
    "world": "demo",
    "path": "/collection/item/minifigure/fig-001714",
    "built": true,
-   "approved": false
+   "approved": true
   },
   {
    "screen": "13-Part-detail",
@@ -342,7 +342,7 @@
    "world": "demo",
    "path": "/collection/P",
    "built": true,
-   "approved": false
+   "approved": true
   },
   {
    "screen": "18-Copy-chooser",
@@ -351,7 +351,7 @@
    "world": "showcase",
    "path": "/collection/item/set/99102-1",
    "built": true,
-   "approved": false
+   "approved": true
   },
   {
    "screen": "19-Item-lists",
@@ -361,7 +361,7 @@
    "path": "/collection/M",
    "script": "document.querySelector(\"[data-bc-view=\\\"grid\\\"]\").click();await new Promise(r=>setTimeout(r,300));",
    "built": true,
-   "approved": false
+   "approved": true
   },
   {
    "screen": "19-Item-lists",
@@ -371,7 +371,7 @@
    "path": "/collection/P",
    "script": "[...document.querySelectorAll('button')].find(b=>b.textContent.trim().startsWith('In sets')).click();await new Promise(r=>setTimeout(r,300));[...document.querySelectorAll('button')].find(b=>b.textContent.trim().startsWith('Damaged')).click();await new Promise(r=>setTimeout(r,300));",
    "built": true,
-   "approved": false
+   "approved": true
   },
   {
    "screen": "19-Item-lists",
@@ -381,7 +381,7 @@
    "path": "/collection/P",
    "script": "document.querySelector(\"[data-bc-options-open]\").click();await new Promise(r=>setTimeout(r,300));document.querySelector(\"[data-bc-select]\").click();await new Promise(r=>setTimeout(r,300));",
    "built": true,
-   "approved": false
+   "approved": true
   },
   {
    "screen": "19-Item-lists",
@@ -408,7 +408,7 @@
    "path": "/collection/item/set/99102-1?copy=941e4ebc-0ac0-5258-809e-b586f2e6254c",
    "script": "document.querySelector(\"[data-bc-focus=current_value]\").click();await new Promise(r=>setTimeout(r,300));",
    "built": true,
-   "approved": false
+   "approved": true
   },
   {
    "screen": "20-Add-into-a-lot",
@@ -418,7 +418,7 @@
    "path": "/manage/instructions",
    "script": "document.querySelector(\"#upload summary\").click();await new Promise(r=>setTimeout(r,300));",
    "built": true,
-   "approved": false
+   "approved": true
   },
   {
    "screen": "20-Add-into-a-lot",
@@ -446,7 +446,7 @@
    "path": "/manage/add",
    "script": "const wait=async(f,n=100)=>{for(let i=0;i<n&&!f();i++)await new Promise(r=>setTimeout(r,50));};\nconst fill=(sel,val)=>{const el=document.querySelector(sel);el.value=val;el.dispatchEvent(new Event('input',{bubbles:true}));el.dispatchEvent(new Event('change',{bubbles:true}));};\ndocument.querySelector('input[name=mode][value=paste]').click();\ndocument.querySelector('input[name=where][value=loose]').click();\ndocument.querySelector('input[name=type][value=part]').click();\ndocument.querySelector('[data-paste]').value='3710 x2\\n3037 x4\\n3623 x1\\n2431 x6';\ndocument.querySelector('[data-paste]').dispatchEvent(new Event('input',{bubbles:true}));\ndocument.querySelector('[data-review]').click();\nawait wait(()=>!document.querySelector('[data-review-panel]').hidden);\nconst waiting=document.querySelector('[data-waiting]');\nif(waiting&&!waiting.hidden)document.querySelector('[data-waiting-add]').click();\nconst bought=document.querySelector('[data-bought]');\nif(!bought||bought.hidden)throw new Error('bought box hidden');\ndocument.querySelector('[data-bought-on]').click();\nawait wait(()=>!document.querySelector('[data-bought-form]').hidden);\nfill('[data-bought-name]','Flea market, December');\nfill('[data-bought-price]','12.00');\nfill('[data-bought-date]','2026-12-05');\nfill('[data-bought-place]','place-village-flea-market');\nfill('[data-bought-storage]','storage-box-3');\ndocument.activeElement?.blur();\nwindow.scrollTo(0,0);\nawait new Promise(r=>setTimeout(r,300));",
    "built": true,
-   "approved": false
+   "approved": true
   },
   {
    "screen": "20-Add-into-a-lot",
@@ -540,7 +540,7 @@
    "path": "/collection/item/set/7286-1?copy=56325b99-16bc-549b-bb98-f7be2ab38829",
    "script": "document.querySelector('[data-bc-tab=figures]').click();await new Promise(r=>setTimeout(r,200));",
    "built": true,
-   "approved": false,
+   "approved": true,
    "max": 2800
   },
   {
@@ -550,7 +550,7 @@
    "world": "demo",
    "path": "/collection/M",
    "built": true,
-   "approved": false,
+   "approved": true,
    "script": "[...document.querySelectorAll('button')].find(b=>b.textContent.trim().startsWith('In sets')).click();await new Promise(r=>setTimeout(r,300));"
   },
   {
@@ -562,7 +562,7 @@
    "script": "document.querySelector(\"[data-bc-filters]\").click();await new Promise(r=>setTimeout(r,300));",
    "sheet_below": 600,
    "built": true,
-   "approved": false
+   "approved": true
   },
   {
    "screen": "25-Sets-filters-where-select-and-group-go",
@@ -668,7 +668,7 @@
    "path": "/workbench/part-to-inventory",
    "script": "const wait=async(f,n=100)=>{for(let i=0;i<n&&!f();i++)await new Promise(r=>setTimeout(r,50));};\nconst canvas=document.createElement('canvas');canvas.width=64;canvas.height=64;const g=canvas.getContext('2d');g.fillStyle='#8a8d8f';g.fillRect(0,0,64,64);g.fillStyle='#d4d6d8';g.fillRect(8,24,48,16);\nconst blob=await new Promise(r=>canvas.toBlob(r,'image/png'));\nconst input=document.querySelector('[data-file]');const transfer=new DataTransfer();transfer.items.add(new File([blob],'piece.png',{type:'image/png'}));input.files=transfer.files;input.dispatchEvent(new Event('change',{bubbles:true}));\nawait wait(()=>document.querySelector('.scan-colours button'));\n[...document.querySelectorAll('.scan-colours button')].find(b=>b.textContent.startsWith('Light Bluish Gray')).click();\nawait wait(()=>document.querySelector('[data-sticker]'));\nconst box=document.querySelector('[data-sticker]');box.click();\nawait new Promise(r=>setTimeout(r,300));",
    "built": true,
-   "approved": false,
+   "approved": true,
    "max": 3000
   },
   {
@@ -714,7 +714,7 @@
    "world": "showcase",
    "path": "/workbench/orders/1?view=history",
    "built": true,
-   "approved": false
+   "approved": true
   },
   {
    "screen": "33-Orders",
@@ -723,7 +723,7 @@
    "world": "showcase",
    "path": "/workbench/orders/2?view=history",
    "built": true,
-   "approved": false
+   "approved": true
   },
   {
    "screen": "34-Storage",
@@ -750,7 +750,7 @@
    "world": "showcase",
    "path": "/workbench/orders/1?view=history",
    "built": true,
-   "approved": false
+   "approved": true
   },
   {
    "screen": "35-Orders-capabilities",
@@ -1007,7 +1007,7 @@
    "world": "demo",
    "path": "/manage/add",
    "built": true,
-   "approved": false
+   "approved": true
   },
   {
    "screen": "47-Add",
@@ -1017,7 +1017,7 @@
    "path": "/manage/add",
    "script": "const wait=async(f,n=100)=>{for(let i=0;i<n&&!f();i++)await new Promise(r=>setTimeout(r,50));};\nconst fill=(sel,val)=>{const el=document.querySelector(sel);el.value=val;el.dispatchEvent(new Event('input',{bubbles:true}));el.dispatchEvent(new Event('change',{bubbles:true}));};\ndocument.querySelector('input[name=mode][value=paste]').click();\ndocument.querySelector('input[name=where][value=owned]').click();\ndocument.querySelector('input[name=type][value=set]').click();\ndocument.querySelector('[data-paste]').value='99851-1\\n99852-1\\n99853-1';\ndocument.querySelector('[data-paste]').dispatchEvent(new Event('input',{bubbles:true}));\ndocument.querySelector('[data-review]').click();\nawait wait(()=>!document.querySelector('[data-review-panel]').hidden);\nconst waiting=document.querySelector('[data-waiting]');\nif(waiting&&!waiting.hidden)document.querySelector('[data-waiting-add]').click();\nconst bought=document.querySelector('[data-bought]');\nif(!bought||bought.hidden)throw new Error('bought box hidden');\ndocument.querySelector('[data-bought-on]').click();\nawait wait(()=>!document.querySelector('[data-bought-form]').hidden);\nfill('[data-bought-price]','50.00');\nfill('[data-bought-date]','2026-12-05');\nfill('[data-bought-place]','place-village-flea-market');\nfill('[data-bought-storage]','storage-study-shelf');\ndocument.activeElement?.blur();\nwindow.scrollTo(0,0);\nawait new Promise(r=>setTimeout(r,300));",
    "built": true,
-   "approved": false
+   "approved": true
   },
   {
    "screen": "48-Tools-and-admin",
@@ -1026,7 +1026,7 @@
    "world": "demo",
    "path": "/manage/tools",
    "built": true,
-   "approved": false
+   "approved": true
   },
   {
    "screen": "49-Statistics",
@@ -1081,7 +1081,7 @@
    "world": "demo",
    "path": "/manage/history",
    "built": true,
-   "approved": false
+   "approved": true
   },
   {
    "screen": "51-System-pages",
@@ -1135,7 +1135,7 @@
    "world": "demo",
    "path": "/manage/refresh",
    "built": true,
-   "approved": false
+   "approved": true
   },
   {
    "screen": "53-Jobs-and-maintenance",
@@ -1144,7 +1144,7 @@
    "world": "demo",
    "path": "/manage/jobs",
    "built": true,
-   "approved": false
+   "approved": true
   },
   {
    "screen": "54-Catalogues-and-keys",
@@ -1153,7 +1153,7 @@
    "world": "demo",
    "path": "/manage/catalogues",
    "built": true,
-   "approved": false
+   "approved": true
   },
   {
    "screen": "55-Api-tokens",
@@ -1233,7 +1233,7 @@
    "world": "edge",
    "path": "/collection/item/minifigure/syn55-knight",
    "built": true,
-   "approved": false
+   "approved": true
   },
   {
    "screen": "12-Minifigure-detail",
@@ -1242,7 +1242,7 @@
    "world": "edge",
    "path": "/collection/item/minifigure/syn55-whole",
    "built": true,
-   "approved": false
+   "approved": true
   },
   {
    "screen": "12-Minifigure-detail",
@@ -1251,7 +1251,7 @@
    "world": "edge",
    "path": "/collection/item/minifigure/syn55-forestman",
    "built": true,
-   "approved": false
+   "approved": true
   },
   {
    "screen": "34-Storage",
@@ -1317,7 +1317,7 @@
    "world": "demo",
    "path": "/collection/item/set/7286-1?copy=56325b99-16bc-549b-bb98-f7be2ab38829",
    "built": true,
-   "approved": false,
+   "approved": true,
    "script": "window.BrickSetBoxes.open('prices');document.querySelector('[data-module=prices]').scrollIntoView();",
    "max": 2600
   },
@@ -1426,7 +1426,7 @@
    "world": "demo",
    "path": "/collection/item/minifigure/fig-001714",
    "built": true,
-   "approved": false
+   "approved": true
   },
   {
    "screen": "48-Tools-and-admin",
@@ -1705,7 +1705,7 @@
     1440
    ],
    "built": true,
-   "approved": false,
+   "approved": true,
    "script": "document.querySelector('[data-bc-tab=extras]').click();",
    "max": 3600
   },
@@ -1721,7 +1721,7 @@
     1440
    ],
    "built": true,
-   "approved": false,
+   "approved": true,
    "script": "document.querySelector('[data-bc-tab=extras]').click();",
    "max": 3600
   },
@@ -1737,7 +1737,7 @@
     1440
    ],
    "built": true,
-   "approved": false,
+   "approved": true,
    "script": "document.querySelector('[data-bc-tab=extras]').click();",
    "max": 3600
   },
@@ -1753,7 +1753,7 @@
     1440
    ],
    "built": true,
-   "approved": false,
+   "approved": true,
    "script": "document.querySelector('[data-bc-tab=extras]').click();",
    "max": 3600
   },
@@ -1769,7 +1769,7 @@
     1440
    ],
    "built": true,
-   "approved": false,
+   "approved": true,
    "script": "document.querySelector('[data-bc-tab=extras]').click();document.querySelector('[data-bc-booklets] ~ details').open=true;",
    "max": 3600
   },
@@ -1836,7 +1836,7 @@
    "path": "/manage/add",
    "script": "const root = document.querySelector('#bw-add');\nconst input = root.querySelector('[data-search]');\ninput.value = 'castle';\ninput.dispatchEvent(new Event('input', {bubbles: true}));\nconst deadline = Date.now() + 5000;\nconst pause = ms => new Promise(r => setTimeout(r, ms));\nwhile (Date.now() < deadline && !root.querySelector('[data-results] .bw-add-select')) await pause(50);\nconst imgs = [...root.querySelectorAll('[data-results] img')];\nimgs.forEach(img => { img.loading = 'eager'; });\nawait Promise.all(imgs.map(img => img.complete ? null : new Promise(resolve => {\n const left = Math.max(0, deadline - Date.now());\n const timer = setTimeout(resolve, left);\n const done = () => { clearTimeout(timer); resolve(); };\n img.addEventListener('load', done, {once: true});\n img.addEventListener('error', done, {once: true});\n})));",
    "built": true,
-   "approved": false
+   "approved": true
   },
   {
    "screen": "b162-set-not-owned",
@@ -1844,7 +1844,7 @@
    "world": "frames-set-not-owned",
    "path": "/collection/item/set/6085-1",
    "built": true,
-   "approved": false
+   "approved": true
   },
   {
    "screen": "b255-instruction-folder",
@@ -1852,7 +1852,7 @@
    "world": "edge-folder",
    "path": "/manage/instructions",
    "built": true,
-   "approved": false
+   "approved": true
   },
   {
    "screen": "b256-instruction-folder-states",
@@ -1861,7 +1861,7 @@
    "path": "/manage/instructions",
    "script": "const until=async f=>{for(let n=0;n<100&&!f();n++)await new Promise(r=>setTimeout(r,50));};document.querySelector('[data-bw-folder-choose]').click();const q=document.querySelector('[data-bw-folder-search]');q.value='99101';q.dispatchEvent(new Event('input'));await until(()=>document.querySelector('.bw-folder-pick'));await until(()=>Array.from(document.querySelectorAll('.bw-folder-pick img')).every(i=>i.complete));document.querySelector('.bw-folder-pick input').click();",
    "built": true,
-   "approved": false
+   "approved": true
   },
   {
    "screen": "b257-set-booklets-from-folder",
@@ -1871,7 +1871,7 @@
    "script": "document.querySelector('[data-bc-tab=extras]').click();",
    "max": 3600,
    "built": true,
-   "approved": false
+   "approved": true
   },
   {
    "screen": "b258-scan-before-first",
@@ -1880,7 +1880,7 @@
    "path": "/manage/add",
    "script": "document.querySelector('input[name=mode][value=scan]').click();await new Promise(r=>setTimeout(r,200));",
    "built": true,
-   "approved": false
+   "approved": true
   },
   {
    "screen": "b259-scan-list",
@@ -1890,7 +1890,7 @@
    "script": "document.querySelector('input[name=mode][value=scan]').click();await new Promise(r=>setTimeout(r,200));",
    "max": 2400,
    "built": true,
-   "approved": false
+   "approved": true
   },
   {
    "screen": "b260-scan-finds-nothing",
@@ -1900,7 +1900,7 @@
    "script": "document.querySelector('input[name=mode][value=scan]').click();await new Promise(r=>setTimeout(r,200));",
    "max": 2400,
    "built": true,
-   "approved": false
+   "approved": true
   },
   {
    "screen": "b261-scan-camera",
@@ -1910,7 +1910,7 @@
    "script": "document.querySelector('input[name=mode][value=scan]').click();const c=document.createElement('canvas');c.width=1280;c.height=960;const x=c.getContext('2d'),bars='10101110110100111001101100011010011001001000101010110011010011101000010110110010100001100110101';const draw=()=>{x.fillStyle='#1e2222';x.fillRect(0,0,1280,960);x.fillStyle='#464b4b';x.fillRect(168,168,944,624);x.fillStyle='#fff';x.fillRect(384,368,512,248);x.fillStyle='#1a1e1e';[...bars].forEach((b,i)=>{if(b==='1')x.fillRect(450+i*4,400,4,170);});};draw();navigator.mediaDevices.getUserMedia=async()=>c.captureStream(10);const t=setInterval(draw,50);document.querySelector('.bw-cam-use').click();for(let i=0;i<100&&document.querySelector('.bw-cam-none');i+=1)await new Promise(r=>setTimeout(r,100));clearInterval(t);",
    "max": 2400,
    "built": true,
-   "approved": false
+   "approved": true
   },
   {
    "screen": "b262-views-on-sets",
@@ -1918,7 +1918,7 @@
    "world": "showcase-views",
    "path": "/collection/sets?view=5a0e0000000040008000000000000262",
    "built": true,
-   "approved": false
+   "approved": true
   },
   {
    "screen": "b263-saving-a-view",
@@ -1927,7 +1927,7 @@
    "path": "/collection/sets",
    "script": "document.querySelector('[data-bc-status=incomplete]').click();const s=document.querySelector('[data-bp-storage-select]');s.value=[...s.options].find(o=>o.textContent==='Shelf A2 – Town').value;s.dispatchEvent(new Event('change',{bubbles:true}));await new Promise(r=>setTimeout(r,300));document.querySelector('[data-bp-save-view]').click();await new Promise(r=>setTimeout(r,300));",
    "built": true,
-   "approved": false
+   "approved": true
   },
   {
    "screen": "b264-view-filters-and-empty",
@@ -1935,7 +1935,7 @@
    "world": "showcase-views",
    "path": "/collection/sets?view=5a0e0000000040008000000000000264",
    "built": true,
-   "approved": false
+   "approved": true
   }
  ]
 }

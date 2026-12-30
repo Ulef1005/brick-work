@@ -163,7 +163,7 @@ def page(title, body, depth, *, current, head='', main='doc', absolute=False, pa
     """One HTML page of the site. `dark` makes it always dark, whatever the system or the stored theme says, also without JavaScript (site.js leaves a
     page with `data-theme-fixed` alone); `light` makes it always light in the same way, with `bar_color` as the browser bar's colour if given;
     `suffix=False` keeps ' · Brick Work' off the title and the share title. `credit` is the HTML of one more paragraph in the footer, after the
-    trademark line. `shell` gives the page the website's yellow header (home_site.header) and shell.css instead of the old top bar. `area`, one of
+    trademark line. `shell` gives the page the website's yellow header (home_site.header), its footer and shell.css instead of the old top bar. `area`, one of
     AREAS, does the same, makes the page always light and gives it the area's colour field."""
     up = site_base() if absolute else '../' * depth
     from scripts import home_site, models_site
@@ -219,6 +219,7 @@ def page(title, body, depth, *, current, head='', main='doc', absolute=False, pa
                f'<nav aria-label="Main">{nav}</nav><a class="gh link" href="https://github.com/{repo}">GitHub</a>{toggle}<details class="menu"><summary>Menu</summary><nav class="menu-list" aria-label="Menu">{menu}</nav></details></header></div>')
     shell_css = f'\n<link rel="stylesheet" href="{up}assets/{home_site.SHELL_STYLESHEET}">' if shell else ''
     body_class, area_attr = ('', '') if area is None else (' class="sh-page"', f' data-area="{area}"')
+    foot_class = ' sh-foot' if shell else ''
     credit = f'\n{credit}' if credit else ''
     return f'''<!doctype html>
 <html lang="en"{root}>
@@ -247,7 +248,7 @@ def page(title, body, depth, *, current, head='', main='doc', absolute=False, pa
 <a class="skip" href="#main">Skip to content</a>
 {top}
 <main id="main" class="{main}"{area_attr}>{body}</main>
-<div class="site"><footer class="sec foot"><div class="inner"><div class="cols">{footer_cols}</div>
+<div class="site{foot_class}"><footer class="sec foot"><div class="inner"><div class="cols">{footer_cols}</div>
 <p class="small muted fine">Brick Work is an independent project and is not affiliated with the LEGO Group, Rebrickable, Brickset or BrickLink. LEGO® is a trademark of the LEGO Group of companies, which does not sponsor, authorize or endorse this project. Brick Work is MIT-licensed and inspired by BrickTracker. Part and set images: Rebrickable.</p>{credit}
 <p class="small muted fine">Unraid® is a trademark of Lime Technology, Inc. Not affiliated.<br>Docker, Synology and Portainer are trademarks of their respective owners.</p></div></footer></div>
 <script src="{up}assets/site.js" defer></script>

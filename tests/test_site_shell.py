@@ -4,7 +4,7 @@ import re
 
 import pytest
 
-from scripts import build_site, home_site, site_nav
+from scripts import build_site, home_site, site_nav, story_site, videos_site
 
 CSS = (build_site.SITE / home_site.SHELL_STYLESHEET).read_text(encoding='utf-8')
 
@@ -54,6 +54,22 @@ def test_a_page_without_area_or_shell_keeps_the_old_bar():
     text = build_site.page('T', '<p>B</p>', 1, current=None)
     assert '<header class="top">' in text and 'hm-top' not in text and 'shell.css' not in text and 'data-area' not in text
     assert 'data-theme-toggle' in text
+
+
+def test_every_shell_page_has_the_footer_hook_and_default_pages_do_not():
+    shell_pages = (
+        build_site.home_page(),
+        videos_site.render(videos_site.load()),
+        story_site.render(story_site.load(story_site.FOLDER)),
+    )
+    for text in shell_pages:
+        assert '<div class="site sh-foot">' in text
+        assert 'sh-page' not in text and 'data-area' not in text
+    area = build_site.page('T', '<p>B</p>', 1, current=None, area='features')
+    assert '<div class="site sh-foot">' in area and 'class="sh-page"' in area
+    assert 'sh-foot' not in build_site.page('T', '<p>B</p>', 1, current=None)
+    assert 'main + .site.sh-foot .foot { background: #EDEEEB;' in CSS
+    assert 'main + .site.sh-foot .foot .inner { max-width: 1240px; }' in CSS
 
 
 def test_the_header_is_built_from_the_menu():

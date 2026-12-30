@@ -1,4 +1,4 @@
-/* The one shell of the public website: the yellow header (every page that has one) and, under main[data-area], the colour areas, larger type and flat
+/* The one shell of the public website: the yellow header and footer (every page that has them) and, under main[data-area], the colour areas, larger type and flat
    surfaces of the pages that do not style themselves. Loaded after site.css and marketing.css, so its rules win by order and specificity. */
 
 :root { --sh-pad: max(24px, calc((100vw - 1240px) / 2)); }
@@ -56,7 +56,6 @@ main[data-area="404"] { --area: #FFC629; --area-ink: #1A1E1E; }
 
 body.sh-page { background: #fff; color: #1A1E1E; }
 main[data-area] { max-width: none; margin: 0; background: #fff; color: #1A1E1E; overflow-wrap: break-word; --tw-focus-color: #1A1E1E; }
-main[data-area] + .site { --tw-focus-color: #1A1E1E; }
 main[data-area].doc,
 main[data-area].marketing { padding: 0 var(--sh-pad) 72px; }
 main[data-area].doc > :is(p, ul),
@@ -163,8 +162,9 @@ main[data-area="use-cases"] .layout-115 ~ :where(:not(p, ul, ol)) { max-width: n
 
 /* ---------------------------------------------------------------- footer */
 
-main[data-area] + .site .foot { background: #EDEEEB; border: 0; padding-inline: var(--sh-pad); }
-main[data-area] + .site .foot .inner { max-width: 1240px; }
+main + .site.sh-foot { --tw-focus-color: #1A1E1E; }
+main + .site.sh-foot .foot { background: #EDEEEB; border: 0; padding-inline: var(--sh-pad); }
+main + .site.sh-foot .foot .inner { max-width: 1240px; }
 
 /* ---------------------------------------------------------------- phone */
 

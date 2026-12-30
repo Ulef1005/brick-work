@@ -319,6 +319,10 @@ main:is(.hm-home, [data-area="features"]) .hm-sync > .hm-textlink {
   align-content: start;
 }
 
+main:is(.hm-home, [data-area="features"]) .hm-duo :is(.v3-mt, .v3-pt) {
+  margin-top: 22px;
+}
+
 .hm-duo .v3-pt {
   grid-template-columns: repeat(7, minmax(0, 1fr));
 }

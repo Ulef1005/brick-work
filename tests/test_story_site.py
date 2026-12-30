@@ -319,11 +319,13 @@ def test_the_page_is_always_light(text):
     assert f'content="{build_site.THEME_LIGHT}">' in build_site.page('T', '', 1, current=None, light=True)
 
 
-@pytest.mark.parametrize('entries', [build_site.NAV_BASE, site_nav.LINKS_BASE], ids=['site', 'docs and demo'])
-def test_the_navigation_has_how_it_works_in_place_of_workflows(entries):
+def test_the_navigation_has_how_it_works_in_place_of_workflows():
+    entries = build_site.NAV_BASE
     at = entries.index(('How it works', 'life-of-a-set/'))
     assert (entries[at - 1][0], entries[at + 1][0]) == ('AI Build-Off', 'Docs')
     assert 'Workflows' not in dict(entries) and 'workflows/' not in dict(entries).values()
+    assert site_nav.MENU.count(('How it works', 'life-of-a-set/')) == 1
+    assert 'Workflows' not in dict(site_nav.MENU) and 'workflows/' not in dict(site_nav.MENU).values()
 
 
 def test_the_page_is_the_current_one_in_the_nav_and_the_menu(text):

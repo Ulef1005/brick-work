@@ -9,10 +9,11 @@ PAGE = '<!doctype html><html><head><title>t</title></head><body class="x"><main>
 @pytest.mark.parametrize('base', ['/', '/brick-work/'])
 def test_links_are_absolute_from_the_deployment_base(base):
     bar = site_nav.bar(base)
-    for name, path in site_nav.LINKS:
+    for name, path in site_nav.MENU:
         assert f'<a href="{base}{path}">{name}</a>' in bar
-    assert f'src="{base}assets/lockup-horizontal-light.png"' in bar
-    assert 'href="https://github.com/Ulef1005/brick-work"' in bar
+    assert f'<a href="{base}#parts">Part encyclopedia</a>' in bar
+    assert f'<a class="bw-install" href="{base}install/">Install</a>' in bar
+    assert f'src="{base}assets/logo-ink.svg"' in bar
 
 
 def test_the_bar_sits_right_after_body_and_the_style_in_the_head():
@@ -31,8 +32,7 @@ def test_a_second_pass_changes_nothing():
 def test_no_analytics_script_or_external_request_comes_with_the_bar():
     out = site_nav.inject(PAGE, '/')
     assert '<script' not in out and 'cloudflareinsights' not in out
-    assert 'http://' not in out
-    assert out.count('https://') == 2   # only the two GitHub links (desktop bar and phone menu)
+    assert 'http://' not in out and 'https://' not in out and '@import' not in out and 'url(' not in out
 
 
 def test_a_page_without_head_and_body_is_an_error():
@@ -50,7 +50,17 @@ def test_the_phone_menu_needs_no_script():
 
 
 def test_the_bar_height_is_a_variable_the_layouts_can_offset_by():
+    assert site_nav.HEIGHT == 68
     assert f'--bw-topbar-h:{site_nav.HEIGHT}px' in site_nav.STYLE
+    assert 'height:var(--bw-topbar-h)' in site_nav.STYLE
+
+
+def test_the_bar_is_yellow_with_ink_in_every_theme_and_its_focus_is_visible():
+    style = site_nav.STYLE
+    assert 'background:#FFC629;color:#1A1E1E' in style and style.count('#FFC629') == 1   # no theme rule changes it
+    assert 'header.bw-topbar :focus-visible{outline:2px solid #1A1E1E' in style
+    assert 'header.bw-topbar a{color:#1A1E1E' in style   # more specific than a page's own link colour
+    assert 'padding:0 max(24px,calc((100vw - 1240px)/2))' in style
 
 
 def test_a_page_marker_in_the_text_does_not_stop_the_bar():

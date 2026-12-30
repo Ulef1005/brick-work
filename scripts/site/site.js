@@ -95,5 +95,20 @@
       }
     });
   });
+  // The header's phone menu closes on a tap on one of its links and on Escape, which gives the focus back to its button.
+  const menu = document.querySelector('.hm-menu');
+  const summary = menu?.querySelector?.('summary');
+  if (summary) {
+    menu.addEventListener('click', event => {
+      if (event.target.closest('a')) menu.open = false;
+    });
+    document.addEventListener('keydown', event => {
+      if (event.key === 'Escape' && menu.open) {
+        const inside = menu.contains(document.activeElement);
+        menu.open = false;
+        if (inside) summary.focus();
+      }
+    });
+  }
   root.classList.add('js');
 })();

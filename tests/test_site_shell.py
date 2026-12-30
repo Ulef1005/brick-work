@@ -65,6 +65,19 @@ def test_the_header_is_built_from_the_menu():
     assert '<a href="#parts">Part encyclopedia</a>' in home_site.header('')
 
 
+@pytest.mark.parametrize('current', ['Docs', 'Demo'])
+def test_the_docs_and_demo_bar_has_the_headers_menu_and_marks_its_own_item(current):
+    header = home_site.header('/b/')
+    wide = re.findall(r'>([^<]+)</a>', re.search(r'<nav aria-label="Main">.*</header>', header, re.S)[0])
+    phone = re.findall(r'>([^<]+)</a>', re.search(r'<nav aria-label="Menu">(.*?)</nav>', header, re.S)[1])
+    out = site_nav.inject('<html><head></head><body></body></html>', '/b/', current=current)
+    bar = out[out.index('<header class="bw-topbar"'):out.index('</header>')]
+    wide_bar, phone_bar = bar.split('<details class="bw-menu">')
+    assert re.findall(r'>([^<]+)</a>', wide_bar) == wide == [label for label, _ in site_nav.MENU]
+    assert re.findall(r'>([^<]+)</a>', phone_bar) == phone == wide
+    assert re.findall(r'aria-current="page">([^<]+)<', bar) == [current, current]
+
+
 def test_pictures_of_a_light_page_name_no_dark_capture():
     token = '{pic:sync-preview-desktop-1440|alt}'
     assert 'prefers-color-scheme: dark' in build_site.fill(token, '')

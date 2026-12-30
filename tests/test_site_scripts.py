@@ -842,6 +842,79 @@ def test_home_script_missing_viewer(tmp_path):
     _run_home_scenario(tmp_path, 'missing', with_viewer=False)
 
 
+# ---------------------------------------------------------------- site.js: the header's phone menu
+
+SITE_MENU_HARNESS = r'''
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const vm = require('node:vm');
+
+const scriptPath = process.argv[2];
+const mode = process.argv[3];
+
+let focused = 0;
+const summary = { focus() { focused += 1; } };
+const link = { closest: (selector) => (selector === 'a' ? link : null) };
+const label = { closest: () => null };
+const menuListeners = {};
+const menu = {
+  open: true,
+  querySelector: (selector) => (selector === 'summary' ? summary : null),
+  addEventListener: (type, fn) => { menuListeners[type] = fn; },
+  contains: (node) => node === summary || node === link,
+};
+const docListeners = {};
+const classes = new Set();
+const document = {
+  documentElement: { hasAttribute: (name) => name === 'data-theme-fixed', classList: { add: (name) => classes.add(name) } },
+  activeElement: null,
+  querySelector: (selector) => (selector === '.hm-menu' && mode !== 'no_menu' ? menu : null),
+  querySelectorAll: () => [],
+  addEventListener: (type, fn) => { docListeners[type] = fn; },
+};
+
+vm.runInNewContext(fs.readFileSync(scriptPath, 'utf8'), { document }, { filename: scriptPath });
+assert.equal(classes.has('js'), true);
+
+if (mode === 'no_menu') {
+  assert.equal(docListeners.keydown, undefined);
+} else if (mode === 'tap') {
+  menuListeners.click({ target: label });
+  assert.equal(menu.open, true);
+  menuListeners.click({ target: link });
+  assert.equal(menu.open, false);
+  assert.equal(focused, 0);
+} else if (mode === 'escape_inside') {
+  document.activeElement = link;
+  docListeners.keydown({ key: 'Enter' });
+  assert.equal(menu.open, true);
+  docListeners.keydown({ key: 'Escape' });
+  assert.equal(menu.open, false);
+  assert.equal(focused, 1);
+  docListeners.keydown({ key: 'Escape' });   // a closed menu takes no focus
+  assert.equal(focused, 1);
+} else if (mode === 'escape_outside') {
+  document.activeElement = label;
+  docListeners.keydown({ key: 'Escape' });
+  assert.equal(menu.open, false);
+  assert.equal(focused, 0);
+} else {
+  throw new Error(`unknown mode: ${mode}`);
+}
+'''
+
+
+@pytest.mark.parametrize('mode', ['no_menu', 'tap', 'escape_inside', 'escape_outside'])
+def test_site_script_closes_the_phone_menu(tmp_path, mode):
+    harness = tmp_path / 'menu_harness.cjs'
+    harness.write_text(SITE_MENU_HARNESS, encoding='utf-8')
+    run_node([str(harness), str(SITE / 'site.js'), mode], cwd=tmp_path)
+
+
+def test_the_menu_is_closed_by_one_script_only():
+    assert 'hm-menu' not in HOME_JS.read_text(encoding='utf-8')
+
+
 # ---------------------------------------------------------------- home-viewer.js
 
 THREE_INDEX_JS = r'''

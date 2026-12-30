@@ -1060,7 +1060,11 @@ def test_docs_and_demo_pages_carry_the_site_top_bar(site):
         for file in shown:
             text = file.read_text()
             assert text.count('<header class="bw-topbar" data-bw-topbar>') == 1, file
-            assert f'<a href="{base}install/">Install</a>' in text and f'<a href="{base}docs/">Docs</a>' in text, file
+            assert f'<a href="{base}install/">Install</a>' in text, file
+            top = text.split('<header class="bw-topbar" data-bw-topbar>', 1)[1].split('</header>', 1)[0]
+            current = 'Docs' if area == 'docs' else 'Demo'
+            assert f'<a href="{base}docs/"' in top and re.findall(r'aria-current="page">([^<]+)<', top) == [current, current], file
+    assert (site / 'assets/logo-ink.svg').is_file()
     docs = (site / 'docs/index.html').read_text()
     assert '.md-header{top:var(--bw-topbar-h)}' in docs and '.bs-aside' not in docs
     sets = (site / 'demo/collection/sets/index.html').read_text()

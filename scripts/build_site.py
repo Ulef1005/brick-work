@@ -808,7 +808,7 @@ def add_top_bar(out):
     asset templates (the offline page, head snippets), not pages a visitor opens, and keeps none; a redirect stub gets no bar, and only the demo's entry /demo/ gets the counter (#1352). A page without <head> and <body> fails the build."""
     from scripts import site_nav
     base, repo = site_base(), repository()
-    for area, extra in (('docs', site_nav.DOCS_OFFSETS), ('demo', site_nav.DEMO_OFFSETS)):
+    for area, current, extra in (('docs', 'Docs', site_nav.DOCS_OFFSETS), ('demo', 'Demo', site_nav.DEMO_OFFSETS)):
         for file in sorted((out / area).rglob('*.html')):
             if area == 'demo' and file.relative_to(out / 'demo').parts[0] == 'static':
                 continue
@@ -820,7 +820,7 @@ def add_top_bar(out):
                         raise SystemExit(f'{file}: no <meta http-equiv="refresh" to put the counter before (#1352)')
                     file.write_text(counted)
                 continue
-            text = site_nav.inject(text, base, repo, extra)
+            text = site_nav.inject(text, base, repo, extra, current=current)
             file.write_text(text if ANALYTICS in text else text.replace('</head>', ANALYTICS + '</head>', 1))
 
 

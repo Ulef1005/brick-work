@@ -1,21 +1,5 @@
-// Home page enhancements: mobile menu closing, hero castle animation after load, and progressive 3D part encyclopedia.
+// Home page enhancements: hero castle animation after load, and progressive 3D part encyclopedia. The header's phone menu is site.js's.
 const still = matchMedia('(prefers-reduced-motion: reduce)');  // read when it matters: it can change while the page is open
-
-// ---------------------------------------------------------------- mobile menu
-const menu = document.querySelector('.hm-menu');
-if (menu) {
-  const summary = menu.querySelector('summary');
-  menu.addEventListener('click', (event) => {
-    if (event.target.closest('a')) menu.open = false;
-  });
-  document.addEventListener('keydown', (event) => {
-    if (event.key === 'Escape' && menu.open) {
-      const inside = menu.contains(document.activeElement);
-      menu.open = false;
-      if (inside) summary?.focus();
-    }
-  });
-}
 
 // ---------------------------------------------------------------- hero castle animation
 const castle = document.querySelector('.hm-castle');

@@ -6,8 +6,11 @@
 The docs CSS is the served tokens (static/web/toni/tokens-v2.css, itself built from design/tokens/ by scripts/tokens_base.py)
 with their light and dark classes moved onto Zensical's colour schemes (`default` and `slate`), then the mapping of those
 tokens onto Zensical's own variables and a few rules of the brickwork-design skill (paper header with an ink hairline, the
-accent (B′ violet) for links and the active tab, no shadows, IBM Plex Sans and Plex Mono (B′, #492), status colours on the admonitions). No colour is written
-here by hand: every value is a var(--tw-*). The fonts are the app's own files, so the documentation pages make no external requests.
+accent (B′ violet) for links, no shadows, IBM Plex Sans and Plex Mono (B′, #492), status colours on the admonitions) and of the
+website (a white ground in the light scheme, larger headings, the open page marked in the website's yellow, a text-coloured line under
+the active tab). No colour is written here by hand: every value is a var(--tw-*). The one exception is SITE_COLOURS, a small block
+with the website's own colours (scripts/site/shell.css) as custom properties; the mapping reads them with var(--bw-site-*).
+The fonts are the app's own files, so the documentation pages make no external requests.
 
 Zensical puts the scheme on <body>, so the tokens' OS-preference block still sets <html> from the system setting; the body's
 scheme block then redefines every colour token for the page. A token that is only defined on :root in terms of another
@@ -40,6 +43,11 @@ FACES = ''.join(
                                  ('IBM Plex Sans', 600, 'IBMPlexSans-SemiBold.woff2'), ('IBM Plex Mono', 400, 'IBMPlexMono-Regular.woff2'),
                                  ('IBM Plex Mono', 500, 'IBMPlexMono-Medium.woff2'), ('IBM Plex Mono', 600, 'IBMPlexMono-SemiBold.woff2')))
 
+SITE_COLOURS = '''
+/* The website's own colours, the one place of this file that writes a colour (the header, the text on it and the light grounds). */
+:root { --bw-site-yellow: #FFC629; --bw-site-ink: #1A1E1E; --bw-site-ground: #FFFFFF; --bw-site-flat: #EDEEEB; }
+'''
+
 MAPPING = f'''
 /* Zensical's variables, from the tokens above (both schemes: the tokens differ, the mapping does not). Zensical's own
    palette rules name the scheme and the primary colour, so these name both to come after them at the same weight. */
@@ -70,6 +78,14 @@ MAPPING = f'''
   --md-footer-fg-color: var(--tw-text);
   --md-footer-fg-color--light: var(--tw-text-2);
   --md-footer-fg-color--lighter: var(--tw-text-muted);
+  --bw-flat: var(--tw-surface);
+}}
+
+/* The light scheme stands on the website's ground; the dark scheme keeps its own. */
+{LIGHT}, {LIGHT}[data-md-color-primary] {{
+  --tw-bg: var(--bw-site-ground);
+  --md-default-bg-color: var(--bw-site-ground);
+  --bw-flat: var(--bw-site-flat);
 }}
 
 /* Paper and ink, with 0.5 px hairlines and no shadows (brickwork-design: no gradients, no shadows). */
@@ -78,16 +94,22 @@ MAPPING = f'''
 .md-header--shadow {{ box-shadow: none; }}
 .md-tabs {{ border-bottom: 0.5px solid var(--tw-divider); }}
 .md-tabs__link {{ opacity: 1; color: var(--tw-text-2); font-weight: 500; }}
-.md-tabs__item--active {{ border-bottom: 2px solid var(--tw-accent); }}
+.md-tabs__item--active {{ border-bottom: 3px solid var(--tw-text); }}
 .md-tabs__item--active .md-tabs__link {{ color: var(--tw-text); }}
 .md-tabs__link:hover, .md-nav__link:hover {{ color: var(--tw-accent-text); }}
-.md-nav .md-nav__item .md-nav__link--active, .md-nav--primary .md-nav__item .md-nav__link--active {{ color: var(--tw-text); background-color: var(--tw-accent-soft); font-weight: 600; }}
-.md-search__form {{ background-color: var(--tw-surface); box-shadow: none; }}
-.md-typeset h1, .md-typeset h2, .md-typeset h3 {{ color: var(--tw-text); font-weight: 600; letter-spacing: 0; }}
+/* The open page in the side menu, in both schemes. The table of contents (the secondary nav) is not a page and keeps no ground. */
+.md-nav .md-nav__item .md-nav__link--active, .md-nav--primary .md-nav__item .md-nav__link--active {{ color: var(--bw-site-ink); background-color: var(--bw-site-yellow); border-radius: 6px; font-weight: 700; }}
+.md-nav--secondary .md-nav__item .md-nav__link--active, .md-sidebar--secondary .md-nav__item .md-nav__link--active {{ color: var(--tw-text); background-color: transparent; font-weight: 600; }}
+.md-search__form {{ box-shadow: none; }}
+.md-header .md-search__button, .md-search .md-search__form {{ background-color: var(--bw-flat); }}
+.md-typeset h1, .md-typeset h2, .md-typeset h3 {{ color: var(--tw-text); font-weight: 700; }}
+.md-typeset h1 {{ font-size: clamp(36px, 4.4vw, 60px); line-height: 1; letter-spacing: -.04em; margin-bottom: .6em; text-wrap: balance; }}
+.md-typeset h2 {{ font-size: 32px; line-height: 1.1; letter-spacing: -.03em; }}
+.md-typeset h3 {{ font-size: 21px; letter-spacing: -.01em; }}
 .md-typeset code {{ border-radius: var(--tw-r-1); }}
 .md-typeset pre > code {{ border: 0.5px solid var(--tw-divider); border-radius: var(--tw-r-2); }}
-.md-typeset table:not([class]) {{ box-shadow: none; border: 0.5px solid var(--tw-divider); border-radius: var(--tw-r-2); }}
-.md-typeset table:not([class]) th {{ background-color: var(--tw-surface); color: var(--tw-text-2); font-weight: 600; }}
+.md-typeset table:not([class]) {{ box-shadow: none; border: 0; border-radius: var(--tw-r-2); }}
+.md-typeset table:not([class]) th {{ background-color: var(--bw-flat); color: var(--tw-text-2); font-weight: 600; }}
 .md-typeset table:not([class]) td {{ border-top: 0.5px solid var(--tw-divider); }}
 .md-typeset .tabular, .md-typeset td code {{ font-variant-numeric: tabular-nums; }}
 :focus-visible {{ outline: var(--tw-focus-width) solid var(--tw-focus-color); outline-offset: var(--tw-focus-offset); }}
@@ -135,7 +157,7 @@ def css():
     tokens = re.sub(r'\.tw-(light|dark)(?![-\w])', lambda m: LIGHT if m[1] == 'light' else DARK, tokens)
     head = ('/* Generated by scripts/docs_theme.py from static/web/toni/tokens-v2.css: do not edit, run '
             '`python scripts/docs_theme.py build`. */\n')
-    return head + FACES + tokens + MAPPING + admonitions() + SCREENS
+    return head + FACES + tokens + SITE_COLOURS + MAPPING + admonitions() + SCREENS
 
 
 def build():

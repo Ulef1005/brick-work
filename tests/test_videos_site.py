@@ -227,9 +227,10 @@ def test_an_unready_videos_docs_page_and_anchor_are_checked(made):
 
 # ---------------------------------------------------------------- the site around it
 
-@pytest.mark.parametrize('entries', [build_site.NAV_BASE, site_nav.LINKS_BASE], ids=['site', 'docs and demo'])
-def test_videos_stands_after_demo(entries):
+def test_videos_stands_after_demo():
+    entries = build_site.NAV_BASE
     assert entries[entries.index(('Demo', 'demo/')) + 1] == ('Videos', 'videos/')
+    assert site_nav.MENU.count(('Videos', 'videos/')) == 1
 
 
 def test_the_footer_links_every_page_of_the_top_bar():

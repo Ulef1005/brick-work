@@ -13,6 +13,7 @@ Every screen and writer that used to say `(item_type, item_no)` says an item id 
 An item is read from the collection when it is projected there, else from the catalogue. Nothing here writes except `ensure`, which writes
 inside the caller's transaction (see `store4.identity.project`)."""
 from dataclasses import asdict, dataclass
+import itertools
 import json
 import re
 import sqlite3
@@ -293,6 +294,18 @@ def ensure(db, item_id):
     return identity.project(db, item_id)
 
 
+def _cases(number):
+    """Every spelling of a number that `COLLATE NOCASE` takes as equal, for an indexed `IN`; None when it has too many letters for that."""
+    pairs = [(c.lower(), c.upper()) if c.isascii() and c.isalpha() else (c,) for c in number]
+    return [''.join(p) for p in itertools.product(*pairs)] if sum(len(p) == 2 for p in pairs) <= 5 else None
+
+
+def _key_sql(column, number):
+    """`(SQL, args)`: the column is the number in any case. The spellings go through the column's index; NOCASE itself reads every row."""
+    cases = _cases(number)
+    return (f'{column} IN ({",".join("?" * len(cases))})', cases) if cases else (f'{column}=? COLLATE NOCASE', [number])
+
+
 def find(db, kind, number, *, limit=20, custom=False):
     """The items a typed number may mean, best first: `[dict(item_id, kind, name, number, matched_by)]`.
 
@@ -313,9 +326,13 @@ def find(db, kind, number, *, limit=20, custom=False):
             found.setdefault(item_id, how)
 
     kind_sql, kind_args = (' AND kind=?', (kind,)) if kind else ('', ())
+    born_sql, born_args = _key_sql('born_key', number)
+    link_sql, link_args = _key_sql('provider_key', number)
     for store in stores(db):
-        live = '' if store == 'main' else ' AND retired_at IS NULL AND id NOT IN (SELECT id FROM main.item)'
-        add([r[0] for r in db.execute(f'SELECT id FROM {store}.item WHERE born_key=? COLLATE NOCASE{kind_sql}{live} ORDER BY id', (number, *kind_args))], 'born')
+        # the catalogue's only born keys, named so that its index on (provider, namespace, key) is used
+        live = '' if store == 'main' else (" AND born_provider='rebrickable' AND born_namespace IN ('sets','parts','minifigs')"
+                                           ' AND retired_at IS NULL AND id NOT IN (SELECT id FROM main.item)')
+        add([r[0] for r in db.execute(f'SELECT id FROM {store}.item WHERE {born_sql}{kind_sql}{live} ORDER BY id', (*born_args, *kind_args))], 'born')
     if has_catalogue(db):
         phrase = '"' + number.replace('"', '""') + '"'
         try:
@@ -327,8 +344,8 @@ def find(db, kind, number, *, limit=20, custom=False):
         letter = (' AND provider_kind=?', (type_of_kind(kind),)) if kind else ('', ())
         live = '' if store == 'main' else ' AND item_id NOT IN (SELECT id FROM main.item)'
         add([r[0] for r in db.execute(f'''SELECT DISTINCT item_id FROM {store}.item_link
-                                         WHERE provider='bricklink' AND provider_key=? COLLATE NOCASE AND status IN ({_IN}){letter[0]}{live}
-                                         ORDER BY item_id''', (number, *CONFIRMED, *letter[1]))], 'bricklink')
+                                         WHERE provider='bricklink' AND {link_sql} AND status IN ({_IN}){letter[0]}{live}
+                                         ORDER BY item_id''', (*link_args, *CONFIRMED, *letter[1]))], 'bricklink')
     if custom and kind in (None, 'set'):                        # only for what the user searches: a provider's number never means a custom set
         add(custom_items.find(db, number), CUSTOM)
     own = custom_items.numbers(db, list(found)) if CUSTOM in found.values() else {}

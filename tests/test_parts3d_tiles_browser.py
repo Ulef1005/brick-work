@@ -105,6 +105,28 @@ def _play(client, tmp_path, query, preload, steps):
     return results[0]['values']
 
 
+# Whether a click on the picture in `box` reaches the link around it; the picture viewer of images.js stops it when it takes the picture for its own.
+PRESS = """(() => {
+  const img = document.querySelector('%s img'), link = img.closest('a');
+  let reached = false;
+  link.addEventListener('click', e => { reached = true; e.preventDefault(); });
+  img.click();
+  return [reached, !!document.querySelector('dialog[open]')];
+})()"""
+
+
+def test_a_click_on_a_picture_follows_the_link_of_its_tile(client, shapes, tmp_path):
+    drawn = _play(client, tmp_path, '?q=boulder', TRACK, [
+        {'waitFor': DRAWN + ' >= 1', 'timeoutMs': 90000},
+        {'eval': PRESS % '.bw-p3d-c', 'as': 'pressed'},
+    ])
+    group = _play(client, tmp_path, '', TRACK, [
+        {'waitFor': "document.querySelector('.bw-p3d-g img')", 'timeoutMs': 90000},
+        {'eval': PRESS % '.bw-p3d-g', 'as': 'pressed'},
+    ])
+    assert drawn['pressed'] == group['pressed'] == [True, False]
+
+
 def test_only_tiles_in_sight_are_asked_for(client, shapes, tmp_path):
     v = _play(client, tmp_path, '?q=boulder', TRACK + TALL, [
         {'waitFor': DRAWN + ' === 1', 'timeoutMs': 90000},

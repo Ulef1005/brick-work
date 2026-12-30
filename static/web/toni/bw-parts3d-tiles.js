@@ -84,6 +84,7 @@ if (root) {
     const img = document.createElement('img');
     img.alt = '';
     img.dataset.p3dDrawn = '1';
+    img.dataset.noLightbox = '';   // a click on the picture opens the part, not the picture viewer (images.js)
     img.src = url;
     try {
       await img.decode();

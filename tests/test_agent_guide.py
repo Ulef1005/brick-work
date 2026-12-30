@@ -98,7 +98,8 @@ def test_landing_page_holds_the_sentence_and_the_link():
     body = fill(apply_gates(source), '../')
     assert SENTENCE in body
     assert 'href="../agent-guide.md"' in body
-    assert 'data-copy="agent-sentence"' in body and f'id="agent-sentence">{SENTENCE}</pre>' in body   # the Copy button names the sentence
+    assert 'href="../agent-guide.md" data-copy="agent-sentence">Copy the prompt</a>' in body   # without JS the link opens the guide
+    assert f'id="agent-sentence" hidden>{SENTENCE}</p>' in body
 
 
 @pytest.mark.skipif(not shutil.which('node'), reason='needs node')
@@ -110,7 +111,7 @@ const assert = require('assert');
 async function press(writeText, source) {
   let click, selected = null;
   const button = {textContent:'Copy', dataset:{copy:'s'}, addEventListener:(_, run) => { click = run; }};
-  const document = {querySelectorAll:() => [button], getElementById:id => id === 's' ? source : null};
+  const document = {querySelectorAll:() => [button], querySelector:() => null, getElementById:id => id === 's' ? source : null};
   const window = {getSelection:() => ({selectAllChildren:node => { selected = node; }})};
   const navigator = {clipboard:{writeText}}, setTimeout = () => 0, clearTimeout = () => {};
   (function () { BLOCK })();

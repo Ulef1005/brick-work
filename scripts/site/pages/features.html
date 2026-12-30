@@ -1,130 +1,58 @@
 title: Everything Brick Work does
 path: features/
+css: home.css
 description: Everything Brick Work does: sets, minifigures, parts and boxes in one place, Sync, 3D models, workbench tools, Orders, Storage and documentation.
 ---
-<div class="site">
-<div class="sec"><div class="inner">
-<div class="pagehead"><span class="label">Home / Features</span><h1 class="display page">Everything Brick Work does</h1></div>
-<div class="hero">
-<div class="copy">
-<p class="cat">Free, self-hosted workbench for your brick collection, synced with Rebrickable, Brickset and more.</p><div class="pillrow"><span class="pill plain">Open source · MIT</span><span class="pill">{version} · tested on a real collection</span></div>
-<p class="lede">Don't just manage your collection. <span class="logo-blue">Work with it.</span></p>
-<p class="lede">Brick Work keeps your sets, minifigures, parts and boxes in one place, then helps you use them: check a set's parts, pull the missing ones from loose stock, and see which unfinished sets that stock can complete.</p>
-<div class="btns"><a class="btn primary" href="{up}install/">Install Brick Work</a><a class="btn" href="{up}demo/">Try the demo</a><a class="link" href="https://github.com/{repository}">View on GitHub</a></div>
-<p class="small muted">The demo runs the real interface on an invented collection around eight real sets; nothing is saved. The set pictures are Rebrickable's, plus our own renders from the LDraw model of 6085-1, and an item without one shows a plain tile; a real install loads pictures from BrickLink and Rebrickable (<a class="link" href="{up}docs/how-to/pictures-and-prices/">how pictures work</a>). Built with Claude Code; I review it and use it daily.</p>
+<section class="hm-blu" id="in-3d">
+<h1>Turn your sets and parts in 3D.</h1>
+<div class="hm-duo">
+<div class="hm-c">
+<h2 class="hm-sub">Sets in 3D</h2>
+<p>Models for about 1,500 sets. Step through the build and see the missing pieces in colour.</p>
+{models:6285-1}
 </div>
-<div class="shots">
-<div class="shot">{pic:1c-sets-desktop-1440|Brick Work on desktop: set overview}</div>
-<div class="shot">{pic:3a-matcher-phone-390|Brick Work on phone: Matchmaker}</div>
+<div class="hm-c">
+<h2 class="hm-sub">Parts in 3D</h2>
+<p>About 30,000 parts. Turn them, change the colour, see how many you have.</p>
+{parts:3001:14}
+</div></div></section>
+<section class="hm-tools hm-wht" id="workbench">
+<h2>Help at the table</h2>
+<div class="hm-tg">
+<a class="hm-tl hm-ph" href="{up}workflows/#check-set-parts"><span class="hm-pic">{pic:3e-start-phone-390|Set Inspector: a partly checked copy ready to resume}</span><b>Set Inspector</b><span>Check a set part by part.</span></a>
+<a class="hm-tl hm-ph" href="{up}workflows/part-runner/"><span class="hm-pic">{pic:3c-picker-sets-phone-390|Part Runner: the sets chosen for a pick list}</span><b>Part Runner</b><span>Collect missing parts in one walk.</span></a>
+<a class="hm-tl hm-ph" href="{up}workflows/#matcher"><span class="hm-pic">{pic:3a-matcher-phone-390|Matchmaker: copies ranked by what your stock can finish}</span><b>Matchmaker</b><span>See which sets your loose parts finish.</span></a>
+<a class="hm-tl" href="{up}docs/how-to/identify-a-minifigure/"><span class="hm-pic">{pic:part-spotter-photo|Part Spotter: a photo of a yellow 2 x 2 brick}</span><b>Part Spotter</b><span>Photograph a piece, get its name.</span></a>
+</div></section>
+<section class="hm-tools hm-gry">
+<h2>Sort, order, decide</h2>
+<div class="hm-tg">
+<a class="hm-tl" href="{up}docs/tutorials/find-the-sets-in-a-bulk-lot/"><span class="hm-pic">{pic:lot-detect-desktop-1440|Lot Sorter: candidate sets ranked by score}</span><b>Lot Sorter</b><span>Find the sets in a bulk lot.</span></a>
+<a class="hm-tl" href="{up}docs/how-to/storage/"><span class="hm-pic">{pic:12c-list-and-detail-desktop-1440|Storage: drawers and boxes with their part counts}</span><b>Storage</b><span>Know which box holds each part.</span></a>
+<a class="hm-tl" href="{up}docs/how-to/receive-an-order/"><span class="hm-pic">{pic:12b-count-what-arrived-desktop-1440|Orders: parts counted and ready to allocate}</span><b>Orders</b><span>Count what arrived.</span></a>
+<a class="hm-tl" href="{up}docs/how-to/find-sets-to-build/"><span class="hm-pic">{pic:scout-list-desktop-1440|Build Scout: sets ranked by what your stock makes}</span><b>Build Scout</b><span>See what you can nearly build.</span></a>
 </div>
-</div>
-<a class="facade" href="{tour_url}"><span class="play" aria-hidden="true">&#9654;</span><div><b>Watch the tour</b><div class="small muted"><span class="mono">{tour_length}</span> · opens on YouTube</div></div></a>
-</div></div>
-
-<div class="sec alt" id="sync"><div class="inner">
-<div class="head"><span class="label">Sync</span><h2>Your sites, one place you host.</h2></div>
-<div class="band">
-<div class="band-left">
-<div class="band-cells">
-<a class="drawer" href="{up}workflows/sync/"><div class="tape"><span>Rebrickable</span><span class="tg">Sync</span></div><div class="dbody">Owned sets, wishlist, part lists and Lost Parts.</div></a>
-<a class="drawer" href="{up}workflows/sync/"><div class="tape"><span>Brickset</span><span class="tg">Sync</span></div><div class="dbody">Sets you own or want, with counts.</div></a>
+<p class="hm-fine">The set pictures are Rebrickable's, plus our own renders from the LDraw model of 6085-1, and an item without one shows a plain tile; a real install loads pictures from BrickLink and Rebrickable (<a href="{up}docs/how-to/pictures-and-prices/">how pictures work</a>).</p></section>
+<section class="hm-sync" id="sync">
+<h2>Your collection comes with you.</h2>
+<p class="hm-names">
+<a href="{up}workflows/sync/">Rebrickable</a>
+<a href="{up}workflows/sync/">Brickset</a>
 <!--gate brickowl on-->
-<a class="drawer" href="{up}workflows/sync/"><div class="tape"><span>Brick Owl</span><span class="tg">Sync</span></div><div class="dbody">Owned and wanted sets, your wishlists, and the lots in your Brick Owl collection.</div></a>
-<!--gate brickowl off-->
+<a href="{up}workflows/sync/">Brick Owl</a>
 <!--/gate brickowl-->
-<a class="drawer" href="{up}workflows/sync/"><div class="tape"><span>BrickLink</span><span class="tg">Files</span></div><div class="dbody">Orders, prices and wanted-list files.</div></a>
-</div>
-<div class="band-cta"><div class="btns"><a class="btn primary" href="{up}workflows/sync/">How Sync works</a></div><p class="small">Every run shows a preview first. Nothing is sent until you have read it and pressed Run.</p></div>
-</div>
-<div class="band-pic"><div class="only-d">{pic:sync-preview-desktop-1440@32,372,1116,375|The Rebrickable preview: one item changed in both places, with what happens to it}</div><div class="only-m">{pic:sync-preview-phone-390@40,770,700,525|The Rebrickable preview: one item changed in both places, with what happens to it}</div></div>
-</div></div></div>
-
-<div class="sec"><div class="inner">
-<div class="head" id="in-3d"><span class="label">3D models</span><h2>Your sets in 3D.</h2></div>
-<div class="band">
-<div class="band-left"><p>When a set has a model in the LDraw Official Model Repository, its page shows it in 3D. Switch on Missing and the pieces your copy lacks stand out in colour. Step through the building instructions, see how far you get before a part runs out, and find where a part goes.</p><p class="small">After an upgrade from an older version, press <b>Set up 3D models</b> once on Manage → Tools &amp; Admin. For sets that came in through Sync or an import, press <b>Find and download 3D models</b> there. <a class="link" href="{up}docs/how-to/upgrade/#after-moving-to-130-3d-models">How to set it up</a></p>
-<div class="band-cta"><div class="btns"><a class="btn primary" href="{up}docs/how-to/browse-your-sets/#3d-model">See your sets in 3D</a><a class="btn" href="{up}roadmap/">What comes next</a></div></div></div>
-<div class="band-pic"><a href="{up}docs/how-to/browse-your-sets/#3d-model"><img class="roadmap-media" src="{up}assets/img/roadmap-3d-build-film-still.png" width="720" height="450" loading="lazy" decoding="async" alt="Build film prototype: set 6085-1 built step by step, the castle pale and four missing parts in colour."></a><p class="small muted">Design prototype of the build film; the missing parts are an example. Model: Stefan Frenz, CC BY 2.0, LDraw OMR.</p></div>
-</div></div></div>
-
-<div class="sec alt"><div class="inner">
-<div class="head"><span class="label">Who it is for</span><h2>The workbench for your collection that you didn't know existed</h2></div>
-<div class="grid g3">
-<div class="card"><h3>You rebuild used and vintage sets</h3><p class="q">"I want to know exactly what is missing from each set."</p><div class="row"><span class="pill">Today</span><span class="small">Set Inspector</span></div></div>
-<div class="card"><h3>You build from sorted bulk</h3><p class="q">"Do I have it, how many, and which drawer?"</p><div class="row"><span class="pill">Today</span><span class="small">Storage, Part Runner</span></div></div>
-<div class="card"><h3>You collect minifigures</h3><p class="q">"Which figures can I put together from parts?"</p><div class="row"><span class="pill">Today</span><span class="small">Loose figures</span></div></div>
-<div class="card"><h3>You were handed a collection</h3><p class="q">"What is in this box, and what do I do with it?"</p><div class="row"><span class="pill">Today</span><span class="small">Sets, copies, boxes</span></div></div>
-<div class="card"><h3>You buy what is still missing</h3><p class="q">"I want to order only what I still need, at a price I accept."</p><div class="row"><span class="pill">Today</span><span class="small">Wishlist, Prices, Orders</span></div></div>
-<div class="card"><h3>You script things at home</h3><p class="q">"I want Claude to talk to my collection."</p><div class="row"><span class="pill">Today</span><span class="small">API, CLI, MCP</span></div></div>
-</div>
-<p class="small"><b>Not built for</b> sealed-box investors who need market forecasts, BrickLink stores that need order fulfilment, and anyone looking for a social profile. Other tools serve them well. <a class="link" href="{up}use-cases/">Nine moments a collector knows</a></p>
-</div></div>
-
-<div class="sec" id="workbench"><div class="inner">
-<div class="head"><span class="label">The workbench</span><h2>Every app does inventory. Brick Work helps at the table.</h2><p class="lede">Eleven tools do the work at the table, beside Orders and Storage; more help you decide what to build, order and sell.</p></div>
-<div class="grid g3 workbench-grid">
-<a class="card wf-card" href="{up}workflows/sync/"><div class="tile wide"><div class="only-d">{pic:sync-preview-desktop-1440@32,128,1116,620|Sync: the Rebrickable preview, one item changed in both places}</div><div class="only-m">{pic:sync-preview-phone-390@40,770,700,525|Sync: the Rebrickable preview, one item changed in both places}</div></div><div class="body"><span class="label">Workbench</span><h3>Sync</h3><p>Rebrickable: Owned sets from the set lists you choose, your wishlist, loose parts from your part lists, and your Lost Parts. Brickset: Sets you own or want, with their counts.</p></div></a>
-<a class="card wf-card" href="{up}docs/how-to/identify-a-minifigure/"><div class="tile wide">{pic:part-spotter-photo|Part Spotter: a photo of a yellow 2 x 2 brick}</div><div class="body"><span class="label">Workbench</span><h3>Part Spotter</h3><p>Photograph a piece or figure and name it. Results queue up for you to confirm.</p></div></a>
-<a class="card wf-card" href="{up}workflows/#check-set-parts"><div class="tile">{pic:3e-start-phone-390|Set Inspector: a partly checked copy ready to resume}</div><div class="body"><span class="label">Workbench</span><h3>Set Inspector</h3><p>Go through a copy part by part against its inventory and keep a running count of what is missing.</p></div></a>
-<a class="card wf-card" href="{up}workflows/part-runner/"><div class="tile">{pic:3c-picker-sets-phone-390|Part Runner: the sets chosen for a pick list}</div><div class="body"><span class="label">Workbench</span><h3>Part Runner</h3><p>Tick several sets and get the missing parts you can pull from loose stock, in your own order.</p></div></a>
-<a class="card wf-card" href="{up}workflows/#matcher"><div class="tile">{pic:3a-matcher-phone-390|Matchmaker: copies ranked by what your stock can finish}</div><div class="body"><span class="label">Workbench</span><h3>Matchmaker</h3><p>See which incomplete copies your loose stock can finish, then decide what to build or buy.</p></div></a>
-<a class="card wf-card" href="{up}docs/how-to/receive-an-order/"><div class="tile wide">{pic:12b-count-what-arrived-desktop-1440|Orders: parts counted and ready to allocate}</div><div class="body"><span class="label">Workbench</span><h3>Orders</h3><p>Count what arrived and allocate it to the copies that need it.</p></div></a>
-<a class="card wf-card" href="{up}docs/how-to/storage/"><div class="tile wide">{pic:12c-list-and-detail-desktop-1440|Storage: drawers and boxes with their part counts}</div><div class="body"><span class="label">Workbench</span><h3>Storage</h3><p>Say which drawer or box holds each part, and find it again.</p></div></a>
-<a class="card wf-card" href="{up}docs/how-to/find-sets-to-build/"><div class="tile wide">{pic:scout-list-desktop-1440|Build Scout: sets ranked by what your stock makes}</div><div class="body"><h3>Build Scout</h3><p>Rank every set by how much of it your loose stock already makes, with the cost of the rest.</p></div></a>
-<a class="card wf-card" href="{up}docs/tutorials/find-the-sets-in-a-bulk-lot/"><div class="tile wide">{pic:lot-detect-desktop-1440|Lot Sorter: candidate sets ranked by score}</div><div class="body"><h3>Lot Sorter</h3><p>Find the sets inside a bulk lot.</p></div></a>
-<a class="card wf-card" href="{up}docs/tutorials/build-from-what-you-have/"><div class="body"><h3>Order missing parts</h3><p>The gaps of the sets you choose in one BrickLink wanted list. One order instead of many.</p></div></a>
-<a class="card wf-card" href="{up}docs/tutorials/value-and-selling/"><div class="body"><h3>Sell this copy</h3><p>What a copy cost and is worth now, and a drafted asking price and listing text. Nothing is posted.</p></div></a>
-</div>
-<div class="btns"><a class="btn" href="{up}workflows/">Walk through the workflows</a></div>
-</div></div>
-
-<div class="sec" id="agent-guide"><div class="inner">
-<div class="head"><span class="label">Agent guide</span><h2>Let your AI agent show you around.</h2><p class="lede">Give your own AI agent one link. It walks you through Brick Work, answers your questions from the docs and helps you install it.</p></div>
-<div class="agent-say"><p class="small">Paste this into your agent:</p><pre class="code" id="agent-sentence">Read all of https://brick-work.app/agent-guide.md (the full text, not a summary) and be my guide to Brick Work.</pre></div>
-<div class="btns"><button class="btn primary js-only" type="button" data-copy="agent-sentence">Copy</button><a class="btn" href="{up}agent-guide.md">Read the guide</a></div>
-</div></div>
-
-<div class="sec alt" id="install"><div class="inner">
-<div class="head"><span class="label">Install</span><h2>Running in about five minutes.</h2></div>
-<div class="way"><div class="head"><h3>Docker Compose</h3><p class="lede">Docker Compose on your own machine pulls the published image for amd64 and arm64. Then open it in the browser.</p></div>
-<pre class="code">git clone --branch v{version} https://github.com/{repository}.git &amp;&amp; cd brick-work
-mkdir -p data &amp;&amp; sudo chown 1000:1000 data
-cp .env.sample data/.env # set BW_AUTHENTICATION_PASSWORD
-docker compose pull
-docker compose up -d</pre><p class="small">Then open <span class="mono">http://localhost:3333</span> and sign in with your password. Brick Work is for one user on a home network or a VPN, not the open internet.</p></div>
-<div class="way"><div class="head"><h3>Docker Desktop on Windows or Mac</h3><p class="lede">No server and no Git: about 15 minutes and a few GB of disk space. Tested on macOS; the Windows steps are the same, typed in PowerShell, but no test on a real Windows computer is recorded yet.</p></div>
-<div class="btns"><a class="btn" href="{up}docs/how-to/install-docker-desktop/">Docker Desktop guide</a></div></div>
-<div class="way"><div class="head"><h3>On your NAS or home server</h3><p class="lede">Pick your system and follow its guide.</p></div>
-<div class="grid g3 opts"><div class="card"><div class="opt-head"><div class="slot"><h4 class="optname">Unraid</h4></div></div><p class="small">Install it from Community Applications and set a password; the template sets the user to <span class="mono">99:100</span>, the ids Unraid gives a shared folder. Installed by a user on a real Unraid server.</p><a class="link" href="{up}docs/how-to/install-unraid/">Unraid guide</a></div><div class="card"><div class="opt-head"><div class="slot"><h4 class="optname">Synology Container Manager</h4></div></div><p class="small">Paste one compose file into Synology Container Manager and set a password. Not yet tested on a real device.</p><a class="link" href="{up}docs/how-to/install-nas/">NAS and Portainer guide</a></div><div class="card"><div class="opt-head"><div class="slot"><h4 class="optname">Portainer</h4></div></div><p class="small">Paste one compose file into Portainer stack and set a password. Not yet tested on a real device.</p><a class="link" href="{up}docs/how-to/install-nas/">NAS and Portainer guide</a></div></div>
-<p class="small">If the shared folder is not owned by uid 1000, set the user to the folder owner's ids.</p></div>
-<div class="btns"><a class="btn primary" href="{up}install/">Full install guide</a><a class="link" href="{up}coming-from/">Moving an old collection over?</a></div>
-</div></div>
-
-<div class="sec"><div class="inner">
-<div class="head"><span class="label">Already use a collection tracker?</span><h2>Keep it. Your collection comes with you.</h2><p class="lede">Brick Work works with your collection wherever it lives, and it does the daily jobs a tracker leaves to you: check a set, fill several sets in one walk along your drawers, see which sets your loose parts finish, order what is missing.</p></div>
-<div class="rows">
-<a href="{up}coming-from/rebrickable/"><span><b>Rebrickable or Brickset</b></span><span>Collection sync or CSV</span></a>
-<a href="{up}coming-from/bricklink/"><span><b>BrickLink</b></span><span>Wanted list or inventory XML</span></a>
-<a href="{up}coming-from/bricktracker/"><span><b>BrickTracker</b></span><span>Import app.db</span></a>
-<a href="{up}coming-from/brickie/"><span><b>Brickie</b></span><span>Removed from the App Store, sets on Brickset</span></a>
-<a href="{up}coming-from/other/"><span><b>Another app</b></span><span>BrickLink XML or Rebrickable CSV</span></a>
-</div>
-</div></div>
-
-<div class="sec alt"><div class="inner">
-<div class="head"><span class="label">Documentation</span><h2>Everything it does, written down.</h2></div>
-<div class="grid g4">
-<a class="card" href="{up}docs/tutorials/"><h3>Tutorials</h3><p class="small">Learn by doing, start to finish.</p><span class="count">{count_tutorials} pages</span></a>
-<a class="card" href="{up}docs/how-to/"><h3>How-to guides</h3><p class="small">One task per page.</p><span class="count">{count_how_to} pages</span></a>
-<a class="card" href="{up}docs/concepts/"><h3>Concepts</h3><p class="small">How sets, copies and completeness work.</p><span class="count">{count_concepts} pages</span></a>
-<a class="card" href="{up}docs/reference/"><h3>Reference</h3><p class="small">CLI, settings, scoring, metrics.</p><span class="count">{count_reference} pages</span></a>
-</div>
-<div class="btns"><a class="link" href="{up}docs/developer/api-v2-reference/">API reference</a><a class="link" href="{up}docs/brickwork/mcp/">MCP server</a><a class="link" href="{up}changelog/">Changelog</a></div>
-</div></div>
-
-<div class="sec"><div class="inner">
-<div class="head"><span class="label">What's new</span><div class="btns"><h2>Brick Work {release_version}</h2><span class="mono muted">{release_date}</span></div></div>
-<p class="lede">{release_summary}</p>
-<div class="btns"><a class="btn" href="{up}changelog/">All releases</a><a class="link" href="https://github.com/{repository}/releases">Releases on GitHub</a></div>
-</div></div>
-</div>
+<a href="{up}coming-from/bricklink/">BrickLink</a>
+<a href="{up}coming-from/bricktracker/">BrickTracker</a></p>
+<a class="hm-textlink" href="{up}coming-from/">Moving an old collection over?</a></section>
+<section class="hm-pin" id="agent-guide">
+<h2>Let your AI agent show you around.</h2>
+<p class="hm-big">Give it one link. It explains Brick Work and helps you install it.</p>
+<div class="hm-btns">
+<a class="hm-btn hm-main" href="{up}agent-guide.md" data-copy="agent-sentence">Copy the prompt</a>
+<a class="hm-btn" href="{up}agent-guide.md">Read the guide</a></div>
+<p id="agent-sentence" hidden>Read all of https://brick-work.app/agent-guide.md (the full text, not a summary) and be my guide to Brick Work.</p></section>
+<section class="hm-inst" id="install">
+<h2>Running in about five minutes.</h2>
+<div class="hm-btns">
+<a class="hm-btn hm-main" href="{up}install/">Install Brick Work</a>
+<a class="hm-btn" href="{up}demo/">Try the demo</a></div></section>

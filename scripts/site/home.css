@@ -1,46 +1,94 @@
-/* The home page (/): full-width colour bands, scoped to main.hm-home so the shared site styles do not leak in. The yellow header and .hm-btn are in
-   shell.css. The media queries at the end must stay last: they win by source order. */
+/* The home page (/, main.hm-home) and the features page (/features/, main[data-area="features"]): full-width colour sections, scoped to these two so
+   the shared site styles do not leak in. The header and .hm-btn are in shell.css, the 3D component in viewer3d.css, which loads after this file: a rule
+   here that changes it needs the higher specificity. The media queries at the end must stay last: they win by source order. */
 
 html:has(main.hm-home) {
   scroll-behavior: smooth;
 }
 
-html.tw-light[data-theme-fixed] .life-credit a {
+html.tw-light[data-theme-fixed] .v3-credit a {
   text-decoration: underline;
   text-underline-offset: 3px;
 }
 
-/* ---------------------------------------------------------------- shared controls */
+/* ---------------------------------------------------------------- main and resets */
 
-main.hm-home {
+main:is(.hm-home, [data-area="features"]) {
+  max-width: none;
+  margin: 0;
+  padding: 0;
+  overflow-x: clip;
   color: #1A1E1E;
   font: 400 17px/27px 'IBM Plex Sans', var(--tw-font, sans-serif);
   --tw-focus-color: #1A1E1E;
 }
 
-main.hm-home * {
+main:is(.hm-home, [data-area="features"]) * {
   box-sizing: border-box;
   min-width: 0;
 }
 
-main.hm-home :where(a) {
+main:is(.hm-home, [data-area="features"]) :where(a) {
   color: inherit;
   text-decoration: none;
 }
 
-main.hm-home :focus-visible {
+main:is(.hm-home, [data-area="features"]) :focus-visible {
   outline: 2px solid currentColor;
   outline-offset: 3px;
 }
 
-.hm-btns {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 12px;
+main:is(.hm-home, [data-area="features"]) :is(h1, h2, h3, p) {
+  margin: 0;
+  text-wrap: pretty;
 }
 
-.hm-nb {
-  white-space: nowrap;
+main:is(.hm-home, [data-area="features"]) img {
+  display: block;
+  margin: 0;
+  max-width: 100%;
+  height: auto;
+}
+
+main:is(.hm-home, [data-area="features"]) section,
+main:is(.hm-home, [data-area="features"]) .hm-more {
+  padding-inline: max(24px, calc((100vw - 1240px) / 2));
+}
+
+main:is(.hm-home, [data-area="features"]) section {
+  padding-block: clamp(48px, 6.5vw, 92px);
+  overflow-x: clip;
+}
+
+/* ---------------------------------------------------------------- type */
+
+main:is(.hm-home, [data-area="features"]) h1 {
+  font-size: clamp(44px, 6.6vw, 92px);
+  line-height: .94;
+  font-weight: 700;
+  letter-spacing: -.045em;
+  text-wrap: balance;
+}
+
+main:is(.hm-home, [data-area="features"]) h2 {
+  font-size: clamp(34px, 4.8vw, 66px);
+  line-height: .98;
+  font-weight: 700;
+  letter-spacing: -.04em;
+  max-width: 18ch;
+  text-wrap: balance;
+}
+
+main:is(.hm-home, [data-area="features"]) .hm-sub {
+  font-size: 32px;
+  line-height: 36px;
+  letter-spacing: -.03em;
+}
+
+main:is(.hm-home, [data-area="features"]) .hm-big {
+  font-size: 21px;
+  line-height: 31px;
+  max-width: 44ch;
 }
 
 .hm-fine {
@@ -54,121 +102,31 @@ main.hm-home :focus-visible {
   max-width: 56ch;
 }
 
-.hm-sr {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  overflow: hidden;
-  clip-path: inset(50%);
+.hm-nb {
   white-space: nowrap;
 }
 
-/* ---------------------------------------------------------------- main and resets */
+/* ---------------------------------------------------------------- shared blocks */
 
-main.hm-home {
-  max-width: none;
-  margin: 0;
-  padding: 0;
-  overflow-x: clip;
-}
-
-main.hm-home :is(h1, h2, h3, p, img) {
-  margin: 0;
-}
-
-main.hm-home :is(h1, h2, h3, p) {
-  text-wrap: pretty;
-}
-
-main.hm-home img {
-  display: block;
-  max-width: 100%;
-  height: auto;
-}
-
-main.hm-home section,
-main.hm-home .hm-more {
-  padding-inline: max(24px, calc((100vw - 1240px) / 2));
-}
-
-main.hm-home section {
-  padding-block: clamp(56px, 8vw, 112px);
-}
-
-main.hm-home h1 {
-  font-size: clamp(46px, 7.4vw, 104px);
-  line-height: .93;
-  font-weight: 700;
-  letter-spacing: -.045em;
-}
-
-main.hm-home h2 {
-  font-size: clamp(38px, 5.4vw, 76px);
-  line-height: .98;
-  font-weight: 700;
-  letter-spacing: -.04em;
-  max-width: 15ch;
-}
-
-/* ---------------------------------------------------------------- hero */
-
-main.hm-home .hm-hero {
-  background: #FFC629;
-  padding-top: 34px;
-  padding-bottom: 0;
+.hm-c {
   display: grid;
-  grid-template-columns: minmax(0, 1.02fr) minmax(0, 1fr);
-  gap: 24px;
-  align-items: center;
-  min-height: min(760px, calc(100vh - 68px));
-  overflow-x: clip;
-}
-
-.hm-hero .hm-c {
-  display: grid;
-  gap: 24px;
-  padding-bottom: 56px;
-}
-
-.hm-castle {
-  position: relative;
-  margin-right: -6vw;
-}
-
-.hm-castle img {
-  width: 100%;
-}
-
-.hm-castle img + img {
-  position: absolute;
-  inset: 0;
-  opacity: 0;
-}
-
-/* ---------------------------------------------------------------- parts */
-
-.hm-parts {
-  background: #9CCBF2;
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-  gap: 28px 56px;
-  align-items: end;
-}
-
-.hm-parts .hm-x {
-  display: grid;
-  gap: 18px;
-  align-self: center;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 22px;
+  align-content: center;
   justify-items: start;
 }
 
-.hm-big {
-  font-size: 24px;
-  line-height: 32px;
-  font-weight: 600;
+.hm-btns {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
 }
 
-main.hm-home .hm-textlink {
+main:is(.hm-home, [data-area="features"]) section > :is(.hm-btns, .hm-big) {
+  margin-top: 26px;
+}
+
+main:is(.hm-home, [data-area="features"]) .hm-textlink {
   display: inline-flex;
   align-items: center;
   min-height: 44px;
@@ -177,173 +135,100 @@ main.hm-home .hm-textlink {
   text-underline-offset: 4px;
 }
 
-.hm-view {
-  position: relative;
-  display: grid;
-  justify-items: center;
-  gap: 6px;
-  text-align: center;
+/* ---------------------------------------------------------------- the colour of each section */
+
+main:is(.hm-home, [data-area="features"]) .hm-hero {
+  background: #FFC629;
 }
 
-.hm-stage {
-  position: relative;
-  display: grid;
-  place-items: center;
-  width: 100%;
-  height: min(420px, 90vw);
+main:is(.hm-home, [data-area="features"]) :is(.hm-parts, .hm-blu) {
+  background: #9CCBF2;
 }
 
-main.hm-home .hm-stage img {
-  max-width: 100%;
-  max-height: 100%;
-  width: auto;
-  height: 82%;
-  object-fit: contain;
-  transition: opacity .15s;
-}
-
-.hm-stage canvas {
-  position: absolute;
-  inset: 0;
-  display: block;
-  width: 100%;
-  height: 100%;
-  touch-action: pan-y;
-  cursor: grab;
-  opacity: 0;
-  transition: opacity .15s;
-}
-
-.hm-stage canvas:active {
-  cursor: grabbing;
-}
-
-.hm-stage.hm-3d-ready canvas {
-  opacity: 1;
-}
-
-.hm-stage.hm-3d-ready img {
-  opacity: 0;
-}
-
-.hm-cap b {
-  font-size: 20px;
-  font-weight: 700;
-}
-
-.hm-cap span {
-  font: 16px var(--tw-mono, var(--tw-font-mono, 'IBM Plex Mono', ui-monospace, monospace));
-  margin-left: 10px;
-}
-
-.hm-sw {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px;
-  justify-content: center;
-}
-
-.hm-sw[hidden] {
-  display: none;
-}
-
-.hm-s {
-  width: 44px;
-  height: 44px;
-  display: grid;
-  place-items: center;
-  font: inherit;
-  color: inherit;
-  border: 0;
-  background: none;
-  padding: 0;
-  cursor: pointer;
-}
-
-.hm-s::before {
-  content: "";
-  width: 30px;
-  height: 30px;
-  border-radius: 50%;
-  background: var(--c);
-  box-shadow: 0 0 0 1.5px #1A1E1E;
-}
-
-.hm-s[aria-pressed="true"]::before {
-  box-shadow: 0 0 0 2px #9CCBF2, 0 0 0 4px #1A1E1E;
-}
-
-.hm-wall {
-  grid-column: 1 / -1;
-  display: grid;
-  grid-template-columns: repeat(12, minmax(0, 1fr));
-  margin-inline: -10px;
-}
-
-.hm-t {
-  display: grid;
-  place-items: center;
-  aspect-ratio: 1;
-  min-width: 44px;
-  min-height: 44px;
-  font: inherit;
-  color: inherit;
-  border: 0;
-  background: none;
-  padding: 0;
-  border-radius: 8px;
-}
-
-button.hm-t {
-  cursor: pointer;
-}
-
-.hm-t img {
-  width: 82%;
-  transition: transform .18s;
-}
-
-button.hm-t:hover img {
-  transform: scale(1.14) rotate(-4deg);
-}
-
-.hm-t[aria-pressed="true"] {
-  background: #fff;
-}
-
-.hm-parts .hm-fine {
-  grid-column: 1 / -1;
-}
-
-/* ---------------------------------------------------------------- videos */
-
-.hm-vids {
+main:is(.hm-home, [data-area="features"]) .hm-vids {
   background: #6A2BD0;
   color: #fff;
   --tw-focus-color: #fff;
 }
 
+main:is(.hm-home, [data-area="features"]) :is(.hm-life, .hm-pin) {
+  background: #F4A9C0;
+}
+
+main:is(.hm-home, [data-area="features"]) :is(.hm-newb, .hm-gry) {
+  background: #EDEEEB;
+}
+
+main:is(.hm-home, [data-area="features"]) .hm-sync {
+  background: #17694F;
+  color: #fff;
+  --tw-focus-color: #fff;
+}
+
+main:is(.hm-home, [data-area="features"]) .hm-inst {
+  background: #C9BDF2;
+}
+
+/* ---------------------------------------------------------------- hero, parts, life: two columns, the 3D tiles over both */
+
+main:is(.hm-home, [data-area="features"]) :is(.hm-hero, .hm-parts, .hm-life) {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr);
+  gap: 20px 48px;
+  align-items: center;
+}
+
+main:is(.hm-home, [data-area="features"]) .hm-hero {
+  padding-top: 28px;
+  padding-bottom: 36px;
+}
+
+main:is(.hm-home, [data-area="features"]) :is(.hm-hero, .hm-parts) .v3 {
+  display: contents;
+}
+
+main:is(.hm-home, [data-area="features"]) :is(.hm-hero, .hm-parts) :is(.v3-mt, .v3-pt) {
+  grid-column: 1 / -1;
+}
+
+main:is(.hm-home, [data-area="features"]) .v3-st {
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+}
+
+main:is(.hm-home, [data-area="features"]) .v3-st img {
+  width: auto;
+  height: 100%;
+  max-height: 100%;
+  object-fit: contain;
+}
+
+main:is(.hm-home, [data-area="features"]) .hm-hero .v3-st {
+  height: min(600px, 96vw);
+}
+
+/* ---------------------------------------------------------------- videos */
+
 .hm-vh {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-  gap: 56px;
-  align-items: end;
-  margin-bottom: 44px;
-}
-
-.hm-vh > div:last-child {
-  display: grid;
+  display: flex;
+  flex-wrap: wrap;
   gap: 20px;
-  justify-items: start;
+  justify-content: space-between;
+  align-items: end;
+  margin-bottom: 40px;
 }
 
-.hm-vids .hm-btn {
+.hm-vh > div {
+  display: grid;
+  gap: 14px;
+}
+
+main:is(.hm-home, [data-area="features"]) .hm-vids .hm-btn {
   background: #FFC629;
   color: #1A1E1E;
   box-shadow: none;
 }
 
-.hm-vids .hm-btn:focus-visible {
+main:is(.hm-home, [data-area="features"]) .hm-vids .hm-btn:focus-visible {
   outline-color: #fff;
 }
 
@@ -370,46 +255,25 @@ button.hm-t:hover img {
   }
 }
 
-/* ---------------------------------------------------------------- life */
-
-.hm-life {
-  background: #F4A9C0;
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr);
-  align-items: center;
-  gap: 40px;
-}
-
-.hm-life .hm-c {
-  display: grid;
-  gap: 22px;
-  justify-items: start;
-}
-
 /* ---------------------------------------------------------------- new */
-
-.hm-newb {
-  background: #EDEEEB;
-}
 
 .hm-new {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 0 40px;
-  margin-top: 44px;
+  margin-top: 36px;
 }
 
 .hm-new a {
   display: block;
   min-height: 44px;
   border-top: 2px solid currentColor;
-  padding: 20px 0 36px;
+  padding: 16px 0 26px;
 }
 
-main.hm-home .hm-new h3 {
-  font-size: 24px;
+main:is(.hm-home, [data-area="features"]) .hm-new h3 {
+  font-size: 22px;
   line-height: 30px;
-  margin-bottom: 8px;
 }
 
 .hm-new a:hover h3,
@@ -418,50 +282,126 @@ main.hm-home .hm-new h3 {
   text-underline-offset: 4px;
 }
 
-/* ---------------------------------------------------------------- sync */
+/* ---------------------------------------------------------------- the sites by name */
 
-.hm-sync {
-  background: #17694F;
-  color: #fff;
-  --tw-focus-color: #fff;
+main:is(.hm-home, [data-area="features"]) .hm-names {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 44px;
+  margin-top: 32px;
 }
 
-.hm-sites {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 32px;
-  margin: 44px 0 32px;
-}
-
-.hm-sites:not(:has(> :nth-child(4))) {
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-}
-
-.hm-sites a {
-  display: inline-flex;
-  align-items: center;
-  min-height: 44px;
-  margin-block: -5px;
-  font-size: 26px;
-  line-height: 34px;
+.hm-names a {
+  font-size: clamp(24px, 2.6vw, 34px);
+  line-height: 44px;
   font-weight: 700;
 }
 
-.hm-sites a:hover {
+.hm-names a:hover {
   text-decoration: underline;
   text-underline-offset: 4px;
 }
 
-/* ---------------------------------------------------------------- install */
-
-.hm-inst {
-  background: #C9BDF2;
-  display: grid;
-  gap: 22px;
+main:is(.hm-home, [data-area="features"]) .hm-sync > .hm-textlink {
+  margin-top: 16px;
 }
 
-main.hm-home .hm-inst h2 {
+/* ---------------------------------------------------------------- features: sets and parts side by side */
+
+.hm-duo {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 56px;
+  margin-top: 44px;
+}
+
+.hm-duo .hm-c {
+  align-content: start;
+}
+
+.hm-duo .v3-pt {
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+}
+
+@media (min-width: 801px) {
+  .hm-duo .v3-mt {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+
+  .hm-duo .v3-mt span {
+    display: none;
+  }
+}
+
+/* ---------------------------------------------------------------- features: tool cards */
+
+.hm-tg {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 28px 24px;
+  margin-top: 40px;
+}
+
+.hm-tl {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-content: start;
+}
+
+.hm-tl b {
+  font-size: 22px;
+  line-height: 28px;
+}
+
+.hm-tl:hover b {
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+
+.hm-pic {
+  display: block;
+  aspect-ratio: 4 / 3;
+  overflow: hidden;
+  border-radius: 8px;
+  background: #EDEEEB;
+  margin-bottom: 14px;
+}
+
+.hm-gry .hm-pic {
+  background: #fff;
+}
+
+.hm-pic picture {
+  display: contents;
+}
+
+main:is(.hm-home, [data-area="features"]) .hm-pic img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: top;
+}
+
+main:is(.hm-home, [data-area="features"]) .hm-ph .hm-pic img {
+  width: 62%;
+  height: auto;
+  margin: 16px auto 0;
+}
+
+main:is(.hm-home, [data-area="features"]) .hm-gry .hm-pic img {
+  width: 175%;
   max-width: none;
+  height: auto;
+}
+
+main:is(.hm-home, [data-area="features"]) .hm-tools .hm-fine {
+  margin-top: 32px;
+  max-width: 100ch;
+}
+
+.hm-fine a {
+  text-decoration: underline;
+  text-underline-offset: 3px;
 }
 
 /* ---------------------------------------------------------------- more links */
@@ -474,7 +414,7 @@ main.hm-home .hm-inst h2 {
   padding-block: 16px;
 }
 
-main.hm-home .hm-more a {
+main:is(.hm-home, [data-area="features"]) .hm-more a {
   display: inline-flex;
   align-items: center;
   min-height: 44px;
@@ -492,24 +432,25 @@ main.hm-home .hm-more a {
     line-height: 27px;
   }
 
-  main.hm-home .hm-hero,
-  .hm-parts,
-  .hm-vh,
-  .hm-life,
+  main:is(.hm-home, [data-area="features"]) .hm-big {
+    font-size: 18px;
+    line-height: 27px;
+  }
+
+  main:is(.hm-home, [data-area="features"]) :is(.hm-hero, .hm-parts, .hm-life),
+  .hm-duo,
   .hm-new {
     grid-template-columns: minmax(0, 1fr);
   }
 
-  .hm-hero .hm-c {
-    padding-bottom: 0;
+  /* room for the focus ring inside the scrolling tile row */
+  main:is(.hm-home, [data-area="features"]) .v3-mt {
+    padding: 5px;
   }
 
-  .hm-castle {
-    margin: 0 -24px;
-  }
-
-  .hm-vh {
-    gap: 20px;
+  .hm-tg {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 24px 14px;
   }
 
   .hm-vg {
@@ -543,26 +484,12 @@ main.hm-home .hm-more a {
   .hm-vg .vd-card:nth-child(n+2) .vd-play {
     display: none;
   }
-
-  .hm-sites,
-  .hm-sites:not(:has(> :nth-child(4))) {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 24px 20px;
-  }
-
-  .hm-wall {
-    grid-template-columns: repeat(4, minmax(0, 1fr));
-  }
-
-  .hm-t:nth-child(n+25) {
-    display: none;
-  }
 }
 
+/* seven part tiles of 44px no longer fit */
 @media (max-width: 360px) {
-  .hm-sites,
-  .hm-sites:not(:has(> :nth-child(4))) {
-    grid-template-columns: minmax(0, 1fr);
+  .hm-duo .v3-pt {
+    grid-template-columns: repeat(6, minmax(0, 1fr));
   }
 }
 
@@ -571,8 +498,8 @@ main.hm-home .hm-more a {
     scroll-behavior: auto;
   }
 
-  main.hm-home * {
-    transition: none !important;
-    animation: none !important;
+  main:is(.hm-home, [data-area="features"]) * {
+    transition: none;
+    animation: none;
   }
 }

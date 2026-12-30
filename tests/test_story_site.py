@@ -375,7 +375,7 @@ def test_the_home_page_has_the_band_once_between_the_tour_and_sync():
     assert text.count('id="life"') == text.count('class="hm-life"') == text.count('<h2>The life of a set</h2>') == 1
     band = re.search(r'<section class="hm-life" id="life">.*?</section>', text, re.S)
     assert band and text.index('id="videos"') < band.start() < text.index('id="new"')
-    assert 'Follow a used castle from the carton to the shelf, and see what Brick Work does at each step.' in band[0]
+    assert 'One used castle, from the carton to the shelf.' in band[0]
     assert re.findall(r'<a [^>]*>.*?</a>', band[0]) == ['<a class="hm-btn hm-main" href="life-of-a-set/">See how it works</a>']
     assert re.findall(r'<img [^>]*>', band[0]) == ['<img src="life-of-a-set/box.webp" width="1152" height="880" alt="The castle as a box of parts" '
                                                    'loading="lazy" decoding="async">']
@@ -383,12 +383,13 @@ def test_the_home_page_has_the_band_once_between_the_tour_and_sync():
         assert picture.size == (1152, 880)
 
 
-def test_the_home_page_has_the_credit_once_and_a_page_without_the_option_has_none():
+def test_the_home_page_credits_the_castle_once_and_a_page_without_models_has_no_credit():
     text = build_site.home_page()
-    expected = story_site.CREDIT.removesuffix('</p>') + ' <a href="assets/parts/CREDITS.txt">Authors of the parts</a>.</p>'
-    assert text.count('life-credit') == text.count(expected) == 1
-    assert f'{TRADEMARK}\n{expected}\n<p class="small muted fine">Unraid® is' in text[text.index('<footer'):]
-    assert 'life-credit' not in build_site.page('T', '<p>B</p>', 1, current=None)
+    footer = text[text.index('<footer'):text.index('</footer>')]
+    assert f'{TRADEMARK}\n<p class="small muted fine v3-credit">3D models: ' in footer
+    assert footer.count('(6085-1) by Stefan Frenz') == 1 and footer.count('CC BY 2.0') == 1
+    assert 'life-credit' not in text
+    assert 'v3-credit' not in build_site.page('T', '<p>B</p>', 1, current=None)
 
 
 def test_the_band_keeps_its_colours_in_both_themes():

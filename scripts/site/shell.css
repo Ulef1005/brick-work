@@ -157,6 +157,9 @@ main[data-area] .layout-119,
 main[data-area] .layout-119 * { text-decoration: none; }
 main[data-area] :is(.layout-124, .layout-133) { border: 0; box-shadow: none; }
 main[data-area] .layout-122 { border: 0; }
+/* use cases: main already has the side padding, so the headline block and what follows it start at the logo's edge */
+main[data-area="use-cases"] .layout-115,
+main[data-area="use-cases"] .layout-115 ~ :where(:not(p, ul, ol)) { max-width: none; margin-inline: 0; padding-inline: 0; }
 
 /* ---------------------------------------------------------------- footer */
 

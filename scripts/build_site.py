@@ -435,7 +435,7 @@ def build_pages(out):
     """Every scripts/site/pages/*.html is one page: a header of `key: value` lines (title, path, current), a line `---`, then the body.
     `path` is the folder from the site root (`install/`, `coming-from/rebrickable/`); `current` names the top-bar item to mark;
     a name that is not in the bar (Workflows, which only the footer links) marks nothing. The first folder of `path` is the page's area; a folder that
-    is not in AREAS fails the build."""
+    is not in AREAS fails the build. An optional `css:` names one more stylesheet in scripts/site, loaded after shell.css."""
     for source in sorted((SITE / 'pages').glob('*.html')):
         text = apply_gates(source.read_text())   # before the header: a title or path may itself be gated
         header, _, body = text.partition('\n---\n')
@@ -444,6 +444,13 @@ def build_pages(out):
         folder = out / meta['path']
         folder.mkdir(parents=True, exist_ok=True)
         body, head = questions_markup(meta, body)
+        css = meta.get('css')
+        if css:
+            if Path(css).name != css or not (SITE / css).is_file():
+                raise RuntimeError(f'{source.name}: the stylesheet {css!r} is not a file in scripts/site')
+            (out / 'assets').mkdir(parents=True, exist_ok=True)
+            shutil.copy(SITE / css, out / 'assets' / css)
+            head = f'<link rel="stylesheet" href="{"../" * depth}assets/{css}">' + head
         (folder / 'index.html').write_text(page(meta['title'], fill(body, '../' * depth, light=True), depth, current=meta.get('current') or None,
                                                 main='home', path=meta['path'], description=meta.get('description'), head=head,
                                                 area=Path(meta['path']).parts[0]))

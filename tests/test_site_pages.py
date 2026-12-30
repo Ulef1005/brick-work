@@ -136,48 +136,28 @@ def test_landing_sections_and_copy(site):
 
     text = (site / 'features/index.html').read_text()
     body = text.split('<main id="main" class="home" data-area="features">')[1].split('</main>')[0]
-    plain = re.sub(r'<[^>]+>', '', body)
-    assert '<h1 class="display page">Everything Brick Work does</h1>' in body
-    assert "Don't just manage your collection. Work with it." in plain
-    assert '<p class="lede">Don\'t just manage your collection. <span class="logo-blue">Work with it.</span></p>' in body   # ink in B′ (#526 W-Q1, Ulf 2026-11-19), was the logo's blue
-    css = (site / 'assets/marketing.css').read_text()
-    assert '.logo-blue{color:var(--tw-text)}' in css and '#007187' not in css and '#3DB4CC' not in css
-    assert "The workbench for your collection that you didn't know existed" in html.unescape(plain)
-    for label in ('Who it is for', 'The workbench', 'Install', 'Already use a collection tracker?', 'Documentation', "What's new"):
-        assert f'<span class="label">{label}</span>' in body, label
-    assert body.count('class="card"><h3>You ') == 6          # the six "Who it is for" boxes
-    assert body.count('class="card wf-card"') == 11          # Sync and ten tiles in a three-up grid
+    assert '<h1>Turn your sets and parts in 3D.</h1>' in body
     assert 'id="install"' in body and 'href="../demo/"' in body and 'href="../install/"' in body
     assert 'LEGO' not in body
     assert 'not affiliated with the LEGO Group, Rebrickable, Brickset or BrickLink' in text
-    from brickwork.version import __version__
-    assert f'{__version__} · tested on a real collection' in body and f'Brick Work {__version__}' in body
     assert len(text.encode()) + sum((site / 'assets' / n).stat().st_size for n in ('site.css', 'marketing.css', 'shell.css', 'site.js')) < 130_000
-    assert len(home_text.encode()) + sum((site / 'assets' / n).stat().st_size for n in ('home.css', 'home.js', 'home-viewer.js', 'videos.css', 'videos.js')) < 65_000
+    # 69_000, was 65_000: the home page now loads the shared 3D component (viewer3d.js and viewer3d.css in place of home.js) and its seven set tiles.
+    assert len(home_text.encode()) + sum((site / 'assets' / n).stat().st_size
+                                         for n in ('home.css', 'viewer3d.js', 'viewer3d.css', 'home-viewer.js', 'videos.css', 'videos.js')) < 69_000
     assert (site / 'assets/shell.css').stat().st_size < 16_000   # every page loads it
 
 
-def test_landing_workbench_is_three_up_at_desktop(site):
-    """#815 round 8: the features page workbench is the approved frame's three-up grid, still holding its eleven cards and their links."""
-    from scripts.build_site import site_base
-
+def test_features_tool_cards_in_the_built_site(site):
+    """Eight tool cards in two rows of four, each one link with its picture."""
     text = (site / 'features/index.html').read_text()
-    grid = re.search(r'<div class="([^"]*workbench-grid[^"]*)">', text)
-    assert grid
-    assert 'g3' in grid[1].split()                     # the frame's grid g3, not the old g2
-    workbench = text[grid.end():].split('<div class="btns">', 1)[0]
-    links = re.findall(r'<a class="card wf-card" href="([^"]+)">', workbench)
-    base = site_base()
-    assert [link[len(base):] if link.startswith(base) else link for link in links] == [
-        '../workflows/sync/', '../docs/how-to/identify-a-minifigure/', '../workflows/#check-set-parts',
-        '../workflows/part-runner/', '../workflows/#matcher', '../docs/how-to/receive-an-order/',
-        '../docs/how-to/storage/', '../docs/how-to/find-sets-to-build/',
-        '../docs/tutorials/find-the-sets-in-a-bulk-lot/', '../docs/tutorials/build-from-what-you-have/',
-        '../docs/tutorials/value-and-selling/',
+    cards = re.findall(r'<a class="hm-tl(?: hm-ph)?" href="([^"]+)">(.*?)</a>', text, re.S)
+    assert [link for link, _ in cards] == [
+        '../workflows/#check-set-parts', '../workflows/part-runner/', '../workflows/#matcher', '../docs/how-to/identify-a-minifigure/',
+        '../docs/tutorials/find-the-sets-in-a-bulk-lot/', '../docs/how-to/storage/', '../docs/how-to/receive-an-order/',
+        '../docs/how-to/find-sets-to-build/',
     ]
-    assert len(links) == 11                            # Sync and ten tiles, unchanged
-    css = (ROOT / 'scripts/site/marketing.css').read_text()
-    assert '.workbench-grid>.wf-card:first-child{grid-column:1/-1}' in css, 'the approved frame'
+    assert all(card.count('<picture>') == 1 for _, card in cards)
+    assert (site / 'assets/home.css').is_file()
 
 
 def test_workflow_walkthroughs_are_complete_without_javascript(site):
@@ -298,67 +278,19 @@ def test_brick_owl_absent_from_flag_off_build(tmp_path, monkeypatch):
             assert all(attrs.get('id') != 'brickowl' for _, attrs in Elements(text).elements), file
 
 
-def test_landing_sync_band_and_workbench_sync_tile(monkeypatch):
-    """#815: the band follows the hero on the features page, Sync shows its cropped preview in the right column and first workbench tile, and the Brick Owl drawer follows the flag on both pages."""
+def test_the_sync_names_follow_the_brick_owl_flag_on_both_pages(monkeypatch):
+    """#815: Brick Owl stands among the sites on the home page and the features page only with its flag on."""
     import scripts.build_site as build_site
 
     original = dict(build_site.SYNC_SHIPPED)
-
-    def features(**flags):
-        monkeypatch.setattr(build_site, 'SYNC_SHIPPED', {**original, **flags})
-        source = (build_site.SITE / 'pages/features.html').read_text()
-        body = build_site.apply_gates(source).partition('\n---\n')[2]
-        return build_site.fill(body, '../')
-
-    shipped = features(brickowl=False)
-    owl = features(brickowl=True)
-    band = '<div class="sec alt" id="sync">'
-    assert band in shipped
-    before = shipped.split(band, 1)[0]
-    assert before.count('<div class="sec') == 1      # the hero's section, nothing else, precedes the band
-    assert '<div class="hero">' in before and 'Who it is for' not in before
-    band_body = shipped.split(band, 1)[1].split('id="workbench"', 1)[0]
-    assert '<h2>Your sites, one place you host.</h2>' in band_body
-    assert 'Owned sets, wishlist, part lists and Lost Parts.' in band_body
-    assert 'Sets you own or want, with counts.' in band_body
-    assert 'Orders, prices and wanted-list files.' in band_body
-    assert 'How Sync works' in band_body and 'href="../workflows/sync/"' in band_body
-    assert 'Every run shows a preview first. Nothing is sent until you have read it and pressed Run.' in band_body
-    assert 'Brick Owl' not in band_body
-    owl_band = owl.split(band, 1)[1].split('id="workbench"', 1)[0]
-    assert 'Brick Owl' in owl_band and 'Owned and wanted sets, your wishlists, and the lots in your Brick Owl collection.' in owl_band
-    assert '<!--gate' not in shipped and '<!--gate' not in owl
-
-    pic = '<div class="band-pic">'
-    assert band_body.index('How Sync works') < band_body.index(pic)  # the picture follows the actions
-    preview = band_body.split(pic, 1)[1]
-    assert 'sync-preview-desktop-1440-light.png' in preview
-    assert 'sync-preview-phone-390-light.png' in preview
-    assert preview.count('<picture>') == 2 and preview.count('<img class="main"') == 2
-    assert '--x:32;--y:372;--w:1116;--h:375;--full:1440' in preview   # desktop band crop
-    assert '--x:40;--y:770;--w:700;--h:525;--full:780' in preview     # phone crop, in the PNG's 2x pixels
-
-    workbench = shipped.split('id="workbench"', 1)[1].split('<div class="btns">', 1)[0]
-    links = re.findall(r'<a class="card wf-card" href="([^"]+)">', workbench)
-    names = re.findall(r'<h3>([^<]+)</h3>', workbench)
-    assert len(links) == len(names) == 11
-    assert links[0] == '../workflows/sync/'
-    assert names == ['Sync', 'Part Spotter', 'Set Inspector', 'Part Runner', 'Matchmaker', 'Orders', 'Storage',
-                     'Build Scout', 'Lot Sorter', 'Order missing parts', 'Sell this copy']
-    assert 'Build it' not in shipped and 'Storage labels' not in shipped and 'Value and selling' not in shipped
-    assert '<!-- picture pending' not in workbench
-    sync_card = workbench.split('<a class="card wf-card" href="../workflows/sync/">', 1)[1].split('</a>', 1)[0]
-    assert '<div class="tile wide">' in sync_card
-    assert 'sync-preview-desktop-1440-light.png' in sync_card and 'sync-preview-phone-390-light.png' in sync_card
-    assert '--x:32;--y:128;--w:1116;--h:620;--full:1440' in sync_card  # the tile's title-to-chips crop
-
-    for flag, expected in ((False, False), (True, True)):
+    for flag in (False, True):
         monkeypatch.setattr(build_site, 'SYNC_SHIPPED', {**original, 'brickowl': flag})
-        home_html = build_site.home('')
-        home_sync = home_html.split('<section class="hm-sync" id="sync">', 1)[1].split('</section>', 1)[0]
-        assert ('Brick Owl' in home_sync) is expected
-        assert ('Owned and wanted sets, your wishlists, and the lots in your Brick Owl collection.' in home_sync) is expected
-        assert '<!--gate' not in home_html
+        source = (build_site.SITE / 'pages/features.html').read_text()
+        features = build_site.fill(build_site.apply_gates(source).partition('\n---\n')[2], '../')
+        for text in (features, build_site.home('')):
+            sync = re.search(r'<section class="hm-sync" id="sync">(.*?)</section>', text, re.S)[1]
+            assert ('Brick Owl' in sync) is flag
+            assert '<!--gate' not in text
 
 
 def test_sync_page_pictures(site):
@@ -374,20 +306,6 @@ def test_sync_page_pictures(site):
     assert '<div class="stepgrid">' in steps[0] and '<div class="pic2">' in steps[1].split('<div class="sec">', 1)[0]
     srcs = [attrs['src'] for tag, attrs in Elements(how).elements if tag == 'img' and '/img/' in attrs.get('src', '')]
     assert [src.rsplit('/', 1)[1] for src in srcs] == ['lost-parts-phone-390-light.png']
-
-
-def test_landing_band_actions_sit_left_of_the_pending_slot(site):
-    """#815 round 8: the band's drawers and actions sit in the left column; the cropped preview follows them on the right."""
-    landing = (site / 'features/index.html').read_text()
-    band = landing.split('<div class="sec alt" id="sync">', 1)[1].split('id="workbench"', 1)[0]
-    pic = '<div class="band-pic">'
-    assert pic in band and '<img' in band
-    left = band.split(pic, 1)[0]
-    assert '<div class="band-left">' in left and '<div class="band-cells">' in left
-    assert 'Owned sets, wishlist, part lists and Lost Parts.' in left   # a drawer link
-    assert 'How Sync works' in left
-    assert 'Every run shows a preview first. Nothing is sent until you have read it and pressed Run.' in left
-    assert band.index('How Sync works') < band.index(pic)     # the picture slot follows the actions
 
 
 def test_order_and_sell_pages_show_their_captures(site):
@@ -430,7 +348,7 @@ def test_use_cases_have_nine_cards_in_three_groups(site):
 def test_site_pages_show_the_real_world_pictures_and_no_placeholder(site):
     """Ulf, 2026-11-13: the site shows the demo's real-sets world (#332) and never a placeholder. The home page and the workflows page carry the captures
     (scripts/site_shots.py, rendered with no_tiles); every picture they name is in the build, and no page carries a capture of the old drawings."""
-    for name, wanted in (('features/index.html', ('1c-sets-desktop-1440', '3a-matcher-phone-390', '3e-start-phone-390', '3c-picker-sets-phone-390', '12b-count-what-arrived-desktop-1440')),
+    for name, wanted in (('features/index.html', ('3a-matcher-phone-390', '3e-start-phone-390', '3c-picker-sets-phone-390', '12b-count-what-arrived-desktop-1440')),
                          ('workflows/index.html', ('part-spotter-photo', '3e-start-phone-390', '3c-picker-sets-phone-390', '3a-matcher-phone-390', 'lot-detect-desktop-1440',
                                                   '12c-list-and-detail-desktop-1440', '12b-count-what-arrived-desktop-1440', 'scout-list-desktop-1440'))):
         text = (site / name).read_text()
@@ -491,10 +409,12 @@ def test_images_are_local_small_and_dimensioned(site):
                     eager_home.append(attrs['src'])
                 continue
             hero = attrs.get('fetchpriority') == 'high'      # only the castle on the home page loads first; every other picture is lazy
+            # but the two stills on the 3D stages at the top of the features page are not lazy either
+            stage = name == 'features/index.html' and attrs.get('src') in ('../assets/models3d/6285-1-still.webp', '../assets/parts/3001.webp')
             if hero:
-                assert name == 'index.html' and attrs.get('src') == 'life-of-a-set/s00.webp' and 'loading' not in attrs
+                assert name == 'index.html' and attrs.get('src') == 'assets/models3d/6085-1-still.webp' and 'loading' not in attrs
                 eager_home.append(attrs['src'])
-            else:
+            elif not (stage and 'loading' not in attrs):
                 assert attrs.get('loading') == 'lazy', (name, attrs)
             assert attrs.get('decoding') == 'async'
             assert int(attrs['width']) > 0 and int(attrs['height']) > 0
@@ -503,12 +423,12 @@ def test_images_are_local_small_and_dimensioned(site):
                 scale = picture_scale(attrs['src'])
                 assert all(0 <= d - scale * int(attrs[k]) < scale for d, k in zip(dimensions, ('width', 'height')))   # a 2x capture of odd height rounds down
         if name == 'index.html':
-            assert eager_home == ['assets/logo-ink.svg', 'life-of-a-set/s00.webp']
+            assert eager_home == ['assets/logo-ink.svg', 'assets/models3d/6085-1-still.webp']
         if name.startswith(('features/', 'workflows/')):   # the pages with captures
             assert '<picture>' in text or '<picture ' in text
         assert 'media="(prefers-color-scheme: dark)"' not in text   # all of these are always light
         styles = [attrs['style'] for _, attrs in Elements(text).elements if 'style' in attrs]   # parsed, so quoting, case and spacing cannot hide one
-        if name == 'index.html':
+        if name in ('index.html', 'features/index.html'):
             assert all(re.fullmatch(r'--c:#[0-9A-Fa-f]{6}', style) for style in styles)   # only part colour swatches carry a style
         else:
             assert all(re.fullmatch(r'--x:\d+;--y:\d+;--w:\d+;--h:\d+;--full:\d+', style) for style in styles)  # only #815 crop windows carry a style
@@ -1402,18 +1322,16 @@ def test_coming_from_pages_carry_breadcrumb_data_and_the_old_collection_links_po
 
 
 def test_install_options_footer_marks_and_no_unapproved_names(site):
-    """#727: /install/ and the features page install section name Unraid, Synology Container Manager and Portainer (text only); the Unraid card says a user installed it on a real server, the other two that they are untested on a real device (#529);
+    """#727: /install/ names Unraid, Synology Container Manager and Portainer (text only); the Unraid card says a user installed it on a real server, the other two that they are untested on a real device (#529);
     every built page carries both trademark lines; no unapproved platform name appears on a built site page."""
     page = (site / 'install/index.html').read_text()
-    features = (site / 'features/index.html').read_text()
-    for text in (page, features):
-        for name in ('Unraid', 'Synology Container Manager', 'Portainer'):
-            assert f'class="optname">{name}</h' in text, name
-        assert text.count('Not yet tested on a real device.') == 2
-        assert text.count('Installed by a user on a real Unraid server.') == 1
-        assert 'Pick your system and follow its guide.' in text
+    for name in ('Unraid', 'Synology Container Manager', 'Portainer'):
+        assert f'class="optname">{name}</h' in page, name
+    assert page.count('Not yet tested on a real device.') == 2
+    assert page.count('Installed by a user on a real Unraid server.') == 1
+    assert 'Pick your system and follow its guide.' in page
     assert 'On your NAS or home server' in page and 'Docker Desktop on Windows or Mac' in page and 'After you install' in page
-    assert '<h2>Docker Compose</h2>' in page and '<h3>Docker Compose</h3>' in features
+    assert '<h2>Docker Compose</h2>' in page
     mark, owners = 'Unraid® is a trademark of Lime Technology, Inc. Not affiliated.', 'Docker, Synology and Portainer are trademarks of their respective owners.'
     files = sorted(f for f in site.rglob('index.html') if 'demo' not in f.relative_to(site).parts and 'docs' not in f.relative_to(site).parts)   # demo and docs pages are the app's and mkdocs' own
     assert len(files) > 10

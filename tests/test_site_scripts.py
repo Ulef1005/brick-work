@@ -1,4 +1,4 @@
-"""Behaviour tests for videos.js, home.js and home-viewer.js run in Node with a tiny DOM."""
+"""Behaviour tests for videos.js, site.js, home-viewer.js and viewer3d.js run in Node with a tiny DOM."""
 import json
 import shutil
 import subprocess
@@ -12,7 +12,6 @@ from tests import rendered
 ROOT = Path(__file__).resolve().parents[1]
 SITE = ROOT / 'scripts' / 'site'
 VIDEOS_JS = SITE / 'videos' / 'videos.js'
-HOME_JS = SITE / 'home.js'
 HOME_VIEWER_JS = SITE / 'home-viewer.js'
 VIEWER3D_JS = SITE / 'viewer3d.js'
 
@@ -266,580 +265,57 @@ def test_videos_script(tmp_path, mode):
     run_node([str(harness), str(VIDEOS_JS), mode], cwd=tmp_path)
 
 
-# ---------------------------------------------------------------- home.js
+# ---------------------------------------------------------------- site.js: a link with data-copy
 
-FAKE_HOME_VIEWER_JS = r'''
-globalThis.__fakeViewer.moduleLoads += 1;
+SITE_COPY_LINK_HARNESS = r'''
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const vm = require('node:vm');
 
-export function stage(canvas, options) {
-  const ctrl = globalThis.__fakeViewer;
-  ctrl.stageCalls.push({ canvas, options });
-  if (ctrl.throwInStage) {
-    throw new Error('WebGL unavailable');
-  }
-  const viewer = {
-    disposed: false,
-    colours: [],
-    showCalls: [],
-    show(url) {
-      viewer.showCalls.push(url);
-      return ctrl.onShow(url);
-    },
-    colour(hex) {
-      viewer.colours.push(hex);
-    },
-    dispose() {
-      viewer.disposed = true;
-    },
+const code = fs.readFileSync(process.argv[2], 'utf8');
+
+async function press(clipboard, more = {}) {
+  let click, prevented = 0, followed = null;
+  const link = { tagName: 'A', href: 'https://example.test/agent-guide.md', textContent: 'Copy the prompt', dataset: { copy: 's' },
+    addEventListener: (_, fn) => { click = fn; } };
+  const document = {
+    documentElement: { hasAttribute: () => true, classList: { add() {} } },
+    querySelector: () => null,
+    querySelectorAll: (selector) => (selector === '[data-copy]' ? [link] : []),
+    getElementById: () => ({ textContent: 'the prompt' }),
+    addEventListener() {},
   };
-  ctrl.viewer = viewer;
-  return viewer;
-}
-'''
-
-HOME_HARNESS = r'''
-import assert from 'node:assert/strict';
-
-const scenario = process.argv[2];
-
-class ClassList {
-  constructor() { this.set = new Set(); }
-  add(...names) { for (const name of names) if (name) this.set.add(name); }
-  remove(...names) { for (const name of names) this.set.delete(name); }
-  contains(name) { return this.set.has(name); }
+  const window = { location: { assign: (url) => { followed = url; } } };
+  vm.runInNewContext(code, { document, window, navigator: { clipboard }, setTimeout: () => 0, clearTimeout() {} });
+  await click({ button: 0, preventDefault() { prevented += 1; }, ...more });
+  return { label: link.textContent, prevented, followed };
 }
 
-function matches(node, selector) {
-  if (selector.startsWith('.')) return node.classList.contains(selector.slice(1));
-  if (selector.startsWith('#')) return node.id === selector.slice(1);
-  return node.tagName === selector.toUpperCase();
-}
+(async () => {
+  let copied = null;
+  const clipboard = { writeText: async (text) => { copied = text; } };
+  assert.deepEqual(await press(clipboard), { label: 'Copied', prevented: 1, followed: null });
+  assert.equal(copied, 'the prompt');
 
-class Element {
-  constructor(tagName) {
-    this.tagName = tagName.toUpperCase();
-    this.id = '';
-    this.children = [];
-    this.parent = null;
-    this.dataset = {};
-    this.classList = new ClassList();
-    this.attributes = {};
-    this.listeners = new Map();
-    this.styles = new Map();
-    this.style = {
-      setProperty: (k, v) => { this.styles.set(k, v); },
-    };
-    this.hidden = false;
-    this.tabIndex = 0;
-    this.textContent = '';
-    this.type = '';
-    this.src = '';
-    this.alt = '';
-  }
-  get className() { return [...this.classList.set].join(' '); }
-  set className(value) {
-    this.classList.set.clear();
-    for (const part of String(value || '').split(/\s+/)) {
-      if (part) this.classList.set.add(part);
-    }
-  }
-  setAttribute(name, value) { this.attributes[name] = String(value); }
-  getAttribute(name) { return Object.prototype.hasOwnProperty.call(this.attributes, name) ? this.attributes[name] : null; }
-  addEventListener(type, fn) {
-    if (!this.listeners.has(type)) this.listeners.set(type, new Set());
-    this.listeners.get(type).add(fn);
-  }
-  click() {
-    for (const fn of [...(this.listeners.get('click') || [])]) fn({ target: this });
-  }
-  append(...nodes) {
-    for (const node of nodes) {
-      node.remove();
-      node.parent = this;
-      this.children.push(node);
-    }
-  }
-  after(...nodes) {
-    assert.ok(this.parent, 'after called on detached node');
-    let index = this.parent.children.indexOf(this) + 1;
-    for (const node of nodes) {
-      node.remove();
-      node.parent = this.parent;
-      this.parent.children.splice(index, 0, node);
-      index += 1;
-    }
-  }
-  remove() {
-    if (!this.parent) return;
-    const index = this.parent.children.indexOf(this);
-    if (index >= 0) this.parent.children.splice(index, 1);
-    this.parent = null;
-  }
-  replaceWith(other) {
-    assert.ok(this.parent, 'replaceWith called on detached node');
-    other.remove();
-    const index = this.parent.children.indexOf(this);
-    this.parent.children[index] = other;
-    other.parent = this.parent;
-    this.parent = null;
-  }
-  querySelector(selector) {
-    for (const child of this.children) {
-      if (matches(child, selector)) return child;
-      const found = child.querySelector(selector);
-      if (found) return found;
-    }
-    return null;
-  }
-  querySelectorAll(selector) {
-    const out = [];
-    for (const child of this.children) {
-      if (matches(child, selector)) out.push(child);
-      out.push(...child.querySelectorAll(selector));
-    }
-    return out;
-  }
-  decode() {
-    decodeCalls += 1;
-    if (globalThis.__decodeHook) return globalThis.__decodeHook(this);
-    return Promise.resolve();
-  }
-}
+  // A refusing clipboard: the link is followed.
+  assert.deepEqual(await press({ writeText: async () => { throw Error('refused'); } }),
+    { label: 'Copy the prompt', prevented: 1, followed: 'https://example.test/agent-guide.md' });
 
-let decodeCalls = 0;
-
-function makeMediaQuery(initial = false) {
-  const listeners = new Map();
-  const mq = {
-    matches: initial,
-    addEventListener(type, fn) {
-      if (!listeners.has(type)) listeners.set(type, new Set());
-      listeners.get(type).add(fn);
-    },
-    removeEventListener(type, fn) {
-      listeners.get(type)?.delete(fn);
-    },
-    set(value) {
-      mq.matches = value;
-      for (const fn of [...(listeners.get('change') || [])]) fn({ matches: value });
-    },
-    listenerCount(type = 'change') {
-      return listeners.get(type)?.size || 0;
-    },
-  };
-  return mq;
-}
-
-const PARTS = [
-  { n: '3001', t: 'Brick 2 x 4' },
-  { n: '3002', t: 'Brick 2 x 3' },
-  { n: '3003', t: 'Brick 2 x 2' },
-];
-
-const root = new Element('main');
-const castle = new Element('div');
-castle.className = 'hm-castle';
-const firstCastle = new Element('img');
-firstCastle.src = 'https://example.test/life-of-a-set/s00.webp';
-castle.append(firstCastle);
-root.append(castle);
-
-const partsSection = new Element('section');
-partsSection.id = 'parts';
-const stageEl = new Element('div');
-stageEl.className = 'hm-stage';
-const stillImg = new Element('img');
-stillImg.id = 'hm-part-still';
-stillImg.src = `https://example.test/assets/parts/${PARTS[0].n}.webp`;
-stillImg.alt = PARTS[0].t;
-stageEl.append(stillImg);
-
-const ptEl = new Element('b');
-ptEl.id = 'hm-pt';
-ptEl.textContent = PARTS[0].t;
-const pnEl = new Element('span');
-pnEl.id = 'hm-pn';
-pnEl.textContent = PARTS[0].n;
-const liveEl = new Element('p');
-liveEl.id = 'hm-part-live';
-
-const swatches = new Element('div');
-swatches.className = 'hm-sw';
-swatches.hidden = true;
-const sw = new Element('span');
-sw.className = 'hm-s';
-sw.dataset.c = '#C91A09';
-sw.dataset.label = 'Red';
-swatches.append(sw);
-
-const wall = new Element('div');
-wall.className = 'hm-wall';
-for (const part of PARTS) {
-  const tile = new Element('div');
-  tile.className = 'hm-t';
-  tile.dataset.n = part.n;
-  tile.dataset.t = part.t;
-  const img = new Element('img');
-  img.src = `https://example.test/assets/parts/${part.n}.webp`;
-  img.alt = part.t;
-  tile.append(img);
-  wall.append(tile);
-}
-
-partsSection.append(stageEl, ptEl, pnEl, liveEl, swatches, wall);
-root.append(partsSection);
-
-const loadListeners = [];
-const observers = [];
-const docListeners = new Map();
-
-class FakeIntersectionObserver {
-  constructor(callback, options) {
-    this.callback = callback;
-    this.options = options;
-    this.observed = [];
-    this.disconnected = false;
-    observers.push(this);
-  }
-  observe(target) { this.observed.push(target); }
-  disconnect() { this.disconnected = true; }
-  fire(entries) { this.callback(entries, this); }
-}
-
-const timers = [];
-const mediaQuery = makeMediaQuery(scenario === 'castle_reduced_at_load');
-
-globalThis.window = globalThis;
-globalThis.IntersectionObserver = FakeIntersectionObserver;
-globalThis.matchMedia = () => mediaQuery;
-globalThis.setTimeout = (fn, ms) => {
-  const timer = { fn, ms };
-  timers.push(timer);
-  return timer;
-};
-function runNextTimer() {
-  assert.ok(timers.length > 0, 'expected a pending timer');
-  const { fn } = timers.shift();
-  fn();
-}
-globalThis.addEventListener = (type, fn) => {
-  if (type === 'load') loadListeners.push(fn);
-};
-globalThis.document = {
-  readyState: scenario === 'complete' ? 'complete' : 'loading',
-  activeElement: null,
-  createElement: (tag) => new Element(tag),
-  getElementById: (id) => root.querySelector(`#${id}`),
-  querySelector: (sel) => root.querySelector(sel),
-  addEventListener: (type, fn) => {
-    if (!docListeners.has(type)) docListeners.set(type, new Set());
-    docListeners.get(type).add(fn);
-  },
-};
-
-function fireLoad() {
-  for (const fn of loadListeners.splice(0)) fn({});
-}
-
-async function flush(turns = 12) {
-  for (let i = 0; i < turns; i += 1) {
-    await new Promise((resolve) => setImmediate(resolve));
-  }
-}
-
-function deferred() {
-  let resolve;
-  let reject;
-  const promise = new Promise((res, rej) => { resolve = res; reject = rej; });
-  return { promise, resolve, reject };
-}
-
-function tiles() {
-  return wall.querySelectorAll('.hm-t');
-}
-
-function assertLabels(with3D) {
-  const btns = tiles();
-  assert.equal(btns.length, PARTS.length);
-  PARTS.forEach((part, index) => {
-    const expected = with3D ? `Show ${part.t} in 3D` : `Show ${part.t}`;
-    assert.equal(btns[index].getAttribute('aria-label'), expected);
-  });
-}
-
-function assertStill(index, announced) {
-  const part = PARTS[index];
-  assert.equal(stillImg.src, `https://example.test/assets/parts/${part.n}.webp`);
-  assert.equal(stillImg.alt, part.t);
-  assert.equal(ptEl.textContent, part.t);
-  assert.equal(pnEl.textContent, part.n);
-  if (announced) assert.equal(liveEl.textContent, part.t);
-  tiles().forEach((btn, i) => {
-    assert.equal(btn.getAttribute('aria-pressed'), i === index ? 'true' : 'false');
-  });
-}
-
-function assert3DGone() {
-  assert.equal(document.getElementById('hm-part'), null);
-  assert.equal(stageEl.querySelector('canvas'), null);
-  assert.equal(document.getElementById('hm-part-help'), null);
-  assert.equal(swatches.hidden, true);
-  assert.equal(stageEl.classList.contains('hm-3d-ready'), false);
-  assertLabels(false);
-}
-
-globalThis.__fakeViewer = {
-  moduleLoads: 0,
-  stageCalls: [],
-  throwInStage: scenario === 'stage_throws',
-  viewer: null,
-  onShow: async () => 'shown',
-};
-
-await import('./home.js');
-
-// Tiles are upgraded to buttons immediately, with the first pressed.
-for (const btn of tiles()) {
-  assert.equal(btn.tagName, 'BUTTON');
-  assert.equal(btn.type, 'button');
-}
-assertLabels(true);
-assertStill(0, false);
-assert.equal(globalThis.__fakeViewer.moduleLoads, 0);
-
-if (scenario === 'loading') {
-  assert.equal(observers.length, 0);
-  fireLoad();
-  assert.equal(observers.length, 1);
-  const obs = observers[0];
-  assert.deepEqual(obs.observed, [partsSection]);
-  const margin = obs.options?.rootMargin;
-  assert.ok(margin === undefined || margin === '0' || margin === '0px', `unexpected rootMargin: ${margin}`);
-
-  obs.fire([{ isIntersecting: true, intersectionRatio: 0 }]);
-  await flush();
-  assert.equal(obs.disconnected, false);
-  assert.equal(globalThis.__fakeViewer.moduleLoads, 0);
-
-  obs.fire([{ isIntersecting: true, intersectionRatio: 0.01 }]);
-  await flush();
-  assert.equal(obs.disconnected, true);
-  assert.equal(globalThis.__fakeViewer.moduleLoads, 1);
-  assert.equal(globalThis.__fakeViewer.stageCalls[0].options.still, mediaQuery);
-  assert.equal(stageEl.classList.contains('hm-3d-ready'), true);
-  assert.equal(swatches.hidden, false);
-  assert.equal(document.getElementById('hm-part').tabIndex, 0);
-} else if (scenario === 'complete') {
-  assert.equal(observers.length, 1);
-  const obs = observers[0];
-  const margin = obs.options?.rootMargin;
-  assert.ok(margin === undefined || margin === '0' || margin === '0px', `unexpected rootMargin: ${margin}`);
-  assert.equal(globalThis.__fakeViewer.moduleLoads, 0);
-} else if (scenario === 'pick') {
-  fireLoad();
-  observers[0].fire([{ isIntersecting: true, intersectionRatio: 0.01 }]);
-  await flush();
-  assert.equal(globalThis.__fakeViewer.stageCalls[0].options.still, mediaQuery);
-  assert.equal(stageEl.classList.contains('hm-3d-ready'), true);
-  tiles()[1].click();
-  await flush();
-  assertStill(1, true);
-  assert.equal(stageEl.classList.contains('hm-3d-ready'), true);
-  assert.match(globalThis.__fakeViewer.viewer.showCalls.at(-1), /\/3002\.glb$/);
-} else if (scenario === 'first_glb_fails') {
-  const ctrl = globalThis.__fakeViewer;
-  const first = deferred();
-  ctrl.onShow = (url) => (url.endsWith('/3001.glb') ? first.promise : Promise.resolve('shown'));
-  fireLoad();
-  observers[0].fire([{ isIntersecting: true, intersectionRatio: 0.01 }]);
-  await flush();
-  assert.equal(ctrl.stageCalls[0].options.still, mediaQuery);
-  assert.equal(swatches.hidden, true);
-
-  first.reject(new Error('missing 3001'));
-  await flush();
-  assert.equal(stageEl.classList.contains('hm-3d-ready'), false);
-  assertStill(0, false);
-  assert.equal(ctrl.viewer.disposed, false);
-  assert.ok(document.getElementById('hm-part'));
-  assert.equal(swatches.hidden, true);
-  assertLabels(true);
-
-  tiles()[1].click();
-  await flush();
-  assertStill(1, true);
-  assert.equal(stageEl.classList.contains('hm-3d-ready'), true);
-  assert.equal(swatches.hidden, false);
-  assert.equal(document.getElementById('hm-part').tabIndex, 0);
-} else if (scenario === 'later_and_stale_glb_fail') {
-  const ctrl = globalThis.__fakeViewer;
-  const stale = deferred();
-  let mode = 'ok';
-  ctrl.onShow = (url) => {
-    if (mode === 'fail2' && url.endsWith('/3002.glb')) return Promise.reject(new Error('missing 3002'));
-    if (mode === 'stale2' && url.endsWith('/3002.glb')) return stale.promise;
-    return Promise.resolve('shown');
-  };
-  fireLoad();
-  observers[0].fire([{ isIntersecting: true, intersectionRatio: 0.01 }]);
-  await flush();
-  assert.equal(ctrl.stageCalls[0].options.still, mediaQuery);
-  assert.equal(stageEl.classList.contains('hm-3d-ready'), true);
-  assert.equal(swatches.hidden, false);
-
-  mode = 'fail2';
-  tiles()[1].click();
-  await flush();
-  assert.equal(stageEl.classList.contains('hm-3d-ready'), false);
-  assertStill(1, true);
-  assert.equal(ctrl.viewer.disposed, false);
-  assert.ok(document.getElementById('hm-part'));
-  assert.equal(swatches.hidden, true);
-  assertLabels(true);
-
-  mode = 'ok';
-  tiles()[2].click();
-  await flush();
-  assertStill(2, true);
-  assert.equal(stageEl.classList.contains('hm-3d-ready'), true);
-  assert.equal(swatches.hidden, false);
-
-  // Older pick fails late: must not disturb the current part, hm-3d-ready or swatches.
-  mode = 'stale2';
-  tiles()[1].click();
-  await flush();
-  assert.equal(swatches.hidden, false);
-  mode = 'ok';
-  tiles()[2].click();
-  await flush();
-  assertStill(2, true);
-  assert.equal(stageEl.classList.contains('hm-3d-ready'), true);
-  assert.equal(swatches.hidden, false);
-  assert.equal(document.getElementById('hm-part').tabIndex, 0);
-
-  stale.reject(new Error('late failure'));
-  await flush();
-  assertStill(2, true);
-  assert.equal(stageEl.classList.contains('hm-3d-ready'), true);
-  assert.equal(swatches.hidden, false);
-  assert.equal(document.getElementById('hm-part').tabIndex, 0);
-  assert.equal(ctrl.viewer.disposed, false);
-} else if (scenario === 'missing' || scenario === 'stage_throws') {
-  fireLoad();
-  observers[0].fire([{ isIntersecting: true, intersectionRatio: 0.01 }]);
-  await flush();
-  if (scenario === 'stage_throws') {
-    assert.equal(globalThis.__fakeViewer.stageCalls[0].options.still, mediaQuery);
-  }
-  assert3DGone();
-  tiles()[1].click();
-  await flush();
-  assertStill(1, true);
-  assert3DGone();
-} else if (scenario === 'context_lost') {
-  fireLoad();
-  observers[0].fire([{ isIntersecting: true, intersectionRatio: 0.01 }]);
-  await flush();
-  assert.equal(globalThis.__fakeViewer.stageCalls[0].options.still, mediaQuery);
-  assert.equal(stageEl.classList.contains('hm-3d-ready'), true);
-  assert.equal(swatches.hidden, false);
-  const viewer = globalThis.__fakeViewer.viewer;
-  globalThis.__fakeViewer.stageCalls[0].options.onLost();
-  assert.equal(viewer.disposed, true);
-  assert3DGone();
-  const callsBefore = viewer.showCalls.length;
-  tiles()[2].click();
-  await flush();
-  assertStill(2, true);
-  assert3DGone();
-  assert.equal(viewer.showCalls.length, callsBefore);
-} else if (scenario === 'castle_animates') {
-  fireLoad();
-  await flush();
-  assert.equal(castle.children.length, 8);
-  assert.equal(castle.children[0], firstCastle);
-  assert.equal(firstCastle.style.opacity, '0');
-  assert.equal(castle.children[7].style.opacity, '1');
-  let steps = 0;
-  while (timers.length > 0 && steps < 20) {
-    runNextTimer();
-    steps += 1;
-  }
-  assert.equal(timers.length, 0);
-  assert.equal(steps, 7);
-  assert.equal(firstCastle.style.opacity, '1');
-  for (const img of castle.children.slice(1)) {
-    assert.equal(img.style.opacity, '0');
-  }
-} else if (scenario === 'castle_reduced_mid_animation') {
-  fireLoad();
-  await flush();
-  assert.equal(castle.children.length, 8);
-  assert.equal(timers.length, 1);
-  mediaQuery.set(true);
-  runNextTimer();
-  assert.equal(timers.length, 0);
-  assert.equal(firstCastle.style.opacity, '1');
-  for (const img of castle.children.slice(1)) {
-    assert.equal(img.style.opacity, '0');
-  }
-} else if (scenario === 'castle_reduced_at_load') {
-  fireLoad();
-  await flush();
-  assert.equal(decodeCalls, 0);
-  assert.equal(castle.children.length, 1);
-  assert.equal(castle.children[0], firstCastle);
-  assert.equal(timers.length, 0);
-} else if (scenario === 'castle_reduced_during_decode') {
-  const gate = deferred();
-  globalThis.__decodeHook = () => gate.promise;
-  fireLoad();
-  await flush();
-  assert.ok(decodeCalls > 0);
-  assert.equal(castle.children.length, 1);
-  mediaQuery.set(true);
-  gate.resolve();
-  await flush();
-  assert.equal(castle.children.length, 1);
-  assert.equal(castle.children[0], firstCastle);
-  assert.equal(timers.length, 0);
-} else {
-  throw new Error(`unknown scenario: ${scenario}`);
-}
+  // No clipboard, or a click that opens elsewhere: the browser follows the link itself.
+  copied = null;
+  const untouched = { label: 'Copy the prompt', prevented: 0, followed: null };
+  assert.deepEqual(await press(undefined), untouched);
+  assert.deepEqual(await press(clipboard, { metaKey: true }), untouched);
+  assert.deepEqual(await press(clipboard, { button: 1 }), untouched);
+  assert.equal(copied, null);
+})().catch((error) => { console.error(error); process.exit(1); });
 '''
 
 
-def _run_home_scenario(tmp_path, scenario, with_viewer=True):
-    work = tmp_path / scenario
-    work.mkdir()
-    (work / 'package.json').write_text('{"type": "module"}\n', encoding='utf-8')
-    shutil.copy(HOME_JS, work / 'home.js')
-    if with_viewer:
-        (work / 'home-viewer.js').write_text(FAKE_HOME_VIEWER_JS, encoding='utf-8')
-    harness = work / 'harness.mjs'
-    harness.write_text(HOME_HARNESS, encoding='utf-8')
-    run_node([str(harness), scenario], cwd=work)
-
-
-@pytest.mark.parametrize('scenario', [
-    'loading',
-    'complete',
-    'pick',
-    'first_glb_fails',
-    'later_and_stale_glb_fail',
-    'stage_throws',
-    'context_lost',
-    'castle_animates',
-    'castle_reduced_mid_animation',
-    'castle_reduced_at_load',
-    'castle_reduced_during_decode',
-])
-def test_home_script(tmp_path, scenario):
-    _run_home_scenario(tmp_path, scenario, with_viewer=True)
-
-
-def test_home_script_missing_viewer(tmp_path):
-    _run_home_scenario(tmp_path, 'missing', with_viewer=False)
+def test_site_script_copy_link(tmp_path):
+    harness = tmp_path / 'copy_harness.cjs'
+    harness.write_text(SITE_COPY_LINK_HARNESS, encoding='utf-8')
+    run_node([str(harness), str(SITE / 'site.js')], cwd=tmp_path)
 
 
 # ---------------------------------------------------------------- site.js: the header's phone menu
@@ -912,7 +388,7 @@ def test_site_script_closes_the_phone_menu(tmp_path, mode):
 
 
 def test_the_menu_is_closed_by_one_script_only():
-    assert 'hm-menu' not in HOME_JS.read_text(encoding='utf-8')
+    assert 'hm-menu' not in VIEWER3D_JS.read_text(encoding='utf-8')
 
 
 # ---------------------------------------------------------------- home-viewer.js
@@ -1746,7 +1222,7 @@ globalThis.addEventListener = (type, fn) => {
   if (type === 'load') loadListeners.push(fn);
 };
 globalThis.document = {
-  readyState: 'loading',
+  readyState: scenario === 'complete' ? 'complete' : 'loading',
   createElement: (tag) => new Element(tag),
   querySelectorAll: (sel) => root.querySelectorAll(sel),
 };
@@ -1809,8 +1285,14 @@ if (scenario === 'upgrade_and_observe') {
   assert.deepEqual(observers[1].observed, [partUI.stageEl]);
   assert.equal(globalThis.__fakeV3.moduleLoads, 0);
 
+  observers[0].fire([{ isIntersecting: false }]);
+  await flush();
+  assert.equal(observers[0].disconnected, false);
+  assert.equal(globalThis.__fakeV3.moduleLoads, 0);
+
   observers[0].fire([{ isIntersecting: true }]);
   await flush();
+  assert.equal(observers[0].disconnected, true);
   assert.equal(globalThis.__fakeV3.moduleLoads, 1);
   assert.equal(globalThis.__fakeV3.stageCalls.length, 1);
   const modelCall = globalThis.__fakeV3.stageCalls[0];
@@ -1843,6 +1325,9 @@ if (scenario === 'upgrade_and_observe') {
   assert.equal(modelUI.stillImg.src, 'https://example.test/assets/models3d/924-1-still.webp');
   assert.equal(modelUI.stillImg.alt, 'Space Transporter, set 924-1');
   assert.equal(modelUI.liveEl.textContent, 'Space Transporter');
+  assert.equal(modelUI.stageEl.classList.contains('v3-on'), true);
+  assert.match(globalThis.__fakeV3.stageCalls[0].viewer.showCalls.at(-1), /\/924-1\.glb$/);
+  assert.deepEqual(modelTiles.map((btn) => btn.getAttribute('aria-pressed')), ['false', 'true']);
   assert.equal(globalThis.__fakeV3.stageCalls[0].canvas.getAttribute('aria-label'), 'Space Transporter in 3D. Drag or use the arrow keys to turn it.');
   assert.equal(partUI.numEl.textContent, '3001');
   assert.equal(partUI.liveEl.textContent, '');
@@ -1895,6 +1380,10 @@ if (scenario === 'upgrade_and_observe') {
   assert.equal(partUI.stageEl.classList.contains('v3-on'), false);
   assert.equal(partUI.swatches.hidden, true);
   assert.equal(globalThis.__fakeV3.stageCalls[0].viewer.disposed, false);
+  assert.ok(partUI.stageEl.querySelector('canvas'));
+  for (const btn of partTiles) {
+    assert.equal(btn.getAttribute('aria-label'), `Show ${btn.dataset.t} in 3D`);
+  }
   partTiles[0].click();
   await flush();
   assert.equal(partUI.numEl.textContent, '3001');
@@ -1971,6 +1460,38 @@ if (scenario === 'upgrade_and_observe') {
   partTiles[1].click();
   await flush();
   assert.deepEqual(viewer.colours, ['#C91A09', '#C91A09']);
+} else if (scenario === 'complete') {
+  assert.equal(observers.length, 2);
+  assert.equal(globalThis.__fakeV3.moduleLoads, 0);
+} else if (scenario === 'first_glb_fails') {
+  globalThis.__fakeV3.onShow = (url) => (url.endsWith('/3001.glb') ? Promise.reject(new Error('missing')) : Promise.resolve('shown'));
+  fireLoad();
+  observers[1].fire([{ isIntersecting: true }]);
+  await flush();
+  const call = globalThis.__fakeV3.stageCalls[0];
+  assert.equal(partUI.stageEl.classList.contains('v3-on'), false);
+  assert.equal(partUI.swatches.hidden, true);
+  assert.equal(call.viewer.disposed, false);
+  assert.ok(partUI.stageEl.querySelector('canvas'));
+  assert.equal(call.canvas.tabIndex, -1);
+  partTiles[1].click();
+  await flush();
+  assert.equal(partUI.stageEl.classList.contains('v3-on'), true);
+  assert.equal(partUI.swatches.hidden, false);
+  assert.equal(call.canvas.tabIndex, 0);
+} else if (scenario === 'missing_viewer') {
+  fireLoad();
+  observers[1].fire([{ isIntersecting: true }]);
+  await flush();
+  assert.equal(partUI.stageEl.querySelector('canvas'), null);
+  assert.equal(partUI.swatches.hidden, true);
+  for (const btn of partTiles) {
+    assert.equal(btn.getAttribute('aria-label'), `Show ${btn.dataset.t}`);
+  }
+  partTiles[1].click();
+  await flush();
+  assert.equal(partUI.numEl.textContent, '3002');
+  assert.equal(partUI.stillImg.src, 'https://example.test/assets/parts/3002.webp');
 } else {
   throw new Error(`unknown scenario: ${scenario}`);
 }
@@ -1990,13 +1511,17 @@ assert.deepEqual(unhandled, []);
     'save_data_button',
     'save_data_tile_tap',
     'colour_kept',
+    'complete',
+    'first_glb_fails',
+    'missing_viewer',
 ])
 def test_viewer3d_script(tmp_path, scenario):
     work = tmp_path / f'v3-{scenario}'
     work.mkdir()
     (work / 'package.json').write_text('{"type": "module"}\n', encoding='utf-8')
     shutil.copy(VIEWER3D_JS, work / 'viewer3d.js')
-    (work / 'home-viewer.js').write_text(FAKE_VIEWER3D_STAGE_JS, encoding='utf-8')
+    if scenario != 'missing_viewer':
+        (work / 'home-viewer.js').write_text(FAKE_VIEWER3D_STAGE_JS, encoding='utf-8')
     harness = work / 'harness.mjs'
     harness.write_text(VIEWER3D_HARNESS, encoding='utf-8')
     run_node([str(harness), scenario], cwd=work)

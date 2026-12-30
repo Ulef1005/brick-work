@@ -1,10 +1,10 @@
-"""Checks for the home page (/), its progressive 3D part wall and its shared three.js copy."""
+"""Checks for the home page (/), its 3D hero and part wall and its shared three.js copy."""
 import json
 import re
 import shutil
 from pathlib import Path
 
-from scripts import build_site, build_test_site, home_site, videos_site
+from scripts import build_site, build_test_site, home_site, models_site, videos_site
 
 
 def _main_html(html):
@@ -39,6 +39,7 @@ def test_home_structure_and_sections(tmp_path):
         assert f'class="{cls}"' in attrs
         if sid is not None:
             assert f'id="{sid}"' in attrs
+    assert main.count('<div') == main.count('</div>') and main.count('<a ') == main.count('</a>')
 
     # The encyclopedia sentence is the very next element after its H2.
     assert re.search(
@@ -46,7 +47,8 @@ def test_home_structure_and_sections(tmp_path):
         _section_html(main, 'parts'),
     )
 
-    # Six "New in 1.4" card targets.
+    # Six "New in 1.4" row targets.
+    assert '<h2>New in 1.4</h2>' in _section_html(main, 'new')
     new_links = re.findall(r'<a href="([^"]+)">', _section_html(main, 'new'))
     assert new_links == [
         'docs/how-to/browse-your-sets/#build-state',
@@ -74,6 +76,7 @@ def test_header_theme_and_basics():
     theme_colors = re.findall(r'<meta name="theme-color" content="([^"]+)"', html)
     assert theme_colors == ['#FFC629']
     assert len(re.findall(r'<h1\b', html)) == 1
+    assert 'LEGO' not in _main_html(html)
     assert '<iframe' not in html
     assert 'youtube-nocookie' not in html
     assert 'Back of the Box Builds' not in html
@@ -114,6 +117,7 @@ def test_sync_gate_on_and_off(monkeypatch):
     assert re.findall(r'<a href="workflows/sync/">([^<]+)</a>', sync_off) == [
         'Rebrickable', 'Brickset', 'BrickLink',
     ]
+    assert 'Brick Owl' not in sync_off
 
 
 def test_videos_hero_parts_and_no_eager_3d():
@@ -123,54 +127,60 @@ def test_videos_hero_parts_and_no_eager_3d():
     videos = _section_html(html, 'videos')
     assert videos_site.sentence(data) in videos
     assert f'{len(data["videos"])} short videos' in videos
+    assert 'href="videos/">See all videos</a>' in videos
     home_vids = videos_site.home_videos(data)
     assert home_vids and len(home_vids) <= 9
     card_links = re.findall(r'<a class="vd-v" href="([^"]+)"', videos)
     assert card_links == [f'https://www.youtube.com/watch?v={video["youtube"]}' for video in home_vids]
 
     hero = re.search(r'<section class="hm-hero">(.*?)</section>', html, re.S)[1]
-    hero_imgs = re.findall(r'<img\b[^>]*>', hero)
-    assert len(hero_imgs) == 1
-    assert 'life-of-a-set/s00.webp' in hero_imgs[0]
-    assert 'fetchpriority="high"' in hero_imgs[0]
-    assert 'loading="lazy"' not in hero_imgs[0]
-    for n in range(2, 16, 2):
-        assert f's{n:02}.webp' not in html
+    assert 'data-v3="model" data-n="6085-1"' in hero
+    still, *tiles = re.findall(r'<img\b[^>]*>', hero)
+    assert 'assets/models3d/6085-1-still.webp' in still
+    assert 'fetchpriority="high"' in still and 'loading="lazy"' not in still
+    assert len(tiles) == 7 and all('loading="lazy"' in tile for tile in tiles)
+    assert html.count('fetchpriority="high"') == 1
 
     parts = _section_html(html, 'parts')
-    assert '<div class="hm-sw" hidden>' in parts
+    assert 'data-v3="part" data-n="3001"' in parts
+    assert parts.count('class="v3-t"') == 36
+    assert '<div class="v3-sw" role="group" aria-label="Colour" hidden>' in parts
     assert '<button' not in parts
+    assert all('loading="lazy"' in img for img in re.findall(r'<img\b[^>]*>', parts))
     assert 'href="docs/how-to/find-a-part-by-words/">How 3D parts works</a>' in parts
 
-    # No .glb or three file referenced by src, href or preload (only the import map mentions three).
+    # No .glb or three file referenced by src, href or preload (only the one import map mentions three).
     assert not re.search(r'\b(?:src|href)="[^"]*(?:\.glb|three/|\.module\.min\.js)', html)
     assert 'modulepreload' not in html
-    importmap = re.search(r'<script type="importmap">(.*?)</script>', html, re.S)
-    assert importmap
-    mapping = json.loads(importmap[1])['imports']
+    assert 'assets/home.js' not in html
+    assert html.count('assets/viewer3d.js') == 1
+    importmaps = re.findall(r'<script type="importmap">(.*?)</script>', html, re.S)
+    assert len(importmaps) == 1
+    mapping = json.loads(importmaps[0])['imports']
     assert mapping['three'] == './build-test/3d/three/build/three.module.min.js'
     assert mapping['three/addons/'] == './build-test/3d/three/examples/jsm/'
-    assert all(url.startswith(('./', '../', '/')) for url in mapping.values())
-    nested_importmap = re.search(r'<script type="importmap">(.*?)</script>', home_site.head_markup('../'), re.S)
+    nested_importmap = re.search(r'<script type="importmap">(.*?)</script>', models_site.head_markup('../'), re.S)
     assert nested_importmap
     nested_mapping = json.loads(nested_importmap[1])['imports']
     assert nested_mapping['three'] == '../build-test/3d/three/build/three.module.min.js'
     assert nested_mapping['three/addons/'] == '../build-test/3d/three/examples/jsm/'
-    assert all(url.startswith(('./', '../', '/')) for url in nested_mapping.values())
 
 
 def test_assets_and_credits(tmp_path):
     home_site.build(tmp_path)
     html = (tmp_path / 'index.html').read_text(encoding='utf-8')
-    assert 'The castle, set 6085-1' in html
-    assert html.count('Parts: LDraw.org Parts Library') == 1
-    assert 'CC BY 4.0' in html
-    assert 'href="assets/parts/CREDITS.txt"' in html
+    footer = html[html.index('<footer'):html.index('</footer>')]
+    assert '(6085-1) by Stefan Frenz' in footer
+    assert html.count('3D parts: LDraw.org Parts Library') == 1
+    assert 'CC BY 2.0' in footer and 'CC BY 4.0' in footer
+    assert html.count('href="assets/parts/CREDITS.txt"') == 1
+    assert html.count('href="assets/models3d/CREDITS.txt"') == 1
 
     assert (tmp_path / 'assets/logo-ink.svg').is_file()
     assert not list((tmp_path / 'assets').glob('lockup*.svg'))
-    for name in ('shell.css', 'home.css', 'home.js', 'home-viewer.js'):
+    for name in ('shell.css', 'home.css', 'home-viewer.js'):
         assert (tmp_path / 'assets' / name).is_file()
+    assert not (tmp_path / 'assets/home.js').exists()
 
     parts = json.loads((home_site.PARTS_DIR / 'parts.json').read_text(encoding='utf-8'))
     credits = (tmp_path / 'assets/parts/CREDITS.txt').read_text(encoding='utf-8')
@@ -270,6 +280,7 @@ def _declarations_for(block, target):
 
 def test_home_css_fixes():
     css = (home_site.SITE / home_site.STYLESHEET).read_text(encoding='utf-8')
+    assert '!important' not in css
     six_card_selector = ':has(> .vd-card:nth-child(6)):not(:has(> .vd-card:nth-child(7)))'
     desktop_801 = re.search(r'@media \(min-width: 801px\)\s*\{(.*?)\n\}', css, re.S)
     assert desktop_801
@@ -277,5 +288,5 @@ def test_home_css_fixes():
     phone_800 = re.search(r'@media \(max-width: 800px\)\s*\{(.*?)\n\}', css, re.S)
     assert phone_800
     assert _declarations_for(phone_800[1], f'.hm-vg{six_card_selector} .vd-card:nth-child(6)').get('display') == 'none'
-    assert _declarations_for(phone_800[1], 'main.hm-home .hm-hero').get('grid-template-columns') == 'minmax(0, 1fr)'
+    assert re.search(r':is\(\.hm-hero, \.hm-parts, \.hm-life\),\s*\.hm-duo,\s*\.hm-new\s*\{\s*grid-template-columns: minmax\(0, 1fr\);', phone_800[1])
     assert _declarations_for(phone_800[1], '.hm-vg').get('grid-template-columns') == 'repeat(2, minmax(0, 1fr))'

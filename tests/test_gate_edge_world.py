@@ -22,6 +22,8 @@ import pytest
 
 from PIL import Image
 
+from brickwork.core import saved_views
+from brickwork.core.admin import database
 from brickwork.demo import gate_edge, showcase
 from brickwork.demo.clock import FIXED_NOW
 from scripts import screen_gate as gate
@@ -317,6 +319,19 @@ def test_the_folder_world_holds_linked_open_ignored_and_missing_files():
     assert set(rows) == set(files)
     assert linked == set(files[:4])                      # three booklets of one set and one of another
     assert ignored == {files[6]} and missing == {files[2], files[7]}
+
+
+def test_the_views_world_holds_a_view_with_sets_and_an_empty_one():
+    """The saved view pictures (#545) read their views from the world; a picture that made its own changed the pictures after it."""
+    with tempfile.TemporaryDirectory() as scratch:
+        store = Path(scratch) / 'brickwork.db'
+        gate.build_store('showcase-views', store)
+        with database(store) as db:
+            views = saved_views.listing(db)
+    counts = {view['name']: view['count'] for view in views}
+    assert counts['Incomplete in Shelf A2'] > 0 and counts['Missing more than 50'] == 0
+    assert {e['path'].partition('?view=')[2] for e in gate.load()['states'] if e.get('world') == 'showcase-views'} == {view['id'] for view in views}
+    assert not [e['screen'] for e in gate.load()['states'] if '/collection/views/create' in e.get('script', '')]
 
 
 def test_only_the_new_states_use_an_edge_world():

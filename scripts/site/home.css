@@ -6,11 +6,6 @@ html:has(main.hm-home) {
   scroll-behavior: smooth;
 }
 
-html.tw-light[data-theme-fixed] .v3-credit a {
-  text-decoration: underline;
-  text-underline-offset: 3px;
-}
-
 /* ---------------------------------------------------------------- main and resets */
 
 main:is(.hm-home, [data-area="features"]) {

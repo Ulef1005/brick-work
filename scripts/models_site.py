@@ -5,7 +5,7 @@
     credits_text(models)      the text of out/assets/models3d/CREDITS.txt
     markup(token, up)         HTML for model:NUMBER, models:NUMBER, part:NUMBER, parts:NUMBER[:COUNT]; "!" before NUMBER: not lazy
     replace_tokens(html, up)  resolve every 3D token of an HTML template
-    replace_paragraph_tokens(html, up)  the same after Markdown conversion, only for a token that is its own paragraph
+    replace_paragraph_tokens(html, up)  the same after Markdown conversion, only for a token that stands alone, never in code
     uses(body)                True when HTML contains a 3D component (data-v3=")
     head_markup(up)           stylesheet, three.js import map and viewer3d.js module script
     credit(body, up)          footer credit paragraph(s) for the models and/or parts shown in body
@@ -42,6 +42,8 @@ COLOURS = (
     ('#1B2A34', 'Black'),
 )
 TOKEN_PARA_RE = re.compile(r'<p>\s*\{((?:models?|parts?):[^}]*)\}\s*</p>')
+TOKEN_ALONE_RE = re.compile(r'(?<=>)\s*\{((?:models?|parts?):[^}]*)\}\s*(?=<)')
+CODE_RE = re.compile(r'(<pre\b.*?</pre>|<code\b.*?</code>)', re.S)
 TOKEN_RE = re.compile(r'\{((?:models?|parts?):[^}]*)\}')
 
 
@@ -57,6 +59,8 @@ def load_models(folder=MODELS_DIR):
             raise ValueError(f'{path}: each model must be an object')
         if not all(isinstance(entry.get(k), str) and entry[k] for k in ('number', 'name', 'author', 'licence')):
             raise ValueError(f'{path}: each model needs non-empty number, name, author and licence')
+        if entry['licence'] != 'CC BY 2.0':
+            raise ValueError(f'{path}: model {entry["number"]!r} is not CC BY 2.0, the only licence the credits name')
         omr = entry.get('omr')
         if isinstance(omr, bool) or not isinstance(omr, int) or omr <= 0:
             raise ValueError(f'{path}: model {entry["number"]!r} needs a positive integer omr')
@@ -214,8 +218,12 @@ def markup(token, up=''):
 
 
 def replace_paragraph_tokens(html_text, up=''):
-    """Replace the 3D viewer tokens that are a paragraph of their own in rendered Markdown, with their <p>."""
-    return TOKEN_PARA_RE.sub(lambda match: markup(match[1], up), html_text)
+    """Replace the 3D viewer tokens in rendered Markdown that are a paragraph of their own (with its <p>) or the only text of an HTML block, never in code."""
+    pieces = CODE_RE.split(html_text)      # the odd ones are code
+    for i in range(0, len(pieces), 2):
+        for pattern in (TOKEN_PARA_RE, TOKEN_ALONE_RE):
+            pieces[i] = pattern.sub(lambda match: markup(match[1], up), pieces[i])
+    return ''.join(pieces)
 
 
 def replace_tokens(html_text, up=''):

@@ -92,6 +92,12 @@
   box-shadow: 0 0 0 2px #fff, 0 0 0 4px #1A1E1E;
 }
 
+/* the licence links in the footer, on every page with a 3D stage */
+html.tw-light[data-theme-fixed] .v3-credit a {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
 .v3-mt {
   display: grid;
   grid-template-columns: repeat(7, minmax(0, 1fr));

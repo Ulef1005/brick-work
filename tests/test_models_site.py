@@ -60,6 +60,7 @@ def test_models_list_order_and_files():
     [{'number': '1', 'name': '', 'author': 'B', 'omr': 1, 'licence': 'CC BY 2.0'}],
     [{'number': '1', 'name': 'A', 'author': '', 'omr': 1, 'licence': 'CC BY 2.0'}],
     [{'number': '1', 'name': 'A', 'author': 'B', 'omr': 1, 'licence': ''}],
+    [{'number': '1', 'name': 'A', 'author': 'B', 'omr': 1, 'licence': 'CC BY-NC 4.0'}],
     [{'number': '1', 'name': 'A', 'author': 'B', 'omr': '1', 'licence': 'CC BY 2.0'}],
     [{'number': '1', 'name': 'A', 'author': 'B', 'omr': True, 'licence': 'CC BY 2.0'}],
     [{'number': '1', 'name': 'A', 'author': 'B', 'omr': 0, 'licence': 'CC BY 2.0'}],
@@ -193,6 +194,18 @@ def test_a_text_may_name_a_token():
     for text in ('Use `{model:NUMBER}` for a set.', '```\n{part:3001}\n```', 'A {model:6085-1} in a sentence.'):
         rendered = build_site.render(text, '../')
         assert 'data-v3' not in rendered and '{' in rendered, text
+
+
+def test_a_token_alone_in_an_html_block_becomes_a_stage():
+    assert 'data-v3="model"' in build_site.render('<div class="x">\n{model:924-1}\n</div>', '../')
+    with pytest.raises(ValueError):
+        build_site.render('<div class="x">{model:9999-1}</div>', '../')
+
+
+def test_styles_of_every_page_with_a_stage():
+    site_dir = Path(build_site.__file__).parent / 'site'
+    assert re.search(r'\.v3-credit a \{\s*text-decoration: underline', (site_dir / 'viewer3d.css').read_text(encoding='utf-8'))
+    assert '.hm-duo .v3-mt button span {' in (site_dir / 'home.css').read_text(encoding='utf-8')      # without JavaScript the names stay
 
 
 def test_markdown_token_not_wrapped_in_p():

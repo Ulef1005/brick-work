@@ -243,8 +243,11 @@ def test_build_test_preserves_existing_three(tmp_path):
 
     out = tmp_path / 'site'
     build_test_site.copy_three(out)
-    build_test_site.build_test(out, bt_data)
     out_3d = out / 'build-test/3d'
+    marker = out_3d / 'three' / 'marker.txt'  # copy_3d() writes the three.js files again: only an extra file shows that the folder was kept
+    marker.write_text('kept', encoding='utf-8')
+    build_test_site.build_test(out, bt_data)
+    assert marker.is_file()
     assert (out_3d / 'instructions.glb').is_file()
     assert (out_3d / 'r1-1.glb').is_file()
     assert (out_3d / 'build-test-3d.js').is_file()

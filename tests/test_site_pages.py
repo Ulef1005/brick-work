@@ -135,7 +135,7 @@ def test_landing_sections_and_copy(site):
     assert 'not affiliated with the LEGO Group, Rebrickable, Brickset or BrickLink' in home_text
 
     text = (site / 'features/index.html').read_text()
-    body = text.split('<main id="main" class="home">')[1].split('</main>')[0]
+    body = text.split('<main id="main" class="home" data-area="features">')[1].split('</main>')[0]
     plain = re.sub(r'<[^>]+>', '', body)
     assert '<h1 class="display page">Everything Brick Work does</h1>' in body
     assert "Don't just manage your collection. Work with it." in plain
@@ -152,8 +152,9 @@ def test_landing_sections_and_copy(site):
     assert 'not affiliated with the LEGO Group, Rebrickable, Brickset or BrickLink' in text
     from brickwork.version import __version__
     assert f'{__version__} · tested on a real collection' in body and f'Brick Work {__version__}' in body
-    assert len(text.encode()) + sum((site / 'assets' / n).stat().st_size for n in ('site.css', 'marketing.css', 'site.js')) < 130_000
+    assert len(text.encode()) + sum((site / 'assets' / n).stat().st_size for n in ('site.css', 'marketing.css', 'shell.css', 'site.js')) < 130_000
     assert len(home_text.encode()) + sum((site / 'assets' / n).stat().st_size for n in ('home.css', 'home.js', 'home-viewer.js', 'videos.css', 'videos.js')) < 65_000
+    assert (site / 'assets/shell.css').stat().st_size < 16_000   # every page loads it
 
 
 def test_landing_workbench_is_three_up_at_desktop(site):
@@ -434,7 +435,7 @@ def test_site_pages_show_the_real_world_pictures_and_no_placeholder(site):
                                                   '12c-list-and-detail-desktop-1440', '12b-count-what-arrived-desktop-1440', 'scout-list-desktop-1440'))):
         text = (site / name).read_text()
         for stem in wanted:
-            assert f'{stem}-light.png' in text and f'{stem}-dark.png' in text, (name, stem)
+            assert f'{stem}-light.png' in text and f'{stem}-dark.png' not in text, (name, stem)   # these pages are always light
         for tag, attrs in Elements(text).elements:
             for url in (attrs.get('src', '') + ' ' + attrs.get('srcset', '')).split():
                 if '/img/' in url:
@@ -483,9 +484,11 @@ def test_images_are_local_small_and_dimensioned(site):
                 assert all(0 <= d - scale * int(attrs[k]) < scale for d, k in zip(dimensions, ('width', 'height')))   # a 2x capture of odd height rounds down
             if tag != 'img':
                 continue
-            if name == 'index.html' and attrs.get('src') == 'assets/logo-ink.svg':
+            if attrs.get('src', '').endswith('assets/logo-ink.svg'):     # the header's logo, on every page
                 assert 'loading' not in attrs and int(attrs['height']) > 0 and 'width' not in attrs
-                eager_home.append(attrs['src'])
+                assert local_target(site, site / name, attrs['src']).is_file()
+                if name == 'index.html':
+                    eager_home.append(attrs['src'])
                 continue
             hero = attrs.get('fetchpriority') == 'high'      # only the castle on the home page loads first; every other picture is lazy
             if hero:
@@ -501,12 +504,9 @@ def test_images_are_local_small_and_dimensioned(site):
                 assert all(0 <= d - scale * int(attrs[k]) < scale for d, k in zip(dimensions, ('width', 'height')))   # a 2x capture of odd height rounds down
         if name == 'index.html':
             assert eager_home == ['assets/logo-ink.svg', 'life-of-a-set/s00.webp']
-        if name not in ('index.html', 'videos/index.html'):   # both are always light; index.html uses no <picture>
+        if name.startswith(('features/', 'workflows/')):   # the pages with captures
             assert '<picture>' in text or '<picture ' in text
-            assert 'media="(prefers-color-scheme: dark)"' in text
-        elif name == 'videos/index.html':
-            assert '<picture>' in text or '<picture ' in text
-            assert 'media="(prefers-color-scheme: dark)"' not in text
+        assert 'media="(prefers-color-scheme: dark)"' not in text   # all of these are always light
         styles = [attrs['style'] for _, attrs in Elements(text).elements if 'style' in attrs]   # parsed, so quoting, case and spacing cannot hide one
         if name == 'index.html':
             assert all(re.fullmatch(r'--c:#[0-9A-Fa-f]{6}', style) for style in styles)   # only part colour swatches carry a style
@@ -536,23 +536,26 @@ def test_shared_chrome_and_theme_script(site):
     # docs/ is the Zensical user-docs site with its own chrome (App Standard, Maintenance § User docs).
     for name in ('features/index.html', 'use-cases/index.html', 'workflows/index.html', 'api/index.html', 'mcp/index.html'):
         text = (site / name).read_text()
-        assert 'data-theme-toggle' in text
+        assert '<html lang="en" class="tw-light" data-theme-fixed>' in text and 'data-theme-toggle' not in text
+        assert re.findall(r'<meta name="theme-color"[^>]*>', text) == ['<meta name="theme-color" content="#FFC629">']
+        assert text.count('<header class="hm-top">') == 1 and '<header class="top">' not in text
         assert re.search(r'<script src="(?:../)?assets/site.js" defer>', text)
-        elements = Elements(text).elements
-        logos = [attrs for tag, attrs in elements
-                 if tag == 'img' and attrs.get('alt') == 'Brick Work']
-        assert len(logos) == 1  # The header carries the wordmark; the footer is text columns.
-        for logo in logos:
-            assert logo['src'].endswith('assets/lockup-horizontal-light.png')
-            dimensions = struct.unpack('>II', local_target(site, site / name, logo['src']).read_bytes()[16:24])
-            assert dimensions == (int(logo['width']), int(logo['height']))
-            assert dimensions[0] >= 2 * 160
-        sources = [attrs for tag, attrs in elements if tag == 'source'
-                   and attrs.get('srcset', '').endswith('assets/lockup-horizontal-dark.png')]
-        assert len(sources) == 1
-        assert all(source['media'] == '(prefers-color-scheme: dark)' for source in sources)
-        for label in ('Demo', 'Docs', 'Changelog', 'GitHub', 'API', 'MCP'):
+        assert 'lockup-horizontal' not in text
+        for label in ('Demo', 'Docs', 'Changelog', 'GitHub', 'API', 'MCP'):   # the header and the footer together
             assert f'>{label}</a>' in text
+    # The old bar stays for the pages without the shell (the AI Build-Off pages): its wordmark in both themes.
+    from scripts.build_site import page
+    bar = page('T', '<p>B</p>', 1, current=None)
+    assert 'data-theme-toggle' in bar
+    elements = Elements(bar).elements
+    logos = [attrs for tag, attrs in elements if tag == 'img' and attrs.get('alt') == 'Brick Work']
+    assert len(logos) == 1  # The header carries the wordmark; the footer is text columns.
+    assert logos[0]['src'] == '../assets/lockup-horizontal-light.png'
+    dimensions = struct.unpack('>II', (site / 'assets/lockup-horizontal-light.png').read_bytes()[16:24])
+    assert dimensions == (int(logos[0]['width']), int(logos[0]['height']))
+    assert dimensions[0] >= 2 * 160
+    sources = [attrs for tag, attrs in elements if tag == 'source' and attrs.get('srcset', '').endswith('assets/lockup-horizontal-dark.png')]
+    assert len(sources) == 1 and sources[0]['media'] == '(prefers-color-scheme: dark)'
     for theme in ('light', 'dark'):
         name = f'lockup-horizontal-{theme}.png'
         assert (site / 'assets' / name).read_bytes() == (ROOT / 'static/brickwork' / name).read_bytes()
@@ -863,8 +866,46 @@ def test_the_footer_says_how_to_write_to_the_project(site):
 def test_about_page_and_the_nav_that_reaches_it(site):
     text = (site / 'about/index.html').read_text()
     assert 'Ulf Weihbold, Linz' in text and 'MIT' in text and 'decision records in the repository' in text
-    assert 'github.com/' in text and 'aria-current="page"' in text.split('</header>')[0]
-    assert '>About</a>' in (site / 'index.html').read_text()
+    assert 'github.com/' in text and 'aria-current' not in text.split('</header>')[0]   # About is not in the menu; the footer links it
+    assert '<a href="about/">About</a>' in (site / 'index.html').read_text().split('<footer', 1)[1]
+
+
+def test_every_website_page_has_the_one_shell(site):
+    """One yellow header, always light and the right area on every page outside docs/, demo/, the AI Build-Off and the redirect stubs."""
+    own = ('', 'videos', 'life-of-a-set')   # these style themselves: the header, no area
+    checked = set()
+    for file in site.rglob('*.html'):
+        parts = file.relative_to(site).parts
+        text = file.read_text()
+        if parts[0] in ('docs', 'demo', 'build-test') or 'http-equiv="refresh"' in text:
+            continue
+        name = file.relative_to(site).as_posix()
+        folder = parts[0] if len(parts) > 1 else ''
+        area = '404' if name == '404.html' else None if folder in own else folder
+        assert text.count('<header class="hm-top">') == 1 and '<header class="top">' not in text, name
+        assert 'data-theme-toggle' not in text and '<html lang="en" class="tw-light" data-theme-fixed>' in text, name
+        assert re.findall(r'<main\b[^>]*\bdata-area="([^"]*)"', text) == ([] if area is None else [area]), name
+        assert text.count('assets/shell.css">') == 1, name
+        assert not re.search(r'<source\b[^>]*prefers-color-scheme:\s*dark', text), name
+        checked.add(name)
+    assert {'index.html', '404.html', 'videos/index.html', 'life-of-a-set/index.html', 'features/index.html', 'changelog/index.html',
+            'coming-from/rebrickable/index.html', 'privacy/index.html'} <= checked
+    assert (site / 'assets/logo-ink.svg').is_file()
+
+
+@pytest.mark.parametrize('path,label', [('', None), ('videos/', 'Videos'), ('life-of-a-set/', 'How it works'), ('install/', 'Install'),
+                                        ('coming-from/rebrickable/', 'Install'), ('features/', None), ('changelog/', None), ('privacy/', None)])
+def test_the_header_marks_the_item_of_the_page(site, path, label):
+    header = (site / path / 'index.html').read_text().split('<header class="hm-top">', 1)[1].split('</header>', 1)[0]
+    marked = re.findall(r'<a\b[^>]*aria-current="page"[^>]*>([^<]+)</a>', header)
+    assert marked == ([] if label is None else [label, label])
+
+
+def test_the_build_off_pages_keep_their_bar(site):
+    pages = [p for p in (site / 'build-test').rglob('index.html')]
+    for file in pages:
+        text = file.read_text()
+        assert '<header class="top">' in text and '<header class="hm-top">' not in text and 'shell.css' not in text, file
 
 
 def test_every_site_page_has_its_own_description_canonical_and_social_tags_and_no_noindex(site):

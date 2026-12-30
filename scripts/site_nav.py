@@ -14,6 +14,9 @@ HEIGHT = 48   # px, the bar's height on every width (the variable `--bw-topbar-h
 LINKS_BASE = (('Home', ''), ('Install', 'install/'), ('Demo', 'demo/'), ('Videos', 'videos/'), ('Use cases', 'use-cases/'), ('AI Build-Off', 'build-test/'),
               ('How it works', 'life-of-a-set/'), ('Docs', 'docs/'), ('Changelog', 'changelog/'), ('About', 'about/'))
 BUILD_TEST = ('AI Build-Off', 'build-test/')
+# The website's menu: (label, path from the site root). The last entry is the button. `#parts` is a section of the home page.
+MENU = (('Videos', 'videos/'), ('Part encyclopedia', '#parts'), ('How it works', 'life-of-a-set/'), ('Demo', 'demo/'), ('Docs', 'docs/'),
+        ('Install', 'install/'))
 
 
 def has_build_test(site=None):

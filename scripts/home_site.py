@@ -2,7 +2,7 @@
 
     load_parts(folder)      the checked list of parts in not-mit/ldraw-parts/parts.json
     credits_text(parts)     the text of out/assets/parts/CREDITS.txt
-    header(up)              the home page's yellow header (replaces the shared top bar)
+    header(up, current)     the website's yellow header, built from site_nav.MENU
     body(up, data, parts)   the page body inside <main class="hm-home">
     render(data, parts)     the whole HTML page
     build(out, ...)         writes out/index.html, copies the home assets and three.js files
@@ -14,7 +14,7 @@ from html import escape
 from pathlib import Path
 from urllib.parse import quote
 
-from scripts import build_test_site, story_site, videos_site
+from scripts import build_test_site, site_nav, story_site, videos_site
 
 ROOT = Path(__file__).resolve().parents[1]
 SITE = ROOT / 'scripts/site'
@@ -23,6 +23,7 @@ PARTS_DIR = ROOT / 'not-mit/ldraw-parts'
 PARTS_FILE = 'parts.json'
 CREDITS_FILE = 'CREDITS.txt'
 STYLESHEET, SCRIPT, VIEWER_SCRIPT = 'home.css', 'home.js', 'home-viewer.js'
+SHELL_STYLESHEET = 'shell.css'   # the header's styles, and the colour areas of the other pages
 LOGO_SRC = ROOT / 'static/brickwork/lockup-mono-ink.svg'
 LOGO_DEST = 'logo-ink.svg'
 YELLOW = '#FFC629'
@@ -54,19 +55,14 @@ def credits_text(parts):
     return head + '\n'.join(lines) + '\n'
 
 
-def header(up=''):
-    """The yellow top header of the home page, with desktop nav and a progressive <details> menu."""
+def header(up='', current=None):
+    """The yellow top header of the website, with desktop nav and a progressive <details> menu. The item labelled `current` is marked."""
     home_href = up or './'
-    items = (
-        ('Videos', f'{up}videos/'),
-        ('Part encyclopedia', '#parts'),
-        ('How it works', f'{up}life-of-a-set/'),
-        ('Demo', f'{up}demo/'),
-        ('Docs', f'{up}docs/'),
-    )
-    install_href = f'{up}install/'
-    main_links = ''.join(f'<a href="{href}">{label}</a>' for label, href in items)
-    menu_links = main_links + f'<a href="{install_href}">Install</a>'
+    *items, (button, button_path) = site_nav.MENU
+    mark = lambda label: ' aria-current="page"' if label == current else ''
+    install_href = f'{up}{button_path}'
+    main_links = ''.join(f'<a href="{up}{path}"{mark(label)}>{label}</a>' for label, path in items)   # up is '' on the home page: its #parts stays #parts
+    menu_links = main_links + f'<a href="{install_href}"{mark(button)}>{button}</a>'
     return (
         f'<header class="hm-top">'
         f'<a class="hm-logo" href="{home_href}" aria-label="Brick Work home">'
@@ -74,7 +70,7 @@ def header(up=''):
         f'<details class="hm-menu"><summary>Menu</summary>'
         f'<nav aria-label="Menu">{menu_links}</nav></details>'
         f'<nav aria-label="Main">{main_links}</nav>'
-        f'<a class="hm-btn hm-small" href="{install_href}">Install</a>'
+        f'<a class="hm-btn hm-small" href="{install_href}"{mark(button)}>{button}</a>'
         f'</header>'
     )
 
@@ -159,7 +155,7 @@ def render(data=None, parts=None):
         credit=credit(''),
         light=True,
         bar_color=YELLOW,
-        top=header(''),
+        shell=True,
     )
 
 
@@ -169,7 +165,7 @@ def build(out, parts_folder=PARTS_DIR, videos_folder=videos_site.FOLDER, story_f
     assets = out / 'assets'
     parts_out = assets / 'parts'
     parts_out.mkdir(parents=True, exist_ok=True)
-    for name in (STYLESHEET, SCRIPT, VIEWER_SCRIPT):
+    for name in (SHELL_STYLESHEET, STYLESHEET, SCRIPT, VIEWER_SCRIPT):
         shutil.copy(SITE / name, assets / name)
     shutil.copy(LOGO_SRC, assets / LOGO_DEST)
     parts = load_parts(parts_folder)

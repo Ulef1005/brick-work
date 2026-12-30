@@ -169,7 +169,7 @@ def test_assets_and_credits(tmp_path):
 
     assert (tmp_path / 'assets/logo-ink.svg').is_file()
     assert not list((tmp_path / 'assets').glob('lockup*.svg'))
-    for name in ('home.css', 'home.js', 'home-viewer.js'):
+    for name in ('shell.css', 'home.css', 'home.js', 'home-viewer.js'):
         assert (tmp_path / 'assets' / name).is_file()
 
     parts = json.loads((home_site.PARTS_DIR / 'parts.json').read_text(encoding='utf-8'))

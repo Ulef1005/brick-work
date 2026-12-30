@@ -315,7 +315,7 @@ def test_the_page_is_always_light(text):
     assert '<html lang="en" class="tw-light" data-theme-fixed>' in text
     assert re.findall(r'<meta name="theme-color"[^>]*>', text) == ['<meta name="theme-color" content="#FFC629">']
     assert 'data-theme-toggle' not in text
-    assert 'lockup-horizontal-light.png' in text and 'lockup-horizontal-dark.png' not in text
+    assert '<header class="hm-top">' in text and '../assets/logo-ink.svg' in text and 'lockup-horizontal' not in text
     assert f'content="{build_site.THEME_LIGHT}">' in build_site.page('T', '', 1, current=None, light=True)
 
 
@@ -329,7 +329,7 @@ def test_the_navigation_has_how_it_works_in_place_of_workflows(entries):
 def test_the_page_is_the_current_one_in_the_nav_and_the_menu(text):
     link = '<a href="../life-of-a-set/" aria-current="page">How it works</a>'
     nav = re.search(r'<nav aria-label="Main">.*?</nav>', text, re.S)[0]
-    menu = re.search(r'<nav class="menu-list" aria-label="Menu">.*?</nav>', text, re.S)[0]
+    menu = re.search(r'<nav aria-label="Menu">.*?</nav>', text, re.S)[0]
     for part in (nav, menu):
         assert part.count(link) == part.count('aria-current') == 1
 

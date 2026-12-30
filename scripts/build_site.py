@@ -35,6 +35,12 @@ SITE = ROOT / 'scripts/site'
 NAV_BASE = (('Install', 'install/'), ('Demo', 'demo/'), ('Videos', 'videos/'), ('Use cases', 'use-cases/'), ('AI Build-Off', 'build-test/'),
             ('How it works', 'life-of-a-set/'), ('Docs', 'docs/'), ('Changelog', 'changelog/'), ('About', 'about/'))
 BUILD_TEST = ('AI Build-Off', 'build-test/')
+# The areas of the website and the colour of each one's field (scripts/site/shell.css holds the same colours, with the text colour on each).
+AREAS = {'features': '#9CCBF2', 'workflows': '#C9E265', 'questions': '#F4A9C0', 'install': '#C9BDF2', 'use-cases': '#FF9F5A',
+         'coming-from': '#17694F', 'changelog': '#FFC629', 'roadmap': '#FFC629', 'about': '#FFC629', 'privacy': '#FFC629',
+         'impressum': '#FFC629', '404': '#FFC629'}
+# A <source> for the dark colour scheme: a page with an area is always light, so it shows the light pictures to every visitor.
+DARK_SOURCE = re.compile(r'<source\b[^>]*\(prefers-color-scheme:\s*dark\)[^>]*>')
 
 
 def has_build_test():
@@ -153,13 +159,19 @@ def seo_head(title, description, path, canonical=True, image=None):
 
 
 def page(title, body, depth, *, current, head='', main='doc', absolute=False, path=None, description=None, image=None, dark=False, suffix=True,
-         light=False, bar_color=None, credit='', top=None):
+         light=False, bar_color=None, credit='', shell=False, area=None):
     """One HTML page of the site. `dark` makes it always dark, whatever the system or the stored theme says, also without JavaScript (site.js leaves a
     page with `data-theme-fixed` alone); `light` makes it always light in the same way, with `bar_color` as the browser bar's colour if given;
     `suffix=False` keeps ' · Brick Work' off the title and the share title. `credit` is the HTML of one more paragraph in the footer, after the
-    trademark line. `top`, when given, is finished header HTML that replaces the shared top bar."""
+    trademark line. `shell` gives the page the website's yellow header (home_site.header) and shell.css instead of the old top bar. `area`, one of
+    AREAS, does the same, makes the page always light and gives it the area's colour field."""
     up = site_base() if absolute else '../' * depth
-    from scripts import models_site
+    from scripts import home_site, models_site
+    if area is not None:
+        if area not in AREAS:
+            raise ValueError(f'unknown area {area!r}; the areas are {", ".join(AREAS)}')
+        shell, light, bar_color = True, True, home_site.YELLOW
+        body = DARK_SOURCE.sub('', body)   # also the pictures written by hand in a page's source
     if models_site.uses(body):
         head = head + models_site.head_markup(up)
         extra_credit = models_site.credit(body, up)
@@ -200,9 +212,13 @@ def page(title, body, depth, *, current, head='', main='doc', absolute=False, pa
                    f'<meta name="theme-color" content="{THEME_LIGHT}" media="(prefers-color-scheme: light)">\n'
                    f'<meta name="theme-color" content="{THEME_DARK}" media="(prefers-color-scheme: dark)">')
     toggle = '' if dark or light else '<button class="js-only" type="button" data-theme-toggle aria-label="Switch theme">Theme</button>'
-    if top is None:
+    if shell:
+        top = home_site.header(up, current=current)
+    else:
         top = (f'<div class="site"><header class="top"><a class="brand" href="{up}" aria-label="Brick Work home">{lockup(up, dark=dark, light=light)}</a>\n'
                f'<nav aria-label="Main">{nav}</nav><a class="gh link" href="https://github.com/{repo}">GitHub</a>{toggle}<details class="menu"><summary>Menu</summary><nav class="menu-list" aria-label="Menu">{menu}</nav></details></header></div>')
+    shell_css = f'\n<link rel="stylesheet" href="{up}assets/{home_site.SHELL_STYLESHEET}">' if shell else ''
+    body_class, area_attr = ('', '') if area is None else (' class="sh-page"', f' data-area="{area}"')
     credit = f'\n{credit}' if credit else ''
     return f'''<!doctype html>
 <html lang="en"{root}>
@@ -222,15 +238,15 @@ def page(title, body, depth, *, current, head='', main='doc', absolute=False, pa
 <link rel="stylesheet" href="{up}assets/tokens-v2.css">
 <link rel="stylesheet" href="{up}assets/brick-work.css">
 <link rel="stylesheet" href="{up}assets/site.css">
-<link rel="stylesheet" href="{up}assets/marketing.css">
+<link rel="stylesheet" href="{up}assets/marketing.css">{shell_css}
 <link rel="alternate" type="text/markdown" href="{up}llms.txt" title="Brick Work for AI assistants">
 {head}
 {CLARITY}
 </head>
-<body>
+<body{body_class}>
 <a class="skip" href="#main">Skip to content</a>
 {top}
-<main id="main" class="{main}">{body}</main>
+<main id="main" class="{main}"{area_attr}>{body}</main>
 <div class="site"><footer class="sec foot"><div class="inner"><div class="cols">{footer_cols}</div>
 <p class="small muted fine">Brick Work is an independent project and is not affiliated with the LEGO Group, Rebrickable, Brickset or BrickLink. LEGO® is a trademark of the LEGO Group of companies, which does not sponsor, authorize or endorse this project. Brick Work is MIT-licensed and inspired by BrickTracker. Part and set images: Rebrickable.</p>{credit}
 <p class="small muted fine">Unraid® is a trademark of Lime Technology, Inc. Not affiliated.<br>Docker, Synology and Portainer are trademarks of their respective owners.</p></div></footer></div>
@@ -251,11 +267,11 @@ def lockup(up, dark=False, light=False):
             'loading="lazy" decoding="async"></picture>')
 
 
-def picture(name, alt, up, *, phone=None, eager=False, crop=None, dark=False):
+def picture(name, alt, up, *, phone=None, eager=False, crop=None, dark=False, light=False):
     """A light/dark screenshot of scripts/site/img as one <picture> with its real pixel size (phone captures are drawn at twice the pixels). Each
     comes as AVIF (written beside the PNG at build time, `write_avif`) and PNG; `eager` marks the one above the fold that is the page's largest paint.
     `crop` is x, y, w, h in the PNG's own pixels: the picture is positioned inside a window of that region, so only the region shows.
-    `dark` names only the dark capture, for a page that is always dark (`page(dark=True)`)."""
+    `dark` names only the dark capture, for a page that is always dark (`page(dark=True)`); `light` only the light one, for a page that is always light."""
     sizes = {}
     for mode in ('light', 'dark'):          # both themes must exist at the same size: the crop window and the dimensions are shared
         head = (SITE / 'img' / f'{name}-{mode}.png').read_bytes()[:24]
@@ -271,7 +287,7 @@ def picture(name, alt, up, *, phone=None, eager=False, crop=None, dark=False):
     loading = 'fetchpriority="high" decoding="async"' if eager else 'loading="lazy" decoding="async"'
     main = ' class="main"' if crop is not None else ''
     base = 'dark' if dark else 'light'
-    themed = '' if dark else (f'<source media="(prefers-color-scheme: dark)" srcset="{src("dark", "avif")}" type="image/avif" {size}>'
+    themed = '' if dark or light else (f'<source media="(prefers-color-scheme: dark)" srcset="{src("dark", "avif")}" type="image/avif" {size}>'
                               f'<source media="(prefers-color-scheme: dark)" srcset="{src("dark", "png")}" {size}>')
     markup = (f'<picture>{themed}'
               f'<source srcset="{src(base, "avif")}" type="image/avif" {size}>'
@@ -321,9 +337,9 @@ def docs_count(section):
     return len([p for p in (ROOT / 'docs' / section).glob('*.md') if p.name != 'index.md'])
 
 
-def fill(text, up):
+def fill(text, up, *, light=False):
     """Fill the tokens of a scripts/site HTML template: {up}, {repository}, {version}, the latest release and the docs counts, and {pic:name|alt},
-    or {pic:!name@x,y,w,h|alt} for an eager crop of a capture."""
+    or {pic:!name@x,y,w,h|alt} for an eager crop of a capture. `light` gives the pictures without their dark captures."""
     from brickwork.version import __version__
     version, schema, date, summary = latest_release()
     values = {'repository': repository(), 'up': up, 'version': __version__, 'release_version': version, 'release_date': date,
@@ -339,7 +355,7 @@ def fill(text, up):
             eager = name.startswith('!')      # {pic:!name|alt}: the picture is above the fold, load it first
             name = name.lstrip('!')
             spec, at, crop = name.partition('@')   # {pic:name@x,y,w,h|alt}: a region of the PNG, in its own pixels
-            return picture(spec, alt, up, eager=eager, crop=crop if at else None)
+            return picture(spec, alt, up, eager=eager, crop=crop if at else None, light=light)
         if key.startswith(('model:', 'models:', 'part:', 'parts:')):
             from scripts import models_site
             return models_site.markup(key, up)
@@ -418,7 +434,8 @@ def questions_markup(meta, body):
 def build_pages(out):
     """Every scripts/site/pages/*.html is one page: a header of `key: value` lines (title, path, current), a line `---`, then the body.
     `path` is the folder from the site root (`install/`, `coming-from/rebrickable/`); `current` names the top-bar item to mark;
-    a name that is not in the bar (Workflows, which only the footer links) marks nothing."""
+    a name that is not in the bar (Workflows, which only the footer links) marks nothing. The first folder of `path` is the page's area; a folder that
+    is not in AREAS fails the build."""
     for source in sorted((SITE / 'pages').glob('*.html')):
         text = apply_gates(source.read_text())   # before the header: a title or path may itself be gated
         header, _, body = text.partition('\n---\n')
@@ -427,8 +444,9 @@ def build_pages(out):
         folder = out / meta['path']
         folder.mkdir(parents=True, exist_ok=True)
         body, head = questions_markup(meta, body)
-        (folder / 'index.html').write_text(page(meta['title'], fill(body, '../' * depth), depth, current=meta.get('current') or None, main='home',
-                                                path=meta['path'], description=meta.get('description'), head=head))
+        (folder / 'index.html').write_text(page(meta['title'], fill(body, '../' * depth, light=True), depth, current=meta.get('current') or None,
+                                                main='home', path=meta['path'], description=meta.get('description'), head=head,
+                                                area=Path(meta['path']).parts[0]))
 
 
 def json_ld():
@@ -589,7 +607,8 @@ def own_address(text):
 def stub(title, target):
     """The page left at a moved page's old URL: a link to the new one, followed at once by the browser. It names the new page as its canonical, so Search Console does not report the stub as a duplicate without a user-selected canonical (16.11.)."""
     return page(title, f'<h1>{html.escape(title)}</h1><p>This page has moved to <a href="../{target}">{html.escape(title)} in the docs</a>.</p>',
-                1, current=None, head=f'<link rel="canonical" href="{origin()}{site_base()}{target}"><meta http-equiv="refresh" content="0; url=../{target}">')
+                1, current=None, head=f'<link rel="canonical" href="{origin()}{site_base()}{target}"><meta http-equiv="refresh" content="0; url=../{target}">',
+                area='about')
 
 
 MAX_HTML = 2_000_000
@@ -672,9 +691,10 @@ def build_changelog(out):
     body = (f'<div class="site"><div class="sec"><div class="inner"><div class="pagehead"><span class="label">Home / Changelog</span>'
             f'<h1 class="display page">Changelog</h1><p class="lede">Every release since the first public one on {oldest[2]}, newest first.</p>'
             f'<div class="btns"><a class="link" href="feed.xml">Atom feed</a><a class="link" href="https://github.com/{repository()}/releases">Releases on GitHub</a></div></div>'
-            f'<div style="display:flex;flex-direction:column;gap:12px">{"".join(rows)}</div></div></div></div>')
+            f'</div></div><div class="sec"><div class="inner"><div class="rels">{"".join(rows)}</div></div></div></div>')
     (out / target / 'index.html').write_text(page('Changelog: every release, newest first', body, 1, current='Changelog', main='home', path='changelog/',
-                                                         description='Every Brick Work release since the first public one, newest first, with an Atom feed.'))
+                                                  description='Every Brick Work release since the first public one, newest first, with an Atom feed.',
+                                                  area='changelog'))
     (out / target / 'feed.xml').write_text(atom_feed())
 
 
@@ -838,6 +858,9 @@ def build(out, preview_matches=False):
     shutil.copy(static / 'fonts/PatrickHand-Regular.woff2', out / 'assets/fonts/PatrickHand-Regular.woff2')
     shutil.copy(ROOT / 'scripts/site/site.css', out / 'assets/site.css')
     shutil.copy(SITE / 'marketing.css', out / 'assets/marketing.css')
+    from scripts import home_site
+    shutil.copy(SITE / home_site.SHELL_STYLESHEET, out / 'assets' / home_site.SHELL_STYLESHEET)   # every page's header needs these two
+    shutil.copy(home_site.LOGO_SRC, out / 'assets' / home_site.LOGO_DEST)
     if (SITE / 'social-preview.png').exists():
         shutil.copy(SITE / 'social-preview.png', out / 'assets/social-preview.png')
     shutil.copy(SITE / 'site.js', out / 'assets/site.js')
@@ -850,10 +873,11 @@ def build(out, preview_matches=False):
     for name, title, current in (('use-cases', 'Use cases: nine moments a collector knows', 'Use cases'),
                                  ('impressum', 'Impressum', None), ('privacy', 'Privacy', None)):
         text = (SITE / f'{name}.md').read_text().replace('{repository}', repository())
-        (out / name / 'index.html').write_text(page(title, render(text, '../'), 1, current=current, main='marketing', path=f'{name}/', description=MD_DESCRIPTIONS[name]))
+        (out / name / 'index.html').write_text(page(title, render(text, '../'), 1, current=current, main='marketing', path=f'{name}/',
+                                                    description=MD_DESCRIPTIONS[name], area=name))
 
     missing = (SITE / '404.md').read_text().replace('{base}', base)
-    (out / '404.html').write_text(page('Page not found', render(missing), 0, current=None, absolute=True))
+    (out / '404.html').write_text(page('Page not found', render(missing), 0, current=None, absolute=True, area='404'))
 
     build_pages(out)
     from scripts import story_site

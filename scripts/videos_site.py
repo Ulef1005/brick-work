@@ -149,7 +149,7 @@ def render(data):
             f'Brick Work.</p>{sections}')
     head = f'<link rel="stylesheet" href="{up}assets/{STYLESHEET}"><script src="{up}assets/{SCRIPT}" defer></script>'
     return build_site.page(TITLE, body, 1, current='Videos', main='videos', path=PATH, description=DESCRIPTION, head=head, light=True,
-                           bar_color=YELLOW)
+                           bar_color=YELLOW, shell=True)
 
 
 # ---------------------------------------------------------------- files

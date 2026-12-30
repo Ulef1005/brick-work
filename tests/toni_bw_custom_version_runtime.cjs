@@ -53,12 +53,12 @@ const page=({full=false}={})=>{
   ]);
   const root=div('bw-custom-set',[
     div('cs-status'),div('cs-parts-file'),div('cs-parts-pick',[button('cs-parts-choose')]),
-    div('cs-parts-chosen',[div('cs-parts-name'),button('cs-parts-change')]),div('cs-error-parts'),
+    div('cs-parts-chosen',[div('cs-parts-name'),button('cs-parts-change')]),div('cs-parts-note'),div('cs-error-parts'),
     result,div('cs-error-import'),button('cs-import'),
   ]);
   root.setAttribute('data-version','');
   Object.assign(root.dataset,{compareUrl:'/compare',importUrl:'/import',csrf:'token',request:'key',colours:JSON.stringify([{color_id:4,name:'Red',rgb:'C91A09'}]),badFile:'Wrong kind.',tooLarge:'Too large.'});
-  ['cs-result','cs-parts-chosen','cs-error-parts','cs-error-import'].forEach(id=>{nodes[id].hidden=true;});
+  ['cs-result','cs-parts-chosen','cs-parts-note','cs-error-parts','cs-error-import'].forEach(id=>{nodes[id].hidden=true;});
   nodes['cs-import'].off=true;
   Object.assign(document,{getElementById:id=>nodes[id]||null,createElement:tag=>new Node(document,tag),createTextNode:text=>({textContent:String(text)})});
   const window={
@@ -125,6 +125,7 @@ const number=row=>row.children[1].children[1].children.at(-1).textContent;
   assert.equal(p.$('cs-error-parts').hidden,true);
   assert.equal(p.document.activeElement,p.$('cs-parts-change'));
   assert.equal(p.$('cs-status').textContent,'Reading the file…');
+  assert.equal(p.$('cs-parts-note').textContent,'Reading the file…');
   assert.equal(p.sent[0].url,'/compare');
   assert.equal(p.sent[0].options.csrf,'token');
   for(const key of ['parts_digest','choices'])assert.equal(p.sent[0].form.has(key),false);
@@ -135,6 +136,7 @@ const number=row=>row.children[1].children[1].children.at(-1).textContent;
   assert.equal(p.$('cs-info').textContent,'<b>second</b>.csv · 214 lines · 1,446 parts. Nothing has been changed yet.');
   assert.equal(p.$('cs-info').children[0].tag,'b');
   assert.equal(p.$('cs-info').children[0].textContent,'<b>second</b>.csv');
+  assert.equal(p.$('cs-parts-note').hidden,true);
   assert.equal(p.$('cs-result').hidden,false);
   assert.equal(p.$('cs-import').disabled,false);
   assert.equal(p.document.activeElement,p.$('cs-info'));
@@ -289,6 +291,7 @@ const number=row=>row.children[1].children[1].children.at(-1).textContent;
   pressButton(p,0,1);
   p.sent[1].reject(failure('said','No.',{parts:'No lines.'}));await settle();
   assert.equal(p.$('cs-error-parts').textContent,'No lines.');
+  assert.equal(p.$('cs-parts-note').hidden,true);
   assert.equal(p.$('cs-result').hidden,true);
   assert.equal(p.$('cs-import').disabled,true);
   assert.equal(p.$('cs-parts-chosen').hidden,false);
@@ -299,6 +302,7 @@ const number=row=>row.children[1].children[1].children.at(-1).textContent;
   p=page();
   let going=p.choose();p.sent[0].reject(failure('offline'));await going;
   assert.equal(p.$('cs-error-parts').textContent,'No connection. read');
+  assert.equal(p.$('cs-parts-note').hidden,true);
   assert.equal(p.$('cs-parts-chosen').hidden,false);
   assert.equal(p.$('cs-parts-file').value,'');
   await p.read(answer());

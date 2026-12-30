@@ -86,6 +86,7 @@
       const active = document.activeElement;
       const gone = $('cs-result').contains(active) || active === $('cs-import') || (held && nowhere());
       held = false;
+      clearRefusal($('cs-parts-note'));
       $('cs-result').hidden = true;
       announce('');
       clearRefusal($('cs-error-import'));
@@ -96,6 +97,7 @@
     }
     if (mine !== turn) return;
     const fresh = !first;
+    clearRefusal($('cs-parts-note'));
     if (fresh) {
       first = found;
       $('cs-info').replaceChildren(el('b', file.name), textNode(' · ' + totals(found.lines, found.parts) + '. Nothing has been changed yet.'));
@@ -124,6 +126,7 @@
     held = false;
     checks.reset();
     opened.clear();
+    clearRefusal($('cs-parts-note'));
     clearRefusal($('cs-error-parts'));
     clearRefusal($('cs-error-import'));
     $('cs-result').hidden = true;
@@ -143,6 +146,7 @@
     file = picked;
     $('cs-parts-name').textContent = picked.name;
     announce('Reading the file…');
+    refuse($('cs-parts-note'), 'Reading the file…');
     return compare('file');
   };
 

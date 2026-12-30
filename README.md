@@ -79,7 +79,7 @@ For a set without a model, Brick Work links to the repository, where anyone can 
 
 - **Set Inspector** goes through a set part by part: found, missing, later. *You know exactly what is missing, and you can stop and resume.*
 - **Part Runner** fills several sets in one walk along your drawers. *One pass instead of one per set.*
-- **Matchmaker** shows which incomplete sets your loose parts can finish. *You stop buying what you already own.*
+- **Matchmaker** shows which incomplete sets your loose parts can finish, and takes parts from sets you parted out. *You stop buying what you already own.*
 - **Build Scout** ranks every set by how much your loose stock already makes. *"What can I build?" has an answer.*
 - **Set detection** ranks the sets a bulk lot may hold, and a pull list takes you through them. *A bag of unknown bricks becomes sets.*
 - **Part Spotter** names a piece from a photo (the photo goes to Brickognize, an outside service). *No more paging through catalogues.*
@@ -87,6 +87,8 @@ For a set without a model, Brick Work links to the repository, where anyone can 
 - **Order missing parts** combines the gaps of the sets you choose into one order list, with a BrickLink wanted list and a Pick a Brick file. *One order instead of many.*
 - **Value and selling** shows what a copy cost and is worth, and drafts an asking price and listing text (nothing is posted). *You decide to keep, sell or part out with numbers.*
 - **3D models** show a set with the missing parts of your copy in colour, and its building instructions step by step. *You see where the gaps are and how far you can build.*
+- **Build state and custom sets** say which copies are built, in bags or parted out, and make a MOC or your own design a set like any other. *No part is counted twice.*
+- **Scan the box:** a barcode scanner or your phone's camera finds the set by its barcode (with a free Brickset key). *You add a shelf of boxes without typing.*
 - **Storage and labels** give every set, part and box a place, with printable QR labels that open a bin's contents on your phone. *You find things.*
 
 It syncs your sets and wishlists with Rebrickable, Brickset and Brick Owl, brings in your BrickLink orders, prices and store lots, and imports files from Brickset, Rebrickable, BrickLink, Brick Owl and BrickTracker. It has a [REST API](https://brick-work.app/docs/developer/api-v2-reference/), a CLI and an [MCP server](https://brick-work.app/docs/brickwork/mcp/). Screens on [the workflows page](https://brick-work.app/workflows/) and in the [tutorials](https://brick-work.app/docs/tutorials/).

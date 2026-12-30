@@ -76,6 +76,10 @@ The part pictures in this folder, and in the frames `249` to `254` that show the
 
 The 12 pictures in this folder, outside `not-mit/`, are part of the app and its Docker image. They are drawn by Brick Work from part files of the [LDraw.org Parts Library](https://www.ldraw.org/) by its part authors, under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), some of them also under CC BY 2.0. Changes: each is a still picture of a part in one colour. LDraw.org and the part authors do not endorse Brick Work.
 
+## Parts of the home page (`ldraw-parts/`)
+
+The 36 part shapes (`.glb`) and their 36 pictures (`.webp`) in this folder are made from part files of the [LDraw.org Parts Library](https://www.ldraw.org/) by its part authors, under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Changes: the shapes were converted to GLB and rendered for Brick Work. `ldraw-parts/parts.json` names each part's number, name and author; the website publishes the list as `assets/parts/CREDITS.txt`, and its home page carries the credit in the footer.
+
 ## Models outside this folder: Back of the Box Builds
 
 These files are in the website's folders, not in this one. They are used with the permission of [Back of the Box Builds](https://www.backoftheboxbuilds.com/), **not** under the MIT licence.

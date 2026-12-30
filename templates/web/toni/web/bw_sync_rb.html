@@ -207,7 +207,7 @@
 <h3 class="sr-sub">Into Brick Work: which count wins</h3>
 <div class="sr-radios">{% for value, label, note in lost_rules %}<label class="sr-radio"><input type="radio" name="lost_rule" value="{{ value }}" {{ 'checked' if value == lost_rule }}><span><b>{{ label }}</b><span>{{ note }}</span></span></label>{% endfor %}</div>
 <h3 class="sr-sub">To Rebrickable</h3>
-<p class="sr-lede">Parts newly missing here are added to Lost Parts there; parts found here are removed there. Removals are unticked until you tick them.</p>
+<p class="sr-lede">Parts newly missing here are added to Lost Parts there; parts found here are removed there. Removals are unticked until you tick them. With Add only, nothing is removed there.</p>
 <label class="bk-field">Which count wins<select name="send_rule">{% for value, label, note in send_rules %}<option value="{{ value }}" {{ 'selected' if value == send_rule }}>{{ label }}</option>{% endfor %}</select></label></section>
 <section class="sr-card" data-rb-figures><h2>Minifigures</h2>{{ segment('figures_dir', 'figures', directions.figures) }}
 <p class="sr-lede">Compares the minifigures your copies of the picked sets hold with the set’s part list. It only reports; nothing is changed on either side.</p></section>

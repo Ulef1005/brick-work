@@ -1,0 +1,715 @@
+/* The home page (/): full-width colour bands under a yellow header, scoped to .hm-top and main.hm-home so the shared site styles do not leak in.
+   The media queries at the end must stay last: they win by source order. */
+
+html:has(main.hm-home) {
+  scroll-behavior: smooth;
+}
+
+html.tw-light[data-theme-fixed] .life-credit a {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+/* ---------------------------------------------------------------- shared controls */
+
+.hm-top,
+main.hm-home {
+  color: #1A1E1E;
+  font: 400 17px/27px 'IBM Plex Sans', var(--tw-font, sans-serif);
+  --tw-focus-color: #1A1E1E;
+}
+
+.hm-top *,
+main.hm-home * {
+  box-sizing: border-box;
+  min-width: 0;
+}
+
+.hm-top :where(a),
+main.hm-home :where(a) {
+  color: inherit;
+  text-decoration: none;
+}
+
+.hm-top :focus-visible,
+main.hm-home :focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: 3px;
+}
+
+.hm-btn {
+  display: inline-flex;
+  align-items: center;
+  min-height: 54px;
+  padding: 0 24px;
+  border-radius: 6px;
+  box-shadow: inset 0 0 0 1.5px currentColor;
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.hm-btn.hm-small {
+  min-height: 44px;
+  padding: 0 18px;
+  font-size: 15px;
+}
+
+.hm-btn.hm-main {
+  background: #1A1E1E;
+  color: #fff;
+  box-shadow: none;
+}
+
+.hm-btn.hm-main:focus-visible {
+  outline-color: #1A1E1E;
+}
+
+.hm-btns {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+
+.hm-nb {
+  white-space: nowrap;
+}
+
+.hm-fine {
+  font-size: 14px;
+  line-height: 21px;
+}
+
+.hm-lede {
+  font-size: 19px;
+  line-height: 30px;
+  max-width: 56ch;
+}
+
+.hm-sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* ---------------------------------------------------------------- header */
+
+.hm-top {
+  display: flex;
+  align-items: center;
+  gap: 32px;
+  min-height: 68px;
+  padding-inline: max(24px, calc((100vw - 1240px) / 2));
+  background: #FFC629;
+}
+
+.hm-logo {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  flex: none;
+}
+
+.hm-logo img {
+  display: block;
+  height: 32px;
+  width: auto;
+}
+
+.hm-top > nav {
+  display: flex;
+  gap: 26px;
+  margin-left: auto;
+  font-size: 16px;
+  font-weight: 500;
+}
+
+.hm-top > nav a {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 44px;
+  min-height: 44px;
+}
+
+.hm-top > nav a:hover {
+  text-decoration: underline;
+  text-underline-offset: 5px;
+}
+
+.hm-menu {
+  display: none;
+  margin-left: auto;
+  position: relative;
+}
+
+.hm-menu summary {
+  list-style: none;
+  min-height: 44px;
+  display: flex;
+  align-items: center;
+  padding: 0 16px;
+  border-radius: 6px;
+  box-shadow: inset 0 0 0 1.5px currentColor;
+  font-weight: 600;
+  font-size: 15px;
+  cursor: pointer;
+}
+
+.hm-menu summary::-webkit-details-marker {
+  display: none;
+}
+
+.hm-menu nav {
+  position: absolute;
+  right: 0;
+  top: 50px;
+  z-index: 20;
+  display: flex;
+  flex-direction: column;
+  background: #fff;
+  color: #1A1E1E;
+  border: 1.5px solid #1A1E1E;
+  border-radius: 6px;
+  width: 220px;
+}
+
+.hm-menu nav a {
+  display: flex;
+  min-height: 48px;
+  align-items: center;
+  padding: 0 18px;
+  font-size: 16px;
+  font-weight: 500;
+}
+
+.hm-menu nav a:hover {
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+
+/* ---------------------------------------------------------------- main and resets */
+
+main.hm-home {
+  max-width: none;
+  margin: 0;
+  padding: 0;
+  overflow-x: clip;
+}
+
+main.hm-home :is(h1, h2, h3, p, img) {
+  margin: 0;
+}
+
+main.hm-home :is(h1, h2, h3, p) {
+  text-wrap: pretty;
+}
+
+main.hm-home img {
+  display: block;
+  max-width: 100%;
+  height: auto;
+}
+
+main.hm-home section,
+main.hm-home .hm-more {
+  padding-inline: max(24px, calc((100vw - 1240px) / 2));
+}
+
+main.hm-home section {
+  padding-block: clamp(56px, 8vw, 112px);
+}
+
+main.hm-home h1 {
+  font-size: clamp(46px, 7.4vw, 104px);
+  line-height: .93;
+  font-weight: 700;
+  letter-spacing: -.045em;
+}
+
+main.hm-home h2 {
+  font-size: clamp(38px, 5.4vw, 76px);
+  line-height: .98;
+  font-weight: 700;
+  letter-spacing: -.04em;
+  max-width: 15ch;
+}
+
+/* ---------------------------------------------------------------- hero */
+
+main.hm-home .hm-hero {
+  background: #FFC629;
+  padding-top: 34px;
+  padding-bottom: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1.02fr) minmax(0, 1fr);
+  gap: 24px;
+  align-items: center;
+  min-height: min(760px, calc(100vh - 68px));
+  overflow-x: clip;
+}
+
+.hm-hero .hm-c {
+  display: grid;
+  gap: 24px;
+  padding-bottom: 56px;
+}
+
+.hm-castle {
+  position: relative;
+  margin-right: -6vw;
+}
+
+.hm-castle img {
+  width: 100%;
+}
+
+.hm-castle img + img {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+}
+
+/* ---------------------------------------------------------------- parts */
+
+.hm-parts {
+  background: #9CCBF2;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 28px 56px;
+  align-items: end;
+}
+
+.hm-parts .hm-x {
+  display: grid;
+  gap: 18px;
+  align-self: center;
+  justify-items: start;
+}
+
+.hm-big {
+  font-size: 24px;
+  line-height: 32px;
+  font-weight: 600;
+}
+
+main.hm-home .hm-textlink {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  font-weight: 500;
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+
+.hm-view {
+  position: relative;
+  display: grid;
+  justify-items: center;
+  gap: 6px;
+  text-align: center;
+}
+
+.hm-stage {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 100%;
+  height: min(420px, 90vw);
+}
+
+main.hm-home .hm-stage img {
+  max-width: 100%;
+  max-height: 100%;
+  width: auto;
+  height: 82%;
+  object-fit: contain;
+  transition: opacity .15s;
+}
+
+.hm-stage canvas {
+  position: absolute;
+  inset: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+  touch-action: pan-y;
+  cursor: grab;
+  opacity: 0;
+  transition: opacity .15s;
+}
+
+.hm-stage canvas:active {
+  cursor: grabbing;
+}
+
+.hm-stage.hm-3d-ready canvas {
+  opacity: 1;
+}
+
+.hm-stage.hm-3d-ready img {
+  opacity: 0;
+}
+
+.hm-cap b {
+  font-size: 20px;
+  font-weight: 700;
+}
+
+.hm-cap span {
+  font: 16px var(--tw-mono, var(--tw-font-mono, 'IBM Plex Mono', ui-monospace, monospace));
+  margin-left: 10px;
+}
+
+.hm-sw {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  justify-content: center;
+}
+
+.hm-sw[hidden] {
+  display: none;
+}
+
+.hm-s {
+  width: 44px;
+  height: 44px;
+  display: grid;
+  place-items: center;
+  font: inherit;
+  color: inherit;
+  border: 0;
+  background: none;
+  padding: 0;
+  cursor: pointer;
+}
+
+.hm-s::before {
+  content: "";
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  background: var(--c);
+  box-shadow: 0 0 0 1.5px #1A1E1E;
+}
+
+.hm-s[aria-pressed="true"]::before {
+  box-shadow: 0 0 0 2px #9CCBF2, 0 0 0 4px #1A1E1E;
+}
+
+.hm-wall {
+  grid-column: 1 / -1;
+  display: grid;
+  grid-template-columns: repeat(12, minmax(0, 1fr));
+  margin-inline: -10px;
+}
+
+.hm-t {
+  display: grid;
+  place-items: center;
+  aspect-ratio: 1;
+  min-width: 44px;
+  min-height: 44px;
+  font: inherit;
+  color: inherit;
+  border: 0;
+  background: none;
+  padding: 0;
+  border-radius: 8px;
+}
+
+button.hm-t {
+  cursor: pointer;
+}
+
+.hm-t img {
+  width: 82%;
+  transition: transform .18s;
+}
+
+button.hm-t:hover img {
+  transform: scale(1.14) rotate(-4deg);
+}
+
+.hm-t[aria-pressed="true"] {
+  background: #fff;
+}
+
+.hm-parts .hm-fine {
+  grid-column: 1 / -1;
+}
+
+/* ---------------------------------------------------------------- videos */
+
+.hm-vids {
+  background: #6A2BD0;
+  color: #fff;
+  --tw-focus-color: #fff;
+}
+
+.hm-vh {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 56px;
+  align-items: end;
+  margin-bottom: 44px;
+}
+
+.hm-vh > div:last-child {
+  display: grid;
+  gap: 20px;
+  justify-items: start;
+}
+
+.hm-vids .hm-btn {
+  background: #FFC629;
+  color: #1A1E1E;
+  box-shadow: none;
+}
+
+.hm-vids .hm-btn:focus-visible {
+  outline-color: #fff;
+}
+
+.hm-vg {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 32px 24px;
+  align-items: start;
+}
+
+.hm-vg .vd-card:first-child {
+  grid-column: span 2;
+  grid-row: span 2;
+}
+
+.hm-vg .vd-card:first-child b {
+  font-size: 28px;
+  line-height: 34px;
+}
+
+@media (min-width: 801px) {
+  .hm-vg:has(> .vd-card:nth-child(6)):not(:has(> .vd-card:nth-child(7))) {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+/* ---------------------------------------------------------------- life */
+
+.hm-life {
+  background: #F4A9C0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr);
+  align-items: center;
+  gap: 40px;
+}
+
+.hm-life .hm-c {
+  display: grid;
+  gap: 22px;
+  justify-items: start;
+}
+
+/* ---------------------------------------------------------------- new */
+
+.hm-newb {
+  background: #EDEEEB;
+}
+
+.hm-new {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0 40px;
+  margin-top: 44px;
+}
+
+.hm-new a {
+  display: block;
+  min-height: 44px;
+  border-top: 2px solid currentColor;
+  padding: 20px 0 36px;
+}
+
+main.hm-home .hm-new h3 {
+  font-size: 24px;
+  line-height: 30px;
+  margin-bottom: 8px;
+}
+
+.hm-new a:hover h3,
+.hm-new a:focus-visible h3 {
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+
+/* ---------------------------------------------------------------- sync */
+
+.hm-sync {
+  background: #17694F;
+  color: #fff;
+  --tw-focus-color: #fff;
+}
+
+.hm-sites {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 32px;
+  margin: 44px 0 32px;
+}
+
+.hm-sites:not(:has(> :nth-child(4))) {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.hm-sites a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  margin-block: -5px;
+  font-size: 26px;
+  line-height: 34px;
+  font-weight: 700;
+}
+
+.hm-sites a:hover {
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+
+/* ---------------------------------------------------------------- install */
+
+.hm-inst {
+  background: #C9BDF2;
+  display: grid;
+  gap: 22px;
+}
+
+main.hm-home .hm-inst h2 {
+  max-width: none;
+}
+
+/* ---------------------------------------------------------------- more links */
+
+.hm-more {
+  background: #EDEEEB;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 28px;
+  padding-block: 16px;
+}
+
+main.hm-home .hm-more a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  font-size: 15px;
+  font-weight: 500;
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+
+/* ---------------------------------------------------------------- phone and reduced motion */
+
+@media (max-width: 800px) {
+  .hm-top > nav,
+  .hm-top > .hm-btn {
+    display: none;
+  }
+
+  .hm-menu {
+    display: block;
+  }
+
+  .hm-lede {
+    font-size: 17px;
+    line-height: 27px;
+  }
+
+  main.hm-home .hm-hero,
+  .hm-parts,
+  .hm-vh,
+  .hm-life,
+  .hm-new {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .hm-hero .hm-c {
+    padding-bottom: 0;
+  }
+
+  .hm-castle {
+    margin: 0 -24px;
+  }
+
+  .hm-vh {
+    gap: 20px;
+  }
+
+  .hm-vg {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 24px 14px;
+  }
+
+  .hm-vg .vd-card:first-child {
+    grid-column: 1 / -1;
+    grid-row: auto;
+  }
+
+  .hm-vg .vd-card b {
+    font-size: 15px;
+    line-height: 20px;
+  }
+
+  .hm-vg .vd-card:first-child b {
+    font-size: 22px;
+    line-height: 28px;
+  }
+
+  .hm-vg .vd-card:nth-child(n+8) {
+    display: none;
+  }
+
+  .hm-vg:has(> .vd-card:nth-child(6)):not(:has(> .vd-card:nth-child(7))) .vd-card:nth-child(6) {
+    display: none;
+  }
+
+  .hm-vg .vd-card:nth-child(n+2) .vd-play {
+    display: none;
+  }
+
+  .hm-sites,
+  .hm-sites:not(:has(> :nth-child(4))) {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 24px 20px;
+  }
+
+  .hm-wall {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+
+  .hm-t:nth-child(n+25) {
+    display: none;
+  }
+}
+
+@media (max-width: 360px) {
+  .hm-sites,
+  .hm-sites:not(:has(> :nth-child(4))) {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html:has(main.hm-home) {
+    scroll-behavior: auto;
+  }
+
+  .hm-top *,
+  main.hm-home * {
+    transition: none !important;
+    animation: none !important;
+  }
+}

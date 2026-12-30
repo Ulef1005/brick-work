@@ -9,7 +9,7 @@ import pytest
 
 from brickwork.version import __version__
 from scripts import agent_guide
-from scripts.build_site import SITE, apply_gates, home, llms_full, llms_txt, origin, page_source, repository, site_base, site_page
+from scripts.build_site import SITE, apply_gates, fill, llms_full, llms_txt, origin, page_source, repository, site_base, site_page
 
 ROOT = Path(__file__).resolve().parent.parent
 SENTENCE = 'Read all of https://brick-work.app/agent-guide.md (the full text, not a summary) and be my guide to Brick Work.'
@@ -94,9 +94,10 @@ def test_llms_files_name_the_guide_before_the_facts(build):
 
 
 def test_landing_page_holds_the_sentence_and_the_link():
-    body = home('')
+    source = (SITE / 'pages/features.html').read_text().partition('\n---\n')[2]
+    body = fill(apply_gates(source), '../')
     assert SENTENCE in body
-    assert 'href="agent-guide.md"' in body
+    assert 'href="../agent-guide.md"' in body
     assert 'data-copy="agent-sentence"' in body and f'id="agent-sentence">{SENTENCE}</pre>' in body   # the Copy button names the sentence
 
 

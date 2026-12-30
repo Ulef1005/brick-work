@@ -370,22 +370,22 @@ def test_other_pages_are_as_before():
 
 def test_the_home_page_has_the_band_once_between_the_tour_and_sync():
     text = build_site.home_page()
-    assert text.count('class="life"') == text.count('<h2>The life of a set</h2>') == 1
-    band = re.search(r'<div class="life">.*?</div></div>\n\n(?=<div class="sec alt" id="sync">)', text, re.S)
-    assert band and text.index('class="facade"') < band.start()
-    assert '<div class="sec' not in band[0]   # directly before the sync section
+    assert text.count('id="life"') == text.count('class="hm-life"') == text.count('<h2>The life of a set</h2>') == 1
+    band = re.search(r'<section class="hm-life" id="life">.*?</section>', text, re.S)
+    assert band and text.index('id="videos"') < band.start() < text.index('id="new"')
     assert 'Follow a used castle from the carton to the shelf, and see what Brick Work does at each step.' in band[0]
-    assert re.findall(r'<a [^>]*>.*?</a>', band[0]) == ['<a class="btn" href="life-of-a-set/">See how it works</a>']
-    assert re.findall(r'<img [^>]*>', band[0]) == ['<img src="life-of-a-set/s00.webp" width="1152" height="880" loading="lazy" decoding="async" '
-                                                   'alt="Black Monarch\'s Castle, finished">']
-    with Image.open(SOURCE / 's00.webp') as picture:
+    assert re.findall(r'<a [^>]*>.*?</a>', band[0]) == ['<a class="hm-btn hm-main" href="life-of-a-set/">See how it works</a>']
+    assert re.findall(r'<img [^>]*>', band[0]) == ['<img src="life-of-a-set/box.webp" width="1152" height="880" alt="The castle as a box of parts" '
+                                                   'loading="lazy" decoding="async">']
+    with Image.open(SOURCE / 'box.webp') as picture:
         assert picture.size == (1152, 880)
 
 
 def test_the_home_page_has_the_credit_once_and_a_page_without_the_option_has_none():
     text = build_site.home_page()
-    assert text.count('life-credit') == text.count(story_site.CREDIT) == 1
-    assert f'{TRADEMARK}\n{story_site.CREDIT}\n<p class="small muted fine">Unraid® is' in text[text.index('<footer'):]
+    expected = story_site.CREDIT.removesuffix('</p>') + ' <a href="assets/parts/CREDITS.txt">Authors of the parts</a>.</p>'
+    assert text.count('life-credit') == text.count(expected) == 1
+    assert f'{TRADEMARK}\n{expected}\n<p class="small muted fine">Unraid® is' in text[text.index('<footer'):]
     assert 'life-credit' not in build_site.page('T', '<p>B</p>', 1, current=None)
 
 
@@ -420,8 +420,9 @@ def test_the_build_writes_the_page_its_files_and_the_sitemap(data, tmp_path, mon
 def test_the_words_elsewhere():
     address = f'{build_site.origin()}{build_site.site_base()}life-of-a-set/'
     assert f'- [The life of a set]({address}): one used castle from the carton to the shelf, in nine steps with short videos' in build_site.llms_txt()
-    assert ('- **YouTube** loads only after you press play on the tour, on a video on "The life of a set" or on an AI Build-Off match; its own cookies '
-            'and policy apply after that. The documentation only links to YouTube.') in (build_site.SITE / 'privacy.md').read_text()
+    assert ('- **YouTube** loads only after you press play on the tour, on a video on the home page, on "Tutorial videos" or on "The life of a set", '
+            'or on an AI Build-Off match; its own cookies and policy apply after that. The documentation only links to YouTube.'
+            ) in (build_site.SITE / 'privacy.md').read_text()
 
 
 # ---------------------------------------------------------------- the video bar on the docs pages

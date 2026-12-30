@@ -15,7 +15,7 @@ from urllib.parse import unquote, urlsplit
 import pytest
 from PIL import Image
 
-from scripts import build_off_site, build_site, build_test_site, site_nav
+from scripts import build_off_site, build_site, build_test_site, home_site, site_nav, videos_site
 from scripts.build_test_site import build_test, load, rank, standings
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -2669,6 +2669,8 @@ def test_the_site_build_passes_the_preview_switch_on(tmp_path, monkeypatch, give
     monkeypatch.setattr(build_site, 'has_build_test', lambda: True)
     for slow in ('build_docs', 'build_pages', 'write_avif'):
         monkeypatch.setattr(build_site, slow, lambda out: None)
+    monkeypatch.setattr(videos_site, 'build', lambda out: None)
+    monkeypatch.setattr(home_site, 'build', lambda out: None)
     with pytest.raises(Recorded):
         build_site.build(tmp_path / 'out', **given)
     assert [call['preview'] for call in calls] == [preview]

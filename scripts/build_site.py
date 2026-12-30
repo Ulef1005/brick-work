@@ -2,8 +2,9 @@
 
     python scripts/build_site.py OUT_DIR
 
-Pages: `/` the landing page, `/use-cases/`, `/workflows/`, `/impressum/`, `/privacy/` and `404.html` (Markdown in scripts/site), `/life-of-a-set/`
-one used set from the carton to the shelf, with videos (scripts/story_site.py, data in scripts/site/life-of-a-set), `/docs/` the user and developer docs, `/demo/` the static demo (scripts/build_demo.py), `/api/` and `/mcp/` stub pages that point
+Pages: `/` the landing page (scripts/home_site.py), `/features/`, `/use-cases/`, `/workflows/`, `/impressum/`, `/privacy/` and `404.html` (Markdown in scripts/site), `/life-of-a-set/`
+one used set from the carton to the shelf, with videos (scripts/story_site.py, data in scripts/site/life-of-a-set), `/videos/` all tutorial videos
+by chapter (scripts/videos_site.py, data in scripts/site/videos and life-of-a-set), `/docs/` the user and developer docs, `/demo/` the static demo (scripts/build_demo.py), `/api/` and `/mcp/` stub pages that point
 at the generated API v2 and MCP reference pages in the docs' Developers tab (scripts/docs_reference.py), `/api/openapi-v2.yaml` the
 contract to download, `/changelog/` CHANGELOG.md and `/llms.txt` the facts for AI assistants (scripts/site/llms.md). The ADRs and the 4.0 data-model
 design are read on GitHub; the design pages readers need are in the docs' Developers tab (ADR 0030). The user docs are built by
@@ -31,7 +32,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 SITE = ROOT / 'scripts/site'
 # The top bar: (label, path from the site root).
-NAV_BASE = (('Install', 'install/'), ('Demo', 'demo/'), ('Use cases', 'use-cases/'), ('AI Build-Off', 'build-test/'),
+NAV_BASE = (('Install', 'install/'), ('Demo', 'demo/'), ('Videos', 'videos/'), ('Use cases', 'use-cases/'), ('AI Build-Off', 'build-test/'),
             ('How it works', 'life-of-a-set/'), ('Docs', 'docs/'), ('Changelog', 'changelog/'), ('About', 'about/'))
 BUILD_TEST = ('AI Build-Off', 'build-test/')
 
@@ -150,11 +151,11 @@ def seo_head(title, description, path, canonical=True, image=None):
 
 
 def page(title, body, depth, *, current, head='', main='doc', absolute=False, path=None, description=None, image=None, dark=False, suffix=True,
-         light=False, bar_color=None, credit=''):
+         light=False, bar_color=None, credit='', top=None):
     """One HTML page of the site. `dark` makes it always dark, whatever the system or the stored theme says, also without JavaScript (site.js leaves a
     page with `data-theme-fixed` alone); `light` makes it always light in the same way, with `bar_color` as the browser bar's colour if given;
     `suffix=False` keeps ' · Brick Work' off the title and the share title. `credit` is the HTML of one more paragraph in the footer, after the
-    trademark line."""
+    trademark line. `top`, when given, is finished header HTML that replaces the shared top bar."""
     up = site_base() if absolute else '../' * depth
     repo = repository()
     description = description or DEFAULT_DESCRIPTION
@@ -172,7 +173,8 @@ def page(title, body, depth, *, current, head='', main='doc', absolute=False, pa
                                   + '</ul></div>')
     channel = CHANNEL_URL.replace('@', '&#64;')   # the same address to a browser; the Impressum's source must hold no literal @ (tests/test_site_pages.py)
     footer_cols = ''.join((
-        col('Product', (('Install', f'{up}install/'), ('Demo', f'{up}demo/'), ('Use cases', f'{up}use-cases/'))
+        col('Product', (('Install', f'{up}install/'), ('Features', f'{up}features/'), ('Demo', f'{up}demo/'), ('Videos', f'{up}videos/'), ('Use cases', f'{up}use-cases/'),
+                        ('How it works', f'{up}life-of-a-set/'))
             + ((('AI Build-Off', f'{up}build-test/'),) if has_build_test() else ())
             + (('Questions', f'{up}questions/'), ('Workflows', f'{up}workflows/'))),
         col('Learn', (('Docs', f'{up}docs/'), ('Changelog', f'{up}changelog/'), ('API', f'{up}docs/developer/api-v2-reference/'),
@@ -190,6 +192,9 @@ def page(title, body, depth, *, current, head='', main='doc', absolute=False, pa
                    f'<meta name="theme-color" content="{THEME_LIGHT}" media="(prefers-color-scheme: light)">\n'
                    f'<meta name="theme-color" content="{THEME_DARK}" media="(prefers-color-scheme: dark)">')
     toggle = '' if dark or light else '<button class="js-only" type="button" data-theme-toggle aria-label="Switch theme">Theme</button>'
+    if top is None:
+        top = (f'<div class="site"><header class="top"><a class="brand" href="{up}" aria-label="Brick Work home">{lockup(up, dark=dark, light=light)}</a>\n'
+               f'<nav aria-label="Main">{nav}</nav><a class="gh link" href="https://github.com/{repo}">GitHub</a>{toggle}<details class="menu"><summary>Menu</summary><nav class="menu-list" aria-label="Menu">{menu}</nav></details></header></div>')
     credit = f'\n{credit}' if credit else ''
     return f'''<!doctype html>
 <html lang="en"{root}>
@@ -216,8 +221,7 @@ def page(title, body, depth, *, current, head='', main='doc', absolute=False, pa
 </head>
 <body>
 <a class="skip" href="#main">Skip to content</a>
-<div class="site"><header class="top"><a class="brand" href="{up}" aria-label="Brick Work home">{lockup(up, dark=dark, light=light)}</a>
-<nav aria-label="Main">{nav}</nav><a class="gh link" href="https://github.com/{repo}">GitHub</a>{toggle}<details class="menu"><summary>Menu</summary><nav class="menu-list" aria-label="Menu">{menu}</nav></details></header></div>
+{top}
 <main id="main" class="{main}">{body}</main>
 <div class="site"><footer class="sec foot"><div class="inner"><div class="cols">{footer_cols}</div>
 <p class="small muted fine">Brick Work is an independent project and is not affiliated with the LEGO Group, Rebrickable, Brickset or BrickLink. LEGO® is a trademark of the LEGO Group of companies, which does not sponsor, authorize or endorse this project. Brick Work is MIT-licensed and inspired by BrickTracker. Part and set images: Rebrickable.</p>{credit}
@@ -334,13 +338,14 @@ def fill(text, up):
 
 def home(up):
     """The home page body from scripts/site/landing.html, with the Sync band's gates resolved before the tokens are filled."""
-    return fill(apply_gates((SITE / 'landing.html').read_text()), up)
+    from scripts import home_site
+    return home_site.body(up)
 
 
 def home_page():
-    """The whole home page. Its band "The life of a set" shows the castle, so the footer carries the credit the model's licence asks for."""
-    from scripts import story_site
-    return page('Brick Work', home(''), 0, current=None, main='home', path='', head=json_ld(), description=HOME_DESCRIPTION, credit=story_site.CREDIT)
+    """The whole home page."""
+    from scripts import home_site
+    return home_site.render()
 
 
 def questions_markup(meta, body):
@@ -524,6 +529,11 @@ def lastmod(path):
             watch.append(matches)
     elif path == 'life-of-a-set/':   # its texts are in the data file and in the module that writes the page
         watch = [SITE / 'life-of-a-set/story.json', ROOT / 'scripts/story_site.py']
+    elif path == 'videos/':   # the videos of both data files, and the module that writes the page
+        watch = [SITE / 'videos/videos.json', SITE / 'life-of-a-set/story.json', ROOT / 'scripts/videos_site.py']
+    elif path == '':   # the home page combines its template, module, both video lists and the part wall
+        watch = [SITE / 'landing.html', ROOT / 'scripts/home_site.py', SITE / 'videos/videos.json',
+                 SITE / 'life-of-a-set/story.json', ROOT / 'not-mit/ldraw-parts/parts.json']
     else:
         name = path.strip('/').replace('/', '-') if path else 'landing'
         sources = [SITE / f'{name}.md', SITE / f'{name}.html', SITE / 'pages' / f'{name}.html', page_source(path)]
@@ -826,7 +836,6 @@ def build(out, preview_matches=False):
 
     build_docs(out / 'docs')
 
-    (out / 'index.html').write_text(home_page())
     for name, title, current in (('use-cases', 'Use cases: nine moments a collector knows', 'Use cases'),
                                  ('impressum', 'Impressum', None), ('privacy', 'Privacy', None)):
         text = (SITE / f'{name}.md').read_text().replace('{repository}', repository())
@@ -838,6 +847,10 @@ def build(out, preview_matches=False):
     build_pages(out)
     from scripts import story_site
     story_site.build(out, SITE / 'life-of-a-set')
+    from scripts import videos_site
+    videos_site.build(out)
+    from scripts import home_site
+    home_site.build(out)
     if has_build_test():
         from scripts import build_test_site
         build_test_site.build_test(out, SITE / 'build-test', SITE / 'ai-build-off', preview=preview_matches)

@@ -11,7 +11,7 @@ from pathlib import Path
 SITE = Path(__file__).resolve().parent / 'site'
 MARKER = 'data-bw-topbar'
 HEIGHT = 48   # px, the bar's height on every width (the variable `--bw-topbar-h`)
-LINKS_BASE = (('Home', ''), ('Install', 'install/'), ('Demo', 'demo/'), ('Use cases', 'use-cases/'), ('AI Build-Off', 'build-test/'),
+LINKS_BASE = (('Home', ''), ('Install', 'install/'), ('Demo', 'demo/'), ('Videos', 'videos/'), ('Use cases', 'use-cases/'), ('AI Build-Off', 'build-test/'),
               ('How it works', 'life-of-a-set/'), ('Docs', 'docs/'), ('Changelog', 'changelog/'), ('About', 'about/'))
 BUILD_TEST = ('AI Build-Off', 'build-test/')
 
@@ -48,7 +48,7 @@ html.tw-dark .bw-topbar,body[data-md-color-scheme="slate"] .bw-topbar{{--bw-bg:#
 .bw-topbar .bw-menu-list{{position:absolute;right:0;top:44px;min-width:200px;display:flex;flex-direction:column;background:var(--bw-bg);border:1px solid var(--bw-line);border-radius:8px;overflow:hidden}}
 .bw-topbar .bw-menu-list a{{min-height:44px;display:flex;align-items:center;padding:0 16px;border-bottom:1px solid var(--bw-line)}}
 .bw-topbar .bw-menu-list a:last-child{{border-bottom:0}}
-@media (max-width:960px){{.bw-topbar>nav,.bw-topbar .bw-gh{{display:none}}.bw-topbar .bw-brand{{flex:1;margin-right:0}}.bw-topbar .bw-menu{{display:block;margin-left:0}}}}
+@media (max-width:1030px){{.bw-topbar>nav,.bw-topbar .bw-gh{{display:none}}.bw-topbar .bw-brand{{flex:1;margin-right:0}}.bw-topbar .bw-menu{{display:block;margin-left:0}}}}
 @media print{{.bw-topbar{{display:none}}}}
 </style>'''
 

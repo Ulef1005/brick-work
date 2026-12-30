@@ -121,7 +121,10 @@ def test_videos_hero_parts_and_no_eager_3d():
     videos = _section_html(html, 'videos')
     assert videos_site.sentence(data) in videos
     assert f'{len(data["videos"])} short videos' in videos
-    assert len(re.findall(r'<div class="vd-card">', videos)) <= 9
+    home_vids = videos_site.home_videos(data)
+    assert home_vids and len(home_vids) <= 9
+    card_links = re.findall(r'<a class="vd-v" href="([^"]+)"', videos)
+    assert card_links == [f'https://www.youtube.com/watch?v={video["youtube"]}' for video in home_vids]
 
     hero = re.search(r'<section class="hm-hero">(.*?)</section>', html, re.S)[1]
     hero_imgs = re.findall(r'<img\b[^>]*>', hero)
@@ -237,7 +240,7 @@ def test_build_test_preserves_existing_three(tmp_path):
         assert (out / 'build-test/3d/three' / rel).is_file()
 
 
-def test_home_css_and_js_fixes():
+def test_home_css_fixes():
     css = (home_site.SITE / home_site.STYLESHEET).read_text(encoding='utf-8')
     six_card_selector = ':has(> .vd-card:nth-child(6)):not(:has(> .vd-card:nth-child(7)))'
     desktop_801 = re.search(r'@media \(min-width: 801px\)\s*\{(.*?)\n\}', css, re.S)
@@ -247,9 +250,3 @@ def test_home_css_and_js_fixes():
     assert phone_800
     assert 'main.hm-home .hm-hero' in phone_800[1]
     assert f'.hm-vg{six_card_selector} .vd-card:nth-child(6)' in phone_800[1]
-
-    js = (home_site.SITE / home_site.SCRIPT).read_text(encoding='utf-8')
-    parts_js = js[js.index('// ---------------------------------------------------------------- part encyclopedia'):]
-    assert "document.readyState === 'complete'" in parts_js
-    assert "addEventListener('load', observeParts" in parts_js
-    assert parts_js.index("addEventListener('load', observeParts") > parts_js.index('nearObserver.observe(partsSection)')

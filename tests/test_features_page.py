@@ -82,4 +82,8 @@ def test_footer_links_features_after_install():
 
 def test_no_back_of_the_box_builds():
     _, html = render_features()
+    main = html.split('<main id="main" class="home">', 1)[1].split('</main>', 1)[0]
+    assert '<h1 class="display page">Everything Brick Work does</h1>' in main
+    for name in ('sync', 'in-3d', 'workbench', 'agent-guide', 'install'):
+        assert f'id="{name}"' in main, name
     assert 'Back of the Box Builds' not in html

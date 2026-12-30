@@ -10,6 +10,8 @@ const MIN_PHI = 0.15;
 const MAX_PHI = Math.PI - 0.15;
 const DAMPING = 0.88;
 const VEL_EPS = 0.0002;
+const SPIN_MS = 4500;
+const SPIN_SPEED = 0.36; // rad/s (same as 0.006 rad per frame at 60 Hz)
 const RADIUS = 4.75;
 const START_POS = new THREE.Vector3(2.6, 2.2, 3.7).setLength(RADIUS);
 const START_SPHERICAL = new THREE.Spherical().setFromVector3(START_POS);
@@ -63,7 +65,9 @@ export function stage(canvas, { onLost, reducedMotion = false } = {}) {
 
   let part = null;
   let chosenColour = null;
-  let autoSpin = !reducedMotion;
+  let autoSpin = false;
+  let spinElapsed = 0;
+  let lastTime = null;
   let theta = START_SPHERICAL.theta;
   let phi = START_SPHERICAL.phi;
   let velTheta = 0;
@@ -104,6 +108,7 @@ export function stage(canvas, { onLost, reducedMotion = false } = {}) {
       cancelAnimationFrame(rafId);
       rafId = 0;
     }
+    lastTime = null;
   };
 
   const drawNow = () => {
@@ -113,11 +118,19 @@ export function stage(canvas, { onLost, reducedMotion = false } = {}) {
     dirty = false;
   };
 
-  const tick = () => {
+  const tick = (now) => {
     rafId = 0;
-    if (!alive || !part || !inView || !tabVisible) return;
+    if (!alive || !part || !inView || !tabVisible) {
+      lastTime = null;
+      return;
+    }
+    const dt = typeof now === 'number' && lastTime !== null ? Math.max(0, now - lastTime) : 0;
+    lastTime = typeof now === 'number' ? now : null;
     if (autoSpin && !reducedMotion) {
-      part.rotation.y += 0.006;
+      const step = Math.min(dt, Math.max(0, SPIN_MS - spinElapsed));
+      spinElapsed += step;
+      part.rotation.y += (SPIN_SPEED * step) / 1000;
+      if (spinElapsed >= SPIN_MS) autoSpin = false;
     }
     if (isDamping()) {
       theta += velTheta;
@@ -129,6 +142,7 @@ export function stage(canvas, { onLost, reducedMotion = false } = {}) {
     }
     drawNow();
     if (shouldRun()) rafId = requestAnimationFrame(tick);
+    else lastTime = null;
   };
 
   const kick = () => {
@@ -137,11 +151,13 @@ export function stage(canvas, { onLost, reducedMotion = false } = {}) {
 
   const stopSpin = () => {
     autoSpin = false;
+    if (!dirty && !isDamping()) stopLoop();
   };
 
   // Custom pointer handling keeps vertical touch swipes scrolling the page without wheel or zoom capture.
   const onPointerDown = (event) => {
     if (pointer || (event.pointerType === 'mouse' && event.button !== 0)) return;
+    stopSpin();
     pointer = {
       id: event.pointerId,
       startX: event.clientX,
@@ -151,7 +167,6 @@ export function stage(canvas, { onLost, reducedMotion = false } = {}) {
       mode: event.pointerType === 'touch' ? 'decide' : 'drag',
     };
     if (pointer.mode === 'drag') {
-      stopSpin();
       velTheta = 0;
       velPhi = 0;
       canvas.setPointerCapture(event.pointerId);
@@ -276,6 +291,9 @@ export function stage(canvas, { onLost, reducedMotion = false } = {}) {
     phi = START_SPHERICAL.phi;
     velTheta = 0;
     velPhi = 0;
+    autoSpin = !reducedMotion;
+    spinElapsed = 0;
+    lastTime = null;
     size();
     drawNow();
     kick();

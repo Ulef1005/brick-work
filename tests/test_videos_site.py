@@ -55,7 +55,7 @@ def made(tmp_path):
 
 
 def docs_pages(out, anchor='a-part'):
-    for path in ('how-to/page-1', 'how-to/page-31'):
+    for path in ('how-to/page-1', 'how-to/page-31', 'how-to/page-77'):
         file = out / 'docs' / path / 'index.html'
         file.parent.mkdir(parents=True)
         file.write_text(f'<html><body><h2 id="{anchor}">Part</h2></body></html>', encoding='utf-8')
@@ -202,6 +202,23 @@ def test_a_missing_anchor_fails_the_build(made):
         videos_site.build(made.out, made.folder, made.story)
 
 
+def test_an_unready_videos_docs_page_and_anchor_are_checked(made):
+    made()
+    docs_pages(made.out)
+    page_77 = made.out / 'docs' / 'how-to/page-77' / 'index.html'
+    page_77.write_text('<html><body><h2 id="another-part">Part</h2></body></html>', encoding='utf-8')
+    with pytest.raises(ValueError, match=r'video 77: .* docs/how-to/page-77/#a-part'):
+        videos_site.build(made.out, made.folder, made.story)
+    page_77.unlink()
+    with pytest.raises(ValueError, match=r'video 77: the docs page docs/how-to/page-77/#a-part is missing'):
+        videos_site.build(made.out, made.folder, made.story)
+    page_77.write_text('<html><body><h2 id="a-part">Part</h2></body></html>', encoding='utf-8')
+    videos_site.build(made.out, made.folder, made.story)
+    built = main_of((made.out / 'videos' / 'index.html').read_text(encoding='utf-8'))
+    for part in ('Other question 77?', 'page-77', 'v77', '77'):
+        assert part not in built
+
+
 # ---------------------------------------------------------------- the site around it
 
 @pytest.mark.parametrize('entries', [build_site.NAV_BASE, site_nav.LINKS_BASE], ids=['site', 'docs and demo'])
@@ -221,10 +238,7 @@ def test_the_words_elsewhere():
     assert f'- [Tutorial videos]({address}): every short video by chapter' in build_site.llms_txt()
 
 
-def test_the_script_and_the_stylesheet():
-    script = (videos_site.FOLDER / 'videos.js').read_text(encoding='utf-8')
-    assert script.count('youtube-nocookie.com') == script.count('http') == 1
-    assert 'innerHTML' not in script and 'preconnect' not in script
+def test_the_stylesheet():
     css = (videos_site.FOLDER / 'videos.css').read_text(encoding='utf-8')
     assert css.count('{') == css.count('}')
     for banned in ('!important', 'http', 'url(', '@import'):

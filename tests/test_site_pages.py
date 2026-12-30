@@ -131,6 +131,7 @@ def test_landing_sections_and_copy(site):
     assert '<h1>Don\'t just manage your collection. <span class="hm-nb">Work with it.</span></h1>' in home_body
     assert re.findall(r'<section\b[^>]*\bid="([^"]+)"', home_body) == ['parts', 'videos', 'life', 'new', 'sync', 'install']
     assert 'href="demo/"' in home_body and 'href="install/"' in home_body and 'href="features/"' in home_body
+    assert 'LEGO' not in home_body
     assert 'not affiliated with the LEGO Group, Rebrickable, Brickset or BrickLink' in home_text
 
     text = (site / 'features/index.html').read_text()

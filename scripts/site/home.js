@@ -96,6 +96,9 @@ if (partsSection && stageEl && stillImg && ptEl && pnEl && swatches && wall) {
       helpEl = null;
     }
     swatches.hidden = true;
+    tileButtons.forEach((btn) => {
+      btn.setAttribute('aria-label', `Show ${btn.dataset.t}`);
+    });
   }
 
   // Upgrade tiles from plain elements to buttons.
@@ -145,15 +148,18 @@ if (partsSection && stageEl && stillImg && ptEl && pnEl && swatches && wall) {
   async function showCurrentInViewer(seq) {
     if (!viewer || viewerFailed) return;
     stageEl.classList.remove('hm-3d-ready');
+    if (canvas) canvas.tabIndex = -1;
     try {
       const result = await viewer.show(partUrl(current.number, 'glb'));
       if (viewerFailed || seq !== pickSeq) return;
       if (result === 'shown') {
         if (selectedColour) viewer.colour(selectedColour);
+        if (canvas) canvas.tabIndex = 0;
         stageEl.classList.add('hm-3d-ready');
       }
     } catch {
-      if (seq === pickSeq) failViewer();
+      if (viewerFailed || seq !== pickSeq) return;
+      if (canvas) canvas.tabIndex = -1;
     }
   }
 
@@ -181,7 +187,7 @@ if (partsSection && stageEl && stillImg && ptEl && pnEl && swatches && wall) {
       if (viewerFailed) return;
       canvas = document.createElement('canvas');
       canvas.id = 'hm-part';
-      canvas.tabIndex = 0;
+      canvas.tabIndex = -1;
       canvas.setAttribute('role', 'application');
       canvas.setAttribute('aria-label', 'A part in 3D. Drag to turn it.');
       canvas.setAttribute('aria-describedby', 'hm-part-help');
@@ -202,13 +208,13 @@ if (partsSection && stageEl && stillImg && ptEl && pnEl && swatches && wall) {
 
   function observeParts() {
     if ('IntersectionObserver' in window) {
-      const nearObserver = new IntersectionObserver((entries) => {
-        if (entries.some((entry) => entry.isIntersecting)) {
-          nearObserver.disconnect();
+      const partsObserver = new IntersectionObserver((entries) => {
+        if (entries.some((entry) => entry.isIntersecting && entry.intersectionRatio > 0)) {
+          partsObserver.disconnect();
           startViewer();
         }
-      }, { rootMargin: '400px' });
-      nearObserver.observe(partsSection);
+      }, { threshold: 0.01 });
+      partsObserver.observe(partsSection);
     } else {
       startViewer();
     }

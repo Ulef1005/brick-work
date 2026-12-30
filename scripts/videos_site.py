@@ -1,6 +1,6 @@
 """All tutorial videos: one loader for them, and the page "Tutorial videos" (/videos/).
 
-    load(folder, story_folder)  the checked, ready videos of life-of-a-set/story.json and videos/videos.json, with the chapters and the home order
+    load(folder, story_folder)  the checked, ready videos of life-of-a-set/story.json and videos/videos.json, with the chapters, the home order and the docs targets of unready videos in videos.json
     home_videos(data)           the videos the home page shows, in its order
     sentence(data)              how many videos there are, in words
     card(video, up, guide=...)  the HTML of one video, the same on every page that shows it
@@ -71,8 +71,9 @@ def read(folder):
 
 
 def load(folder=FOLDER, story_folder=story_site.FOLDER):
-    """{'videos', 'chapters', 'home'}: the ready videos of both files as plain dicts, the story's chapters (id, name) in their order and the numbers
-    of the home page in theirs. Numbers are unique across both files, ready or not."""
+    """{'videos', 'chapters', 'home', 'targets'}: the ready videos of both files as plain dicts, the story's chapters (id, name) in their order, the
+    numbers of the home page in theirs and the docs targets ({'number', 'docs'}) of the videos in videos.json that are not ready. Numbers are unique
+    across both files, ready or not."""
     folder = Path(folder)
     story = story_site.load(story_folder)
     raw = read(folder)
@@ -88,15 +89,19 @@ def load(folder=FOLDER, story_folder=story_site.FOLDER):
         if number not in numbers:
             raise ValueError(f'{FILE}: home names the unknown video number {number}')
     story_site.check_unique(raw['home'], 'home number', FILE)
-    videos, owners = [], {}
-    for source, entries in ((story['folder'], story['videos']), (folder, others)):
-        for entry in filter(story_site.is_ready, entries):
+    videos, targets, owners = [], [], {}
+    for source, entries, is_other in ((story['folder'], story['videos'], False), (folder, others, True)):
+        for entry in entries:
+            if not story_site.is_ready(entry):
+                if is_other:
+                    targets.append({'number': entry['number'], 'docs': entry['docs']})
+                continue
             name = entry['thumbnail']
             if owners.setdefault(name, source) != source:
                 raise ValueError(f'{FILE}, video {entry["number"]}: the thumbnail name {name} is used in both folders')
             videos.append({**{field: entry[field] for field in (*VIDEO_FIELDS, *story_site.READY_FIELDS)}, 'folder': source})
     chapters = [{'id': chapter['id'], 'name': chapter['name']} for chapter in story['chapters']]
-    return {'videos': videos, 'chapters': chapters, 'home': list(raw['home'])}
+    return {'videos': videos, 'chapters': chapters, 'home': list(raw['home']), 'targets': targets}
 
 
 def home_videos(data, limit=9):
@@ -162,7 +167,7 @@ def build(out, folder=FOLDER, story_folder=story_site.FOLDER):
     """Write out/videos/index.html, copy the thumbnails beside it and the stylesheet and script to out/assets/. The docs are built before."""
     out = Path(out)
     data = load(folder, story_folder)
-    check_docs(out, data['videos'])
+    check_docs(out, (*data['videos'], *data['targets']))
     target = out / PATH
     target.mkdir(parents=True, exist_ok=True)
     (target / 'index.html').write_text(render(data), encoding='utf-8')

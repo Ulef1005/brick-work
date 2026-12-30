@@ -56,6 +56,7 @@ scripts/site/agent-guide.md	BrickTracker	Agent guide (#1949): the import step na
 mkdocs.yml	\bimport-from-bricktracker\.md\b	nav: entry for the retained importer how-to.
 scripts/site/pages/*	BrickTracker|\bbrickwork import-bricktracker\b|app\.db	The coming-from pages name the retained BrickTracker importer and its source format.
 tests/test_site_pages.py	BrickTracker|\bbricktracker\b	Site tests name the coming-from/bricktracker page and its heading.
+tests/test_features_page.py	coming-from/bricktracker/|'BrickTracker'	Features page test asserts the coming-from/bricktracker link and its label.
 CHANGELOG.md	a page each for Rebrickable or Brickset, BrickLink, BrickTracker and another app	Changelog entry of the website coming-from pages (#345): the retained importer's source name.
 docs/index.md	\[BrickTracker\]\(https://gitea\.baerentsen\.space/FrederikBaerentsen/BrickTracker\)	Docs home: names the self-hosted tracker Brick Work grew from, as the README did.
 server.json	host\.docker\.internal	Docker's standard name for the host computer, used by the MCP Registry entry to reach the running install.

@@ -19,6 +19,7 @@
   "edge-read-only": "the edge world on an instance switched to read-only (the environment setting, BW_READ_ONLY)",
   "edge-empty": "the showcase catalogue with nothing owned: no copy, no stock, no wish",
   "edge-folder": "the edge world plus an instruction folder of invented PDFs, scanned twice by the app's own job (brickwork/demo/gate_edge.py stage_folder, #1995)",
+  "showcase-views": "the showcase world with two saved views, one with sets and one that nothing matches (brickwork/demo/gate_edge.py stage_views, #545)",
   "edge-value": "the edge world plus brickwork/demo/gate_edge.py ValueLayer (#57): an own value, a set with no sale, an old quote and a copy paid in dollars on copies the showcase already owns, for the Value module and Paid vs value states",
   "frames-set-not-owned": "the exported demo without a copy or a wish of 6085-1 Black Monarch's Castle, with its picture, its ready 3D model and loose parts that cover 517 of its 631 pieces (brickwork/demo/frames.py NotOwnedLayer, #1586)"
  },
@@ -1914,9 +1915,9 @@
   {
    "screen": "b262-views-on-sets",
    "state": "",
-   "world": "showcase",
+   "world": "showcase-views",
    "path": "/collection/sets",
-   "script": "const t=document.querySelector('[data-csrf]').dataset.csrf;const r=await fetch('/collection/views/create',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({csrf_token:t,name:\"Incomplete in Shelf A2\",query:\"\",filters:{},sort:'name',direction:'asc'})});const j=await r.json();location.href='/collection/sets?view='+j.view_id;",
+   "script": "const v=JSON.parse(document.querySelector('[data-bp-views-data]').textContent).find(v=>v.name==='Incomplete in Shelf A2');location.href='/collection/sets?view='+v.id;",
    "built": true,
    "approved": false
   },
@@ -1925,16 +1926,16 @@
    "state": "",
    "world": "showcase",
    "path": "/collection/sets",
-   "script": "const q=document.querySelector('[data-bc-search]');q.value='Lion';q.dispatchEvent(new Event('input'));await new Promise(r=>setTimeout(r,300));document.querySelector('[data-bp-save-view]').hidden=false;document.querySelector('[data-bp-save-view]').click();await new Promise(r=>setTimeout(r,300));",
+   "script": "document.querySelector('[data-bc-status=incomplete]').click();const s=document.querySelector('[data-bp-storage-select]');s.value=[...s.options].find(o=>o.textContent==='Shelf A2 – Town').value;s.dispatchEvent(new Event('change',{bubbles:true}));await new Promise(r=>setTimeout(r,300));document.querySelector('[data-bp-save-view]').click();await new Promise(r=>setTimeout(r,300));",
    "built": true,
    "approved": false
   },
   {
    "screen": "b264-view-filters-and-empty",
    "state": "",
-   "world": "showcase",
+   "world": "showcase-views",
    "path": "/collection/sets",
-   "script": "const t=document.querySelector('[data-csrf]').dataset.csrf;const r=await fetch('/collection/views/create',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({csrf_token:t,name:\"Nothing yet\",query:\"zzz no set\",filters:{},sort:'name',direction:'asc'})});const j=await r.json();location.href='/collection/sets?view='+j.view_id;",
+   "script": "const v=JSON.parse(document.querySelector('[data-bp-views-data]').textContent).find(v=>v.name==='Missing more than 50');location.href='/collection/sets?view='+v.id;",
    "built": true,
    "approved": false
   }

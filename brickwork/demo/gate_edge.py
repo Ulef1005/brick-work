@@ -285,6 +285,20 @@ def stage_folder(store: Path) -> None:
             os.environ['BW_INSTRUCTION_FOLDER'] = before
 
 
+def stage_views(store: Path) -> None:
+    """Two saved views of the Sets list (#545): one with sets in it, one that nothing matches."""
+    from ..core import saved_views
+    from ..core.admin import database
+    patched = clock.freeze_clock()
+    try:
+        with database(store) as db:
+            shelf = db.execute("SELECT id FROM storage WHERE name='Shelf A2 – Town'").fetchone()[0]
+            saved_views.create(db, 'Incomplete in Shelf A2', filters={'status': 'incomplete', 'storage': shelf})
+            saved_views.create(db, 'Missing more than 50', filters={'missing_over': '50'})
+    finally:
+        clock.thaw_clock(patched)
+
+
 def stage_wish_parts(store: Path) -> None:
     """Insert a wish for an owned set and enable part-list grouping on a built demo store (#1317)."""
     store = Path(store)

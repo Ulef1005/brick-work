@@ -42,7 +42,7 @@ def _sets_page(views, opened):
 
 
 def _pick_label(page):
-    return re.search(r'data-bp-view-pick[^>]*><span>(.*?)</span></button>', page).group(1)
+    return re.search(r'data-bp-view-pick[^>]*><span>(.*?)</span><svg', page).group(1)
 
 
 def test_new_view_keeps_the_flag_id_among_same_named_flags(coll):

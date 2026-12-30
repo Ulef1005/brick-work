@@ -166,6 +166,13 @@ def test_a_wished_set_has_neither(source, client, coll, keep):
     assert NOT_HELD not in text and not _adds(soup)
 
 
+def test_the_part_name_leads_in_the_markup_beside_the_model(source, client, coll, keep):
+    """In the two-column header the name stands above colour and number, and the reading order must be the one on the screen (#1607)."""
+    soup, _ = _get(client, f'/collection/item/{keep}')
+    rows = soup.select('.bm-split .bc-inventory-row .bc-identity')
+    assert rows and all(row.find(True).name == 'strong' for row in rows)
+
+
 def test_read_only_shows_the_line_without_the_links(source, client, coll, keep, monkeypatch):
     _read_only(monkeypatch)
     soup, text = _get(client, f'/collection/item/{keep}')

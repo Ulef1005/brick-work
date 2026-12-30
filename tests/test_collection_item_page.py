@@ -447,12 +447,6 @@ def test_detail_query_count_is_bounded_with_hundreds_of_lines(coll, read):
         assert measured() == before
 
 
-def test_a_part_row_of_a_set_without_a_copy_names_the_part_first(coll, client):
-    """The name leads in the markup too, so that the reading order is the one on the screen (#1607)."""
-    rows = item_page(client, coll.item('sets', '1000-1')).select('.bc-inventory-row .bc-identity')
-    assert rows and all(row.find(True).name == 'strong' for row in rows)
-
-
 @pytest.mark.parametrize('checked', [0, 1])
 def test_consists_text_and_reading_order(coll, client, read, checked):
     keep = coll.item('sets', '1000-1')

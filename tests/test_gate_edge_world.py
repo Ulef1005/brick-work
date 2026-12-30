@@ -327,8 +327,10 @@ def test_the_views_world_holds_a_view_with_sets_and_an_empty_one():
         store = Path(scratch) / 'brickwork.db'
         gate.build_store('showcase-views', store)
         with database(store) as db:
-            counts = {view['name']: view['count'] for view in saved_views.listing(db)}
+            views = saved_views.listing(db)
+    counts = {view['name']: view['count'] for view in views}
     assert counts['Incomplete in Shelf A2'] > 0 and counts['Missing more than 50'] == 0
+    assert {e['path'].partition('?view=')[2] for e in gate.load()['states'] if e.get('world') == 'showcase-views'} == {view['id'] for view in views}
     assert not [e['screen'] for e in gate.load()['states'] if '/collection/views/create' in e.get('script', '')]
 
 

@@ -285,13 +285,17 @@ def stage_folder(store: Path) -> None:
             os.environ['BW_INSTRUCTION_FOLDER'] = before
 
 
+VIEW_IDS = ('5a0e0000000040008000000000000262', '5a0e0000000040008000000000000264')   # the addresses in design/screens/states.json
+
+
 def stage_views(store: Path) -> None:
-    """Two saved views of the Sets list (#545): one with sets in it, one that nothing matches."""
+    """Two saved views of the Sets list (#545): one with sets in it, one that nothing matches. Their ids are fixed, so a picture opens a view by its address."""
+    from unittest import mock
     from ..core import saved_views
     from ..core.admin import database
     patched = clock.freeze_clock()
     try:
-        with database(store) as db:
+        with mock.patch.object(saved_views, 'uuid4', side_effect=[uuid.UUID(v) for v in VIEW_IDS]), database(store) as db:
             shelf = db.execute("SELECT id FROM storage WHERE name='Shelf A2 – Town'").fetchone()[0]
             saved_views.create(db, 'Incomplete in Shelf A2', filters={'status': 'incomplete', 'storage': shelf})
             saved_views.create(db, 'Missing more than 50', filters={'missing_over': '50'})

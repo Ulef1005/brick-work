@@ -1916,8 +1916,7 @@
    "screen": "b262-views-on-sets",
    "state": "",
    "world": "showcase-views",
-   "path": "/collection/sets",
-   "script": "const v=JSON.parse(document.querySelector('[data-bp-views-data]').textContent).find(v=>v.name==='Incomplete in Shelf A2');location.href='/collection/sets?view='+v.id;",
+   "path": "/collection/sets?view=5a0e0000000040008000000000000262",
    "built": true,
    "approved": false
   },
@@ -1934,8 +1933,7 @@
    "screen": "b264-view-filters-and-empty",
    "state": "",
    "world": "showcase-views",
-   "path": "/collection/sets",
-   "script": "const v=JSON.parse(document.querySelector('[data-bp-views-data]').textContent).find(v=>v.name==='Missing more than 50');location.href='/collection/sets?view='+v.id;",
+   "path": "/collection/sets?view=5a0e0000000040008000000000000264",
    "built": true,
    "approved": false
   }

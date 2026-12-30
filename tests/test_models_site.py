@@ -224,3 +224,38 @@ def test_credits_text_and_build(tmp_path):
         assert (out_models / f'{number}.webp').is_file()
         assert (out_models / f'{number}-still.webp').is_file()
         assert (out_models / f'{number}.glb').read_bytes() == models_site.glb_path(number).read_bytes()
+
+
+def test_notice_and_brand_records():
+    repo = Path(__file__).resolve().parent.parent
+    models = models_site.load_models()
+
+    notice = (repo / 'not-mit' / 'NOTICE.md').read_text(encoding='utf-8')
+    heading = "## The website's 3D models (`site-models/`)"
+    assert heading in notice
+    section = notice.split(heading, 1)[1].split('\n## ', 1)[0]
+    for model in models:
+        number = model['number']
+        assert number in section
+        assert model['name'] in section
+        assert model['author'] in section
+        assert f'https://library.ldraw.org/omr/set/{number}' in section
+        assert f'https://library.ldraw.org/media/omr_models/{model["omr"]}/{number}.mpd' in section
+
+    allowed = {'models.json'}
+    for model in models:
+        number = model['number']
+        allowed.update({f'{number}.glb', f'{number}.webp', f'{number}-still.webp'})
+    present = {
+        p.relative_to(models_site.MODELS_DIR).as_posix()
+        for p in models_site.MODELS_DIR.rglob('*')
+        if p.is_file()
+    }
+    assert present <= allowed
+
+    areas = getattr(build_site, 'AREAS', None)
+    if areas:
+        brand = (repo / 'design' / 'BRAND.md').read_text(encoding='utf-8').lower()
+        for area, value in areas.items():
+            for colour in re.findall(r'#[0-9a-fA-F]{6}\b', str(value)):
+                assert colour.lower() in brand, f'BRAND.md missing {colour} for area {area!r}'

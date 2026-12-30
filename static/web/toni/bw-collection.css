@@ -309,7 +309,7 @@ html[data-web-ui="toni"] #bw-collection .bc-source-details summary { padding-inl
 /* The parts list stands inside the hero on the page of a set without a copy (#1607): its rows keep the look of a part, name first, not that of the set's own line. */
 #bw-collection[data-type=S] .bc-detail-hero .bc-inventory-row .bc-identity { gap:2px 8px;font:400 14px/20px var(--tw-font);color:var(--tw-text); }
 #bw-collection[data-type=S] .bc-detail-hero .bc-inventory-row .bc-identity>span+span::before { content:none; }
-#bw-collection[data-type=S] .bc-detail-hero .bc-inventory-row .bc-identity>strong { order:-1;flex:1 0 100%;font:500 14px/1.35 var(--tw-font);color:var(--tw-text); }
+#bw-collection[data-type=S] .bc-detail-hero .bc-inventory-row .bc-identity>strong { flex:1 0 100%;font:500 14px/1.35 var(--tw-font);color:var(--tw-text); }
 #bw-collection[data-type=S] .bc-detail-hero .bc-inventory-row .bc-identity>.mono { font:400 12px/16px var(--tw-mono);color:var(--tw-text-2); }
 #bw-collection[data-type=S] .bc-detail-hero .bc-inventory-row .bc-identity>.secondary { display:none; }
 #bw-collection[data-type=S] .bc-detail-hero .bc-inventory-row .bc-colour { display:inline-flex;align-items:center;height:22px;min-height:0;padding:0 7px;border-radius:3px;font:500 12px var(--tw-font);box-shadow:inset 0 0 0 1px var(--tw-divider-strong); }

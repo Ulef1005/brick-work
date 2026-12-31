@@ -5,7 +5,7 @@ from pathlib import Path
 import re
 import sqlite3
 
-from flask import abort, flash, jsonify, redirect, render_template, request, send_file, url_for
+from flask import abort, flash, jsonify, make_response, redirect, render_template, request, send_file, url_for
 from flask_login import login_required
 
 from ..core import add, model_convert, part_inventory, part_misses, part_search, part_shape, part_tree
@@ -16,7 +16,7 @@ from .formatting import short_stamp
 from .model_views import _CC0_URL, _LICENCE_URLS, _is_read_only
 from .sync_common import _guard, _same_origin
 from .ui import passthrough_args
-from .views import bw_add_csrf, bw_add_token, render_no_store, web_page
+from .views import bw_add_csrf, bw_add_token, no_store, render_no_store, web_page
 
 logger = logging.getLogger(__name__)
 
@@ -342,7 +342,7 @@ def bw_parts3d():
     state = _state()
     toggle = request.args.get('toggle')
     if toggle in ('0', '1'):
-        return redirect(_link(state, prints=toggle == '1'))
+        return no_store(redirect(_link(state, prints=toggle == '1')))
     path = brickwork_path()
     index = part_search.status(path)
     target = None
@@ -361,10 +361,10 @@ def bw_parts3d():
                 groups_href=_link(state, q='', node='', sizes=False, exact=False, unfinished=False, every_colour=False),
                 spotter_href=url_for('web.bw_inventory'), admin_href=None if _is_read_only() else url_for('web.bw_admin', page='catalogue'))
     if request.args.get('fragment') == '1':
-        return render_template('web/toni/web/_bw_parts3d_region.html', p3d=page).strip()
+        return no_store(make_response(render_template('web/toni/web/_bw_parts3d_region.html', p3d=page).strip()))
     page['licence_url'] = _LICENCE_URLS.get('CC BY 4.0')
     if _is_read_only():
-        return render_template('web/toni/web/bw_parts3d.html', p3d=page)
+        return render_no_store('web/toni/web/bw_parts3d.html', p3d=page)
     page['csrf'] = bw_add_token()
     page['missed_url'] = url_for('web.bw_parts3d_missed')
     return render_no_store('web/toni/web/bw_parts3d.html', p3d=page)

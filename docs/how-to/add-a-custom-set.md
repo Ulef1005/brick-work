@@ -5,6 +5,8 @@ verified: 1.0
 
 # Add a custom set
 
+*Since 1.4.0.*
+
 Use this to add a published MOC or your own design that is not in the catalog. You enter its details, optionally add a parts list, and optionally attach a PDF.
 
 If you leave the page before the last step, Brick Work saves nothing. A read-only instance has no row to add a custom set.
@@ -28,7 +30,7 @@ Brick Work checks your entries when you choose **Next: parts list**. If it refus
 
 ## Add a parts list
 
-1. Choose **Choose file** and pick a parts list up to 5 MB. Brick Work accepts BrickLink XML, Rebrickable CSV, LDraw (`.ldr`, `.mpd`), and BrickLink Studio (`.io`).
+1. Choose **Choose file** and pick a parts list up to 5 MB. Brick Work accepts BrickLink XML, Rebrickable CSV, LDraw (`.ldr`, `.mpd`), and BrickLink Studio (`.io`). The page says **Reading the file…** and then **Parts list read.** with the number of lines and parts. Nothing is saved yet.
 2. Review the groups the page shows, each with its number of lines and parts.
 3. For any line under **Check these**, choose **Confirm** or **Not this part**, or choose **Confirm all N lines** when two or more lines appear. Choosing the pressed button again takes your answer back.
 4. Choose **Change** to pick a different file instead.

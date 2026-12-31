@@ -5,6 +5,8 @@ verified: 1.1
 
 # Add your own design
 
+*Since 1.4.0.*
+
 You built a model of your own that is not in the catalog. In this tutorial you add it as a custom set with a generated number, a CSV parts list, a photo, and a PDF.
 
 At the end, **Harbour Lighthouse** is in your collection as a custom set with one owned copy. You have done the first part check of that copy, and it has one missing part. It takes about 10 minutes. Every number and name here is an invented example, so the numbers on your screen can differ.

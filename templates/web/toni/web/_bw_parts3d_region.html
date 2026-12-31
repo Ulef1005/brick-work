@@ -1,6 +1,6 @@
 {% macro tile(t) %}
 <a class="bw-p3d-c" id="p-{{ t.item_id }}" href="{{ t.href }}"{% if t.post_url or t.shape_url %} data-p3d-draw{% if t.post_url %} data-post="{{ t.post_url }}"{% endif %}{% if t.shape_url %} data-shape="{{ t.shape_url }}"{% endif %}{% endif %}>
-  <span class="bw-p3d-t">{% if t.image %}<img {{ bw_picture_attrs(t.image) }} alt="" loading="lazy">{% else %}<span class="bw-p3d-nopic">No picture</span>{% endif %}</span>
+  <span class="bw-p3d-t">{% if t.image %}<img {{ bw_picture_attrs(t.image) }} alt="" data-no-lightbox loading="lazy">{% else %}<span class="bw-p3d-nopic">No picture</span>{% endif %}</span>
   <span class="bw-p3d-num">{{ t.number }}</span>
   <span class="bw-p3d-n">{{ toni_part_name(t.name)|replace(' x ', ' × ') }}</span>
   <span class="bw-p3d-m">{{ t.text }}</span>
@@ -124,7 +124,7 @@
     <div class="bw-p3d-groups">
       {% for g in p3d.groups %}
         <a class="bw-p3d-g" href="{{ g.href }}">
-          <span class="bw-p3d-t">{% if g.picture %}<img src="{{ bw_static('web/toni/parts3d/' ~ g.picture ~ '.png') }}" alt="">{% else %}{{ toni_icon('box') }}{% endif %}</span>
+          <span class="bw-p3d-t">{% if g.picture %}<img src="{{ bw_static('web/toni/parts3d/' ~ g.picture ~ '.png') }}" alt="" data-no-lightbox>{% else %}{{ toni_icon('box') }}{% endif %}</span>
           <span><span class="bw-p3d-n">{{ g.name }}</span><span class="bw-p3d-m">{{ g.count }}</span></span>
         </a>
       {% endfor %}

@@ -59,7 +59,7 @@
   <a class="bc-detail-back" href="{{ back_url }}">{{ toni_icon("chevron-left") }}<span>Back</span></a>
   <h1>{{ title }}</h1>
   <span class="mono">{{ set_number }}</span>
-  {% if not copy and shown_copy is none %}<a class="bm-missing-switch" data-bm-build-switch role="switch" aria-checked="{{ 'true' if build_on else 'false' }}" aria-pressed="{{ 'true' if build_on else 'false' }}" href="{{ build_url }}"><span class="bm-switch-dot" aria-hidden="true"></span><span>Can I build it?</span></a>{% endif %}
+  {% if not copy and shown_copy is none %}<a class="bm-missing-switch" data-bm-build-switch role="switch" aria-checked="{{ 'true' if build_on else 'false' }}" href="{{ build_url }}"><span class="bm-switch-dot" aria-hidden="true"></span><span>Can I build it?</span></a>{% endif %}
 </div>
 <nav class="bm-full-tabs" aria-label="Views">
   {% for link in tab_links %}
@@ -220,7 +220,7 @@
     {% endif %}
     <div class="bm-sections">
       <h2 class="bm-sections-head">Sections</h2>
-      <button type="button" class="bm-missing-switch" data-bm-sections-switch role="switch" aria-checked="false" aria-pressed="false"><span class="bm-switch-dot" aria-hidden="true"></span><span>Colour by section</span></button>
+      <button type="button" class="bm-missing-switch" data-bm-sections-switch role="switch" aria-checked="false"><span class="bm-switch-dot" aria-hidden="true"></span><span>Colour by section</span></button>
       <ul class="bm-section-list">
         <li><a class="bm-section{% if sub_choice == 'whole' %} on{% endif %}" href="{{ sections_whole_url }}"{% if sub_choice == 'whole' %} aria-current="true"{% endif %}>Whole model</a></li>
         {% for row in sections_list %}

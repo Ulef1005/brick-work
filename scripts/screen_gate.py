@@ -102,6 +102,7 @@ WORLDS = WORLDS + ('demo-wish-parts',)   # screen 46 [wish-detail-parts] (#1317)
 WORLDS = WORLDS + ('real-demo',)   # the 'real' world built as the exported demo builds it (brickwork/demo/export.py): 6085-1 is a copy with four missing pieces and a ready 3D model; the 3D tutorial pictures of scripts/site_shots.py
 WORLDS = WORLDS + ('frames-set-not-owned',)   # frame 162 (#1586): the exported demo without a copy or wish of 6085-1, with its picture, ready 3D model and loose parts covering 517 of 631 pieces
 WORLDS = WORLDS + ('edge-folder',)   # the edge world with a scanned instruction folder (#1995): brickwork/demo/gate_edge.py stage_folder
+WORLDS = WORLDS + ('showcase-views',)   # frames 262 and 264 (#545): the showcase with two saved views, so a picture never makes one itself: brickwork/demo/gate_edge.py stage_views
 
 
 def build_store(name: str, store: Path) -> None:
@@ -113,6 +114,7 @@ def build_store(name: str, store: Path) -> None:
     layers['frames-import'] = frames.layer
     layers['demo-wish-parts'] = None
     layers['edge-folder'] = gate_edge.layer
+    layers['showcase-views'] = showcase.layer
     layers['real-demo'] = lambda: real.layer(demo=True)
     layers['frames-set-not-owned'] = frames.not_owned_layer
     dataset.build(store, layer=layers[name]() if layers[name] else None)
@@ -145,6 +147,8 @@ def build_store(name: str, store: Path) -> None:
         frames_import.stage(store)   # frames 74, 75, 82-85: the Import page's staged files and its finished import
     if name == 'edge-folder':
         gate_edge.stage_folder(store)   # the Instruction folder section and the booklets from it (#1995)
+    if name == 'showcase-views':
+        gate_edge.stage_views(store)   # a view with sets and one without (#545)
     if name == 'demo-wish-parts':
         gate_edge.stage_wish_parts(store)   # screen 46 [wish-detail-parts] (#1317): wish for an owned set and grouped part lists
 

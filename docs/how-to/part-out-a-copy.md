@@ -5,6 +5,8 @@ verified: 1.0
 
 # Part out a copy
 
+*Since 1.4.0.*
+
 Part out a [copy](../concepts/collection-model.md) when its parts may go into other builds. You can keep the copy as a donor and lend its parts, or dissolve it into loose stock.
 
 [Check the set's parts](check-set-parts.md) first. Parts that were never checked count as available only once you check them.

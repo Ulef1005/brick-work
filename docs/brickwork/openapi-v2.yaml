@@ -3739,7 +3739,10 @@ paths:
     post:
       operationId: post_wishes_by_id_to_owned
       x-mcp-tool: wish_to_owned
-      summary: Turn a wish into owned copies and archive the wish, one transaction.
+      summary: Turn a wish, or part of it, into owned copies or stock, and close or lower the wish, one transaction.
+      description: The number still wanted is the wish's quantity minus its filled count before the buy. The wish closes (it is archived) when the
+        bought `quantity` reaches that number. Otherwise the wish's quantity drops by the bought number and it keeps the filled count it had, as
+        its manual value (`qty_filled_manual`). Only this wish changes; `other_lists` names the other lists that want the same item.
       tags:
       - Wishlist
       security:
@@ -3760,7 +3763,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/WrittenCreated'
+                $ref: '#/components/schemas/WrittenToOwned'
         '404':
           $ref: '#/components/responses/NotFound'
         '409':
@@ -14631,8 +14634,10 @@ components:
       type: object
       properties:
         quantity:
+          description: How many you bought, at most the wish's quantity (more is `409`). Without it, the wish's whole quantity.
           type: integer
         condition:
+          description: Without it, the wish's condition, and `used` for a wish for any condition.
           type: string
           enum:
           - new
@@ -15813,6 +15818,45 @@ components:
           type: string
         idempotent_replay:
           type: boolean
+      additionalProperties: false
+    WrittenToOwned:
+      type: object
+      required:
+      - data
+      - event_id
+      - undo_url
+      - idempotent_replay
+      properties:
+        data:
+          $ref: '#/components/schemas/BoughtWish'
+        event_id:
+          type: integer
+        undo_url:
+          type: string
+        idempotent_replay:
+          type: boolean
+      additionalProperties: false
+    BoughtWish:
+      type: object
+      required:
+      - ids
+      - still_wanted
+      - other_lists
+      properties:
+        ids:
+          description: The new copies of a set, or the stock line of any other item.
+          type: array
+          items:
+            type: string
+        still_wanted:
+          description: How many this wish still wants after the buy. 0 means the wish is closed.
+          type: integer
+          minimum: 0
+        other_lists:
+          description: The names of the other active wishlists with a wish for the same item (for a part, in the same colour). Those wishes are not changed.
+          type: array
+          items:
+            type: string
       additionalProperties: false
     WrittenCopy:
       type: object

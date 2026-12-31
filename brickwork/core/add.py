@@ -1757,6 +1757,46 @@ def _save_receipt(db, receipt, via, actor):
     return {**receipt, 'event_id': event}
 
 
+# ---------- one row, reviewed and confirmed in one call ----------
+
+class Skipped(Exception):
+    """`decision=skip` on something already owned or wished: the client asked for the skip, so it is an answer (200), not an error."""
+
+    def __init__(self, item_id):
+        self.item_id = item_id
+
+
+def add_rows(db, item_id, color_id, where, *, quantity=1, condition=None, note=None, list_id=None, max_price=None, completeness=None, decision=None,
+             storage_id=None, lot_id=None):
+    """Add one reviewed row through the Add flow and return its receipt. `decision` is the API's: `skip` on something already owned or wished
+    raises `Skipped` (nothing is written; the view answers `200`), `another` adds anyway; none adds only what is new. The failures of the review
+    are `422`, a duplicate `409`."""
+    row = {'item_id': item_id, 'color_id': color_id, 'quantity': quantity, 'condition': condition or ('any' if where == 'wishlist' else 'used'),
+           'note': note, 'max_price': max_price}
+    proposal = resolve(db, [row], where, list_id=list_id or 'default')
+    if proposal['unresolved']:
+        raise errors.ValidationFailed(proposal['unresolved'][0]['reason'])
+    shown = proposal['items'][0]
+    if decision == 'skip':
+        if shown['owned'] or shown['wished']:
+            raise Skipped(item_id)
+        decision = 'another'
+    edit = {k: v for k, v in {'quantity': quantity, 'completeness': completeness, 'decision': decision or '', 'storage_id': storage_id, 'lot_id': lot_id,
+                              'note': note, 'list_id': list_id}.items() if v is not None}
+    try:
+        rows = validate_edits(db, proposal['items'], [edit])
+    except errors.BrickWorkError:
+        raise
+    except ValueError as error:
+        if str(error).startswith(('Already owned', 'Already on')):
+            raise errors.Conflict(str(error)) from None
+        raise
+    made = confirm(db, rows, batch=uuid.uuid4().hex)
+    if not made:
+        raise errors.ValidationFailed('Nothing was added')
+    return made[0]
+
+
 # ---------- Fetch from Rebrickable: the copies its receipt asked for (M.8f) ----------
 
 UNSETTLED = f"""FROM main.event e WHERE e.entity_kind='add' AND e.field='receipt' AND json_extract(e.new_value, '$.fetch_job') IS NOT NULL

@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **Buying part of a wish keeps its filled count, in the API and MCP** (#2050). `POST /wishes/{id}/to-owned` now closes a wish when you buy as many as it still wants, which is its quantity minus the number already filled. If you buy fewer, the quantity drops and the filled count stays: after buying 1, "1 of 3" becomes "1 of 2". Before, the wish closed only when you bought its whole quantity. The answer also says how many are still wanted and which other lists want the same item. One Undo takes everything back.
+
 ## Brick Work 1.4.0 (schema 4.17) · 2027-01-02
 
 > **Stop Brick Work and copy `brickwork.db` and `catalogue.db` before you upgrade,** with any `-wal` files beside them. The database changes from 4.12 to 4.17, and 1.3.1 cannot open it afterwards. The only way back is your copy. [Upgrade](https://brick-work.app/docs/how-to/upgrade/) shows the steps.

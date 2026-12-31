@@ -28,6 +28,16 @@ The price now is `display_price`, the quote for the wish's condition. For Any it
 
 `wish` (the wishes) has a uuid `id`, `wishlist_id TEXT NOT NULL DEFAULT 'default' REFERENCES wishlist(id)`, a `kind` word, `item_id` and, for a part, `color_id`. The partial unique index `wish_live_key` is `(wishlist_id, item_id, color_key)` where `archived_at IS NULL`: wishes in different lists may share an item and colour. A maximum price and its currency are stored together or not at all (`max_price`, `max_price_currency`); so are the maximum price with box (`max_price_boxed`, `max_price_boxed_currency`, schema 4.1, #131). A wish's flags are `wish_flag` rows. A wish also has `priority` (1 to 999, schema 4.9, #690) and `added_via` (schema 4.8, #551). A file has the tables from `setup` or the migration (`docs/data-model-4.0`); later steps upgrade it in place ([Developers](../developer/index.md)). The first was the 4.0 → 4.1 step that adds the max with box ([schema notes](https://github.com/Ulef1005/brick-work/blob/main/docs/brickwork/schema-notes.md#41-wish-max-price-with-box-131)).
 
+## Buy a wish
+
+Buying a wish, or part of it, adds copies for a set and loose stock for every other kind. The condition is the one you give, else the wish's condition if it is new or used, else used.
+
+What is still wanted is the wished quantity minus the filled count before the buy. If you buy that many or more, the wish is archived. This also applies to a wish that was already filled. Otherwise the quantity drops by the number bought, and the filled count from before the buy is kept as the manual filled value. After you buy 1, "0 of 3" becomes "0 of 2" and "1 of 3" becomes "1 of 2" on the page. The count is kept because a set wish counts every live copy as filled, so the bought copy would be counted twice.
+
+The consequence: copies added later in another way do not raise the count of this wish. Clear the manual filled value to count them again.
+
+One Undo restores the quantity and the filled count, and takes the bought copies or stock away.
+
 ## Import
 
 Add → File supports BrickLink `INVENTORY` and `WANTEDLIST` XML and Rebrickable CSV. Choose the wishlist destination. With Use BrickLink wanted list ids enabled, an item's `WANTEDLISTID` selects a stored linked list. Unknown ids propose a new `BrickLink <id>` list in preview and create it only on confirmation. Turn off the option or change the row's list to pick an existing target instead. Preview itself writes nothing. Unresolved catalogue identities and colour mappings remain in the unresolved preview.
@@ -81,6 +91,7 @@ All API operations use the existing authentication, write/read-only policy and i
 - `POST /api/v2/wishlists/{id}/restore`
 - `POST /api/v2/wishlists/{id}/transfer` with `{"ids":["<wish uuid>","<wish uuid>"],"copy":false}`; `id` is the target list; use `copy:true` to copy
 - Wishes expose `list_id`, accept it on create/patch, and filter with `GET /api/v2/wishes?list={id}`
+- `POST /api/v2/wishes/{id}/to-owned` with optional `quantity`, `condition`, `completeness` buys a wish or part of it (see Buy a wish)
 - `GET /api/v2/wishlists/{id}/export.xml` or `.csv?kind=sets|parts`; `id=all` includes every active list
 - Add `summary=true` to export for a JSON envelope with `content`, `summary`, `filename`, `mimetype`. A direct API download also supplies `X-Wishlist-Exported`, `X-Wishlist-Omitted`, and `X-Wishlist-Notes` counts.
 

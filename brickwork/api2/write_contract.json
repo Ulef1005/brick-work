@@ -5449,6 +5449,7 @@
           "type": "string"
         },
         "condition": {
+          "description": "Without it, the wish's condition, and `used` for a wish for any condition.",
           "enum": [
             "new",
             "used"
@@ -5456,6 +5457,7 @@
           "type": "string"
         },
         "quantity": {
+          "description": "How many you bought, at most the wish's quantity (more is `409`). Without it, the wish's whole quantity.",
           "type": "integer"
         }
       },

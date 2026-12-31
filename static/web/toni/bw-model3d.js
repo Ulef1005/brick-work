@@ -2447,7 +2447,6 @@ function start(stage) {
   function setBuild(on) {
     buildOn = on;
     ended = false;
-    buildSwitch.setAttribute('aria-pressed', on ? 'true' : 'false');
     buildSwitch.setAttribute('aria-checked', on ? 'true' : 'false');
     if (buildNote) buildNote.hidden = !on;
     for (const shareBtn of document.querySelectorAll('[data-bm-build-share]')) shareBtn.hidden = !on;
@@ -2491,7 +2490,6 @@ function start(stage) {
     if (!sectionsData || !sectionsSwitch) return;
     sectionsOn = !sectionsOn;
     sectionsSwitch.setAttribute('aria-checked', sectionsOn ? 'true' : 'false');
-    sectionsSwitch.setAttribute('aria-pressed', sectionsOn ? 'true' : 'false');
     applyBatchVisuals();
     if (shown) requestDraw();
   }

@@ -283,7 +283,10 @@ const scenarios = {
   assert.equal(link.tagName, 'A');
   assert.equal(link.className, 'bw-add-open');
   assert.equal(link.href, '/collection/item/7?from=add');
-  assert.equal(link.attributes['aria-label'], 'Open 123-1 Synthetic castle');
+  // Named by its own text, number and name apart; the picture says the same and stays silent.
+  assert.equal(link.attributes['aria-label'], undefined);
+  assert.equal(link.children[0].attributes['aria-hidden'], 'true');
+  assert.equal(link.children[1].children.map(c => c.textContent ?? c).join(''), '123-1 Synthetic\u00a0castle');
   assert.equal(link.children[0].className, 'bw-add-picture');
   assert.equal(link.children[1].className, 'identity');
   assert.equal(link.children[2].tagName, 'SVG');
@@ -301,7 +304,8 @@ const scenarios = {
   assert.equal(select.textContent, 'Select');
 
   // Set row without name falls back to number, and To check stays outside the link.
-  assert.equal(second.children[0].attributes['aria-label'], 'Open 456-1');
+  assert.equal(second.children[0].attributes['aria-label'], undefined);
+  assert.equal(second.children[0].children[1].children[0].textContent, '456-1');
   assert.equal(hasNestedAnchor(second), false);
   assert.deepEqual(anchors(second).map(a => a.href), ['/collection/item/8?from=add', '/manage/unresolved']);
   assert.equal(second.children[1].textContent, 'To check · Unresolved figures');

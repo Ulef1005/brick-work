@@ -766,7 +766,7 @@ def test_build_switch_carries_the_state_url_and_stage_keeps_its_attributes(setpa
     assert 'data-model-triangles="42000"' in stage
     switch = re.search(r'<button[^>]*data-bm-build-switch[^>]*>', html).group(0)
     assert 'data-build-state-url="/models/build-state/173"' in switch
-    assert 'aria-pressed="false"' in switch
+    assert 'aria-checked="false"' in switch and 'aria-pressed' not in switch
     assert 'data-bm-build-note hidden' in html
 
 

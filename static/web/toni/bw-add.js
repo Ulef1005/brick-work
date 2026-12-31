@@ -206,14 +206,14 @@
   const text = el('div', undefined, 'identity');
   const colour = colours.find(c => String(c.color_id) === String(row.color_id));
   if (colour) {const chip = el('span', colour.name || 'Unknown colour', 'bw-add-colour'); chip.style.background = /^[0-9a-f]{6}$/i.test(colour.rgb || '') ? '#' + colour.rgb : 'var(--tw-surface-2)'; chip.style.color = ink(colour.rgb); text.append(chip);}
-  text.append(el('span',row.label || row.number,'mono'), el('strong',window.BrickFormatting.nowrapTail(row.unknown ? 'Not in the catalogue' : row.name)));
+  text.append(el('span',row.label || row.number,'mono'), ' ', el('strong',window.BrickFormatting.nowrapTail(row.unknown ? 'Not in the catalogue' : row.name)));
   const check = row.to_check ? el('a','To check · Unresolved figures') : null;
   if (check) check.href = '/manage/unresolved';
   if (link && row.url) {
    const open = el('a', undefined, 'bw-add-open'); open.href = row.url;
-   const openLabel = [row.label || row.number, row.name].map(v => String(v || '').trim()).filter(Boolean).join(' ');
-   open.setAttribute('aria-label', `Open ${openLabel}`);
-   open.append(picture(row), text);
+   // The link is named by its own text (number, then name), so the spoken name is the visible one: the picture beside it says the same and stays silent.
+   const pic = picture(row); pic.setAttribute('aria-hidden', 'true');
+   open.append(pic, text);
    const icon = chevron(); if (icon) open.append(icon);
    open.addEventListener('click', event => {if (event && (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey || (event.button ?? 0) !== 0)) return; saveSearch();});
    wrap.append(open); if (check) wrap.append(check); return wrap;

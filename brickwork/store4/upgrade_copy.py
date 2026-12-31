@@ -15,9 +15,10 @@ import stat
 import time
 
 from . import backup_file, swap
-from .connect import UPGRADES, _probe_version, _uri
+from .connect import SCHEMA_VERSION, UPGRADES, _probe_version, _uri
 
 _log = logging.getLogger(__name__)
+WAIT_WARNING = 10                                       # seconds of waiting for the lock before a warning says why the start takes so long
 
 
 def _free(folder):
@@ -45,25 +46,30 @@ def _line(error):
 
 @contextmanager
 def lock(path):
-    """Hold `<database>.upgrade.lock`, so that processes which start together make one copy. Yields False where no lock can be had.
+    """Hold `<database>.upgrade.lock`, so that processes which start together make one copy. Yields the open lock file, or None where no
+    lock can be had.
 
     A file lock and not a SQLite write lock: a process that waits for a SQLite lock fails after 5 seconds, and the copy of a large file
     takes longer. There is no time limit, because a killed holder frees the lock. The lock file is never deleted: that would be a race."""
     path = Path(path).resolve()
+    name = path.with_name(path.name + '.upgrade.lock')
     file = None
     try:
-        held = False
+        held = None
         try:
-            file = open(path.with_name(path.name + '.upgrade.lock'), 'a')
-            waiting = False
-            while not held:
+            file = _open_lock(name)
+            since, warned = None, False
+            while held is None:
                 try:
                     fcntl.flock(file, fcntl.LOCK_EX | fcntl.LOCK_NB)
-                    held = True
+                    held = file
                 except BlockingIOError:
-                    if not waiting:
+                    if since is None:
                         _log.info('Waiting for another process that upgrades %s', path)
-                        waiting = True
+                        since = time.monotonic()
+                    elif not warned and time.monotonic() - since >= WAIT_WARNING:
+                        _log.warning('Still waiting for the lock file %s, because another process is upgrading the collection', name)
+                        warned = True
                     time.sleep(0.1)                             # no blocking flock: the app runs under gevent
         except OSError as error:
             _log.warning('No copy of %s can be made before the upgrade, because its lock file cannot be used (%s). A copy needs %s free '
@@ -71,15 +77,93 @@ def lock(path):
         yield held                                              # outside the except: an error of the upgrade is never caught here
     finally:
         if file is not None:
-            file.close()
+            with suppress(OSError):
+                file.close()
+
+
+def _open_lock(name):
+    """Open the lock file for reading and writing. We write into it, so it must never be a link to something of the user's."""
+    descriptor = os.open(name, os.O_RDWR | os.O_CREAT | os.O_APPEND | os.O_NOFOLLOW, 0o666)
+    try:
+        info = os.fstat(descriptor)
+        if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1:
+            raise OSError(f'{name} is not a plain file with one name')
+        return os.fdopen(descriptor, 'a+b')
+    except BaseException:
+        with suppress(OSError):
+            os.close(descriptor)
+        raise
+
+
+def _name(path):
+    """The pattern of the name of a finished copy of this database: the version, then the time."""
+    return re.escape(path.name) + r'\.before-upgrade-(\d+\.\d+)-(\d{8}T\d{12}Z)'
 
 
 def _copies(path):
-    """The finished copies of this database as (time, version, file). The whole name must match, and links and folders do not count."""
-    pattern = re.compile(re.escape(path.name) + r'\.before-upgrade-(\d+\.\d+)-(\d{8}T\d{12}Z)', re.ASCII)
+    """The finished copies of this database as (time, version, file). The whole name must match. Links, folders, files with more than one
+    hard link and the database itself do not count, so none of them is ever used again, recorded or deleted."""
+    pattern = re.compile(_name(path), re.ASCII)
+    database = os.stat(path)
+    copies = []
     with os.scandir(path.parent) as entries:
-        return [(found[2], found[1], path.parent / entry.name) for entry in entries
-                if (found := pattern.fullmatch(entry.name)) and entry.is_file(follow_symlinks=False)]
+        for entry in entries:
+            if not (found := pattern.fullmatch(entry.name)):
+                continue
+            try:
+                info = entry.stat(follow_symlinks=False)
+            except OSError:
+                continue
+            if stat.S_ISREG(info.st_mode) and info.st_nlink == 1 and (info.st_dev, info.st_ino) != (database.st_dev, database.st_ino):
+                copies.append((found[2], found[1], path.parent / entry.name))
+    return copies
+
+
+def _number(version):
+    """'4.10' as (4, 10): as text it would sort before '4.9'."""
+    return tuple(map(int, version.split('.')))
+
+
+def _recorded(file, path):
+    """What the lock file says about an unfinished upgrade, as (copy, its version, target), or None. Only a whole record that names a
+    finished copy of this database counts; anything else is ignored and is never a reason to delete."""
+    file.seek(0)
+    content = file.read(4096)
+    if os.fstat(file.fileno()).st_size > len(content):
+        return None
+    found = re.fullmatch(f'({_name(path)})' + r'\n(\d+\.\d+)\n', os.fsdecode(content), re.ASCII)
+    if not found:
+        return None
+    named = path.parent / found[1]                                  # the pattern holds the whole name: never a path
+    if named not in [copy for _, _, copy in _copies(path)]:
+        return None
+    return named, found[2], found[4]
+
+
+def record(file, path, copy, version):
+    """Keep in the lock file which copy is the first one of an unfinished upgrade, and return it, or None. Call it with `lock` held,
+    after `make` and before the first step; `copy` is what `make` returned and `version` is what the collection is at now."""
+    path = Path(path).resolve()
+    first = None
+    try:
+        if found := _recorded(file, path):
+            named, old, target = found
+            if _number(old) < _number(version) < _number(target):   # steps of that upgrade are committed: this is where the user came from
+                return named
+            if _number(version) < _number(target):
+                first = named
+        if copy is None:
+            return first
+        # Replace the record. Either that upgrade was completed (version >= target) and the process died before its clean-up, or no
+        # step was committed yet (version == recorded version) and this copy is the newer state of the same version.
+        file.seek(0)
+        file.truncate()
+        file.write(os.fsencode(f'{copy.name}\n{SCHEMA_VERSION}\n'))
+        file.flush()
+        os.fsync(file.fileno())
+    except OSError as error:
+        _log.warning('The lock file of %s could not be read or written: %s', path, _line(error))
+    return copy if copy is not None else first
 
 
 def _remove_regular(part):
@@ -91,11 +175,11 @@ def _remove_regular(part):
                 os.unlink(file)
 
 
-def _copy_mode(path, part):
-    """Give the copy the mode of the database, never a wider one. It stays 0600 where that cannot be done."""
+def _copy_mode(path, part, limit=0o777):
+    """Give the copy the mode of the database, never a wider one, and no bit outside `limit`. It stays 0600 where that cannot be done."""
     with suppress(OSError):
         database = os.stat(path)
-        mode = database.st_mode & 0o777
+        mode = database.st_mode & limit & 0o777
         if os.stat(part).st_gid != database.st_gid:
             try:
                 os.chown(part, -1, database.st_gid)
@@ -145,8 +229,9 @@ def make(path):
             if same:
                 _remove_regular(part)
                 with suppress(OSError):                             # the database may have been made narrower since that copy
-                    if os.stat(old).st_mode & ~os.stat(path).st_mode & 0o777:
-                        _copy_mode(path, old)
+                    database, kept = os.stat(path), os.stat(old)
+                    if kept.st_mode & ~database.st_mode & 0o777 or kept.st_gid != database.st_gid:
+                        _copy_mode(path, old, kept.st_mode)         # never a bit that the copy does not have now
                 return _made(version, old)
         _copy_mode(path, part)                                      # before the final name exists
         final = path.with_name(f'{path.name}.before-upgrade-{version}-{datetime.now(timezone.utc).strftime(backup_file.STAMP)}')
@@ -167,22 +252,30 @@ def make(path):
     return _made(version, final)
 
 
-def clean_up(path, keep):
+def clean_up(file, path, keep, first):
     """After a successful upgrade, with `lock` held: remove every finished copy of this database but `keep`, the one this start made or
-    confirmed. The times in the names are not trusted, because a computer may start with a wrong clock."""
-    if keep is None:
-        return
+    confirmed, and `first`, the one of the version the user came from. Without `keep` nothing is removed. The record in the lock file
+    `file` ends here. The times in the names are not trusted, because a computer may start with a wrong clock."""
     path = Path(path).resolve()
+    if keep is not None:
+        try:
+            found = [copy for _, _, copy in _copies(path)]
+        except OSError as error:
+            _log.warning('Older copies of %s were not removed: %s', path, _line(error))
+            found = []
+        if keep in found:
+            for copy in found:
+                if copy not in (keep, first):
+                    try:
+                        os.unlink(copy)
+                    except OSError as error:
+                        _log.warning('The older copy %s was not removed: %s', copy, _line(error))
+                    else:
+                        _log.warning('The older copy %s was removed', copy)
     try:
-        found = [file for _, _, file in _copies(path)]
+        file.seek(0)
+        file.truncate()
+        file.flush()
+        os.fsync(file.fileno())
     except OSError as error:
-        _log.warning('Older copies of %s were not removed: %s', path, _line(error))
-        return
-    if keep not in found:
-        return
-    for file in found:
-        if file != keep:
-            try:
-                os.unlink(file)
-            except OSError as error:
-                _log.warning('The older copy %s was not removed: %s', file, _line(error))
+        _log.warning('The lock file of %s was not emptied: %s', path, _line(error))

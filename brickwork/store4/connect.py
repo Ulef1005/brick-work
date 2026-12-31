@@ -343,7 +343,7 @@ def bring_up_to_date(path):
     does the same, a read-only one never writes and refuses a file that still needs it.
 
     A copy of the file is made before the first step (#2043, `upgrade_copy`). Processes that start together take turns, so they make
-    one copy; after a successful upgrade only that copy stays."""
+    one copy; after a successful upgrade that copy stays, and the first one of an upgrade that stopped halfway."""
     with closing(sqlite3.connect(_uri(path, 'ro'), uri=True)) as probe:
         old = (_meta(probe) or {}).get('schema_version')
         if old not in UPGRADES:
@@ -352,21 +352,22 @@ def bring_up_to_date(path):
     from . import upgrade_copy                           # late: it imports swap, which imports this module
     with upgrade_copy.lock(path) as held:
         try:
-            copy = None
-            if held:
+            copy = first = None
+            if held is not None:
                 with closing(sqlite3.connect(_uri(path, 'ro'), uri=True)) as again:
                     version = _probe_version(again)      # another process may have upgraded the file while this one waited
                 if version not in UPGRADES:
                     return version
                 copy = upgrade_copy.make(path)
+                first = upgrade_copy.record(held, path, copy, version)
             reached = upgrade(path)
         except sqlite3.OperationalError as exc:
             hint = ('another process holds the file; open it again in a moment' if 'locked' in str(exc) or 'busy' in str(exc)
                     else 'make it writable and open it again')
             raise UpgradeFailed(f'{path} is a Brick Work {old} collection and could not be upgraded to {SCHEMA_VERSION} '
                                 f'in place ({exc}); {hint}') from exc
-        if held and reached == SCHEMA_VERSION:
-            upgrade_copy.clean_up(path, copy)
+        if held is not None and reached == SCHEMA_VERSION:
+            upgrade_copy.clean_up(held, path, copy, first)
         return reached
 
 

@@ -14,14 +14,19 @@ An in-place upgrade changes the only database a user has, and there is no way ba
 - **Processes that start together take turns through a file lock** (`<database name>.upgrade.lock`), not a SQLite lock. A process that waits for a SQLite lock fails after 5 seconds, and the copy of a large file can take a minute. A process that gets the lock reads the version again and makes no copy for an upgraded file.
 - **The upgrade goes on without a copy** when there is too little free space, the folder cannot be written, there is no file lock, or the copy fails its check. The log says why and how many bytes a copy needs. A start that worked before this change still works.
 - **A copy with identical bytes is used again.** After a failed upgrade, the next start makes the copy under its temporary name and compares it with the finished copies of the same version. An identical one means the database has not changed, so no second copy stays.
-- **One copy stays.** After a successful upgrade, only the copy of that start remains. Only regular files whose whole name matches the pattern for this database are removed.
+- **The copy of the version the user came from stays.** After a successful upgrade, the copy of that start remains, and the first copy of an upgrade that stopped halfway. All other finished copies are removed, each with a log line. Only regular files with one hard link whose whole name matches the pattern for this database are used again or removed; the database itself never is.
+- **The lock file holds a record while an upgrade is unfinished:** the name of the copy and the target schema version, one line each. The record counts only when it matches as a whole, names a finished copy of this database, and the collection is now between the version of that copy and the target. Otherwise the record of the copy of this start replaces it. So when no step was committed yet and the database changed between two failed starts, the newer copy of the same version is the recorded one: it is still the version the user came from, and it holds the latest data. A start without a copy changes nothing. Other content is ignored and is never a reason to delete. A lock file that is a link is not written. A successful upgrade empties the file.
 
 ## Consequences
 
 - An upgrade needs free space for one copy of the database, and the first start takes longer on a large one.
 - An older Brick Work that is still running may write while the copy is made. Those changes may be missing from the copy, which is one reason why the user stops the app first.
 - The catalogue is not copied. Users are still asked to copy `brickwork.db` and `catalogue.db` before an upgrade.
-- When an upgrade over several versions stops halfway and a later start finishes it, the copy that stays is the one of the version where it stopped. The version the user came from may not open it, so the user's own copy is the way back.
+- When an upgrade over several versions stops halfway and a later start finishes it, two copies stay until the next upgrade is completed: the one of the version the user came from and the newest one.
+- When the process dies after the last step but before the clean-up, the record stays. A normal start does nothing about it. The next upgrade sees that the target was reached, records its own copy and cleans up.
+- Older copies stay when a start could make no copy.
+- A user who comes from 1.2.2 or older and has price data to trim needs space for two copies at that first start: the backup before the trim and this one.
+- Files with more than one hard link are left alone.
 - The copy holds the stored source keys in encrypted form, like the backup before the price trim.
 
 ## Links

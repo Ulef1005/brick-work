@@ -125,7 +125,7 @@ To restore it:
 
 1. Stop Brick Work.
 2. Move `brickwork.db`, `brickwork.db-wal` and `brickwork.db-shm` out of the folder, as far as they exist.
-3. Copy the copy to `brickwork.db`.
+3. Copy the copy to `brickwork.db`. If there are two copies, take the one whose name has the schema version you came from.
 4. Put back the `catalogue.db` you copied before the upgrade. This file holds no catalogue.
 5. Start the Brick Work version you came from ([Go back](upgrade.md#go-back) has the steps). The newer version would upgrade the file again.
 

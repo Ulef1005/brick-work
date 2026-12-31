@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **A copy before every upgrade** (#2043). Before a new version changes your database, Brick Work now writes a checked copy beside it, named `brickwork.db.before-upgrade-<old version>-<time>`. The newest copy stays, and you can delete it once you have checked your collection. If an upgrade stops halfway and a later start finishes it, the copy of the version you came from stays too, until the next upgrade is completed. A copy needs as much free space as the database plus 64 MB; with too little space the log says so and the upgrade goes on without a copy. The copy does not hold the catalogue, so still stop Brick Work and copy `brickwork.db` and `catalogue.db` before you upgrade. See [Upgrade Brick Work](docs/how-to/upgrade.md#the-copy-brick-work-makes).
+
 ## Brick Work 1.4.0 (schema 4.17) · 2027-01-02
 
 > **Stop Brick Work and copy `brickwork.db` and `catalogue.db` before you upgrade,** with any `-wal` files beside them. The database changes from 4.12 to 4.17, and 1.3.1 cannot open it afterwards. The only way back is your copy. [Upgrade](https://brick-work.app/docs/how-to/upgrade/) shows the steps.

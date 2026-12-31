@@ -4,7 +4,7 @@
 <section class="panel stack login-panel">
   <h1>{{ toni_icon('login') }} Login</h1>
   {% if wait %}<div class="notice warning" role="alert" id="login-error"><h2>Too many attempts</h2><p>Try again in {{ wait }} s.</p></div>
-  {% elif unusable %}<div class="notice warning" role="alert" id="login-error"><h2>Sign-in is not possible</h2><p>Brick Work cannot use the file sign-in.json beside its database. Move that file away, then load this page again and log in.</p></div>
+  {% elif unusable %}<div class="notice warning" role="alert" id="login-error"><h2>Sign-in is not possible</h2><p>Brick Work cannot use the file sign-in.json beside its database. Move that file away, or restart Brick Work once with BW_SECOND_FACTOR=off if the file is damaged. Then load this page again and log in.</p></div>
   {% elif wrong_password %}<div class="notice warning" role="alert" id="login-error"><h2>Wrong password</h2><p>The password you submitted is incorrect.</p></div>{% endif %}
   {# Behaviour contract: password id/name, POST endpoint and next query preserved. #}
   <form class="stack" action="{{ url_for('login.do_login', next=next) }}" method="post">

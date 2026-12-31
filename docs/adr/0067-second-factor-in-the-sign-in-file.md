@@ -1,0 +1,33 @@
+# 0067. A second factor in the sign-in file
+
+- **Status:** accepted; amends [0064](0064-browser-sessions-end-after-30-days.md) (`BW_SECOND_FACTOR=off` sets a damaged file aside)
+- **Date:** 2027-01-01
+- **Decided by:** brick-work session, in [#2037](https://github.com/Ulef1005/brick-work/issues/2037)
+
+## Context
+
+The password is the only thing that protects a sign-in. A second factor needs a secret, recovery codes and a count of wrong codes that every process serving the login page sees, and a way back in for the owner of the server. This decision covers the part without screens.
+
+## Decision
+
+- **Authenticator codes follow RFC 6238, made with the standard library.** One step on each side is accepted, a step is used once, and a code is checked and stored under the file lock in one step.
+- **The secret is encrypted with the key of the source keys,** so a copy of `sign-in.json` alone does not give it away. When that key is missing or changed, authenticator codes are refused with a clear error and the password alone is never enough. Recovery codes still work, because they are hashes, and so does the off setting. No new key is made while checking.
+- **Ten recovery codes of 80 random bits,** stored as hashes, each used once.
+- **Wrong codes are counted per client address and per login.** The count per login is stored in the file and has the upper limit of the login back-off. Recovery codes are outside the count per login: a stranger must not lock the owner out.
+- **Set-up takes two steps:** a secret is pending until a code from it is confirmed. Confirming ends every session.
+- **A read-only instance refuses set-up and removal,** not signing in.
+- **`BW_SECOND_FACTOR=off` removes the second factor once, not at every start:** a start that finds nothing to remove changes nothing and keeps the sessions. It also sets a damaged file aside as `sign-in.json.damaged`.
+- **Without a writable folder no second factor can be set up;** it is never kept in memory only.
+
+## Consequences
+
+- Whoever can remove `sign-in.json` or set the environment can remove the second factor. They own the server.
+- Going back to an older release ignores the second factor.
+- A restored database does not change it.
+- When the clock is set back, authenticator codes are refused until it has caught up. Recovery codes work.
+- There is no page yet.
+
+## Links
+
+- Issues: [#2037](https://github.com/Ulef1005/brick-work/issues/2037)
+- Code: `brickwork/core/signin.py`, `brickwork/core/throttle.py`

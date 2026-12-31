@@ -1,6 +1,6 @@
 # 0064. Browser sessions end after 30 days
 
-- **Status:** accepted
+- **Status:** accepted; amended by [0067](0067-second-factor-in-the-sign-in-file.md) (`BW_SECOND_FACTOR=off` sets a damaged file aside)
 - **Date:** 2027-01-01
 - **Decided by:** brick-work session, in [#2036](https://github.com/Ulef1005/brick-work/issues/2036)
 

@@ -25,6 +25,8 @@ def setup_app(app: Flask) -> None:
     from .limits import install as install_body_limits
     install_body_limits(app)
     logging.basicConfig(level=logging.DEBUG if app.config['DEBUG'] else logging.INFO)
+    from .core import signin
+    signin.apply_off_setting()  # BW_SECOND_FACTOR=off, before LoginManager reads the sign-in state
     LoginManager(app)
     # Session cookies are never sent on cross-site POSTs (CSRF defence in depth).
     for name in ('SESSION_COOKIE_SAMESITE', 'REMEMBER_COOKIE_SAMESITE'):

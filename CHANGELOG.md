@@ -3,6 +3,7 @@
 ## Unreleased
 
 - **Sessions end after 30 days** (#2036). A browser now stays logged in for 30 days after you log in, then asks for the password again. Browsers that are logged in when you upgrade stay logged in for up to 30 days more. Brick Work keeps this in `sign-in.json` beside the database; the file need not be in your backup. If the file is damaged, nobody can log in until you move it away, and the login page says so.
+- **Groundwork for a second factor** (#2037). Brick Work can now check codes from an authenticator app and recovery codes, but there is no page to set them up yet, so your login stays as it is. New setting `BW_SECOND_FACTOR=off`: at the next start it removes a second factor and ends every session. It also sets a damaged `sign-in.json` aside, so you can log in again. See [Settings](docs/reference/settings.md#login-and-security).
 
 ## Brick Work 1.4.0 (schema 4.17) · 2027-01-02
 

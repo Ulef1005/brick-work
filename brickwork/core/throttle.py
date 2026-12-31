@@ -2,6 +2,7 @@
 
 In-process and per worker: a restart forgets the counters, and several processes count separately.
 That bounds guessing to a few attempts per delay without a shared store. Nothing submitted is kept.
+The count per login of the second factor is not here but in `sign-in.json` (core/signin.py).
 """
 import logging
 import os
@@ -15,6 +16,13 @@ CAP = 10000  # clients remembered; the oldest are dropped first
 def _setting(name, default):
     value = os.environ.get(name, '')
     return int(value) if value.isdigit() and int(value) > 0 else default
+
+
+def delay(failures):
+    """Seconds to wait after this many failures in a row, shared with the count the sign-in file keeps."""
+    allowed, ceiling = Throttle.limits()
+    # The exponent is capped so a huge stored count cannot build a huge number.
+    return 0 if failures < allowed else min(2 ** min(failures - allowed, 40), ceiling)
 
 
 class Throttle:
@@ -45,7 +53,7 @@ class Throttle:
             entry[0] += 1
             entry[2] = now
             if entry[0] >= allowed:
-                entry[1] = now + min(2 ** (entry[0] - allowed), ceiling)
+                entry[1] = now + delay(entry[0])
             failures = entry[0]
         LOG.warning('%s failed for %s (%d in a row)', self.label, client, failures)
 

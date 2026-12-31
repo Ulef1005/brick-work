@@ -17,7 +17,7 @@ On/off settings take `1` for on. Where a setting accepts more spellings, the tab
 |---|---|---|
 | `BW_AUTHENTICATION_PASSWORD` | none | The browser login password. Without it the server refuses to start, unless `BW_ALLOW_NO_LOGIN=1`. |
 | `BW_ALLOW_NO_LOGIN` | off | `1` (or `true`, `yes`) runs without a password on purpose: anyone who can reach the app can edit the collection, export the database and create API tokens. |
-| `BW_AUTHENTICATION_KEY` | generated | Signs browser sessions. When empty, a key is generated into `session.key` beside the database. Changing it ends every session. |
+| `BW_AUTHENTICATION_KEY` | generated | Signs browser sessions. When empty, a key is generated into `session.key` beside the database. Changing it ends every session. Whatever the key is, a session ends 30 days after the login. Brick Work keeps what it needs for that in `sign-in.json` beside the database; without a writable folder every restart ends the sessions, even with a key set. |
 | `BW_SECURE_COOKIES` | off | `1` sends the session cookie only over HTTPS. Set it when the app is served over HTTPS. |
 | `BW_TRUSTED_PROXIES` | `0` | How many reverse proxies in front of the app are trusted for their `X-Forwarded-*` headers (client address, scheme, host). Usually `1` behind a proxy; `0` trusts none, which is right when clients reach the app directly. |
 | `BW_LOGIN_MAX_FAILURES` | `5` | Failed logins or API token checks per client address before the back-off starts. A value that is not a positive whole number falls back to the default. |

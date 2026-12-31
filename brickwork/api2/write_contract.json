@@ -4750,6 +4750,11 @@
           },
           "description": "Source order per step and item kind: `{step: {kind or \"*\": [source ids]}}`, the steps being `pictures` (design 6.8), `metadata` and `market_price`. A step that is sent replaces that step; a step that is left out keeps its order.",
           "type": "object"
+        },
+        "try_one_tonight": {
+          "default": true,
+          "description": "Whether the **Try one tonight** suggestions are on (#2055). On by default.",
+          "type": "boolean"
         }
       },
       "type": "object"

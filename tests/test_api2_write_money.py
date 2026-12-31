@@ -164,6 +164,15 @@ def test_the_bricklink_part_list_preference_is_a_setting_with_its_own_event(v2, 
     assert write(v2, '/settings', 'patch', {'prefer_bricklink_inventory': 'yes'}).status_code == 422
 
 
+def test_the_try_one_tonight_switch_is_on_until_switched_off(v2, world, pair):
+    assert call(v2, '/settings').json['data']['try_one_tonight'] is True
+    off = write(v2, '/settings', 'patch', {'try_one_tonight': False})
+    validate(off, 'patch_settings')
+    assert off.json['data']['try_one_tonight'] is False and off.json['event_id']
+    assert call(v2, '/settings').json['data']['try_one_tonight'] is False
+    assert write(v2, '/settings', 'patch', {'try_one_tonight': 'off'}).status_code == 422
+
+
 def test_a_setting_that_is_already_so_changes_nothing_and_says_so(v2, world, pair):
     count = len(events(pair))
     same = write(v2, '/settings', 'patch', {'retail_country': 'DE'})

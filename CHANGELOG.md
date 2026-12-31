@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **A setting for "Try one tonight"** (#2055). The API v2 and the MCP tools read and change `try_one_tonight`, the switch for the coming suggestions of sets to check or build. It is on by default, and a change has an Undo.
+
 ## Brick Work 1.4.0 (schema 4.17) · 2027-01-02
 
 > **Stop Brick Work and copy `brickwork.db` and `catalogue.db` before you upgrade,** with any `-wal` files beside them. The database changes from 4.12 to 4.17, and 1.3.1 cannot open it afterwards. The only way back is your copy. [Upgrade](https://brick-work.app/docs/how-to/upgrade/) shows the steps.

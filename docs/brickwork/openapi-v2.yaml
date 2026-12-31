@@ -17626,6 +17626,10 @@ components:
           enum: [add_only, per_part, per_set, everything]
           default: add_only
           description: 'Which count wins when Brick Work sends Lost Parts (#469). `add_only` only adds parts and raises counts. `per_part` also lowers a count and offers a part for removal. `per_set` makes a set with a missing part here exactly your list. `everything` does that for every synced set.'
+        try_one_tonight:
+          type: boolean
+          default: true
+          description: Whether the **Try one tonight** suggestions are on (#2055). On by default.
         part_group_overrides:
           type: object
           maxProperties: 200
@@ -17693,6 +17697,10 @@ components:
           enum: [add_only, per_part, per_set, everything]
           default: add_only
           description: 'Which count wins when Brick Work sends Lost Parts (#469). `add_only` only adds parts and raises counts. `per_part` also lowers a count and offers a part for removal. `per_set` makes a set with a missing part here exactly your list. `everything` does that for every synced set.'
+        try_one_tonight:
+          type: boolean
+          default: true
+          description: Whether the **Try one tonight** suggestions are on (#2055). On by default.
         part_group_overrides:
           type: object
           maxProperties: 200

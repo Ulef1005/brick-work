@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **Stricter browser rules** (#2038). With `BW_SECURE_COOKIES=1`, Brick Work now also tells the browser to use only HTTPS for its address for a year, so set it only when HTTPS stays. Behind a reverse proxy this needs `BW_TRUSTED_PROXIES`. Other websites cannot show Brick Work inside their own pages, and the browser blocks embedded plug-in content.
+
 ## Brick Work 1.4.0 (schema 4.17) · 2027-01-02
 
 > **Stop Brick Work and copy `brickwork.db` and `catalogue.db` before you upgrade,** with any `-wal` files beside them. The database changes from 4.12 to 4.17, and 1.3.1 cannot open it afterwards. The only way back is your copy. [Upgrade](https://brick-work.app/docs/how-to/upgrade/) shows the steps.

@@ -65,3 +65,5 @@ def test_a_routes_own_values_win(monkeypatch, request):
     assert response.status_code == 200
     assert response.headers.getlist('Content-Security-Policy') == ["default-src 'none'"]
     assert response.headers.getlist('Strict-Transport-Security') == ['max-age=60']
+    default = web.test_client().get('/login', base_url=HTTPS)
+    assert default.headers.getlist('Content-Security-Policy') == [CSP] and default.headers.getlist('Strict-Transport-Security') == [HSTS]

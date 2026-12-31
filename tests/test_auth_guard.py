@@ -74,6 +74,8 @@ def test_the_open_api_pages_are_exactly_the_listed_ones(app4, v2):
     not_refused, asked = open_api(app4)
     assert not_refused == OPEN_API
     assert asked > 200
+    for method, path in OPEN_API:                       # open means answered, not broken
+        assert app4.test_client().open(path, method=method).status_code == 200, path
 
 
 def test_the_api_guard_reports_an_open_route(app4, v2):

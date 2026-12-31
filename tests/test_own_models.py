@@ -2,7 +2,6 @@
 from contextlib import closing
 import hashlib
 import io
-import json
 from pathlib import Path
 import re
 import struct
@@ -14,7 +13,7 @@ import zipfile
 import pytest
 
 from brickwork.api2 import items
-from brickwork.core import errors, io_file, models3d, own_models, undo
+from brickwork.core import errors, io_file, own_models, undo
 from brickwork.core.connect import connect
 from brickwork.core.media import media_root
 from brickwork.store4 import merge as moves
@@ -297,8 +296,8 @@ def test_add_again_after_remove_brings_the_same_row_back_and_undo_removes_it(own
     assert _row(own, model_id) == removed
 
 
-@pytest.mark.parametrize('state', ['failed', 'ready'])
-def test_add_again_converts_a_model_whose_conversion_failed_or_whose_files_cannot_be_read(own, state):
+@pytest.mark.parametrize('state, after', [('failed', 'pending'), ('ready', 'ready')])
+def test_add_again_converts_a_removed_model_again(own, state, after):
     model_id, _ = _add(own)
     own.db.execute("UPDATE main.job SET state='done'")
     own.db.execute("UPDATE main.set_model SET state=?, glb_path=? WHERE id=?",
@@ -307,25 +306,10 @@ def test_add_again_converts_a_model_whose_conversion_failed_or_whose_files_canno
     _act(own, 'remove', model_id)
     removed = _row(own, model_id)
     again, event_id = _add(own)
-    assert again == model_id and _row(own, model_id)['state'] == 'pending'
+    assert again == model_id and _row(own, model_id)['state'] == after
     assert _count(own, 'job') == 2                       # the first one is done, this one converts again
     _undo(own, event_id)
-    assert _row(own, model_id) == dict(removed, state='pending')   # an undo leaves the state of the conversion alone
-
-
-def test_add_again_leaves_a_converted_model_as_it_is(own):
-    model_id, _ = _add(own)
-    own.db.execute("UPDATE main.job SET state='done'")
-    own.db.execute("UPDATE main.set_model SET state='ready', glb_path=? WHERE id=?", (f'data/models/{model_id}.glb', model_id))
-    own.db.commit()
-    folder = models3d._models_dir(own.db)
-    folder.mkdir(parents=True, exist_ok=True)
-    (folder / f'{model_id}.bw.json').write_text(json.dumps({'parts': ['3001.dat'], 'inst': [[0, 4, 1, 0]]}), encoding='utf-8')
-    assert models3d.sidecar(own.db, model_id) is not None
-    live = _row(own, model_id)
-    _act(own, 'remove', model_id)
-    _add(own)
-    assert _row(own, model_id) == live and _count(own, 'job') == 1
+    assert _row(own, model_id) == dict(removed, state=after)   # an undo leaves the state of the conversion alone
 
 
 @pytest.mark.parametrize('action', ['add', 'change', 'remove', 'restore'])

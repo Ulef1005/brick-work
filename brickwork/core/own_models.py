@@ -172,10 +172,10 @@ def _update(db, model_id, values):
     db.execute(f'UPDATE main.set_model SET {columns} WHERE id=?', (*values.values(), model_id))
 
 
-def _queue_conversion(db, model_id, via, actor):
-    """Gives nothing; queues the conversion of a `pending` row in the caller's transaction, unless a job for it is live already."""
+def _queue_conversion(db, model_id, via, actor, states=('pending',)):
+    """Gives nothing; queues the conversion of a row in one of `states` in the caller's transaction, unless a job for it is live already."""
     from . import model_convert
-    if models3d.stored_row(db, model_id)['state'] == 'pending':
+    if models3d.stored_row(db, model_id)['state'] in states:
         model_convert.queue(db, model_id, via=via, actor=actor)
 
 
@@ -273,8 +273,7 @@ def record(db, prepared, *, via, actor):
             if _has_fixed_credit(before[0]) and not prepared.get('site_build'):
                 values = {column: value for column, value in values.items() if column not in ('author', 'link')}
             _update(db, model_id, dict(values, removed_at=None))
-            # Its conversion failed, or its 3D files are missing or damaged: adding the file again converts it again.
-            if before[0]['state'] == 'failed' or before[0]['state'] == 'ready' and models3d.sidecar(db, model_id) is None:
+            if before[0]['state'] == 'failed':
                 _update(db, model_id, {'state': 'pending'})
         else:
             before = []
@@ -284,7 +283,9 @@ def record(db, prepared, *, via, actor):
             marks = ', '.join('?' for _ in row)
             model_id = db.execute(f'INSERT INTO main.set_model({", ".join(row)}) VALUES({marks})', tuple(row.values())).lastrowid
         event_id = _write_receipt(db, model_id, before, 'add', via, actor)
-        _queue_conversion(db, model_id, via, actor)
+        # Adding a removed model's file again converts it again, also a ready one: its 3D files may be missing or damaged.
+        # Until then a ready one shows the files it has, and keeps them when the conversion fails.
+        _queue_conversion(db, model_id, via, actor, states=('pending', 'ready'))
     return model_id, event_id
 
 

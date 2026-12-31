@@ -4,7 +4,7 @@
 
 ## Brick Work 1.4.0 (schema 4.17) · 2027-01-02
 
-> **Copy `brickwork.db` and `catalogue.db` before you upgrade.** The database changes from 4.12 to 4.17, and 1.3.1 cannot open it afterwards. The only way back is your copy. [Upgrade](https://brick-work.app/docs/how-to/upgrade/) shows the steps.
+> **Stop Brick Work and copy `brickwork.db` and `catalogue.db` before you upgrade,** with any `-wal` files beside them. The database changes from 4.12 to 4.17, and 1.3.1 cannot open it afterwards. The only way back is your copy. [Upgrade](https://brick-work.app/docs/how-to/upgrade/) shows the steps.
 
 **Custom sets, scanning, and parts that are never counted twice.** Add a MOC or your own design with its parts list, and check it, value it and find it in Build Scout like any other set. Scan the barcodes on your set boxes with a scanner or the camera. Say which copies are built, and part one out as a donor for the others. Find a part by describing it and look at it in 3D. Change many copies at once, and save the views of **Sets** you use often.
 

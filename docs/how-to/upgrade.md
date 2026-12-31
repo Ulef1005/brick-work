@@ -9,13 +9,13 @@ verified: 1.0
 
 Do this when a new version is out and you want to move to it. Most upgrades need nothing from you: start the new version and it brings the collection along. The one exception is the move from 0.5.x to 0.6.0, which you run yourself.
 
-**1.4.0:** The schema changes from 4.12 to 4.17, and there is no way back without a backup. Copy `brickwork.db` and `catalogue.db` first, then read [After moving to 1.4.0](#after-moving-to-140).
+**1.4.0:** The schema changes from 4.12 to 4.17, and there is no way back without a backup. Stop Brick Work and copy `brickwork.db` and `catalogue.db` first, with any `-wal` files beside them. Then read [After moving to 1.4.0](#after-moving-to-140).
 
 **From 1.2.2 or older:** 3D models do not appear by themselves after the upgrade. Press **Set up 3D models** once on **Manage → Tools & Admin** ([After moving to 1.3.0](#after-moving-to-130-3d-models)).
 
 ## Before you upgrade
 
-1. Back up. Export the database (**Manage → Tools & Admin → Maintenance → Backup and database check → Export database**) and copy `secret.key` and the media folders. [Back up and restore](back-up-and-restore.md) has the steps. If you come from 1.2.2 or older, the export is not enough: follow **Moving to 1.3.0 or later** below.
+1. Back up. Stop Brick Work (with Docker: `docker compose stop`) and copy `brickwork.db` and `catalogue.db` together, with any `-wal` files beside them. Copy `secret.key` (if you have one), your settings file and the media folders too. [Back up and restore](back-up-and-restore.md) lists them. **Export database** alone is not enough to go back, because it does not hold the catalogue.
 2. Read the entry for the new version in the [changelog](https://github.com/Ulef1005/brick-work/blob/main/CHANGELOG.md). It names any step you must take.
 
 The backup is also the way back. An upgrade that changes the schema is one-way.

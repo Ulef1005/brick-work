@@ -101,7 +101,8 @@ def problem(error):
         if error.code == 'moved':
             headers['Location'] = error.context['location']
     elif isinstance(error, sqlite3.Error):
-        code, status, detail = 'db_unavailable', 503, 'Database unavailable'
+        busy = isinstance(error, sqlite3.OperationalError) and errors.is_busy(error)
+        code, status, detail = 'db_unavailable', 503, errors.BUSY if busy else 'Database unavailable'
     elif isinstance(error, HTTPException):
         status = error.code
         code = {400: 'bad_request', 401: 'unauthorized', 403: 'forbidden',

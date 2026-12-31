@@ -6,6 +6,7 @@ from collections import defaultdict, namedtuple
 from contextlib import closing
 import fcntl
 import hashlib
+from itertools import islice
 import json
 import os
 from pathlib import Path
@@ -55,7 +56,18 @@ class Context:
 
 Colours = namedtuple('Colours', 'colors color_ids live_color_ids new_colors retired_colors next_color')   # what _colours hands _load
 Items = namedtuple('Items', 'items dump_keys zero_part adopted new_items live_items retired_items next_item item_ids live_ids')   # _items
-Inventories = namedtuple('Inventories', 'inv_rows carried lines fig_lines set_lines pictures skipped incomplete retired_inventories')
+Inventories = namedtuple('Inventories', 'inv_rows carried totals skipped incomplete retired_inventories')   # totals: collected rows
+
+# The dump's lines are held, summed and sorted by SQLite in temp tables of the build's connection, not in Python. Each key is the
+# order the finished table is filled in (all integers), so its rows and rowids come out as a Python sort of the lines would give.
+BATCH = 2000                                                  # inventory lines held in Python at a time
+TEMP_TABLES = {
+    'part_lines': ('tmp_part_line', 'inventory_id INTEGER, item_id INTEGER, color_id INTEGER, is_spare INTEGER, quantity INTEGER',
+                   'inventory_id, item_id, color_id, is_spare'),
+    'figure_lines': ('tmp_figure_line', 'inventory_id INTEGER, item_id INTEGER, quantity INTEGER', 'inventory_id, item_id'),
+    'set_lines': ('tmp_set_line', 'inventory_id INTEGER, item_id INTEGER, quantity INTEGER', 'inventory_id, item_id'),
+    'pictures': ('tmp_picture', 'item_id INTEGER, color_id INTEGER, url TEXT', 'item_id, color_id'),
+}
 
 
 def _digest(fields):
@@ -157,6 +169,8 @@ def _build_new(dump, new, old, coll, seeds, app_version, started_at, now, mappin
     try:
         db.execute('PRAGMA foreign_keys=OFF')
         db.execute('PRAGMA synchronous=OFF')
+        db.execute('PRAGMA temp_store=FILE')                  # the collected lines spill to disk; cannot change inside a transaction
+        db.execute('PRAGMA temp.cache_size=-8192')            # KiB
         db.execute('BEGIN')
         report = _load(db, dump, old, coll, seeds, app_version, started_at, now, mappings_dir, local_dir)
         db.execute('COMMIT')
@@ -321,7 +335,72 @@ def _items(dump, old, coll, seeds, build_id, kinds, parents, known_builds, retir
     return Items(items, dump_keys, zero_part, adopted, new_items, live_items, retired_items, next_item, item_ids, live_ids)
 
 
-def _inventories(dump, old, seeds, build_id, retired_at_default, items, live_color_ids):
+def _upsert_quantity(table, key):
+    """The insert that sums the quantities of lines naming the same key."""
+    marks = ','.join('?' * (len(key.split(',')) + 1))
+    return f'INSERT INTO temp.{table} VALUES({marks}) ON CONFLICT({key}) DO UPDATE SET quantity=quantity+excluded.quantity'
+
+
+def _collect_lines(db, dump, rb_to_new, live_ids, live_color_ids):
+    """Read the dump's inventory lines into the temp tables; (skipped counts, inventories that lost a line)."""
+    for table, columns, key in TEMP_TABLES.values():
+        db.execute(f'CREATE TEMP TABLE {table}({columns}, PRIMARY KEY({key})) WITHOUT ROWID')
+    skipped = defaultdict(int)
+    incomplete = set()                                        # live inventories that lost a line to a missing item or colour
+
+    def part_lines():
+        for r in dump.rows('inventory_parts'):
+            inv, part, col = rb_to_new.get(int(r[0])), live_ids.get(('parts', r[1])), live_color_ids.get(r[2])
+            if inv is None or part is None or col is None:
+                skipped['inventory_parts'] += 1
+                if inv is not None:
+                    incomplete.add(inv)
+                continue
+            yield (inv, part, col, int(r[4] == 'True'), int(r[3])), r[5]
+
+    def item_lines(name, ns):
+        for r in dump.rows(name):
+            inv, item = rb_to_new.get(int(r[0])), live_ids.get((ns, r[1]))
+            if inv is None or item is None:
+                skipped[name] += 1
+                if inv is not None:
+                    incomplete.add(inv)
+                continue
+            yield inv, item, int(r[2])
+
+    table, _, key = TEMP_TABLES['part_lines']
+    sum_parts = _upsert_quantity(table, key)
+    lines = part_lines()                                      # the file is read once: each batch feeds both lines and pictures
+    while batch := list(islice(lines, BATCH)):
+        db.executemany(sum_parts, (line for line, _ in batch))
+        db.executemany('INSERT OR IGNORE INTO temp.tmp_picture VALUES(?,?,?)',        # the first address in dump row order stays
+                       ((line[1], line[2], url) for line, url in batch if url))
+    for name, ns, totals_key in (('inventory_minifigs', 'minifigs', 'figure_lines'), ('inventory_sets', 'sets', 'set_lines')):
+        table, _, key = TEMP_TABLES[totals_key]
+        db.executemany(_upsert_quantity(table, key), item_lines(name, ns))
+    return skipped, incomplete
+
+
+def _stamp_digests(db, inv_rows):
+    """Set each inventory's digest and line counts, holding the lines of one inventory at a time."""
+    queries = [f'SELECT {columns} FROM temp.{TEMP_TABLES[name][0]} WHERE inventory_id=?' for name, columns in (
+        ('part_lines', 'item_id, color_id, is_spare, quantity'), ('figure_lines', 'item_id, quantity'), ('set_lines', 'item_id, quantity'))]
+    for row in inv_rows:
+        pl, fl, sl = (db.execute(sql, (row['id'],)).fetchall() for sql in queries)
+        row['digest'] = inventory_digest(pl, fl, sl)
+        row['part_lines'], row['figure_lines'], row['set_lines'] = len(pl), len(fl), len(sl)
+
+
+def _write_lines(db):
+    """Fill the line and picture tables from the temp tables, in key order, and drop those."""
+    for totals_key, target in (('part_lines', 'inventory_part'), ('figure_lines', 'inventory_figure'), ('set_lines', 'inventory_set'),
+                               ('pictures', 'picture_url')):
+        table, _, key = TEMP_TABLES[totals_key]
+        db.execute(f'INSERT INTO main.{target} SELECT * FROM temp.{table} ORDER BY {key}')
+        db.execute(f'DROP TABLE temp.{table}')
+
+
+def _inventories(db, dump, old, seeds, build_id, retired_at_default, items, live_color_ids):
     """The dump's inventories and their lines in Brick Work ids, then the old file's vanished versions carried retired, ordinals
     renumbered over both. `skipped` is the one counter _elements_and_relationships goes on filling."""
     dump_keys, item_ids, live_ids = items.dump_keys, items.item_ids, items.live_ids
@@ -342,41 +421,9 @@ def _inventories(dump, old, seeds, build_id, retired_at_default, items, live_col
             inv_rows.append(dict(id=inv_id, item_id=parent, version=version, ordinal=ordinal, is_latest=int(ordinal == len(versions)),
                                  rb_inventory_id=rb_id, build_id=build_id, digest=None, bl_digest=None, part_lines=0, figure_lines=0,
                                  set_lines=0, retired_at=None))
-    skipped = defaultdict(int)
-    incomplete = set()                                        # live inventories that lost a line to a missing item or colour
-    lines = {}
-    pictures = {}
-    for r in dump.rows('inventory_parts'):
-        inv, part, col = rb_to_new.get(int(r[0])), live_ids.get(('parts', r[1])), live_color_ids.get(r[2])
-        if inv is None or part is None or col is None:
-            skipped['inventory_parts'] += 1
-            if inv is not None:
-                incomplete.add(inv)
-            continue
-        k = (inv, part, col, int(r[4] == 'True'))
-        lines[k] = lines.get(k, 0) + int(r[3])
-        if r[5]:
-            pictures.setdefault((part, col), r[5])
-    fig_lines, set_lines = {}, {}
-    for name, ns, target_lines in (('inventory_minifigs', 'minifigs', fig_lines), ('inventory_sets', 'sets', set_lines)):
-        for r in dump.rows(name):
-            inv, item = rb_to_new.get(int(r[0])), live_ids.get((ns, r[1]))
-            if inv is None or item is None:
-                skipped[name] += 1
-                if inv is not None:
-                    incomplete.add(inv)
-                continue
-            target_lines[(inv, item)] = target_lines.get((inv, item), 0) + int(r[2])
-    per_p, per_f, per_s = defaultdict(list), defaultdict(list), defaultdict(list)
-    for (i, p, c, s), q in lines.items():
-        per_p[i].append((p, c, s, q))
-    for (i, f), q in fig_lines.items():
-        per_f[i].append((f, q))
-    for (i, s), q in set_lines.items():
-        per_s[i].append((s, q))
-    for row in inv_rows:
-        row['digest'] = inventory_digest(per_p.get(row['id'], []), per_f.get(row['id'], []), per_s.get(row['id'], []))
-        row['part_lines'], row['figure_lines'], row['set_lines'] = (len(per.get(row['id'], [])) for per in (per_p, per_f, per_s))
+    skipped, incomplete = _collect_lines(db, dump, rb_to_new, live_ids, live_color_ids)
+    totals = {name: db.execute(f'SELECT count(*) FROM temp.{table}').fetchone()[0] for name, (table, _, _) in TEMP_TABLES.items()}
+    _stamp_digests(db, inv_rows)
     latest_live = {r['item_id'] for r in inv_rows if r['is_latest']}
     carried = []                                              # vanished versions of the old file, with their lines
     # A key whose id changed (a merged id, catalogue or adopted local, came back under a fresh id): what the old file said
@@ -403,7 +450,7 @@ def _inventories(dump, old, seeds, build_id, retired_at_default, items, live_col
     for versions in per_item.values():
         for ordinal, row in enumerate(sorted(versions, key=lambda r: r['version']), 1):
             row['ordinal'] = ordinal
-    return Inventories(inv_rows, carried, lines, fig_lines, set_lines, pictures, skipped, incomplete, retired_inventories)
+    return Inventories(inv_rows, carried, totals, skipped, incomplete, retired_inventories)
 
 
 def _load(db, dump, old, coll, seeds, app_version, started_at, now, mappings_dir, local_dir):
@@ -418,15 +465,16 @@ def _load(db, dump, old, coll, seeds, app_version, started_at, now, mappings_dir
     new_colors, retired_colors, next_color = colours.new_colors, colours.retired_colors, colours.next_color
     its = _items(dump, old, coll, seeds, build_id, kinds, parents, known_builds, retired_at_default)
     items, dump_keys, item_ids, next_item = its.items, its.dump_keys, its.item_ids, its.next_item
-    invs = _inventories(dump, old, seeds, build_id, retired_at_default, its, live_color_ids)
-    inv_rows, carried, lines, fig_lines, set_lines, pictures = invs.inv_rows, invs.carried, invs.lines, invs.fig_lines, invs.set_lines, invs.pictures
+    invs = _inventories(db, dump, old, seeds, build_id, retired_at_default, its, live_color_ids)
+    inv_rows, carried, totals = invs.inv_rows, invs.carried, invs.totals
     elements, relations = _elements_and_relationships(dump, its.live_ids, live_color_ids, invs.skipped)
     counts = dict(
         items=len(items), live_items=its.live_items, sets=sum(1 for k in dump_keys if k[0] == 'sets'),
         parts=sum(1 for k in dump_keys if k[0] == 'parts'), minifigs=sum(1 for k in dump_keys if k[0] == 'minifigs'),
-        zero_part_sets=its.zero_part, colours=len(colors), inventories=len(inv_rows) + len(carried), lines=len(lines) + len(fig_lines) + len(set_lines),
-        part_lines=len(lines), figure_lines=len(fig_lines), set_lines=len(set_lines), elements=len(elements),
-        relationships=len(relations), pictures=len(pictures), themes=len(themes), part_categories=len(categories),
+        zero_part_sets=its.zero_part, colours=len(colors), inventories=len(inv_rows) + len(carried),
+        lines=totals['part_lines'] + totals['figure_lines'] + totals['set_lines'],
+        part_lines=totals['part_lines'], figure_lines=totals['figure_lines'], set_lines=totals['set_lines'], elements=len(elements),
+        relationships=len(relations), pictures=totals['pictures'], themes=len(themes), part_categories=len(categories),
         retired=its.retired_items, retired_items=its.retired_items, retired_colours=retired_colors,
         retired_inventories=invs.retired_inventories, retired_themes=carried_themes, retired_part_categories=carried_categories,
         adopted=its.adopted, new=its.new_items, new_items=its.new_items, new_colours=new_colors, skipped=dict(invs.skipped),
@@ -445,8 +493,7 @@ def _load(db, dump, old, coll, seeds, app_version, started_at, now, mappings_dir
         id=build_id, kind='rebrickable_dump', seeded_from=seeded_from, started_at=started_at, finished_at=finished_at,
         app_version=app_version, mapping_version=None, files_json=json.dumps(dump.files()), counts_json=json.dumps(counts),
         job_id=None, note=None)
-    _write(db, build_rows + [build_row], themes, categories, colors, items, inv_rows, carried, lines, fig_lines, set_lines, elements,
-           relations, pictures)
+    _write(db, build_rows + [build_row], themes, categories, colors, items, inv_rows, carried, elements, relations)
     ctx = Context(build_id, item_ids, color_ids, {k for k, i in items.items() if i['retired_at']}, parts=[(k[1], items[k]['name']) for k in item_ids if k[0] == 'parts'],
                   set_ids=[(k[1], i) for k, i in item_ids.items() if k[0] == 'sets' and items[k]['kind'] == 'set'
                            and not (items[k]['kind_source'] == 'bricklink' and items[k]['num_parts'] == 0)],   # a list-corrected zero-part set has no rule link, only its same_number candidate
@@ -487,7 +534,7 @@ def _elements_and_relationships(dump, live_ids, live_color_ids, skipped):
     return elements, relations
 
 
-def _write(db, build_rows, themes, categories, colors, items, inv_rows, carried, lines, fig_lines, set_lines, elements, relations, pictures):
+def _write(db, build_rows, themes, categories, colors, items, inv_rows, carried, elements, relations):
     """Insert every table in foreign-key order; the new build row goes in last in the dump's terms (its files are all read), but before everything that references it."""
     _insert(db, 'build', BUILD_COLS, build_rows)
     _insert(db, 'theme', ('id', 'name', 'parent_id', 'item_kind', 'build_id', 'retired_at'), themes.values())
@@ -497,14 +544,11 @@ def _write(db, build_rows, themes, categories, colors, items, inv_rows, carried,
     inv_cols = ('id', 'item_id', 'version', 'ordinal', 'is_latest', 'rb_inventory_id', 'build_id', 'digest', 'bl_digest', 'part_lines',
                 'figure_lines', 'set_lines', 'retired_at')
     _insert(db, 'inventory', inv_cols, inv_rows + [c[0] for c in carried])
-    db.executemany('INSERT INTO inventory_part VALUES(?,?,?,?,?)', sorted((i, p, c, s, q) for (i, p, c, s), q in lines.items()))
-    db.executemany('INSERT INTO inventory_figure VALUES(?,?,?)', sorted((i, f, q) for (i, f), q in fig_lines.items()))
-    db.executemany('INSERT INTO inventory_set VALUES(?,?,?)', sorted((i, s, q) for (i, s), q in set_lines.items()))
+    _write_lines(db)                                          # the dump's lines and pictures, before the carried ones
     for row, pl, fl, sl in carried:
         db.executemany('INSERT INTO inventory_part VALUES(?,?,?,?,?)', [(row['id'], p, c, s, q) for p, c, s, q in pl])
         db.executemany('INSERT INTO inventory_figure VALUES(?,?,?)', [(row['id'], f, q) for f, q in fl])
         db.executemany('INSERT INTO inventory_set VALUES(?,?,?)', [(row['id'], s, q) for s, q in sl])
     db.executemany('INSERT INTO element VALUES(?,?,?,?)', sorted(elements))
     db.executemany('INSERT INTO part_relationship VALUES(?,?,?)', sorted(relations))
-    db.executemany('INSERT INTO picture_url VALUES(?,?,?)', sorted((p, c, u) for (p, c), u in pictures.items()))
 

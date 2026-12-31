@@ -9,7 +9,7 @@ import time
 from datetime import datetime, timezone
 
 from ..store4 import jobs, reconcile_job
-from . import add, model_convert, models3d, part_prepare, part_search, pictures, pipeline, source_ops, instructions, instruction_scan, instruction_thumbnails
+from . import add, errors, model_convert, models3d, part_prepare, part_search, pictures, pipeline, source_ops, instructions, instruction_scan, instruction_thumbnails
 from .admin import begin_operation, end_operation, sweep_instruction_parts
 from .connect import connect
 from .media import media_root
@@ -17,6 +17,7 @@ from .sources.base import audit_origin
 from .sync import run_job
 
 logger = logging.getLogger(__name__)
+BUSY_TRIES = 1800                                   # the headless worker's: at least half an hour, as long as a reconcile may take
 
 # Two runners share the `job` table and each ignores the other's kinds: `store4.jobs` runs the two fetch kinds, `core.pipeline` the
 # app's own `item` jobs (M.8c). Both are looked at here: one poll, one stop.
@@ -106,16 +107,32 @@ def drain_once(path, *, prepare=True):
     return ran
 
 
-def loop(path, sleep, *, stop=None, prepare=True):
+def loop(path, sleep, *, stop=None, prepare=True, busy_tries=None):
     """Drain due jobs, then sleep until the next deadline (including a busy part search build or part shape preparation); return when nothing
-    is pending and nothing is left to prepare."""
+    is pending and nothing is left to prepare. It waits while a reconcile child writes the collection, and tries a busy database again,
+    at most `busy_tries` times in a row when that is given."""
+    from ..store4 import build_child                        # late: it imports store4.cli, which would make an import cycle here
     with audit_origin('app'):
         begin_operation()
         try:
+            busy = 0
             while stop is None or not stop.is_set():
-                drain_once(path, prepare=prepare)
-                with closing(connect(path)) as db:
-                    delay = poll_delay(db)
+                if build_child.reconciling():
+                    sleep(1)
+                    continue
+                try:
+                    drain_once(path, prepare=prepare)
+                    with closing(connect(path)) as db:
+                        delay = poll_delay(db)
+                except sqlite3.OperationalError as exc:
+                    if not errors.is_busy(exc) or (busy_tries is not None and busy >= busy_tries):
+                        raise
+                    if not busy:
+                        logger.info('The database is busy; the background jobs are tried again')
+                    busy += 1
+                    sleep(1)
+                    continue
+                busy = 0
                 for wait in (part_search.wait(path), part_prepare.wait(path) if prepare else None):
                     if wait is not None:
                         wait = max(1, wait)
@@ -193,4 +210,4 @@ def worker(*, path, stop=None, poll_seconds=None):
     It prepares no 3D shapes of common parts, so a run that is waited for ends with its queue."""
     source_ops.register_handlers()
     queue_startup_work(path)
-    loop(path, sleep, stop=stop, prepare=False)
+    loop(path, sleep, stop=stop, prepare=False, busy_tries=BUSY_TRIES)      # a run that is waited for must end

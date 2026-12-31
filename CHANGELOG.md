@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **A catalogue build no longer stops the app** (#2042). Building the catalogue, loading the BrickLink item lists and reconciling now run in their own process, so pages open while they run. If the build is stopped, for example because memory runs out, Brick Work goes on, the page says why, and the old catalogue stays in place or is put back. The build also needs less memory. During a reconcile a change may answer that Brick Work is busy: try again in a moment.
+
 ## Brick Work 1.4.0 (schema 4.17) · 2027-01-02
 
 > **Stop Brick Work and copy `brickwork.db` and `catalogue.db` before you upgrade,** with any `-wal` files beside them. The database changes from 4.12 to 4.17, and 1.3.1 cannot open it afterwards. The only way back is your copy. [Upgrade](https://brick-work.app/docs/how-to/upgrade/) shows the steps.

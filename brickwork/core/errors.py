@@ -25,6 +25,15 @@ API_V1_RETIRED = ('API v1 is retired on the 4.0 line: v1 cannot represent local 
                   '(contract: docs/brickwork/api-v2.md and openapi-v2.yaml), which the MCP server uses too.')
 
 
+# The single place for the busy answer of a locked database: use it, do not write a copy.
+BUSY = 'Brick Work is busy with something else, such as a sync or a job. Try again in a moment.'
+
+
+def is_busy(exc):
+    # The single place that tells a locked or busy database: use it, do not write a copy.
+    return 'locked' in str(exc) or 'busy' in str(exc)
+
+
 class BrickWorkError(ValueError):
     """A public failure with a stable code; detail must never contain credentials."""
     code = 'validation_failed'

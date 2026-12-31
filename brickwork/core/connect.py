@@ -37,7 +37,7 @@ def connect(path='brickwork.db', *, read_only=False, require_catalogue=True):
     if require_catalogue and not catalogue.is_file():
         raise NoCatalogue(f'No catalogue at {catalogue}. First run: get one with {GET_CATALOGUE}, then restart.')
     try:
-        return store4_connect.connect(path, catalogue, read_only=read_only)
+        db = store4_connect.connect(path, catalogue, read_only=read_only)
     except StaleSchema as exc:
         raise OldStore(f'{exc}: {MIGRATE}') from None
     except UpgradeFailed as exc:
@@ -47,6 +47,10 @@ def connect(path='brickwork.db', *, read_only=False, require_catalogue=True):
                        f'({exc})') from None
     except CatalogueError as exc:
         raise NoCatalogue(str(exc)) from None
+    from ..store4 import build_child                        # late: it imports store4.cli, which would make an import cycle here
+    if build_child.reconciling():
+        db.execute('PRAGMA busy_timeout=500')               # a wait inside SQLite's C code stops the whole gevent worker, so it must be short
+    return db
 
 
 def upgrade(path):

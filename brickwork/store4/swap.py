@@ -1,14 +1,22 @@
 """What every catalogue file rebuild shares (design 6.2, 6.6): the build lock, the checks of the new file, and the swap that
-publishes it. The Rebrickable build and the BrickLink list import both write `<target>.new` under the lock and publish it here."""
+publishes it. The Rebrickable build and the BrickLink list import both write `<target>.new` under the lock and publish it here.
+A rebuild moves the old file aside first; `<target>.rebuilding` names it, so `recover` can put it back after any end of the process."""
 from contextlib import closing, contextmanager
 import fcntl
+import json
+import logging
 import os
 from pathlib import Path
 import sqlite3
+import time
 import uuid
 
 from .connect import _uri
 from .errors import BuildBusy, CatalogueMismatch
+
+ASIDE = '.damaged-'                                           # `<target>.damaged-<stamp>`: a file a rebuild moved aside
+MARKER = '.rebuilding'                                        # `<target>.rebuilding`: a rebuild has moved the file and not finished
+logger = logging.getLogger(__name__)
 
 
 @contextmanager
@@ -44,6 +52,76 @@ def fsync(path, directory=False):
         os.fsync(fd)
     finally:
         os.close(fd)
+
+
+def marker_path(target):
+    target = Path(target)
+    return target.with_name(target.name + MARKER)
+
+
+def mark_rebuilding(target, aside):
+    """Durably record, before the move, which file the old catalogue is about to become. The caller holds the build lock."""
+    marker = marker_path(target)
+    part = marker.with_name(marker.name + '.part')
+    part.write_text(json.dumps(dict(aside=Path(aside).name)), encoding='utf-8')
+    fsync(part)
+    os.replace(part, marker)
+    fsync(marker.parent, directory=True)
+
+
+def unmark(target):
+    marker = marker_path(target)
+    if marker.exists():
+        marker.unlink()
+        fsync(marker.parent, directory=True)
+
+
+def put_back(aside, target):
+    os.replace(aside, target)
+    fsync(Path(target).parent, directory=True)
+
+
+def _marked_aside(target):
+    """The file the marker names, or None: only a plain name of a moved-aside file in the same folder is accepted."""
+    try:
+        name = json.loads(marker_path(target).read_text(encoding='utf-8'))['aside']
+        if Path(name).name != name or not name.startswith(target.name + ASIDE):
+            raise ValueError(f'not a moved-aside file: {name!r}')
+    except (OSError, ValueError, KeyError, TypeError) as exc:
+        logger.warning('%s cannot be used and is removed; no catalogue file is changed (%s)', marker_path(target), exc)
+        return None
+    return target.with_name(name)
+
+
+def recover_locked(target):
+    """Clean up after a rebuild or build that did not finish. The caller holds the build lock, so nothing of it is still running."""
+    target = Path(target)
+    if marker_path(target).exists():
+        aside = _marked_aside(target)
+        if aside is not None and not target.exists() and aside.is_file():
+            put_back(aside, target)
+            logger.warning('The rebuild did not finish: %s is back in place', target.name)
+        unmark(target)
+    remove_new(new_path(target))
+
+
+def recover(target, wait=5):
+    """`recover_locked` under the build lock, only when something was left behind (else no file is touched or made). The lock is
+    waited for up to `wait` seconds: the child of a killed app is about to end."""
+    target = Path(target)
+    if not (marker_path(target).exists() or new_path(target).exists()):
+        return
+    deadline = time.monotonic() + wait
+    while True:
+        try:
+            with build_lock(target):
+                recover_locked(target)
+            return
+        except BuildBusy:
+            if time.monotonic() >= deadline:
+                logger.warning('%s is being built; what an earlier build left is looked at later', target.name)
+                return
+            time.sleep(0.1)
 
 
 def publish(new, target, *, keep_previous):

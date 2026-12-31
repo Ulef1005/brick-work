@@ -57,6 +57,14 @@ class BuildBusy(Store4Error):
     """Another catalogue build holds the lock on this target."""
 
 
+class BuildKilled(Store4Error):
+    """The child process of a catalogue step was ended from outside, or gave no result."""
+
+
+class BuildOverLimit(Store4Error):
+    """The child process of a catalogue step ran past its time limit and was stopped."""
+
+
 class NotActivated(CatalogueError):
     """The attached catalogue has builds this collection has not activated; run activation first."""
 

@@ -174,6 +174,8 @@ def test_shuffle_reaches_every_group(coll):
         halfway(coll, f'Half {number}')
     groups = {p['group'] for seed in range(40) for p in try_one.shuffle(coll.db, [], random.Random(seed))}
     assert groups == {1, 2, 3}
+    draws = [tuple(items_of(try_one.shuffle(coll.db, [], random.Random(seed)))) for seed in (*range(10), 0)]
+    assert draws[0] == draws[-1] and len(set(draws)) > 1       # the caller's generator decides, nothing else
 
 
 def test_picking_writes_nothing(coll):
@@ -193,7 +195,7 @@ def statements(db, call):
     seen = []
     db.set_trace_callback(seen.append)
     try:
-        call()
+        assert call()                                          # an empty answer would prove nothing
     finally:
         db.set_trace_callback(None)
     return len(seen)

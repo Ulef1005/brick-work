@@ -109,6 +109,9 @@ def _new_entry(legacy_until):
 
 def _publish(path, data):
     """Replace the file in one step, so no reader ever sees half of it."""
+    # Every writer holds the lock, so an unfinished file here is from a process that was killed.
+    for left in path.parent.glob(f'.{FILE_NAME}.*'):
+        left.unlink(missing_ok=True)
     temporary = path.with_name(f'.{FILE_NAME}.{os.getpid()}.{secrets.token_hex(4)}')
     descriptor = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
     try:

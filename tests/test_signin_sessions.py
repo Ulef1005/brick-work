@@ -121,6 +121,16 @@ def test_an_old_session_ends_with_an_epoch_change(web):
     assert not signed_in(client)
 
 
+def test_a_changed_epoch_alone_ends_old_sessions(web, tmp_path):
+    client = logged_in(web)
+    path = tmp_path / 'sign-in.json'
+    data = json.loads(path.read_text())
+    assert signed_in(client) and data['logins']['admin']['legacy_until'] > 0
+    data['logins']['admin']['epoch_changed'] = True
+    path.write_text(json.dumps(data))
+    assert not signed_in(client)
+
+
 def test_removing_the_file_does_not_bring_old_sessions_back(web, tmp_path):
     client = logged_in(web)
     assert signed_in(client)
@@ -202,6 +212,10 @@ DAMAGED = [
     json.dumps({'version': 1, 'logins': {'admin': dict(GOOD, epoch=5)}}).encode(),
     json.dumps({'version': 1, 'logins': {'admin': dict(GOOD, epoch_changed=0)}}).encode(),
     json.dumps({'version': 1, 'logins': {'admin': dict(GOOD, legacy_until=True)}}).encode(),
+    json.dumps({'version': 1, 'logins': {'admin': dict(GOOD, legacy_until=float('nan'))}}).encode(),
+    json.dumps({'version': 1, 'logins': {'admin': dict(GOOD, legacy_until=float('inf'))}}).encode(),
+    json.dumps({'version': 1, 'logins': {'admin': dict(GOOD, epoch='')}}).encode(),
+    json.dumps({'version': 1, 'logins': {'admin': dict(GOOD, epoch='\ud800')}}).encode(),
 ]
 
 
@@ -232,6 +246,7 @@ def test_modes_and_no_temporary_file(web, tmp_path):
     os.utime(path, ns=(1, 1))  # read it again
     signin.state()
     assert mode(path) == 0o600
+    (tmp_path / '.sign-in.json.1.dead').write_text('left by a killed process')
     signin.sign_out_everywhere()
     assert mode(lock) == 0o600
     assert not list(tmp_path.glob('.sign-in.json.*'))

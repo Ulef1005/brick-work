@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **Sessions end after 30 days** (#2036). A browser now stays logged in for 30 days after you log in, then asks for the password again. Browsers that are logged in when you upgrade stay logged in for up to 30 days more. Brick Work keeps this in `sign-in.json` beside the database; the file need not be in your backup. If the file is damaged, nobody can log in until you move it away, and the login page says so.
+
 ## Brick Work 1.4.0 (schema 4.17) · 2027-01-02
 
 > **Stop Brick Work and copy `brickwork.db` and `catalogue.db` before you upgrade,** with any `-wal` files beside them. The database changes from 4.12 to 4.17, and 1.3.1 cannot open it afterwards. The only way back is your copy. [Upgrade](https://brick-work.app/docs/how-to/upgrade/) shows the steps.

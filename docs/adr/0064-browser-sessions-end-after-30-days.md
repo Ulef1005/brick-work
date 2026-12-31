@@ -13,7 +13,7 @@ A browser session stayed valid as long as it fitted the current password. It nev
 - **The sign-in state is a file, `sign-in.json`, beside the database.** It is not in the database: sessions are not collection data, a read-only instance needs to write it, and a restored backup must not bring old sessions back.
 - **Every session carries the epoch of the file.** A new epoch ends every session.
 - **A session ends 30 days after its sign-in,** however often it is used.
-- **Sessions from before this decision are allowed for 30 days** from the first start. The allowance never comes back: an epoch change ends it, a marker in `sign-in.lock` keeps a removed file from starting it again, and the memory state has none.
+- **Sessions from before this decision are allowed for 30 days** from the first start. An epoch change ends the allowance, a marker in `sign-in.lock` keeps a removed `sign-in.json` from starting it again, and the memory state has none. A folder with neither file counts as a first start: after a restore into a new folder the 30 days run again, for cookies that still fit the password and the signing key. If the first start is killed between the marker and the file, there is no allowance and people log in again.
 - **A damaged or unreadable file refuses every session and every sign-in.** Brick Work never replaces it; the user moves it away.
 - **Without a writable folder the state lives in memory,** and sessions end at every restart.
 

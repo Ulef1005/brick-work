@@ -466,6 +466,7 @@ window.fetch = (url, init = {}) => {
     seen[words] = (seen[words] || 0) + 1;
     if (words === 'qqqqr' && seen[words] === 1) return held.then(() => Promise.reject(new TypeError('offline')));
     if (words === 'qqqqs' && seen[words] === 1) return Promise.resolve(new Response('', {status: 500}));
+    if (words === 'qqqqt' && seen[words] === 1) return Promise.resolve(new Response('{"kept": false}', {status: 200, headers: {'Content-Type': 'application/json'}}));
   }
   return prevFetch(url, init);
 };
@@ -501,10 +502,22 @@ await type('boulder');
 await type('qqqqs');
 await pause(650);
 must(same(posted, ['qqqqr', 'qqqqr', 'qqqqs', 'qqqqs']), `sent qqqqs a third time: ${posted.join(', ')}`);
+
+setText('bw-p3d-q', 'qqqqt');
+form.requestSubmit();
+await idle();
+await pause(650);
+must(posted.filter(w => w === 'qqqqt').length === 1, `an answer that kept nothing is retried by itself: ${posted.join(', ')}`);
+form.requestSubmit();
+await pause(200);
+must(posted.filter(w => w === 'qqqqt').length === 2, `Enter did not send qqqqt again: ${posted.join(', ')}`);
+form.requestSubmit();
+await pause(600);
+must(posted.filter(w => w === 'qqqqt').length === 2, `sent qqqqt a third time: ${posted.join(', ')}`);
 local();
 """)
     _run(client, tmp_path, script)
-    assert {(row['words'], row['count']) for row in pm.listing(pair)} == {('qqqqr', 1), ('qqqqs', 1)}
+    assert {(row['words'], row['count']) for row in pm.listing(pair)} == {('qqqqr', 1), ('qqqqs', 1), ('qqqqt', 1)}
 
 
 def test_stored_search_is_not_counted_again(client, pair, tmp_path):

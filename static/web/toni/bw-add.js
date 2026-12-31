@@ -175,7 +175,7 @@
  const picture = row => {
   if (!row.image) {const tile = el('span', row.label || row.number || '', 'bw-add-picture bw-add-no-image'); if (row.item_id != null) tile.dataset.pictureFor = row.item_id; return tile;}
   const img = el('img', undefined, 'bw-add-picture'); const full = `/manage/images/${row.image}`; img.src = full + '?w=320'; img.srcset = `${full}?w=320 320w, ${full}?w=640 640w`; img.sizes = '160px'; img.dataset.full = full; img.alt = row.name; img.loading = 'lazy';
-  img.addEventListener('error', () => img.replaceWith(el('span',row.label || row.number || '','bw-add-picture bw-add-no-image')), {once:true});
+  img.addEventListener('error', () => {const tile = el('span',row.label || row.number || '','bw-add-picture bw-add-no-image'); if (img.getAttribute('aria-hidden')) tile.setAttribute('aria-hidden', 'true'); img.replaceWith(tile);}, {once:true});
   return img;
  };
  // #217: a reviewed item without a picture asks for one once; it is fetched and stored now, and the tile is replaced where it stands.

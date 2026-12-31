@@ -18,6 +18,8 @@ The decks are Slides artifacts on claude.ai (private to the owner); the PDFs her
 | V — Question pages on the site | Seven question pages on the site that answer a search and end in the demo | Built before v1.2, live with the v1.2.0 tag on 23 Nov | [deck](https://claude.ai/artifact/3YgdKdCfJV94jHwNV3X64t) | [status report PDF](v-question-pages.pdf) |
 | N — Sync and files | Bring a collection kept on four sites into Brick Work and back, set by set, with a choice at every step | Built 22 Nov to 2 Dec; ships as v1.2.1 | [deck](https://claude.ai/artifact/F6GTwykE5raK4Tusb88P1v) | [status report PDF](n-sync-and-files.pdf) |
 | Y — Code refactor | One canonical reader per concept, then less complexity, with behaviour unchanged; built on the v1.2.1 tag | Plan approved 2 Dec; built 2–4 Dec, phase 4 13 days inside its two-week box; done 4 Dec (gate #922) | [deck](https://claude.ai/artifact/CWMTA6Y2LWQmTD54p6Qp4z) | [status report PDF](y-code-refactor.pdf) |
+| O — Faster at the table | Getting sets and parts in, and changing many at once, takes fewer steps | Built 27–30 Dec; ships with 1.4.0 (gate #779) | [deck](https://claude.ai/artifact/U29WGj7WtNGpQbWfKySr1T) | [status report PDF](o-faster-at-the-table.pdf) |
+| P — Build state and custom sets | Brick Work knows which copies are built, in bags or parted out, so a part is never counted twice, and a MOC is a set like any other | Built 23–30 Dec; ships with 1.4.0 (gate #780) | [deck](https://claude.ai/artifact/91p9SCxF6LBWgJ7ZL1agh2) | [status report PDF](p-build-state-and-custom-sets.pdf) |
 
 Milestone U's handoff for the next agent is [u-brand-and-redesign-handoff.md](u-brand-and-redesign-handoff.md).
 

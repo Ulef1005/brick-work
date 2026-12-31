@@ -2,10 +2,13 @@
 import json
 import re
 
+from brickwork.core import throttle
+from tests.api2 import app4, coll, pair, v2  # noqa: F401
 from tests.web_fixtures import app, apps, logged_in
 
 PUBLIC_ENDPOINTS = {'login.login', 'login.do_login', 'login.logout', 'static',
                     'web.web_manifest', 'web.shell_worker'}
+OPEN_API = {('GET', '/api/v1/health'), ('GET', '/api/v2/health'), ('GET', '/api/v2/openapi.yaml')}
 
 
 def concrete(rule):
@@ -48,3 +51,41 @@ def test_login_disabled_leaves_routes_open(tmp_path, monkeypatch, apps):
     open_app = apps('toni')
     open_app.config['LOGIN_DISABLED'] = True
     assert open_app.test_client().get('/collection/jump?q=x').status_code != 302
+
+
+def open_api(app):
+    """Ask every API and MCP rule without a token; the back-off is cleared each time so that a 429 never passes for a refusal."""
+    app.config['PROPAGATE_EXCEPTIONS'] = False
+    anonymous = app.test_client()
+    asked, not_refused = 0, set()
+    for rule in list(app.url_map.iter_rules()):
+        if not rule.rule.startswith(('/api/', '/mcp')):
+            continue
+        path = concrete(rule)
+        for method in sorted(rule.methods - {'HEAD', 'OPTIONS'}):
+            throttle.API.clients.clear()
+            asked += 1
+            if anonymous.open(path, method=method).status_code not in (401, 403):
+                not_refused.add((method, rule.rule))
+    return not_refused, asked
+
+
+def test_the_open_api_pages_are_exactly_the_listed_ones(app4, v2):
+    not_refused, asked = open_api(app4)
+    assert not_refused == OPEN_API
+    assert asked > 200
+
+
+def test_the_api_guard_reports_an_open_route(app4, v2):
+    app4.add_url_rule('/api/v2/throwaway', 'throwaway', lambda: 'open')
+    assert open_api(app4)[0] == OPEN_API | {('GET', '/api/v2/throwaway')}
+
+
+def test_v1_is_gone_except_health(app4, v2):
+    assert [r.rule for r in app4.url_map.iter_rules() if r.rule == '/api/v1' or r.rule.startswith('/api/v1/')] == ['/api/v1/health']
+    anonymous = app4.test_client()
+    for path in ('/api/v1/sets', '/api/v1/me', '/api/v1/collection/x', '/api/v1/openapi.yaml', '/api/v1'):
+        for method in ('GET', 'POST', 'PUT', 'PATCH', 'DELETE'):
+            response = anonymous.open(path, method=method)
+            assert response.status_code == 410, (method, path)
+            assert response.mimetype == 'application/problem+json' and 'data' not in response.get_json(), (method, path)

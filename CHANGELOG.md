@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+## Brick Work 1.4.0 (schema 4.17) · 2027-01-02
+
+> **Copy `brickwork.db` and `catalogue.db` before you upgrade.** The database changes from 4.12 to 4.17, and 1.3.1 cannot open it afterwards. The only way back is your copy. [Upgrade](https://brick-work.app/docs/how-to/upgrade/) shows the steps.
+
+**Custom sets, scanning, and parts that are never counted twice.** Add a MOC or your own design with its parts list, and check it, value it and find it in Build Scout like any other set. Scan the barcodes on your set boxes with a scanner or the camera. Say which copies are built, and part one out as a donor for the others. Find a part by describing it and look at it in 3D. Change many copies at once, and save the views of **Sets** you use often.
+
+**Off until you switch it on:** sending Lost Parts to Rebrickable, and reading instruction PDFs from your own folder. A fan build is only loaded when you tap it.
+
+**Known issue, unchanged from 1.3.1:** a manual catalogue **Rebuild** drops the part lists, theme and picture of entries Rebrickable has retired, also ones you own. Stop Brick Work and copy `brickwork.db` and `catalogue.db`, with any `-wal` files beside them, before you rebuild. (#1745)
+
 - **Saved views on Sets** (#2017). Keep the filters, search and sort of **Sets** under a name with **Save as a view**. The views sit in a row above the list: open one with a tap, rename it, change it, delete it with **Undo**, or download it as CSV. A filter that is gone stays as a chip, and a view never widens to all sets. See [Save a view of your sets](docs/how-to/save-a-view-of-sets.md).
 - **Saved views are in your export** (#2016). A full own export and import carry your saved views of the Sets page. This needs a new database version, 4.17; the upgrade happens at start.
 - **Saved views in the API and MCP** (#2016). The API v2 and the MCP tools list, read, create, rename, change, delete and restore a saved view, and read its sets; each change has an Undo like the other writes.

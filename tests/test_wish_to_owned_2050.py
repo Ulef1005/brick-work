@@ -135,6 +135,36 @@ def test_the_default_condition_follows_the_wish(coll, wished, made_as):
     assert coll.db.execute('SELECT condition FROM copy WHERE id=?', (made['ids'][0],)).fetchone()[0] == made_as
 
 
+def test_a_buy_closes_a_set_wish_that_was_already_filled(coll):
+    wish = set_wish(coll, quantity=2, owned=2)
+    assert wishlists.to_owned(coll.db, wish, 1)['still_wanted'] == 0
+    after = wish_row(coll, wish)
+    assert after['archived_at'] and (after['quantity'], after['qty_filled_manual']) == (2, None)
+
+
+def test_a_buy_closes_a_part_wish_that_the_stock_already_fills(coll):
+    plate, white = coll.item('parts', '3023'), coll.colour('15')
+    wish = coll.add_wish(plate, colour=white, quantity=2, condition='new')
+    coll.add_stock('part', plate, colour=white, quantity=2, condition='new')
+    assert wishlists.to_owned(coll.db, wish, 1)['still_wanted'] == 0
+    assert wish_row(coll, wish)['archived_at']
+
+
+def test_the_given_condition_and_completeness_reach_the_copy(coll):
+    made = wishlists.to_owned(coll.db, set_wish(coll, condition='used'), 1, 'new', completeness='sealed')
+    row = coll.db.execute('SELECT condition,completeness FROM copy WHERE id=?', (made['ids'][0],)).fetchone()
+    assert tuple(row) == ('new', 'sealed')
+
+
+@pytest.mark.parametrize('quantity', [0, -1, None, 'x'])
+def test_a_wrong_quantity_is_refused_and_writes_nothing(coll, quantity):
+    wish = set_wish(coll)
+    before = tables(coll)
+    with pytest.raises(ValueError):
+        wishlists.to_owned(coll.db, wish, quantity)
+    assert tables(coll) == before
+
+
 def test_more_than_the_wished_quantity_is_a_conflict_and_writes_nothing(coll):
     wish = set_wish(coll)
     before = tables(coll)

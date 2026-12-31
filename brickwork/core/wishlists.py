@@ -204,6 +204,7 @@ def to_owned(db, wish_id, quantity, condition=None, *, completeness=None):
 
     Returns `ids` (the copy ids, or the stock id), `still_wanted`, `other_lists` (the other lists that wish the same) and `event_ids`
     (the add receipt's event, then the wish's; a caller undoes them newest first)."""
+    quantity = add.quantity(quantity)
     with transaction(db):
         row = db.execute('SELECT * FROM wish WHERE id=? AND archived_at IS NULL', (wish_id,)).fetchone()
         if row is None:

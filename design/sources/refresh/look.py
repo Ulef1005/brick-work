@@ -9,8 +9,7 @@ import sys
 from pathlib import Path
 
 DESIGN = Path(__file__).resolve().parents[2]
-OUT = Path(sys.argv[1])
-MODELS = Path(sys.argv[2]) if len(sys.argv) > 2 else None
+MODELS = None
 
 
 def data(path, mime):
@@ -205,12 +204,15 @@ def set_b(phone):
 
 FOLDERS = {'sets': '00-look-sets', 'set': '00-look-set'}
 
-for screen, fn in (('sets', sets_b), ('set', set_b)):
-    folder = OUT / FOLDERS[screen]
-    folder.mkdir(parents=True, exist_ok=True)
-    for w, h in ((1440, 1000), (390, 844)):
-        phone = w == 390
-        body = fn(phone) + (TABBAR if phone else '<div style="height:48px"></div>')
-        (folder / f'light-{w}.html').write_text(
-            f'<!doctype html><meta charset="utf-8"><meta name="frame-size" content="{w} {h}"><style>{FONTS}:root{{--w:{w}px}}{BASE}{LINE}{CSS_B}</style>'
-            f'<body class="{"phone" if phone else ""}">{body}</body>')
+if __name__ == '__main__':
+    OUT = Path(sys.argv[1])
+    MODELS = Path(sys.argv[2]) if len(sys.argv) > 2 else None
+    for screen, fn in (('sets', sets_b), ('set', set_b)):
+        folder = OUT / FOLDERS[screen]
+        folder.mkdir(parents=True, exist_ok=True)
+        for w, h in ((1440, 1000), (390, 844)):
+            phone = w == 390
+            body = fn(phone) + (TABBAR if phone else '<div style="height:48px"></div>')
+            (folder / f'light-{w}.html').write_text(
+                f'<!doctype html><meta charset="utf-8"><meta name="frame-size" content="{w} {h}"><style>{FONTS}:root{{--w:{w}px}}{BASE}{LINE}{CSS_B}</style>'
+                f'<body class="{"phone" if phone else ""}">{body}</body>')

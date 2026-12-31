@@ -273,6 +273,9 @@ def record(db, prepared, *, via, actor):
             if _has_fixed_credit(before[0]) and not prepared.get('site_build'):
                 values = {column: value for column, value in values.items() if column not in ('author', 'link')}
             _update(db, model_id, dict(values, removed_at=None))
+            # Its conversion failed, or its 3D files are missing or damaged: adding the file again converts it again.
+            if before[0]['state'] == 'failed' or before[0]['state'] == 'ready' and models3d.sidecar(db, model_id) is None:
+                _update(db, model_id, {'state': 'pending'})
         else:
             before = []
             position = db.execute('SELECT coalesce(max(position)+1, 0) FROM main.set_model WHERE item_id=?', (item_id,)).fetchone()[0]

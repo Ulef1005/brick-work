@@ -5,6 +5,8 @@
 *.db-shm
 *.db-wal
 *.db.before-price-trim-*
+*.db.before-upgrade*
+*.db.upgrade.lock
 
 # Python specifics
 __pycache__/

@@ -20,6 +20,20 @@ Do this when a new version is out and you want to move to it. Most upgrades need
 
 The backup is also the way back. An upgrade that changes the schema is one-way.
 
+## The copy Brick Work makes
+
+*Since 1.5.0.*
+
+Before an upgrade changes the schema, Brick Work copies the database beside itself. The name is `brickwork.db.before-upgrade-<old version>-<time>`, for example `brickwork.db.before-upgrade-4.17-20270101T120000000000Z`. On a large database the first start takes longer.
+
+The copy does not hold the catalogue. So you still stop the app and copy both databases first, as above. This copy is the net below that.
+
+- **Free space:** the size of the database with its `-wal` file, plus 64 MB. With too little space, the log names the bytes needed, and the upgrade goes on without a copy.
+- **How long it stays:** the newest copy stays. Older ones are removed after a successful upgrade. You can delete it after you have checked the collection. If an upgrade stops halfway and a later start finishes it, the copy that stays may be too new for the version you came from, so your own copy is the way back.
+- **The lock file:** a small empty file `brickwork.db.upgrade.lock` stays beside the database. Leave it.
+
+To use the copy, see [The copy before an upgrade](back-up-and-restore.md#the-copy-before-an-upgrade).
+
 ## What each version does
 
 | From | To | Schema | What runs | Going back |

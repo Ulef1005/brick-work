@@ -2,14 +2,42 @@
 #155: why an order line is not placed), with invented files."""
 from contextlib import closing
 import hashlib
+import os
 from pathlib import Path
 import re
 import sqlite3
+import subprocess
+import sys
+import time
 
 import pytest
 
-from brickwork.store4.connect import HERE, SCHEMA_VERSION, UPGRADES, connect, upgrade
+from brickwork.store4 import backup_file, upgrade_copy
+from brickwork.store4.connect import HERE, SCHEMA_VERSION, UPGRADES, bring_up_to_date, connect, upgrade
+from brickwork.store4.errors import UpgradeFailed
 
+ROOT = Path(__file__).resolve().parents[1]
+OLD_STAMP = '20200101T000000000000Z'
+TWO_STARTS = '''
+import sys, time
+from pathlib import Path
+from brickwork.store4 import upgrade_copy
+from brickwork.store4.connect import bring_up_to_date
+path, go, calls, ready = (Path(a) for a in sys.argv[1:])
+real = upgrade_copy.backup_file.fill
+
+def fill(source, part):
+    with calls.open('a') as file:
+        file.write('fill\\n')
+    time.sleep(1)
+    real(source, part)
+
+upgrade_copy.backup_file.fill = fill
+ready.touch()
+while not go.exists():
+    time.sleep(0.01)
+print(bring_up_to_date(path))
+'''
 NEW = ('max_price_boxed', 'max_price_boxed_currency')
 TABLES = ('wish', 'job_owner', 'order_line', 'copy', 'stock', 'origin', 'synced_from', 'set_model')
 
@@ -105,7 +133,6 @@ def digest(path):
 
 
 def test_a_read_only_open_never_writes_and_a_write_open_upgrades_once(tmp_path):
-    from brickwork.store4.errors import UpgradeFailed
     path = make_40(tmp_path / 'brickwork.db')
     before = digest(path)
     with pytest.raises(UpgradeFailed, match='open it read-write once'):
@@ -178,7 +205,6 @@ def test_a_stale_40_file_is_refused_before_anything_writes_to_it(tmp_path):
 def test_a_failed_upgrade_says_open_again_never_migrate(tmp_path, monkeypatch, error, hint):
     from brickwork.core.connect import OldStore, connect as core_connect
     from brickwork.store4 import connect as store4_connect
-    from brickwork.store4.errors import UpgradeFailed
     path = make_40(tmp_path / 'brickwork.db')
 
     def failing(path):
@@ -311,3 +337,237 @@ def test_49_set_model_upgrade_matches_fresh_schema(tmp_path):
         assert 'set_model' in {r[1] for r in master(upgraded) if r[0] == 'table'}
         assert {'set_model_omr', 'set_model_none', 'set_model_item'} <= {r[1] for r in master(upgraded) if r[0] == 'index'}
     assert upgrade(old) == '4.17'
+
+
+# ---------- the copy before an upgrade (#2043) ----------
+
+def copies(path):
+    return sorted(path.parent.glob(path.name + '.before-upgrade-*'))
+
+
+def read(path, sql):
+    with closing(sqlite3.connect(path.resolve().as_uri() + '?mode=ro', uri=True)) as db:
+        return db.execute(sql).fetchall()
+
+
+def version_of(path):
+    return read(path, "SELECT value FROM meta WHERE key='schema_version'")[0][0]
+
+
+def old_copy(path, name=None):
+    file = path.with_name(name or f'{path.name}.before-upgrade-4.0-{OLD_STAMP}')
+    file.write_bytes(b'an older copy')
+    return file
+
+
+def warnings(caplog):
+    return [r.getMessage() for r in caplog.records if r.levelname == 'WARNING']
+
+
+def break_first_step(patch):
+    patch.setitem(UPGRADES, '4.0', ('4.1', (UPGRADES['4.0'][1][0], 'ALTER TABLE no_such_table ADD COLUMN x TEXT')))
+
+
+def test_the_copy_holds_the_old_version_and_the_rows_still_in_the_wal(tmp_path, caplog):
+    path = make_40(tmp_path / 'brickwork.db')
+    path.chmod(0o640)
+    with closing(sqlite3.connect(path, isolation_level=None)) as other:
+        other.execute('PRAGMA journal_mode=WAL')
+        other.execute("UPDATE wish SET note='only in the wal'")
+        assert path.with_name(path.name + '-wal').stat().st_size > 0
+        assert bring_up_to_date(path) == SCHEMA_VERSION
+        (copy,) = copies(path)
+    assert re.fullmatch(r'brickwork\.db\.before-upgrade-4\.0-\d{8}T\d{12}Z', copy.name)
+    assert read(copy, 'PRAGMA integrity_check') == [('ok',)] and version_of(copy) == '4.0'
+    assert read(copy, 'SELECT id, max_price, note FROM wish') == [('w1', '40.00', 'only in the wal')]
+    assert not list(tmp_path.glob('*.part*'))
+    assert copy.stat().st_mode & 0o777 == 0o640
+    assert any(str(copy.resolve()) in message for message in warnings(caplog))
+
+
+def test_failed_upgrades_keep_one_copy_per_state_until_one_succeeds(tmp_path, monkeypatch):
+    path = make_40(tmp_path / 'brickwork.db')
+    with monkeypatch.context() as patch:
+        break_first_step(patch)
+        with pytest.raises(UpgradeFailed):
+            bring_up_to_date(path)
+        (first,) = copies(path)
+        assert version_of(first) == version_of(path) == '4.0'
+        kept = digest(first)
+        with pytest.raises(UpgradeFailed):
+            bring_up_to_date(path)
+        assert copies(path) == [first] and digest(first) == kept
+        with closing(sqlite3.connect(path)) as db, db:
+            db.execute("UPDATE wish SET note='changed'")
+        with pytest.raises(UpgradeFailed):
+            bring_up_to_date(path)
+        assert len(copies(path)) == 2 and first in copies(path)
+    (second,) = set(copies(path)) - {first}
+    assert bring_up_to_date(path) == SCHEMA_VERSION
+    assert copies(path) == [second]
+
+
+def test_a_copy_that_is_used_again_is_never_wider_than_the_database(tmp_path, monkeypatch):
+    path = make_40(tmp_path / 'brickwork.db')
+    path.chmod(0o640)
+    break_first_step(monkeypatch)
+    with pytest.raises(UpgradeFailed):
+        bring_up_to_date(path)
+    (first,) = copies(path)
+    assert first.stat().st_mode & 0o777 == 0o640
+    path.chmod(0o600)
+    with pytest.raises(UpgradeFailed):
+        bring_up_to_date(path)
+    assert copies(path) == [first] and first.stat().st_mode & 0o777 == 0o600
+
+
+def test_no_copy_is_made_of_a_file_that_is_already_upgraded(tmp_path):
+    path = tmp_path / 'brickwork.db'
+    connect(path, tmp_path / 'catalogue.db').close()
+    older = old_copy(path)
+    assert upgrade_copy.make(path) is None
+    assert copies(path) == [older] and not list(tmp_path.glob('*.part*'))
+
+
+def test_two_processes_that_start_together_make_one_copy(tmp_path):
+    path = make_40(tmp_path / 'brickwork.db')
+    go, calls = tmp_path / 'go', tmp_path / 'calls'
+    ready = [tmp_path / f'ready{n}' for n in range(2)]
+    children = []
+    try:
+        for flag in ready:
+            children.append(subprocess.Popen([sys.executable, '-c', TWO_STARTS, str(path), str(go), str(calls), str(flag)],
+                                             cwd=ROOT, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True))
+        deadline = time.monotonic() + 60
+        while not all(flag.exists() for flag in ready):
+            assert time.monotonic() < deadline and all(child.poll() is None for child in children)
+            time.sleep(0.01)
+        go.touch()
+        for child in children:
+            out, err = child.communicate(timeout=60)
+            assert child.returncode == 0, err
+            assert out.strip() == SCHEMA_VERSION
+    finally:
+        for child in children:
+            if child.poll() is None:
+                child.kill()
+                child.communicate(timeout=60)
+    assert len(copies(path)) == 1 and calls.read_text().splitlines() == ['fill']
+
+
+def test_only_older_copies_of_this_database_are_removed(tmp_path):
+    path = make_40(tmp_path / 'brickwork.db')
+    older = old_copy(path)
+    kept = [old_copy(path, name) for name in (
+        f'brickwork.db.before-price-trim-{OLD_STAMP}',
+        f'x-brickwork.db.before-upgrade-4.0-{OLD_STAMP}',
+        f'brickwork.db.before-upgrade-4.0-{OLD_STAMP}.bak',
+        'brickwork.db.before-upgrade-4.0-20200101T000000Z',
+        f'brickworkXdb.before-upgrade-4.0-{OLD_STAMP}',
+        f'other.db.before-upgrade-4.0-{OLD_STAMP}')]
+    target = old_copy(path, 'target')
+    link = tmp_path / f'brickwork.db.before-upgrade-4.1-{OLD_STAMP}'
+    link.symlink_to(target)
+    folder = tmp_path / f'brickwork.db.before-upgrade-4.2-{OLD_STAMP}'
+    folder.mkdir()
+    assert bring_up_to_date(path) == SCHEMA_VERSION
+    assert not older.exists()
+    assert all(file.read_bytes() == b'an older copy' for file in [*kept, target])
+    assert link.is_symlink() and folder.is_dir()
+    made = [f for f in copies(path) if f not in (link, folder, *kept)]
+    assert len(made) == 1 and version_of(made[0]) == '4.0'
+
+
+def test_an_older_copy_stays_until_an_upgrade_succeeds(tmp_path, monkeypatch):
+    path = make_40(tmp_path / 'brickwork.db')
+    older = old_copy(path)
+    with monkeypatch.context() as patch:
+        break_first_step(patch)
+        with pytest.raises(UpgradeFailed):
+            bring_up_to_date(path)
+        assert older.exists() and len(copies(path)) == 2
+    assert bring_up_to_date(path) == SCHEMA_VERSION
+    assert not older.exists() and len(copies(path)) == 1
+
+
+def test_a_clean_up_that_fails_is_a_log_line(tmp_path, monkeypatch, caplog):
+    path = make_40(tmp_path / 'brickwork.db')
+    older = old_copy(path)
+    real = os.unlink
+
+    def unlink(file, *args, **kwargs):
+        if Path(file).name == older.name:
+            raise PermissionError('not allowed')
+        real(file, *args, **kwargs)
+
+    monkeypatch.setattr(os, 'unlink', unlink)
+    assert bring_up_to_date(path) == SCHEMA_VERSION
+    assert older.exists() and len(copies(path)) == 2
+    assert any('was not removed' in message and older.name in message for message in warnings(caplog))
+
+
+def test_too_little_space_does_not_stop_the_upgrade(tmp_path, monkeypatch, caplog):
+    path = make_40(tmp_path / 'brickwork.db')
+    older = old_copy(path)
+    monkeypatch.setattr(upgrade_copy, '_free', lambda folder: 0)
+    assert bring_up_to_date(path) == SCHEMA_VERSION
+    assert copies(path) == [older] and not list(tmp_path.glob('*.part*'))
+    assert any(re.search(r'needs \d+ bytes', message) for message in warnings(caplog))
+
+
+def test_a_copy_that_fails_its_check_is_removed_and_the_upgrade_goes_on(tmp_path, monkeypatch, caplog):
+    path = make_40(tmp_path / 'brickwork.db')
+
+    def failing(source, part):
+        part.write_bytes(b'half a copy')
+        raise backup_file.CopyFailed('the backup fails its integrity check (invented)')
+
+    monkeypatch.setattr(upgrade_copy.backup_file, 'fill', failing)
+    assert bring_up_to_date(path) == SCHEMA_VERSION
+    assert copies(path) == [] and not list(tmp_path.glob('*.part*'))
+    assert any(re.search(r'needs \d+ bytes', message) for message in warnings(caplog))
+
+
+@pytest.mark.skipif(os.geteuid() == 0, reason='root writes into every folder')
+def test_a_folder_that_cannot_be_written_does_not_stop_the_upgrade(tmp_path, caplog):
+    folder = tmp_path / 'data'
+    folder.mkdir()
+    path = make_40(folder / 'brickwork.db')
+    with closing(sqlite3.connect(path, isolation_level=None)) as other:
+        other.execute('PRAGMA journal_mode=WAL')
+        other.execute("UPDATE wish SET note='x'")                      # the -wal and -shm exist from here on
+        folder.chmod(0o500)
+        try:
+            assert bring_up_to_date(path) == SCHEMA_VERSION
+            assert copies(path) == []
+        finally:
+            folder.chmod(0o700)
+    assert any(re.search(r'needs \d+ bytes', message) for message in warnings(caplog))
+
+
+def test_the_unfinished_file_of_a_killed_start_is_replaced(tmp_path):
+    path = make_40(tmp_path / 'brickwork.db')
+    part = tmp_path / 'brickwork.db.before-upgrade.part'
+    part.write_bytes(b'unfinished')
+    assert bring_up_to_date(path) == SCHEMA_VERSION
+    assert not part.exists() and len(copies(path)) == 1
+
+
+def test_a_link_with_the_name_of_the_unfinished_file_stays(tmp_path):
+    path = make_40(tmp_path / 'brickwork.db')
+    target = tmp_path / 'target'
+    target.write_bytes(b'not ours')
+    part = tmp_path / 'brickwork.db.before-upgrade.part'
+    part.symlink_to(target)
+    assert bring_up_to_date(path) == SCHEMA_VERSION
+    assert part.is_symlink() and target.read_bytes() == b'not ours' and copies(path) == []
+
+
+def test_a_current_file_and_a_read_only_open_make_no_copy(tmp_path):
+    current = tmp_path / 'brickwork.db'
+    connect(current, tmp_path / 'catalogue.db').close()
+    assert bring_up_to_date(current) == SCHEMA_VERSION
+    old = make_40(tmp_path / 'old.db')
+    with pytest.raises(UpgradeFailed):
+        connect(old, tmp_path / 'catalogue.db', read_only=True)
+    assert not list(tmp_path.glob('*.before-upgrade*')) and not list(tmp_path.glob('*.upgrade.lock'))

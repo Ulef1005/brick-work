@@ -113,6 +113,24 @@ This file holds no catalogue. You do not need an older `catalogue.db` for it: ke
 
 Changes made after the backup are not in it. With Docker, the next start trims the restored file again. Without Docker, run `brickwork trim-prices` before you start the app.
 
+## The copy before an upgrade
+
+*Since 1.5.0.*
+
+Before an upgrade changes the schema, Brick Work copies the database beside it, named `brickwork.db.before-upgrade-<old version>-<time>` ([what it does](upgrade.md#the-copy-brick-work-makes)).
+
+Like the backup before the trim, it holds your stored source keys, in encrypted form. Do not share it. A key that you remove in the app later is still in this file.
+
+To restore it:
+
+1. Stop Brick Work.
+2. Move `brickwork.db`, `brickwork.db-wal` and `brickwork.db-shm` out of the folder, as far as they exist.
+3. Copy the copy to `brickwork.db`.
+4. Put back the `catalogue.db` you copied before the upgrade. This file holds no catalogue.
+5. Start the Brick Work version you came from ([Go back](upgrade.md#go-back) has the steps). The newer version would upgrade the file again.
+
+Changes made after the copy are not in it.
+
 ## Restore
 
 Brick Work has no restore button, API call or command.

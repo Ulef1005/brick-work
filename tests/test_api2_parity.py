@@ -63,8 +63,8 @@ def test_the_tool_list_of_a_server_is_the_contracts_tool_set(app4, v2):
     reads = Adapter(InProcessClient(app4, BOOTSTRAP), allow_write=False).list_tools()
     assert sorted(t.name for t in reads) == sorted(n for n, (method, _) in tools_of_contract().items() if method == 'GET')
     for tool in everything:
-        jsonschema.Draft202012Validator.check_schema(tool.inputSchema)
-        assert tool.description and tool.annotations.readOnlyHint == (tools_of_contract()[tool.name][0] == 'GET')
+        jsonschema.Draft202012Validator.check_schema(tool.input_schema)
+        assert tool.description and tool.annotations.read_only_hint == (tools_of_contract()[tool.name][0] == 'GET')
 
 
 def test_every_resource_template_names_an_operation_and_uses_its_variables():

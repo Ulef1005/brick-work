@@ -50,6 +50,50 @@ _DISTANCE_JS = f"""(async () => {{
   return m.viewer.camera.position.distanceTo(m.viewer.target);
 }})()"""
 
+_CAMERA_POS_JS = f"""(async () => {{
+  {_IMPORT_VIEWER_JS}
+  const p = m.viewer.camera.position;
+  return [p.x, p.y, p.z];
+}})()"""
+
+_SAVE_CAM_JS = f"""(async () => {{
+  {_IMPORT_VIEWER_JS}
+  const p = m.viewer.camera.position;
+  window.__bwCam0 = [p.x, p.y, p.z];
+  return window.__bwCam0;
+}})()"""
+
+_CAMERA_MOVED_JS = f"""(async () => {{
+  {_IMPORT_VIEWER_JS}
+  const p = m.viewer.camera.position;
+  const p0 = window.__bwCam0;
+  if (!p0) return false;
+  const d = Math.max(1e-6, p.distanceTo(m.viewer.target));
+  return Math.hypot(p.x - p0[0], p.y - p0[1], p.z - p0[2]) > d * 1e-4;
+}})()"""
+
+_PLAY_STATE_JS = """(() => {
+  const isVisible = el => {
+    if (!el || el.hidden || el.closest('[hidden]')) return false;
+    const st = getComputedStyle(el);
+    const r = el.getBoundingClientRect();
+    return st.display !== 'none' && st.visibility !== 'hidden' && Number(st.opacity) !== 0 && r.width > 0 && r.height > 0;
+  };
+  const play = document.querySelector('[data-bm-play]');
+  const label = document.querySelector('[data-bm-stage-label]');
+  const playAgain = document.querySelector('[data-bm-play-again]');
+  const saves = Array.from(document.querySelectorAll('[data-bm-save]'));
+  return {
+    playExists: Boolean(play),
+    playHidden: play ? play.hidden : null,
+    playVisible: isVisible(play),
+    playAgainVisible: isVisible(playAgain),
+    saveVisibleCount: saves.filter(isVisible).length,
+    labelHidden: label ? label.hidden : null,
+    labelText: label ? label.textContent.trim() : '',
+  };
+})()"""
+
 _BLOB_TO_B64_JS = """const _blobToB64 = blob => new Promise((resolve, reject) => {
   const reader = new FileReader();
   reader.onload = () => {
@@ -251,7 +295,7 @@ def _diff_fraction(img_a, img_b, threshold=16):
     return differing / total
 
 
-def _widen_model_glb(pair, model_id, factor=8.0):
+def _patch_model_glb(pair, model_id, edit):
     with closing(connect(pair)) as db:
         root = media_root(db)
     glb_path = root / 'data' / 'models' / f'{model_id}.glb'
@@ -275,13 +319,7 @@ def _widen_model_glb(pair, model_id, factor=8.0):
     scenes = gltf.get('scenes', [])
     scene_idx = gltf.get('scene', 0)
     assert 0 <= scene_idx < len(scenes), 'GLB missing default scene'
-    scene = scenes[scene_idx]
-    roots = list(scene.get('nodes', []))
-    assert roots, 'GLB default scene has no root nodes'
-    nodes = gltf.setdefault('nodes', [])
-    # Rotate 0.75 rad about Y (default camera azimuth) so the stretched x axis runs horizontally across the screen.
-    nodes.append({'name': 'test-widen', 'rotation': [0, 0.366273, 0, 0.930508], 'scale': [factor, 1, 1], 'children': roots})
-    scene['nodes'] = [len(nodes) - 1]
+    edit(gltf, scenes[scene_idx])
     json_bytes = json.dumps(gltf, separators=(',', ':')).encode('utf-8')
     while len(json_bytes) % 4:
         json_bytes += b' '
@@ -294,6 +332,33 @@ def _widen_model_glb(pair, model_id, factor=8.0):
     rewritten = bytes(out)
     glb_path.write_bytes(rewritten)
     gz_path.write_bytes(gzip.compress(rewritten))
+
+
+def _widen_model_glb(pair, model_id, factor=8.0):
+    def edit(gltf, scene):
+        roots = list(scene.get('nodes', []))
+        assert roots, 'GLB default scene has no root nodes'
+        nodes = gltf.setdefault('nodes', [])
+        # Rotate 0.75 rad about Y (default camera azimuth) so the stretched x axis runs horizontally across the screen.
+        nodes.append({'name': 'test-widen', 'rotation': [0, 0.366273, 0, 0.930508], 'scale': [factor, 1, 1], 'children': roots})
+        scene['nodes'] = [len(nodes) - 1]
+    _patch_model_glb(pair, model_id, edit)
+
+
+def _collapse_model_to_one_step(pair, model_id):
+    """Rewrite a 4-step fixture GLB to a single step containing everything."""
+    def edit(_gltf, scene):
+        extras = scene.get('extras')
+        bw = extras.get('bw') if isinstance(extras, dict) else None
+        assert isinstance(bw, dict), f'GLB default scene missing extras.bw: {list(scene.keys())}'
+        assert bw.get('maxStep') == 3, f"expected fixture maxStep 3, got {bw.get('maxStep')!r}"
+        bw['maxStep'] = 0
+        for key in ('batches', 'lines', 'loose'):
+            for entry in bw.get(key) or ():
+                step_end = entry.get('stepEnd') if isinstance(entry, dict) else None
+                if isinstance(step_end, list) and step_end:
+                    entry['stepEnd'] = [step_end[-1]]
+    _patch_model_glb(pair, model_id, edit)
 
 
 def _saturated_bbox(img):
@@ -896,3 +961,48 @@ def test_apart_control_font(app4, pair, coll, world, tmp_path, monkeypatch):
     assert font is not None, 'missing .bm-apart element'
     assert font['fontSize'] == '14px', font
     assert font['fontWeight'] == '500', font
+
+
+def test_play_build_needs_two_steps(app4, pair, coll, world, tmp_path, monkeypatch):
+    """Play build stays hidden and refuses to start for a one-step model (#2030)."""
+    rendered.need_node()
+    chrome = rendered.chrome()
+    model_id = _setup_model(pair, tmp_path, world, monkeypatch)
+    client = logged_in(app4)
+    with _Proxy(client) as proxy:
+        pages = {
+            'set': f'{proxy.url}/collection/item/{world.keep}?copy={world.copy_a}',
+            'full': f'{proxy.url}/collection/item/{world.keep}/3d?tab=model&copy={world.copy_a}',
+        }
+        control = _run_jobs(chrome, [
+            {'url': url, 'steps': [{'waitFor': _VIEWER_READY_JS}, {'eval': _PLAY_STATE_JS, 'as': 'state'}]}
+            for url in pages.values()
+        ], tmp_path)
+        _collapse_model_to_one_step(pair, model_id)
+        one_step = _run_jobs(chrome, [
+            {'url': url, 'steps': [
+                {'waitFor': _VIEWER_READY_JS},
+                {'eval': _PLAY_STATE_JS, 'as': 'before'},
+                {'eval': "document.querySelector('[data-bm-play]').click()"},
+                {'eval': 'new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))'},
+                {'eval': _PLAY_STATE_JS, 'as': 'after'},
+                {'eval': _SAVE_CAM_JS, 'as': 'cam0'},
+                *([{'eval': "document.querySelector('[data-bm-spin]').click()"}] if name == 'full' else []),
+                {'waitFor': _CAMERA_MOVED_JS},
+                {'eval': _CAMERA_POS_JS, 'as': 'cam1'},
+            ]}
+            for name, url in pages.items()
+        ], tmp_path)
+    for name, res in zip(pages, control):
+        assert not res['errors'], f"{name} control page errors: {res['errors']}"
+        st = res['values']['state']
+        assert st['playExists'] and st['playHidden'] is False and st['playVisible'], f'{name} control: {st}'
+    for name, res in zip(pages, one_step):
+        assert not res['errors'], f"{name} one-step page errors: {res['errors']}"
+        v = res['values']
+        before, after = v['before'], v['after']
+        assert before['playExists'] and before['playHidden'] is True and not before['playVisible'], f'{name}: {before}'
+        assert not before['playAgainVisible'] and before['saveVisibleCount'] == 0, f'{name}: {before}'
+        assert after['playHidden'] is True and not after['playAgainVisible'] and after['saveVisibleCount'] == 0, f'{name}: {after}'
+        assert after['labelHidden'] is not False and 'step' not in after['labelText'].lower(), f'{name}: {after}'
+        assert v['cam1'] != v['cam0'], f'{name}: camera did not move: {v["cam0"]} -> {v["cam1"]}'

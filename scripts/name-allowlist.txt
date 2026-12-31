@@ -84,3 +84,5 @@ scripts/frame_check.py	\bbricktracker\b|\b(?:post_)?imports?[-_]bricktracker\b|_
 templates/web/toni/web/bw_sync_import.html	\bbricktracker\b|\b(?:post_)?imports?[-_]bricktracker\b|_inspect_bricktracker|\d+-import-bricktracker|bricktracker-export|test_bricktracker_import|test_a_bricktracker_[a-z_]+|BrickTracker	Import page (#523): the BrickTracker source format.
 tests/test_import_page.py	\bbricktracker\b|\b(?:post_)?imports?[-_]bricktracker\b|_inspect_bricktracker|\d+-import-bricktracker|bricktracker-export|test_bricktracker_import|test_a_bricktracker_[a-z_]+|BrickTracker	Import page tests (#523): the BrickTracker source format.
 scripts/code-refactor.toml	\bbricktracker(?:_[a-z0-9_]*)?\b|BrickTracker	Code refactor settings: path globs and keep-list prose naming the retained importer.
+design/screens-c/273-first-start-from-brick-work/*	<h2>BrickTracker</h2>	Approved first-start frame (#1998): the name of the retained importer on its card.
+design/sources/refresh/m4.py	'BrickTracker', 'Its app\.db	Source of the approved first-start frame (#1998): the name of the retained importer.

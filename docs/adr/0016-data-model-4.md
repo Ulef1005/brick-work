@@ -56,6 +56,6 @@ Option 3, as designed in [`docs/data-model-4.0/data-model-design.md`](../data-mo
 
 **Known limit.** A retired item that is added to the collection while the build runs is not kept by that build.
 
-**When it cannot.** If the file is missing, cannot be read, has another schema, does not belong to the collection or its data do not fit, the Rebuild builds as before and logs one line.
+**When it cannot.** If the file is missing, cannot be read, has another schema, does not belong to the collection or its data do not fit, the Rebuild builds as before and logs one line. When memory runs out, the Rebuild fails and the old file is put back.
 
 Build history and BrickLink lists are still not taken from that file.

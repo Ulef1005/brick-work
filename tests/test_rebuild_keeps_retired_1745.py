@@ -15,7 +15,7 @@ from brickwork.store4.activate import activate
 from brickwork.store4.connect import connect
 from brickwork.store4.dump import HEADERS, Dump
 from brickwork.store4.errors import BuildKilled, CatalogueMismatch
-from brickwork.store4.kept import KeptCatalogue
+from brickwork.store4.kept import KeptCatalogue, has_rebrickable_items
 from brickwork.store4.seeds import CollectionSeed
 from tests.store4_dump import default, write_dump, write_mappings
 from tests.test_builder_memory import generated
@@ -527,6 +527,17 @@ def test_no_catalogue_file_and_no_rebrickable_item_gives_no_warning(world, capsy
     caplog.clear()
     world.run(capsys, 'rebuild')
     assert not_kept_lines(caplog) == []
+
+
+def test_a_collection_with_only_an_item_of_its_own_can_lose_nothing(world, capsys):
+    world.make_download('2026-10-23', **extended())
+    world.run(capsys, 'import')
+    with closing(sqlite3.connect(world.col)) as db:
+        local_item(db, 1_000_000_001, '1111-1')
+        db.commit()
+    assert q(world.col, 'SELECT origin FROM item') == [dict(origin='local')] and not has_rebrickable_items(world.col)
+    world.project('3999')
+    assert has_rebrickable_items(world.col)
 
 
 def test_a_broken_download_fails_once_and_puts_the_catalogue_back(world, capsys, caplog, monkeypatch):

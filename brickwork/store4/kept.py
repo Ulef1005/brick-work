@@ -1,7 +1,8 @@
 """What a catalogue Rebuild keeps of the file it moved aside (issue #1745): the catalogue data of retired items the collection references.
 
 `KeptCatalogue` stands in for `seeds.OldCatalogue` in the builder's helpers and in `Seeds`, but holds only what must be kept, so the
-in-place carry logic serves both. It is never a reason for a Rebuild to fail: what cannot be kept is logged in one line."""
+in-place carry logic serves both. Apart from a lack of memory it is never a reason for a Rebuild to fail: what
+cannot be kept is logged in one line."""
 from contextlib import closing
 from itertools import islice
 import logging
@@ -50,7 +51,7 @@ def has_rebrickable_items(collection):
     """Whether a Rebuild without an old file can lose anything. A collection that cannot be read says no: the build names that fault."""
     try:
         with closing(sqlite3.connect(_uri(collection, 'ro'), uri=True)) as db:
-            return bool(db.execute("SELECT EXISTS(SELECT 1 FROM item WHERE born_provider='rebrickable')").fetchone()[0])
+            return bool(db.execute("SELECT EXISTS(SELECT 1 FROM item WHERE born_provider='rebrickable' AND origin='catalogue')").fetchone()[0])
     except (sqlite3.Error, OSError):
         return False
 

@@ -70,3 +70,5 @@ One file per decision that binds future work: the API contract, the data model, 
 | [0061](0061-instruction-pdfs-read-from-a-mounted-folder.md) | Instruction PDFs read from a mounted folder | accepted; amends 0033 and 0057 | 2026-12-28 |
 | [0062](0062-read-codes-with-zxing-wasm.md) | Barcodes and Data Matrix codes are read with a vendored zxing-wasm, the same in every browser | accepted | 2026-12-28 |
 | [0063](0063-saved-views-keep-filters-by-id.md) | Saved views keep filters by id | accepted | 2026-12-29 |
+| [0064](0064-browser-sessions-end-after-30-days.md) | Browser sessions end after 30 days | accepted | 2027-01-01 |
+| [0067](0067-second-factor-in-the-sign-in-file.md) | A second factor in the sign-in file | accepted; amends 0064 | 2027-01-01 |

@@ -139,6 +139,21 @@ async function shotElement(page, selector, outPath) {
   fs.writeFileSync(outPath, Buffer.from(data, 'base64'));
 }
 
+// A real mouse click at `at` (fractions of the element's box).
+async function clickElement(page, selector, at = [0.5, 0.5]) {
+  const point = await page.evaluate(`(() => {
+    const el = document.querySelector(${JSON.stringify(selector)});
+    if (!el) return null;
+    el.scrollIntoView({block: 'center', inline: 'center', behavior: 'instant'});
+    const r = el.getBoundingClientRect();
+    return {x: r.left + r.width * ${Number(at[0])}, y: r.top + r.height * ${Number(at[1])}};
+  })()`);
+  if (!point) throw new Error('element missing for click: ' + selector);
+  await page.send('Input.dispatchMouseEvent', {type: 'mouseMoved', ...point});
+  await page.send('Input.dispatchMouseEvent', {type: 'mousePressed', button: 'left', clickCount: 1, ...point});
+  await page.send('Input.dispatchMouseEvent', {type: 'mouseReleased', button: 'left', clickCount: 1, ...point});
+}
+
 async function runJob(page, job) {
   const timeoutMs = job.timeoutMs || DEFAULT_TIMEOUT_MS;
   const values = {};
@@ -169,6 +184,8 @@ async function runJob(page, job) {
         await delay(step.sleep);
       } else if (step.shot !== undefined) {
         await shotElement(page, step.shot, step.out);
+      } else if (step.click !== undefined) {
+        await clickElement(page, step.click, step.at);
       } else {
         throw new Error('unknown step: ' + JSON.stringify(step));
       }

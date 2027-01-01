@@ -556,12 +556,15 @@ def is_app_code(code):
     return _is_totp(_clean(code))
 
 
-def check_code(code, client):
+def check_code(code, client, *, allowed=True):
     """True only when the code is right and that is stored.
 
     The count per client address is the one of the password, so a caller must not call `LOGIN.succeed` after the
     password alone: this does it after a right code. SecondFactorError when the key cannot open the secret, OSError
     when the file cannot be written.
+
+    With `allowed=False` the caller knows already that the try is refused (a wrong password): it runs, counts and
+    raises as for a wrong code, but no code is accepted or used up.
     """
     if throttle.LOGIN.wait(client):
         return False
@@ -576,6 +579,8 @@ def check_code(code, client):
             if _blocked_for(factor):
                 return False
             step = _matching_step(_open_secret(factor['secret']), code, factor['last_step'])
+            if not allowed:
+                step = None
             right.append(step is not None)
             if step is None:
                 wrong = min(factor['wrong'] + 1, NUMBER_LIMIT - 1)
@@ -586,7 +591,7 @@ def check_code(code, client):
             # Recovery codes are outside the count per login: a stranger's wrong codes must not lock the owner out.
             digest = _hash(code)
             matches = [hmac.compare_digest(stored, digest) for stored in factor['recovery']]
-            right.append(any(matches))
+            right.append(allowed and any(matches))
             if not right[0]:
                 return False
             factor['recovery'] = [stored for stored, match in zip(factor['recovery'], matches) if not match]

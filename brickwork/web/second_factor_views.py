@@ -5,7 +5,7 @@ from urllib.parse import urlsplit
 from flask import abort, flash, get_flashed_messages, jsonify, redirect, request, session, url_for
 from flask_login import login_required
 
-from ..core import labels, signin
+from ..core import errors, labels, signin
 from ..core.language import _, N_
 from ..core.read_only import read_only
 from ..core.throttle import LOGIN
@@ -129,19 +129,27 @@ def _qr(address):
     """The QR code as one SVG path with a quiet zone of 4 modules; None without the library."""
     try:
         matrix = labels.qr_matrix(address)
-    except labels.LabelsUnavailable:
+    except errors.LabelsUnavailable:
         return None
     path = ''.join(f'M{x + 4} {y + 4}h1v1h-1z' for y, row in enumerate(matrix) for x, dark in enumerate(row) if dark)
     return {'path': path, 'size': len(matrix) + 8}
 
 
-def _set_up_page(status=200, wait=0, wrong=False):
+def _started_set_up():
+    """(the started set-up, None), or (None, the answer when there is none to finish)."""
     try:
         setup = signin.pending_set_up()
     except signin.SecondFactorError as exc:
-        return _sign_in(503, error=str(exc))
+        return None, _sign_in(503, error=str(exc))
     if setup is None or signin.second_factor_on():
-        return redirect(url_for('web.bw_sign_in'))
+        return None, redirect(url_for('web.bw_sign_in'))
+    return setup, None
+
+
+def _set_up_page(status=200, wait=0, wrong=False):
+    setup, answer = _started_set_up()
+    if answer:
+        return answer
     key = ' '.join(setup.secret[start:start + 4] for start in range(0, len(setup.secret), 4))
     return _page('web/toni/web/bw_second_factor_set_up.html', status, qr=_qr(setup.address), key=key, wait=wait, wrong=wrong)
 
@@ -219,6 +227,10 @@ def bw_second_factor_set_up():
 @_posted
 def bw_second_factor_turn_on():
     _refuse_read_only()
+    # Before the password and before any count: the answer must not tell whether the password was right.
+    answer = _started_set_up()[1]
+    if answer:
+        return answer
     client = request.remote_addr
     wait = LOGIN.wait(client)
     if wait:
@@ -278,7 +290,7 @@ def bw_confirm_check():
         if signin.second_factor_on():
             result = password_and_code(password, request.form.get('code', ''), client)
         else:
-            # No `LOGIN.succeed`: a confirmation is not a sign-in.
+            # No `LOGIN.succeed`: without a factor the count stays; with one, `check_code` clears it after a right code.
             result = Tried(False, LOGIN.wait(client))
             if not result.wait:
                 if password_right(password):

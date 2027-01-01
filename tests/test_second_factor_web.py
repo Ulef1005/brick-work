@@ -1,19 +1,27 @@
 """#2039: the second factor in the browser: the two steps of a sign-in, "Sign-in and devices" and "Confirm it is you"."""
 import base64
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import closing
 import logging
 import re
 import sqlite3
+import sys
 import threading
 
 from bs4 import BeautifulSoup
 from cryptography.fernet import Fernet
 import pytest
+from starlette.testclient import TestClient
 
-from brickwork.core import labels, signin, throttle
+from brickwork.core import labels, signin, throttle, tokens
+from brickwork.core.connect import connect
+from brickwork.core.mcp.server import http_app
+from brickwork.core.pipeline import database_path
 from brickwork.web.auth import confirmed
+from tests.api2 import BOOTSTRAP, write
+from tests.app4 import app4, pair  # noqa: F401 (fixtures)
 from tests.test_auth_guard import concrete, PUBLIC_ENDPOINTS
-from tests.test_second_factor import clock, code_at, edit, stored, turn_on, with_page, wrong_code  # noqa: F401
+from tests.test_second_factor import clock, code_at, edit, NOBODY, stored, turn_on, with_page, wrong_code  # noqa: F401
 from tests.test_signin_sessions import copied, signed_in
 from tests.web_fixtures import app, apps, logged_in  # noqa: F401
 
@@ -104,41 +112,23 @@ def database_content(path):
         connection.close()
 
 
-def holds_tables(path):
-    return path.exists() and any(line.startswith('CREATE TABLE') for line in database_content(path))
-
-
-def make_database(app, browser, path):  # noqa: F811
-    """Open pages until one has made the database; where none does, give it a table of the test's own, so a write still shows."""
-    for rule in app.url_map.iter_rules():
-        if holds_tables(path):
-            return
-        if 'GET' in rule.methods and not rule.arguments and rule.endpoint not in PUBLIC_ENDPOINTS:
-            browser.get(rule.rule)
-    if not holds_tables(path):
-        connection = sqlite3.connect(path)
-        with connection:
-            connection.execute('CREATE TABLE kept_by_the_test (value)')
-        connection.close()
-
-
-def test_the_password_alone_opens_nothing(app, clock, tmp_path):  # noqa: F811
-    with_page(app)
-    app.config['PROPAGATE_EXCEPTIONS'] = False
+def test_the_password_alone_opens_nothing(app4, clock, tmp_path, monkeypatch):  # noqa: F811
+    with_page(app4)
+    app4.config['PROPAGATE_EXCEPTIONS'] = False
     key, _ = turn_on(clock)
-    before = full(app, clock, key)
+    before = full(app4, clock, key)
     assert signed_in(before)
-    password_step(app, before)
+    password_step(app4, before)
     assert not signed_in(before)
 
-    half, anonymous = password_step(app), app.test_client()
-    database = tmp_path / 'brickwork.db'
-    if not holds_tables(database):
-        make_database(app, full(app, clock, key), database)
-    assert database.exists() and holds_tables(database)
+    half, anonymous = password_step(app4), app4.test_client()
+    database = database_path()
+    assert database.is_file()
+    with closing(sqlite3.connect(database)) as db:
+        assert db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='api_token'").fetchone()
     kept = database_content(database), data_file(tmp_path)
     checked, open_routes, files = 0, [], 0
-    for rule in app.url_map.iter_rules():
+    for rule in app4.url_map.iter_rules():
         if rule.endpoint in PUBLIC_ENDPOINTS | {'whoami'} or rule.rule.startswith(('/api/', '/mcp')):
             continue
         for method in sorted(rule.methods - {'HEAD', 'OPTIONS'}):
@@ -148,7 +138,7 @@ def test_the_password_alone_opens_nothing(app, clock, tmp_path):  # noqa: F811
             if not (response.status_code == 401 or response.status_code == 302 and '/login' in response.location):
                 open_routes.append((method, rule.rule, response.status_code))
     assert checked > 40 and files and not open_routes, 'OPEN: ' + repr(open_routes)
-    reads = [rule for rule in app.url_map.iter_rules() if rule.rule.startswith('/api/') and 'GET' in rule.methods]
+    reads = [rule for rule in app4.url_map.iter_rules() if rule.rule.startswith('/api/') and 'GET' in rule.methods]
     assert any(rule.rule.startswith('/api/v2/') for rule in reads) and any(rule.rule.startswith('/api/v1') for rule in reads)
     for rule in reads:
         answers = []
@@ -158,6 +148,26 @@ def test_the_password_alone_opens_nothing(app, clock, tmp_path):  # noqa: F811
         assert answers[0] == answers[1], rule.rule
     assert (database_content(database), data_file(tmp_path)) == kept
     assert not signed_in(half)
+
+    # With the API open, the cookie of the half state writes nothing there and nothing over MCP.
+    monkeypatch.setenv('BW_API_TOKEN', BOOTSTRAP)
+    with closing(connect(database)) as db:
+        event = tokens.revoke(db, tokens.create(db, 'synthetic-old', ['read'])[0]['token']['id'])[1]
+    kept = database_content(database), data_file(tmp_path)
+    throttle.API.clients.clear()
+    request = dict(body={'name': 'synthetic-half', 'scopes': ['read']}, key='k-synthetic-half')
+    assert write(half, '/tokens', token=None, **request).status_code == 401
+    name = app4.config['SESSION_COOKIE_NAME']
+    call = {'jsonrpc': '2.0', 'id': 1, 'method': 'tools/call', 'params': {'name': 'undo_event', 'arguments': {'event_id': event}}}
+    with TestClient(http_app(app4, allow_write=True)) as mcp:
+        headers = {'Accept': 'application/json, text/event-stream', 'Cookie': f'{name}={half.get_cookie(name).value}'}
+        assert mcp.post('/mcp', headers=headers, json=call).status_code == 401
+    assert (database_content(database), data_file(tmp_path)) == kept
+
+    # The watch works: the same request with the bearer token changes what is compared.
+    throttle.API.clients.clear()
+    assert write(half, '/tokens', **request).status_code in (200, 201)
+    assert database_content(database) != kept[0]
 
 
 def test_the_half_state_ends(app, clock):  # noqa: F811
@@ -284,8 +294,10 @@ def test_wrong_password_and_wrong_code_look_the_same(app, clock, tmp_path):  # n
     signin.confirm_set_up(code_at(key, clock, -1))
     client = full(app, clock, key)
     for action in ('new-codes', 'turn-off'):
+        clear_app_codes(tmp_path)
         same('/manage/sign-in', action=action)
         assert signin.second_factor_on() and signin.recovery_codes_left() == 10
+    clear_app_codes(tmp_path)
     same('/manage/confirm')
     assert 'bw_confirmed' not in values(client)
 
@@ -581,6 +593,125 @@ def block_app_codes(tmp_path, clock):  # noqa: F811
     edit(tmp_path, second_factor=dict(stored(tmp_path)['second_factor'], wrong=8, blocked_until=clock[0] + 100))
 
 
+def clear_app_codes(tmp_path, wrong=0):
+    edit(tmp_path, second_factor=dict(stored(tmp_path)['second_factor'], wrong=wrong, blocked_until=0))
+
+
+def test_the_recovery_form_names_the_wait_of_an_app_code(app, clock, tmp_path):  # noqa: F811
+    with_page(app)
+    key, codes = turn_on(clock)
+    half = password_step(app)
+    block_app_codes(tmp_path, clock)
+    response = post(half, '/login/code', query={'recovery': 1}, code=code_at(key, clock))
+    text = response.get_data(as_text=True)
+    assert response.status_code == 429 and 'Try again in 100 s.' in text and 'Wrong code' not in text
+    response = post(half, '/login/code', query={'recovery': 1}, code=NOBODY)
+    assert response.status_code == 200 and 'Wrong code' in response.get_data(as_text=True)
+    assert post(half, '/login/code', query={'recovery': 1}, code=codes[0]).status_code == 302 and signed_in(half)
+
+
+def seen_by_a_thief(client, tmp_path, start, times, path, **data):
+    """`times` tries from the same start state (the sign-in file `start` and the failures of the address): each answer and both counts."""
+    content, failures = start
+    (tmp_path / 'sign-in.json').write_bytes(content)
+    signin._cache = None
+    throttle.LOGIN.clients.clear()
+    for _ in range(failures):
+        throttle.LOGIN.fail('127.0.0.1')
+    seen = []
+    for _ in range(times):
+        if '127.0.0.1' in throttle.LOGIN.clients:
+            throttle.LOGIN.clients['127.0.0.1'][1] = 0.0    # the address may try again; a block of app codes stays
+        response = post(client, path, **data)
+        seen.append((response.status_code, block(response), throttle.LOGIN.clients['127.0.0.1'][0],
+                     stored(tmp_path).get('second_factor', {}).get('wrong')))
+    return seen
+
+
+def alike(client, tmp_path, start, times, path, first, second, **data):
+    """Both series look the same; returns the one of `first`."""
+    one = seen_by_a_thief(client, tmp_path, start, times, path, **first, **data)
+    other = seen_by_a_thief(client, tmp_path, start, times, path, **second, **data)
+    for number, (left, right) in enumerate(zip(one, other), 1):
+        assert left == right, (path, number)
+    return one
+
+
+@pytest.mark.parametrize('path,data', [('/manage/sign-in', {'action': 'new-codes'}), ('/manage/sign-in', {'action': 'turn-off'}),
+                                       ('/manage/confirm', {})])
+def test_equal_answers_over_several_tries(app, clock, tmp_path, path, data):  # noqa: F811
+    key, codes = turn_on(clock)
+    client = full(app, clock, key)
+    wrong_password = {'password': 'wrong', 'code': code_at(key, clock, 1)}    # a valid code that was not used
+    wrong = {'password': PASSWORD, 'code': wrong_code(key, clock)}
+    fresh = data_file(tmp_path)
+
+    seen = alike(client, tmp_path, (fresh, 0), 6, path, wrong_password, wrong, **data)
+    assert [(status, address, login) for status, _, address, login in seen[3:]] == [(200, 4, 4), (429, 5, 5), (429, 6, 5)]
+
+    clear_app_codes(tmp_path, wrong=4)
+    seen = alike(client, tmp_path, (data_file(tmp_path), 0), 2, path, wrong_password, wrong, **data)
+    assert [(status, address, login) for status, _, address, login in seen] == [(200, 1, 5), (429, 2, 5)]
+
+    (tmp_path / 'sign-in.json').write_bytes(fresh)
+    signin._cache = None
+    block_app_codes(tmp_path, clock)
+    seen = alike(client, tmp_path, (data_file(tmp_path), 4), 1, path, wrong_password, wrong, **data)
+    assert seen[0][0] == 429 and seen[0][2:] == (5, 8) and 'A recovery code works now.' not in seen[0][1]
+
+    right_recovery = {'password': 'wrong', 'code': codes[0]}
+    wrong_recovery = {'password': PASSWORD, 'code': NOBODY}
+    seen = alike(client, tmp_path, (fresh, 0), 6, path, right_recovery, wrong_recovery, **data)
+    assert [status for status, *_ in seen[3:]] == [200, 429, 429]
+    seen_by_a_thief(client, tmp_path, (fresh, 0), 6, path, **right_recovery, **data)
+    assert signin.recovery_codes_left() == 10 and signin.second_factor_on()
+
+
+def test_equal_answers_of_the_set_up_over_several_tries(app, clock, tmp_path):  # noqa: F811
+    client = plain(app)
+    key = set_up_key(client)
+    seen = alike(client, tmp_path, (data_file(tmp_path), 0), 6, '/manage/sign-in/set-up',
+                 {'password': 'wrong', 'code': code_at(key, clock)}, {'password': PASSWORD, 'code': wrong_code(key, clock)})
+    assert [(status, address) for status, _, address, _ in seen[3:]] == [(200, 4), (429, 5), (429, 6)]
+    assert not signin.second_factor_on()
+
+
+@pytest.mark.parametrize('failures', [0, 4])
+def test_a_code_beside_a_wrong_password_is_not_used_up(app, clock, tmp_path, failures):  # noqa: F811
+    key, _ = turn_on(clock)
+    client = full(app, clock, key)
+    clear_app_codes(tmp_path, wrong=failures)    # with 4, the try starts a block of one second
+    code = next_code(key, clock)
+    last = stored(tmp_path)['second_factor']['last_step']
+    assert post(client, '/manage/confirm', password='wrong', code=code).status_code == 200
+    assert stored(tmp_path)['second_factor']['last_step'] == last
+    clock[0] += 1
+    assert post(client, '/manage/confirm', password=PASSWORD, code=code).status_code == 302
+
+
+def test_the_set_up_post_answers_alike_when_there_is_nothing_to_set_up(app, clock, tmp_path):  # noqa: F811
+    def same(client):
+        before = data_file(tmp_path)
+        for password in ('wrong', PASSWORD):
+            response = post(client, '/manage/sign-in/set-up', password=password, code='000000')
+            assert response.status_code == 302 and response.location.endswith('/manage/sign-in')
+        assert not throttle.LOGIN.clients and data_file(tmp_path) == before
+
+    same(plain(app))
+    key, _ = turn_on(clock)
+    same(full(app, clock, key))
+
+
+def test_the_set_up_page_without_the_qr_library(app, monkeypatch):  # noqa: F811
+    client = plain(app)
+    key = set_up_key(client)
+    monkeypatch.setitem(sys.modules, 'segno', None)
+    response = client.get('/manage/sign-in/set-up')
+    page = soup(response)
+    assert response.status_code == 200 and not page.select('.bw-signin-qr svg')
+    assert page.select_one('.bw-signin-key').get_text().replace(' ', '') == base64.b32encode(key).decode()
+
+
 @pytest.mark.parametrize('path,data,done', [('/manage/sign-in', {'action': 'new-codes'}, 200),
                                             ('/manage/sign-in', {'action': 'turn-off'}, 302), ('/manage/confirm', {}, 302)])
 def test_blocked_app_codes_name_the_wait_and_the_recovery_code(app, clock, tmp_path, path, data, done):  # noqa: F811
@@ -614,7 +745,7 @@ def fifth_try_is_refused(client, path, **data):
     assert 'Try again in 1 s.' in text and 'A recovery code works now.' not in text
 
 
-def test_the_fifth_wrong_try_names_the_wait(app, clock):  # noqa: F811
+def test_the_fifth_wrong_try_names_the_wait(app, clock, tmp_path):  # noqa: F811
     client = plain(app)
     fifth_try_is_refused(client, '/manage/confirm')
     throttle.LOGIN.clients.clear()
@@ -625,6 +756,7 @@ def test_the_fifth_wrong_try_names_the_wait(app, clock):  # noqa: F811
     client = full(app, clock, key)
     for path, data in (('/manage/sign-in', {'action': 'new-codes'}), ('/manage/sign-in', {'action': 'turn-off'}), ('/manage/confirm', {})):
         throttle.LOGIN.clients.clear()
+        clear_app_codes(tmp_path)    # a wrong password counts for the login too
         fifth_try_is_refused(client, path, **data)
 
 

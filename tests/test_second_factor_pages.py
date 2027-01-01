@@ -22,6 +22,8 @@ COPY_EVENTS = "window.__bwSelected=[];addEventListener('copy',()=>window.__bwSel
 NO_CLIPBOARD = RECORDER + COPY_EVENTS + "Object.defineProperty(navigator,'clipboard',{configurable:true,get:()=>undefined});"
 REFUSED_CLIPBOARD = (RECORDER + "navigator.clipboard.writeText=async()=>{throw new Error('synthetic refusal');};"
                      'document.execCommand=()=>false;')
+OLD_COPY = (RECORDER + "navigator.clipboard.writeText=async()=>{throw new Error('synthetic refusal');};"
+            "document.execCommand=command=>{if(command!=='copy')return false;window.__bwStored=String(getSelection());return true;};")
 SHOWN = "[...document.querySelectorAll('.bw-signin-codes code')].map(e=>e.textContent)"
 # Page: its h1 and the targets it must have.
 PAGES = {
@@ -137,7 +139,8 @@ def test_the_six_pages_fit_and_can_be_read(app, clock):  # noqa: F811
 
 
 @rendered.group
-@pytest.mark.parametrize('init', [RECORDING_CLIPBOARD, NO_CLIPBOARD, REFUSED_CLIPBOARD], ids=['recorder', 'missing', 'refused'])
+@pytest.mark.parametrize('init', [RECORDING_CLIPBOARD, NO_CLIPBOARD, REFUSED_CLIPBOARD, OLD_COPY],
+                         ids=['recorder', 'missing', 'refused', 'old-command'])
 def test_copy_all(app, clock, init):  # noqa: F811
     node = rendered.need_node()
     chrome = rendered.chrome()
@@ -146,12 +149,16 @@ def test_copy_all(app, clock, init):  # noqa: F811
              {'do': 'press', 'selector': '[data-copy-codes]', 'until': f"{button}.textContent!=='Copy all'"},
              evaluate('shown', SHOWN), evaluate('label', f'{button}.textContent'),
              evaluate('copied', 'window.__bwCopied||null'), evaluate('errors', 'window.__bwErrors'),
-             evaluate('selected', 'String(getSelection())'), evaluate('events', 'window.__bwSelected||null')]
+             evaluate('selected', 'String(getSelection())'), evaluate('events', 'window.__bwSelected||null'),
+             evaluate('stored', 'window.__bwStored||null')]
     with serving(app) as base:
         seen, = run(node, chrome, base, {'steps': steps, 'init': init})
     assert len(set(seen['shown'])) == 10 and seen['errors'] == []
     if init == RECORDING_CLIPBOARD:
         assert seen['copied'] == ['\n'.join(seen['shown'])] and seen['label'] == 'Copied'
+        return
+    if init == OLD_COPY:
+        assert seen['label'] == 'Copied' and seen['stored'].strip().split('\n') == seen['shown']
         return
 
     def lines(text):

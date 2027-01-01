@@ -8,7 +8,7 @@ from urllib.parse import parse_qs, urlsplit
 
 import pytest
 
-from brickwork.core import collection, errors, signin, tokens, undo
+from brickwork.core import collection, signin, tokens, undo
 from brickwork.core.admin import audit_returning_id
 from brickwork.core.connect import connect
 from brickwork.core.sync import run as sync_run
@@ -268,18 +268,22 @@ def test_a_refusal_rolls_back_what_was_undone_before_it(app4, key, coll, pair, w
     nothing_undone(pair, world, identifier)
 
 
-def test_a_run_record_never_restores_a_token(app4, key, coll, pair, world):  # noqa: F811
-    # `undo_run` goes through `undo.undo_event`, which has no undoer for a token event: it cannot restore one at all.
+def test_a_run_with_a_revocation_in_it_is_refused_as_a_whole(app4, key, coll, pair, world):  # noqa: F811
     identifier, gone = revocation(pair)
     changed = changed_note(coll, world)
-    run = audit_returning_id(coll.db, 'sync', 'run', new=dict(run=1, events=[gone, changed]))
+    audit_returning_id(coll.db, 'sync', 'run', new=dict(run=1, events=[gone, changed]))
     coll.db.commit()
     with app4.test_request_context('/'):
         app4.preprocess_request()
         with closing(connect(pair)) as db:
-            with pytest.raises(errors.NotUndoable):
-                sync_run.undo_run(db, run)
+            with pytest.raises(signin.ConfirmationNeeded) as refused:
+                sync_run.undo_run(db, changed)
+    assert (refused.value.reason, refused.value.event_id) == ('token-undo', gone)
     nothing_undone(pair, world, identifier)
+    with closing(connect(pair)) as db:
+        sync_run.undo_run(db, changed)
+    assert row(pair, 'SELECT note FROM main.copy WHERE id=?', (world.copy_a,))['note'] == 'Flea market'
+    assert not revoked(pair, identifier)
 
 
 def test_undoing_a_creation_needs_no_confirmation(app4, key, pair):  # noqa: F811

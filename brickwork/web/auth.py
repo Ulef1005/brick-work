@@ -204,25 +204,22 @@ class Tried:
     recovery: bool = False
 
 
-def _refusal(code, client):
-    from ..core import signin
-    from ..core.throttle import LOGIN
-    own = LOGIN.wait(client)
-    app = signin.code_wait() if signin.is_app_code(code) else 0
-    return Tried(False, max(own, app), bool(app) and not own and signin.recovery_codes_left() > 0)
-
-
 def password_and_code(password, code, client):
     """A `Tried`. Raises what `signin.check_code` raises, and SignInFileError."""
     from ..core import signin
     from ..core.throttle import LOGIN
     # Only the block of this address stops the try: a recovery code works while app codes are blocked.
-    if not LOGIN.wait(client):
-        if not password_right(password):
-            LOGIN.fail(client)
-        elif signin.check_code(code, client):
-            return Tried(True)
-    return _refusal(code, client)
+    wait = LOGIN.wait(client)
+    if wait:
+        return Tried(False, wait)
+    # Read before the try: a wrong password and a wrong code must get the same answer.
+    app = signin.code_wait() if signin.is_app_code(code) else 0
+    if app:
+        LOGIN.fail(client)    # `check_code` counts nothing during a block
+    elif signin.check_code(code, client, allowed=password_right(password)):
+        return Tried(True)
+    own = LOGIN.wait(client)
+    return Tried(False, max(own, app), bool(app) and not own and signin.recovery_codes_left() > 0)
 
 
 def _half_holds(held):
@@ -397,7 +394,7 @@ def check_code():
             sign_in_session(state)
             return redirect(local_target(request.args.get('next', '/')))
         wait = LOGIN.wait(client)
-        if request.args.get('recovery') != '1':
+        if signin.is_app_code(request.form.get('code', '')):
             wait = max(wait, signin.code_wait())
     except signin.SecondFactorError as exc:
         return code_form(error=str(exc), status=503)

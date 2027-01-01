@@ -1,9 +1,10 @@
-"""What a catalogue Rebuild keeps of the file it moved aside (issue #1745): the catalogue data of retired items the collection references.
+"""What a catalogue Rebuild keeps of the file it moved aside: the catalogue data of retired items the collection references (issue
+#1745), and the ids of the items and colours of the download, so that saved links still open the same item (issue #1743).
 
 `KeptCatalogue` stands in for `seeds.OldCatalogue` in the builder's helpers and in `Seeds`, but holds only what must be kept, so the
-in-place carry logic serves both. Apart from a lack of memory it is never a reason for a Rebuild to fail: what
-cannot be kept is logged in one line."""
-from contextlib import closing
+in-place carry logic serves both; ids are looked up one at a time. `used_marks` says which numbers the file has used. Apart from a lack
+of memory it is never a reason for a Rebuild to fail: what cannot be kept is logged in one line."""
+from contextlib import closing, suppress
 from itertools import islice
 import logging
 from pathlib import Path
@@ -13,6 +14,7 @@ from .bldigest import inventory_digest, inventory_lines, picture_rows
 from .connect import CATALOGUE_VERSION, _uri
 from .crosscheck import referenced_inventories
 from .errors import DumpError
+from .seeds import LOCAL_BASE
 
 NO_CATALOGUE = 'there is no present catalogue'
 UNREADABLE = 'it cannot be read'
@@ -34,17 +36,22 @@ TEMP_TABLES = (
 logger = logging.getLogger(__name__)
 
 
-def warn_not_kept(reason, exc_info=None):
+def _level(collection):
+    """A collection with no Rebrickable item can lose no list, so nothing about it is worth a warning."""
+    return logging.INFO if collection is not None and not collection.items else logging.WARNING
+
+
+def warn_not_kept(reason, exc_info=None, collection=None):
     """The one line of a Rebuild that cannot keep the lists: its message has no path, it may be shown to anyone. The traceback of a
     fault that is not one of our own checks goes with the record, else nobody can find its cause."""
-    logger.warning('The lists of retired sets could not be kept: %s', reason, exc_info=exc_info)
+    logger.log(_level(collection), 'The lists of retired sets could not be kept: %s', reason, exc_info=exc_info)
 
 
-def warn_missing(count):
+def warn_missing(count, collection=None):
     """The one line for what no source has any more; a number only, as names are the user's own."""
     if count:
-        logger.warning('%d entries of the collection could not be kept: neither the download nor the present catalogue has their data',
-                       count)
+        logger.log(_level(collection),
+                   '%d entries of the collection could not be kept: neither the download nor the present catalogue has their data', count)
 
 
 def has_rebrickable_items(collection):
@@ -60,21 +67,53 @@ class NotKept(Exception):
     """A check of the old file that failed; the message is the reason for the log line."""
 
 
+def _check_pair(meta, collection):
+    """The file with this `meta` has our schema and belongs to `collection`, else NotKept: another file's numbers mean nothing here."""
+    if meta.get('schema_version') != CATALOGUE_VERSION:
+        raise NotKept(OTHER_SCHEMA)
+    mine, bound = meta.get('catalogue_id'), collection.meta.get('catalogue_id')
+    if not mine or not bound or mine != bound:
+        raise NotKept(OTHER_PAIR)
+
+
+def _used_mark(db, meta, table):
+    """The highest number `table` of the file has used, below LOCAL_BASE: ids from there on belong to the collection. The meta mark and
+    the rows are read apart, so that damage to one does not throw away what the other, or the other table, still says."""
+    used = mark = 0
+    with suppress(sqlite3.Error):
+        used = db.execute(f'SELECT max(id) FROM {table} WHERE id<?', (LOCAL_BASE,)).fetchone()[0] or 0
+    with suppress(ValueError):
+        mark = int(meta.get(f'{table}_high_water') or 0)
+    return max(used, mark if mark < LOCAL_BASE else 0)
+
+
+def used_marks(path, collection):
+    """(item mark, colour mark): the highest numbers the file at `path` has used, so that a build starts above them even when its lists
+    cannot be used. (0, 0) when the file says nothing about this collection; no log, the line of `open_kept` names the fault."""
+    if path is None or collection is None:
+        return 0, 0
+    try:
+        with closing(sqlite3.connect(_uri(Path(path), 'ro'), uri=True)) as db:
+            meta = dict(db.execute('SELECT key, value FROM meta').fetchall())
+            _check_pair(meta, collection)
+            return _used_mark(db, meta, 'item'), _used_mark(db, meta, 'color')
+    except (NotKept, sqlite3.Error, OSError, ValueError):
+        return 0, 0
+
+
 def open_kept(path, collection, dump, known_builds, build_id):
-    """The stand-in for the file at `path`, or None: nothing to keep (no Rebrickable item), or it cannot be kept (then logged).
-    A `DumpError` is the download's fault, not the old file's, and is raised."""
-    if not collection.items:
-        return None
+    """The stand-in for the file at `path`, or None when it cannot be kept from (then logged). It is opened for a collection with no
+    Rebrickable item too, for the ids. A `DumpError` is the download's fault, not the old file's, and is raised."""
     try:
         return KeptCatalogue(path, collection, dump, known_builds, build_id)
     except (DumpError, MemoryError):
         raise
     except NotKept as exc:
-        warn_not_kept(str(exc))
+        warn_not_kept(str(exc), collection=collection)
     except (sqlite3.DatabaseError, OSError):
-        warn_not_kept(UNREADABLE, exc_info=True)
+        warn_not_kept(UNREADABLE, exc_info=True, collection=collection)
     except Exception:
-        warn_not_kept(UNFIT, exc_info=True)
+        warn_not_kept(UNFIT, exc_info=True, collection=collection)
     return None
 
 
@@ -93,7 +132,7 @@ class KeptCatalogue:
             self.db.execute('PRAGMA temp_store=FILE')
             self.db.execute('BEGIN')                          # one read snapshot for every read, the lines included
             self.meta = dict(self.db.execute('SELECT key, value FROM meta').fetchall())
-            self._check_pair(collection)
+            _check_pair(self.meta, collection)
             for table in TEMP_TABLES:
                 self.db.execute(f'CREATE TEMP TABLE {table}')
             self._read_download(dump)
@@ -112,15 +151,19 @@ class KeptCatalogue:
         """(item, colour, url) in the old ids, of one old inventory's part lines or of one old item."""
         return picture_rows(self.db, inventory_id=inventory_id, item_id=item_id)
 
+    def item_id(self, key):
+        """The id the file gave (namespace, born_key), or None: a point lookup, as a real file holds over 105,000 items."""
+        found = self.db.execute("SELECT id FROM main.item WHERE born_provider='rebrickable' AND born_namespace=? AND born_key=?",
+                                key).fetchone()
+        return found[0] if found else None
+
+    def color_id(self, born_key):
+        """The id the file gave the colour, or None."""
+        found = self.db.execute("SELECT id FROM main.color WHERE born_provider='rebrickable' AND born_key=?", (born_key,)).fetchone()
+        return found[0] if found else None
+
     def close(self):
         self.db.close()
-
-    def _check_pair(self, collection):
-        if self.meta.get('schema_version') != CATALOGUE_VERSION:
-            raise NotKept(OTHER_SCHEMA)
-        mine, bound = self.meta.get('catalogue_id'), collection.meta.get('catalogue_id')
-        if not mine or not bound or mine != bound:
-            raise NotKept(OTHER_PAIR)
 
     def _read_download(self, dump):
         """The keys of the download, in batches; its buffers stay for the build's own pass."""

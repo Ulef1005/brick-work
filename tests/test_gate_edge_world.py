@@ -109,10 +109,11 @@ def digest(name):
 # by table with main, only `meta` (the version row), `copy` (that column) and the new tables differ in each world, catalogue.db not at all.
 # Refreshed for schema 4.16 (#1458): the table instruction_folder_file is new and empty; compared table by table with main, only meta (the version row) and the new table differ in each world, catalogue.db not at all.
 # Refreshed for schema 4.17 (#2016): the table saved_view is new and empty; compared table by table with main, only meta (the version row) and the new table differ in each world, catalogue.db not at all.
+# Refreshed for schema 4.18 (#2052): copy.kept_copies is a new NULL column; compared table by table with main, only meta (the version row) and copy (that column) differ in each world, catalogue.db not at all.
 BEFORE = {
-    'demo': '60c24be031ba4ef4148ab3eed8003156f2aabe11b41a7a21767e3db52b6a93ba',
-    'showcase': '5677ef8efd99cf5f336245174b82986a34a70341c756c8da6169e067b84304ea',
-    'extras': '600ab538f6430bda2543337d15389aaa14690ce684170710175f5c67ffd4965d',
+    'demo': '709be79d67e070d01ca33434ba1d7a5f4648a1f915140b0430640ede6502f398',
+    'showcase': 'f36fd79a7574de544888c8c781948a51bf32c7ed1b0ceefab45dc6d9854e47a7',
+    'extras': '6f16ea2eb7f753933cf300d8ebb2b4467735663614256fb3d779144ea1186aa2',
 }
 
 

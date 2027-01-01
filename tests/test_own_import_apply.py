@@ -6,7 +6,7 @@ import zipfile
 
 import pytest
 
-from brickwork.core import build_state, errors, own_export, own_import, undo
+from brickwork.core import build_state, duplicates, errors, own_export, own_import, undo
 from brickwork.core.connect import connect
 from brickwork.store4 import bricklink_api
 from tests.app4 import Coll, app4, coll, make_pair, pair, undo_trail, world  # noqa: F401
@@ -338,3 +338,78 @@ def test_a_file_with_a_bad_build_state_leaves_those_copies_unresolved(coll, worl
         planned = own_import.plan(db, _with_copies(content, lambda row: dict(row, build_state='built')))
         assert planned['counts']['copy']['new'] == 2                              # the sealed one stays behind
         assert [(r['id'], r['reason']) for r in planned['rows']['copy']] == [(world.copy_b, 'A sealed copy has no build state')]
+
+
+# ---------- the choice to keep all copies of a set (#2052) ----------
+
+BAD_KEPT = 'Kept copies must be a whole number of at least 2'
+
+
+def _kept_pair(coll):
+    """Two kept copies of 1000-1; returns their ids and the set's item id."""
+    ids = [coll.add_copy('1000-1'), coll.add_copy('1000-1')]
+    item = coll.item('sets', '1000-1')
+    duplicates.keep(coll.db, item)
+    return ids, item
+
+
+def test_a_kept_pair_survives_export_import_and_a_second_export(coll, tmp_path):
+    ids, item = _kept_pair(coll)
+    plain = coll.add_copy('2070-1')
+    content = own_export.build(coll.db)['content']
+    first = _exported_copies(content)
+    assert [first[i]['kept_copies'] for i in ids] == [2, 2]
+    assert 'kept_copies' not in first[plain]
+    with closing(connect(_fresh_db(tmp_path))) as db:
+        before = _live_counts(db)
+        applied = own_import.apply(db, own_import.plan(db, content)['id'], queue=False)
+        assert applied['counts']['copies'] == 3
+        placed = _receipt(db, applied['event_id'])['origin']
+        assert duplicates.get(db, item)['kept'] is True
+        second = _exported_copies(own_export.build(db)['content'])
+        assert [second[placed[i]]['kept_copies'] for i in ids] == [2, 2]
+        assert 'kept_copies' not in second[placed[plain]]
+
+        undo.undo_event(db, applied['event_id'])
+        assert _live_counts(db) == before
+
+
+def test_a_file_without_the_kept_number_imports_with_none(coll, tmp_path):
+    _, item = _kept_pair(coll)
+    old = _with_copies(own_export.build(coll.db)['content'], lambda row: {k: v for k, v in row.items() if k != 'kept_copies'})
+    assert all('kept_copies' not in row for row in _exported_copies(old).values())
+    with closing(connect(_fresh_db(tmp_path))) as db:
+        applied = own_import.apply(db, own_import.plan(db, old)['id'], queue=False)
+        assert applied['counts']['copies'] == 2
+        assert [r[0] for r in db.execute('SELECT kept_copies FROM main.copy WHERE archived_at IS NULL')] == [None] * 2
+        assert [s['item_id'] for s in duplicates.find(db)] == [item]
+
+
+def test_a_kept_pair_beside_a_copy_already_here_is_a_duplicate_again(coll, tmp_path):
+    _, item = _kept_pair(coll)
+    content = own_export.build(coll.db)['content']
+    with closing(connect(_fresh_db(tmp_path))) as db:
+        Coll(db).add_copy('1000-1')
+        own_import.apply(db, own_import.plan(db, content)['id'], queue=False)
+        found = duplicates.get(db, item)
+        assert len(found['copies']) == 3 and found['kept'] is False
+        assert [s['item_id'] for s in duplicates.find(db)] == [item]
+
+
+@pytest.mark.parametrize('value', [1, 0, -2, True, False, 2.0, '2', [2], {'a': 2}, 2**63])
+def test_a_bad_kept_number_is_a_problem_not_a_crash(value):
+    assert own_import._value_problem('copy', {'id': 'c1', 'kept_copies': value}) == BAD_KEPT
+
+
+def test_a_kept_number_of_at_least_two_or_none_is_fine():
+    for value in (None, 2, 3, 2**63 - 1):
+        assert own_import._value_problem('copy', {'id': 'c1', 'kept_copies': value}) is None
+    assert own_import._value_problem('copy', {'id': 'c1'}) is None
+
+
+def test_a_file_with_a_bad_kept_number_leaves_those_copies_unresolved(coll, world, tmp_path):
+    content = own_export.build(coll.db)['content']
+    with closing(connect(_fresh_db(tmp_path))) as db:
+        planned = own_import.plan(db, _with_copies(content, lambda row: dict(row, kept_copies=1)))
+        assert planned['counts']['copy']['new'] == 0 and planned['counts']['copy']['unresolved'] == 3
+        assert {r['reason'] for r in planned['rows']['copy']} == {BAD_KEPT}

@@ -52,7 +52,7 @@ def test_the_tool_surface_is_generated_from_the_v2_contract():
     marked = {op['x-mcp-tool']: (method.upper(), path) for path, methods in CONTRACT['paths'].items()
               for method, op in methods.items() if isinstance(op, dict) and 'x-mcp-tool' in op}
     assert {n: (m, p) for n, (m, p, _) in DEFINITIONS.items()} == marked
-    assert len(READS) + len(WRITES) == 122
+    assert len(READS) + len(WRITES) == 124
     for name, (method, path, op) in DEFINITIONS.items():
         assert op['security'] == [{'bearerAuth': ['read' if method == 'GET' else 'write']}], name   # admin work is never a tool
         assert op['summary'], name
@@ -74,7 +74,7 @@ def test_no_tool_takes_a_brick_work_item_id():
                 assert set(value['properties']) == {'provider', 'kind', 'key'} and value['required'] == ['kind', 'key'], name
     # the by-id item paths are exactly the marked ones
     assert sorted(n for n, (m, p, op) in DEFINITIONS.items() if Adapter(None).item_parameter(op)) == [
-        'get_instruction_links', 'get_item', 'get_lot_pull_list', 'get_minifigure_detail', 'get_part_supersets', 'get_prices', 'import_item', 'make_copy_from_lot', 'record_price', 'refresh_price', 'set_figure_missing', 'update_custom_set']
+        'get_instruction_links', 'get_item', 'get_lot_pull_list', 'get_minifigure_detail', 'get_part_supersets', 'get_prices', 'import_item', 'keep_duplicates', 'make_copy_from_lot', 'record_price', 'refresh_price', 'set_figure_missing', 'update_custom_set']
     # a tool never shows the id member of an ItemKey, anywhere in its body
     for name in ('add_copies', 'add_stock', 'add_wish', 'take_for_gap'):
         assert 'id' not in adapter.schema(DEFINITIONS[name][2])['properties']['item']['properties']
@@ -272,6 +272,7 @@ def read_arguments(w, pair):
         view = existing['id'] if existing else saved_views.create(db, 'Synthetic read view')['id']
     return {
         'list_views': {}, 'get_view': {'id': view}, 'list_view_sets': {'id': view},
+        'list_duplicates': {},
         'get_part_supersets': {'kind': 'part', 'no': '3001', 'color': RED},
         'storage_labels': {'ids': w.shelf, 'layout': 'a4-21'},
         'get_wishlists': {}, 'export_wishlist_xml': {'id': 'default'}, 'export_wishlist_csv': {'id': 'default'}, 'search_catalogue': {'q': '1000'}, 'resolve_ldraw': {'part': '3001', 'color': 4},
@@ -329,6 +330,7 @@ def write_arguments(w, pair, v2):
         'update_copy': {'id': w.copy_a, 'fields': {'note': 'Synthetic note'}}, 'archive_copy': {'id': w.copy_b},
         'set_copy_checked': {'id': w.copy_c, 'checked': True},
         'set_copies_build_state': {'copy_ids': [w.copy_a], 'build_state': 'built'},
+        'keep_duplicates': {'kind': 'set', 'no': '1000-1'},
         'part_out_copy': {'id': w.copy_a, 'mode': 'keep'}, 'return_all_lent_parts': {'id': w.copy_a},
         'lend_part': {'copy_part_id': brick, 'quantity': 1, 'to_loose': True}, 'return_lent_part': {'id': 99999}, 'mark_not_coming_back': {'id': 99999},
         'take_for_gap': {'id': w.copy_a, 'item': {'kind': 'part', 'key': '3001'}, 'color': RED, 'quantity': 1},

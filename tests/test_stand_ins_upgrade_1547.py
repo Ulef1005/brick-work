@@ -11,8 +11,10 @@ from tests.app4 import app4, client, coll, csrf, make_pair, pair, read, table_di
 GUARDS = ('item_merge_guard', 'item_kind_guard')
 SUBSTITUTE_LINES = ('\n OR EXISTS(SELECT 1 FROM copy_part_substitute WHERE item_id=old.id)',
                     "\n OR EXISTS(SELECT 1 FROM copy_part_substitute AS t WHERE t.item_id=old.id AND new.kind != 'part')")
+# What the 4.17 to 4.18 step (#2052) adds.
+DROP_418 = ('ALTER TABLE copy DROP COLUMN kept_copies',)
 # What the 4.16 to 4.17 step (#2016) adds.
-DROP_417 = ('DROP TABLE saved_view',)
+DROP_417 = (*DROP_418, 'DROP TABLE saved_view')
 # What the 4.15 to 4.16 step (#1458) adds.
 DROP_416 = (*DROP_417, 'DROP TABLE instruction_folder_file')
 # What the 4.14 to 4.15 step (#13) adds; the triggers and indexes of the custom tables go with them.
@@ -111,8 +113,8 @@ def test_an_old_410_file_gets_the_stand_ins_table_and_guards(tmp_path):
     fresh = fresh_file(tmp_path)
     old = make_old_410(shutil.copyfile(fresh, tmp_path / 'old.db'))
     assert not [r for r in master(old) if 'copy_part_substitute' in r[1]]
-    assert upgrade(old) == '4.17' == SCHEMA_VERSION
-    assert version(old) == '4.17'
+    assert upgrade(old) == '4.18' == SCHEMA_VERSION
+    assert version(old) == '4.18'
     assert columns(old) == columns(fresh) and columns(old)
     names = {r[1] for r in master(old)}
     assert {'copy_part_substitute_item', 'copy_part_substitute_color', *GUARDS,
@@ -125,18 +127,18 @@ def test_a_410_file_that_already_has_the_table_upgrades_and_matches_fresh(tmp_pa
     fresh = fresh_file(tmp_path)
     between = make_between_1530_and_1547(shutil.copyfile(fresh, tmp_path / 'between.db'))
     assert version(between) == '4.10'
-    assert upgrade(between) == '4.17'
-    assert version(between) == '4.17'
+    assert upgrade(between) == '4.18'
+    assert version(between) == '4.18'
     assert master(between) == master(fresh) and columns(between) == columns(fresh)
 
 
 def test_a_second_upgrade_is_a_no_op(tmp_path):
     fresh_file(tmp_path)
     old = make_old_410(shutil.copyfile(tmp_path / 'fresh.db', tmp_path / 'old.db'))
-    assert upgrade(old) == '4.17'
+    assert upgrade(old) == '4.18'
     before = master(old)
-    assert upgrade(old) == '4.17'
-    assert master(old) == before and version(old) == '4.17'
+    assert upgrade(old) == '4.18'
+    assert master(old) == before and version(old) == '4.18'
 
 
 def test_stand_ins_for_a_copy_of_an_upgraded_old_file_is_empty(coll, world):
@@ -146,7 +148,7 @@ def test_stand_ins_for_a_copy_of_an_upgraded_old_file_is_empty(coll, world):
     assert db.execute('SELECT COUNT(*) FROM main.copy_part WHERE copy_id=?', (world.copy_a,)).fetchone()[0] > 0
     make_old_410(path)
     assert version(path) == '4.10'
-    assert upgrade(path) == '4.17'
+    assert upgrade(path) == '4.18'
     assert not stand_ins.for_copy(db, world.copy_a)
 
 

@@ -396,17 +396,24 @@ def test_recover_changes_no_catalogue_for_a_marker_it_cannot_accept(tmp_path, ma
     assert not target.exists() and not swap.marker_path(target).exists() and all(o.read_text() == 'kept' for o in others)
 
 
-def test_recover_keeps_a_marker_it_cannot_read_now(tmp_path):
+def test_recover_keeps_a_marker_it_cannot_read_now(tmp_path, monkeypatch):
     target = tmp_path / 'catalogue.db'
     aside = tmp_path / f'catalogue.db{swap.ASIDE}1'
     aside.write_text('old')
     marker = swap.marker_path(target)
     swap.mark_rebuilding(target, aside)
-    marker.chmod(0)
-    with pytest.raises(PermissionError):
-        swap.recover(target)
+    read_text = type(marker).read_text
+
+    def refuse(path, *args, **kwargs):                        # not chmod: root may read every file
+        if path == marker:
+            raise PermissionError('synthetic')
+        return read_text(path, *args, **kwargs)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(type(marker), 'read_text', refuse)
+        with pytest.raises(PermissionError):
+            swap.recover(target)
     assert marker.exists() and aside.read_text() == 'old' and not target.exists()
-    marker.chmod(0o600)
     swap.recover(target)
     assert target.read_text() == 'old' and not marker.exists() and not aside.exists()
 

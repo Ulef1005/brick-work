@@ -147,7 +147,7 @@ def _facts(step, request, before):
     if before is None and after is None:
         # A rebuild has moved the old file aside, which its marker says; the caller puts it back. Without one there never was a catalogue.
         try:
-            return KEPT if swap.marker_path(target).exists() else NONE_BUILT
+            return KEPT if target is not None and swap.marker_path(target).exists() else NONE_BUILT
         except OSError:
             logger.warning('The rebuild marker could not be looked at', exc_info=True)
             return UNCHECKED

@@ -1,0 +1,18 @@
+{% extends 'web/toni/base.html' %}
+{% block title %} - {{ _('Enter your code') }}{% endblock %}
+{% block page_assets %}<link rel="stylesheet" href="{{ bw_static('web/toni/bw-sign-in.css') }}">{% endblock %}
+{% block main %}
+<section class="panel stack login-panel bw-signin">
+  <h1>{{ _('Enter a recovery code') if recovery else _('Enter your code') }}</h1>
+  <p>{{ _('Each code works once.') if recovery else _('From your authenticator app.') }}</p>
+  {% if wait %}<div class="notice warning" role="alert" id="code-error"><h2>{{ _('Too many attempts') }}</h2><p>{{ _('Try again in %(seconds)s s.', seconds=wait) }}</p></div>
+  {% elif error %}<div class="notice warning" role="alert" id="code-error"><h2>{{ _('Sign-in is not possible') }}</h2><p>{{ error }}</p></div>
+  {% elif wrong %}<div class="notice warning" role="alert" id="code-error"><h2>{{ _('Wrong code') }}</h2><p>{{ _('This code is not right, or it was used before.') }}</p></div>{% endif %}
+  <form class="stack" action="{{ url_for('login.check_code', next=next, recovery=1 if recovery else none) }}" method="post">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <div class="field"><label for="code">{{ _('Recovery code') if recovery else _('6-digit code') }}</label><input name="code" id="code" type="text" {% if recovery %}autocomplete="off"{% else %}inputmode="numeric" autocomplete="one-time-code"{% endif %} autocapitalize="off" spellcheck="false" maxlength="40" required autofocus {% if wait or wrong or error %}aria-invalid="true" aria-describedby="code-error"{% endif %}></div>
+    <div class="actions"><button class="primary bw-signin-wide" type="submit">{{ _('Sign in') }}</button></div>
+  </form>
+  <a href="{{ url_for('login.code', next=next, recovery=none if recovery else 1) }}">{{ _('Use your authenticator app') if recovery else _('Use a recovery code') }}</a>
+</section>
+{% endblock %}

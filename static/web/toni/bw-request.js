@@ -45,6 +45,15 @@
   // The server's own words in that body, or ''.
   const serverText = body => [body?.error, body?.message].map(text => (typeof text === 'string' ? text.trim() : '')).find(Boolean) || '';
 
+  // A refusal that names the "Confirm it is you" page of this site: go there (#2040).
+  const goToConfirm = body => {
+    if (typeof body?.confirm !== 'string') return;
+    try {
+      const url = new root.URL(body.confirm, root.location.href);
+      if (url.origin === root.location.origin && url.pathname.endsWith('/manage/confirm')) root.location.assign(url.href);
+    } catch (error) { /* a bad address or no location: the server's words are still shown */ }
+  };
+
   const request = async (url, init, as, task) => {
     let response;
     try {
@@ -59,6 +68,7 @@
     if (status >= 500) throw new RequestError('server', status, task);
     if (status >= 400) {
       const body = await refusal(response), text = serverText(body);
+      goToConfirm(body);
       throw Object.assign(new RequestError(text ? 'said' : 'refused', status, task, text), {data: body});
     }
     try {

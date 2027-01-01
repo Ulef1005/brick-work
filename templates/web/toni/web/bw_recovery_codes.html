@@ -1,0 +1,15 @@
+{% extends 'web/toni/base.html' %}
+{% from 'web/toni/shell-components.html' import page_head with context %}
+{% block title %} · {{ _('New recovery codes') if renewed else _('Second factor is on') }}{% endblock %}{% block content_class %}standard bw-admin-page{% endblock %}
+{% block page_assets %}<link rel="stylesheet" href="{{ bw_static('web/toni/bw-admin.css') }}"><link rel="stylesheet" href="{{ bw_static('web/toni/bw-admin-b.css') }}"><link rel="stylesheet" href="{{ bw_static('web/toni/bw-sign-in.css') }}"><script src="{{ bw_static('web/toni/bw-sign-in.js') }}" defer></script>{% endblock %}
+{% block main %}
+<div class="bw-signin bw-signin-narrow">
+{{ page_head(_('New recovery codes') if renewed else _('Second factor is on'), _('The old codes no longer work. Keep these.') if renewed else _('One step left: keep these codes.'), back_href=url_for('web.bw_sign_in'), back_label=_('Sign-in and devices')) }}
+<section class="panel stack"><h2>{{ _('Recovery codes') }}</h2>
+<p>{{ _('Each code works once, if you lose your phone.') }}</p>
+<ul class="bw-signin-codes" data-codes>{% for code in codes %}<li><code class="mono">{{ code }}</code></li>{% endfor %}</ul>
+<div class="notice warning"><p><strong>{{ _('Shown only now.') }}</strong> {{ _('Write them down or keep them in your password manager.') }}</p></div>
+<div class="actions"><a class="button primary" href="{{ url_for('web.bw_sign_in') }}">{{ _('I have saved them') }}</a><button type="button" data-copy-codes data-copied="{{ _('Copied') }}" data-select="{{ _('Select and copy') }}" data-leave="{{ url_for('web.bw_sign_in') }}" hidden>{{ _('Copy all') }}</button></div>
+</section>
+</div>
+{% endblock %}

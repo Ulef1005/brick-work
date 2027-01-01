@@ -21,7 +21,7 @@ A browser session stayed valid as long as it fitted the current password. It nev
 
 - A login is needed at least every 30 days.
 - The file can be left out of a backup. Brick Work makes it again and the user logs in again.
-- There is no button for signing out everywhere yet.
+- Since [#2039](https://github.com/Ulef1005/brick-work/issues/2039), the page "Sign-in and devices" has a button for signing out everywhere.
 
 ## Links
 

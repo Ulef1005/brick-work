@@ -108,6 +108,25 @@ const requestFailure=async(promise,kind,status)=>{
   error=await requestFailure(send('/x',{}),'refused',400);
   assert.equal(say(error,'once'),'The server did not accept this. Reload the page and try again.');assert.equal(error.data.unresolved.length,1);
 
+  // A refusal that asks to confirm leads to that page of this site, and is still thrown with the server's words.
+  const gone=[];
+  const asks=async confirm=>{
+    reply(403,JSON.stringify({error:'Confirm first',confirm}));
+    const refused=await requestFailure(send('/x',{}),'said',403);
+    assert.equal(refused.message,'Confirm first');
+  };
+  await asks('/manage/confirm?reason=token-undo');   // no URL and no location in the sandbox
+  sandbox.URL=URL;
+  await asks('/manage/confirm?reason=token-undo');   // no location
+  sandbox.location={href:'https://bricks.test/brick/manage/tokens',origin:'https://bricks.test',assign:url=>gone.push(url)};
+  await asks('/manage/confirm?reason=token-undo');
+  await asks('/brick/manage/confirm?next=%2Fx');
+  assert.deepEqual(gone,['https://bricks.test/manage/confirm?reason=token-undo','https://bricks.test/brick/manage/confirm?next=%2Fx']);
+  gone.length=0;
+  for(const bad of ['https://other.test/manage/confirm','//other.test/manage/confirm','/manage/tokens','javascript:alert(1)//manage/confirm','http://[bad/manage/confirm',7,null,['/manage/confirm']])await asks(bad);
+  assert.deepEqual(gone,[]);
+  delete sandbox.location;delete sandbox.URL;
+
   // Errors that are not from a request.
   const broken=say(new TypeError('x'),'repeat');
   assert.ok(broken.startsWith('Something went wrong.'));assert.ok(!broken.includes('x'));

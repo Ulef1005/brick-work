@@ -58,6 +58,7 @@ One task per page, for someone who already knows the app.
 - [Install on Unraid](install-unraid.md)
 - [Install on a NAS or with Portainer](install-nas.md)
 - [Settings and maintenance](settings-and-maintenance.md)
+- [Secure your sign-in with a second factor](secure-your-sign-in.md)
 - [Back up and restore](back-up-and-restore.md)
 - [Upgrade Brick Work](upgrade.md)
 - [Connect an assistant](connect-an-assistant.md)

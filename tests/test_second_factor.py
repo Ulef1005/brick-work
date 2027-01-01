@@ -155,12 +155,12 @@ def test_set_up_in_two_steps_ends_the_sessions(app, clock, tmp_path):  # noqa: F
     key = base64.b32decode(set_up.secret)
     assert not signin.second_factor_on() and signin.recovery_codes_left() == 0
     assert signin.check_code(code_at(key, clock), 'a') is False
-    before = path.read_bytes()
     assert signin.confirm_set_up(wrong_code(key, clock)) is None
-    assert path.read_bytes() == before and signed_in(client)
+    assert stored(tmp_path)['confirm_tries']['wrong'] == 1 and not signin.second_factor_on() and signed_in(client)
 
     codes = signin.confirm_set_up(code_at(key, clock))
     assert len(codes) == len(set(codes)) == 10 and all(re.fullmatch(RECOVERY, code) for code in codes)
+    assert 'confirm_tries' not in stored(tmp_path)
     assert not signed_in(client)
     assert signin.second_factor_on() and signin.pending_set_up() is None
     text = path.read_text()
@@ -271,7 +271,8 @@ def test_a_lost_key_with_only_a_pending_set_up(clock, tmp_path, monkeypatch, los
     else:
         monkeypatch.setenv('BW_SECRET_KEY', Fernet.generate_key().decode())
     before = (tmp_path / 'sign-in.json').read_bytes()
-    for call in (signin.pending_set_up, lambda: signin.confirm_set_up(code_at(key, clock))):
+    for call in (signin.pending_set_up, lambda: signin.confirm_set_up(code_at(key, clock)),
+                 lambda: signin.confirm_set_up(code_at(key, clock), allowed=False)):
         with pytest.raises(signin.SecondFactorError, match='BW_SECRET_KEY'):
             call()
     assert (tmp_path / 'sign-in.json').read_bytes() == before
@@ -439,8 +440,13 @@ def test_read_only_and_already_on(clock, monkeypatch):
 
 def test_off_removes_the_factor_once(apps, clock, monkeypatch, caplog):  # noqa: F811
     web = with_page(apps('toni'))
-    turn_on(clock)
+    key, _ = turn_on(clock)
     client = login(web)
+    assert client.get('/login/code').status_code == 200    # the page makes the token
+    with client.session_transaction() as session:
+        token = session['bw_add_csrf']
+    clock[0] += 30
+    assert client.post('/login/code', data={'csrf_token': token, 'code': code_at(key, clock)}).status_code == 302
     other = copied(web, client)
 
     monkeypatch.setenv('BW_SECOND_FACTOR', 'no')
@@ -511,6 +517,11 @@ BAD = [('second_factor', None), ('second_factor', []), ('second_factor', {}), ('
            ('secret', ''), ('secret', 5), ('secret', '\u00e9'), ('last_step', True), ('last_step', -1), ('last_step', 1.5),
            ('last_step', 10 ** 12), ('wrong', '1'), ('wrong', False), ('blocked_until', float('nan')), ('blocked_until', True),
            ('blocked_until', -1), ('recovery', 'x'), ('recovery', [5]), ('recovery', ['A' * 64]), ('recovery', ['0' * 63]))]]
+TRIES = {'wrong': 0, 'blocked_until': 0}
+BAD += [('confirm_tries', value) for value in (None, [], {}, 5, 'x', {'wrong': 0}, {'blocked_until': 0})]
+BAD += [('confirm_tries', dict(TRIES, **{name: value})) for name, value in (
+    ('wrong', '1'), ('wrong', False), ('wrong', -1), ('wrong', 1.5), ('wrong', 10 ** 12), ('blocked_until', float('nan')),
+    ('blocked_until', True), ('blocked_until', -1), ('blocked_until', '0'), ('blocked_until', 10 ** 12))]
 
 
 @pytest.mark.parametrize('name,value', BAD, ids=range(len(BAD)))
@@ -530,7 +541,66 @@ def test_a_file_without_the_new_keys_is_good(tmp_path):
     (tmp_path / 'sign-in.json').write_text(json.dumps(
         {'version': 1, 'logins': {'admin': {'epoch': 'x', 'epoch_changed': False, 'legacy_until': 0}}}))
     assert signin.second_factor_on() is False and signin.code_wait() == 0 and signin.recovery_codes_left() == 0
+    assert signin.confirm_wait() == 0
     assert signin.session_ok('x', signin.now()) is True
+
+
+def test_the_count_of_the_signed_in_pages(clock, tmp_path):
+    key, codes = turn_on(clock)
+    clock[0] += 300
+    assert 'confirm_tries' not in stored(tmp_path) and signin.confirm_wait() == 0
+    assert signin.check_code(wrong_code(key, clock), 'a', signed_in=True) is False
+    assert stored(tmp_path)['confirm_tries']['wrong'] == 1 and stored(tmp_path)['second_factor']['wrong'] == 0
+    assert signin.check_code(codes[0], 'a', signed_in=True) is True
+    assert stored(tmp_path)['confirm_tries']['wrong'] == 1
+    assert signin.check_code(code_at(key, clock), 'a', signed_in=True) is True
+    assert 'confirm_tries' not in stored(tmp_path)
+
+    held = {'wrong': 8, 'blocked_until': clock[0] + 100}
+    edit(tmp_path, confirm_tries=held)
+    assert signin.confirm_wait() == 100 and signin.code_wait() == 0
+    assert signin.check_code(code_at(key, clock, 1), 'a', signed_in=True) is False
+    assert signin.check_code(code_at(key, clock, 1), 'a') is True
+    assert stored(tmp_path)['confirm_tries'] == held
+
+
+def test_a_refused_set_up_counts(clock, tmp_path):
+    key = base64.b32decode(signin.begin_set_up().secret)
+    for number, code in enumerate((code_at(key, clock), NOBODY, '', wrong_code(key, clock), code_at(key, clock)), 1):
+        assert signin.confirm_set_up(code, allowed=False) is None
+        assert stored(tmp_path)['confirm_tries']['wrong'] == number and not signin.second_factor_on()
+    assert signin.confirm_wait() == 1
+    before = (tmp_path / 'sign-in.json').read_bytes()
+    assert signin.confirm_set_up(code_at(key, clock)) is None
+    assert (tmp_path / 'sign-in.json').read_bytes() == before
+    signin.begin_set_up()
+    assert stored(tmp_path)['confirm_tries']['wrong'] == 5
+
+
+@pytest.mark.parametrize('how', ['remove', 'off'])
+@pytest.mark.parametrize('held', ['factor', 'pending'])
+def test_removal_drops_the_count_of_the_signed_in_pages(clock, tmp_path, monkeypatch, how, held):
+    if held == 'factor':
+        turn_on(clock)
+    else:
+        signin.begin_set_up()
+    edit(tmp_path, confirm_tries={'wrong': 8, 'blocked_until': clock[0] + 100})
+    if how == 'off':
+        monkeypatch.setenv('BW_SECOND_FACTOR', 'off')
+        signin.apply_off_setting()
+    else:
+        signin.remove_second_factor()
+    assert not {'second_factor', 'pending_factor', 'confirm_tries'} & set(stored(tmp_path))
+
+
+def test_a_count_alone_is_left_as_it_is(tmp_path, monkeypatch):
+    epoch = signin.state()['epoch']
+    edit(tmp_path, confirm_tries={'wrong': 3, 'blocked_until': 0})
+    before = (tmp_path / 'sign-in.json').read_bytes()
+    signin.remove_second_factor()
+    monkeypatch.setenv('BW_SECOND_FACTOR', 'off')
+    signin.apply_off_setting()
+    assert (tmp_path / 'sign-in.json').read_bytes() == before and signin.state()['epoch'] == epoch
 
 
 def test_nothing_secret_is_logged_or_raised(clock, tmp_path, monkeypatch, caplog):
@@ -566,3 +636,50 @@ def test_nothing_secret_is_logged_or_raised(clock, tmp_path, monkeypatch, caplog
               *[code.replace('-', '') for code in codes]]
     assert not [value for value in hidden if value in text]
     assert set_up.secret not in repr(set_up)
+
+
+def test_waits_of_check_code_and_confirm_set_up(clock, tmp_path, monkeypatch):
+    monkeypatch.setattr(throttle.LOGIN, 'clock', lambda: 1000.0)
+    key = base64.b32decode(signin.begin_set_up().secret)
+
+    waits = {}
+    assert signin.confirm_set_up(wrong_code(key, clock), waits=waits) is None and waits == {}
+    edit(tmp_path, confirm_tries={'wrong': 8, 'blocked_until': clock[0] + 100})
+    waits = {}
+    assert signin.confirm_set_up(code_at(key, clock), waits=waits) is None and waits == {'codes': 100}
+    assert signin.confirm_set_up(code_at(key, clock)) is None
+    clock[0] += 100
+    waits = {}
+    codes = signin.confirm_set_up(code_at(key, clock, -1), waits=waits)
+    assert codes and waits == {}
+
+    clock[0] += 300
+    waits = {}
+    assert signin.check_code(wrong_code(key, clock), 'a', waits=waits) is False and waits == {}
+    waits = {}
+    assert signin.check_code(NOBODY, 'a', waits=waits) is False and waits == {}
+    waits = {}
+    assert signin.check_code(code_at(key, clock), 'a', waits=waits) is True and waits == {}
+
+    edit(tmp_path, second_factor=dict(stored(tmp_path)['second_factor'], wrong=8, blocked_until=clock[0] + 100))
+    waits = {}
+    assert signin.check_code(code_at(key, clock, 1), 'a', waits=waits) is False and waits == {'codes': 100}
+    assert signin.check_code(code_at(key, clock, 1), 'a') is False
+
+    edit(tmp_path, confirm_tries={'wrong': 8, 'blocked_until': clock[0] + 75})
+    waits = {}
+    assert signin.check_code(code_at(key, clock, 1), 'a', signed_in=True, waits=waits) is False and waits == {'codes': 75}
+    assert signin.check_code(code_at(key, clock, 1), 'a', signed_in=True) is False
+
+    for _ in range(5):
+        throttle.LOGIN.fail('a')
+    assert throttle.LOGIN.wait('a') == 1
+    for code in (code_at(key, clock, 1), codes[0]):
+        waits = {}
+        assert signin.check_code(code, 'a', waits=waits) is False and waits == {'address': 1}
+        assert signin.check_code(code, 'a') is False
+
+    throttle.LOGIN.clients.clear()
+    clock[0] += 100
+    waits = {}
+    assert signin.check_code(codes[0], 'a', waits=waits) is True and waits == {}

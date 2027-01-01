@@ -110,9 +110,13 @@ PORTED |= {'web.bw_parts3d', 'web.bw_parts3d_one', 'web.bw_parts3d_shape', 'web.
            'web.bw_parts3d_missed', 'web.bw_parts3d_searches', 'web.bw_parts3d_searches_clear'}   # #1969: the page "3D parts": search and tree (part_views.py)
 # #2017: the saved views' writes (create, rename, change, delete, restore, undo) and the view's CSV (saved_view_views.py).
 PORTED |= {'web.bw_saved_view_action', 'web.bw_saved_view_export'}
+# #2039: "Sign-in and devices", the set-up of the second factor and "Confirm it is you" (second_factor_views.py).
+PORTED |= {'web.bw_sign_in', 'web.bw_sign_in_change', 'web.bw_second_factor_start', 'web.bw_second_factor_set_up',
+           'web.bw_second_factor_turn_on', 'web.bw_sign_out_everywhere', 'web.bw_confirm', 'web.bw_confirm_check'}
 
 from . import model_views  # noqa: E402,F401 — the 3D model file of a set (#1101 slice 1)
 from . import custom_set_views  # noqa: E402,F401 — the Add screens of a custom set (#1874)
 from . import custom_version_views  # noqa: E402,F401 — the New version page of a custom set (#1877)
 from . import instruction_folder_views  # noqa: E402,F401 — the writes of the instruction folder (#1458)
 from . import part_views  # noqa: E402,F401 — the page "3D parts" (#1969)
+from . import second_factor_views  # noqa: E402,F401 — the second factor in the browser (#2039)

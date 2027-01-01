@@ -1,0 +1,25 @@
+{% extends 'web/toni/base.html' %}
+{% from 'web/toni/shell-components.html' import page_head with context %}
+{% block title %} · {{ _('Set up second factor') }}{% endblock %}{% block content_class %}standard bw-admin-page{% endblock %}
+{% block page_assets %}<link rel="stylesheet" href="{{ bw_static('web/toni/bw-admin.css') }}"><link rel="stylesheet" href="{{ bw_static('web/toni/bw-admin-b.css') }}"><link rel="stylesheet" href="{{ bw_static('web/toni/bw-sign-in.css') }}">{% endblock %}
+{% block main %}
+<div class="bw-signin bw-signin-narrow">
+{{ page_head(_('Set up second factor'), _('You need an authenticator app on your phone.'), back_href=url_for('web.bw_sign_in'), back_label=_('Sign-in and devices')) }}
+<section class="panel stack"><h2>{{ _('1 · Scan with your authenticator app') }}</h2>
+{% if qr %}<div class="tw-light bw-signin-qr"><svg viewBox="0 0 {{ qr.size }} {{ qr.size }}" role="img" aria-label="{{ _('QR code for your authenticator app') }}" shape-rendering="crispEdges"><path d="{{ qr.path }}"/></svg></div>{% endif %}
+<p class="secondary">{{ _('Or type this key:') }}</p>
+<p><code class="mono bw-signin-key">{{ key }}</code></p>
+</section>
+<section class="panel stack"><h2>{{ _('2 · Confirm') }}</h2>
+{% if wait %}<div class="notice warning" role="alert" id="sign-in-error"><h2>{{ _('Too many attempts') }}</h2><p>{{ _('Try again in %(seconds)s s.', seconds=wait) }}</p></div>
+{% elif wrong %}<div class="notice warning" role="alert" id="sign-in-error"><h2>{{ _('Not confirmed') }}</h2><p>{{ _('The password or the code is wrong.') }}</p></div>{% endif %}
+<form class="stack" method="post" action="{{ url_for('web.bw_second_factor_turn_on') }}">
+<input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+<div class="field"><label for="password">{{ _('Password') }}</label><input type="password" id="password" name="password" autocomplete="current-password" required {% if wait or wrong %}aria-invalid="true" aria-describedby="sign-in-error" autofocus{% endif %}></div>
+<div class="field"><label for="code">{{ _('6-digit code from the app') }}</label><input name="code" id="code" type="text" inputmode="numeric" autocomplete="one-time-code" autocapitalize="off" spellcheck="false" maxlength="40" required {% if wait or wrong %}aria-invalid="true" aria-describedby="sign-in-error"{% endif %}></div>
+<p class="notice">{{ _('Turning it on ends all other sign-ins.') }}</p>
+<div class="actions"><button class="primary" type="submit">{{ _('Turn on second factor') }}</button><a class="button" href="{{ url_for('web.bw_sign_in') }}">{{ _('Cancel') }}</a></div>
+</form>
+</section>
+</div>
+{% endblock %}

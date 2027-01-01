@@ -13,6 +13,9 @@ from .web.auth import LoginManager
 from .version import __version__
 
 NOT_FOUND_VARIANTS = ('A', 'B', 'C')   # the three approved 404 pages (#503 review artifact version 4): the missing piece, the empty drawer, everywhere
+# Basic hardening for every response (#66), also of the MCP host around this app.
+SECURITY_HEADERS = {'X-Content-Type-Options': 'nosniff', 'X-Frame-Options': 'SAMEORIGIN', 'Referrer-Policy': 'same-origin',
+                    'Content-Security-Policy': "frame-ancestors 'self'; object-src 'none'; base-uri 'self'"}
 
 
 def not_found_variant(app):
@@ -142,11 +145,9 @@ def setup_app(app: Flask) -> None:
 
     @app.after_request
     def security_headers(response):
-        # Basic hardening for every response (#66); a route can still set its own value.
-        response.headers.setdefault('X-Content-Type-Options', 'nosniff')
-        response.headers.setdefault('X-Frame-Options', 'SAMEORIGIN')
-        response.headers.setdefault('Referrer-Policy', 'same-origin')
-        response.headers.setdefault('Content-Security-Policy', "frame-ancestors 'self'; object-src 'none'; base-uri 'self'")
+        # A route can still set its own value.
+        for name, value in SECURITY_HEADERS.items():
+            response.headers.setdefault(name, value)
         if app.config['SECURE_COOKIES'] and request.is_secure:
             # No includeSubDomains and no preload: the user's other services share the domain.
             response.headers.setdefault('Strict-Transport-Security', 'max-age=31536000')

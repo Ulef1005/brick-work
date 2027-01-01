@@ -13,13 +13,14 @@ from mcp.server.streamable_http_manager import StreamableHTTPSessionManager
 from mcp.shared.exceptions import MCPError
 from pydantic import AnyUrl, ValidationError
 from starlette.applications import Starlette
+from starlette.datastructures import MutableHeaders
 from starlette.middleware.wsgi import WSGIMiddleware
 from starlette.responses import JSONResponse
 from starlette.routing import Mount, Route
 
 from ...version import __version__
 from ..errors import BrickWorkError
-from . import Adapter, contract
+from . import TEXT_FILE_LIMIT, Adapter, contract
 from .client import HTTPClient, InProcessClient
 
 
@@ -30,6 +31,8 @@ Brick Work holds the user's own collection of brick sets, parts and minifigures.
 - Most changes return an `event_id`. The tool `undo_event` takes such a change back; if it refuses, say so.
 - Never state a condition or completeness the user did not give. Leave it out or ask."""
 INSTRUCTIONS_FILE_LIMIT = 16 * 1024                         # bytes; every session of every client carries the text
+# JSON may escape one byte of a text file as six (`\u003c`); 1 MB more for the rest of the request.
+MAX_REQUEST_BODY = 6 * TEXT_FILE_LIMIT + 1024 * 1024
 
 
 def instructions():
@@ -119,16 +122,21 @@ async def serve_stdio(adapter, text=INSTRUCTIONS):
 
 def http_app(flask_app, *, allow_write=False, text=INSTRUCTIONS):
     """ASGI host: /mcp plus the same Flask application's WSGI routes."""
+    from ...app import SECURITY_HEADERS
     current = ContextVar('brickwork_mcp_adapter')
     server = protocol(current.get, text)
-    manager = StreamableHTTPSessionManager(server, stateless=True, json_response=True)
+    manager = StreamableHTTPSessionManager(server, stateless=True, json_response=True, max_request_body_size=MAX_REQUEST_BODY)
 
     async def endpoint(scope, receive, send):
         from starlette.requests import Request
-        header = Request(scope).headers.get('authorization', '')
+        head = Request(scope).headers
+        header = head.get('authorization', '')
         token = header[7:] if header.startswith('Bearer ') else ''
         client = (scope.get('client') or (None,))[0]
-        adapter = Adapter(InProcessClient(flask_app, token, remote_addr=client), allow_write=allow_write)
+        forwarded = head.getlist('x-forwarded-for')             # joined as the WSGI side does for the web pages
+        adapter = Adapter(InProcessClient(flask_app, token, remote_addr=client, forwarded_for=','.join(forwarded) if forwarded else None),
+                          allow_write=allow_write)
+        # The token is checked before the manager reads the body: a stranger cannot make the server take in a large one.
         status, identity = await anyio.to_thread.run_sync(lambda: adapter.client.request('GET', '/me'))
         if status != 200:
             response = JSONResponse(identity, status_code=status, media_type='application/problem+json',
@@ -151,8 +159,26 @@ def http_app(flask_app, *, allow_write=False, text=INSTRUCTIONS):
         async def __call__(self, scope, receive, send):
             await endpoint(scope, receive, send)
 
-    return Starlette(routes=[Route('/mcp', MCP(), methods=['GET', 'POST', 'DELETE']),
-                             Mount('/', app=WSGIMiddleware(flask_app))], lifespan=lifespan)
+    inner = Starlette(routes=[Route('/mcp', MCP(), methods=['GET', 'POST', 'DELETE']),
+                              Mount('/', app=WSGIMiddleware(flask_app))], lifespan=lifespan)
+
+    # Around Starlette, not a middleware of it: Starlette makes its own 500 answer outside the user middleware.
+    async def secured(scope, receive, send):
+        if scope['type'] != 'http':
+            await inner(scope, receive, send)
+            return
+
+        async def send_secured(message):
+            if message['type'] == 'http.response.start':
+                message.setdefault('headers', [])
+                headers = MutableHeaders(scope=message)
+                for name, value in SECURITY_HEADERS.items():
+                    headers.setdefault(name, value)             # the Flask app's answers carry them already
+            await send(message)
+
+        await inner(scope, receive, send_secured)
+
+    return secured
 
 
 def run(*, in_process=False, transport='stdio', api_url='http://127.0.0.1:3333/api/v2',
@@ -171,7 +197,8 @@ def run(*, in_process=False, transport='stdio', api_url='http://127.0.0.1:3333/a
         setup_app(app)
         if problem := settings.exposure_problem(app.config):
             raise SystemExit(problem)
-        uvicorn.run(http_app(app, allow_write=allow_write, text=text), host=host, port=port)
+        # uvicorn by default trusts X-Forwarded-* from 127.0.0.1; only BW_TRUSTED_PROXIES may decide.
+        uvicorn.run(http_app(app, allow_write=allow_write, text=text), host=host, port=port, proxy_headers=False)
         return
     token = Path(token_file).read_text().strip() if token_file else os.environ.get('BW_API_TOKEN', '')
     if in_process:

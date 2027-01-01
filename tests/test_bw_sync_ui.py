@@ -144,12 +144,12 @@ def test_writes_need_csrf(client, remote):
 
 def test_the_pages_before_setup_show_the_notice(app4, tmp_path, monkeypatch):
     """#68: no database is not a 500 (moved here from test_bw_small_68_sync.py)."""
-    from tests.web_fixtures import logged_in
+    from tests.web_fixtures import signed_in_now
     monkeypatch.setenv('BW_DB_PATH', str(tmp_path / 'not-set-up' / 'brickwork.db'))
     for path in ('/workbench/sync', '/workbench/sync/rebrickable', '/workbench/sync/rebrickable/connect', '/workbench/sync/rebrickable/choose',
                  '/workbench/sync/brickset', '/workbench/sync/brickset/connect', '/workbench/sync/brickset/choose',
                  '/workbench/sync/bricklink', '/workbench/sync/bricklink/connect', '/workbench/sync/bricklink/choose'):
-        response = logged_in(app4).get(path)
+        response = signed_in_now(app4).get(path)
         assert response.status_code == 503
         assert 'database is not available' in response.get_data(as_text=True)
 

@@ -30,6 +30,8 @@ SETTINGS = {
     'HIDE_ALL_SETS': (False, _flag),
     'HIDE_ALL_STORAGES': (False, _flag),
     'HIDE_WISHES': (False, _flag),
+    # A move file in backup/ beside the database at the start and once a day (#2046).
+    'AUTO_BACKUP': (False, _flag),
 }
 
 

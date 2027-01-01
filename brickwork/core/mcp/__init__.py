@@ -11,7 +11,7 @@ from uuid import uuid4
 
 import jsonschema
 from mcp import types
-from mcp.shared.exceptions import McpError
+from mcp.shared.exceptions import MCPError
 import yaml
 
 from ..contract import contract_v2_path
@@ -146,7 +146,7 @@ class Adapter:
     def list_tools(self):
         writable = self.can_write()
         return [types.Tool(name=name, description=summary(op) + ' Parameters: ' + ', '.join(self.schema(op)['properties']),
-                inputSchema=self.schema(op), annotations=types.ToolAnnotations(readOnlyHint=method == 'GET', destructiveHint=method == 'DELETE'))
+                input_schema=self.schema(op), annotations=types.ToolAnnotations(read_only_hint=method == 'GET', destructive_hint=method == 'DELETE'))
             for name, (method, path, op) in self.tools.items() if method == 'GET' or writable]
 
     def call_tool(self, name, arguments=None):
@@ -203,7 +203,7 @@ class Adapter:
         if status < 300 and not write and isinstance(value, dict) and 'page' not in value:
             value = value.get('data', value)
         return types.CallToolResult(content=[types.TextContent(type='text', text=json.dumps(value))],
-            structuredContent=value if isinstance(value, dict) else None, isError=status >= 300)
+            structured_content=value if isinstance(value, dict) else None, is_error=status >= 300)
 
     def read_resource(self, uri):
         for template, target in self.spec['x-mcp']['resources'].items():
@@ -223,7 +223,6 @@ class Adapter:
                 status, value = self.client.request(method, path, query=params or None)
                 if not 200 <= status < 300:
                     code = value.get('code', 'http_error') if isinstance(value, dict) else 'http_error'
-                    raise McpError(types.ErrorData(code=types.INTERNAL_ERROR,
-                                                  message=f'{code} (HTTP {status})'))
+                    raise MCPError(types.INTERNAL_ERROR, f'{code} (HTTP {status})')
                 return value if isinstance(value, str) else json.dumps(value)
         raise ValueError('Unknown resource')

@@ -1,0 +1,215 @@
+.v3 {
+  width: 100%;
+  min-width: 0;
+  text-align: center;
+}
+
+.v3-main {
+  min-width: 0;
+}
+
+.v3-st {
+  position: relative;
+  height: min(440px, 92vw);
+  min-width: 0;
+  display: grid;
+  place-items: center;
+}
+
+.v3-st img {
+  max-height: 100%;
+  max-width: 100%;
+  width: auto;
+  height: 100%;
+  object-fit: contain;
+}
+
+.v3-st canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  touch-action: pan-y;
+  cursor: grab;
+  opacity: 0;
+}
+
+.v3-st canvas:active {
+  cursor: grabbing;
+}
+
+.v3-st.v3-on canvas {
+  opacity: 1;
+}
+
+.v3-st.v3-on img {
+  opacity: 0;
+}
+
+.v3-cap b {
+  font-size: 20px;
+}
+
+.v3-cap span {
+  font: 16px 'IBM Plex Mono', ui-monospace, monospace;
+  margin-left: 6px;
+}
+
+.v3-sw {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 4px;
+  margin-top: 6px;
+}
+
+.v3-sw[hidden] {
+  display: flex;
+  visibility: hidden;
+}
+
+.v3-s {
+  width: 44px;
+  height: 44px;
+  border: 0;
+  background: none;
+  padding: 0;
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+}
+
+.v3-s::before {
+  content: "";
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  background: var(--c);
+  box-shadow: 0 0 0 1.5px #1A1E1E;
+}
+
+.v3-s[aria-pressed="true"]::before {
+  box-shadow: 0 0 0 2px #fff, 0 0 0 4px #1A1E1E;
+}
+
+/* the licence links in the footer, on every page with a 3D stage */
+html.tw-light[data-theme-fixed] .v3-credit a {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.v3-mt {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 8px;
+  width: 100%;
+  min-width: 0;
+}
+
+.v3-t {
+  appearance: none;
+  box-sizing: border-box;
+  border: 0;
+  background: none;
+  color: inherit;
+  border-radius: 8px;
+  cursor: pointer;
+  display: grid;
+  place-items: center;
+  text-align: center;
+  min-width: 0;
+}
+
+.v3-mt .v3-t {
+  font: 500 14px/18px 'IBM Plex Sans', sans-serif;
+  padding: 10px 6px;
+  gap: 8px;
+  justify-items: center;
+  align-content: end;
+}
+
+.v3-mt .v3-t img {
+  height: 84px;
+  width: 100%;
+  object-fit: contain;
+}
+
+.v3-pt {
+  display: grid;
+  grid-template-columns: repeat(12, minmax(0, 1fr));
+  width: 100%;
+  min-width: 0;
+}
+
+.v3-pt .v3-t {
+  padding: 0;
+  aspect-ratio: 1;
+  min-height: 44px;
+}
+
+.v3-pt .v3-t img {
+  width: 78%;
+  height: auto;
+}
+
+.v3-t:hover {
+  background: #ffffff59;
+}
+
+.v3-t[aria-pressed="true"] {
+  background: #fff;
+  color: #1A1E1E;
+}
+
+.v3-sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+.v3-load {
+  position: absolute;
+  left: 50%;
+  bottom: 16px;
+  transform: translateX(-50%);
+  z-index: 2;
+  min-height: 44px;
+  padding: 0 20px;
+  border: 0;
+  border-radius: 6px;
+  background: #1A1E1E;
+  color: #fff;
+  font: 500 15px/1 'IBM Plex Sans', sans-serif;
+  cursor: pointer;
+}
+
+.v3-t:focus-visible,
+.v3-s:focus-visible,
+.v3-load:focus-visible,
+.v3-st canvas:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: 3px;
+}
+
+@media (max-width: 800px) {
+  .v3-mt {
+    display: flex;
+    overflow-x: auto;
+    scroll-snap-type: x mandatory;
+  }
+
+  .v3-mt .v3-t {
+    flex: 0 0 112px;
+    scroll-snap-align: start;
+  }
+
+  .v3-pt {
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+  }
+}

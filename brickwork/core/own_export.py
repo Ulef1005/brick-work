@@ -226,7 +226,7 @@ def _copy_rows(db, items, colors, secrets):
         group.sort(key=lambda r: (_item_key(r['figure']), _item_key(r['item']), _color_key(r['color']), r['spare']))
     rows = db.execute('''SELECT id, item_id, inventory_source, condition, completeness, completeness_source,
                                 storage_id, place_id, purchase_date, purchase_price, purchase_currency, note,
-                                current_value, current_value_currency, pinned, added_via, checked_by, rating, build_state, created_at, updated_at,
+                                current_value, current_value_currency, pinned, added_via, checked_by, rating, build_state, kept_copies, created_at, updated_at,
                                 (SELECT v.seq FROM main.custom_item_version v WHERE v.id=copy.custom_version_id) AS custom_seq
                          FROM main.copy WHERE archived_at IS NULL ORDER BY id''')
     return [
@@ -244,6 +244,7 @@ def _copy_rows(db, items, colors, secrets):
             'flags': flags.get(r['id'], []),
             'lines': {'figures': figures.get(r['id'], []), 'parts': parts.get(r['id'], [])},
             **({'custom_version': r['custom_seq']} if 'custom_number' in items[r['item_id']] else {}),
+            **({'kept_copies': r['kept_copies']} if r['kept_copies'] is not None else {}),
         }
         for r in rows
     ]

@@ -5,6 +5,8 @@ verified: 1.0
 
 # Add a custom set
 
+*Since 1.4.0.*
+
 Use this to add a published MOC or your own design that is not in the catalog. You enter its details, optionally add a parts list, and optionally attach a PDF.
 
 If you leave the page before the last step, Brick Work saves nothing. A read-only instance has no row to add a custom set.
@@ -108,6 +110,7 @@ A removed copy keeps its older parts list. When you restore it, the set's page s
 
 - The file is identical to the current list, and every copy already has that list.
 - Parts of a copy are lent, or a copy holds parts lent by a donor. Return them first.
+- A copy is marked as sealed, and the new list would change its parts. Change its **Completeness** first.
 - The list changed since the comparison. The page compares again.
 
 ### Undo the import

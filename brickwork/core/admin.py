@@ -233,9 +233,14 @@ def ensure_collection(path):
     from contextlib import closing
     from pathlib import Path
     from .connect import connect
+    from . import take_in
+    from ..store4 import use_lock
     Path(path).parent.mkdir(parents=True, exist_ok=True)
+    use_lock.hold(path)                 # again: a new folder had no place for the lock file before
     with closing(connect(path, require_catalogue=False)) as db:
-        return seed_new(db)
+        seeded = seed_new(db)
+    take_in.make_folders(path)
+    return seeded
 
 
 def effective_priority(raw):
@@ -260,11 +265,12 @@ def settings(db):
     from .price_settings import DEFAULTS, MAX_STORED
     values = dict(db.execute('SELECT key,value FROM main.setting WHERE length(value)<=? OR key NOT IN (SELECT value FROM json_each(?))',
                              (MAX_STORED, json.dumps(sorted(DEFAULTS)))))   # a price preference over 64 characters counts as unset (#1224)
-    from . import part_groups
+    from . import part_groups, try_one
     from .sync import lost_parts, lost_parts_send
     from .price_settings import read
     from .candidate_sets import common_max
-    return dict(**read(db), official_download_limit_mb=int(values.get('official_download_limit_mb') or 500), labels_address=values.get('labels_address') or '', part_list_grouping=values.get('part_list_grouping') or 'grouped', rebrickable_lost_parts_rule=lost_parts.rule(db), rebrickable_lost_parts_send=lost_parts_send.enabled(db), rebrickable_lost_parts_send_rule=lost_parts_send.send_rule(db), part_group_overrides=part_groups.parse_overrides(values.get('part_group_overrides')), retail_country=values.get('retail_country') or 'DE', candidate_sets_common_max=common_max(db),
+    from .language import SETTING_KEY as LANGUAGE_KEY, stored_setting
+    return dict(**read(db), language=stored_setting(values.get(LANGUAGE_KEY)), official_download_limit_mb=int(values.get('official_download_limit_mb') or 500), labels_address=values.get('labels_address') or '', part_list_grouping=values.get('part_list_grouping') or 'grouped', rebrickable_lost_parts_rule=lost_parts.rule(db), rebrickable_lost_parts_send=lost_parts_send.enabled(db), rebrickable_lost_parts_send_rule=lost_parts_send.send_rule(db), try_one_tonight=try_one.enabled(db), part_group_overrides=part_groups.parse_overrides(values.get('part_group_overrides')), retail_country=values.get('retail_country') or 'DE', candidate_sets_common_max=common_max(db),
                 priority=effective_priority(values.get('source_priority')),
                 import_order={k.removeprefix('import_order:'): json.loads(v) for k, v in sorted(values.items())
                               if k.startswith('import_order:') and v},
@@ -284,7 +290,7 @@ def patch_settings(db, data):
     from . import errors, price_settings
     allowed = {'labels_address', 'retail_country', 'bricklink_region', 'bricklink_currency', 'incomplete_discount_pct',
                'source_priority', 'import_order', 'freshness', 'repair', 'display_currency', 'prefer_bricklink_inventory', 'candidate_sets_common_max', 'part_list_grouping', 'part_group_overrides', 'rebrickable_lost_parts_rule',
-               'rebrickable_lost_parts_send', 'rebrickable_lost_parts_send_rule'}
+               'rebrickable_lost_parts_send', 'rebrickable_lost_parts_send_rule', 'try_one_tonight', 'language'}
     if not isinstance(data, dict) or not data:
         raise errors.ValidationFailed('Send at least one setting')
     if set(data) - allowed:
@@ -294,7 +300,7 @@ def patch_settings(db, data):
         if price:
             price_settings.save(db, price)
         if {'retail_country', 'source_priority', 'freshness', 'part_list_grouping', 'part_group_overrides', 'rebrickable_lost_parts_rule',
-                                                                                                  'rebrickable_lost_parts_send', 'rebrickable_lost_parts_send_rule'} & set(data):
+                                                                                                  'rebrickable_lost_parts_send', 'rebrickable_lost_parts_send_rule', 'try_one_tonight', 'language'} & set(data):
             current = settings(db)
             rules = _freshness_rules(data, current)
             try:
@@ -305,7 +311,8 @@ def patch_settings(db, data):
                               part_group_overrides=(data['part_group_overrides'] or {}) if 'part_group_overrides' in data else None,
                               rebrickable_lost_parts_rule=data.get('rebrickable_lost_parts_rule'),
                               rebrickable_lost_parts_send=data.get('rebrickable_lost_parts_send'),
-                              rebrickable_lost_parts_send_rule=data.get('rebrickable_lost_parts_send_rule'))
+                              rebrickable_lost_parts_send_rule=data.get('rebrickable_lost_parts_send_rule'),
+                              try_one_tonight=data.get('try_one_tonight'), language=data.get('language'))
             except ValueError as exc:
                 raise errors.ValidationFailed(str(exc)) from None
         if 'labels_address' in data:
@@ -337,6 +344,12 @@ def _check_patch_values(data):
         from .part_groups import MODES
         if data['part_list_grouping'] not in MODES:
             raise errors.ValidationFailed('Choose grouped, bricklink or none for part_list_grouping')
+    if 'language' in data:
+        from .language import valid_setting
+        try:
+            valid_setting(data['language'])
+        except ValueError as exc:
+            raise errors.ValidationFailed(str(exc)) from None
     if 'rebrickable_lost_parts_rule' in data:
         from .sync.lost_parts import RULE_VALUES, valid_rule
         try:
@@ -351,6 +364,8 @@ def _check_patch_values(data):
             valid_send_rule(data['rebrickable_lost_parts_send_rule'])
         except ValueError:
             raise errors.ValidationFailed('Choose ' + ', '.join(SEND_RULES) + ' for rebrickable_lost_parts_send_rule') from None
+    if 'try_one_tonight' in data and type(data['try_one_tonight']) is not bool:
+        raise errors.ValidationFailed('try_one_tonight is true or false')
     if 'part_group_overrides' in data:
         from .part_groups import valid_overrides
         try:
@@ -422,18 +437,22 @@ def _stored_freshness(db, which=None):
 
 
 def save_settings(db, country, priority, freshness, part_list_grouping=None, part_group_overrides=None, official_download_limit_mb=None,
-                  rebrickable_lost_parts_rule=None, rebrickable_lost_parts_send=None, rebrickable_lost_parts_send_rule=None):
+                  rebrickable_lost_parts_rule=None, rebrickable_lost_parts_send=None, rebrickable_lost_parts_send_rule=None,
+                  try_one_tonight=None, language=None):
     """Save the retail country, the source order, the freshness rules, the part grouping and the category moves (`part_group_overrides`:
     `{category: group}`; `{}` clears them, None leaves them) from the Settings page; returns the event id (None when nothing
-    differs from what is stored). `rebrickable_lost_parts_rule` is the sync's Lost Parts rule (None leaves it). Refused whole on a value that
-    does not fit. `priority` None leaves the stored source order alone."""
+    differs from what is stored). `rebrickable_lost_parts_rule` is the sync's Lost Parts rule and `language` the language setting (None
+    leaves either). Refused whole on a value that does not fit. `priority` None leaves the stored source order alone."""
     # New checks go into _check_settings and the write into _apply_settings, not back into this body.
     from .part_groups import OVERRIDES_KEY, encode_overrides, parse_overrides
+    from .language import SETTING_DEFAULT, SETTING_KEY as LANGUAGE_KEY
     from .sync import lost_parts, lost_parts_send
+    from . import try_one
     official_download_limit_mb, moves, rules = _check_settings(db, country, priority, freshness, part_list_grouping, part_group_overrides, official_download_limit_mb,
-                                                               rebrickable_lost_parts_rule, rebrickable_lost_parts_send, rebrickable_lost_parts_send_rule)
+                                                               rebrickable_lost_parts_rule, rebrickable_lost_parts_send, rebrickable_lost_parts_send_rule,
+                                                               try_one_tonight, language)
     with transaction(db):
-        stored = _stored_pair(db, ('retail_country', 'source_priority', 'part_list_grouping', OVERRIDES_KEY, 'official_download_limit_mb', lost_parts.KEY, lost_parts_send.KEY, lost_parts_send.RULE_KEY))
+        stored = _stored_pair(db, ('retail_country', 'source_priority', 'part_list_grouping', OVERRIDES_KEY, 'official_download_limit_mb', lost_parts.KEY, lost_parts_send.KEY, lost_parts_send.RULE_KEY, try_one.KEY, LANGUAGE_KEY))
         wanted = {'retail_country': country}
         # A value equal to what the screen would show for a setting never stored is not a change.
         shown = {'retail_country': stored['retail_country'] or 'DE'}
@@ -446,6 +465,9 @@ def save_settings(db, country, priority, freshness, part_list_grouping=None, par
         if part_list_grouping is not None:
             wanted['part_list_grouping'] = part_list_grouping
             shown['part_list_grouping'] = stored['part_list_grouping'] or 'grouped'
+        if language is not None:
+            wanted[LANGUAGE_KEY] = language
+            shown[LANGUAGE_KEY] = SETTING_DEFAULT if stored[LANGUAGE_KEY] is None else stored[LANGUAGE_KEY]    # an unknown value is replaced
         if rebrickable_lost_parts_rule is not None:
             wanted[lost_parts.KEY] = rebrickable_lost_parts_rule
             shown[lost_parts.KEY] = stored[lost_parts.KEY] if stored[lost_parts.KEY] in lost_parts.RULE_VALUES else lost_parts.DEFAULT_RULE
@@ -455,6 +477,9 @@ def save_settings(db, country, priority, freshness, part_list_grouping=None, par
         if rebrickable_lost_parts_send_rule is not None:
             wanted[lost_parts_send.RULE_KEY] = rebrickable_lost_parts_send_rule
             shown[lost_parts_send.RULE_KEY] = lost_parts_send.send_rule(db)
+        if try_one_tonight is not None:
+            wanted[try_one.KEY] = 'on' if try_one_tonight else 'off'
+            shown[try_one.KEY] = 'on' if try_one.enabled(db) else 'off'
         if part_group_overrides is not None:
             wanted[OVERRIDES_KEY] = moves                    # None: no moves, so the setting is absent
             shown[OVERRIDES_KEY] = encode_overrides(parse_overrides(stored[OVERRIDES_KEY]))
@@ -485,7 +510,7 @@ def _apply_settings(db, setting, freshness):
 
 
 def _check_settings(db, country, priority, freshness, part_list_grouping, part_group_overrides, official_download_limit_mb,
-                    rebrickable_lost_parts_rule, rebrickable_lost_parts_send, rebrickable_lost_parts_send_rule):
+                    rebrickable_lost_parts_rule, rebrickable_lost_parts_send, rebrickable_lost_parts_send_rule, try_one_tonight, language):
     """The checks of `save_settings` before its transaction, in order; returns the normalised download limit, the encoded category moves and the freshness rules by key (single place, use it rather than writing a copy)."""
     from .part_groups import MODES, encode_overrides
     from .sync import lost_parts, lost_parts_send
@@ -495,12 +520,17 @@ def _check_settings(db, country, priority, freshness, part_list_grouping, part_g
         official_download_limit_mb = str(int(official_download_limit_mb))
     if part_list_grouping is not None and part_list_grouping not in MODES:
         raise ValueError('Choose grouped, bricklink or none for part_list_grouping')
+    if language is not None:
+        from .language import valid_setting
+        valid_setting(language)
     if rebrickable_lost_parts_rule is not None:
         lost_parts.valid_rule(rebrickable_lost_parts_rule)
     if rebrickable_lost_parts_send_rule is not None:
         lost_parts_send.valid_rule(rebrickable_lost_parts_send_rule)
     if rebrickable_lost_parts_send is not None and type(rebrickable_lost_parts_send) is not bool:
         raise ValueError('rebrickable_lost_parts_send is true or false')
+    if try_one_tonight is not None and type(try_one_tonight) is not bool:
+        raise ValueError('try_one_tonight is true or false')
     moves = None if part_group_overrides is None else encode_overrides(part_group_overrides)     # ValueError on a move that does not fit
     if country not in COUNTRIES:
         raise ValueError('Choose a supported retail country')
@@ -1027,7 +1057,7 @@ def instruction_archive(db, identifier):
 
 
 def database_snapshot(db):
-    """The collection as one consistent SQLite file, its stored source keys stripped: the single place both database exports build it
+    """The collection as one consistent SQLite file, its stored source keys and API tokens stripped: the single place both database exports build it
     (the Tools page download and `GET /api/v2/database/export`), reuse it. Refuses (Conflict) when credential material is still in it."""
     import sqlite3
     from contextlib import closing
@@ -1036,7 +1066,7 @@ def database_snapshot(db):
     with closing(sqlite3.connect(':memory:')) as snapshot:
         db.backup(snapshot)
         known = known_secrets(snapshot)
-        keys.strip(snapshot)                                  # stored source keys never leave the app, not even encrypted
+        keys.strip(snapshot)                                  # stored source keys (not even encrypted) and API tokens never leave the app
         snapshot.execute('PRAGMA journal_mode=DELETE')
         content = bytearray(snapshot.serialize())
     content[18:20] = bytes((1, 1))                            # a serialised WAL header cannot be opened without its sidecar

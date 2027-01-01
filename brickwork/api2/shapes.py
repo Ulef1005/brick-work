@@ -6,7 +6,7 @@ stored (design 5.1), money as the decimal strings the store keeps."""
 from collections import defaultdict
 import json
 
-from ..core import build_state, collection, completeness, currency, lending, planning, wish_progress
+from ..core import build_state, collection, completeness, lending, planning, wish_progress
 from ..store4 import copies as copies_store, origins
 from ..store4.connect import has_catalogue
 from .read import bodies, etags
@@ -121,9 +121,6 @@ def wish_rows(db, where='', params=()):
         r['flags'] = flags['wish', r['id']]
         r['prices'] = market.get((r['item_id'], r.get('color_id')), [])
     planning.display_prices(db, rows)
-    table = currency.rates(db)
-    for r in rows:
-        planning.compare_maxima(r, table)
     wish_progress.annotate(db, rows)
     return rows
 

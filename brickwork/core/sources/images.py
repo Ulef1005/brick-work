@@ -37,7 +37,7 @@ def transport(request):
     return data
 
 
-def download(db, root, source, item_id, kind, url, *, color_id=None, image_kind=None, http=None):
+def download(db, root, source, item_id, kind, url, *, color_id=None, image_kind=None, http=None, settle=None):
     """Fetch one picture from a public image URL and store it for the item (and colour). Returns the stored `local_path`.
 
     The URL must be https on a host of the source; a redirect, a login in the URL or another port is refused."""
@@ -51,14 +51,16 @@ def download(db, root, source, item_id, kind, url, *, color_id=None, image_kind=
         data = (http or transport)(Request(url, headers={'User-Agent': USER_AGENT}))
     except Exception:
         raise SourceError(source + ' image could not be downloaded') from None
-    return store(db, root, source, item_id, kind, data, color_id=color_id, image_kind=image_kind or picture_kind(source, kind), url=redact(url))
+    return store(db, root, source, item_id, kind, data, color_id=color_id, image_kind=image_kind or picture_kind(source, kind), url=redact(url),
+                 settle=settle)
 
 
-def store(db, root, source, item_id, kind, data, *, color_id=None, image_kind='photo', url=None, fetched_at=None):
+def store(db, root, source, item_id, kind, data, *, color_id=None, image_kind='photo', url=None, fetched_at=None, settle=None):
     """Verify the bytes, copy them atomically into the cache, then replace the `picture` row of (item, colour, source, kind).
 
     The row is written in the caller's transaction (a savepoint when one is open) with one `picture:stored` event; the file is written
-    first, so a failed write never leaves a row without its file."""
+    first, so a failed write never leaves a row without its file. `settle(picture id of the new row)` runs in the same transaction and
+    returns the other rows it removed, so the event names them too."""
     from ..admin import audit
     from ..transaction import transaction
     if source not in HOSTS:
@@ -91,7 +93,10 @@ def store(db, root, source, item_id, kind, data, *, color_id=None, image_kind='p
         old = [dict(r) for r in db.execute('''SELECT id, local_path, url, fetched_at FROM picture WHERE item_id=? AND color_key=coalesce(?, 0)
                                               AND source=? AND kind=?''', (item_id, color_id, source, image_kind))]
         db.execute('DELETE FROM picture WHERE item_id=? AND color_key=coalesce(?, 0) AND source=? AND kind=?', (item_id, color_id, source, image_kind))
-        db.execute('''INSERT INTO picture(item_id, color_id, source, kind, local_path, url, width, height, fetched_at) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?)''',
-                   (item_id, color_id, source, image_kind, relative.as_posix(), url, width, height, fetched_at or store_now()))
-        audit(db, f'picture:{item_id}', 'stored', old or None, dict(source=source, kind=image_kind, local_path=relative.as_posix(), color_id=color_id))
+        new_id = db.execute('''INSERT INTO picture(item_id, color_id, source, kind, local_path, url, width, height, fetched_at)
+                               VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?)''',
+                            (item_id, color_id, source, image_kind, relative.as_posix(), url, width, height, fetched_at or store_now())).lastrowid
+        removed = settle(new_id) if settle else []
+        audit(db, f'picture:{item_id}', 'stored', old + removed or None,
+              dict(source=source, kind=image_kind, local_path=relative.as_posix(), color_id=color_id))
     return relative.as_posix()

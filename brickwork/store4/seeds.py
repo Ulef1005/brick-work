@@ -3,7 +3,7 @@ from contextlib import closing
 from pathlib import Path
 import sqlite3
 
-from .bldigest import inventory_lines
+from .bldigest import inventory_lines, picture_rows
 from .connect import CATALOGUE_VERSION, SCHEMA_VERSION, UPGRADES, _uri, check_ids_never_reused
 from .errors import CatalogueError, CatalogueMismatch, SchemaMismatch
 
@@ -45,6 +45,18 @@ class OldCatalogue:
     def lines(self, inventory_id):
         """(part lines, figure lines, set lines) of one old inventory as lists of tuples."""
         return inventory_lines(self.db, inventory_id)
+
+    def pictures(self, *, inventory_id=None, item_id=None):
+        """(item, colour, url) in the old ids, of one old inventory's part lines or of one old item."""
+        return picture_rows(self.db, inventory_id=inventory_id, item_id=item_id)
+
+    def item_id(self, key):
+        """None: every id of a file built in place is a seed already."""
+        return None
+
+    def color_id(self, born_key):
+        """None, as `item_id`."""
+        return None
 
     def close(self):
         self.db.close()
@@ -96,7 +108,10 @@ class _Ids:
 
 
 class Seeds:
-    """The merged seeds: item and colour ids by born key, adoptable local items, high-water marks, catalogue_id."""
+    """The merged seeds: item and colour ids by born key, adoptable local items, high-water marks, catalogue_id.
+
+    `old` is the file being replaced, or a Rebuild's stand-in for the file it moved aside: that one seeds only what it keeps, and gives
+    the other ids on request (`file_item_id`, `file_color_id`)."""
 
     def __init__(self, old, collection):
         self.old, self.collection = old, collection
@@ -131,6 +146,27 @@ class Seeds:
             seeded = max([i for i in ids.by_id if i < LOCAL_BASE] or [0])
             setattr(self, attr, max(getattr(self, attr), seeded))
         self.color_hw = max(self.color_hw, UNKNOWN_COLOUR)
+
+    def start_above(self, marks):
+        """Raise the high-water marks to at least `marks` (item, colour), the numbers a moved-aside file has used, so that no number
+        used before is given to something else."""
+        self.item_hw, self.color_hw = max(self.item_hw, marks[0]), max(self.color_hw, marks[1])
+
+    def file_item_id(self, key):
+        """The id the old file had for `key`, or None when it cannot be used. An id merged away in the collection is never live again."""
+        id_ = self.old.item_id(key) if self.old else None
+        return None if id_ in self.merged_ids else self._unclaimed(self.items, key, id_)
+
+    def file_color_id(self, key):
+        """As `file_item_id`, for a colour."""
+        return self._unclaimed(self.colors, key, self.old.color_id(key) if self.old else None)
+
+    @staticmethod
+    def _unclaimed(ids, key, id_):
+        """`id_` unless it is one of the collection's own numbers or a seed gives it to another key: the collection wins."""
+        if id_ is None or id_ >= LOCAL_BASE or (id_ in ids.by_id and ids.by_id[id_][0] != key):
+            return None
+        return id_
 
     @staticmethod
     def _hw(meta, key):

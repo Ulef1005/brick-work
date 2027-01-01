@@ -35,3 +35,15 @@ def logged_in(app):
         session['_fresh'] = True
         session[SESSION_PASSWORD] = mark
     return client
+
+
+def signed_in_now(app):
+    """`logged_in` with the values a login of this moment stores: for a BW_DB_PATH whose folder cannot hold the sign-in file, where a
+    session from before that file is refused (#2036)."""
+    from brickwork.core import signin
+    from brickwork.web.auth import SESSION_EPOCH, SESSION_SIGNED_IN
+    client = logged_in(app)
+    with client.session_transaction() as session:
+        session[SESSION_EPOCH] = signin.state()['epoch']
+        session[SESSION_SIGNED_IN] = int(signin.now())
+    return client

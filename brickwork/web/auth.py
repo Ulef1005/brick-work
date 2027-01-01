@@ -27,13 +27,21 @@ class LoginManager(object):
         @manager.user_loader
         def user_loader(*arg):
             # A session belongs to the password it was opened with: changing the password ends it (#66).
+            # It also ends by time and by a new epoch (#2036).
+            from ..core import signin
             password = app.config['AUTHENTICATION_PASSWORD']
-            if not app.config.get('LOGIN_DISABLED') and session.get(SESSION_PASSWORD) != password_mark(password):
-                return None
+            if not app.config.get('LOGIN_DISABLED'):
+                if session.get(SESSION_PASSWORD) != password_mark(password):
+                    return None
+                if not signin.session_ok(session.get(SESSION_EPOCH), session.get(SESSION_SIGNED_IN)):
+                    return None
             return self.User('admin', password)
 
         # An empty password switches login off for every route.
         app.config['LOGIN_DISABLED'] = app.config['AUTHENTICATION_PASSWORD'] == ''
+        if not app.config['LOGIN_DISABLED']:
+            # The 30 days for sessions from before count from the first start, not from the first visit.
+            sign_in_state()
 
     # True when login is switched off or the user is logged in.
     @staticmethod
@@ -46,6 +54,17 @@ class LoginManager(object):
 
 
 SESSION_PASSWORD = 'bw_password'
+SESSION_EPOCH = 'bw_epoch'
+SESSION_SIGNED_IN = 'bw_signed_in'
+
+
+def sign_in_state():
+    """The sign-in state, or None when its file cannot be used (that is logged where it is found)."""
+    from ..core import signin
+    try:
+        return signin.state()
+    except signin.SignInFileError:
+        return None
 
 
 def password_mark(password):
@@ -110,21 +129,31 @@ def session_key():
 login_page = Blueprint('login', __name__)
 
 
+def login_form(wait=0, unusable=False):
+    return render_template('web/toni/login.html', next=request.args.get('next'), wrong_password=request.args.get('wrong_password'),
+                           wait=wait, unusable=unusable), 429 if wait else 503 if unusable else 200
+
+
 @login_page.get('/login')
 def login():
     from ..core.throttle import LOGIN
     wait = LOGIN.wait(request.remote_addr)
-    return render_template('web/toni/login.html', next=request.args.get('next'), wrong_password=request.args.get('wrong_password'),
-                           wait=wait), 429 if wait else 200
+    return login_form(wait, not wait and LoginManager.is_enabled() and sign_in_state() is None)
 
 
 @login_page.post('/login')
 def do_login():
     import hmac
+    from ..core import signin
     from ..core.throttle import LOGIN
     client = request.remote_addr
     if LOGIN.wait(client):
         return login()
+    state = None
+    if LoginManager.is_enabled():
+        state = sign_in_state()
+        if state is None:
+            return login_form(unusable=True)
     user = LoginManager.User('admin', current_app.config['AUTHENTICATION_PASSWORD'])
     password = request.form.get('password', '')
     if not password or not hmac.compare_digest(password.encode(), str(user.password).encode()):
@@ -133,6 +162,9 @@ def do_login():
     LOGIN.succeed(client)
     login_user(user)
     session[SESSION_PASSWORD] = password_mark(password)
+    if state:
+        session[SESSION_EPOCH] = state['epoch']
+        session[SESSION_SIGNED_IN] = int(signin.now())
     target = request.args.get('next', '/')
     parsed = urlsplit(target)
     if not target.startswith('/') or target.startswith('//') or parsed.scheme or parsed.netloc:
@@ -146,5 +178,6 @@ def logout():
     if request.headers.get('Sec-Fetch-Site') not in (None, 'same-origin', 'none'):
         return redirect(url_for('index.index'))
     logout_user()
-    session.pop(SESSION_PASSWORD, None)
+    for key in (SESSION_PASSWORD, SESSION_EPOCH, SESSION_SIGNED_IN):
+        session.pop(key, None)
     return redirect(url_for('index.index'))

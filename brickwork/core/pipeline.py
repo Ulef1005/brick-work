@@ -378,11 +378,14 @@ class Pipeline:
         if name == 'convert':                                           # #1168: convert one downloaded set model to GLB
             from .model_convert import run_step as convert_model
             self._put(job['id'], name, 'running')
-            from .model_convert import BUSY_MESSAGE, MISSING_LIBRARY_MESSAGE
+            from .model_convert import BUSY_MESSAGE, CAME_BACK_MESSAGE, MISSING_LIBRARY_MESSAGE, came_back
             state, message, code, retry_at = convert_model(self.db, job)
             with transaction(self.db):                                  # the library went since the claim counted, or another conversion runs: the wait is not a try
+                if state == 'done' and came_back(self.db, job, message):        # the next pass converts it; only a new download leads here
+                    state, message, retry_at = 'waiting_for_budget', CAME_BACK_MESSAGE, now()
                 self._put(job['id'], name, state, error=message, code=code, retry_at=retry_at, count=1)
-                if (state, code) == ('waiting_for_budget', None) and message in (MISSING_LIBRARY_MESSAGE, BUSY_MESSAGE) and job.get('try_counted'):
+                waits = (MISSING_LIBRARY_MESSAGE, BUSY_MESSAGE, CAME_BACK_MESSAGE)
+                if (state, code) == ('waiting_for_budget', None) and message in waits and job.get('try_counted'):
                     self.db.execute('UPDATE main.job SET attempts=attempts-1 WHERE id=? AND attempts>0', (job['id'],))
             return
         self._put(job['id'], name, 'running', source=sources[saved['source_index']] if saved['source_index'] < len(sources) else None)

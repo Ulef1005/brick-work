@@ -115,7 +115,7 @@ The set page shows the credit under the model: the author, the licence, the repo
 A set can also have alternate models, listed under **Other models of this set**; see [Alternate models](#alternate-models).
 
 - With more than one model, a **Model** field lets you choose.
-- The **Play build** button runs the model's build step by step in 15 seconds. **Stop** returns to the whole model.
+- The **Play build** button runs the model's build step by step in 15 seconds. **Stop** returns to the whole model. A model with only one step has no **Play build** button.
 - When the build ends, an end card shows the set's name, the part count of the copy you are looking at and the credit. **Play again** runs the build once more; **Save wide picture** and **Save square picture** download the model and its end card as a PNG.
 - A flag names what a model lacks or differs in: **Alternate model**, **Model has missing parts**, **Patterns or stickers missing**.
 - While a model is converting, the page says *This 3D model is still being converted.*

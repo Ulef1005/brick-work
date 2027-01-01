@@ -8,6 +8,7 @@ design's preselection, its import is queued, one receipt undoes it."""
 import uuid
 
 from ..core import add, build_scout, build_state, checker, collection, errors, lending, planning, wishlists, workbench
+from ..core.add import Skipped, add_rows
 from ..core.media import media_root
 from . import route
 from .copies import FIGURES, LINES, check_state, completeness_body, copy_row, figure_body, part_body
@@ -66,44 +67,8 @@ def column_edits(body, renames=None):
 
 # ---------- adding ----------
 
-class Skipped(Exception):
-    """`decision=skip` on something already owned or wished: the client asked for the skip, so it is an answer (200), not an error."""
-
-    def __init__(self, item_id):
-        self.item_id = item_id
-
-
 def skipped(db, error):
     return Done({'skipped': True, 'existing': bodies(db, items=[error.item_id]).item(error.item_id)}, status=200)
-
-
-def add_rows(db, item_id, color_id, where, *, quantity=1, condition=None, note=None, list_id=None, max_price=None, completeness=None, decision=None,
-             storage_id=None, lot_id=None):
-    """Add one reviewed row through the Add flow and return its receipt. `decision` is the API's: `skip` on something already owned or wished raises `Skipped` (nothing is written; the view answers `200`), `another` adds anyway; none adds only what is new. The failures of the review are `422`, a duplicate `409`."""
-    row = {'item_id': item_id, 'color_id': color_id, 'quantity': quantity, 'condition': condition or ('any' if where == 'wishlist' else 'used'),
-           'note': note, 'max_price': max_price}
-    proposal = add.resolve(db, [row], where, list_id=list_id or 'default')
-    if proposal['unresolved']:
-        raise errors.ValidationFailed(proposal['unresolved'][0]['reason'])
-    shown = proposal['items'][0]
-    if decision == 'skip':
-        if shown['owned'] or shown['wished']:
-            raise Skipped(item_id)
-        decision = 'another'
-    edit = {k: v for k, v in {'quantity': quantity, 'completeness': completeness, 'decision': decision or '', 'storage_id': storage_id, 'lot_id': lot_id,
-                              'note': note, 'list_id': list_id}.items() if v is not None}
-    try:
-        rows = add.validate_edits(db, proposal['items'], [edit])
-    except errors.BrickWorkError:
-        raise
-    except ValueError as error:
-        if str(error).startswith(('Already owned', 'Already on')):
-            raise errors.Conflict(str(error)) from None
-        raise
-    made = add.confirm(db, rows, batch=uuid.uuid4().hex)
-    if not made:
-        raise errors.ValidationFailed('Nothing was added')
-    return made[0]
 
 
 def created(ids):
@@ -548,20 +513,10 @@ def put_wishes_by_id_flags(db, body, id):
 @route('/wishes/<id>/to-owned', 'POST')
 @write
 def post_wishes_by_id_to_owned(db, body, id):
+    """Buy a wish or part of it (#2050): the core decides what stays wished, and the envelope carries the event."""
     wish = live_row(db, 'wish', id, 'wish')
-    quantity = body.get('quantity', wish['quantity'])
-    if quantity > wish['quantity']:
-        raise errors.Conflict('Wished quantity changed')
-    kind = db.execute('SELECT kind FROM main.item WHERE id=?', (wish['item_id'],)).fetchone()['kind']
-    condition = body.get('condition') or (wish['condition'] if wish['condition'] in ('new', 'used') else 'used')
-    made = add_rows(db, wish['item_id'], wish['color_id'], 'owned' if kind == 'set' else 'loose', quantity=quantity, condition=condition,
-                    completeness=body.get('completeness'), decision='another')
-    ids = made['copies'] if kind == 'set' else [made['stock']['id']]
-    if quantity == wish['quantity']:
-        collection.save(db, 'wish', [id], {}, archive=True)
-    else:
-        collection.save(db, 'wish', [id], {'quantity': wish['quantity'] - quantity})
-    return Done({'ids': ids})
+    made = wishlists.to_owned(db, id, body.get('quantity', wish['quantity']), body.get('condition'), completeness=body.get('completeness'))
+    return Done({k: made[k] for k in ('ids', 'still_wanted', 'other_lists')})
 
 
 # ---------- wishlists ----------

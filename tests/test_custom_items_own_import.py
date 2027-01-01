@@ -189,9 +189,7 @@ def _stored_and_loose(db, item_id):
 
 
 def _comparable(content):
-    """Every table of an export: parents by name, without row ids, dates and the way a row was added, in a fixed order.
-
-    A loose figure whose counters were never recorded comes in with 0 (so since before 1.3.1), so both count as 0 here."""
+    """Every table of an export: parents by name, without row ids, dates and the way a row was added, in a fixed order."""
     with zipfile.ZipFile(io.BytesIO(content)) as archive:
         tables = {n[len('data/'):-len('.jsonl')]: [json.loads(line) for line in archive.read(n).decode('utf-8').splitlines()]
                   for n in archive.namelist() if n.startswith('data/')}
@@ -199,11 +197,32 @@ def _comparable(content):
 
     def plain(row):
         kept = {k: v for k, v in row.items() if k not in ('id', 'created_at', 'updated_at', 'added_at', 'added_via')}
-        if row.get('kind') == 'minifigure' and 'quantity' in row:
-            kept.update({k: kept[k] or 0 for k in ('missing', 'damaged', 'checked') if k in kept})
         return {k: names[v] if k.endswith('_id') and v is not None else v for k, v in kept.items()}
 
     return {table: sorted((plain(row) for row in rows), key=lambda r: json.dumps(r, sort_keys=True)) for table, rows in tables.items()}
+
+
+@pytest.mark.parametrize('counters', [(None, None, None), (0, 0, 0), (None, 0, None)])
+def test_a_loose_figure_keeps_null_apart_from_zero(db, other, counters):
+    with transaction(db):
+        made = stock.add_loose(db, item_id=_figure(db)[0], color_id=None, quantity=1, condition='used', record=False)
+    _run(db, 'UPDATE main.stock SET missing=?, damaged=?, checked=? WHERE id=?', *counters, made['id'])
+    source = tuple(db.execute('SELECT missing, damaged, checked FROM main.stock WHERE id=?', (made['id'],)).fetchone())
+    assert source == counters
+
+    def part_lines(conn, stock_id):
+        return sorted(tuple(r) for r in conn.execute(
+            'SELECT item_id, color_id, is_spare, quantity FROM main.stock_part WHERE stock_id=? AND retired_at IS NULL',
+            (stock_id,),
+        ))
+
+    source_parts = part_lines(db, made['id'])
+    assert source_parts
+    _import(other, _export(db))
+    [row] = other.execute("SELECT id, missing, damaged, checked FROM main.stock WHERE kind='minifigure' AND archived_at IS NULL").fetchall()
+    got = (row['missing'], row['damaged'], row['checked'])
+    assert got == source and all((a is None) == (b is None) for a, b in zip(got, source))
+    assert part_lines(other, row['id']) == source_parts
 
 
 def test_export_import_export_gives_the_same_collection(db, other):

@@ -34,7 +34,7 @@ def _load_seed_module() -> dict:
     return json.loads(result.stdout)
 
 
-def test_scan_states_present_and_unapproved() -> None:
+def test_scan_states_present_and_approved() -> None:
     data = json.loads(STATES.read_text(encoding='utf-8'))
     by_screen: dict[str, list[dict]] = {}
     for entry in data['states']:
@@ -47,7 +47,7 @@ def test_scan_states_present_and_unapproved() -> None:
         entry = by_screen[name][0]
         assert entry['state'] == ''
         assert entry['built'] is True
-        assert entry['approved'] is False
+        assert entry['approved'] is True   # 2026-12-30, design/APPROVALS.md
         assert entry['path'] == '/manage/add'
         assert entry['world'] in data['worlds'] or entry['world'] == 'frames-brickset'
         assert 'input[name=mode][value=scan]' in entry.get('script', '')

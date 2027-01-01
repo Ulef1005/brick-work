@@ -79,7 +79,8 @@ def file_of(key):
 
 
 def make_app(store):
-    os.environ.update(BW_DB_PATH=str(store), BW_EMBEDDED_WORKER='0', BW_ALLOW_NO_LOGIN='1', BW_AUTHENTICATION_PASSWORD='')
+    os.environ.update(BW_DB_PATH=str(store), BW_EMBEDDED_WORKER='0', BW_ALLOW_NO_LOGIN='1', BW_AUTHENTICATION_PASSWORD='',
+                      BW_AUTO_BACKUP='0')               # the demo writes nothing
     from flask import Flask
     from ..app import setup_app
     app = Flask('brick-work-demo', template_folder=str(ROOT / 'templates'), static_folder=str(ROOT / 'static'))
@@ -333,7 +334,8 @@ def export(out, base='/brick-work/demo/', data=dataset.DATA, rich=True, world='s
         store = Path(scratch) / 'brickwork.db'
         hidden = sorted({str(scratch), str(Path(scratch).resolve()), os.path.realpath(scratch)}, key=len, reverse=True)
         counts = dataset.build(store, data, layer if rich else None)
-        saved_env = {k: os.environ.get(k) for k in ('BW_DB_PATH', 'BW_EMBEDDED_WORKER', 'BW_ALLOW_NO_LOGIN', 'BW_AUTHENTICATION_PASSWORD')}
+        saved_env = {k: os.environ.get(k) for k in ('BW_DB_PATH', 'BW_EMBEDDED_WORKER', 'BW_ALLOW_NO_LOGIN', 'BW_AUTHENTICATION_PASSWORD',
+                                                    'BW_AUTO_BACKUP')}
         patched = []
         saved_site_builds = None
         try:

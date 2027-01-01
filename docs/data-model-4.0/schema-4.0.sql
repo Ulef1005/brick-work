@@ -248,7 +248,7 @@ CREATE VIRTUAL TABLE item_fts USING fts5(item_id UNINDEXED, kind UNINDEXED, name
 -- =====================================================================
 
 CREATE TABLE meta(key TEXT PRIMARY KEY NOT NULL, value TEXT NOT NULL) STRICT;
--- keys: schema_version='4.17' (4.0 before #131, 4.1 before #167/#155, 4.2 before #31, 4.3 before #25, 4.5 before the instruction thumbnails, 4.6 before copy.checked_by (#489), 4.7 before added_via and synced_from (#551), 4.8 before copy.rating and wish.priority (#690), 4.9 before set_model (#1099), 4.10 before the stand-ins table (#1508), 4.11 before copy_part_substitute.source_stock_id (#1649), 4.12 before copy.build_state and copy_lending (#1819), 4.13 before set_model.origin, link, file_name and removed_at (#1554), 4.14 before the custom sets (#13), 4.15 before the instruction folder (#1458), 4.16 before saved views (#2016); connect() upgrades an older file in place); install_id; catalogue_id (bound at the first build; connect()
+-- keys: schema_version='4.18' (4.0 before #131, 4.1 before #167/#155, 4.2 before #31, 4.3 before #25, 4.5 before the instruction thumbnails, 4.6 before copy.checked_by (#489), 4.7 before added_via and synced_from (#551), 4.8 before copy.rating and wish.priority (#690), 4.9 before set_model (#1099), 4.10 before the stand-ins table (#1508), 4.11 before copy_part_substitute.source_stock_id (#1649), 4.12 before copy.build_state and copy_lending (#1819), 4.13 before set_model.origin, link, file_name and removed_at (#1554), 4.14 before the custom sets (#13), 4.15 before the instruction folder (#1458), 4.16 before saved views (#2016), 4.17 before copy.kept_copies (#2052); connect() upgrades an older file in place); install_id; catalogue_id (bound at the first build; connect()
 -- refuses a catalogue whose catalogue_id differs); catalogue_item_high_water and
 -- catalogue_color_high_water (copied at every activation: a rebuild from scratch mints above
 -- them); migrated_from (3.3 file name, sha256, migration report digest) after the migration.
@@ -1390,3 +1390,7 @@ CREATE TABLE saved_view(
  direction TEXT NOT NULL CHECK(direction IN ('asc','desc')),
  created_at TEXT NOT NULL, updated_at TEXT NOT NULL, archived_at TEXT) STRICT;
 CREATE UNIQUE INDEX saved_view_name ON saved_view(name) WHERE archived_at IS NULL;
+
+-- Kept duplicates, schema 4.18 (#2052): the number of live copies of the set when the person chose to keep them all (NULL: no choice). It holds only while every live copy has it and it equals their number. The same statement the 4.17 to 4.18 upgrade runs (brickwork/store4/connect.py UPGRADES).
+ALTER TABLE copy ADD COLUMN kept_copies INTEGER
+  CHECK(kept_copies IS NULL OR kept_copies>=2);

@@ -929,6 +929,107 @@
     "Next"
    ],
    "more": []
+  },
+  {
+   "screen": "b161-add-search-open-set",
+   "purpose": "Search for a set in Add, and open its page to look at it before selecting it.",
+   "primary_actions": [],
+   "more": [],
+   "no_primary_reason": "Choosing comes first: the review button is not active before something is selected."
+  },
+  {
+   "screen": "b162-set-not-owned",
+   "purpose": "Look at a set that is not in the collection or on the wishlist: its parts, minifigures and 3D model, and what is missing to build it.",
+   "primary_actions": [
+    "Send missing to a wanted list"
+   ],
+   "more": [
+    "Filters"
+   ]
+  },
+  {
+   "screen": "b255-instruction-folder",
+   "purpose": "Link the PDFs of your own instruction folder to sets, and see which booklets have a PDF.",
+   "primary_actions": [],
+   "more": [
+    "Ignored",
+    "Missing"
+   ],
+   "no_primary_reason": "Each file has its own way on: Choose a set or Ignore. Scan the folder starts a new scan and stands beside them."
+  },
+  {
+   "screen": "b256-instruction-folder-states",
+   "purpose": "Choose the set a PDF from the folder belongs to.",
+   "primary_actions": [
+    "Assign"
+   ],
+   "more": []
+  },
+  {
+   "screen": "b257-set-booklets-from-folder",
+   "purpose": "Open the booklets of a set that come from your instruction folder, on the set's page.",
+   "primary_actions": [
+    "Check parts"
+   ],
+   "more": []
+  },
+  {
+   "screen": "b258-scan-before-first",
+   "purpose": "Scan the barcodes on set boxes, or type a set number.",
+   "primary_actions": [],
+   "more": [],
+   "no_primary_reason": "Nothing is scanned yet, so the review button is not active. The field takes the first scan."
+  },
+  {
+   "screen": "b259-scan-list",
+   "purpose": "Check the scanned sets, with quantity, condition and completeness, before the review.",
+   "primary_actions": [
+    "Review sets"
+   ],
+   "more": []
+  },
+  {
+   "screen": "b260-scan-finds-nothing",
+   "purpose": "Solve the barcodes that did not lead to one set: type the number, choose the set or try again.",
+   "primary_actions": [],
+   "more": [],
+   "no_primary_reason": "Each barcode has its own way on, and nothing is ready for the review yet."
+  },
+  {
+   "screen": "b261-scan-camera",
+   "purpose": "Scan barcodes with the camera of the phone or computer.",
+   "primary_actions": [
+    "Done"
+   ],
+   "more": []
+  },
+  {
+   "screen": "b262-views-on-sets",
+   "purpose": "Open a saved view of Sets and see the sets it matches.",
+   "primary_actions": [],
+   "more": [
+    "Filter",
+    "More"
+   ],
+   "no_primary_reason": "A list to find something in: opening a view or a set is the action, as on 09-Collection."
+  },
+  {
+   "screen": "b263-saving-a-view",
+   "purpose": "Give the filters, search and sort in use a name and keep them as a view.",
+   "primary_actions": [
+    "Save"
+   ],
+   "more": []
+  },
+  {
+   "screen": "b264-view-filters-and-empty",
+   "purpose": "See that a saved view matches no set now, and by which filters.",
+   "primary_actions": [],
+   "more": [
+    "Filter",
+    "More"
+   ],
+   "no_primary_reason": "Nothing matches, so there is nothing to open. Another view or changed filters are the way on."
   }
  ]
 }

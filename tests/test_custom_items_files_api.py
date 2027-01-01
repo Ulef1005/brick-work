@@ -350,7 +350,7 @@ def test_no_mcp_tool_takes_a_photo_or_a_pdf_of_a_custom_set(app4, v2):  # noqa: 
     named = [tool for name, tool in tools.items() if 'custom_set' in name]
     assert tools['add_custom_set'] in named and len(named) >= 2
     for tool in named:
-        assert not {'photo', 'instructions'} & set(tool.inputSchema['properties']), tool.name
+        assert not {'photo', 'instructions'} & set(tool.input_schema['properties']), tool.name
 
 
 # ---------- v1 ----------

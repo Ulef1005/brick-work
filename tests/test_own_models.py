@@ -296,6 +296,22 @@ def test_add_again_after_remove_brings_the_same_row_back_and_undo_removes_it(own
     assert _row(own, model_id) == removed
 
 
+@pytest.mark.parametrize('state, after', [('failed', 'pending'), ('ready', 'ready')])
+def test_add_again_converts_a_removed_model_again(own, state, after):
+    model_id, _ = _add(own)
+    own.db.execute("UPDATE main.job SET state='done'")
+    own.db.execute("UPDATE main.set_model SET state=?, glb_path=? WHERE id=?",
+                   (state, f'data/models/{model_id}.glb' if state == 'ready' else None, model_id))
+    own.db.commit()
+    _act(own, 'remove', model_id)
+    removed = _row(own, model_id)
+    again, event_id = _add(own)
+    assert again == model_id and _row(own, model_id)['state'] == after
+    assert _count(own, 'job') == 2                       # the first one is done, this one converts again
+    _undo(own, event_id)
+    assert _row(own, model_id) == dict(removed, state=after)   # an undo leaves the state of the conversion alone
+
+
 @pytest.mark.parametrize('action', ['add', 'change', 'remove', 'restore'])
 def test_undo_is_refused_when_the_row_changed_since(own, action):
     model_id, event_id = _add(own)

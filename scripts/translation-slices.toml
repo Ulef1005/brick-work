@@ -1,0 +1,378 @@
+# The file list of the translations (ADR 0069, #321): every template, script and Python module stands here exactly once.
+#
+# [[slice]]    the files one slice of #322 (templates and Python) or #323 (scripts) converts. A file that several slices touch stands with the slice
+#              that converts most of it. `done` becomes true when the slice is merged; `pages` then names the pages it converted, as paths of the demo
+#              world, and tests/test_translated_pages.py checks each of them. A done slice with templates always needs pages; one without
+#              templates may name none only when `no_page = "reason"` says why. Slice 15 of #322 (#2077) cleans up and has no files of its own.
+# [[english]]  files without visible text, or whose text stays English, with the reason. Only here may an entry be a folder (`folder/**`).
+#
+# tests/test_translation_slices.py fails and names the file when one is missing here, stands here twice, or does not exist any more.
+
+[[slice]]
+id = "shell"
+issue = 2063
+title = "The base page, navigation, footer, jump dialog, error pages and the shared words"
+done = false
+pages = []
+files = [
+    "brickwork/app.py", "brickwork/core/collection_prices.py", "brickwork/core/part_groups.py", "brickwork/core/part_tree.py",
+    "brickwork/web/auth.py", "brickwork/web/formatting.py", "brickwork/web/ported.py", "brickwork/web/ui.py",
+    "templates/web/toni/base.html", "templates/web/toni/components/import_progress.html",
+    "templates/web/toni/components/system_art.html", "templates/web/toni/error.html", "templates/web/toni/login.html",
+    "templates/web/toni/pwa-head.html", "templates/web/toni/shell-components.html", "templates/web/toni/web/ported_hold.html",
+]
+
+[[slice]]
+id = "order-missing"
+issue = 2064
+title = "The pilot: Order missing parts"
+done = false
+pages = []
+files = [
+    "brickwork/core/gaps.py", "brickwork/core/order_missing.py", "templates/web/toni/web/_bw_part_sections.html",
+    "templates/web/toni/web/bw_planning_order.html",
+]
+
+[[slice]]
+id = "workbench"
+issue = 2065
+title = "Set Inspector, Part Runner, Matchmaker and the print list"
+done = false
+pages = []
+files = [
+    "brickwork/core/candidate_sets.py", "brickwork/core/checker.py", "brickwork/core/endcard.py", "brickwork/core/workbench.py",
+    "brickwork/web/list_views.py", "templates/web/toni/web/_bw_find_body.html", "templates/web/toni/web/_bw_matcher_list.html",
+    "templates/web/toni/web/_bw_matcher_tail.html", "templates/web/toni/web/bw_checker.html",
+    "templates/web/toni/web/bw_print_list.html", "templates/web/toni/web/bw_workbench.html",
+]
+
+[[slice]]
+id = "set-detail"
+issue = 2066
+title = "Set detail: head, copies, inventory, prices and instructions"
+done = false
+pages = []
+files = [
+    "brickwork/core/ownership.py", "brickwork/core/retail.py", "brickwork/store4/origins.py",
+    "templates/web/toni/brickwork/figure_comparison.html", "templates/web/toni/brickwork/figure_detail.html",
+    "templates/web/toni/brickwork/figure_pager.html", "templates/web/toni/brickwork/found_in.html",
+    "templates/web/toni/brickwork/found_in_results.html", "templates/web/toni/brickwork/identity_modules.html",
+    "templates/web/toni/brickwork/missing_colour_choice.html", "templates/web/toni/brickwork/moc_tag.html",
+    "templates/web/toni/brickwork/part_list_sheet.html", "templates/web/toni/brickwork/sell_module.html",
+    "templates/web/toni/brickwork/value_module.html", "templates/web/toni/web/bw_collection_detail.html",
+    "templates/web/toni/web/bw_inventory.html",
+]
+
+[[slice]]
+id = "models"
+issue = 2067
+title = "Set detail: the 3D model, the 3D parts pages and the sheets"
+done = false
+pages = []
+files = [
+    "brickwork/web/model_views.py", "brickwork/web/models_setup.py", "brickwork/web/part_views.py",
+    "templates/web/toni/brickwork/model_endcard.html", "templates/web/toni/brickwork/model_hero.html",
+    "templates/web/toni/brickwork/own_model_sheet.html", "templates/web/toni/brickwork/site_build_sheet.html",
+    "templates/web/toni/brickwork/site_builds.html", "templates/web/toni/web/_bw_parts3d_region.html",
+    "templates/web/toni/web/bw_identity_macros.html", "templates/web/toni/web/bw_instruction_find.html",
+    "templates/web/toni/web/bw_item_change_variant.html", "templates/web/toni/web/bw_item_merge.html",
+    "templates/web/toni/web/bw_model_full.html", "templates/web/toni/web/bw_model_part.html",
+    "templates/web/toni/web/bw_part_searches.html", "templates/web/toni/web/bw_parts3d.html",
+    "templates/web/toni/web/bw_parts3d_one.html",
+]
+
+[[slice]]
+id = "admin"
+issue = 2068
+title = "Settings and Tools & Admin"
+done = false
+pages = []
+files = [
+    "brickwork/core/admin.py", "brickwork/core/currency.py", "brickwork/core/identity_admin.py",
+    "brickwork/core/instruction_folder_page.py", "brickwork/core/keys.py", "brickwork/core/order_words.py",
+    "brickwork/core/price_settings.py", "brickwork/core/secrets.py", "brickwork/core/tokens.py", "brickwork/web/admin_ops.py",
+    "brickwork/web/instruction_folder_views.py", "brickwork/web/stats_charts.py", "brickwork/web/token_rows.py",
+    "templates/web/toni/brickwork/catalogue_hint.html", "templates/web/toni/web/bw_admin.html",
+    "templates/web/toni/web/bw_catalogue.html", "templates/web/toni/web/bw_key_cards.html", "templates/web/toni/web/bw_tokens.html",
+    "templates/web/toni/web/instruction_folder_section.html",
+]
+
+[[slice]]
+id = "messages-collection"
+issue = 2069
+title = "Raised and JSON messages: collection, adding, checking, storage and custom sets"
+done = false
+pages = []
+files = [
+    "brickwork/core/duplicates.py",
+    "brickwork/core/add.py", "brickwork/core/collection.py", "brickwork/core/custom_items.py", "brickwork/core/custom_match.py",
+    "brickwork/core/custom_version.py", "brickwork/core/identify.py", "brickwork/core/items.py", "brickwork/core/ledger.py",
+    "brickwork/core/lending.py", "brickwork/core/listing.py", "brickwork/core/part_inventory.py", "brickwork/core/saved_views.py",
+    "brickwork/core/stickers.py", "brickwork/core/stock.py", "brickwork/core/supersets.py", "brickwork/store4/copies.py",
+    "brickwork/store4/custom_items.py", "brickwork/store4/custom_match.py", "brickwork/store4/custom_version.py",
+    "brickwork/store4/found_copy.py", "brickwork/store4/lookup.py", "brickwork/store4/merge.py", "brickwork/store4/stock.py",
+    "brickwork/store4/variant.py", "brickwork/web/add_kept.py", "brickwork/web/bulk_edit.py", "brickwork/web/custom_lines.py",
+    "brickwork/web/custom_set_views.py", "brickwork/web/custom_version_views.py", "brickwork/web/safe_errors.py",
+    "brickwork/web/saved_view_views.py", "brickwork/web/views.py",
+]
+
+[[slice]]
+id = "messages-sync"
+issue = 2070
+title = "Raised and JSON messages: sync, import, export, models, instructions and catalogue"
+done = false
+pages = []
+files = [
+    "brickwork/store4/build_child.py", "brickwork/store4/kept.py",
+    "brickwork/core/connect.py", "brickwork/core/export_page.py", "brickwork/core/guess_pictures.py", "brickwork/core/import_page.py",
+    "brickwork/core/importer/bricktracker.py", "brickwork/core/importer/bricktracker_upgrade.py", "brickwork/core/importer/shared.py",
+    "brickwork/core/instruction_folder.py", "brickwork/core/instruction_links.py", "brickwork/core/instruction_sources.py",
+    "brickwork/core/instructions.py", "brickwork/core/io_file.py", "brickwork/core/model_convert.py", "brickwork/core/model_fetch.py",
+    "brickwork/core/model_parts.py", "brickwork/core/models3d.py", "brickwork/core/official_instructions.py",
+    "brickwork/core/omr_list.py", "brickwork/core/omr_source.py", "brickwork/core/own_export.py", "brickwork/core/own_import.py",
+    "brickwork/core/own_import_custom.py", "brickwork/core/own_models.py", "brickwork/core/part_misses.py",
+    "brickwork/core/part_search.py", "brickwork/core/part_shape.py", "brickwork/core/pictures.py", "brickwork/core/site_builds.py",
+    "brickwork/core/source_ops.py", "brickwork/core/sources/base.py", "brickwork/core/sources/bricklink.py",
+    "brickwork/core/sources/brickognize.py", "brickwork/core/sources/brickowl.py", "brickwork/core/sources/brickset.py",
+    "brickwork/core/sources/images.py", "brickwork/core/sources/rebrickable.py", "brickwork/core/sync/__init__.py",
+    "brickwork/core/sync/adapters.py", "brickwork/core/sync/bricklink_run.py", "brickwork/core/sync/bricklink_stock.py",
+    "brickwork/core/sync/brickowl_lots.py", "brickwork/core/sync/brickowl_run.py", "brickwork/core/sync/brickset_fields.py",
+    "brickwork/core/sync/lost_parts.py", "brickwork/core/sync/lost_parts_send.py", "brickwork/core/sync/part_lists.py",
+    "brickwork/core/sync/removal.py", "brickwork/core/sync/run.py", "brickwork/core/sync/run_job.py",
+    "brickwork/core/sync/set_fields.py", "brickwork/store4/bricklink_api.py", "brickwork/store4/bricklink_list.py",
+    "brickwork/store4/bricklink_subsets.py", "brickwork/store4/builder.py", "brickwork/store4/connect.py", "brickwork/store4/dump.py",
+    "brickwork/store4/errors.py", "brickwork/store4/fetched.py", "brickwork/store4/identity.py", "brickwork/store4/jobs.py",
+    "brickwork/store4/layers.py", "brickwork/store4/ldraw.py", "brickwork/store4/ldraw_library.py", "brickwork/store4/mappings.py",
+    "brickwork/store4/mint.py", "brickwork/store4/omr.py", "brickwork/store4/part_list_read.py", "brickwork/store4/pending.py",
+    "brickwork/store4/price_trim.py", "brickwork/store4/rebrickable_api.py", "brickwork/store4/reconcile.py",
+    "brickwork/store4/reconcile_job.py", "brickwork/store4/seeds.py", "brickwork/store4/swap.py",
+]
+
+[[slice]]
+id = "stored-text"
+issue = 2071
+title = "Job steps, scan results and other text that is stored in English and translated when shown"
+done = false
+pages = []
+files = [
+    "brickwork/core/instruction_scan.py", "brickwork/core/instruction_thumbnails.py", "brickwork/core/pipeline.py",
+    "brickwork/web/catalogue_jobs.py",
+]
+
+[[slice]]
+id = "collection"
+issue = 2072
+title = "The lists, Add, the custom set pages and the first start"
+done = false
+pages = []
+files = [
+    "brickwork/core/list_records.py", "brickwork/web/custom_set_page.py", "brickwork/web/custom_version_page.py",
+    "brickwork/web/onboarding.py", "brickwork/web/setup_state.py", "templates/web/toni/brickwork/collection_modules.html",
+    "templates/web/toni/web/_bw_bulk_edit.html", "templates/web/toni/web/_custom_lines.html", "templates/web/toni/web/bw_add.html",
+    "templates/web/toni/web/bw_collection.html", "templates/web/toni/web/bw_collection_extra.html",
+    "templates/web/toni/web/bw_first_run.html", "templates/web/toni/web/bw_get_started.html",
+    "templates/web/toni/web/bw_get_started_collection.html", "templates/web/toni/web/bw_get_started_guide.html",
+    "templates/web/toni/web/bw_sets.html", "templates/web/toni/web/bw_sets_empty.html", "templates/web/toni/web/custom_set_add.html",
+    "templates/web/toni/web/custom_set_parts.html", "templates/web/toni/web/custom_set_version.html",
+]
+
+[[slice]]
+id = "planning"
+issue = 2073
+title = "Planning, prices, orders, figures and reports"
+done = false
+pages = []
+files = [
+    "brickwork/core/figures.py", "brickwork/core/manual_prices.py", "brickwork/core/orders.py", "brickwork/core/planning.py",
+    "brickwork/core/selling.py", "brickwork/core/valuation.py", "brickwork/core/wishlists.py", "brickwork/web/figure_views.py",
+    "brickwork/web/valuation_views.py", "templates/web/toni/web/_bw_paid_vs_value.html", "templates/web/toni/web/_bw_report_cells.html",
+    "templates/web/toni/web/_bw_wishlist_actions.html", "templates/web/toni/web/_bw_wishlist_selection.html",
+    "templates/web/toni/web/bw_figures.html", "templates/web/toni/web/bw_insurance_print.html",
+    "templates/web/toni/web/bw_insurance_report.html", "templates/web/toni/web/bw_ledger_macros.html",
+    "templates/web/toni/web/bw_orders.html", "templates/web/toni/web/bw_planning.html", "templates/web/toni/web/bw_prices.html",
+    "templates/web/toni/web/bw_purchase_locations.html",
+]
+
+[[slice]]
+id = "storage-and-scout"
+issue = 2074
+title = "Storage, lots, labels, Build Scout and What is this"
+done = false
+pages = []
+files = [
+    "brickwork/core/build_scout.py", "brickwork/core/build_state.py", "brickwork/core/labels.py", "brickwork/core/pull_list.py",
+    "brickwork/core/set_scoring.py", "brickwork/web/build_scout_page.py", "brickwork/web/lot_detect.py", "brickwork/web/pull_page.py",
+    "templates/web/toni/web/_bw_lot_detect.html", "templates/web/toni/web/_bw_lot_sticker.html",
+    "templates/web/toni/web/_open_lines.html", "templates/web/toni/web/bw_build_scout.html",
+    "templates/web/toni/web/bw_label_icon.html", "templates/web/toni/web/bw_labels.html", "templates/web/toni/web/bw_pull_list.html",
+    "templates/web/toni/web/bw_storage.html", "templates/web/toni/web/bw_what_is_this.html",
+]
+
+[[slice]]
+id = "sync-main"
+issue = 2075
+title = "The sync hub, Rebrickable and BrickLink"
+done = false
+pages = []
+files = [
+    "brickwork/web/sync_bricklink.py", "brickwork/web/sync_bricklink_steps.py", "brickwork/web/sync_common.py",
+    "brickwork/web/sync_site.py", "brickwork/web/sync_views.py", "templates/web/toni/web/bw_sync_bl.html",
+    "templates/web/toni/web/bw_sync_hub.html", "templates/web/toni/web/bw_sync_rb.html",
+]
+
+[[slice]]
+id = "sync-other"
+issue = 2076
+title = "Brickset, Brick Owl, import and export"
+done = false
+pages = []
+files = [
+    "brickwork/web/export_page.py", "brickwork/web/import_page.py", "brickwork/web/import_views.py",
+    "templates/web/toni/web/bw_import.html", "templates/web/toni/web/bw_sync.html", "templates/web/toni/web/bw_sync_bo_preview.html",
+    "templates/web/toni/web/bw_sync_bo_result.html", "templates/web/toni/web/bw_sync_export.html",
+    "templates/web/toni/web/bw_sync_import.html",
+]
+
+[[slice]]
+id = "scripts-pilot"
+issue = 2078
+title = "The script functions and the Set Inspector"
+done = false
+pages = []
+files = [
+    "static/web/toni/bw-checker.js", "static/web/toni/formatting.js",
+]
+
+[[slice]]
+id = "scripts-shared"
+issue = 2079
+title = "Shared scripts, the lists, the workbench and admin"
+done = false
+pages = []
+files = [
+    "static/web/toni/bw-admin.js", "static/web/toni/bw-bulk-edit.js", "static/web/toni/bw-catalogue.js",
+    "static/web/toni/bw-collection.js", "static/web/toni/bw-donor.js", "static/web/toni/bw-figures.js", "static/web/toni/bw-find.js",
+    "static/web/toni/bw-grouping.js", "static/web/toni/bw-options-menu.js", "static/web/toni/bw-print.js",
+    "static/web/toni/bw-request.js", "static/web/toni/bw-take.js", "static/web/toni/bw-time.js", "static/web/toni/bw-tokens.js",
+    "static/web/toni/bw-views.js", "static/web/toni/bw-workbench.js", "static/web/toni/images.js", "static/web/toni/jump.js",
+    "static/web/toni/remaining.js", "static/web/toni/shell.js",
+]
+
+[[slice]]
+id = "scripts-3d"
+issue = 2080
+title = "The model view, the 3D parts and own models"
+done = false
+pages = []
+files = [
+    "static/web/toni/bw-hero-media.js", "static/web/toni/bw-model3d-apart.js", "static/web/toni/bw-model3d-fit.js",
+    "static/web/toni/bw-model3d-outline.js", "static/web/toni/bw-model3d-save.js", "static/web/toni/bw-model3d-sections.js",
+    "static/web/toni/bw-model3d-share.js", "static/web/toni/bw-model3d-stepper.js", "static/web/toni/bw-model3d-steps.js",
+    "static/web/toni/bw-model3d-still.js", "static/web/toni/bw-model3d.js", "static/web/toni/bw-own-model.js",
+    "static/web/toni/bw-part3d-draw.js", "static/web/toni/bw-part3d.js", "static/web/toni/bw-parts3d-tiles.js",
+    "static/web/toni/bw-parts3d.js", "static/web/toni/bw-site-builds.js",
+]
+
+[[slice]]
+id = "scripts-add"
+issue = 2081
+title = "Add, scan, custom sets, instructions and inventory"
+done = false
+pages = []
+files = [
+    "static/web/toni/bw-add-camera.js", "static/web/toni/bw-add-scan.js", "static/web/toni/bw-add.js", "static/web/toni/bw-barcode.js",
+    "static/web/toni/bw-custom-lines.js", "static/web/toni/bw-custom-parts.js", "static/web/toni/bw-custom-set.js",
+    "static/web/toni/bw-custom-version.js", "static/web/toni/bw-found-in.js", "static/web/toni/bw-identity.js",
+    "static/web/toni/bw-instructions.js", "static/web/toni/bw-inventory.js", "static/web/toni/bw-part-edit.js",
+    "static/web/toni/bw-part-list.js", "static/web/toni/bw-part-sections.js", "static/web/toni/bw-pictures.js",
+]
+
+[[slice]]
+id = "scripts-rest"
+issue = 2082
+title = "The remaining scripts, the offline page and the app manifest"
+done = false
+pages = []
+files = [
+    "static/brickwork/manifest.webmanifest", "static/web/toni/bw-build-scout.js", "static/web/toni/bw-detect.js",
+    "static/web/toni/bw-labels.js", "static/web/toni/bw-ledger.js", "static/web/toni/bw-orders.js", "static/web/toni/bw-places.js",
+    "static/web/toni/bw-planning-order.js", "static/web/toni/bw-planning.js", "static/web/toni/bw-prices.js",
+    "static/web/toni/bw-pull.js", "static/web/toni/bw-report-print.js", "static/web/toni/bw-sell.js", "static/web/toni/bw-storage.js",
+    "static/web/toni/bw-sync-bl-rows.js", "static/web/toni/bw-sync-bl.js", "static/web/toni/bw-sync-import.js",
+    "static/web/toni/bw-sync-rb.js", "static/web/toni/bw-sync.js", "static/web/toni/bw-whatis.js", "static/web/toni/bw-wishlists.js",
+    "static/web/toni/import-progress.js", "static/web/toni/offline.html", "static/web/toni/pwa.js", "static/web/toni/size-search.js",
+    "static/web/toni/sw.js", "static/web/toni/theme.js", "static/web/toni/widths.js",
+]
+
+[[english]]
+reason = "API answers and the MCP server stay English whatever the page language is (ADR 0069)"
+files = [
+    "brickwork/api/**", "brickwork/api2/**", "brickwork/core/mcp/**",
+]
+
+[[english]]
+reason = "The invented data of the demo and the screen gate: data, not interface text"
+files = [
+    "brickwork/demo/**",
+]
+
+[[english]]
+reason = "Import migrations of BrickTracker and the 3D part reader: they show nothing"
+files = [
+    "brickwork/core/importer/bricktracker_migrations/**", "brickwork/ldraw3d/**",
+]
+
+[[english]]
+reason = "Exported files stay English, so a program can read them in every language"
+files = [
+    "brickwork/core/collection_export.py", "brickwork/core/csv_safe.py", "brickwork/core/list_exports.py",
+    "brickwork/core/order_exports.py", "brickwork/store4/csv_safe.py",
+]
+
+[[english]]
+reason = "The command line, its reports and the log stay English"
+files = [
+    "brickwork/core/auto_backup.py", "brickwork/core/move.py", "brickwork/core/move_files.py", "brickwork/core/take_in.py",
+    "brickwork/store4/backup_file.py", "brickwork/store4/untrusted.py", "brickwork/store4/use_lock.py",
+    "brickwork/settings.py", "brickwork/store4/__main__.py", "brickwork/store4/cli.py", "brickwork/store4/crosscheck.py",
+    "brickwork/store4/migrate.py", "brickwork/store4/migrate_proof.py", "brickwork/store4/migrate_report.py",
+    "brickwork/store4/migrate_run.py", "brickwork/web/__main__.py", "brickwork/web/cli.py",
+]
+
+[[english]]
+reason = "The picture that is shared: it leaves the app, so it stays English"
+files = [
+    "brickwork/core/share_card.py",
+]
+
+[[english]]
+reason = "The mechanism itself"
+files = [
+    "brickwork/core/language.py",
+]
+
+[[english]]
+reason = "The head lines the install script copies into the page: no sentence"
+files = [
+    "static/brickwork/head-block.html",
+]
+
+[[english]]
+reason = "No visible text: reads, sums, wire formats and plumbing; an error raised here is meant for the log. A module that gets a visible sentence moves to a slice"
+files = [
+    "brickwork/core/signin.py", "brickwork/core/try_one.py", "brickwork/store4/reconciling.py",
+    "brickwork/store4/upgrade_copy.py",
+    "brickwork/__init__.py", "brickwork/core/__init__.py", "brickwork/core/completeness.py", "brickwork/core/contract.py",
+    "brickwork/core/deductions.py", "brickwork/core/drainer.py", "brickwork/core/errors.py", "brickwork/core/figure_parts.py",
+    "brickwork/core/importer/__init__.py", "brickwork/core/instruction_types.py", "brickwork/core/known_secrets.py",
+    "brickwork/core/media.py", "brickwork/core/meta.py", "brickwork/core/model_convert_child.py", "brickwork/core/model_figures.py",
+    "brickwork/core/model_instance.py", "brickwork/core/model_parts_child.py", "brickwork/core/part_prepare.py",
+    "brickwork/core/part_size.py", "brickwork/core/partout.py", "brickwork/core/plans.py", "brickwork/core/read_only.py",
+    "brickwork/core/size_search.py", "brickwork/core/sources/__init__.py", "brickwork/core/stand_ins.py",
+    "brickwork/core/sync/loose_stock.py", "brickwork/core/sync/minifig_fields.py", "brickwork/core/throttle.py",
+    "brickwork/core/thumbnails.py", "brickwork/core/transaction.py", "brickwork/core/undo.py", "brickwork/core/wish_progress.py",
+    "brickwork/limits.py", "brickwork/store4/__init__.py", "brickwork/store4/activate.py", "brickwork/store4/audit.py",
+    "brickwork/store4/bldigest.py", "brickwork/store4/bricklink_sign.py", "brickwork/store4/keys.py", "brickwork/store4/rowlog.py",
+    "brickwork/store4/sizekey.py", "brickwork/store4/status.py", "brickwork/version.py", "brickwork/web/__init__.py",
+    "brickwork/web/instruction_serve.py", "brickwork/web/static_gzip.py",
+]

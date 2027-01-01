@@ -139,7 +139,9 @@ def _under_max(r, key, value, filters):
         return r['max_state'] == ('under' if value == 'true' else 'over')
     if not r.get('price') or r.get('max_price') is None:
         return False
-    return (float(r['price'][1]) <= float(r['max_price'])) == (value == 'true')
+    from .planning import max_comparison                 # no rates here, so amounts in different or unrecorded currencies pass neither
+    state, _ = max_comparison(r, price=dict(currency=r['price'][0], price=r['price'][1]))
+    return state == ('under' if value == 'true' else 'over')
 
 
 def _entity(r, key, value, filters):

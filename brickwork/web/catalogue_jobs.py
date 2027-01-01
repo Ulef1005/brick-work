@@ -1,7 +1,8 @@
 """The catalogue jobs of Tools & Admin (design 6.1, 6.2, 6.6; M.10c): Re-download, Rebuild, Reconcile and loading the BrickLink item lists.
 
 One job at a time per data folder, run on a thread of the web process through the same core calls as `python -m brickwork.store4 catalogue ...`
-(`cli.download`, `builder.build`, `cli.do_rebuild`, `cli.do_import_bricklink`, `cli.activate_and_reconcile`). The job's state is one small JSON
+(`cli.download`, `builder.build`, `cli.do_rebuild`, `cli.import_bricklink`, `cli.activate_and_reconcile`). The heavy steps (build, lists,
+reconcile) each run in a child process (`store4.build_child`, #2042); this process holds the build lock for them. The job's state is one small JSON
 file beside the collection (`catalogue-job.json`), so any worker of the app can show it and a restart cannot leave a running job showing
 forever: a state whose process is gone reads as interrupted. The builds hold their own file locks, so a second job from the command line
 is refused by the core, not by this file. `setup3d` runs the planned subset of catalogue, LDraw library and 3D model-queue steps."""
@@ -17,7 +18,7 @@ import threading
 
 from . import models_setup
 from ..core import admin, model_convert, model_fetch
-from ..store4 import cli, ldraw, ldraw_library, reconcile_job, status
+from ..store4 import build_child, cli, ldraw, ldraw_library, reconcile_job, status, swap
 from ..store4 import jobs as fetch_jobs
 from ..store4.connect import connect
 from ..store4.errors import Store4Error, public_text
@@ -26,6 +27,8 @@ FILE = 'catalogue-job.json'
 KINDS = {'first': 'First import', 'redownload': 'Re-download', 'rebuild': 'Rebuild', 'reconcile': 'Reconcile', 'lists': 'Load BrickLink item lists',
          'ldraw': 'Download LDraw parts library', 'setup3d': 'Set up 3D models'}
 LDRAW_STEP = 'Downloading the LDraw parts library'        # the last step of First import and Re-download (read() adds it), the only one of kind ldraw
+NOT_CLEANED = ('What an earlier catalogue build left could not be cleaned up, so nothing was built. '
+               'Check that Brick Work may write to the data folder and that the disk is not full.')
 STEPS = {'first': ('Downloading the Rebrickable files', 'Building the catalogue', 'Setting up your collection'),
          'redownload': ('Downloading the Rebrickable files', 'Building the catalogue', 'Reconciling the collection'),
          'rebuild': ('Rebuilding the catalogue from the downloaded files', 'Reconciling the collection'),
@@ -37,6 +40,7 @@ _PARTS = itertools.count()
 FETCH = None                                              # tests and frames put a fetch function here; None is the real download
 LDRAW_TEXT = None                                         # the LDraw library's fetch_text for tests; None is ldraw_library's own
 LDRAW_FILE = None                                         # the LDraw library's fetch_file for tests; None is ldraw_library's own
+STEP_RUNNER = None                                        # tests put a runner of the heavy steps here; None is the real child process
 logger = logging.getLogger(__name__)
 
 
@@ -75,7 +79,7 @@ def read(paths):
         swap = {'first': 2, 'redownload': 2, 'rebuild': 1, 'lists': 1}
         tails = {'ldraw': 'Run Download LDraw parts library again.',
                  'setup3d': 'The steps that finished are kept. Run Set up 3D models again to continue.',
-                 'rebuild': 'Run Rebuild again. A catalogue file that was moved aside is kept as catalogue.db.damaged-*.'}
+                 'rebuild': 'The catalogue that was moved aside is put back unless the new one was finished. Run Rebuild again.'}
         if kind in swap and step >= swap[kind]:
             if step < len(STEPS[kind]):
                 if kind == 'rebuild' and state.get('lists_pending'):
@@ -119,12 +123,28 @@ def _admission(paths):
         lock.close()                                          # closing releases the flock
 
 
+def _running(paths):
+    """A job of this data folder runs now."""
+    try:
+        state = json.loads(_path(paths).read_text(encoding='utf-8'))
+        return state.get('state') == 'running' and _alive(state)
+    except (OSError, ValueError, AttributeError):
+        return False
+
+
 def start(paths, kind, *, folder=None, background=True, operation_key=None):
     """Start a job. Raises `Busy` while another one runs, `Store4Error` when its inputs are missing. With `background=False` it runs
     here and returns the final state (tests); otherwise it returns the first state at once. `operation_key` (an API write's own) is carried
     by the events the activation and the reconcile write."""
     if kind not in KINDS:
         raise Store4Error(f'unknown catalogue job {kind!r}')
+    # Before the checks, which look for the catalogue file. Outside the admission lock: `recover` may sleep, and a second start waiting
+    # on that flock would stop the whole gevent worker.
+    if not _running(paths):
+        try:
+            swap.recover(paths.catalogue)
+        except OSError:                                       # as at the app's start: the job's own checks decide
+            logger.warning('What an unfinished catalogue build left was not cleaned up', exc_info=True)
     with _admission(paths):
         current = read(paths)
         if current and current['state'] == 'running':
@@ -188,10 +208,7 @@ def _run(paths, state, directory, operation_key=None, app=None):
             result['download'] = dict(downloaded=got['downloaded'], files=got['files'])
             _step(paths, state, 1)
             admin.ensure_collection(paths.collection)             # a fresh install has no collection file yet; the build seeds its ids from it (design 6.1)
-            source = cli.pick_source(paths, None)
-            built = cli.build(source, paths.catalogue, collection=paths.collection_if_any(), app_version=cli.app_version(),
-                              mappings_dir=cli.MAPPINGS_DIR, local_dir=paths.local_dir())
-            result['build'] = _build(built)
+            result['build'] = _build(_build_step(paths, cli.pick_source(paths, None)))
             _step(paths, state, 2)
             result['reconcile'] = _reconcile(paths, operation_key)
             _step(paths, state, len(STEPS[kind]))
@@ -207,13 +224,16 @@ def _run(paths, state, directory, operation_key=None, app=None):
                 state['lists_pending'] = False
                 _write(paths, state)
 
-            out = cli.do_rebuild(paths, on_built=on_built, on_lists=on_lists)
+            out = cli.do_rebuild(paths, on_built=on_built, on_lists=on_lists, run=_run_step)
             result['build'] = _build(out['build'])
             result['moved_aside'] = Path(out['moved_aside']).name if out.get('moved_aside') else None
             result['reconcile'] = cli.summary(out['reconcile']) if out.get('reconcile') else None
             _step(paths, state, 1)
         elif kind == 'lists':
-            out = cli.import_bricklink(paths.catalogue, directory, collection=paths.collection_if_any(), app_version=cli.app_version())
+            app_version = cli.app_version()
+            with _locked(paths) as lock:
+                out = _run_step('lists', dict(target=paths.catalogue, directory=directory, collection=paths.collection_if_any(),
+                                              app_version=app_version, now=None, locked=True), lock=lock)
             result['lists'] = dict(counts={k: v for k, v in out['counts'].items() if isinstance(v, (int, str))}, files=[f['name'] for f in out['files']])
             _step(paths, state, 1)
             result['reconcile'] = _reconcile(paths, operation_key)
@@ -269,9 +289,38 @@ def _build(built):
                                    'retired_inventories', 'adopted', 'sets', 'parts', 'minifigs') if k in counts}
 
 
+def _run_step(step, request, *, lock=None):
+    return (STEP_RUNNER or build_child.run)(step, request, lock=lock)
+
+
+@contextmanager
+def _locked(paths):
+    """The build lock, held here for a child. What a child that did not finish left half written goes while the lock is still held.
+    What an earlier build left is put right first, and nothing is built when that fails: a build without the old file would seed no ids
+    from it."""
+    with swap.build_lock(paths.catalogue) as lock:
+        try:
+            swap.recover_locked(paths.catalogue)
+        except OSError:
+            logger.warning('What an unfinished catalogue build left was not cleaned up; nothing is built', exc_info=True)
+            raise Store4Error(NOT_CLEANED) from None
+        try:
+            yield lock
+        except BaseException:
+            swap.remove_new(swap.new_path(paths.catalogue))
+            raise
+
+
+def _build_step(paths, source):
+    request = dict(source=source, target=paths.catalogue, collection=paths.collection_if_any(), app_version=cli.app_version(), now=None,
+                   mappings_dir=cli.MAPPINGS_DIR, local_dir=paths.local_dir(), locked=True)
+    with _locked(paths) as lock:
+        return _run_step('build', request, lock=lock)
+
+
 def _reconcile(paths, operation_key=None):
-    activated, reconciled = cli.activate_and_reconcile(paths, operation_key)
-    return cli.summary(reconciled)
+    done = _run_step('reconcile', dict(data=paths.data, collection=paths.collection, catalogue=paths.catalogue, operation_key=operation_key))
+    return done['summary']
 
 
 def _setup3d_catalogue(paths, state, operation_key, i, plan, out):
@@ -288,9 +337,7 @@ def _setup3d_catalogue(paths, state, operation_key, i, plan, out):
     if i + 1 < len(plan) and plan[i + 1] == 'Building the catalogue':
         i += 1
     admin.ensure_collection(paths.collection)
-    built = cli.build(Path(got['directory']), paths.catalogue, collection=paths.collection_if_any(), app_version=cli.app_version(),
-                      mappings_dir=cli.MAPPINGS_DIR, local_dir=paths.local_dir())
-    out['build'] = _build(built)
+    out['build'] = _build(_build_step(paths, Path(got['directory'])))
     _step(paths, state, i + 1)
     if i + 1 < len(plan) and plan[i + 1] == 'Reconciling the collection':
         i += 1

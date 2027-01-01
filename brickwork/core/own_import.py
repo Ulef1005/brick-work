@@ -53,7 +53,7 @@ PLAIN_FIELDS = {
     'wishlist': ('name', 'note', 'sort'),
     'copy': ('condition', 'completeness', 'completeness_source', 'storage_id', 'place_id',
              'purchase_date', 'purchase_price', 'purchase_currency', 'note',
-             'current_value', 'current_value_currency', 'pinned', 'rating', 'build_state'),
+             'current_value', 'current_value_currency', 'pinned', 'rating', 'build_state', 'kept_copies'),
     'stock': ('kind', 'quantity', 'condition', 'storage_id', 'lot_id', 'place_id',
               'purchase_date', 'purchase_price', 'purchase_currency', 'note',
               'missing', 'damaged', 'checked'),
@@ -579,6 +579,9 @@ def _copy_state_problem(table, row):
             return 'Build state must be built, in_progress, disassembled or parted_out'
         if row.get('completeness') == 'sealed' and row.get('build_state') is not None:
             return 'A sealed copy has no build state'
+        kept = row.get('kept_copies')
+        if kept is not None and not (type(kept) is int and 2 <= kept < 2**63):          # 64 bits, as SQLite holds
+            return 'Kept copies must be a whole number of at least 2'
     return None
 
 
@@ -748,15 +751,6 @@ def _keep_views_and_support(parsed_tables, manifest, chosen, kept_tables):
         raise errors.ValidationFailed(f'data/{VIEWS}.jsonl holds {len(view_rows)} rows and the manifest says {declared}')
     kept_tables[VIEWS] = view_rows
     needed = _needed_support_names(view_rows)
-    needed_ids = {t: set() for t in SUPPORT_TABLES}
-    for owner in ('lot', 'copy', 'stock', 'wish'):
-        for row in kept_tables.get(owner, ()):
-            for col, parent_table, _ in PARENTS.get(owner, ()):
-                if parent_table in needed_ids and isinstance(row.get(col), str):
-                    needed_ids[parent_table].add(row[col])
-            flags = row.get('flags')
-            if isinstance(flags, list):
-                needed['flag'].update(n.strip() for n in flags if isinstance(n, str) and n.strip())
     for table in SUPPORT_TABLES:
         if table in kept_tables or table not in parsed_tables:
             continue
@@ -765,14 +759,13 @@ def _keep_views_and_support(parsed_tables, manifest, chosen, kept_tables):
         if type(declared_t) is int and declared_t != len(all_rows):
             raise errors.ValidationFailed(f'data/{table}.jsonl holds {len(all_rows)} rows and the manifest says {declared_t}')
         wanted = needed[table]
-        wanted_ids = needed_ids[table]
-        if not wanted and not wanted_ids:
+        if not wanted:
             continue
         if table == 'flag':
             norm_wanted = {shared.norm(n) for n in wanted}
             picked = [dict(r) for r in all_rows if isinstance(r.get('name'), str) and (r['name'] in wanted or shared.norm(r['name']) in norm_wanted)]
         else:
-            picked = [dict(r) for r in all_rows if (isinstance(r.get('name'), str) and r['name'] in wanted) or (isinstance(r.get('id'), str) and r['id'] in wanted_ids)]
+            picked = [dict(r) for r in all_rows if isinstance(r.get('name'), str) and r['name'] in wanted]
         if table == 'storage':
             by_id = {r['id']: r for r in all_rows if isinstance(r.get('id'), str)}
             have = {r['id'] for r in picked if isinstance(r.get('id'), str)}
@@ -900,27 +893,16 @@ def _bind_view(targets, filters, hints):
 
 
 def _prune_support(new_rows, counts, support):
-    """Keep only the supporting rows that an added view, lot, copy, stock line or wish uses, with what those rows hang on."""
+    """Keep only the supporting rows that an added view uses, with what those rows hang on."""
     keep = {value for entry in new_rows.get(VIEWS, ()) for key, value in entry['row']['filters'].items()
             if key in saved_views.ID_FILTERS}
-    keep_flags = set()
-    for table in ('lot', 'copy', 'stock', 'wish'):
-        if table in support:
-            continue
-        for entry in new_rows.get(table, ()):
-            row = entry['row']
-            keep.update(row[col] for col, _, _ in PARENTS.get(table, ()) if isinstance(row.get(col), str))
-            flags = row.get('flags')
-            if isinstance(flags, list):
-                keep_flags.update(shared.norm(name) for name in flags if isinstance(name, str))
     for table in ('lot', 'storage', 'place', 'flag'):             # a lot first: it names a storage and a place
         if table not in support:
             continue
         kept = []
         for entry in reversed(new_rows[table]):                   # children before parents
             row = entry['row']
-            needed = row['id'] in keep or (table == 'flag' and isinstance(row.get('name'), str) and shared.norm(row['name']) in keep_flags)
-            if needed:
+            if row['id'] in keep:
                 kept.append(entry)
                 keep.update(row[col] for col, _, _ in PARENTS.get(table, ()) if isinstance(row.get(col), str))
         counts[table]['new'] -= len(new_rows[table]) - len(kept)
@@ -1080,6 +1062,10 @@ def _classify(db, parsed_tables, chosen, in_file=None):
             if status != 'new' and len(t_rows) < ROW_CAP:
                 t_rows.append({'id': row.get('id'), 'name': _row_name(row), 'status': status, **extra})
 
+        # #2021: a row outside the view-support tables must not resolve its parents through them.
+        visible_planned = planned_new if table in support else {
+            t: set() if t in support else ids for t, ids in planned_new.items()
+        }
         seen_ids = set()
         for row in table_rows:
             row_id = row.get('id')
@@ -1116,7 +1102,7 @@ def _classify(db, parsed_tables, chosen, in_file=None):
                 }
                 if remapped:
                     row = {**row, **remapped}
-            reason, item_id, color_id = _new_row_reason(db, table, row, live_ids, planned_new, find_item, find_color, custom_sets)
+            reason, item_id, color_id = _new_row_reason(db, table, row, live_ids, visible_planned, find_item, find_color, custom_sets)
             if reason is not None:
                 record(row, 'unresolved', reason=reason)
                 continue
@@ -1399,7 +1385,7 @@ def _write_copy(db, entry, receipt, flag_rows, find_item, find_color, via, actor
         'purchase_date': _purchase_date(row.get('purchase_date')), 'purchase_price': p_price, 'purchase_currency': p_curr,
         'current_value': c_val, 'current_value_currency': c_curr,
         'pinned': int(bool(row.get('pinned'))), 'note': row.get('note'), 'checked_by': row.get('checked_by'), 'rating': row.get('rating'),
-        'build_state': row.get('build_state'),
+        'build_state': row.get('build_state'), 'kept_copies': row.get('kept_copies'),
     }
     if row.get('completeness') is None:
         updates['completeness'] = None
@@ -1459,7 +1445,13 @@ def _finish_stock(db, change, row, find_item, find_color):
                     'SELECT sum(missing), sum(damaged), min(checked) FROM main.stock_part WHERE stock_id=? AND retired_at IS NULL',
                     (change['id'],),
                 ).fetchone()
-                db.execute('UPDATE main.stock SET missing=?, damaged=?, checked=? WHERE id=?', (*summary, change['id']))
+                # NULL means never recorded, 0 means looked and none (#1946).
+                db.execute('UPDATE main.stock SET missing=?, damaged=?, checked=? WHERE id=?', (
+                    None if row.get('missing') is None else summary[0],
+                    None if row.get('damaged') is None else summary[1],
+                    None if row.get('checked') is None else summary[2],
+                    change['id'],
+                ))
             change['parts'] = stock.part_digest(db, change['id'])
     elif any(row.get(k) is not None for k in ('missing', 'damaged', 'checked')):
         merged = stock.merge_state(
@@ -1647,8 +1639,12 @@ def apply(db, plan_id, *, via=None, actor=None, queue=True):
         for table in ('copy', 'wish'):
             for entry in new_rows.get(table, ()):
                 entry['item_id'] = made.get(entry['item_id'], entry['item_id'])      # a placeholder of a planned custom set
+        # Flags created only for views must not attach to copies, stock or wishes.
+        view_flags = set(receipt['flags']) if TABLE_SECTION['flag'] not in saved['sections'] else set()
         flag_by_name, flag_by_norm = {}, {}
         for r in db.execute('SELECT id, name FROM main.flag WHERE archived_at IS NULL ORDER BY id'):
+            if r['id'] in view_flags:
+                continue
             flag_by_name.setdefault(r['name'], r['id'])
             flag_by_norm.setdefault(shared.norm(r['name']), r['id'])
 

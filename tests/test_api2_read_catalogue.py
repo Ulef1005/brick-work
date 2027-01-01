@@ -242,7 +242,7 @@ def test_pictures_and_own_photos_of_an_item_with_their_bytes(v2, coll, pair, wor
     add_files(coll, pair, world)
     coll.sql("INSERT INTO photo(id,item_id,color_id,copy_id,local_path,width,height,caption,created_at) VALUES(?,?,NULL,?,?,2,2,'Front','2026-10-26T12:00:00.000Z')",
              ('a' * 32, world.keep, world.copy_a, 'data/images/own/front.png'))
-    (pair.parent / 'data/images/own').mkdir(parents=True)
+    (pair.parent / 'data/images/own').mkdir(parents=True, exist_ok=True)
     (pair.parent / 'data/images/own/front.png').write_bytes(b'\x89PNG\r\n\x1a\nown')
     images = {str(i['id']): i for i in data(call(v2, f'/items/{world.keep}/images'))}
     assert set(images) == {'1', 'a' * 32}
@@ -265,7 +265,7 @@ def test_an_image_that_is_not_there_is_404(v2, coll, pair, world):
 def test_a_link_out_of_the_media_folder_is_refused(v2, coll, pair, world, tmp_path):
     secret = tmp_path / 'outside.png'
     secret.write_bytes(b'\x89PNG\r\n\x1a\nsecret')
-    (pair.parent / 'data/images').mkdir(parents=True)
+    (pair.parent / 'data/images').mkdir(parents=True, exist_ok=True)
     (pair.parent / 'data/images/escape.png').symlink_to(secret)
     coll.sql("INSERT INTO picture(item_id,color_id,source,kind,local_path,fetched_at) VALUES(?,NULL,'bricklink','photo','data/images/escape.png','2026-10-26T12:00:00.000Z')", (world.keep,))
     assert call(v2, '/images/1/content').status_code == 404
@@ -415,7 +415,7 @@ def test_owned_true_leaves_out_an_item_whose_stock_sums_to_zero(v2, coll, world)
 
 def test_an_all_digit_photo_id_is_still_a_photo(v2, coll, pair, world):
     photo = '1' * 32
-    (pair.parent / 'data/images/own').mkdir(parents=True)
+    (pair.parent / 'data/images/own').mkdir(parents=True, exist_ok=True)
     (pair.parent / 'data/images/own/digits.png').write_bytes(b'\x89PNG\r\n\x1a\ndigits')
     coll.sql("INSERT INTO photo(id,item_id,local_path,created_at) VALUES(?,?,'data/images/own/digits.png','2026-10-26T12:00:00.000Z')", (photo, world.keep))
     assert call(v2, f'/images/{photo}/content').data.endswith(b'digits')

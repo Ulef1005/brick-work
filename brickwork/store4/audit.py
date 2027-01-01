@@ -4,6 +4,7 @@ from contextvars import ContextVar
 import json
 import uuid
 
+from . import reconciling
 from .connect import has_catalogue, now
 from .errors import CatalogueError, Store4Error
 
@@ -25,7 +26,7 @@ def transaction(db, what):
     owns its transaction, as the builder owns its file."""
     if db.in_transaction:
         raise Store4Error(f'{what} runs in its own transaction; commit or roll back the open one first')
-    db.execute('BEGIN IMMEDIATE')
+    reconciling.begin_immediate(db)
     try:
         yield
         db.commit()                                         # inside the protected block: a failing commit rolls back too

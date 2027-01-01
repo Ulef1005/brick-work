@@ -9,8 +9,8 @@ import re
 
 import anyio
 import jsonschema
-from mcp.shared.exceptions import McpError
-from mcp.shared.memory import create_connected_server_and_client_session
+from mcp.client import Client
+from mcp.shared.exceptions import MCPError
 import pytest
 from starlette.testclient import TestClient
 
@@ -37,7 +37,7 @@ def adapter(app4, v2, world):
 
 def run_tool(adapter, name, args):
     async def run():
-        async with create_connected_server_and_client_session(protocol(lambda: adapter)) as session:
+        async with Client(protocol(lambda: adapter), mode='legacy') as session:
             return await session.call_tool(name, args)
     return anyio.run(run)
 
@@ -52,7 +52,7 @@ def test_the_tool_surface_is_generated_from_the_v2_contract():
     marked = {op['x-mcp-tool']: (method.upper(), path) for path, methods in CONTRACT['paths'].items()
               for method, op in methods.items() if isinstance(op, dict) and 'x-mcp-tool' in op}
     assert {n: (m, p) for n, (m, p, _) in DEFINITIONS.items()} == marked
-    assert len(READS) + len(WRITES) == 122
+    assert len(READS) + len(WRITES) == 124
     for name, (method, path, op) in DEFINITIONS.items():
         assert op['security'] == [{'bearerAuth': ['read' if method == 'GET' else 'write']}], name   # admin work is never a tool
         assert op['summary'], name
@@ -74,7 +74,7 @@ def test_no_tool_takes_a_brick_work_item_id():
                 assert set(value['properties']) == {'provider', 'kind', 'key'} and value['required'] == ['kind', 'key'], name
     # the by-id item paths are exactly the marked ones
     assert sorted(n for n, (m, p, op) in DEFINITIONS.items() if Adapter(None).item_parameter(op)) == [
-        'get_instruction_links', 'get_item', 'get_lot_pull_list', 'get_minifigure_detail', 'get_part_supersets', 'get_prices', 'import_item', 'make_copy_from_lot', 'record_price', 'refresh_price', 'set_figure_missing', 'update_custom_set']
+        'get_instruction_links', 'get_item', 'get_lot_pull_list', 'get_minifigure_detail', 'get_part_supersets', 'get_prices', 'import_item', 'keep_duplicates', 'make_copy_from_lot', 'record_price', 'refresh_price', 'set_figure_missing', 'update_custom_set']
     # a tool never shows the id member of an ItemKey, anywhere in its body
     for name in ('add_copies', 'add_stock', 'add_wish', 'take_for_gap'):
         assert 'id' not in adapter.schema(DEFINITIONS[name][2])['properties']['item']['properties']
@@ -100,9 +100,9 @@ def test_the_words_of_completeness_are_explained_where_a_copy_is_written():
     adapter = Adapter(None)
     adapter.can_write = lambda: True
     tools = {tool.name: tool for tool in adapter.list_tools()}
-    fields = {'add_copies': tools['add_copies'].inputSchema['properties']['completeness'],
-              'update_copy': tools['update_copy'].inputSchema['properties']['fields']['properties']['completeness'],
-              'bulk_edit_copies': tools['bulk_edit_copies'].inputSchema['properties']['changes']['properties']['completeness']}
+    fields = {'add_copies': tools['add_copies'].input_schema['properties']['completeness'],
+              'update_copy': tools['update_copy'].input_schema['properties']['fields']['properties']['completeness'],
+              'bulk_edit_copies': tools['bulk_edit_copies'].input_schema['properties']['changes']['properties']['completeness']}
     table = mcp_tables()
     for name, field in fields.items():
         row = next(line for line in table.splitlines() if line.startswith(f'| `{name}` |'))
@@ -114,13 +114,13 @@ def test_the_words_of_completeness_are_explained_where_a_copy_is_written():
 
 def test_an_item_is_read_by_its_number_in_either_provider(adapter, world):
     got = adapter.call_tool('get_item', {'kind': 'part', 'no': '3001'})
-    assert not got.isError and payload(got)['id'] == world.brick
+    assert not got.is_error and payload(got)['id'] == world.brick
     assert payload(adapter.call_tool('get_item', {'provider': 'rebrickable', 'kind': 'minifigure', 'no': 'fig-000004'}))['id'] == world.figure
     assert payload(adapter.call_tool('get_item', {'provider': 'bricklink', 'kind': 'minifigure', 'no': 'syn-fig-0004'}))['id'] == world.figure
     assert payload(adapter.call_tool('get_item', {'kind': 'set', 'no': '1000-1'}))['id'] == world.keep
     # bricklink is the default provider: a Rebrickable figure number is not a BrickLink one
     refused = adapter.call_tool('get_item', {'kind': 'minifigure', 'no': 'fig-000004'})
-    assert refused.isError and payload(refused)['code'] == 'not_found'
+    assert refused.is_error and payload(refused)['code'] == 'not_found'
 
 
 def test_no_and_key_are_described_as_one_number():
@@ -134,17 +134,17 @@ def test_no_and_key_are_described_as_one_number():
 def test_a_lookup_refusal_is_the_tools_error_unchanged(adapter, coll):
     missing = adapter.call_tool('get_item', {'kind': 'part', 'no': 'nope'})
     direct = adapter.client.request('GET', '/lookup', query={'provider': 'bricklink', 'kind': 'part', 'key': 'nope'})
-    assert missing.isError and payload(missing) == direct[1] and direct[0] == 404
+    assert missing.is_error and payload(missing) == direct[1] and direct[0] == 404
     one, two = coll.item('parts', '3001'), coll.item('parts', '3023')
     coll.link(one, 'twin', kind='P')
     coll.link(two, 'twin', kind='P')
     ambiguous = adapter.call_tool('get_item', {'kind': 'part', 'no': 'twin'})
-    assert ambiguous.isError and payload(ambiguous)['code'] == 'ambiguous'
+    assert ambiguous.is_error and payload(ambiguous)['code'] == 'ambiguous'
     assert sorted(c['id'] for c in payload(ambiguous)['candidates']) == sorted([one, two])
     assert payload(ambiguous) == adapter.client.request('GET', '/lookup', query={'provider': 'bricklink', 'kind': 'part', 'key': 'twin'})[1]
     # a write whose item is ambiguous writes nothing and asks for no second call
     refused = adapter.call_tool('record_price', {'kind': 'part', 'no': 'twin', 'condition': 'used', 'guide': 'manual', 'price': '1', 'currency': 'EUR'})
-    assert refused.isError and payload(refused)['code'] == 'ambiguous'
+    assert refused.is_error and payload(refused)['code'] == 'ambiguous'
 
 
 def test_the_number_is_resolved_before_the_call_and_the_id_goes_in_the_path(adapter, world):
@@ -166,7 +166,7 @@ def test_a_colour_scoped_number_resolves_with_the_tools_colour(adapter, coll):
     real = adapter.client.request
     adapter.client.request = lambda method, path, **kwargs: (seen.append((method, path)), real(method, path, **kwargs))[1]
     red = adapter.call_tool('get_prices', {'kind': 'part', 'no': 'legs', 'color': RED})
-    assert not red.isError, payload(red)
+    assert not red.is_error, payload(red)
     assert seen == [('GET', '/lookup'), ('GET', f'/items/{one}/prices')]
 
 
@@ -174,7 +174,7 @@ def test_record_price_takes_the_providers_colour_and_stores_the_brick_work_one(a
     # Decision 7: no tool takes a Brick Work id, colours included. The tool's colour is BrickLink's (the provider's); the lookup maps it.
     made = adapter.call_tool('record_price', {'kind': 'part', 'no': '3001', 'color': RED, 'condition': 'used', 'guide': 'manual',
                                               'price': '0.25', 'currency': 'EUR'})
-    assert not made.isError, payload(made)
+    assert not made.is_error, payload(made)
     stored = row(pair, "SELECT color_id FROM price_observation WHERE item_id=? AND guide='manual' ORDER BY id DESC", (world.brick,))
     assert stored['color_id'] == coll.colour(4)
 
@@ -185,52 +185,52 @@ def test_a_redirect_is_the_tools_error_not_an_empty_success(adapter, world):
     real = adapter.client.request
     adapter.client.request = lambda method, path, **kwargs: (307, moved) if path.startswith('/items/') else real(method, path, **kwargs)
     result = adapter.call_tool('get_prices', {'kind': 'part', 'no': '3001'})
-    assert result.isError and payload(result) == moved
+    assert result.is_error and payload(result) == moved
 
 
 def test_prices_are_read_recorded_and_refreshed_by_number(adapter, world, pair):
     seen = adapter.call_tool('get_prices', {'kind': 'set', 'no': '1000-1'})
-    assert not seen.isError and [r['observation']['price'] for r in payload(seen)['current']] == ['30.00']
+    assert not seen.is_error and [r['observation']['price'] for r in payload(seen)['current']] == ['30.00']
     made = adapter.call_tool('record_price', {'kind': 'set', 'no': '1000-1', 'condition': 'new', 'guide': 'manual', 'price': '41.50', 'currency': 'EUR'})
-    assert not made.isError, payload(made)
+    assert not made.is_error, payload(made)
     assert row(pair, "SELECT price FROM price_observation WHERE item_id=? AND guide='manual'", (world.keep,))['price'] in ('41.50', 41.5)
     assert '41.50' in [r['price'] for r in payload(adapter.call_tool('get_prices', {'kind': 'set', 'no': '1000-1'}))['records']]
     assert events(pair, 'id=?', (payload(made)['event_id'],))[0]['via'] == 'api'
     # the provider also names the colour space of a price read (decision 4)
     rebrickable = adapter.call_tool('get_prices', {'provider': 'rebrickable', 'kind': 'part', 'no': '3001', 'color': 4})
     bricklink = adapter.call_tool('get_prices', {'kind': 'part', 'no': '3001', 'color': RED})
-    assert not rebrickable.isError and payload(rebrickable) == payload(bricklink)
+    assert not rebrickable.is_error and payload(rebrickable) == payload(bricklink)
 
 
 def test_a_figure_of_a_copy_is_marked_by_its_number(adapter, world, pair):
     done = adapter.call_tool('set_figure_missing', {'id': world.copy_a, 'provider': 'rebrickable', 'kind': 'minifigure', 'no': 'fig-000004', 'missing': 1})
-    assert not done.isError, payload(done)
+    assert not done.is_error, payload(done)
     assert row(pair, 'SELECT missing FROM copy_figure WHERE copy_id=? AND item_id=?', (world.copy_a, world.figure))['missing'] == 1
     absent = adapter.call_tool('set_figure_missing', {'id': world.copy_a, 'kind': 'minifigure', 'no': 'nope', 'missing': 0})
-    assert absent.isError and payload(absent)['code'] == 'not_found'
+    assert absent.is_error and payload(absent)['code'] == 'not_found'
 
 
 def test_items_in_a_body_go_by_number_and_never_by_id(adapter, world, pair):
     with pytest.raises(jsonschema.ValidationError):             # the schema has no id: the tool refuses before any request
         adapter.call_tool('add_copies', {'item': {'id': world.duplo}})
-    assert run_tool(adapter, 'add_copies', {'item': {'id': world.duplo}}).isError
+    assert run_tool(adapter, 'add_copies', {'item': {'id': world.duplo}}).is_error
     made = adapter.call_tool('add_copies', {'item': {'kind': 'set', 'key': '1000-2'}, 'quantity': 1, 'decision': 'another'})
-    assert not made.isError, payload(made)
+    assert not made.is_error, payload(made)
     assert row(pair, 'SELECT item_id FROM copy WHERE id=?', (payload(made)['data']['ids'][0],))['item_id'] == world.gate
     stock = adapter.call_tool('add_stock', {'item': {'provider': 'rebrickable', 'kind': 'part', 'key': '3023'}, 'color': 4, 'quantity': 2})
-    assert not stock.isError, payload(stock)
+    assert not stock.is_error, payload(stock)
     wish = adapter.call_tool('add_wish', {'item': {'kind': 'set', 'key': '2070-1'}, 'quantity': 1, 'decision': 'another'})
-    assert not wish.isError, payload(wish)
+    assert not wish.is_error, payload(wish)
     take = adapter.call_tool('take_for_gap', {'id': world.copy_a, 'item': {'kind': 'part', 'key': '3001'}, 'color': RED, 'quantity': 1})
-    assert not take.isError, payload(take)
+    assert not take.is_error, payload(take)
     unknown = adapter.call_tool('add_wish', {'item': {'kind': 'set', 'key': '99999-1'}, 'quantity': 1})
-    assert unknown.isError and payload(unknown)['code'] == 'unidentified'
+    assert unknown.is_error and payload(unknown)['code'] == 'unidentified'
 
 
 def test_collection_records_keep_their_ids(adapter, world):
     assert payload(adapter.call_tool('get_copy', {'id': world.copy_a}))['id'] == world.copy_a
     got = adapter.call_tool('update_copy', {'id': world.copy_a, 'fields': {'note': 'Synthetic note'}})
-    assert not got.isError and payload(got)['data']['note'] == 'Synthetic note'
+    assert not got.is_error and payload(got)['data']['note'] == 'Synthetic note'
     listed = payload(adapter.call_tool('list_copies', {'number': '1000-1'}))
     assert {c['id'] for c in listed['data']} == {world.copy_a, world.copy_b}               # the list tools filter by number and provider
     assert payload(adapter.call_tool('lookup_item', {'kind': 'set', 'key': '1000-1'}))['id'] == world.keep
@@ -246,7 +246,7 @@ def test_gate_and_direct_call(app4, v2, pair, world, scope, flag):
     assert {t.name for t in adapter.list_tools()} == set(READS + (WRITES if flag and scope != 'read' else []))
     if not flag or scope == 'read':
         result = run_tool(adapter, 'create_storage', {'name': 'Synthetic'})
-        assert result.isError and payload(result)['code'] == 'forbidden'
+        assert result.is_error and payload(result)['code'] == 'forbidden'
         assert all(s['name'] != 'Synthetic' for s in call(v2, '/storages').json['data'])
 
 
@@ -272,6 +272,7 @@ def read_arguments(w, pair):
         view = existing['id'] if existing else saved_views.create(db, 'Synthetic read view')['id']
     return {
         'list_views': {}, 'get_view': {'id': view}, 'list_view_sets': {'id': view},
+        'list_duplicates': {},
         'get_part_supersets': {'kind': 'part', 'no': '3001', 'color': RED},
         'storage_labels': {'ids': w.shelf, 'layout': 'a4-21'},
         'get_wishlists': {}, 'export_wishlist_xml': {'id': 'default'}, 'export_wishlist_csv': {'id': 'default'}, 'search_catalogue': {'q': '1000'}, 'resolve_ldraw': {'part': '3001', 'color': 4},
@@ -296,9 +297,9 @@ def test_every_read_round_trip(adapter, world, pair, name):
             labels.save_address(db, 'https://bricks.example')
     result = run_tool(adapter, name, read_arguments(world, pair)[name])
     if name in ('get_order', 'get_model_match', 'get_model_instance', 'get_model_sections', 'get_model_steps', 'get_part_places', 'get_model_buildable', 'get_copy_model_state'):
-        assert result.isError and payload(result)['code'] == 'not_found'              # no order and no model in the fixture: the API's own answer
+        assert result.is_error and payload(result)['code'] == 'not_found'              # no order and no model in the fixture: the API's own answer
     else:
-        assert not result.isError, payload(result)
+        assert not result.is_error, payload(result)
     assert result.content
 
 
@@ -329,6 +330,7 @@ def write_arguments(w, pair, v2):
         'update_copy': {'id': w.copy_a, 'fields': {'note': 'Synthetic note'}}, 'archive_copy': {'id': w.copy_b},
         'set_copy_checked': {'id': w.copy_c, 'checked': True},
         'set_copies_build_state': {'copy_ids': [w.copy_a], 'build_state': 'built'},
+        'keep_duplicates': {'kind': 'set', 'no': '1000-1'},
         'part_out_copy': {'id': w.copy_a, 'mode': 'keep'}, 'return_all_lent_parts': {'id': w.copy_a},
         'lend_part': {'copy_part_id': brick, 'quantity': 1, 'to_loose': True}, 'return_lent_part': {'id': 99999}, 'mark_not_coming_back': {'id': 99999},
         'take_for_gap': {'id': w.copy_a, 'item': {'kind': 'part', 'key': '3001'}, 'color': RED, 'quantity': 1},
@@ -382,7 +384,7 @@ def test_every_write_round_trip(adapter, v2, world, pair, name):
     args = write_arguments(world, pair, v2)[name]
     result = run_tool(adapter, name, args)
     value = payload(result)
-    if result.isError:
+    if result.is_error:
         assert API_REFUSALS.get(name) == value['code'], value
     elif name == 'preview_custom_set_parts':                        # a preview writes nothing, so it names no event
         assert set(value) == {'data'}, value
@@ -396,7 +398,7 @@ def test_replay_etag_validation_errors_and_pages(adapter, world):
     second = payload(run_tool(adapter, 'create_storage', args))
     assert first['event_id'] == second['event_id'] and second['idempotent_replay']
     assert payload(run_tool(adapter, 'update_copy', {'id': world.copy_a, 'fields': {'note': 'Synthetic'}, 'if_match': '"stale"'}))['code'] == 'precondition_failed'
-    assert run_tool(adapter, 'update_copy', {'id': world.copy_a, 'fields': {'condition': 'invalid'}}).isError
+    assert run_tool(adapter, 'update_copy', {'id': world.copy_a, 'fields': {'condition': 'invalid'}}).is_error
     assert payload(run_tool(adapter, 'get_copy', {'id': 'absent'}))['code'] == 'not_found'
     assert 'page' in payload(run_tool(adapter, 'list_copies', {'limit': 1}))
 
@@ -420,12 +422,12 @@ def test_the_wishlist_tools_create_and_export(adapter, world, pair):
     assert not [n for n in names if n.split('_')[0] in ('post', 'patch', 'put', 'delete')]
     target = payload(adapter.call_tool('create_wishlist', {'name': 'New'}))['data']['id']
     created = adapter.call_tool('add_wish', {'item': {'kind': 'set', 'key': '1000-1'}, 'list_id': target, 'condition': 'any', 'decision': 'another'})
-    assert not created.isError, payload(created)
+    assert not created.is_error, payload(created)
     wish = payload(adapter.call_tool('list_wishes', {'list': target}))['data'][0]
     assert wish['list_id'] == target and wish['condition'] == 'any'
     output = adapter.call_tool('export_wishlist_xml', {'id': target, 'summary': True})
-    assert not output.isError and output.structuredContent['summary']['exported'] == 1
-    assert not adapter.call_tool('create_wishlist', {'name': 'MCP'}).isError
+    assert not output.is_error and output.structured_content['summary']['exported'] == 1
+    assert not adapter.call_tool('create_wishlist', {'name': 'MCP'}).is_error
 
 
 # ---------- resources ----------
@@ -437,9 +439,9 @@ def test_every_resource_resolves(adapter, world):
         assert (target if isinstance(target, str) else target['operation']) in operations, template
 
     async def run():
-        async with create_connected_server_and_client_session(protocol(lambda: adapter)) as session:
+        async with Client(protocol(lambda: adapter), mode='legacy') as session:
             assert len((await session.list_resources()).resources) == 6
-            assert len((await session.list_resource_templates()).resourceTemplates) == 2
+            assert len((await session.list_resource_templates()).resource_templates) == 2
             for template in resources:
                 uri = (template.replace('{id}', world.copy_a).replace('{provider}', 'bricklink').replace('{kind}', 'set').replace('{no}', '1000-1'))
                 result = await session.read_resource(uri)
@@ -451,17 +453,17 @@ def test_the_item_resource_is_a_lookup_by_number(adapter, world):
     assert json.loads(adapter.read_resource('brickwork://items/bricklink/part/3001'))['data']['id'] == world.brick
     assert json.loads(adapter.read_resource('brickwork://items/rebrickable/minifigure/fig-000004'))['data']['id'] == world.figure
     assert 'openapi: 3.1' in adapter.read_resource('brickwork://openapi')
-    with pytest.raises(McpError, match=r'not_found.*404'):
+    with pytest.raises(MCPError, match=r'not_found.*404'):
         adapter.read_resource('brickwork://items/bricklink/part/nope')
 
 
 def test_a_missing_copy_resource_is_an_mcp_error(adapter):
-    with pytest.raises(McpError, match=r'not_found.*404'):
+    with pytest.raises(MCPError, match=r'not_found.*404'):
         adapter.read_resource('brickwork://copies/missing')
 
     async def run():
-        async with create_connected_server_and_client_session(protocol(lambda: adapter)) as session:
-            with pytest.raises(McpError, match=r'not_found.*404'):
+        async with Client(protocol(lambda: adapter), mode='legacy') as session:
+            with pytest.raises(MCPError, match=r'not_found.*404'):
                 await session.read_resource('brickwork://copies/missing')
     anyio.run(run)
 
@@ -492,6 +494,64 @@ def test_http_transport_and_token_isolation(app4, v2, pair, world):
         result = client.post('/mcp', headers={'Authorization': 'Bearer ' + BOOTSTRAP, 'Accept': 'application/json, text/event-stream'},
                              json={'jsonrpc': '2.0', 'id': 1, 'method': 'tools/list'})
         assert len(result.json()['result']['tools']) == len(READS)
+
+
+def test_the_http_host_opens_nothing_without_a_token(app4, v2, monkeypatch):
+    """#2038: the MCP host also serves the web pages and the API, so each keeps its own guard there."""
+    monkeypatch.setenv('BW_LOGIN_MAX_FAILURES', '1000')     # every refusal counts in the back-off; all must read 401, not 429
+    with TestClient(http_app(app4)) as client:
+        for method in ('POST', 'GET', 'DELETE'):
+            for headers in ({}, {'Authorization': 'Bearer wrong'}):
+                refused = client.request(method, '/mcp', headers=headers)
+                assert refused.status_code == 401 and refused.headers['WWW-Authenticate'] == 'Bearer', (method, headers)
+        for path in ('/', '/collection/sets'):
+            page = client.get(path, follow_redirects=False)
+            assert page.status_code == 302 and '/login' in page.headers['Location'], path
+        assert client.get('/api/v2/me').status_code == 401
+
+
+def test_http_2025_error_answers(app4, v2, pair, world):
+    with TestClient(http_app(app4)) as client:
+        def rpc(method, params):
+            return client.post('/mcp', headers={'Authorization': 'Bearer ' + BOOTSTRAP, 'Accept': 'application/json, text/event-stream'},
+                               json={'jsonrpc': '2.0', 'id': 1, 'method': method, 'params': params}).json()
+        unknown = rpc('tools/call', {'name': 'no_such_tool', 'arguments': {}})['result']
+        assert unknown['isError'] is True and unknown['content'][0]['text'] == 'Unknown tool'
+        bad_args = rpc('tools/call', {'name': 'get_item', 'arguments': {'bogus': 1}})['result']
+        assert bad_args['isError'] is True and 'is a required property' in bad_args['content'][0]['text']
+        assert rpc('resources/read', {'uri': 'brickwork://nope'})['error'] == {'code': 0, 'message': 'Unknown resource'}
+        bad_uri = rpc('resources/read', {'uri': 'not a uri'})['error']
+        assert bad_uri['code'] == -32602 and bad_uri['message'] == 'Invalid request parameters'
+
+
+@pytest.mark.parametrize('uri', ['brickwork://copies/..', 'brickwork://copies/%2e%2e'])
+def test_http_resources_read_cannot_leave_its_path(app4, v2, pair, world, uri):
+    with TestClient(http_app(app4)) as client:
+        answer = client.post('/mcp', headers={'Authorization': 'Bearer ' + BOOTSTRAP, 'Accept': 'application/json, text/event-stream'},
+                             json={'jsonrpc': '2.0', 'id': 1, 'method': 'resources/read', 'params': {'uri': uri}}).json()
+        assert answer['error'] == {'code': 0, 'message': 'Unknown resource'}
+
+
+def test_http_2026_protocol_keeps_sign_in_rules(app4, v2, pair, world):
+    read = stored_token(pair, ['read'], 'http-2026-reader')
+    meta = {'io.modelcontextprotocol/protocolVersion': '2026-07-28',
+            'io.modelcontextprotocol/clientInfo': {'name': 'synthetic', 'version': '1'},
+            'io.modelcontextprotocol/clientCapabilities': {}}
+    with TestClient(http_app(app4, allow_write=True)) as client:
+        def rpc(token, method, params=None):
+            headers = {'Authorization': 'Bearer ' + token, 'Accept': 'application/json, text/event-stream',
+                       'MCP-Protocol-Version': '2026-07-28', 'Mcp-Method': method}
+            if method == 'tools/call':
+                headers['Mcp-Name'] = params['name']
+            return client.post('/mcp', headers=headers,
+                               json={'jsonrpc': '2.0', 'id': 1, 'method': method, 'params': {'_meta': meta, **(params or {})}})
+        assert rpc('invalid', 'tools/list').status_code == 401
+        assert {t['name'] for t in rpc(read, 'tools/list').json()['result']['tools']} == set(READS)
+        assert {t['name'] for t in rpc(BOOTSTRAP, 'tools/list').json()['result']['tools']} == set(READS + WRITES)
+        denied = rpc(read, 'tools/call', {'name': 'create_storage', 'arguments': {'name': 'Synthetic'}})
+        assert denied.json()['result']['isError'] is True and json.loads(denied.json()['result']['content'][0]['text'])['code'] == 'forbidden'
+        made = rpc(BOOTSTRAP, 'tools/call', {'name': 'create_storage', 'arguments': {'name': 'Synthetic'}})
+        assert made.json()['result']['isError'] is False, made.text
 
 
 def test_no_domain_imports():
@@ -555,10 +615,10 @@ def test_stdio_offline_token_file(app4, v2, pair, world, tmp_path, monkeypatch):
                 assert first.instructions.startswith(INSTRUCTIONS) and first.instructions.endswith('\nAsk before you archive.')
                 assert len((await session.list_tools()).tools) == len(READS) + len(WRITES)
                 made = await session.call_tool('create_storage', {'name': 'Synthetic stdio'})
-                assert not made.isError
+                assert not made.is_error
                 assert payload(made)['event_id']
                 found = await session.call_tool('get_item', {'kind': 'set', 'no': '1000-1'})
-                assert not found.isError and payload(found)['id'] == world.keep
+                assert not found.is_error and payload(found)['id'] == world.keep
     anyio.run(run)
     assert any(s['name'] == 'Synthetic stdio' for s in call(v2, '/storages').json['data'])
 
@@ -585,16 +645,16 @@ def test_cli_flags_and_environment(app4, v2, pair, monkeypatch, tmp_path):
 @pytest.mark.parametrize('arguments', [None, {}])
 def test_no_argument_read(adapter, arguments):
     result = adapter.call_tool('list_storages', arguments)
-    assert not result.isError
+    assert not result.is_error
     assert payload(result)['data']
-    assert not adapter.call_tool('list_storages').isError
+    assert not adapter.call_tool('list_storages').is_error
 
 
 def test_protocol_read_without_arguments(adapter):
     async def run():
-        async with create_connected_server_and_client_session(protocol(lambda: adapter)) as session:
+        async with Client(protocol(lambda: adapter), mode='legacy') as session:
             result = await session.call_tool('list_storages')
-            assert not result.isError
+            assert not result.is_error
             assert payload(result)['data']
     anyio.run(run)
 

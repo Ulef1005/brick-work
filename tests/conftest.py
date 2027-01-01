@@ -67,6 +67,14 @@ def _no_omr_fetch(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def _use_locks_released():
+    """The in-use lock of a database (#2044) is held until the process ends; a test must not keep it for the next one."""
+    from brickwork.store4 import use_lock
+    yield
+    use_lock.release()
+
+
+@pytest.fixture(autouse=True)
 def _current_item(request):
     """Tell tests/rendered.py which test runs, so that rendered.chrome() can insist on the xdist group (tests/rendered.py)."""
     rendered.CURRENT = request.node

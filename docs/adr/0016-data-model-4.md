@@ -43,3 +43,21 @@ Option 3, as designed in [`docs/data-model-4.0/data-model-design.md`](../data-mo
 ## Links
 
 [#101](https://github.com/Ulef1005/brick-work/issues/101) (decisions), [#102](https://github.com/Ulef1005/brick-work/issues/102) (spike), [`docs/data-model-4.0/`](../data-model-4.0/README.md), ADRs [0006](0006-api-scope-and-conventions.md), [0011](0011-part-list-rule.md).
+
+## Amendment, 2027-01-01 (#1745)
+
+**What was lost.** A **Rebuild** moves `catalogue.db` aside and then builds with no old file. The collection has the ids and names of its items, but not their part lists, theme or picture address. So an entry that Rebrickable no longer lists lost them, also when you owned it.
+
+**What a Rebuild takes now.** It opens the file it moved aside, read-only. It takes the retired items the collection references, their part lists and what those lists name, with the themes, part categories and colours they need. It also takes a part list version that the collection references and the download no longer has. For everything the download holds, the download wins.
+
+**Pictures of parts.** The picture addresses of the parts in the carried lists, and of carried parts, are taken too. A build in place, with the old file still there, now takes them as well.
+
+**What neither file has.** An entry of the collection that neither the download nor the old file holds is skipped. A Rebuild counts these entries and logs the number in one line.
+
+**Known limit.** A retired item that is added to the collection while the build runs is not kept by that build.
+
+**Ids of what nobody references (#1743).** A Rebuild reuses the file's numbers by provider key for the items and colours of the download, looked up one at a time, so a saved link still opens the same item. Every item keeps its number, except one merged away in the collection (its number belongs to the merge, the key gets another one), one the collection holds as an item of its own (a local item adopted by the download keeps the collection's number), and in a Rebuild that had to go on without the old file's data. Where the collection and the file give different numbers to an entry of the download, the collection's numbers win; where they do so for a retired one the collection uses, the file's data are left out as a whole and the log says so. A build never gives out a number of the collection's own range: with a mark damaged that far it stops. The build starts above every number the file has used, also when its lists do not fit. When the file cannot be read, only the collection's own marks protect the numbers; they are copied at every activation. A retired item that nobody references is not carried, and its number stays unused.
+
+**When it cannot.** If the file is missing, cannot be read, has another schema, does not belong to the collection or its data do not fit, the Rebuild builds as before and logs one line. When memory runs out, the Rebuild fails and the old file is put back.
+
+Build history and BrickLink lists are still not taken from that file.

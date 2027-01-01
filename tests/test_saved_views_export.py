@@ -556,7 +556,7 @@ def test_a_copy_in_one_of_two_same_named_boxes_keeps_its_box(coll, tmp_path):
     with closing(connect(_fresh_db(tmp_path, 'only_left'))) as db_target:
         tc = Coll(db_target)
         tc.sql('UPDATE main.storage SET parent_id=? WHERE id=?', (tc.storage('Shelf Left'), tc.storage('Box 1')))
-        planned = own_import.plan(db_target, built['content'], sections=['collection', 'views'])    # Places unticked: the box comes along as support
+        planned = own_import.plan(db_target, built['content'], sections=['places', 'collection', 'views'])
         applied = own_import.apply(db_target, planned['id'], queue=False)
         assert applied['counts']['copies'] == 1
         box = db_target.execute('SELECT storage_id FROM main.copy WHERE archived_at IS NULL').fetchone()[0]
@@ -575,8 +575,174 @@ def test_skipped_view_storage_not_created_when_collection_ticked(coll, tmp_path)
         saved_views.create(db_target, 'Taken')
         planned = own_import.plan(db_target, built['content'], sections=['collection', 'views'])
         applied = own_import.apply(db_target, planned['id'], queue=False)
-        assert applied['counts']['copies'] == 1
+        assert applied['counts']['copies'] == 0
         assert applied['counts']['views'] == 0
+        assert planned['rows']['copy'][0]['reason'] == 'Parent storage not found'
         names = {r[0] for r in db_target.execute('SELECT name FROM main.storage WHERE archived_at IS NULL')}
-        assert 'Copy Shelf' in names
+        assert 'Copy Shelf' not in names
         assert 'Skipped Shelf' not in names
+
+
+def _live_snapshot(db):
+    def flags(table, col, row_id):
+        return sorted(r[0] for r in db.execute(
+            f'SELECT f.name FROM main.{table} l JOIN main.flag f ON f.id=l.flag_id WHERE l.{col}=? AND f.archived_at IS NULL',
+            (row_id,),
+        ))
+
+    def name_of(table, row_id):
+        if row_id is None:
+            return None
+        row = db.execute(f'SELECT name FROM main.{table} WHERE id=? AND archived_at IS NULL', (row_id,)).fetchone()
+        return row[0] if row else None
+
+    def item_of(item_id):
+        row = db.execute('SELECT born_provider, born_namespace, born_key, kind FROM main.item WHERE id=?', (item_id,)).fetchone()
+        return list(row) if row else None
+
+    def color_of(color_id):
+        if color_id is None:
+            return None
+        row = db.execute('SELECT born_provider, born_key FROM main.color WHERE id=?', (color_id,)).fetchone()
+        return list(row) if row else None
+
+    copies = [
+        {
+            'item': item_of(r['item_id']),
+            'condition': r['condition'],
+            'note': r['note'],
+            'storage': name_of('storage', r['storage_id']),
+            'place': name_of('place', r['place_id']),
+            'flags': flags('copy_flag', 'copy_id', r['id']),
+        }
+        for r in db.execute('SELECT id, item_id, condition, note, storage_id, place_id FROM main.copy WHERE archived_at IS NULL')
+    ]
+    lots = [
+        {
+            'name': r['name'],
+            'note': r['note'],
+            'storage': name_of('storage', r['storage_id']),
+            'place': name_of('place', r['place_id']),
+        }
+        for r in db.execute('SELECT id, name, note, storage_id, place_id FROM main.lot WHERE archived_at IS NULL')
+    ]
+    stocks = [
+        {
+            'item': item_of(r['item_id']),
+            'color': color_of(r['color_id']),
+            'quantity': r['quantity'],
+            'condition': r['condition'],
+            'note': r['note'],
+            'storage': name_of('storage', r['storage_id']),
+            'place': name_of('place', r['place_id']),
+            'lot': name_of('lot', r['lot_id']),
+            'flags': flags('stock_flag', 'stock_id', r['id']),
+        }
+        for r in db.execute('SELECT id, item_id, color_id, quantity, condition, note, storage_id, place_id, lot_id FROM main.stock WHERE archived_at IS NULL')
+    ]
+    wishes = [
+        {
+            'item': item_of(r['item_id']),
+            'color': color_of(r['color_id']),
+            'quantity': r['quantity'],
+            'condition': r['condition'],
+            'note': r['note'],
+            'flags': flags('wish_flag', 'wish_id', r['id']),
+        }
+        for r in db.execute('SELECT id, item_id, color_id, quantity, condition, note FROM main.wish WHERE archived_at IS NULL')
+    ]
+    return {
+        'copy': sorted(copies, key=lambda r: json.dumps(r, sort_keys=True)),
+        'lot': sorted(lots, key=lambda r: json.dumps(r, sort_keys=True)),
+        'stock': sorted(stocks, key=lambda r: json.dumps(r, sort_keys=True)),
+        'wish': sorted(wishes, key=lambda r: json.dumps(r, sort_keys=True)),
+    }
+
+
+@pytest.mark.parametrize('sections', [
+    ['collection'],
+    ['collection', 'wishes'],
+    ['wishes'],
+    ['places', 'collection', 'wishes'],
+    ['flags', 'collection', 'wishes'],
+])
+def test_views_tick_changes_nothing_for_collection_lots_stock_or_wishes(coll, tmp_path, sections):
+    shelf = coll.storage('View Shelf')
+    shop = coll.place('View Shop', kind='Shop')
+    tag = coll.flag('view-tag', 'tag')
+    status = coll.flag('view-status', 'status')
+    brick, plate = coll.item('parts', '3001'), coll.item('parts', '3023')
+    red, white = coll.colour('4'), coll.colour('15')
+
+    coll.add_copy('1000-1', condition='used', completeness='complete', note='plain copy')
+    coll.add_copy('1000-1', condition='used', completeness='complete', storage=shelf, note='shelf copy')
+    coll.add_copy('1000-1', condition='used', completeness='complete', place=shop, note='shop copy')
+    tagged_copy = coll.add_copy('1000-1', condition='used', completeness='complete', note='tagged copy')
+    coll.tag('copy', tagged_copy, tag)
+
+    coll.add_stock('part', brick, colour=red, quantity=3, condition='used', storage=shelf, note='shelf stock')
+    tagged_stock = coll.add_stock('part', plate, colour=white, quantity=2, condition='new', note='tagged stock')
+    coll.tag('stock', tagged_stock, tag)
+
+    coll.lot('View Lot', storage_id=shelf, note='shelf lot')
+
+    tagged_wish = coll.add_wish(coll.item('sets', '1000-2'), quantity=1, condition='any', note='tagged wish')
+    coll.tag('wish', tagged_wish, tag)
+
+    expected_views = {
+        'Shelf view': ('storage', 'View Shelf', 'storage'),
+        'Shop view': ('place', 'View Shop', 'place'),
+        'Tag view': ('tag', 'view-tag', 'flag'),
+        'Status view': ('flag', 'view-status', 'flag'),
+    }
+    saved_views.create(coll.db, 'Shelf view', filters={'storage': shelf})
+    saved_views.create(coll.db, 'Shop view', filters={'place': shop})
+    saved_views.create(coll.db, 'Tag view', filters={'tag': tag})
+    saved_views.create(coll.db, 'Status view', filters={'flag': status})
+
+    content = own_export.build(coll.db)['content']
+
+    with closing(connect(_fresh_db(tmp_path, 'without_views'))) as db_without, \
+            closing(connect(_fresh_db(tmp_path, 'with_views'))) as db_with:
+        plan_without = own_import.plan(db_without, content, sections=sections)
+        own_import.apply(db_without, plan_without['id'], queue=False)
+
+        plan_with = own_import.plan(db_with, content, sections=[*sections, 'views'])
+        applied_with = own_import.apply(db_with, plan_with['id'], queue=False)
+
+        present = [t for t in ('lot', 'copy', 'stock', 'wish') if t in plan_without['counts'] or t in plan_with['counts']]
+        assert {t: plan_with['counts'].get(t) for t in present} == {t: plan_without['counts'].get(t) for t in present}
+        assert _live_snapshot(db_with) == _live_snapshot(db_without)
+
+        assert applied_with['counts']['views'] == len(expected_views)
+        listed = {v['name']: v for v in saved_views.listing(db_with)}
+        assert set(listed) == set(expected_views)
+        for view_name, (filter_key, target_name, table) in expected_views.items():
+            target_id = listed[view_name]['stored_filters'][filter_key]
+            found = db_with.execute(f'SELECT name FROM main.{table} WHERE id=? AND archived_at IS NULL', (target_id,)).fetchone()
+            assert found is not None and found[0] == target_name
+
+
+def test_undo_import_with_collection_and_views_takes_support_rows_copies_and_views_back(coll, tmp_path):
+    shelf = coll.storage('Undo Shelf')
+    shop = coll.place('Undo Shop', kind='Shop')
+    tag = coll.flag('undo-tag', 'tag')
+    coll.add_copy('1000-1', condition='used', completeness='complete', note='plain')
+    saved_views.create(coll.db, 'Undo view', filters={'storage': shelf, 'place': shop, 'tag': tag})
+    content = own_export.build(coll.db)['content']
+
+    with closing(connect(_fresh_db(tmp_path, 'undo_coll_views'))) as db_target:
+        planned = own_import.plan(db_target, content, sections=['collection', 'views'])
+        applied = own_import.apply(db_target, planned['id'], queue=False)
+        assert applied['counts']['copies'] == 1
+        assert applied['counts']['views'] == 1
+        assert db_target.execute("SELECT count(*) FROM main.storage WHERE name='Undo Shelf' AND archived_at IS NULL").fetchone()[0] == 1
+        assert db_target.execute("SELECT count(*) FROM main.place WHERE name='Undo Shop' AND archived_at IS NULL").fetchone()[0] == 1
+        assert db_target.execute("SELECT count(*) FROM main.flag WHERE name='undo-tag' AND archived_at IS NULL").fetchone()[0] == 1
+
+        own_import.undo(db_target, applied['event_id'])
+        assert db_target.execute('SELECT count(*) FROM main.copy WHERE archived_at IS NULL').fetchone()[0] == 0
+        assert saved_views.listing(db_target) == []
+        assert db_target.execute("SELECT count(*) FROM main.storage WHERE name='Undo Shelf' AND archived_at IS NULL").fetchone()[0] == 0
+        assert db_target.execute("SELECT count(*) FROM main.place WHERE name='Undo Shop' AND archived_at IS NULL").fetchone()[0] == 0
+        assert db_target.execute("SELECT count(*) FROM main.flag WHERE name='undo-tag' AND archived_at IS NULL").fetchone()[0] == 0

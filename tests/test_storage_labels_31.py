@@ -60,7 +60,7 @@ def test_upgrade_fixture_copy_backfills_creation_order_and_is_idempotent(tmp_pat
         db.commit()
     target = tmp_path/'restored.db'
     shutil.copyfile(fixture,target)
-    assert upgrade(target) == upgrade(target) == '4.17'
+    assert upgrade(target) == upgrade(target) == '4.18'
     with closing(sqlite3.connect(target)) as db:
         assert db.execute('SELECT id,short_id FROM storage ORDER BY short_id').fetchall() == [('a','S-0001'),('c','S-0002'),('b','S-0003')]
         with pytest.raises(sqlite3.IntegrityError):
@@ -190,8 +190,8 @@ def test_api_web_mcp_share_plan_and_read_download(client,app4,v2,coll,pair,monke
     direct=call(v2,'/storages/labels'+query,token=token)
     assert direct.status_code==200
     result=Adapter(InProcessClient(app4,token)).call_tool('storage_labels',dict(ids=identifier,layout='a4-21'))
-    assert not result.isError and result.structuredContent == direct.json['data']
-    link=urlsplit(result.structuredContent['url'])
+    assert not result.is_error and result.structured_content == direct.json['data']
+    link=urlsplit(result.structured_content['url'])
     pdf=call(v2,link.path.removeprefix('/api/v2')+'?'+link.query,token=token)
     assert pdf.data==b'%PDF-synthetic' and pdf.mimetype=='application/pdf'
     assert call(v2,'/storages/labels.pdf?ids='+identifier+'&layout=tape-62',token=token).status_code==422
@@ -403,7 +403,7 @@ def test_missing_segno_all_transports(client, app4, v2, coll, pair, monkeypatch)
         assert response.status_code == 503
         assert response.json['detail'] == labels.UNAVAILABLE_MESSAGE
     result = Adapter(InProcessClient(app4, token)).call_tool('storage_labels', dict(ids=identifier))
-    assert result.isError
+    assert result.is_error
     assert 'Retry' in str(result)
 
 
@@ -452,13 +452,13 @@ def test_api_and_mcp_refuse_labels_without_a_usable_address(app4, v2, coll, pair
         assert 'Set the label address in Settings first' in response.json['detail']
     # The MCP in-process client's host is http://localhost; the real, unpatched download must not run.
     result = Adapter(InProcessClient(app4, token)).call_tool('storage_labels', dict(ids=identifier))
-    assert result.isError and 'Set the label address in Settings first' in str(result)
+    assert result.is_error and 'Set the label address in Settings first' in str(result)
     labels.save_address(coll.db, 'https://bricks.example')
     assert call(v2, '/storages/labels' + query, token=token).status_code == 200
     pdf = call(v2, '/storages/labels.pdf' + query, token=token)
     assert pdf.status_code == 200 and pdf.data.startswith(b'%PDF')
     result = Adapter(InProcessClient(app4, token)).call_tool('storage_labels', dict(ids=identifier))
-    assert not result.isError
+    assert not result.is_error
 
 
 def test_real_200_storages_a4_14_pdf_within_a_time_bound(coll):

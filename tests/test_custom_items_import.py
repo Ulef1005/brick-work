@@ -688,11 +688,11 @@ def test_mcp_previews_and_adds_a_set_from_a_text_file(mcp, db):
     _link(db, '3001', 'part', '2456x')
     file = {'name': 'harbour.csv', 'text': _csv(*ROWS).decode()}
     shown = mcp.call_tool('preview_custom_set_parts', {'parts_file': file})
-    assert not shown.isError, shown.content[0].text
+    assert not shown.is_error, shown.content[0].text
     digest = json.loads(shown.content[0].text)['data']['digest']
     result = mcp.call_tool('add_custom_set', {'name': 'Harbour', 'own_design': True, 'parts_file': file, 'choices': CONFIRM,
                                               'parts_digest': digest})
-    assert not result.isError, result.content[0].text
+    assert not result.is_error, result.content[0].text
     [version] = _versions(db, json.loads(result.content[0].text)['data']['item_id'])
     assert (version['file_name'], _stored(db, version['id'])[2]['state']) == ('harbour.csv', 'matched')
 
@@ -702,7 +702,7 @@ def test_mcp_refuses_a_lone_surrogate_in_a_file(mcp, db, field):
     file = {'name': 'a.csv', 'text': 'part_num\n', field: 'a\ud800.csv'}
     before = _state(db)
     result = mcp.call_tool('preview_custom_set_parts', {'parts_file': file})
-    assert result.isError and json.loads(result.content[0].text)['code'] == 'validation_failed'
+    assert result.is_error and json.loads(result.content[0].text)['code'] == 'validation_failed'
     assert _state(db) == before
 
 

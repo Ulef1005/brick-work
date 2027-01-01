@@ -503,7 +503,7 @@ def test_a_copy_change_recorded_before_the_upgrade_is_undone_after_it(tmp_path):
         assert 'custom_version_id' not in after[0]
         event_id = collection.receipt(old, [('copy', before, after)], 'save')
         old.commit()
-    assert bring_up_to_date(path) == '4.17'
+    assert bring_up_to_date(path) == '4.18'
     with closing(connect(path, tmp_path / 'catalogue.db')) as db:
         undo.undo_event(db, event_id, via='app', actor=None)
         assert tuple(db.execute("SELECT note, custom_version_id FROM copy WHERE id='c1'").fetchone()) == ('before', None)

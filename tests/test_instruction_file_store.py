@@ -94,7 +94,7 @@ def test_queue_startup_work_sweeps_stale_instruction_parts(tmp_path, monkeypatch
     db_path = tmp_path / 'collection.db'
     admin.ensure_collection(db_path)
     folder = tmp_path / 'data/instructions'
-    folder.mkdir(parents=True)
+    folder.mkdir(parents=True, exist_ok=True)
     old_part = folder / 'a.pdf.old.part'
     fresh_part = folder / 'b.pdf.fresh.part'
     pdf = folder / 'c.pdf'

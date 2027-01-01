@@ -64,8 +64,9 @@ class Dump:
     def path(self, name):
         return self.directory / f'{name}.csv.gz'
 
-    def rows(self, name):
-        """Yield the data rows of one file as lists of strings; the header is checked, rows are counted when read to the end."""
+    def rows(self, name, keep=False):
+        """Yield the data rows of one file as lists of strings; the header is checked, rows are counted when read to the end.
+        `keep` leaves the file's buffer in place for a later pass."""
         count = 0
         expected = HEADERS.get(name) or OPTIONAL_HEADERS[name]
         try:
@@ -83,7 +84,8 @@ class Dump:
         except (OSError, EOFError, UnicodeDecodeError, zlib.error, csv.Error) as exc:
             raise DumpError(f'{self.path(name).name} cannot be read: {exc}') from exc
         self.rows_read[name] = count
-        self._data.pop(name, None)                  # the buffer is released once its rows have been consumed
+        if not keep:
+            self._data.pop(name, None)              # the buffer is released once its rows have been consumed
 
     def files(self):
         """[{name, bytes, sha256, rows}] for every file; rows is known once the file has been read to the end."""

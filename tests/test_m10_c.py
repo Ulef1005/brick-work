@@ -11,7 +11,7 @@ from contextlib import closing
 from bs4 import BeautifulSoup
 import pytest
 
-from brickwork.store4 import jobs as fetch_jobs
+from brickwork.store4 import build_child, jobs as fetch_jobs
 from brickwork.store4.cli import Paths
 from brickwork.web import admin_ops, catalogue_jobs
 from tests.app4 import app4, client, coll, csrf, pair, read, world  # noqa: F401  (the fixtures)
@@ -549,6 +549,7 @@ def test_r5_raw_errors_never_reach_the_job_row_or_the_page(client, pair, coll, p
     assert state['state'] == 'failed'
     html, soup = page(client, 'catalogue')
     assert 'private' not in html and str(tmp_path) not in html
+    monkeypatch.setattr(catalogue_jobs, 'STEP_RUNNER', lambda step, request, **_: build_child.perform(step, request))   # the fake is seen
     monkeypatch.setattr(catalogue_jobs.cli, 'build', lambda *a, **k: (_ for _ in ()).throw(RuntimeError(f'boom at {secret}')))
     monkeypatch.setattr(catalogue_jobs, 'FETCH', None)
     catalogue_jobs.FETCH = lambda url: (served_files[url.rsplit('/', 1)[1]], 'x')

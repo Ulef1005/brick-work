@@ -139,6 +139,7 @@ def register(app):
     from . import custom_sets, write_collection, write_identity, write_money, write_where  # noqa: F401 — the routes of M.11c
     from . import identifications, jobs, orders, sources, sync, system  # noqa: F401 — the routes of M.11d
     from . import views  # noqa: F401 — the routes of saved views (#2016)
+    from . import duplicates  # noqa: F401 — the routes of duplicate sets (#2053)
     app.register_blueprint(blueprint())
     previous = {404: _previous(app, 404), 405: _previous(app, 405)}
 

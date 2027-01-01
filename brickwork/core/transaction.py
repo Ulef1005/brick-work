@@ -3,6 +3,8 @@ from contextlib import contextmanager
 from contextvars import ContextVar
 import sqlite3
 
+from ..store4 import reconciling
+
 _SCOPES = ContextVar('core_transaction_scopes', default=())
 
 
@@ -32,7 +34,7 @@ def transaction(db):
                 db.execute('RELEASE core_write')
         else:
             with db:
-                db.execute('BEGIN IMMEDIATE')
+                reconciling.begin_immediate(db)
                 yield
     except BaseException:
         for callback in reversed(callbacks): callback()

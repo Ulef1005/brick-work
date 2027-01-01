@@ -17,17 +17,18 @@ On/off settings take `1` for on. Where a setting accepts more spellings, the tab
 |---|---|---|
 | `BW_AUTHENTICATION_PASSWORD` | none | The browser login password. Without it the server refuses to start, unless `BW_ALLOW_NO_LOGIN=1`. |
 | `BW_ALLOW_NO_LOGIN` | off | `1` (or `true`, `yes`) runs without a password on purpose: anyone who can reach the app can edit the collection, export the database and create API tokens. |
-| `BW_AUTHENTICATION_KEY` | generated | Signs browser sessions. When empty, a key is generated into `session.key` beside the database. Changing it ends every session. |
-| `BW_SECURE_COOKIES` | off | `1` sends the session cookie only over HTTPS. Set it when the app is served over HTTPS. |
+| `BW_AUTHENTICATION_KEY` | generated | Signs browser sessions. When empty, a key is generated into `session.key` beside the database. Changing it ends every session. Whatever the key is, a session ends 30 days after the login. Brick Work keeps what it needs for that in `sign-in.json` beside the database; without a writable folder every restart ends the sessions, even with a key set. |
+| `BW_SECOND_FACTOR` | none | `off` removes the second factor of the login and ends every session at the next start, also with `BW_READ_ONLY`. While it is set, no second factor can be set up and no new recovery codes are made. It also sets a damaged `sign-in.json` aside (as `sign-in.json.damaged`, or with a number, such as `.damaged-2`, when that name is taken) and starts a new one. It is the way back in when the authenticator app and the recovery codes are lost: then remove the setting again. Someone who knows your password can keep authenticator codes blocked with wrong codes; a recovery code still works then. Any other value has no effect. This version has no page to set a second factor up yet. |
+| `BW_SECURE_COOKIES` | off | `1` sends the session cookie only over HTTPS. On HTTPS requests the app then also sends `Strict-Transport-Security`, so the browser refuses plain HTTP for this address for a year. Set it only when HTTPS stays. Behind a proxy it needs `BW_TRUSTED_PROXIES`. |
 | `BW_TRUSTED_PROXIES` | `0` | How many reverse proxies in front of the app are trusted for their `X-Forwarded-*` headers (client address, scheme, host). Usually `1` behind a proxy; `0` trusts none, which is right when clients reach the app directly. |
-| `BW_LOGIN_MAX_FAILURES` | `5` | Failed logins or API token checks per client address before the back-off starts. A value that is not a positive whole number falls back to the default. |
-| `BW_LOGIN_MAX_DELAY` | `300` | Longest back-off, in seconds. The wait starts at 1 s and doubles up to this; a successful login resets it. |
-| `BW_SECRET_KEY` | generated into `data/secret.key` on first use | Fernet key that encrypts the source keys you enter in **Tools & Admin → Settings → Keys and sources**. When set, it always wins and no file is made. When unset, Brick Work makes a key once and keeps it in `secret.key` beside `brickwork.db` (mode 600). If the data folder is not writable, key entry stays disabled and keys come from the environment only; set `BW_SECRET_KEY` to a key made with `python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"`, or make the folder writable. Keep the key safe: stored keys cannot be read without it. |
+| `BW_LOGIN_MAX_FAILURES` | `5` | Failed logins or API token checks per client address before the back-off starts. Also applies to codes of a second factor. A value that is not a positive whole number falls back to the default. |
+| `BW_LOGIN_MAX_DELAY` | `300` | Longest back-off, in seconds. The wait starts at 1 s and doubles up to this; a successful login resets it. Also applies to codes of a second factor. |
+| `BW_SECRET_KEY` | generated into `data/secret.key` on first use | Fernet key that encrypts the source keys you enter in **Tools & Admin → Settings → Keys and sources**. It also protects the secret of a second factor. When set, it always wins and no file is made. When unset, Brick Work makes a key once and keeps it in `secret.key` beside `brickwork.db` (mode 600). If the data folder is not writable, key entry stays disabled and keys come from the environment only; set `BW_SECRET_KEY` to a key made with `python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"`, or make the folder writable. Keep the key safe: stored keys cannot be read without it. |
 | `BW_API_TOKEN` | none | A bootstrap API token with admin scope, also used by `brickwork mcp` when no `--token-file` is given. Optional: stored tokens are created in the app or with `brickwork token create`. It cannot be revoked through the API. |
 | `BW_MCP_WRITE` | off | `1` turns on the MCP server's write tools, as `brickwork mcp --allow-write` does. Only `1` counts. |
 | `BW_MCP_INSTRUCTIONS_FILE` | none | A UTF-8 text file (at most 16 KB) with your own rules for assistants, sent after Brick Work's own text when an assistant connects. Read when `brickwork mcp` starts; a file it cannot use stops the start. The rules guide the assistant and are no access control. Example: `/app/data/mcp-rules.txt`. See [Connect an assistant](../how-to/connect-an-assistant.md#give-the-assistant-your-own-rules). |
 
-The back-off counts per client address, for failed logins and for failed API token checks. The counters live in the app process, so a restart clears them and each worker process keeps its own count. Keep the app behind a VPN or a rate-limiting proxy when it is reachable from the internet.
+The back-off counts per client address, for failed logins and for failed API token checks. The counters of passwords and API tokens live in memory per process, so a restart clears them and each worker process keeps its own count. `brickwork mcp` over HTTP is a second process that also serves the login page, so it counts on its own. Wrong codes of a second factor are also counted per login in `sign-in.json`, so a restart does not clear that count and all processes share it. Keep the app behind a VPN or a rate-limiting proxy when it is reachable from the internet.
 
 With Docker, make the `BW_SECRET_KEY` key with this command, put it in `data/.env` and retain it securely:
 
@@ -41,7 +42,7 @@ docker compose run --rm --entrypoint python brickwork -c 'from cryptography.fern
 |---|---|---|
 | `BW_HOST` | `0.0.0.0` | Address the server listens on (inside the container). |
 | `BW_PORT` | `3333` | Port the server listens on. |
-| `BW_READ_ONLY` | off | `1` (or `true`, `yes`, `on`) refuses changes in the browser and the API. In the CLI it covers the `token` and `wishlist` commands and the database export; other CLI commands, such as `settings set`, still write. |
+| `BW_READ_ONLY` | off | `1` (or `true`, `yes`, `on`) refuses changes in the browser and the API. In the CLI it covers the `token` and `wishlist` commands, `import-file --apply` and `trim-prices`; other CLI commands, such as `settings set`, still write. `move export` works, and a file in `restore/` is not taken in. |
 | `BW_DEBUG` | off | `1` shows the exception and traceback on error pages and logs at debug level. Never on a reachable install. |
 | `BW_DARK_MODE` | off | `1` makes dark the default theme; each browser can still choose. |
 | `BW_IMPORT_MAX_MB` | `200` | Largest database import upload, in MB. It is also the cap for any request body; smaller per-upload limits (photos, PDFs, order files) stay as they are. |
@@ -60,6 +61,7 @@ The `BW_HIDE_*` settings only remove the entry; the pages still open from a link
 | Variable | Default | What it does |
 |---|---|---|
 | `BW_DB_PATH` | `data/brickwork.db` | The database file. The catalogue (`catalogue.db`), the session key, import and sync plans live in the same folder. |
+| `BW_AUTO_BACKUP` | off | `1` (or `true`, `yes`) writes a backup file into `backup/` beside the database at the start and once a day, and keeps the newest two. Nothing is written on a read-only instance. See [Automatic backups](../how-to/back-up-and-restore.md#automatic-backups). |
 | `BW_MEDIA_PATH` | the database folder | Where pictures, thumbnails, your own photos, identification thumbnails, instruction PDFs, 3D models (`data/models/`) and the 3D shapes of parts (`data/part-shapes/`) live, under its `data/` folder. Moving media means moving `data/images`, `data/thumbs`, `data/instructions`, `data/identifications` and `data/models` there; nothing in the database changes. |
 | `BW_MIGRATION_REPORT` | `migration-report/` beside the database | The folder Tools & Admin reads the migration report from (`summary.md`, `proof.json` and the CSV files a 3.3 to 4.0 migration writes). Read only; the report download links serve only files in this folder. |
 | `BW_INSTRUCTION_FOLDER` | `/app/instructions` | The folder with your own instruction PDFs. Brick Work only reads it, never writes to it, and does not include it in the backup. |
@@ -122,3 +124,9 @@ In **Tools & Admin > Settings > Labels**, set **Address on printed labels** to a
 Leave it empty to use the incoming request address. Paths, credentials, queries and fragments are refused.
 Localhost and bare IP addresses show a warning in the label dialog.
 The save confirmation offers **Undo**. Saving the same address after trimming whitespace and trailing slashes says **Nothing changed**, without a new History entry or Undo banner. Changing this setting affects new labels. Previously printed codes keep their original address.
+
+## Language
+
+The language of the app's pages is not an environment variable. It is stored in the database; set it with `brickwork settings set language VALUE` or through API v2. `auto` (the default) means your browser's language, else English; `en` is English.
+
+German is not offered yet, so `de` can be stored but has no effect until then.

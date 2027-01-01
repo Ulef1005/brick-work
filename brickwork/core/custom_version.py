@@ -16,6 +16,7 @@ from .transaction import transaction
 SAME_FILE = 'This is the parts list {name} already has. Nothing was changed.'
 LENT = 'Parts of {copy} are lent. Return them first, then import the new version.'
 BORROWS = '{copy} holds parts lent by a donor. Return them first, then import the new version.'
+SEALED = '{copy} is marked sealed. Change its completeness first, then import the new version.'
 USED_SINCE = 'The new version cannot be undone any more. Parts that moved to your loose stock have been used since.'
 STALE = 'The parts list changed since the comparison. Nothing was imported. Compare again.'
 _ROW_TABLES = ('copy_part', 'copy_figure')
@@ -88,9 +89,10 @@ def _refuse(db, item_id, latest, parts):
                 raise errors.Conflict(sentence.format(copy=_copy_labels(db, ids)[copy_id]))
 
 
-def _plans(db, item_id, lines, stamp, same_of=None, only=None):
-    """`(target, [(copy, checked as a whole, plan)])` for every live copy of the set, or those of them in `only`; reads only."""
-    from . import items
+def _plans(db, item_id, lines, stamp, same_of=None, only=None, keep_sealed=False):
+    """`(target, [(copy, checked as a whole, plan)])` for every live copy of the set, or those of them in `only`; reads only.
+    With `keep_sealed`, a sealed copy that would get or lose pieces is `errors.Conflict`."""
+    from . import build_state, items
 
     copy_rows = [copy for copy in row_store.live_copies(db, item_id) if only is None or copy['id'] in only]
     ids = [copy['id'] for copy in copy_rows]
@@ -104,15 +106,28 @@ def _plans(db, item_id, lines, stamp, same_of=None, only=None):
         parts = part_rows.get(copy['id'], [])
         line_ids = {row['id'] for row in parts}
         subs = [r for r in given if r['copy_part_id'] in line_ids]
-        if same_of is not None:                                      # the same file: a copy it changes nothing on keeps every mark
+        sealed = keep_sealed and build_state.shown(copy) == 'sealed'
+        plan = None
+        if same_of is not None or sealed:                            # no whole check: such a plan holds only what changes pieces
             plan = row_store.plan_copy(parts, figure_rows.get(copy['id'], []), subs, target, False, stamp)
-            if plan.is_empty:
+            if sealed and not plan.is_empty:
+                raise errors.Conflict(SEALED.format(copy=_copy_labels(db, ids)[copy['id']]))
+            if same_of is not None and plan.is_empty:                # the same file: a copy it changes nothing on keeps every mark
                 plans.append((copy, False, plan))
                 continue
         whole = copies.is_checked(db, copy['id'])
-        plan = row_store.plan_copy(parts, figure_rows.get(copy['id'], []), subs, target, whole, stamp)
+        if plan is None or whole:
+            plan = row_store.plan_copy(parts, figure_rows.get(copy['id'], []), subs, target, whole, stamp)
         plans.append((copy, whole, plan))
     return target, plans
+
+
+def _prepared(db, item_id, latest, parts, choices, stamp):
+    """`(answered parts, target, plans)` after every refusal. One way for the comparison and the import, so they cannot disagree."""
+    _refuse(db, item_id, latest, parts)
+    answered = custom_items.apply_choices(carried(db, item_id, parts), choices or [])
+    target, plans = _plans(db, item_id, answered['lines'], stamp, _same_of(latest, parts), keep_sealed=True)
+    return answered, target, plans
 
 
 def _summaries(db, plans):
@@ -158,9 +173,7 @@ def compare(db, item_id, parts, choices=None):
     not_matched, new, different, removed, unchanged, copies)`; `base_version_id` goes back to `import_version`."""
     custom_items._require_live(db, item_id)
     latest = store.latest_version(db, item_id)
-    _refuse(db, item_id, latest, parts)
-    answered = custom_items.apply_choices(carried(db, item_id, parts), choices or [])
-    target, plans = _plans(db, item_id, answered['lines'], now(), _same_of(latest, parts))
+    answered, target, plans = _prepared(db, item_id, latest, parts, choices, now())
     _, old_parts, old_figures = store.latest_lines(db, item_id)
     differences = _differences(db, _with_figures(old_parts, old_figures),
                                _with_figures(target.parts, {f.item_id: f.quantity for f in target.figures}))
@@ -254,11 +267,9 @@ def import_version(db, item_id, parts, *, choices=None, base_version_id=None, re
         latest_id = None if latest is None else latest['id']
         if latest_id != base_version_id:
             raise errors.Conflict(STALE)
-        _refuse(db, item_id, latest, parts)
-        answered = custom_items.apply_choices(carried(db, item_id, parts), choices or [])
         stamp = now()
         same_of = _same_of(latest, parts)
-        target, plans = _plans(db, item_id, answered['lines'], stamp, same_of)
+        answered, target, plans = _prepared(db, item_id, latest, parts, choices, stamp)
         summaries = _summaries(db, plans)
         _project(db, target)
         copy_ids = [copy['id'] for copy, _, _ in plans]

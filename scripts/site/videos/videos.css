@@ -1,0 +1,190 @@
+/* The video cards, and the page "Tutorial videos": violet over the whole width, under the yellow header. The cards' rules stand on their own, so that
+   another page can use them; the page's rules are under `main.videos` and the yellow header's under `html.tw-light[data-theme-fixed]:has(main.videos)`.
+   The media query at the end must stay last: it wins by order. */
+
+html.tw-light[data-theme-fixed]:has(main.videos) {
+  --vd-ink: #1A1E1E;
+  --vd-yellow: #FFC629;
+
+  /* The header keeps the site's layout. */
+  .top {
+    border-bottom: 1.5px solid var(--vd-ink);
+    background: var(--vd-yellow);
+  }
+
+  .top nav a,
+  .top a.gh,
+  .menu > summary {
+    color: var(--vd-ink);
+  }
+
+  .top nav a[aria-current="page"] {
+    box-shadow: inset 0 -3px 0 var(--vd-ink);
+  }
+}
+
+/* ---------------------------------------------------------------- the page */
+
+main.videos {
+  --tw-focus-color: #fff;
+  max-width: none;
+  margin: 0;
+  padding: 56px max(24px, calc((100vw - 1240px) / 2)) 72px;
+  background: #6A2BD0;
+  color: #fff;
+  font: 400 17px/27px 'IBM Plex Sans', var(--tw-font);
+
+  & :focus-visible {
+    outline-offset: 3px;
+  }
+
+  & :is(h1, h2, p) {
+    margin: 0;
+  }
+
+  & :is(h1, h2) {
+    font-weight: 700;
+    letter-spacing: -.04em;
+    line-height: .98;
+    text-wrap: balance;
+  }
+
+  & h1 {
+    font-size: clamp(46px, 7.4vw, 104px);
+    line-height: .93;
+  }
+
+  & h2 {
+    margin-bottom: 24px;
+    font-size: clamp(28px, 3vw, 40px);
+  }
+
+  & section {
+    margin-top: 56px;
+  }
+
+  .vd-lede {
+    max-width: 56ch;
+    margin-top: 20px;
+    font-size: 19px;
+    line-height: 30px;
+  }
+}
+
+/* ---------------------------------------------------------------- the cards */
+
+.vd-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 32px 24px;
+}
+
+.vd-card {
+  min-width: 0;
+}
+
+.vd-v {
+  position: relative;
+  display: block;
+  color: inherit;
+  text-decoration: none;
+}
+
+.vd-v img,
+.vd-frame {
+  display: block;
+  width: 100%;
+  height: auto;
+  aspect-ratio: 16/9;
+  border: 0;
+  border-radius: 8px;
+}
+
+.vd-card b {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  margin-top: 12px;
+  font-size: 17px;
+  line-height: 23px;
+  font-weight: 600;
+}
+
+.vd-card b > span:last-child {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+#main .vd-card b,
+#main .vd-card b > span:last-child {
+  -webkit-hyphens: manual;
+  hyphens: manual;
+}
+
+.vd-v:hover b > span:last-child {
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+
+.vd-length {
+  font-weight: 400;
+  white-space: nowrap;
+}
+
+.vd-play {
+  position: relative;
+  flex: none;
+  width: 44px;
+  height: 44px;
+  border-radius: 6px;
+  background: #1A1E1E;
+}
+
+.vd-play::before {
+  content: "";
+  position: absolute;
+  left: 17px;
+  top: 13px;
+  border: 9px solid transparent;
+  border-left: 14px solid #fff;
+  border-right: 0;
+}
+
+.vd-guide {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  color: inherit;
+  font-size: 15px;
+  font-weight: 500;
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+
+/* Read aloud, not shown. */
+.vd-sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+@media (max-width: 800px) {
+  .vd-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 24px 14px;
+  }
+
+  .vd-card b {
+    font-size: 15px;
+    line-height: 20px;
+  }
+
+  main.videos .vd-lede {
+    font-size: 17px;
+    line-height: 27px;
+  }
+}

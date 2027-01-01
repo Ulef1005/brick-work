@@ -100,6 +100,11 @@ Use this table to get from what the person says to the right page.
 | "I want to buy everything that is missing." | Order missing parts | [Order the parts all your sets are missing](docs/how-to/order-missing-parts.md) |
 | "What is this copy worth? I might sell it." | Sell this copy | [Keep it or part it out](docs/tutorials/value-and-selling.md) |
 | "My sets are on Rebrickable or Brickset." | Sync | [Sync your collection](docs/how-to/sync-collection.md) |
+| "I designed this model myself." | Custom set | [Add a custom set](docs/how-to/add-a-custom-set.md) |
+| "I know what the part looks like, but not its number." | 3D parts | [Find a part by words](docs/how-to/find-a-part-by-words.md) |
+| "I have a stack of boxes to add." | Scan | [Add sets by barcode](docs/how-to/add-by-barcode.md) |
+| "I want to use the parts of one set in others." | Parted out | [Part out a copy](docs/how-to/part-out-a-copy.md) |
+| "Could I build this set before I buy it?" | Can I build it? | [Look at a set before you buy it](docs/how-to/look-at-a-set-before-you-buy-it.md) |
 
 ## Part 4: bring a collection in, sync and keys
 

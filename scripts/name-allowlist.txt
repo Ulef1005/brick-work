@@ -56,6 +56,7 @@ scripts/site/agent-guide.md	BrickTracker	Agent guide (#1949): the import step na
 mkdocs.yml	\bimport-from-bricktracker\.md\b	nav: entry for the retained importer how-to.
 scripts/site/pages/*	BrickTracker|\bbrickwork import-bricktracker\b|app\.db	The coming-from pages name the retained BrickTracker importer and its source format.
 tests/test_site_pages.py	BrickTracker|\bbricktracker\b	Site tests name the coming-from/bricktracker page and its heading.
+tests/test_features_page.py	coming-from/bricktracker/|'BrickTracker'	Features page test asserts the coming-from/bricktracker link and its label.
 CHANGELOG.md	a page each for Rebrickable or Brickset, BrickLink, BrickTracker and another app	Changelog entry of the website coming-from pages (#345): the retained importer's source name.
 docs/index.md	\[BrickTracker\]\(https://gitea\.baerentsen\.space/FrederikBaerentsen/BrickTracker\)	Docs home: names the self-hosted tracker Brick Work grew from, as the README did.
 server.json	host\.docker\.internal	Docker's standard name for the host computer, used by the MCP Registry entry to reach the running install.
@@ -84,5 +85,7 @@ scripts/frame_check.py	\bbricktracker\b|\b(?:post_)?imports?[-_]bricktracker\b|_
 templates/web/toni/web/bw_sync_import.html	\bbricktracker\b|\b(?:post_)?imports?[-_]bricktracker\b|_inspect_bricktracker|\d+-import-bricktracker|bricktracker-export|test_bricktracker_import|test_a_bricktracker_[a-z_]+|BrickTracker	Import page (#523): the BrickTracker source format.
 tests/test_import_page.py	\bbricktracker\b|\b(?:post_)?imports?[-_]bricktracker\b|_inspect_bricktracker|\d+-import-bricktracker|bricktracker-export|test_bricktracker_import|test_a_bricktracker_[a-z_]+|BrickTracker	Import page tests (#523): the BrickTracker source format.
 scripts/code-refactor.toml	\bbricktracker(?:_[a-z0-9_]*)?\b|BrickTracker	Code refactor settings: path globs and keep-list prose naming the retained importer.
+scripts/translation-slices.toml	brickwork/core/importer/bricktracker(?:_upgrade|_migrations)?\b|Import migrations of BrickTracker	File names of the read-only importer.
+tests/test_translated_pages.py	'BrickTracker'	The retained importer name, the same in every language.
 design/screens-c/273-first-start-from-brick-work/*	<h2>BrickTracker</h2>	Approved first-start frame (#1998): the name of the retained importer on its card.
 design/sources/refresh/m4.py	'BrickTracker', 'Its app\.db	Source of the approved first-start frame (#1998): the name of the retained importer.

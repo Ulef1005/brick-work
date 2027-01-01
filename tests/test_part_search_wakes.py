@@ -7,11 +7,17 @@ import pytest
 
 from brickwork.core import drainer, part_search as ps
 from brickwork.core.connect import connect
-from brickwork.store4 import cli
+from brickwork.store4 import build_child, cli
 from brickwork.store4.cli import Paths
 from brickwork.store4.errors import Store4Error
 from brickwork.web import catalogue_jobs, views
 from tests.app4 import app4, pair  # noqa: F401
+
+
+@pytest.fixture(autouse=True)
+def in_process(monkeypatch):
+    """The heavy steps run here, so the fakes on `cli` are seen."""
+    monkeypatch.setattr(catalogue_jobs, 'STEP_RUNNER', lambda step, request, **_: build_child.perform(step, request))
 
 
 def test_startup_starts_worker_when_index_is_missing(app4, pair, monkeypatch):
@@ -52,7 +58,7 @@ def test_drainer_start_runs_again_when_index_becomes_due(app4, pair, monkeypatch
     monkeypatch.setattr(drainer.source_ops, 'register_handlers', lambda: None)
     calls = []
 
-    def fake_loop(path, sleep, *, stop=None):
+    def fake_loop(path, sleep, *, stop=None, run=None):
         calls.append(len(calls) + 1)
         if len(calls) == 1:
             ps.index_path(path).unlink()

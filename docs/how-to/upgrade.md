@@ -9,16 +9,30 @@ verified: 1.0
 
 Do this when a new version is out and you want to move to it. Most upgrades need nothing from you: start the new version and it brings the collection along. The one exception is the move from 0.5.x to 0.6.0, which you run yourself.
 
-**1.3.1:** From 1.3.0 there is no schema change. Read [After moving to 1.3.1](#after-moving-to-131).
+**1.4.0:** The schema changes from 4.12 to 4.17, and there is no way back without a backup. Stop Brick Work and copy `brickwork.db` and `catalogue.db` first, with any `-wal` files beside them. Then read [After moving to 1.4.0](#after-moving-to-140).
 
 **From 1.2.2 or older:** 3D models do not appear by themselves after the upgrade. Press **Set up 3D models** once on **Manage → Tools & Admin** ([After moving to 1.3.0](#after-moving-to-130-3d-models)).
 
 ## Before you upgrade
 
-1. Back up. Export the database (**Manage → Tools & Admin → Maintenance → Backup and database check → Export database**) and copy `secret.key` and the media folders. [Back up and restore](back-up-and-restore.md) has the steps. If you come from 1.2.2 or older, the export is not enough: follow **Moving to 1.3.0 or later** below.
+1. Back up. Stop Brick Work (with Docker: `docker compose stop`) and copy `brickwork.db` and `catalogue.db` together, with any `-wal` files beside them. Copy `secret.key` (if you have one), your settings file and the media folders too. [Back up and restore](back-up-and-restore.md) lists them. **Export database** alone is not enough to go back, because it does not hold the catalogue. From 1.5.0 on, a [move file](back-up-and-restore.md#restore-or-move-with-a-move-file) holds both databases and is an easier copy, but without API tokens and stored keys. A version older than 1.5.0 cannot take it in: unzip it and put both files back by hand.
 2. Read the entry for the new version in the [changelog](https://github.com/Ulef1005/brick-work/blob/main/CHANGELOG.md). It names any step you must take.
 
 The backup is also the way back. An upgrade that changes the schema is one-way.
+
+## The copy Brick Work makes
+
+*Since 1.5.0.*
+
+Before an upgrade changes the schema, Brick Work copies the database beside itself. The name is `brickwork.db.before-upgrade-<old version>-<time>`, for example `brickwork.db.before-upgrade-4.17-20270101T120000000000Z`. On a large database the first start takes longer.
+
+The copy does not hold the catalogue. So you still stop the app and copy both databases first, as above. This copy is the net below that.
+
+- **Free space:** the size of the database with its `-wal` file, plus 64 MB. With too little space, the log names the bytes needed, and the upgrade goes on without a copy. Do you come from 1.2.2 or older, with price data to trim? Then the first start needs space for two copies: the [backup before the trim](#130-smaller-price-data) and this one.
+- **How long it stays:** the newest copy stays. Older ones are removed after a successful upgrade. You can delete it after you have checked the collection. If an upgrade stops halfway and a later start finishes it, two copies stay until the next upgrade is completed. They are the one of the version you came from and the newest one. Older copies also stay when a start could make no copy. If the first start could make no copy, and a later start makes one in the middle of the upgrade, there is no copy of the version you came from. Then your own copy is the way back.
+- **The lock file:** a small file `brickwork.db.upgrade.lock` stays beside the database. Leave it.
+
+To use the copy, see [The copy before an upgrade](back-up-and-restore.md#the-copy-before-an-upgrade).
 
 ## What each version does
 
@@ -37,7 +51,7 @@ The backup is also the way back. An upgrade that changes the schema is one-way.
 | 1.2.1 | 1.2.2 | none (stays 4.9) | Nothing. | Start the older version on the same file. |
 | 1.2.2 | 1.3.0 | 4.9 to 4.12 | In place, when the app or a command first opens the file for writing, one step per version. 4.10 adds 3D models of sets. 4.11 adds stand-ins. 4.12 adds the stock row a stand-in was taken from. Brick Work also [trims stored price data](#130-smaller-price-data). It is one way, so copy `brickwork.db` and `catalogue.db` first. | Restore both copies and start 1.2.2 on them. 1.2.2 cannot open a 4.10, 4.11 or 4.12 file. |
 | 1.3.0 | 1.3.1 | none (stays 4.12) | Nothing. | Start 1.3.0 on the same files. No restore is needed. |
-| 1.3.1 | next release | 4.12 to 4.17 | In place, at the first read/write start, one step per version. It is one way: an older version refuses a 4.17 file, so back up first. | Restore the backup. 1.3.1 and older cannot open a 4.17 file. To export for an older version, leave Views out. |
+| 1.3.1 | 1.4.0 | 4.12 to 4.17 | In place, when the app or a command first opens the file for writing, one step per version. 4.13 adds the build state of a copy and lent parts. 4.14 adds models from your own files. 4.15 adds custom sets. 4.16 adds the instruction folder. 4.17 adds saved views. It is one way, so copy `brickwork.db` and `catalogue.db` first. | Restore both copies and start 1.3.1 on them. 1.3.1 and older cannot open a 4.13 to 4.17 file. |
 
 **Moving to 1.3.0 or later** (from 1.2.2 or any older version). Before you start the new version, stop Brick Work and copy `brickwork.db` and `catalogue.db` together, with any `-wal` files beside them. Copy `secret.key` (if you have one) and the media folders too. **Export database** does not hold the catalogue, so it is not enough here. No older version can open the upgraded file. To go back, restore both database copies and run them with the image of the version you came from, as in [Go back](#go-back).
 
@@ -88,7 +102,7 @@ With the Docker install, check out the release you want by its tag, then pull it
 
 ```sh
 git fetch
-git checkout v1.3.1
+git checkout v1.4.0
 docker compose pull         # 0.9.0 and older: docker compose build
 docker compose up -d
 ```
@@ -107,9 +121,19 @@ The first command checks the build provenance: the image was built by this repos
 
 ## Check the result
 
-1. Open `/api/v2/health` (no token). It shows the app version and the schema, for example `"app": "1.3.1"` and `"schema": "4.12"`. `/api/v1/health` answers the same.
+1. Open `/api/v2/health` (no token). It shows the app version and the schema, for example `"app": "1.4.0"` and `"schema": "4.17"`. `/api/v1/health` answers the same.
 2. Run `brickwork check` (with Docker: `docker compose exec brickwork brickwork check`), or press **Run integrity check** under **Manage → Tools & Admin → Maintenance → Backup and database check**. Both must pass.
 3. Open **Sets** and compare what you see with your last export if you kept a note of the counts.
+
+## After moving to 1.4.0
+
+*Since 1.4.0.*
+
+Your sets, parts, storage and prices stay as they are. The upgrade only adds empty tables and fields, so nothing needs to be set up again.
+
+- **Build state:** every copy starts without one. Set it on the set's page, or for many copies at once with [Edit many at once](edit-many-at-once.md).
+- **Exports for an older version:** leave **Views** out of a complete export that 1.3.1 or older should read.
+- **Optional:** [connect a folder with your instruction PDFs](add-a-box-or-instructions.md#read-pdfs-from-a-folder), or [load a fan build](load-a-build-from-back-of-the-box-builds.md). Both do nothing until you switch them on.
 
 ## After moving to 1.3.1
 
@@ -124,7 +148,7 @@ The upgrade adds the tables for 3D models but no models. Press **Set up 3D model
 
 **Known issue:** while the catalogue is built during the set-up, about a minute and a half or more, Brick Work may not respond. Wait for it and do not restart it.
 
-**Known issue:** a manual catalogue **Rebuild** drops the part lists, theme and picture of entries Rebrickable has retired, also ones you own. 1.2.2 does the same. Before you rebuild, stop Brick Work and copy `brickwork.db` and `catalogue.db`, with any `-wal` files beside them. To go back, stop it and put both copies back together; changes made after the copy are lost. Putting only the old catalogue file back does not work.
+**Up to 1.4.0:** a manual catalogue **Rebuild** dropped the part lists, theme and picture of entries Rebrickable has retired, also ones you own. Later versions keep them for everything in your collection. On 1.4.0 or older, before you rebuild, stop Brick Work and copy `brickwork.db` and `catalogue.db`, with any `-wal` files beside them. To go back, stop it and put both copies back together; changes made after the copy are lost. Putting only the old catalogue file back does not work.
 
 It needs about 800 MB of disk. That is the unpacked LDraw parts library (550 to 630 MB), the models (about 100 MB for 67) and a kept copy of the previous catalogue. The app used up to about 700 MB of memory while it ran. Not every set has a model: 63 of those 211 sets did.
 

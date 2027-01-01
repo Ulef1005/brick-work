@@ -105,7 +105,7 @@ const chooseFiles=async(mode,names)=>{
  assert.equal(nodes['result-count'].hidden,false);assert.equal(nodes['result-count'].textContent,'First 1 of 400 results');
  searchCount=1;await nodes.chips.children.at(-1).trigger();assert.equal(nodes['result-count'].hidden,true);
  assert.equal(confirmCalls,0);
- const result=nodes.results.children[0];assert.equal(result.children[1].children[1].textContent,'Synthetic\u00a0<set>'); // Text, never HTML; last words kept together.
+ const result=nodes.results.children[0];assert.equal(result.children[1].children.find(c=>c.tagName==='STRONG').textContent,'Synthetic\u00a0<set>'); // Text, never HTML; last words kept together.
  // Select is a toggle that only marks the item for review (Ulf, 2026-10-28: "Add to list" read as adding to the collection).
  const select=result.children.at(-1);assert.equal(select.textContent,'Select');assert.equal(nodes.review.disabled,true);assert.equal(nodes.queued.textContent,'Nothing selected yet');
  await select.trigger();assert.equal(select.textContent,'Selected');assert.equal(select.attributes['aria-pressed'],'true');assert.equal(nodes.queued.textContent,'1 selected');

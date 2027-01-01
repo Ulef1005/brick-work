@@ -16,6 +16,8 @@ ALLOWED_PDFS = {
     'docs/milestones/c-new-functionality.pdf',
     'docs/milestones/m-first-install-first-hour.pdf',
     'docs/milestones/n-sync-and-files.pdf',
+    'docs/milestones/o-faster-at-the-table.pdf',
+    'docs/milestones/p-build-state-and-custom-sets.pdf',
     'docs/milestones/u-brand-and-redesign.pdf',
     'docs/milestones/v-question-pages.pdf',
     'docs/milestones/y-code-refactor.pdf',

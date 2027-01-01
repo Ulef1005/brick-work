@@ -19,12 +19,15 @@ The bulk refresh (Settings, Tools & Admin) is `state`, `selection` and `queue`: 
 (scope `missing`) or every held item (scope `all`)."""
 from collections import defaultdict
 from datetime import datetime, timedelta, timezone
+from functools import partial
 import json
+import os
+import posixpath
 
 from ..store4 import keys as store_keys, lookup
 from ..store4.connect import has_catalogue, now
 from . import custom_items, errors, items, pipeline
-from .media import media_root
+from .media import images_identity, is_missing, media_root, stored_path
 from .pipeline import StepDone, StepFailed, StepWait
 from .sources import base, images
 from .transaction import transaction
@@ -73,6 +76,27 @@ def source_rank(sources, source):
         return len(sources)
     places = [sources.index(s) for s in pipeline.translate_picture_sources([source]) if s in sources]
     return min(places) if places else len(sources)
+
+
+def shown(sources, rows):
+    """The picture rows of ONE item that the screens show for some colour of its rows, as `{colour key of the row (0 for none): row}`.
+    A colour takes its own rows and those without a colour: the best rank in `sources`, then the newest, then the highest id."""
+    def best(row):
+        return -source_rank(sources, row['source']), str(row['fetched_at'] or ''), row['id']
+
+    found = {}
+    for key in {row['color_id'] or 0 for row in rows}:
+        row = max((r for r in rows if (r['color_id'] or 0) in (0, key)), key=best)
+        found[row['color_id'] or 0] = row
+    return found
+
+
+def shown_without_file(db, item_id, root):
+    """The colour keys whose shown picture has no file: only these are missing on the screens. A colour whose shown picture has no
+    colour counts under 0."""
+    rows = db.execute('SELECT id, color_id, local_path, source, fetched_at FROM main.picture WHERE item_id=?', (item_id,)).fetchall()
+    sources = order(db, _item(db, item_id)['kind'])
+    return {key for key, row in shown(sources, rows).items() if _gone(root, row['local_path'])}
 
 
 # ---------- what an item's pictures are for ----------
@@ -199,13 +223,60 @@ def _picture_url(db, source, item_id, color_id, *, job_id, http):
     return Rebrickable(db, http=http).picture_url(path, key, item_id=item_id, job_id=job_id)
 
 
-def _todo(db, job, item_id, payload, tracked):
-    """The colours `fetch` still serves: a refresh fetches each colour once per job (after a budget wait it resumes with the colours not
-    yet refreshed), else those with no picture. Single place, use it rather than writing a copy."""
+def _gone(root, stored):
+    """The file is not there; one that cannot be read, or whose stored path is refused, is not called gone."""
+    path = stored_path(root, stored)
+    if path is None:
+        return False
+    try:
+        return is_missing(path)
+    except OSError:
+        return False
+
+
+def _todo(db, job, item_id, payload, tracked, root):
+    """The colours `fetch` still serves: for a job that names `missing` colours (#2045) those of them whose shown file is still gone; else a
+    refresh fetches each colour once per job (after a budget wait it resumes with the colours not yet refreshed), else those with no
+    picture. Single place, use it rather than writing a copy."""
     refreshed = {r[0] for r in db.execute("SELECT operation FROM main.job_call WHERE job_id=? AND step='pictures'", (job['id'],))} if tracked else set()
+    if payload.get('missing') is not None:
+        gone = shown_without_file(db, item_id, root)
+        return [c or None for c in payload['missing'] if f'picture:{c}' not in refreshed and c in gone]
     vain = _asked_in_vain(db, item_id, job['id']) if payload.get('auto') else set()   # #1671: a job nobody asked for by hand
     return [c for c in colours_of(db, item_id)
             if (f'picture:{c or 0}' not in refreshed if payload.get('refresh') else (c or 0) not in vain and not served(db, item_id, c))]
+
+
+def _remove_hiding(db, root, item_id, color_id, identity, new_id):
+    """Remove the dead rows of this colour that rank above the new one and return them (#2045). A row may go only because its file is
+    gone and it would go on hiding the picture just fetched. The picture folder must still be the one the look saw: on a disk that was
+    taken away or replaced every file seems to be gone, so the folder is compared before and after the files are looked at. Call it in the
+    transaction that stores the new row."""
+    if images_identity(root) != identity:
+        return []
+    rows = db.execute('SELECT id, color_id, source, local_path, url, fetched_at FROM main.picture WHERE item_id=? AND color_key=coalesce(?, 0)',
+                      (item_id, color_id)).fetchall()
+    new = next(row for row in rows if row['id'] == new_id)
+    sources = order(db, _item(db, item_id)['kind'])
+    dead = []
+    for row in rows:
+        if row['id'] == new_id or not all(name in SOURCES for name in pipeline.translate_picture_sources([row['source']])):
+            continue
+        path = stored_path(root, row['local_path'], 'data/images/')
+        if path is None or posixpath.normpath(row['local_path']).startswith('data/images/own/'):
+            continue
+        if shown(sources, [row, new])[color_id or 0]['id'] != row['id']:
+            continue
+        try:
+            os.lstat(path)
+        except FileNotFoundError:
+            dead.append(row)
+        except OSError:
+            pass                                    # a file that cannot be read may well be there
+    if images_identity(root) != identity:
+        return []
+    db.executemany('DELETE FROM main.picture WHERE id=?', [(row['id'],) for row in dead])
+    return [{name: row[name] for name in ('id', 'source', 'local_path', 'url', 'fetched_at')} for row in dead]
 
 
 def fetch(db, job, source, *, http=None, image_http=None, root=None):
@@ -218,12 +289,17 @@ def fetch(db, job, source, *, http=None, image_http=None, root=None):
     payload = json.loads(job['payload'] or '{}')
     root = root or media_root(db)
     tracked = job['id'] is not None and db.execute("SELECT 1 FROM main.job_step WHERE job_id=? AND name='pictures'", (job['id'],)).fetchone() is not None
-    todo = _todo(db, job, item_id, payload, tracked)
+    todo = _todo(db, job, item_id, payload, tracked, root)
     stored, failed = 0, []
     for color_id in todo:
         try:
+            settle = None
+            if payload.get('missing') is not None:
+                identity = images_identity(root)            # before the download: the disk may go while it runs
+                if identity is not None and identity == payload.get('images'):
+                    settle = partial(_remove_hiding, db, root, item_id, color_id, identity)
             url = _picture_url(db, source, item_id, color_id, job_id=job['id'], http=http)
-            images.download(db, root, source, item_id, row['kind'], url, color_id=color_id, http=image_http)
+            images.download(db, root, source, item_id, row['kind'], url, color_id=color_id, http=image_http, settle=settle)
             stored += 1
             if tracked:
                 with transaction(db):

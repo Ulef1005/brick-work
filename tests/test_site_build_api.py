@@ -165,7 +165,7 @@ def test_mcp_fetches_the_list_without_an_address(app4, v2, api_site, monkeypatch
     source = _list_source(monkeypatch, _file(_build(), _build('invented-gate')))
     adapter = Adapter(InProcessClient(app4, BOOTSTRAP), allow_write=True)
     result = adapter.call_tool('fetch_site_builds', {})
-    assert not result.isError, result.content
+    assert not result.is_error, result.content
     text = result.content[0].text
     assert 'http' not in text and 'io_url' not in text and '/files/' not in text
     data = json.loads(text)['data']
@@ -421,7 +421,7 @@ def test_mcp_tools_list_and_load_site_build(app4, v2, api_site, monkeypatch):  #
     adapter = Adapter(InProcessClient(app4, BOOTSTRAP), allow_write=True)
 
     listed = adapter.call_tool('get_set_site_builds', {'no': NUMBER})
-    assert not listed.isError, listed.content
+    assert not listed.is_error, listed.content
     text = listed.content[0].text
     assert 'io_url' not in text and FILE not in text and '/files/' not in text
     data = json.loads(text)
@@ -430,7 +430,7 @@ def test_mcp_tools_list_and_load_site_build(app4, v2, api_site, monkeypatch):  #
     assert files.calls == []
 
     loaded = adapter.call_tool('load_site_build', {'no': NUMBER, 'page': PAGE})
-    assert not loaded.isError, loaded.content
+    assert not loaded.is_error, loaded.content
     text = loaded.content[0].text
     assert 'io_url' not in text and FILE not in text and '/files/' not in text
     body = json.loads(text)

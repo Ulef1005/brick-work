@@ -100,6 +100,51 @@ def test_forwarded_for_is_used_with_one_trusted_proxy(apps, monkeypatch):  # noq
     assert client.post('/login', data={'password': 'synthetic-password'}, headers={'X-Forwarded-For': '10.9.0.2'}).status_code == 302
 
 
+PROXY = {'REMOTE_ADDR': '172.16.0.2'}
+
+
+@pytest.fixture
+def proxied(monkeypatch):
+    """One trusted proxy, set before the app is built; the counters start empty."""
+    monkeypatch.setenv('BW_LOGIN_MAX_FAILURES', '2')
+    monkeypatch.setenv('BW_TRUSTED_PROXIES', '1')
+    throttle.LOGIN.clients.clear()
+    throttle.API.clients.clear()
+
+
+def proxy_login(client, forwarded, password='synthetic-password'):
+    return client.post('/login', data={'password': password}, headers={'X-Forwarded-For': forwarded}, environ_base=PROXY)
+
+
+def test_clients_behind_one_proxy_address_do_not_block_each_other(proxied, apps):  # noqa: F811
+    app = apps('toni')
+    first, second = app.test_client(), app.test_client()
+    for _ in range(2):
+        proxy_login(first, '10.9.0.1', 'wrong')
+    assert proxy_login(first, '10.9.0.1').status_code == 429
+    assert proxy_login(second, '10.9.0.2').status_code == 302
+
+
+def test_a_forged_forwarded_entry_does_not_change_who_is_counted(proxied, apps):  # noqa: F811
+    app = apps('toni')
+    client = app.test_client()
+    for n in range(2):
+        assert proxy_login(client, f'203.0.113.{n}, 10.9.0.1', 'wrong').status_code == 302
+    assert proxy_login(client, '203.0.113.2, 10.9.0.1').status_code == 429
+    assert proxy_login(app.test_client(), '203.0.113.0').status_code == 302
+
+
+def test_api_a_forged_forwarded_entry_does_not_change_who_is_counted(proxied, request):
+    client = request.getfixturevalue('v2')
+
+    def me(forwarded, token):
+        return client.get('/api/v2/me', headers={'Authorization': 'Bearer ' + token, 'X-Forwarded-For': forwarded}, environ_base=PROXY)
+    for n in range(2):
+        assert me(f'203.0.113.{n}, 10.9.0.1', 'wrong').status_code == 401
+    assert me('203.0.113.2, 10.9.0.1', 'synthetic-bootstrap').status_code == 429
+    assert me('203.0.113.0', 'synthetic-bootstrap').status_code == 200
+
+
 def test_api_forwarded_for_is_ignored_by_default(v2, monkeypatch):  # noqa: F811
     monkeypatch.setenv('BW_LOGIN_MAX_FAILURES', '2')
     for n in range(3):

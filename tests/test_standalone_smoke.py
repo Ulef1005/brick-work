@@ -117,8 +117,8 @@ def test_standalone_smoke(tmp_path, monkeypatch, offline, capsys):
     from brickwork.core.mcp.client import InProcessClient
     tools = Adapter(InProcessClient(app, bootstrap))
     assert {t.name for t in tools.list_tools()} == {n for n, (m, _, _) in tools.tools.items() if m == 'GET'}
-    assert not tools.call_tool('list_storages').isError
-    assert tools.call_tool('get_item', {'kind': 'set', 'no': '2070-1'}).isError is False
+    assert not tools.call_tool('list_storages').is_error
+    assert tools.call_tool('get_item', {'kind': 'set', 'no': '2070-1'}).is_error is False
     from brickwork.core.mcp import server
     started = []
     monkeypatch.setattr(server, 'run', lambda **kwargs: started.append(kwargs))

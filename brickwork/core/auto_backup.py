@@ -86,7 +86,8 @@ def _good(folder):
 
 
 def to_set_aside(folder):
-    """The names of the finished backups that a take-in moves away with the old collection, sorted. A damaged zip is one of them.
+    """The names of the finished backups that a take-in moves away with the old collection, sorted. A damaged zip is one of them,
+    and so is one with a second hard link: it would count as recent, and a move does nothing to the other name.
 
     [] when `folder` is not there or not a real folder. Any other OSError is raised: the take-in must not go on by a guess."""
     try:
@@ -95,8 +96,7 @@ def to_set_aside(folder):
     except FileNotFoundError:
         return []
     with os.scandir(folder) as entries:
-        return sorted(entry.name for entry in entries if FINISHED.fullmatch(entry.name) and entry.is_file(follow_symlinks=False)
-                      and entry.stat(follow_symlinks=False).st_nlink == 1)
+        return sorted(entry.name for entry in entries if FINISHED.fullmatch(entry.name) and entry.is_file(follow_symlinks=False))
 
 
 def _whole(file):
@@ -116,7 +116,8 @@ def _recent(folder, age, now):
 def _remove_old(folder, new):
     """Keep `new` and the best whole one of the others; a time in the future is trusted least. Without `new` among them nothing is removed.
 
-    A damaged one does not count and stays. Only what comes after the kept one is removed, so without a whole one nothing is."""
+    A damaged one that comes before the kept one does not count and stays. Only what comes after the kept one is removed, damaged or not,
+    so without a whole one nothing is."""
     found = _good(folder)
     others = [entry for entry in found if entry[1] != new]
     if len(others) == len(found):

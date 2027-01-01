@@ -556,18 +556,18 @@ def test_without_a_whole_older_one_nothing_is_removed(path):
 
 def test_a_take_in_sets_the_old_backups_aside(path, tmp_path):
     folder = folder_of(path)
-    old = contents([fake(folder, 1), fake(folder, 30)])
+    linked = fake(folder, 2)                                # a copy tool may give a backup a second name
+    os.link(linked, folder / 'second-name')
+    old = contents([fake(folder, 1), linked, fake(folder, 30)])
     mine = folder / 'notes.txt'
     mine.write_text('invented')
     exported = fake(folder, name='brickwork-move-20260101T000000000000Z.zip')
     target = fake(tmp_path, name='target.zip')
     link = folder / named(102)
     link.symlink_to(target)
-    linked = fake(folder, 104)
-    os.link(linked, folder / 'second-name')
     named_folder = folder / named(103)
     named_folder.mkdir()
-    stay = contents([mine, exported, target, linked, folder / 'second-name'])
+    stay = contents([mine, exported, target, folder / 'second-name'])
     names = {p.name for p in folder.iterdir()} - set(old)
     offer(install(tmp_path / 'source', 'new'), path.parent, tmp_path)
 
@@ -578,7 +578,7 @@ def test_a_take_in_sets_the_old_backups_aside(path, tmp_path):
     assert contents(aside.iterdir()) == old
     (new,) = {p.name for p in folder.iterdir()} - names
     assert auto_backup.FINISHED.fullmatch(new)
-    assert contents([mine, exported, target, linked, folder / 'second-name']) == stay
+    assert contents([mine, exported, target, folder / 'second-name']) == stay
     assert link.is_symlink() and named_folder.is_dir()
 
 

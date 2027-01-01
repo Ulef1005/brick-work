@@ -53,7 +53,7 @@ Brick Work can write backups by itself. Set `BW_AUTO_BACKUP=1` and restart it.
 - It writes one at the start, when the newest is older than 6 hours, and then once a day.
 - Each file is checked before it counts.
 - The newest two are kept. Other files in the folder are never touched.
-- Before older files are removed, the older one that is kept is read in full. A damaged one does not count and is left there.
+- Before older files are removed, the older one that is kept is read in full. When it is damaged, it does not count, and the next older one is kept as well.
 - When a backup fails, the older ones stay. The log says why. Brick Work tries again a day later or at the next start.
 
 It needs:

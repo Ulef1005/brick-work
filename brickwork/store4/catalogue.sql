@@ -236,7 +236,7 @@ CREATE TABLE bricklink_color(
 
 CREATE TABLE set_fact(                                -- facts worked out at the build (ADR 0070): an older file has no such table
  item_id INTEGER NOT NULL REFERENCES item(id),
- fact TEXT NOT NULL CHECK(fact IN ('largest_in_theme','only_figure','only_color','new_part')),
+ fact TEXT NOT NULL CHECK(fact IN ('only_part','only_color','only_figure','new_part','largest_in_theme')),
  count INTEGER NOT NULL CHECK(count>0),               -- how many figures, colours or parts; for the largest set its piece count
  example_item_id INTEGER REFERENCES item(id),
  example_color_id INTEGER REFERENCES color(id),

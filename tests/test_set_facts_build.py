@@ -87,11 +87,36 @@ def again(path, *statements):
     return facts(path)
 
 
-# ---------- the four facts ----------
+# ---------- the five facts ----------
 
 def test_only_figure_only_color_and_new_part(tmp_path):
-    found = made(tmp_path, {A: S([('3001', 15), ('3001', 4), ('3023', 0), FIG2, FIG])}, {FIG: [[('3005', 0)]], FIG2: []})
-    assert found == {(A, 'only_figure'): (2, FIG, None), (A, 'only_color'): (3, '3001', '4'), (A, 'new_part'): (2, '3001', '4')}
+    own = S([('3001', 15), ('3001', 4), ('3023', 0), FIG2, FIG])
+    figs = {FIG: [[('3005', 0)]], FIG2: []}
+    assert made(tmp_path, {A: own}, figs) == {(A, 'only_figure'): (2, FIG, None), (A, 'only_part'): (2, '3001', '4'),
+                                              (A, 'new_part'): (2, '3001', '4')}
+    found = made(tmp_path, {A: own, B: S([('3001', 0), ('3023', 4)])}, figs, 'e')
+    assert of(found, A) == {'only_figure': (2, FIG, None), 'only_color': (3, '3001', '4'), 'new_part': (2, '3001', '4')}
+
+
+@pytest.mark.parametrize('lines, count', [([('3001', 4)], 1), ([('3001', 4), ('3001', 15), ('3023', 0)], 2)],
+                         ids=('one colour', 'several colours'))
+def test_a_part_no_other_set_holds_is_only_part(tmp_path, lines, count):
+    assert of(made(tmp_path, {A: S(lines)}), A) == {'only_part': (count, '3001', '4'), 'new_part': (count, '3001', '4')}
+
+
+@pytest.mark.parametrize('colour', (9999, -1), ids=('no colour', 'unknown colour'))
+def test_a_holder_without_a_real_colour_leaves_neither_fact(tmp_path, colour):
+    found = of(made(tmp_path, {A: S([('3001', 4)]), B: S([('3001', colour)])}), A)
+    assert found == {'new_part': (1, '3001', '4')}
+
+
+def test_an_own_line_in_the_unknown_colour_gives_only_part(tmp_path):
+    assert of(made(tmp_path, {A: S([('3001', -1)])}), A) == {'only_part': (1, '3001', '-1'), 'new_part': (1, '3001', '-1')}
+
+
+def test_the_example_of_new_part_is_one_that_another_set_has_too(tmp_path):
+    found = of(made(tmp_path, {A: S([('3001', 4), ('3023', 0)]), B: S([('3023', 15)])}), A)
+    assert found == {'only_part': (1, '3001', '4'), 'only_color': (1, '3023', '0'), 'new_part': (2, '3023', '0')}
 
 
 def test_largest_in_theme(tmp_path):
@@ -112,6 +137,7 @@ def test_another_set_with_the_pair_removes_only_color(tmp_path, how):
         other, figs = HOLDS[how](colour)
         found = made(tmp_path, {A: S([('3001', 4)]), B: other}, figs, f'd{colour}')
         assert ('only_color' in of(found, A)) is kept
+        assert 'only_part' not in of(found, A)
 
 
 @pytest.mark.parametrize('how', HOLDS)
@@ -135,27 +161,35 @@ def test_an_older_version_with_the_figure_removes_only_figure(tmp_path):
 ], ids=('spare', 'older version', 'inside its figure'))
 def test_the_own_side_is_read_narrowly(tmp_path, own, figs):
     found = of(made(tmp_path, {A: own}, figs), A)
-    assert found['only_color'] == found['new_part'] == (1, '3023', '0')
+    assert found['only_part'] == found['new_part'] == (1, '3023', '0') and 'only_color' not in found
+    found = of(made(tmp_path, {A: own, B: S([('3001', 15), ('3023', 15)])}, figs, 'e'), A)
+    assert found['only_color'] == (1, '3023', '0') and 'only_part' not in found
 
 
 @pytest.mark.parametrize('own', [S([('3001', 4)], [('3001', 4)]), S([('3001', 4), FIG])], ids=('older version', 'own figure'))
 def test_the_own_other_places_do_not_remove_the_fact(tmp_path, own):
-    found = of(made(tmp_path, {A: own}, {FIG: [[('3001', 4)]]}), A)
+    figs = {FIG: [[('3001', 4)]]}
+    found = of(made(tmp_path, {A: own}, figs), A)
+    assert found['only_part'] == found['new_part'] == (1, '3001', '4')
+    found = of(made(tmp_path, {A: own, B: S([('3001', 15)])}, figs, 'e'), A)
     assert found['only_color'] == found['new_part'] == (1, '3001', '4')
 
 
 def test_a_figure_that_no_set_holds_is_no_holder(tmp_path):
     figs = {FIG: [[('3001', 4)]]}
     found = of(made(tmp_path, {A: S([('3001', 4)])}, figs), A)
-    assert set(found) == {'only_color', 'new_part'}
+    assert set(found) == {'only_part', 'new_part'}
     assert of(made(tmp_path, {A: S([('3001', 4)]), B: S([FIG], year=1999)}, figs, 'e'), A) == {}
 
 
 def test_a_reissue_removes_only_from_both(tmp_path):
     one = S([('3001', 4), FIG])
-    assert set(of(made(tmp_path, {A: one}, {FIG: []}), A)) == {'only_figure', 'only_color', 'new_part'}
+    assert set(of(made(tmp_path, {A: one}, {FIG: []}), A)) == {'only_figure', 'only_part', 'new_part'}
     found = made(tmp_path, {A: one, '9001-2': one}, {FIG: []}, 'e')
     assert set(found) == {(A, 'new_part'), ('9001-2', 'new_part')}
+    other = S([('3001', 15)])
+    assert 'only_color' in of(made(tmp_path, {A: one, C: other}, {FIG: []}, 'f'), A)
+    assert 'only_color' not in of(made(tmp_path, {A: one, '9001-2': one, C: other}, {FIG: []}, 'g'), A)
 
 
 # ---------- no list, bundles ----------
@@ -173,22 +207,25 @@ def test_a_pure_bundle_has_and_passes_on_nothing(tmp_path):
     sets = {A: S(['@' + B], num=99), B: S([('3001', 4)]), C: S([('3023', 4)], num=20), D: S([('3005', 4)], num=5)}
     found = made(tmp_path, sets)
     assert of(found, A) == {}
-    assert set(of(found, B)) == {'only_color', 'new_part'}
+    assert set(of(found, B)) == {'only_part', 'new_part'}
     assert of(found, C)['largest_in_theme'] == (20, None, None)
 
 
 def test_a_bundle_with_own_parts_is_not_the_largest(tmp_path):
     sets = {A: S(['@' + B, ('3023', 0)], num=99), B: S([('3001', 4)]), C: S([('3005', 4)], num=20), D: S([('3006', 4)], num=5)}
     found = made(tmp_path, sets)
-    assert of(found, A) == {'only_color': (1, '3023', '0'), 'new_part': (1, '3023', '0')}
+    assert of(found, A) == {'only_part': (1, '3023', '0'), 'new_part': (1, '3023', '0')}
     assert of(found, C)['largest_in_theme'] == (20, None, None)
 
 
 # ---------- stickers, colours, prints, years ----------
 
 def test_what_stickers_no_colour_and_unknown_colour_count_for(tmp_path):
-    found = of(made(tmp_path, {A: S([('700', 4), ('3001', 9999), ('3023', -1), ('3005', 0)])}), A)
-    assert found['only_color'] == (1, '3005', '0') and found['new_part'] == (2, '3005', '0')
+    own = S([('700', 4), ('3001', 9999), ('3023', -1), ('3005', 0)])
+    found = of(made(tmp_path, {A: own}), A)
+    assert found['only_part'] == found['new_part'] == (2, '3005', '0') and 'only_color' not in found
+    found = of(made(tmp_path, {A: own, B: S([('700', 15), ('3001', 4), ('3023', 4), ('3005', 4)])}, name='e'), A)
+    assert found == {'only_color': (1, '3005', '0'), 'new_part': (2, '3005', '0')}
 
 
 def test_only_a_sticker_sheet_and_no_colour_give_no_fact(tmp_path):
@@ -197,12 +234,14 @@ def test_only_a_sticker_sheet_and_no_colour_give_no_fact(tmp_path):
 
 def test_an_earlier_holder_in_no_colour_removes_new_part(tmp_path):
     found = of(made(tmp_path, {A: S([('3001', 4)]), B: S([('3001', 9999)], year=1999)}), A)
-    assert set(found) == {'only_color'}
+    assert found == {}
+    found = of(made(tmp_path, {A: S([('3001', 4)]), B: S([('3001', 9999)], year=2001)}, name='e'), A)
+    assert set(found) == {'new_part'}
 
 
 def test_a_print_is_its_own_part(tmp_path):
     found = made(tmp_path, {A: S([('3001pr01', 4)]), B: S([('3001', 4)])})
-    assert of(found, A)['only_color'] == (1, '3001pr01', '4')
+    assert of(found, A)['only_part'] == (1, '3001pr01', '4') and of(found, B)['only_part'] == (1, '3001', '4')
 
 
 @pytest.mark.parametrize('year', (None, 0))
@@ -247,7 +286,8 @@ def test_who_is_the_largest(tmp_path, change, winner):
     ([('3001', 15), ('3001', 4)], ('3001', '4')),
 ], ids=('print', 'other print', 'by number', 'letter number', 'sticker', 'real colour', 'lowest colour'))
 def test_the_example_part(tmp_path, lines, example):
-    assert of(made(tmp_path, {A: S(lines)}), A)['new_part'][1:] == example
+    found = of(made(tmp_path, {A: S(lines)}), A)
+    assert found['new_part'][1:] == found['only_part'][1:] == example
 
 
 # ---------- adopted and retired ----------
@@ -255,7 +295,7 @@ def test_the_example_part(tmp_path, lines, example):
 def test_an_adopted_set_has_facts_and_is_a_holder(tmp_path):
     other = S([('3001', 4)])
     cat = built(tmp_path, tables({B: other}))
-    assert 'only_color' in of(facts(cat), B)
+    assert 'only_part' in of(facts(cat), B)
     col = activated(tmp_path, cat, ref_keys=(B, '3001'))
     with closing(connect(col, cat)) as db:
         local_item(db, 1_000_000_003, A)
@@ -263,8 +303,8 @@ def test_an_adopted_set_has_facts_and_is_a_holder(tmp_path):
     built(tmp_path, tables({A: S([('3001', 4), ('3023', 0)]), B: other}), 'e', collection=col)
     assert rows(cat, 'SELECT id FROM item WHERE born_key=?', A) == [{'id': 1_000_000_003}]
     found = facts(cat)
-    assert of(found, A) == {'only_color': (1, '3023', '0'), 'new_part': (2, '3001', '4')}
-    assert 'only_color' not in of(found, B)
+    assert of(found, A) == {'only_part': (1, '3023', '0'), 'new_part': (2, '3001', '4')}
+    assert 'only_part' not in of(found, B)
 
 
 @pytest.mark.parametrize('before, after', [
@@ -274,11 +314,11 @@ def test_an_adopted_set_has_facts_and_is_a_holder(tmp_path):
 def test_what_is_retired_does_not_count(tmp_path, before, after):
     own = S([('3001', 4)])
     cat = built(tmp_path, tables({A: own, B: before}))
-    assert 'only_color' not in of(facts(cat), A)
+    assert not {'only_part', 'only_color'} & set(of(facts(cat), A))
     built(tmp_path, tables({A: own, **({B: after} if after else {})}), 'e')
     assert rows(cat, 'SELECT count(*) AS n FROM inventory WHERE retired_at IS NOT NULL')[0]['n'] == 1
     found = facts(cat)
-    assert of(found, A) == {'only_color': (1, '3001', '4'), 'new_part': (1, '3001', '4')}
+    assert of(found, A) == {'only_part': (1, '3001', '4'), 'new_part': (1, '3001', '4')}
     assert after or of(found, B) == {}
 
 
@@ -340,7 +380,12 @@ def test_an_older_catalogue_without_set_fact_passes(tmp_path):
      'CREATE TABLE set_fact(item_id INTEGER NOT NULL REFERENCES item(id), fact TEXT NOT NULL, count INTEGER NOT NULL CHECK(count>0), '
      'example_item_id INTEGER REFERENCES item(id), example_color_id INTEGER REFERENCES color(id), PRIMARY KEY(item_id, fact)) '
      'STRICT, WITHOUT ROWID'),
-], ids=('extra column', 'no check'))
+    ('DROP TABLE set_fact',
+     'CREATE TABLE set_fact(item_id INTEGER NOT NULL REFERENCES item(id), '
+     "fact TEXT NOT NULL CHECK(fact IN ('largest_in_theme','only_figure','only_color','new_part')), count INTEGER NOT NULL CHECK(count>0), "
+     'example_item_id INTEGER REFERENCES item(id), example_color_id INTEGER REFERENCES color(id), PRIMARY KEY(item_id, fact)) '
+     'STRICT, WITHOUT ROWID'),
+], ids=('extra column', 'no check', 'older kinds'))
 def test_an_altered_set_fact_is_refused(tmp_path, statements):
     both = members(install(tmp_path / 'source', 'new'), tmp_path)
     both['catalogue.db'] = edited(both['catalogue.db'], tmp_path, *statements)

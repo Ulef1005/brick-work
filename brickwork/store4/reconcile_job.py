@@ -46,6 +46,11 @@ def active_job(db):
     return row[0] if row else None
 
 
+def is_queued(db):
+    """Whether a reconcile job waits for its run; one that runs, here or in another process, does not count."""
+    return bool(db.execute("SELECT EXISTS(SELECT 1 FROM main.job WHERE kind=? AND state='queued')", (KIND,)).fetchone()[0])
+
+
 def queue_if_due(db, *, via='app', actor=None, now=None):
     """Queue a reconcile job when one is due and none is open; returns its id (the open one's when it exists), or None when nothing is due."""
     if not reconcile_due(db):

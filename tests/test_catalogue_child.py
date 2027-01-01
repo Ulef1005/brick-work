@@ -1176,6 +1176,23 @@ def test_a_run_that_is_waited_for_ends_while_the_reconcile_waits_for_a_build(pat
     assert len(waits) == 3 and reconcile_row(paths) == [('queued', 0, None)] and children == []
 
 
+def test_a_run_that_is_waited_for_does_not_give_up_on_a_reconcile_that_runs_elsewhere(paths, children, monkeypatch):
+    monkeypatch.setattr(drainer.part_search, 'wait', lambda path: None)
+    queue_due_reconcile(paths)
+    with closing(connect(paths.collection)) as db, db:
+        db.execute("UPDATE job SET state='running' WHERE kind='reconcile'")
+    stop, waits = threading.Event(), []
+
+    def sleep(_):
+        waits.append(1)
+        if len(waits) == 10:
+            stop.set()
+
+    with swap.build_lock(paths.catalogue):                        # the other process holds it while its reconcile runs
+        drainer.loop(paths.collection, sleep, stop=stop, prepare=False, busy_tries=3, run=build_child.run)
+    assert len(waits) == 10 and children == []
+
+
 def test_a_marker_is_pending_work_except_on_a_read_only_instance(paths, monkeypatch):
     monkeypatch.delenv('BW_READ_ONLY', raising=False)
     with closing(connect(paths.collection)) as db:

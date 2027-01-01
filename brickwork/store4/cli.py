@@ -26,6 +26,7 @@ from .bricklink_list import import_bricklink
 from .connect import _uri, connect, has_catalogue
 from .dump import HEADERS, OPTIONAL_HEADERS
 from .errors import BuildBusy, Store4Error
+from .kept import NO_CATALOGUE, has_rebrickable_items, warn_not_kept
 from .mappings import MAPPINGS_DIR
 from .migrate import MigrationError, NeedsDecision
 from .migrate_run import Refused, run as run_migration
@@ -230,7 +231,8 @@ def do_import_bricklink(paths, directory, *, now=None):
 
 
 def do_rebuild(paths, src=None, *, mappings_dir=MAPPINGS_DIR, now=None, on_built=None, on_lists=None, run=None):
-    """Build from the newest download seeded only from the collection. An existing catalogue file is moved aside, never deleted.
+    """Build from the newest download, seeded from the collection. An existing catalogue file is moved aside, never deleted; the data
+    of retired items the collection references are kept from it when it can be read and belongs to the collection.
     `run(step, request, lock=None)` runs the three heavy steps; without it they run in this process."""
     if run is None:
         from .build_child import perform                   # build_child imports this module
@@ -245,9 +247,12 @@ def do_rebuild(paths, src=None, *, mappings_dir=MAPPINGS_DIR, now=None, on_built
             aside = paths.catalogue.with_name(paths.catalogue.name + ASIDE + time.strftime('%Y%m%dT%H%M%S'))
             mark_rebuilding(paths.catalogue, aside)        # this process can be killed too: the next start reads this
             os.replace(paths.catalogue, aside)
+        elif paths.collection_if_any() and has_rebrickable_items(paths.collection):
+            warn_not_kept(NO_CATALOGUE)
         try:
             built = run('build', dict(source=source, target=paths.catalogue, collection=paths.collection_if_any(), app_version=app_version(),
-                                      now=now, mappings_dir=mappings_dir, local_dir=paths.local_dir(), locked=True), lock=lock)
+                                      now=now, mappings_dir=mappings_dir, local_dir=paths.local_dir(), locked=True, keep_from=aside),
+                        lock=lock)
         except BaseException:
             if aside and not paths.catalogue.exists():
                 put_back(aside, paths.catalogue)           # the build failed: the file is back where it was
@@ -717,7 +722,8 @@ def build_parser():
     sources = imp.add_subparsers(dest='source')
     bl = sources.add_parser('bricklink', help='import the BrickLink item lists, then activate and reconcile')
     bl.add_argument('--from', dest='directory', required=True, help='directory of the BrickLink catalogue XML files')
-    reb = cat.add_parser('rebuild', help='build a lost catalogue from the newest download, seeded only from the collection')
+    reb = cat.add_parser('rebuild', help='build a lost or damaged catalogue from the newest download, seeded from the collection; '
+                                         'lists of retired sets it references are kept from a readable old file')
     reb.add_argument('--src')
     cat.add_parser('reconcile', help='activate if needed, then reconcile')
     cat.add_parser('status')

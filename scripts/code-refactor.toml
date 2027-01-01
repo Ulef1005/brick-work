@@ -204,6 +204,7 @@ title = "store4: migrate, mint, reconcile"
 files = [
     "brickwork/store4/migrate*.py", "brickwork/store4/mint.py", "brickwork/store4/seeds.py", "brickwork/store4/activate.py",
     "brickwork/store4/dump.py", "brickwork/store4/swap.py", "brickwork/store4/crosscheck.py", "brickwork/store4/reconcile*.py",
+    "brickwork/store4/kept.py",
 ]
 
 [[chunk]]

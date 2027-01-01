@@ -148,7 +148,7 @@ The upgrade adds the tables for 3D models but no models. Press **Set up 3D model
 
 **Known issue:** while the catalogue is built during the set-up, about a minute and a half or more, Brick Work may not respond. Wait for it and do not restart it.
 
-**Known issue:** a manual catalogue **Rebuild** drops the part lists, theme and picture of entries Rebrickable has retired, also ones you own. 1.2.2 does the same. Before you rebuild, stop Brick Work and copy `brickwork.db` and `catalogue.db`, with any `-wal` files beside them. To go back, stop it and put both copies back together; changes made after the copy are lost. Putting only the old catalogue file back does not work.
+**Up to 1.4.0:** a manual catalogue **Rebuild** dropped the part lists, theme and picture of entries Rebrickable has retired, also ones you own. Later versions keep them for everything in your collection. On 1.4.0 or older, before you rebuild, stop Brick Work and copy `brickwork.db` and `catalogue.db`, with any `-wal` files beside them. To go back, stop it and put both copies back together; changes made after the copy are lost. Putting only the old catalogue file back does not work.
 
 It needs about 800 MB of disk. That is the unpacked LDraw parts library (550 to 630 MB), the models (about 100 MB for 67) and a kept copy of the previous catalogue. The app used up to about 700 MB of memory while it ran. Not every set has a model: 63 of those 211 sets did.
 

@@ -177,7 +177,7 @@ def test_mcp_clients_send_channel_header(monkeypatch):
             return False
 
         def open(self, path, **kwargs):
-            inproc_seen.append((path, kwargs['headers']))
+            inproc_seen.append((path, dict(kwargs['headers'])))
 
             class Resp:
                 status_code = 200

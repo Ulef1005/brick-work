@@ -295,7 +295,9 @@ def test_the_drawn_picture_has_the_colour_of_the_search(client, shapes, tmp_path
     assert all(abs(a - b) <= 40 for a, b in zip(picture['most'], (0x44, 0x55, 0x66))), picture
 
 
-def test_a_picture_on_the_page_is_never_freed(client, shapes, tmp_path):
+def test_a_picture_on_the_page_is_never_freed(client, coll, shapes, tmp_path):
+    for number, _, _ in BOULDERS:      # made before: a tile whose shape takes too long on a slow computer stays without a picture
+        assert part_shape.convert(coll.db, coll.item('parts', number))['state'] == 'ready'
     record = r"""
 window.__made = [];
 window.__freed = [];

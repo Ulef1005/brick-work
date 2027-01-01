@@ -495,11 +495,12 @@ def pending_set_up():
     return _set_up(base64.b32encode(_open_secret(pending['secret'])).decode('ascii'))
 
 
-def confirm_set_up(code, *, allowed=True):
+def confirm_set_up(code, *, allowed=True, waits=None):
     """Turn the second factor on when the code fits; the ten recovery codes, or None for a refused try.
 
     A refused try is counted in `confirm_tries`; during a block of that count nothing is tried. With `allowed=False` the
     caller knows already that the try is refused (a wrong password): it runs, counts and raises as for a wrong code.
+    When a dict is given as `waits`, `waits['codes']` gets the seconds left if that block refused the try.
     """
     _refuse_set_up()
     code = _clean(code)
@@ -511,8 +512,12 @@ def confirm_set_up(code, *, allowed=True):
         pending = entry.get('pending_factor')
         if not pending:
             raise SecondFactorError(NO_PENDING)
-        if 'confirm_tries' in entry and _blocked_for(entry['confirm_tries']):
-            return False
+        if 'confirm_tries' in entry:
+            wait = _blocked_for(entry['confirm_tries'])
+            if wait:
+                if waits is not None:
+                    waits['codes'] = wait
+                return False
         key = _open_secret(pending['secret'])
         step = _matching_step(key, code, 0) if _is_totp(code) else None
         # Counted although this session is shown the pending secret: a try also tests the password.
@@ -591,7 +596,7 @@ def is_app_code(code):
     return _is_totp(_clean(code))
 
 
-def check_code(code, client, *, allowed=True, signed_in=False):
+def check_code(code, client, *, allowed=True, signed_in=False, waits=None):
     """True only when the code is right and that is stored.
 
     The count per client address is the one of the password, so a caller must not call `LOGIN.succeed` after the
@@ -603,8 +608,12 @@ def check_code(code, client, *, allowed=True, signed_in=False):
 
     An app code has a count per login: that of the sign-in page, or with `signed_in=True` that of the signed-in pages
     (`confirm_tries`). Only that one blocks, rises and is cleared. A code works once, wherever it is typed.
+    When a dict is given as `waits`, `waits['address']` or `waits['codes']` gets the seconds left if that block refused the try.
     """
-    if throttle.LOGIN.wait(client):
+    wait = throttle.LOGIN.wait(client)
+    if wait:
+        if waits is not None:
+            waits['address'] = wait
         return False
     code = _clean(code)
     right = []  # stays empty when nothing was checked
@@ -615,7 +624,10 @@ def check_code(code, client, *, allowed=True, signed_in=False):
             return False
         if _is_totp(code):
             count = entry.setdefault('confirm_tries', _no_tries()) if signed_in else factor
-            if _blocked_for(count):
+            wait = _blocked_for(count)
+            if wait:
+                if waits is not None:
+                    waits['codes'] = wait
                 return False
             step = _matching_step(_open_secret(factor['secret']), code, factor['last_step'])
             if not allowed:

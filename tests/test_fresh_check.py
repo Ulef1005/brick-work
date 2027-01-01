@@ -547,3 +547,34 @@ def test_an_undo_already_done_answers_as_before(client, pair):  # noqa: F811
     assert planning_undo(client, event).status_code == 200
     assert count(pair, 'event') == events
     assert not revoked(pair, identifier)
+
+
+@pytest.mark.parametrize('name,scopes', [
+    ('', ['read']),
+    ('n' * 81, ['read']),
+    ('bootstrap', ['read']),
+    (NAME, []),
+    (NAME, ['read', 'bogus']),
+    (NAME, [['read']]),
+])
+def test_a_fresh_kept_form_refused_by_the_token_rules_is_ignored(client, clock, name, scopes):  # noqa: F811
+    held = {'name': name, 'scopes': scopes, 'at': int(clock[0])}
+    with client.session_transaction() as session:
+        session['bw_token_form'] = held
+    response = client.get('/manage/tokens?create=1')
+    assert response.status_code == 200
+    assert typed(response) == ('', ['read', 'write'])
+    assert 'bw_token_form' not in values(client)
+    with client.session_transaction() as session:
+        session['bw_token_form'] = held
+    assert client.get('/manage/tokens').status_code == 200
+    assert 'bw_token_form' not in values(client)
+
+
+def test_a_fresh_valid_kept_form_is_shown(client, clock):  # noqa: F811
+    with client.session_transaction() as session:
+        session['bw_token_form'] = {'name': NAME, 'scopes': ['read', 'admin'], 'at': int(clock[0])}
+    response = client.get('/manage/tokens?create=1')
+    assert response.status_code == 200
+    assert typed(response) == (NAME, ['read', 'admin'])
+    assert 'bw_token_form' not in values(client)

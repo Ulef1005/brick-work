@@ -636,3 +636,50 @@ def test_nothing_secret_is_logged_or_raised(clock, tmp_path, monkeypatch, caplog
               *[code.replace('-', '') for code in codes]]
     assert not [value for value in hidden if value in text]
     assert set_up.secret not in repr(set_up)
+
+
+def test_waits_of_check_code_and_confirm_set_up(clock, tmp_path, monkeypatch):
+    monkeypatch.setattr(throttle.LOGIN, 'clock', lambda: 1000.0)
+    key = base64.b32decode(signin.begin_set_up().secret)
+
+    waits = {}
+    assert signin.confirm_set_up(wrong_code(key, clock), waits=waits) is None and waits == {}
+    edit(tmp_path, confirm_tries={'wrong': 8, 'blocked_until': clock[0] + 100})
+    waits = {}
+    assert signin.confirm_set_up(code_at(key, clock), waits=waits) is None and waits == {'codes': 100}
+    assert signin.confirm_set_up(code_at(key, clock)) is None
+    clock[0] += 100
+    waits = {}
+    codes = signin.confirm_set_up(code_at(key, clock, -1), waits=waits)
+    assert codes and waits == {}
+
+    clock[0] += 300
+    waits = {}
+    assert signin.check_code(wrong_code(key, clock), 'a', waits=waits) is False and waits == {}
+    waits = {}
+    assert signin.check_code(NOBODY, 'a', waits=waits) is False and waits == {}
+    waits = {}
+    assert signin.check_code(code_at(key, clock), 'a', waits=waits) is True and waits == {}
+
+    edit(tmp_path, second_factor=dict(stored(tmp_path)['second_factor'], wrong=8, blocked_until=clock[0] + 100))
+    waits = {}
+    assert signin.check_code(code_at(key, clock, 1), 'a', waits=waits) is False and waits == {'codes': 100}
+    assert signin.check_code(code_at(key, clock, 1), 'a') is False
+
+    edit(tmp_path, confirm_tries={'wrong': 8, 'blocked_until': clock[0] + 75})
+    waits = {}
+    assert signin.check_code(code_at(key, clock, 1), 'a', signed_in=True, waits=waits) is False and waits == {'codes': 75}
+    assert signin.check_code(code_at(key, clock, 1), 'a', signed_in=True) is False
+
+    for _ in range(5):
+        throttle.LOGIN.fail('a')
+    assert throttle.LOGIN.wait('a') == 1
+    for code in (code_at(key, clock, 1), codes[0]):
+        waits = {}
+        assert signin.check_code(code, 'a', waits=waits) is False and waits == {'address': 1}
+        assert signin.check_code(code, 'a') is False
+
+    throttle.LOGIN.clients.clear()
+    clock[0] += 100
+    waits = {}
+    assert signin.check_code(codes[0], 'a', waits=waits) is True and waits == {}

@@ -209,18 +209,22 @@ def password_and_code(password, code, client):
     from ..core import signin
     from ..core.throttle import LOGIN
     # Read before the try: a wrong password and a wrong code must get the same answer.
-    app = signin.confirm_wait() if signin.is_app_code(code) else 0
+    is_app = signin.is_app_code(code)
+    app = signin.confirm_wait() if is_app else 0
     # Only the block of this address stops the try: a recovery code works while app codes are blocked.
     wait = LOGIN.wait(client)
     if wait:
         return Tried(False, max(wait, app))
+    waits = {}
     if app:
         LOGIN.fail(client)    # `check_code` counts nothing during a block
-    elif signin.check_code(code, client, allowed=password_right(password), signed_in=True):
+    elif signin.check_code(code, client, allowed=password_right(password), signed_in=True, waits=waits):
         return Tried(True)
     # Read again after the try: this answer names the wait that the try started.
-    own = LOGIN.wait(client)
-    app = signin.confirm_wait() if signin.is_app_code(code) else 0
+    own = max(waits.get('address', 0), LOGIN.wait(client))
+    # Read for every kind of code: `check_code` hides a damaged file, this read raises SignInFileError for it.
+    after = signin.confirm_wait()
+    app = max(app, waits.get('codes', 0), after if is_app else 0)
     return Tried(False, max(own, app), bool(app) and not own and signin.recovery_codes_left() > 0)
 
 
@@ -299,7 +303,7 @@ def keep_token_form(name, scopes):
 def kept_token_form(use):
     """The kept form as arguments of the token page; {} when there is none that still counts.
 
-    It leaves the session when `use` is true, and at any look when it is damaged or too old.
+    It leaves the session when `use` is true, and at any look when it is damaged, invalid or too old.
     """
     form = _form_that_counts(session.get(SESSION_TOKEN_FORM))
     if use or not form:
@@ -308,14 +312,18 @@ def kept_token_form(use):
 
 
 def _form_that_counts(held):
-    from ..core import signin, tokens
+    from ..core import errors, signin, tokens
     if not isinstance(held, dict):
         return {}
     name, scopes, at = held.get('name'), held.get('scopes'), held.get('at')
-    if not isinstance(name, str) or not isinstance(scopes, list) or type(at) is not int:
+    if not isinstance(name, str) or not isinstance(scopes, list) or not all(isinstance(scope, str) for scope in scopes) or type(at) is not int:
         return {}
     moment = signin.now()
     if not moment - CONFIRM_SECONDS <= at <= moment:
+        return {}
+    try:
+        tokens.check_new(name, scopes)
+    except errors.ValidationFailed:
         return {}
     return {'form_name': name, 'form_scopes': [scope for scope in tokens.SCOPES if scope in scopes]}
 
@@ -397,19 +405,24 @@ def check_code():
     client = request.remote_addr
     typed = request.form.get('code', '')
     blocked = LOGIN.wait(client)
+    waits = {}
     # A block of app codes does not stop the try: a recovery code works while app codes are blocked.
     try:
         if not blocked:
             state = signin.state()    # read before the check: a sign-out everywhere in between ends this sign-in too
-            if signin.check_code(typed, client):
+            if signin.check_code(typed, client, waits=waits):
                 sign_in_session(state)
                 return redirect(local_target(request.args.get('next', '/')))
-        wait = LOGIN.wait(client)
+        wait = max(blocked, waits.get('address', 0), LOGIN.wait(client))
+        # Read for every kind of code: `check_code` hides a damaged file, this read raises SignInFileError for it.
+        after = signin.code_wait()
         if signin.is_app_code(typed):
-            wait = max(wait, signin.code_wait())
+            wait = max(wait, waits.get('codes', 0), after)
     except signin.SecondFactorError as exc:
         return code_form(error=str(exc), status=503)
-    except (OSError, signin.SignInFileError):
+    except signin.SignInFileError:
+        return login_form(unusable=True)
+    except OSError:
         return code_form(error=signin.NOT_SAVED, status=503)
     return code_form(wait, wrong=not blocked)
 

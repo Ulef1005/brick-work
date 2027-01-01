@@ -935,9 +935,9 @@ def test_two_requests_at_once_use_a_code_once(app, clock, monkeypatch, recovery)
     query = {'recovery': 1} if recovery else None
     barrier, original = threading.Barrier(2, timeout=10), signin.check_code
 
-    def together(value, client):
+    def together(value, client, **options):
         barrier.wait()
-        return original(value, client)
+        return original(value, client, **options)
 
     monkeypatch.setattr(signin, 'check_code', together)
     with ThreadPoolExecutor(2) as pool:
@@ -1070,3 +1070,142 @@ def test_both_waits_in_the_set_up(app, clock, tmp_path):  # noqa: F811
     text = response.get_data(as_text=True)
     assert response.status_code == 429 and 'Try again in 100 s.' in text and 'A recovery code works now.' not in text
     assert data_file(tmp_path) == before and throttle.LOGIN.clients['127.0.0.1'][0] == 5
+
+
+def scripted_wait(monkeypatch, *values):
+    """`throttle.LOGIN.wait` gives `values` in order, then 0."""
+    left = list(values)
+
+    def wait(client):
+        return left.pop(0) if left else 0
+
+    monkeypatch.setattr(throttle.LOGIN, 'wait', wait)
+
+
+def jump_after_blocked_for(monkeypatch, clock, on_call=1, zero_before=()):  # noqa: F811
+    """Give 0 for calls in `zero_before`, and move the clock forward by 200 s after call `on_call` returns."""
+    real = signin._blocked_for
+    seen = [0]
+
+    def wrapped(count):
+        seen[0] += 1
+        if seen[0] in zero_before:
+            return 0
+        wait = real(count)
+        if seen[0] == on_call:
+            clock[0] += 200
+        return wait
+
+    monkeypatch.setattr(signin, '_blocked_for', wrapped)
+
+
+@pytest.mark.parametrize('case,waits,expected', [
+    ('first', (1,), 1),
+    ('inside', (0, 7), 7),
+    ('codes', (), 100),
+])
+def test_login_code_keeps_a_wait_that_ends_between_reads(app, clock, tmp_path, monkeypatch, case, waits, expected):  # noqa: F811
+    with_page(app)
+    key, _ = turn_on(clock)
+    half = password_step(app)
+    if case == 'codes':
+        block_app_codes(tmp_path, clock)
+        jump_after_blocked_for(monkeypatch, clock, on_call=1)
+    else:
+        scripted_wait(monkeypatch, *waits)
+    before = data_file(tmp_path)
+    response = post(half, '/login/code', code=code_at(key, clock))
+    text = response.get_data(as_text=True)
+    assert response.status_code == 429 and f'Try again in {expected} s.' in text
+    assert 'Wrong code' not in text and 'or it was used before' not in text
+    assert not signed_in(half) and data_file(tmp_path) == before
+
+
+@pytest.mark.parametrize('path,data', [('/manage/confirm', {}), ('/manage/sign-in', {'action': 'turn-off'})])
+@pytest.mark.parametrize('case,waits,expected,hint', [
+    ('address', (0, 7), 7, False),
+    ('address_one', (0, 1), 1, False),
+    ('codes_first', (), 100, True),
+    ('codes_lock', (), 100, True),
+])
+def test_signed_in_pages_keep_a_wait_that_ends_between_reads(app, clock, tmp_path, monkeypatch, path, data, case, waits, expected, hint):  # noqa: F811
+    key, _ = turn_on(clock)
+    client = full(app, clock, key)
+    if case == 'codes_first':
+        block_confirm_tries(tmp_path, clock)
+        jump_after_blocked_for(monkeypatch, clock, on_call=1)
+    elif case == 'codes_lock':
+        block_confirm_tries(tmp_path, clock)
+        jump_after_blocked_for(monkeypatch, clock, on_call=2, zero_before=(1,))
+    else:
+        scripted_wait(monkeypatch, *waits)
+    before = data_file(tmp_path)
+    response = post(client, path, password=PASSWORD, code=code_at(key, clock, 1), **data)
+    text = response.get_data(as_text=True)
+    assert response.status_code == 429 and f'Try again in {expected} s.' in text
+    assert ('A recovery code works now.' in text) is hint
+    assert 'Not confirmed' not in text and 'The password or the code is wrong.' not in text and 'Wrong code' not in text
+    assert signin.second_factor_on() and 'bw_confirmed' not in values(client) and data_file(tmp_path) == before
+
+
+def test_set_up_keeps_a_wait_that_ends_between_reads(app, clock, tmp_path, monkeypatch):  # noqa: F811
+    client = plain(app)
+    key = set_up_key(client)
+    block_confirm_tries(tmp_path, clock)
+    jump_after_blocked_for(monkeypatch, clock, on_call=1)
+    before = data_file(tmp_path)
+    response = post(client, '/manage/sign-in/set-up', password=PASSWORD, code=code_at(key, clock))
+    text = response.get_data(as_text=True)
+    assert response.status_code == 429 and 'Try again in 100 s.' in text
+    assert 'Not confirmed' not in text and 'The password or the code is wrong.' not in text and 'Wrong code' not in text
+    assert not signin.second_factor_on() and data_file(tmp_path) == before
+
+
+@pytest.mark.parametrize('kind', ['app', 'recovery'])
+@pytest.mark.parametrize('when', ['before_state', 'inside_check_code'])
+def test_login_code_when_the_file_breaks_after_half_signed_in(app, clock, tmp_path, monkeypatch, kind, when):  # noqa: F811
+    with_page(app)
+    key, codes = turn_on(clock)
+    half = password_step(app)
+    file = tmp_path / 'sign-in.json'
+    good = file.read_bytes()
+    if when == 'before_state':
+        real, calls = signin.state, [0]
+
+        def broken_state():
+            calls[0] += 1
+            if calls[0] == 2:
+                file.write_bytes(b'damaged content')
+                signin._cache = None
+            return real()
+
+        monkeypatch.setattr(signin, 'state', broken_state)
+    else:
+        real = signin.check_code
+
+        def broken_check(*args, **kwargs):
+            file.write_bytes(b'damaged content')
+            signin._cache = None
+            return real(*args, **kwargs)
+
+        monkeypatch.setattr(signin, 'check_code', broken_check)
+    code = code_at(key, clock) if kind == 'app' else codes[0]
+    response = post(half, '/login/code', code=code)
+    text = response.get_data(as_text=True)
+    assert response.status_code == 503 and 'Sign-in is not possible' in text
+    assert 'could not be saved' not in text and 'Wrong code' not in text and 'damaged content' not in text
+    assert response.headers['Cache-Control'] == 'no-store'
+    file.write_bytes(good)
+    signin._cache = None
+    assert not signed_in(half)
+
+
+def test_login_code_os_error_while_writing_still_says_not_saved(app, clock, monkeypatch):  # noqa: F811
+    with_page(app)
+    key, _ = turn_on(clock)
+    half = password_step(app)
+    monkeypatch.setattr(signin, '_publish', lambda path, data: (_ for _ in ()).throw(OSError('synthetic')))
+    response = post(half, '/login/code', code=code_at(key, clock))
+    text = response.get_data(as_text=True)
+    assert response.status_code == 503 and 'The change could not be saved.' in text
+    assert response.headers['Cache-Control'] == 'no-store' and not signed_in(half)

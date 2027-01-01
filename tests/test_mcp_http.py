@@ -12,7 +12,7 @@ from tests.api2 import BOOTSTRAP, app4, pair, v2  # noqa: F401
 
 PROXY = ('172.16.0.2', 50000)
 ACCEPT = 'application/json, text/event-stream'
-HEADERS = {'X-Frame-Options': 'SAMEORIGIN', 'X-Content-Type-Options': 'nosniff',
+HEADERS = {'Referrer-Policy': 'same-origin', 'X-Frame-Options': 'SAMEORIGIN', 'X-Content-Type-Options': 'nosniff',
            'Content-Security-Policy': "frame-ancestors 'self'; object-src 'none'; base-uri 'self'"}
 LIST = b'{"jsonrpc":"2.0","id":1,"method":"tools/list"}'
 

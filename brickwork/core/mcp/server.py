@@ -31,7 +31,7 @@ Brick Work holds the user's own collection of brick sets, parts and minifigures.
 - Most changes return an `event_id`. The tool `undo_event` takes such a change back; if it refuses, say so.
 - Never state a condition or completeness the user did not give. Leave it out or ask."""
 INSTRUCTIONS_FILE_LIMIT = 16 * 1024                         # bytes; every session of every client carries the text
-# JSON may escape one byte of a text file as six (`\u003c`); 1 MB more for the rest of the request.
+# JSON may escape one byte of a text file as six (`\u003c`; a UTF-8 character of 4 bytes needs 12); 1 MB more for the rest of the request.
 MAX_REQUEST_BODY = 6 * TEXT_FILE_LIMIT + 1024 * 1024
 
 

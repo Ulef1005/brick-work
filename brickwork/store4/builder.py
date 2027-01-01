@@ -131,7 +131,9 @@ def build(dump_dir, target, *, collection=None, app_version, now=None, mappings_
     `mappings_dir` holds the shipped mapping files; `local_dir` (optional, data/mappings/) the install's own layer.
     `keep_from` is the catalogue file a Rebuild moved aside: when there is no `target`, the data of retired items the collection
     references are kept from it (`kept.KeptCatalogue`), every item and colour of the dump keeps the id it had there, and no number
-    it used is given to something else."""
+    it used is given to something else. An item does not keep its number when it was merged away in the collection (the number belongs
+    to the merge), when the collection holds it as an item of its own (an adopted local item keeps the collection's number), or when
+    the build had to go on without the old file's data."""
     target = Path(target)
     if locked:                                              # the caller holds `swap.build_lock(target)` already (one flock per process)
         return _build_locked(dump_dir, target, collection, app_version, now, mappings_dir, local_dir, keep_from)

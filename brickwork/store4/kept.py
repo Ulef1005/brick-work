@@ -1,10 +1,10 @@
 """What a catalogue Rebuild keeps of the file it moved aside: the catalogue data of retired items the collection references (issue
-#1745), and the id of every item and colour of the download, so that saved links still open the same item (issue #1743).
+#1745), and the ids of the items and colours of the download, so that saved links still open the same item (issue #1743).
 
 `KeptCatalogue` stands in for `seeds.OldCatalogue` in the builder's helpers and in `Seeds`, but holds only what must be kept, so the
 in-place carry logic serves both; ids are looked up one at a time. `used_marks` says which numbers the file has used. Apart from a lack
 of memory it is never a reason for a Rebuild to fail: what cannot be kept is logged in one line."""
-from contextlib import closing
+from contextlib import closing, suppress
 from itertools import islice
 import logging
 from pathlib import Path
@@ -77,9 +77,13 @@ def _check_pair(meta, collection):
 
 
 def _used_mark(db, meta, table):
-    """The highest number `table` of the file has used, below LOCAL_BASE: ids from there on belong to the collection."""
-    used = db.execute(f'SELECT max(id) FROM {table} WHERE id<?', (LOCAL_BASE,)).fetchone()[0] or 0
-    mark = int(meta.get(f'{table}_high_water') or 0)
+    """The highest number `table` of the file has used, below LOCAL_BASE: ids from there on belong to the collection. The meta mark and
+    the rows are read apart, so that damage to one does not throw away what the other, or the other table, still says."""
+    used = mark = 0
+    with suppress(sqlite3.Error):
+        used = db.execute(f'SELECT max(id) FROM {table} WHERE id<?', (LOCAL_BASE,)).fetchone()[0] or 0
+    with suppress(ValueError):
+        mark = int(meta.get(f'{table}_high_water') or 0)
     return max(used, mark if mark < LOCAL_BASE else 0)
 
 

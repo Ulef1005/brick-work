@@ -48,7 +48,8 @@ def test_unreferenced_items_and_colours_keep_their_ids(world, capsys):
     assert_sound(world)
 
 
-def test_the_number_of_a_gone_item_is_given_to_nothing(world, capsys):
+def test_the_number_of_a_gone_item_is_given_to_nothing(world, capsys, caplog):
+    caplog.set_level(logging.INFO, logger='brickwork.store4.kept')
     world.make_download('2026-10-23', **extended())
     world.run(capsys, 'import')
     before = ids(world.cat)
@@ -57,12 +58,18 @@ def test_the_number_of_a_gone_item_is_given_to_nothing(world, capsys):
     for day, tables_ in (('2026-10-24', more(t, 1)), ('2026-10-25', more(more(t, 1), 2))):
         lower_marks(world)
         world.make_download(day, **tables_)
+        caplog.clear()
         world.run(capsys, 'rebuild')
+        # a build that fell back to the retry must not pass; its line is at INFO because the collection is empty
+        assert kept_messages(caplog, logging.INFO) == []
         assert gone not in ids(world.cat).values()
+        assert {k: ids(world.cat)[k] for k in before} == before
     used = max(gone, *ids(world.cat).values())
     lower_marks(world)
     world.make_download('2026-10-26', **more(more(extended(), 1), 2))
+    caplog.clear()
     world.run(capsys, 'rebuild')
+    assert kept_messages(caplog, logging.INFO) == []
     after = ids(world.cat)
     assert after['7200-1'] > used
     assert {k: after[k] for k in before} == before
@@ -110,14 +117,33 @@ def test_an_unreadable_file_does_not_stop_the_rebuild(world, capsys, caplog):
     assert ids(world.cat)['7100-1'] == item_id
 
 
-def test_the_collection_wins_over_the_file(world, capsys):
+def test_a_damaged_mark_does_not_discard_the_other_marks(world, capsys, caplog):
+    own(world, '7200-1')                                      # owns low item ids only
+    old = {r['id']: r['born_key'] for r in q(world.cat, 'SELECT id, born_key FROM item')}
+    gone = ids(world.cat)['fig-000009']
+    edit(world.cat, "UPDATE meta SET value='junk' WHERE key='color_high_water'")
+    lower_marks(world)
+    [mark] = q(world.col, "SELECT value FROM meta WHERE key='catalogue_item_high_water'")
+    assert int(mark['value']) < gone == max(old)
+    world.make_download('2026-10-24', **more(without(extended(), 'fig-000009'), 0))
+    caplog.clear()
+    world.run(capsys, 'rebuild')
+    assert not_kept_lines(caplog) == [NOT_KEPT + 'its data do not fit']
+    assert gone not in ids(world.cat).values()
+    assert all(old.get(r['id'], r['born_key']) == r['born_key'] for r in q(world.cat, 'SELECT id, born_key FROM item'))
+
+
+def test_the_collection_wins_over_the_file(world, capsys, caplog):
     own(world)
     before = ids(world.cat)
     edit(world.cat, "UPDATE item SET id=900 WHERE born_key='3023'", f"UPDATE item SET id={before['3023']} WHERE born_key='3626'")
+    caplog.clear()
     world.run(capsys, 'rebuild')
+    assert kept_messages(caplog) == []                        # a build that fell back to the retry must not pass
     after = ids(world.cat)
     assert after['3023'] == before['3023'] and after['3626'] > 900
     assert after['3001'] == before['3001']
+    assert after['6081-1'] == before['6081-1']                # nobody references it: only the file can say its number
 
 
 def test_seeds_give_no_file_id_the_collection_uses_or_merged_away():

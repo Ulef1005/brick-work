@@ -38,7 +38,7 @@ OWN = frozenset(name + suffix for name in ('raw.db', COLLECTION, CATALOGUE, 'mov
 CHUNK = 1024 * 1024
 # Room for the new search index and its rollback journal, in catalogue sizes. Measured with invented catalogues: 0.4 with ordinary names,
 # at most 0.75 when the file has a full index, up to 2.5 for a file with nothing but nonsense text and no index.
-INDEX_ROOM = 2
+INDEX_ROOM = 3
 DIRECTORY_LIMIT = 64 * 1024                       # bytes of a zip's central directory
 SQLITE_HEADER = b'SQLite format 3\x00'
 ZIP_HEADER = b'PK\x03\x04'

@@ -512,6 +512,9 @@ def main(argv=None):
         except use_lock.TakeInPending as error:
             print(f'refused: {_safe_error(error)}', file=sys.stderr)
             return 11
+        except (OSError, RuntimeError, ValueError) as error:      # such as a BW_DB_PATH that is a loop of links
+            print(f'error: {_safe_error(error)}', file=sys.stderr)
+            return 1
     if operation == 'import_bricktracker' and bool(args.get('source')) == bool(args.get('plan_id')):
         parser.error('give either an app.db or --apply PLAN')
     if args.get('limit') is not None and args['limit'] < 0:

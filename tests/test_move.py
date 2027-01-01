@@ -511,9 +511,11 @@ def test_only_a_failure_of_the_disk_is_told_as_one(pair, tmp_path, monkeypatch):
 def test_the_room_that_is_asked_for_first_counts_the_new_index(pair, tmp_path, monkeypatch):
     source = move.export(pair, folder(tmp_path, 'out'))
     with zipfile.ZipFile(source) as archive:
-        sizes = sum(info.file_size for info in archive.infolist())
+        sizes = {info.filename: info.file_size for info in archive.infolist()}
+    # A copy of each, a clean copy of the collection, and 2.5 catalogues: the most that the new index was measured to need.
+    needed = 2 * sizes[move.COLLECTION] + 3.5 * sizes[move.CATALOGUE]
     usage = namedtuple('usage', 'total used free')
-    monkeypatch.setattr(shutil, 'disk_usage', lambda path: usage(1, 1, 2 * sizes + move.backup_file.RESERVE))
+    monkeypatch.setattr(shutil, 'disk_usage', lambda path: usage(1, 1, needed - 1 + move.backup_file.RESERVE))
     monkeypatch.setattr(move, '_stream', lambda *args: pytest.fail('unpacked before the room was looked at'))
     refused(source, tmp_path, 'not enough free space')
 

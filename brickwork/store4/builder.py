@@ -20,6 +20,7 @@ from .dump import Dump
 from .errors import DumpError
 from .bldigest import inventory_digest
 from .bricklink_list import _stamp, carry_lists
+from .kept import UNFIT, open_kept, warn_not_kept
 from .layers import DEFAULT_LAYERS, FTS_INSERT, _insert, _name_key, read_ldraw, shipped_version
 from .lookup import REBRICKABLE_NAMESPACE
 from .mappings import MAPPINGS_DIR, read_mapping
@@ -120,35 +121,74 @@ def _collection_color_row(row, build_id, retired_at):
                 born_key=row['born_key'], build_id=build_id, retired_at=retired_at)
 
 
-def build(dump_dir, target, *, collection=None, app_version, now=None, mappings_dir=MAPPINGS_DIR, local_dir=None, locked=False):
+def build(dump_dir, target, *, collection=None, app_version, now=None, mappings_dir=MAPPINGS_DIR, local_dir=None, locked=False,
+          keep_from=None):
     """Build `target` (normally catalogue.db) from a Rebrickable dump directory and return the report dict.
 
     Seeds ids by born key from the existing `target` (the file being replaced) and from `collection` (read-only). The new
     file is built as `<target>.new`, checked, and swapped in; the replaced file stays as `<target>.prev`.
 
-    `mappings_dir` holds the shipped mapping files; `local_dir` (optional, data/mappings/) the install's own layer."""
+    `mappings_dir` holds the shipped mapping files; `local_dir` (optional, data/mappings/) the install's own layer.
+    `keep_from` is the catalogue file a Rebuild moved aside: when there is no `target`, the data of retired items the collection
+    references are kept from it (`kept.KeptCatalogue`)."""
     target = Path(target)
     if locked:                                              # the caller holds `swap.build_lock(target)` already (one flock per process)
-        return _build_locked(dump_dir, target, collection, app_version, now, mappings_dir, local_dir)
+        return _build_locked(dump_dir, target, collection, app_version, now, mappings_dir, local_dir, keep_from)
     with build_lock(target):
-        return _build_locked(dump_dir, target, collection, app_version, now, mappings_dir, local_dir)
+        return _build_locked(dump_dir, target, collection, app_version, now, mappings_dir, local_dir, keep_from)
 
 
-def _build_locked(dump_dir, target, collection, app_version, now, mappings_dir, local_dir):
+def _seeds_with_kept(keep_from, coll, dump):
+    """(stand-in, its seeds), or (None, None) when there is nothing to keep or it cannot be kept."""
+    _, build_id, _, known_builds = _build_history(None, coll)
+    kept = open_kept(keep_from, coll, dump, known_builds, build_id)
+    if kept is not None:
+        try:
+            return kept, Seeds(kept, coll)
+        except BaseException as exc:
+            kept.close()
+            if not isinstance(exc, Exception):
+                raise
+            warn_not_kept(UNFIT)                              # ids in conflict: the Rebuild goes on without the old file
+    return None, None
+
+
+def _build_checked(*args):
+    """`_build_new`, with a value it cannot read named as the dump's fault."""
+    try:
+        return _build_new(*args)
+    except ValueError as exc:
+        raise DumpError(f'the dump holds a value the builder cannot read: {exc}') from exc
+
+
+def _build_locked(dump_dir, target, collection, app_version, now, mappings_dir, local_dir, keep_from=None):
     new, prev = new_path(target), target.with_name(target.name + '.prev')
     started = time.monotonic()
     started_at = _stamp(now)
     dump = Dump(dump_dir)
     old = OldCatalogue(target) if target.exists() else None
+    kept = None
     try:
         coll = CollectionSeed(collection) if collection else None
-        seeds = Seeds(old, coll)
+        if old is None and keep_from and coll:
+            kept, seeds = _seeds_with_kept(keep_from, coll, dump)
+        if kept is None:
+            seeds = Seeds(old, coll)
         remove_new(new)
         try:
+            report = None
             try:
-                report = _build_new(dump, new, old, coll, seeds, app_version, started_at, now, mappings_dir, local_dir)
-            except ValueError as exc:
-                raise DumpError(f'the dump holds a value the builder cannot read: {exc}') from exc
+                report = _build_checked(dump, new, old, coll, seeds, app_version, started_at, now, mappings_dir, local_dir, kept)
+            except (DumpError, OSError, MemoryError):
+                raise
+            except Exception:
+                if kept is None:
+                    raise
+            if report is None:                                # the kept data broke the build: once more without them
+                warn_not_kept(UNFIT)
+                remove_new(new)                               # a fresh dump and fresh seeds: the first try consumed and changed them
+                report = _build_checked(Dump(dump_dir), new, old, coll, Seeds(old, coll), app_version, started_at, now, mappings_dir,
+                                        local_dir, None)
             if coll:
                 recheck_merged(new, collection)
             report['seconds'] = round(time.monotonic() - started, 1)
@@ -159,6 +199,8 @@ def _build_locked(dump_dir, target, collection, app_version, now, mappings_dir, 
     finally:
         if old:
             old.close()
+        if kept:
+            kept.close()
     report.update(target=str(target), previous=str(prev) if old else None, bytes=target.stat().st_size)
     return report
 
@@ -171,13 +213,13 @@ def _build_pragmas(db):
     db.execute('PRAGMA temp.cache_size=-8192')                # KiB
 
 
-def _build_new(dump, new, old, coll, seeds, app_version, started_at, now, mappings_dir, local_dir):
+def _build_new(dump, new, old, coll, seeds, app_version, started_at, now, mappings_dir, local_dir, kept=None):
     db = create_catalogue(new)
     db.isolation_level = None
     try:
         _build_pragmas(db)
         db.execute('BEGIN')
-        report = _load(db, dump, old, coll, seeds, app_version, started_at, now, mappings_dir, local_dir)
+        report = _load(db, dump, old, coll, seeds, app_version, started_at, now, mappings_dir, local_dir, kept)
         db.execute('COMMIT')
         check_new(db)
         return report
@@ -458,19 +500,20 @@ def _inventories(db, dump, old, seeds, build_id, retired_at_default, items, live
     return Inventories(inv_rows, carried, totals, skipped, incomplete, retired_inventories)
 
 
-def _load(db, dump, old, coll, seeds, app_version, started_at, now, mappings_dir, local_dir):
+def _load(db, dump, old, coll, seeds, app_version, started_at, now, mappings_dir, local_dir, kept=None):
     # The driver: new branches go into the section helpers, not back into this body.
     build_rows, build_id, seeded_from, known_builds = _build_history(old, coll)
+    carry = kept or old                                       # rows are carried from here; history, lists and `.prev` from `old` only
     retired_at_default = started_at
     kinds = theme_kinds(mappings_dir)
-    themes, categories, carried_themes, carried_categories = _themes_and_categories(dump, old, kinds, build_id, retired_at_default)
+    themes, categories, carried_themes, carried_categories = _themes_and_categories(dump, carry, kinds, build_id, retired_at_default)
     parents = {i: t['parent_id'] for i, t in themes.items()}
-    colours = _colours(dump, old, coll, seeds, build_id, retired_at_default)
+    colours = _colours(dump, carry, coll, seeds, build_id, retired_at_default)
     colors, color_ids, live_color_ids = colours.colors, colours.color_ids, colours.live_color_ids
     new_colors, retired_colors, next_color = colours.new_colors, colours.retired_colors, colours.next_color
-    its = _items(dump, old, coll, seeds, build_id, kinds, parents, known_builds, retired_at_default)
+    its = _items(dump, carry, coll, seeds, build_id, kinds, parents, known_builds, retired_at_default)
     items, dump_keys, item_ids, next_item = its.items, its.dump_keys, its.item_ids, its.next_item
-    invs = _inventories(db, dump, old, seeds, build_id, retired_at_default, its, live_color_ids)
+    invs = _inventories(db, dump, carry, seeds, build_id, retired_at_default, its, live_color_ids)
     inv_rows, carried, totals = invs.inv_rows, invs.carried, invs.totals
     elements, relations = _elements_and_relationships(dump, its.live_ids, live_color_ids, invs.skipped)
     counts = dict(

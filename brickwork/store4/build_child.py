@@ -20,7 +20,8 @@ from . import reconciling as reconcile_state
 
 LIMITS = dict(build=6 * 3600, lists=2 * 3600, reconcile=2 * 3600)    # seconds per step, read at call time; they only stop a hang
 ROOT = str(Path(__file__).resolve().parents[2])
-PATHS = ('data', 'collection', 'catalogue', 'source', 'target', 'mappings_dir', 'local_dir', 'directory')     # request keys that are paths
+# request keys that are paths
+PATHS = ('data', 'collection', 'catalogue', 'source', 'target', 'mappings_dir', 'local_dir', 'directory', 'keep_from')
 WHAT = dict(build='catalogue build', lists='import of the BrickLink item lists', reconcile='reconcile')
 KEPT = 'The catalogue that was in place before is kept.'
 IN_PLACE = 'The new catalogue is in place, but the job did not finish. Run Reconcile now.'
@@ -202,7 +203,8 @@ def perform(step, request):
 
     if step == 'build':
         return cli.build(at('source'), at('target'), collection=at('collection'), app_version=request['app_version'], now=request.get('now'),
-                         mappings_dir=at('mappings_dir'), local_dir=at('local_dir'), locked=request.get('locked', False))
+                         mappings_dir=at('mappings_dir'), local_dir=at('local_dir'), locked=request.get('locked', False),
+                         keep_from=at('keep_from'))
     if step == 'lists':
         return cli.import_bricklink(at('target'), at('directory'), collection=at('collection'), app_version=request['app_version'],
                                     now=request.get('now'), locked=request.get('locked', False))

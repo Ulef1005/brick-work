@@ -43,3 +43,13 @@ Option 3, as designed in [`docs/data-model-4.0/data-model-design.md`](../data-mo
 ## Links
 
 [#101](https://github.com/Ulef1005/brick-work/issues/101) (decisions), [#102](https://github.com/Ulef1005/brick-work/issues/102) (spike), [`docs/data-model-4.0/`](../data-model-4.0/README.md), ADRs [0006](0006-api-scope-and-conventions.md), [0011](0011-part-list-rule.md).
+
+## Amendment, 2027-01-01 (#1745)
+
+**What was lost.** A **Rebuild** moves `catalogue.db` aside and then builds with no old file. The collection has the ids and names of its items, but not their part lists, theme or picture address. So an entry that Rebrickable no longer lists lost them, also when you owned it.
+
+**What a Rebuild takes now.** It opens the file it moved aside, read-only. It takes the retired items the collection references, their part lists and what those lists name, with the themes, part categories and colours they need. It also takes a part list version that the collection references and the download no longer has. For everything the download holds, the download wins.
+
+**When it cannot.** If the file is missing, cannot be read, has another schema, does not belong to the collection or its data do not fit, the Rebuild builds as before and logs one line.
+
+Build history and BrickLink lists are still not taken from that file.

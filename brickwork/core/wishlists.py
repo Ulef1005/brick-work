@@ -9,16 +9,18 @@ import io
 import json
 import time
 from collections import defaultdict
+from contextlib import nullcontext
 from decimal import Decimal, InvalidOperation
 from uuid import uuid4
 from xml.etree import ElementTree as ET
 
-from . import collection, errors, items
+from . import add, admin, collection, errors, items, wish_progress
 from .currency import configured_currency
 from .known_secrets import known_secrets
 from .sources.base import redact
 from .transaction import transaction
 from ..store4 import origins
+from ..store4.audit import OPERATION_KEY
 from ..store4.connect import now as stamp_now
 
 DEFAULT = 'default'
@@ -185,6 +187,46 @@ def transfer(db, ids, target, *, copy=False):
         return collection.receipt(db, [('wish', before, collection.snapshot(db, 'wish', ids))], 'save')
 
 
+def _other_lists(db, wish):
+    """The names of the other active lists with a live wish for the same item and colour, in list order."""
+    return [r[0] for r in db.execute('''SELECT l.name FROM wishlist l WHERE l.archived_at IS NULL AND l.id!=?
+        AND EXISTS(SELECT 1 FROM wish w WHERE w.wishlist_id=l.id AND w.archived_at IS NULL AND w.item_id=? AND w.color_id IS ?)
+        ORDER BY l.sort,l.name,l.id''', (wish['wishlist_id'], wish['item_id'], wish['color_id']))]
+
+
+def to_owned(db, wish_id, quantity, condition=None, *, completeness=None):
+    """Buy a wish or part of it: add the copies (a set) or the loose stock, then close the wish or lower it, under one operation key.
+
+    The wish closes when the number bought reaches what was still wanted (its quantity minus its filled count before the buy), also when it was
+    already filled. Otherwise the quantity drops by the number bought and the filled count from before is kept as the manual value: a set wish
+    counts every live copy as filled, so without the kept count a buy would be counted twice ("1 of 3" must become "1 of 2", not "2 of 2").
+    The consequence: copies added later in another way no longer raise this wish's count.
+
+    Returns `ids` (the copy ids, or the stock id), `still_wanted`, `other_lists` (the other lists that wish the same) and `event_ids`
+    (the add receipt's event, then the wish's; a caller undoes them newest first)."""
+    quantity = add.quantity(quantity)
+    with transaction(db):
+        row = db.execute('SELECT * FROM wish WHERE id=? AND archived_at IS NULL', (wish_id,)).fetchone()
+        if row is None:
+            raise errors.NotFound('No such wish')
+        wish = dict(row)
+        if quantity > wish['quantity']:
+            raise errors.Conflict('Wished quantity changed')
+        condition = condition or (wish['condition'] if wish['condition'] in ('new', 'used') else 'used')
+        filled = wish_progress.annotate(db, [dict(wish)])[0]['qty_filled']
+        wanted = wish['quantity'] - filled
+        is_set = wish['kind'] == 'set'
+        with nullcontext() if OPERATION_KEY.get() else admin.operation():
+            made = add.add_rows(db, wish['item_id'], wish['color_id'], 'owned' if is_set else 'loose', quantity=quantity, condition=condition,
+                                completeness=completeness, decision='another')
+            if quantity >= wanted:
+                event = collection.save(db, 'wish', [wish_id], {}, archive=True)
+            else:
+                event = collection.save(db, 'wish', [wish_id], {'quantity': wish['quantity'] - quantity, 'qty_filled_manual': filled})
+        return dict(ids=made['copies'] if is_set else [made['stock']['id']], still_wanted=max(wanted - quantity, 0),
+                    other_lists=_other_lists(db, wish), event_ids=[made['event_id'], event])
+
+
 def _rebrickable_keys(db, ids, table, link_table, column, require_key):
     """`{id: {Rebrickable keys}}`: the born key of a Rebrickable-born row, else its confirmed Rebrickable links. The single place for this lookup, use it rather than writing a copy; collection_export._rebrickable_colours differs on purpose (one string per colour, born key only, catalogue store too)."""
     packed = json.dumps(sorted(ids))
@@ -303,7 +345,6 @@ def export(db, identifier='all', *, format='bricklink', kind='parts', include='a
     if format == 'bricklink' and include != 'all':
         want = 'set' if include == 'sets' else 'part'
         rows = [r for r in rows if r['kind'] == want]
-    from . import wish_progress
     wish_progress.annotate(db, rows)
     summary = dict(exported=0, omitted=[], notes=[])
     currency = configured_currency(db)

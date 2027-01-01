@@ -189,9 +189,12 @@ def test_a_wish_becomes_copies_or_stock_and_leaves_the_rest_wished(v2, world):
     validate(whole, 'post_wishes_by_id_to_owned')
     assert len(call(v2, '/copies').json['data']) == coll_before + 1
     assert call(v2, f'/wishes/{world.wish_set}').json['data']['archived_at']
+    assert (whole.json['data']['still_wanted'], whole.json['data']['other_lists']) == (0, [])
+    assert write(v2, f'/wishes/{world.wish_part}', 'patch', {'quantity': 4}).status_code == 200       # 2 of them are in stock already
     part = write(v2, f'/wishes/{world.wish_part}/to-owned', body={'quantity': 1})
     validate(part, 'post_wishes_by_id_to_owned')
-    assert call(v2, f'/wishes/{world.wish_part}').json['data']['quantity'] == 1
+    assert (part.json['data']['still_wanted'], part.json['data']['other_lists']) == (1, [])
+    assert call(v2, f'/wishes/{world.wish_part}').json['data']['quantity'] == 3
     line = call(v2, f"/stock/{part.json['data']['ids'][0]}").json['data']
     assert (line['item']['id'], line['color']['id'], line['condition']) == (world.plate, world.white, 'new')
     assert write(v2, f'/wishes/{world.wish_part}/to-owned', body={'quantity': 5}).status_code == 409

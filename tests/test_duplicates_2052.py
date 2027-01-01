@@ -137,14 +137,14 @@ def test_the_comparison_data_of_each_copy(coll, world):
     assert (d['parts_check']['found'], d['parts_check']['total'], d['parts_check']['unfinished']) == (None, None, False)
 
 
-def test_sets_are_sorted_by_name_without_case_then_number(coll):
+def test_sets_are_sorted_by_name_without_case(coll):
     two(coll, '1000-1')
     two(coll, '1000-2')
-    for number, name in enumerate(('zebra', 'Alpha')):
+    for number, name in enumerate(('Zebra', 'alpha')):
         item = coll.local('set', name)
         bare_copy(coll, item, f'local-{number}-1')
         bare_copy(coll, item, f'local-{number}-2')
-    assert [s['name'] for s in duplicates.find(coll.db)] == ['Alpha', 'Syn Castle Gate', 'Syn Castle Keep', 'zebra']
+    assert [s['name'] for s in duplicates.find(coll.db)] == ['alpha', 'Syn Castle Gate', 'Syn Castle Keep', 'Zebra']
 
 
 def test_include_kept(coll):
@@ -219,7 +219,7 @@ def test_keep_refuses_and_writes_nothing(coll):
             duplicates.keep(coll.db, single, dry_run=dry_run)
         with pytest.raises(ValueError, match='Set is unavailable'):
             duplicates.keep(coll.db, 999999999, dry_run=dry_run)
-        for value in (True, '1', None):
+        for value in (True, '1', None, 0, -1, 2**63):
             with pytest.raises(ValueError, match='Choose a set'):
                 duplicates.keep(coll.db, value, dry_run=dry_run)
     assert written(coll) == was

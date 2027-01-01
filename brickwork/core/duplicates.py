@@ -2,7 +2,7 @@
 
 "Keep both" writes the number of live copies into `copy.kept_copies` of every one of them. The choice holds only while every live copy
 has that mark and the mark equals the current number of live copies, so it ends by itself when a copy is added or removed. The mark
-moves with its copy on a merge. A change is one receipt of `core/collection.py`, undone by its undoer."""
+moves with its copy on a merge. Old marks stay, so the choice counts again when copies and marks happen to agree again. A change is one receipt of `core/collection.py`, undone by its undoer."""
 from contextlib import nullcontext
 import json
 
@@ -70,7 +70,7 @@ def _sets(db, item_ids):
 def keep(db, item_id, *, dry_run=False):
     """Keep every live copy of a set, under one receipt. Returns `dict(event_id, item_id, live_copies, changed)`, `changed` in creation
     order. A set that is kept already writes nothing; `dry_run` writes nothing and names the copies it would write."""
-    if not isinstance(item_id, int) or isinstance(item_id, bool):
+    if type(item_id) is not int or not 0 < item_id < 2**63:                                  # 64 bits, as SQLite holds
         raise ValueError('Choose a set')
     with nullcontext() if dry_run else transaction(db):
         live = db.execute('SELECT id, kept_copies FROM main.copy WHERE item_id=? AND archived_at IS NULL ORDER BY created_at, id', (item_id,)).fetchall()

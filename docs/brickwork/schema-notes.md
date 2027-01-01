@@ -310,5 +310,10 @@ One in-place step, `UPGRADES['4.17']`, one `ALTER TABLE ... ADD COLUMN` statemen
 - **No table.** There is no separate table for the choice. The mark is part of the copy row.
 - **Older receipts.** Undo receipts written before the step read the column as NULL (`as_current`).
 - **Merge.** The mark moves with its copy when two sets are merged, and undoing the merge restores both choices.
+- **Known limit.** An ended choice leaves its marks. It counts again when every live copy happens to carry the current number: after a
+  third copy came and went, or after a merge of two kept pairs when one pair is removed later. The set is then missing from the list of
+  duplicates until a copy is added. Undo of the choice still works.
+- **Moving to stock.** A copy that becomes stock loses the mark, as it loses the build state; undoing the move brings it back.
+- **Etags.** An etag of a copy is made from its stored row, so every copy gets a new one with this step.
 - **Export and import.** The own export writes the field on a copy only when it is set. The import takes a whole number of at least 2.
   A file without it reads as not kept.

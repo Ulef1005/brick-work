@@ -5,7 +5,7 @@ from pathlib import Path
 import pytest
 
 from brickwork import limits
-from brickwork.core import custom_items
+from brickwork.core import custom_items, custom_version
 from tests.api2 import (app4, call, coll, events, pair, row, rows, stored_token, v2, validate,  # noqa: F401
                         wire, world, write, PREFIX)
 
@@ -150,6 +150,19 @@ def test_the_same_file_is_409(v2, pair, made, send):  # noqa: F811
     response = send(v2, made['item'], OLD, base_version_id=base)
     assert response.status_code == 409, response.get_data(as_text=True)
     assert SAME in response.get_data(as_text=True)
+    assert _all(pair) == before
+
+
+@pytest.mark.parametrize('send', [_import, _compare])
+def test_a_sealed_copy_that_would_change_is_409(v2, pair, made, send):  # noqa: F811
+    [copy] = _ok(_compare(v2, made['item'])).json['data']['copies']      # its label is the one the refusal names
+    label = copy['label']
+    _ok(call(v2, f"/copies/{made['copy']}", 'patch', json={'completeness': 'sealed'}))
+    base = _latest(pair, made['item']) if send is _import else None
+    before = _all(pair)
+    response = send(v2, made['item'], base_version_id=base)
+    assert response.status_code == 409, response.get_data(as_text=True)
+    assert custom_version.SEALED.format(copy=label) in response.get_data(as_text=True)
     assert _all(pair) == before
 
 

@@ -61,6 +61,8 @@
 - **Play build needs two steps** (#2030). A 3D model with only one step no longer offers **Play build**, on the set page and in the full view, because nothing would grow. The model still opens and turns. The two picture buttons at the end of a build are gone there too.
 - **The Views tick changes only the views** (#2021). When you import a complete export without **Places** or **Flags**, ticking **Views** no longer changes which lots, copies, loose stock and wishes come in, or which tags they get. The views still bring the storages, places and tags they need.
 - **Counts of a loose minifigure that were never recorded stay empty** (#1946). The import of a complete export wrote 0 for missing, damaged and checked, which means "looked, none".
+- **Pictures on 3D parts stay** (#2099). With more than 300 parts in one list, a 3D picture that was still on the page could go blank. Brick Work now only frees pictures that no part on the page uses.
+- **A sealed copy keeps its parts** (#2099). A new version of a custom set's parts list no longer changes a copy marked as sealed. The comparison and the import name the copy and ask you to change its completeness first.
 
 ## Brick Work 1.3.1 (schema 4.12) · 2026-12-24
 

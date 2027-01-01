@@ -426,6 +426,49 @@ def test_a_copy_that_borrowed_parts_is_refused_by_name(db):
     _refused_both(db, made, _list('two', (plate, 3)), 'Copy 2 holds parts lent by a donor. Return them first, then import the new version.')
 
 
+def _seal(db, copy_id):
+    _sql(db, "UPDATE main.copy SET completeness='sealed', completeness_source='manual' WHERE id=?", copy_id)
+
+
+@pytest.mark.parametrize('removed', [False, True])
+def test_a_sealed_copy_that_would_change_is_refused_by_name(db, removed):
+    plate, brick = _plate(db), _brick(db)
+    made, ids = _setup(db, (plate, 2), (brick, 4), second=True)
+    sealed = _labelled(db, ids)['Copy 2']
+    _seal(db, sealed)
+    new = _list('two', (plate, 2)) if removed else _list('two', (plate, 3), (brick, 4))
+    _refused_both(db, made, new, 'Copy 2 is marked sealed. Change its completeness first, then import the new version.')
+    _sql(db, 'UPDATE main.copy SET completeness=NULL, completeness_source=NULL WHERE id=?', sealed)
+    _import(db, made, new, added=None if removed else {plate: 2})       # one more plate on each of the two copies
+
+
+@pytest.mark.parametrize('how', [None, 'flag', 'checked_by'])
+def test_a_sealed_copy_whose_pieces_stay_the_same_is_not_refused(db, how):
+    plate = _plate(db)
+    made, (copy_id,) = _setup(db, (plate, 2))
+    _seal(db, copy_id)
+    if how:
+        _check_whole(db, copy_id, how)
+    _, done = _import(db, made, _list('two', (plate, 2)))
+    assert _copy(db, copy_id)['custom_version_id'] == done['version_id']
+    assert _copy(db, copy_id)['completeness'] == 'sealed'
+
+
+def test_a_restored_sealed_copy_is_filled(db):
+    plate, brick = _plate(db), _brick(db)
+    parts = _list('one', (plate, 2))
+    parts['lines'].append(_line(1, None, 3, state='unmatched'))
+    made = _create(db, parts=parts)
+    copy_id = made['copy_id']
+    _sql(db, 'UPDATE main.copy SET archived_at=? WHERE id=?', STAMP, copy_id)
+    custom_match.match(db, _line_id(db, made, 1), *brick, **AS)
+    _sql(db, 'UPDATE main.copy SET archived_at=NULL WHERE id=?', copy_id)
+    _seal(db, copy_id)
+    with transaction(db):
+        custom_version.fill_restored(db, [copy_id], STAMP)
+    assert _row(db, copy_id, brick)['quantity'] == 3
+
+
 def test_an_earlier_match_and_refusal_hold(db):
     plate, brick = _plate(db), _brick(db)
     opened = _line(0, None, 2, state='unmatched')

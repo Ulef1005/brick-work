@@ -108,6 +108,7 @@ A removed copy keeps its older parts list. When you restore it, the set's page s
 
 - The file is identical to the current list, and every copy already has that list.
 - Parts of a copy are lent, or a copy holds parts lent by a donor. Return them first.
+- A copy is marked as sealed, and the new list would change its parts. Change its **Completeness** first.
 - The list changed since the comparison. The page compares again.
 
 ### Undo the import

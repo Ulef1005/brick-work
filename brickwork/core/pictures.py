@@ -19,12 +19,15 @@ The bulk refresh (Settings, Tools & Admin) is `state`, `selection` and `queue`: 
 (scope `missing`) or every held item (scope `all`)."""
 from collections import defaultdict
 from datetime import datetime, timedelta, timezone
+from functools import partial
 import json
+import os
+import posixpath
 
 from ..store4 import keys as store_keys, lookup
 from ..store4.connect import has_catalogue, now
 from . import custom_items, errors, items, pipeline
-from .media import is_missing, media_root, stored_path
+from .media import images_identity, is_missing, media_root, stored_path
 from .pipeline import StepDone, StepFailed, StepWait
 from .sources import base, images
 from .transaction import transaction
@@ -89,7 +92,8 @@ def shown(sources, rows):
 
 
 def shown_without_file(db, item_id, root):
-    """The colour keys whose shown picture has no file: only these are missing on the screens."""
+    """The colour keys whose shown picture has no file: only these are missing on the screens. A colour whose shown picture has no
+    colour counts under 0."""
     rows = db.execute('SELECT id, color_id, local_path, source, fetched_at FROM main.picture WHERE item_id=?', (item_id,)).fetchall()
     sources = order(db, _item(db, item_id)['kind'])
     return {key for key, row in shown(sources, rows).items() if _gone(root, row['local_path'])}
@@ -243,6 +247,35 @@ def _todo(db, job, item_id, payload, tracked, root):
             if (f'picture:{c or 0}' not in refreshed if payload.get('refresh') else (c or 0) not in vain and not served(db, item_id, c))]
 
 
+def _remove_hiding(db, root, item_id, color_id, identity, new_id):
+    """Remove the dead rows of this colour that rank above the new one and return them (#2045). A row may go only because its file is
+    gone and it would go on hiding the picture just fetched. The picture folder must still be the one the look saw: on a disk that was
+    taken away or replaced every file seems to be gone. Call it in the transaction that stores the new row."""
+    if images_identity(root) != identity:
+        return []
+    rows = db.execute('SELECT id, color_id, source, local_path, url, fetched_at FROM main.picture WHERE item_id=? AND color_key=coalesce(?, 0)',
+                      (item_id, color_id)).fetchall()
+    new = next(row for row in rows if row['id'] == new_id)
+    sources = order(db, _item(db, item_id)['kind'])
+    removed = []
+    for row in rows:
+        if row['id'] == new_id or not all(name in SOURCES for name in pipeline.translate_picture_sources([row['source']])):
+            continue
+        path = stored_path(root, row['local_path'], 'data/images/')
+        if path is None or posixpath.normpath(row['local_path']).startswith('data/images/own/'):
+            continue
+        if shown(sources, [row, new])[color_id or 0]['id'] != row['id']:
+            continue
+        try:
+            os.lstat(path)
+        except FileNotFoundError:
+            db.execute('DELETE FROM main.picture WHERE id=?', (row['id'],))
+            removed.append({name: row[name] for name in ('id', 'source', 'local_path', 'url', 'fetched_at')})
+        except OSError:
+            pass                                    # a file that cannot be read may well be there
+    return removed
+
+
 def fetch(db, job, source, *, http=None, image_http=None, root=None):
     """Serve the item's colours that have no picture from `source`. Returns the number of pictures stored; raises `StepDone`
     (`unidentified`: nothing can picture an item that has no number), `StepWait` (budget) or `StepFailed` (some colours remain)."""
@@ -257,8 +290,13 @@ def fetch(db, job, source, *, http=None, image_http=None, root=None):
     stored, failed = 0, []
     for color_id in todo:
         try:
+            settle = None
+            if payload.get('missing') is not None:
+                identity = images_identity(root)            # before the download: the disk may go while it runs
+                if identity is not None and identity == payload.get('images'):
+                    settle = partial(_remove_hiding, db, root, item_id, color_id, identity)
             url = _picture_url(db, source, item_id, color_id, job_id=job['id'], http=http)
-            images.download(db, root, source, item_id, row['kind'], url, color_id=color_id, http=image_http)
+            images.download(db, root, source, item_id, row['kind'], url, color_id=color_id, http=image_http, settle=settle)
             stored += 1
             if tracked:
                 with transaction(db):

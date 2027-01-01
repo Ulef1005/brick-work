@@ -77,7 +77,7 @@ def queue(db, identifier):
 
 def queue_missing(db):
     """Restore derived data on worker startup, without retrying corrupt PDFs forever."""
-    from .media import can_stat, media_root
+    from .media import can_stat, media_root, stored_path
     root = media_root(db)
     with transaction(db):
         for row in db.execute("""SELECT f.*, l.file_id AS linked FROM main.instruction_file f
@@ -86,8 +86,10 @@ def queue_missing(db):
             if row['thumbnail_path'] and (root / row['thumbnail_path']).is_file():
                 continue
             # A PDF of the app's folder that is not there would only turn `failed`; left as it is, a start after it is back queues it.
-            if row['linked'] is None and not can_stat(root / row['path']):
-                continue
+            if row['linked'] is None:
+                path = stored_path(root, row['path'])
+                if path is None or not can_stat(path):
+                    continue
             queue(db, row['id'])
 
 

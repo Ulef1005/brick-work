@@ -154,7 +154,7 @@ A move file holds the database and the catalogue. It replaces both in the new in
 
 Then run `docker compose exec brickwork brickwork check`.
 
-**Missing files.** After a move, Brick Work looks once, in the background, for files that are missing. It fetches pictures and downloaded 3D models again from their sources, within the usual limits, so a big collection can take days. Without a 3D model source, the models wait for **Find and download 3D models**.
+**Missing files.** After a move, Brick Work looks once, in the background, for files that are missing. It fetches pictures and downloaded 3D models again from their sources, within the usual limits, so a big collection can take days. When one source no longer has a picture, the picture of the next source takes its place. Without a 3D model source, the models wait for **Find and download 3D models**.
 
 Your own photos, instruction PDFs and own models cannot be fetched. The log lists what is missing (the first 20 names and the total). The entries stay: copy the files to the same place.
 

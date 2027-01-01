@@ -29,6 +29,16 @@ def is_missing(path):
     return False
 
 
+def images_identity(root):
+    """`[st_dev, st_ino]` of the picture folder, or None: tells whether it was taken away or replaced (#2045). A list, as it is
+    compared with a value from JSON."""
+    try:
+        found = os.stat(Path(root) / 'data' / 'images')
+    except OSError:
+        return None
+    return [found.st_dev, found.st_ino]
+
+
 def stored_path(root, relative, folder='data/'):
     """The path of a stored value below the media root, or None: the database may come from a foreign file, which must not name a file
     elsewhere. Links are not resolved, as a data folder that is a link is allowed."""

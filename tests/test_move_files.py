@@ -1,16 +1,18 @@
 """#2045: after a move file was taken in, missing pictures and 3D models are fetched again and the user's own missing files are listed."""
-from contextlib import closing
+from contextlib import closing, suppress
 import json
 import logging
 import os
 from pathlib import Path
+import shutil
 import sqlite3
 import subprocess
 import sys
 
 import pytest
 
-from brickwork.core import drainer, media, model_convert, models3d, move_files, omr_source, pictures, pipeline
+from brickwork.core import add, admin, collection, drainer, instruction_thumbnails, media, model_convert, models3d, move_files, omr_source
+from brickwork.core import pictures, pipeline
 from brickwork.core.connect import connect
 from brickwork.core.sources import images
 from brickwork.core.transaction import transaction
@@ -24,6 +26,7 @@ from tests.test_model_fetch import LIST, MAIN, MODEL, NUMBER, FakeOmr, _list, cl
 ROOT = Path(__file__).resolve().parents[1]
 RED_URL = 'https://cdn.rebrickable.com/media/parts/elements/red.png'
 WHITE_URL = 'https://cdn.rebrickable.com/media/parts/elements/white.png'
+SET_URL = 'https://cdn.rebrickable.com/media/sets/set.png'
 MAIN_2 = 'https://library.ldraw.org/media/omr_models/125/1000-2.mpd'
 
 
@@ -410,17 +413,168 @@ def test_a_dead_row_of_another_source_stays_when_the_picture_is_back(coll, db, p
     assert (media.media_root(db) / new).is_file()
 
 
-def test_a_disk_that_dropped_after_the_look_costs_no_row(coll, db, pair, tmp_path):
+def test_a_write_that_fails_costs_no_row(coll, db, pair):
     brick, red, _ = _dead_row(coll, db, pair)
     _picture(db, brick, red, shade='green', source='rebrickable_api')
     _taken_in(db)
     assert move_files.look(db)
-    assert len(_jobs(db)) == 1
-    data = media.media_root(db) / 'data'
-    data.rename(tmp_path / 'away')
-    data.mkdir()
+    [job] = _jobs(db)
+    before = _dump(db, 'picture')
+    folder = media.media_root(db) / 'data/images/rebrickable_dump'
+    if folder.exists():
+        shutil.rmtree(folder)
+    folder.write_bytes(b'not a folder')
+    with suppress(Exception):
+        drainer.drain_once(pair, prepare=False)
+    assert _dump(db, 'picture') == before
+    assert db.execute('SELECT state FROM main.job WHERE id=?', (job['id'],)).fetchone()[0] != 'done'
+
+
+def _dead_set(coll, db, pair, fake):
+    """A set whose `bricklink` picture is gone: BrickLink fails now, and the dump, which ranks below, serves the set."""
+    item = coll.project(coll.item('sets', NUMBER))
+    with closing(sqlite3.connect(pair.with_name('catalogue.db'))) as catalogue, catalogue:
+        catalogue.execute('UPDATE item SET img_url=? WHERE id=?', (SET_URL, item))
+    fake.by_url[pictures.bricklink_url(db, item, None)] = OSError('down')
+    fake.by_url[SET_URL] = png('red')
+    path = _picture(db, item, shade='blue', source='bricklink', kind='set')
+    path.unlink()
+    return item, path
+
+
+def _row_ids(db, item):
+    return {row['source']: row['id'] for row in db.execute('SELECT id, source FROM main.picture WHERE item_id=?', (item,))}
+
+
+@pytest.mark.parametrize('folder_gone', [False, True])          # True: only the database came along
+def test_a_dead_row_that_would_hide_the_new_picture_is_removed(coll, db, pair, fake_pictures, folder_gone):
+    item, _ = _dead_set(coll, db, pair, fake_pictures)
+    dead = _row_ids(db, item)['bricklink']
+    if folder_gone:
+        shutil.rmtree(media.media_root(db) / 'data/images')
+    _taken_in(db)
+    _start(pair)
+    assert _sources(db, item) == ['rebrickable_dump']
+    new = _row_ids(db, item)['rebrickable_dump']
+    best = collection._best_pictures(db, json.dumps([item]), {item: 'set'}, collection._priority(db, 'pictures', None))
+    assert best[item, None][-1] == new
+    rows = db.execute('SELECT id, color_id, source FROM main.picture WHERE item_id=? ORDER BY fetched_at DESC, id DESC', (item,)).fetchall()
+    assert add._best_picture(pictures.order(db, 'set'), rows, None) == new
+    local = db.execute('SELECT local_path FROM main.picture WHERE id=?', (new,)).fetchone()[0]
+    assert (media.media_root(db) / local).is_file()
+    old = db.execute("SELECT old_value FROM event WHERE entity_kind='picture' AND field='stored' ORDER BY id DESC LIMIT 1").fetchone()[0]
+    assert [(row['id'], row['source']) for row in json.loads(old)] == [(dead, 'bricklink')]
+
+
+def _replace_images(db, away):
+    """The picture folder is taken away and an empty one takes its place."""
+    folder = media.media_root(db) / 'data/images'
+    folder.rename(away)
+    folder.mkdir()
+
+
+def test_a_folder_replaced_after_the_look_costs_no_row(coll, db, pair, fake_pictures, tmp_path):
+    item, _ = _dead_set(coll, db, pair, fake_pictures)
+    _taken_in(db)
+    assert move_files.look(db)
+    _replace_images(db, tmp_path / 'away')
     drainer.drain_once(pair, prepare=False)
-    assert _sources(db, brick) == ['bricklink', 'rebrickable_api', 'rebrickable_dump']
+    assert _sources(db, item) == ['bricklink', 'rebrickable_dump']
+
+
+def test_a_folder_replaced_during_the_download_costs_no_row(coll, db, pair, monkeypatch, fake_pictures, tmp_path):
+    item, _ = _dead_set(coll, db, pair, fake_pictures)
+    away, real = tmp_path / 'away', Pictures.__call__
+
+    def download(self, request):
+        if request.full_url == SET_URL and not away.exists():
+            _replace_images(db, away)
+        return real(self, request)
+
+    monkeypatch.setattr(Pictures, '__call__', download)
+    _taken_in(db)
+    _start(pair)
+    assert away.exists()
+    assert _sources(db, item) == ['bricklink', 'rebrickable_dump']
+
+
+@pytest.mark.parametrize('case', ['own', 'unreadable', 'link', 'unknown', 'refused'])
+def test_a_dead_row_that_may_not_be_removed_stays(coll, db, pair, monkeypatch, fake_pictures, tmp_path, case):
+    item, path = _dead_set(coll, db, pair, fake_pictures)
+    if case == 'own':
+        db.execute("UPDATE main.picture SET local_path='data/images/own/gone.png' WHERE item_id=?", (item,))
+    elif case == 'unreadable':
+        real = os.lstat
+
+        def lstat(name, *args, **kwargs):
+            if str(name) == str(path):
+                raise PermissionError(13, 'denied')
+            return real(name, *args, **kwargs)
+
+        monkeypatch.setattr(os, 'lstat', lstat)
+    elif case == 'link':
+        path.symlink_to(tmp_path / 'nowhere')
+    elif case == 'unknown':
+        # Both rows rank last and the dead one is newer, so only its unknown source keeps it.
+        coll.setting('source_priority', json.dumps({'pictures': {'*': ['bricklink']}}))
+        db.execute("INSERT INTO main.source(id, name, kind) VALUES('elsewhere', 'Elsewhere', 'api')")
+        db.execute("UPDATE main.picture SET source='elsewhere', fetched_at='2099-01-01T00:00:00Z' WHERE item_id=?", (item,))
+    else:
+        # Refused as a picture path only: a path with '..' is never called gone, so no fetch would reach the guard.
+        db.execute('PRAGMA ignore_check_constraints=ON')
+        db.execute("UPDATE main.picture SET local_path='data/nowhere/gone.png' WHERE item_id=?", (item,))
+    db.commit()
+    before = _dump(db, 'picture')
+    payload = {'missing': [0], 'images': media.images_identity(media.media_root(db))}
+    assert _fetch(db, item, fake_pictures, payload) == 1
+    after = _dump(db, 'picture')
+    assert len(after) == 2 and set(before) <= set(after)
+
+
+def test_a_failed_event_keeps_the_dead_row_and_drops_the_new_one(coll, db, pair, monkeypatch, fake_pictures):
+    item, _ = _dead_set(coll, db, pair, fake_pictures)
+    before = _dump(db, 'picture')
+
+    def broken(*args, **kwargs):
+        raise RuntimeError('no event')
+
+    monkeypatch.setattr(admin, 'audit', broken)
+    with pytest.raises(RuntimeError):
+        _fetch(db, item, fake_pictures, {'missing': [0], 'images': media.images_identity(media.media_root(db))})
+    assert _dump(db, 'picture') == before
+
+
+@pytest.mark.parametrize('payload, with_images', [({'refresh': True}, False), ({'refresh': True}, True), ({'missing': [0]}, False)])
+def test_only_a_missing_job_that_knows_the_folder_removes_a_row(coll, db, pair, fake_pictures, payload, with_images):
+    item, _ = _dead_set(coll, db, pair, fake_pictures)
+    if with_images:
+        payload = {**payload, 'images': media.images_identity(media.media_root(db))}
+    assert _fetch(db, item, fake_pictures, payload) == 1
+    assert _sources(db, item) == ['bricklink', 'rebrickable_dump']
+
+
+def test_a_model_path_outside_the_media_folder_is_not_queued(coll, db, tmp_path):
+    model = add_model(db, coll.project(coll.item('sets', NUMBER)), state='pending', tmp_path=tmp_path)
+    db.commit()
+    outside = tmp_path / 'outside.mpd'
+    outside.write_bytes(MODEL)
+    db.execute('PRAGMA ignore_check_constraints=ON')
+    db.execute('UPDATE main.set_model SET source_path=? WHERE id=?', (str(outside), model['id']))
+    db.commit()
+    assert model_convert.queue_stale(db) == 0
+    assert _jobs(db, 'convert') == []
+
+
+def test_a_pdf_path_outside_the_media_folder_is_not_queued(coll, db, tmp_path):
+    item = coll.project(coll.item('sets', NUMBER))
+    outside = tmp_path / 'outside.pdf'
+    outside.write_bytes(b'%PDF-1.4')
+    db.execute('PRAGMA ignore_check_constraints=ON')
+    db.execute('INSERT INTO main.instruction_file(id, item_id, path, label, added_at, thumbnail_state) VALUES(1, ?, ?, ?, ?, NULL)',
+               (item, str(outside), 'Book', '2027-01-01T00:00:00Z'))
+    db.commit()
+    instruction_thumbnails.queue_missing(db)
+    assert _jobs(db, 'thumbnail') == []
 
 
 def test_a_conversion_of_a_found_model_ends_done(coll, db):
@@ -768,4 +922,5 @@ def test_a_later_take_in_does_not_queue_a_colour_twice(coll, db):
     white.unlink()
     _taken_in(db, at='2027-03-01T00:00:00Z')
     assert move_files.look(db)
-    assert len(_jobs(db)) == 2
+    _, second = _jobs(db)
+    assert json.loads(second['payload'])['missing'] == [coll.colour('15')]

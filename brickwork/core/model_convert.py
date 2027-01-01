@@ -22,7 +22,7 @@ from ..store4.cli import Paths
 from ..store4.connect import now
 from . import models3d, pipeline
 from .instruction_thumbnails import CHILD_ENV
-from .media import can_stat, media_root
+from .media import can_stat, media_root, stored_path
 from .pipeline import KIND, LIVE_STATES, Pipeline
 from .transaction import transaction
 
@@ -125,8 +125,10 @@ def queue_stale(db, *, include_cancelled=False):
                 stale = False
             else:
                 stale = release is not None and not _versions_current(converter_version, library_version, release)
-            if stale and source_path and not can_stat(root / source_path):       # nothing to read: the job would mark the row `failed`
-                continue
+            if stale and source_path:
+                path = stored_path(root, source_path, 'data/models/')
+                if path is None or not can_stat(path):          # nothing to read: the job would mark the row `failed`
+                    continue
             if stale and queue(db, model_id, batch=batch) is not None:
                 queued += 1
     return queued

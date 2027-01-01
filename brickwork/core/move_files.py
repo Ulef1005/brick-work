@@ -158,15 +158,25 @@ def _next_stage(db, mark, raw, state, stage):
 
 # ---------- pictures ----------
 
-def _covered(db, item_id, colours):
-    """A live pictures job already names these colours as missing. An ordinary job does not count: it takes the row as served."""
+def _covered(db, item_id):
+    """The colours that live pictures jobs already name as missing. An ordinary job does not count: it takes the row as served."""
     rows = db.execute(f"""SELECT j.payload FROM main.job j JOIN main.job_step s ON s.job_id=j.id AND s.name='pictures'
         WHERE j.kind=? AND j.item_id=? AND j.state IN {pipeline.LIVE_STATES} AND s.state IN {pipeline.LIVE_STATES}""",
                       (pipeline.KIND, item_id)).fetchall()
-    return any(colours <= set(json.loads(row['payload'] or '{}').get('missing') or ()) for row in rows)
+    return {colour for row in rows for colour in json.loads(row['payload'] or '{}').get('missing') or ()}
 
 
-def _queue_pictures(db, wanted, state):
+def _images_folder(db):
+    """The identity of the picture folder for the jobs to compare. A move may bring the database only, so an absent folder is made first."""
+    root = media.media_root(db)
+    try:
+        (root / 'data' / 'images').mkdir(exist_ok=True)
+    except OSError:
+        return None
+    return media.images_identity(root)
+
+
+def _queue_pictures(db, wanted, state, images):
     """One `pictures` job per item of `wanted` (item id -> its colours with a missing file), in the caller's transaction."""
     fetchable = set(custom_items.without(db, list(wanted)))
     pipe = pipeline.Pipeline(db)
@@ -175,11 +185,12 @@ def _queue_pictures(db, wanted, state):
         if item_id not in fetchable or row is None or row['merged_into'] is not None or not items.identified(db, item_id):
             state['no_fetch'] += 1
             continue
-        if _covered(db, item_id, colours):
+        colours = colours - _covered(db, item_id)
+        if not colours:
             continue
         job = pipe.queue_steps(item_id, ['pictures'], via='app', refresh=True, batch=state['batch'])
         payload = json.loads(db.execute('SELECT payload FROM main.job WHERE id=?', (job,)).fetchone()[0])
-        payload['missing'] = sorted(colours)
+        payload.update(missing=sorted(colours), images=images)
         db.execute('UPDATE main.job SET payload=? WHERE id=?', (json.dumps(payload), job))
         state['pictures'] += 1
 
@@ -205,6 +216,7 @@ def _pictures(db, mark, raw, state):
     if not rows:
         return _next_stage(db, mark, raw, state, 'models')
     visible = _shown_rows(db, rows)
+    images = _images_folder(db)                 # before the files: a disk swapped during the look must not match
     missing, unreadable, refused = _stat(db, [row['local_path'] for row in visible])
     wanted = {}
     for row in visible:
@@ -213,7 +225,7 @@ def _pictures(db, mark, raw, state):
     state['no_fetch'] += sum(row['local_path'] in refused for row in visible)
     _count_unread(state, unreadable)
     state['after'] = rows[-1]['item_id']
-    _save(db, mark, raw, state, lambda: _queue_pictures(db, wanted, state))
+    _save(db, mark, raw, state, lambda: _queue_pictures(db, wanted, state, images))
 
 
 # ---------- downloaded 3D models ----------

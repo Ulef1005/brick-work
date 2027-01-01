@@ -45,7 +45,10 @@
    "number": 34,
    "title": "Your own design in your collection?",
    "docs": "how-to/add-a-custom-set/",
-   "chapter": "keep"
+   "chapter": "keep",
+   "youtube": "iZ__u8GI-zY",
+   "length": "0:49",
+   "thumbnail": "v34.webp"
   },
   {
    "number": 35,
@@ -96,7 +99,10 @@
    "number": 40,
    "title": "Buy this set? Look at it in 3D first",
    "docs": "how-to/look-at-a-set-before-you-buy-it/",
-   "chapter": "buy"
+   "chapter": "buy",
+   "youtube": "g98U37zRkv8",
+   "length": "0:47",
+   "thumbnail": "v40.webp"
   },
   {
    "number": 41,
@@ -120,13 +126,19 @@
    "number": 43,
    "title": "You changed your own design?",
    "docs": "how-to/add-a-custom-set/#import-a-new-version-of-its-parts-list",
-   "chapter": "keep"
+   "chapter": "keep",
+   "youtube": "eEQ49gaCPuc",
+   "length": "0:43",
+   "thumbnail": "v43.webp"
   },
   {
    "number": 44,
    "title": "Missing bricks on two lists?",
    "docs": "how-to/sync-collection/#lost-parts-from-rebrickable",
-   "chapter": "keep"
+   "chapter": "keep",
+   "youtube": "2Qc0PwcsXA8",
+   "length": "0:43",
+   "thumbnail": "v44.webp"
   }
  ]
 }

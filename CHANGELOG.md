@@ -18,7 +18,7 @@
 - **A catalogue Rebuild keeps retired sets you own** (#1745). Sets, minifigures and parts in your collection that Rebrickable no longer lists keep their part list, theme and picture after a **Rebuild**. They are copied from the catalogue file in use before. If that file is missing or damaged, the Rebuild still works without them, and the log says so. A catalogue update now keeps the pictures of the parts in such lists too.
 - **Saved links to items stay right after a Rebuild** (#1743). A **Rebuild** of the catalogue keeps the number of every item and colour, also of those that are not in your collection, so a link you saved opens the same item as before. The number of an item that is gone is not given to another one: its page says "Page not found". If the catalogue file in use before is missing or damaged, links to items outside your collection can stop working.
 
-## Brick Work 1.4.0 (schema 4.17) · 2027-01-02
+## Brick Work 1.4.0 (schema 4.17) · 2027-01-01
 
 > **Stop Brick Work and copy `brickwork.db` and `catalogue.db` before you upgrade,** with any `-wal` files beside them. The database changes from 4.12 to 4.17, and 1.3.1 cannot open it afterwards. The only way back is your copy. [Upgrade](https://brick-work.app/docs/how-to/upgrade/) shows the steps.
 

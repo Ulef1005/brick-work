@@ -8,7 +8,7 @@ def test_task_entries_follow_unreleased_title_newest_first():
     assert headings[:18] == [
         '# Changelog',
         '## Unreleased',
-        '## Brick Work 1.4.0 (schema 4.17) · 2027-01-02',
+        '## Brick Work 1.4.0 (schema 4.17) · 2027-01-01',
         '## Brick Work 1.3.1 (schema 4.12) · 2026-12-24',
         '## Brick Work 1.3.0 (schema 4.12) · 2026-12-23',
         '## Brick Work 1.2.2 (schema 4.9) · 2026-12-04',

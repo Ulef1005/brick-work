@@ -8,7 +8,7 @@ import logging
 from pathlib import Path
 import sqlite3
 
-from .bldigest import inventory_digest, inventory_lines
+from .bldigest import inventory_digest, inventory_lines, picture_rows
 from .connect import CATALOGUE_VERSION, _uri
 from .crosscheck import referenced_inventories
 from .errors import DumpError
@@ -33,9 +33,26 @@ TEMP_TABLES = (
 logger = logging.getLogger(__name__)
 
 
-def warn_not_kept(reason):
-    """The one line of a Rebuild that cannot keep the lists: no path and no traceback, it may be shown to anyone."""
-    logger.warning('The lists of retired sets could not be kept: %s', reason)
+def warn_not_kept(reason, exc_info=None):
+    """The one line of a Rebuild that cannot keep the lists: its message has no path, it may be shown to anyone. The traceback of a
+    fault that is not one of our own checks goes with the record, else nobody can find its cause."""
+    logger.warning('The lists of retired sets could not be kept: %s', reason, exc_info=exc_info)
+
+
+def warn_missing(count):
+    """The one line for what no source has any more; a number only, as names are the user's own."""
+    if count:
+        logger.warning('%d entries of the collection could not be kept: neither the download nor the present catalogue has their data',
+                       count)
+
+
+def has_rebrickable_items(collection):
+    """Whether a Rebuild without an old file can lose anything. A collection that cannot be read says no: the build names that fault."""
+    try:
+        with closing(sqlite3.connect(_uri(collection, 'ro'), uri=True)) as db:
+            return bool(db.execute("SELECT EXISTS(SELECT 1 FROM item WHERE born_provider='rebrickable')").fetchone()[0])
+    except (sqlite3.Error, OSError):
+        return False
 
 
 class NotKept(Exception):
@@ -49,14 +66,14 @@ def open_kept(path, collection, dump, known_builds, build_id):
         return None
     try:
         return KeptCatalogue(path, collection, dump, known_builds, build_id)
-    except DumpError:
+    except (DumpError, MemoryError):
         raise
     except NotKept as exc:
         warn_not_kept(str(exc))
     except (sqlite3.DatabaseError, OSError):
-        warn_not_kept(UNREADABLE)
+        warn_not_kept(UNREADABLE, exc_info=True)
     except Exception:
-        warn_not_kept(UNFIT)
+        warn_not_kept(UNFIT, exc_info=True)
     return None
 
 
@@ -90,6 +107,10 @@ class KeptCatalogue:
         """(part lines, figure lines, set lines) of one kept inventory as lists of tuples."""
         return inventory_lines(self.db, inventory_id)
 
+    def pictures(self, *, inventory_id=None, item_id=None):
+        """(item, colour, url) in the old ids, of one old inventory's part lines or of one old item."""
+        return picture_rows(self.db, inventory_id=inventory_id, item_id=item_id)
+
     def close(self):
         self.db.close()
 
@@ -121,13 +142,22 @@ class KeptCatalogue:
                 raise DumpError(f'the dump holds a value the builder cannot read: {exc}') from exc
 
     def _start(self, collection):
-        """What the collection itself references and the download lacks."""
+        """What the collection itself references and the download lacks; `missing` counts what the old file lacks as well."""
+        self.missing = 0
+        found = {}                                            # collection id -> born key of its catalogue items that a source holds
         for row in collection.items:
             if row.get('merged_into') is None:
                 key = (row['born_namespace'], row['born_key'])
                 self.db.execute("""INSERT OR IGNORE INTO temp.k_item SELECT id, 1 FROM main.item
                     WHERE born_provider='rebrickable' AND born_namespace=? AND born_key=?
                     AND NOT EXISTS(SELECT 1 FROM temp.d_item WHERE ns=? AND key=?)""", (*key, *key))
+                if row['origin'] != 'catalogue':              # a local item never was in a catalogue
+                    continue
+                if self._holds("""SELECT 1 FROM temp.d_item WHERE ns=? AND key=? UNION ALL SELECT 1 FROM main.item
+                                  WHERE born_provider='rebrickable' AND born_namespace=? AND born_key=?""", *key, *key):
+                    found[row['id']] = key
+                else:
+                    self.missing += 1
         with closing(sqlite3.connect(_uri(collection.path, 'ro'), uri=True)) as col:
             wanted = referenced_inventories(col)
         for item_id, version in wanted:                       # a vanished version of an item the download still lists
@@ -135,11 +165,23 @@ class KeptCatalogue:
                 SELECT v.id FROM main.item i CROSS JOIN main.inventory v ON v.item_id=i.id AND v.version=?
                 WHERE i.id=? AND EXISTS(SELECT 1 FROM temp.d_item d WHERE d.ns=i.born_namespace AND d.key=i.born_key)
                 AND NOT EXISTS(SELECT 1 FROM temp.d_inventory d WHERE d.key=i.born_key AND d.version=v.version)""", (version, item_id))
+            if item_id in found and not self._holds(
+                    """SELECT 1 FROM temp.d_inventory WHERE key=? AND version=? UNION ALL SELECT 1 FROM main.item i
+                       CROSS JOIN main.inventory v ON v.item_id=i.id AND v.version=?
+                       WHERE i.born_provider='rebrickable' AND i.born_namespace=? AND i.born_key=?""",
+                    found[item_id][1], version, version, *found[item_id]):
+                self.missing += 1
         for row in collection.colors:
             if row['origin'] == 'catalogue':
                 self.db.execute("""INSERT OR IGNORE INTO temp.k_color SELECT id FROM main.color
                     WHERE born_provider='rebrickable' AND born_key=? AND NOT EXISTS(SELECT 1 FROM temp.d_color WHERE key=?)""",
                                 (row['born_key'], row['born_key']))
+                if not self._holds("""SELECT 1 FROM temp.d_color WHERE key=? UNION ALL SELECT 1 FROM main.color
+                                      WHERE born_provider='rebrickable' AND born_key=?""", row['born_key'], row['born_key']):
+                    self.missing += 1
+
+    def _holds(self, query, *args):
+        return bool(self.db.execute(f'SELECT EXISTS({query})', args).fetchone()[0])
 
     def _close_over(self):
         """Add the lists of every lacked item and what the lists name, until nothing is added (a retired figure needs its part list)."""

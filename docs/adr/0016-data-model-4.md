@@ -50,6 +50,12 @@ Option 3, as designed in [`docs/data-model-4.0/data-model-design.md`](../data-mo
 
 **What a Rebuild takes now.** It opens the file it moved aside, read-only. It takes the retired items the collection references, their part lists and what those lists name, with the themes, part categories and colours they need. It also takes a part list version that the collection references and the download no longer has. For everything the download holds, the download wins.
 
+**Pictures of parts.** The picture addresses of the parts in the carried lists, and of carried parts, are taken too. A build in place, with the old file still there, now takes them as well.
+
+**What neither file has.** An entry of the collection that neither the download nor the old file holds is skipped. A Rebuild counts these entries and logs the number in one line.
+
+**Known limit.** A retired item that is added to the collection while the build runs is not kept by that build.
+
 **When it cannot.** If the file is missing, cannot be read, has another schema, does not belong to the collection or its data do not fit, the Rebuild builds as before and logs one line.
 
 Build history and BrickLink lists are still not taken from that file.

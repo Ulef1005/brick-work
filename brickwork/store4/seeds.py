@@ -3,7 +3,7 @@ from contextlib import closing
 from pathlib import Path
 import sqlite3
 
-from .bldigest import inventory_lines
+from .bldigest import inventory_lines, picture_rows
 from .connect import CATALOGUE_VERSION, SCHEMA_VERSION, UPGRADES, _uri, check_ids_never_reused
 from .errors import CatalogueError, CatalogueMismatch, SchemaMismatch
 
@@ -45,6 +45,10 @@ class OldCatalogue:
     def lines(self, inventory_id):
         """(part lines, figure lines, set lines) of one old inventory as lists of tuples."""
         return inventory_lines(self.db, inventory_id)
+
+    def pictures(self, *, inventory_id=None, item_id=None):
+        """(item, colour, url) in the old ids, of one old inventory's part lines or of one old item."""
+        return picture_rows(self.db, inventory_id=inventory_id, item_id=item_id)
 
     def close(self):
         self.db.close()

@@ -1,10 +1,12 @@
 """Issue #1745: `catalogue rebuild` must keep the part list, theme and picture address of a set Rebrickable no longer lists when the
 collection has a copy of it. Invented dumps only, no network."""
 from contextlib import closing
+import gc
 import hashlib
 import logging
 import sqlite3
 import sys
+import weakref
 
 import pytest
 
@@ -18,12 +20,15 @@ from brickwork.store4.seeds import CollectionSeed
 from tests.store4_dump import default, write_dump, write_mappings
 from tests.test_builder_memory import generated
 from tests.test_catalogue_child import HOOK
+from tests.test_store4_builder import local_item, merge_away
 from tests.test_store4_cli import World
 from tests.test_store4_reconcile import ids, q, tables
 
 LATER = '2026-11-30T12:00:00.000Z'
 NOT_KEPT = 'The lists of retired sets could not be kept: '
 RETIRING = ('7100-1', '7200-1', 'fig-000009', '3999')
+MISSING = 'entries of the collection could not be kept'
+ONE_MISSING = f'1 {MISSING}: neither the download nor the present catalogue has their data'
 
 
 @pytest.fixture
@@ -62,9 +67,16 @@ def extended():
             'sets': t['sets'] + [('7100-1', 'Old Set', '1990', '701', '2', 'https://img/7100.jpg'),
                                  ('7200-1', 'Unowned Set', '1991', '702', '1', '')],
             'inventories': t['inventories'] + [(10, 1, '7100-1'), (11, 1, 'fig-000009'), (12, 1, '7200-1')],
-            'inventory_parts': t['inventory_parts'] + [(10, '3999', 99, 2, 'False', ''), (10, '3023', 4, 1, 'False', ''),
-                                                       (11, '3999', 99, 1, 'False', ''), (12, '3001', 15, 1, 'False', '')],
+            'inventory_parts': t['inventory_parts'] + [(10, '3999', 99, 2, 'False', 'https://img/3999-green.jpg'),
+                                                       (10, '3023', 4, 1, 'False', 'https://img/3023-later.jpg'),
+                                                       (11, '3999', 99, 1, 'False', 'https://img/3999-figure.jpg'),
+                                                       (12, '3001', 15, 1, 'False', '')],
             'inventory_minifigs': t['inventory_minifigs'] + [(10, 'fig-000009', 1)]}
+
+
+def unaddressed(tables_, url):
+    """`tables_` with no picture address on the part lines that had `url`."""
+    return {**tables_, 'inventory_parts': [(*p[:5], '') if p[5] == url else p for p in tables_['inventory_parts']]}
 
 
 def all_retired():
@@ -111,8 +123,13 @@ def assert_as_without_lists(world, item_id):
     assert q(world.cat, 'SELECT id FROM inventory WHERE item_id=?', item_id) == []
 
 
+def pictures(world, item_id):
+    return [(r['color_id'], r['url']) for r in q(world.cat, 'SELECT color_id, url FROM picture_url WHERE item_id=? ORDER BY color_id',
+                                                 item_id)]
+
+
 def catalogue_state(db, item_id):
-    """The set's catalogue row and, by version, each of its part lists: digest, part lines and figure lines."""
+    """The set's catalogue row and, by version, each of its part lists: digest, part lines, figure lines and the part lines' pictures."""
     item = dict(db.execute('SELECT id, name, theme_id, img_url, retired_at FROM catalogue.item WHERE id=?', (item_id,)).fetchone())
     lists = {}
     for inv in db.execute('SELECT id, version, digest FROM catalogue.inventory WHERE item_id=? ORDER BY version', (item_id,)).fetchall():
@@ -120,7 +137,10 @@ def catalogue_state(db, item_id):
                               ORDER BY item_id, color_id, is_spare''', (inv['id'],)).fetchall()
         figures = db.execute('SELECT item_id, quantity FROM catalogue.inventory_figure WHERE inventory_id=? ORDER BY item_id',
                              (inv['id'],)).fetchall()
-        lists[inv['version']] = (inv['digest'], [tuple(r) for r in parts], [tuple(r) for r in figures])
+        found = db.execute('''SELECT DISTINCT p.item_id, p.color_id, p.url FROM catalogue.inventory_part l JOIN catalogue.picture_url p
+                              ON p.item_id=l.item_id AND p.color_id=l.color_id WHERE l.inventory_id=?
+                              ORDER BY p.item_id, p.color_id''', (inv['id'],)).fetchall()
+        lists[inv['version']] = (inv['digest'], [tuple(r) for r in parts], [tuple(r) for r in figures], [tuple(r) for r in found])
     return item, lists
 
 
@@ -171,8 +191,11 @@ def test_a_loose_part_and_figure_keep_category_material_picture_and_list(world, 
     world.project('3999', 'fig-000009')
     part, figure = row(world, 'item', '3999'), row(world, 'item', 'fig-000009')
     lists = state(world, figure['id'])[1]
+    addresses = pictures(world, part['id'])
+    assert [url for _, url in addresses] == ['https://img/3999-green.jpg']
     world.make_download('2026-10-24', **all_retired())
     world.run(capsys, 'rebuild')
+    assert pictures(world, part['id']) == addresses
     assert same(row(world, 'item', '3999')) == same(part) and part['category_id'] == 77 and part['material'] == 'Rubber'
     assert same(row(world, 'item', 'fig-000009')) == same(figure) and figure['img_url']
     assert state(world, figure['id'])[1] == lists and lists
@@ -180,10 +203,48 @@ def test_a_loose_part_and_figure_keep_category_material_picture_and_list(world, 
     assert_sound(world)
 
 
+def test_a_loose_part_on_no_kept_list_keeps_its_picture(world, capsys):
+    world.make_download('2026-10-23', **extended())
+    world.run(capsys, 'import')
+    world.project('3999')
+    part_id = ids(world.cat)['3999']
+    addresses = pictures(world, part_id)
+    assert addresses
+    world.make_download('2026-10-24', **without(extended(), *RETIRING))      # the colour stays listed: no kept list brings it
+    world.run(capsys, 'rebuild')
+    assert q(world.cat, 'SELECT 1 FROM inventory_part WHERE item_id=?', part_id) == []
+    assert pictures(world, part_id) == addresses
+    assert_sound(world)
+
+
+def test_the_download_wins_over_a_kept_picture(world, capsys):
+    item_id = own(world)
+    part_id = ids(world.cat)['3999']
+    t = without(extended(), '7100-1')
+    t['inventory_parts'] = [(*p[:5], 'https://img/3999-new.jpg') if p[1] == '3999' else p for p in t['inventory_parts']]
+    world.make_download('2026-10-24', **t)
+    world.run(capsys, 'rebuild')
+    assert state(world, item_id)[0]['retired_at']
+    assert [url for _, url in pictures(world, part_id)] == ['https://img/3999-new.jpg']
+    assert_sound(world)
+
+
+def test_a_build_in_place_keeps_the_pictures_of_retired_lists_and_parts(world, capsys):
+    item_id = own(world)
+    part_id = ids(world.cat)['3999']
+    lists, addresses = state(world, item_id)[1], pictures(world, part_id)
+    assert lists[1][3] and addresses
+    world.make_download('2026-10-24', **all_retired())
+    world.run(capsys, 'import')
+    assert state(world, item_id)[1] == lists
+    assert pictures(world, part_id) == addresses
+    assert_sound(world)
+
+
 def test_a_vanished_version_of_a_listed_set_is_kept(world, capsys):
     item_id = own(world, '6081-1')
     lists = state(world, item_id)[1]
-    t = extended()
+    t = unaddressed(extended(), 'https://img/3023-later.jpg')   # else the download's own address for 3023 in red would win
     world.make_download('2026-10-24', **{**t, 'inventories': [i for i in t['inventories'] if i[0] != 1],
                                          'inventory_parts': [p for p in t['inventory_parts'] if p[0] != 1],
                                          'inventory_minifigs': [m for m in t['inventory_minifigs'] if m[0] != 1]})
@@ -227,9 +288,17 @@ def test_two_rebuilds_keep_the_same_and_a_returning_set_is_ordinary_again(world,
 
 
 def test_no_id_is_given_twice(world, capsys):
-    own(world)
+    own(world, '7200-1')                                      # owns low item ids only
+    # The collection may hold every colour of the dump: the old file gets one more, above them, that only its own mark protects.
+    edit(world.cat, "INSERT INTO color SELECT max(id)+1, 'Unowned', '123456', 0, 'rebrickable', '500', 1, NULL FROM color",
+         "UPDATE meta SET value=(SELECT CAST(max(id) AS TEXT) FROM color) WHERE key='color_high_water'")
     old_items = {r['id']: r['born_key'] for r in q(world.cat, 'SELECT id, born_key FROM item')}
     old_colors = {r['id']: r['born_key'] for r in q(world.cat, 'SELECT id, born_key FROM color')}
+    for table, what, old in (('item', 'item', old_items), ('color', 'color', old_colors)):
+        edit(world.col, f"UPDATE meta SET value=(SELECT CAST(max(id) AS TEXT) FROM {table} WHERE origin='catalogue') "
+                        f"WHERE key='catalogue_{what}_high_water'")
+        [mark] = q(world.col, f"SELECT value FROM meta WHERE key='catalogue_{what}_high_water'")
+        assert int(mark['value']) < max(old)
     t = all_retired()
     t['parts'] = [('0000', 'A new part', '5', 'Plastic')] + t['parts']
     t['sets'] = [('1000-1', 'A new set', '2026', '186', '1', '')] + t['sets']
@@ -278,6 +347,9 @@ def test_a_catalogue_that_cannot_be_kept_from_costs_the_lists_only(world, capsys
     world.run(capsys, 'rebuild')
     assert_as_without_lists(world, item_id)
     assert not_kept_lines(caplog) == [NOT_KEPT + reason]
+    if case == 'junk':
+        [record] = [r for r in caplog.records if NOT_KEPT in r.getMessage()]
+        assert isinstance(record.exc_info[1], sqlite3.DatabaseError)
 
 
 def test_a_rebuild_without_retired_items_logs_nothing(world, capsys, caplog):
@@ -311,6 +383,150 @@ def test_a_build_that_fails_with_the_kept_data_is_built_again_without_them(world
     assert len(calls) == 2 and calls[0][-1] is not None and calls[1][-1] is None
     assert_as_without_lists(world, item_id)
     assert not_kept_lines(caplog) == [NOT_KEPT + 'its data do not fit']
+    [record] = [r for r in caplog.records if NOT_KEPT in r.getMessage()]
+    assert record.exc_info[0] is sqlite3.IntegrityError
+
+
+def own_two(world):
+    """`own` plus a copy of 7200-1; returns both item ids."""
+    item_id = own(world)
+    other = ids(world.cat)['7200-1']
+    with closing(connect(world.col, world.cat)) as db:
+        copies.create_copy(db, other, {'source': 'rebrickable', 'version': 1}, via='cli')
+    return item_id, other
+
+
+def missing_lines(caplog):
+    return [r.getMessage() for r in caplog.records if MISSING in r.getMessage()]
+
+
+@pytest.mark.parametrize('whole_item', [True, False])
+def test_what_neither_file_holds_is_counted_and_the_rest_is_kept(world, capsys, caplog, whole_item):
+    item_id, other = own_two(world)
+    lists = state(world, item_id)[1]
+    edit(world.cat, f'DELETE FROM inventory_part WHERE inventory_id IN (SELECT id FROM inventory WHERE item_id={other})',
+         f'DELETE FROM inventory WHERE item_id={other}', *([f'DELETE FROM item WHERE id={other}'] if whole_item else []))
+    world.make_download('2026-10-24', **all_retired())
+    caplog.clear()
+    world.run(capsys, 'rebuild')
+    assert state(world, item_id)[1] == lists
+    assert missing_lines(caplog) == [ONE_MISSING]
+    assert not_kept_lines(caplog) == []
+
+
+def test_a_colour_neither_file_holds_is_counted(world, capsys, caplog):
+    own(world)
+    edit(world.col, "CREATE TEMP TABLE c AS SELECT * FROM color WHERE born_key='4'",
+         "UPDATE c SET id=50, born_key='1234', name='Invented'", 'INSERT INTO color SELECT * FROM c',
+         "UPDATE meta SET value='100' WHERE key='catalogue_color_high_water'")
+    edit(world.cat, "UPDATE meta SET value='100' WHERE key='color_high_water'")
+    assert q(world.col, 'SELECT origin FROM color WHERE id=50') == [{'origin': 'catalogue'}]
+    world.make_download('2026-10-24', **all_retired())
+    caplog.clear()
+    world.run(capsys, 'rebuild')
+    assert missing_lines(caplog) == [ONE_MISSING]
+    assert not_kept_lines(caplog) == []
+
+
+def test_a_carried_list_gives_its_picture_to_the_new_id_of_a_part(world, capsys):
+    world.make_download('2026-10-23', **extended())
+    world.run(capsys, 'import')
+    world.project('3999', '3023')                             # no copy: a merge needs every reference to the part gone
+    old_id = ids(world.cat)['3999']
+    merge_away(world.col, world.cat, '3999', into='3023')     # the key is still listed, so it comes back under a fresh id
+    t = without(extended(), '7100-1')                         # its list is carried; the figure's line gives no address
+    world.make_download('2026-10-24', **unaddressed(t, 'https://img/3999-figure.jpg'))
+    world.run(capsys, 'import')
+    new_id = ids(world.cat)['3999']
+    assert new_id != old_id
+    assert pictures(world, new_id) == [(ids(world.cat, 'color')['99'], 'https://img/3999-green.jpg')]
+
+
+def test_a_local_item_is_not_counted_as_missing(world, capsys, caplog):
+    own(world)
+    with closing(connect(world.col, world.cat)) as db:
+        local_item(db, 1_000_000_001, '1111-1')
+        db.commit()
+    world.make_download('2026-10-24', **all_retired())
+    caplog.clear()
+    world.run(capsys, 'rebuild')
+    assert missing_lines(caplog) == [] and not_kept_lines(caplog) == []
+
+
+def test_an_unexpected_fault_of_the_stand_in_is_logged_with_its_traceback(world, capsys, caplog, monkeypatch):
+    item_id = own(world)
+    world.make_download('2026-10-24', **all_retired())
+
+    def broken(self):
+        raise KeyError('invented')
+
+    monkeypatch.setattr(KeptCatalogue, '_load_rows', broken)
+    caplog.clear()
+    world.run(capsys, 'rebuild')
+    assert_as_without_lists(world, item_id)
+    [record] = [r for r in caplog.records if NOT_KEPT in r.getMessage()]
+    assert record.getMessage() == NOT_KEPT + 'its data do not fit' and str(world.data) not in record.getMessage()
+    assert record.exc_info[0] is KeyError
+
+
+@pytest.mark.parametrize('stage', ['rows', 'seeds'])
+def test_out_of_memory_in_the_stand_in_is_raised_and_the_catalogue_is_put_back(world, capsys, monkeypatch, stage):
+    own(world)
+    original = world.cat.read_bytes()
+    world.make_download('2026-10-24', **all_retired())
+    calls = count_builds(monkeypatch)
+    real = builder.Seeds
+
+    def broken(self):
+        raise MemoryError
+
+    def seeds(old, coll):
+        if isinstance(old, KeptCatalogue):
+            raise MemoryError
+        return real(old, coll)
+
+    if stage == 'rows':
+        monkeypatch.setattr(KeptCatalogue, '_load_rows', broken)
+    else:
+        monkeypatch.setattr(builder, 'Seeds', seeds)
+    with pytest.raises(MemoryError):
+        world.run(capsys, 'rebuild')
+    assert calls == [] and world.cat.read_bytes() == original and not list(world.data.glob('catalogue.db.damaged-*'))
+
+
+def test_the_first_try_is_released_before_the_second_build(world, capsys, monkeypatch):
+    own(world)
+    world.make_download('2026-10-24', **all_retired())
+    real, real_dump, refs, alive = builder._build_new, builder.Dump, [], []
+
+    def first_fails(*args):
+        if refs:
+            return real(*args)
+        refs.extend((weakref.ref(args[-1]), weakref.ref(args[4]), weakref.ref(args[0])))     # the stand-in, its seeds and the dump
+        real(*args)
+        raise sqlite3.IntegrityError('invented')
+
+    def dump_after_release(dump_dir):
+        if refs:                                              # the second dump: the first try is gone before it is read
+            gc.collect()
+            alive.extend(ref() for ref in refs)
+        return real_dump(dump_dir)
+
+    monkeypatch.setattr(builder, '_build_new', first_fails)
+    monkeypatch.setattr(builder, 'Dump', dump_after_release)
+    monkeypatch.setattr(builder, 'warn_not_kept', lambda *args, **kwargs: None)     # a kept log record would keep the traceback alive
+    world.run(capsys, 'rebuild')
+    assert len(refs) == 3 and alive == [None, None, None]
+
+
+def test_no_catalogue_file_and_no_rebrickable_item_gives_no_warning(world, capsys, caplog):
+    world.make_download('2026-10-23')
+    world.run(capsys, 'import')
+    assert q(world.col, 'SELECT id FROM item') == []
+    world.cat.unlink()
+    caplog.clear()
+    world.run(capsys, 'rebuild')
+    assert not_kept_lines(caplog) == []
 
 
 def test_a_broken_download_fails_once_and_puts_the_catalogue_back(world, capsys, caplog, monkeypatch):
@@ -411,7 +627,8 @@ def test_a_chain_of_retired_lists_is_kept_to_its_end(world, capsys, caplog):
     lists = [state(world, i)[1] for i in chained]
     assert all(lists)
     assert q(world.col, "SELECT id FROM item WHERE born_key='fig-000010'") == []
-    world.make_download('2026-10-24', **without(chain(), '7100-1', '7300-1', 'fig-000010'))
+    t = without(chain(), '7100-1', '7300-1', 'fig-000010')
+    world.make_download('2026-10-24', **unaddressed(t, 'https://img/3999-figure.jpg'))  # else fig-000009, still listed, gives 3999 its address
     caplog.clear()
     world.run(capsys, 'rebuild')
     assert [state(world, i)[1] for i in chained] == lists

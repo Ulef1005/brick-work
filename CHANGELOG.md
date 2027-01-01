@@ -3,7 +3,7 @@
 ## Unreleased
 
 - **A catalogue build no longer stops the app** (#2042). Building the catalogue, loading the BrickLink item lists and reconciling now run in their own process, so pages open while they run. If the build is stopped, for example because memory runs out, Brick Work goes on, the page says why, and the old catalogue stays in place or is put back. The build also needs less memory. During a reconcile a change may answer that Brick Work is busy: try again in a moment.
-- **A catalogue Rebuild keeps retired sets you own** (#1745). Sets, minifigures and parts in your collection that Rebrickable no longer lists keep their part list, theme and picture after a **Rebuild**. They are copied from the catalogue file in use before. If that file is missing or damaged, the Rebuild still works without them, and the log says so.
+- **A catalogue Rebuild keeps retired sets you own** (#1745). Sets, minifigures and parts in your collection that Rebrickable no longer lists keep their part list, theme and picture after a **Rebuild**. They are copied from the catalogue file in use before. If that file is missing or damaged, the Rebuild still works without them, and the log says so. A catalogue update now keeps the pictures of the parts in such lists too.
 
 ## Brick Work 1.4.0 (schema 4.17) · 2027-01-02
 

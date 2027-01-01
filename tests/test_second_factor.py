@@ -439,8 +439,13 @@ def test_read_only_and_already_on(clock, monkeypatch):
 
 def test_off_removes_the_factor_once(apps, clock, monkeypatch, caplog):  # noqa: F811
     web = with_page(apps('toni'))
-    turn_on(clock)
+    key, _ = turn_on(clock)
     client = login(web)
+    assert client.get('/login/code').status_code == 200    # the page makes the token
+    with client.session_transaction() as session:
+        token = session['bw_add_csrf']
+    clock[0] += 30
+    assert client.post('/login/code', data={'csrf_token': token, 'code': code_at(key, clock)}).status_code == 302
     other = copied(web, client)
 
     monkeypatch.setenv('BW_SECOND_FACTOR', 'no')

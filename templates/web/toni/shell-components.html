@@ -4,4 +4,4 @@
 {% macro theme_picker() %}
 <div class="theme-segments" role="group" aria-label="Appearance">{% for mode, icon, label, word in [('system','auto','Automatic theme','Automatic'),('light','sun','Light theme','Light'),('dark','moon','Dark theme','Dark')] %}<button type="button" data-theme-mode="{{ mode }}" title="{{ label }}" aria-pressed="false">{{ toni_icon(icon) }}<span class="theme-word">{{ word }}</span></button>{% endfor %}</div>
 {% endmacro %}
-{% macro page_head(title, sub='', back=true) %}<header class="bw-page-head">{% if back %}<a class="bw-back" href="{{ url_for('web.bw_tools') }}">{{ toni_icon('chevron-left') }}Tools &amp; Admin</a>{% endif %}<h1>{{ title }}</h1>{% if sub %}<p>{{ sub }}</p>{% endif %}</header>{% endmacro %}
+{% macro page_head(title, sub='', back=true, back_href='', back_label='') %}<header class="bw-page-head">{% if back %}<a class="bw-back" href="{{ back_href or url_for('web.bw_tools') }}">{{ toni_icon('chevron-left') }}{% if back_label %}{{ back_label }}{% else %}Tools &amp; Admin{% endif %}</a>{% endif %}<h1>{{ title }}</h1>{% if sub %}<p>{{ sub }}</p>{% endif %}</header>{% endmacro %}

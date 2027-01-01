@@ -51,6 +51,10 @@ def bw_read_only_guard():
         return
     if request.endpoint == 'web.bw_admin_write' and (request.view_args or {}).get('page') == 'database':
         return
+    # Signing out everywhere and confirming who you are (#2039) change no data of the collection, and a
+    # stolen sign-in must be endable on a read-only instance too.
+    if request.endpoint in ('web.bw_sign_out_everywhere', 'web.bw_confirm_check'):
+        return
     if request.method not in ('GET', 'HEAD', 'OPTIONS') and read_only():
         abort(403, 'Changes are switched off on this instance')
 

@@ -11,6 +11,8 @@ FORM = [f'/workbench/sync/{site}/{step}' for site in SITES for step in STEPS if 
 FORM += ['/manage/sync/rebrickable/start', '/collection/item/1/identity', '/manage/tokens', '/manage/import-legacy/upload',
          '/manage/import-legacy/plan/x/apply', '/manage/import-legacy/undo', '/workbench/sync/import/file', '/workbench/sync/import/x/run',
          '/workbench/sync/import/x/undo', '/manage/values']
+# #2039: signing out everywhere and confirming are allowed read-only; tests/test_second_factor_web.py has them.
+FORM += ['/manage/sign-in', '/manage/sign-in/start', '/manage/sign-in/set-up']
 JSON = ['/workbench/check-parts/1', '/workbench/check-parts/1/figure/1', '/workbench/orders/action/placed', '/workbench/storage/action/save']
 OPEN = ('http://evil.example', {'Origin': 'http://evil.example'})
 CASES = [(path, False) for path in FORM] + [(path, True) for path in JSON]

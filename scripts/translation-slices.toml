@@ -16,10 +16,14 @@ done = false
 pages = []
 files = [
     "brickwork/app.py", "brickwork/core/collection_prices.py", "brickwork/core/part_groups.py", "brickwork/core/part_tree.py",
-    "brickwork/web/auth.py", "brickwork/web/formatting.py", "brickwork/web/ported.py", "brickwork/web/ui.py",
+    "brickwork/web/auth.py", "brickwork/web/formatting.py", "brickwork/web/ported.py", "brickwork/web/second_factor_views.py",
+    "brickwork/web/ui.py", "static/web/toni/bw-sign-in.js",
     "templates/web/toni/base.html", "templates/web/toni/components/import_progress.html",
     "templates/web/toni/components/system_art.html", "templates/web/toni/error.html", "templates/web/toni/login.html",
-    "templates/web/toni/pwa-head.html", "templates/web/toni/shell-components.html", "templates/web/toni/web/ported_hold.html",
+    "templates/web/toni/login_code.html", "templates/web/toni/pwa-head.html", "templates/web/toni/shell-components.html",
+    "templates/web/toni/web/bw_confirm.html", "templates/web/toni/web/bw_recovery_codes.html",
+    "templates/web/toni/web/bw_second_factor_set_up.html", "templates/web/toni/web/bw_sign_in.html",
+    "templates/web/toni/web/ported_hold.html",
 ]
 
 [[slice]]

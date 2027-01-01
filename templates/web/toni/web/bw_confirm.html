@@ -1,0 +1,20 @@
+{% extends 'web/toni/base.html' %}
+{% block title %} · {{ _('Confirm it is you') }}{% endblock %}
+{% block page_assets %}<link rel="stylesheet" href="{{ bw_static('web/toni/bw-sign-in.css') }}">{% endblock %}
+{% block main %}
+<section class="panel stack login-panel bw-signin">
+  <h1>{{ _('Confirm it is you') }}</h1>
+  <p>{{ reason }}</p>
+  {% if wait %}<div class="notice warning" role="alert" id="sign-in-error"><h2>{{ _('Too many attempts') }}</h2><p>{{ _('Try again in %(seconds)s s.', seconds=wait) }}</p></div>
+  {% elif error %}<div class="notice warning" role="alert" id="sign-in-error"><h2>{{ _('Not confirmed') }}</h2><p>{{ error }}</p></div>
+  {% elif wrong %}<div class="notice warning" role="alert" id="sign-in-error"><h2>{{ _('Not confirmed') }}</h2><p>{{ _('The password or the code is wrong.') if factor else _('The password is wrong.') }}</p></div>{% endif %}
+  <form class="stack" method="post" action="{{ url_for('web.bw_confirm_check', reason=reason_key, next=next) }}">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <div class="field"><label for="password">{{ _('Password') }}</label><input type="password" id="password" name="password" autocomplete="current-password" required {% if wait or wrong or error %}aria-invalid="true" aria-describedby="sign-in-error" autofocus{% endif %}></div>
+    {% if factor %}<div class="field"><label for="code">{{ _('6-digit code') }}</label><input name="code" id="code" type="text" autocomplete="one-time-code" autocapitalize="off" spellcheck="false" maxlength="40" required {% if wait or wrong or error %}aria-invalid="true" aria-describedby="sign-in-error"{% endif %}></div>{% endif %}
+    <div class="actions"><button class="primary bw-signin-wide" type="submit">{{ _('Confirm') }}</button></div>
+  </form>
+  <p class="secondary">{{ _('Stays confirmed for 10 minutes.') }}</p>
+  <a href="{{ url_for('web.bw_tools') }}">{{ _('Cancel') }}</a>
+</section>
+{% endblock %}

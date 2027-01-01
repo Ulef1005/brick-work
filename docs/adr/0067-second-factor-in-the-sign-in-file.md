@@ -19,6 +19,8 @@ The password is the only thing that protects a sign-in. A second factor needs a 
 - **`BW_SECOND_FACTOR=off` removes the second factor once, not at every start:** a start that finds nothing to remove changes nothing and keeps the sessions. It also works on a read-only instance, on purpose, because it is the owner's way back in. It also sets a damaged file aside as `sign-in.json.damaged`. An earlier `.damaged` file is kept; the next one gets the next free name (`.damaged-2`, `.damaged-3` and so on). While the setting is set, no second factor is set up and no new recovery codes are made.
 - **Without a writable folder no second factor can be set up;** it is never kept in memory only.
 
+After the password, the browser keeps only a half-done state for five minutes, bound to the browser, the password and the epoch. "Confirm it is you" lasts ten minutes (used by [#2040](https://github.com/Ulef1005/brick-work/issues/2040)).
+
 ## Consequences
 
 - Whoever can remove `sign-in.json` or set the environment can remove the second factor. They own the server.
@@ -26,7 +28,7 @@ The password is the only thing that protects a sign-in. A second factor needs a 
 - A restored database does not change it.
 - When the clock is set back, authenticator codes are refused until it has caught up. Recovery codes work.
 - Someone who knows the password can keep the wait for authenticator codes running by entering wrong codes. Recovery codes are the way in then.
-- There is no page yet.
+- Since [#2039](https://github.com/Ulef1005/brick-work/issues/2039), the page "Sign-in and devices" sets up and manages the second factor.
 
 ## Links
 

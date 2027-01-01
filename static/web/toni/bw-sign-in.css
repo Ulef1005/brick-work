@@ -1,0 +1,17 @@
+/* #2039: layout of the sign-in, second factor and confirmation pages. */
+.bw-signin{min-width:0}
+.login-panel.bw-signin{margin-inline:auto}
+.bw-signin [hidden]{display:none}
+.bw-signin-grid{display:grid;grid-template-columns:minmax(0,1fr);gap:16px;align-items:start;max-width:1100px}
+@media (min-width:900px){.bw-signin-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.bw-signin-narrow{display:grid;grid-template-columns:minmax(0,1fr);gap:16px;max-width:640px}
+.bw-signin-wide{width:100%;justify-content:center}
+.bw-signin-qr{width:min(240px,100%);background:var(--tw-surface)}
+.bw-signin-qr svg{display:block;width:100%;height:auto;fill:var(--tw-text)}
+.bw-signin-key{overflow-wrap:anywhere}
+.bw-signin-codes{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px 16px;margin:0;padding:0;list-style:none}
+.bw-signin-codes code{overflow-wrap:anywhere}
+@media (max-width:520px){.bw-signin-codes{grid-template-columns:minmax(0,1fr)}}
+/* The two ids in :not() win over the 38 px of bw-admin-b.css. */
+#content:not(#_):not(#_) .bw-signin input:not([type=hidden]),#content:not(#_):not(#_) .bw-signin button,#content:not(#_):not(#_) .bw-signin a{min-height:var(--tw-hit)}
+#content:not(#_):not(#_) .bw-signin a{display:inline-flex;align-items:center}

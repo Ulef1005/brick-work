@@ -644,7 +644,7 @@ Each source's daily budget, its variable and the site's documented limit are in 
 | Operation | What it does | Scope | Piece | v1 |
 |---|---|---|---|---|
 | `GET /database/check` | Integrity, foreign-key check and row counts. | admin | M.11d | same |
-| `GET /database/export` | SQLite snapshot download. Stored source keys, even encrypted, are removed from the copy; refuses (409) if known plaintext credentials would remain. | admin | M.11d | same |
+| `GET /database/export` | SQLite snapshot download. Stored source keys, even encrypted, and API tokens are removed from the copy; refuses (409) if known plaintext credentials would remain. | admin | M.11d | same |
 | `GET /identifications` | Photo identification history; archived rows hidden. | read | M.11d | same |
 | `POST /identifications` | Upload an image for Brickognize identification (image, up to 8 MB). | write | M.11d | same |
 | `DELETE /identifications/{id}` | Archive identification; Undo restores it. | write | M.11d | same |

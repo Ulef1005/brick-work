@@ -7,7 +7,7 @@ verified: 0.9
 
 *Since 0.5.0.*
 
-Do this before an upgrade, before a large import, and on a regular schedule. A backup has two parts: the database snapshot and the media folder.
+Do this before an upgrade, before a large import, and on a regular schedule. A backup has two parts: the database snapshot and the media folder. *Since 1.5.0.* A [move file](#restore-or-move-with-a-move-file) holds the database and the catalogue in one file.
 
 ## Export the database
 
@@ -22,6 +22,7 @@ The export is a consistent copy of the whole database, taken while the app runs.
 The export leaves out:
 
 - **Your source keys.** BrickLink, Rebrickable and Brickset keys never leave the app, not even encrypted. Keep your keys somewhere safe so you can enter them again.
+- **API tokens** (since 1.5.0). The database export and the API export leave them out. Make them again after a restore.
 - **Media.** Pictures, thumbnails, your own photos, instruction PDFs, identification thumbnails and 3D models are files, not database rows. See below.
 - **The catalogue.** Rebrickable's catalogue is the separate file `catalogue.db` beside the database. It can be built again from Rebrickable's download, so it is not part of the export. Keep `data/catalogue-src/` (the downloaded files, so a rebuild works offline) and `data/mappings/` (your own mapping files, if you have any) with the media.
 - **The part search index.** The file `part_search.db` beside the database holds the words Brick Work looks up parts by. It is made from the catalogue, so it is not part of the export and need not be in your backup. If it is missing, Brick Work makes it again by itself in the background.
@@ -133,7 +134,53 @@ Changes made after the copy are not in it.
 
 ## Restore
 
-Brick Work has no restore button, API call or command.
+### Restore or move with a move file
+
+*Since 1.5.0.*
+
+A move file holds the database and the catalogue. It replaces both in the new install. Nothing is merged.
+
+1. On the old machine, write the file. Use your own name for `<name>`:
+
+    ```sh
+    docker compose exec brickwork brickwork move export --output /app/data/<name>.zip
+    ```
+
+   The file is then on the host in `./data`. Only its owner can read it.
+2. Copy your own photos, instruction PDFs and own models to the same place in the new install. These are the folders `data/images/own`, `data/instructions` and `data/models/own` under the [media root](#back-up-the-media-folder). The move file holds no media. You may copy the other media folders too.
+3. Put the move file in `data/restore/` of the new install. Brick Work makes that folder at its first start. Put only one file there. The user that Brick Work runs as must be able to read it.
+4. Restart Brick Work: `docker compose restart brickwork`.
+5. Make your API tokens again and enter your stored source keys again. Keys set in the environment and the sign-in stay those of the new install.
+
+Then run `docker compose exec brickwork brickwork check`.
+
+**The old files.** The old database, its `-wal` and `-shm` files and the old catalogue go together to `data/replaced/<time>/`. Copies made before earlier upgrades go there too. The file that was taken in is in `taken-in/` in that folder. Brick Work never deletes that folder. Delete it yourself after you have checked your collection. It holds your stored source keys in encrypted form and API token hashes, so do not share it.
+
+**To go back:**
+
+1. Stop Brick Work.
+2. Move the present `brickwork.db` and `catalogue.db` out of `data/`, with any `-wal` and `-shm` files beside them.
+3. Move the files of `data/replaced/<time>/` back to `data/`. Leave `taken-in/` where it is.
+4. Start Brick Work.
+
+Changes made after the move are not in the old files.
+
+**If something goes wrong:**
+
+- **The file is refused.** Nothing changes, and the log says why. The file stays in `data/restore/` and is checked again at each start until you take it away. With more than one file there, none is taken in.
+- **The process is stopped half way.** The next start finishes or undoes the move. Do not delete the folder `data/.take-in`.
+- **Something else uses the database.** When another process of Brick Work uses it, the start goes on with the old database, and the next start tries again. After a move that was stopped half way, Brick Work does not start until the other process has ended. Older versions of Brick Work and other programs do not hold the lock, so stop them yourself.
+
+**Good to know:**
+
+- `data`, `data/restore` and `data/replaced` must be on one disk. Do not mount one of them separately. The file system must also support file locks.
+- A move file made by a newer Brick Work is refused. One of an older version is taken in and then upgraded, with [the copy before the upgrade](#the-copy-before-an-upgrade).
+- A bare `brickwork.db` (an export or a backup copy) can go in `data/restore/` too. Its name must end in `.db`, so rename a backup copy first. Do not use a plain copy of a database that was running. The old catalogue is moved away with the old database, so build it again under **Manage → Tools & Admin → Maintenance → Catalogue** ([how](settings-and-maintenance.md#catalogue)).
+- A read-only instance takes nothing in.
+
+### Restore by hand
+
+This is still the way for a plain copy, and for going back to an older version.
 
 From 1.3.0 on, put `brickwork.db` and `catalogue.db` back together, from the same copy, with Brick Work stopped. Move any `-wal` and `-shm` files of the newer databases out of `data/` first, then put back the `-wal` files you copied, if there were any. The [backup made before the trim](#the-backup-before-price-data-is-trimmed) is the exception and needs no catalogue copy. [Go back](upgrade.md#go-back) has the full steps.
 

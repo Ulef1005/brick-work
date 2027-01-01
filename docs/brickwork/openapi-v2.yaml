@@ -7432,7 +7432,7 @@ paths:
   /database/export:
     get:
       operationId: get_database_export
-      summary: SQLite snapshot download. Stored source keys, even encrypted, are removed from the copy; refuses (409) if known plaintext credentials would
+      summary: SQLite snapshot download. Stored source keys, even encrypted, and API tokens are removed from the copy; refuses (409) if known plaintext credentials would
         remain.
       tags:
       - Admin

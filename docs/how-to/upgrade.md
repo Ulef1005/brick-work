@@ -15,7 +15,7 @@ Do this when a new version is out and you want to move to it. Most upgrades need
 
 ## Before you upgrade
 
-1. Back up. Stop Brick Work (with Docker: `docker compose stop`) and copy `brickwork.db` and `catalogue.db` together, with any `-wal` files beside them. Copy `secret.key` (if you have one), your settings file and the media folders too. [Back up and restore](back-up-and-restore.md) lists them. **Export database** alone is not enough to go back, because it does not hold the catalogue.
+1. Back up. Stop Brick Work (with Docker: `docker compose stop`) and copy `brickwork.db` and `catalogue.db` together, with any `-wal` files beside them. Copy `secret.key` (if you have one), your settings file and the media folders too. [Back up and restore](back-up-and-restore.md) lists them. **Export database** alone is not enough to go back, because it does not hold the catalogue. From 1.5.0 on, a [move file](back-up-and-restore.md#restore-or-move-with-a-move-file) holds both databases and is an easier copy, but without API tokens and stored keys. A version older than 1.5.0 cannot take it in: unzip it and put both files back by hand.
 2. Read the entry for the new version in the [changelog](https://github.com/Ulef1005/brick-work/blob/main/CHANGELOG.md). It names any step you must take.
 
 The backup is also the way back. An upgrade that changes the schema is one-way.

@@ -20,7 +20,7 @@ from .dump import Dump
 from .errors import CatalogueMismatch, DumpError
 from .bldigest import inventory_digest
 from .bricklink_list import _stamp, carry_lists
-from .kept import UNFIT, open_kept, warn_missing, warn_not_kept
+from .kept import UNFIT, open_kept, used_marks, warn_missing, warn_not_kept
 from .layers import DEFAULT_LAYERS, FTS_INSERT, _insert, _name_key, read_ldraw, shipped_version
 from .lookup import REBRICKABLE_NAMESPACE
 from .mappings import MAPPINGS_DIR, read_mapping
@@ -130,7 +130,8 @@ def build(dump_dir, target, *, collection=None, app_version, now=None, mappings_
 
     `mappings_dir` holds the shipped mapping files; `local_dir` (optional, data/mappings/) the install's own layer.
     `keep_from` is the catalogue file a Rebuild moved aside: when there is no `target`, the data of retired items the collection
-    references are kept from it (`kept.KeptCatalogue`)."""
+    references are kept from it (`kept.KeptCatalogue`), every item and colour of the dump keeps the id it had there, and no number
+    it used is given to something else."""
     target = Path(target)
     if locked:                                              # the caller holds `swap.build_lock(target)` already (one flock per process)
         return _build_locked(dump_dir, target, collection, app_version, now, mappings_dir, local_dir, keep_from)
@@ -138,19 +139,26 @@ def build(dump_dir, target, *, collection=None, app_version, now=None, mappings_
         return _build_locked(dump_dir, target, collection, app_version, now, mappings_dir, local_dir, keep_from)
 
 
-def _seeds_with_kept(keep_from, coll, dump):
-    """(stand-in, its seeds), or (None, None) when there is nothing to keep or it cannot be kept."""
+def _seeds(old, coll, marks):
+    """The seeds of one build, numbering above `marks`."""
+    seeds = Seeds(old, coll)
+    seeds.start_above(marks)
+    return seeds
+
+
+def _seeds_with_kept(keep_from, coll, dump, marks):
+    """(stand-in, its seeds), or (None, None) when it cannot be kept from."""
     _, build_id, _, known_builds = _build_history(None, coll)
     kept = open_kept(keep_from, coll, dump, known_builds, build_id)
     if kept is not None:
         try:
-            return kept, Seeds(kept, coll)
+            return kept, _seeds(kept, coll, marks)
         except BaseException as exc:
             kept.close()
             if isinstance(exc, MemoryError) or not isinstance(exc, Exception):
                 raise
             # ids in conflict: the Rebuild goes on without the old file
-            warn_not_kept(UNFIT, exc_info=not isinstance(exc, CatalogueMismatch))
+            warn_not_kept(UNFIT, exc_info=not isinstance(exc, CatalogueMismatch), collection=coll)
     return None, None
 
 
@@ -171,10 +179,12 @@ def _build_locked(dump_dir, target, collection, app_version, now, mappings_dir, 
     kept = None
     try:
         coll = CollectionSeed(collection) if collection else None
+        marks = (0, 0)
         if old is None and keep_from and coll:
-            kept, seeds = _seeds_with_kept(keep_from, coll, dump)
+            marks = used_marks(keep_from, coll)               # once: they hold for every try, with the stand-in or without
+            kept, seeds = _seeds_with_kept(keep_from, coll, dump, marks)
         if kept is None:
-            seeds = Seeds(old, coll)
+            seeds = _seeds(old, coll, marks)
         remove_new(new)
         try:
             report = None
@@ -185,13 +195,13 @@ def _build_locked(dump_dir, target, collection, app_version, now, mappings_dir, 
             except Exception:
                 if kept is None:
                     raise
-                warn_not_kept(UNFIT, exc_info=True)
+                warn_not_kept(UNFIT, exc_info=True, collection=coll)
             if report is None:                                # the kept data broke the build: once more without them
                 kept.close()
                 kept = seeds = dump = None                    # released before the second build needs the memory
                 remove_new(new)                               # a fresh dump and fresh seeds: the first try consumed and changed them
                 dump = Dump(dump_dir)
-                report = _build_checked(dump, new, old, coll, Seeds(old, coll), app_version, started_at, now, mappings_dir,
+                report = _build_checked(dump, new, old, coll, _seeds(old, coll, marks), app_version, started_at, now, mappings_dir,
                                         local_dir, None)
             if coll:
                 recheck_merged(new, collection)
@@ -206,7 +216,7 @@ def _build_locked(dump_dir, target, collection, app_version, now, mappings_dir, 
         if kept:
             kept.close()
     if kept:                                                  # only a build that used the stand-in: a fallback has its own line
-        warn_missing(kept.missing)
+        warn_missing(kept.missing, coll)
     report.update(target=str(target), previous=str(prev) if old else None, bytes=target.stat().st_size)
     return report
 
@@ -270,8 +280,13 @@ def _themes_and_categories(dump, old, kinds, build_id, retired_at_default):
     return themes, categories, carried_themes, carried_categories
 
 
+def _numbered(from_file, last):
+    """(id, last number in use, 1 when fresh) for a key that needs a number: the moved-aside file's, else the next one."""
+    return (from_file, last, 0) if from_file is not None else (last + 1, last + 1, 1)
+
+
 def _colours(dump, old, coll, seeds, build_id, retired_at_default):
-    """The dump's colours (new ones numbered from the seeds), then the seeded ones the dump lacks carried retired."""
+    """The dump's colours (new ones numbered by the seeds), then the seeded ones the dump lacks carried retired."""
     colors = {}
     dump_colors = sorted(dump.rows('colors'), key=lambda r: _sort_color_key(r[0]))
     dump_color_keys = {r[0] for r in dump_colors}
@@ -281,10 +296,9 @@ def _colours(dump, old, coll, seeds, build_id, retired_at_default):
         key = r[0]
         id_ = seeds.colors.id_of(key)
         if id_ is None:
-            next_color += 1
-            id_ = next_color
-            seeds.colors.add(key, id_, 'build')
-            new_colors += 1
+            id_, next_color, fresh = _numbered(seeds.file_color_id(key), next_color)
+            seeds.colors.add(key, id_, 'build' if fresh else 'old catalogue')
+            new_colors += fresh
         colors[key] = dict(id=id_, name=r[1], rgb=r[2] or None, is_trans=int(r[3] == 'True'), born_provider='rebrickable',
                            born_key=key, build_id=build_id, retired_at=None)
     retired_colors = 0
@@ -306,8 +320,9 @@ def _colours(dump, old, coll, seeds, build_id, retired_at_default):
 
 
 def _items(dump, old, coll, seeds, build_id, kinds, parents, known_builds, retired_at_default):
-    """The dump's items numbered from the seeds (a returning merged key gets a fresh id, an adoptable one its local id), then the
-    seeded keys the dump lacks carried retired. Mutates `seeds.items` with every id it takes, except the fresh id of a returning merged key, which keeps its old seed entry."""
+    """The dump's items numbered by the seeds (a returning merged key gets an id of its own, an adoptable one its local id, a key only
+    the moved-aside file knows the file's id), then the seeded keys the dump lacks carried retired. Mutates `seeds.items` with every id
+    it takes, except the one of a returning merged key, which keeps its old seed entry."""
     override = {}
     for key, row in (old.items if old else {}).items():
         if row['kind_source'] == 'bricklink' and key[0] == 'sets':
@@ -344,17 +359,16 @@ def _items(dump, old, coll, seeds, build_id, kinds, parents, known_builds, retir
         dump_keys.add(key)
         id_ = seeds.items.id_of(key)
         if key in seeds.merged_catalogue and key not in seeds.replacement:
-            next_item += 1                            # no catalogue row names a merged id (design 3.6, invariant 4): a fresh id
-            id_ = next_item
-            new_items += 1
+            # no catalogue row names a merged id (design 3.6, invariant 4): the id an earlier build gave the key, else a fresh one
+            id_, next_item, fresh = _numbered(seeds.file_item_id(key), next_item)
+            new_items += fresh
         elif id_ is None and key in seeds.adoptable:
             id_ = seeds.adoptable[key]
             seeds.items.add(key, id_, 'collection (adopted)')
         elif id_ is None:
-            next_item += 1
-            id_ = next_item
-            seeds.items.add(key, id_, 'build')
-            new_items += 1
+            id_, next_item, fresh = _numbered(seeds.file_item_id(key), next_item)
+            seeds.items.add(key, id_, 'build' if fresh else 'old catalogue')
+            new_items += fresh
         if id_ >= LOCAL_BASE:
             adopted += 1
         items[key] = dict(fields, id=id_, name_key=_name_key(fields['name']), size_key=size_key_of(fields['name']),

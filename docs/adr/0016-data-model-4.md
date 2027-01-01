@@ -56,6 +56,8 @@ Option 3, as designed in [`docs/data-model-4.0/data-model-design.md`](../data-mo
 
 **Known limit.** A retired item that is added to the collection while the build runs is not kept by that build.
 
+**Ids of what nobody references (#1743).** A Rebuild reuses the file's numbers by provider key for every item and colour of the download, looked up one at a time, so a saved link still opens the same item. Where the collection and the file disagree, the collection's numbers win. The build starts above every number the file has used, also when its lists do not fit. When the file cannot be read, only the collection's own marks protect the numbers; they are copied at every activation. A retired item that nobody references is not carried, and its number stays unused.
+
 **When it cannot.** If the file is missing, cannot be read, has another schema, does not belong to the collection or its data do not fit, the Rebuild builds as before and logs one line. When memory runs out, the Rebuild fails and the old file is put back.
 
 Build history and BrickLink lists are still not taken from that file.

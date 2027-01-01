@@ -13,7 +13,7 @@ Open **Planning → Wishlist**. The lists sit at the top as chips, each with its
 
 ## Read a wish's state
 
-Each wish answers one question: can you buy this set now at a price you accept. The tile shows the picture, the number with one **state** tag, the name, the theme and year, and, under **All lists**, the list. It shows what you want: the condition, and how many you have of how many. It shows your max, or **No max set** with **Set max**. It shows the price now for that condition (**Used avg**, **Used listings**, **New avg** or **New listings**) and the gap to your max in words. The heading says how many wishes are under your max, and the line under it names where the prices come from.
+Each wish answers one question: can you buy this set now at a price you accept. The tile shows the picture, the number with one **state** tag, the name, the theme and year, and, under **All lists**, the list. It shows what you want: the condition, and how many you have of how many. It shows your max, or **No max set** with **Set max**. It shows the price now for that condition (**Used avg**, **Used listings**, **New avg** or **New listings**) and the gap to your max in words. For **Any** with a max, the tile compares the used and the new price in the currency of your max and shows the cheaper one. A price with box does not count for this. The heading says how many wishes are under your max, and the line under it names where the prices come from.
 
 | Tag | Meaning |
 |---|---|
@@ -30,7 +30,7 @@ The picture shows where the tag sits on a tile; these wishes are all under their
 
 The **State** chips under the condition chips filter by these tags and show how many wishes each holds. The list is sorted **Buy now first** until you pick another sort under **Sort**. Press the wish to open its page. The answer comes first. Then come **Your wish** (condition, how many are filled, list, max and max with box, with **Edit**) and **Prices**. **Prices** has one strip from the lowest to the highest sale and a mark at the average. A condition with no sales says **No sales**. With a single price, the page says so instead of drawing a trend line.
 
-The heading counts wishes, never pieces. A list of sets says "2 of 5 wanted sets are under your max" and **5 sets wanted**. A list that also holds parts says "wanted items" and **14 wanted**, however many pieces each part wish asks for. To change the condition you want (New, Used or Any), the max or the max with box, press **Edit** on the wish's page.
+The heading counts wishes, never pieces. For **Any**, it uses that cheaper price too. A list of sets says "2 of 5 wanted sets are under your max" and **5 sets wanted**. A list that also holds parts says "wanted items" and **14 wanted**, however many pieces each part wish asks for. To change the condition you want (New, Used or Any), the max or the max with box, press **Edit** on the wish's page.
 
 ## Create, rename and archive lists
 

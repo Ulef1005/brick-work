@@ -12,7 +12,7 @@ Select wishes to move or copy them in bulk, or use Move wish / Copy wish on wish
 
 ## Wish states
 
-`planning.max_comparison` gives each wish one state. The tile shows it as its tag, and the State chips filter on it.
+`planning.price_verdict` is the one function that chooses the price of a wish and gives it one state (through `planning.max_comparison`). The Wishlist, the wish page and the API filter `under_max` all use it. The tile shows the state as its tag, and the State chips filter on it.
 
 - `under` is Buy now: the price now is at or under the max.
 - `over` is Wait.
@@ -20,7 +20,7 @@ Select wishes to move or copy them in bulk, or use Move wish / Copy wish on wish
 - `noprice` is No price: a max is set but no quote exists for the wanted condition.
 - `None` is No max.
 
-The price now is `display_price`, the quote for the wish's condition. For Any it is the best overall by source priority, a sold average before listings. A set's quote with box is held against the max with box and is never the shown price. `planning.wishes` adds `wish_state` and `state_rank`, and the list sorts Buy now first. API v2 is unchanged: `under_max` stays `null` for `noprice` and `differs`. The heading counts wishes (rows), never piece quantities.
+The price now is `display_price`. For New and Used it is the quote for that condition. For Any with a max, the used and the new price are converted to the currency of the max and the cheaper one is `display_price`. When only one can be converted, that one counts. When none can, the state is `differs`. For Any without a max it is the best overall by source priority, a sold average before listings, as before. A set's quote with box is held against the max with box and is never the shown price, so a price with box never makes a wish `under`. `planning.wishes` adds `wish_state` and `state_rank`, and the list sorts Buy now first. The API v2 fields are unchanged: `under_max` stays `null` for `noprice` and `differs`, and `current_price` is the price chosen here. The heading counts wishes (rows) that are `under`, never piece quantities.
 
 ## Schema
 

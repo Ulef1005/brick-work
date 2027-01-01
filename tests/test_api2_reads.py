@@ -305,8 +305,9 @@ def test_the_web_scripts_and_the_api_filter_with_the_same_fixtures():
 def test_the_filter_extensions_of_the_listing():
     from brickwork.core.errors import UnknownFilter
     from brickwork.core.listing import filter_rows
-    rows = [dict(id='a', number='1', archived_at=None, price=['EUR', '2'], max_price='3', created_at='2026-01-01', flag_ids=['flag-a']),
-            dict(id='b', number='2', archived_at='2026-01-01', price=['EUR', '4'], max_price='3', created_at='2026-02-01')]
+    rows = [dict(id='a', number='1', archived_at=None, price=['EUR', '2'], max_price='3', max_price_currency='EUR', created_at='2026-01-01',
+                 flag_ids=['flag-a']),
+            dict(id='b', number='2', archived_at='2026-01-01', price=['EUR', '4'], max_price='3', max_price_currency='EUR', created_at='2026-02-01')]
     assert [r['id'] for r in filter_rows(rows, filters={'flag': 'flag-a', 'under_max': 'true'})] == ['a']
     assert [r['id'] for r in filter_rows(rows, filters={'archived': 'only', 'since': '2026-02-01'})] == ['b']
     with pytest.raises(UnknownFilter):

@@ -164,8 +164,8 @@ def loop(path, sleep, *, stop=None, prepare=True, busy_tries=None, run=None):
     A rebuild that stopped is put right when its build lock is free (`swap.recover_now`). While a rebuild has the catalogue moved
     aside, that counts as a busy try. Without `busy_tries` the loop does not end while the rebuild's marker is there.
 
-    With `busy_tries`, a pass that ran nothing and left a reconcile job active is a busy try too; at the limit the loop returns and the job
-    stays queued."""
+    With `busy_tries`, a pass that ran nothing and left a reconcile job queued is a busy try too; at the limit the loop returns and the job
+    stays queued. A reconcile that runs in another process is waited for without a limit."""
     with audit_origin('app'):
         begin_operation()
         try:
@@ -187,8 +187,9 @@ def loop(path, sleep, *, stop=None, prepare=True, busy_tries=None, run=None):
                 try:
                     ran = drain_once(path, prepare=prepare, run=run)
                     with closing(connect(path)) as db:
+                        # before poll_delay: a job queued in between must not meet a delay of None
+                        waiting = busy_tries is not None and not ran and reconcile_job.is_queued(db)
                         delay = poll_delay(db)
-                        waiting = busy_tries is not None and not ran and reconcile_job.active_job(db) is not None
                 except NoCatalogue:
                     if not (left or _rebuild_left(path)) or (busy_tries is not None and busy >= busy_tries):
                         raise

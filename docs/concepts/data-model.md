@@ -60,7 +60,7 @@ A copy, a loose-stock row and a wish also record **where they came from**. *Adde
 
 **Re-download** and **Rebuild** in **Tools & Admin → Maintenance → Catalogue** build a new `catalogue.db` beside the old one and swap it in when it is ready. Then they reconcile your collection with it ([Settings and maintenance](../how-to/settings-and-maintenance.md#catalogue)). A new file is checked before it is swapped in, and one that fails its checks never replaces the old one. **Rebuild** moves the current file aside rather than deleting it. From that file it takes over only what your collection needs of the entries Rebrickable no longer lists. Nothing you own is stored in the catalogue file, so a build never changes your collection.
 
-Each build also works out up to four facts per set. A set can be the largest of its theme and year. It can have a figure, or a part in a colour, that no other set has. And it can have a part that was new that year. A catalogue built before this has none until the next **Re-download** or **Rebuild**, and no page shows them yet.
+Each build also works out up to five facts per set. A set can have a part, or a part in a colour, that no other set has. It can have a figure that no other set has, or a part that was new that year. And it can be the largest of its theme and year. A catalogue built before this has none until the next **Re-download** or **Rebuild**, and no page shows them yet.
 
 ## Every change is an event
 

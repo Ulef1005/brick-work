@@ -14,8 +14,9 @@ from tests.api2 import BOOTSTRAP, PREFIX, call, item_body, validate, v2  # noqa:
 from tests.api2 import app4, coll  # noqa: F401
 from tests.app4 import make_pair
 
-# `8801-1` (two part lines) and `8811-1` (many) have all four facts; each is the largest of three sets of its theme and year.
-# `8802-1` also holds 990002 in white, so 8801's only colour is 990001 in red. `8804-1` has no parts list.
+# `8801-1` (three part lines) has all five facts. `8811-1` (many) has four: all its parts are its own, so no `only_color`. Each is the
+# largest of three sets of its theme and year. 8801 alone has 990001; `8802-1` also has 990002 in white, and 990003 only in black, so
+# 8801's only colour is 990003 in red. `8804-1` has no parts list.
 MANY = [f'991{n:03d}' for n in range(30)]
 DUMP = {
     'themes': [[900, 'Syn Harbour', ''], [901, 'Syn Depot', '']],
@@ -26,7 +27,8 @@ DUMP = {
     'minifigs': [['fig-990001', 'Syn Sailor', 3, ''], ['fig-990002', 'Syn Porter', 3, '']],
     'inventories': [[99001, 1, '8801-1'], [99002, 1, '8802-1'], [99003, 1, '8803-1'], [99011, 1, '8811-1'], [99012, 1, '8812-1'],
                     [99013, 1, '8813-1']],
-    'inventory_parts': [[99001, '990001', 4, 2, 'False', ''], [99001, '990002', 15, 1, 'False', ''], [99002, '990002', 15, 1, 'False', ''],
+    'inventory_parts': [[99001, '990001', 4, 2, 'False', ''], [99001, '990002', 15, 1, 'False', ''], [99001, '990003', 4, 1, 'False', ''],
+                        [99002, '990002', 15, 1, 'False', ''],
                         [99002, '990003', 0, 1, 'False', ''], [99003, '990003', 0, 1, 'False', ''],
                         *[[99011, number, 4, 1, 'False', ''] for number in MANY], [99012, '990003', 0, 1, 'False', ''],
                         [99013, '990003', 0, 1, 'False', '']],
@@ -56,12 +58,23 @@ def drop_set_fact(db):
 
 
 def falsify(db):
-    """False rows, as a move file can bring: 8801-1 names examples that do not exist, and the part 990001 has a fact."""
-    # 8801-1 is the only set whose largest count is 50; the example of its new parts is 990001.
-    set_id = db.execute("SELECT item_id FROM set_fact WHERE fact='largest_in_theme' AND count=50").fetchone()[0]
-    part_id = db.execute("SELECT example_item_id FROM set_fact WHERE item_id=? AND fact='new_part'", (set_id,)).fetchone()[0]
-    db.execute('UPDATE set_fact SET example_item_id=987654321, example_color_id=987654321 WHERE item_id=?', (set_id,))
+    """False rows, as a move file can bring: 8801-1 and 8811-1 name examples that do not exist, and the part 990001 has a fact."""
+    # The largest count is 50 for 8801-1 only and 60 for 8811-1 only; the example of 8801's only part is 990001.
+    ids = [db.execute("SELECT item_id FROM set_fact WHERE fact='largest_in_theme' AND count=?", (n,)).fetchone()[0] for n in (50, 60)]
+    part_id = db.execute("SELECT example_item_id FROM set_fact WHERE item_id=? AND fact='only_part'", (ids[0],)).fetchone()[0]
+    db.execute('UPDATE set_fact SET example_item_id=987654321, example_color_id=987654321 WHERE item_id IN (?, ?)', ids)
     db.execute("INSERT INTO set_fact (item_id, fact, count) VALUES (?, 'new_part', 1)", (part_id,))
+
+
+def older_kinds(db):
+    """The catalogue is one from before `only_part`: the table has the list of four kinds."""
+    db.execute('ALTER TABLE set_fact RENAME TO newer')
+    db.execute('CREATE TABLE set_fact(item_id INTEGER NOT NULL REFERENCES item(id), '
+               "fact TEXT NOT NULL CHECK(fact IN ('largest_in_theme','only_figure','only_color','new_part')), "
+               'count INTEGER NOT NULL CHECK(count>0), example_item_id INTEGER REFERENCES item(id), '
+               'example_color_id INTEGER REFERENCES color(id), PRIMARY KEY(item_id, fact)) STRICT, WITHOUT ROWID')
+    db.execute("INSERT INTO set_fact SELECT * FROM newer WHERE fact<>'only_part'")
+    db.execute('DROP TABLE newer')
 
 
 def answer(client, path, operation):
@@ -76,18 +89,37 @@ def detail(client, item_id):
     return answer(client, f'/items/{item_id}/detail', 'get_items_by_id_detail')
 
 
-def test_a_set_with_all_four_facts(v2, coll):
+def stored(coll, set_id):
+    return {row[0] for row in coll.db.execute('SELECT fact FROM catalogue.set_fact WHERE item_id=?', (set_id,))}
+
+
+def test_a_set_with_all_five_facts_answers_the_first_four(v2, coll):
     set_id = coll.item('sets', '8801-1')
-    part = item_body(v2, coll.item('parts', '990001'))
+    own, shared, recoloured = (item_body(v2, coll.item('parts', number)) for number in ('990001', '990002', '990003'))
     figure = item_body(v2, coll.item('minifigs', 'fig-990001'))
     red = call(v2, f"/colors/{coll.colour('4')}").json['data']
     about = {'year': 1995, 'theme': 'Syn Harbour', 'source': 'catalogue'}
-    expected = [{'kind': 'largest_in_theme', 'count': 50, 'item': None, 'color': None, **about},
+    expected = [{'kind': 'only_part', 'count': 1, 'item': own, 'color': None, **about},
+                {'kind': 'only_color', 'count': 1, 'item': recoloured, 'color': red, **about},
                 {'kind': 'only_figure', 'count': 1, 'item': figure, 'color': None, **about},
-                {'kind': 'only_color', 'count': 1, 'item': part, 'color': red, **about},
-                {'kind': 'new_part', 'count': 2, 'item': part, 'color': None, **about}]
+                {'kind': 'new_part', 'count': 3, 'item': shared, 'color': None, **about}]
+    assert stored(coll, set_id) == set(set_facts.KINDS)
     assert item(v2, set_id)['facts'] == expected
     assert detail(v2, set_id)['facts'] == expected
+
+
+def test_a_set_without_a_colour_fact_answers_the_largest(v2, coll):
+    set_id = coll.item('sets', '8811-1')
+    for read in (item, detail):
+        facts = read(v2, set_id)['facts']
+        assert [(f['kind'], f['count']) for f in facts] == [('only_part', 30), ('only_figure', 1), ('new_part', 30), ('largest_in_theme', 60)]
+
+
+@pytest.mark.parametrize('change', [older_kinds])
+def test_a_catalogue_with_the_older_kinds_is_answered(v2, coll, change):
+    set_id = coll.item('sets', '8801-1')
+    for read in (item, detail):
+        assert [f['kind'] for f in read(v2, set_id)['facts']] == ['only_color', 'only_figure', 'new_part', 'largest_in_theme']
 
 
 def test_nothing_applies_to_a_set_without_a_list_a_part_or_a_figure(v2, coll):
@@ -100,23 +132,26 @@ def test_nothing_applies_to_a_set_without_a_list_a_part_or_a_figure(v2, coll):
 
 @pytest.mark.parametrize('change', [falsify])
 def test_false_rows_name_no_example_and_give_a_part_no_fact(v2, coll):
-    set_id, part_id = coll.item('sets', '8801-1'), coll.item('parts', '990001')
+    part_id = coll.item('parts', '990001')
+    kinds = {'8801-1': ['only_part', 'only_color', 'only_figure', 'new_part'],
+             '8811-1': ['only_part', 'only_figure', 'new_part', 'largest_in_theme']}
     for read in (item, detail):
-        facts = read(v2, set_id)['facts']
-        assert [f['kind'] for f in facts] == list(set_facts.KINDS)
-        assert all(f['item'] is None and f['color'] is None for f in facts), facts
+        for number, expected in kinds.items():
+            facts = read(v2, coll.item('sets', number))['facts']
+            assert [f['kind'] for f in facts] == expected
+            assert all(f['item'] is None and f['color'] is None for f in facts), facts
         assert read(v2, part_id)['facts'] == []
 
 
 def real_example_for_the_largest(db):
     """A false row whose example does exist: the largest set of a theme names the example of its new parts."""
     db.execute("UPDATE set_fact SET example_item_id=(SELECT n.example_item_id FROM set_fact n WHERE n.item_id=set_fact.item_id AND n.fact='new_part') "
-               "WHERE fact='largest_in_theme' AND count=50")
+               "WHERE fact='largest_in_theme' AND count=60")
 
 
 @pytest.mark.parametrize('change', [real_example_for_the_largest])
 def test_the_largest_set_never_names_an_item(v2, coll):
-    set_id = coll.item('sets', '8801-1')
+    set_id = coll.item('sets', '8811-1')
     for read in (item, detail):
         facts = {f['kind']: f for f in read(v2, set_id)['facts']}
         assert facts['largest_in_theme']['item'] is None

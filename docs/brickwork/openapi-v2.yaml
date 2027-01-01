@@ -18318,8 +18318,8 @@ components:
       type:
       - array
       - 'null'
-      description: 'What is special about a set, worked out when the catalogue was built (#2110): at most one entry per kind, in the order of the kinds.
-        Empty for a set without one, for a custom set and for every other kind of item. Null when there is no catalogue, or when it was built before
+      description: 'What is special about a set, worked out when the catalogue was built (#2110): at most one entry per kind, in the order of the kinds,
+        and the first four when more apply. Empty for a set without one, for a custom set and for every other kind of item. Null when there is no catalogue, or when it was built before
         facts existed: Re-download or Rebuild adds them.'
       items:
         $ref: '#/components/schemas/SetFact'
@@ -18337,12 +18337,14 @@ components:
         kind:
           type: string
           enum:
-          - largest_in_theme
-          - only_figure
+          - only_part
           - only_color
+          - only_figure
           - new_part
-          description: '`largest_in_theme`: the most pieces of its theme and year. `only_figure`: minifigures in no other set. `only_color`: parts in
-            a colour that no other set has them in. `new_part`: parts that were in no set of an earlier year.'
+          - largest_in_theme
+          description: '`only_part`: parts in no other set, in any colour. `only_color`: parts in a colour that no other set has them in, though another
+            set has them in another colour. `only_figure`: minifigures in no other set. `new_part`: parts that were in no set of an earlier year.
+            `largest_in_theme`: the most pieces of its theme and year.'
         count:
           type: integer
           minimum: 1

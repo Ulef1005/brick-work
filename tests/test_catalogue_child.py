@@ -396,6 +396,21 @@ def test_recover_changes_no_catalogue_for_a_marker_it_cannot_accept(tmp_path, ma
     assert not target.exists() and not swap.marker_path(target).exists() and all(o.read_text() == 'kept' for o in others)
 
 
+def test_recover_keeps_a_marker_it_cannot_read_now(tmp_path):
+    target = tmp_path / 'catalogue.db'
+    aside = tmp_path / f'catalogue.db{swap.ASIDE}1'
+    aside.write_text('old')
+    marker = swap.marker_path(target)
+    swap.mark_rebuilding(target, aside)
+    marker.chmod(0)
+    with pytest.raises(PermissionError):
+        swap.recover(target)
+    assert marker.exists() and aside.read_text() == 'old' and not target.exists()
+    marker.chmod(0o600)
+    swap.recover(target)
+    assert target.read_text() == 'old' and not marker.exists() and not aside.exists()
+
+
 def test_recover_leaves_a_moved_aside_file_without_a_marker(tmp_path):
     target, aside = tmp_path / 'catalogue.db', tmp_path / 'catalogue.db.damaged-1'
     aside.write_text('old')

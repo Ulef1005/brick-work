@@ -87,12 +87,13 @@ def put_back(aside, target):
 
 
 def _marked_aside(target):
-    """The file the marker names, or None: only a plain name of a moved-aside file in the same folder is accepted."""
+    """The file the marker names, or None: only a plain name of a moved-aside file in the same folder is accepted.
+    An `OSError` passes: a marker that cannot be read now may still name the old catalogue, so it must stay."""
     try:
         name = json.loads(marker_path(target).read_text(encoding='utf-8'))['aside']
         if Path(name).name != name or not name.startswith(target.name + ASIDE):
             raise ValueError(f'not a moved-aside file: {name!r}')
-    except (OSError, ValueError, KeyError, TypeError) as exc:
+    except (ValueError, KeyError, TypeError) as exc:
         logger.warning('%s cannot be used and is removed; no catalogue file is changed (%s)', marker_path(target), exc)
         return None
     return target.with_name(name)

@@ -21,6 +21,8 @@ The password is the only thing that protects a sign-in. A second factor needs a 
 
 After the password, the browser keeps only a half-done state for five minutes, bound to the browser, the password and the epoch. "Confirm it is you" lasts ten minutes (used by [#2040](https://github.com/Ulef1005/brick-work/issues/2040)).
 
+The check before a revoked token is restored sits in `core/tokens.py`, so every way to undo meets it. The web layer tells the core through a context variable, which is set for browser requests only.
+
 ## Consequences
 
 - Whoever can remove `sign-in.json` or set the environment can remove the second factor. They own the server.
@@ -33,4 +35,4 @@ After the password, the browser keeps only a half-done state for five minutes, b
 ## Links
 
 - Issues: [#2037](https://github.com/Ulef1005/brick-work/issues/2037)
-- Code: `brickwork/core/signin.py`, `brickwork/core/throttle.py`
+- Code: `brickwork/core/signin.py`, `brickwork/core/throttle.py`, `brickwork/web/auth.py`

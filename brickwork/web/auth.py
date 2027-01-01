@@ -61,7 +61,9 @@ SESSION_ID = 'bw_session'
 SESSION_HALF = 'bw_half'
 SESSION_CONFIRMED = 'bw_confirmed'
 SESSION_TOKEN = 'bw_add_csrf'    # made by `bw_add_token` of views.py
-SIGN_IN_KEYS = (SESSION_PASSWORD, SESSION_EPOCH, SESSION_SIGNED_IN, SESSION_ID, SESSION_HALF, SESSION_CONFIRMED, SESSION_TOKEN)
+SESSION_TOKEN_FORM = 'bw_token_form'    # what was typed into the token form, kept in the session while the person confirms
+SIGN_IN_KEYS = (SESSION_PASSWORD, SESSION_EPOCH, SESSION_SIGNED_IN, SESSION_ID, SESSION_HALF, SESSION_CONFIRMED, SESSION_TOKEN,
+                SESSION_TOKEN_FORM)
 HALF_SECONDS = 300
 CONFIRM_SECONDS = 600
 
@@ -163,7 +165,7 @@ def sign_in_session(state):
     if state:
         session[SESSION_EPOCH] = state['epoch']
         session[SESSION_SIGNED_IN] = int(signin.now())
-    for key in (SESSION_HALF, SESSION_CONFIRMED, SESSION_TOKEN):
+    for key in (SESSION_HALF, SESSION_CONFIRMED, SESSION_TOKEN, SESSION_TOKEN_FORM):
         session.pop(key, None)
     session[SESSION_ID] = secrets.token_hex(16)
 
@@ -271,6 +273,43 @@ def confirmed():
         return False
     moment = signin.now()
     return moment - CONFIRM_SECONDS <= at <= moment
+
+
+def confirmation_missing():
+    """Whether a risky step of this browser must be confirmed first (#2040); a sign-in file that cannot be used refuses."""
+    from ..core import signin
+    if not LoginManager.is_enabled():
+        return False
+    try:
+        return signin.second_factor_on() and not confirmed()
+    except signin.SignInFileError:
+        return True
+
+
+def drop_confirmation():
+    session.pop(SESSION_CONFIRMED, None)
+
+
+def keep_token_form(name, scopes):
+    """Keep what was typed into the token form while the person confirms."""
+    from ..core import signin, tokens
+    session[SESSION_TOKEN_FORM] = {'name': name[:80], 'scopes': [scope for scope in tokens.SCOPES if scope in scopes],
+                                   'at': int(signin.now())}
+
+
+def kept_token_form():
+    """The kept form as arguments of the token page, taken out of the session; {} when there is none that still counts."""
+    from ..core import signin, tokens
+    held = session.pop(SESSION_TOKEN_FORM, None)
+    if not isinstance(held, dict):
+        return {}
+    name, scopes, at = held.get('name'), held.get('scopes'), held.get('at')
+    if not isinstance(name, str) or not isinstance(scopes, list) or type(at) is not int:
+        return {}
+    moment = signin.now()
+    if not moment - CONFIRM_SECONDS <= at <= moment:
+        return {}
+    return {'form_name': name, 'form_scopes': [scope for scope in tokens.SCOPES if scope in scopes]}
 
 
 def ask_to_confirm(reason, next_url=None):

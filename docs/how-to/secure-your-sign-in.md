@@ -67,6 +67,19 @@ On **Sign-in and devices**, the **6-digit code** fields take a recovery code too
 
 Browsers that are signed in stay signed in.
 
+## Confirm before risky steps
+
+While the second factor is on, some steps in the browser ask for your password and a code first:
+
+- creating an API token
+- restoring a revoked API token
+
+The browser then stays confirmed for 10 minutes. Confirming does not do the step for you: press the button again.
+
+Revoking a token asks for nothing. The command line and the API do not ask.
+
+A confirmation ends when you sign out, or when you turn the second factor on or off.
+
 ## Sign out everywhere
 
 1. Open **Sign-in and devices**.

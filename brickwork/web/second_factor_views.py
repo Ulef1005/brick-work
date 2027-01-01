@@ -1,22 +1,25 @@
 """#2039: "Sign-in and devices", the set-up of the second factor and "Confirm it is you"."""
 from functools import wraps
+from urllib.parse import urlsplit
 
-from flask import abort, flash, get_flashed_messages, redirect, request, session, url_for
+from flask import abort, flash, get_flashed_messages, jsonify, redirect, request, session, url_for
 from flask_login import login_required
 
 from ..core import labels, signin
 from ..core.language import _, N_
 from ..core.read_only import read_only
 from ..core.throttle import LOGIN
-from .auth import (confirm, drop_sign_in, local_target, LoginManager, password_and_code, password_right, SESSION_EPOCH, SESSION_SIGNED_IN,
-                   Tried)
+from .auth import (confirm, confirmation_missing, drop_confirmation, drop_sign_in, local_target, LoginManager, password_and_code,
+                   password_right, SESSION_EPOCH, SESSION_SIGNED_IN, Tried)
 from .sync_common import _same_origin
 from .views import bw_add_csrf, bw_add_token, render_no_store, web_page
 
 READ_ONLY = N_('This Brick Work is read-only: the second factor cannot be changed.')
-REASONS = {'token': N_('Creating an API token needs your password and a code.')}
+REASONS = {'token': N_('Creating an API token needs your password and a code.'),
+           'token-undo': N_('Restoring a revoked API token needs your password and a code.')}
 OTHER_REASON = N_('This step needs your password and a code.')
-PASSWORD_REASONS = {'token': N_('Creating an API token needs your password.')}
+PASSWORD_REASONS = {'token': N_('Creating an API token needs your password.'),
+                    'token-undo': N_('Restoring a revoked API token needs your password.')}
 OTHER_PASSWORD_REASON = N_('This step needs your password.')
 ENDPOINTS = frozenset(f'web.{name}' for name in (
     'bw_sign_in', 'bw_sign_in_change', 'bw_second_factor_start', 'bw_second_factor_set_up', 'bw_second_factor_turn_on',
@@ -29,6 +32,49 @@ def _sign_in_pages_are_not_stored(response):
     if request.endpoint in ENDPOINTS:
         response.headers['Cache-Control'] = 'no-store'
     return response
+
+
+@web_page.before_app_request
+def _check_confirmations_of_browsers():
+    # The API signs in by bearer token only, never by cookie, so a browser session cannot use that path to avoid the check.
+    api = request.path == '/api' or request.path.startswith('/api/')
+    signin.set_confirmation_check(None if api else confirmation_missing)
+
+
+@web_page.teardown_app_request
+def _end_the_confirmation_check(error=None):
+    signin.set_confirmation_check(None)
+
+
+def _not_stored(response):
+    response.headers['Cache-Control'] = 'no-store'
+    return response
+
+
+def _page_before(default):
+    """The page of this site that the Referer names, else `default`; never the confirm page or the login one."""
+    try:
+        came = urlsplit(request.headers.get('Referer', ''))
+    except ValueError:
+        return default
+    # Under a prefix both the Referer's path and `url_for` contain it.
+    if came.netloc != request.host or came.path in (url_for('web.bw_confirm'), url_for('login.login')):
+        return default
+    return local_target(came.path + ('?' + came.query if came.query else ''), default)
+
+
+@web_page.app_errorhandler(signin.ConfirmationNeeded)
+def _ask_for_confirmation(error):
+    # Without a usable Referer: the token page of this event, which shows the Undo button for it.
+    back = _page_before(url_for('web.bw_tokens', revoked=error.event_id))
+    target = url_for('web.bw_confirm', reason=error.reason, next=back)
+    accept = request.headers.get('Accept')
+    if request.is_json or (accept is not None and 'text/html' not in accept):
+        text = _(REASONS.get(error.reason, OTHER_REASON))
+        response = jsonify(error=text, message=text, confirm=target)
+        response.status_code = 403
+        return _not_stored(response)
+    return _not_stored(redirect(target))
 
 
 def _page(template, status=200, **context):
@@ -134,6 +180,7 @@ def bw_sign_in_change():
         if action == 'new-codes':
             return _codes(signin.new_recovery_codes(), renewed=True)
         signin.remove_second_factor()
+        drop_confirmation()    # a confirmation ends when the factor is turned on or off
     except signin.SecondFactorError as exc:
         return _sign_in(503, error=str(exc))
     except OSError:
@@ -189,6 +236,7 @@ def bw_second_factor_turn_on():
     except OSError:
         return _sign_in(503, error=signin.NOT_SAVED)
     LOGIN.succeed(client)
+    drop_confirmation()    # a confirmation ends when the factor is turned on or off
     try:
         # This session stays signed in; `confirm_set_up` ended every other one with a new epoch.
         session[SESSION_EPOCH] = signin.state()['epoch']

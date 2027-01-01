@@ -8,7 +8,7 @@ import secrets
 import sqlite3
 import uuid
 
-from . import errors
+from . import errors, signin
 from . import undo as undoing
 from .admin import audit_returning_id
 from .sources.base import now
@@ -95,6 +95,9 @@ def permits(identity, scope):
 def _undo_token(db, event, via, actor):
     """Reverse a token's creation (it is revoked) or revocation (it works again). Refused when the token changed since: a later revoke,
     a restore. The credential hash never enters a receipt; the receipt carries the public fields only."""
+    if event['field'] == 'revoke':
+        # A browser must have confirmed password and code (#2040); the API and the command line have no check set.
+        signin.need_confirmation('token-undo', event['id'])
     new = json.loads(event['new_value'])
     row = db.execute('SELECT * FROM main.api_token WHERE id=?', (new['id'],)).fetchone()
     if not row or row['revoked_at'] != new['revoked_at']:

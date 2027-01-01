@@ -20,6 +20,8 @@ Give each assistant its own token with only the scopes it needs.
 5. Press **Create token**.
 6. Under **Your new token**, press **Copy**. The secret is shown once and cannot be shown again.
 
+*Since 1.5.0.* With a [second factor](secure-your-sign-in.md), the page asks for your password and a code before it creates a token. What you typed stays filled in. Press **Create token** again. The browser stays confirmed for 10 minutes.
+
 Or on the server:
 
 ```sh
@@ -31,6 +33,8 @@ Use `--scope read,write` for an assistant that may write, and `--expires 90d` fo
 Save the secret in a file of its own, for example `data/mcp-token`, with nothing else in it. Keep it private: `chmod 600 data/mcp-token`, owned like the rest of `data/` (`sudo chown 1000:1000 data/mcp-token` for the container). Inside the container the file is `/app/data/mcp-token`.
 
 To stop an assistant, press **Revoke** next to its token, or run `brickwork token revoke TOKEN_ID`. Calls with it fail at once.
+
+*Since 1.5.0.* **Revoke** needs no code. **Undo** after it does, when the second factor is on. The command line never asks.
 
 ## Run the MCP server read-only
 

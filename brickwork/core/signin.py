@@ -5,6 +5,7 @@ Setting up and removing the second factor are refused in read-only mode. Every d
 BW_SECOND_FACTOR=off at start also works on a read-only instance, on purpose: it is the owner's way back in.
 """
 import base64
+from contextvars import ContextVar
 import copy
 from dataclasses import dataclass, field
 import fcntl
@@ -44,6 +45,8 @@ _lock = threading.Lock()
 _cache = None    # (path, signature, data); data is None for a damaged file
 _memory = None   # (path, entry) while no file can be made
 _logged = None   # (path, signature) of the last unusable file that was logged
+# A context variable, as `_language` in language.py: threads, jobs, the command line and the API see the default, "no check".
+_confirmation = ContextVar('brickwork_confirmation', default=None)
 
 
 class SignInFileError(Exception):
@@ -63,6 +66,30 @@ class SetUp:
     """What an authenticator app needs; both values are kept out of the repr, so they cannot reach a log."""
     secret: str = field(repr=False)
     address: str = field(repr=False)
+
+
+class ConfirmationNeeded(Exception):
+    """A browser must confirm password and code first.
+
+    NOT a ValueError or BrickWorkError on purpose: no route may turn it into an ordinary message, and the transaction rolls back.
+    """
+
+    def __init__(self, reason, event_id=None):
+        super().__init__(f'a confirmation is needed: {reason}')
+        self.reason = reason
+        self.event_id = event_id
+
+
+def set_confirmation_check(missing):
+    """`missing()` says whether a confirmation is missing; None: no check."""
+    _confirmation.set(missing)
+
+
+def need_confirmation(reason, event_id=None):
+    """Raise ConfirmationNeeded when a check is set and it says that the confirmation is missing."""
+    missing = _confirmation.get()
+    if missing is not None and missing():
+        raise ConfirmationNeeded(reason, event_id)
 
 
 def now():

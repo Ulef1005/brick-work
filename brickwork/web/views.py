@@ -701,8 +701,10 @@ def bw_tokens_render(*, created=None, revoked_event=None, form_error=None, form_
 @login_required
 def bw_tokens():
     from . import token_rows
+    from .auth import kept_token_form
+    kept, create = kept_token_form(), request.args.get('create') == '1'      # taken out at every look
     return bw_tokens_render(revoked_event=token_rows.event_id(request.args.get('revoked', '')),
-                            show_create=request.args.get('create') == '1', confirm=request.args.get('revoke'))
+                            show_create=create, confirm=request.args.get('revoke'), **(kept if create else {}))
 
 
 def _token_create(db, form):
@@ -719,6 +721,10 @@ def _token_create(db, form):
         if db.execute("SELECT 1 FROM main.event WHERE entity_kind='bw_token' AND field='create' AND operation_key=?", (form_id,)).fetchone():
             return bw_tokens_render(form_error='This form was already sent: the token exists, and its secret is shown only once.',
                                     status=409)
+    from .auth import ask_to_confirm, confirmation_missing, keep_token_form
+    if confirmation_missing():                  # #2040: after confirming, the person presses Create token again
+        keep_token_form(form.get('name', ''), scopes)
+        return ask_to_confirm('token', url_for('web.bw_tokens', create=1))
     try:
         with operation(form_id or None):
             created, _ = tokens.create(db, form.get('name', ''), scopes)

@@ -324,7 +324,8 @@ TEXT = ('.html', '.json', '.js', '.css', '.svg', '.webmanifest', '.txt')
 
 def check(out):
     """Private patterns, host paths and outside URLs; returns the findings. Every text file of the export is scanned for private and host-path patterns
-    (pages, saved replies, the shim, the app's scripts and styles); src/href attributes are checked in the pages and the shim."""
+    (pages, saved replies, the shim, the app's scripts and styles); src/href attributes are checked in the pages, the shim and the saved piece
+    fragments (the HTML strings of data/parts-*.json)."""
     findings, private = [], pattern()
     for path in sorted(p for p in out.rglob('*') if p.is_file() and p.suffix in TEXT):
         text = path.read_text(encoding='utf-8', errors='replace')
@@ -333,13 +334,19 @@ def check(out):
                 findings.append(f'{path.relative_to(out)}:{number}: private pattern')
             if HOST_PATH.search(line):
                 findings.append(f'{path.relative_to(out)}:{number}: host path')
-    for path in sorted(out.rglob('*.html')) + [out / 'demo-shim.js']:
-        text = path.read_text(encoding='utf-8')
+
+    def outside(path, text):
         for url in re.findall(r'\ssrc="(https?://[^"]+)"', text):
             findings.append(f'{path.relative_to(out)}: loads from outside {url}')
         for url in re.findall(r'\shref="(https?://[^"]+)"', text):
             if not LINKS_OK.match(html.unescape(url)):
                 findings.append(f'{path.relative_to(out)}: outside link {url}')
+
+    for path in sorted(out.rglob('*.html')) + [out / 'demo-shim.js']:
+        outside(path, path.read_text(encoding='utf-8'))
+    for path in sorted(out.glob('data/parts-*.json')):
+        for fragment in json.loads(path.read_text(encoding='utf-8'))['html']:
+            outside(path, fragment)
     return findings
 
 

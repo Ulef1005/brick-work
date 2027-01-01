@@ -84,7 +84,8 @@
     const rest = args.filter(a => a !== inst).join('&');
     const file = demo.parts && demo.parts[path + (rest ? '?' + rest : '')];
     if (!file) return null;
-    if (!partFiles.has(file)) partFiles.set(file, realFetch(base + file).then(r => r.ok ? r.json() : null).catch(() => null));
+    // A failed load is not kept: the next tap loads the file again.
+    if (!partFiles.has(file)) partFiles.set(file, realFetch(base + file).then(r => r.ok ? r.json() : null).catch(() => null).then(loaded => { if (!loaded) partFiles.delete(file); return loaded; }));
     const saved = await partFiles.get(file);
     const fragment = saved && saved.html[saved.at[Number(inst.slice(5))]];
     return typeof fragment === 'string' ? new Response(fragment, {status: 200, headers: {'Content-Type': 'text/html; charset=utf-8'}}) : null;

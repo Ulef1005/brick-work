@@ -24,7 +24,7 @@ from markupsafe import escape
 import pytest
 
 from brickwork.core import model_convert, model_fetch, omr_source
-from brickwork.store4 import cli, ldraw_library, reconcile_job
+from brickwork.store4 import build_child, cli, ldraw_library, reconcile_job
 from brickwork.store4 import jobs as fetch_jobs
 from brickwork.store4.cli import Paths
 from brickwork.store4.errors import Store4Error
@@ -35,6 +35,12 @@ from tests.app4 import app4, client, coll, csrf, pair, world  # noqa: F401
 ROOT = Path(__file__).resolve().parents[1]
 STEP = 'Downloading the LDraw parts library'
 RELEASE = '2026-11'
+
+
+@pytest.fixture(autouse=True)
+def in_process(monkeypatch):
+    """The heavy steps run here, so the fakes on `cli` are seen."""
+    monkeypatch.setattr(catalogue_jobs, 'STEP_RUNNER', lambda step, request, **_: build_child.perform(step, request))
 
 
 @pytest.fixture
@@ -378,7 +384,8 @@ def test_an_interrupted_catalogue_job_reports_whether_the_swap_finished(paths, k
     state = catalogue_jobs.read(paths)
     assert state['state'] == 'interrupted'
     if kind == 'rebuild':
-        assert state['error'] == 'Brick Work stopped while this was running. Run Rebuild again. A catalogue file that was moved aside is kept as catalogue.db.damaged-*.'
+        assert state['error'] == ('Brick Work stopped while this was running. The catalogue that was moved aside is put back unless the new one '
+                                  'was finished. Run Rebuild again.')
     else:
         assert state['error'] == 'Brick Work stopped while this was running. Nothing was half written: the old catalogue is still in place.'
 

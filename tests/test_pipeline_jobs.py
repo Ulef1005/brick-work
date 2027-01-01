@@ -259,7 +259,7 @@ def test_drainer_rechecks_before_it_stops(tmp_path, monkeypatch):
     monkeypatch.setenv('BW_EMBEDDED_WORKER', '1')
     app = Flask('drain')
     rounds, pending = [], [True, False]
-    monkeypatch.setattr(drainer, 'loop', lambda path, sleep: rounds.append(1))
+    monkeypatch.setattr(drainer, 'loop', lambda path, sleep, run=None: rounds.append(1))
     monkeypatch.setattr(drainer, 'poll_delay', lambda db: 0 if pending.pop(0) else None)
     monkeypatch.setattr(drainer, 'connect', lambda path: __import__('sqlite3').connect(':memory:'))
     started = []

@@ -351,6 +351,9 @@ def _new(given, path, catalogue):
     stamp = datetime.now(timezone.utc).strftime(backup_file.STAMP)
     stays = f'Nothing was changed. The file stays in {folder / RESTORE}; take it away or put a good file there.'
     try:
+        # A rebuild that was cut off left the old catalogue moved aside (#2042). It goes back first, so it leaves with its own database:
+        # the next start would otherwise put it beside the new one.
+        swap.recover_locked(catalogue)
         _check_layout(given, catalogue, candidate)
         for made, mode in ((folder / REPLACED, 0o777), (work, 0o700)):
             if not _exists(made):

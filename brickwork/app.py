@@ -2,10 +2,12 @@
 from contextlib import closing
 import logging
 import random
+import sqlite3
 import time
 from flask import Flask, g, render_template, request
 from werkzeug.middleware.proxy_fix import ProxyFix
 from . import settings
+from .core.errors import BUSY, is_busy
 from .web.auth import LoginManager
 from .version import __version__
 
@@ -68,7 +70,10 @@ def setup_app(app: Flask) -> None:
         debug = bool(cause) and app.config['DEBUG']
         detail = f'{type(cause).__name__} · {cause}' if debug else 'server'
         trace = ''.join(traceback.format_exception(cause)).strip() if debug else ''
-        return render_template('web/toni/error.html', error=detail, status=500, trace=trace), 500
+        status = 500
+        if isinstance(cause, sqlite3.OperationalError) and is_busy(cause):    # a passing state, such as a reconcile: say to try again
+            detail, status = BUSY, 503
+        return render_template('web/toni/error.html', error=detail, status=status, trace=trace), status
 
     # The API chains to this handler for non-API paths, so it is registered first.
     from .api import register
@@ -80,7 +85,7 @@ def setup_app(app: Flask) -> None:
     from .api.transport import read_only
     from .core.connect import connect as open_collection, upgrade as upgrade_collection
     from .core.pipeline import database_path
-    from .store4 import price_trim
+    from .store4 import price_trim, swap
     # The 4.0 fetchers read credentials through the app's key store: the environment first, then `source_key` (M.8a).
     core_keys.install(database_path)
     # A collection that is not a 4.0 file stops the start with the fix named. Read-only and without the catalogue, so a first
@@ -92,6 +97,12 @@ def setup_app(app: Flask) -> None:
         locked = read_only()
     # First of all: a move file replaces the database, which works only while nothing has it open (#2044).
     take_in.start(startup_path, locked)
+    # A rebuild that the end of the app cut off left the old catalogue moved aside: put it back before anything needs it (#2042).
+    if not locked:
+        try:
+            swap.recover(startup_path.with_name('catalogue.db'))
+        except Exception:
+            app.logger.warning('What an unfinished catalogue build left was not cleaned up', exc_info=True)
     if startup_path.is_file():
         if not locked:
             upgrade_collection(startup_path)

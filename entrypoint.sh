@@ -41,5 +41,5 @@ then
     echo "Brick Work could not finish trimming stored price replies; the app starts anyway and tries again at the next start." >&2
 fi
 
-# Execute the WSGI server. The timeout is long because a catalogue build holds the only worker for minutes on a slow machine (#1742).
+# Execute the WSGI server. A catalogue build no longer holds the worker, it runs in its own process (#2042); the long timeout covers other slow requests.
 exec gunicorn --bind "${BW_HOST}:${BW_PORT}" "wsgi:application" --worker-class "gevent" --workers 1 --timeout 600 --limit-request-line 8190 --no-control-socket "$@"

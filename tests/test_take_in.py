@@ -236,6 +236,24 @@ def test_a_bare_database_moves_the_old_catalogue_out(tmp_path):
     assert marker(target, tmp_path) == 'new'
 
 
+@pytest.mark.parametrize('with_catalogue', (True, False))
+def test_a_catalogue_that_a_stopped_rebuild_moved_aside_leaves_with_its_database(tmp_path, with_catalogue):
+    """The next start puts such a catalogue back (#2042); it must never end up beside the new database."""
+    source, target = install(tmp_path / 'source', 'new'), install(tmp_path / 'target', 'old')
+    (offer if with_catalogue else bare)(source, target.parent, tmp_path)
+    catalogue = target.parent / 'catalogue.db'
+    old, aside = catalogue.read_bytes(), catalogue.with_name(catalogue.name + swap.ASIDE + '1')
+    swap.mark_rebuilding(catalogue, aside)
+    os.replace(catalogue, aside)
+    result = take_in.take_in(target)
+    assert result['status'] == 'taken_in' and (Path(result['replaced']) / 'catalogue.db').read_bytes() == old
+    assert not aside.exists() and not swap.marker_path(catalogue).exists()
+    taken = catalogue.read_bytes() if catalogue.exists() else None
+    swap.recover(catalogue)
+    assert (catalogue.read_bytes() if catalogue.exists() else None) == taken and (taken is not None) == with_catalogue
+    assert taken != old
+
+
 def test_a_target_without_a_database(tmp_path):
     source = install(tmp_path / 'source', 'new')
     folder = tmp_path / 'target'

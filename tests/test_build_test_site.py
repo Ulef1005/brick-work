@@ -15,7 +15,7 @@ from urllib.parse import unquote, urlsplit
 import pytest
 from PIL import Image
 
-from scripts import build_off_site, build_site, build_test_site, site_nav
+from scripts import build_off_site, build_site, build_test_site, home_site, site_nav, videos_site
 from scripts.build_test_site import build_test, load, rank, standings
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -457,15 +457,16 @@ def test_load_rejects_untrusted_paths_and_urls(tmp_path):
 
 
 def test_site_nav_includes_build_test_only_when_data_exists(tmp_path, monkeypatch):
+    # The docs and demo bar never links the AI Build-Off, with or without its data.
     monkeypatch.setattr(site_nav, 'SITE', tmp_path)
-    assert ('AI Build-Off', 'build-test/') not in site_nav.nav_links()
+    assert not site_nav.has_build_test()
     assert 'AI Build-Off' not in site_nav.bar('/')
+    assert 'build-test/' not in site_nav.bar('/')
     (tmp_path / 'build-test').mkdir()
     (tmp_path / 'build-test' / 'builds.json').write_text('{}')
-    links = site_nav.nav_links()
-    assert ('AI Build-Off', 'build-test/') in links
-    assert links.index(('AI Build-Off', 'build-test/')) == links.index(('Use cases', 'use-cases/')) + 1
-    assert 'href="/build-test/"' in site_nav.bar('/')
+    assert site_nav.has_build_test()
+    assert 'AI Build-Off' not in site_nav.bar('/')
+    assert 'build-test/' not in site_nav.bar('/')
 
 
 def test_lastmod_build_test_uses_newest_of_builds_and_runs(tmp_path, monkeypatch):
@@ -2669,6 +2670,8 @@ def test_the_site_build_passes_the_preview_switch_on(tmp_path, monkeypatch, give
     monkeypatch.setattr(build_site, 'has_build_test', lambda: True)
     for slow in ('build_docs', 'build_pages', 'write_avif'):
         monkeypatch.setattr(build_site, slow, lambda out: None)
+    monkeypatch.setattr(videos_site, 'build', lambda out: None)
+    monkeypatch.setattr(home_site, 'build', lambda out: None)
     with pytest.raises(Recorded):
         build_site.build(tmp_path / 'out', **given)
     assert [call['preview'] for call in calls] == [preview]

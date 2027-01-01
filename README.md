@@ -33,7 +33,7 @@
   <a href="https://ca.unraid.net/apps/brick-work-1lgx2601p4cr10">Unraid Apps</a>
 </sub></p>
 
-## New in 1.3: your sets in 3D
+## Your sets in 3D
 
 <p align="center">
   <img src="docs/img/readme/6085-1-build-film.gif" alt="A 3D model of set 6085-1 builds itself step by step, then the castle turns pale and four missing parts stand out in colour" width="720">
@@ -51,7 +51,7 @@ When a set has a model in the [LDraw Official Model Repository](https://library.
 
 For a set without a model, Brick Work links to the repository, where anyone can contribute one. The demo has two sets in 3D.
 
-**Next on the roadmap:** build state per copy and custom sets, so a part is never counted twice and a MOC is a set like any other ([roadmap preview](https://brick-work.app/roadmap/), no dates).
+**Next on the roadmap:** an easier start without Docker, with your own copy online and, if it can be done, an app for Mac and Windows ([roadmap preview](https://brick-work.app/roadmap/), no dates).
 
 <p align="center">
   <a href="https://brick-work.app/demo/">

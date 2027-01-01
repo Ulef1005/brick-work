@@ -1263,20 +1263,32 @@ def has_marks_3d(runs):
     return any(r.get('model_3d') and r.get('piece_marks') for r in runs)
 
 
+def _copy_three_files(dest):
+    """Copy the three.js files the 3D viewers load (with LICENSE) to `dest`."""
+    dest = Path(dest)
+    for rel in THREE_FILES:
+        (dest / rel).parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy(THREE_DIR / rel, dest / rel)
+    return dest
+
+
+def copy_three(out):
+    """Copy the three.js files the 3D viewers load (with LICENSE) to <out>/build-test/3d/three/."""
+    return _copy_three_files(Path(out) / 'build-test' / '3d' / 'three')
+
+
 def copy_3d(target, folder, builds, runs):
     """Copy the 3D models of the builds and of the shown runs and the viewer files to target/3d/. The viewer reads each model's instance table from the GLB, so the .bw.json sidecar stays out of the published site."""
     names = sorted({x['model_3d'] for x in [*builds, *runs] if x.get('model_3d')})
     if not names:
         return
     out = target / '3d'
-    out.mkdir()
+    out.mkdir(parents=True, exist_ok=True)
     for name in names:
         shutil.copy(Path(folder) / 'models' / name, out / name)
     shutil.copy(VIEWER_JS, out / 'build-test-3d.js')
     shutil.copy(VIEWER_FIT_JS, out / 'build-test-3d-fit.js')
-    for rel in THREE_FILES:
-        (out / 'three' / rel).parent.mkdir(parents=True, exist_ok=True)
-        shutil.copy(THREE_DIR / rel, out / 'three' / rel)
+    _copy_three_files(out / 'three')
 
 
 def tab_style(builds):
@@ -1475,7 +1487,14 @@ def build_test(out, folder, matches=None, preview=False):
     sample = bool(json.loads((folder / 'builds.json').read_text()).get('sample'))
     target = out / 'build-test'
     if target.exists():
-        shutil.rmtree(target)
+        # Keep 3d/three/ intact when the home page build placed the shared three.js copy there first.
+        for entry in target.iterdir():
+            if entry.name == '3d':
+                for sub in entry.iterdir():
+                    if sub.name != 'three':
+                        shutil.rmtree(sub) if sub.is_dir() else sub.unlink()
+            else:
+                shutil.rmtree(entry) if entry.is_dir() else entry.unlink()
     (target / 'img').mkdir(parents=True, exist_ok=True)
     build_off_site.copy_assets(target, BUILD_OFF_DIR if matches is None else matches, shown, data)
     names = {name for build in builds for name in build_pictures(build)}

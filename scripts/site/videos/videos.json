@@ -1,0 +1,144 @@
+{
+ "home": [
+  40,
+  2,
+  35,
+  5,
+  39,
+  42,
+  37,
+  7,
+  33,
+  44,
+  12,
+  31
+ ],
+ "videos": [
+  {
+   "number": 31,
+   "title": "Borrow a part from your other set?",
+   "docs": "how-to/part-out-a-copy/",
+   "chapter": "left",
+   "youtube": "vnHPQF09dzM",
+   "length": "0:56",
+   "thumbnail": "v31.webp"
+  },
+  {
+   "number": 32,
+   "title": "Done with a set?",
+   "docs": "how-to/part-out-a-copy/",
+   "chapter": "left",
+   "youtube": "qExoBQdhOZg",
+   "length": "0:54",
+   "thumbnail": "v32.webp"
+  },
+  {
+   "number": 33,
+   "title": "Built your own model from a set?",
+   "docs": "how-to/browse-your-sets/#add-a-model-from-a-file",
+   "chapter": "build",
+   "youtube": "QPyFP0W1Dv4",
+   "length": "0:56",
+   "thumbnail": "v33.webp"
+  },
+  {
+   "number": 34,
+   "title": "Your own design in your collection?",
+   "docs": "how-to/add-a-custom-set/",
+   "chapter": "keep",
+   "youtube": "iZ__u8GI-zY",
+   "length": "0:49",
+   "thumbnail": "v34.webp"
+  },
+  {
+   "number": 35,
+   "title": "A pile of set boxes to add?",
+   "docs": "how-to/add-by-barcode/",
+   "chapter": "buy",
+   "youtube": "kyP1RG3_tXs",
+   "length": "0:47",
+   "thumbnail": "v35.webp"
+  },
+  {
+   "number": 36,
+   "title": "Bought several sets for one price?",
+   "docs": "how-to/add-things-bought-together/",
+   "chapter": "buy",
+   "youtube": "aV-lRZyQvcc",
+   "length": "0:50",
+   "thumbnail": "v36.webp"
+  },
+  {
+   "number": 37,
+   "title": "A pile of loose parts and no numbers?",
+   "docs": "how-to/add-loose-parts-by-photo/",
+   "chapter": "buy",
+   "youtube": "Jn5gX8IG4e4",
+   "length": "0:46",
+   "thumbnail": "v37.webp"
+  },
+  {
+   "number": 38,
+   "title": "Moved a whole shelf?",
+   "docs": "how-to/edit-many-at-once/",
+   "chapter": "store",
+   "youtube": "4XqexL7v4Ag",
+   "length": "0:42",
+   "thumbnail": "v38.webp"
+  },
+  {
+   "number": 39,
+   "title": "Know the shape, not the number?",
+   "docs": "how-to/find-a-part-by-words/",
+   "chapter": "buy",
+   "youtube": "US5INj2RWzQ",
+   "length": "0:42",
+   "thumbnail": "v39.webp"
+  },
+  {
+   "number": 40,
+   "title": "Buy this set? Look at it in 3D first",
+   "docs": "how-to/look-at-a-set-before-you-buy-it/",
+   "chapter": "buy",
+   "youtube": "g98U37zRkv8",
+   "length": "0:47",
+   "thumbnail": "v40.webp"
+  },
+  {
+   "number": 41,
+   "title": "Setting the same filters again and again?",
+   "docs": "how-to/save-a-view-of-sets/",
+   "chapter": "keep",
+   "youtube": "B0SHOXMwdMg",
+   "length": "0:40",
+   "thumbnail": "v41.webp"
+  },
+  {
+   "number": 42,
+   "title": "Which sets are not built yet?",
+   "docs": "how-to/browse-your-sets/#build-state",
+   "chapter": "keep",
+   "youtube": "Tj5pq28SFik",
+   "length": "0:49",
+   "thumbnail": "v42.webp"
+  },
+  {
+   "number": 43,
+   "title": "You changed your own design?",
+   "docs": "how-to/add-a-custom-set/#import-a-new-version-of-its-parts-list",
+   "chapter": "keep",
+   "youtube": "eEQ49gaCPuc",
+   "length": "0:43",
+   "thumbnail": "v43.webp"
+  },
+  {
+   "number": 44,
+   "title": "Missing bricks on two lists?",
+   "docs": "how-to/sync-collection/#lost-parts-from-rebrickable",
+   "chapter": "keep",
+   "youtube": "2Qc0PwcsXA8",
+   "length": "0:43",
+   "thumbnail": "v44.webp"
+  }
+ ]
+}

@@ -3,6 +3,7 @@ import io
 import json
 
 import requests
+from werkzeug.datastructures import Headers
 
 
 def _encode_text(text):
@@ -34,9 +35,11 @@ def _form_parts(form):
 
 
 class InProcessClient:
-    def __init__(self, app, token, remote_addr=None):
+    def __init__(self, app, token, remote_addr=None, forwarded_for=None):
         # The caller's address, so the token back-off counts each MCP client on its own (#59).
         self.app, self.token, self.remote_addr = app, token, remote_addr
+        # Passed on unread: the app's ProxyFix alone decides whether it counts (#2038).
+        self.forwarded_for = forwarded_for
 
     def request(self, method, path, *, query=None, body=None, headers=None, text=None, form=None):
         with self.app.test_client() as client:
@@ -54,9 +57,10 @@ class InProcessClient:
                 extra.update(data=encoded, content_type='text/plain; charset=utf-8')
             else:
                 extra.update(json=body)
-            response = client.open('/api/v2' + path, method=method,
-                query_string=query, **extra,
-                headers={'Authorization': 'Bearer ' + self.token, 'X-Brickwork-Channel': 'mcp', **(headers or {})})
+            head = Headers({'Authorization': 'Bearer ' + self.token, 'X-Brickwork-Channel': 'mcp', **(headers or {})})
+            if self.forwarded_for is not None:
+                head['X-Forwarded-For'] = self.forwarded_for     # replaces the caller's, in any spelling
+            response = client.open('/api/v2' + path, method=method, query_string=query, headers=head, **extra)
             return response.status_code, response.get_json(silent=True) if response.is_json else response.get_data(as_text=True)
 
 

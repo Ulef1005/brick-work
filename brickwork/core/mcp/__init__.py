@@ -22,8 +22,9 @@ ITEM_FIELDS = ('provider', 'kind', 'no')
 NUMBER = ("The item's number in that provider, such as 1000-1 or 3001. Tools that add something call it `key`, the others `no`: "
           'the same number either way, never a Brick Work id.')
 # A file of a form that is text (`x-mcp-text: true`): the tool takes its name and its text, and the client sends it as a file.
+TEXT_FILE_LIMIT = 5 * 1024 * 1024
 TEXT_FILE = {'type': 'object', 'required': ['name', 'text'], 'additionalProperties': False,
-             'properties': {'name': {'type': 'string'}, 'text': {'type': 'string', 'maxLength': 5 * 1024 * 1024}},
+             'properties': {'name': {'type': 'string'}, 'text': {'type': 'string', 'maxLength': TEXT_FILE_LIMIT}},
              'description': "A file: its name with its ending (such as parts.csv), and its text."}
 
 @lru_cache(maxsize=1)

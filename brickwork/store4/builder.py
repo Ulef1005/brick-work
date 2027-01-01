@@ -284,7 +284,11 @@ def _themes_and_categories(dump, old, kinds, build_id, retired_at_default):
 
 def _numbered(from_file, last):
     """(id, last number in use, 1 when fresh) for a key that needs a number: the moved-aside file's, else the next one."""
-    return (from_file, last, 0) if from_file is not None else (last + 1, last + 1, 1)
+    if from_file is not None:
+        return from_file, last, 0
+    if last + 1 >= LOCAL_BASE:                        # only a damaged high-water mark gets here; the next number would be a local item's
+        raise CatalogueMismatch(f'the next catalogue number {last + 1} belongs to your own items; a high-water mark is damaged')
+    return last + 1, last + 1, 1
 
 
 def _colours(dump, old, coll, seeds, build_id, retired_at_default):

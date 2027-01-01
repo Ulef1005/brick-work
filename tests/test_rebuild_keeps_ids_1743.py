@@ -5,6 +5,8 @@ from types import SimpleNamespace
 
 import pytest
 
+from brickwork.store4.builder import _numbered
+from brickwork.store4.errors import CatalogueMismatch
 from brickwork.store4.seeds import LOCAL_BASE, Seeds
 from tests.app4 import app4, client  # noqa: F401  (fixtures)
 from tests.test_rebuild_keeps_retired_1745 import (NOT_KEPT, all_retired, assert_sound, edit, extended, ids, not_kept_lines, own, q,
@@ -191,3 +193,11 @@ def test_saved_item_links_after_a_rebuild(world, capsys, request):
     assert browser.get(f"/collection/item/{before['7200-1']}").status_code == 404
     page = browser.get(f"/collection/item/{before['5003-1']}")  # a set nobody references
     assert page.status_code == 200 and 'Plain Zero' in page.get_data(as_text=True)
+
+
+def test_a_build_gives_out_no_number_of_the_collections_own_range():
+    assert _numbered(None, LOCAL_BASE - 2) == (LOCAL_BASE - 1, LOCAL_BASE - 1, 1)
+    assert _numbered(7, LOCAL_BASE) == (7, LOCAL_BASE, 0)
+    for last in (LOCAL_BASE - 1, LOCAL_BASE):
+        with pytest.raises(CatalogueMismatch, match='damaged'):
+            _numbered(None, last)

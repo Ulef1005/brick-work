@@ -510,7 +510,7 @@ def _changes(db):
 def test_mcp_add_custom_set_creates_one_set(mcp, db):
     events = _changes(db)
     result = mcp.call_tool('add_custom_set', {'name': 'Harbour', 'own_design': True, 'designer': 'Anna'})
-    assert not result.isError, result.content[0].text
+    assert not result.is_error, result.content[0].text
     made = json.loads(result.content[0].text)['data']
     row = _custom(db, made['item_id'])
     assert (_name(db, made['item_id']), row['number'], row['is_own'], row['designer']) == ('Harbour', 'BW-1', 1, 'Anna')
@@ -529,6 +529,6 @@ def test_mcp_update_custom_set_changes_one(mcp, db):
     made = _create(db)
     events = _changes(db)
     result = mcp.call_tool('update_custom_set', {'kind': 'set', 'no': 'MOC-100', 'fields': {'name': 'Dock', 'number': 'MOC-200'}})
-    assert not result.isError, result.content[0].text
+    assert not result.is_error, result.content[0].text
     assert (_name(db, made['item_id']), _custom(db, made['item_id'])['number']) == ('Dock', 'MOC-200')
     assert _changes(db) == events + 1

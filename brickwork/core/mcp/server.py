@@ -8,9 +8,10 @@ import stat
 import anyio
 from mcp import types
 from mcp.server import Server
-from mcp.server.lowlevel.helper_types import ReadResourceContents
 from mcp.server.stdio import stdio_server
 from mcp.server.streamable_http_manager import StreamableHTTPSessionManager
+from mcp.shared.exceptions import MCPError
+from pydantic import AnyUrl, ValidationError
 from starlette.applications import Starlette
 from starlette.middleware.wsgi import WSGIMiddleware
 from starlette.responses import JSONResponse
@@ -57,34 +58,57 @@ def instructions():
 
 def protocol(adapter, text=INSTRUCTIONS):
     """The adapter supplier is request-local for HTTP and fixed for stdio. `text`: the instructions for the assistant."""
-    server = Server('brickwork', version=__version__, instructions=text)
+    def sdk1_errors(handler):
+        async def wrapped(ctx, params):
+            try:
+                return await handler(ctx, params)
+            except MCPError:
+                raise
+            except Exception as error:
+                raise MCPError(0, str(error)) from error
+        return wrapped
 
-    @server.list_tools()
-    async def list_tools():
-        return await anyio.to_thread.run_sync(adapter().list_tools)
+    @sdk1_errors
+    async def list_tools(ctx, params):
+        return types.ListToolsResult(tools=await anyio.to_thread.run_sync(adapter().list_tools))
 
-    @server.call_tool(validate_input=False)
-    async def call_tool(name, arguments):
+    async def call_tool(ctx, params):
         # Adapter validates after checking the current caller's write gate; the SDK
         # tool cache is shared and is never an authorization source.
-        return await anyio.to_thread.run_sync(lambda: adapter().call_tool(name, arguments))
+        try:
+            return await anyio.to_thread.run_sync(lambda: adapter().call_tool(params.name, params.arguments or {}))
+        except Exception as error:
+            return types.CallToolResult(content=[types.TextContent(type='text', text=str(error))], is_error=True)
 
-    @server.list_resources()
-    async def list_resources():
-        return [types.Resource(uri=uri, name=uri, mimeType='application/yaml' if uri.endswith('openapi') else 'application/json')
-            for uri in contract()['x-mcp']['resources'] if '{' not in uri]
+    @sdk1_errors
+    async def list_resources(ctx, params):
+        return types.ListResourcesResult(resources=[
+            types.Resource(uri=uri, name=uri, mime_type='application/yaml' if uri.endswith('openapi') else 'application/json')
+            for uri in contract()['x-mcp']['resources'] if '{' not in uri])
 
-    @server.list_resource_templates()
-    async def list_resource_templates():
-        return [types.ResourceTemplate(uriTemplate=uri, name=uri, mimeType='application/json')
-            for uri in contract()['x-mcp']['resources'] if '{' in uri]
+    @sdk1_errors
+    async def list_resource_templates(ctx, params):
+        return types.ListResourceTemplatesResult(resource_templates=[
+            types.ResourceTemplate(uri_template=uri, name=uri, mime_type='application/json')
+            for uri in contract()['x-mcp']['resources'] if '{' in uri])
 
-    @server.read_resource()
-    async def read_resource(uri):
-        content = await anyio.to_thread.run_sync(lambda: adapter().read_resource(str(uri)))
-        return [ReadResourceContents(content, 'application/yaml' if str(uri).endswith('openapi') else 'application/json')]
+    @sdk1_errors
+    async def read_resource(ctx, params):
+        try:
+            # SDK 1 parsed the address as AnyUrl, which resolves `..` segments and percent-encodes; without it brickwork://copies/.. leaves its path.
+            uri = str(AnyUrl(params.uri))
+        except ValidationError:
+            # Leave out the pydantic text so the answer matches SDK 1's bare parameter error.
+            raise MCPError(types.INVALID_PARAMS, 'Invalid request parameters', '') from None
+        content = await anyio.to_thread.run_sync(lambda: adapter().read_resource(uri))
+        mime_type = 'application/yaml' if uri.endswith('openapi') else 'application/json'
+        return types.ReadResourceResult(contents=[types.TextResourceContents(uri=uri, text=content, mime_type=mime_type)])
 
-    return server
+    # On the 2026-07-28 protocol the SDK would otherwise build the whole tool list before every call to check Mcp-Param-* headers,
+    # which none of our tools declares.
+    return Server('brickwork', version=__version__, instructions=text, get_tool_input_schema=lambda name: None,
+                  on_list_tools=list_tools, on_call_tool=call_tool, on_list_resources=list_resources,
+                  on_list_resource_templates=list_resource_templates, on_read_resource=read_resource)
 
 
 async def serve_stdio(adapter, text=INSTRUCTIONS):

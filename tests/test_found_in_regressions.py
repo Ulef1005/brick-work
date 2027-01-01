@@ -49,7 +49,7 @@ def test_three_figures_with_two_parts_module_and_api(v2, coll):
 
 def test_mcp_rebrickable_black_zero(adapter):
     result = run_tool(adapter, 'get_part_supersets', dict(provider='rebrickable', kind='part', no='970c03', color=0))
-    assert not result.isError, payload(result)
+    assert not result.is_error, payload(result)
     assert payload(result)
 
 

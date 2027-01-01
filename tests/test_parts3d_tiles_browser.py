@@ -295,6 +295,39 @@ def test_the_drawn_picture_has_the_colour_of_the_search(client, shapes, tmp_path
     assert all(abs(a - b) <= 40 for a, b in zip(picture['most'], (0x44, 0x55, 0x66))), picture
 
 
+def test_a_picture_on_the_page_is_never_freed(client, shapes, tmp_path):
+    record = r"""
+window.__made = [];
+window.__freed = [];
+const create = URL.createObjectURL.bind(URL), revoke = URL.revokeObjectURL.bind(URL);
+URL.createObjectURL = blob => {
+  const url = create(blob);
+  window.__made.push(url);
+  return url;
+};
+URL.revokeObjectURL = url => {
+  window.__freed.push(url);
+  revoke(url);
+};
+"""
+    one_kept = r"""
+document.addEventListener('DOMContentLoaded', () => { document.querySelector('.bw-p3d').dataset.p3dKeptTiles = '1'; });
+"""
+    shown = "[...document.querySelectorAll('img[data-p3d-drawn]')].map(img => img.src)"
+    v = _play(client, tmp_path, '?q=boulder', SMALL + record + one_kept, [
+        {'waitFor': DRAWN + ' >= 9', 'timeoutMs': 90000},
+        {'eval': shown, 'as': 'first'},
+        {'eval': 'window.__freed', 'as': 'early'},
+        {'eval': _type('boulder zorv')},
+        {'waitFor': "document.getElementById('bw-p3d-region').dataset.rgb && " + DRAWN + ' === 1', 'timeoutMs': 90000},
+        {'eval': 'window.__made', 'as': 'made'},
+        {'eval': 'window.__freed', 'as': 'freed'},
+        {'eval': shown, 'as': 'second'},
+    ])
+    assert len(v['first']) >= 9 and not set(v['first']) & set(v['early'])
+    assert [url for url in v['made'] if url not in v['freed']] == v['second']
+
+
 def test_the_tiles_keep_their_size(client, coll, shapes, tmp_path):
     for number, _, _ in BOULDERS:
         assert part_shape.convert(coll.db, coll.item('parts', number))['state'] == 'ready'

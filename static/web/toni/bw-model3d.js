@@ -1315,6 +1315,8 @@ function start(stage) {
     setMissingChoice({ rest: restId });
   }
 
+  const hasFilm = () => totalSteps >= 2;
+
   function syncUI() {
     if (rootEl && stateStatus !== 'none') rootEl.dataset.bmState = stateStatus;
     const ready = stateStatus === 'ready' && missingSet.size > 0;
@@ -1323,7 +1325,7 @@ function start(stage) {
     const isEnded = modelReady && ended && Boolean(endCardEl);
     if (endCardEl) endCardEl.hidden = !isEnded;
     for (const b of [playAgainBtn, ...saveButtons]) if (b) b.hidden = !isEnded;
-    const canPlay = modelReady && totalSteps > 0 && !isEnded;
+    const canPlay = modelReady && hasFilm() && !isEnded;
     const showMissing = modelReady && !playing && ready;
     if (playBtn) {
       playBtn.hidden = !canPlay;
@@ -1424,7 +1426,7 @@ function start(stage) {
   }
 
   function startFilm({ keepLook = false } = {}) {
-    if (disposed || !shown || suspended || playing || totalSteps <= 0) return;
+    if (disposed || !shown || suspended || playing || !hasFilm()) return;
     if (!keepLook || !filmLook) {
       filmLook = chooseFilmLook({ stateReady: Boolean(gapSet) || stateStatus === 'ready', viewMode });
     }

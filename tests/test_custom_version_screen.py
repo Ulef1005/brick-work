@@ -390,6 +390,14 @@ def test_a_copy_that_borrows_is_refused(env):
     _refused_both(env, item_id, LIST_B, custom_version.BORROWS.format(copy=_label(env, [borrower], borrower)))
 
 
+def test_a_sealed_copy_is_refused(env):
+    item_id = _set(env)
+    sealed = _second_copy(env, item_id)
+    with transaction(env['db']):
+        env['db'].execute("UPDATE copy SET completeness='sealed', completeness_source='manual' WHERE id=?", (sealed,))
+    _refused_both(env, item_id, LIST_B, custom_version.SEALED.format(copy=_label(env, _copies(env, item_id), sealed)))
+
+
 def test_a_changed_file_is_refused(env):
     item_id = _set(env)
     before = _state(env)

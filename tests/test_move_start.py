@@ -363,6 +363,50 @@ def test_a_migration_holds_the_in_use_lock(tmp_path, monkeypatch, way):
     assert seen == ['in use'] * 3
 
 
+def configured(tmp_path, monkeypatch):
+    """BW_DB_PATH names `mine.db` in a third folder, beside those of the migration."""
+    (tmp_path / 'third').mkdir()
+    monkeypatch.setenv('BW_DB_PATH', str(tmp_path / 'third' / 'mine.db'))
+    return tmp_path / 'third' / 'mine.db'
+
+
+def test_a_migration_is_refused_while_the_configured_database_has_a_stopped_move(tmp_path, monkeypatch):
+    args = migrate_args(tmp_path)
+    journal(configured(tmp_path, monkeypatch))
+    done = command('migrate4', *args)
+    assert done.returncode == 11, done.stderr
+    assert done.stderr.startswith('refused: ') and 'stopped half way' in done.stderr and len(done.stderr.splitlines()) == 1
+    assert not (tmp_path / 'to' / 'new.db').exists() and not (tmp_path / 'report').exists()
+
+
+def test_a_migration_finds_the_configured_database_in_the_env_file(tmp_path):
+    args = migrate_args(tmp_path)
+    (tmp_path / 'third').mkdir()
+    journal(tmp_path / 'third' / 'mine.db')
+    (tmp_path / '.env').write_text(f"BW_DB_PATH={tmp_path / 'third' / 'mine.db'}\n")
+    # The env file is looked for in the working directory.
+    done = subprocess.run([sys.executable, '-m', 'brickwork.web.cli', 'migrate4', *args], cwd=tmp_path,
+                          env=dict(os.environ, PYTHONPATH=str(ROOT)), capture_output=True, text=True, timeout=120, stdin=subprocess.DEVNULL)
+    assert done.returncode == 11, done.stderr
+    assert done.stderr.startswith('refused: ') and 'stopped half way' in done.stderr and len(done.stderr.splitlines()) == 1
+    assert not (tmp_path / 'to' / 'new.db').exists() and not (tmp_path / 'report').exists()
+
+
+def test_a_migration_holds_the_lock_of_the_configured_database(tmp_path, monkeypatch):
+    args = migrate_args(tmp_path)
+    path = configured(tmp_path, monkeypatch)
+    seen = []
+
+    def run(*args, **kwargs):
+        done = subprocess.run([sys.executable, '-c', ALONE, str(path)], cwd=ROOT, capture_output=True, text=True, timeout=120)
+        seen.extend(done.stdout.splitlines())
+        raise store4_cli.Refused('invented')
+
+    monkeypatch.setattr(store4_cli, 'run_migration', run)
+    assert main(['migrate4', *args]) == 11
+    assert seen == ['in use']
+
+
 @pytest.mark.parametrize('as_json', (False, True), ids=('plain', 'json'))
 def test_a_read_only_instance_does_not_pass_a_stopped_move(tmp_path, monkeypatch, as_json):
     target = offered(tmp_path, monkeypatch)

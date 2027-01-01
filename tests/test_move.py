@@ -16,6 +16,7 @@ import zipfile
 import pytest
 
 from brickwork.core import admin, keys, move, secrets, tokens
+from brickwork.store4 import untrusted
 from brickwork.store4.connect import SCHEMA_VERSION, connect
 from brickwork.store4.layers import FTS_INSERT
 from brickwork.web import cli
@@ -132,6 +133,8 @@ def test_export_then_check_keeps_every_row_but_the_secrets(world, coll, pair, tm
         assert clean[table] == expected, table
     assert clean['event']                                     # the undo receipts came along
     assert catalogue_rows(found.catalogue) == catalogue_rows(pair.parent / 'catalogue.db')
+    indexed = index_rows(pair.parent / 'catalogue.db')
+    assert indexed and index_rows(found.catalogue) == indexed
     assert found.version == SCHEMA_VERSION and not found.needs_catalogue
     assert found.facts['copies'] == 3 and found.facts['sets_wished'] == 1
 
@@ -153,6 +156,69 @@ def test_a_write_during_the_export_is_wholly_out(world, pair, tmp_path, monkeypa
     found = move.check(move.export(pair, folder(tmp_path, 'out')), folder(tmp_path, 'work'))
     assert not [r for r in rows(found.collection)['setting'] if r['key'] == 'move_marker']
     assert not [r for r in rows(found.catalogue)['meta'] if r['key'] == 'move_marker']
+
+
+def test_the_cleaning_does_not_block_a_writer(pair, tmp_path, monkeypatch):
+    with closing(sqlite3.connect(pair)) as db:
+        assert db.execute('PRAGMA journal_mode=DELETE').fetchone()[0] == 'delete'
+    real, wrote = move._clean_copy, []
+
+    def clean(db, raw, target):
+        with closing(sqlite3.connect(pair, timeout=0.2)) as other:
+            other.execute("INSERT INTO setting(key,value) VALUES('move_marker','during')")
+            other.commit()
+        wrote.append(True)
+        real(db, raw, target)
+
+    monkeypatch.setattr(move, '_clean_copy', clean)
+    move.export(pair, folder(tmp_path, 'out'))
+    assert wrote == [True]
+
+
+@pytest.mark.parametrize('wrong', ('delete', 'memory'))
+def test_a_working_copy_in_another_journal_mode_is_refused(pair, tmp_path, monkeypatch, wrong):
+    good = move.export(pair, folder(tmp_path, 'good'))
+    real, touched = move._clean_copy, []
+
+    class Answer:
+        def __init__(self, db):
+            self.db = db
+
+        def execute(self, sql, *args):
+            if sql.lower() == f'pragma journal_mode={wrong}':
+                return self.db.execute("SELECT 'wal'")
+            return self.db.execute(sql, *args)
+
+    monkeypatch.setattr(move, '_clean_copy', lambda db, raw, clean: real(Answer(db), raw, clean))
+    monkeypatch.setattr(move.keys, 'remove_secrets', touched.append)
+    out, work = folder(tmp_path, 'out'), folder(tmp_path, 'work')
+    with pytest.raises(move.MoveRefused, match='working copy could not be prepared'):
+        move.export(pair, out)
+    refused_text = f'{good.name}: The working copy could not be prepared'
+    with pytest.raises(move.MoveRefused, match=refused_text):
+        move.check(good, work)
+    assert not touched and not list(out.iterdir()) and not (work / 'brickwork.db').exists()
+
+
+def test_no_raw_file_is_left_in_the_working_folder(pair, tmp_path, monkeypatch):
+    real_clean, real_holds, at_search = move._clean_copy, move._holds, []
+
+    def clean(db, raw, target):
+        real_clean(db, raw, target)
+        for suffix in ('-wal', '-shm'):
+            raw.with_name(raw.name + suffix).write_bytes(b'invented')
+
+    def holds(path, needles):
+        at_search.append(sorted(p.name for p in Path(path).parent.glob('raw.db*')))
+        return real_holds(path, needles)
+
+    monkeypatch.setattr(move, '_clean_copy', clean)
+    monkeypatch.setattr(move, '_holds', holds)
+    target = move.export(pair, folder(tmp_path, 'out'))
+    assert at_search and not any(at_search)
+    work = folder(tmp_path, 'work')
+    move.check(target, work)
+    assert not list(work.glob('raw.db*'))
 
 
 @pytest.mark.parametrize('deleted', (False, True), ids=('live rows', 'free pages'))
@@ -368,11 +434,88 @@ def test_a_planted_search_index_is_replaced(pair, tmp_path):
 def test_a_garbled_search_index_is_healed(pair, tmp_path):
     item, name = searchable(pair)
     both = members(pair, tmp_path)
-    both['catalogue.db'] = edited(both['catalogue.db'], tmp_path, "UPDATE item_fts_data SET block=x'ffffffffffffffff' WHERE id=10")
+    good = both['catalogue.db']
+    both['catalogue.db'] = edited(good, tmp_path, "UPDATE item_fts_data SET block=x'ffffffffffffffff' WHERE id=10")
+    blocks = []
+    for number, content in enumerate((good, both['catalogue.db'])):
+        copy = tmp_path / f'index{number}.db'
+        copy.write_bytes(content)
+        with closing(read_only(copy)) as db:
+            blocks.append(db.execute('SELECT block FROM item_fts_data WHERE id=10').fetchone())
+    assert blocks[0] is not None and blocks[1] == (b'\xff' * 8,) and blocks[0] != blocks[1]
+    try:
+        hits = found_by(copy, name)                                   # the garbled one, before the healing
+    except sqlite3.DatabaseError:
+        hits = []
+    assert item not in hits
     found = move.check(zipped(tmp_path / 'garbled.zip', both.items()), folder(tmp_path, 'work'))
     with closing(read_only(found.catalogue)) as db:
         assert db.execute('PRAGMA integrity_check').fetchall() == [('ok',)]
     assert item in found_by(found.catalogue, name)
+
+
+# ---------- the disk ----------
+
+def many_items(pair, count=3000):
+    """Give the fixture catalogue many items and an empty search index without free pages, so that a new index must grow the file."""
+    searchable(pair)
+    with closing(sqlite3.connect(pair.parent / 'catalogue.db')) as db:
+        db.executemany("INSERT INTO item(id, kind, kind_source, name, name_key, born_provider, born_namespace, born_key, build_id, digest) "
+                       "VALUES(?, 'part', 'namespace', ?, ?, 'rebrickable', 'parts', ?, (SELECT min(id) FROM build), 'd')",
+                       [(100000 + n, f'invented brick {n}', f'invented brick {n}', f'invented-many-{n}') for n in range(count)])
+        db.execute('DELETE FROM item_fts')
+        db.commit()
+        db.execute('VACUUM')
+
+
+def check_text(source, work):
+    with pytest.raises(move.MoveRefused) as error:
+        move.check(source, work)
+    return str(error.value)
+
+
+def test_a_full_disk_at_the_new_index_is_not_called_damage(pair, tmp_path, monkeypatch):
+    many_items(pair)
+    source = move.export(pair, folder(tmp_path, 'out'))
+    real = untrusted.open_private
+
+    def small(path):
+        db = real(path)
+        if Path(path).name == 'catalogue.db':
+            db.execute('PRAGMA max_page_count=1')                   # SQLite keeps the present size as the limit
+        return db
+
+    monkeypatch.setattr(untrusted, 'open_private', small)
+    text = check_text(source, folder(tmp_path, 'work'))
+    assert text == f'{source.name}: the disk is full or cannot be written (database or disk is full). The file was not judged.'
+    assert 'damaged' not in text and 'layout' not in text
+
+
+def test_only_a_failure_of_the_disk_is_told_as_one(pair, tmp_path, monkeypatch):
+    source = move.export(pair, folder(tmp_path, 'out'))
+    cases = ((sqlite3.SQLITE_IOERR_WRITE, False), (sqlite3.SQLITE_CANTOPEN, False), (sqlite3.SQLITE_CORRUPT, True))
+    for number, (code, damaged) in enumerate(cases):
+        def fail(db, code=code):
+            error = sqlite3.OperationalError('invented failure')
+            error.sqlite_errorcode = code
+            raise error
+
+        monkeypatch.setattr(untrusted, '_integrity', fail)
+        text = check_text(source, folder(tmp_path, f'work{number}'))
+        if damaged:
+            assert text == f'{source.name} is damaged: invented failure'
+        else:
+            assert text == f'{source.name}: the disk is full or cannot be written (invented failure). The file was not judged.'
+
+
+def test_the_room_that_is_asked_for_first_counts_the_new_index(pair, tmp_path, monkeypatch):
+    source = move.export(pair, folder(tmp_path, 'out'))
+    with zipfile.ZipFile(source) as archive:
+        sizes = sum(info.file_size for info in archive.infolist())
+    usage = namedtuple('usage', 'total used free')
+    monkeypatch.setattr(shutil, 'disk_usage', lambda path: usage(1, 1, 2 * sizes + move.backup_file.RESERVE))
+    monkeypatch.setattr(move, '_stream', lambda *args: pytest.fail('unpacked before the room was looked at'))
+    refused(source, tmp_path, 'not enough free space')
 
 
 # ---------- a killed run ----------
@@ -398,7 +541,7 @@ def test_a_killed_export_leaves_no_secret_and_is_tidied(coll, pair, tmp_path, mo
         needles = [coll.db.execute(f'SELECT {column} FROM {table}').fetchone()[0].encode()
                    for table, column in (('api_token', 'hash'), ('source_key', 'ciphertext'))]
         out = folder(tmp_path, 'out')
-        left = killed('move._between = lambda: os._exit(9)', pair, out)
+        left = killed('move._holds = lambda *args: os._exit(9)', pair, out)          # after the cleaning
         for file in left.iterdir():
             assert not [needle for needle in needles if needle in file.read_bytes()], file.name
         target = move.export(pair, out)
@@ -416,24 +559,65 @@ def test_a_check_tidies_the_raw_copy_of_a_killed_export(pair, tmp_path):
     assert not list(out.iterdir())
 
 
-def test_the_raw_copy_is_removed_before_the_rest_of_the_working_folder(pair, tmp_path, monkeypatch):
-    real, at_failure, at_removal = shutil.rmtree, [], []
+def test_the_raw_copy_is_removed_first_after_a_failure(pair, tmp_path, monkeypatch):
+    real, at_failure, removed = os.unlink, [], []
+
+    def unlink(path, *args, **kwargs):
+        removed.append(Path(path).name)
+        real(path, *args, **kwargs)
 
     def fail(db, raw, clean):
         at_failure.append(raw.is_file())
+        for name in ('brickwork.db', 'raw.db-journal'):
+            (raw.parent / name).write_bytes(b'invented')
+        monkeypatch.setattr(os, 'unlink', unlink)
         raise OSError('invented failure')
-
-    def rmtree(path, **kwargs):
-        at_removal.append((Path(path) / 'raw.db').exists())
-        real(path, **kwargs)
 
     out = folder(tmp_path, 'out')
     monkeypatch.setattr(move, '_clean_copy', fail)
-    monkeypatch.setattr(move.shutil, 'rmtree', rmtree)
     with pytest.raises(move.MoveRefused, match='invented failure'):
         move.export(pair, out)
-    assert at_failure == [True] and at_removal == [False]
+    assert at_failure == [True] and removed == ['raw.db', 'raw.db-journal', 'brickwork.db', 'catalogue.db', 'in-use.lock']
     assert not list(out.iterdir())
+
+
+# A check that dies after the removal of `stop` files of its working folder, to which more of our files are added first.
+KILLED_IN_REMOVAL = '''
+import os, sys
+from brickwork.core import move
+
+stop, count = int(sys.argv[3]), []
+real_remove, real_unlink = move._remove_folder, os.unlink
+
+def unlink(path, *args, **kwargs):
+    real_unlink(path, *args, **kwargs)
+    count.append(1)
+    if len(count) == stop:
+        os._exit(9)
+
+def remove(work):
+    for name in ('raw.db', 'raw.db-journal', 'move.zip'):
+        (work / name).write_bytes(b'invented')
+    os.unlink = unlink
+    real_remove(work)
+
+move._remove_folder = remove
+move.inspect(sys.argv[1], sys.argv[2])
+'''
+
+
+def test_a_kill_during_the_removal_leaves_a_folder_that_is_tidied(pair, tmp_path):
+    good = move.export(pair, folder(tmp_path, 'good'))
+    for stop in range(1, 6):                                          # five files, then the lock file
+        out = folder(tmp_path, f'out{stop}')
+        done = subprocess.run([sys.executable, '-c', KILLED_IN_REMOVAL, str(good), str(out), str(stop)],
+                              cwd=Path(__file__).parent.parent, capture_output=True, timeout=60)
+        assert done.returncode == 9, done.stderr
+        [left] = out.iterdir()
+        names = {p.name for p in left.iterdir()}
+        assert move.LOCK in names and 'raw.db' not in names and len(names) == 6 - stop
+        move.inspect(good, out)
+        assert not list(out.iterdir())
 
 
 def contents(path):

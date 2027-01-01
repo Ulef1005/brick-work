@@ -40,13 +40,22 @@ def open_private(path):
     return db
 
 
+def disk_failed(error):
+    """True when an `sqlite3.Error` is about the disk (full, not readable or not writable) and not about the file."""
+    code = getattr(error, 'sqlite_errorcode', None)            # the low byte is the primary result code
+    return code is not None and code & 0xFF in (sqlite3.SQLITE_FULL, sqlite3.SQLITE_IOERR, sqlite3.SQLITE_CANTOPEN)
+
+
 def _judged(function):
-    """A file that SQLite cannot read is a refusal like any other, never a bare database error."""
+    """A file that SQLite cannot read is a refusal like any other, never a bare database error. A failure of the disk is not about the
+    file and goes through unchanged."""
     @wraps(function)
     def run(db):
         try:
             return function(db)
         except sqlite3.DatabaseError as error:
+            if disk_failed(error):
+                raise
             if 'not a database' in str(error):
                 raise Untrusted('is not a readable database') from None
             raise Untrusted(f'is damaged: {error}') from None

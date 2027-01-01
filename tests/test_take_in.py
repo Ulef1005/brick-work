@@ -118,6 +118,10 @@ def catalogue_rows(file, tmp_path):
     return {name: found for name, found in rows(file, tmp_path).items() if name not in INDEX_TABLES}
 
 
+def index_rows(file, tmp_path):
+    return sorted(query(file, tmp_path, 'SELECT item_id, kind, name, keys FROM item_fts'), key=repr)
+
+
 def database_files(folder):
     """The files of the database set that are at their live names."""
     return {p.name: p.read_bytes() for p in folder.iterdir()
@@ -458,6 +462,8 @@ class Ready:
             (tmp_path / 'member.db').write_bytes(archive.read('catalogue.db'))
         self.catalogue = catalogue_rows(tmp_path / 'member.db', tmp_path)
         assert ('marker', 'new') in self.catalogue['meta']
+        self.index = index_rows(source.parent / 'catalogue.db', tmp_path)
+        assert self.index
         self.old = database_files(target.parent)
         assert {'brickwork.db', 'brickwork.db-wal', 'catalogue.db', 'part_search.db', COPY} <= self.old.keys()
         self.count = 0
@@ -483,6 +489,7 @@ class Ready:
             return 'old'
         assert set(live) == {'brickwork.db', 'catalogue.db'}, sorted(live)
         assert catalogue_rows(folder / 'catalogue.db', self.tmp) == self.catalogue
+        assert index_rows(folder / 'catalogue.db', self.tmp) == self.index
         assert marker(folder / 'brickwork.db', self.tmp) == 'new'
         aside = old_folder(folder)
         assert {p.name: p.read_bytes() for p in aside.iterdir() if p.is_file()} == self.old
@@ -515,6 +522,7 @@ class Ready:
             assert (result['status'], found) == ('finished', 'new')
         elif state == 'undo':
             assert (result['status'], found) == ('undone', 'old')
+            assert 'The old database is back' in result['message']
         else:
             assert result['status'] in ('taken_in', 'nothing'), result
         if state != 'undo':
@@ -554,6 +562,7 @@ def test_a_failed_rename_is_undone(ready, monkeypatch):
             patch.setattr(os, 'rename', rename)
             result = take_in.take_in(folder / 'brickwork.db')
         assert result['status'] == 'undone' and 'nothing was lost' in result['message']
+        assert 'The old database is back' in result['message']
         assert ready.whole(folder) == 'old'
         assert not use_lock.journal_path(folder / 'brickwork.db').exists()
         assert not list((folder / 'replaced').iterdir())

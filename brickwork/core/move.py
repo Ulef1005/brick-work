@@ -36,6 +36,9 @@ LOCK = 'in-use.lock'
 OWN = frozenset(name + suffix for name in ('raw.db', COLLECTION, CATALOGUE, 'move.zip')
                 for suffix in ('', '-journal', '-wal', '-shm')) | {LOCK}
 CHUNK = 1024 * 1024
+# Room for the new search index and its rollback journal, in catalogue sizes. Measured with invented catalogues: 0.4 with ordinary names,
+# at most 0.75 when the file has a full index, up to 2.5 for a file with nothing but nonsense text and no index.
+INDEX_ROOM = 2
 DIRECTORY_LIMIT = 64 * 1024                       # bytes of a zip's central directory
 SQLITE_HEADER = b'SQLite format 3\x00'
 ZIP_HEADER = b'PK\x03\x04'
@@ -102,8 +105,9 @@ def _clean_copy(db, raw, clean):
     """Take the secrets out of the copy `raw` (open as `db`) and write `clean` with VACUUM INTO, so that no freed page comes along.
 
     The journal is in memory, so that no journal file ever holds the secrets, and secure_delete takes them out of `raw` itself."""
-    db.execute('PRAGMA journal_mode=DELETE')                  # leaves WAL, so `clean` is not in WAL mode either
-    db.execute('PRAGMA journal_mode=MEMORY')
+    for mode in ('delete', 'memory'):                         # first out of WAL, so `clean` is not in WAL mode either
+        if db.execute(f'PRAGMA journal_mode={mode}').fetchone()[0] != mode:       # the answer is the mode that is now in force
+            raise MoveRefused('The working copy could not be prepared; nothing was written or used')
     db.execute('PRAGMA secure_delete=ON')
     keys.remove_secrets(db)
     _private(clean)
@@ -136,6 +140,17 @@ def _claim(work):
     return descriptor
 
 
+def _remove_folder(work):
+    """Remove a working folder, file by file: `raw.db` with its side files first, as it has the secrets, and the lock file last.
+
+    It stops at the first error, so that the lock file is still there and the next tidying does it again."""
+    with os.scandir(work) as entries:
+        names = [entry.name for entry in entries]
+    for name in sorted(names, key=lambda name: (name == LOCK, name != 'raw.db' and not name.startswith('raw.db-'), name)):
+        os.unlink(work / name)
+    os.rmdir(work)
+
+
 def _remove_leftover(work):
     """Remove one working folder that a killed run left. It stays when it is not ours, still in use, or holds anything we do not make."""
     info = os.lstat(work)
@@ -150,10 +165,7 @@ def _remove_leftover(work):
             found = list(entries)
         if any(entry.name not in OWN or not entry.is_file(follow_symlinks=False) for entry in found):
             return
-        # The file with the secrets first, the lock file last, so that a tidying which is stopped is done again.
-        for name in sorted((entry.name for entry in found), key=lambda name: (name == LOCK, name != 'raw.db', name)):
-            os.unlink(work / name)
-        os.rmdir(work)
+        _remove_folder(work)
     finally:
         os.close(descriptor)
 
@@ -180,10 +192,8 @@ def _work_folder(parent):
         lock = _claim(work)
         yield work
     finally:
-        # The file with the secrets first: a kill during `rmtree` must not leave it without the lock file, as such a folder is never tidied.
-        with suppress(OSError):
-            (work / 'raw.db').unlink()
-        shutil.rmtree(work, ignore_errors=True)
+        with suppress(OSError):                               # while we still hold the lock
+            _remove_folder(work)
         if lock is not None:
             os.close(lock)
 
@@ -213,22 +223,25 @@ def _copy_database(db, target, name):
 
 
 def _clean_collection(work):
-    """Write the clean copy of the collection from `raw.db` and remove `raw.db` at once. Returns the secrets that must be in no member."""
+    """Write the clean copy of the collection from `raw.db` and remove `raw.db` and its side files at once. Returns the secrets that must
+    be in no member."""
     raw = work / 'raw.db'
     with closing(sqlite3.connect(raw, isolation_level=None)) as db:
         needles = _stored_secrets(db) + [value.encode() for value in known_secrets(db) if value]
         _clean_copy(db, raw, work / COLLECTION)
-    raw.unlink()
-    (work / 'raw.db-journal').unlink(missing_ok=True)
+    backup_file.remove_part(raw)
     return needles
 
 
 def _snapshot(path, catalogue, folder, work):
-    """Copy both databases inside one read transaction; the collection's copy is cleaned before the catalogue is copied.
+    """Copy both databases inside one read transaction, close the source, then clean the collection's copy at once.
 
     SQLite takes the snapshot of each attached file on its own, at the first read of that file. So the two copies are not from exactly the
     same instant: a write between the two first reads can be in the catalogue and not in the collection. Both snapshots stay fixed for the
     whole copy, and `check_compatible` runs after both are taken, on exactly what is copied, so the pair belongs together.
+
+    The cleaning is slow, so it runs after the close: it does not block the writers of a database without WAL. A kill before it leaves
+    `raw.db`, with the secrets, to the tidying.
 
     Returns (whether there is a catalogue, the secrets)."""
     with closing(store4_connect.connect(path, catalogue, read_only=True)) as db:
@@ -242,10 +255,10 @@ def _snapshot(path, catalogue, folder, work):
             raise _too_large('the catalogue', UNPACKED_LIMIT)
         _room_for_export(db, path, catalogue if attached else None, folder)
         _copy_database(db, work / 'raw.db', 'main')
-        needles = _clean_collection(work)
         _between()
         if attached:
             _copy_database(db, work / CATALOGUE, 'catalogue')
+    needles = _clean_collection(work)
     return attached, needles
 
 
@@ -409,7 +422,8 @@ def _unzip(file, size, work, name):
             found = _members(archive, name)
             if any(info.file_size > UNPACKED_LIMIT for info in found):
                 raise MoveRefused(f'{name}: is too large')
-            _room(work, name, 2 * sum(info.file_size for info in found))
+            sizes = {info.filename: info.file_size for info in found}
+            _room(work, name, 2 * sizes[COLLECTION] + (1 + INDEX_ROOM) * sizes.get(CATALOGUE, 0))
             targets = {COLLECTION: work / 'raw.db', CATALOGUE: work / CATALOGUE}
             for info in found:
                 with archive.open(info) as member:
@@ -463,13 +477,16 @@ def _take(source, work, name):
     raise MoveRefused(f'{name}: is not a move file and not a Brick Work database')
 
 
-def _collection(raw, clean):
+def _collection(raw, clean, name):
     """Judge the copy of the collection and write the clean one. Returns its schema version."""
     with closing(untrusted.open_private(raw)) as db:
         version = untrusted.check_collection(db)
         needles = _stored_secrets(db)
-        _clean_copy(db, raw, clean)
-    raw.unlink()
+        try:
+            _clean_copy(db, raw, clean)
+        except MoveRefused as error:
+            raise MoveRefused(f'{name}: {error}') from None
+    backup_file.remove_part(raw)
     if _holds(clean, needles):
         raise untrusted.Untrusted('still holds a key or a token after cleaning, so it is not used')
     return version
@@ -482,6 +499,7 @@ def _facts(db):
 
 
 def _catalogue(catalogue, name):
+    _room(catalogue.parent, name, INDEX_ROOM * catalogue.stat().st_size)     # the real size: the new search index is made in this copy
     try:
         with closing(untrusted.open_private(catalogue)) as db:
             untrusted.check_catalogue(db)
@@ -508,7 +526,7 @@ def check(source, work):
     try:
         raw, catalogue = _take(source, work, name)
         clean = work / COLLECTION
-        version = _collection(raw, clean)
+        version = _collection(raw, clean, name)
         if catalogue is not None:
             _catalogue(catalogue, name)
         warnings = []
@@ -526,6 +544,8 @@ def check(source, work):
     except untrusted.Untrusted as error:
         raise MoveRefused(f'{name} {error}') from None
     except (sqlite3.Error, ValueError, TypeError) as error:
+        if isinstance(error, sqlite3.Error) and untrusted.disk_failed(error):
+            raise MoveRefused(f'{name}: the disk is full or cannot be written ({error}). The file was not judged.') from None
         raise MoveRefused(f'{name}: is damaged ({error})') from None
     except OSError as error:
         raise MoveRefused(f'{name}: could not be read or copied ({error})') from None

@@ -230,6 +230,8 @@ It checks these things:
 - The catalogue is a Brick Work catalogue and belongs to the database.
 - There is enough free space to unpack the file.
 
+A disk that is full or cannot be written is reported as such, and the file is not judged.
+
 It prints the schema version, whether there is a catalogue, the sizes, some counts and any warnings. References to rows that are not there are a warning, not a refusal. A bare database has no catalogue, so the catalogue must be built again after it is taken in. A bare database with a filled `-wal` or `-journal` file beside it is refused.
 
 The limits are 8 GiB for the file you check and 16 GiB for each database inside a zip.
@@ -284,7 +286,7 @@ The exit status is:
 
 - 0 when the proof passed and the file was published
 - 10 when the proof failed
-- 11 when the command refused before writing, also when [a move](#move-take-in) was stopped half way in the folder of `--out` or of `--catalogue`
+- 11 when the command refused before writing, also when [a move](#move-take-in) was stopped half way in the folder of `--out` or of `--catalogue`, or of the configured database (`BW_DB_PATH`)
 - 12 when 3.3 rows need a decision
 
 ## import-bricktracker

@@ -155,9 +155,9 @@ def build_parser():
 def application_context(operation):
     """The app context of a command, holding the in-use lock: no take-in replaces the database under a running command (#2044).
 
-    Every command that uses the database comes through here, `worker` included. Not through here: `migrate4` takes the lock itself, in
-    store4's `do_migrate`, and `mcp` takes it in `setup_app` (its plain client mode opens no database). `move take-in` needs the database
-    alone, and `move check` does not use it."""
+    Every command that uses the database comes through here, `worker` included. Not through here: `migrate4` takes the lock of the
+    configured database in `main`, and those of the folders it works in in store4's `do_migrate`. `mcp` takes the lock in `setup_app`
+    (its plain client mode opens no database). `move take-in` needs the database alone, and `move check` does not use it."""
     app = Flask(__name__)
     settings.apply(app)
     with app.app_context():
@@ -505,7 +505,13 @@ def main(argv=None):
     if operation == 'migrate4':
         argv = ['--in', args['src'], '--catalogue', args['catalogue'], '--mappings', args['mappings'], '--out', args['out'], '--report', args['report']]
         argv += ['--pin', args['pin']] if args.get('pin') else []
-        return admin_ops.migrate4(argv + (['--json'] if as_json else []))
+        try:
+            settings.load_env_file()                              # BW_DB_PATH may be in the env file
+            use_lock.hold(admin_ops.brickwork_path())             # the configured database may have another name than `brickwork.db`
+            return admin_ops.migrate4(argv + (['--json'] if as_json else []))
+        except use_lock.TakeInPending as error:
+            print(f'refused: {_safe_error(error)}', file=sys.stderr)
+            return 11
     if operation == 'import_bricktracker' and bool(args.get('source')) == bool(args.get('plan_id')):
         parser.error('give either an app.db or --apply PLAN')
     if args.get('limit') is not None and args['limit'] < 0:

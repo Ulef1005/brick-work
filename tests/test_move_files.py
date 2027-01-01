@@ -1,10 +1,10 @@
 """#2045: after a move file was taken in, missing pictures and 3D models are fetched again and the user's own missing files are listed."""
 from contextlib import closing
-import errno
 import json
 import logging
 import os
 from pathlib import Path
+import sqlite3
 import subprocess
 import sys
 
@@ -14,6 +14,8 @@ from brickwork.core import drainer, media, model_convert, models3d, move_files, 
 from brickwork.core.connect import connect
 from brickwork.core.sources import images
 from brickwork.core.transaction import transaction
+from brickwork.store4 import custom_items as store_custom_items
+from brickwork.store4.connect import now
 from tests.app4 import coll, pair  # noqa: F401
 from tests.model3d_helpers import add_model
 from tests.sources4 import Pictures, add_picture_url, png, unkeyed
@@ -47,9 +49,10 @@ def _taken_in(db, name='move.bwmove', at='2027-01-01T00:00:00Z'):
     db.commit()
 
 
-def _picture(db, item, colour=None, *, shade, source='rebrickable_dump', kind='part'):
+def _picture(db, item, colour=None, *, shade, source='rebrickable_dump', kind='part', image_kind='photo', fetched_at=None):
     """A stored picture; `shade` makes its bytes, and so its file, its own."""
-    relative = images.store(db, media.media_root(db), source, item, kind, png(shade), color_id=colour)
+    relative = images.store(db, media.media_root(db), source, item, kind, png(shade), color_id=colour, image_kind=image_kind,
+                            fetched_at=fetched_at)
     db.commit()
     return media.media_root(db) / relative
 
@@ -357,7 +360,7 @@ def test_the_start_reads_no_collection_file(coll, db, pair, monkeypatch):
         assert drainer.pending(reader)
 
 
-def test_without_a_model_source_and_for_items_without_one(coll, db, pair, monkeypatch, tmp_path):
+def test_without_a_model_source_and_for_an_item_without_a_number(coll, db, pair, monkeypatch, tmp_path):
     monkeypatch.setattr(omr_source, 'ADAPTER', None)
     item = coll.project(coll.item('sets', NUMBER))
     model = add_model(db, item, tmp_path=tmp_path)
@@ -366,25 +369,58 @@ def test_without_a_model_source_and_for_items_without_one(coll, db, pair, monkey
     (root / model['source_path']).unlink()
     (root / model['glb_path']).unlink()
     mystery = coll.local('gear', 'Mystery thing')
-    custom = coll.project(coll.item('sets', '1000-2'))
     _picture(db, mystery, shade='blue', kind='gear').unlink()
-    _picture(db, custom, shade='green', kind='set').unlink()
-    monkeypatch.setattr(move_files.custom_items, 'without', lambda db, ids: [i for i in ids if i != custom])
     _taken_in(db)
     _start(pair)
     assert models3d.stored_row(db, model['id'])['state'] == 'found'
     assert _jobs(db, 'omr') == [] and _jobs(db) == []
 
 
-def test_a_dead_row_of_another_source_goes_when_the_picture_is_back(coll, db, pair):
+def test_a_custom_set_is_not_asked_for(coll, db, monkeypatch, tmp_path):
+    monkeypatch.setattr(omr_source, 'ADAPTER', FakeOmr({}))
+    monkeypatch.setattr(move_files.items, 'identified', lambda db, item_id: True)     # so that only the custom set rule keeps it out
+    ordinary = coll.project(coll.item('sets', NUMBER))
+    with transaction(db):
+        custom = store_custom_items.create(db, name='My build', number='MOC-1', is_own=True, designer=None, link=None, licence=None,
+                                           stamp=now())
+    models = {}
+    for item, shade in ((ordinary, 'red'), (custom, 'green')):
+        models[item] = add_model(db, item, tmp_path=tmp_path)
+        db.commit()
+        _picture(db, item, shade=shade, kind='set').unlink()
+        (media.media_root(db) / models[item]['source_path']).unlink()
+        (media.media_root(db) / models[item]['glb_path']).unlink()
+    before = models3d.stored_row(db, models[custom]['id'])
+    _taken_in(db)
+    assert move_files.look(db) is True
+    assert [job['item_id'] for job in _jobs(db)] == [ordinary]
+    assert [job['item_id'] for job in _jobs(db, 'omr')] == [ordinary]
+    assert models3d.stored_row(db, models[custom]['id']) == before
+    assert not move_files.unfinished(db)
+
+
+def test_a_dead_row_of_another_source_stays_when_the_picture_is_back(coll, db, pair):
     brick, red = coll.project(coll.item('parts', '3001')), coll.colour('4')
     add_picture_url(pair, brick, red, RED_URL)
     _picture(db, brick, red, shade='blue', source='bricklink').unlink()
     _taken_in(db)
     _start(pair)
-    [row] = db.execute('SELECT source, local_path FROM main.picture WHERE item_id=?', (brick,)).fetchall()
-    assert row['source'] == 'rebrickable_dump'
-    assert (media.media_root(db) / row['local_path']).is_file()
+    assert _sources(db, brick) == ['bricklink', 'rebrickable_dump']
+    new = db.execute("SELECT local_path FROM main.picture WHERE item_id=? AND source='rebrickable_dump'", (brick,)).fetchone()[0]
+    assert (media.media_root(db) / new).is_file()
+
+
+def test_a_disk_that_dropped_after_the_look_costs_no_row(coll, db, pair, tmp_path):
+    brick, red, _ = _dead_row(coll, db, pair)
+    _picture(db, brick, red, shade='green', source='rebrickable_api')
+    _taken_in(db)
+    assert move_files.look(db)
+    assert len(_jobs(db)) == 1
+    data = media.media_root(db) / 'data'
+    data.rename(tmp_path / 'away')
+    data.mkdir()
+    drainer.drain_once(pair, prepare=False)
+    assert _sources(db, brick) == ['bricklink', 'rebrickable_api', 'rebrickable_dump']
 
 
 def test_a_conversion_of_a_found_model_ends_done(coll, db):
@@ -477,40 +513,61 @@ def test_without_a_catalogue_the_start_queues_the_file_work(coll, db, pair, monk
     assert move_files.unfinished(db)
 
 
-def test_a_dead_row_is_removed_with_the_new_row_and_named_in_the_audit(coll, db, pair, fake_pictures, monkeypatch):
+OLDER, NEWER = '2026-01-01T00:00:00.000Z', '2027-01-01T00:00:00.000Z'
+
+
+def _red_brick(coll, pair):
+    """A red brick the dump can serve."""
+    brick, red = coll.project(coll.item('parts', '3001')), coll.colour('4')
+    add_picture_url(pair, brick, red, RED_URL)
+    return brick, red
+
+
+@pytest.mark.parametrize('dead, live', [
+    (('bricklink', 'photo'), ('rebrickable_dump', 'photo')),                # the live one ranks higher
+    (('rebrickable_dump', 'photo'), ('rebrickable_dump', 'render')),        # equal rank, newer
+    (('rebrickable_api', 'photo'), ('bricklink', 'photo')),
+])
+def test_a_dead_row_below_a_live_shown_one_asks_nothing(coll, db, pair, fake_pictures, dead, live):
+    brick, red = _red_brick(coll, pair)
+    _picture(db, brick, red, shade='blue', source=dead[0], image_kind=dead[1], fetched_at=OLDER).unlink()
+    _picture(db, brick, red, shade='green', source=live[0], image_kind=live[1], fetched_at=NEWER)
+    _taken_in(db)
+    _start(pair)
+    assert _jobs(db) == [] and fake_pictures.asked == []
+
+
+@pytest.mark.parametrize('dead, live', [
+    (('rebrickable_dump', 'photo'), ('rebrickable_dump', 'render')),        # the dead one is newer
+    (('rebrickable_dump', 'photo'), ('bricklink', 'photo')),                # the rank comes before the date
+])
+def test_a_dead_shown_row_is_fetched_beside_a_live_one(coll, db, pair, fake_pictures, dead, live):
+    brick, red = _red_brick(coll, pair)
+    dead_date, live_date = (NEWER, OLDER) if dead[0] == live[0] else (OLDER, NEWER)
+    _picture(db, brick, red, shade='green', source=live[0], image_kind=live[1], fetched_at=live_date)
+    path = _picture(db, brick, red, shade='blue', source=dead[0], image_kind=dead[1], fetched_at=dead_date)
+    path.unlink()
+    _taken_in(db)
+    _start(pair)
+    [job] = _jobs(db)
+    assert json.loads(job['payload'])['missing'] == [red]
+    assert fake_pictures.asked == [RED_URL]
+
+
+def test_a_live_colourless_row_that_is_shown_covers_the_colour(coll, db, pair, fake_pictures):
+    brick, red = _red_brick(coll, pair)
+    _picture(db, brick, red, shade='blue', source='bricklink').unlink()
+    _picture(db, brick, shade='green')
+    _taken_in(db)
+    _start(pair)
+    assert _jobs(db) == [] and fake_pictures.asked == []
+
+
+def test_a_job_whose_colour_got_a_live_picture_meanwhile_asks_nothing(coll, db, pair, fake_pictures):
     brick, red, _ = _dead_row(coll, db, pair)
-    events = []
-    monkeypatch.setattr('brickwork.core.admin.audit', lambda *args: events.append(args))
-    _fetch(db, brick, fake_pictures, {'missing': [red]})
-    assert _sources(db, brick) == ['rebrickable_dump']
-    [(_, _, action, old, _)] = events
-    assert action == 'stored' and [row['source'] for row in old] == ['bricklink']
-
-
-@pytest.mark.parametrize('case', ['unknown_source', 'own_folder', 'unreadable', 'dangling_link'])
-def test_a_row_that_may_not_be_dead_stays(coll, db, pair, fake_pictures, monkeypatch, tmp_path, case):
-    brick, red, path = _dead_row(coll, db, pair)
-    kept = 'bricklink'
-    if case == 'unknown_source':
-        kept = 'own_test'
-        db.execute("INSERT INTO source(id, name, kind) VALUES('own_test', 'Own test', 'file')")
-        db.execute("UPDATE main.picture SET source='own_test' WHERE item_id=?", (brick,))
-    elif case == 'own_folder':
-        db.execute("UPDATE main.picture SET local_path='data/images/own/gone.png' WHERE item_id=?", (brick,))
-    elif case == 'unreadable':
-        real = os.lstat
-
-        def lstat(name, *args, **kwargs):
-            if os.fspath(name) == os.fspath(path):
-                raise PermissionError(13, 'denied')
-            return real(name, *args, **kwargs)
-
-        monkeypatch.setattr(images.os, 'lstat', lstat)
-    else:
-        path.symlink_to(tmp_path / 'nowhere')
-    db.commit()
-    _fetch(db, brick, fake_pictures, {'missing': [red]})
-    assert _sources(db, brick) == sorted([kept, 'rebrickable_dump'])
+    _picture(db, brick, red, shade='green')
+    assert _fetch(db, brick, fake_pictures, {'missing': [red]}) == 0
+    assert fake_pictures.asked == []
 
 
 def test_a_failed_download_leaves_all_rows(coll, db, pair, fake_pictures):
@@ -522,62 +579,193 @@ def test_a_failed_download_leaves_all_rows(coll, db, pair, fake_pictures):
     assert _dump(db, 'picture') == before
 
 
-def test_an_error_before_the_commit_leaves_the_old_rows(coll, db, pair, fake_pictures, monkeypatch):
-    brick, red, _ = _dead_row(coll, db, pair)
-    _picture(db, brick, red, shade='green').unlink()
-    before = _dump(db, 'picture')
-    assert len(before) == 2
-
-    def broken(*args):
-        raise RuntimeError('no audit')
-
-    monkeypatch.setattr('brickwork.core.admin.audit', broken)
-    with pytest.raises(RuntimeError):
-        _fetch(db, brick, fake_pictures, {'missing': [red]})
-    assert _dump(db, 'picture') == before
+def _found_job(coll, db):
+    """A queued conversion of a model that is `found`, as a move file brings it."""
+    model = add_model(db, coll.project(coll.item('sets', NUMBER)), state='found')
+    db.commit()
+    with transaction(db):
+        job = model_convert.queue(db, model['id'])
+    return model['id'], job
 
 
-def test_the_new_file_is_durable_before_a_row_is_removed(coll, db, pair, fake_pictures, monkeypatch):
-    brick, red, _ = _dead_row(coll, db, pair)
-    seen = []
-    real = os.replace
-
-    def replace(old, new):
-        seen.append(('replace', Path(old)))
-        real(old, new)
-
-    monkeypatch.setattr(images.swap, 'fsync', lambda path, directory=False: seen.append(('folder' if directory else 'file', Path(path))))
-    monkeypatch.setattr(images.os, 'replace', replace)
-    db.set_trace_callback(lambda sql: seen.append(('delete', None)) if sql.startswith('DELETE FROM picture WHERE id=') else None)
-    _fetch(db, brick, fake_pictures, {'missing': [red]})
-    db.set_trace_callback(None)
-    new = media.media_root(db) / db.execute('SELECT local_path FROM main.picture WHERE item_id=?', (brick,)).fetchone()[0]
-    assert [kind for kind, _ in seen] == ['file', 'replace', *['folder'] * 5, 'delete']
-    assert seen[0][1] == seen[1][1]
-    assert [path for kind, path in seen if kind == 'folder'] == list(new.parents)[:5]
+def _download(pair, model_id):
+    """What the model download does, on another connection: the source file, the row `pending` and the queueing."""
+    with closing(connect(pair)) as other:
+        source = media.media_root(other) / 'data/models/again.mpd'
+        source.parent.mkdir(parents=True, exist_ok=True)
+        source.write_bytes(MODEL)
+        with transaction(other):
+            models3d.set_pending(other, model_id, source_path='data/models/again.mpd', author='Author', licence='CC0')
+            return model_convert.queue(other, model_id)
 
 
-@pytest.mark.parametrize('refused', ['file', 'folder'])
-def test_a_disk_that_refuses_fsync_still_gets_the_picture(coll, db, pair, fake_pictures, monkeypatch, refused):
-    brick, red, _ = _dead_row(coll, db, pair)
-
-    def fsync(path, directory=False):
-        if directory == (refused == 'folder'):
-            raise OSError(errno.EINVAL, 'Invalid argument')
-
-    monkeypatch.setattr(images.swap, 'fsync', fsync)
-    _fetch(db, brick, fake_pictures, {'missing': [red]})
-    assert _sources(db, brick) == ['bricklink', 'rebrickable_dump']
-    new = db.execute("SELECT local_path FROM main.picture WHERE item_id=? AND source='rebrickable_dump'", (brick,)).fetchone()[0]
-    assert (media.media_root(db) / new).is_file()
+def _attempts(db, job):
+    return db.execute('SELECT attempts FROM main.job WHERE id=?', (job,)).fetchone()[0]
 
 
-def test_an_ordinary_download_keeps_other_rows_and_does_not_fsync(coll, db, pair, fake_pictures, monkeypatch):
-    brick, red, _ = _dead_row(coll, db, pair)
-    coll.add_stock('part', brick, colour=red)
-    synced = []
-    monkeypatch.setattr(images.swap, 'fsync', lambda *args, **kwargs: synced.append(args))
-    _fetch(db, brick, fake_pictures, {'refresh': True})
-    assert fake_pictures.asked == [RED_URL]
-    assert _sources(db, brick) == ['bricklink', 'rebrickable_dump']
-    assert synced == []
+def test_a_download_before_the_step_ends_is_converted_by_the_same_job(coll, db, pair, monkeypatch, tmp_path):
+    monkeypatch.setattr(model_convert, '_library', lambda db: {'release': 'x', 'dir': str(tmp_path)})     # so that the claim counts a try
+    model_id, job = _found_job(coll, db)
+    real, queued = model_convert.run_step, []
+
+    def run_step(step_db, claimed):
+        result = real(step_db, claimed)
+        if not queued:
+            queued.append(_download(pair, model_id))
+        return result
+
+    monkeypatch.setattr(model_convert, 'run_step', run_step)
+    status = pipeline.Pipeline(db).run(job)
+    assert queued == [None]
+    assert status['state'] == 'waiting_for_budget' and status['retry_at'] <= now()
+    assert _attempts(db, job) == 0
+    converted = []
+    monkeypatch.setattr(model_convert, '_run_converter', lambda db, model, *args, **kwargs: converted.append(model))
+    assert pipeline.Pipeline(db).run(job)['state'] == 'done'
+    assert converted == [model_id]
+
+
+def test_a_download_after_the_step_ended_queues_a_new_job(coll, db, pair, monkeypatch):
+    model_id, job = _found_job(coll, db)
+    real, queued = pipeline.Pipeline._finish, []
+
+    def finish(self, finished):
+        queued.append(_download(pair, model_id))
+        real(self, finished)
+
+    monkeypatch.setattr(pipeline.Pipeline, '_finish', finish)
+    assert pipeline.Pipeline(db).run(job)['state'] == 'done'
+    [new] = queued
+    assert new is not None and new != job
+
+
+def test_a_conversion_without_a_download_meanwhile_ends_done(coll, db):
+    _, job = _found_job(coll, db)
+    assert pipeline.Pipeline(db).run(job)['state'] == 'done'
+
+
+def test_a_look_finished_elsewhere_still_queues_the_file_work_once(coll, db, pair, monkeypatch):
+    _taken_in(db)
+    called = _spy_file_work(monkeypatch)
+    drainer.queue_startup_work(pair)
+    assert called == []
+    with closing(connect(pair)) as other:
+        assert move_files.look(other)
+    assert drainer.pending(db)
+    drainer.drain_once(pair, prepare=False)
+    assert sorted(called) == FILE_WORK
+    drainer.drain_once(pair, prepare=False)
+    assert sorted(called) == FILE_WORK
+
+
+def _locked():
+    error = sqlite3.OperationalError('database is locked')
+    error.sqlite_errorcode = sqlite3.SQLITE_BUSY
+    return error
+
+
+def test_a_short_lock_is_waited_out(coll, db, monkeypatch):
+    wanted = _two_parts(coll)
+    _taken_in(db)
+    slept, failures = [], [_locked(), _locked()]
+    monkeypatch.setattr(move_files.time, 'sleep', slept.append)
+    real = move_files._store
+
+    def store(*args):
+        if failures:
+            raise failures.pop()                    # inside the transaction, after the jobs of the batch
+        real(*args)
+
+    monkeypatch.setattr(move_files, '_store', store)
+    assert move_files.look(db) is True
+    assert slept == list(move_files.BUSY_WAITS[:2])
+    assert sorted(job['item_id'] for job in _jobs(db)) == sorted(wanted)
+    assert not move_files.unfinished(db)
+
+
+def test_a_lock_that_stays_gives_up(coll, db, monkeypatch):
+    _two_parts(coll)
+    _taken_in(db)
+    slept = []
+    monkeypatch.setattr(move_files.time, 'sleep', slept.append)
+
+    def store(*args):
+        raise _locked()
+
+    monkeypatch.setattr(move_files, '_store', store)
+    assert move_files.look(db) is False
+    assert slept == list(move_files.BUSY_WAITS)
+    assert _jobs(db) == []
+    assert move_files.unfinished(db) and not move_files.due(db)
+
+
+def test_a_refused_stored_path_is_not_looked_at(coll, db, pair, monkeypatch, tmp_path, caplog):
+    red = coll.colour('4')
+    bad = ['data/images/a\0b.png', str(tmp_path / 'outside.png'), 'data/images/../../outside.png']
+    items = [coll.project(coll.item('parts', number)) for number in ('3001', '3023')]
+    items.append(coll.project(coll.item('sets', NUMBER)))
+    db.execute('PRAGMA ignore_check_constraints=ON')
+    for item, path, shade in zip(items, bad, ('red', 'white', 'blue')):
+        _picture(db, item, red, shade=shade)
+        db.execute('UPDATE main.picture SET local_path=? WHERE item_id=?', (path, item))
+    good = coll.project(coll.item('sets', '1000-2'))
+    _picture(db, good, shade='green', kind='set').unlink()
+    db.execute('INSERT INTO main.photo(id, item_id, local_path, created_at) VALUES(1, ?, ?, ?)',
+               (good, 'data/images/own/a\nb.jpg', '2027-01-01T00:00:00Z'))
+    db.commit()
+    seen, real = [], media.is_missing
+
+    def is_missing(path):
+        seen.append(str(path))
+        return real(path)
+
+    monkeypatch.setattr(media, 'is_missing', is_missing)
+    _taken_in(db)
+    with caplog.at_level(logging.WARNING, logger=move_files.__name__):
+        assert move_files.look(db) is True
+    assert seen and not [path for path in seen if 'outside' in path or '\0' in path]
+    assert [job['item_id'] for job in _jobs(db)] == [good]
+    state = json.loads(db.execute("SELECT value FROM main.meta WHERE key='move_files'").fetchone()[0])
+    assert state['no_fetch'] == 3
+    [message] = [r.getMessage() for r in caplog.records if r.name == move_files.__name__]
+    assert '\n' not in message and 'a\\nb.jpg' in message
+
+
+@pytest.mark.parametrize('case', ['moved_on', 'storage'])
+def test_own_files_are_not_listed_without_a_saved_end(coll, db, monkeypatch, tmp_path, caplog, case):
+    item = coll.project(coll.item('sets', NUMBER))
+    db.execute('INSERT INTO main.photo(id, item_id, local_path, created_at) VALUES(1, ?, ?, ?)',
+               (item, 'data/images/own/p.jpg', '2027-01-01T00:00:00Z'))
+    db.commit()
+    _taken_in(db)
+    real = move_files._save
+
+    def save(save_db, mark, raw, state, work=None):
+        if state['stage'] != 'done':
+            return real(save_db, mark, raw, state, work)
+        if case == 'storage':
+            (media.media_root(db) / 'data').rename(tmp_path / 'away')
+            return real(save_db, mark, raw, state, work)
+        with transaction(save_db):                          # another process finished first
+            move_files._store(save_db, state)
+        return False
+
+    monkeypatch.setattr(move_files, '_save', save)
+    with caplog.at_level(logging.WARNING, logger=move_files.__name__):
+        assert move_files.look(db) is (case == 'moved_on')
+    assert 'of your own files' not in caplog.text
+
+
+def test_a_later_take_in_does_not_queue_a_colour_twice(coll, db):
+    brick = coll.project(coll.item('parts', '3001'))
+    _picture(db, brick, coll.colour('4'), shade='red').unlink()
+    white = _picture(db, brick, coll.colour('15'), shade='white')
+    _taken_in(db)
+    assert move_files.look(db)
+    _taken_in(db, at='2027-02-01T00:00:00Z')
+    assert move_files.look(db)
+    assert len(_jobs(db)) == 1
+    white.unlink()
+    _taken_in(db, at='2027-03-01T00:00:00Z')
+    assert move_files.look(db)
+    assert len(_jobs(db)) == 2

@@ -46,6 +46,8 @@ _STAGING_NAME = re.compile(r'\d+-[a-z0-9_]{8}')          # `{id}-` and the mkdte
 CONVERT_LOCK = 'data/.convert.lock'                     # under the media root, never deleted
 BUSY_MESSAGE = 'Waiting for another 3D conversion'
 BUSY_WAIT = timedelta(seconds=5)
+FOUND_MESSAGE = 'The 3D model is downloaded again first'
+CAME_BACK_MESSAGE = 'The 3D model was downloaded meanwhile and is converted next'
 
 
 class ConverterStopped(Exception):
@@ -83,8 +85,8 @@ def queue(db, model_id, *, batch=None, via='app', actor=None):
     live = db.execute(
         f"""SELECT j.id FROM main.job j WHERE j.kind=? AND j.state IN {LIVE_STATES}
             AND json_valid(j.payload) AND json_extract(j.payload, '$.model')=?
-            AND EXISTS (SELECT 1 FROM main.job_step s WHERE s.job_id=j.id AND s.name=?)
-            ORDER BY j.id LIMIT 1""",
+            AND EXISTS (SELECT 1 FROM main.job_step s WHERE s.job_id=j.id AND s.name=? AND s.state IN {LIVE_STATES})
+            ORDER BY j.id LIMIT 1""",       # a job whose step has ended may still be `running`, and will not look again
         (KIND, model_id, STEP),
     ).fetchone()
     if live is not None:
@@ -155,7 +157,7 @@ def run_step(db, job):
         # An own model removed since is converted too, and stays hidden: skipping it would leave it `pending` when a restore meets this live job.
         was_ready = row['state'] == 'ready'
         if row['state'] == 'found':                 # a job that came along in a move; the download queues a new conversion
-            return 'done', 'The 3D model is downloaded again first', None, None
+            return 'done', FOUND_MESSAGE, None, None
         if row['state'] not in ('pending', 'failed', 'ready') or not row['source_path']:
             raise ValueError(f'set_model {model_id} cannot be converted from state {row["state"]!r}')
 
@@ -215,6 +217,15 @@ def run_step(db, job):
         logger.warning('The 3D model conversion failed for model %s', model_id, exc_info=True)
         _mark_failed(db, model_id, release)
         return 'failed', _first_line(error) or FAILED_MESSAGE, 'invalid_reply', None
+
+
+def came_back(db, job, message):
+    """The step found nothing to convert, but the download landed before its end was written: `queue` saw this job live and queued
+    nothing, so this job has to convert it. Call it in the transaction that writes the step's end."""
+    if message != FOUND_MESSAGE:
+        return False
+    row = models3d.stored_row(db, int(_payload(job.get('payload'))['model']))
+    return row is not None and row['state'] == 'pending'
 
 
 def library(db):

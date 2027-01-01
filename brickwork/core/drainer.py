@@ -2,6 +2,7 @@
 from contextlib import closing
 import logging
 import os
+from pathlib import Path
 import sqlite3
 import threading
 import time
@@ -25,6 +26,22 @@ PENDING_SQL = (f"SELECT state, retry_at FROM job WHERE (kind IN {jobs.OWN_KINDS}
                f"AND {jobs.ACTIVE}")
 
 
+_POSTPONED = set()              # database paths whose start left the file work to a drain
+
+
+def _resolved(path):
+    return str(Path(path).resolve())
+
+
+def _take_postponed(path):
+    """Was the file work of this database postponed; true once only, also for two threads."""
+    try:
+        _POSTPONED.remove(_resolved(path))
+    except KeyError:
+        return False
+    return True
+
+
 def poll_delay(db):
     """None when nothing is queued, running, waiting or due for a retry; else seconds to the next look (at most 60)."""
     rows = db.execute(PENDING_SQL).fetchall()
@@ -44,9 +61,9 @@ def poll_delay(db):
 def pending(db):
     """Is there work for the drainer at start-up: an active job, or copies still pending on a finished one (`jobs.has_leftovers`;
     the process stopped before settling them). One drain settles what can be settled, then `poll_delay` lets the worker stop.
-    A due look for files missing after a move is work too."""
+    A due look for files missing after a move is work too, and so is file work the start postponed."""
     return (db.execute(PENDING_SQL + ' LIMIT 1').fetchone() is not None or jobs.has_leftovers(db) or add.has_unsettled_fetches(db)
-            or move_files.due(db))
+            or move_files.due(db) or _resolved(db.execute('PRAGMA database_list').fetchone()[2]) in _POSTPONED)
 
 
 def queue_file_work(db):
@@ -72,7 +89,10 @@ def queue_startup_work(path):
     (design 6.2), run by the drain like any other. Returns the reconcile job id, or None when no reconcile is due."""
     move_files.forget(path)
     with closing(connect(path, require_catalogue=False)) as db:          # no catalogue file: nothing to reconcile, and the first-run page must still load
-        if not move_files.due(db):
+        if move_files.due(db):
+            _POSTPONED.add(_resolved(path))             # kept, as another process may finish the look before our drain
+        else:
+            _POSTPONED.discard(_resolved(path))
             queue_file_work(db)
         requeue_configured_keys(db)
         try:
@@ -101,8 +121,11 @@ def drain_once(path, *, prepare=True):
     Then, with the collection closed so that no lock is held, a due part search index is built and, when no job can run now, one common
     part's 3D shape is prepared."""
     with closing(connect(path)) as db:
-        if move_files.due(db):                                      # first: the runners then serve what it queued
+        postponed = _take_postponed(path)
+        looking = move_files.due(db)
+        if looking:                                                 # first: the runners then serve what it queued
             move_files.look(db)                                     # one that gave up is tried again at the next start only
+        if looking or postponed:
             queue_file_work(db)
         fetched = jobs.drain(db)
         # #217: a copy that switched to its BrickLink list by itself has new lines; queue the pictures they lack
@@ -180,7 +203,7 @@ def start(app, path, fallback=None):
 
     def pending_work():
         with closing(connect(path)) as db:
-            queued = poll_delay(db) is not None or move_files.due(db)
+            queued = poll_delay(db) is not None or move_files.due(db) or _resolved(path) in _POSTPONED
         # a catalogue job may have ended while this drainer was stopping
         return queued or part_search.due(path) or part_prepare.due(path)
 

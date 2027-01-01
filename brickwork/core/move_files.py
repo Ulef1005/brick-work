@@ -9,9 +9,10 @@ import logging
 import os
 from pathlib import Path
 import sqlite3
+import time
 
 from ..store4.connect import has_catalogue
-from . import custom_items, items, media, model_fetch, models3d, omr_source, pipeline
+from . import custom_items, items, media, model_fetch, models3d, omr_source, pictures, pipeline
 from .read_only import read_only
 from .transaction import transaction
 
@@ -20,6 +21,7 @@ logger = logging.getLogger(__name__)
 BATCH = 200                     # rows per batch; a batch is cut at whole items
 YIELD_EVERY = 20                # files looked at between two yields of the gevent worker
 NAMES = 20                      # file names given in the log
+BUSY_WAITS = (1, 5, 15)         # seconds; the waits in a row for a locked database before the look gives up
 _GAVE_UP = set()                # database paths this process has stopped looking at until the next start
 
 
@@ -95,19 +97,24 @@ def _check_storage(db):
             raise _Unavailable(folder, error) from None
 
 
-def _stat(db, paths):
-    """`(missing, unreadable)` of the stored paths. Call it outside a transaction: a slow disk must not hold the write lock."""
+def _stat(db, paths, folder='data/'):
+    """`(missing, unreadable, refused)` of the stored paths; a refused one is not looked at. Call it outside a transaction: a slow disk
+    must not hold the write lock."""
     root = media.media_root(db)
-    missing, unreadable = set(), set()
+    missing, unreadable, refused = set(), set(), set()
     for number, path in enumerate(dict.fromkeys(paths), 1):
+        full = media.stored_path(root, path, folder)
+        if full is None:
+            refused.add(path)
+            continue
         try:
-            if media.is_missing(root / path):
+            if media.is_missing(full):
                 missing.add(path)
         except OSError:
             unreadable.add(path)
         if number % YIELD_EVERY == 0:
             pipeline.yield_worker(db)
-    return missing, unreadable
+    return missing, unreadable, refused
 
 
 def _count_unread(state, paths):
@@ -177,15 +184,33 @@ def _queue_pictures(db, wanted, state):
         state['pictures'] += 1
 
 
+def _shown_rows(db, rows):
+    """The rows of a batch the screens show: only their files matter."""
+    by_item = {}
+    for row in rows:
+        by_item.setdefault(row['item_id'], []).append(row)
+    kinds = dict(db.execute('SELECT id, kind FROM main.item WHERE id IN (SELECT value FROM json_each(?))',
+                            (json.dumps(list(by_item)),)).fetchall())
+    orders, found = {}, []
+    for item_id, own in by_item.items():
+        kind = kinds.get(item_id)
+        if kind not in orders:
+            orders[kind] = pictures.order(db, kind)
+        found += pictures.shown(orders[kind], own).values()
+    return found
+
+
 def _pictures(db, mark, raw, state):
-    rows = _take(db, 'main.picture', 'item_id, color_id, local_path', '1', state['after'])
+    rows = _take(db, 'main.picture', 'id, item_id, color_id, local_path, source, fetched_at', '1', state['after'])
     if not rows:
         return _next_stage(db, mark, raw, state, 'models')
-    missing, unreadable = _stat(db, [row['local_path'] for row in rows])
+    visible = _shown_rows(db, rows)
+    missing, unreadable, refused = _stat(db, [row['local_path'] for row in visible])
     wanted = {}
-    for row in rows:
+    for row in visible:
         if row['local_path'] in missing:
             wanted.setdefault(row['item_id'], set()).add(row['color_id'] or 0)
+    state['no_fetch'] += sum(row['local_path'] in refused for row in visible)
     _count_unread(state, unreadable)
     state['after'] = rows[-1]['item_id']
     _save(db, mark, raw, state, lambda: _queue_pictures(db, wanted, state))
@@ -214,11 +239,16 @@ def _models(db, mark, raw, state):
     rows = _take(db, 'main.set_model', 'id, item_id, state, source_path, glb_path', where, state['after'])
     if not rows:
         return _next_stage(db, mark, raw, state, 'own')
-    missing, unreadable = _stat(db, [row['source_path'] for row in rows])
+    root, folder = media.media_root(db), 'data/models/'
+    missing, unreadable, refused = _stat(db, [row['source_path'] for row in rows], folder)
+    state['no_fetch'] += sum(row['source_path'] in refused for row in rows)
     gone = [row for row in rows if row['source_path'] in missing]
-    glb_missing, glb_unreadable = _stat(db, [row['glb_path'] for row in gone if row['state'] == 'ready' and row['glb_path']])
+    glb_missing, glb_unreadable, _ = _stat(db, [row['glb_path'] for row in gone if row['state'] == 'ready' and row['glb_path']], folder)
     wanted = {}                                     # item id -> the rows to set back to `found`
     for row in gone:
+        if row['glb_path'] and media.stored_path(root, row['glb_path'], folder) is None:
+            state['no_fetch'] += 1
+            continue
         if row['state'] == 'ready' and row['glb_path'] in glb_unreadable:
             continue
         reset = wanted.setdefault(row['item_id'], [])
@@ -229,7 +259,7 @@ def _models(db, mark, raw, state):
 
     def work():
         sets = _downloadable(db, list(wanted))
-        state['no_fetch'] += len(wanted) - len(sets)
+        state['no_fetch'] += sum(bool(reset) and item_id not in sets for item_id, reset in wanted.items())
         for item_id in sets:
             for row in wanted[item_id]:
                 if _unchanged(db, row):
@@ -254,7 +284,7 @@ OWN = (                                             # (kind, table, path column,
 
 def _named(db, item_id, path):
     row = db.execute('SELECT born_key FROM main.item WHERE id=?', (item_id,)).fetchone()
-    return f'{path} (item {row[0] if row is not None and row[0] else item_id})'
+    return f'{path!r} (item {row[0] if row is not None and row[0] else item_id!r})'
 
 
 def _own(db, mark, raw, state):
@@ -268,23 +298,25 @@ def _own(db, mark, raw, state):
             if not rows:
                 break
             after = rows[-1]['seq']
-            missing, unreadable = _stat(db, [row['path'] for row in rows])
+            missing, unreadable, refused = _stat(db, [row['path'] for row in rows])
             _count_unread(state, unreadable)
+            state['no_fetch'] += sum(row['path'] in refused for row in rows)
             for row in rows:
                 if row['path'] in missing:
                     counts[kind] += 1
                     if len(names) < NAMES:
                         names.append(_named(db, row['item_id'], row['path']))
-    _check_storage(db)
+    state.update(stage='done', after=0)
+    if not _save(db, mark, raw, state):
+        return
     total = sum(counts.values())
     if total:
         logger.warning('%d of your own files are missing after the move (%s). Copy them to the same place in the media folder. The first: %s',
                        total, ', '.join(f'{kind}: {count}' for kind, count in counts.items()), '; '.join(names))
-    state.update(stage='done', after=0)
-    if _save(db, mark, raw, state):
-        logger.info('Looked for missing files after the move: %d picture jobs queued, %d 3D model jobs queued, %d items cannot be fetched, '
-                    '%d sets wait because no 3D model source is set up, %d files could not be read %s',
-                    state['pictures'], state['models'], state['no_fetch'], state['no_source'], state['unread'], '; '.join(state['unread_names']))
+    logger.info('Looked for missing files after the move: %d picture jobs queued, %d 3D model jobs queued, %d items cannot be fetched, '
+                '%d sets wait because no 3D model source is set up, %d files could not be read %s',
+                state['pictures'], state['models'], state['no_fetch'], state['no_source'], state['unread'],
+                '; '.join(map(repr, state['unread_names'])))
 
 
 STAGES = {'pictures': _pictures, 'models': _models, 'own': _own}
@@ -302,20 +334,31 @@ def look(db):
     never stop the drainer, and the next start tries again."""
     if not unfinished(db):
         return True
+    waited = 0
     try:
         while True:
-            _check_storage(db)
-            mark, raw = _read(db)
-            if mark is None:
-                return True
-            state = _state(mark, raw) or _fresh(mark)
-            if state['stage'] == 'done':
-                return True
-            STAGES[state['stage']](db, mark, raw, state)
+            try:
+                _check_storage(db)
+                mark, raw = _read(db)
+                if mark is None:
+                    return True
+                state = _state(mark, raw) or _fresh(mark)
+                if state['stage'] == 'done':
+                    return True
+                STAGES[state['stage']](db, mark, raw, state)
+                waited = 0
+            except sqlite3.OperationalError as error:           # another writer held the lock: go on from the stored progress
+                code = getattr(error, 'sqlite_errorcode', 0) & 0xff
+                if code not in (sqlite3.SQLITE_BUSY, sqlite3.SQLITE_LOCKED) or waited == len(BUSY_WAITS):
+                    raise
+                if db.in_transaction:
+                    db.rollback()
+                time.sleep(BUSY_WAITS[waited])
+                waited += 1
     except _Unavailable as unavailable:
         folder, error = unavailable.args
-        logger.warning('Did not look for missing files after the move: the folder %s cannot be read (%s). The next start tries again.',
-                       folder, error)
+        logger.warning('Did not look for missing files after the move: the folder %r cannot be read (%s). The next start tries again.',
+                       str(folder), error)
     except Exception:                               # noqa: BLE001 (the drainer goes on with its jobs)
         if db.in_transaction:
             db.rollback()

@@ -200,6 +200,7 @@ def test_the_conversion_queue_takes_live_own_rows(tmp_path, monkeypatch):
         lost = _own_ready(db, 'b')                           # the source is there, the GLB is not on disk
         _own(db, 'c', state='pending', source_path='data/models/own/c.ldr', removed_at=TS)      # only `removed_at` keeps it out
         _own(db, 'd', state='pending', source_path='data/models/own/d.ldr')                     # no source file: nothing to convert
+        _own_ready(db, 'e')                                  # neither the source nor the GLB is on disk
         db.commit()
         queued = []
         monkeypatch.setattr(model_convert, '_library', lambda db: {'release': 'x'})

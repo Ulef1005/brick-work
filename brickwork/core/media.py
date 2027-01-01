@@ -29,10 +29,19 @@ def is_missing(path):
     return False
 
 
+def stored_path(root, relative, folder='data/'):
+    """The path of a stored value below the media root, or None: the database may come from a foreign file, which must not name a file
+    elsewhere. Links are not resolved, as a data folder that is a link is allowed."""
+    if (not isinstance(relative, str) or not relative.startswith(folder) or '\0' in relative or '..' in relative.split('/')
+            or not relative.rsplit('/', 1)[-1].strip()):
+        return None
+    return Path(root) / relative
+
+
 def can_stat(path):
     """For work that only reads the file: with any OSError (not there, a disk that went away) its job would fail and mark the row."""
     try:
         os.stat(path)
-    except OSError:
+    except (OSError, ValueError):                       # ValueError: a NUL byte in a stored path
         return False
     return True

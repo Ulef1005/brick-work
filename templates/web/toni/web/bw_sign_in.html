@@ -1,0 +1,49 @@
+{% extends 'web/toni/base.html' %}
+{% from 'web/toni/shell-components.html' import page_head with context %}
+{% block title %} · {{ _('Sign-in and devices') }}{% endblock %}{% block content_class %}standard bw-admin-page{% endblock %}
+{% block page_assets %}<link rel="stylesheet" href="{{ bw_static('web/toni/bw-admin.css') }}"><link rel="stylesheet" href="{{ bw_static('web/toni/bw-admin-b.css') }}"><link rel="stylesheet" href="{{ bw_static('web/toni/bw-sign-in.css') }}">{% endblock %}
+{% block main %}
+<div class="bw-signin stack">
+{% if unusable %}{% set lead = '' %}{% elif not enabled %}{% set lead = _('No password protects this install.') %}{% elif on %}{% set lead = _('Password and a code protect this install.') %}{% else %}{% set lead = _('One password protects this install.') %}{% endif %}
+{{ page_head(_('Sign-in and devices'), lead, back_href=url_for('web.bw_tools'), back_label=_('Manage')) }}
+{% for message in messages %}<p class="notice" role="status">{{ message }}</p>{% endfor %}
+{% if unusable %}
+<div class="notice warning" role="alert"><h2>{{ _('Sign-in is not possible') }}</h2><p>{{ _('Brick Work cannot use the file sign-in.json beside its database. Move that file away, or restart Brick Work once with BW_SECOND_FACTOR=off if the file is damaged. Then load this page again and log in.') }}</p></div>
+{% elif not enabled %}
+<section class="panel stack bw-signin-narrow"><h2>{{ _('Second factor') }}</h2><p>{{ _('A second factor needs a password first. Set BW_AUTHENTICATION_PASSWORD and restart Brick Work.') }}</p></section>
+{% else %}
+{% if error %}<div class="notice warning" role="alert"><h2>{{ _('Not done') }}</h2><p>{{ error }}</p></div>{% endif %}
+<div class="bw-signin-grid">
+<section class="panel stack"><h2>{{ _('Second factor') }}</h2>
+{% if on %}
+<p><strong>{{ _('On.') }}</strong> {{ _('%(count)s of 10 recovery codes left.', count=left) }}</p>
+{% if read_only %}<p>{{ _('This Brick Work is read-only: the second factor cannot be changed.') }}</p>
+{% else %}
+{% if wait %}<div class="notice warning" role="alert" id="sign-in-error"><h2>{{ _('Too many attempts') }}</h2><p>{{ _('Try again in %(seconds)s s.', seconds=wait) }}{% if recovery %} {{ _('A recovery code works now.') }}{% endif %}</p></div>
+{% elif wrong %}<div class="notice warning" role="alert" id="sign-in-error"><h2>{{ _('Not confirmed') }}</h2><p>{{ _('The password or the code is wrong.') }}</p></div>{% endif %}
+<form class="stack" method="post" action="{{ url_for('web.bw_sign_in_change') }}">
+<input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+<div class="field"><label for="password">{{ _('Password') }}</label><input type="password" id="password" name="password" autocomplete="current-password" required {% if wait or wrong %}aria-invalid="true" aria-describedby="sign-in-error" autofocus{% endif %}></div>
+<div class="field"><label for="code">{{ _('6-digit code') }}</label><input name="code" id="code" type="text" autocomplete="one-time-code" autocapitalize="off" spellcheck="false" maxlength="40" required {% if wait or wrong %}aria-invalid="true" aria-describedby="sign-in-error"{% endif %}></div>
+{# The first submit button is the one that Enter presses: it must not be "Turn off". #}
+<div class="actions"><button type="submit" name="action" value="new-codes">{{ _('New recovery codes') }}</button><button type="submit" name="action" value="turn-off">{{ _('Turn off') }}</button></div>
+</form>
+<p class="secondary">{{ _('The password slows down wrong tries per address only.') }}</p>
+{% endif %}
+{% else %}
+<p><strong>{{ _('Off.') }}</strong> {{ _('Signing in needs only the password.') }}</p>
+<p class="secondary">{{ _('With it on, a code from an authenticator app is asked too. API tokens keep working without it.') }}</p>
+{% if read_only %}<p>{{ _('This Brick Work is read-only: the second factor cannot be changed.') }}</p>
+{% elif switched_off %}<p>{{ switched_off_text }}</p>
+{% else %}<form method="post" action="{{ url_for('web.bw_second_factor_start') }}"><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><div class="actions"><button class="primary" type="submit">{{ _('Set up second factor') }}</button></div></form>{% endif %}
+{% endif %}
+</section>
+<section class="panel stack"><h2>{{ _('Sign out everywhere') }}</h2>
+<p>{{ _('Ends every sign-in, this browser too.') }}</p>
+<p class="secondary">{{ _('A sign-in ends by itself after 30 days.') }}</p>
+<form method="post" action="{{ url_for('web.bw_sign_out_everywhere') }}"><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><div class="actions"><button type="submit">{{ _('Sign out everywhere') }}</button></div></form>
+</section>
+</div>
+{% endif %}
+</div>
+{% endblock %}

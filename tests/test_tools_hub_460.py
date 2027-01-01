@@ -162,7 +162,7 @@ def test_every_old_hub_entry_is_in_exactly_one_group(client, world):
            'Appearance': '/manage/appearance', 'Catalogue': '/manage/catalogue', 'BrickLink item lists': '/manage/catalogue-lists',
            'Mappings and coverage': '/manage/catalogue-mappings', 'Backup and database check': '/manage/database', 'API tokens': '/manage/tokens',
            'Migration report': '/manage/migration', 'Part Spotter history': '/manage/history', 'About Brick Work': '/manage/about',
-           'Searches without a hit': '/manage/part-searches'}
+           'Searches without a hit': '/manage/part-searches', 'Sign-in and devices': '/manage/sign-in'}
     rows = {}
     for row in soup.select('.bw-hub a.bw-hub-row'):
         rows.setdefault(row.select_one('.bw-hub-title').get_text(), []).append(row['href'].split('#')[0])
@@ -170,7 +170,7 @@ def test_every_old_hub_entry_is_in_exactly_one_group(client, world):
         assert [h for h in rows.get(title, [])] and len(rows[title]) == 1 and rows[title][0].endswith(href.split('/')[-1]), title
     assert len([r for r in soup.select('.bw-hub a.bw-hub-row') if '/workbench/sync/import?format=' in r['href']]) == 1
     maintenance = soup.select_one('details#maintenance')
-    assert maintenance.summary.get_text() == 'Show 9 tools' and not maintenance.has_attr('open') and len(maintenance.select('a.bw-hub-row')) == 9
+    assert maintenance.summary.get_text() == 'Show 10 tools' and not maintenance.has_attr('open') and len(maintenance.select('a.bw-hub-row')) == 10
     settings = soup.select_one('section[aria-labelledby=hub-settings]')
     assert [a['href'].split('/manage/')[1] for a in settings.select('a.bw-hub-row')] == ['settings#set-money', 'settings#set-parts', 'settings#set-labels', 'settings#set-sources', 'catalogues', 'appearance']
     assert settings.select('a.bw-hub-row')[3].select_one('.bw-hub-signal').get_text() == 'for experts'

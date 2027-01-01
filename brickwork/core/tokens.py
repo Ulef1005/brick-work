@@ -8,7 +8,7 @@ import secrets
 import sqlite3
 import uuid
 
-from . import errors
+from . import errors, signin
 from . import undo as undoing
 from .admin import audit_returning_id
 from .sources.base import now
@@ -27,11 +27,16 @@ def listing(db):
     return [public(row) for row in db.execute('SELECT * FROM main.api_token ORDER BY name,id')]
 
 
-def create(db, name, scopes, expires_at=None):
+def check_new(name, scopes):
+    """The rules for the name and the rights of a new token; a page can ask before it makes the person confirm (#2040)."""
     if not isinstance(name, str) or not name.strip() or len(name) > 80 or name.strip() == 'bootstrap':
         raise errors.ValidationFailed('Enter a token name of 1 to 80 characters; bootstrap is reserved')
     if not isinstance(scopes, list) or not scopes or any(s not in SCOPES for s in scopes):
         raise errors.ValidationFailed('Choose read, write or admin scopes')
+
+
+def create(db, name, scopes, expires_at=None):
+    check_new(name, scopes)
     if expires_at is not None:
         try:
             expiry = datetime.fromisoformat(expires_at)
@@ -95,6 +100,9 @@ def permits(identity, scope):
 def _undo_token(db, event, via, actor):
     """Reverse a token's creation (it is revoked) or revocation (it works again). Refused when the token changed since: a later revoke,
     a restore. The credential hash never enters a receipt; the receipt carries the public fields only."""
+    if event['field'] == 'revoke':
+        # A browser must have confirmed password and code (#2040); the API and the command line have no check set.
+        signin.need_confirmation('token-undo', event['id'])
     new = json.loads(event['new_value'])
     row = db.execute('SELECT * FROM main.api_token WHERE id=?', (new['id'],)).fetchone()
     if not row or row['revoked_at'] != new['revoked_at']:

@@ -5,6 +5,7 @@ Setting up and removing the second factor are refused in read-only mode. Every d
 BW_SECOND_FACTOR=off at start also works on a read-only instance, on purpose: it is the owner's way back in.
 """
 import base64
+from contextvars import ContextVar
 import copy
 from dataclasses import dataclass, field
 import fcntl
@@ -44,6 +45,8 @@ _lock = threading.Lock()
 _cache = None    # (path, signature, data); data is None for a damaged file
 _memory = None   # (path, entry) while no file can be made
 _logged = None   # (path, signature) of the last unusable file that was logged
+# A context variable, as `_language` in language.py: threads, jobs, the command line and the API see the default, "no check".
+_confirmation = ContextVar('brickwork_confirmation', default=None)
 
 
 class SignInFileError(Exception):
@@ -63,6 +66,30 @@ class SetUp:
     """What an authenticator app needs; both values are kept out of the repr, so they cannot reach a log."""
     secret: str = field(repr=False)
     address: str = field(repr=False)
+
+
+class ConfirmationNeeded(Exception):
+    """A browser must confirm password and code first.
+
+    NOT a ValueError or BrickWorkError on purpose: no route may turn it into an ordinary message, and the transaction rolls back.
+    """
+
+    def __init__(self, reason, event_id=None):
+        super().__init__(f'a confirmation is needed: {reason}')
+        self.reason = reason
+        self.event_id = event_id
+
+
+def set_confirmation_check(missing):
+    """`missing()` says whether a confirmation is missing; None: no check."""
+    _confirmation.set(missing)
+
+
+def need_confirmation(reason, event_id=None):
+    """Raise ConfirmationNeeded when a check is set and it says that the confirmation is missing."""
+    missing = _confirmation.get()
+    if missing is not None and missing():
+        raise ConfirmationNeeded(reason, event_id)
 
 
 def now():
@@ -111,6 +138,15 @@ def _check_factors(entry):
             raise ValueError('a value of the second factor is missing or wrong')
 
 
+def _check_tries(entry):
+    """ValueError for any doubt: a damaged count must never read as no wrong tries."""
+    if 'confirm_tries' not in entry:
+        return
+    tries = entry['confirm_tries']
+    if not (isinstance(tries, dict) and _number(tries.get('wrong')) and _number(tries.get('blocked_until'), (int, float))):
+        raise ValueError('a value of the count of wrong tries is missing or wrong')
+
+
 def _parse(content):
     """The whole file, or ValueError when it is not one this release can use."""
     data = json.loads(content.decode('utf-8'))
@@ -123,6 +159,7 @@ def _parse(content):
         raise ValueError('a value of the admin login is missing or wrong')
     epoch.encode('utf-8')
     _check_factors(entry)
+    _check_tries(entry)
     copy.deepcopy(data)  # nesting too deep to copy is damage too
     return data
 
@@ -458,8 +495,13 @@ def pending_set_up():
     return _set_up(base64.b32encode(_open_secret(pending['secret'])).decode('ascii'))
 
 
-def confirm_set_up(code):
-    """Turn the second factor on when the code fits; the ten recovery codes, or None for a wrong code."""
+def confirm_set_up(code, *, allowed=True, waits=None):
+    """Turn the second factor on when the code fits; the ten recovery codes, or None for a refused try.
+
+    A refused try is counted in `confirm_tries`; during a block of that count nothing is tried. With `allowed=False` the
+    caller knows already that the try is refused (a wrong password): it runs, counts and raises as for a wrong code.
+    When a dict is given as `waits`, `waits['codes']` gets the seconds left if that block refused the try.
+    """
     _refuse_set_up()
     code = _clean(code)
     shown = []
@@ -470,14 +512,22 @@ def confirm_set_up(code):
         pending = entry.get('pending_factor')
         if not pending:
             raise SecondFactorError(NO_PENDING)
+        if 'confirm_tries' in entry:
+            wait = _blocked_for(entry['confirm_tries'])
+            if wait:
+                if waits is not None:
+                    waits['codes'] = wait
+                return False
         key = _open_secret(pending['secret'])
         step = _matching_step(key, code, 0) if _is_totp(code) else None
-        # Wrong codes are not counted here: the same session is shown the pending secret anyway.
-        if step is None:
-            return False
+        # Counted although this session is shown the pending secret: a try also tests the password.
+        if step is None or not allowed:
+            _count_wrong(entry.setdefault('confirm_tries', _no_tries()))
+            return None
         codes, hashes = _make_recovery_codes()
         entry['second_factor'] = {'secret': pending['secret'], 'last_step': step, 'recovery': hashes, 'wrong': 0, 'blocked_until': 0}
         del entry['pending_factor']
+        entry.pop('confirm_tries', None)
         _new_epoch(entry)  # sessions opened with the password alone end
         shown.extend(codes)
 
@@ -501,37 +551,69 @@ def new_recovery_codes():
 
 
 def remove_second_factor():
-    """Back to the password alone; sessions stay."""
+    """Back to the password alone; sessions stay. The count of the signed-in pages goes with a factor or a pending set-up."""
     _refuse_read_only()
 
     def change(entry):
         if [entry.pop(name, None) for name in FACTOR_KEYS] == [None, None]:
             return False
+        entry.pop('confirm_tries', None)
 
     _save(change, create=False)
 
 
-def _blocked_for(factor):
+def _no_tries():
+    return {'wrong': 0, 'blocked_until': 0}
+
+
+def _count_wrong(count):
+    """One more wrong try, for either count."""
+    wrong = min(count['wrong'] + 1, NUMBER_LIMIT - 1)
+    count.update(wrong=wrong, blocked_until=min(now() + throttle.delay(wrong), NUMBER_LIMIT - 1))
+
+
+def _blocked_for(count):
     """Seconds left; a time further ahead than the longest delay (clock set back, limit lowered) must not lock the owner out."""
-    moment, until = now(), factor['blocked_until']
+    moment, until = now(), count['blocked_until']
     ceiling = min(throttle.Throttle.limits()[1], NUMBER_LIMIT)
     return math.ceil(until - moment) if moment < until <= moment + ceiling else 0
 
 
 def code_wait():
-    """Whole seconds until an authenticator code is checked again for this login; 0 when now."""
+    """Whole seconds until an authenticator code is checked again at the sign-in page; 0 when now."""
     factor = _entry().get('second_factor')
     return _blocked_for(factor) if factor else 0
 
 
-def check_code(code, client):
+def confirm_wait():
+    """Whole seconds until an authenticator code is checked again on the signed-in pages; 0 when now."""
+    tries = _entry().get('confirm_tries')
+    return _blocked_for(tries) if tries else 0
+
+
+def is_app_code(code):
+    """True when what a person typed has the shape of a code from the app."""
+    return _is_totp(_clean(code))
+
+
+def check_code(code, client, *, allowed=True, signed_in=False, waits=None):
     """True only when the code is right and that is stored.
 
     The count per client address is the one of the password, so a caller must not call `LOGIN.succeed` after the
     password alone: this does it after a right code. SecondFactorError when the key cannot open the secret, OSError
     when the file cannot be written.
+
+    With `allowed=False` the caller knows already that the try is refused (a wrong password): it runs, counts and
+    raises as for a wrong code, but no code is accepted or used up.
+
+    An app code has a count per login: that of the sign-in page, or with `signed_in=True` that of the signed-in pages
+    (`confirm_tries`). Only that one blocks, rises and is cleared. A code works once, wherever it is typed.
+    When a dict is given as `waits`, `waits['address']` or `waits['codes']` gets the seconds left if that block refused the try.
     """
-    if throttle.LOGIN.wait(client):
+    wait = throttle.LOGIN.wait(client)
+    if wait:
+        if waits is not None:
+            waits['address'] = wait
         return False
     code = _clean(code)
     right = []  # stays empty when nothing was checked
@@ -541,20 +623,29 @@ def check_code(code, client):
         if not factor:
             return False
         if _is_totp(code):
-            if _blocked_for(factor):
+            count = entry.setdefault('confirm_tries', _no_tries()) if signed_in else factor
+            wait = _blocked_for(count)
+            if wait:
+                if waits is not None:
+                    waits['codes'] = wait
                 return False
             step = _matching_step(_open_secret(factor['secret']), code, factor['last_step'])
+            if not allowed:
+                step = None
             right.append(step is not None)
             if step is None:
-                wrong = min(factor['wrong'] + 1, NUMBER_LIMIT - 1)
-                factor.update(wrong=wrong, blocked_until=min(now() + throttle.delay(wrong), NUMBER_LIMIT - 1))
+                _count_wrong(count)
+                return None
+            factor['last_step'] = step
+            if signed_in:
+                del entry['confirm_tries']
             else:
-                factor.update(last_step=step, wrong=0, blocked_until=0)
+                factor.update(wrong=0, blocked_until=0)
         else:
             # Recovery codes are outside the count per login: a stranger's wrong codes must not lock the owner out.
             digest = _hash(code)
             matches = [hmac.compare_digest(stored, digest) for stored in factor['recovery']]
-            right.append(any(matches))
+            right.append(allowed and any(matches))
             if not right[0]:
                 return False
             factor['recovery'] = [stored for stored, match in zip(factor['recovery'], matches) if not match]
@@ -586,6 +677,8 @@ def apply_off_setting():
 
     def change(entry):
         factor, pending = (entry.pop(name, None) for name in FACTOR_KEYS)
+        if factor is not None or pending is not None:
+            entry.pop('confirm_tries', None)
         if factor is None and not aside:
             return None if pending is not None else False
         _new_epoch(entry)

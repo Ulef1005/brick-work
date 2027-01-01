@@ -27,7 +27,7 @@ The export leaves out:
 - **The catalogue.** Rebrickable's catalogue is the separate file `catalogue.db` beside the database. It can be built again from Rebrickable's download, so it is not part of the export. Keep `data/catalogue-src/` (the downloaded files, so a rebuild works offline) and `data/mappings/` (your own mapping files, if you have any) with the media.
 - **The part search index.** The file `part_search.db` beside the database holds the words Brick Work looks up parts by. It is made from the catalogue, so it is not part of the export and need not be in your backup. If it is missing, Brick Work makes it again by itself in the background.
 - **3D shapes of single parts.** The folder `data/part-shapes` holds the 3D shapes of single parts. Brick Work makes them from the LDraw parts library when they are missing, and keeps at most about 200 MB, so it need not be in the backup.
-- **Sign-in state.** The file `sign-in.json` (and `sign-in.lock`) beside the database holds which browser sessions are still valid. It need not be in the backup: Brick Work makes it again, and you log in again.
+- **Sign-in state.** The file `sign-in.json` (and `sign-in.lock`) beside the database holds which browser sessions are still valid, and your [second factor](secure-your-sign-in.md) if you set one up. It need not be in the backup: Brick Work makes it again, and you log in again. A new file has no second factor, so set it up again.
 
 An exported database beside a newer or older `catalogue.db` can be refused, because the two do not belong together. So before an upgrade or a **Rebuild**, stop Brick Work and copy `brickwork.db` and `catalogue.db` together, with any `-wal` files beside them.
 

@@ -6,7 +6,7 @@ from brickwork.core import throttle
 from tests.api2 import app4, coll, pair, v2  # noqa: F401
 from tests.web_fixtures import app, apps, logged_in
 
-PUBLIC_ENDPOINTS = {'login.login', 'login.do_login', 'login.logout', 'static',
+PUBLIC_ENDPOINTS = {'login.login', 'login.do_login', 'login.code', 'login.check_code', 'login.logout', 'static',
                     'web.web_manifest', 'web.shell_worker'}
 OPEN_API = {('GET', '/api/v1/health'), ('GET', '/api/v2/health'), ('GET', '/api/v2/openapi.yaml')}
 

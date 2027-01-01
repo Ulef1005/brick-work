@@ -234,6 +234,14 @@ CREATE TABLE bricklink_color(
  id INTEGER PRIMARY KEY, name TEXT NOT NULL, rgb TEXT, type TEXT,
  build_id INTEGER NOT NULL REFERENCES build(id)) STRICT;
 
+CREATE TABLE set_fact(                                -- facts worked out at the build (ADR 0070): an older file has no such table
+ item_id INTEGER NOT NULL REFERENCES item(id),
+ fact TEXT NOT NULL CHECK(fact IN ('largest_in_theme','only_figure','only_color','new_part')),
+ count INTEGER NOT NULL CHECK(count>0),               -- how many figures, colours or parts; for the largest set its piece count
+ example_item_id INTEGER REFERENCES item(id),
+ example_color_id INTEGER REFERENCES color(id),
+ PRIMARY KEY(item_id, fact)) STRICT, WITHOUT ROWID;
+
 CREATE VIRTUAL TABLE item_fts USING fts5(item_id UNINDEXED, kind UNINDEXED, name, keys, tokenize="unicode61");
 -- keys = born_key plus every linked provider key. Manual links live in the collection file;
 -- Add searches the collection's item_link by number as well (design § 6.3).

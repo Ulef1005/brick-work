@@ -145,7 +145,7 @@ files = [
     "brickwork/store4/layers.py", "brickwork/store4/ldraw.py", "brickwork/store4/ldraw_library.py", "brickwork/store4/mappings.py",
     "brickwork/store4/mint.py", "brickwork/store4/omr.py", "brickwork/store4/part_list_read.py", "brickwork/store4/pending.py",
     "brickwork/store4/price_trim.py", "brickwork/store4/rebrickable_api.py", "brickwork/store4/reconcile.py",
-    "brickwork/store4/reconcile_job.py", "brickwork/store4/seeds.py", "brickwork/store4/swap.py",
+    "brickwork/store4/reconcile_job.py", "brickwork/store4/seeds.py", "brickwork/store4/set_facts.py", "brickwork/store4/swap.py",
 ]
 
 [[slice]]

@@ -1,0 +1,45 @@
+# 0070. Facts about sets are worked out when the catalogue is built
+
+- **Status:** accepted
+- **Date:** 2027-01-01
+- **Decided by:** brick-work session, in [#2110](https://github.com/Ulef1005/brick-work/issues/2110)
+
+## Context
+
+Brick Work is to say what is special about a set: the largest of its theme and year, a figure or a colour of a part that only this set has, a part that was new. Each answer compares the set with the part lists of all other sets.
+
+## Options considered
+
+1. **Work it out on each page view** - too slow on a Raspberry Pi, because it reads all part lists.
+2. **A derived file beside the database,** like the part search ([ADR 0060](0060-the-part-search-index-is-a-derived-file.md)) - one more file to build, stamp and keep.
+3. **A table in `catalogue.db` filled at the build** - the facts depend only on the catalogue, and are swapped in with it.
+
+## Decision
+
+Option 3: the table `set_fact` in `catalogue.db`, filled at the build.
+
+The set's own side is read narrowly and "another set has it" widely, so in doubt a fact is missing and never false.
+
+- **A set** is an item with `born_namespace='sets'` that is not retired, whatever its kind and however large its id.
+- **Own side:** only the latest live list, without spares, and its figures. Parts that are only inside the figures give no fact, and lines of a set inside a set never count. A set with no lines, or only set lines, has no facts of any kind.
+- **Holders** (who has a part in a colour): every set through every live version, spares included, and the parts of every live version of its figures. Retired sets and versions do not count, nor does a figure that no live set holds. Each full set number is its own set.
+- **Unknown year:** no year, or 0 or less.
+- **`only_figure`:** figures of the own side that no other set holds. The count is of distinct figures; the example is the figure with the lowest number.
+- **`only_color`:** pairs of part and colour of the own side that no other set holds; the set's own other versions and figures do not matter. Not for "no colour" or "unknown", and not for the category `Stickers`. The count is of distinct pairs.
+- **`new_part`:** parts of the own side whose earliest year over all holders, in any colour, is the set's year, and that no holder of unknown year has. The set's year must be known. The count is of distinct parts. Two sets of the same year may both have it.
+- **`largest_in_theme`:** strictly the most pieces among the sets of exactly the same theme and year. A competitor has pieces, a known year, a theme, and no set lines in its latest live list, if it has one. There are at least three, the set included, and a tie at the top gives it to none. The set that gets it has a latest live list with part or figure lines. The count is its pieces; there is no example.
+- **Example part:** always the same one. Sticker sheets come last, then unprinted before printed, numbers that start with a digit first, then by number. For the same part, real colours come first, then the lowest colour id.
+
+## Consequences
+
+- The facts are worked out again at every build and never carried over.
+- Loading a BrickLink list copies the file and keeps them.
+- An older catalogue has no such table, so there are no facts until the next Re-download or Rebuild. Readers must allow for the missing table.
+- The check of a catalogue from outside accepts the missing table but not an altered one.
+- The catalogue version is unchanged.
+- A wrong or changed Rebrickable list can change a fact at the next build.
+
+## Links
+
+- Issues: [#2110](https://github.com/Ulef1005/brick-work/issues/2110), [#2112](https://github.com/Ulef1005/brick-work/issues/2112)
+- Code: `brickwork/store4/set_facts.py`

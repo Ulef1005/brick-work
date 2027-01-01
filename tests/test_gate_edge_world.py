@@ -110,10 +110,11 @@ def digest(name):
 # Refreshed for schema 4.16 (#1458): the table instruction_folder_file is new and empty; compared table by table with main, only meta (the version row) and the new table differ in each world, catalogue.db not at all.
 # Refreshed for schema 4.17 (#2016): the table saved_view is new and empty; compared table by table with main, only meta (the version row) and the new table differ in each world, catalogue.db not at all.
 # Refreshed for schema 4.18 (#2052): copy.kept_copies is a new NULL column; compared table by table with main, only meta (the version row) and copy (that column) differ in each world, catalogue.db not at all.
+# Refreshed for #2112 (01.01.): catalogue.db gains the table set_fact, which the build fills; with that table left out of the fingerprint the digests are the ones above, so it is the only difference in each world.
 BEFORE = {
-    'demo': '709be79d67e070d01ca33434ba1d7a5f4648a1f915140b0430640ede6502f398',
-    'showcase': 'f36fd79a7574de544888c8c781948a51bf32c7ed1b0ceefab45dc6d9854e47a7',
-    'extras': '6f16ea2eb7f753933cf300d8ebb2b4467735663614256fb3d779144ea1186aa2',
+    'demo': '19376c5dd490835b91b1a9967377c0d127827c59fb8cee5e3c8da9ac2fe0c8b9',
+    'showcase': '8e8441e7fd3ef5a545017872abf1c571d44413a89872cae8ff4a9632f2092874',
+    'extras': 'ef80c87ee6ae63675c07d919fb35dca6bf54d827222dffe5c7f013be1380a3c1',
 }
 
 

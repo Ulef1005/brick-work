@@ -274,7 +274,8 @@ def render(data):
     from scripts import build_site
     head = f'<link rel="stylesheet" href="{STYLESHEET}">{MOVING}<script src="{SCRIPT}" defer></script>'
     return build_site.page(TITLE, body(data, '../'), 1, current='How it works', main='home', path=PATH, description=DESCRIPTION, head=head,
-                           image=f'{build_site.origin()}{build_site.site_base()}{PATH}{SHARE}', light=True, bar_color=YELLOW, credit=CREDIT)
+                           image=f'{build_site.origin()}{build_site.site_base()}{PATH}{SHARE}', light=True, bar_color=YELLOW, credit=CREDIT,
+                           shell=True)
 
 
 # ---------------------------------------------------------------- files

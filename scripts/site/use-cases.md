@@ -2,7 +2,7 @@
 <section class="layout-115">
 <span class="layout-19">Use cases</span>
 <h1 class="layout-116">Nine moments a collector knows.</h1>
-<p class="layout-117">Each case says what you have in front of you, what you do, and which part of the app does it. Looking for an answer to one question? See the <a href="../questions/">questions collectors ask</a>.</p>
+<p class="layout-117">What you have in front of you, and the tool that helps. See also the <a href="../questions/">questions collectors ask</a>.</p>
 <div class="layout-118">
 <a class="layout-119" href="#uc-table">At the table<span class="layout-120">3</span></a>
 <a class="layout-119" href="#uc-plan">Planning and keeping<span class="layout-120">4</span></a>
@@ -19,7 +19,7 @@
 <div class="layout-127">
 <h3 class="layout-39">Finish the set you started</h3>
 <p class="layout-128">You built half a set years ago and do not know what is missing.</p>
-<p class="layout-129">Open the copy and run Set Inspector against its inventory. The shortfall becomes a list you can act on, with a count of how far along the copy is.</p>
+<p class="layout-129">Set Inspector goes through the parts with you and lists what is missing.</p>
 <div class="layout-130">
 <span class="layout-49">Set Inspector</span>
 </div>
@@ -30,7 +30,7 @@
 <div class="layout-127">
 <h3 class="layout-39">Build from your bulk</h3>
 <p class="layout-128">Boxes of sorted loose parts, and several unfinished sets.</p>
-<p class="layout-129">Part Runner lists the missing parts you can pull for the sets you tick, in your sort order, so one pass through the drawers serves many sets. Matchmaker shows which copies your stock finishes outright.</p>
+<p class="layout-129">Part Runner collects the parts for many sets in one walk. Matchmaker shows which sets you can finish.</p>
 <div class="layout-130">
 <span class="layout-49">Part Runner</span>
 <span class="layout-49">Matchmaker</span>
@@ -42,7 +42,7 @@
 <div class="layout-127">
 <h3 class="layout-39">Receive a parts order</h3>
 <p class="layout-128">A BrickLink order arrives.</p>
-<p class="layout-129">Import it from your account, paste the confirmation email or upload the order XML; a line already imported is never added twice. Count what comes out of the bag and allocate it to the sets that need it.</p>
+<p class="layout-129">Import it, count what comes out of the bag and give each piece to the set that needs it.</p>
 <div class="layout-130">
 <span class="layout-49">Orders</span>
 </div>
@@ -60,7 +60,7 @@
 <div class="layout-127">
 <h3 class="layout-39">Decide what to buy</h3>
 <p class="layout-128">Several sets are short. Which are worth finishing?</p>
-<p class="layout-129">Wishlist, Prices and Complete sets rank repairs by value gained per euro. Part-out values show only when at least 90% of a set’s lines have a price; one action fetches the missing prices.</p>
+<p class="layout-129">Complete sets ranks repairs by value gained per euro.</p>
 <div class="layout-130">
 <span class="layout-49">Wishlist</span>
 <span class="layout-49">Prices</span>
@@ -72,7 +72,7 @@
 <div class="layout-127">
 <h3 class="layout-39">Keep it, sell it or part it out</h3>
 <p class="layout-128">A copy has gaps, and you wonder what it is worth.</p>
-<p class="layout-129">Value shows what you paid, what the copy is worth now and the gain or loss in words. Sell this copy suggests an asking price from BrickLink's sold average less the used price of each missing part, and writes the listing text. Nothing is posted and your collection does not change.</p>
+<p class="layout-129">See what you paid and what it is worth now. Sell this copy suggests an asking price and writes the listing text.</p>
 <div class="layout-130">
 <span class="layout-49">Value</span>
 <span class="layout-49">Sell this copy</span>
@@ -84,7 +84,7 @@
 <div class="layout-127">
 <h3 class="layout-39">Know where everything is</h3>
 <p class="layout-128">A set is broken down into bags. Which box is it in?</p>
-<p class="layout-129">Every set, copy, part and box has a storage location. Look up a part and see how many you have and where they are.</p>
+<p class="layout-129">Look up a part and see how many you have and where they are.</p>
 <div class="layout-130">
 <span class="layout-49">Storage</span>
 </div>
@@ -101,7 +101,7 @@ Old database unchanged</pre>
 <div class="layout-127">
 <h3 class="layout-39">Bring your old collection over</h3>
 <p class="layout-128">Your collection lives in another tracker.</p>
-<p class="layout-129">Run the read-only importer on the old tracker database, review the plan and what it leaves out, then apply it. One import is one event that Undo takes back. The old database is never changed.</p>
+<p class="layout-129">The importer only reads the old database. Check the plan first, and undo the import if you want.</p>
 <div class="layout-130">
 <span class="layout-49">CLI</span>
 </div>
@@ -127,7 +127,7 @@ Old database unchanged</pre>
 <div class="layout-127">
 <h3 class="layout-39">Ask an assistant about your collection</h3>
 <p class="layout-128">You want an answer without opening the app.</p>
-<p class="layout-129">Connect an assistant over MCP and ask which sets are closest to complete or what is stored in a box. It reads with a read-only token; write tools stay off unless you enable them, and every change gets an Undo link.</p>
+<p class="layout-129">Connect it over MCP. It can only read, unless you allow more.</p>
 <div class="layout-130">
 <span class="layout-49">MCP</span>
 </div>
@@ -143,7 +143,7 @@ Old database unchanged</pre>
 <div class="layout-127">
 <h3 class="layout-39">Script your collection</h3>
 <p class="layout-128">You want a spreadsheet export, or sets added from a script.</p>
-<p class="layout-129">Hook the collection into your own tools with the versioned REST API. Creates need an idempotency key, so a retried request cannot add twice.</p>
+<p class="layout-129">Use the REST API with your own tools.</p>
 <div class="layout-130">
 <span class="layout-49">REST API</span>
 <span class="layout-49">OpenAPI</span>

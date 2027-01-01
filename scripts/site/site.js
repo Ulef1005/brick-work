@@ -79,21 +79,43 @@
     });
   });
   // Copy the text of the element a button names; where the clipboard is refused, select the text so it can be copied by hand.
+  // A link with data-copy copies instead of opening; where it cannot copy, it is followed (its text is hidden, so there is nothing to select).
   document.querySelectorAll('[data-copy]').forEach(button => {
     const label = button.textContent;
     let timer;
-    button.addEventListener('click', async () => {
+    button.addEventListener('click', async event => {
       const source = document.getElementById(button.dataset.copy);
       if (!source) return;
+      const link = button.tagName === 'A';
+      if (link) {
+        if (event.button || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || !navigator.clipboard?.writeText) return;
+        event.preventDefault();
+      }
       try {
         await navigator.clipboard.writeText(source.textContent);
         button.textContent = 'Copied';
         clearTimeout(timer);
         timer = setTimeout(() => { button.textContent = label; }, 2000);
       } catch (_) {
-        window.getSelection().selectAllChildren(source);
+        if (link) window.location.assign(button.href);
+        else window.getSelection().selectAllChildren(source);
       }
     });
   });
+  // The header's phone menu closes on a tap on one of its links and on Escape, which gives the focus back to its button.
+  const menu = document.querySelector('.hm-menu');
+  const summary = menu?.querySelector?.('summary');
+  if (summary) {
+    menu.addEventListener('click', event => {
+      if (event.target.closest('a')) menu.open = false;
+    });
+    document.addEventListener('keydown', event => {
+      if (event.key === 'Escape' && menu.open) {
+        const inside = menu.contains(document.activeElement);
+        menu.open = false;
+        if (inside) summary.focus();
+      }
+    });
+  }
   root.classList.add('js');
 })();

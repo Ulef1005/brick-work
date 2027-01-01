@@ -315,21 +315,23 @@ def test_the_page_is_always_light(text):
     assert '<html lang="en" class="tw-light" data-theme-fixed>' in text
     assert re.findall(r'<meta name="theme-color"[^>]*>', text) == ['<meta name="theme-color" content="#FFC629">']
     assert 'data-theme-toggle' not in text
-    assert 'lockup-horizontal-light.png' in text and 'lockup-horizontal-dark.png' not in text
+    assert '<header class="hm-top">' in text and '../assets/logo-ink.svg' in text and 'lockup-horizontal' not in text
     assert f'content="{build_site.THEME_LIGHT}">' in build_site.page('T', '', 1, current=None, light=True)
 
 
-@pytest.mark.parametrize('entries', [build_site.NAV_BASE, site_nav.LINKS_BASE], ids=['site', 'docs and demo'])
-def test_the_navigation_has_how_it_works_in_place_of_workflows(entries):
+def test_the_navigation_has_how_it_works_in_place_of_workflows():
+    entries = build_site.NAV_BASE
     at = entries.index(('How it works', 'life-of-a-set/'))
     assert (entries[at - 1][0], entries[at + 1][0]) == ('AI Build-Off', 'Docs')
     assert 'Workflows' not in dict(entries) and 'workflows/' not in dict(entries).values()
+    assert site_nav.MENU.count(('How it works', 'life-of-a-set/')) == 1
+    assert 'Workflows' not in dict(site_nav.MENU) and 'workflows/' not in dict(site_nav.MENU).values()
 
 
 def test_the_page_is_the_current_one_in_the_nav_and_the_menu(text):
     link = '<a href="../life-of-a-set/" aria-current="page">How it works</a>'
     nav = re.search(r'<nav aria-label="Main">.*?</nav>', text, re.S)[0]
-    menu = re.search(r'<nav class="menu-list" aria-label="Menu">.*?</nav>', text, re.S)[0]
+    menu = re.search(r'<nav aria-label="Menu">.*?</nav>', text, re.S)[0]
     for part in (nav, menu):
         assert part.count(link) == part.count('aria-current') == 1
 
@@ -370,23 +372,24 @@ def test_other_pages_are_as_before():
 
 def test_the_home_page_has_the_band_once_between_the_tour_and_sync():
     text = build_site.home_page()
-    assert text.count('class="life"') == text.count('<h2>The life of a set</h2>') == 1
-    band = re.search(r'<div class="life">.*?</div></div>\n\n(?=<div class="sec alt" id="sync">)', text, re.S)
-    assert band and text.index('class="facade"') < band.start()
-    assert '<div class="sec' not in band[0]   # directly before the sync section
-    assert 'Follow a used castle from the carton to the shelf, and see what Brick Work does at each step.' in band[0]
-    assert re.findall(r'<a [^>]*>.*?</a>', band[0]) == ['<a class="btn" href="life-of-a-set/">See how it works</a>']
-    assert re.findall(r'<img [^>]*>', band[0]) == ['<img src="life-of-a-set/s00.webp" width="1152" height="880" loading="lazy" decoding="async" '
-                                                   'alt="Black Monarch\'s Castle, finished">']
-    with Image.open(SOURCE / 's00.webp') as picture:
+    assert text.count('id="life"') == text.count('class="hm-life"') == text.count('<h2>The life of a set</h2>') == 1
+    band = re.search(r'<section class="hm-life" id="life">.*?</section>', text, re.S)
+    assert band and text.index('id="videos"') < band.start() < text.index('id="new"')
+    assert 'One used castle, from the carton to the shelf.' in band[0]
+    assert re.findall(r'<a [^>]*>.*?</a>', band[0]) == ['<a class="hm-btn hm-main" href="life-of-a-set/">See how it works</a>']
+    assert re.findall(r'<img [^>]*>', band[0]) == ['<img src="life-of-a-set/box.webp" width="1152" height="880" alt="The castle as a box of parts" '
+                                                   'loading="lazy" decoding="async">']
+    with Image.open(SOURCE / 'box.webp') as picture:
         assert picture.size == (1152, 880)
 
 
-def test_the_home_page_has_the_credit_once_and_a_page_without_the_option_has_none():
+def test_the_home_page_credits_the_castle_once_and_a_page_without_models_has_no_credit():
     text = build_site.home_page()
-    assert text.count('life-credit') == text.count(story_site.CREDIT) == 1
-    assert f'{TRADEMARK}\n{story_site.CREDIT}\n<p class="small muted fine">Unraid® is' in text[text.index('<footer'):]
-    assert 'life-credit' not in build_site.page('T', '<p>B</p>', 1, current=None)
+    footer = text[text.index('<footer'):text.index('</footer>')]
+    assert f'{TRADEMARK}\n<p class="small muted fine v3-credit">3D models: ' in footer
+    assert footer.count('(6085-1) by Stefan Frenz') == 1 and footer.count('CC BY 2.0') == 1
+    assert 'life-credit' not in text
+    assert 'v3-credit' not in build_site.page('T', '<p>B</p>', 1, current=None)
 
 
 def test_the_band_keeps_its_colours_in_both_themes():
@@ -420,8 +423,9 @@ def test_the_build_writes_the_page_its_files_and_the_sitemap(data, tmp_path, mon
 def test_the_words_elsewhere():
     address = f'{build_site.origin()}{build_site.site_base()}life-of-a-set/'
     assert f'- [The life of a set]({address}): one used castle from the carton to the shelf, in nine steps with short videos' in build_site.llms_txt()
-    assert ('- **YouTube** loads only after you press play on the tour, on a video on "The life of a set" or on an AI Build-Off match; its own cookies '
-            'and policy apply after that. The documentation only links to YouTube.') in (build_site.SITE / 'privacy.md').read_text()
+    assert ('- **YouTube** loads only after you press play on the tour, on a video on the home page, on "Tutorial videos" or on "The life of a set", '
+            'or on an AI Build-Off match; its own cookies and policy apply after that. The documentation only links to YouTube.'
+            ) in (build_site.SITE / 'privacy.md').read_text()
 
 
 # ---------------------------------------------------------------- the video bar on the docs pages

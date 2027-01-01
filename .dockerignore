@@ -28,6 +28,7 @@ LICENSE
 **/*.db.before-price-trim-*
 **/*.db.before-upgrade*
 **/*.db.upgrade.lock
+**/*.db.in-use.lock
 
 # Python
 **/__pycache__

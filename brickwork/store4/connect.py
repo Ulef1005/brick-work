@@ -383,6 +383,8 @@ def connect(path='brickwork.db', catalogue='catalogue.db', *, read_only=False):
     check_environment()
     path, catalogue = Path(path), Path(catalogue)
     if not read_only and not path.exists():
+        from . import use_lock                           # late: it imports upgrade_copy, which imports this module
+        use_lock.check_pending(path)                     # #2044: between two renames of a take-in no empty collection takes its place
         _create(path, 'brickwork.sql', [('schema_version', SCHEMA_VERSION), ('install_id', str(uuid.uuid4())),
                                         ('price_trim', 'done')], exclusive=False)      # #1757: a new file has no old price replies to trim
     if not read_only and catalogue.exists():             # #938: the binding of an old file is judged before any read-write open touches it

@@ -7,6 +7,7 @@
 *.db.before-price-trim-*
 *.db.before-upgrade*
 *.db.upgrade.lock
+*.db.in-use.lock
 
 # Python specifics
 __pycache__/

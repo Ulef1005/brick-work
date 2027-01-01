@@ -154,7 +154,7 @@ files = [
     "brickwork/core/__init__.py", "brickwork/core/pipeline.py", "brickwork/core/admin.py", "brickwork/core/drainer.py",
     "brickwork/core/throttle.py", "brickwork/core/pictures.py", "brickwork/core/thumbnails.py", "brickwork/core/media.py",
     "brickwork/core/instructions.py", "brickwork/core/instruction_*.py", "brickwork/core/official_instructions.py", "brickwork/web/instruction_*.py",
-    "brickwork/core/keys.py", "brickwork/core/tokens.py", "brickwork/core/secrets.py", "brickwork/core/known_secrets.py",
+    "brickwork/core/keys.py", "brickwork/core/move.py", "brickwork/core/tokens.py", "brickwork/core/secrets.py", "brickwork/core/known_secrets.py",
     "brickwork/core/source_ops.py", "brickwork/core/connect.py", "brickwork/core/contract.py", "brickwork/core/errors.py",
     "brickwork/core/meta.py",
 ]
@@ -224,7 +224,7 @@ files = [
     "brickwork/store4/merge.py", "brickwork/store4/jobs.py", "brickwork/store4/connect.py", "brickwork/store4/part_list_read.py",
     "brickwork/store4/rowlog.py", "brickwork/store4/audit.py", "brickwork/store4/errors.py", "brickwork/store4/keys.py",
     "brickwork/store4/sizekey.py", "brickwork/store4/csv_safe.py", "brickwork/store4/builder.py", "brickwork/store4/layers.py",
-    "brickwork/store4/price_trim.py", "brickwork/store4/backup_file.py", "brickwork/store4/upgrade_copy.py",
+    "brickwork/store4/price_trim.py", "brickwork/store4/backup_file.py", "brickwork/store4/upgrade_copy.py", "brickwork/store4/untrusted.py",
 ]
 
 # --- web (about 153k tokens in two chunks) ---------------------------------------------------------

@@ -278,24 +278,29 @@ def _audit(db, source, field, receipt):
     return audit_returning_id(db, 'source_key:' + source, field, new=receipt)
 
 
-def strip(snapshot):
-    """Remove every stored key (live, archived, previous) from an in-memory export copy.
+def remove_secrets(copy):
+    """Remove every stored key (live, archived, previous) and every API token from a private copy of the collection.
 
-    secure_delete zeroes the freed pages and VACUUM rewrites the file, so no ciphertext
-    survives in the serialised bytes.
+    secure_delete zeroes the freed pages; the caller still rewrites the file (VACUUM) before its bytes leave the app.
+    An older schema lacks some of the tables: those are skipped, any other failure is raised, so nothing is silently left in.
     """
-    snapshot.execute('PRAGMA secure_delete=ON')
+    copy.execute('PRAGMA secure_delete=ON')
+    tables = {r[0] for r in copy.execute("SELECT name FROM main.sqlite_master WHERE type='table'")}
     # Audit rows of key changes carry only metadata, but an older or foreign row must not leak either.
-    # The trigger is dropped only while blanking, then recreated from the snapshot's own DDL.
-    saved = snapshot.execute("SELECT sql FROM sqlite_master WHERE type='trigger' AND name='event_no_update'").fetchone()
-    snapshot.execute('DROP TRIGGER IF EXISTS event_no_update')
-    snapshot.execute("UPDATE event SET old_value=NULL,new_value=NULL WHERE entity_kind='source_key'")
+    # The trigger is dropped only while blanking, then recreated from the copy's own DDL.
+    saved = copy.execute("SELECT sql FROM main.sqlite_master WHERE type='trigger' AND name='event_no_update'").fetchone()
+    copy.execute('DROP TRIGGER IF EXISTS main.event_no_update')
+    if 'event' in tables:
+        copy.execute("UPDATE main.event SET old_value=NULL,new_value=NULL WHERE entity_kind='source_key'")
     if saved:
-        snapshot.execute(saved[0])
-    for table in ('source_key', 'source_key_previous'):
-        try:
-            snapshot.execute('DELETE FROM ' + table)
-        except sqlite3.OperationalError:
-            pass
-    snapshot.commit()
+        copy.execute(saved[0])
+    for table in ('source_key', 'source_key_previous', 'api_token'):
+        if table in tables:
+            copy.execute('DELETE FROM main.' + table)
+    copy.commit()
+
+
+def strip(snapshot):
+    """`remove_secrets` on an in-memory export copy, then VACUUM, so no ciphertext or token hash survives in the serialised bytes."""
+    remove_secrets(snapshot)
     snapshot.execute('VACUUM')

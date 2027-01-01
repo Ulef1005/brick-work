@@ -46,6 +46,10 @@ def build_parser():
     parser(commands, 'check', 'brickwork_check')
     parser(commands, 'worker', 'jobs_worker')
     parser(commands, 'trim-prices', 'trim_prices', help='make stored BrickLink price replies smaller, after a backup (stop the app first)')
+    move = parser(commands, 'move', help='make or check a move file: the whole collection in one zip').add_subparsers(required=True)
+    sub = parser(move, 'export', 'move_export', help='write a move file, without API tokens and stored keys')
+    sub.add_argument('--output', help='the file to write (must not exist)')
+    parser(move, 'check', 'move_check', help='check a move file or a database; nothing is changed').add_argument('file')
     # The 3.3 -> 4.0 migration is store4's; this is the name the design gives it (`brickwork migrate4`, data-model-design 8.2).
     migrate4 = parser(commands, 'migrate4', 'migrate4')
     migrate4.add_argument('--in', dest='src', required=True, help='the 3.3 collection file (read-only; stop the 3.3 app or give a copy)')
@@ -210,6 +214,21 @@ def _print_import_plan(result):
         print(f'  and {len(issues) - 20} more')
 
 
+def _print_move_check(result):
+    """`brickwork move check`: one line per fact."""
+    print(f"File: {result['file']}")
+    print(f"Schema version: {result['schema_version']}")
+    print(f"Catalogue: {result['catalogue']}")
+    print(f"Collection size: {result['collection_bytes']} bytes")
+    print(f"Catalogue size: {result['catalogue_bytes']} bytes")
+    for name, count in result['facts'].items():
+        print(f"{name.replace('_', ' ').capitalize()}: {count}")
+    for warning in result['warnings']:
+        print(f'Warning: {warning}')
+    if result['needs_catalogue_rebuild']:
+        print('This file has no catalogue. After taking it in, build the catalogue again.')
+
+
 def main(argv=None):
     parser = build_parser()
     args = vars(parser.parse_args(argv))
@@ -245,6 +264,33 @@ def main(argv=None):
             return 0
         except Exception as error:
             print('Trim error: ' + _safe_error(error), file=sys.stderr)
+            return 1
+    if operation in ('move_export', 'move_check'):
+        import os
+        from pathlib import Path
+        import tempfile
+        from ..core import move
+        try:
+            with application_context(operation):
+                path = admin_ops.brickwork_path()
+                if operation == 'move_export':                    # only reads the collection: a read only instance may do it
+                    if not path.is_file():
+                        raise ValueError("Run 'brickwork setup' first")
+                    target = move.export(path, Path.cwd(), output=args['output'])
+                    result = dict(file=str(target), message='API tokens and stored keys are not in this file.')
+                else:                                             # needs no collection
+                    usable = path.parent.is_dir() and os.access(path.parent, os.W_OK)
+                    result = move.inspect(args['file'], path.parent if usable else Path(tempfile.gettempdir()))
+            if as_json:
+                print(json.dumps(result, indent=2))
+            elif operation == 'move_export':
+                print(result['file'])
+                print(result['message'])
+            else:
+                _print_move_check(result)
+            return 0
+        except Exception as error:
+            print('Move error: ' + _safe_error(error), file=sys.stderr)
             return 1
     if operation == 'collection_export':
         from contextlib import closing

@@ -1,0 +1,347 @@
+"""The move file, part 1 (#2044): writing it, checking it and the two commands. Invented data."""
+from collections import namedtuple
+from contextlib import closing
+import json
+import os
+from pathlib import Path
+import shutil
+import sqlite3
+import stat
+import warnings
+import zipfile
+
+import pytest
+
+from brickwork.core import admin, keys, move, secrets, tokens
+from brickwork.store4.connect import SCHEMA_VERSION, connect
+from brickwork.web import cli
+from tests.app4 import coll, pair, world  # noqa: F401 (fixtures)
+
+RELEASED = Path(__file__).parent / 'fixtures' / 'released'
+RELEASES = json.loads((RELEASED / 'manifest.json').read_text())['releases']
+GONE = ('api_token', 'source_key', 'source_key_previous')
+REGULAR = (stat.S_IFREG | 0o600) << 16
+
+
+def read_only(path):
+    return sqlite3.connect(Path(path).resolve().as_uri() + '?mode=ro', uri=True)
+
+
+def rows(path):
+    with closing(read_only(path)) as db:
+        db.row_factory = sqlite3.Row
+        names = [r[0] for r in db.execute("SELECT name FROM sqlite_master WHERE type='table' ORDER BY name")]
+        return {name: sorted((dict(r) for r in db.execute(f'SELECT * FROM "{name}"')), key=repr) for name in names}
+
+
+def live_bytes(pair):
+    files = (pair, Path(str(pair) + '-wal'), pair.parent / 'catalogue.db')
+    return [f.read_bytes() if f.exists() else None for f in files]
+
+
+def folder(tmp_path, name):
+    (tmp_path / name).mkdir()
+    return tmp_path / name
+
+
+def unzip(target, into):
+    with zipfile.ZipFile(target) as archive:
+        return {name: archive.read(name) for name in archive.namelist()}
+
+
+def members(pair, tmp_path):
+    """The two members of a good move file."""
+    return unzip(move.export(pair, folder(tmp_path, 'good')), tmp_path)
+
+
+def zipped(target, entries, compression=zipfile.ZIP_DEFLATED, attr=REGULAR):
+    with warnings.catch_warnings():
+        warnings.simplefilter('ignore')                       # a duplicate name is what one test wants
+        with zipfile.ZipFile(target, 'w') as archive:
+            for name, content in entries:
+                info = zipfile.ZipInfo(name)
+                info.external_attr = attr
+                info.compress_type = compression
+                archive.writestr(info, content)
+    return target
+
+
+def edited(content, tmp_path, *statements):
+    path = tmp_path / 'edit.db'
+    path.write_bytes(content)
+    with closing(sqlite3.connect(path)) as db:
+        for statement in statements:
+            db.execute(statement)
+        db.commit()
+    result = path.read_bytes()
+    path.unlink()
+    return result
+
+
+def refused(source, tmp_path, match=None):
+    """`check` refuses `source`, names it and leaves it byte for byte."""
+    before = source.read_bytes()
+    work = tmp_path / f'work-{len(list(tmp_path.iterdir()))}'
+    work.mkdir()
+    with pytest.raises(move.MoveRefused, match=match) as error:
+        move.check(source, work)
+    assert str(error.value).startswith(source.name)
+    assert source.read_bytes() == before
+
+
+# ---------- export and check ----------
+
+def test_the_name_of_a_move_file():
+    assert move.NAME.fullmatch(move.file_name())
+
+
+def test_export_then_check_keeps_every_row_but_the_secrets(world, coll, pair, tmp_path, monkeypatch):
+    from cryptography.fernet import Fernet
+    monkeypatch.setenv('BW_SECRET_KEY', Fernet.generate_key().decode())
+    try:
+        tokens.create(coll.db, 'phone', ['read'])
+        keys.save(coll.db, 'rebrickable', {'key': 'invented-key-000001'})
+        coll.db.commit()
+        before = live_bytes(pair)
+        target = move.export(pair, folder(tmp_path, 'out'))
+        assert live_bytes(pair) == before
+        assert [p.name for p in target.parent.iterdir()] == [target.name]
+        assert stat.S_IMODE(target.stat().st_mode) == 0o600
+        found = move.check(target, folder(tmp_path, 'work'))
+    finally:
+        secrets.forget()
+    source, clean = rows(pair), rows(found.collection)
+    assert source.keys() == clean.keys() and source['api_token'] and source['source_key']
+    for table in source:
+        expected = source[table]
+        if table in GONE:
+            expected = []
+        elif table == 'event':
+            expected = sorted((dict(r, old_value=None, new_value=None) if r['entity_kind'] == 'source_key' else r for r in expected), key=repr)
+        assert clean[table] == expected, table
+    assert clean['event']                                     # the undo receipts came along
+    assert rows(found.catalogue) == rows(pair.parent / 'catalogue.db')
+    assert found.version == SCHEMA_VERSION and not found.needs_catalogue
+    assert found.facts['copies'] == 3 and found.facts['sets_wished'] == 1
+
+
+def test_a_write_during_the_export_is_wholly_out(world, pair, tmp_path, monkeypatch):
+    catalogue = pair.parent / 'catalogue.db'
+
+    def change():
+        with closing(sqlite3.connect(pair)) as db:
+            db.execute("INSERT INTO setting(key,value) VALUES('move_marker','after')")
+            db.commit()
+        shutil.copy(catalogue, tmp_path / 'next.db')
+        with closing(sqlite3.connect(tmp_path / 'next.db')) as db:
+            db.execute("INSERT INTO meta(key,value) VALUES('move_marker','after')")
+            db.commit()
+        os.replace(tmp_path / 'next.db', catalogue)                # as a rebuild swaps it
+
+    monkeypatch.setattr(move, '_between', change)
+    found = move.check(move.export(pair, folder(tmp_path, 'out')), folder(tmp_path, 'work'))
+    assert not [r for r in rows(found.collection)['setting'] if r['key'] == 'move_marker']
+    assert not [r for r in rows(found.catalogue)['meta'] if r['key'] == 'move_marker']
+
+
+@pytest.mark.parametrize('deleted', (False, True), ids=('live rows', 'free pages'))
+def test_no_token_and_no_key_is_in_the_bytes(coll, pair, tmp_path, monkeypatch, deleted):
+    from cryptography.fernet import Fernet
+    monkeypatch.setenv('BW_SECRET_KEY', Fernet.generate_key().decode())
+    plain = ['invented-key-000001', 'invented-key-000002']
+    try:
+        answer, _ = tokens.create(coll.db, 'phone', ['read'])
+        for value in plain:
+            keys.save(coll.db, 'rebrickable', {'key': value})
+        coll.db.commit()
+        needles = [answer['secret'], *plain]
+        needles += [r[0] for table, column in (('api_token', 'hash'), ('source_key', 'ciphertext'), ('source_key_previous', 'ciphertext'))
+                    for r in coll.db.execute(f'SELECT {column} FROM {table}')]
+        assert len(needles) == 6
+        if deleted:
+            coll.db.execute('PRAGMA secure_delete=OFF')
+            for table in GONE:
+                coll.sql(f'DELETE FROM {table}')
+        target = move.export(pair, folder(tmp_path, 'out'))
+        coll.db.execute('PRAGMA wal_checkpoint(TRUNCATE)')
+        bare = Path(shutil.copy(pair, tmp_path / 'bare.db'))
+        found = move.check(bare, folder(tmp_path, 'work'))
+    finally:
+        secrets.forget()
+    for content in [*unzip(target, tmp_path).values(), found.collection.read_bytes()]:
+        assert not [needle for needle in needles if needle.encode() in content]
+
+
+def test_the_database_export_has_no_token_hash(coll):
+    tokens.create(coll.db, 'phone', ['read'])
+    digest = coll.db.execute('SELECT hash FROM api_token').fetchone()[0]
+    assert digest.encode() not in admin.database_snapshot(coll.db)
+
+
+# ---------- refusals ----------
+
+def test_a_damaged_database_is_refused(tmp_path):
+    source = tmp_path / 'damaged.db'
+    source.write_bytes(b'SQLite format 3\x00' + b'\xff' * 8192)
+    refused(source, tmp_path)
+
+
+def test_a_file_of_another_kind_is_refused(tmp_path):
+    source = tmp_path / 'notes.txt'
+    source.write_text('invented notes, not a database')
+    refused(source, tmp_path, 'not a move file')
+
+
+def test_a_broken_zip_is_refused(pair, tmp_path):
+    good = move.export(pair, folder(tmp_path, 'out')).read_bytes()
+    for number, (content, match) in enumerate(((good[:-30], 'damaged'), (good + b'more', 'damaged'))):
+        source = tmp_path / f'broken{number}.zip'
+        source.write_bytes(content)
+        refused(source, tmp_path, match)
+
+
+def test_a_zip_with_a_comment_or_a_wrong_checksum_is_refused(pair, tmp_path):
+    both = members(pair, tmp_path)
+    source = zipped(tmp_path / 'comment.zip', both.items())
+    with zipfile.ZipFile(source, 'a') as archive:
+        archive.comment = b'invented'
+    refused(source, tmp_path, 'damaged')
+    source = zipped(tmp_path / 'crc.zip', both.items(), compression=zipfile.ZIP_STORED)
+    content = bytearray(source.read_bytes())
+    content[30 + len('brickwork.db') + 200] ^= 0xff
+    source.write_bytes(content)
+    refused(source, tmp_path, 'damaged')
+
+
+@pytest.mark.parametrize('statements, match', [
+    (("UPDATE meta SET value='9.0' WHERE key='schema_version'",), 'newer Brick Work'),
+    (("UPDATE meta SET value='3.9' WHERE key='schema_version'",), 'unknown schema version'),
+    (('DROP TABLE meta',), 'older than version 0.6.0'),
+    (('CREATE TRIGGER invented AFTER INSERT ON setting BEGIN DELETE FROM copy; END',), 'trigger invented'),
+    (('DROP TRIGGER event_no_update', 'CREATE TRIGGER event_no_update BEFORE UPDATE ON event BEGIN SELECT 1; END'), 'event_no_update'),
+    (('CREATE VIEW invented AS SELECT 1',), 'view'),
+    (('CREATE VIRTUAL TABLE invented USING fts5(x)',), 'virtual table'),
+    (('CREATE TABLE invented(x)',), 'table invented'),
+], ids=('newer', 'unknown', 'no meta', 'extra trigger', 'changed trigger', 'view', 'virtual table', 'extra table'))
+def test_a_changed_collection_is_refused(pair, tmp_path, statements, match):
+    both = members(pair, tmp_path)
+    both['brickwork.db'] = edited(both['brickwork.db'], tmp_path, *statements)
+    refused(zipped(tmp_path / 'changed.zip', both.items()), tmp_path, match)
+
+
+def test_the_catalogue_of_another_collection_is_refused(pair, tmp_path):
+    both = members(pair, tmp_path)
+    both['catalogue.db'] = edited(both['catalogue.db'], tmp_path, "UPDATE meta SET value='other' WHERE key='catalogue_id'")
+    refused(zipped(tmp_path / 'other.zip', both.items()), tmp_path, 'another catalogue')
+
+
+def test_wrong_members_are_refused(pair, tmp_path):
+    both = members(pair, tmp_path)
+    collection = both['brickwork.db']
+    cases = {'extra': ([*both.items(), ('notes.txt', b'x')], 'other files'),
+             'twice': ([('brickwork.db', collection), ('brickwork.db', collection)], 'twice'),
+             'path': ([('inner/brickwork.db', collection)], 'other files'),
+             'nocollection': ([('catalogue.db', both['catalogue.db'])], 'has no brickwork.db')}
+    for name, (entries, match) in cases.items():
+        refused(zipped(tmp_path / f'{name}.zip', entries), tmp_path, match)
+    link = zipped(tmp_path / 'link.zip', [('brickwork.db', b'/etc/hosts')], attr=(stat.S_IFLNK | 0o777) << 16)
+    refused(link, tmp_path, 'link or a folder')
+    encrypted = zipped(tmp_path / 'encrypted.zip', [('brickwork.db', collection)])
+    content = bytearray(encrypted.read_bytes())
+    content[content.rindex(b'PK\x01\x02') + 8] |= 1
+    encrypted.write_bytes(content)
+    refused(encrypted, tmp_path, 'encrypted')
+
+
+def test_the_limits_count_whatever_the_header_says(pair, tmp_path, monkeypatch):
+    both = members(pair, tmp_path)
+    source = zipped(tmp_path / 'lying.zip', [('brickwork.db', both['brickwork.db'])])
+    content = bytearray(source.read_bytes())
+    for at in (22, content.rindex(b'PK\x01\x02') + 24):              # the size in the local header and in the directory
+        content[at:at + 4] = (10).to_bytes(4, 'little')
+    source.write_bytes(content)
+    good = zipped(tmp_path / 'good.zip', both.items())
+    with monkeypatch.context() as patch:
+        patch.setattr(move, 'UNPACKED_LIMIT', 1000)
+        refused(source, tmp_path, 'damaged')
+        refused(good, tmp_path, 'too large')
+    with monkeypatch.context() as patch:
+        patch.setattr(move, 'PACKED_LIMIT', 100)
+        refused(good, tmp_path, 'too large')
+    usage = namedtuple('usage', 'total used free')
+    with monkeypatch.context() as patch:
+        patch.setattr(shutil, 'disk_usage', lambda path: usage(1, 1, 0))
+        refused(good, tmp_path, 'not enough free space')
+        with pytest.raises(move.MoveRefused, match='MB are needed'):
+            move.export(pair, folder(tmp_path, 'full'))
+        assert not list((tmp_path / 'full').iterdir())
+
+
+def test_a_link_and_a_database_with_a_log_are_refused(pair, tmp_path):
+    good = move.export(pair, folder(tmp_path, 'out'))
+    link = tmp_path / 'link.zip'
+    link.symlink_to(good)
+    refused(link, tmp_path, 'link')
+    bare = tmp_path / 'open.db'
+    bare.write_bytes(unzip(good, tmp_path)['brickwork.db'])
+    Path(str(bare) + '-wal').write_bytes(b'invented log')
+    refused(bare, tmp_path, 'was not closed')
+
+
+# ---------- older files ----------
+
+@pytest.mark.parametrize('entry', RELEASES, ids=lambda e: e['tag'])
+def test_released_databases(entry, tmp_path):
+    source = Path(shutil.copy(RELEASED / entry['file'], tmp_path / 'released.db'))
+    if entry['tag'] == 'v0.5.0':
+        refused(source, tmp_path)
+        return
+    before = source.read_bytes()
+    found = move.check(source, folder(tmp_path, 'work'))
+    assert source.read_bytes() == before
+    assert found.needs_catalogue and found.catalogue is None and found.version == entry['schema_version']
+    with closing(connect(found.collection, tmp_path / 'none.db')) as db:
+        assert db.execute("SELECT value FROM meta WHERE key='schema_version'").fetchone()[0] == SCHEMA_VERSION
+
+
+def test_an_older_catalogue_without_ldraw_tables_passes(pair, tmp_path):
+    with closing(sqlite3.connect(pair.parent / 'catalogue.db')) as db:
+        db.execute('DROP TABLE ldraw_part')
+        db.execute('DROP TABLE ldraw_color')
+        db.commit()
+    found = move.check(move.export(pair, folder(tmp_path, 'out')), folder(tmp_path, 'work'))
+    assert not found.needs_catalogue
+
+
+# ---------- the command line ----------
+
+@pytest.mark.parametrize('read_only_instance', ('0', '1'))
+def test_the_commands(pair, tmp_path, monkeypatch, capsys, read_only_instance):
+    monkeypatch.setenv('BW_DB_PATH', str(pair))
+    monkeypatch.setenv('BW_READ_ONLY', read_only_instance)
+    monkeypatch.chdir(folder(tmp_path, 'here'))
+    assert cli.main(['move', 'export']) == 0
+    written, note = capsys.readouterr().out.splitlines()
+    assert move.NAME.fullmatch(Path(written).name) and Path(written).parent == tmp_path / 'here'
+    assert note == 'API tokens and stored keys are not in this file.'
+
+    chosen = tmp_path / 'chosen.zip'
+    assert cli.main(['move', 'export', '--output', str(chosen), '--json']) == 0
+    assert json.loads(capsys.readouterr().out)['file'] == str(chosen)
+    before = chosen.read_bytes()
+    assert cli.main(['move', 'export', '--output', str(chosen)]) == 1
+    assert 'Move error:' in capsys.readouterr().err and chosen.read_bytes() == before
+
+    assert cli.main(['move', 'check', str(chosen)]) == 0
+    text = capsys.readouterr().out
+    assert 'Catalogue: included' in text and f'Schema version: {SCHEMA_VERSION}' in text
+    assert cli.main(['move', 'check', str(chosen), '--json']) == 0
+    assert json.loads(capsys.readouterr().out)['catalogue'] == 'included'
+
+    bare = tmp_path / 'bare.db'
+    bare.write_bytes(unzip(chosen, tmp_path)['brickwork.db'])
+    monkeypatch.setenv('BW_DB_PATH', str(tmp_path / 'nowhere' / 'brickwork.db'))          # check needs no collection
+    assert cli.main(['move', 'check', str(bare)]) == 0
+    assert 'This file has no catalogue. After taking it in, build the catalogue again.' in capsys.readouterr().out
+    assert cli.main(['move', 'check', str(tmp_path / 'missing.zip')]) == 1
+    assert 'Move error: missing.zip' in capsys.readouterr().err

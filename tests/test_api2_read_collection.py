@@ -5,7 +5,7 @@ from datetime import datetime, timezone
 from urllib.parse import urlencode
 
 from brickwork.store4 import copies as copies_store
-from tests.api2 import call, v2, validate  # noqa: F401
+from tests.api2 import call, item_body, v2, validate  # noqa: F401
 from tests.api2 import app4, coll, pair, world  # noqa: F401
 
 
@@ -214,7 +214,7 @@ def test_a_line_a_switch_retired_is_no_line(v2, coll, world):
 
 def test_whole_figures_of_a_copy(v2, coll, world):
     assert data(call(v2, f'/copies/{world.copy_a}/figures')) == [{
-        'item': data(call(v2, f'/items/{world.figure}')), 'name': 'Man, White Torso, Black Legs, Brown Hair', 'quantity': 2, 'missing': 0,
+        'item': item_body(v2, world.figure), 'name': 'Man, White Torso, Black Legs, Brown Hair', 'quantity': 2, 'missing': 0,
         'parts_lines': 4, 'parts_missing': 0}]
     coll.mark_figure(world.copy_a, 'fig-000004', missing=1)
     coll.mark(world.copy_a, '3626apr0001', '14', missing=1, figure='fig-000004')
@@ -354,7 +354,7 @@ def test_the_parts_of_a_loose_figure(v2, coll, world):
 # --- figures by identity
 def test_figures_by_identity_count_loose_in_sets_and_missing(v2, coll, world):
     rows = data(call(v2, '/minifigures'))
-    assert rows == [{'item': data(call(v2, f'/items/{world.figure}')), 'name': 'Man, White Torso, Black Legs, Brown Hair', 'theme': None, 'year': None,
+    assert rows == [{'item': item_body(v2, world.figure), 'name': 'Man, White Torso, Black Legs, Brown Hair', 'theme': None, 'year': None,
                      'quantity': 1, 'in_sets': 4, 'missing': 0, 'damaged': 0, 'image_id': None}]
     coll.mark_figure(world.copy_a, 'fig-000004', missing=1)
     coll.sql('UPDATE stock_part SET missing=1, damaged=0 WHERE stock_id=? AND item_id=?', (world.stock_figure, coll.item('parts', '3901')))

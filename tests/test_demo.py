@@ -159,6 +159,26 @@ def test_export_allows_only_the_exact_website_url(tmp_path, suffix):
     assert findings == ([] if not suffix else [f'index.html: outside link {url}'])
 
 
+@pytest.mark.parametrize('fragment, finding', [
+    ('<img src="https://evil.invalid/x.png">', 'loads from outside https://evil.invalid/x.png'),
+    ('<a href="https://evil.invalid/page">x</a>', 'outside link https://evil.invalid/page'),
+    ('<a href="https://www.bricklink.com/v2/catalog/catalogitem.page?P=3001">x</a>', None),
+])
+def test_export_checks_the_saved_piece_fragments(tmp_path, fragment, finding):
+    (tmp_path / 'demo-shim.js').write_text('')
+    (tmp_path / 'data').mkdir()
+    (tmp_path / 'data' / 'parts-0000.json').write_text(json.dumps({'at': [0], 'html': [fragment]}))
+    assert export.check(tmp_path) == ([f'data/parts-0000.json: {finding}'] if finding else [])
+
+
+@pytest.mark.xdist_group('demo-base')   # its own export, as the base-world test below
+def test_export_stops_on_a_piece_fragment_that_loads_from_outside(tmp_path, monkeypatch):
+    fragment = '<img src="https://evil.invalid/x.png">'
+    monkeypatch.setattr(export, 'parts_of', lambda client, base, pages: {'/x': {'at': [0], 'html': [fragment]}})
+    with pytest.raises(RuntimeError, match='loads from outside'):
+        export.export(tmp_path / 'out', BASE)
+
+
 def test_export_refuses_an_existing_folder_and_a_bad_base(tmp_path):
     with pytest.raises(FileExistsError):
         export.export(tmp_path, BASE)

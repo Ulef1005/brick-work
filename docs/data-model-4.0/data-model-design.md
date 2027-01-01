@@ -45,6 +45,7 @@ The **migration** carries the collection, prices, keys and tokens, and the prefe
 | Catalogue | `inventory` + `inventory_part`, `inventory_figure`, `inventory_set` | catalogue | One Rebrickable part list of one set or figure at one version |
 | Catalogue | `element`, `part_relationship`, `picture_url` | catalogue | Element ids, part relations, render URLs |
 | Catalogue | `bricklink_item`, `bricklink_color` | catalogue | The optional BrickLink item lists, provider-native |
+| Catalogue | `set_fact` | catalogue | Facts about a set, worked out at each build (#2112, [ADR 0070](https://github.com/Ulef1005/brick-work/blob/main/docs/adr/0070-set-facts-at-the-build.md)) |
 | Identity | `item_link`, `color_link` | both (catalogue: mapping and list links; collection: what the collection owns) | Provider key ↔ Brick Work id, with status, method, origin and an optional colour scope |
 | Identity | `ldraw_part`, `ldraw_color` | catalogue | LDraw part ids and colour codes from Rebrickable's `part_mappings` and `color_mappings` (#1098, [ADR 0048](https://github.com/Ulef1005/brick-work/blob/main/docs/adr/0048-ldraw-mapping-own-tables.md)). Kept apart from `item_link` and `color_link`, which every reader reads as BrickLink or Brickset keys. Resolved by `store4/ldraw.py`; a file built before them has no such tables |
 | Identity | `item_provider_status` | collection | "No match at this provider", "to check without a candidate", "kinds disagree" |

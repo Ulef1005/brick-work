@@ -1,6 +1,7 @@
 """Item addressing (M.11a, decisions 2 to 5 of issue #113): `/items/{id}`, the three by-number paths and `/lookup`.
 
-All answer `200` with the same item body (design 7), so a client needs one round trip. A number that names several items is
+All answer `200` with the same item body (design 7), so a client needs one round trip; `/items/{id}` alone adds `facts` (#2113,
+`fact_bodies`). A number that names several items is
 `409 ambiguous` with the candidates, one that names none is `404`, a merged id is `307` to the survivor on GET and `409 merged` on a
 write (`for_write`, used by the write pieces)."""
 from contextlib import contextmanager
@@ -8,7 +9,8 @@ import re
 
 from flask import jsonify, request
 
-from ..core import errors
+from ..core import errors, set_facts
+from ..core.secrets import secret_values
 from ..store4 import lookup
 from . import database, route, serializers
 
@@ -128,11 +130,24 @@ def numbered(kind, *extra):
     return args.get('provider', DEFAULT_PROVIDER), kind
 
 
+def fact_bodies(db, item_id):
+    """The `facts` of an item as the contract's `SetFact` entries; None (no catalogue table) stays None."""
+    facts = set_facts.facts_of(db, item_id)
+    if not facts:
+        return facts
+    secrets = secret_values()
+    examples = serializers.items(db, [f['example_item_id'] for f in facts if f['example_item_id'] is not None], secrets)
+    colours = serializers.colors(db, [f['example_color_id'] for f in facts if f['example_color_id'] is not None], secrets)
+    return [{'kind': f['kind'], 'count': f['count'], 'item': examples.get(f['example_item_id']), 'color': colours.get(f['example_color_id']),
+             'year': f['year'], 'theme': serializers.clean(f['theme'], secrets), 'source': f['source']} for f in facts]
+
+
 @route('/items/<id>')
 def get_items_by_id(id):
     db = database()
     with snapshot(db):
-        return jsonify(data=serializers.item(db, live(db, id)))
+        found = live(db, id)
+        return jsonify(data={**serializers.item(db, found), 'facts': fact_bodies(db, found)})
 
 
 @route('/sets/by-number/<no>')

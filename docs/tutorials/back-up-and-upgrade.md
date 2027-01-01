@@ -15,7 +15,7 @@ A backup has three parts: a copy of the database, your `secret.key` and the medi
 
 1. Open **Manage → Tools & Admin → Maintenance → Backup and database check** and select **Export database**.
 2. Keep the downloaded `brickwork.db` somewhere outside the Brick Work folder, for example on an external drive. You do not need to stop Brick Work first.
-3. Copy `secret.key` and the `data/` folders `images`, `thumbs`, `instructions` and `identifications` to the same place. Copy your settings file `data/.env` too.
+3. Copy `secret.key` and the `data/` folders `images`, `thumbs`, `instructions`, `identifications` and `models` to the same place. Copy your settings file `data/.env` too.
 
 The export leaves out your source keys, the catalogue and the media. Keep your BrickLink, Rebrickable and Brickset keys somewhere safe so you can enter them again. The catalogue can be built again from Rebrickable's files. [Back up and restore](../how-to/back-up-and-restore.md) explains each part.
 
@@ -32,31 +32,32 @@ If the page says **Database needs attention**, stop here and fix that first. A b
 1. Open the [changelog](https://github.com/Ulef1005/brick-work/blob/main/CHANGELOG.md) and find the entry for the version you want.
 2. Open the table in [Upgrade Brick Work](../how-to/upgrade.md) and find your row. Look at the **Going back** column.
 
-Some upgrades change the schema and cannot be reversed by starting the old version. Your backup from step 1 is the way back for those. An upgrade from 0.5.x to 0.6.0 is the one you run yourself with `brickwork migrate4`, and [Upgrade Brick Work](../how-to/upgrade.md#from-05x) has its steps.
+Some upgrades change the schema and cannot be reversed by starting the old version. Your way back for those is the copy you make at the start of step 4. An upgrade from 0.5.x to 0.6.0 is the one you run yourself with `brickwork migrate4`, and [Upgrade Brick Work](../how-to/upgrade.md#from-05x) has its steps.
 
 ## 4. Upgrade
 
-1. In your terminal, fetch the releases and check out the tag you want:
+1. Stop Brick Work with `docker compose stop`. Copy `data/brickwork.db` and `data/catalogue.db` together to your backup place, with any `-wal` files beside them. If you ever need to go back to the old version, you restore these two files as a pair. The export from step 1 does not hold the catalogue.
+2. In your terminal, fetch the releases and check out the tag you want:
 
     ```sh
     git fetch
-    git checkout v1.2.0
+    git checkout v1.4.0
     ```
 
-2. Pull the new image and restart. Up to 0.9.0 the setup builds from source, so run `docker compose build` instead of `docker compose pull`:
+3. Pull the new image and restart. Up to 0.9.0 the setup builds from source, so run `docker compose build` instead of `docker compose pull`:
 
     ```sh
     docker compose pull
     docker compose up -d
     ```
 
-3. Wait a few seconds for Brick Work to start. Your `data/` folder stays where it is.
+4. Wait a few seconds for Brick Work to start. Your `data/` folder stays where it is.
 
 An upgrade that changes the schema runs on its own when the app first starts read/write. A step that fails leaves the file at the version before it.
 
 ## 5. Check the result
 
-1. Open `/api/v2/health` on your address, for example `http://localhost:3333/api/v2/health`. It needs no token. Read the app version and the schema, for example `"app": "1.2.0"` and `"schema": "4.7"`.
+1. Open `/api/v2/health` on your address, for example `http://localhost:3333/api/v2/health`. It needs no token. Read the app version and the schema, for example `"app": "1.4.0"` and `"schema": "4.17"`.
 2. Run the check from the terminal:
 
     ```sh

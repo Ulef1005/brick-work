@@ -5,6 +5,8 @@ verified: 1.0
 
 # Add a custom set
 
+*Since 1.4.0.*
+
 Use this to add a published MOC or your own design that is not in the catalog. You enter its details, optionally add a parts list, and optionally attach a PDF.
 
 If you leave the page before the last step, Brick Work saves nothing. A read-only instance has no row to add a custom set.

@@ -129,7 +129,7 @@ def catalogue_data(store):
 
 
 def done_pages(slices):
-    return [page for one in slices if one['done'] for page in one['pages']]
+    return [page for one in slices if one['done'] for page in one.get('pages') or []]
 
 
 def page_findings(slices, tmp_path, monkeypatch, add_routes=None):

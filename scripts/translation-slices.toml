@@ -2,7 +2,8 @@
 #
 # [[slice]]    the files one slice of #322 (templates and Python) or #323 (scripts) converts. A file that several slices touch stands with the slice
 #              that converts most of it. `done` becomes true when the slice is merged; `pages` then names the pages it converted, as paths of the demo
-#              world, and tests/test_translated_pages.py checks each of them. Slice 15 of #322 (#2077) cleans up and has no files of its own.
+#              world, and tests/test_translated_pages.py checks each of them. A done slice with templates always needs pages; one without
+#              templates may name none only when `no_page = "reason"` says why. Slice 15 of #322 (#2077) cleans up and has no files of its own.
 # [[english]]  files without visible text, or whose text stays English, with the reason. Only here may an entry be a folder (`folder/**`).
 #
 # tests/test_translation_slices.py fails and names the file when one is missing here, stands here twice, or does not exist any more.

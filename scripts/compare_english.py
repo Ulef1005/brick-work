@@ -228,12 +228,32 @@ def run_worker(tree, out, extras_only=False):
 
 # ---------- comparing ----------
 
-def _even(name, text, days):
+# The version of one of the app's own assets: a path with /static/ in it. `?v=` elsewhere is data and is compared.
+_ASSET_VERSION = re.compile(r'(/static/[^"\'\s<>\\)?#]*\?v=)[0-9A-Za-z]+')
+# A time with its zone; one without a zone cannot be placed in the run.
+_STAMP = re.compile(r'\d{4}-\d\d-\d\d[T ]\d\d:\d\d(?::\d\d(?:\.\d+)?)?(?:Z|[+-]\d\d:?\d\d)')
+
+
+def _clock(match, run):
+    """'<now>' for a stamp taken during the run, else the stamp as it stands.
+
+    A fixed stamp could only be hidden when it lay inside the minutes of the run, which the demo's fixed past dates do not.
+    """
+    try:
+        stamp = dt.datetime.fromisoformat(match[0])
+    except ValueError:
+        return match[0]
+    start, end = run
+    # The stamp may be cut to whole milliseconds or seconds, so the start is cut the same way.
+    cut = start.microsecond // 1000 * 1000 if stamp.microsecond else 0
+    return '<now>' if start.replace(microsecond=cut) <= stamp <= end else match[0]
+
+
+def _even(name, text, run):
     """Each rule hides one kind of change, and nothing else is hidden."""
     text = re.sub(r'· \d+ms</span>', '· 0ms</span>', text)    # the render time in the footer
-    text = re.sub(r'\?v=[0-9A-Za-z]+', '?v=0', text)          # asset versions: content hashes in the demo, file times in the app
-    dates = '|'.join(re.escape(day) for day in sorted(days))  # time stamps of the real clock; the demo's own fixed dates stay
-    text = re.sub(rf'(?:{dates})[T ]\d\d:\d\d(?::\d\d(?:\.\d+)?)?(?:Z|[+-]\d\d:?\d\d)?', '<now>', text)
+    text = _ASSET_VERSION.sub(r'\g<1>0', text)                # content hashes in the demo, file times in the app
+    text = _STAMP.sub(lambda match: _clock(match, run), text)  # the real clock
     if name.startswith('extras/'):                            # the temporary folder of the stores
         text = re.sub(r'(?:/[\w.+-]+)*/bw-compare-[a-z0-9_]+', '<tmp>', text)
     return text
@@ -264,8 +284,8 @@ def _difference(one, two):
     return shown
 
 
-def report(base, head, days, required=tuple(f'extras/{name}' for name in EXTRAS), pages=True):
-    """Compare two rendered sides, print what differs and return the exit code."""
+def report(base, head, run, required=tuple(f'extras/{name}' for name in EXTRAS), pages=True):
+    """Compare two rendered sides, print what differs and return the exit code. `run` is (start, end) of the rendering, aware UTC times."""
     sides = {'base': _files(Path(base)), 'checkout': _files(Path(head))}
     broken = False
     for side, files in sides.items():
@@ -284,7 +304,7 @@ def report(base, head, days, required=tuple(f'extras/{name}' for name in EXTRAS)
         if name not in one or name not in two:
             differing.append((name, [f'only in the {"base" if name in one else "checkout"}']))
             continue
-        before, after = (_even(name, side[name].read_text(encoding='utf-8'), days) for side in (one, two))
+        before, after = (_even(name, side[name].read_text(encoding='utf-8'), run) for side in (one, two))
         if before != after:
             differing.append((name, _difference(before, after) or ['the line ends differ']))
     for name, lines in differing[:MAX_FILES]:
@@ -314,10 +334,6 @@ def _unpack(commit, target):
         archive.extractall(target, filter='data')
 
 
-def _today():
-    return {dt.datetime.now().date().isoformat(), dt.datetime.now(dt.timezone.utc).date().isoformat()}
-
-
 def main(argv):
     if argv[:1] == ['--render']:
         render(argv[1], argv[2], '--extras-only' in argv[3:])
@@ -326,14 +342,15 @@ def main(argv):
     parser.add_argument('base')
     parser.add_argument('--extras-only', action='store_true', help='leave the demo out; only the extra pages')
     args = parser.parse_args(argv)
-    days = _today()
     try:
         with tempfile.TemporaryDirectory(prefix='bw-english-') as scratch:
             scratch = Path(scratch)
             _unpack(args.base, scratch / 'tree')
+            start = dt.datetime.now(dt.timezone.utc)
             run_worker(scratch / 'tree', scratch / 'base', args.extras_only)
             run_worker(ROOT, scratch / 'checkout', args.extras_only)
-            return report(scratch / 'base', scratch / 'checkout', days | _today(), pages=not args.extras_only)
+            run = (start, dt.datetime.now(dt.timezone.utc))
+            return report(scratch / 'base', scratch / 'checkout', run, pages=not args.extras_only)
     except CompareError as error:
         print(error, file=sys.stderr)
         return 1

@@ -1,4 +1,5 @@
 """#2060: scripts/compare_english.py, the proof that the English pages did not change. Planted folders and one run of the extra pages."""
+import datetime as dt
 from pathlib import Path
 
 from flask import Response
@@ -8,7 +9,7 @@ from scripts import compare_english
 from tests.test_translated_pages import unmarked
 
 ROOT = Path(__file__).resolve().parents[1]
-DAYS = {'2027-01-01'}
+RUN = (dt.datetime(2027, 1, 1, 8, 0, 0, 500700, tzinfo=dt.timezone.utc), dt.datetime(2027, 1, 1, 8, 5, tzinfo=dt.timezone.utc))
 PAGE = '<p>Your sets</p>\n<span>v1 · 12ms</span>\n'
 FILES = {'demo/collection/sets/index.html': PAGE, 'demo/data/0000.json': '{"a": 1}', 'extras/login.html': '200\n<p>Sign in</p>\n'}
 
@@ -25,7 +26,7 @@ def sides(tmp_path, base=None, head=None):
 
 
 def report(tmp_path, base=None, head=None):
-    return compare_english.report(*sides(tmp_path, base, head), DAYS, required=('extras/login.html',))
+    return compare_english.report(*sides(tmp_path, base, head), RUN, required=('extras/login.html',))
 
 
 def test_the_same_pages(tmp_path, capsys):
@@ -63,8 +64,15 @@ def test_a_file_on_one_side_only(tmp_path, capsys, base, head):
 
 @pytest.mark.parametrize('name, one, two', [
     ('demo/a/index.html', '<span>v1 · 12ms</span>', '<span>v1 · 7ms</span>'),
-    ('demo/a/index.html', '<link href="a.css?v=0123abc">', '<link href="a.css?v=1760000000000000000">'),
+    ('demo/a/index.html', '<link href="/brick-work/demo/static/web/toni/a.css?v=0123abcdef">',
+     '<link href="/brick-work/demo/static/web/toni/a.css?v=fedcba3210">'),
+    ('demo/a/index.html', '<script src="/static/web/toni/a.js?v=1760000000000000000"></script>',
+     '<script src="/static/web/toni/a.js?v=1770000000000000000"></script>'),
+    ('demo/a/index.html', '<script type="importmap">{"imports": {"a": "/static/web/toni/a.js?v=1"}}</script>',
+     '<script type="importmap">{"imports": {"a": "/static/web/toni/a.js?v=2"}}</script>'),
     ('demo/data/0000.json', '"2027-01-01T08:00:01.123Z"', '"2027-01-01T08:01:59+00:00"'),
+    ('demo/data/0000.json', '"2027-01-01T08:00:00Z"', '"2027-01-01T08:00:00.500Z"'),    # the start, cut to seconds and milliseconds
+    ('demo/data/0000.json', '"2027-01-01T09:01:00+01:00"', '"2027-01-01T08:02:00Z"'),
     ('extras/login.html', '/var/folders/ab/T/bw-compare-a1_b2/filled/brickwork.db', '/tmp/bw-compare-zz9/filled/brickwork.db'),
 ])
 def test_what_is_evened_out(tmp_path, name, one, two):
@@ -75,6 +83,12 @@ def test_what_is_evened_out(tmp_path, name, one, two):
     ('demo/a/index.html', '2026-10-12T08:00:00Z', '2026-10-12T09:00:00Z'),
     ('demo/a/index.html', '/tmp/bw-compare-a1/x', '/tmp/bw-compare-b2/x'),
     ('demo/a/index.html', '12 ms', '13 ms'),
+    ('demo/a/index.html', '<a href="/sets?v=old">', '<a href="/sets?v=new">'),
+    ('demo/a/index.html', '<img src="/models/1/still.png?v=1">', '<img src="/models/1/still.png?v=2">'),
+    ('demo/a/index.html', '2027-01-01T06:16:31.076Z', '2027-01-01T06:16:32.076Z'),       # the day of the run, before it
+    ('demo/a/index.html', '2027-01-01T08:06:00Z', '2027-01-01T08:07:00Z'),               # and after it
+    ('demo/a/index.html', '2027-01-01T08:01:00', '2027-01-01T08:02:00'),                 # no zone
+    ('demo/a/index.html', '2027-01-01T08:01:99Z', '2027-01-01T08:02:99Z'),               # no time
 ])
 def test_what_still_counts(tmp_path, name, one, two):
     assert report(tmp_path, {name: one}, {name: two}) == 1

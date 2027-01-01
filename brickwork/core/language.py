@@ -63,11 +63,12 @@ def catalogue(language):
     """The catalogue of a language, read once. `language` only ever comes from the offered languages, never straight from a header."""
     found = _catalogues.get(language)
     if found is None:
+        path = FOLDER / language / 'LC_MESSAGES' / 'messages.mo'
         try:
-            with open(FOLDER / language / 'LC_MESSAGES' / 'messages.mo', 'rb') as file:
+            with open(path, 'rb') as file:
                 found = std_gettext.GNUTranslations(file)
-        except FileNotFoundError:
-            _log.warning('There is no message catalogue for the language %s, so its pages are English.', language)
+        except Exception as error:    # a damaged file raises many kinds of error, and none of them may break a page
+            _log.warning('The message catalogue %s cannot be read (%r), so the pages of the language %s are English.', path, error, language)
             found = std_gettext.NullTranslations()
         _catalogues[language] = found
     return found

@@ -44,9 +44,16 @@ def problems(root, config):
             if count > 1:
                 found.append(f'{CONFIG}: {count} slices have the {key} {value}; give each slice its own')
     for entry in slices:
+        if not entry.get('done') or entry.get('pages'):
+            continue
         templates = [file for file in entry['files'] if file.startswith('templates/')]
-        if entry.get('done') and templates and not entry.get('pages'):
+        reason = entry.get('no_page')
+        if templates:
             found.append(f'{templates[0]}: slice {entry["id"]} is done but names no pages; add the converted pages to `pages`')
+        elif not (isinstance(reason, str) and reason.strip()):
+            name = entry['files'][0] if entry['files'] else f'slice {entry["id"]}'
+            found.append(f'{name}: slice {entry["id"]} is done but names no pages; add the converted pages to `pages`, '
+                         'or say in `no_page = "reason"` why there is none')
     return found
 
 
@@ -104,3 +111,26 @@ def test_a_done_slice_with_a_template_needs_pages(tmp_path):
     [message] = problems(root, {'slice': [one_slice('templates/a.html', done=True)]})
     assert message.startswith('templates/a.html:') and 'add the converted pages' in message
     assert problems(root, {'slice': [one_slice('templates/a.html', done=True, pages=['/'])]}) == []
+
+
+def test_a_done_slice_without_templates_needs_pages_or_a_reason(tmp_path):
+    root = tree(tmp_path, 'brickwork/a.py', 'brickwork/b.py')
+    files = ('brickwork/a.py', 'brickwork/b.py')
+    for changes in ({}, {'no_page': ''}, {'no_page': '  '}, {'no_page': True}):
+        [message] = problems(root, {'slice': [one_slice(*files, done=True, **changes)]})
+        assert message.startswith('brickwork/a.py:') and 'add the converted pages' in message and 'no_page = "reason"' in message
+    assert problems(root, {'slice': [one_slice(*files, done=True, no_page='only messages of the log')]}) == []
+    assert problems(root, {'slice': [one_slice(*files, done=True, pages=['/'])]}) == []
+    assert problems(root, {'slice': [one_slice(*files)]}) == []
+
+
+def test_a_done_slice_without_files_is_named_by_its_id(tmp_path):
+    [message] = problems(tmp_path, {'slice': [one_slice(done=True)]})
+    assert message.startswith('slice one:') and 'no_page = "reason"' in message
+    assert problems(tmp_path, {'slice': [one_slice(done=True, no_page='cleans up')]}) == []
+
+
+def test_a_reason_does_not_help_a_slice_with_templates(tmp_path):
+    root = tree(tmp_path, 'templates/a.html')
+    [message] = problems(root, {'slice': [one_slice('templates/a.html', done=True, no_page='no page')]})
+    assert message.startswith('templates/a.html:') and 'add the converted pages' in message

@@ -17,7 +17,7 @@ from ..store4.connect import has_catalogue
 from . import route
 from .catalogue import owned_counts
 from .copies import gap_bodies, match_bodies
-from .items import fact_bodies, known_kind, live
+from .items import fact_bodies, known_kind, live, researched_bodies
 from .prices import current_body, current_rows
 from .read import also, arguments, bodies, key_text, page, reading, record, respond
 from .shapes import copy_bodies, stock_bodies, wish_bodies, wish_rows
@@ -304,7 +304,8 @@ def in_donor_rows(db, kind, own_copies, around):
 
 def detail_body(db, item_id, kind):
     """`ItemDetail`: the item, its fetched properties, what the collection holds and wants of it, its prices, its reference part list and
-    links, (for a part or figure) the copies it is in, the gaps on it and the stock that could fill them, and `facts` (#2113)."""
+    links, (for a part or figure) the copies it is in, the gaps on it and the stock that could fill them, `facts` (#2113) and `researched`
+    (#2115)."""
     owned, wished = owned_counts(db, [item_id])
     copies = copy_bodies(db, collection.instances(db, 'set', item_id=item_id)) if kind == 'set' else []
     stock = stock_bodies(db, collection.instances(db, kind, item_id=item_id, stock_only=True)) if kind != 'set' else []
@@ -330,7 +331,7 @@ def detail_body(db, item_id, kind):
             'inventory': inventory_lines(db, item_id) if kind in ('set', 'minifigure') else [], 'links': link_bodies(db, links),
             'used_in': used_in_rows(db, item_id, kind),
             'gaps': gap_bodies(db, gaps), 'matches': match_bodies(db, matches),
-            'in_donors': in_donor_rows(db, kind, own_copies, around), 'facts': fact_bodies(db, item_id)}
+            'in_donors': in_donor_rows(db, kind, own_copies, around), 'facts': fact_bodies(db, item_id), 'researched': researched_bodies(db, item_id)}
 
 
 @route('/items/<id>/detail')

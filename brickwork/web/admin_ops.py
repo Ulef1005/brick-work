@@ -105,16 +105,21 @@ def migrate4(argv):
     return store4.main(['migrate', *argv])
 
 
-@contextmanager
-def _custom_set_writing():
-    """The collection for one `brickwork custom-set` command, with the origin its event records."""
+def _writable_collection():
+    """Refuse a read-only instance and a missing collection, before a command writes anything."""
     from ..api import read_only
-    from ..core import admin
-    from ..core.sources.base import audit_origin
     if read_only():
         raise ValueError('Read only instance')
     if not brickwork_path().is_file():
         raise ValueError("Run 'brickwork setup' first")
+
+
+@contextmanager
+def _custom_set_writing():
+    """The collection for one `brickwork custom-set` command, with the origin its event records."""
+    from ..core import admin
+    from ..core.sources.base import audit_origin
+    _writable_collection()
     with open_collection() as db, audit_origin('cli'):
         via, actor = admin.origin()
         yield db, dict(via=via, actor=actor)
@@ -166,6 +171,40 @@ def custom_set_undo(event_id):
     with _custom_set_writing() as (db, _):
         done = collection.undo(db, event_id)
         return dict(message='Already undone' if (done or {}).get('already_undone') else 'Undone')
+
+
+def _trivia_store(file):
+    """Read the whole file, then write it: a refused file leaves the facts there are untouched. Sets the catalogue lacks are only listed."""
+    from ..core import trivia_file
+    from ..store4 import lookup
+    facts = trivia_file.parse(_read_file(file, trivia_file.MAX_BYTES))
+    numbers = sorted({f['set'] for f in facts})
+    with open_collection(read_only=True, require_catalogue=False) as db:
+        unknown = [n for n in numbers if not lookup.find_items(db, 'bricklink', 'set', n, custom=False)]
+    trivia_file.write(facts)
+    return {'facts': len(facts), 'sets': len(numbers), 'not_in_catalogue': unknown}
+
+
+def trivia_import(file):
+    """`brickwork trivia import FILE`: the first file of researched facts; it never takes the place of one."""
+    from ..core import trivia_file
+    _writable_collection()
+    if os.path.lexists(trivia_file.path()):
+        raise ValueError("There are researched facts already. Use 'brickwork trivia replace' to put this file in their place.")
+    return _trivia_store(file)
+
+
+def trivia_replace(file):
+    """`brickwork trivia replace FILE`: this file in the place of the researched facts, if there are any."""
+    _writable_collection()
+    return _trivia_store(file)
+
+
+def trivia_remove():
+    """`brickwork trivia remove`."""
+    from ..core import trivia_file
+    _writable_collection()
+    return {'removed': trivia_file.remove()}
 
 
 def _sets(db, numbers):

@@ -87,11 +87,17 @@ def test_the_not_mit_folder_carries_its_notice_and_stays_out_of_the_image():
     assert 'sets' in json.loads((real.FOLDER / 'sets.json').read_text())
 
 
-def test_the_real_world_exports_with_jpeg_pictures(tmp_path):
-    """The export keeps each picture's own extension: the real sets' JPEGs are `<id>.jpg`, listed in the manifest for the shim; the showcase's PNGs stay `.png`."""
+def test_the_real_world_exports_with_jpeg_pictures(tmp_path, monkeypatch):
+    """The export keeps each picture's own extension: the real sets' JPEGs are `<id>.jpg`, listed in the manifest for the shim; the showcase's PNGs stay `.png`.
+    The researched facts of the collection `BW_DB_PATH` names (#2115) are in no exported file."""
     import re
     from brickwork.demo import export
     base = '/brick-work/demo/'
+    secret = 'Syn invented lantern fact'
+    (tmp_path / 'mine' / 'trivia').mkdir(parents=True)
+    (tmp_path / 'mine' / 'trivia' / 'facts.jsonl').write_text(''.join(
+        json.dumps({'set': number, 'text': secret, 'source': 'https://example.org/lantern', 'date': '2026-11-30'}) + '\n' for number in SETS))
+    monkeypatch.setenv('BW_DB_PATH', str(tmp_path / 'mine' / 'brickwork.db'))
     manifest = export.export(tmp_path / 'site', base, world='real')
     out = tmp_path / 'site'
     pictures = real.picture_entries()
@@ -112,6 +118,7 @@ def test_the_real_world_exports_with_jpeg_pictures(tmp_path):
             named.add(extension)
     assert named == {'png', 'jpg'}   # a part render and a set picture are both shown
     assert any('data-module="trivia"' in p.read_text() for p in pages)   # #2114: a set page shows its facts
+    assert not [f for f in out.rglob('*') if f.is_file() and secret.encode() in f.read_bytes()]
 
 
 @rendered.group

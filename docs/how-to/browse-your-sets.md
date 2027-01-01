@@ -86,7 +86,32 @@ On the page of a set copy you own, the boxes fold from their header. They are th
 
 Under **Trivia** at the end of a set's page stand up to four facts worked out from the catalogue. They are about minifigures, parts or part colours found in no other set, and about parts that were new in the set's year. One says that it is the largest set of its theme in its year. The comparison covers only the sets in your catalogue, which is why each line says **According to the catalogue**.
 
-A set without such facts has no Trivia, and neither do custom sets and wishes. An existing install shows them after the next catalogue load or **Rebuild**.
+A set without such facts has no Trivia unless you add your own, and custom sets and wishes have none. An existing install shows them after the next catalogue load or **Rebuild**.
+
+### Add your own researched facts
+
+You can give Brick Work a file with facts that you researched. Write one fact on each line, as a JSON object:
+
+```json
+{"set": "1234-1", "text": "The made-up harbour bell of this set really rings.", "source": "https://example.org/bell", "date": "2026-11-30", "confidence": "high"}
+```
+
+Write the set number with its version, as in `1234-1`. You may leave out `confidence`. The [CLI reference](../reference/cli.md#trivia) lists the limits of each key.
+
+A file must be inside the container, so put it in your `data` folder. Then take it in:
+
+```sh
+docker compose exec brickwork brickwork trivia import /app/data/facts.jsonl
+```
+
+To change your facts, edit your file and put it in the place of the old one. To remove them, use the last command.
+
+```sh
+docker compose exec brickwork brickwork trivia replace /app/data/facts.jsonl
+docker compose exec brickwork brickwork trivia remove
+```
+
+The set's page shows at most three of your facts, after those of the catalogue. Each one has a link to its source. Brick Work never opens the address itself. Your browser sends no referrer when you follow the link. Reload the page to see a change. You don't need to restart.
 
 ## Pictures of a set
 

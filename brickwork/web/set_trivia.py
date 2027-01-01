@@ -1,9 +1,11 @@
-"""The Trivia lines of a set's page (#2114): the facts of `core.set_facts` with the names the page shows."""
+"""The Trivia lines of a set's page (#2114): the facts of `core.set_facts` with the names the page shows, then the researched ones of
+`core.trivia_file` (#2115)."""
 import json
 
-from ..core import collection, set_facts
+from ..core import collection, set_facts, trivia_file
 
 LIMIT = 4
+RESEARCHED_LIMIT = 3
 # One statement for all names: the collection's own row comes first, then the catalogue's.
 NAMES = """SELECT 0 AS layer, id, name FROM main.item WHERE id IN (SELECT value FROM json_each(?))
            UNION ALL SELECT 1, id, name FROM catalogue.item WHERE id IN (SELECT value FROM json_each(?))
@@ -31,8 +33,16 @@ def _names(db, ids):
 
 
 def lines(db, item_id):
-    """`[{kind, count, year, theme, item, colour}]` for the page, in the order of `facts_of`, at most `LIMIT`. `item` and `colour` are
-    names, None when there is no example or it is not found."""
+    """The lines for the page: first `[{kind, count, year, theme, item, colour}]` in the order of `facts_of`, at most `LIMIT`; `item` and
+    `colour` are names, None when there is no example or it is not found. Then `[{kind: 'researched', text, source, host}]` in the order of
+    the user's file, at most `RESEARCHED_LIMIT`: they stand also when the catalogue has nothing to say."""
+    researched = (trivia_file.facts_for(db, item_id) or [])[:RESEARCHED_LIMIT]
+    return _catalogue_lines(db, item_id) + [{'kind': 'researched', 'text': f['text'], 'source': f['source'],
+                                             'host': trivia_file.host_of(f['source'])} for f in researched]
+
+
+def _catalogue_lines(db, item_id):
+    """The catalogue's facts that the page has words for, with their names."""
     facts = [f for f in set_facts.facts_of(db, item_id) or [] if _has_sentence(f)][:LIMIT]
     if not facts:
         return []

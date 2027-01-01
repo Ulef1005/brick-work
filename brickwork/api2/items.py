@@ -1,7 +1,7 @@
 """Item addressing (M.11a, decisions 2 to 5 of issue #113): `/items/{id}`, the three by-number paths and `/lookup`.
 
 All answer `200` with the same item body (design 7), so a client needs one round trip; `/items/{id}` alone adds `facts` (#2113,
-`fact_bodies`). A number that names several items is
+`fact_bodies`) and `researched` (#2115, `researched_bodies`). A number that names several items is
 `409 ambiguous` with the candidates, one that names none is `404`, a merged id is `307` to the survivor on GET and `409 merged` on a
 write (`for_write`, used by the write pieces)."""
 from contextlib import contextmanager
@@ -9,7 +9,7 @@ import re
 
 from flask import jsonify, request
 
-from ..core import errors, set_facts
+from ..core import errors, set_facts, trivia_file
 from ..core.secrets import secret_values
 from ..store4 import lookup
 from . import database, route, serializers
@@ -142,12 +142,21 @@ def fact_bodies(db, item_id):
              'year': f['year'], 'theme': serializers.clean(f['theme'], secrets), 'source': f['source']} for f in facts]
 
 
+def researched_bodies(db, item_id):
+    """The `researched` facts of an item, all of them, as `{text, source, date}`; None (no file that can be read) stays None."""
+    facts = trivia_file.facts_for(db, item_id)
+    if not facts:
+        return facts
+    secrets = secret_values()
+    return [{key: serializers.clean(f[key], secrets) for key in ('text', 'source', 'date')} for f in facts]
+
+
 @route('/items/<id>')
 def get_items_by_id(id):
     db = database()
     with snapshot(db):
         found = live(db, id)
-        return jsonify(data={**serializers.item(db, found), 'facts': fact_bodies(db, found)})
+        return jsonify(data={**serializers.item(db, found), 'facts': fact_bodies(db, found), 'researched': researched_bodies(db, found)})
 
 
 @route('/sets/by-number/<no>')

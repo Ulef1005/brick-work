@@ -16,4 +16,7 @@
 {%- elif f.count==1 %}{{ _('%(name)s. According to the catalogue.', name=name) }}
 {%- else %}{{ _('For example %(name)s. According to the catalogue.', name=name) }}{% endif %}
 {%- endif %}{% endmacro %}
-{% macro trivia(facts) %}{% if facts %}<section class="bc-module bc-trivia" data-module="trivia"><h2>{{ _('Trivia') }}</h2><ul class="bc-trivia-facts">{% for f in facts %}<li data-fact="{{ f.kind }}"><strong>{{ trivia_title(f) }}</strong><span class="secondary">{{ trivia_note(f) }}</span></li>{% endfor %}</ul></section>{% endif %}{% endmacro %}
+{% macro trivia(facts) %}{% if facts %}<section class="bc-module bc-trivia" data-module="trivia"><h2>{{ _('Trivia') }}</h2><ul class="bc-trivia-facts">{% for f in facts %}<li data-fact="{{ f.kind }}">
+{%- if f.kind=='researched' %}<strong>{{ f.text }}</strong><a class="bc-trivia-source" href="{{ f.source }}" target="_blank" rel="noreferrer noopener"><span>{{ _('Source: %(site)s', site=f.host) }} <span aria-hidden="true">↗</span></span></a>
+{%- else %}<strong>{{ trivia_title(f) }}</strong><span class="secondary">{{ trivia_note(f) }}</span>
+{%- endif %}</li>{% endfor %}</ul></section>{% endif %}{% endmacro %}

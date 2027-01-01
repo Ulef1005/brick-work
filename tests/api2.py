@@ -79,9 +79,9 @@ def validate(response, operation_id, status='200'):
 
 
 def item_body(client, item_id):
-    """The `Item` body as other answers nest it: what `/items/{id}` answers, without its `facts`."""
+    """The `Item` body as other answers nest it: what `/items/{id}` answers, without its `facts` and `researched`."""
     body = validate(call(client, f'/items/{item_id}'), 'get_items_by_id').json['data']
-    return {k: v for k, v in body.items() if k != 'facts'}
+    return {k: v for k, v in body.items() if k not in ('facts', 'researched')}
 
 
 def add_files(coll, pair, world):

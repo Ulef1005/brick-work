@@ -5,6 +5,9 @@
 #bw-collection:not(#_):not(#_) .bc-trivia li{min-width:0;overflow-wrap:anywhere;padding:14px 0;border-top:1px solid var(--tw-divider)}
 #bw-collection:not(#_):not(#_) .bc-trivia strong{display:block;font-weight:600;font-size:17px;line-height:1.3;color:var(--tw-text)}
 #bw-collection:not(#_):not(#_) .bc-trivia .secondary{display:block;margin-top:4px;font-size:14px;line-height:20px;color:var(--tw-text-2)}
+#bw-collection:not(#_):not(#_) .bc-trivia .bc-trivia-source{display:inline-flex;align-items:center;min-height:44px;max-width:100%;font-size:14px;font-weight:500;text-decoration:underline;color:var(--tw-text);overflow-wrap:anywhere}
+#bw-collection:not(#_):not(#_) .bc-trivia .bc-trivia-source>span{min-width:0}
+#bw-collection:not(#_):not(#_) .bc-trivia .bc-trivia-source:focus-visible{outline:2px solid currentColor;outline-offset:2px}
 @media (max-width:767.98px){
 #bw-collection:not(#_):not(#_) .bc-trivia{margin:16px 0 0}
 #bw-collection:not(#_):not(#_) .bc-trivia .bc-trivia-facts{grid-template-columns:minmax(0,1fr)}

@@ -336,7 +336,7 @@ files = [
     "brickwork/store4/backup_file.py", "brickwork/store4/untrusted.py", "brickwork/store4/use_lock.py",
     "brickwork/settings.py", "brickwork/store4/__main__.py", "brickwork/store4/cli.py", "brickwork/store4/crosscheck.py",
     "brickwork/store4/migrate.py", "brickwork/store4/migrate_proof.py", "brickwork/store4/migrate_report.py",
-    "brickwork/store4/migrate_run.py", "brickwork/web/__main__.py", "brickwork/web/cli.py",
+    "brickwork/store4/migrate_run.py", "brickwork/web/__main__.py", "brickwork/web/cli.py", "brickwork/core/trivia_file.py",
 ]
 
 [[english]]

@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- **Groundwork for finding duplicate sets** (#2052). Brick Work can now store that you keep all copies of a set on purpose, and the choice ends when you add or remove a copy. It has no screen yet. A full own export and import carry the choice. This needs a new database version, 4.18; the upgrade happens at start, and an older version cannot open the file afterwards.
+- **Duplicate sets in the API and MCP** (#2052, #2053). The API v2 and the MCP tools list the sets you own more than once, with the condition, build state, parts check, storage, price and note of each copy. They can also store that you keep all copies on purpose, with one Undo: the set then leaves the list until you add or remove a copy. There is no screen for it yet. A full own export and import carry the choice. This needs a new database version, 4.18; the upgrade happens at start, and an older version cannot open the file afterwards.
 
 ## Brick Work 1.4.0 (schema 4.17) · 2027-01-02
 

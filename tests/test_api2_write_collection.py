@@ -39,6 +39,7 @@ def edits(w, pair):
     return [
         ('patch_copies_by_id', 'patch', f'/copies/{w.copy_a}', {'note': 'A new note', 'condition': 'new'}),
         ('post_copies_build_state', 'post', '/copies/build-state', {'copy_ids': [w.copy_a, w.copy_c], 'build_state': 'built'}),
+        ('post_duplicates_by_id_keep', 'post', f'/duplicates/{w.keep}/keep', {}),
         ('patch_copies', 'patch', '/copies', {'ids': [w.copy_a, w.copy_c], 'changes': {'condition': 'new', 'tags': {'mode': 'replace', 'ids': []}}}),
         ('patch_stock', 'patch', '/stock', {'ids': [w.stock_brick, w.stock_plate], 'changes': {'tags': {'mode': 'add', 'ids': [w.tag]}, 'purchase_location_id': w.shop}}),
         ('delete_copies_by_id', 'delete', f'/copies/{w.copy_b}', None),

@@ -78,4 +78,4 @@ Schema 4.16 adds the table `instruction_folder_file` for PDFs read from a mounte
 
 Schema 4.17 adds the table `saved_view` for saved searches and filters on the collection lists. It stores the view's name, query, filter JSON object, sort column and direction, and timestamps including `archived_at`. Filters keep storage, place, lot, flag and tag by id so renames keep working, a deleted target makes the view empty instead of widening it, and no count is stored.
 
-Schema 4.18 adds `copy.kept_copies`, which records that you keep all copies of a duplicate set, one with two or more live copies. It holds the number of live copies at the time you chose, on every one of them. The choice ends by itself when you add or remove a copy. No screen and no API offers this choice yet.
+Schema 4.18 adds `copy.kept_copies`, which records that you keep all copies of a duplicate set, one with two or more live copies. It holds the number of live copies at the time you chose, on every one of them. The choice ends by itself when you add or remove a copy. The API v2 and the MCP tools can list duplicate sets and store this choice. There is no screen for it yet.

@@ -306,7 +306,8 @@ One in-place step, `UPGRADES['4.17']`, one `ALTER TABLE ... ADD COLUMN` statemen
   A set is a duplicate when it has two or more live copies. Choosing to keep them all writes the number of live copies at that moment
   into every one of them, in one receipt with Undo. The choice holds only while every live copy carries the mark and the mark equals
   the current number. So it ends by itself after adding a copy, removing one, or removing one and adding another
-  (`core/duplicates.py`). No API and no screen uses it yet; they come in later steps of #299.
+  (`core/duplicates.py`). The API v2 and the MCP tools can list duplicate sets and keep them
+  (#2053). There is no screen for it yet.
 - **No table.** There is no separate table for the choice. The mark is part of the copy row.
 - **Older receipts.** Undo receipts written before the step read the column as NULL (`as_current`).
 - **Merge.** The mark moves with its copy when two sets are merged, and undoing the merge restores both choices.

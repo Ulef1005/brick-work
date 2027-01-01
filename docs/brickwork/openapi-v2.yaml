@@ -1538,6 +1538,75 @@ paths:
         default:
           $ref: '#/components/responses/Problem'
       x-piece: M.11c
+  /duplicates:
+    get:
+      operationId: get_duplicates
+      x-mcp-tool: list_duplicates
+      summary: Sets with two or more live copies, each with its copies side by side.
+      description: The sets are sorted by name, then number. A set you chose to keep all copies of is left out until a copy is added or removed;
+        `include_kept=true` lists it too. Archived copies do not count.
+      tags:
+      - Copies
+      security:
+      - bearerAuth:
+        - read
+      parameters:
+      - $ref: '#/components/parameters/Cursor'
+      - $ref: '#/components/parameters/Limit'
+      - name: include_kept
+        in: query
+        schema:
+          type: boolean
+          default: false
+        description: Also list the sets whose copies you keep on purpose.
+      - $ref: '#/components/parameters/Direction'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ListOfDuplicateSet'
+        default:
+          $ref: '#/components/responses/Problem'
+      x-piece: M.11b
+  /duplicates/{id}/keep:
+    post:
+      operationId: post_duplicates_by_id_keep
+      x-mcp-tool: keep_duplicates
+      summary: Keep all copies of this set on purpose, with one Undo; dry_run previews it.
+      description: The set then leaves the list of duplicates. The choice ends by itself when a copy is added or removed. Nothing is written when
+        the set is kept already (event_id null). A set with fewer than two live copies is refused.
+      tags:
+      - Copies
+      security:
+      - bearerAuth:
+        - write
+      parameters:
+      - $ref: '#/components/parameters/Path_item_id'
+      - $ref: '#/components/parameters/IdempotencyKeyRequired'
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DuplicatesKeep'
+      responses:
+        '200':
+          description: Done, or previewed with dry_run. One transaction and at most one events row.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WrittenDuplicatesKeep'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/Invalid'
+        default:
+          $ref: '#/components/responses/Problem'
+      x-piece: M.11c
   /copies/{id}/restore:
     post:
       operationId: post_copies_by_id_restore
@@ -11885,6 +11954,200 @@ components:
           - integer
           - 'null'
           description: null when no copy changed.
+        undo_url:
+          type:
+          - string
+          - 'null'
+        idempotent_replay:
+          type: boolean
+    DuplicateCopy:
+      type: object
+      description: One live copy with what you need to compare it. A field named as in `Copy` holds the same value.
+      required:
+      - id
+      - label
+      - build_state
+      - parts_check
+      - condition
+      - storage_id
+      - storage_name
+      - purchase_location_id
+      - purchase_location_name
+      - purchase_price
+      - purchase_currency
+      - purchase_date
+      - note
+      - created_at
+      properties:
+        id:
+          type: string
+        label:
+          type: string
+          description: The copy's label in the app, for example `Set 2`.
+        build_state:
+          type:
+          - string
+          - 'null'
+          description: '`built`, `in_progress`, `disassembled`, `sealed` or `parted_out`; null when it is not set.'
+        parts_check:
+          type: object
+          required:
+          - completeness
+          - checked
+          - unfinished
+          - missing_parts
+          - missing_figures
+          - damaged
+          - lent
+          - found
+          - total
+          properties:
+            completeness:
+              type:
+              - string
+              - 'null'
+              enum:
+              - sealed
+              - complete
+              - incomplete
+              - null
+            checked:
+              type: boolean
+              description: The copy's parts were checked.
+            unfinished:
+              type: boolean
+              description: A part check was started and not finished.
+            missing_parts:
+              type: integer
+            missing_figures:
+              type: integer
+            damaged:
+              type: integer
+            lent:
+              type: integer
+            found:
+              type:
+              - integer
+              - 'null'
+              description: Parts found so far; null while the copy has no parts list.
+            total:
+              type:
+              - integer
+              - 'null'
+        condition:
+          type:
+          - string
+          - 'null'
+        storage_id:
+          type:
+          - string
+          - 'null'
+        storage_name:
+          type:
+          - string
+          - 'null'
+        purchase_location_id:
+          type:
+          - string
+          - 'null'
+        purchase_location_name:
+          type:
+          - string
+          - 'null'
+        purchase_price:
+          type:
+          - string
+          - 'null'
+          pattern: ^[0-9]+(\.[0-9]+)?$
+          description: Decimal string, never a float.
+        purchase_currency:
+          type:
+          - string
+          - 'null'
+          pattern: ^[A-Z]{3,8}$
+        purchase_date:
+          type:
+          - string
+          - 'null'
+          description: ISO-8601 date or date-time, as stored.
+        note:
+          type:
+          - string
+          - 'null'
+        created_at:
+          type: string
+    DuplicateSet:
+      type: object
+      required:
+      - item
+      - live_copies
+      - kept
+      - copies
+      properties:
+        item:
+          $ref: '#/components/schemas/Item'
+        live_copies:
+          type: integer
+          description: Copies that are not archived.
+        kept:
+          type: boolean
+          description: True while your choice to keep all copies holds.
+        copies:
+          type: array
+          items:
+            $ref: '#/components/schemas/DuplicateCopy'
+    ListOfDuplicateSet:
+      type: object
+      required:
+      - data
+      - page
+      properties:
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/DuplicateSet'
+        page:
+          $ref: '#/components/schemas/PageInfo'
+    DuplicatesKeep:
+      type: object
+      properties:
+        dry_run:
+          type: boolean
+          default: false
+          description: Check the request and name the copies, but write nothing.
+      additionalProperties: false
+    DuplicatesKeepResult:
+      type: object
+      required:
+      - item
+      - live_copies
+      - changed
+      - dry_run
+      properties:
+        item:
+          $ref: '#/components/schemas/Item'
+        live_copies:
+          type: integer
+        changed:
+          type: array
+          description: The ids of the copies the choice was written to, or would be with `dry_run`; empty when the set is kept already.
+          items:
+            type: string
+        dry_run:
+          type: boolean
+    WrittenDuplicatesKeep:
+      type: object
+      required:
+      - data
+      - event_id
+      properties:
+        data:
+          $ref: '#/components/schemas/DuplicatesKeepResult'
+        event_id:
+          type:
+          - integer
+          - 'null'
+          description: null when nothing was written.
         undo_url:
           type:
           - string

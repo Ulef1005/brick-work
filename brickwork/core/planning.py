@@ -311,7 +311,7 @@ def _wish_price(row, priorities, rates):
     condition = row.get('condition') if row.get('condition') in ('new', 'used') else None
     shown = collection_prices.choose(row['condition_prices'], row['kind'], priorities, condition) or collection_prices.choose(
         collection_prices.market(row['prices']), row['kind'], priorities, condition)
-    if condition or row.get('max_price') is None:
+    if row.get('condition') != 'any' or row.get('max_price') is None:     # a condition that was never recorded is not Any
         return shown
     from .currency import convert
     converted = [(convert(p['price'], p.get('currency'), row.get('max_price_currency'), rates or {}), p) for p in row['condition_prices']]

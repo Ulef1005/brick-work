@@ -73,9 +73,17 @@ def test_any_compares_after_conversion(coll, v2):
 def test_any_with_a_tie_after_conversion_keeps_the_choice_made_without_a_max(coll, v2):
     currency.set_rate(coll.db, 'USD', '2')
     item, wish = wanted(coll)
-    price(coll, item, '180', 'new', 'USD')               # 90 EUR, the same amount as used
     price(coll, item, '90', 'used')
-    assert verdict(coll, v2, wish) == ('under', '90', 'used')
+    price(coll, item, '180', 'new', 'USD')               # 90 EUR, the same amount as used, and the choice without a max
+    assert verdict(coll, v2, wish) == ('under', '180', 'new')
+
+
+def test_a_condition_that_was_never_recorded_is_not_any(coll, v2):
+    item, wish = wanted(coll)
+    price(coll, item, '80', 'new')
+    price(coll, item, '120', 'used')
+    coll.sql('UPDATE wish SET condition=NULL WHERE id=?', (wish,))
+    assert verdict(coll, v2, wish) == ('over', '120', 'used')
 
 
 def test_any_counts_only_the_price_that_can_be_converted(coll, v2):

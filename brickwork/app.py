@@ -115,6 +115,10 @@ def setup_app(app: Flask) -> None:
         response.headers.setdefault('X-Content-Type-Options', 'nosniff')
         response.headers.setdefault('X-Frame-Options', 'SAMEORIGIN')
         response.headers.setdefault('Referrer-Policy', 'same-origin')
+        response.headers.setdefault('Content-Security-Policy', "frame-ancestors 'self'; object-src 'none'; base-uri 'self'")
+        if app.config['SECURE_COOKIES'] and request.is_secure:
+            # No includeSubDomains and no preload: the user's other services share the domain.
+            response.headers.setdefault('Strict-Transport-Security', 'max-age=31536000')
         return response
 
     from .web import static_gzip

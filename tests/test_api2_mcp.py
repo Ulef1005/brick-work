@@ -494,6 +494,20 @@ def test_http_transport_and_token_isolation(app4, v2, pair, world):
         assert len(result.json()['result']['tools']) == len(READS)
 
 
+def test_the_http_host_opens_nothing_without_a_token(app4, v2, monkeypatch):
+    """#2038: the MCP host also serves the web pages and the API, so each keeps its own guard there."""
+    monkeypatch.setenv('BW_LOGIN_MAX_FAILURES', '1000')     # every refusal counts in the back-off; all must read 401, not 429
+    with TestClient(http_app(app4)) as client:
+        for method in ('POST', 'GET', 'DELETE'):
+            for headers in ({}, {'Authorization': 'Bearer wrong'}):
+                refused = client.request(method, '/mcp', headers=headers)
+                assert refused.status_code == 401 and refused.headers['WWW-Authenticate'] == 'Bearer', (method, headers)
+        for path in ('/', '/collection/sets'):
+            page = client.get(path, follow_redirects=False)
+            assert page.status_code == 302 and '/login' in page.headers['Location'], path
+        assert client.get('/api/v2/me').status_code == 401
+
+
 def test_no_domain_imports():
     forbidden = {'collection', 'add', 'workbench', 'checker', 'orders'}
     from pathlib import Path

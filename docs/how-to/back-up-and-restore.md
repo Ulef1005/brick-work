@@ -212,7 +212,7 @@ Then run `docker compose exec brickwork brickwork check`.
 
 Your own photos, instruction PDFs and own models cannot be fetched. The log lists what is missing (the first 20 names and the total). The entries stay: copy the files to the same place.
 
-When the media folder cannot be read, nothing is fetched and the next start tries again, but an empty folder looks like missing files and Brick Work would download them again, so connect the disk with the pictures before the first start after a move.
+Connect the disk with the pictures before the first start after a move. When the media folder cannot be read, nothing is fetched and the next start tries again. But an empty folder looks like missing files, and Brick Work would download them again.
 
 **The old files.** The old database, its `-wal` and `-shm` files and the old catalogue go together to `data/replaced/<time>/`. Copies made before earlier upgrades go there too. So does the part search index (`part_search.db`), and Brick Work makes a new one. The automatic backups of the old collection go to `data/replaced/<time>/backup/`, so the new collection gets its own at once. The file that was taken in is in `taken-in/` in that folder. Brick Work never deletes that folder. Delete it yourself after you have checked your collection. It holds your stored source keys in encrypted form and API token hashes, so do not share it.
 
@@ -233,7 +233,7 @@ Changes made after the move are not in the old files.
 
 **Good to know:**
 
-- `data`, `data/restore` and `data/replaced` must be on one disk. Do not mount one of them separately. `data/backup` must be on that disk too, when automatic backups are in it during a take-in. The file system must also support file locks.
+- `data`, `data/restore` and `data/replaced` must be on one disk. Do not give one of them a mount of its own. `data/backup` must be on that disk too, when automatic backups are in it during a take-in. The file system must also support file locks.
 - A move file made by a newer Brick Work is refused. One of an older version is taken in and then upgraded, with [the copy before the upgrade](#the-copy-before-an-upgrade).
 - A bare `brickwork.db` (an export or a backup copy) can go in `data/restore/` too. Its name must end in `.db`, so rename a backup copy first. Do not use a plain copy of a database that was running. The old catalogue is moved away with the old database, so build it again under **Manage → Tools & Admin → Maintenance → Catalogue** ([how](settings-and-maintenance.md#catalogue)).
 - A read-only instance takes nothing in. After a move that was stopped half way, turn `BW_READ_ONLY` off for one start.

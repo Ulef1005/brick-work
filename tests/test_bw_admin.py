@@ -15,6 +15,7 @@ from brickwork.core import admin, ledger, undo
 from brickwork.core.connect import connect
 from brickwork.web import admin_ops
 from tests.app4 import app4, client, coll, csrf, pair, read, world  # noqa: F401  (the fixtures)
+from tests.web_fixtures import signed_in_now
 
 PAGES = ['tools', 'catalogues', 'jobs', 'refresh', 'unresolved', 'statistics', 'values', 'database', 'settings', 'appearance', 'history', 'instructions', 'about']
 
@@ -217,7 +218,7 @@ def test_write_routes_and_export(client, coll, world):
 def test_missing_store_is_visible(client, tmp_path, monkeypatch):
     path = tmp_path / 'elsewhere' / 'absent.db'
     monkeypatch.setenv('BW_DB_PATH', str(path))
-    response = client.get('/manage/tools')
+    response = signed_in_now(client.application).get('/manage/tools')
     assert 'database is not available' in response.get_data(as_text=True)
     assert not path.exists()
 

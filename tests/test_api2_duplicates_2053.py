@@ -247,16 +247,16 @@ def test_a_read_only_instance_refuses_keep(v2, world, pair, monkeypatch):
 
 def test_the_tools_list_preview_keep_and_undo(adapter, world, pair):
     found = adapter.call_tool('list_duplicates', {})
-    assert not found.isError, payload(found)
+    assert not found.is_error, payload(found)
     assert [s['item']['id'] for s in payload(found)['data']] == [world.keep]
     before = all_stored(pair, world)
     preview = adapter.call_tool('keep_duplicates', {'kind': 'set', 'no': '1000-1', 'dry_run': True})
-    assert not preview.isError, payload(preview)
+    assert not preview.is_error, payload(preview)
     assert payload(preview)['event_id'] is None and payload(preview)['data']['changed'] == [world.copy_a, world.copy_b]
     assert all_stored(pair, world) == before
     done = adapter.call_tool('keep_duplicates', {'kind': 'set', 'no': '1000-1'})
-    assert not done.isError, payload(done)
+    assert not done.is_error, payload(done)
     assert payload(done)['event_id'] and payload(adapter.call_tool('list_duplicates', {}))['data'] == []
     undone = adapter.call_tool('undo_event', {'id': payload(done)['event_id']})
-    assert not undone.isError, payload(undone)
+    assert not undone.is_error, payload(undone)
     assert all_stored(pair, world) == before

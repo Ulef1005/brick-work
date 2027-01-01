@@ -142,6 +142,24 @@ def _search_index_sql():
         return db.execute("SELECT sql FROM main.sqlite_master WHERE type='table' AND name='item_fts'").fetchone()[0]
 
 
+def _reset_search_index(db):
+    """Give the stored parts of the file's index the content of an empty one, so that SQLite can open it in order to drop it.
+
+    An index whose structure or settings are damaged cannot even be dropped: SQLite 3.46 refuses a bad structure, every version bad
+    settings. The defensive mode is off for these fixed statements of ours only; they write to plain tables and run nothing of the file."""
+    with closing(sqlite3.connect(':memory:')) as empty:
+        empty.execute(_search_index_sql())
+        rows = {table: empty.execute(f'SELECT * FROM {table}').fetchall() for table in ('item_fts_data', 'item_fts_config')}
+    db.setconfig(sqlite3.SQLITE_DBCONFIG_DEFENSIVE, False)
+    try:
+        for table, content in rows.items():
+            db.execute(f'DELETE FROM main.{table}')
+            for row in content:
+                db.execute(f"INSERT INTO main.{table} VALUES({', '.join('?' * len(row))})", row)
+    finally:
+        db.setconfig(sqlite3.SQLITE_DBCONFIG_DEFENSIVE, True)
+
+
 def _new_search_index(db):
     """Replace the search index of a catalogue by one that we fill from its items.
 
@@ -151,6 +169,7 @@ def _new_search_index(db):
     from .layers import FTS_INSERT                    # not at the top: layers imports a lot
     db.execute('BEGIN')
     try:
+        _reset_search_index(db)
         db.execute('DROP TABLE main.item_fts')
         if any(name in _SHADOWS for (name,) in db.execute('SELECT name FROM main.sqlite_master')):
             raise Untrusted(f'{LAYOUT} (a part of the search index is left over)')

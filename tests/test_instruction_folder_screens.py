@@ -276,8 +276,9 @@ def test_state_does_not_list_folder_files(world, monkeypatch):
     def fail_scandir(_path):
         raise AssertionError('state() must not list files inside the folder')
 
-    monkeypatch.setattr(os, 'scandir', fail_scandir)
-    assert page.state(db)['folder'] is True
+    with monkeypatch.context() as patched:                    # undone before pytest clears its folders, which lists them
+        patched.setattr(os, 'scandir', fail_scandir)
+        assert page.state(db)['folder'] is True
 
 
 def test_reason_texts_and_actions(world):

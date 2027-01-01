@@ -454,6 +454,19 @@ def test_a_garbled_search_index_is_healed(pair, tmp_path):
     assert item in found_by(found.catalogue, name)
 
 
+@pytest.mark.parametrize('damage', ["UPDATE item_fts_config SET v=99 WHERE k='version'", 'DELETE FROM item_fts_config',
+                                    'DELETE FROM item_fts_data'])
+def test_a_search_index_that_sqlite_cannot_open_is_healed(pair, tmp_path, damage):
+    """SQLite refuses even to drop such an index: bad settings in every version, a bad structure in 3.46."""
+    item, name = searchable(pair)
+    both = members(pair, tmp_path)
+    both['catalogue.db'] = edited(both['catalogue.db'], tmp_path, damage)
+    found = move.check(zipped(tmp_path / 'garbled.zip', both.items()), folder(tmp_path, 'work'))
+    with closing(read_only(found.catalogue)) as db:
+        assert db.execute('PRAGMA integrity_check').fetchall() == [('ok',)]
+    assert item in found_by(found.catalogue, name)
+
+
 # ---------- the disk ----------
 
 def many_items(pair, count=3000):

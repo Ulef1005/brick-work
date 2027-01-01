@@ -22,7 +22,7 @@ from ..store4.cli import Paths
 from ..store4.connect import now
 from . import models3d, pipeline
 from .instruction_thumbnails import CHILD_ENV
-from .media import media_root
+from .media import can_stat, media_root
 from .pipeline import KIND, LIVE_STATES, Pipeline
 from .transaction import transaction
 
@@ -123,6 +123,8 @@ def queue_stale(db, *, include_cancelled=False):
                 stale = False
             else:
                 stale = release is not None and not _versions_current(converter_version, library_version, release)
+            if stale and source_path and not can_stat(root / source_path):       # nothing to read: the job would mark the row `failed`
+                continue
             if stale and queue(db, model_id, batch=batch) is not None:
                 queued += 1
     return queued
@@ -152,6 +154,8 @@ def run_step(db, job):
             raise ValueError(f'set_model {model_id} does not exist')
         # An own model removed since is converted too, and stays hidden: skipping it would leave it `pending` when a restore meets this live job.
         was_ready = row['state'] == 'ready'
+        if row['state'] == 'found':                 # a job that came along in a move; the download queues a new conversion
+            return 'done', 'The 3D model is downloaded again first', None, None
         if row['state'] not in ('pending', 'failed', 'ready') or not row['source_path']:
             raise ValueError(f'set_model {model_id} cannot be converted from state {row["state"]!r}')
 

@@ -18,3 +18,21 @@ def root_for(database_path):
 
 def media_root(db):
     return root_for(db.execute('PRAGMA database_list').fetchone()[2])
+
+
+def is_missing(path):
+    """The file is not there. Only FileNotFoundError says so: any other OSError is raised, for a file that cannot be read may well exist."""
+    try:
+        os.stat(path)
+    except FileNotFoundError:
+        return True
+    return False
+
+
+def can_stat(path):
+    """For work that only reads the file: with any OSError (not there, a disk that went away) its job would fail and mark the row."""
+    try:
+        os.stat(path)
+    except OSError:
+        return False
+    return True

@@ -154,7 +154,7 @@ files = [
     "brickwork/core/__init__.py", "brickwork/core/pipeline.py", "brickwork/core/admin.py", "brickwork/core/drainer.py",
     "brickwork/core/throttle.py", "brickwork/core/pictures.py", "brickwork/core/thumbnails.py", "brickwork/core/media.py",
     "brickwork/core/instructions.py", "brickwork/core/instruction_*.py", "brickwork/core/official_instructions.py", "brickwork/web/instruction_*.py",
-    "brickwork/core/keys.py", "brickwork/core/move.py", "brickwork/core/take_in.py", "brickwork/core/tokens.py", "brickwork/core/secrets.py", "brickwork/core/known_secrets.py",
+    "brickwork/core/keys.py", "brickwork/core/move.py", "brickwork/core/take_in.py", "brickwork/core/move_files.py", "brickwork/core/tokens.py", "brickwork/core/secrets.py", "brickwork/core/known_secrets.py",
     "brickwork/core/source_ops.py", "brickwork/core/connect.py", "brickwork/core/contract.py", "brickwork/core/errors.py",
     "brickwork/core/meta.py",
 ]

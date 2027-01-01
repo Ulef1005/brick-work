@@ -20,11 +20,12 @@ The bulk refresh (Settings, Tools & Admin) is `state`, `selection` and `queue`: 
 from collections import defaultdict
 from datetime import datetime, timedelta, timezone
 import json
+from pathlib import Path
 
 from ..store4 import keys as store_keys, lookup
 from ..store4.connect import has_catalogue, now
 from . import custom_items, errors, items, pipeline
-from .media import media_root
+from .media import is_missing, media_root
 from .pipeline import StepDone, StepFailed, StepWait
 from .sources import base, images
 from .transaction import transaction
@@ -199,10 +200,40 @@ def _picture_url(db, source, item_id, color_id, *, job_id, http):
     return Rebrickable(db, http=http).picture_url(path, key, item_id=item_id, job_id=job_id)
 
 
-def _todo(db, job, item_id, payload, tracked):
-    """The colours `fetch` still serves: a refresh fetches each colour once per job (after a budget wait it resumes with the colours not
-    yet refreshed), else those with no picture. Single place, use it rather than writing a copy."""
+def _gone(path):
+    """The file is not there; one that cannot be read is not called gone."""
+    try:
+        return is_missing(path)
+    except OSError:
+        return False
+
+
+def _lacks_file(db, root, item_id, color_id):
+    """Some picture row of exactly this colour has no file."""
+    rows = db.execute('SELECT local_path FROM main.picture WHERE item_id=? AND color_key=coalesce(?, 0)', (item_id, color_id)).fetchall()
+    return any(_gone(Path(root) / r[0]) for r in rows)
+
+
+def _still_there(db, root, source, item_id, color_id):
+    """Is the file of this source's picture of the colour there: then there is nothing to download."""
+    rows = db.execute('SELECT local_path FROM main.picture WHERE item_id=? AND color_key=coalesce(?, 0) AND source=?',
+                      (item_id, color_id, source)).fetchall()
+    for (local_path,) in rows:
+        try:
+            if not is_missing(Path(root) / local_path):
+                return True
+        except OSError:
+            pass
+    return False
+
+
+def _todo(db, job, item_id, payload, tracked, root):
+    """The colours `fetch` still serves: for a job that names `missing` colours (#2045) those of them whose file is still gone; else a
+    refresh fetches each colour once per job (after a budget wait it resumes with the colours not yet refreshed), else those with no
+    picture. Single place, use it rather than writing a copy."""
     refreshed = {r[0] for r in db.execute("SELECT operation FROM main.job_call WHERE job_id=? AND step='pictures'", (job['id'],))} if tracked else set()
+    if payload.get('missing') is not None:
+        return [c or None for c in payload['missing'] if f'picture:{c}' not in refreshed and _lacks_file(db, root, item_id, c or None)]
     vain = _asked_in_vain(db, item_id, job['id']) if payload.get('auto') else set()   # #1671: a job nobody asked for by hand
     return [c for c in colours_of(db, item_id)
             if (f'picture:{c or 0}' not in refreshed if payload.get('refresh') else (c or 0) not in vain and not served(db, item_id, c))]
@@ -218,13 +249,15 @@ def fetch(db, job, source, *, http=None, image_http=None, root=None):
     payload = json.loads(job['payload'] or '{}')
     root = root or media_root(db)
     tracked = job['id'] is not None and db.execute("SELECT 1 FROM main.job_step WHERE job_id=? AND name='pictures'", (job['id'],)).fetchone() is not None
-    todo = _todo(db, job, item_id, payload, tracked)
+    todo = _todo(db, job, item_id, payload, tracked, root)
+    again = payload.get('missing') is not None
     stored, failed = 0, []
     for color_id in todo:
         try:
-            url = _picture_url(db, source, item_id, color_id, job_id=job['id'], http=http)
-            images.download(db, root, source, item_id, row['kind'], url, color_id=color_id, http=image_http)
-            stored += 1
+            if not (again and _still_there(db, root, source, item_id, color_id)):
+                url = _picture_url(db, source, item_id, color_id, job_id=job['id'], http=http)
+                images.download(db, root, source, item_id, row['kind'], url, color_id=color_id, http=image_http, replace_dead=again)
+                stored += 1
             if tracked:
                 with transaction(db):
                     db.execute("INSERT OR REPLACE INTO main.job_call(job_id, step, operation, result) VALUES(?, 'pictures', ?, ?)",

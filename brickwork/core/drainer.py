@@ -9,7 +9,8 @@ import time
 from datetime import datetime, timezone
 
 from ..store4 import jobs, reconcile_job
-from . import add, model_convert, models3d, part_prepare, part_search, pictures, pipeline, source_ops, instructions, instruction_scan, instruction_thumbnails
+from . import (add, model_convert, models3d, move_files, part_prepare, part_search, pictures, pipeline, source_ops, instructions,
+               instruction_scan, instruction_thumbnails)
 from .admin import begin_operation, end_operation, sweep_instruction_parts
 from .connect import connect
 from .media import media_root
@@ -42,24 +43,38 @@ def poll_delay(db):
 
 def pending(db):
     """Is there work for the drainer at start-up: an active job, or copies still pending on a finished one (`jobs.has_leftovers`;
-    the process stopped before settling them). One drain settles what can be settled, then `poll_delay` lets the worker stop."""
-    return db.execute(PENDING_SQL + ' LIMIT 1').fetchone() is not None or jobs.has_leftovers(db) or add.has_unsettled_fetches(db)
+    the process stopped before settling them). One drain settles what can be settled, then `poll_delay` lets the worker stop.
+    A due look for files missing after a move is work too."""
+    return (db.execute(PENDING_SQL + ' LIMIT 1').fetchone() is not None or jobs.has_leftovers(db) or add.has_unsettled_fetches(db)
+            or move_files.due(db))
+
+
+def queue_file_work(db):
+    """Queue what follows from the collection's files. It waits only while the look for missing files after a move is due, as that look
+    decides first what is fetched again. A look that cannot run or gave up must not hold ordinary work back, so the functions called
+    here leave out missing files themselves."""
+    try:
+        instruction_thumbnails.queue_missing(db)
+    except Exception:
+        logger.warning('Could not queue instruction thumbnails', exc_info=True)
+    try:
+        models3d.queue_due(db)
+    except Exception:
+        logger.warning('Could not queue due 3D model lookups at start-up', exc_info=True)
+    try:
+        model_convert.queue_stale(db)                              # the caller asks `pending` afterwards, which sees these jobs
+    except Exception:
+        logger.warning('Could not queue 3D model conversions at start-up', exc_info=True)
 
 
 def queue_startup_work(path):
     """At start (the embedded drainer's and `brickwork worker`'s): a catalogue swapped in but not reconciled yet becomes one reconcile job
     (design 6.2), run by the drain like any other. Returns the reconcile job id, or None when no reconcile is due."""
+    move_files.forget(path)
     with closing(connect(path, require_catalogue=False)) as db:          # no catalogue file: nothing to reconcile, and the first-run page must still load
-        instruction_thumbnails.queue_missing(db)
+        if not move_files.due(db):
+            queue_file_work(db)
         requeue_configured_keys(db)
-        try:
-            models3d.queue_due(db)
-        except Exception:
-            logger.warning('Could not queue due 3D model lookups at start-up', exc_info=True)
-        try:
-            model_convert.queue_stale(db)                              # the caller asks `pending` afterwards, which sees these jobs
-        except Exception:
-            logger.warning('Could not queue 3D model conversions at start-up', exc_info=True)
         try:
             sweep_instruction_parts(media_root(db))
         except Exception:
@@ -86,6 +101,9 @@ def drain_once(path, *, prepare=True):
     Then, with the collection closed so that no lock is held, a due part search index is built and, when no job can run now, one common
     part's 3D shape is prepared."""
     with closing(connect(path)) as db:
+        if move_files.due(db):                                      # first: the runners then serve what it queued
+            move_files.look(db)                                     # one that gave up is tried again at the next start only
+            queue_file_work(db)
         fetched = jobs.drain(db)
         # #217: a copy that switched to its BrickLink list by itself has new lines; queue the pictures they lack
         switched = [s['copy_id'] for r in fetched for s in r.get('settled') or () if s.get('outcome') == 'switched']
@@ -162,7 +180,7 @@ def start(app, path, fallback=None):
 
     def pending_work():
         with closing(connect(path)) as db:
-            queued = poll_delay(db) is not None
+            queued = poll_delay(db) is not None or move_files.due(db)
         # a catalogue job may have ended while this drainer was stopping
         return queued or part_search.due(path) or part_prepare.due(path)
 

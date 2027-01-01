@@ -147,12 +147,18 @@ A move file holds the database and the catalogue. It replaces both in the new in
     ```
 
    The file is then on the host in `./data`. Only its owner can read it.
-2. Copy your own photos, instruction PDFs and own models to the same place in the new install. These are the folders `data/images/own`, `data/instructions` and `data/models/own` under the [media root](#back-up-the-media-folder). The move file holds no media. You may copy the other media folders too.
+2. Copy your own photos, instruction PDFs and own models to the same place in the new install. These are the folders `data/images/own`, `data/instructions` and `data/models/own` under the [media root](#back-up-the-media-folder). The move file holds no media. You may copy the other media folders too, so that Brick Work need not fetch them again (see **Missing files** below). Connect the media folder before you restart in step 4.
 3. Put the move file in `data/restore/` of the new install. Brick Work makes that folder at its first start. Put only one file there. The user that Brick Work runs as must be able to read it.
 4. Restart Brick Work: `docker compose restart brickwork`.
 5. Make your API tokens again and enter your stored source keys again. Keys set in the environment and the sign-in stay those of the new install.
 
 Then run `docker compose exec brickwork brickwork check`.
+
+**Missing files.** After a move, Brick Work looks once, in the background, for files that are missing. It fetches pictures and downloaded 3D models again from their sources, within the usual limits, so a big collection can take days. Without a 3D model source, the models wait for **Find and download 3D models**.
+
+Your own photos, instruction PDFs and own models cannot be fetched. The log lists what is missing (the first 20 names and the total). The entries stay: copy the files to the same place.
+
+When the media folder cannot be read, nothing is fetched and the next start tries again, but an empty folder looks like missing files and Brick Work would download them again, so connect the disk with the pictures before the first start after a move.
 
 **The old files.** The old database, its `-wal` and `-shm` files and the old catalogue go together to `data/replaced/<time>/`. Copies made before earlier upgrades go there too. So does the part search index (`part_search.db`), and Brick Work makes a new one. The file that was taken in is in `taken-in/` in that folder. Brick Work never deletes that folder. Delete it yourself after you have checked your collection. It holds your stored source keys in encrypted form and API token hashes, so do not share it.
 

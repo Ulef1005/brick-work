@@ -77,13 +77,18 @@ def queue(db, identifier):
 
 def queue_missing(db):
     """Restore derived data on worker startup, without retrying corrupt PDFs forever."""
-    from .media import media_root
+    from .media import can_stat, media_root
     root = media_root(db)
     with transaction(db):
-        for row in db.execute("""SELECT f.* FROM main.instruction_file f LEFT JOIN main.instruction_folder_file l ON l.file_id=f.id
+        for row in db.execute("""SELECT f.*, l.file_id AS linked FROM main.instruction_file f
+                LEFT JOIN main.instruction_folder_file l ON l.file_id=f.id
                 WHERE f.archived_at IS NULL AND (f.thumbnail_state IS NULL OR f.thumbnail_state='ready') AND l.missing_at IS NULL""").fetchall():
-            if not row['thumbnail_path'] or not (root / row['thumbnail_path']).is_file():
-                queue(db, row['id'])
+            if row['thumbnail_path'] and (root / row['thumbnail_path']).is_file():
+                continue
+            # A PDF of the app's folder that is not there would only turn `failed`; left as it is, a start after it is back queues it.
+            if row['linked'] is None and not can_stat(root / row['path']):
+                continue
+            queue(db, row['id'])
 
 
 class Thumbnails(Pipeline):

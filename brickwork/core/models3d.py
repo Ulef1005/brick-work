@@ -438,6 +438,20 @@ def set_pending(db, model_id, *, source_path, author, licence):
     return stored_row(db, model_id)
 
 
+def set_found(db, model_id):
+    """Move a repository model whose files did not come along from `pending`, `ready`, or `failed` back to `found`, so that a download
+    fetches it again."""
+    _need_transaction(db, 'set_found')
+    if _require_row(db, model_id, ('pending', 'ready', 'failed'), 'found')['origin'] != 'omr':
+        raise ValueError(f'set_model {model_id} is not from the repository and cannot be fetched again')
+    db.execute(
+        "UPDATE set_model SET state='found', source_path=NULL, glb_path=NULL, triangles=NULL, converter_version=NULL,"
+        " library_version=NULL, converted_at=NULL WHERE id=?",
+        (model_id,),
+    )
+    return stored_row(db, model_id)
+
+
 def set_ready(db, model_id, *, glb_path, triangles, converter_version, library_version, now=None):
     """Move a model from `pending`, `failed`, or `ready` to `ready`; requires an existing `source_path`."""
     _need_transaction(db, 'set_ready')

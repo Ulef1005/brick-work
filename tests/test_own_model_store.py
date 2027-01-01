@@ -191,9 +191,15 @@ def test_an_own_found_row_is_not_a_download_of_a_looked_up_set(tmp_path, monkeyp
 
 def test_the_conversion_queue_takes_live_own_rows(tmp_path, monkeypatch):
     with closing(_open_db(tmp_path)) as db:
+        root = media_root(db)
+        _require_temp_media_root(root, tmp_path=tmp_path)
+        (root / 'data' / 'models' / 'own').mkdir(parents=True, exist_ok=True)
+        for name in ('own/a.ldr', 'own/b.ldr', 'own/c.ldr', 'a.mpd'):
+            (root / 'data' / 'models' / name).write_bytes(name.encode())
         pending = _own(db, 'a', state='pending', source_path='data/models/own/a.ldr')
-        lost = _own_ready(db, 'b')                           # no file on disk
-        _own(db, 'c', state='pending', source_path='data/models/own/c.ldr', removed_at=TS)
+        lost = _own_ready(db, 'b')                           # the source is there, the GLB is not on disk
+        _own(db, 'c', state='pending', source_path='data/models/own/c.ldr', removed_at=TS)      # only `removed_at` keeps it out
+        _own(db, 'd', state='pending', source_path='data/models/own/d.ldr')                     # no source file: nothing to convert
         db.commit()
         queued = []
         monkeypatch.setattr(model_convert, '_library', lambda db: {'release': 'x'})

@@ -220,7 +220,7 @@ def _write(path, change=None, set_aside=None, create=True):
     Creates the file when there is none. `change(entry)` edits the entry in place and may return False to leave an
     existing file as it is; without it an existing file is left as it is too. With a list as `set_aside`, a damaged
     file is renamed, its new name is appended and a new file is started: the caller learns of it even when a later
-    step fails. Without `create`, no file and none set aside means: return None and write nothing.
+    step fails. Without `create`, no file and none set aside means: return None and write no sign-in file (the empty lock file may be new).
     Returns a copy of the entry.
     """
     global _cache
@@ -603,7 +603,8 @@ def apply_off_setting():
             logging.error('BW_SECOND_FACTOR=off: the damaged sign-in file was set aside as %s, but a new one could not be written. '
                           'Every session has ended.', aside[0])
         else:
-            logging.error('BW_SECOND_FACTOR=off could not be applied to %s; the second factor is still asked for.', path.absolute())
+            logging.error('BW_SECOND_FACTOR=off could not be applied to %s; signing in works, or is refused, as before this start.',
+                          path.absolute())
         return
     if aside:
         logging.warning('BW_SECOND_FACTOR=off: the damaged sign-in file was set aside as %s and every session has ended.', aside[0])

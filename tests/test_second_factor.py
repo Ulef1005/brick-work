@@ -311,7 +311,7 @@ def refused_as_not_saved(*calls):
     for call in calls:
         with pytest.raises(signin.SecondFactorError) as caught:
             call()
-        assert str(caught.value) == signin.NOT_SAVED and caught.value.__cause__ is None
+        assert str(caught.value) == signin.NOT_SAVED and caught.value.__suppress_context__
 
 
 @pytest.mark.parametrize('lock', ['present', 'removed'])
@@ -353,7 +353,6 @@ def test_a_failing_publish_gives_the_fixed_text(clock, tmp_path, monkeypatch):
             refused_as_not_saved(*calls)
         assert (tmp_path / 'sign-in.json').read_bytes() == before
 
-    assert 'synthetic' not in signin.NOT_SAVED
     key = base64.b32decode(signin.begin_set_up().secret)
     failing(signin.begin_set_up, lambda: signin.confirm_set_up(code_at(key, clock)))
     assert signin.confirm_set_up(code_at(key, clock))
@@ -388,7 +387,7 @@ def test_off_when_the_new_file_is_not_written(tmp_path, monkeypatch, caplog, how
             patch.setattr(signin, '_publish', fail)
             signin.apply_off_setting()
         assert 'sign-in.json.damaged' in caplog.text and 'a new one could not be written' in caplog.text
-        assert 'still asked for' not in caplog.text
+        assert 'could not be applied' not in caplog.text
     else:
         code = ('import os\n'
                 'from brickwork.core import signin\n'

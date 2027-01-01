@@ -6,7 +6,7 @@ from contextlib import closing
 import pytest
 
 from brickwork.core.connect import connect
-from tests.api2 import call, events, row, rows, v2, validate, write  # noqa: F401
+from tests.api2 import call, events, item_body, row, rows, v2, validate, write  # noqa: F401
 from tests.api2 import app4, coll, pair, world  # noqa: F401
 from tests.app4 import table_digest
 
@@ -149,7 +149,7 @@ def test_a_decision_skip_adds_nothing_when_the_set_is_owned_and_adds_when_it_is_
     validate(fresh, 'post_wishes', '201')                                            # neither owned nor wished: skip adds it
     wished = write(v2, '/wishes', body={'item': {'id': gear}, 'decision': 'skip'})
     validate(wished, 'post_wishes', '200')
-    assert wished.json['data'] == {'skipped': True, 'existing': call(v2, f'/items/{gear}').json['data']} and wished.json['event_id'] is None
+    assert wished.json['data'] == {'skipped': True, 'existing': item_body(v2, gear)} and wished.json['event_id'] is None
     assert write(v2, '/wishes', body={'item': {'id': gear}}).status_code == 409
 
 

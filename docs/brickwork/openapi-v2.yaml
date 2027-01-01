@@ -992,8 +992,8 @@ paths:
     get:
       operationId: get_items_by_id
       x-mcp-tool: get_item
-      summary: 'The item: its Brick Work id, kind, name, the BrickLink numbers it is known by and its Rebrickable key (design 7). A merged id answers 307
-        to the survivor.'
+      summary: 'The item: its Brick Work id, kind, name, the BrickLink numbers it is known by and its Rebrickable key (design 7), and the facts about a
+        set (#2110). A merged id answers 307 to the survivor.'
       tags:
       - Items
       security:
@@ -1007,7 +1007,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/OneItem'
+                $ref: '#/components/schemas/OneItemWithFacts'
         '307':
           $ref: '#/components/responses/Moved'
         '404':
@@ -11612,6 +11612,8 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/FigureComparison'
+        facts:
+          $ref: '#/components/schemas/SetFacts'
         item:
           $ref: '#/components/schemas/Item'
         properties: {}
@@ -11676,6 +11678,7 @@ components:
             - copy_id
             - count
       required:
+      - facts
       - item
     InventoryLine:
       type: object
@@ -15961,6 +15964,13 @@ components:
             $ref: '#/components/schemas/Item'
         page:
           $ref: '#/components/schemas/PageInfo'
+    OneItemWithFacts:
+      type: object
+      required:
+      - data
+      properties:
+        data:
+          $ref: '#/components/schemas/ItemWithFacts'
     OneItemDetail:
       type: object
       required:
@@ -18275,6 +18285,92 @@ components:
           allOf:
           - $ref: '#/components/schemas/Color'
           description: 'Only on a by-number or lookup answer given a color: the resolved Brick Work colour.'
+    ItemWithFacts:
+      type: object
+      description: The item body (`Item`) with the facts about a set.
+      required:
+      - id
+      - kind
+      - name
+      - unidentified
+      - bricklink
+      - rebrickable
+      - custom
+      - facts
+      properties:
+        id:
+          $ref: '#/components/schemas/Item/properties/id'
+        kind:
+          $ref: '#/components/schemas/Item/properties/kind'
+        name:
+          $ref: '#/components/schemas/Item/properties/name'
+        unidentified:
+          $ref: '#/components/schemas/Item/properties/unidentified'
+        bricklink:
+          $ref: '#/components/schemas/Item/properties/bricklink'
+        rebrickable:
+          $ref: '#/components/schemas/Item/properties/rebrickable'
+        custom:
+          $ref: '#/components/schemas/Item/properties/custom'
+        facts:
+          $ref: '#/components/schemas/SetFacts'
+    SetFacts:
+      type:
+      - array
+      - 'null'
+      description: 'What is special about a set, worked out when the catalogue was built (#2110): at most one entry per kind, in the order of the kinds.
+        Empty for a set without one, for a custom set and for every other kind of item. Null when there is no catalogue, or when it was built before
+        facts existed: Re-download or Rebuild adds them.'
+      items:
+        $ref: '#/components/schemas/SetFact'
+    SetFact:
+      type: object
+      required:
+      - kind
+      - count
+      - item
+      - color
+      - year
+      - theme
+      - source
+      properties:
+        kind:
+          type: string
+          enum:
+          - largest_in_theme
+          - only_figure
+          - only_color
+          - new_part
+          description: '`largest_in_theme`: the most pieces of its theme and year. `only_figure`: minifigures in no other set. `only_color`: parts in
+            a colour that no other set has them in. `new_part`: parts that were in no set of an earlier year.'
+        count:
+          type: integer
+          minimum: 1
+          description: How many figures or parts the fact is about; for `largest_in_theme` the piece count of the set.
+        item:
+          description: An example figure or part, always the same one. Null for `largest_in_theme`, and when the catalogue does not know it.
+          oneOf:
+          - $ref: '#/components/schemas/Item'
+          - type: 'null'
+        color:
+          description: The colour of the example, for `only_color`. Null for the other kinds, and when the catalogue does not know it.
+          oneOf:
+          - $ref: '#/components/schemas/Color'
+          - type: 'null'
+        year:
+          description: The year of the set in the catalogue.
+          type:
+          - integer
+          - 'null'
+        theme:
+          description: The name of the set's theme in the catalogue.
+          type:
+          - string
+          - 'null'
+        source:
+          type: string
+          const: catalogue
+          description: Where the fact comes from. The catalogue lists sets and their parts, and nothing beyond that.
     ItemKey:
       type: object
       x-mcp-item: key

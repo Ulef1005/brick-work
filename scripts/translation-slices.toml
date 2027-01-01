@@ -108,7 +108,7 @@ files = [
     "brickwork/core/add.py", "brickwork/core/collection.py", "brickwork/core/custom_items.py", "brickwork/core/custom_match.py",
     "brickwork/core/custom_version.py", "brickwork/core/identify.py", "brickwork/core/items.py", "brickwork/core/ledger.py",
     "brickwork/core/lending.py", "brickwork/core/listing.py", "brickwork/core/part_inventory.py", "brickwork/core/saved_views.py",
-    "brickwork/core/stickers.py", "brickwork/core/stock.py", "brickwork/core/supersets.py", "brickwork/store4/copies.py",
+    "brickwork/core/stickers.py", "brickwork/core/stock.py", "brickwork/core/supersets.py", "brickwork/core/set_facts.py", "brickwork/store4/copies.py",
     "brickwork/store4/custom_items.py", "brickwork/store4/custom_match.py", "brickwork/store4/custom_version.py",
     "brickwork/store4/found_copy.py", "brickwork/store4/lookup.py", "brickwork/store4/merge.py", "brickwork/store4/stock.py",
     "brickwork/store4/variant.py", "brickwork/web/add_kept.py", "brickwork/web/bulk_edit.py", "brickwork/web/custom_lines.py",

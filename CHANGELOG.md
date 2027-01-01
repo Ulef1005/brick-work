@@ -24,6 +24,7 @@
 - **Pictures on 3D parts stay** (#2099). With more than 300 parts in one list, a 3D picture that was still on the page could go blank. Brick Work now only frees pictures that no part on the page uses.
 - **A sealed copy keeps its parts** (#2099). A new version of a custom set's parts list no longer changes a copy marked as sealed. The comparison and the import name the copy and ask you to change its completeness first.
 - **Groundwork for facts about a set** (#2112). Each catalogue build now works out and stores up to four facts per set: the largest of its theme and year, a minifigure or a part colour found only in this set, and a part that was new. No page shows them yet; that comes in a later change. A catalogue you already have gets them at the next **Re-download** or **Rebuild**.
+- **Facts about a set in the API and MCP** (#2113). `GET /items/{id}`, `GET /items/{id}/detail` and the MCP tool `get_item` answer a set's facts under the key `facts`. Each fact has a count and, except for the largest set, an example figure or part. The list is empty when a set has none, and for custom sets. It is `null` while your catalogue was built before this version.
 
 ## Brick Work 1.4.0 (schema 4.17) · 2027-01-01
 

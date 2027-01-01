@@ -6,6 +6,7 @@ job (or one whose process died), activates any build the collection has not reco
 `failed` with the reason. Nothing here touches the schema: the job is an ordinary row (source `mapping`, kind `reconcile`, no steps).
 `drain` holds the catalogue's build lock, so no rebuild moves the file away under a running reconcile."""
 from contextlib import ExitStack, closing
+import logging
 import os
 
 from . import swap
@@ -17,6 +18,8 @@ from .jobs import ACTIVE, _CLAIMED, _drop_owner, _now, _owned_elsewhere, _path, 
 from .reconcile import reconcile
 
 KIND, SOURCE = 'reconcile', 'mapping'
+logger = logging.getLogger(__name__)
+_unlockable = set()             # lock targets whose lock could not be taken and was warned about in this process
 
 
 def _known_paths(db):
@@ -110,7 +113,9 @@ def drain(db, *, now=None, run=None):
     here. The claim, the job row and its settling stay in this process.
 
     All of it happens under the catalogue's build lock, so a rebuild cannot move the file away meanwhile; the lock is passed to the
-    child and so is held until the child is gone. While someone else holds it, or while the file is not there, the jobs stay queued."""
+    child and so is held until the child is gone. While someone else holds it, while it cannot be taken (warned about once), or while the
+    file is not there, the jobs stay queued. That holds for a `db` without an attached catalogue too, when a rebuild's marker or the
+    catalogue file is there now."""
     found = db.execute(f"SELECT id FROM main.job WHERE kind=? AND state IN ('queued','running') ORDER BY id", (KIND,)).fetchall()
     if not found:
         return []
@@ -121,9 +126,21 @@ def drain(db, *, now=None, run=None):
             try:                                              # only the taking of the lock: a BuildBusy of the work is a failure
                 lock = held.enter_context(swap.build_lock(catalogue, reconcile=True))
             except BuildBusy:
+                _unlockable.discard(catalogue)
                 return []
+            except OSError:                                   # the lock file cannot be opened, for example it belongs to root
+                if catalogue not in _unlockable:
+                    _unlockable.add(catalogue)
+                    logger.warning('The lock of the catalogue build cannot be used, the reconcile waits; check that Brick Work may write '
+                                   'to the lock file beside the catalogue', exc_info=True)
+                return []
+            _unlockable.discard(catalogue)
             if not os.path.exists(catalogue):                 # a stopped rebuild left it aside
                 return []
+        else:                                                 # the file may have gone away only while `db` was connecting
+            beside = os.path.join(os.path.dirname(_files(db)['main']), 'catalogue.db')
+            if os.path.exists(swap.marker_path(beside)) or os.path.exists(beside):
+                return []                                     # a later pass has the file attached
         return _drain(db, [job_id for (job_id,) in found], catalogue, lock, now, run)
 
 

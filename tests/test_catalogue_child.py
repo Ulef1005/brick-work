@@ -22,7 +22,7 @@ import pytest
 
 from brickwork.api import transport
 from brickwork.core import drainer
-from brickwork.core.connect import connect
+from brickwork.core.connect import NoCatalogue, connect
 from brickwork.core.errors import BUSY, is_busy
 from brickwork.core.transaction import transaction
 from brickwork.store4 import audit, build_child, cli, reconcile_job, swap, use_lock
@@ -936,7 +936,19 @@ def test_a_queued_reconcile_waits_for_the_build_lock(paths, children, monkeypatc
     assert len(children) == 1 and ended(children)
 
 
-def test_a_rebuild_waits_for_a_running_queued_reconcile(paths, children):
+def test_a_rebuild_waits_for_a_running_queued_reconcile(paths, children, monkeypatch):
+    def network(*_, **__):
+        pytest.fail('a rebuild needs no network')
+
+    monkeypatch.setattr(catalogue_jobs, 'FETCH', network)
+    monkeypatch.setattr(catalogue_jobs, '_ldraw_optional', network)
+    reached, real = threading.Event(), cli.build_lock
+
+    def locking(*args, **kwargs):
+        reached.set()
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(cli, 'build_lock', locking)
     before = paths.catalogue.read_bytes()
     queue_due_reconcile(paths)
     rebuilt = []
@@ -944,7 +956,9 @@ def test_a_rebuild_waits_for_a_running_queued_reconcile(paths, children):
 
     def run(step, request, *, lock=None):
         thread.start()
+        assert reached.wait(30), 'the rebuild did not come to the lock'
         time.sleep(0.5)
+        assert thread.is_alive() and rebuilt == []
         assert_untouched(paths, before)
         return build_child.run(step, request, lock=lock)
 
@@ -1018,6 +1032,148 @@ def test_the_drainer_leaves_a_rebuild_of_this_app_alone(paths, children, monkeyp
     state = catalogue_jobs.start(paths, 'rebuild', background=False)
     assert state['state'] == 'done', state['error']
     assert looked == [True] and ended(children)
+
+
+def move_aside(paths, *, marked=True):
+    """The catalogue moved aside as a rebuild does it; returns the aside file."""
+    aside = paths.catalogue.with_name(paths.catalogue.name + swap.ASIDE + '1')
+    if marked:
+        swap.mark_rebuilding(paths.catalogue, aside)
+    os.replace(paths.catalogue, aside)
+    return aside
+
+
+# 20: a build lock that cannot be used, and a catalogue that goes away in between
+
+def test_a_reconcile_waits_while_the_build_lock_cannot_be_taken(paths, children, monkeypatch, caplog):
+    monkeypatch.setattr(drainer.part_search, 'wait', lambda path: None)
+    monkeypatch.setattr(reconcile_job, '_unlockable', set())
+    queue_due_reconcile(paths)
+    real, settle = swap.build_lock, drainer.add.settle_fetches
+    settled, waits = [], []
+
+    def refused(*_, **__):                                    # not chmod: root may open every file
+        raise PermissionError('synthetic')
+
+    def recorded(db):
+        settled.append(1)
+        return settle(db)
+
+    monkeypatch.setattr(drainer.add, 'settle_fetches', recorded)
+    monkeypatch.setattr(swap, 'build_lock', refused)
+    with closing(connect(paths.collection)) as db:
+        assert reconcile_job.drain(db) == [] and reconcile_job.drain(db) == []
+    assert reconcile_row(paths) == [('queued', 0, None)]
+    (warning,) = [r for r in caplog.records if r.name == reconcile_job.__name__ and r.levelname == 'WARNING']
+    assert 'lock of the catalogue build cannot be used' in warning.getMessage() and warning.exc_info
+
+    def sleep(_):
+        waits.append(1)
+        assert len(waits) < 100, 'the drainer does not come to an end'
+        if len(waits) == 2:
+            assert settled and reconcile_row(paths) == [('queued', 0, None)]
+            monkeypatch.setattr(swap, 'build_lock', real)
+        time.sleep(0.05)
+
+    drainer.loop(paths.collection, sleep, prepare=False, run=build_child.run)
+    assert len(waits) >= 2 and reconcile_row(paths) == [('done', 1, None)]
+    assert ended(children)
+
+
+def start_with_a_lost_catalogue(paths, monkeypatch, *, marked):
+    """`drainer.start` whose first look for pending work finds no catalogue; returns the app and the calls of the faked loop."""
+    real, looks, loops = drainer.connect, [], []
+
+    def lost(path, **kwargs):
+        looks.append(path)
+        if len(looks) == 1:
+            if marked:
+                swap.marker_path(paths.catalogue).write_text('{}')
+            raise NoCatalogue('synthetic')
+        return real(path, **kwargs)
+
+    def loop(path, sleep, run=None, **_):
+        loops.append(run)
+        assert len(loops) < 3, 'the drainer does not come to an end'
+        if len(loops) == 2:
+            swap.marker_path(paths.catalogue).unlink()
+            monkeypatch.setattr(drainer, 'connect', real)
+
+    monkeypatch.setenv('BW_EMBEDDED_WORKER', '1')
+    monkeypatch.delenv('BW_READ_ONLY', raising=False)
+    monkeypatch.setattr(drainer, 'connect', lost)
+    monkeypatch.setattr(drainer, 'loop', loop)
+    monkeypatch.setattr(drainer, 'poll_delay', lambda db: None)
+    monkeypatch.setattr(drainer.move_files, 'due', lambda db: False)
+    monkeypatch.setattr(drainer.part_search, 'due', lambda path: False)
+    monkeypatch.setattr(drainer.part_prepare, 'due', lambda path: False)
+    monkeypatch.setattr(drainer.source_ops, 'register_handlers', lambda: None)
+    app = flask.Flask(__name__)
+    return app, loops, lambda: drainer.start(app, paths.collection, fallback=lambda run: run())
+
+
+def test_the_drainer_goes_on_when_a_rebuild_takes_the_catalogue_while_it_stops(paths, monkeypatch):
+    app, loops, start = start_with_a_lost_catalogue(paths, monkeypatch, marked=True)
+    assert start()
+    assert len(loops) == 2 and app.extensions['bw_import_worker_active'] is False
+
+
+def test_the_drainer_raises_for_a_catalogue_lost_without_a_rebuild(paths, monkeypatch):
+    app, loops, start = start_with_a_lost_catalogue(paths, monkeypatch, marked=False)
+    with pytest.raises(NoCatalogue):
+        start()
+    assert len(loops) == 1 and app.extensions['bw_import_worker_active'] is False
+
+
+def test_a_connection_without_the_catalogue_leaves_the_reconcile_queued(paths):
+    queue_due_reconcile(paths)
+    aside = move_aside(paths)
+    ran = []
+
+    def run(*args, **_):
+        ran.append(args)
+
+    with closing(connect(paths.collection, require_catalogue=False)) as db:
+        assert reconcile_job.drain(db, run=run) == []
+        assert reconcile_row(paths) == [('queued', 0, None)]
+        os.replace(aside, paths.catalogue)
+        swap.unmark(paths.catalogue)
+        assert reconcile_job.drain(db, run=run) == []
+        assert reconcile_row(paths) == [('queued', 0, None)] and ran == []
+        move_aside(paths, marked=False)
+        (done,) = reconcile_job.drain(db, run=run)
+    assert done['state'] == 'failed' and reconcile_row(paths)[0][:2] == ('failed', 1)
+
+
+@pytest.mark.parametrize('busy_tries, first', [(None, 60), (3, drainer.AWAY_WAIT)])
+def test_the_drainer_waits_longer_when_a_stopped_rebuild_cannot_be_put_right(paths, monkeypatch, busy_tries, first):
+    def refused(*_):
+        raise OSError('not allowed')
+
+    move_aside(paths)
+    monkeypatch.setattr(swap, 'recover_now', refused)
+    stop, waits = threading.Event(), []
+
+    def sleep(seconds):
+        waits.append(seconds)
+        stop.set()
+
+    drainer.loop(paths.collection, sleep, stop=stop, prepare=False, busy_tries=busy_tries)
+    assert waits == [first]
+
+
+def test_a_run_that_is_waited_for_ends_while_the_reconcile_waits_for_a_build(paths, children, monkeypatch):
+    monkeypatch.setattr(drainer.part_search, 'wait', lambda path: None)
+    queue_due_reconcile(paths)
+    waits = []
+
+    def sleep(_):
+        waits.append(1)
+        assert len(waits) < 100, 'the drainer does not come to an end'
+
+    with swap.build_lock(paths.catalogue):
+        drainer.loop(paths.collection, sleep, prepare=False, busy_tries=3, run=build_child.run)
+    assert len(waits) == 3 and reconcile_row(paths) == [('queued', 0, None)] and children == []
 
 
 def test_a_marker_is_pending_work_except_on_a_read_only_instance(paths, monkeypatch):

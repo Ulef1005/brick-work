@@ -2,6 +2,7 @@
 
 BW_READ_ONLY does not stop signing in: this file is not collection data, so sessions, codes and recovery codes are written as always.
 Setting up and removing the second factor are refused in read-only mode. Every doubtful case refuses.
+BW_SECOND_FACTOR=off at start also works on a read-only instance, on purpose: it is the owner's way back in.
 """
 import base64
 import copy
@@ -34,9 +35,10 @@ KEY_LOST = ('The key that protects the second factor (BW_SECRET_KEY, or secret.k
             'Put the old key back, sign in with a recovery code, or start Brick Work with BW_SECOND_FACTOR=off.')
 NO_KEY = 'The second factor cannot be stored. Set BW_SECRET_KEY to a valid key or make the data folder writable.'
 ALREADY_ON = 'A second factor is on already. Turn it off first.'
-SWITCHED_OFF = 'No second factor can be set up while BW_SECOND_FACTOR=off is set.'
+SWITCHED_OFF = 'No second factor can be set up and no recovery codes can be made while BW_SECOND_FACTOR=off is set.'
 NO_PENDING = 'No set-up of a second factor was started. Start it again.'
 NOT_ON = 'There is no second factor.'
+NOT_SAVED = 'The change could not be saved. Make sure that the data folder is writable and not full, then try again.'
 
 _lock = threading.Lock()
 _cache = None    # (path, signature, data); data is None for a damaged file
@@ -203,12 +205,23 @@ def _mark(lock):
         os.fsync(lock)
 
 
-def _write(path, change=None, set_aside=False):
+def _damaged_path(path):
+    """The next free name, so an earlier damaged file is never lost; only for use under the lock."""
+    aside, number = path.with_name(f'{FILE_NAME}.damaged'), 1
+    while os.path.lexists(aside):
+        number += 1
+        aside = path.with_name(f'{FILE_NAME}.damaged-{number}')
+    return aside
+
+
+def _write(path, change=None, set_aside=None, create=True):
     """The one way to write: change the admin entry under both locks, on what is on the disk now.
 
     Creates the file when there is none. `change(entry)` edits the entry in place and may return False to leave an
-    existing file as it is; without it an existing file is left as it is too. `set_aside` renames a damaged file
-    and starts a new one. Returns a copy of the entry.
+    existing file as it is; without it an existing file is left as it is too. With a list as `set_aside`, a damaged
+    file is renamed, its new name is appended and a new file is started: the caller learns of it even when a later
+    step fails. Without `create`, no file and none set aside means: return None and write nothing.
+    Returns a copy of the entry.
     """
     global _cache
     with _lock:
@@ -219,12 +232,16 @@ def _write(path, change=None, set_aside=False):
             try:
                 data = _read(path)
             except DamagedFileError:
-                if not set_aside:
+                if set_aside is None:
                     raise
                 _mark(lock)  # first, so a process killed here leaves no allowance for old sessions
-                os.replace(path, path.with_name(f'{FILE_NAME}.damaged'))
+                aside = _damaged_path(path)
+                os.replace(path, aside)
+                set_aside.append(aside.name)
                 data = None
             existed = data is not None
+            if not existed and not create and not set_aside:
+                return None
             if existed and change is None:
                 return copy.deepcopy(data['logins']['admin'])
             if existed:
@@ -341,10 +358,11 @@ def _matching_step(key, code, last_step):
 
 
 def _clean(code):
-    """What a person typed, without the grouping; anything that cannot be a code is empty."""
-    if not isinstance(code, str) or len(code) > 64 or not code.isascii():
+    """What a person typed, without white space and grouping; anything that cannot be a code is empty."""
+    if not isinstance(code, str) or len(code) > 64:
         return ''
-    return code.replace(' ', '').replace('-', '').lower()
+    code = ''.join(code.split()).replace('-', '')
+    return code.lower() if code.isascii() else ''
 
 
 def _is_totp(code):
@@ -366,10 +384,8 @@ def _make_recovery_codes():
 def _open_secret(ciphertext):
     """The key bytes of an authenticator secret; never a wrong code and never a reason to skip the second factor."""
     try:
-        # The key store would make a new key when there is none; that one could never open this secret.
-        if not os.environ.get('BW_SECRET_KEY', '').strip() and not key_store.key_file().exists():
-            raise SecondFactorError(KEY_LOST)
-        text = key_store.decrypt(ciphertext)
+        # No new key while checking, not even when the key file vanishes now: it could never open this secret.
+        text = key_store.decrypt(ciphertext, create=False)
         key = base64.b32decode(text + '=' * (-len(text) % 8))
     except (errors.BrickWorkError, ValueError, OSError):
         raise SecondFactorError(KEY_LOST) from None
@@ -392,6 +408,14 @@ def _refuse_set_up():
     _refuse_read_only()
     if switched_off():
         raise SecondFactorError(SWITCHED_OFF)
+
+
+def _save(change, **options):
+    """`_write` for a page: an OSError becomes one fixed text, with nothing chained to it."""
+    try:
+        return _write(_path(), change, **options)
+    except OSError:
+        raise SecondFactorError(NOT_SAVED) from None
 
 
 def switched_off():
@@ -422,7 +446,7 @@ def begin_set_up():
         except (errors.BrickWorkError, ValueError, OSError):
             raise SecondFactorError(NO_KEY) from None
 
-    _write(_path(), change)
+    _save(change)
     return _set_up(secret)
 
 
@@ -448,6 +472,7 @@ def confirm_set_up(code):
             raise SecondFactorError(NO_PENDING)
         key = _open_secret(pending['secret'])
         step = _matching_step(key, code, 0) if _is_totp(code) else None
+        # Wrong codes are not counted here: the same session is shown the pending secret anyway.
         if step is None:
             return False
         codes, hashes = _make_recovery_codes()
@@ -456,13 +481,13 @@ def confirm_set_up(code):
         _new_epoch(entry)  # sessions opened with the password alone end
         shown.extend(codes)
 
-    _write(_path(), change)
+    _save(change)
     return shown or None
 
 
 def new_recovery_codes():
     """Ten new codes; the old ones stop working."""
-    _refuse_read_only()
+    _refuse_set_up()
     shown = []
 
     def change(entry):
@@ -471,7 +496,7 @@ def new_recovery_codes():
         codes, entry['second_factor']['recovery'] = _make_recovery_codes()
         shown.extend(codes)
 
-    _write(_path(), change)
+    _save(change)
     return shown
 
 
@@ -483,7 +508,7 @@ def remove_second_factor():
         if [entry.pop(name, None) for name in FACTOR_KEYS] == [None, None]:
             return False
 
-    _write(_path(), change)
+    _save(change, create=False)
 
 
 def _blocked_for(factor):
@@ -556,27 +581,31 @@ def apply_off_setting():
     if not switched_off():
         return
     path = _path()
-    removed = []  # holds whether the file was damaged, when sessions were ended
+    aside = []   # the new name of a damaged file
+    ended = []   # not empty when sessions were ended
 
     def change(entry):
-        damaged = not path.exists()  # under the lock: `_write` has just set a damaged file aside
         factor, pending = (entry.pop(name, None) for name in FACTOR_KEYS)
-        if factor is None and not damaged:
+        if factor is None and not aside:
             return None if pending is not None else False
         _new_epoch(entry)
-        removed.append(damaged)
+        ended.append(True)
 
     try:
         try:
             os.stat(path)
         except (FileNotFoundError, NotADirectoryError):
             return
-        _write(path, change, set_aside=True)
+        _write(path, change, set_aside=aside, create=False)
     except (SignInFileError, OSError):
-        logging.error('BW_SECOND_FACTOR=off could not be applied to %s; the second factor is still asked for.', path.absolute())
+        if aside:
+            # The mark in the lock file is set, so whatever file comes next accepts no old session.
+            logging.error('BW_SECOND_FACTOR=off: the damaged sign-in file was set aside as %s, but a new one could not be written. '
+                          'Every session has ended.', aside[0])
+        else:
+            logging.error('BW_SECOND_FACTOR=off could not be applied to %s; the second factor is still asked for.', path.absolute())
         return
-    if removed == [True]:
-        logging.warning('BW_SECOND_FACTOR=off: the damaged sign-in file was set aside as %s.damaged and every session has ended.',
-                        FILE_NAME)
-    elif removed:
+    if aside:
+        logging.warning('BW_SECOND_FACTOR=off: the damaged sign-in file was set aside as %s and every session has ended.', aside[0])
+    elif ended:
         logging.warning('BW_SECOND_FACTOR=off: the second factor was removed and every session has ended.')

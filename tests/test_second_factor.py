@@ -127,6 +127,19 @@ def test_what_a_person_types(clock):
         assert signin.check_code(value, f'client-{number}') is False
     code = code_at(key, clock)
     assert signin.check_code(f' {code[:3]} {code[3:]} ', 'a') is True
+    clock[0] += 30
+    code = code_at(key, clock)
+    assert signin.check_code(f'{code[:3]}\xa0{code[3:]}', 'a') is True
+    clock[0] += 30
+    code = code_at(key, clock)
+    assert signin.check_code(code + ' ' * 59, 'long') is False
+    assert signin.check_code(code, 'long') is True
+
+
+def test_a_recovery_code_with_white_space(clock):
+    _, codes = turn_on(clock)
+    assert signin.check_code(codes[0] + '\n', 'a') is True
+    assert signin.check_code(codes[1].replace('-', '\t'), 'a') is True
 
 
 def test_set_up_in_two_steps_ends_the_sessions(app, clock, tmp_path):  # noqa: F811
@@ -242,12 +255,35 @@ def test_a_lost_key_refuses_authenticator_codes(clock, tmp_path, monkeypatch, lo
     before = (tmp_path / 'sign-in.json').read_bytes()
     with pytest.raises(signin.SecondFactorError, match='BW_SECRET_KEY'):
         signin.check_code(code_at(key, clock), 'a')
-    with pytest.raises(signin.SecondFactorError):
+    with pytest.raises(signin.SecondFactorError, match=re.escape(signin.ALREADY_ON)):
         signin.begin_set_up()
     assert signin.second_factor_on() and (tmp_path / 'sign-in.json').read_bytes() == before
     assert not throttle.LOGIN.clients
     assert lost == 'changed' or not (tmp_path / 'secret.key').exists()
     assert signin.check_code(codes[0], 'a') is True
+
+
+@pytest.mark.parametrize('lost', ['removed', 'changed'])
+def test_a_lost_key_with_only_a_pending_set_up(clock, tmp_path, monkeypatch, lost):
+    key = base64.b32decode(signin.begin_set_up().secret)
+    if lost == 'removed':
+        (tmp_path / 'secret.key').unlink()
+    else:
+        monkeypatch.setenv('BW_SECRET_KEY', Fernet.generate_key().decode())
+    before = (tmp_path / 'sign-in.json').read_bytes()
+    for call in (signin.pending_set_up, lambda: signin.confirm_set_up(code_at(key, clock))):
+        with pytest.raises(signin.SecondFactorError, match='BW_SECRET_KEY'):
+            call()
+    assert (tmp_path / 'sign-in.json').read_bytes() == before
+    assert lost == 'changed' or not (tmp_path / 'secret.key').exists()
+    with monkeypatch.context() as patch:
+        patch.setenv('BW_SECRET_KEY', 'not-a-key')
+        with pytest.raises(signin.SecondFactorError, match='BW_SECRET_KEY'):
+            signin.begin_set_up()
+    assert (tmp_path / 'sign-in.json').read_bytes() == before
+    if lost == 'removed':
+        key = base64.b32decode(signin.begin_set_up().secret)
+        assert signin.confirm_set_up(code_at(key, clock))
 
 
 def test_no_set_up_without_a_usable_key(monkeypatch):
@@ -269,6 +305,126 @@ def test_a_failing_write_uses_no_code_up(clock, monkeypatch):
             with pytest.raises(OSError):
                 signin.check_code(code, 'a')
         assert signin.check_code(code, 'a') is True
+
+
+def refused_as_not_saved(*calls):
+    for call in calls:
+        with pytest.raises(signin.SecondFactorError) as caught:
+            call()
+        assert str(caught.value) == signin.NOT_SAVED and caught.value.__cause__ is None
+
+
+@pytest.mark.parametrize('lock', ['present', 'removed'])
+def test_an_unwritable_folder(clock, tmp_path, lock):
+    path = tmp_path / 'sign-in.json'
+
+    def unwritable(check):
+        before = path.read_bytes()
+        if lock == 'removed':
+            (tmp_path / 'sign-in.lock').unlink()
+        tmp_path.chmod(0o500)
+        try:
+            check()
+        finally:
+            tmp_path.chmod(0o700)
+        assert path.read_bytes() == before
+
+    key = base64.b32decode(signin.begin_set_up().secret)
+    unwritable(lambda: refused_as_not_saved(signin.begin_set_up, lambda: signin.confirm_set_up(code_at(key, clock))))
+    codes = signin.confirm_set_up(code_at(key, clock, -1))
+
+    def with_a_factor():
+        refused_as_not_saved(signin.new_recovery_codes, signin.remove_second_factor)
+        for code in (code_at(key, clock), codes[0]):
+            with pytest.raises(OSError):
+                signin.check_code(code, 'a')
+
+    unwritable(with_a_factor)
+
+
+def test_a_failing_publish_gives_the_fixed_text(clock, tmp_path, monkeypatch):
+    def fail(path, data):
+        raise OSError('synthetic')
+
+    def failing(*calls):
+        before = (tmp_path / 'sign-in.json').read_bytes()
+        with monkeypatch.context() as patch:
+            patch.setattr(signin, '_publish', fail)
+            refused_as_not_saved(*calls)
+        assert (tmp_path / 'sign-in.json').read_bytes() == before
+
+    assert 'synthetic' not in signin.NOT_SAVED
+    key = base64.b32decode(signin.begin_set_up().secret)
+    failing(signin.begin_set_up, lambda: signin.confirm_set_up(code_at(key, clock)))
+    assert signin.confirm_set_up(code_at(key, clock))
+    failing(signin.new_recovery_codes, signin.remove_second_factor)
+
+
+def test_removal_without_a_file_makes_none(tmp_path):
+    signin.remove_second_factor()
+    assert not (tmp_path / 'sign-in.json').exists()
+
+
+def test_no_new_recovery_codes_while_switched_off(clock, monkeypatch):
+    _, codes = turn_on(clock)
+    monkeypatch.setenv('BW_SECOND_FACTOR', 'off')
+    with pytest.raises(signin.SecondFactorError, match=re.escape(signin.SWITCHED_OFF)):
+        signin.new_recovery_codes()
+    assert signin.recovery_codes_left() == 10 and signin.check_code(codes[0], 'a') is True
+
+
+@pytest.mark.parametrize('how', ['raises', 'killed'])
+def test_off_when_the_new_file_is_not_written(tmp_path, monkeypatch, caplog, how):
+    epoch = signin.state()['epoch']
+    assert signin.session_ok(None, None) is True
+    (tmp_path / 'sign-in.json').write_bytes(b'damaged content')
+    monkeypatch.setenv('BW_SECOND_FACTOR', 'off')
+
+    def fail(path, data):
+        raise OSError('synthetic')
+
+    if how == 'raises':
+        with monkeypatch.context() as patch:
+            patch.setattr(signin, '_publish', fail)
+            signin.apply_off_setting()
+        assert 'sign-in.json.damaged' in caplog.text and 'a new one could not be written' in caplog.text
+        assert 'still asked for' not in caplog.text
+    else:
+        code = ('import os\n'
+                'from brickwork.core import signin\n'
+                'signin._publish = lambda path, data: os._exit(9)\n'
+                'signin.apply_off_setting()\n')
+        assert child(tmp_path, code).wait(timeout=60) == 9
+    assert (tmp_path / 'sign-in.json.damaged').read_bytes() == b'damaged content'
+    assert signin.state()['legacy_until'] == 0
+    assert signin.session_ok(epoch, signin.now()) is False and signin.session_ok(None, None) is False
+    assert stored(tmp_path)['legacy_until'] == 0
+
+
+def test_off_when_the_file_vanishes_before_the_lock(tmp_path, monkeypatch, caplog):
+    (tmp_path / 'sign-in.json').write_bytes(b'damaged content')
+    monkeypatch.setenv('BW_SECOND_FACTOR', 'off')
+    real = signin._write
+
+    def vanishing(path, *args, **kwargs):
+        path.unlink()
+        return real(path, *args, **kwargs)
+
+    monkeypatch.setattr(signin, '_write', vanishing)
+    signin.apply_off_setting()
+    assert 'set aside' not in caplog.text and not (tmp_path / 'sign-in.json').exists()
+
+
+def test_off_keeps_earlier_damaged_files(tmp_path, monkeypatch, caplog):
+    (tmp_path / 'sign-in.json.damaged').write_bytes(b'older')
+    monkeypatch.setenv('BW_SECOND_FACTOR', 'off')
+    for number in (2, 3):
+        caplog.clear()
+        (tmp_path / 'sign-in.json').write_bytes(b'damaged %d' % number)
+        signin.apply_off_setting()
+        assert (tmp_path / f'sign-in.json.damaged-{number}').read_bytes() == b'damaged %d' % number
+        assert f'set aside as sign-in.json.damaged-{number} ' in caplog.text
+    assert (tmp_path / 'sign-in.json.damaged').read_bytes() == b'older'
 
 
 def test_read_only_and_already_on(clock, monkeypatch):

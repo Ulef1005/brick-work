@@ -108,6 +108,21 @@ def test_false_rows_name_no_example_and_give_a_part_no_fact(v2, coll):
         assert read(v2, part_id)['facts'] == []
 
 
+def real_example_for_the_largest(db):
+    """A false row whose example does exist: the largest set of a theme names the example of its new parts."""
+    db.execute("UPDATE set_fact SET example_item_id=(SELECT n.example_item_id FROM set_fact n WHERE n.item_id=set_fact.item_id AND n.fact='new_part') "
+               "WHERE fact='largest_in_theme' AND count=50")
+
+
+@pytest.mark.parametrize('change', [real_example_for_the_largest])
+def test_the_largest_set_never_names_an_item(v2, coll):
+    set_id = coll.item('sets', '8801-1')
+    for read in (item, detail):
+        facts = {f['kind']: f for f in read(v2, set_id)['facts']}
+        assert facts['largest_in_theme']['item'] is None
+        assert facts['new_part']['item'] is not None
+
+
 @pytest.mark.parametrize('change', [drop_set_fact])
 def test_an_older_catalogue_answers_null(v2, coll):
     set_id = coll.item('sets', '8801-1')

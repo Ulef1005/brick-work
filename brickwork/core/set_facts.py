@@ -10,10 +10,11 @@ SQL = """SELECT f.fact, f.count, f.example_item_id, f.example_color_id, CASE WHE
 
 def facts_of(db, item_id):
     """`[{kind, count, example_item_id, example_color_id, year, theme, source}]` of an item, in the order of `KINDS`; [] when nothing
-    applies. None when there is no catalogue, or an older one without the table. Only `only_color` names a colour. Only a set has facts."""
+    applies. None when there is no catalogue, or an older one without the table. Only `only_color` names a colour, and
+    `largest_in_theme` names no item, whatever a catalogue from outside holds. Only a set has facts."""
     if not has_catalogue(db) or db.execute("SELECT 1 FROM catalogue.sqlite_master WHERE type='table' AND name='set_fact'").fetchone() is None:
         return None
     rows = sorted(db.execute(SQL, (item_id,)).fetchall(), key=lambda r: KINDS.index(r['fact']))
-    return [{'kind': r['fact'], 'count': r['count'], 'example_item_id': r['example_item_id'],
+    return [{'kind': r['fact'], 'count': r['count'], 'example_item_id': None if r['fact'] == 'largest_in_theme' else r['example_item_id'],
              'example_color_id': r['example_color_id'] if r['fact'] == 'only_color' else None, 'year': r['year'], 'theme': r['theme'],
              'source': 'catalogue'} for r in rows]

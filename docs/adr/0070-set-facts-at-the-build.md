@@ -24,11 +24,11 @@ The set's own side is read narrowly and "another set has it" widely, so in doubt
 - **Own side:** only the latest live list, without spares, and its figures. Parts that are only inside the figures give no fact, and lines of a set inside a set never count. A set with no lines, or only set lines, has no facts of any kind.
 - **Holders** (who has a part in a colour): every set through every live version, spares included, and the parts of every live version of its figures. Retired sets and versions do not count, nor does a figure that no live set holds. Each full set number is its own set.
 - **Unknown year:** no year, or 0 or less.
-- **`only_figure`:** figures of the own side that no other set holds. The count is of distinct figures; the example is the figure with the lowest number.
+- **`only_figure`:** figures of the own side that no other set holds. The count is of distinct figures; the example is the figure with the lowest number. The lowest number is by text, not by value (the numbers are padded with zeros).
 - **`only_color`:** pairs of part and colour of the own side that no other set holds; the set's own other versions and figures do not matter. Not for "no colour" or "unknown", and not for the category `Stickers`. The count is of distinct pairs.
-- **`new_part`:** parts of the own side whose earliest year over all holders, in any colour, is the set's year, and that no holder of unknown year has. The set's year must be known. The count is of distinct parts. Two sets of the same year may both have it.
+- **`new_part`:** parts of the own side whose earliest year over all holders, in any colour, is the set's year, and that no holder of unknown year has. The set's year must be known. Not for lines in "no colour", and not for the category `Stickers`. Lines in the unknown colour still count. The count is of distinct parts. Two sets of the same year may both have it.
 - **`largest_in_theme`:** strictly the most pieces among the sets of exactly the same theme and year. A competitor has pieces, a known year, a theme, and no set lines in its latest live list, if it has one. There are at least three, the set included, and a tie at the top gives it to none. The set that gets it has a latest live list with part or figure lines. The count is its pieces; there is no example.
-- **Example part:** always the same one. Sticker sheets come last, then unprinted before printed, numbers that start with a digit first, then by number. For the same part, real colours come first, then the lowest colour id.
+- **Example part:** always the same one. Sticker sheets are never an example. Unprinted parts come before printed ones, numbers that start with a digit first, then by number. For the same part, real colours come first, then the lowest colour id.
 
 ## Consequences
 
@@ -38,6 +38,8 @@ The set's own side is read narrowly and "another set has it" widely, so in doubt
 - The check of a catalogue from outside accepts the missing table but not an altered one.
 - The catalogue version is unchanged.
 - A wrong or changed Rebrickable list can change a fact at the next build.
+- Release 1.4.0 and older need no care: they refuse a collection of schema 4.18 anyway. An unreleased build of schema 4.18 from before this table refuses a catalogue, or a move file, that has it.
+- A catalogue from outside can hold false rows in `set_fact`. Readers treat them as data: they look up the item and the colour, and a missing one is no error.
 
 ## Links
 

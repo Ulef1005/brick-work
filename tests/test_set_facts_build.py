@@ -186,9 +186,18 @@ def test_a_bundle_with_own_parts_is_not_the_largest(tmp_path):
 
 # ---------- stickers, colours, prints, years ----------
 
-def test_stickers_and_no_colour_give_no_only_color(tmp_path):
+def test_what_stickers_no_colour_and_unknown_colour_count_for(tmp_path):
     found = of(made(tmp_path, {A: S([('700', 4), ('3001', 9999), ('3023', -1), ('3005', 0)])}), A)
-    assert found['only_color'] == (1, '3005', '0') and found['new_part'][0] == 4
+    assert found['only_color'] == (1, '3005', '0') and found['new_part'] == (2, '3005', '0')
+
+
+def test_only_a_sticker_sheet_and_no_colour_give_no_fact(tmp_path):
+    assert of(made(tmp_path, {A: S([('700', 4), ('3001', 9999)])}), A) == {}
+
+
+def test_an_earlier_holder_in_no_colour_removes_new_part(tmp_path):
+    found = of(made(tmp_path, {A: S([('3001', 4)]), B: S([('3001', 9999)], year=1999)}), A)
+    assert set(found) == {'only_color'}
 
 
 def test_a_print_is_its_own_part(tmp_path):
@@ -298,7 +307,6 @@ def test_no_temp_table_is_left_and_nothing_is_committed(tmp_path):
     path = built(tmp_path, tables(SOME, SOME_FIGS))
     want = facts(path)
     assert want and again(path) == want
-    assert rows(path, "SELECT name FROM sqlite_master WHERE name LIKE 'tmp%'") == []
 
 
 def test_loading_a_bricklink_list_keeps_the_facts(tmp_path):

@@ -2,6 +2,7 @@
 
 A set's own side is read narrowly (latest live list, no spares), "another set has it" widely (every live version, spares and the parts of
 its figures), so in doubt a fact is missing and never false. All work is in SQL; the temp tables are named `tmp_*`."""
+from .seeds import NO_COLOUR, UNKNOWN_COLOUR
 
 STICKERS = 'Stickers'                 # the part category of sticker sheets
 TABLES = (
@@ -15,7 +16,7 @@ TABLES = (
     ('tmp_rank', 'item_id INTEGER PRIMARY KEY, rank INTEGER NOT NULL UNIQUE, sticker INTEGER', ''),      # the order of example parts
 )
 # One integer per (part, colour): the part's rank, then real colours (id>2) first, then the lowest colour id.
-PACKED = 'r.rank*4000000000 + (p.color_id<3)*2000000000 + p.color_id'
+PACKED = f'r.rank*4000000000 + (p.color_id IN ({NO_COLOUR}, {UNKNOWN_COLOUR}))*2000000000 + p.color_id'
 
 
 def write_set_facts(db):
@@ -57,10 +58,9 @@ def _parts(db):
                   FROM inventory_part p INDEXED BY inventory_part_item CROSS JOIN temp.tmp_holder h ON h.inventory_id=p.inventory_id
                   GROUP BY p.item_id, p.color_id""")
     db.execute('INSERT INTO temp.tmp_part SELECT item_id, min(year), max(unknown) FROM temp.tmp_pair GROUP BY item_id')
-    # sticker sheets last, unprinted before printed, numbers that start with a digit first, then by number
+    # unprinted before printed, numbers that start with a digit first, then by number
     db.execute("""INSERT INTO temp.tmp_rank
                   SELECT t.item_id, row_number() OVER (ORDER BY
-                             coalesce(c.name=?1, 0),
                              EXISTS(SELECT 1 FROM part_relationship x WHERE x.child_item_id=t.item_id AND x.rel_type IN ('P','T')),
                              i.born_key NOT GLOB '[0-9]*', CAST(i.born_key AS INTEGER), i.born_key),
                          coalesce(c.name=?1, 0)
@@ -89,20 +89,22 @@ def _only_color(db):
                          CROSS JOIN inventory_part p ON p.inventory_id=o.inventory_id AND p.item_id=q.item_id AND p.color_id=q.color_id
                                                         AND p.is_spare=0
                          CROSS JOIN temp.tmp_rank r ON r.item_id=p.item_id
-                         WHERE q.low=q.high AND q.color_id NOT IN (1, 2) AND r.sticker=0
+                         WHERE q.low=q.high AND q.color_id NOT IN ({NO_COLOUR}, {UNKNOWN_COLOUR}) AND r.sticker=0
                          GROUP BY o.set_id) a
                    JOIN temp.tmp_rank e ON e.rank=a.best / 4000000000""")
 
 
 def _new_part(db):
-    """Parts of the own side whose first year over all holders is the set's year, and that no holder of unknown year has."""
+    """Parts of the own side whose first year over all holders is the set's year, and that no holder of unknown year has.
+
+    No sticker sheets, and no own lines in "no colour"; the holders count in every colour."""
     db.execute(f"""INSERT INTO set_fact(item_id, fact, count, example_item_id, example_color_id)
                    SELECT a.set_id, 'new_part', a.n, e.item_id, a.best % 2000000000
                    FROM (SELECT o.set_id, count(DISTINCT p.item_id) AS n, min({PACKED}) AS best
                          FROM temp.tmp_own o CROSS JOIN inventory_part p ON p.inventory_id=o.inventory_id AND p.is_spare=0
                          CROSS JOIN temp.tmp_part t ON t.item_id=p.item_id
                          CROSS JOIN temp.tmp_rank r ON r.item_id=p.item_id
-                         WHERE t.unknown=0 AND t.year=o.year
+                         WHERE t.unknown=0 AND t.year=o.year AND p.color_id<>{NO_COLOUR} AND r.sticker=0
                          GROUP BY o.set_id) a
                    JOIN temp.tmp_rank e ON e.rank=a.best / 4000000000""")
 

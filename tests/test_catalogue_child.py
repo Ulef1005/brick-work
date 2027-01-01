@@ -2,7 +2,7 @@
 
 A real child is made slow or made to fail by replacing the command `build_child` starts with `python -c` code that patches a function on
 `cli` and then runs the child's own `main`. Invented data only, no network; no process outlives its test."""
-from contextlib import closing
+from contextlib import ExitStack, closing
 import hashlib
 import io
 import json
@@ -902,3 +902,129 @@ def test_a_good_result_is_not_followed_by_a_look_for_facts(paths, children, monk
     monkeypatch.setattr(build_child, '_facts', unwanted)
     command(monkeypatch, answering({'result': 'built'}))
     assert build_directly(paths) == 'built' and ended(children)
+
+
+# 19: a queued reconcile and a build never overlap, and a stopped rebuild is put right later
+
+def queue_due_reconcile(paths):
+    make_reconcile_due(paths)
+    with closing(connect(paths.collection)) as db:
+        assert reconcile_job.queue_if_due(db) is not None
+
+
+def reconcile_row(paths):
+    return rows(paths, "SELECT state, attempts, error FROM job WHERE kind='reconcile'")
+
+
+def test_a_queued_reconcile_waits_for_the_build_lock(paths, children, monkeypatch):
+    monkeypatch.setattr(drainer.part_search, 'wait', lambda path: None)
+    queue_due_reconcile(paths)
+    waits = []
+    with ExitStack() as held:
+        held.enter_context(swap.build_lock(paths.catalogue))
+
+        def sleep(_):
+            waits.append(1)
+            assert len(waits) < 100, 'the drainer does not come to an end'
+            if len(waits) == 2:
+                assert reconcile_row(paths) == [('queued', 0, None)] and children == []
+                held.close()
+            time.sleep(0.05)
+
+        drainer.loop(paths.collection, sleep, prepare=False, run=build_child.run)
+    assert len(waits) >= 2 and reconcile_row(paths) == [('done', 1, None)]
+    assert len(children) == 1 and ended(children)
+
+
+def test_a_rebuild_waits_for_a_running_queued_reconcile(paths, children):
+    before = paths.catalogue.read_bytes()
+    queue_due_reconcile(paths)
+    rebuilt = []
+    thread = threading.Thread(target=lambda: rebuilt.append(catalogue_jobs.start(paths, 'rebuild', background=False)), daemon=True)
+
+    def run(step, request, *, lock=None):
+        thread.start()
+        time.sleep(0.5)
+        assert_untouched(paths, before)
+        return build_child.run(step, request, lock=lock)
+
+    with closing(connect(paths.collection)) as db:
+        (ran,) = reconcile_job.drain(db, run=run)
+    thread.join(timeout=60)
+    assert not thread.is_alive()
+    assert ran['state'] == 'done', ran['error']
+    assert rebuilt[0]['state'] == 'done', rebuilt[0]['error']
+    assert ended(children)
+
+
+def test_a_queued_job_with_nothing_due_is_done_without_a_child(paths, children):
+    queue_due_reconcile(paths)
+    assert catalogue_jobs.start(paths, 'reconcile', background=False)['state'] == 'done'
+    children.clear()
+    with closing(connect(paths.collection)) as db:
+        (ran,) = reconcile_job.drain(db, run=build_child.run)
+    assert ran['state'] == 'done' and ran['error'] is None and children == []
+
+
+def test_a_build_lock_held_by_another_build_refuses_at_once(paths):
+    with swap.build_lock(paths.catalogue):
+        started = time.monotonic()
+        with pytest.raises(BuildBusy), swap.build_lock(paths.catalogue):
+            pass
+        assert time.monotonic() - started < 1
+
+
+def test_the_drainer_puts_a_stopped_rebuild_right_when_the_lock_is_free(paths, monkeypatch):
+    monkeypatch.setattr(drainer.part_search, 'wait', lambda path: None)
+    before = paths.catalogue.read_bytes()
+    aside = paths.catalogue.with_name(paths.catalogue.name + swap.ASIDE + '1')
+    swap.mark_rebuilding(paths.catalogue, aside)
+    os.replace(paths.catalogue, aside)
+    waits = []
+    with ExitStack() as held:
+        held.enter_context(swap.build_lock(paths.catalogue))
+        swap.recover(paths.catalogue, wait=0)
+        assert not paths.catalogue.exists() and swap.marker_path(paths.catalogue).exists() and aside.exists()
+
+        def sleep(_):
+            waits.append(1)
+            assert len(waits) < 100, 'the drainer does not come to an end'
+            assert not paths.catalogue.exists()
+            if len(waits) == 2:
+                held.close()
+
+        drainer.loop(paths.collection, sleep, prepare=False)
+    assert len(waits) == 2
+    assert_untouched(paths, before)
+    assert not aside.exists()
+
+
+def test_the_drainer_leaves_a_rebuild_of_this_app_alone(paths, children, monkeypatch):
+    looked = []
+
+    def left():
+        asides = sorted(paths.data.glob(paths.catalogue.name + swap.ASIDE + '*'))
+        return paths.catalogue.exists(), swap.marker_path(paths.catalogue).read_bytes(), [(a, a.read_bytes()) for a in asides]
+
+    def runner(step, request, *, lock=None):
+        if step == 'build':
+            stop = threading.Event()
+            was = left()
+            drainer.loop(paths.collection, lambda _: stop.set(), stop=stop, prepare=False)
+            looked.append(stop.is_set() and not was[0] and left() == was)
+        return build_child.run(step, request, lock=lock)
+
+    monkeypatch.setattr(catalogue_jobs, 'STEP_RUNNER', runner)
+    state = catalogue_jobs.start(paths, 'rebuild', background=False)
+    assert state['state'] == 'done', state['error']
+    assert looked == [True] and ended(children)
+
+
+def test_a_marker_is_pending_work_except_on_a_read_only_instance(paths, monkeypatch):
+    monkeypatch.delenv('BW_READ_ONLY', raising=False)
+    with closing(connect(paths.collection)) as db:
+        assert not drainer.pending(db)
+        swap.marker_path(paths.catalogue).write_text('{}')
+        assert drainer.pending(db)
+        monkeypatch.setenv('BW_READ_ONLY', '1')
+        assert not drainer.pending(db)

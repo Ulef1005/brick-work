@@ -8,6 +8,7 @@ import logging
 import os
 from pathlib import Path
 import sqlite3
+import threading
 import time
 import uuid
 
@@ -17,23 +18,42 @@ from .errors import BuildBusy, CatalogueMismatch
 ASIDE = '.damaged-'                                           # `<target>.damaged-<stamp>`: a file a rebuild moved aside
 MARKER = '.rebuilding'                                        # `<target>.rebuilding`: a rebuild has moved the file and not finished
 logger = logging.getLogger(__name__)
+_reconciling = set()                                          # resolved targets whose lock the queued reconcile of this process holds
+_guard = threading.Lock()                                     # the flock and `_reconciling` change together; never held while sleeping
 
 
 @contextmanager
-def build_lock(target):
+def build_lock(target, *, reconcile=False, patient=True):
     """Hold `<target>.lock` for the whole build; a second builder is refused without touching anything.
-    Yields the open lock file, whose descriptor a child process may inherit to hold the lock too."""
+    Yields the open lock file, whose descriptor a child process may inherit to hold the lock too.
+    `reconcile` marks the holder as this process's queued reconcile. A `patient` builder of this process waits for that one,
+    so a long download is not lost to it; the reconcile child has its own time limit."""
     target = Path(target)
+    held = str(target.resolve())
     lock = open(target.with_name(target.name + '.lock'), 'a')
     try:
-        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-    except BlockingIOError:
+        while True:
+            with _guard:
+                try:
+                    fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                except BlockingIOError:
+                    if reconcile or not patient or held not in _reconciling:
+                        raise BuildBusy(f'another catalogue build is running on {target}; nothing was touched') from None
+                else:
+                    if reconcile:
+                        _reconciling.add(held)
+                    break
+            time.sleep(0.1)                                   # cooperative under gevent, a waiting flock is not
+    except BaseException:
         lock.close()
-        raise BuildBusy(f'another catalogue build is running on {target}; nothing was touched') from None
+        raise
     try:
         yield lock
     finally:
-        lock.close()                                          # closing releases the flock unless a child still has the descriptor
+        with _guard:
+            lock.close()                                      # closing releases the flock unless a child still has the descriptor
+            if reconcile:
+                _reconciling.discard(held)
 
 
 def new_path(target):
@@ -121,7 +141,7 @@ def recover(target, wait=5):
     deadline = time.monotonic() + wait
     while True:
         try:
-            with build_lock(target):
+            with build_lock(target, patient=False):           # `wait` stays the limit
                 recover_locked(target)
             return
         except BuildBusy:
@@ -129,6 +149,20 @@ def recover(target, wait=5):
                 logger.warning('%s is being built; what an earlier build left is looked at later', target.name)
                 return
             time.sleep(0.1)
+
+
+def recover_now(target):
+    """One look, without waiting, for a rebuild that stopped; True while its marker is still there. The build lock keeps this from
+    running during a build of this app or of another process. Without a marker nothing is touched and no lock file is made."""
+    target = Path(target)
+    if not marker_path(target).exists():
+        return False
+    try:
+        with build_lock(target, patient=False):
+            recover_locked(target)
+    except BuildBusy:
+        pass
+    return marker_path(target).exists()
 
 
 def publish(new, target, *, keep_previous):

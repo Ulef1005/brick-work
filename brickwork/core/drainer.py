@@ -9,17 +9,19 @@ import time
 
 from datetime import datetime, timezone
 
-from ..store4 import build_child, jobs, reconcile_job, reconciling
+from ..store4 import build_child, jobs, reconcile_job, reconciling, swap
 from . import (add, errors, model_convert, models3d, move_files, part_prepare, part_search, pictures, pipeline, source_ops, instructions,
                instruction_scan, instruction_thumbnails)
 from .admin import begin_operation, end_operation, sweep_instruction_parts
-from .connect import connect
+from .connect import NoCatalogue, catalogue_path, connect
 from .media import media_root
+from .read_only import read_only
 from .sources.base import audit_origin
 from .sync import run_job
 
 logger = logging.getLogger(__name__)
 BUSY_TRIES = 1800                                   # the headless worker's, at least half an hour: a run which is waited for must end
+AWAY_WAIT = 5                                       # seconds to the next look while a rebuild has the catalogue moved aside
 
 # Two runners share the `job` table and each ignores the other's kinds: `store4.jobs` runs the two fetch kinds, `core.pipeline` the
 # app's own `item` jobs (M.8c). Both are looked at here: one poll, one stop.
@@ -43,6 +45,11 @@ def _take_postponed(path):
     return True
 
 
+def _rebuild_left(path):
+    """Is a rebuild's marker beside the catalogue; never on a read-only instance, which puts nothing right."""
+    return not read_only() and swap.marker_path(catalogue_path(path)).exists()
+
+
 def poll_delay(db):
     """None when nothing is queued, running, waiting or due for a retry; else seconds to the next look (at most 60)."""
     rows = db.execute(PENDING_SQL).fetchall()
@@ -62,9 +69,10 @@ def poll_delay(db):
 def pending(db):
     """Is there work for the drainer at start-up: an active job, or copies still pending on a finished one (`jobs.has_leftovers`;
     the process stopped before settling them). One drain settles what can be settled, then `poll_delay` lets the worker stop.
-    A due look for files missing after a move is work too, and so is file work the start postponed."""
+    A due look for files missing after a move is work too, and so is file work the start postponed, and a rebuild's marker."""
+    path = db.execute('PRAGMA database_list').fetchone()[2]
     return (db.execute(PENDING_SQL + ' LIMIT 1').fetchone() is not None or jobs.has_leftovers(db) or add.has_unsettled_fetches(db)
-            or move_files.due(db) or _resolved(db.execute('PRAGMA database_list').fetchone()[2]) in _POSTPONED)
+            or move_files.due(db) or _resolved(path) in _POSTPONED or _rebuild_left(path))
 
 
 def queue_file_work(db):
@@ -151,19 +159,40 @@ def drain_once(path, *, prepare=True, run=None):
 def loop(path, sleep, *, stop=None, prepare=True, busy_tries=None, run=None):
     """Drain due jobs, then sleep until the next deadline (including a busy part search build or part shape preparation); return when nothing
     is pending and nothing is left to prepare. It waits while a reconcile child writes the collection, and tries a busy database again,
-    at most `busy_tries` times in a row when that is given. `run` runs a queued reconcile in a child (`reconcile_job.drain`)."""
+    at most `busy_tries` times in a row when that is given. `run` runs a queued reconcile in a child (`reconcile_job.drain`).
+
+    A rebuild that stopped is put right when its build lock is free (`swap.recover_now`). While a rebuild has the catalogue moved
+    aside, that counts as a busy try. Without `busy_tries` the loop does not end while the rebuild's marker is there."""
     with audit_origin('app'):
         begin_operation()
         try:
             busy = 0
+            logged = False
             while stop is None or not stop.is_set():
                 if reconciling.reconciling():
                     sleep(1)
                     continue
+                left, again = False, AWAY_WAIT
+                if _rebuild_left(path):
+                    try:
+                        left = swap.recover_now(catalogue_path(path))
+                    except OSError:
+                        left, again = True, 60
+                        if not logged:
+                            logger.warning('What an unfinished catalogue build left was not cleaned up', exc_info=True)
+                            logged = True
                 try:
                     drain_once(path, prepare=prepare, run=run)
                     with closing(connect(path)) as db:
                         delay = poll_delay(db)
+                except NoCatalogue:
+                    if not (left or _rebuild_left(path)) or (busy_tries is not None and busy >= busy_tries):
+                        raise
+                    if not busy:
+                        logger.info('A rebuild has the catalogue moved aside; the background jobs are tried again')
+                    busy += 1
+                    sleep(AWAY_WAIT)
+                    continue
                 except sqlite3.OperationalError as exc:
                     if not errors.is_busy(exc) or (busy_tries is not None and busy >= busy_tries):
                         raise
@@ -177,6 +206,8 @@ def loop(path, sleep, *, stop=None, prepare=True, busy_tries=None, run=None):
                     if wait is not None:
                         wait = max(1, wait)
                         delay = wait if delay is None else min(delay, wait)
+                if left and busy_tries is None:
+                    delay = again if delay is None else min(delay, again)
                 if delay is None:
                     return
                 sleep(delay)
@@ -218,6 +249,8 @@ def start(app, path, fallback=None):
     launch = fallback or spawn
 
     def pending_work():
+        if _rebuild_left(path):                     # first: without the catalogue the `connect` below would fail
+            return True
         with closing(connect(path)) as db:
             queued = poll_delay(db) is not None or move_files.due(db) or _resolved(path) in _POSTPONED
         # a catalogue job may have ended while this drainer was stopping

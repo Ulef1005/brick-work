@@ -108,6 +108,9 @@ def test_a_part_no_other_set_holds_is_only_part(tmp_path, lines, count):
 def test_a_holder_without_a_real_colour_leaves_neither_fact(tmp_path, colour):
     found = of(made(tmp_path, {A: S([('3001', 4)]), B: S([('3001', colour)])}), A)
     assert found == {'new_part': (1, '3001', '4')}
+    real = of(made(tmp_path, {A: S([('3001', 4)]), B: S([('3001', 15)])}, name='e'), A)      # the same with a real colour
+    alone = of(made(tmp_path, {A: S([('3001', 4)]), B: S([('3023', colour)])}, name='f'), A)      # and without the other holder
+    assert set(real) == {'only_color', 'new_part'} and set(alone) == {'only_part', 'new_part'}
 
 
 def test_an_own_line_in_the_unknown_colour_gives_only_part(tmp_path):
@@ -242,6 +245,7 @@ def test_an_earlier_holder_in_no_colour_removes_new_part(tmp_path):
 def test_a_print_is_its_own_part(tmp_path):
     found = made(tmp_path, {A: S([('3001pr01', 4)]), B: S([('3001', 4)])})
     assert of(found, A)['only_part'] == (1, '3001pr01', '4') and of(found, B)['only_part'] == (1, '3001', '4')
+    assert not [key for key in found if key[1] == 'only_color']
 
 
 @pytest.mark.parametrize('year', (None, 0))
@@ -304,7 +308,7 @@ def test_an_adopted_set_has_facts_and_is_a_holder(tmp_path):
     assert rows(cat, 'SELECT id FROM item WHERE born_key=?', A) == [{'id': 1_000_000_003}]
     found = facts(cat)
     assert of(found, A) == {'only_part': (1, '3023', '0'), 'new_part': (2, '3001', '4')}
-    assert 'only_part' not in of(found, B)
+    assert not {'only_part', 'only_color'} & set(of(found, B))
 
 
 @pytest.mark.parametrize('before, after', [

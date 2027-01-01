@@ -16,23 +16,24 @@ import sys
 import threading
 
 from . import cli, errors
+from . import reconciling as reconcile_state
 
-LIMITS = dict(build=3600, lists=1800, reconcile=1800)         # seconds per step, read at call time
+LIMITS = dict(build=6 * 3600, lists=2 * 3600, reconcile=2 * 3600)    # seconds per step, read at call time; they only stop a hang
 ROOT = str(Path(__file__).resolve().parents[2])
 PATHS = ('data', 'collection', 'catalogue', 'source', 'target', 'mappings_dir', 'local_dir', 'directory')     # request keys that are paths
 WHAT = dict(build='catalogue build', lists='import of the BrickLink item lists', reconcile='reconcile')
 KEPT = 'The catalogue that was in place before is kept.'
-# The step is two transactions, the activation and then the reconcile: the first may be committed when the second is stopped.
-RECONCILE_KEPT = 'The reconcile changed nothing; at most the new catalogue and its colours were recorded before it.'
+IN_PLACE = 'The new catalogue is in place, but the job did not finish. Run Reconcile now.'
+# The activation and the reconcile are one transaction each, either may be committed when the child ends; a second run changes nothing.
+MAY_HAVE_FINISHED = 'It may have finished all the same. Run Reconcile now again: it is safe to repeat.'
 PR_SET_PDEATHSIG = 1
 OOM_SCORE = '/proc/self/oom_score_adj'
 logger = logging.getLogger(__name__)
-_reconciles = 0
 
 
 def reconciling():
-    """True while a reconcile child of this process runs: it holds the collection's write lock."""
-    return _reconciles > 0
+    """True while a reconcile child of this process runs (`store4.reconciling`, looked up at call time)."""
+    return reconcile_state.reconciling()
 
 
 # ---------- parent ----------
@@ -44,8 +45,8 @@ def _command():
 
 def run(step, request, *, lock=None, limit=None):
     """Run `step` in a child and return its result. `lock` is the open build lock file, which the child keeps open, so the lock is held
-    until the child is gone too. Raises the child's `Store4Error`, `RuntimeError` for any other failure in it, `BuildKilled` or
-    `BuildOverLimit`. The child is gone when this returns or raises."""
+    until the child is gone too. Raises the child's `Store4Error`, `RuntimeError` for any other failure in it, `BuildKilled`,
+    `BuildNoResult` or `BuildOverLimit`. The child is gone when this returns or raises."""
     limit = LIMITS[step] if limit is None else limit
     request = {k: str(Path(v).absolute()) if k in PATHS and v is not None else v for k, v in request.items()}   # the child's cwd differs
     with _counted(step):
@@ -54,34 +55,35 @@ def run(step, request, *, lock=None, limit=None):
         try:
             payload = json.dumps(dict(step=step, request=request, parent=os.getpid(), lifeline=reading)).encode()
             fds = (reading,) if lock is None else (reading, lock.fileno())
-            code, out = _talk(payload, fds, step, limit)
+            before = _identity(request.get('target'))
+            try:
+                code, out = _talk(payload, fds, limit)
+            except subprocess.TimeoutExpired:
+                facts = _facts(step, request, before)
+                raise errors.BuildOverLimit(f'The {WHAT[step]} took longer than {_span(limit)} and was stopped. {_after(facts)}') from None
         finally:
             os.close(reading)
             os.close(writing)
-    return _result(step, code, out)
+    return _result(step, code, out, _facts(step, request, before))
 
 
 @contextmanager
 def _counted(step):
-    global _reconciles
     if step != 'reconcile':
         yield
         return
-    _reconciles += 1
+    reconcile_state.running += 1
     try:
         yield
     finally:
-        _reconciles -= 1
+        reconcile_state.running -= 1
 
 
-def _talk(payload, fds, step, limit):
+def _talk(payload, fds, limit):
     """(return code, stdout) of one child; it is killed and reaped before any way out."""
     proc = subprocess.Popen(_command(), cwd=ROOT, stdin=subprocess.PIPE, stdout=subprocess.PIPE, pass_fds=fds)
     try:
         out, _ = proc.communicate(payload, timeout=limit)      # cooperative under gevent
-    except subprocess.TimeoutExpired:
-        _end(proc)
-        raise errors.BuildOverLimit(f'The {WHAT[step]} took longer than {_span(limit)} and was stopped. {_after(step)}') from None
     except BaseException:                                     # GreenletExit included: the caller cleans up only when the child is gone
         _end(proc)
         raise
@@ -99,15 +101,38 @@ def _end(proc):
 
 
 def _span(seconds):
-    value, unit = (seconds, 'second') if seconds < 60 else (seconds / 60, 'minute')
+    if seconds < 60:
+        value, unit = seconds, 'second'
+    elif seconds < 3600:
+        value, unit = seconds / 60, 'minute'
+    else:
+        value, unit = seconds / 3600, 'hour'
     return f'{value:g} {unit}' + ('' if value == 1 else 's')
 
 
-def _after(step):
-    return f'{RECONCILE_KEPT if step == "reconcile" else KEPT} Try again when less is running.'
+def _identity(path):
+    """What tells one file at `path` from another that replaced it; None when there is none."""
+    if path is None:
+        return None
+    try:
+        found = os.stat(path)
+    except FileNotFoundError:
+        return None
+    return found.st_dev, found.st_ino, found.st_mtime_ns, found.st_size
 
 
-def _result(step, code, out):
+def _facts(step, request, before):
+    """What is known after a child that did not answer, looked at once it is gone: it may have published or committed before it ended."""
+    if step == 'reconcile':
+        return MAY_HAVE_FINISHED
+    return KEPT if _identity(request.get('target')) == before else IN_PLACE
+
+
+def _after(facts):
+    return facts if facts == IN_PLACE else f'{facts} Try again when less is running.'
+
+
+def _result(step, code, out, facts):
     reply = None
     if code >= 0:
         try:
@@ -116,7 +141,9 @@ def _result(step, code, out):
             pass
     if not isinstance(reply, dict) or not ('result' in reply or 'error' in reply):
         logger.warning('The child of the %s ended with return code %s and no result', WHAT[step], code)
-        raise errors.BuildKilled(f'The {WHAT[step]} was stopped by the system, perhaps because memory ran out. {_after(step)}')
+        if code < 0:                                          # a signal; anything else is the child's own end
+            raise errors.BuildKilled(f'The {WHAT[step]} was stopped by the system, perhaps because memory ran out. {_after(facts)}')
+        raise errors.BuildNoResult(f'The {WHAT[step]} ended without a result. The details are in the server log. {facts}')
     if 'error' in reply:
         _raise(reply['error'])
     return reply['result']
@@ -155,7 +182,8 @@ def perform(step, request):
     if step == 'reconcile':
         paths = cli.Paths(request['data'])
         paths.collection, paths.catalogue = at('collection'), at('catalogue')
-        activated, reconciled = cli.activate_and_reconcile(paths, request.get('operation_key'))
+        origin = dict(via=request['via']) if 'via' in request else {}
+        activated, reconciled = cli.activate_and_reconcile(paths, request.get('operation_key'), **origin)
         return dict(activation=activated, reconcile=reconciled, summary=cli.summary(reconciled))
     raise ValueError(f'unknown step {step!r}')
 
@@ -203,8 +231,11 @@ def main():
     except Exception as exc:
         store4 = isinstance(exc, errors.Store4Error)
         wraps = errors._wraps_sqlite(exc)
-        if not store4 or wraps:                               # the parent gets no traceback: it is logged here
+        busy = any(errors.is_busy(item) for item in errors.chain(exc))
+        if busy or wraps or not store4:                       # the parent gets no traceback: it is logged here
             logger.exception('The %s failed in its child process', WHAT.get(message['step'], 'catalogue step'))
+        if busy:                                              # the page says to try again, not the generic words
+            exc, store4, wraps = errors.DatabaseBusy(errors.BUSY), True, False
         text = json.dumps(dict(error={'class': type(exc).__name__, 'message': str(exc) if store4 else '', 'store4': store4, 'sqlite': wraps}))
     with os.fdopen(answer, 'w') as out:
         out.write(text)

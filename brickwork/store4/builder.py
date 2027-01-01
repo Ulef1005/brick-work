@@ -163,14 +163,19 @@ def _build_locked(dump_dir, target, collection, app_version, now, mappings_dir, 
     return report
 
 
+def _build_pragmas(db):
+    """How the building connection is set, before its transaction. One place, so the memory test builds as the build does."""
+    db.execute('PRAGMA foreign_keys=OFF')
+    db.execute('PRAGMA synchronous=OFF')
+    db.execute('PRAGMA temp_store=FILE')                      # the collected lines spill to disk; cannot change inside a transaction
+    db.execute('PRAGMA temp.cache_size=-8192')                # KiB
+
+
 def _build_new(dump, new, old, coll, seeds, app_version, started_at, now, mappings_dir, local_dir):
     db = create_catalogue(new)
     db.isolation_level = None
     try:
-        db.execute('PRAGMA foreign_keys=OFF')
-        db.execute('PRAGMA synchronous=OFF')
-        db.execute('PRAGMA temp_store=FILE')                  # the collected lines spill to disk; cannot change inside a transaction
-        db.execute('PRAGMA temp.cache_size=-8192')            # KiB
+        _build_pragmas(db)
         db.execute('BEGIN')
         report = _load(db, dump, old, coll, seeds, app_version, started_at, now, mappings_dir, local_dir)
         db.execute('COMMIT')

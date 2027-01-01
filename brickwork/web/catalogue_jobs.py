@@ -139,7 +139,10 @@ def start(paths, kind, *, folder=None, background=True, operation_key=None):
     # Before the checks, which look for the catalogue file. Outside the admission lock: `recover` may sleep, and a second start waiting
     # on that flock would stop the whole gevent worker.
     if not _running(paths):
-        swap.recover(paths.catalogue)
+        try:
+            swap.recover(paths.catalogue)
+        except OSError:                                       # as at the app's start: the job's own checks decide
+            logger.warning('What an unfinished catalogue build left was not cleaned up', exc_info=True)
     with _admission(paths):
         current = read(paths)
         if current and current['state'] == 'running':

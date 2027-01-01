@@ -5,6 +5,7 @@
 from pathlib import Path
 
 from ..store4 import connect as store4_connect
+from ..store4 import reconciling
 from ..store4.errors import CatalogueError, SchemaMismatch, StaleSchema, UpgradeFailed
 from . import errors
 
@@ -47,9 +48,8 @@ def connect(path='brickwork.db', *, read_only=False, require_catalogue=True):
                        f'({exc})') from None
     except CatalogueError as exc:
         raise NoCatalogue(str(exc)) from None
-    from ..store4 import build_child                        # late: it imports store4.cli, which would make an import cycle here
-    if build_child.reconciling():
-        db.execute('PRAGMA busy_timeout=500')               # a wait inside SQLite's C code stops the whole gevent worker, so it must be short
+    if reconciling.reconciling():
+        db.execute(f'PRAGMA busy_timeout={reconciling.BUSY_MS}')    # a read or a bare write can wait too, not only BEGIN IMMEDIATE
     return db
 
 

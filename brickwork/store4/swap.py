@@ -59,10 +59,15 @@ def marker_path(target):
     return target.with_name(target.name + MARKER)
 
 
+def _marker_part(target):
+    marker = marker_path(target)
+    return marker.with_name(marker.name + '.part')
+
+
 def mark_rebuilding(target, aside):
     """Durably record, before the move, which file the old catalogue is about to become. The caller holds the build lock."""
     marker = marker_path(target)
-    part = marker.with_name(marker.name + '.part')
+    part = _marker_part(target)
     part.write_text(json.dumps(dict(aside=Path(aside).name)), encoding='utf-8')
     fsync(part)
     os.replace(part, marker)
@@ -102,6 +107,7 @@ def recover_locked(target):
             put_back(aside, target)
             logger.warning('The rebuild did not finish: %s is back in place', target.name)
         unmark(target)
+    _marker_part(target).unlink(missing_ok=True)              # a marker that was never finished: nothing was moved yet
     remove_new(new_path(target))
 
 
@@ -109,7 +115,7 @@ def recover(target, wait=5):
     """`recover_locked` under the build lock, only when something was left behind (else no file is touched or made). The lock is
     waited for up to `wait` seconds: the child of a killed app is about to end."""
     target = Path(target)
-    if not (marker_path(target).exists() or new_path(target).exists()):
+    if not any(p.exists() for p in (marker_path(target), _marker_part(target), new_path(target))):
         return
     deadline = time.monotonic() + wait
     while True:

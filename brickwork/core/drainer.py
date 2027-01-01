@@ -8,7 +8,7 @@ import time
 
 from datetime import datetime, timezone
 
-from ..store4 import jobs, reconcile_job
+from ..store4 import build_child, jobs, reconcile_job, reconciling
 from . import add, errors, model_convert, models3d, part_prepare, part_search, pictures, pipeline, source_ops, instructions, instruction_scan, instruction_thumbnails
 from .admin import begin_operation, end_operation, sweep_instruction_parts
 from .connect import connect
@@ -17,7 +17,7 @@ from .sources.base import audit_origin
 from .sync import run_job
 
 logger = logging.getLogger(__name__)
-BUSY_TRIES = 1800                                   # the headless worker's: at least half an hour, as long as a reconcile may take
+BUSY_TRIES = 1800                                   # the headless worker's, at least half an hour: a run which is waited for must end
 
 # Two runners share the `job` table and each ignores the other's kinds: `store4.jobs` runs the two fetch kinds, `core.pipeline` the
 # app's own `item` jobs (M.8c). Both are looked at here: one poll, one stop.
@@ -81,7 +81,7 @@ def requeue_configured_keys(db):
         pass                                                            # a collection without its tables yet: nothing waits
 
 
-def drain_once(path, *, prepare=True):
+def drain_once(path, *, prepare=True, run=None):
     """One pass of both runners. The fetch jobs go first: a BrickLink or Rebrickable list a pipeline job looks for may have landed.
     Then the copies a finished Fetch from Rebrickable asked for are made (`add.settle_fetches`); their pipeline job runs on the next pass.
     Then, with the collection closed so that no lock is held, a due part search index is built and, when no job can run now, one common
@@ -91,7 +91,7 @@ def drain_once(path, *, prepare=True):
         # #217: a copy that switched to its BrickLink list by itself has new lines; queue the pictures they lack
         switched = [s['copy_id'] for r in fetched for s in r.get('settled') or () if s.get('outcome') == 'switched']
         ran = fetched + pipeline.drain(db) + instructions.Downloads(db).drain() + instruction_scan.Scans(db).drain() + instruction_thumbnails.Thumbnails(db).drain() + run_job.drain(db)    # a sync run takes minutes: after the quick runners
-        reconcile_job.drain(db)
+        reconcile_job.drain(db, run=run)
         add.settle_fetches(db)
         pictures.queue_for_copies(db, switched)
         delay = poll_delay(db)
@@ -107,21 +107,20 @@ def drain_once(path, *, prepare=True):
     return ran
 
 
-def loop(path, sleep, *, stop=None, prepare=True, busy_tries=None):
+def loop(path, sleep, *, stop=None, prepare=True, busy_tries=None, run=None):
     """Drain due jobs, then sleep until the next deadline (including a busy part search build or part shape preparation); return when nothing
     is pending and nothing is left to prepare. It waits while a reconcile child writes the collection, and tries a busy database again,
-    at most `busy_tries` times in a row when that is given."""
-    from ..store4 import build_child                        # late: it imports store4.cli, which would make an import cycle here
+    at most `busy_tries` times in a row when that is given. `run` runs a queued reconcile in a child (`reconcile_job.drain`)."""
     with audit_origin('app'):
         begin_operation()
         try:
             busy = 0
             while stop is None or not stop.is_set():
-                if build_child.reconciling():
+                if reconciling.reconciling():
                     sleep(1)
                     continue
                 try:
-                    drain_once(path, prepare=prepare)
+                    drain_once(path, prepare=prepare, run=run)
                     with closing(connect(path)) as db:
                         delay = poll_delay(db)
                 except sqlite3.OperationalError as exc:
@@ -187,7 +186,7 @@ def start(app, path, fallback=None):
         try:
             with app.app_context():
                 while True:
-                    loop(path, sleep)
+                    loop(path, sleep, run=build_child.run)          # in the web app a queued reconcile must not hold the worker
                     with LOCK:
                         if not pending_work():
                             app.extensions['bw_import_worker_active'] = False

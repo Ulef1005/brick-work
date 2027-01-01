@@ -208,10 +208,10 @@ def write_manifest(directory, entries, day):
 
 # ---------- build, activate, reconcile ----------
 
-def activate_and_reconcile(paths, operation_key=None):
+def activate_and_reconcile(paths, operation_key=None, via='cli'):
     with closing(connect(paths.collection, paths.catalogue)) as db:
-        activated = activate(db, via='cli', operation_key=operation_key)
-        reconciled = reconcile(db, via='cli', operation_key=operation_key)
+        activated = activate(db, via=via, operation_key=operation_key)
+        reconciled = reconcile(db, via=via, operation_key=operation_key)
     return activated, reconciled
 
 

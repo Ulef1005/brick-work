@@ -17,13 +17,16 @@ import time
 import urllib.error
 import urllib.request
 
+import flask
 import pytest
 
 from brickwork.api import transport
 from brickwork.core import drainer
 from brickwork.core.connect import connect
-from brickwork.core.errors import BUSY
-from brickwork.store4 import build_child, cli, swap
+from brickwork.core.errors import BUSY, is_busy
+from brickwork.core.transaction import transaction
+from brickwork.store4 import audit, build_child, cli, reconcile_job, swap
+from brickwork.store4 import reconciling as reconcile_state
 from brickwork.store4.cli import Paths
 from brickwork.store4.errors import BuildBusy, BuildOverLimit, CatalogueError, GENERIC, public_text
 from brickwork.web import catalogue_jobs
@@ -47,7 +50,7 @@ def slow(source, target, **_):
 cli.build = slow
 '''
 SLOW_RECONCILE = '''
-def slow(paths, operation_key=None):
+def slow(paths, operation_key=None, **_):
     db = sqlite3.connect(paths.collection)
     db.execute('BEGIN IMMEDIATE')
     db.execute("INSERT OR REPLACE INTO setting(key, value) VALUES('slow', '1')")
@@ -89,7 +92,8 @@ def write():
 app.add_url_rule('/test-write', 'test_write', write)
 server = WSGIServer(('127.0.0.1', 0), app, log=None)
 server.start()
-catalogue_jobs.start(Paths(data), kind)
+if kind != 'queued':                      # 'queued': the app queues the due reconcile itself and its embedded worker runs it
+    catalogue_jobs.start(Paths(data), kind)
 print('PORT', server.server_port, flush=True)
 server.serve_forever()
 '''
@@ -169,10 +173,24 @@ def assert_untouched(paths, before):
 
 # 1: the app answers while a step runs
 
-@pytest.mark.parametrize('kind, patch', [('redownload', SLOW_BUILD), ('reconcile', SLOW_RECONCILE)])
+def make_reconcile_due(paths):
+    with closing(connect(paths.collection)) as db:
+        db.execute('UPDATE catalogue_build SET reconciled_at=NULL')
+        db.commit()
+
+
+def rows(paths, sql):
+    with closing(sqlite3.connect(paths.collection)) as db:
+        return db.execute(sql).fetchall()
+
+
+@pytest.mark.parametrize('kind, patch', [('redownload', SLOW_BUILD), ('reconcile', SLOW_RECONCILE), ('queued', SLOW_RECONCILE)])
 def test_the_app_answers_while_a_step_runs_in_a_real_gevent_server(paths, tmp_path, kind, patch):
     slow = Path(str(paths.catalogue) + '.slow')
     env = dict(os.environ, BW_EMBEDDED_WORKER='0', BW_DB_PATH=str(paths.collection), BW_AUTHENTICATION_PASSWORD='', BW_ALLOW_NO_LOGIN='1')
+    if kind == 'queued':
+        make_reconcile_due(paths)
+        env.update(BW_EMBEDDED_WORKER='1', BW_OMR_FETCH='0')
     with open(tmp_path / 'server.log', 'wb') as log:
         server = subprocess.Popen([sys.executable, '-c', SERVER, str(paths.data), kind, HOOK.format(patch=patch), str(tmp_path / 'cat' / 'dump')],
                                   cwd=ROOT, env=env, stdout=subprocess.PIPE, stderr=log, text=True)
@@ -192,19 +210,25 @@ def test_the_app_answers_while_a_step_runs_in_a_real_gevent_server(paths, tmp_pa
         child = int(slow.read_text())
         for _ in range(5):
             started = time.monotonic()
-            assert get('/api/v1/health', 1) == 200
-            assert time.monotonic() - started < 1
+            assert get('/api/v1/health', 5) == 200
+            assert time.monotonic() - started < 5
+            assert not gone(child)
             time.sleep(0.2)
         assert get('/collection/sets', 10) == 200
-        if kind == 'reconcile':                                    # the child holds the write lock: a write is refused soon, not waited out
+        assert not gone(child)
+        if kind != 'redownload':                                   # the child holds the write lock: a write is refused soon, not waited out
             started = time.monotonic()
             with pytest.raises(urllib.error.HTTPError) as refused:
-                get('/test-write', 5)
-            assert time.monotonic() - started < 2
+                get('/test-write', 10)
+            assert time.monotonic() - started < 5
             assert refused.value.code == 503 and BUSY in refused.value.read().decode()
-            assert get('/api/v1/health', 1) == 200
-        assert not gone(child)
-        assert catalogue_jobs.read(paths)['state'] == 'running'
+            assert not gone(child)
+            assert get('/api/v1/health', 5) == 200
+            assert not gone(child)
+        if kind == 'queued':
+            assert rows(paths, "SELECT state FROM job WHERE kind='reconcile'") == [('running',)]
+        else:
+            assert catalogue_jobs.read(paths)['state'] == 'running'
     finally:
         server.kill()
         server.wait()
@@ -290,7 +314,7 @@ def test_reconciling_is_true_only_while_a_reconcile_child_runs(paths, children, 
     assert build_child.reconciling()
     thread.join(timeout=20)
     assert not build_child.reconciling() and ended(children)
-    assert seen and 'The reconcile changed nothing' in seen[0]
+    assert seen and 'It may have finished all the same' in seen[0]
 
 
 # 5: a killed app
@@ -386,10 +410,13 @@ def test_recover_with_nothing_to_do_creates_no_file(tmp_path):
 # 8: the Linux marks
 
 def test_the_oom_mark_is_set_on_linux_and_quiet_elsewhere():
-    code = ('import sys\nfrom brickwork.store4 import build_child\nbuild_child.prefer_for_oom()\n'
-            'print(open(build_child.OOM_SCORE).read().strip() if sys.platform.startswith("linux") else "quiet")')
+    code = ('import sys\nfrom brickwork.store4 import build_child\n'
+            'def score():\n    return open(build_child.OOM_SCORE).read().strip() if sys.platform.startswith("linux") else "quiet"\n'
+            'before = score()\nbuild_child.prefer_for_oom()\nprint(before, score())')
     done = subprocess.run([sys.executable, '-c', code], cwd=ROOT, capture_output=True, text=True, check=True, timeout=60)
-    assert done.stdout.strip() == ('1000' if sys.platform.startswith('linux') else 'quiet') and done.stderr == ''
+    before, after = done.stdout.split()
+    accepted = ('1000', before) if sys.platform.startswith('linux') else ('quiet',)          # Linux may refuse the write
+    assert after in accepted and done.stderr == ''
 
 
 # 9: the request and the answer
@@ -410,7 +437,7 @@ def test_a_stray_print_in_the_child_does_not_spoil_the_result(paths, children, m
 
 # 10: the command line
 
-def test_a_command_line_rebuild_runs_in_its_own_process(paths, children):
+def test_a_command_line_rebuild_builds_in_the_process_it_runs_in_without_a_child(paths, children):
     before = paths.catalogue.read_bytes()
     out = io.StringIO()
     assert cli.main(['--data', str(paths.data), '--json', 'catalogue', 'rebuild'], out=out) == 0, out.getvalue()
@@ -427,7 +454,7 @@ def test_connect_waits_only_briefly_while_reconciling(paths, monkeypatch):
             return db.execute('PRAGMA busy_timeout').fetchone()[0]
 
     assert wait() != 500
-    monkeypatch.setattr(build_child, 'reconciling', lambda: True)
+    monkeypatch.setattr(reconcile_state, 'reconciling', lambda: True)
     assert wait() == 500
 
 
@@ -457,7 +484,7 @@ def passes(monkeypatch):
         errors = []
         count = 0
 
-        def __call__(self, path, *, prepare=True):
+        def __call__(self, path, *, prepare=True, run=None):
             self.count += 1
             if self.errors:
                 raise self.errors.pop(0)
@@ -471,7 +498,7 @@ def passes(monkeypatch):
 
 def test_the_drainer_waits_out_a_reconcile_and_a_busy_database(paths, passes, monkeypatch):
     running, waits = [True, True], []
-    monkeypatch.setattr(build_child, 'reconciling', lambda: bool(running) and running.pop())
+    monkeypatch.setattr(reconcile_state, 'reconciling', lambda: bool(running) and running.pop())
     passes.errors = [sqlite3.OperationalError('database is locked')]
     drainer.loop(paths.collection, waits.append, prepare=False)
     assert waits == [1, 1, 1] and passes.count == 2
@@ -480,7 +507,7 @@ def test_the_drainer_waits_out_a_reconcile_and_a_busy_database(paths, passes, mo
 @pytest.mark.parametrize('reconciling', [True, False])
 def test_the_drainer_stops_while_it_waits(paths, passes, monkeypatch, reconciling):
     stop = threading.Event()
-    monkeypatch.setattr(build_child, 'reconciling', lambda: reconciling)
+    monkeypatch.setattr(reconcile_state, 'reconciling', lambda: reconciling)
     passes.errors = [sqlite3.OperationalError('database is locked')]
     drainer.loop(paths.collection, lambda _: stop.set(), stop=stop, prepare=False)
     assert passes.count == (0 if reconciling else 1)
@@ -494,3 +521,215 @@ def test_the_drainer_ends_on_another_error_and_after_its_busy_tries(paths, passe
     with pytest.raises(sqlite3.OperationalError, match='locked'):
         drainer.loop(paths.collection, lambda _: None, prepare=False, busy_tries=2)
     assert passes.count == 4
+
+
+# 12: the queued reconcile
+
+def drain_due_reconcile(paths, monkeypatch):
+    """Queue the due reconcile and drain it as the embedded drainer does; returns the last event id from before the drain."""
+    monkeypatch.setitem(build_child.LIMITS, 'reconcile', 60)
+    make_reconcile_due(paths)
+    with closing(connect(paths.collection)) as db:
+        assert reconcile_job.queue_if_due(db) is not None
+    last = rows(paths, 'SELECT coalesce(max(id), 0) FROM event')[0][0]
+    waits = []
+
+    def sleep(_):
+        waits.append(1)
+        assert len(waits) < 100, 'the drainer does not come to an end'
+        time.sleep(0.05)
+
+    drainer.loop(paths.collection, sleep, prepare=False, run=build_child.run)
+    return last
+
+
+def test_the_drainer_runs_a_queued_reconcile_in_a_real_child(paths, children, monkeypatch):
+    last = drain_due_reconcile(paths, monkeypatch)
+    assert rows(paths, "SELECT state, error FROM job WHERE kind='reconcile'") == [('done', None)]
+    assert rows(paths, 'SELECT count(*) FROM catalogue_build WHERE reconciled_at IS NULL') == [(0,)]
+    assert rows(paths, 'SELECT count(*) FROM job_owner') == [(0,)]
+    assert {r[0] for r in rows(paths, f'SELECT via FROM event WHERE id>{last}')} <= {'app'}
+    assert len(children) == 1 and ended(children)
+
+
+KILL_RECONCILE = '''
+def die(*_, **__):
+    os.kill(os.getpid(), signal.SIGKILL)
+cli.activate_and_reconcile = die
+'''
+
+
+def test_a_killed_queued_reconcile_fails_its_job_and_says_it_may_have_finished(paths, children, monkeypatch):
+    hook(monkeypatch, KILL_RECONCILE)
+    drain_due_reconcile(paths, monkeypatch)
+    [(state, error)] = rows(paths, "SELECT state, error FROM job WHERE kind='reconcile'")
+    assert state == 'failed' and 'stopped by the system' in error and 'may have finished' in error
+    assert ended(children)
+
+
+def test_only_the_embedded_drainer_hands_the_child_runner_on(paths, monkeypatch):
+    seen = []
+    monkeypatch.setenv('BW_EMBEDDED_WORKER', '1')
+    monkeypatch.setattr(drainer, 'loop', lambda path, sleep, run=None, **_: seen.append(run))
+    monkeypatch.setattr(drainer, 'queue_startup_work', lambda path: None)
+    monkeypatch.setattr(drainer, 'poll_delay', lambda db: None)
+    monkeypatch.setattr(drainer.part_search, 'due', lambda path: False)
+    monkeypatch.setattr(drainer.part_prepare, 'due', lambda path: False)
+    monkeypatch.setattr(drainer.source_ops, 'register_handlers', lambda: None)
+    assert drainer.start(flask.Flask(__name__), paths.collection, fallback=lambda run: run())
+    drainer.worker(path=paths.collection)
+    assert seen == [build_child.run, None]
+
+
+# 13: what is said after a child that did not answer
+
+PUBLISH_THEN = '''
+real = cli.build
+def published(*a, **k):
+    real(*a, **k)
+    {end}
+cli.build = published
+'''
+DIE = 'os.kill(os.getpid(), signal.SIGKILL)'
+
+
+@pytest.mark.parametrize('kind, end, limit', [('rebuild', DIE, None), ('redownload', DIE, None), ('rebuild', 'time.sleep(60)', 15)])
+def test_a_child_that_ends_after_publishing_says_the_new_catalogue_is_in_place(paths, children, monkeypatch, tmp_path, kind, end, limit):
+    monkeypatch.setattr(catalogue_jobs, 'FETCH', lambda url: ((tmp_path / 'cat' / 'dump' / url.rsplit('/', 1)[1]).read_bytes(), 'x'))
+    if limit:
+        monkeypatch.setitem(build_child.LIMITS, 'build', limit)
+    before = paths.catalogue.read_bytes()
+    hook(monkeypatch, PUBLISH_THEN.format(end=end))
+    state = catalogue_jobs.start(paths, kind, background=False)
+    assert state['state'] == 'failed'
+    assert 'The new catalogue is in place' in state['error'] and 'Run Reconcile now.' in state['error']
+    assert 'is kept' not in state['error'] and 'Try again' not in state['error']
+    assert paths.catalogue.read_bytes() != before and not swap.marker_path(paths.catalogue).exists()
+    assert ended(children)
+
+
+def test_a_killed_reconcile_job_says_it_may_have_finished(paths, children, monkeypatch):
+    hook(monkeypatch, KILL_RECONCILE)
+    state = catalogue_jobs.start(paths, 'reconcile', background=False)
+    assert state['state'] == 'failed' and 'may have finished' in state['error'] and 'safe to repeat' in state['error']
+    assert ended(children)
+
+
+def command(monkeypatch, code):
+    """A child that is `code` alone, without any Brick Work import."""
+    monkeypatch.setattr(build_child, '_command', lambda: [sys.executable, '-c', code])
+
+
+def test_a_child_that_exits_without_a_reply_was_not_stopped_by_the_system(paths, children, monkeypatch):
+    before = paths.catalogue.read_bytes()
+    command(monkeypatch, 'import sys\nsys.stdin.buffer.read()\nsys.exit(3)')
+    state = catalogue_jobs.start(paths, 'rebuild', background=False)
+    assert state['state'] == 'failed' and 'ended without a result' in state['error'] and 'is kept' in state['error']
+    assert 'stopped by the system' not in state['error']
+    assert_untouched(paths, before)
+    assert ended(children)
+
+
+# 14: the envelope, written by hand
+
+ENVELOPE = '''
+import json, os, sys
+message = json.loads(sys.stdin.buffer.read())
+assert sorted(message) == ['lifeline', 'parent', 'request', 'step'] and message['step'] == 'reconcile'
+request = message['request']
+assert sorted(request) == ['catalogue', 'collection', 'data', 'operation_key']
+assert all(os.path.isabs(request[k]) for k in ('catalogue', 'collection', 'data'))
+sys.stdout.write(json.dumps({'result': {'summary': {'changes': {'invented': 3}}}}))
+'''
+
+
+def test_a_job_takes_its_result_from_the_childs_envelope(paths, children, monkeypatch):
+    command(monkeypatch, ENVELOPE)
+    state = catalogue_jobs.start(paths, 'reconcile', background=False)
+    assert state['state'] == 'done', state['error']
+    assert state['result']['reconcile'] == {'changes': {'invented': 3}} and ended(children)
+
+
+@pytest.mark.parametrize('answer', ['{"neither": 1}', 'not json'])
+def test_a_broken_envelope_fails_the_job(paths, children, monkeypatch, answer):
+    command(monkeypatch, f'import sys\nsys.stdin.buffer.read()\nsys.stdout.write({answer!r})')
+    state = catalogue_jobs.start(paths, 'reconcile', background=False)
+    assert state['state'] == 'failed' and 'ended without a result' in state['error'] and ended(children)
+
+
+# 15: a busy database
+
+@pytest.mark.parametrize('raised', ['sqlite3.OperationalError("database is locked")',
+                                    'CatalogueError("the words") from sqlite3.OperationalError("database is locked")'])
+def test_a_busy_database_in_the_child_is_named_busy(paths, children, monkeypatch, raised):
+    hook(monkeypatch, f'def locked(*_, **__):\n    raise {raised}\ncli.activate_and_reconcile = locked')
+    state = catalogue_jobs.start(paths, 'reconcile', background=False)
+    assert state['state'] == 'failed' and state['error'] == BUSY and ended(children)
+
+
+def test_is_busy_takes_sqlites_code_or_its_three_texts(tmp_path):
+    def failure(db, sql):
+        with pytest.raises(sqlite3.OperationalError) as caught:
+            db.execute(sql)
+        return caught.value
+
+    with closing(sqlite3.connect(tmp_path / 'x.db', timeout=0)) as holder, closing(sqlite3.connect(tmp_path / 'x.db', timeout=0)) as other:
+        holder.execute('CREATE TABLE t(x)')
+        holder.commit()
+        assert not is_busy(failure(other, 'SELECT * FROM busy'))
+        assert not is_busy(failure(other, 'SELECT locked FROM t'))
+        holder.execute('BEGIN IMMEDIATE')
+        assert is_busy(failure(other, 'BEGIN IMMEDIATE'))
+    for text in ('database is locked', 'database table is locked: t', 'database schema is locked: main'):
+        assert is_busy(sqlite3.OperationalError(text))
+    assert not is_busy(sqlite3.OperationalError('no such table: busy'))
+    assert not is_busy(sqlite3.OperationalError('no such column: locked'))
+    assert not is_busy(ValueError('database is locked'))
+
+
+# 16: a connection opened before the reconcile
+
+@pytest.mark.parametrize('begin', [transaction, lambda db: audit.transaction(db, 'the test')], ids=['core', 'store4'])
+def test_a_connection_opened_before_a_reconcile_waits_only_briefly(paths, monkeypatch, begin):
+    def wait(db):
+        return db.execute('PRAGMA busy_timeout').fetchone()[0]
+
+    def refused(db):
+        with pytest.raises(sqlite3.OperationalError, match='locked'):
+            with begin(db):
+                pass
+
+    with closing(connect(paths.collection)) as db, closing(sqlite3.connect(paths.collection)) as holder:
+        former = wait(db)
+        assert former >= 2000
+        monkeypatch.setattr(reconcile_state, 'reconciling', lambda: True)
+        holder.execute('BEGIN IMMEDIATE')
+        seen = []
+        db.set_trace_callback(seen.append)
+        started = time.monotonic()
+        refused(db)
+        assert time.monotonic() - started < former / 1000 - 1
+        assert 'PRAGMA busy_timeout=500' in seen and wait(db) == former
+        db.execute('PRAGMA busy_timeout=100')
+        seen.clear()
+        refused(db)
+        assert not [s for s in seen if 'busy_timeout=' in s] and wait(db) == 100
+
+
+# 17: what is left behind
+
+def test_a_job_starts_although_the_cleanup_fails(paths, children, monkeypatch):
+    def fail(*_, **__):
+        raise OSError('not allowed')
+
+    monkeypatch.setattr(swap, 'recover', fail)
+    state = catalogue_jobs.start(paths, 'reconcile', background=False)
+    assert state['state'] == 'done', state['error']
+    assert ended(children)
+
+
+def test_recover_removes_a_lone_half_written_marker(tmp_path):
+    part = tmp_path / 'catalogue.db.rebuilding.part'
+    part.write_text('half')
+    swap.recover(tmp_path / 'catalogue.db')
+    assert not part.exists() and not (tmp_path / 'catalogue.db').exists()

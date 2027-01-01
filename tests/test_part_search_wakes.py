@@ -58,7 +58,7 @@ def test_drainer_start_runs_again_when_index_becomes_due(app4, pair, monkeypatch
     monkeypatch.setattr(drainer.source_ops, 'register_handlers', lambda: None)
     calls = []
 
-    def fake_loop(path, sleep, *, stop=None):
+    def fake_loop(path, sleep, *, stop=None, run=None):
         calls.append(len(calls) + 1)
         if len(calls) == 1:
             ps.index_path(path).unlink()

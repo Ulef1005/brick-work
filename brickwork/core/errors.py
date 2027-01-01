@@ -1,6 +1,9 @@
 """Stable domain failures and their transport status, independent of Flask."""
 from types import MappingProxyType
 
+# The busy answer of a locked database and the one test for it. They live in store4, whose child process needs them: use these.
+from ..store4.errors import BUSY, is_busy  # noqa: F401  (re-exported)
+
 HTTP_STATUS = MappingProxyType({
     'bad_request': 400, 'unknown_filter': 400, 'unauthorized': 401,
     'forbidden': 403, 'read_only_instance': 403, 'not_found': 404,
@@ -23,15 +26,6 @@ HTTP_STATUS = MappingProxyType({
 # after the cutover, #125).
 API_V1_RETIRED = ('API v1 is retired on the 4.0 line: v1 cannot represent local or unidentified items. Use API v2 at /api/v2 '
                   '(contract: docs/brickwork/api-v2.md and openapi-v2.yaml), which the MCP server uses too.')
-
-
-# The single place for the busy answer of a locked database: use it, do not write a copy.
-BUSY = 'Brick Work is busy with something else, such as a sync or a job. Try again in a moment.'
-
-
-def is_busy(exc):
-    # The single place that tells a locked or busy database: use it, do not write a copy.
-    return 'locked' in str(exc) or 'busy' in str(exc)
 
 
 class BrickWorkError(ValueError):

@@ -87,10 +87,13 @@ def contents(db, table):
 def empty_catalogue(path):
     db = create_catalogue(path)
     db.isolation_level = None
-    db.execute('PRAGMA foreign_keys=OFF')
-    db.execute('PRAGMA temp_store=FILE')
+    builder._build_pragmas(db)
     db.execute('BEGIN')
     return db
+
+
+def temp_tables(db):
+    return {r[0] for r in db.execute("SELECT name FROM sqlite_temp_master WHERE type='table'")}
 
 
 def test_the_build_writes_what_the_in_memory_way_wrote(tmp_path):
@@ -113,8 +116,6 @@ def test_the_build_writes_what_the_in_memory_way_wrote(tmp_path):
             len(written[t]) for t in TABLES)
         assert counts['lines'] == counts['part_lines'] + counts['figure_lines'] + counts['set_lines']
         assert counts['skipped'] == {'inventory_parts': 3}
-        names = [r[0] for r in db.execute('SELECT name FROM sqlite_master')]
-        assert not [n for n in names if n.startswith('tmp_')]
 
 
 def peak_of(work):
@@ -142,11 +143,16 @@ def test_collecting_and_writing_needs_at_most_half_the_memory(tmp_path):
             written, _digests = old_way(old_dump, rb_to_new, live_ids, color_ids)
             insert(old_db, written)
 
+        collected = set()
+
         def in_sqlite():
             builder._collect_lines(new_db, new_dump, rb_to_new, live_ids, color_ids)
+            collected.update(temp_tables(new_db))
             builder._stamp_digests(new_db, inv_rows)
             builder._write_lines(new_db)
 
         old_peak, new_peak = peak_of(in_memory), peak_of(in_sqlite)
+        assert collected == {table for table, _, _ in builder.TEMP_TABLES.values()}
+        assert temp_tables(new_db) == set()                     # `_write_lines` drops each one once it is written
         assert all(contents(new_db, t) == contents(old_db, t) for t in TABLES)
     assert new_peak * 2 <= old_peak, (new_peak, old_peak)

@@ -17612,6 +17612,11 @@ components:
           type: string
           enum: [grouped, bricklink, none]
           default: grouped
+        language:
+          type: string
+          enum: [auto, en, de]
+          default: auto
+          description: The language of the app's pages (#2061). `auto` means the browser's language, else English. German is not offered yet, so `de` can be stored but has no effect until then.
         rebrickable_lost_parts_rule:
           type: string
           enum: [add_only, per_part, per_set, everything]
@@ -17679,6 +17684,11 @@ components:
           type: string
           enum: [grouped, bricklink, none]
           default: grouped
+        language:
+          type: string
+          enum: [auto, en, de]
+          default: auto
+          description: The language of the app's pages (#2061). `auto` means the browser's language, else English. German is not offered yet, so `de` can be stored but has no effect until then.
         rebrickable_lost_parts_rule:
           type: string
           enum: [add_only, per_part, per_set, everything]

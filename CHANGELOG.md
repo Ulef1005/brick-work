@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **A setting for the language** (#2061). API v2 and `brickwork settings set language` store the language you want for the app: `auto` (your browser's language, else English), `en` or `de`, with Undo. Nothing you see changes yet: every page stays in English, and German comes in a later version.
+
 ## Brick Work 1.4.0 (schema 4.17) · 2027-01-02
 
 > **Stop Brick Work and copy `brickwork.db` and `catalogue.db` before you upgrade,** with any `-wal` files beside them. The database changes from 4.12 to 4.17, and 1.3.1 cannot open it afterwards. The only way back is your copy. [Upgrade](https://brick-work.app/docs/how-to/upgrade/) shows the steps.

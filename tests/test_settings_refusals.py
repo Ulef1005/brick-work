@@ -12,6 +12,7 @@ VALIDATION, UNSUPPORTED, CONFLICT = errors.ValidationFailed, errors.UnsupportedS
 STATUS = {VALIDATION: 422, UNSUPPORTED: 422, CONFLICT: 409}
 BAD_DAYS = {'source': 'bricklink', 'kind': 'prices', 'max_age_days': -1}
 GROUPING = 'Choose grouped, bricklink or none for part_list_grouping'
+LANGUAGE = 'Choose auto, en or de for language'
 SHIPPING = 'Price must be a finite non-negative Decimal'
 TOO_LARGE = 'Price is too large (below 10^16)'
 FRESHNESS_SHAPE = 'freshness is a list of {source, kind, max_age_days}'
@@ -25,6 +26,8 @@ REFUSALS = [
     ({}, VALIDATION, 'Send at least one setting'),
     ({'part_list_grouping': None}, VALIDATION, GROUPING),
     ({'part_list_grouping': 'x'}, VALIDATION, GROUPING),
+    ({'language': None}, VALIDATION, LANGUAGE),
+    ({'language': 'x'}, VALIDATION, LANGUAGE),
     ({'rebrickable_lost_parts_rule': 'x'}, VALIDATION, RULES + 'rebrickable_lost_parts_rule'),
     ({'rebrickable_lost_parts_rule': None}, VALIDATION, RULES + 'rebrickable_lost_parts_rule'),
     ({'rebrickable_lost_parts_send': 'yes'}, VALIDATION, 'rebrickable_lost_parts_send is true or false'),
@@ -70,6 +73,7 @@ REFUSALS = [
     # two faults: the first of the function's own order wins
     ({'part_list_grouping': 'x', 'repair': 'x', 'retail_country': 'FR'}, VALIDATION, GROUPING),
     ({'rebrickable_lost_parts_rule': 'x', 'part_list_grouping': 'x'}, VALIDATION, GROUPING),
+    ({'language': 'x', 'part_list_grouping': 'x'}, VALIDATION, GROUPING),
     ({'repair': 'x', 'part_group_overrides': 'x'}, VALIDATION, 'part_group_overrides is {category name: group name}'),
     ({'freshness': 'x', 'candidate_sets_common_max': 5}, VALIDATION, FRESHNESS_SHAPE),
     ({'prefer_bricklink_inventory': 'yes', 'candidate_sets_common_max': 5, 'import_order': 'x'}, VALIDATION, 'prefer_bricklink_inventory is true or false'),
@@ -123,6 +127,7 @@ SAVE_REFUSALS = [
     (dict(official_download_limit_mb='abc'), 'Choose an Official download limit from 1 to 5000 MB'),
     (dict(official_download_limit_mb='5001'), 'Choose an Official download limit from 1 to 5000 MB'),
     (dict(part_list_grouping='x'), GROUPING),
+    (dict(language='x'), LANGUAGE),
     (dict(rebrickable_lost_parts_rule='x'), None),
     (dict(rebrickable_lost_parts_send_rule='x'), None),
     (dict(rebrickable_lost_parts_send='yes'), 'rebrickable_lost_parts_send is true or false'),

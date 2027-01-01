@@ -13,6 +13,10 @@ from markupsafe import escape
 ENGLISH = 'en'
 # The languages the app offers. A language joins when its message catalogue is finished; `scripts/translations.py check` then demands a complete one.
 LANGUAGES = (ENGLISH,)
+# The stored setting. A value may be storable before its language is offered: German has no effect until it joins LANGUAGES.
+SETTING_KEY = 'language'
+SETTING_VALUES = ('auto', ENGLISH, 'de')
+SETTING_DEFAULT = 'auto'
 FOLDER = Path(__file__).resolve().parents[1] / 'translations'
 _HEADER_LIMIT = 1000    # a browser sends far less; what is longer is not parsed
 
@@ -21,6 +25,18 @@ _HEADER_LIMIT = 1000    # a browser sends far less; what is longer is not parsed
 _language = ContextVar('brickwork_language', default=ENGLISH)
 _catalogues = {}
 _log = logging.getLogger(__name__)
+
+
+def stored_setting(value):
+    """The setting as read: a missing or unknown stored value is the default, so an old or hand-edited row never breaks a reader."""
+    return value if value in SETTING_VALUES else SETTING_DEFAULT
+
+
+def valid_setting(value):
+    """The one check every writer uses; returns the value or raises with the sentence for the person."""
+    if value not in SETTING_VALUES:    # tuple membership compares only, so a list or a dict is refused too
+        raise ValueError(f"Choose {', '.join(SETTING_VALUES[:-1])} or {SETTING_VALUES[-1]} for {SETTING_KEY}")
+    return value
 
 
 def current():

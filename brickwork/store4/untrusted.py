@@ -1,6 +1,7 @@
 """Open and judge a database file that came from outside.
 
-The file is only ever a private copy of ours. Nothing of its content is read before its schema is known to hold no code we did not write."""
+The file is only ever a private copy of ours. Before its schema is known to hold no code we did not write, only its `meta` table is read,
+and that only after it is known that there is no view and no other virtual table than ours."""
 from contextlib import closing
 from functools import lru_cache, wraps
 from pathlib import Path
@@ -67,18 +68,47 @@ def _objects(db):
             if not (name.startswith('sqlite_') and (kind == 'table' or (kind == 'index' and sql is None)))}
 
 
-def _table_shape(db, name):
-    """Columns and foreign keys, without positions: an upgraded table has the same ones as a fresh one in another order and text."""
+def _parts(name, sql):
+    """The parts of a CREATE TABLE statement: (the columns and constraints between the outer brackets, sorted, and the words after them).
+
+    A part is a tuple of words; the parts are split at the commas of depth 1.
+    Sorted and not a set: order does not count, a doubled part does."""
+    words = _words(sql)
+    depth, parts, part = 0, [], []
+    for at, word in enumerate(words):
+        if word == ')':
+            depth -= 1
+            if depth == 0:
+                return tuple(sorted([*parts, tuple(part)])), words[at + 1:]
+        if depth > 0:
+            if word == ',' and depth == 1:
+                parts.append(tuple(part))
+                part = []
+            else:
+                part.append(word)
+        if word == '(':
+            depth += 1
+    raise Untrusted(f'{LAYOUT} (table {name})')
+
+
+def _table_shape(db, name, sql):
+    """Columns, foreign keys, the parts of the statement and what SQLite says about WITHOUT ROWID and STRICT, without positions: an upgraded
+    table has the same ones as a fresh one in another order and text.
+
+    The parts are compared as words, because a CHECK, a collation, a conflict rule or a generated expression shows only there. So a file
+    that somebody changed by hand is refused."""
     quoted = name.replace('"', '""')
     columns = frozenset(tuple(row[1:]) for row in db.execute(f'PRAGMA main.table_xinfo("{quoted}")'))
     keys = {}
     for row in db.execute(f'PRAGMA main.foreign_key_list("{quoted}")'):
         keys.setdefault(row[0], []).append(tuple(row[1:]))
-    return columns, tuple(sorted((tuple(key) for key in keys.values()), key=repr))
+    options = tuple(tuple(row)[4:6] for row in db.execute(f'PRAGMA main.table_list("{quoted}")'))       # wr, strict
+    return columns, tuple(sorted((tuple(key) for key in keys.values()), key=repr)), _parts(name, sql), options
 
 
 def _shape(db):
-    return {key: _table_shape(db, key[1]) if key[0] == 'table' else (table, _words(sql)) for key, (table, sql) in _objects(db).items()}
+    return {key: _table_shape(db, key[1], sql) if key[0] == 'table' else (table, _words(sql))
+            for key, (table, sql) in _objects(db).items()}
 
 
 @lru_cache(maxsize=1)
@@ -93,6 +123,35 @@ def _fresh_catalogue():
     with closing(sqlite3.connect(':memory:')) as db:
         db.executescript('BEGIN;\n' + (HERE / 'catalogue.sql').read_text() + '\nCOMMIT;')
         return {key: (table, _words(sql)) for key, (table, sql) in _objects(db).items()}
+
+
+@lru_cache(maxsize=1)
+def _search_index_sql():
+    """Our own statement of the search index, as `catalogue.sql` makes it."""
+    with closing(sqlite3.connect(':memory:')) as db:
+        db.executescript('BEGIN;\n' + (HERE / 'catalogue.sql').read_text() + '\nCOMMIT;')
+        return db.execute("SELECT sql FROM main.sqlite_master WHERE type='table' AND name='item_fts'").fetchone()[0]
+
+
+def _new_search_index(db):
+    """Replace the search index of a catalogue by one that we fill from its items.
+
+    What the index of a file from outside holds can say other things than the items do, and the integrity check and 'rebuild' of FTS5 only
+    compare or rebuild from `item_fts_content`, which is from the file too. So the index is always dropped and made new from our own
+    statement."""
+    from .layers import FTS_INSERT                    # not at the top: layers imports a lot
+    db.execute('BEGIN')
+    try:
+        db.execute('DROP TABLE main.item_fts')
+        if any(name in _SHADOWS for (name,) in db.execute('SELECT name FROM main.sqlite_master')):
+            raise Untrusted(f'{LAYOUT} (a part of the search index is left over)')
+        db.execute(_search_index_sql())
+        db.execute(FTS_INSERT)
+        db.execute('COMMIT')
+    except BaseException:
+        if db.in_transaction:
+            db.execute('ROLLBACK')
+        raise
 
 
 def _no_reading(action, *_):
@@ -138,7 +197,10 @@ def _integrity(db):
 
 @_judged
 def check_collection(db):
-    """The schema version of a collection from outside, or `Untrusted`. The order matters: the schema is judged before any row is read."""
+    """The schema version of a collection from outside, or `Untrusted`.
+
+    The order matters: first it is known that there is no view and no virtual table, then `meta` is read for the version that the replay
+    needs. No other row is read before the schema comparison."""
     objects = _objects(db)
     for (kind, name), (_, sql) in objects.items():
         if kind == 'view':
@@ -168,7 +230,9 @@ def check_collection(db):
 
 @_judged
 def check_catalogue(db):
-    """Judge a catalogue from outside, or raise `Untrusted`: only what `catalogue.sql` makes, and an older one may lack the LDraw tables."""
+    """Judge a catalogue from outside, or raise `Untrusted`: only what `catalogue.sql` makes, and an older one may lack the LDraw tables.
+
+    It also replaces the search index of the file (`_new_search_index`), so `db` is changed."""
     objects, fresh = _objects(db), _fresh_catalogue()
     for (kind, name), (_, sql) in objects.items():
         if kind in ('view', 'trigger'):
@@ -188,4 +252,5 @@ def check_catalogue(db):
     missing = sorted(key for key, (table, _) in fresh.items() if key not in objects and not table.startswith('ldraw_'))
     if missing:
         raise Untrusted(f'{LAYOUT} (missing: {", ".join(" ".join(key) for key in missing[:3])})')
+    _new_search_index(db)
     _integrity(db)

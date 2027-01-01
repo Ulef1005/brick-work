@@ -762,15 +762,21 @@ def attach_line(counts, kind, label):
 
 def do_migrate(args, out):
     """Exit codes: 0 PASS and published; 10 the proof FAILED (report written, no output); 11 refused before writing (pin, existing output,
-    report folder in use, a 3.3 file with a WAL); 12 3.3 rows need a decision (listed); 1 any other failure."""
+    report folder in use, a 3.3 file with a WAL, a move stopped half way in the folder of --out or --catalogue); 12 3.3 rows need a decision
+    (listed); 1 any other failure.
+
+    It runs before `main` takes the in-use lock, so it takes the lock here, for each database that a take-in could replace meanwhile."""
     try:
+        used = (Path(args.out), Paths(Path(args.out).parent).collection, Paths(Path(args.catalogue).parent).collection)
+        for path in dict.fromkeys(p.resolve() for p in used):
+            use_lock.hold(path)
         res = run_migration(args.src, args.catalogue, args.mappings, args.out, args.report, pin=args.pin)
     except NeedsDecision as exc:
         print(f'needs a decision: {exc}', file=sys.stderr)
         for row in exc.rows[:20]:
             print(f'  {row.get("why")}', file=sys.stderr)
         return EXIT_NEEDS_DECISION
-    except (Refused, FileExistsError) as exc:
+    except (Refused, FileExistsError, use_lock.TakeInPending) as exc:
         print(f'refused: {exc}', file=sys.stderr)
         return EXIT_REFUSED
     except (Store4Error, OSError, ValueError, sqlite3.Error) as exc:

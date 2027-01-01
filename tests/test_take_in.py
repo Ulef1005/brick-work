@@ -11,15 +11,19 @@ import zipfile
 
 import pytest
 
-from brickwork.core import keys, move, secrets, take_in, tokens
+from brickwork.core import keys, move, part_search, secrets, take_in, tokens
 from brickwork.core.connect import connect as core_connect
 from brickwork.store4 import swap, use_lock
 from brickwork.store4.connect import SCHEMA_VERSION, connect
+from brickwork.store4.layers import FTS_INSERT
 from tests import store4_fixtures
+from tests.app4 import make_pair
+from tests.test_part_search import _dump
 
 ROOT = Path(__file__).resolve().parents[1]
 RELEASED = Path(__file__).parent / 'fixtures' / 'released'
 GONE = ('api_token', 'source_key', 'source_key_previous')
+INDEX_TABLES = tuple('item_fts_' + suffix for suffix in ('data', 'idx', 'docsize', 'config', 'content'))
 COPY = 'brickwork.db.before-upgrade-4.0-20260101T000000000000Z'
 # Writes a row and dies without closing, so that the row stays in the -wal file.
 WRITE = '''
@@ -59,6 +63,7 @@ def install(folder, mark):
     path, catalogue = store4_fixtures.pair(folder)
     with closing(sqlite3.connect(catalogue)) as db:
         db.execute("INSERT INTO meta VALUES('marker', ?)", (mark,))
+        db.execute(FTS_INSERT)                                # as `check` fills it, so that the rows can be compared
         db.commit()
     write(path, mark)
     return path
@@ -108,10 +113,15 @@ def rows(file, tmp_path):
     return {name: sorted(query(file, tmp_path, f'SELECT * FROM "{name}"'), key=repr) for name in names}
 
 
+def catalogue_rows(file, tmp_path):
+    """The rows of a catalogue without the tables of the search index, which are written anew; those of `item_fts` itself are in."""
+    return {name: found for name, found in rows(file, tmp_path).items() if name not in INDEX_TABLES}
+
+
 def database_files(folder):
     """The files of the database set that are at their live names."""
     return {p.name: p.read_bytes() for p in folder.iterdir()
-            if p.name.startswith(('brickwork.db', 'catalogue.db')) and not p.name.endswith('.lock')}
+            if p.name.startswith(('brickwork.db', 'catalogue.db', 'part_search.db')) and not p.name.endswith('.lock')}
 
 
 def tree(folder):
@@ -190,7 +200,13 @@ def test_a_round_trip_between_two_installs(tmp_path, monkeypatch):
             assert [r for r in got[table] if r[0] != 'taken_in'] == wanted[table]
         elif table != 'event':                                  # the events of stored keys lose their values, tested with the export
             assert got[table] == wanted[table], table
-    assert len(got['event']) == len(wanted['event'])
+    columns = [r[1] for r in query(source, tmp_path, 'PRAGMA table_info(event)')]
+    sent_events, got_events = ([dict(zip(columns, r)) for r in query(file, tmp_path, 'SELECT * FROM event ORDER BY 1')]
+                               for file in (source, target))
+    of_keys = [event for event in sent_events if event['entity_kind'] == 'source_key']
+    assert any(event['old_value'] is not None or event['new_value'] is not None for event in of_keys)
+    assert got_events == [dict(event, old_value=None, new_value=None) if event['entity_kind'] == 'source_key' else event
+                          for event in sent_events]
     mark = json.loads(dict(got['meta'])['taken_in'])
     assert mark['file'] == offered.name and mark['at']
     for name in ('session.key', 'sign-in.json'):
@@ -233,6 +249,122 @@ def test_an_older_database_is_upgraded_afterwards(tmp_path):
         assert db.execute("SELECT value FROM meta WHERE key='schema_version'").fetchone()[0] == SCHEMA_VERSION
     assert len(list(target.parent.glob('brickwork.db.before-upgrade-*'))) == 1
     assert (Path(result['replaced']) / COPY).read_bytes() == b'invented copy'
+
+
+@pytest.mark.parametrize('form', ('zip', 'bare'))
+def test_the_part_search_of_the_old_catalogue_goes_with_it(tmp_path, monkeypatch, form):
+    monkeypatch.delenv('BW_READ_ONLY', raising=False)
+    source = install(tmp_path / 'source', 'new')
+    folder = tmp_path / 'target'
+    folder.mkdir()
+    target = make_pair(folder, extra_dump=_dump())
+    assert part_search.refresh_if_due(target)
+    found = part_search.search(target, 'syn quill ')
+    assert found['state'] == 'ready' and found['total']
+    index = part_search.index_path(target)
+    content = index.read_bytes()
+    (offer if form == 'zip' else bare)(source, folder, tmp_path)
+
+    result = take_in.take_in(target)
+    assert result['status'] == 'taken_in', result
+    assert (Path(result['replaced']) / index.name).read_bytes() == content and not index.exists()
+    assert part_search.search(target, 'syn quill ')['state'] != 'ready'
+    if form == 'bare':                                          # the catalogue is built again, as the message asks
+        shutil.copy(source.parent / 'catalogue.db', folder / 'catalogue.db')
+    assert part_search.refresh_if_due(target)
+    new = part_search.search(target, 'item ')
+    assert new['state'] == 'ready' and new['total']
+    assert part_search.search(target, 'syn quill ')['total'] == 0
+
+
+def test_only_finished_upgrade_copies_move(tmp_path):
+    source, target = install(tmp_path / 'source', 'new'), install(tmp_path / 'target', 'old')
+    folder = target.parent
+    (folder / COPY).write_bytes(b'invented copy')
+    stay = {name: f'invented {name}'.encode() for name in ('brickwork.db.before-upgrade-notes.txt', COPY + '.sha256', COPY + '.part')}
+    for name, content in stay.items():
+        (folder / name).write_bytes(content)
+    twice = 'brickwork.db.before-upgrade-4.0-20260102T000000000000Z'       # a good name, but the file has a second name
+    (folder / 'mine').write_bytes(b'invented file with two names')
+    os.link(folder / 'mine', folder / twice)
+    stay[twice] = b'invented file with two names'
+    offer(source, folder, tmp_path)
+    result = take_in.take_in(target)
+    assert result['status'] == 'taken_in', result
+    aside = Path(result['replaced'])
+    assert (aside / COPY).read_bytes() == b'invented copy' and not (folder / COPY).exists()
+    for name, content in stay.items():
+        assert (folder / name).read_bytes() == content and not (aside / name).exists(), name
+
+
+def test_a_failed_first_install_says_that_there_is_no_database(tmp_path, monkeypatch):
+    source = install(tmp_path / 'source', 'new')
+    template = tmp_path / 'template'
+    sent = offer(source, template, tmp_path)
+    name, content = sent.name, sent.read_bytes()
+    real, calls = os.rename, []
+
+    def count(old, new):
+        calls.append(1)
+        real(old, new)
+
+    shutil.copytree(template, tmp_path / 'counted')
+    with monkeypatch.context() as patch:
+        patch.setattr(os, 'rename', count)
+        assert take_in.take_in(tmp_path / 'counted' / 'brickwork.db')['status'] == 'taken_in'
+    renames = len(calls)
+    assert renames >= 3
+    for fail in range(1, renames + 1):
+        folder = tmp_path / f'run{fail}'
+        shutil.copytree(template, folder)
+        attempts = []
+
+        def rename(old, new):
+            attempts.append(1)
+            if len(attempts) == fail:
+                raise OSError('invented failure')
+            real(old, new)
+
+        with monkeypatch.context() as patch:
+            patch.setattr(os, 'rename', rename)
+            result = take_in.take_in(folder / 'brickwork.db')
+        assert result['status'] == 'undone', result
+        assert 'There was no database before, and there is none now; nothing was lost.' in result['message']
+        assert 'The old database is back' not in result['message']
+        assert not (folder / 'brickwork.db').exists() and not (folder / 'catalogue.db').exists()
+        assert (folder / 'restore' / name).read_bytes() == content
+        assert not use_lock.journal_path(folder / 'brickwork.db').exists()
+        assert not list((folder / 'replaced').iterdir())
+        assert take_in.take_in(folder / 'brickwork.db')['status'] == 'taken_in'
+
+
+def test_token_events_cannot_be_undone_after_a_take_in(tmp_path):
+    source, target = install(tmp_path / 'source', 'new'), install(tmp_path / 'target', 'old')
+    with closing(core_connect(source)) as db:
+        for name in ('phone', 'tablet'):
+            tokens.create(db, name, ['read'])
+        tokens.revoke(db, db.execute('SELECT id FROM api_token WHERE name=?', ('phone',)).fetchone()[0])
+        db.commit()
+    offer(source, target.parent, tmp_path)
+    assert take_in.take_in(target)['status'] == 'taken_in'
+
+    with closing(core_connect(target)) as db:
+        events = [r[0] for r in db.execute("SELECT id FROM event WHERE entity_kind='bw_token' ORDER BY id")]
+        assert len(events) >= 3
+
+        def refused():
+            for event in events:
+                with pytest.raises(ValueError, match='Token changed since this event'):
+                    tokens.undo(db, event)
+                db.rollback()
+
+        refused()
+        assert db.execute('SELECT count(*) FROM api_token').fetchone()[0] == 0
+        tokens.create(db, 'phone', ['read'])
+        db.commit()
+        made = [tuple(r) for r in db.execute('SELECT * FROM api_token')]
+        refused()
+        assert [tuple(r) for r in db.execute('SELECT * FROM api_token')] == made
 
 
 # ---------- refused and busy ----------
@@ -319,12 +451,15 @@ class Ready:
         self.tmp = tmp_path
         source, target = install(tmp_path / 'source', 'new'), install(tmp_path / 'template', 'old')
         (target.parent / COPY).write_bytes(b'invented copy')
+        (target.parent / 'part_search.db').write_bytes(b'invented index')
         offered = offer(source, target.parent, tmp_path)
         self.name, self.sent = offered.name, offered.read_bytes()
         with zipfile.ZipFile(offered) as archive:
-            self.catalogue = archive.read('catalogue.db')
+            (tmp_path / 'member.db').write_bytes(archive.read('catalogue.db'))
+        self.catalogue = catalogue_rows(tmp_path / 'member.db', tmp_path)
+        assert ('marker', 'new') in self.catalogue['meta']
         self.old = database_files(target.parent)
-        assert {'brickwork.db', 'brickwork.db-wal', 'catalogue.db', COPY} <= self.old.keys()
+        assert {'brickwork.db', 'brickwork.db-wal', 'catalogue.db', 'part_search.db', COPY} <= self.old.keys()
         self.count = 0
 
     def copy(self, source='template'):
@@ -347,7 +482,8 @@ class Ready:
             assert (folder / 'restore' / self.name).read_bytes() == self.sent
             return 'old'
         assert set(live) == {'brickwork.db', 'catalogue.db'}, sorted(live)
-        assert live['catalogue.db'] == self.catalogue and marker(folder / 'brickwork.db', self.tmp) == 'new'
+        assert catalogue_rows(folder / 'catalogue.db', self.tmp) == self.catalogue
+        assert marker(folder / 'brickwork.db', self.tmp) == 'new'
         aside = old_folder(folder)
         assert {p.name: p.read_bytes() for p in aside.iterdir() if p.is_file()} == self.old
         assert (aside / 'taken-in' / self.name).read_bytes() == self.sent and not (folder / 'restore' / self.name).exists()

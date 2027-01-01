@@ -16,7 +16,7 @@ import tempfile
 
 from . import media, move
 from .connect import catalogue_path
-from ..store4 import backup_file, swap, untrusted, use_lock
+from ..store4 import backup_file, swap, untrusted, upgrade_copy, use_lock
 from ..store4.errors import BuildBusy
 
 _log = logging.getLogger(__name__)
@@ -215,9 +215,9 @@ def _success(status, folder, catalogue, journal):
     return _result(status, message, journal['file'], aside)
 
 
-def _run(folder, catalogue, journal, status):
-    """Carry out the journal in its direction; `status` is what a completed move is called."""
-    stamp, moves = journal['stamp'], journal['moves']
+def _run(path, catalogue, journal, status):
+    """Carry out the journal of the database at `path` in its direction; `status` is what a completed move is called."""
+    folder, stamp, moves = path.parent, journal['stamp'], journal['moves']
     if journal['state'] == 'apply':
         try:
             _apply(folder, moves)
@@ -237,8 +237,10 @@ def _run(folder, catalogue, journal, status):
         raise _stuck(folder, stamp, error) from None
     _remove_journal(folder, stamp)
     _drop_empty(folder, stamp)
-    return _result('undone', f'{journal["file"]} was not taken in ({journal.get("reason", "the move was stopped")}). The old database is '
-                             'back; nothing was lost.', journal['file'])
+    had_database = any(entry['kind'] == 'out' and entry['live'] == path.name for entry in moves)
+    now = 'The old database is back' if had_database else 'There was no database before, and there is none now'
+    return _result('undone', f'{journal["file"]} was not taken in ({journal.get("reason", "the move was stopped")}). {now}; nothing was '
+                             'lost.', journal['file'])
 
 
 # ---------- a new take-in ----------
@@ -284,6 +286,7 @@ def _entry(kind, live, private, required=True):
 
 def _plan(folder, path, catalogue, found, name, stamp):
     """Make the new folder for the old files and list the moves in their order."""
+    from . import part_search
     aside = Path(REPLACED) / stamp
     os.mkdir(folder / aside)
     os.mkdir(folder / aside / TAKEN)
@@ -300,14 +303,20 @@ def _plan(folder, path, catalogue, found, name, stamp):
         out(path.name + suffix, False)
     out(path.name)
     # The copies of earlier upgrades belong to the old database, and the clean-up after the next upgrade would delete them.
+    # Only what the upgrade itself takes for a finished copy: any other file with such a start of its name is the user's and stays.
+    finished = re.compile(upgrade_copy._name(path), re.ASCII)
     with os.scandir(folder) as entries:
-        copies = sorted(entry.name for entry in entries
-                        if entry.name.startswith(path.name + '.before-upgrade-') and entry.is_file(follow_symlinks=False))
+        copies = sorted(entry.name for entry in entries if finished.fullmatch(entry.name) and entry.is_file(follow_symlinks=False)
+                        and entry.stat(follow_symlinks=False).st_nlink == 1)
     for copy in copies:
         out(copy)
     out(catalogue.name)
     for suffix in ('-journal', '-wal', '-shm'):
         out(catalogue.name + suffix, False)
+    # The word index of the parts is made from the old catalogue, and a search would go on naming its parts.
+    index = part_search.index_path(path).name
+    for suffix in ('', '-journal', '-wal', '-shm'):
+        out(index + suffix, False)
     if found.catalogue is not None:
         moves.append(_entry('in', catalogue.name, str(found.catalogue.relative_to(folder))))
     moves.append(_entry('in', path.name, str(found.collection.relative_to(folder))))
@@ -358,7 +367,7 @@ def _new(given, path, catalogue):
             text = f'{name}: {text}'
         return _result('refused', f'{text}. {stays}', name)
     _point('after_journal')
-    return _run(folder, catalogue, journal, 'taken_in')
+    return _run(path, catalogue, journal, 'taken_in')
 
 
 def _clean(work):
@@ -388,7 +397,7 @@ def _locked(given, path, catalogue):
     folder, work = path.parent, path.parent / use_lock.WORK
     if use_lock.pending(path):
         journal = _read_journal(folder)
-        result = _run(folder, catalogue, journal, 'finished')    # nothing else is taken in during this start
+        result = _run(path, catalogue, journal, 'finished')      # nothing else is taken in during this start
     else:
         result = _new(given, path, catalogue)
     if not use_lock.pending(path):

@@ -155,9 +155,9 @@ def build_parser():
 def application_context(operation):
     """The app context of a command, holding the in-use lock: no take-in replaces the database under a running command (#2044).
 
-    Every command that uses the database comes through here, `worker` included. Not through here: `migrate4` writes another file, and
-    `mcp` takes the lock in `setup_app` (its plain client mode opens no database). `move take-in` needs the database alone, and
-    `move check` does not use it."""
+    Every command that uses the database comes through here, `worker` included. Not through here: `migrate4` takes the lock itself, in
+    store4's `do_migrate`, and `mcp` takes it in `setup_app` (its plain client mode opens no database). `move take-in` needs the database
+    alone, and `move check` does not use it."""
     app = Flask(__name__)
     settings.apply(app)
     with app.app_context():
@@ -180,7 +180,9 @@ def _silent(logger):
 
 
 def _move_take_in(as_json):
-    """`brickwork move take-in`. Exit 0 for every status: the old database is whole and the app may start."""
+    """`brickwork move take-in`. Exit 0 for every status: the old database is whole and the app may start.
+
+    Exit 1 when a stopped move cannot be finished, also because the instance is read only."""
     from ..core import take_in
     from ..core.read_only import read_only
     try:
@@ -188,6 +190,10 @@ def _move_take_in(as_json):
             path = admin_ops.brickwork_path()
             if not read_only():
                 result = take_in.take_in(path)
+            elif use_lock.pending(path):
+                raise use_lock.TakeInPending('a move was stopped half way, and this is a read only instance. Nothing was changed. Turn '
+                                             'BW_READ_ONLY off and start Brick Work once: it finishes the move. Do not delete the folder '
+                                             f'{use_lock.WORK}.')
             elif take_in._offered(path):
                 result = dict(status='read_only', message='This is a read only instance: nothing is taken in.', file=None, replaced=None)
             else:

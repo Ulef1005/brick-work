@@ -1,12 +1,15 @@
 """The move file, part 1 (#2044): writing it, checking it and the two commands. Invented data."""
 from collections import namedtuple
 from contextlib import closing
+import fcntl
 import json
 import os
 from pathlib import Path
 import shutil
 import sqlite3
 import stat
+import subprocess
+import sys
 import warnings
 import zipfile
 
@@ -14,6 +17,7 @@ import pytest
 
 from brickwork.core import admin, keys, move, secrets, tokens
 from brickwork.store4.connect import SCHEMA_VERSION, connect
+from brickwork.store4.layers import FTS_INSERT
 from brickwork.web import cli
 from tests.app4 import coll, pair, world  # noqa: F401 (fixtures)
 
@@ -21,6 +25,7 @@ RELEASED = Path(__file__).parent / 'fixtures' / 'released'
 RELEASES = json.loads((RELEASED / 'manifest.json').read_text())['releases']
 GONE = ('api_token', 'source_key', 'source_key_previous')
 REGULAR = (stat.S_IFREG | 0o600) << 16
+INDEX_TABLES = tuple('item_fts_' + suffix for suffix in ('data', 'idx', 'docsize', 'config', 'content'))
 
 
 def read_only(path):
@@ -32,6 +37,11 @@ def rows(path):
         db.row_factory = sqlite3.Row
         names = [r[0] for r in db.execute("SELECT name FROM sqlite_master WHERE type='table' ORDER BY name")]
         return {name: sorted((dict(r) for r in db.execute(f'SELECT * FROM "{name}"')), key=repr) for name in names}
+
+
+def catalogue_rows(path):
+    """The rows of a catalogue without the tables of the search index, which are written anew; those of `item_fts` itself are in."""
+    return {name: found for name, found in rows(path).items() if name not in INDEX_TABLES}
 
 
 def live_bytes(pair):
@@ -102,6 +112,7 @@ def test_export_then_check_keeps_every_row_but_the_secrets(world, coll, pair, tm
         tokens.create(coll.db, 'phone', ['read'])
         keys.save(coll.db, 'rebrickable', {'key': 'invented-key-000001'})
         coll.db.commit()
+        searchable(pair)                                      # `check` fills the search index so: its rows can be compared
         before = live_bytes(pair)
         target = move.export(pair, folder(tmp_path, 'out'))
         assert live_bytes(pair) == before
@@ -120,7 +131,7 @@ def test_export_then_check_keeps_every_row_but_the_secrets(world, coll, pair, tm
             expected = sorted((dict(r, old_value=None, new_value=None) if r['entity_kind'] == 'source_key' else r for r in expected), key=repr)
         assert clean[table] == expected, table
     assert clean['event']                                     # the undo receipts came along
-    assert rows(found.catalogue) == rows(pair.parent / 'catalogue.db')
+    assert catalogue_rows(found.catalogue) == catalogue_rows(pair.parent / 'catalogue.db')
     assert found.version == SCHEMA_VERSION and not found.needs_catalogue
     assert found.facts['copies'] == 3 and found.facts['sets_wished'] == 1
 
@@ -265,6 +276,10 @@ def test_the_limits_count_whatever_the_header_says(pair, tmp_path, monkeypatch):
         patch.setattr(move, 'UNPACKED_LIMIT', 1000)
         refused(source, tmp_path, 'damaged')
         refused(good, tmp_path, 'too large')
+    with monkeypatch.context() as patch:                              # the declared sizes alone refuse: nothing is unpacked
+        patch.setattr(move, 'UNPACKED_LIMIT', 1000)
+        patch.setattr(move, '_stream', lambda *args: pytest.fail('the declared size was not checked'))
+        refused(good, tmp_path, 'too large')
     with monkeypatch.context() as patch:
         patch.setattr(move, 'PACKED_LIMIT', 100)
         refused(good, tmp_path, 'too large')
@@ -286,6 +301,187 @@ def test_a_link_and_a_database_with_a_log_are_refused(pair, tmp_path):
     bare.write_bytes(unzip(good, tmp_path)['brickwork.db'])
     Path(str(bare) + '-wal').write_bytes(b'invented log')
     refused(bare, tmp_path, 'was not closed')
+
+
+def table_sql(content, tmp_path, table):
+    path = tmp_path / 'read.db'
+    path.write_bytes(content)
+    with closing(sqlite3.connect(path)) as db:
+        sql = db.execute("SELECT sql FROM sqlite_master WHERE type='table' AND name=?", (table,)).fetchone()[0]
+    path.unlink()
+    return sql
+
+
+@pytest.mark.parametrize('table, old, new', [
+    ('flag', ' CHECK(system IN (0,1))', ''),
+    ('price_watch', "coalesce(condition,'')", "coalesce(condition,'x')"),
+    ('storage', 'name TEXT NOT NULL,', 'name TEXT NOT NULL COLLATE NOCASE,'),
+    ('setting', ') STRICT', ')'),
+], ids=('check removed', 'generated expression', 'collation', 'not strict'))
+def test_a_weakened_table_is_refused(pair, tmp_path, table, old, new):
+    both = members(pair, tmp_path)
+    before = table_sql(both['brickwork.db'], tmp_path, table)
+    quoted_old, quoted_new = (text.replace("'", "''") for text in (old, new))
+    both['brickwork.db'] = edited(both['brickwork.db'], tmp_path, 'PRAGMA writable_schema=ON',
+                                  f"UPDATE sqlite_master SET sql=replace(sql, '{quoted_old}', '{quoted_new}') "
+                                  f"WHERE type='table' AND name='{table}'")
+    assert table_sql(both['brickwork.db'], tmp_path, table) != before
+    refused(zipped(tmp_path / 'weakened.zip', both.items()), tmp_path, 'does not have the Brick Work database layout')
+
+
+# ---------- the search index ----------
+
+def searchable(pair):
+    """Fill the search index of the fixture catalogue from its items; returns (id, name) of one live item."""
+    with closing(sqlite3.connect(pair.parent / 'catalogue.db')) as db:
+        if not db.execute('SELECT count(*) FROM item').fetchone()[0]:
+            db.execute("INSERT OR IGNORE INTO build(id, kind, started_at, app_version, files_json, counts_json) "
+                       "VALUES(1, 'rebrickable_dump', '2026-10-23T12:00:00Z', '4.0', '[]', '{}')")
+            db.execute("INSERT INTO item(id, kind, kind_source, name, name_key, born_provider, born_namespace, born_key, build_id, digest) "
+                       "VALUES(10, 'part', 'namespace', 'invented brick', 'invented brick', 'rebrickable', 'parts', 'invented-1', 1, 'd')")
+        db.execute('DELETE FROM item_fts')
+        db.execute(FTS_INSERT)
+        db.commit()
+        return db.execute('SELECT id, name FROM item WHERE retired_at IS NULL ORDER BY id LIMIT 1').fetchone()
+
+
+def index_rows(path):
+    with closing(read_only(path)) as db:
+        return sorted(db.execute('SELECT item_id, kind, name, keys FROM item_fts').fetchall(), key=repr)
+
+
+def found_by(path, words):
+    with closing(read_only(path)) as db:
+        return [r[0] for r in db.execute('SELECT item_id FROM item_fts WHERE item_fts MATCH ?', ('"' + words.replace('"', '""') + '"',))]
+
+
+def test_a_planted_search_index_is_replaced(pair, tmp_path):
+    searchable(pair)
+    untouched = index_rows(pair.parent / 'catalogue.db')
+    both = members(pair, tmp_path)
+    both['catalogue.db'] = edited(both['catalogue.db'], tmp_path, "UPDATE item_fts SET name='planted words'")
+    found = move.check(zipped(tmp_path / 'planted.zip', both.items()), folder(tmp_path, 'work'))
+    assert untouched and not found_by(found.catalogue, 'planted')
+    assert index_rows(found.catalogue) == untouched
+
+
+def test_a_garbled_search_index_is_healed(pair, tmp_path):
+    item, name = searchable(pair)
+    both = members(pair, tmp_path)
+    both['catalogue.db'] = edited(both['catalogue.db'], tmp_path, "UPDATE item_fts_data SET block=x'ffffffffffffffff' WHERE id=10")
+    found = move.check(zipped(tmp_path / 'garbled.zip', both.items()), folder(tmp_path, 'work'))
+    with closing(read_only(found.catalogue)) as db:
+        assert db.execute('PRAGMA integrity_check').fetchall() == [('ok',)]
+    assert item in found_by(found.catalogue, name)
+
+
+# ---------- a killed run ----------
+
+def killed(patch, pair, into):
+    """An export in a child process that dies where `patch` says, as a kill does: nothing is tidied."""
+    code = f'import os, sys\nfrom brickwork.core import move\n{patch}\nmove.export(sys.argv[1], sys.argv[2])\n'
+    done = subprocess.run([sys.executable, '-c', code, str(pair), str(into)], cwd=Path(__file__).parent.parent, capture_output=True,
+                          timeout=60)
+    assert done.returncode == 9, done.stderr
+    [left] = into.iterdir()
+    assert left.name.startswith(move.PREFIX)
+    return left
+
+
+def test_a_killed_export_leaves_no_secret_and_is_tidied(coll, pair, tmp_path, monkeypatch):
+    from cryptography.fernet import Fernet
+    monkeypatch.setenv('BW_SECRET_KEY', Fernet.generate_key().decode())
+    try:
+        tokens.create(coll.db, 'phone', ['read'])
+        keys.save(coll.db, 'rebrickable', {'key': 'invented-key-000001'})
+        coll.db.commit()
+        needles = [coll.db.execute(f'SELECT {column} FROM {table}').fetchone()[0].encode()
+                   for table, column in (('api_token', 'hash'), ('source_key', 'ciphertext'))]
+        out = folder(tmp_path, 'out')
+        left = killed('move._between = lambda: os._exit(9)', pair, out)
+        for file in left.iterdir():
+            assert not [needle for needle in needles if needle in file.read_bytes()], file.name
+        target = move.export(pair, out)
+    finally:
+        secrets.forget()
+    assert [p.name for p in out.iterdir()] == [target.name]
+
+
+def test_a_check_tidies_the_raw_copy_of_a_killed_export(pair, tmp_path):
+    good = move.export(pair, folder(tmp_path, 'good'))
+    out = folder(tmp_path, 'out')
+    left = killed('move._clean_copy = lambda *args: os._exit(9)', pair, out)
+    assert (left / 'raw.db').is_file()
+    move.inspect(good, out)
+    assert not list(out.iterdir())
+
+
+def test_the_raw_copy_is_removed_before_the_rest_of_the_working_folder(pair, tmp_path, monkeypatch):
+    real, at_failure, at_removal = shutil.rmtree, [], []
+
+    def fail(db, raw, clean):
+        at_failure.append(raw.is_file())
+        raise OSError('invented failure')
+
+    def rmtree(path, **kwargs):
+        at_removal.append((Path(path) / 'raw.db').exists())
+        real(path, **kwargs)
+
+    out = folder(tmp_path, 'out')
+    monkeypatch.setattr(move, '_clean_copy', fail)
+    monkeypatch.setattr(move.shutil, 'rmtree', rmtree)
+    with pytest.raises(move.MoveRefused, match='invented failure'):
+        move.export(pair, out)
+    assert at_failure == [True] and at_removal == [False]
+    assert not list(out.iterdir())
+
+
+def contents(path):
+    return {p.name: p.read_bytes() for p in path.iterdir()}
+
+
+def test_only_what_is_surely_a_leftover_of_ours_is_tidied(pair, tmp_path):
+    out = folder(tmp_path, 'out')
+
+    def left(parent, name, *files):
+        made = folder(parent, name)
+        for file in files:
+            (made / file).write_bytes(b'invented')
+        return made
+
+    gone = left(out, move.PREFIX + 'gone0001', 'in-use.lock', 'raw.db', 'raw.db-journal', 'move.zip')
+    kept = [left(out, move.PREFIX + 'other001', 'in-use.lock', 'raw.db', 'notes.txt'),
+            left(out, move.PREFIX + 'held0001', 'in-use.lock', 'raw.db'),
+            left(out, move.PREFIX + 'nolock01', 'raw.db'),
+            left(out, move.PREFIX + 'notes', 'in-use.lock', 'raw.db'),
+            left(tmp_path, 'elsewhere', 'in-use.lock', 'raw.db')]
+    link = out / (move.PREFIX + 'linked01')
+    link.symlink_to(kept[-1], target_is_directory=True)
+    before = [contents(path) for path in kept]
+    descriptor = os.open(kept[1] / 'in-use.lock', os.O_RDWR)
+    try:
+        fcntl.flock(descriptor, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        target = move.export(pair, out)
+    finally:
+        os.close(descriptor)
+    assert not gone.exists() and link.is_symlink()
+    assert [contents(path) for path in kept] == before
+    assert {p.name for p in out.iterdir()} == {target.name, link.name, *(path.name for path in kept[:-1])}
+
+
+# ---------- too large ----------
+
+@pytest.mark.parametrize('limit, value, with_catalogue', [('UNPACKED_LIMIT', 1000, True), ('UNPACKED_LIMIT', 1000, False),
+                                                          ('PACKED_LIMIT', 100, True)],
+                         ids=('catalogue', 'collection', 'zip'))
+def test_an_export_that_check_would_refuse_for_size_is_not_written(pair, tmp_path, monkeypatch, limit, value, with_catalogue):
+    monkeypatch.setattr(move, limit, value)
+    if limit == 'UNPACKED_LIMIT' and with_catalogue:              # the catalogue is judged before anything is copied
+        monkeypatch.setattr(move, '_copy_database', lambda *args: pytest.fail('copied before the size was looked at'))
+    out = folder(tmp_path, 'out')
+    with pytest.raises(move.MoveRefused, match='would be too large.*GB'):
+        move.export(pair, out, catalogue=None if with_catalogue else tmp_path / 'none.db')
+    assert not list(out.iterdir())
 
 
 # ---------- older files ----------

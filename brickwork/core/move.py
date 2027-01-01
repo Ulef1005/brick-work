@@ -1,9 +1,11 @@
 """The move file: one zip with the collection and its catalogue, without API tokens and stored keys. This module writes it and checks it.
 
-It handles a user's only database: in doubt it refuses and changes nothing, and it deletes only what it made itself."""
-from contextlib import closing, suppress
+It handles a user's only database: in doubt it refuses and changes nothing, and it deletes only what it made itself (this includes the
+working folder that a killed run left behind)."""
+from contextlib import closing, contextmanager, suppress
 from dataclasses import dataclass
 from datetime import datetime, timezone
+import fcntl
 import os
 from pathlib import Path
 import re
@@ -28,6 +30,11 @@ PACKED_LIMIT = 8 * 1024 ** 3                      # bytes of the file that is ch
 UNPACKED_LIMIT = 16 * 1024 ** 3                   # bytes of each member of a zip
 NAME = re.compile(r'brickwork-move-\d{8}T\d{12}Z\.zip')
 PREFIX = '.brickwork-move-'
+LEFTOVER = re.compile(re.escape(PREFIX) + r'[a-z0-9_]{8}', re.ASCII)       # the whole name of a folder that `mkdtemp` made for us
+LOCK = 'in-use.lock'
+# The only files we make in a working folder; the tidying of a left one removes nothing else.
+OWN = frozenset(name + suffix for name in ('raw.db', COLLECTION, CATALOGUE, 'move.zip')
+                for suffix in ('', '-journal', '-wal', '-shm')) | {LOCK}
 CHUNK = 1024 * 1024
 DIRECTORY_LIMIT = 64 * 1024                       # bytes of a zip's central directory
 SQLITE_HEADER = b'SQLite format 3\x00'
@@ -92,9 +99,13 @@ def _holds(path, needles):
 
 
 def _clean_copy(db, raw, clean):
-    """Take the secrets out of the copy `raw` (open as `db`) and write `clean` with VACUUM INTO, so that no freed page comes along."""
+    """Take the secrets out of the copy `raw` (open as `db`) and write `clean` with VACUUM INTO, so that no freed page comes along.
+
+    The journal is in memory, so that no journal file ever holds the secrets, and secure_delete takes them out of `raw` itself."""
+    db.execute('PRAGMA journal_mode=DELETE')                  # leaves WAL, so `clean` is not in WAL mode either
+    db.execute('PRAGMA journal_mode=MEMORY')
+    db.execute('PRAGMA secure_delete=ON')
     keys.remove_secrets(db)
-    db.execute('PRAGMA journal_mode=DELETE')
     _private(clean)
     db.execute('VACUUM INTO ?', (str(clean),))
 
@@ -103,7 +114,85 @@ def _quick_check(db):
     return [tuple(r) for r in db.execute('PRAGMA main.quick_check')] == [('ok',)]
 
 
+# ---------- the working folder ----------
+
+def _claim(work):
+    """Make the lock file of our new working folder and hold it. The lock is taken before the file gets its name, so a folder with
+    `in-use.lock` always had an owner that held the lock. Returns the descriptor, or None where the file system has no locks: such a
+    folder is never tidied by us."""
+    new = work / 'in-use.new'
+    descriptor = os.open(new, os.O_RDWR | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_CLOEXEC, 0o600)
+    try:
+        try:
+            fcntl.flock(descriptor, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError:
+            new.unlink()
+            os.close(descriptor)
+            return None
+        os.rename(new, work / LOCK)
+    except BaseException:
+        os.close(descriptor)
+        raise
+    return descriptor
+
+
+def _remove_leftover(work):
+    """Remove one working folder that a killed run left. It stays when it is not ours, still in use, or holds anything we do not make."""
+    info = os.lstat(work)
+    if not stat.S_ISDIR(info.st_mode) or info.st_uid != os.geteuid():
+        return
+    descriptor = os.open(work / LOCK, os.O_RDWR | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC)
+    try:
+        if not stat.S_ISREG(os.fstat(descriptor).st_mode):
+            return
+        fcntl.flock(descriptor, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        with os.scandir(work) as entries:
+            found = list(entries)
+        if any(entry.name not in OWN or not entry.is_file(follow_symlinks=False) for entry in found):
+            return
+        # The file with the secrets first, the lock file last, so that a tidying which is stopped is done again.
+        for name in sorted((entry.name for entry in found), key=lambda name: (name == LOCK, name != 'raw.db', name)):
+            os.unlink(work / name)
+        os.rmdir(work)
+    finally:
+        os.close(descriptor)
+
+
+def _remove_leftovers(parent):
+    """Tidy the working folders that killed exports and checks left in `parent`. It never makes an export or a check fail."""
+    try:
+        with os.scandir(parent) as entries:
+            found = [entry.name for entry in entries if LEFTOVER.fullmatch(entry.name)]
+    except OSError:
+        return
+    for name in found:
+        with suppress(OSError):
+            _remove_leftover(Path(parent) / name)
+
+
+@contextmanager
+def _work_folder(parent):
+    """A new private working folder in `parent`, locked while it is used and removed at the end."""
+    _remove_leftovers(parent)
+    work = Path(tempfile.mkdtemp(prefix=PREFIX, dir=parent))
+    lock = None
+    try:
+        lock = _claim(work)
+        yield work
+    finally:
+        # The file with the secrets first: a kill during `rmtree` must not leave it without the lock file, as such a folder is never tidied.
+        with suppress(OSError):
+            (work / 'raw.db').unlink()
+        shutil.rmtree(work, ignore_errors=True)
+        if lock is not None:
+            os.close(lock)
+
+
 # ---------- export ----------
+
+def _too_large(what, limit):
+    return MoveRefused(f'The move file would be too large: {what} may have at most {limit / 1024 ** 3:g} GB; nothing was written')
+
 
 def _between():
     """Runs between the two copies of an export; does nothing. Tests commit writes here."""
@@ -123,8 +212,25 @@ def _copy_database(db, target, name):
         db.backup(copy, name=name)
 
 
+def _clean_collection(work):
+    """Write the clean copy of the collection from `raw.db` and remove `raw.db` at once. Returns the secrets that must be in no member."""
+    raw = work / 'raw.db'
+    with closing(sqlite3.connect(raw, isolation_level=None)) as db:
+        needles = _stored_secrets(db) + [value.encode() for value in known_secrets(db) if value]
+        _clean_copy(db, raw, work / COLLECTION)
+    raw.unlink()
+    (work / 'raw.db-journal').unlink(missing_ok=True)
+    return needles
+
+
 def _snapshot(path, catalogue, folder, work):
-    """Copy both databases from one read transaction, so that they are from the same moment. Returns whether there is a catalogue."""
+    """Copy both databases inside one read transaction; the collection's copy is cleaned before the catalogue is copied.
+
+    SQLite takes the snapshot of each attached file on its own, at the first read of that file. So the two copies are not from exactly the
+    same instant: a write between the two first reads can be in the catalogue and not in the collection. Both snapshots stay fixed for the
+    whole copy, and `check_compatible` runs after both are taken, on exactly what is copied, so the pair belongs together.
+
+    Returns (whether there is a catalogue, the secrets)."""
     with closing(store4_connect.connect(path, catalogue, read_only=True)) as db:
         db.execute('BEGIN')
         db.execute('SELECT count(*) FROM main.meta').fetchone()
@@ -132,28 +238,29 @@ def _snapshot(path, catalogue, folder, work):
         if attached:
             db.execute('SELECT count(*) FROM catalogue.meta').fetchone()
             store4_connect.check_compatible(db, str(catalogue), store4_connect.FIX_UNCHANGED)
+        if attached and catalogue.stat().st_size > UNPACKED_LIMIT:
+            raise _too_large('the catalogue', UNPACKED_LIMIT)
         _room_for_export(db, path, catalogue if attached else None, folder)
         _copy_database(db, work / 'raw.db', 'main')
+        needles = _clean_collection(work)
         _between()
         if attached:
             _copy_database(db, work / CATALOGUE, 'catalogue')
-    return attached
+    return attached, needles
 
 
 def _build(path, catalogue, folder, work):
     """The zip in the working folder."""
-    attached = _snapshot(path, catalogue, folder, work)
-    raw, clean = work / 'raw.db', work / COLLECTION
-    with closing(sqlite3.connect(raw, isolation_level=None)) as db:
-        needles = _stored_secrets(db) + [value.encode() for value in known_secrets(db) if value]
-        _clean_copy(db, raw, clean)
-    raw.unlink()
+    attached, needles = _snapshot(path, catalogue, folder, work)
+    clean = work / COLLECTION
     members = [(clean, COLLECTION)]
     if attached:
         with closing(sqlite3.connect(work / CATALOGUE, isolation_level=None)) as db:
             db.execute('PRAGMA journal_mode=DELETE')
         members.append((work / CATALOGUE, CATALOGUE))
-    for file, _ in members:
+    for file, name in members:
+        if file.stat().st_size > UNPACKED_LIMIT:                  # what `check` would refuse is not written
+            raise _too_large(name, UNPACKED_LIMIT)
         if _holds(file, needles):
             raise MoveRefused('The move file would contain a key or a token; nothing was written. '
                               'Look for a key or token that was typed into a note or a name, remove it and try again.')
@@ -165,6 +272,8 @@ def _build(path, catalogue, folder, work):
         with zipfile.ZipFile(file, 'w', zipfile.ZIP_DEFLATED, allowZip64=True) as archive:
             for member, name in members:
                 archive.write(member, name)
+    if packed.stat().st_size > PACKED_LIMIT:
+        raise _too_large('the zip file', PACKED_LIMIT)
     swap.fsync(packed)
     return packed
 
@@ -196,11 +305,8 @@ def export(path, folder, catalogue=None, output=None):
     if os.path.lexists(target):
         raise MoveRefused(f'{target} exists already; nothing was written')
     try:
-        work = Path(tempfile.mkdtemp(prefix=PREFIX, dir=target.parent))
-        try:
+        with _work_folder(target.parent) as work:
             _place(_build(path, catalogue, target.parent, work), target)
-        finally:
-            shutil.rmtree(work, ignore_errors=True)
     except STORE_ERRORS as error:
         raise MoveRefused(str(error)) from None
     except (sqlite3.Error, OSError) as error:
@@ -428,15 +534,16 @@ def check(source, work):
 
 def inspect(source, folder):
     """`check` in a private folder inside `folder` that is removed again: what the command line and a later screen show."""
+    made = False
     try:
-        work = Path(tempfile.mkdtemp(prefix=PREFIX, dir=folder))
+        with _work_folder(folder) as work:
+            made = True
+            found = check(source, work)
+            return dict(file=str(source), schema_version=found.version, catalogue='missing' if found.needs_catalogue else 'included',
+                        needs_catalogue_rebuild=found.needs_catalogue, warnings=found.warnings, facts=found.facts,
+                        collection_bytes=found.collection.stat().st_size,
+                        catalogue_bytes=0 if found.catalogue is None else found.catalogue.stat().st_size)
     except OSError as error:
+        if made:
+            raise
         raise MoveRefused(f'{Path(source).name}: no working folder can be made in {folder} ({error.strerror})') from None
-    try:
-        found = check(source, work)
-        return dict(file=str(source), schema_version=found.version, catalogue='missing' if found.needs_catalogue else 'included',
-                    needs_catalogue_rebuild=found.needs_catalogue, warnings=found.warnings, facts=found.facts,
-                    collection_bytes=found.collection.stat().st_size,
-                    catalogue_bytes=0 if found.catalogue is None else found.catalogue.stat().st_size)
-    finally:
-        shutil.rmtree(work, ignore_errors=True)

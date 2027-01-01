@@ -309,6 +309,73 @@ def test_a_command_on_a_stopped_move_says_so_in_one_line(tmp_path, monkeypatch, 
     assert 'stopped half way' in done.stderr and 'Traceback' not in done.stderr and len(done.stderr.splitlines()) == 1
 
 
+# `migrate4` has its own way to the lock: it comes under both of its names to store4's `do_migrate`.
+MIGRATE = {'brickwork': (main, 'brickwork.web.cli', 'migrate4'), 'store4': (store4_cli.main, 'brickwork.store4', 'migrate')}
+# Says for each database whether another process could have it alone.
+ALONE = '''
+import sys
+from brickwork.store4 import use_lock
+
+for name in sys.argv[1:]:
+    try:
+        with use_lock.alone(name):
+            print('free')
+    except use_lock.InUse:
+        print('in use')
+'''
+
+
+def migrate_args(tmp_path):
+    """The arguments of a migration with `--catalogue` and `--out` in two folders; the inputs are not real files."""
+    for name in ('from', 'to'):
+        (tmp_path / name).mkdir()
+    return ['--in', str(tmp_path / 'old.db'), '--catalogue', str(tmp_path / 'from' / 'catalogue.db'), '--mappings', str(tmp_path / 'mappings'),
+            '--out', str(tmp_path / 'to' / 'new.db'), '--report', str(tmp_path / 'report')]
+
+
+@pytest.mark.parametrize('stopped', ('from', 'to'), ids=('catalogue folder', 'out folder'))
+@pytest.mark.parametrize('way', MIGRATE)
+def test_a_migration_beside_a_stopped_move_is_refused(tmp_path, way, stopped):
+    args = migrate_args(tmp_path)
+    journal(tmp_path / stopped / 'brickwork.db')
+    _, module, name = MIGRATE[way]
+    done = subprocess.run([sys.executable, '-m', module, name, *args], cwd=ROOT, capture_output=True, text=True, timeout=120,
+                          stdin=subprocess.DEVNULL)
+    assert done.returncode == 11, done.stderr
+    assert 'stopped half way' in done.stderr and 'Traceback' not in done.stderr and len(done.stderr.splitlines()) == 1
+    assert not (tmp_path / 'to' / 'new.db').exists() and not (tmp_path / 'report').exists()
+
+
+@pytest.mark.parametrize('way', MIGRATE)
+def test_a_migration_holds_the_in_use_lock(tmp_path, monkeypatch, way):
+    args = migrate_args(tmp_path)
+    used = [tmp_path / 'to' / 'new.db', tmp_path / 'to' / 'brickwork.db', tmp_path / 'from' / 'brickwork.db']
+    seen = []
+
+    def run(*args, **kwargs):
+        done = subprocess.run([sys.executable, '-c', ALONE, *map(str, used)], cwd=ROOT, capture_output=True, text=True, timeout=120)
+        seen.extend(done.stdout.splitlines())
+        raise store4_cli.Refused('invented')
+
+    monkeypatch.setattr(store4_cli, 'run_migration', run)
+    entry, _, name = MIGRATE[way]
+    assert entry([name, *args]) == 11
+    assert seen == ['in use'] * 3
+
+
+@pytest.mark.parametrize('as_json', (False, True), ids=('plain', 'json'))
+def test_a_read_only_instance_does_not_pass_a_stopped_move(tmp_path, monkeypatch, as_json):
+    target = offered(tmp_path, monkeypatch)
+    journal(target)
+    monkeypatch.setenv('BW_READ_ONLY', '1')
+    before, written = tree(target.parent), use_lock.journal_path(target).read_bytes()
+    done = command('move', 'take-in', *(['--json'] if as_json else []))
+    assert done.returncode == 1 and done.stdout == ''
+    assert done.stderr.startswith('Move error: a move was stopped half way, and this is a read only instance.')
+    assert len(done.stderr.splitlines()) == 1
+    assert tree(target.parent) == before and use_lock.journal_path(target).read_bytes() == written
+
+
 def test_mcp_and_store4_report_a_stopped_move(tmp_path, monkeypatch, capsys):
     target = install(tmp_path / 'target', 'old')
     journal(target)

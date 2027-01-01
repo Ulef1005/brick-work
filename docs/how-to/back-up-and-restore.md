@@ -154,12 +154,12 @@ A move file holds the database and the catalogue. It replaces both in the new in
 
 Then run `docker compose exec brickwork brickwork check`.
 
-**The old files.** The old database, its `-wal` and `-shm` files and the old catalogue go together to `data/replaced/<time>/`. Copies made before earlier upgrades go there too. The file that was taken in is in `taken-in/` in that folder. Brick Work never deletes that folder. Delete it yourself after you have checked your collection. It holds your stored source keys in encrypted form and API token hashes, so do not share it.
+**The old files.** The old database, its `-wal` and `-shm` files and the old catalogue go together to `data/replaced/<time>/`. Copies made before earlier upgrades go there too. So does the part search index (`part_search.db`), and Brick Work makes a new one. The file that was taken in is in `taken-in/` in that folder. Brick Work never deletes that folder. Delete it yourself after you have checked your collection. It holds your stored source keys in encrypted form and API token hashes, so do not share it.
 
 **To go back:**
 
 1. Stop Brick Work.
-2. Move the present `brickwork.db` and `catalogue.db` out of `data/`, with any `-wal` and `-shm` files beside them.
+2. Move the present `brickwork.db` and `catalogue.db` out of `data/`, with any `-wal` and `-shm` files beside them. Move the present `part_search.db` out too.
 3. Move the files of `data/replaced/<time>/` back to `data/`. Leave `taken-in/` where it is.
 4. Start Brick Work.
 
@@ -176,7 +176,7 @@ Changes made after the move are not in the old files.
 - `data`, `data/restore` and `data/replaced` must be on one disk. Do not mount one of them separately. The file system must also support file locks.
 - A move file made by a newer Brick Work is refused. One of an older version is taken in and then upgraded, with [the copy before the upgrade](#the-copy-before-an-upgrade).
 - A bare `brickwork.db` (an export or a backup copy) can go in `data/restore/` too. Its name must end in `.db`, so rename a backup copy first. Do not use a plain copy of a database that was running. The old catalogue is moved away with the old database, so build it again under **Manage → Tools & Admin → Maintenance → Catalogue** ([how](settings-and-maintenance.md#catalogue)).
-- A read-only instance takes nothing in.
+- A read-only instance takes nothing in. After a move that was stopped half way, turn `BW_READ_ONLY` off for one start.
 
 ### Restore by hand
 

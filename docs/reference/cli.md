@@ -199,7 +199,7 @@ brickwork move take-in [--json]
 
 ### move export
 
-Writes `brickwork.db` and its `catalogue.db` into one zip, both from the same moment, while Brick Work runs. Without a catalogue file, the zip holds the database only. It works on a read-only instance.
+Writes `brickwork.db` and its `catalogue.db` into one zip, a pair that belongs together, while Brick Work runs. Without a catalogue file, the zip holds the database only. It works on a read-only instance.
 
 Without `--output`, the file is `brickwork-move-<time>.zip` in the current folder. With Docker, give `--output` a path under `/app/data`, so that the file is on the host. The `--output` file must not exist. Only its owner can read the new file.
 
@@ -216,6 +216,7 @@ It writes nothing and exits with status 1 in these cases:
 - There is too little free space. It needs about twice the size of the two databases, plus a reserve, in the folder of the new file.
 - The `--output` file exists already.
 - The database is damaged, or the catalogue does not belong to it.
+- The file would be larger than `move check` accepts (8 GiB for the file, 16 GiB for each database).
 
 ### move check
 
@@ -239,7 +240,7 @@ The exit status is 0 when the file passed, or 1 when it is refused.
 
 Takes in the one `.zip` or `.db` file in the folder `restore/` beside the database. It also finishes or undoes a move that was stopped. The container entrypoint runs it before the server starts. When the app starts without that script, it does this itself. Stop Brick Work before you run it by hand. While something else uses the database, nothing is taken in.
 
-The exit status is 0 also when the file was refused or the database is in use. It is 1 only when a stopped move can be neither finished nor undone. A read-only instance takes nothing in.
+The exit status is 0 also when the file was refused or the database is in use. It is 1 only when a stopped move can be neither finished nor undone, and on a read-only instance with a stopped move; nothing is changed then. A read-only instance takes nothing in.
 
 ## import-file
 
@@ -283,7 +284,7 @@ The exit status is:
 
 - 0 when the proof passed and the file was published
 - 10 when the proof failed
-- 11 when the command refused before writing
+- 11 when the command refused before writing, also when [a move](#move-take-in) was stopped half way in the folder of `--out` or of `--catalogue`
 - 12 when 3.3 rows need a decision
 
 ## import-bricktracker

@@ -341,15 +341,15 @@ def runner(store):
             from brickwork.core.mcp.client import InProcessClient
             adapter = Adapter(InProcessClient(app, BOOTSTRAP))
         import anyio
-        from mcp.shared.memory import create_connected_server_and_client_session
+        from mcp.client import Client
         from brickwork.core.mcp.server import protocol
         name, args = target
 
         async def call():
-            async with create_connected_server_and_client_session(protocol(lambda: adapter)) as session:
+            async with Client(protocol(lambda: adapter), mode='legacy') as session:
                 return await session.call_tool(name, args)
         result = anyio.run(call)
-        assert not result.isError, (name, result.content[0].text[:300])
+        assert not result.is_error, (name, result.content[0].text[:300])
         return result.content[0].text.encode()
     return run
 

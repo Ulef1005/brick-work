@@ -260,24 +260,24 @@ def test_paging_through_the_sort_gives_every_copy_once_in_the_same_order(v2, sta
 
 def test_the_tool_sets_skips_and_clears(adapter, world, pair):
     done = adapter.call_tool('set_copies_build_state', {'copy_ids': [world.copy_a, world.copy_b], 'build_state': 'built'})
-    assert not done.isError, payload(done)
+    assert not done.is_error, payload(done)
     assert payload(done)['data'] == {'changed': [world.copy_a], 'skipped': [{'copy_id': world.copy_b, 'reason': SEALED}]}
     assert payload(done)['event_id'] and stored(pair, world.copy_a)['build_state'] == 'built'
     cleared = adapter.call_tool('set_copies_build_state', {'copy_ids': [world.copy_a], 'build_state': None})
-    assert not cleared.isError, payload(cleared)
+    assert not cleared.is_error, payload(cleared)
     assert payload(cleared)['data']['changed'] == [world.copy_a] and stored(pair, world.copy_a)['build_state'] is None
 
 
 def test_the_tool_refuses_a_state_nobody_can_set(adapter, world, pair):
     count = len(events(pair))
     refused = adapter.call_tool('set_copies_build_state', {'copy_ids': [world.copy_a], 'build_state': 'parted_out'})
-    assert refused.isError and CHOOSE in payload(refused)['detail']
+    assert refused.is_error and CHOOSE in payload(refused)['detail']
     assert stored(pair, world.copy_a)['build_state'] is None and len(events(pair)) == count
 
 
 def test_update_copy_writes_the_state_and_list_copies_filters_by_it(adapter, world):
     saved = adapter.call_tool('update_copy', {'id': world.copy_a, 'fields': {'build_state': 'built'}})
-    assert not saved.isError and payload(saved)['data']['build_state'] == 'built'
+    assert not saved.is_error and payload(saved)['data']['build_state'] == 'built'
     for value, copy_id in (('built', world.copy_a), ('sealed', world.copy_b), ('not_set', world.copy_c)):
         found = adapter.call_tool('list_copies', {'build_state': value})
-        assert not found.isError and [c['id'] for c in payload(found)['data']] == [copy_id], value
+        assert not found.is_error and [c['id'] for c in payload(found)['data']] == [copy_id], value

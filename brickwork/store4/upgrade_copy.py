@@ -18,6 +18,7 @@ from . import backup_file, swap
 from .connect import SCHEMA_VERSION, UPGRADES, _probe_version, _uri
 
 _log = logging.getLogger(__name__)
+MAX_LOCK_FILE = 1 << 20                                 # bytes; a record has about 100, so only foreign text gets there
 WAIT_WARNING = 10                                       # seconds of waiting for the lock before a warning says why the start takes so long
 
 
@@ -128,10 +129,10 @@ def _recorded(file, path):
     """What the lock file says about an unfinished upgrade, as (copy, its version, target), or None. The last whole record that names a
     finished copy of this database counts, so a record that was cut off never hides an earlier one. Anything else is ignored and is
     never a reason to delete."""
+    if os.fstat(file.fileno()).st_size > MAX_LOCK_FILE:
+        raise OSError('it is too long to be read')                      # a record may be in it: the caller removes nothing
     file.seek(0)
-    content = file.read(4096)
-    if os.fstat(file.fileno()).st_size > len(content):
-        return None
+    content = file.read()
     pattern = re.compile(f'^({_name(path)})' + r'\n(\d+\.\d+)\n', re.ASCII | re.MULTILINE)
     copies = [copy for _, _, copy in _copies(path)]
     for found in reversed(list(pattern.finditer(os.fsdecode(content)))):
@@ -161,10 +162,7 @@ def record(file, path, copy, version):
         if first is not None and (found is None or (found[0], found[2]) != (first, SCHEMA_VERSION)):
             text = f'{first.name}\n{SCHEMA_VERSION}\n'
             size = os.fstat(file.fileno()).st_size
-            if found is None or size > 2048:
-                file.seek(0)
-                file.truncate()
-            else:                                                   # append: a valid record is never lost by writing a new one
+            if size:                                                # always append: only `clean_up` empties the file
                 file.seek(size - 1)
                 if file.read(1) != b'\n':                           # a cut-off record must neither join the new one nor look whole
                     text = '?\n' + text

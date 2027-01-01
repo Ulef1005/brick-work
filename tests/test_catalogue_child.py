@@ -34,6 +34,8 @@ from brickwork.web.safe_errors import public
 from tests.app4 import app4, client, pair  # noqa: F401  (the fixtures)
 
 ROOT = Path(__file__).resolve().parents[1]
+# Seconds for a health answer and for the refused write: below SQLite's 5 s wait, which they must rule out, with room for a busy Mac.
+ANSWER_LIMIT = 3
 HOOK = '''
 import errno, os, signal, sqlite3, sys, time
 from brickwork.store4 import build_child, cli
@@ -210,8 +212,8 @@ def test_the_app_answers_while_a_step_runs_in_a_real_gevent_server(paths, tmp_pa
         child = int(slow.read_text())
         for _ in range(5):
             started = time.monotonic()
-            assert get('/api/v1/health', 5) == 200
-            assert time.monotonic() - started < 5
+            assert get('/api/v1/health', ANSWER_LIMIT) == 200
+            assert time.monotonic() - started < ANSWER_LIMIT
             assert not gone(child)
             time.sleep(0.2)
         assert get('/collection/sets', 10) == 200
@@ -220,10 +222,10 @@ def test_the_app_answers_while_a_step_runs_in_a_real_gevent_server(paths, tmp_pa
             started = time.monotonic()
             with pytest.raises(urllib.error.HTTPError) as refused:
                 get('/test-write', 10)
-            assert time.monotonic() - started < 5
+            assert time.monotonic() - started < ANSWER_LIMIT
             assert refused.value.code == 503 and BUSY in refused.value.read().decode()
             assert not gone(child)
-            assert get('/api/v1/health', 5) == 200
+            assert get('/api/v1/health', ANSWER_LIMIT) == 200
             assert not gone(child)
         if kind == 'queued':
             assert rows(paths, "SELECT state FROM job WHERE kind='reconcile'") == [('running',)]
@@ -410,13 +412,26 @@ def test_recover_with_nothing_to_do_creates_no_file(tmp_path):
 # 8: the Linux marks
 
 def test_the_oom_mark_is_set_on_linux_and_quiet_elsewhere():
-    code = ('import sys\nfrom brickwork.store4 import build_child\n'
-            'def score():\n    return open(build_child.OOM_SCORE).read().strip() if sys.platform.startswith("linux") else "quiet"\n'
-            'before = score()\nbuild_child.prefer_for_oom()\nprint(before, score())')
+    code = '''
+import sys
+from brickwork.store4 import build_child
+build_child.prefer_for_oom()
+if not sys.platform.startswith('linux'):
+    print('quiet')
+    sys.exit()
+with open(build_child.OOM_SCORE) as f:
+    score = f.read().strip()
+try:
+    with open(build_child.OOM_SCORE, 'w') as f:
+        f.write('1000')
+except OSError:
+    print('refused')
+else:
+    print(score)
+'''
     done = subprocess.run([sys.executable, '-c', code], cwd=ROOT, capture_output=True, text=True, check=True, timeout=60)
-    before, after = done.stdout.split()
-    accepted = ('1000', before) if sys.platform.startswith('linux') else ('quiet',)          # Linux may refuse the write
-    assert after in accepted and done.stderr == ''
+    accepted = ('1000', 'refused') if sys.platform.startswith('linux') else ('quiet',)        # Linux may refuse the write
+    assert done.stdout.strip() in accepted and done.stderr == ''
 
 
 # 9: the request and the answer
@@ -544,11 +559,14 @@ def drain_due_reconcile(paths, monkeypatch):
 
 
 def test_the_drainer_runs_a_queued_reconcile_in_a_real_child(paths, children, monkeypatch):
+    with closing(connect(paths.collection)) as db:                 # names the reconcile puts right, each with an event
+        assert db.execute("UPDATE color SET name=name || ' (old)' WHERE origin='catalogue'").rowcount
+        db.commit()
     last = drain_due_reconcile(paths, monkeypatch)
     assert rows(paths, "SELECT state, error FROM job WHERE kind='reconcile'") == [('done', None)]
     assert rows(paths, 'SELECT count(*) FROM catalogue_build WHERE reconciled_at IS NULL') == [(0,)]
     assert rows(paths, 'SELECT count(*) FROM job_owner') == [(0,)]
-    assert {r[0] for r in rows(paths, f'SELECT via FROM event WHERE id>{last}')} <= {'app'}
+    assert {r[0] for r in rows(paths, f'SELECT via FROM event WHERE id>{last}')} == {'app'}
     assert len(children) == 1 and ended(children)
 
 
@@ -719,13 +737,16 @@ def test_a_connection_opened_before_a_reconcile_waits_only_briefly(paths, monkey
 # 17: what is left behind
 
 def test_a_job_starts_although_the_cleanup_fails(paths, children, monkeypatch):
-    def fail(*_, **__):
+    called = []
+
+    def fail(target, *_, **__):
+        called.append(target)
         raise OSError('not allowed')
 
     monkeypatch.setattr(swap, 'recover', fail)
     state = catalogue_jobs.start(paths, 'reconcile', background=False)
     assert state['state'] == 'done', state['error']
-    assert ended(children)
+    assert called == [paths.catalogue] and ended(children)
 
 
 def test_recover_removes_a_lone_half_written_marker(tmp_path):
@@ -733,3 +754,110 @@ def test_recover_removes_a_lone_half_written_marker(tmp_path):
     part.write_text('half')
     swap.recover(tmp_path / 'catalogue.db')
     assert not part.exists() and not (tmp_path / 'catalogue.db').exists()
+
+
+def left_by_a_rebuild(paths, monkeypatch, tmp_path):
+    """The catalogue moved aside and marked, the cleanup at the job's start failing; returns the old bytes and the aside file."""
+    def fail(*_, **__):
+        raise OSError('not allowed')
+
+    monkeypatch.setattr(catalogue_jobs, 'FETCH', lambda url: ((tmp_path / 'cat' / 'dump' / url.rsplit('/', 1)[1]).read_bytes(), 'x'))
+    monkeypatch.setattr(catalogue_jobs, '_ldraw_optional', lambda paths: None)             # no network
+    before = paths.catalogue.read_bytes()
+    aside = paths.catalogue.with_name(paths.catalogue.name + swap.ASIDE + '1')
+    swap.mark_rebuilding(paths.catalogue, aside)
+    os.replace(paths.catalogue, aside)
+    monkeypatch.setattr(swap, 'recover', fail)
+    return before, aside
+
+
+def test_a_build_puts_the_old_catalogue_back_before_it_builds(paths, children, monkeypatch, tmp_path):
+    before, aside = left_by_a_rebuild(paths, monkeypatch, tmp_path)
+    seen = []
+
+    def runner(step, request, *, lock=None):
+        if step == 'build':
+            seen.append(paths.catalogue.exists() and paths.catalogue.read_bytes() == before)
+        return build_child.run(step, request, lock=lock)
+
+    monkeypatch.setattr(catalogue_jobs, 'STEP_RUNNER', runner)
+    state = catalogue_jobs.start(paths, 'redownload', background=False)
+    assert state['state'] == 'done', state['error']
+    assert seen == [True] and not swap.marker_path(paths.catalogue).exists() and not aside.exists()
+    assert ended(children)
+
+
+def test_nothing_is_built_when_what_was_left_cannot_be_put_right(paths, children, monkeypatch, tmp_path):
+    before, aside = left_by_a_rebuild(paths, monkeypatch, tmp_path)
+    marker = swap.marker_path(paths.catalogue).read_bytes()
+    steps = []
+
+    def fail(*_, **__):
+        raise OSError('not allowed')
+
+    monkeypatch.setattr(swap, 'recover_locked', fail)
+    monkeypatch.setattr(catalogue_jobs, 'STEP_RUNNER', lambda step, request, **_: steps.append(step))
+    state = catalogue_jobs.start(paths, 'redownload', background=False)
+    assert state['state'] == 'failed' and state['error'] == catalogue_jobs.NOT_CLEANED
+    assert steps == [] and children == []
+    assert aside.read_bytes() == before and swap.marker_path(paths.catalogue).read_bytes() == marker
+    assert not paths.catalogue.exists()
+
+
+# 18: what is looked at, and when
+
+KILLED = 'import os, signal, sys\nsys.stdin.buffer.read()\nos.kill(os.getpid(), signal.SIGKILL)'
+
+
+def answering(reply):
+    return f'import sys\nsys.stdin.buffer.read()\nsys.stdout.write({json.dumps(reply)!r})'
+
+
+def build_directly(paths):
+    return build_child.run('build', dict(source=None, target=paths.catalogue, app_version='test'))
+
+
+def test_a_killed_first_build_does_not_say_that_a_catalogue_is_kept(paths, children, monkeypatch, tmp_path):
+    monkeypatch.setattr(catalogue_jobs, 'FETCH', lambda url: ((tmp_path / 'cat' / 'dump' / url.rsplit('/', 1)[1]).read_bytes(), 'x'))
+    paths.catalogue.unlink()
+    hook(monkeypatch, KILL)
+    state = catalogue_jobs.start(paths, 'first', background=False)
+    assert state['state'] == 'failed'
+    assert 'No catalogue was built. Try again when less is running.' in state['error'] and 'is kept' not in state['error']
+    assert not paths.catalogue.exists() and ended(children)
+
+
+@pytest.mark.parametrize('readable', [0, 1], ids=['before and after', 'after only'])
+def test_a_catalogue_that_cannot_be_looked_at_changes_no_outcome(paths, children, monkeypatch, readable):
+    real, looked = os.stat, []
+
+    def refused(path, *args, **kwargs):
+        if str(path) == str(paths.catalogue.absolute()):
+            looked.append(path)
+            if len(looked) > readable:
+                raise PermissionError('not allowed')
+        return real(path, *args, **kwargs)
+
+    monkeypatch.setattr(os, 'stat', refused)
+    command(monkeypatch, answering({'result': 'built'}))
+    assert build_directly(paths) == 'built'
+    looked.clear()
+    command(monkeypatch, answering({'error': {'class': 'CatalogueError', 'message': 'the words', 'store4': True, 'sqlite': False}}))
+    with pytest.raises(CatalogueError, match='the words'):
+        build_directly(paths)
+    looked.clear()
+    command(monkeypatch, KILLED)
+    with pytest.raises(build_child.errors.BuildKilled) as killed:
+        build_directly(paths)
+    assert str(killed.value).endswith(build_child.UNCHECKED)
+    assert 'Try again' not in str(killed.value) and 'is kept' not in str(killed.value)
+    assert looked and all(p.returncode is not None for p in children)
+
+
+def test_a_good_result_is_not_followed_by_a_look_for_facts(paths, children, monkeypatch):
+    def unwanted(*_):
+        raise AssertionError('the facts were looked at')
+
+    monkeypatch.setattr(build_child, '_facts', unwanted)
+    command(monkeypatch, answering({'result': 'built'}))
+    assert build_directly(paths) == 'built' and ended(children)

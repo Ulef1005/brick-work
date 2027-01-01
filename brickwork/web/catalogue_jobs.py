@@ -27,6 +27,8 @@ FILE = 'catalogue-job.json'
 KINDS = {'first': 'First import', 'redownload': 'Re-download', 'rebuild': 'Rebuild', 'reconcile': 'Reconcile', 'lists': 'Load BrickLink item lists',
          'ldraw': 'Download LDraw parts library', 'setup3d': 'Set up 3D models'}
 LDRAW_STEP = 'Downloading the LDraw parts library'        # the last step of First import and Re-download (read() adds it), the only one of kind ldraw
+NOT_CLEANED = ('What an earlier catalogue build left could not be cleaned up, so nothing was built. '
+               'Check that Brick Work may write to the data folder and that the disk is not full.')
 STEPS = {'first': ('Downloading the Rebrickable files', 'Building the catalogue', 'Setting up your collection'),
          'redownload': ('Downloading the Rebrickable files', 'Building the catalogue', 'Reconciling the collection'),
          'rebuild': ('Rebuilding the catalogue from the downloaded files', 'Reconciling the collection'),
@@ -293,8 +295,15 @@ def _run_step(step, request, *, lock=None):
 
 @contextmanager
 def _locked(paths):
-    """The build lock, held here for a child. What a child that did not finish left half written goes while the lock is still held."""
+    """The build lock, held here for a child. What a child that did not finish left half written goes while the lock is still held.
+    What an earlier build left is put right first, and nothing is built when that fails: a build without the old file would seed no ids
+    from it."""
     with swap.build_lock(paths.catalogue) as lock:
+        try:
+            swap.recover_locked(paths.catalogue)
+        except OSError:
+            logger.warning('What an unfinished catalogue build left was not cleaned up; nothing is built', exc_info=True)
+            raise Store4Error(NOT_CLEANED) from None
         try:
             yield lock
         except BaseException:

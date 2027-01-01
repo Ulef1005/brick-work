@@ -116,6 +116,7 @@ def test_the_build_writes_what_the_in_memory_way_wrote(tmp_path):
             len(written[t]) for t in TABLES)
         assert counts['lines'] == counts['part_lines'] + counts['figure_lines'] + counts['set_lines']
         assert counts['skipped'] == {'inventory_parts': 3}
+        assert not [r[0] for r in db.execute('SELECT name FROM sqlite_master') if r[0].startswith('tmp_')]
 
 
 def peak_of(work):

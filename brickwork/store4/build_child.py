@@ -15,7 +15,7 @@ import subprocess
 import sys
 import threading
 
-from . import cli, errors
+from . import cli, errors, swap
 from . import reconciling as reconcile_state
 
 LIMITS = dict(build=6 * 3600, lists=2 * 3600, reconcile=2 * 3600)    # seconds per step, read at call time; they only stop a hang
@@ -24,6 +24,9 @@ PATHS = ('data', 'collection', 'catalogue', 'source', 'target', 'mappings_dir', 
 WHAT = dict(build='catalogue build', lists='import of the BrickLink item lists', reconcile='reconcile')
 KEPT = 'The catalogue that was in place before is kept.'
 IN_PLACE = 'The new catalogue is in place, but the job did not finish. Run Reconcile now.'
+NONE_BUILT = 'No catalogue was built.'
+UNCHECKED = ('Whether the new catalogue is in place could not be checked. '
+             'See when it was built under Current build on the Catalogue page.')
 # The activation and the reconcile are one transaction each, either may be committed when the child ends; a second run changes nothing.
 MAY_HAVE_FINISHED = 'It may have finished all the same. Run Reconcile now again: it is safe to repeat.'
 PR_SET_PDEATHSIG = 1
@@ -64,7 +67,7 @@ def run(step, request, *, lock=None, limit=None):
         finally:
             os.close(reading)
             os.close(writing)
-    return _result(step, code, out, _facts(step, request, before))
+    return _result(step, code, out, lambda: _facts(step, request, before))
 
 
 @contextmanager
@@ -110,14 +113,26 @@ def _span(seconds):
     return f'{value:g} {unit}' + ('' if value == 1 else 's')
 
 
+class _Unreadable:
+    """The state of a file that could not be looked at: not "no file", and equal to nothing, itself included."""
+    def __eq__(self, other):
+        return False
+
+
+UNREADABLE = _Unreadable()
+
+
 def _identity(path):
-    """What tells one file at `path` from another that replaced it; None when there is none."""
+    """What tells one file at `path` from another that replaced it; None when there is none, `UNREADABLE` when that cannot be told."""
     if path is None:
         return None
     try:
         found = os.stat(path)
     except FileNotFoundError:
         return None
+    except OSError:
+        logger.warning('The catalogue file could not be looked at', exc_info=True)
+        return UNREADABLE
     return found.st_dev, found.st_ino, found.st_mtime_ns, found.st_size
 
 
@@ -125,14 +140,26 @@ def _facts(step, request, before):
     """What is known after a child that did not answer, looked at once it is gone: it may have published or committed before it ended."""
     if step == 'reconcile':
         return MAY_HAVE_FINISHED
-    return KEPT if _identity(request.get('target')) == before else IN_PLACE
+    target = request.get('target')
+    after = _identity(target)
+    if before is UNREADABLE or after is UNREADABLE:
+        return UNCHECKED
+    if before is None and after is None:
+        # A rebuild has moved the old file aside, which its marker says; the caller puts it back. Without one there never was a catalogue.
+        try:
+            return KEPT if swap.marker_path(target).exists() else NONE_BUILT
+        except OSError:
+            logger.warning('The rebuild marker could not be looked at', exc_info=True)
+            return UNCHECKED
+    return KEPT if after == before else IN_PLACE
 
 
 def _after(facts):
-    return facts if facts == IN_PLACE else f'{facts} Try again when less is running.'
+    return facts if facts in (IN_PLACE, UNCHECKED) else f'{facts} Try again when less is running.'
 
 
 def _result(step, code, out, facts):
+    """The result in the child's reply, or its error raised. `facts` is called only when there is no usable reply."""
     reply = None
     if code >= 0:
         try:
@@ -142,8 +169,8 @@ def _result(step, code, out, facts):
     if not isinstance(reply, dict) or not ('result' in reply or 'error' in reply):
         logger.warning('The child of the %s ended with return code %s and no result', WHAT[step], code)
         if code < 0:                                          # a signal; anything else is the child's own end
-            raise errors.BuildKilled(f'The {WHAT[step]} was stopped by the system, perhaps because memory ran out. {_after(facts)}')
-        raise errors.BuildNoResult(f'The {WHAT[step]} ended without a result. The details are in the server log. {facts}')
+            raise errors.BuildKilled(f'The {WHAT[step]} was stopped by the system, perhaps because memory ran out. {_after(facts())}')
+        raise errors.BuildNoResult(f'The {WHAT[step]} ended without a result. The details are in the server log. {facts()}')
     if 'error' in reply:
         _raise(reply['error'])
     return reply['result']

@@ -1,7 +1,9 @@
 """Whether a reconcile child of this process runs, and how long a write waits meanwhile (issue #2042).
 
 No imports: `audit` needs it, and `build_child`, which counts the children, imports `cli` and through it `audit`.
-Read `reconciling` on this module at call time, so one replacement of it reaches every reader."""
+Read `reconciling` on this module at call time, so one replacement of it reaches every reader.
+A write outside the two transaction entries (`core.transaction`, `store4.audit`), on a connection opened before the reconcile, still
+waits that connection's own time, up to 5 s."""
 
 BUSY_MS = 500                   # a wait inside SQLite's C code stops the whole gevent worker, so it must be short
 running = 0                     # reconcile children of this process; `build_child` counts them

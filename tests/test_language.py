@@ -3,7 +3,9 @@ import ast
 from concurrent.futures import ThreadPoolExecutor
 import gettext
 import logging
+import os
 from pathlib import Path
+import random
 import struct
 import subprocess
 import sys
@@ -15,6 +17,7 @@ from markupsafe import Markup
 import pytest
 
 from brickwork.core import language
+from brickwork.web import admin_ops, cli
 from tests.app4 import app4, client, coll, pair, world  # noqa: F401 (fixtures)
 from tests.jinja_env import environment
 from tests.marked_language import offer_marked
@@ -124,6 +127,41 @@ def test_a_missing_catalogue_is_english_and_logged_once(tmp_path, monkeypatch, c
     assert len([r for r in caplog.records if r.name == language.__name__]) == 1
 
 
+def truncated_mo(path):
+    write_mo(path, {'Saved': 'Gespeichert'})
+    path.write_bytes(path.read_bytes()[:-5])    # the end of the last text is gone
+
+
+DAMAGE = {
+    'empty': lambda path: path.write_bytes(b''),
+    'truncated': truncated_mo,
+    'random': lambda path: path.write_bytes(random.Random(0).randbytes(200)),
+}
+
+
+@pytest.mark.parametrize('damage', DAMAGE)
+def test_a_damaged_catalogue_is_english_logged_once_and_read_once(tmp_path, monkeypatch, caplog, damage):
+    path = tmp_path / 'yy' / 'LC_MESSAGES' / 'messages.mo'
+    path.parent.mkdir(parents=True)
+    DAMAGE[damage](path)
+    opened = []
+
+    def counting(file, mode):
+        opened.append(file)
+        return open(file, mode)
+
+    monkeypatch.setattr(language, 'FOLDER', tmp_path)
+    monkeypatch.setattr(language, '_catalogues', {})
+    monkeypatch.setattr(language, 'open', counting, raising=False)
+    with caplog.at_level(logging.WARNING), language.using('yy'):
+        assert language.gettext('Saved') == 'Saved'
+        assert language.gettext('Saved') == 'Saved'
+        assert language.ngettext('%(num)s set', '%(num)s sets', 2) == '2 sets'
+    [record] = [r for r in caplog.records if r.name == language.__name__]
+    assert record.levelno == logging.WARNING and str(path) in record.getMessage()
+    assert opened == [path]
+
+
 class Hostile(gettext.NullTranslations):
     """A translation that carries HTML."""
 
@@ -181,20 +219,16 @@ def probes(app4, monkeypatch):
         raise RuntimeError('probe failed')
 
     def others():
+        import gevent    # a run-time dependency: without it this test must fail
         thread_saw = []
         thread = threading.Thread(target=lambda: thread_saw.append(language.current()))
         thread.start()
         thread.join()
         with ThreadPoolExecutor(1) as pool:
             thread_saw.append(pool.submit(language.current).result())
-        try:
-            import gevent
-        except ImportError:
-            pass
-        else:
-            greenlet = gevent.spawn(language.current)
-            greenlet.join()
-            thread_saw.append(greenlet.value)
+        greenlet = gevent.spawn(language.current)
+        greenlet.join()
+        thread_saw.append(greenlet.value)
         seen.extend(thread_saw)
         return language.current()
 
@@ -294,8 +328,9 @@ def test_using_puts_the_old_language_back():
     assert language.current() == 'en'
 
 
-def test_the_app_starts_without_babel():
+def test_the_app_starts_without_babel(tmp_path):
     code = '''
+from pathlib import Path
 import sys
 
 class Refuse:
@@ -305,9 +340,18 @@ class Refuse:
 
 sys.meta_path.insert(0, Refuse())
 import brickwork.app
+from flask import Flask
+
+app = Flask('without-babel', template_folder=str(Path.cwd() / 'templates'), static_folder=str(Path.cwd() / 'static'))
+brickwork.app.setup_app(app)
+app.config.update(TESTING=True, SECRET_KEY='synthetic-session')
+response = app.test_client().get('/login', headers={'Accept-Language': 'de'})
+assert response.status_code == 200, response.status_code
 assert 'babel' not in sys.modules
 '''
-    done = subprocess.run([sys.executable, '-c', code], cwd=ROOT, capture_output=True, text=True, timeout=120)
+    env = {key: value for key, value in os.environ.items() if not key.startswith('BW_')}
+    env.update(BW_EMBEDDED_WORKER='0', BW_AUTHENTICATION_PASSWORD='synthetic-password', BW_DB_PATH=str(tmp_path / 'brickwork.db'))
+    done = subprocess.run([sys.executable, '-c', code], cwd=ROOT, env=env, capture_output=True, text=True, timeout=120)
     assert done.returncode == 0, done.stdout + done.stderr
 
 
@@ -325,9 +369,18 @@ def test_no_module_of_the_app_imports_babel():
     assert not found
 
 
-def test_the_command_line_reads_english(app4, monkeypatch):
-    offer_marked(monkeypatch, app4)
-    with app4.app_context():
-        assert language.current() == 'en'
-    with app4.test_request_context('/', headers=XX):
-        assert language.current() == 'en'
+def test_the_command_line_reads_english(app4, monkeypatch, capsys):
+    offer_marked(monkeypatch)
+    for name in ('LANG', 'LC_ALL', 'LANGUAGE'):
+        monkeypatch.setenv(name, 'xx')    # the shell's language must not count
+    real = admin_ops.brickwork_check
+    seen = []
+
+    def record(**arguments):
+        seen.append((language.current(), language.gettext('Saved')))
+        return real(**arguments)
+
+    monkeypatch.setattr(admin_ops, 'brickwork_check', record)
+    assert cli.main(['check']) == 0
+    assert seen == [('en', 'Saved')]
+    assert 'integrity_check:' in capsys.readouterr().out

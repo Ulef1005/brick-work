@@ -12,6 +12,7 @@ import ast
 import datetime as dt
 import importlib
 import io
+import os
 from pathlib import Path
 import re
 import sys
@@ -100,8 +101,22 @@ def _imported_names(tree, name):
                 elif module == 'brickwork.core' and alias.name == 'language':
                     modules.add(local)
         elif isinstance(node, ast.Import):
-            modules.update(alias.asname for alias in node.names if alias.name == 'brickwork.core.language' and alias.asname)
+            for alias in node.names:
+                if alias.name == 'brickwork.core.language' and alias.asname:
+                    modules.add(alias.asname)
+                elif alias.name in ('brickwork', 'brickwork.core', 'brickwork.core.language') and not alias.asname:
+                    # Each binds `brickwork`, and the full name works as soon as anything imported the module.
+                    modules.add('brickwork.core.language')
     return functions, modules
+
+
+def _dotted(node):
+    """'a.b.c' for a chain of names, else None: a module is also called by its full name."""
+    parts = []
+    while isinstance(node, ast.Attribute):
+        parts.append(node.attr)
+        node = node.value
+    return '.'.join([node.id, *reversed(parts)]) if isinstance(node, ast.Name) else None
 
 
 def _python_built(node):
@@ -135,7 +150,7 @@ def _python_findings(path, name):
         called, function = node.func, None
         if isinstance(called, ast.Name):
             function = functions.get(called.id)
-        elif isinstance(called, ast.Attribute) and isinstance(called.value, ast.Name) and called.value.id in modules:
+        elif isinstance(called, ast.Attribute) and _dotted(called.value) in modules:
             function = called.attr if called.attr in FUNCTIONS else None
         if not function:
             continue
@@ -257,6 +272,20 @@ def _language_code(code):
     return code
 
 
+def _write_whole(path, data):
+    """Write beside the file and rename over it, so a run that dies half way leaves the old file and never a part of the new one.
+
+    A normal open, not mkstemp: its mode 0600 would go into the Docker image. The dot keeps a leftover of a killed run out of git.
+    """
+    temporary = path.with_name(f'.{path.name}.tmp')
+    try:
+        temporary.write_bytes(data)
+        os.replace(temporary, path)
+    except BaseException:
+        temporary.unlink(missing_ok=True)
+        raise
+
+
 def update(code, root=ROOT):
     """Create or refresh a .po. Translations and translator comments stay; nothing is guessed and what is gone is dropped."""
     _language_code(code)
@@ -274,7 +303,7 @@ def update(code, root=ROOT):
                       auto_comments=message.auto_comments, user_comments=before.user_comments if before is not None else (),
                       context=message.context)
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_bytes(dump(catalogue))
+    _write_whole(path, dump(catalogue))
     return path
 
 
@@ -288,7 +317,7 @@ def compile_catalogues(code=None, root=ROOT):
     for one in [code] if code else catalogue_languages(root):
         po = po_path(root, one)
         mo = po.with_suffix('.mo')
-        mo.write_bytes(compiled(po.read_bytes(), one))
+        _write_whole(mo, compiled(po.read_bytes(), one))
         written.append(mo)
     return written
 

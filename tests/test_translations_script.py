@@ -1,4 +1,5 @@
 """#2060: scripts/translations.py, the checks of the message catalogues (ADR 0069). Invented files in tmp_path, no network."""
+import os
 from pathlib import Path
 import sys
 
@@ -49,6 +50,18 @@ def f(name, key):
     findings = translations.source_findings(tmp_path)
     assert len(findings) == 6
     assert all(finding.startswith('brickwork/web/bad.py: ') for finding in findings)
+
+
+@pytest.mark.parametrize('module', ['brickwork.core.language', 'brickwork.core', 'brickwork'])
+def test_a_call_by_the_full_name_of_the_module_is_found(tmp_path, module):
+    plant(tmp_path, 'brickwork/web/bad.py', f"import {module}\n\ndef f(name):\n    brickwork.core.language._(f'Hello {{name}}')\n")
+    [finding] = translations.source_findings(tmp_path)
+    assert finding.startswith('brickwork/web/bad.py: line 4: _()')
+
+
+def test_another_object_called_brickwork_is_not_reported(tmp_path):
+    plant(tmp_path, 'brickwork/web/good.py', "def f(brickwork, name):\n    brickwork.core.language._(f'Hello {name}')\n")
+    assert translations.source_findings(tmp_path) == []
 
 
 def test_names_and_other_functions_do_not_disturb(tmp_path):
@@ -165,6 +178,49 @@ def test_update_and_compile_write_the_same_bytes_again(app_root):
     mo = po.with_suffix('.mo').read_bytes()
     translations.compile_catalogues('de', app_root)
     assert po.with_suffix('.mo').read_bytes() == mo
+
+
+@pytest.mark.parametrize('dies_at', ['write', 'replace'])
+@pytest.mark.parametrize('command', ['update', 'compile'])
+def test_a_write_that_dies_leaves_the_old_file(app_root, monkeypatch, command, dies_at):
+    finished(app_root)
+    po = translations.po_path(app_root, 'de')
+    plant(app_root, 'brickwork/words.py', WORDS.replace("_('Saved')", "_('Saved'), _('All saved')"))    # update has other bytes to write
+    translate(app_root, {'Saved': 'Gesichert'})                                                        # and so has compile
+    target = po if command == 'update' else po.with_suffix('.mo')
+    old = target.read_bytes()
+    real = Path.write_bytes
+
+    def half(path, data):
+        real(path, data[:len(data) // 2])
+        raise OSError('the disk is full')
+
+    def refuse(source, goal):
+        raise OSError('no rename')
+
+    if dies_at == 'write':
+        monkeypatch.setattr(Path, 'write_bytes', half)
+    else:
+        monkeypatch.setattr(os, 'replace', refuse)
+    with pytest.raises(OSError):
+        if command == 'update':
+            translations.update('de', app_root)
+        else:
+            translations.compile_catalogues('de', app_root)
+    assert target.read_bytes() == old
+    assert sorted(entry.name for entry in po.parent.iterdir()) == ['messages.mo', 'messages.po']
+
+
+def test_a_written_file_has_the_mode_of_a_normal_file(app_root):
+    mask = os.umask(0o022)
+    try:
+        finished(app_root)
+        normal = app_root / 'normal'
+        normal.write_bytes(b'')
+    finally:
+        os.umask(mask)
+    po = translations.po_path(app_root, 'de')
+    assert po.stat().st_mode == po.with_suffix('.mo').stat().st_mode == normal.stat().st_mode
 
 
 def test_a_changed_sentence_fails_until_update(app_root):

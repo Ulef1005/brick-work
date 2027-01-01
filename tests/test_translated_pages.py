@@ -9,7 +9,7 @@ import re
 import sqlite3
 import tomllib
 
-from flask import Flask, render_template_string
+from flask import Flask, render_template_string, request
 import pytest
 
 from tests.app4 import app4, client, coll, pair  # noqa: F401 (fixtures)
@@ -128,15 +128,12 @@ def catalogue_data(store):
     return strings
 
 
-def done_pages():
-    slices = tomllib.loads((ROOT / 'scripts' / 'translation-slices.toml').read_text(encoding='utf-8'))['slice']
+def done_pages(slices):
     return [page for one in slices if one['done'] for page in one['pages']]
 
 
-def test_the_pages_of_done_slices_are_marked(tmp_path, monkeypatch):
-    pages = done_pages()
-    if not pages:
-        return    # no slice is converted yet
+def page_findings(slices, tmp_path, monkeypatch, add_routes=None):
+    """{page: its unmarked texts} for the pages of the done slices. `add_routes(app)` runs before the first request, for probe pages."""
     from brickwork.app import setup_app
     from scripts.screen_gate import build_store
     store = tmp_path / 'brickwork.db'
@@ -148,15 +145,42 @@ def test_the_pages_of_done_slices_are_marked(tmp_path, monkeypatch):
     setup_app(app)
     app.config.update(TESTING=True, SECRET_KEY='synthetic-session')
     offer_marked(monkeypatch, app)
+    if add_routes:
+        add_routes(app)
     browser, data = logged_in(app), catalogue_data(store)
     findings = {}
-    for page in pages:
+    for page in done_pages(slices):
         response = browser.get(page, headers=XX, follow_redirects=True)
         assert response.status_code == 200, page
         found = unmarked(response.get_data(as_text=True), data, ALLOWED)
         if found:
             findings[page] = found
-    assert not findings
+    return findings
+
+
+def test_the_pages_of_done_slices_are_marked(tmp_path, monkeypatch):
+    slices = tomllib.loads((ROOT / 'scripts' / 'translation-slices.toml').read_text(encoding='utf-8'))['slice']
+    if not done_pages(slices):
+        return    # no slice is converted yet
+    assert not page_findings(slices, tmp_path, monkeypatch)
+
+
+def test_the_check_of_done_slices_finds_an_unconverted_page(tmp_path, monkeypatch):
+    asked = []
+
+    def add_probe(app):
+        app.add_url_rule('/converted-probe', 'converted_probe', lambda: render_template_string("<p>{{ _('Converted probe') }}</p>"))
+        app.before_request(lambda: asked.append(request.path))
+
+    slices = [{'done': True, 'pages': ['/converted-probe', '/collection/sets']}, {'done': False, 'pages': ['/not-converted-yet']}]
+    findings = page_findings(slices, tmp_path, monkeypatch, add_probe)
+    assert list(findings) == ['/collection/sets']
+    assert '/converted-probe' in asked and '/not-converted-yet' not in asked
+
+
+def test_the_check_of_done_slices_fails_on_a_page_that_does_not_answer(tmp_path, monkeypatch):
+    with pytest.raises(AssertionError, match='/no-such-page'):
+        page_findings([{'done': True, 'pages': ['/no-such-page']}], tmp_path, monkeypatch)
 
 
 @pytest.mark.parametrize('html, found', [

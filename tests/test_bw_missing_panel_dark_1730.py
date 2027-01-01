@@ -4,10 +4,10 @@ import json
 from pathlib import Path
 import subprocess
 
-from jinja2 import Environment, FileSystemLoader
 import pytest
 
 from tests import rendered
+from tests.jinja_env import environment
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -29,7 +29,7 @@ for(const e of texts){const a=lum(getComputedStyle(e).color),b=lum(behind(e)),ra
 @pytest.mark.parametrize('theme', ['light', 'dark'])
 def test_the_missing_colour_panel_is_readable(tmp_path, theme):
     chrome = rendered.chrome()
-    templates = Environment(loader=FileSystemLoader(ROOT / 'templates'), autoescape=True)
+    templates = environment(ROOT / 'templates')
     panel = str(templates.get_template('web/toni/brickwork/missing_colour_choice.html').module.missing_colour_choice())
     sheets = ''.join(f'<link rel="stylesheet" href="{(ROOT / "static/web/toni" / name).as_uri()}">' for name in ('tokens-v2.css', 'bw-collection.css', 'bw-model3d.css'))
     page = tmp_path / 'panel.html'

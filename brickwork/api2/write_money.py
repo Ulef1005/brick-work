@@ -47,7 +47,7 @@ def settings_body(db):
     row = db.execute("SELECT value FROM main.setting WHERE key='prefer_bricklink_inventory'").fetchone()
     return {'labels_address': s['labels_address'], 'display_currency': s['display_currency'], 'retail_country': s['retail_country'], 'bricklink_region': s['bricklink_region'],
             'bricklink_currency': s['bricklink_currency'], 'incomplete_discount_pct': s['incomplete_discount_pct'], 'source_priority': s['priority'],
-            'import_order': s['import_order'], 'part_list_grouping': s['part_list_grouping'], 'part_group_overrides': s['part_group_overrides'], 'rebrickable_lost_parts_rule': s['rebrickable_lost_parts_rule'],
+            'import_order': s['import_order'], 'language': s['language'], 'part_list_grouping': s['part_list_grouping'], 'part_group_overrides': s['part_group_overrides'], 'rebrickable_lost_parts_rule': s['rebrickable_lost_parts_rule'],
             'rebrickable_lost_parts_send': s['rebrickable_lost_parts_send'], 'rebrickable_lost_parts_send_rule': s['rebrickable_lost_parts_send_rule'],
             'try_one_tonight': s['try_one_tonight'],
             'freshness': [{'source': r['source'], 'kind': r['kind'], 'max_age_days': r['max_age_days']} for r in s['freshness']],

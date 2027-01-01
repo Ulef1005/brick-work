@@ -123,3 +123,9 @@ In **Tools & Admin > Settings > Labels**, set **Address on printed labels** to a
 Leave it empty to use the incoming request address. Paths, credentials, queries and fragments are refused.
 Localhost and bare IP addresses show a warning in the label dialog.
 The save confirmation offers **Undo**. Saving the same address after trimming whitespace and trailing slashes says **Nothing changed**, without a new History entry or Undo banner. Changing this setting affects new labels. Previously printed codes keep their original address.
+
+## Language
+
+The language of the app's pages is not an environment variable. It is stored in the database; set it with `brickwork settings set language VALUE` or through API v2. `auto` (the default) means your browser's language, else English; `en` is English.
+
+German is not offered yet, so `de` can be stored but has no effect until then.

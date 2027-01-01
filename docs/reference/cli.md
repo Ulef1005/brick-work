@@ -356,7 +356,7 @@ brickwork settings show
 brickwork settings set KEY VALUE
 ```
 
-`KEY` is one of `bricklink_region`, `bricklink_currency`, `incomplete_discount_pct`, `retail_country`, `source_priority`, `part_list_grouping`, `part_group_overrides`, `rebrickable_lost_parts_rule` (`add_only`, `per_part`, `per_set` or `everything`), or `import_order:KIND` with `KIND` one of `set`, `part`, `minifigure`, `instructions`, `box`, `gear`, `book`, `catalog`. The two orders are JSON: `source_priority` is `{"pictures": {"part": ["bricklink"]}}`-shaped (see **Settings** in Tools & Admin), an import order lists the six steps once each. The BrickLink region and currency are locked once chosen; `BW_PRICE_SETTINGS_LOCK=0` unlocks them.
+`KEY` is one of `bricklink_region`, `bricklink_currency`, `incomplete_discount_pct`, `retail_country`, `source_priority`, `part_list_grouping`, `language` (`auto`, `en` or `de`), `part_group_overrides`, `rebrickable_lost_parts_rule` (`add_only`, `per_part`, `per_set` or `everything`), or `import_order:KIND` with `KIND` one of `set`, `part`, `minifigure`, `instructions`, `box`, `gear`, `book`, `catalog`. The two orders are JSON: `source_priority` is `{"pictures": {"part": ["bricklink"]}}`-shaped (see **Settings** in Tools & Admin), an import order lists the six steps once each. `language` is the language of the app's pages: `auto` (the default) means your browser's language, else English. German is not offered yet, so `de` can be stored but has no effect until then. The BrickLink region and currency are locked once chosen; `BW_PRICE_SETTINGS_LOCK=0` unlocks them.
 
 ## sync
 

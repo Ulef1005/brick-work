@@ -4695,6 +4695,16 @@
           "description": "HTTP or HTTPS origin for storage label codes. Empty uses the request origin.",
           "type": "string"
         },
+        "language": {
+          "default": "auto",
+          "description": "The language of the app's pages (#2061). `auto` means the browser's language, else English. German is not offered yet, so `de` can be stored but has no effect until then.",
+          "enum": [
+            "auto",
+            "en",
+            "de"
+          ],
+          "type": "string"
+        },
         "part_group_overrides": {
           "additionalProperties": {
             "enum": [

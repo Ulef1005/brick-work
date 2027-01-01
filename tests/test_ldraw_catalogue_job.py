@@ -19,7 +19,6 @@ import urllib.error
 import zipfile
 
 import flask
-import jinja2
 from markupsafe import escape
 import pytest
 
@@ -31,6 +30,7 @@ from brickwork.store4.errors import Store4Error
 from brickwork.web import admin_ops, catalogue_jobs, models_setup, setup_state, views
 from brickwork.web.formatting import short_stamp
 from tests.app4 import app4, client, coll, csrf, pair, world  # noqa: F401
+from tests.jinja_env import environment
 
 ROOT = Path(__file__).resolve().parents[1]
 STEP = 'Downloading the LDraw parts library'
@@ -95,7 +95,7 @@ def _installed(paths, release=RELEASE, at='2026-12-01T10:00:00+00:00'):
 
 
 def _render(data, *, can_edit=True):
-    env = jinja2.Environment(loader=jinja2.FileSystemLoader(str(ROOT / 'templates' / 'web' / 'toni' / 'web')), autoescape=True)
+    env = environment(str(ROOT / 'templates' / 'web' / 'toni' / 'web'))
     return env.get_template('bw_catalogue.html').render(page=data['page'], data=data, can_edit=can_edit, csrf_token='token',
                                                         url_for=lambda *_, **__: '/x')
 

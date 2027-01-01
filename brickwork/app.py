@@ -6,6 +6,7 @@ import time
 from flask import Flask, g, render_template, request
 from werkzeug.middleware.proxy_fix import ProxyFix
 from . import settings
+from .core import language
 from .web.auth import LoginManager
 from .version import __version__
 
@@ -22,6 +23,21 @@ def not_found_variant(app):
 
 def setup_app(app: Flask) -> None:
     settings.apply(app)
+    # Not in settings.py on purpose: no environment variable may offer a language without a finished catalogue (ADR 0069).
+    app.config.setdefault('LANGUAGES', language.LANGUAGES)
+
+    # Registered before every other before_request hook: an early refusal needs a language too.
+    @app.before_request
+    def set_language():
+        if request.path == '/api' or request.path.startswith('/api/'):
+            language.set_current(language.ENGLISH)
+        else:
+            language.set_current(language.resolve(None, request.headers.get('Accept-Language'), app.config['LANGUAGES']))
+
+    @app.teardown_request
+    def reset_language(error):
+        language.set_current(language.ENGLISH)    # the next work on this greenlet or thread is not this page
+
     from .limits import install as install_body_limits
     install_body_limits(app)
     logging.basicConfig(level=logging.DEBUG if app.config['DEBUG'] else logging.INFO)

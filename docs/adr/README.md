@@ -72,3 +72,4 @@ One file per decision that binds future work: the API contract, the data model, 
 | [0063](0063-saved-views-keep-filters-by-id.md) | Saved views keep filters by id | accepted | 2026-12-29 |
 | [0064](0064-browser-sessions-end-after-30-days.md) | Browser sessions end after 30 days | accepted | 2027-01-01 |
 | [0067](0067-second-factor-in-the-sign-in-file.md) | A second factor in the sign-in file | accepted; amends 0064 | 2027-01-01 |
+| [0069](0069-translations-with-gettext.md) | Translations use gettext with the English sentence as the key; English reads no catalogue | accepted | 2027-01-01 |

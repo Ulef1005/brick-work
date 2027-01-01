@@ -25,6 +25,8 @@ RELEASED = Path(__file__).parent / 'fixtures' / 'released'
 GONE = ('api_token', 'source_key', 'source_key_previous')
 INDEX_TABLES = tuple('item_fts_' + suffix for suffix in ('data', 'idx', 'docsize', 'config', 'content'))
 COPY = 'brickwork.db.before-upgrade-4.0-20260101T000000000000Z'
+# Two automatic backups of the old collection; a take-in does not read them.
+BACKUPS = {f'brickwork-backup-2026010{day}T000000000000Z.zip': f'invented backup {day}'.encode() for day in (1, 2)}
 # Writes a row and dies without closing, so that the row stays in the -wal file.
 WRITE = '''
 import os, sqlite3, sys
@@ -137,6 +139,10 @@ def tree(folder):
             continue
         found[name] = os.readlink(item) if item.is_symlink() else None if item.is_dir() else item.read_bytes()
     return found
+
+
+def files_in(folder):
+    return {p.name: p.read_bytes() for p in folder.iterdir()} if folder.is_dir() else {}
 
 
 def old_folder(folder):
@@ -456,6 +462,9 @@ class Ready:
         source, target = install(tmp_path / 'source', 'new'), install(tmp_path / 'template', 'old')
         (target.parent / COPY).write_bytes(b'invented copy')
         (target.parent / 'part_search.db').write_bytes(b'invented index')
+        (target.parent / 'backup').mkdir()
+        for name, content in BACKUPS.items():
+            (target.parent / 'backup' / name).write_bytes(content)
         offered = offer(source, target.parent, tmp_path)
         self.name, self.sent = offered.name, offered.read_bytes()
         with zipfile.ZipFile(offered) as archive:
@@ -486,6 +495,8 @@ class Ready:
         live = database_files(folder)
         if live == self.old:
             assert (folder / 'restore' / self.name).read_bytes() == self.sent
+            assert files_in(folder / 'backup') == BACKUPS
+            assert not list((folder / 'replaced').glob('*/backup/*'))
             return 'old'
         assert set(live) == {'brickwork.db', 'catalogue.db'}, sorted(live)
         assert catalogue_rows(folder / 'catalogue.db', self.tmp) == self.catalogue
@@ -494,6 +505,7 @@ class Ready:
         aside = old_folder(folder)
         assert {p.name: p.read_bytes() for p in aside.iterdir() if p.is_file()} == self.old
         assert (aside / 'taken-in' / self.name).read_bytes() == self.sent and not (folder / 'restore' / self.name).exists()
+        assert files_in(aside / 'backup') == BACKUPS and files_in(folder / 'backup') == {}
         return 'new'
 
     def killed_state(self, folder):
@@ -523,6 +535,7 @@ class Ready:
         elif state == 'undo':
             assert (result['status'], found) == ('undone', 'old')
             assert 'The old database is back' in result['message']
+            assert not list((folder / 'replaced').iterdir())
         else:
             assert result['status'] in ('taken_in', 'nothing'), result
         if state != 'undo':

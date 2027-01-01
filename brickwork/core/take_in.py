@@ -14,7 +14,7 @@ import sqlite3
 import stat
 import tempfile
 
-from . import media, move
+from . import auto_backup, media, move
 from .connect import catalogue_path
 from ..store4 import backup_file, swap, untrusted, upgrade_copy, use_lock
 from ..store4.errors import BuildBusy
@@ -200,7 +200,7 @@ def _remove_journal(folder, stamp):
 def _drop_empty(folder, stamp):
     """Remove the folder of old files when nothing is in it; `rmdir` cannot remove a file."""
     aside = folder / REPLACED / stamp
-    for empty in (aside / TAKEN, aside):
+    for empty in (aside / TAKEN, aside / auto_backup.FOLDER, aside):
         with suppress(OSError):
             os.rmdir(empty)
 
@@ -310,6 +310,18 @@ def _plan(folder, path, catalogue, found, name, stamp):
                         and entry.stat(follow_symlinks=False).st_nlink == 1)
     for copy in copies:
         out(copy)
+    # The automatic backups hold the old collection: they would count as recent, and later backups would remove them.
+    kept = folder / auto_backup.FOLDER
+    backups = auto_backup.to_set_aside(kept)
+    made_folders = [folder / aside / TAKEN]
+    if backups:
+        if _device(kept) != _device(folder):
+            raise _Refused(f'{kept} is on another file system than {folder}, so the automatic backups in it cannot be moved. Move them '
+                           'out of that folder first.')
+        os.mkdir(folder / aside / auto_backup.FOLDER)
+        made_folders.append(folder / aside / auto_backup.FOLDER)
+    for backup in backups:
+        out(f'{auto_backup.FOLDER}/{backup}')
     out(catalogue.name)
     for suffix in ('-journal', '-wal', '-shm'):
         out(catalogue.name + suffix, False)
@@ -321,7 +333,7 @@ def _plan(folder, path, catalogue, found, name, stamp):
         moves.append(_entry('in', catalogue.name, str(found.catalogue.relative_to(folder))))
     moves.append(_entry('in', path.name, str(found.collection.relative_to(folder))))
     moves.append(_entry('out', f'{RESTORE}/{name}', str(aside / TAKEN / name)))
-    for made in (folder / aside / TAKEN, folder / aside, folder / REPLACED, folder):
+    for made in (*made_folders, folder / aside, folder / REPLACED, folder):
         swap.fsync(made, directory=True)
     return moves
 

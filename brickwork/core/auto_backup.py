@@ -4,6 +4,7 @@ The app starts a child process for each try, so that a large collection takes no
 checked by `core.move`: there is no second way to write a backup. This deletes files in a user's folder: when in doubt it keeps the file."""
 from contextlib import suppress
 from datetime import datetime, timezone
+import errno
 import fcntl
 import json
 import logging
@@ -36,6 +37,8 @@ DAY = 24 * 3600
 HOUR = 3600
 LIMIT = 2 * 3600                        # time limit of the child; it only stops a hang
 STATES = ('written', 'recent', 'busy', 'failed', 'no-locks')
+# Only these errors say "there are no file locks here" and end the backups; every other error is tried again.
+NO_LOCKS = frozenset((errno.ENOLCK, errno.ENOSYS, errno.ENOTSUP, errno.EOPNOTSUPP))
 
 
 def _one_line(text):
@@ -82,20 +85,49 @@ def _good(folder):
     return found
 
 
+def to_set_aside(folder):
+    """The names of the finished backups that a take-in moves away with the old collection, sorted. A damaged zip is one of them.
+
+    [] when `folder` is not there or not a real folder. Any other OSError is raised: the take-in must not go on by a guess."""
+    try:
+        if not stat.S_ISDIR(os.lstat(folder).st_mode):
+            return []
+    except FileNotFoundError:
+        return []
+    with os.scandir(folder) as entries:
+        return sorted(entry.name for entry in entries if FINISHED.fullmatch(entry.name) and entry.is_file(follow_symlinks=False)
+                      and entry.stat(follow_symlinks=False).st_nlink == 1)
+
+
+def _whole(file):
+    """True when every member of the zip can be read in full and matches its checksum."""
+    try:
+        with zipfile.ZipFile(file) as archive:
+            return archive.testzip() is None
+    except Exception:                                               # whatever a damaged file raises
+        return False
+
+
 def _recent(folder, age, now):
     """Is there a backup younger than `age`? One from the future does not count, so a clock that was set back never stops the backups."""
     return any(-SKEW <= now - when < age for when, _, _ in _good(folder))
 
 
 def _remove_old(folder, new):
-    """Keep `new` and the best one of the others; a time in the future is trusted least. Without `new` among them nothing is removed."""
+    """Keep `new` and the best whole one of the others; a time in the future is trusted least. Without `new` among them nothing is removed.
+
+    A damaged one does not count and stays. Only what comes after the kept one is removed, so without a whole one nothing is."""
     found = _good(folder)
     others = [entry for entry in found if entry[1] != new]
     if len(others) == len(found):
         return
     now = time.time()
     others.sort(key=lambda entry: (entry[0] <= now, entry[0]), reverse=True)
-    for _, file, identity in others[KEEP - 1:]:
+    kept = 0
+    for _, file, identity in others:
+        if kept < KEEP - 1:
+            kept += _whole(file)
+            continue
         with suppress(OSError):                                     # a file that stays does not make the backup a failed one
             info = os.lstat(file)
             if stat.S_ISREG(info.st_mode) and info.st_nlink == 1 and (info.st_dev, info.st_ino) == identity:
@@ -160,24 +192,33 @@ def _write(path, catalogue, folder):
 def back_up(path, catalogue, age):
     """One backup, unless one younger than `age` seconds is there. Returns (state, text).
 
-    The in-use lock comes first in the one order of locks; the backup lock is never waited for."""
+    The in-use lock comes first in the one order of locks; the backup lock is never waited for. Without the in-use lock nothing is written
+    or tidied; the backup lock is still tried, as it tells whether there are no file locks here."""
     try:
-        if not use_lock.hold(path):
-            return 'no-locks', f'The in-use lock of {path} cannot be taken'
+        held = use_lock.hold(path)
     except use_lock.TakeInPending as error:
         return 'failed', str(error)
     path = Path(path).resolve()
     folder = path.parent / FOLDER
-    lock = None
+    name = path.with_name(path.name + '.backup.lock')
+    lock, failed = None, None
     try:
-        lock = upgrade_copy._open_lock(path.with_name(path.name + '.backup.lock'))
+        lock = upgrade_copy._open_lock(name)
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
     except OSError as error:
         if lock is not None:
             lock.close()
-        if isinstance(error, BlockingIOError):
-            return 'busy', 'Another process writes a backup'
-        return 'no-locks', f'The backup lock of {path} cannot be taken ({error})'
+        failed = error
+    if failed is not None and failed.errno in NO_LOCKS:
+        return 'no-locks', f'The backup lock file {name} cannot be used ({failed})'
+    if not held:
+        if failed is None:
+            lock.close()
+        return 'failed', f'The in-use lock of {path} cannot be taken'
+    if isinstance(failed, BlockingIOError):
+        return 'busy', 'Another process writes a backup'
+    if failed is not None:
+        return 'failed', f'The backup lock file {name} cannot be used ({failed})'
     with lock:
         if _is_folder(folder):
             _tidy(folder)

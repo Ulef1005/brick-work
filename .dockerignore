@@ -34,6 +34,7 @@ LICENSE
 **/*.db.before-upgrade*
 **/*.db.upgrade.lock
 **/*.db.in-use.lock
+**/*.db.backup.lock
 
 # Python
 **/__pycache__

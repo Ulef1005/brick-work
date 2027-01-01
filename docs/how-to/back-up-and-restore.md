@@ -53,6 +53,7 @@ Brick Work can write backups by itself. Set `BW_AUTO_BACKUP=1` and restart it.
 - It writes one at the start, when the newest is older than 6 hours, and then once a day.
 - Each file is checked before it counts.
 - The newest two are kept. Other files in the folder are never touched.
+- Before older files are removed, the older one that is kept is read in full. A damaged one does not count and is left there.
 - When a backup fails, the older ones stay. The log says why. Brick Work tries again a day later or at the next start.
 
 It needs:
@@ -76,7 +77,7 @@ Copy these while Brick Work runs:
 With `BW_MEDIA_PATH`, the last three lie there.
 
 - Do not copy `brickwork.db` itself while Brick Work runs.
-- Leave out files in `backup/` whose name starts with a dot. They are not finished.
+- Leave out files and folders in `backup/` whose name starts with a dot. They are not finished. A backup that was stopped can leave a working folder there with a full copy of the database, API tokens and encrypted keys included.
 - Only the owner can read the backup files. So the copy may have to run as that user or as root.
 - A backup on the same disk does not help when the disk fails. Copy it to another disk or machine.
 
@@ -212,13 +213,13 @@ Your own photos, instruction PDFs and own models cannot be fetched. The log list
 
 When the media folder cannot be read, nothing is fetched and the next start tries again, but an empty folder looks like missing files and Brick Work would download them again, so connect the disk with the pictures before the first start after a move.
 
-**The old files.** The old database, its `-wal` and `-shm` files and the old catalogue go together to `data/replaced/<time>/`. Copies made before earlier upgrades go there too. So does the part search index (`part_search.db`), and Brick Work makes a new one. The file that was taken in is in `taken-in/` in that folder. Brick Work never deletes that folder. Delete it yourself after you have checked your collection. It holds your stored source keys in encrypted form and API token hashes, so do not share it.
+**The old files.** The old database, its `-wal` and `-shm` files and the old catalogue go together to `data/replaced/<time>/`. Copies made before earlier upgrades go there too. So does the part search index (`part_search.db`), and Brick Work makes a new one. The automatic backups of the old collection go to `data/replaced/<time>/backup/`, so the new collection gets its own at once. The file that was taken in is in `taken-in/` in that folder. Brick Work never deletes that folder. Delete it yourself after you have checked your collection. It holds your stored source keys in encrypted form and API token hashes, so do not share it.
 
 **To go back:**
 
 1. Stop Brick Work.
 2. Move the present `brickwork.db` and `catalogue.db` out of `data/`, with any `-wal` and `-shm` files beside them. Move the present `part_search.db` out too.
-3. Move the files of `data/replaced/<time>/` back to `data/`. Leave `taken-in/` where it is.
+3. Move the files of `data/replaced/<time>/` back to `data/`. The files in `backup/` there go back into `data/backup/`. Leave `taken-in/` where it is.
 4. Start Brick Work.
 
 Changes made after the move are not in the old files.
@@ -231,7 +232,7 @@ Changes made after the move are not in the old files.
 
 **Good to know:**
 
-- `data`, `data/restore` and `data/replaced` must be on one disk. Do not mount one of them separately. The file system must also support file locks.
+- `data`, `data/restore` and `data/replaced` must be on one disk. Do not mount one of them separately. `data/backup` must be on that disk too, when automatic backups are in it during a take-in. The file system must also support file locks.
 - A move file made by a newer Brick Work is refused. One of an older version is taken in and then upgraded, with [the copy before the upgrade](#the-copy-before-an-upgrade).
 - A bare `brickwork.db` (an export or a backup copy) can go in `data/restore/` too. Its name must end in `.db`, so rename a backup copy first. Do not use a plain copy of a database that was running. The old catalogue is moved away with the old database, so build it again under **Manage → Tools & Admin → Maintenance → Catalogue** ([how](settings-and-maintenance.md#catalogue)).
 - A read-only instance takes nothing in. After a move that was stopped half way, turn `BW_READ_ONLY` off for one start.

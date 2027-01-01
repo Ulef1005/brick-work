@@ -18,10 +18,10 @@ import zipfile
 
 import pytest
 
-from brickwork.core import auto_backup, drainer, move
-from brickwork.store4 import backup_file, use_lock
+from brickwork.core import auto_backup, drainer, move, take_in
+from brickwork.store4 import backup_file, upgrade_copy, use_lock
 from tests.test_move_start import SERVE, journal, new_app
-from tests.test_take_in import ROOT, install, marker, query, tree, write
+from tests.test_take_in import ROOT, install, marker, offer, query, tree, write
 from tests.test_use_lock import end, start
 
 SPAWN = auto_backup.spawn
@@ -125,13 +125,20 @@ def named(hours):
     return f'brickwork-backup-{(datetime.now(timezone.utc) - timedelta(hours=hours)).strftime(backup_file.STAMP)}.zip'
 
 
-def fake(folder, hours=0, name=None, members=BOTH):
+def fake(folder, hours=0, name=None, members=BOTH, data=None):
     folder.mkdir(exist_ok=True)
     file = folder / (name or named(hours))
     with zipfile.ZipFile(file, 'w') as archive:
         for member in members:
-            archive.writestr(member, f'invented {hours}')
+            archive.writestr(member, data or f'invented {hours}')
     return file
+
+
+def damage(file):
+    """Flip one byte inside the data of the first member; the directory of the zip stays good."""
+    content = bytearray(file.read_bytes())
+    content[content.index(b'x' * 100) + 50] ^= 1
+    file.write_bytes(content)
 
 
 def finished(folder):
@@ -243,6 +250,27 @@ def test_the_demo_turns_it_off(tmp_path, monkeypatch):
     with pytest.raises(Stop):
         export.make_app(tmp_path / 'brickwork.db')
     assert seen == ['0']
+
+
+@pytest.mark.parametrize('before', ('1', None), ids=('was set', 'was not set'))
+def test_the_demo_puts_the_setting_back(tmp_path, monkeypatch, before):
+    from brickwork.demo import export
+    for name in ('BW_DB_PATH', 'BW_EMBEDDED_WORKER', 'BW_ALLOW_NO_LOGIN', 'BW_AUTHENTICATION_PASSWORD'):
+        monkeypatch.setenv(name, 'invented')
+    monkeypatch.setenv('BW_AUTO_BACKUP', before or 'invented')      # also when unset, so that the test itself leaves nothing behind
+    if before is None:
+        monkeypatch.delenv('BW_AUTO_BACKUP')
+    seen = []
+
+    def stop(app):
+        seen.append(os.environ['BW_AUTO_BACKUP'])
+        raise Stop
+
+    monkeypatch.setattr(export.dataset, 'build', lambda *args: {})  # the demo's data is not needed: it stops in `make_app`
+    monkeypatch.setattr('brickwork.app.setup_app', stop)
+    with pytest.raises(Stop):
+        export.export(tmp_path / 'out')
+    assert seen == ['0'] and os.environ.get('BW_AUTO_BACKUP') == before
 
 
 def test_the_app_starts_the_work(path, monkeypatch):
@@ -505,6 +533,91 @@ def test_a_removal_that_fails_is_still_a_backup(path, monkeypatch):
     assert len(finished(folder)) == 3
 
 
+def test_the_older_one_that_is_kept_is_whole(path):
+    folder = folder_of(path)
+    newest, whole, oldest = [fake(folder, hours, data=b'x' * 1000) for hours in (30, 50, 70)]
+    damage(newest)
+    assert newest in [file for _, file, _ in auto_backup._good(folder)]
+    assert back_up(path)[0] == 'written'
+    assert newest.exists() and whole.exists() and not oldest.exists()
+    assert len(finished(folder)) == 3
+
+
+def test_without_a_whole_older_one_nothing_is_removed(path):
+    folder = folder_of(path)
+    old = [fake(folder, hours, data=b'x' * 1000) for hours in (30, 50, 70)]
+    for file in old:
+        damage(file)
+    assert back_up(path)[0] == 'written'
+    assert all(file.exists() for file in old) and len(finished(folder)) == 4
+
+
+# ---------- a take-in ----------
+
+def test_a_take_in_sets_the_old_backups_aside(path, tmp_path):
+    folder = folder_of(path)
+    old = contents([fake(folder, 1), fake(folder, 30)])
+    mine = folder / 'notes.txt'
+    mine.write_text('invented')
+    exported = fake(folder, name='brickwork-move-20260101T000000000000Z.zip')
+    target = fake(tmp_path, name='target.zip')
+    link = folder / named(102)
+    link.symlink_to(target)
+    linked = fake(folder, 104)
+    os.link(linked, folder / 'second-name')
+    named_folder = folder / named(103)
+    named_folder.mkdir()
+    stay = contents([mine, exported, target, linked, folder / 'second-name'])
+    names = {p.name for p in folder.iterdir()} - set(old)
+    offer(install(tmp_path / 'source', 'new'), path.parent, tmp_path)
+
+    result = take_in.take_in(path)
+    assert result['status'] == 'taken_in', result
+    assert auto_backup.run_once(path, START_AGE) == 'written'
+    aside = Path(result['replaced']) / 'backup'
+    assert contents(aside.iterdir()) == old
+    (new,) = {p.name for p in folder.iterdir()} - names
+    assert auto_backup.FINISHED.fullmatch(new)
+    assert contents([mine, exported, target, linked, folder / 'second-name']) == stay
+    assert link.is_symlink() and named_folder.is_dir()
+
+
+def test_a_take_in_leaves_a_linked_backup_folder_alone(path, tmp_path):
+    elsewhere = tmp_path / 'elsewhere'
+    old = contents([fake(elsewhere, 1), fake(elsewhere, 30)])
+    folder_of(path).symlink_to(elsewhere)
+    offer(install(tmp_path / 'source', 'new'), path.parent, tmp_path)
+    result = take_in.take_in(path)
+    assert result['status'] == 'taken_in', result
+    assert contents(elsewhere.iterdir()) == old and folder_of(path).is_symlink()
+    assert not (Path(result['replaced']) / 'backup').exists()
+
+
+def on_another_device(monkeypatch):
+    real = take_in._device
+    monkeypatch.setattr(take_in, '_device', lambda path: real(path) + (Path(path).name == 'backup'))
+
+
+def test_backups_on_another_file_system_refuse_a_take_in(path, tmp_path, monkeypatch):
+    fake(folder_of(path), 1)
+    offer(install(tmp_path / 'source', 'new'), path.parent, tmp_path)
+    before = tree(path.parent)
+    on_another_device(monkeypatch)
+    result = take_in.take_in(path)
+    assert result['status'] == 'refused', result
+    for part in (str(folder_of(path).resolve()), 'another file system', 'Move them out of that folder first', 'Nothing was changed'):
+        assert part in result['message']
+    assert tree(path.parent) == before and not list((path.parent / 'replaced').iterdir())
+
+
+def test_another_file_system_without_backups_does_not_matter(path, tmp_path, monkeypatch):
+    folder_of(path).mkdir()
+    (folder_of(path) / 'notes.txt').write_text('invented')
+    offer(install(tmp_path / 'source', 'new'), path.parent, tmp_path)
+    on_another_device(monkeypatch)
+    assert take_in.take_in(path)['status'] == 'taken_in'
+
+
 # ---------- what a killed backup left ----------
 
 def leftovers(folder):
@@ -568,19 +681,17 @@ def test_two_children_write_one_backup(path):
     assert len(finished(folder_of(path))) == 1
 
 
-@pytest.mark.parametrize('way', ('every lock', 'exclusive locks', 'lock file'))
-def test_without_file_locks(path, monkeypatch, caplog, way):
+@pytest.mark.parametrize('code', (errno.ENOLCK, errno.EOPNOTSUPP), ids=('ENOLCK', 'EOPNOTSUPP'))
+@pytest.mark.parametrize('way', ('every lock', 'exclusive locks'))
+def test_without_file_locks(path, monkeypatch, caplog, way, code):
     real = fcntl.flock
 
     def refuse(file, operation):
         if way == 'every lock' or operation & fcntl.LOCK_EX:
-            raise OSError(errno.ENOLCK, 'no locks here')
+            raise OSError(code, 'no locks here')
         real(file, operation)
 
-    if way == 'lock file':
-        Path(str(path) + '.backup.lock').mkdir()
-    else:
-        monkeypatch.setattr(fcntl, 'flock', refuse)
+    monkeypatch.setattr(fcntl, 'flock', refuse)
     in_process(monkeypatch)
 
     def sleep(seconds):
@@ -588,6 +699,63 @@ def test_without_file_locks(path, monkeypatch, caplog, way):
 
     auto_backup.loop(path, sleep)
     assert not folder_of(path).exists() and len(warnings(caplog)) == 1
+
+
+def refuse_to_open(monkeypatch, ending, code):
+    """Opening the lock file with this ending fails; `use_lock` opens its file with the same function."""
+    real = upgrade_copy._open_lock
+
+    def open_lock(name):
+        if str(name).endswith(ending):
+            raise OSError(code, 'invented')
+        return real(name)
+
+    monkeypatch.setattr(upgrade_copy, '_open_lock', open_lock)
+
+
+@pytest.mark.parametrize('cause', ('EMFILE', 'EACCES', 'EIO', 'flock', 'folder'))
+def test_another_error_of_the_lock_is_tried_again(path, monkeypatch, caplog, cause):
+    in_process(monkeypatch)
+    lock = Path(str(path) + '.backup.lock')
+    broken = pytest.MonkeyPatch()
+    real = fcntl.flock
+
+    def flock(file, operation):
+        if operation & fcntl.LOCK_EX:
+            raise OSError(errno.EIO, 'invented')
+        real(file, operation)
+
+    if cause == 'folder':
+        lock.mkdir()
+    elif cause == 'flock':
+        broken.setattr(fcntl, 'flock', flock)
+    else:
+        refuse_to_open(broken, '.backup.lock', getattr(errno, cause))
+    waits = []
+
+    def sleep(seconds):
+        waits.append(seconds)
+        if len(waits) == 2:
+            raise Stop
+        assert not folder_of(path).exists()
+        broken.undo()
+        if cause == 'folder':
+            lock.rmdir()
+
+    try:
+        with pytest.raises(Stop):
+            auto_backup.loop(path, sleep)
+    finally:
+        broken.undo()
+    assert waits == [DAY, HOUR] and len(finished(folder_of(path))) == 1
+    (warning,) = warnings(caplog)
+    assert lock.name in warning
+
+
+def test_without_the_in_use_lock_nothing_is_written(path, monkeypatch):
+    refuse_to_open(monkeypatch, '.in-use.lock', errno.EMFILE)
+    state, text = back_up(path)
+    assert state == 'failed' and 'in-use lock' in text and not folder_of(path).exists()
 
 
 # ---------- when ----------

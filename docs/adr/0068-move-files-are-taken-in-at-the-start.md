@@ -18,6 +18,7 @@ A user who moves Brick Work to another machine needs a database and a catalogue 
 - **An in-use lock says who uses the database,** because a rename under a running process loses its writes. The app, MCP inside the app, every command that uses the database, the worker and the `VACUUM` child hold it shared. `migrate4` and `python -m brickwork.store4 migrate` hold it for the folder of `--out` and of the catalogue. `migrate4` also holds it for the configured database. The take-in holds it alone and does not wait for it. The lock file is never deleted, because deleting it would be a race. Without file locks the app starts as before, and the swap is refused.
 - **There is ONE ORDER OF LOCKS:** the in-use lock, then the lock of the price trim or of a catalogue build, then the upgrade lock. One order cannot deadlock. New code that opens the collection must hold the in-use lock. A child process that opens it gets the descriptor by `pass_fds`.
 - **The meta key `taken_in`** holds the time and the file name. It marks a collection that moved.
+- **Automatic backups reuse the export and the check** ([#2046](https://github.com/Ulef1005/brick-work/issues/2046)), in a child process, so there is one way to write a backup. The child holds the in-use lock and then `<db>.backup.lock`, which comes after it and is never waited for. A file gets its final name only after the check passed.
 
 ## Consequences
 
@@ -32,4 +33,4 @@ A user who moves Brick Work to another machine needs a database and a catalogue 
 ## Links
 
 - Issues: [#2044](https://github.com/Ulef1005/brick-work/issues/2044)
-- Code: `brickwork/core/move.py`, `brickwork/core/take_in.py`, `brickwork/store4/use_lock.py`, `brickwork/store4/untrusted.py`
+- Code: `brickwork/core/move.py`, `brickwork/core/take_in.py`, `brickwork/core/auto_backup.py`, `brickwork/store4/use_lock.py`, `brickwork/store4/untrusted.py`

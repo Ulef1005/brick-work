@@ -41,6 +41,7 @@ settings.local.json
 data/
 # A database in the checkout has its move file folders beside it (#2044)
 /restore/
+/backup/
 /replaced/
 /.take-in/
 

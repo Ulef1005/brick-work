@@ -148,3 +148,6 @@ def setup_app(app: Flask) -> None:
     if drainer.enabled():
         from .web.views import bw_resume_imports
         bw_resume_imports(app)
+
+    from .core import auto_backup
+    auto_backup.start(startup_path, locked, app.config['AUTO_BACKUP'])

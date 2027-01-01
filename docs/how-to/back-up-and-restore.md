@@ -43,6 +43,58 @@ curl -H "Authorization: Bearer $TOKEN" -o brickwork.db \
 
 If known credentials would still be in the copy, the API refuses with `409` instead of sending it.
 
+## Automatic backups
+
+*Since 1.5.0.*
+
+Brick Work can write backups by itself. Set `BW_AUTO_BACKUP=1` and restart it.
+
+- It writes a file into `data/backup/`, the `backup` folder beside the database. The name is `brickwork-backup-<time>.zip`.
+- It writes one at the start, when the newest is older than 6 hours, and then once a day.
+- Each file is checked before it counts.
+- The newest two are kept. Other files in the folder are never touched.
+- When a backup fails, the older ones stay. The log says why. Brick Work tries again a day later or at the next start.
+
+It needs:
+
+- free space of about three times the size of the database plus five times the size of the catalogue
+- a file system with file locks
+- `data/backup` as a real folder, not a link
+- a built catalogue
+
+A read-only instance (`BW_READ_ONLY`) writes nothing.
+
+### Copy a running install from the host
+
+Copy these while Brick Work runs:
+
+- `data/backup/`, beside the database
+- `data/images/own` (your own photos), under the media root
+- `data/instructions` (instruction PDFs), under the media root
+- `data/models/own` (your own models), under the media root
+
+With `BW_MEDIA_PATH`, the last three lie there.
+
+- Do not copy `brickwork.db` itself while Brick Work runs.
+- Leave out files in `backup/` whose name starts with a dot. They are not finished.
+- Only the owner can read the backup files. So the copy may have to run as that user or as root.
+- A backup on the same disk does not help when the disk fails. Copy it to another disk or machine.
+
+The backup file holds **no API tokens and no source keys**. Keep your keys and `data/.env` apart, and make the tokens again after a restore.
+
+An instruction folder that you connect with `BW_INSTRUCTION_FOLDER` is not included. Back it up yourself.
+
+### Restore from an automatic backup
+
+1. Start the new install once. It makes `data/restore/`.
+2. Put the folders `data/images/own`, `data/instructions` and `data/models/own` back in the same places.
+3. Put the newest `brickwork-backup-<time>.zip` in `data/restore/`. Put no other file there.
+4. Restart Brick Work: `docker compose restart brickwork`.
+5. Make your API tokens again and enter your source keys again.
+6. Run `docker compose exec brickwork brickwork check`.
+
+For the details, see [Restore or move with a move file](#restore-or-move-with-a-move-file).
+
 ## Export what you own as a file
 
 To open your collection in a spreadsheet or another tool, export it as a file. The database export above is complete but needs tools to read.

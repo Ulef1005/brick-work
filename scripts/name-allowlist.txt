@@ -87,3 +87,5 @@ tests/test_import_page.py	\bbricktracker\b|\b(?:post_)?imports?[-_]bricktracker\
 scripts/code-refactor.toml	\bbricktracker(?:_[a-z0-9_]*)?\b|BrickTracker	Code refactor settings: path globs and keep-list prose naming the retained importer.
 scripts/translation-slices.toml	brickwork/core/importer/bricktracker(?:_upgrade|_migrations)?\b|Import migrations of BrickTracker	File names of the read-only importer.
 tests/test_translated_pages.py	'BrickTracker'	The retained importer name, the same in every language.
+design/screens-c/273-first-start-from-brick-work/*	<h2>BrickTracker</h2>	Approved first-start frame (#1998): the name of the retained importer on its card.
+design/sources/refresh/m4.py	'BrickTracker', 'Its app\.db	Source of the approved first-start frame (#1998): the name of the retained importer.

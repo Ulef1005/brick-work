@@ -24,7 +24,7 @@ def not_found_variant(app):
 def setup_app(app: Flask) -> None:
     settings.apply(app)
     # Not in settings.py on purpose: no environment variable may offer a language without a finished catalogue (ADR 0069).
-    app.config.setdefault('LANGUAGES', (language.ENGLISH,))
+    app.config.setdefault('LANGUAGES', language.LANGUAGES)
 
     # Registered before every other before_request hook: an early refusal needs a language too.
     @app.before_request

@@ -11,6 +11,8 @@ from pathlib import Path
 from markupsafe import escape
 
 ENGLISH = 'en'
+# The languages the app offers. A language joins when its message catalogue is finished; `scripts/translations.py check` then demands a complete one.
+LANGUAGES = (ENGLISH,)
 FOLDER = Path(__file__).resolve().parents[1] / 'translations'
 _HEADER_LIMIT = 1000    # a browser sends far less; what is longer is not parsed
 

@@ -2261,8 +2261,9 @@ def bw_collection_item(item_id):
             detail['merged_into'] = identity_admin.merged_into(db, item_id)
             detail['merged_from'] = session.pop('bw_merged_from', None)
             detail['identity_notice'] = identity_notice(db, request.args.get('done', ''))
-            from . import valuation_views
+            from . import set_trivia, valuation_views
             sold_here = letter == 'S' and not detail['colour_choices']
+            detail['trivia'] = set_trivia.lines(db, item_id) if letter == 'S' else []
             detail['value'] = valuation_views.detail_module(db, detail.get('selected')) if sold_here else None
             from ..core import selling
             detail['sell'] = selling.module(db, detail.get('selected')) if sold_here else None

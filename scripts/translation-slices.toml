@@ -58,7 +58,7 @@ files = [
     "templates/web/toni/brickwork/figure_pager.html", "templates/web/toni/brickwork/found_in.html",
     "templates/web/toni/brickwork/found_in_results.html", "templates/web/toni/brickwork/identity_modules.html",
     "templates/web/toni/brickwork/missing_colour_choice.html", "templates/web/toni/brickwork/moc_tag.html",
-    "templates/web/toni/brickwork/part_list_sheet.html", "templates/web/toni/brickwork/sell_module.html",
+    "templates/web/toni/brickwork/part_list_sheet.html", "templates/web/toni/brickwork/sell_module.html", "templates/web/toni/brickwork/set_trivia.html",
     "templates/web/toni/brickwork/value_module.html", "templates/web/toni/web/bw_collection_detail.html",
     "templates/web/toni/web/bw_inventory.html",
 ]
@@ -374,5 +374,5 @@ files = [
     "brickwork/limits.py", "brickwork/store4/__init__.py", "brickwork/store4/activate.py", "brickwork/store4/audit.py",
     "brickwork/store4/bldigest.py", "brickwork/store4/bricklink_sign.py", "brickwork/store4/keys.py", "brickwork/store4/rowlog.py",
     "brickwork/store4/sizekey.py", "brickwork/store4/status.py", "brickwork/version.py", "brickwork/web/__init__.py",
-    "brickwork/web/instruction_serve.py", "brickwork/web/static_gzip.py",
+    "brickwork/web/instruction_serve.py", "brickwork/web/set_trivia.py", "brickwork/web/static_gzip.py",
 ]

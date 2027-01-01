@@ -111,6 +111,7 @@ def test_the_real_world_exports_with_jpeg_pictures(tmp_path):
             assert files[number].suffix == '.' + extension, (page, number)
             named.add(extension)
     assert named == {'png', 'jpg'}   # a part render and a set picture are both shown
+    assert any('data-module="trivia"' in p.read_text() for p in pages)   # #2114: a set page shows its facts
 
 
 @rendered.group

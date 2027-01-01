@@ -80,6 +80,14 @@ To find sets by their state, open **Filter** and choose under **Build state**: *
 
 On the page of a set copy you own, the boxes fold from their header. They are the status, **Info**, **Part list**, **Links**, **Prices**, and **Value**. They are also **Sell this copy**, **In the 3D model**, **Consists of**, and **Other models of this set**. The status, **In the 3D model** and **Consists of** start open; the others start shut. A folded box keeps its title, and several show a key figure in the header. Examples are the asking price on **Sell this copy**, **step 30 of 43** on **In the 3D model**, and **631 parts · 4 missing** on **Consists of**. The browser remembers for each box whether you left it open, and uses that for every set copy on this device.
 
+## Trivia about a set
+
+*Since 1.5.0.*
+
+Under **Trivia** at the end of a set's page stand up to four facts worked out from the catalogue. They are about minifigures, parts or part colours found in no other set, and about parts that were new in the set's year. One says that it is the largest set of its theme in its year. The comparison covers only the sets in your catalogue, which is why each line says **According to the catalogue**.
+
+A set without such facts has no Trivia, and neither do custom sets and wishes. An existing install shows them after the next catalogue load or **Rebuild**.
+
 ## Pictures of a set
 
 When the set page has two or more pictures, a row of small previews sits under the large picture. The pictures are the 3D model, if the set has one that shows in the page, and the set picture, if it has one. The photos of the copy you are looking at come after them. The row holds one preview for each of them, the 3D model first. Choose a preview to show it large; the page does not reload. The chosen preview has a thick frame and a bar under it. A photo shows whole, with its caption, or *Photo 2 of 3* when it has none. Tap the large picture to open the full view.

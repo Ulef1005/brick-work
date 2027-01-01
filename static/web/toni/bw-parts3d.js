@@ -31,7 +31,8 @@
     const id = fold(q);
     if (sentMissed.has(id)) return;
     sentMissed.add(id);
-    window.BrickRequest.send(missedUrl, {q}, {csrf: form.dataset.csrf, headers: {'X-CSRF-Token': form.dataset.csrf}}).catch(() => {});
+    window.BrickRequest.send(missedUrl, {q}, {csrf: form.dataset.csrf, headers: {'X-CSRF-Token': form.dataset.csrf}})
+      .then(answer => { if (!answer?.kept) sentMissed.delete(id); }).catch(() => { sentMissed.delete(id); });
   };
   const scheduleSettle = () => {
     stopSettle();

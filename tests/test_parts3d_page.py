@@ -112,6 +112,22 @@ def test_words_as_page_and_fragment(client):
     assert _numbers(fragment) == _numbers(region)
 
 
+def test_cache_control_is_no_store(client, monkeypatch):
+    """Every answer of the 3D parts page carries Cache-Control: no-store."""
+    from brickwork.web import part_views
+    for query, code in (({'q': 'boulder'}, 200), ({'q': 'boulder', 'fragment': '1'}, 200), ({'q': 'boulder', 'toggle': '1'}, 302)):
+        response = client.get(URL, query_string=query)
+        assert response.status_code == code and response.headers.get('Cache-Control') == 'no-store'
+        if query.get('fragment') == '1':
+            assert response.mimetype == 'text/html' and response.text == response.text.strip()
+    monkeypatch.setattr(part_views, '_is_read_only', lambda: True)
+    for query in ({'q': 'boulder'}, {'q': 'boulder', 'fragment': '1'}):
+        response = client.get(URL, query_string=query)
+        assert response.status_code == 200 and response.headers.get('Cache-Control') == 'no-store'
+    form = BeautifulSoup(client.get(URL).text, 'html.parser').select_one('#bw-p3d-form')
+    assert not form.has_attr('data-csrf') and not form.has_attr('data-p3d-missed')
+
+
 def test_typing_mistakes_and_unfinished_words(client):
     region = _region(client, q='Boulderr')
     assert _notes(region)[0] == 'Showing results for boulder. Search for “Boulderr” instead'

@@ -452,6 +452,74 @@ local();
     assert {row['words'] for row in pm.listing(pair)} == {'qqqqzb', 'qqqqx', 'qqqqk'}
 
 
+def test_failed_missed_search_is_sent_again(client, pair, tmp_path):
+    """A failed report is dropped from sentMissed, not retried by timer, and sent on the next search."""
+    script = _script(r"""
+const posted = [], seen = {};
+let release;
+const held = new Promise(resolve => { release = resolve; });
+const prevFetch = window.fetch;
+window.fetch = (url, init = {}) => {
+  if ((init.method || 'GET').toUpperCase() === 'POST' && String(url).includes('/workbench/3d-parts/missed')) {
+    const words = JSON.parse(init.body || '{}').q;
+    posted.push(words);
+    seen[words] = (seen[words] || 0) + 1;
+    if (words === 'qqqqr' && seen[words] === 1) return held.then(() => Promise.reject(new TypeError('offline')));
+    if (words === 'qqqqs' && seen[words] === 1) return Promise.resolve(new Response('', {status: 500}));
+    if (words === 'qqqqt' && seen[words] === 1) return Promise.resolve(new Response('{"kept": false}', {status: 200, headers: {'Content-Type': 'application/json'}}));
+  }
+  return prevFetch(url, init);
+};
+document.querySelector('.bw-p3d').dataset.p3dSettle = '400';
+
+setText('bw-p3d-q', 'qqqqr');
+form.requestSubmit();
+await idle();
+must(same(posted, ['qqqqr']), `first POST for qqqqr: ${posted.join(', ')}`);
+form.requestSubmit();
+await pause(100);
+must(same(posted, ['qqqqr']), `sent twice while in flight: ${posted.join(', ')}`);
+release();
+await pause(650);
+must(same(posted, ['qqqqr']), `rejected fetch retried by itself: ${posted.join(', ')}`);
+form.requestSubmit();
+await pause(200);
+must(same(posted, ['qqqqr', 'qqqqr']), `Enter did not send qqqqr again: ${posted.join(', ')}`);
+form.requestSubmit();
+await pause(600);
+must(same(posted, ['qqqqr', 'qqqqr']), `sent qqqqr a third time: ${posted.join(', ')}`);
+
+setText('bw-p3d-q', 'qqqqs');
+form.requestSubmit();
+await idle();
+await pause(650);
+must(same(posted, ['qqqqr', 'qqqqr', 'qqqqs']), `500 answer retried by itself: ${posted.join(', ')}`);
+await type('boulder');
+await type('qqqqs');
+await pause(650);
+must(same(posted, ['qqqqr', 'qqqqr', 'qqqqs', 'qqqqs']), `new search did not send qqqqs again: ${posted.join(', ')}`);
+await type('boulder');
+await type('qqqqs');
+await pause(650);
+must(same(posted, ['qqqqr', 'qqqqr', 'qqqqs', 'qqqqs']), `sent qqqqs a third time: ${posted.join(', ')}`);
+
+setText('bw-p3d-q', 'qqqqt');
+form.requestSubmit();
+await idle();
+await pause(650);
+must(posted.filter(w => w === 'qqqqt').length === 1, `an answer that kept nothing is retried by itself: ${posted.join(', ')}`);
+form.requestSubmit();
+await pause(200);
+must(posted.filter(w => w === 'qqqqt').length === 2, `Enter did not send qqqqt again: ${posted.join(', ')}`);
+form.requestSubmit();
+await pause(600);
+must(posted.filter(w => w === 'qqqqt').length === 2, `sent qqqqt a third time: ${posted.join(', ')}`);
+local();
+""")
+    _run(client, tmp_path, script)
+    assert {(row['words'], row['count']) for row in pm.listing(pair)} == {('qqqqr', 1), ('qqqqs', 1), ('qqqqt', 1)}
+
+
 def test_stored_search_is_not_counted_again(client, pair, tmp_path):
     old = '2026-01-01T00:00:00Z'
     assert pm.keep(pair, 'qqqqz', now=old)

@@ -8,6 +8,22 @@ log = logging.getLogger('brickwork.store4')
 GENERIC = 'It stopped before it finished. The details are in the server log.'
 _PATH = re.compile(r"(?<![\w:])/(?:[^\s'\"():,;]+/)+([^\s'\"():,;]*)")
 
+# The single place for the busy answer of a locked database: use it, do not write a copy.
+BUSY = 'Brick Work is busy with something else, such as a sync or a job. Try again in a moment.'
+_BUSY_CODES = (5, 6)                                          # SQLITE_BUSY, SQLITE_LOCKED
+_BUSY_TEXTS = ('database is locked', 'database table is locked', 'database schema is locked')
+
+
+def is_busy(exc):
+    """The single place that tells a locked or busy database: use it, do not write a copy. SQLite's code decides where there is one;
+    the words alone would take a table or column named "busy" or "locked" for it."""
+    if not isinstance(exc, sqlite3.Error):
+        return False
+    code = getattr(exc, 'sqlite_errorcode', None)
+    if isinstance(code, int):
+        return code & 0xff in _BUSY_CODES
+    return str(exc).startswith(_BUSY_TEXTS)
+
 
 class Store4Error(Exception):
     """Base of every store4 refusal."""
@@ -57,6 +73,22 @@ class BuildBusy(Store4Error):
     """Another catalogue build holds the lock on this target."""
 
 
+class BuildKilled(Store4Error):
+    """The child process of a catalogue step was ended from outside."""
+
+
+class BuildNoResult(Store4Error):
+    """The child process of a catalogue step ended by itself without a usable reply."""
+
+
+class DatabaseBusy(Store4Error):
+    """A busy database in a child process: its words are `BUSY`, so the page does not show the generic ones."""
+
+
+class BuildOverLimit(Store4Error):
+    """The child process of a catalogue step ran past its time limit and was stopped."""
+
+
 class NotActivated(CatalogueError):
     """The attached catalogue has builds this collection has not activated; run activation first."""
 
@@ -69,19 +101,21 @@ class MergeRefused(Store4Error):
     """A merge, an unmerge or a kind move the rules (design 3.5, 3.6) do not allow, or that would lose data; the message says why."""
 
 
-def _wraps_sqlite(exc):
-    """Does `exc` carry a SQLite error anywhere in its chain, on the cause branch or the context branch (a refusal that wraps one says the
-    database's own words)?"""
+def chain(exc):
+    """`exc` and every exception behind it, on the cause branch and the context branch, each once."""
     seen, stack = set(), [exc]
     while stack:
         item = stack.pop()
         if item is None or id(item) in seen:
             continue
         seen.add(id(item))
-        if isinstance(item, sqlite3.Error):
-            return True
+        yield item
         stack += [item.__cause__, item.__context__]
-    return False
+
+
+def _wraps_sqlite(exc):
+    """Does `exc` carry a SQLite error anywhere in its chain (a refusal that wraps one says the database's own words)?"""
+    return any(isinstance(item, sqlite3.Error) for item in chain(exc))
 
 
 _STOP = r"[^\s'\"():,;]"

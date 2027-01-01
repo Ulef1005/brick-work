@@ -5,6 +5,11 @@ compose.yaml
 # Local data directories
 local/
 data/
+# A database in the checkout has its move file folders beside it (#2044)
+/restore/
+/backup/
+/replaced/
+/.take-in/
 
 # Documentation
 docs/
@@ -26,6 +31,10 @@ LICENSE
 *.db-shm
 *.db-wal
 **/*.db.before-price-trim-*
+**/*.db.before-upgrade*
+**/*.db.upgrade.lock
+**/*.db.in-use.lock
+**/*.db.backup.lock
 
 # Python
 **/__pycache__

@@ -44,3 +44,12 @@ def inventory_lines(db, inventory_id, schema=''):
         f'SELECT item_id, color_id, is_spare, quantity FROM {schema}inventory_part WHERE inventory_id=?',
         f'SELECT item_id, quantity FROM {schema}inventory_figure WHERE inventory_id=?',
         f'SELECT item_id, quantity FROM {schema}inventory_set WHERE inventory_id=?'))
+
+
+def picture_rows(db, *, inventory_id=None, item_id=None):
+    """(item, colour, url) of the part lines of one catalogue inventory, or of one item, read by primary key so that no build scans the
+    picture table. A pair may come twice (a spare line beside a normal one)."""
+    if inventory_id is None:
+        return db.execute('SELECT item_id, color_id, url FROM picture_url WHERE item_id=?', (item_id,))
+    return db.execute('SELECT p.item_id, p.color_id, p.url FROM inventory_part l CROSS JOIN picture_url p '
+                      'ON p.item_id=l.item_id AND p.color_id=l.color_id WHERE l.inventory_id=?', (inventory_id,))

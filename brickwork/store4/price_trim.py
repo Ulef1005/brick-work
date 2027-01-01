@@ -15,15 +15,14 @@ import sqlite3
 import subprocess
 import sys
 
-from . import swap
+from . import backup_file, swap, use_lock
+from .backup_file import RESERVE, STAMP
 from .connect import SCHEMA_VERSION, UPGRADES, _meta, _newer, _uri, connect, now
 from .errors import BuildBusy, CatalogueError, CatalogueMismatch, SchemaMismatch, StaleSchema, Unsupported, UpgradeFailed
 
 PRICE_SQL = "source='bricklink' AND kind GLOB '/items/*/*/price'"
 BATCH = 200
-RESERVE = 64 * 1024 * 1024                              # bytes that stay free on the disk beside a backup or a VACUUM
 MARK = '.before-price-trim-'
-STAMP = '%Y%m%dT%H%M%S%fZ'
 PART = re.compile(r'\d{8}T\d{12}Z\.part(-journal|-wal|-shm)?')      # an unfinished backup and its side files: the whole name after MARK
 DAMAGED = 3                                             # exit status of VACUUM_CODE for SQLITE_CORRUPT (11) or SQLITE_NOTADB (26)
 # SQLite may read SQLITE_TMPDIR only when it loads, so VACUUM runs in a process of its own. A failure is its last line on stderr.
@@ -109,11 +108,6 @@ def _is_part(file):
     return bool(PART.fullmatch(file.name.rsplit(MARK, 1)[-1]))
 
 
-def _remove_part(part):
-    for suffix in ('', '-journal', '-wal', '-shm'):
-        part.with_name(part.name + suffix).unlink(missing_ok=True)
-
-
 def _recorded(path, meta):
     """The backup named in meta, when the file is still there."""
     name = meta.get('price_trim_backup')
@@ -135,35 +129,26 @@ def _taken_at(backup):
         return None
 
 
-def _size(db, sql):
-    return db.execute('PRAGMA main.' + sql).fetchone()[0]
-
-
 def _back_up(path):
     """A checked copy of the collection as one file beside it; it gets its final name only when it is complete and on the disk."""
     final = path.with_name(path.name + MARK + datetime.now(timezone.utc).strftime(STAMP))
     part = final.with_name(final.name + '.part')
-    wal = path.with_name(path.name + '-wal')
     with closing(_reader(path)) as source:
-        needed = _size(source, 'page_count') * _size(source, 'page_size') + (wal.stat().st_size if wal.exists() else 0) + RESERVE
+        needed = backup_file.needed(source, path)
         free = _free(path.parent)
         if free < needed:
             raise TrimError(f'the backup needs {needed} bytes free in {path.parent}, but only {free} are free; nothing was deleted')
         try:
-            os.close(os.open(part, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600))
-            with closing(sqlite3.connect(part)) as copy:
-                source.backup(copy)
-                if copy.execute('PRAGMA journal_mode=DELETE').fetchone()[0] != 'delete':
-                    raise TrimError('the backup could not be made one self-contained file; nothing was deleted')
-                verdict = copy.execute('PRAGMA integrity_check').fetchall()
-                if verdict != [('ok',)]:
-                    raise TrimError(f'the backup fails its integrity check ({verdict[0][0]}); nothing was deleted')
+            backup_file.fill(source, part)
             _point('backup_part')
             swap.fsync(part)
             os.rename(part, final)
             swap.fsync(path.parent, directory=True)
+        except backup_file.CopyFailed as error:
+            backup_file.remove_part(part)
+            raise TrimError(f'{error}; nothing was deleted') from None
         except BaseException:
-            _remove_part(part)
+            backup_file.remove_part(part)
             raise
     _point('backup_done')
     return final
@@ -245,10 +230,12 @@ def _trim(db, delete, strip):
 def _vacuum_child(path, lock):
     """VACUUM and empty the `-wal` file in a child process whose temporary file goes beside the database; returns None, or its error in one line.
     A damaged database raises `TrimError`: trying again cannot help.
-    The child inherits `lock`'s descriptor so the trim lock stays held if the parent is killed while VACUUM runs."""
+    The child inherits `lock`'s descriptor so the trim lock stays held if the parent is killed while VACUUM runs, and the in-use lock's, so
+    that no take-in replaces the database under it."""
     try:
         child = subprocess.run([sys.executable, '-I', '-c', VACUUM_CODE, str(path)], env=dict(os.environ, SQLITE_TMPDIR=str(path.parent)),
-                               stdin=subprocess.DEVNULL, capture_output=True, text=True, errors='replace', pass_fds=(lock.fileno(),))
+                               stdin=subprocess.DEVNULL, capture_output=True, text=True, errors='replace',
+                               pass_fds=(lock.fileno(), *use_lock.descriptors(path)))
     except OSError as error:
         return str(error)
     if child.returncode == 0:
@@ -264,7 +251,8 @@ def _vacuum(path, lock):
     """Give the freed space back and set the state `done`; returns None, or why it has to be tried again; a damaged database raises `TrimError`."""
     try:
         with closing(sqlite3.connect(path, isolation_level=None)) as db:
-            needed = 2 * (_size(db, 'page_count') - _size(db, 'freelist_count')) * _size(db, 'page_size') + RESERVE
+            used = backup_file.size(db, 'page_count') - backup_file.size(db, 'freelist_count')
+            needed = 2 * used * backup_file.size(db, 'page_size') + RESERVE
         free = _free(path.parent)
         if free < needed:
             return f'it needs {needed} bytes free in {path.parent}, but only {free} are free'

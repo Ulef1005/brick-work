@@ -5,6 +5,7 @@
 from pathlib import Path
 
 from ..store4 import connect as store4_connect
+from ..store4 import reconciling
 from ..store4.errors import CatalogueError, SchemaMismatch, StaleSchema, UpgradeFailed
 from . import errors
 
@@ -37,7 +38,7 @@ def connect(path='brickwork.db', *, read_only=False, require_catalogue=True):
     if require_catalogue and not catalogue.is_file():
         raise NoCatalogue(f'No catalogue at {catalogue}. First run: get one with {GET_CATALOGUE}, then restart.')
     try:
-        return store4_connect.connect(path, catalogue, read_only=read_only)
+        db = store4_connect.connect(path, catalogue, read_only=read_only)
     except StaleSchema as exc:
         raise OldStore(f'{exc}: {MIGRATE}') from None
     except UpgradeFailed as exc:
@@ -47,6 +48,9 @@ def connect(path='brickwork.db', *, read_only=False, require_catalogue=True):
                        f'({exc})') from None
     except CatalogueError as exc:
         raise NoCatalogue(str(exc)) from None
+    if reconciling.reconciling():
+        db.execute(f'PRAGMA busy_timeout={reconciling.BUSY_MS}')    # a read or a bare write can wait too, not only BEGIN IMMEDIATE
+    return db
 
 
 def upgrade(path):

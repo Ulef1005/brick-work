@@ -10,7 +10,7 @@ What a loaded list does to the links and kinds (`apply_list`), in this order:
  4. proposes `same_number` candidates, `to_check` and never `matched` (decision 8).
 Loading a list never creates an item. The same step runs again on a re-download (`carry_lists`, a builder layer)."""
 from collections import Counter
-from contextlib import closing
+from contextlib import closing, nullcontext
 import hashlib
 import html
 import io
@@ -123,14 +123,14 @@ class Lists:
             raise BrickLinkListError('the colour list names a colour more than once')
 
 
-def import_bricklink(target, bricklink_dir, *, collection=None, app_version, now=None):
+def import_bricklink(target, bricklink_dir, *, collection=None, app_version, now=None, locked=False):
     """Build a new catalogue from the current `target` plus the BrickLink lists in `bricklink_dir`, check it and swap it in
     (`.prev` kept), under the same lock and swap as `builder.build`. Returns the report. `collection` (read-only) is rechecked
-    for merges before the swap."""
+    for merges before the swap. With `locked=True` the caller holds the build lock."""
     target = Path(target)
     if not target.is_file():
         raise CatalogueError(f'{target} does not exist; build the catalogue from a Rebrickable dump first')
-    with build_lock(target):
+    with nullcontext() if locked else build_lock(target):
         started = time.monotonic()
         lists = Lists(bricklink_dir)                          # a bad list is refused before any file is touched
         new = new_path(target)

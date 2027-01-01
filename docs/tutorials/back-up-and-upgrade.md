@@ -17,7 +17,7 @@ A backup has three parts: a copy of the database, your `secret.key` and the medi
 2. Keep the downloaded `brickwork.db` somewhere outside the Brick Work folder, for example on an external drive. You do not need to stop Brick Work first.
 3. Copy `secret.key` and the `data/` folders `images`, `thumbs`, `instructions`, `identifications` and `models` to the same place. Copy your settings file `data/.env` too.
 
-The export leaves out your source keys, the catalogue and the media. Keep your BrickLink, Rebrickable and Brickset keys somewhere safe so you can enter them again. The catalogue can be built again from Rebrickable's files. [Back up and restore](../how-to/back-up-and-restore.md) explains each part.
+The export leaves out your source keys, your API tokens (since 1.5.0), the catalogue and the media. Keep your BrickLink, Rebrickable and Brickset keys somewhere safe so you can enter them again. The catalogue can be built again from Rebrickable's files. [Back up and restore](../how-to/back-up-and-restore.md) explains each part.
 
 ## 2. Check the database before you change anything
 
@@ -71,7 +71,7 @@ If all three agree, the upgrade is done.
 
 ## 6. Rehearse a restore
 
-Brick Work has no restore button. A restore means putting the snapshot back by hand. Practise it now, while nothing is wrong.
+Brick Work has no restore button. Here you put the snapshot back by hand. *Since 1.5.0.* You can also [restore with a move file](../how-to/back-up-and-restore.md#restore-or-move-with-a-move-file). Practise the restore now, while nothing is wrong.
 
 1. Stop Brick Work:
 

@@ -42,7 +42,7 @@ docker compose run --rm --entrypoint python brickwork -c 'from cryptography.fern
 |---|---|---|
 | `BW_HOST` | `0.0.0.0` | Address the server listens on (inside the container). |
 | `BW_PORT` | `3333` | Port the server listens on. |
-| `BW_READ_ONLY` | off | `1` (or `true`, `yes`, `on`) refuses changes in the browser and the API. In the CLI it covers the `token` and `wishlist` commands and the database export; other CLI commands, such as `settings set`, still write. |
+| `BW_READ_ONLY` | off | `1` (or `true`, `yes`, `on`) refuses changes in the browser and the API. In the CLI it covers the `token` and `wishlist` commands, `import-file --apply` and `trim-prices`; other CLI commands, such as `settings set`, still write. `move export` works, and a file in `restore/` is not taken in. |
 | `BW_DEBUG` | off | `1` shows the exception and traceback on error pages and logs at debug level. Never on a reachable install. |
 | `BW_DARK_MODE` | off | `1` makes dark the default theme; each browser can still choose. |
 | `BW_IMPORT_MAX_MB` | `200` | Largest database import upload, in MB. It is also the cap for any request body; smaller per-upload limits (photos, PDFs, order files) stay as they are. |
@@ -61,6 +61,7 @@ The `BW_HIDE_*` settings only remove the entry; the pages still open from a link
 | Variable | Default | What it does |
 |---|---|---|
 | `BW_DB_PATH` | `data/brickwork.db` | The database file. The catalogue (`catalogue.db`), the session key, import and sync plans live in the same folder. |
+| `BW_AUTO_BACKUP` | off | `1` (or `true`, `yes`) writes a backup file into `backup/` beside the database at the start and once a day, and keeps the newest two. Nothing is written on a read-only instance. See [Automatic backups](../how-to/back-up-and-restore.md#automatic-backups). |
 | `BW_MEDIA_PATH` | the database folder | Where pictures, thumbnails, your own photos, identification thumbnails, instruction PDFs, 3D models (`data/models/`) and the 3D shapes of parts (`data/part-shapes/`) live, under its `data/` folder. Moving media means moving `data/images`, `data/thumbs`, `data/instructions`, `data/identifications` and `data/models` there; nothing in the database changes. |
 | `BW_MIGRATION_REPORT` | `migration-report/` beside the database | The folder Tools & Admin reads the migration report from (`summary.md`, `proof.json` and the CSV files a 3.3 to 4.0 migration writes). Read only; the report download links serve only files in this folder. |
 | `BW_INSTRUCTION_FOLDER` | `/app/instructions` | The folder with your own instruction PDFs. Brick Work only reads it, never writes to it, and does not include it in the backup. |

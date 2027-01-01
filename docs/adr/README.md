@@ -71,5 +71,7 @@ One file per decision that binds future work: the API contract, the data model, 
 | [0062](0062-read-codes-with-zxing-wasm.md) | Barcodes and Data Matrix codes are read with a vendored zxing-wasm, the same in every browser | accepted | 2026-12-28 |
 | [0063](0063-saved-views-keep-filters-by-id.md) | Saved views keep filters by id | accepted | 2026-12-29 |
 | [0064](0064-browser-sessions-end-after-30-days.md) | Browser sessions end after 30 days | accepted | 2027-01-01 |
+| [0065](0065-a-copy-before-every-upgrade.md) | A copy before every upgrade | accepted | 2027-01-01 |
 | [0067](0067-second-factor-in-the-sign-in-file.md) | A second factor in the sign-in file | accepted; amends 0064 | 2027-01-01 |
+| [0068](0068-move-files-are-taken-in-at-the-start.md) | Move files are taken in at the start | accepted | 2027-01-01 |
 | [0069](0069-translations-with-gettext.md) | Translations use gettext with the English sentence as the key; English reads no catalogue | accepted | 2027-01-01 |

@@ -184,7 +184,7 @@ A key it has seen keeps its id. A new key gets the next number above the **high-
 | Case | What happens | Ids |
 |---|---|---|
 | The pair is restored from one archive | nothing to do | identical |
-| The catalogue file is lost or unusable | `brickwork catalogue rebuild` builds from the dump, seeded from the collection file only | every id the collection references is kept; unreferenced items get numbers above the collection's high-water mark, so no id changes meaning (test A2) |
+| The catalogue file is lost or unusable | `brickwork catalogue rebuild` builds from the dump, seeded from the collection file only | every id the collection references is kept; unreferenced items get numbers above the collection's high-water mark, so no id changes meaning (test A2). When the file can still be read, a rebuild also takes the retired items the collection references from it (#1745) |
 | The files come from different archives | `connect()` compares `meta.catalogue_id` and the collection's `catalogue_build` rows with the catalogue's `build` rows. A collection that activated a build the catalogue lacks is refused, with the fix named: restore the pair, or rebuild seeded from the collection | — |
 
 **What keeps the two files consistent.**

@@ -2,11 +2,13 @@
 import argparse
 from contextlib import contextmanager
 import json
+import logging
 import sys
 
 from flask import Flask
 
 from .. import settings
+from ..store4 import use_lock
 from . import admin_ops
 
 READ_OPERATIONS = set()
@@ -46,6 +48,11 @@ def build_parser():
     parser(commands, 'check', 'brickwork_check')
     parser(commands, 'worker', 'jobs_worker')
     parser(commands, 'trim-prices', 'trim_prices', help='make stored BrickLink price replies smaller, after a backup (stop the app first)')
+    move = parser(commands, 'move', help='make or check a move file: the whole collection in one zip').add_subparsers(required=True)
+    sub = parser(move, 'export', 'move_export', help='write a move file, without API tokens and stored keys')
+    sub.add_argument('--output', help='the file to write (must not exist)')
+    parser(move, 'check', 'move_check', help='check a move file or a database; nothing is changed').add_argument('file')
+    parser(move, 'take-in', 'move_take_in', help='take in the file in the folder restore (stop Brick Work first)')
     # The 3.3 -> 4.0 migration is store4's; this is the name the design gives it (`brickwork migrate4`, data-model-design 8.2).
     migrate4 = parser(commands, 'migrate4', 'migrate4')
     migrate4.add_argument('--in', dest='src', required=True, help='the 3.3 collection file (read-only; stop the 3.3 app or give a copy)')
@@ -146,10 +153,59 @@ def build_parser():
 
 @contextmanager
 def application_context(operation):
+    """The app context of a command, holding the in-use lock: no take-in replaces the database under a running command (#2044).
+
+    Every command that uses the database comes through here, `worker` included. Not through here: `migrate4` takes the lock of the
+    configured database in `main`, and those of the folders it works in in store4's `do_migrate`. `mcp` takes the lock in `setup_app`
+    (its plain client mode opens no database). `move take-in` needs the database alone, and `move check` does not use it."""
     app = Flask(__name__)
     settings.apply(app)
     with app.app_context():
+        if operation not in ('move_take_in', 'move_check'):
+            use_lock.hold(admin_ops.brickwork_path())
         yield
+
+
+@contextmanager
+def _silent(logger):
+    """Keep `logger` quiet for a command that prints the same messages itself, so that each one appears once."""
+    handler, propagate = logging.NullHandler(), logger.propagate
+    logger.addHandler(handler)
+    logger.propagate = False
+    try:
+        yield
+    finally:
+        logger.removeHandler(handler)
+        logger.propagate = propagate
+
+
+def _move_take_in(as_json):
+    """`brickwork move take-in`. Exit 0 for every status: the old database is whole and the app may start.
+
+    Exit 1 when a stopped move cannot be finished, also because the instance is read only."""
+    from ..core import take_in
+    from ..core.read_only import read_only
+    try:
+        with application_context('move_take_in'), _silent(logging.getLogger(take_in.__name__)):
+            path = admin_ops.brickwork_path()
+            if not read_only():
+                result = take_in.take_in(path)
+            elif use_lock.pending(path):
+                raise use_lock.TakeInPending('a move was stopped half way, and this is a read only instance. Nothing was changed. Turn '
+                                             'BW_READ_ONLY off and start Brick Work once: it finishes the move. Do not delete the folder '
+                                             f'{use_lock.WORK}.')
+            elif take_in._offered(path):
+                result = dict(status='read_only', message='This is a read only instance: nothing is taken in.', file=None, replaced=None)
+            else:
+                result = dict(status='nothing', message='There is no file to take in.', file=None, replaced=None)
+        if as_json:
+            print(json.dumps(result, indent=2))
+        elif result['status'] != 'nothing':
+            print(result['message'], file=sys.stdout if result['status'] in ('taken_in', 'finished') else sys.stderr)
+        return 0
+    except Exception as error:                                 # `take_in.Stuck` too
+        print('Move error: ' + _safe_error(error), file=sys.stderr)
+        return 1
 
 
 def _safe_error(error):
@@ -210,6 +266,21 @@ def _print_import_plan(result):
         print(f'  and {len(issues) - 20} more')
 
 
+def _print_move_check(result):
+    """`brickwork move check`: one line per fact."""
+    print(f"File: {result['file']}")
+    print(f"Schema version: {result['schema_version']}")
+    print(f"Catalogue: {result['catalogue']}")
+    print(f"Collection size: {result['collection_bytes']} bytes")
+    print(f"Catalogue size: {result['catalogue_bytes']} bytes")
+    for name, count in result['facts'].items():
+        print(f"{name.replace('_', ' ').capitalize()}: {count}")
+    for warning in result['warnings']:
+        print(f'Warning: {warning}')
+    if result['needs_catalogue_rebuild']:
+        print('This file has no catalogue. After taking it in, build the catalogue again.')
+
+
 def main(argv=None):
     parser = build_parser()
     args = vars(parser.parse_args(argv))
@@ -218,12 +289,15 @@ def main(argv=None):
     if operation == 'mcp':
         from ..core.errors import BrickWorkError
         from ..core.mcp.server import run
+        from ..core.take_in import Stuck
         try:
             run(**args)
-        except BrickWorkError as error:
+        except (BrickWorkError, use_lock.TakeInPending, Stuck) as error:
             print(f'MCP error: {error}', file=sys.stderr)
             return 1
         return 0
+    if operation == 'move_take_in':
+        return _move_take_in(as_json)
     if operation == 'trim_prices':
         from ..core.connect import catalogue_path
         from ..store4 import price_trim
@@ -245,6 +319,33 @@ def main(argv=None):
             return 0
         except Exception as error:
             print('Trim error: ' + _safe_error(error), file=sys.stderr)
+            return 1
+    if operation in ('move_export', 'move_check'):
+        import os
+        from pathlib import Path
+        import tempfile
+        from ..core import move
+        try:
+            with application_context(operation):
+                path = admin_ops.brickwork_path()
+                if operation == 'move_export':                    # only reads the collection: a read only instance may do it
+                    if not path.is_file():
+                        raise ValueError("Run 'brickwork setup' first")
+                    target = move.export(path, Path.cwd(), output=args['output'])
+                    result = dict(file=str(target), message='API tokens and stored keys are not in this file.')
+                else:                                             # needs no collection
+                    usable = path.parent.is_dir() and os.access(path.parent, os.W_OK)
+                    result = move.inspect(args['file'], path.parent if usable else Path(tempfile.gettempdir()))
+            if as_json:
+                print(json.dumps(result, indent=2))
+            elif operation == 'move_export':
+                print(result['file'])
+                print(result['message'])
+            else:
+                _print_move_check(result)
+            return 0
+        except Exception as error:
+            print('Move error: ' + _safe_error(error), file=sys.stderr)
             return 1
     if operation == 'collection_export':
         from contextlib import closing
@@ -404,7 +505,16 @@ def main(argv=None):
     if operation == 'migrate4':
         argv = ['--in', args['src'], '--catalogue', args['catalogue'], '--mappings', args['mappings'], '--out', args['out'], '--report', args['report']]
         argv += ['--pin', args['pin']] if args.get('pin') else []
-        return admin_ops.migrate4(argv + (['--json'] if as_json else []))
+        try:
+            settings.load_env_file()                              # BW_DB_PATH may be in the env file
+            use_lock.hold(admin_ops.brickwork_path())             # the configured database may have another name than `brickwork.db`
+            return admin_ops.migrate4(argv + (['--json'] if as_json else []))
+        except use_lock.TakeInPending as error:
+            print(f'refused: {_safe_error(error)}', file=sys.stderr)
+            return 11
+        except (OSError, RuntimeError, ValueError) as error:      # such as a BW_DB_PATH that is a loop of links
+            print(f'error: {_safe_error(error)}', file=sys.stderr)
+            return 1
     if operation == 'import_bricktracker' and bool(args.get('source')) == bool(args.get('plan_id')):
         parser.error('give either an app.db or --apply PLAN')
     if args.get('limit') is not None and args['limit'] < 0:
@@ -447,6 +557,9 @@ def main(argv=None):
             except Exception as error:
                 print(f'Web error: {_safe_error(error)}', file=sys.stderr)
                 return 1
+    except use_lock.TakeInPending as error:
+        print(f'Web error: {_safe_error(error)}', file=sys.stderr)
+        return 1
     except Exception:
         print('Web error: could not initialize application context', file=sys.stderr)
         return 1

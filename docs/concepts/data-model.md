@@ -58,7 +58,7 @@ A copy, a loose-stock row and a wish also record **where they came from**. *Adde
 
 ## Updating the catalogue
 
-**Re-download** and **Rebuild** in **Tools & Admin → Maintenance → Catalogue** build a new `catalogue.db` beside the old one and swap it in when it is ready. Then they reconcile your collection with it ([Settings and maintenance](../how-to/settings-and-maintenance.md#catalogue)). A new file is checked before it is swapped in, and one that fails its checks never replaces the old one. **Rebuild** moves the current file aside rather than deleting it. Nothing you own is stored in the catalogue file, so a build never changes your collection.
+**Re-download** and **Rebuild** in **Tools & Admin → Maintenance → Catalogue** build a new `catalogue.db` beside the old one and swap it in when it is ready. Then they reconcile your collection with it ([Settings and maintenance](../how-to/settings-and-maintenance.md#catalogue)). A new file is checked before it is swapped in, and one that fails its checks never replaces the old one. **Rebuild** moves the current file aside rather than deleting it. From that file it takes over only what your collection needs of the entries Rebrickable no longer lists. Nothing you own is stored in the catalogue file, so a build never changes your collection.
 
 ## Every change is an event
 

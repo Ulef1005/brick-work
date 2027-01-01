@@ -233,9 +233,14 @@ def ensure_collection(path):
     from contextlib import closing
     from pathlib import Path
     from .connect import connect
+    from . import take_in
+    from ..store4 import use_lock
     Path(path).parent.mkdir(parents=True, exist_ok=True)
+    use_lock.hold(path)                 # again: a new folder had no place for the lock file before
     with closing(connect(path, require_catalogue=False)) as db:
-        return seed_new(db)
+        seeded = seed_new(db)
+    take_in.make_folders(path)
+    return seeded
 
 
 def effective_priority(raw):
@@ -1052,7 +1057,7 @@ def instruction_archive(db, identifier):
 
 
 def database_snapshot(db):
-    """The collection as one consistent SQLite file, its stored source keys stripped: the single place both database exports build it
+    """The collection as one consistent SQLite file, its stored source keys and API tokens stripped: the single place both database exports build it
     (the Tools page download and `GET /api/v2/database/export`), reuse it. Refuses (Conflict) when credential material is still in it."""
     import sqlite3
     from contextlib import closing
@@ -1061,7 +1066,7 @@ def database_snapshot(db):
     with closing(sqlite3.connect(':memory:')) as snapshot:
         db.backup(snapshot)
         known = known_secrets(snapshot)
-        keys.strip(snapshot)                                  # stored source keys never leave the app, not even encrypted
+        keys.strip(snapshot)                                  # stored source keys (not even encrypted) and API tokens never leave the app
         snapshot.execute('PRAGMA journal_mode=DELETE')
         content = bytearray(snapshot.serialize())
     content[18:20] = bytes((1, 1))                            # a serialised WAL header cannot be opened without its sidecar

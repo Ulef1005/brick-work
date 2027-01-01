@@ -681,15 +681,6 @@ PREVIEW_WAIT_MS = 1500
 NOT_ACTIVATED = "The catalogue isn't activated yet, so this item cannot be brought into your collection. Activate it in Tools & Admin › Catalogues & keys."
 
 
-# The single place for the busy answer of a preview: use it, do not write a copy.
-_BUSY = 'Brick Work is busy with something else, such as a sync or a job. Try again in a moment.'
-
-
-def _is_busy(exc):
-    # The single place that tells a locked or busy database: use it, do not write a copy.
-    return 'locked' in str(exc) or 'busy' in str(exc)
-
-
 def _not_attached(exc):
     # The single place that tells a catalogue file that is not attached: use it, do not write a copy.
     return 'no such table' in str(exc) or 'unable to open' in str(exc)
@@ -861,10 +852,10 @@ def merge_preview(db, loser, survivor):
         try:
             db.execute('BEGIN IMMEDIATE')
         except sqlite3.OperationalError as exc:
-            if not _is_busy(exc):
+            if not errors.is_busy(exc):
                 raise
             out['busy'] = True
-            out['refusal'] = _BUSY
+            out['refusal'] = errors.BUSY
             return out
     try:
         try:
@@ -1003,10 +994,10 @@ def variant_preview(db, from_id, to_id):
         except sqlite3.OperationalError as exc:
             if _not_attached(exc):
                 out['refusal'] = NOT_ACTIVATED                       # the catalogue file is gone or unreadable
-            elif not _is_busy(exc):
+            elif not errors.is_busy(exc):
                 raise
             else:
-                out.update(busy=True, refusal=_BUSY)
+                out.update(busy=True, refusal=errors.BUSY)
         except MergeRefused as exc:
             out['refusal'] = explain_variant_refusal(db, str(exc), int(from_id), int(to_id))
         except CatalogueError:

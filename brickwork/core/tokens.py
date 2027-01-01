@@ -27,11 +27,16 @@ def listing(db):
     return [public(row) for row in db.execute('SELECT * FROM main.api_token ORDER BY name,id')]
 
 
-def create(db, name, scopes, expires_at=None):
+def check_new(name, scopes):
+    """The rules for the name and the rights of a new token; a page can ask before it makes the person confirm (#2040)."""
     if not isinstance(name, str) or not name.strip() or len(name) > 80 or name.strip() == 'bootstrap':
         raise errors.ValidationFailed('Enter a token name of 1 to 80 characters; bootstrap is reserved')
     if not isinstance(scopes, list) or not scopes or any(s not in SCOPES for s in scopes):
         raise errors.ValidationFailed('Choose read, write or admin scopes')
+
+
+def create(db, name, scopes, expires_at=None):
+    check_new(name, scopes)
     if expires_at is not None:
         try:
             expiry = datetime.fromisoformat(expires_at)

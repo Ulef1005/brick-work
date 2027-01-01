@@ -108,8 +108,9 @@ While the setting is there, you cannot set up a second factor.
 - Wait for the next code. Each code works once.
 - After five wrong passwords or codes from one address, that address has to wait. Recovery codes wait too.
 - The wait grows, up to five minutes. You can change this with `BW_LOGIN_MAX_FAILURES` and `BW_LOGIN_MAX_DELAY`.
-- Wrong codes also block the codes from the app for everyone who signs in. On a page that asks for password and code together, a wrong password counts as well. Someone who knows your password can cause this.
-- During that block, a recovery code works from an address that is not blocked.
+- Wrong codes at sign-in also block the codes from the app there, for everyone who signs in. Someone who knows your password can cause this.
+- The pages that ask for password and code together keep a count of their own. A wrong password counts there as well. A block there does not stop you from signing in.
+- During such a block, a recovery code works from an address that is not blocked.
 - Behind a proxy, set [`BW_TRUSTED_PROXIES`](../reference/settings.md#login-and-security). Otherwise all visitors count as one address.
 
 On a read-only instance, you can sign in with a code and use **Sign out everywhere**. You cannot set up or change the second factor.

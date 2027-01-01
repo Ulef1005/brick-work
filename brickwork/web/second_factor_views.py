@@ -234,12 +234,12 @@ def bw_second_factor_turn_on():
     client = request.remote_addr
     wait = LOGIN.wait(client)
     if wait:
-        return _set_up_page(429, wait=wait)
+        return _set_up_page(429, wait=max(wait, signin.confirm_wait()))
     try:
-        codes = signin.confirm_set_up(request.form.get('code', '')) if password_right(request.form.get('password', '')) else None
+        codes = signin.confirm_set_up(request.form.get('code', ''), allowed=password_right(request.form.get('password', '')))
         if codes is None:
             LOGIN.fail(client)
-            wait = LOGIN.wait(client)
+            wait = max(LOGIN.wait(client), signin.confirm_wait())
             return _set_up_page(429 if wait else 200, wait=wait, wrong=True)
     except signin.SecondFactorError as exc:
         if str(exc) == signin.ALREADY_ON:    # a reload of the answer: the codes are never shown again

@@ -702,9 +702,16 @@ def bw_tokens_render(*, created=None, revoked_event=None, form_error=None, form_
 def bw_tokens():
     from . import token_rows
     from .auth import kept_token_form
-    kept, create = kept_token_form(), request.args.get('create') == '1'      # taken out at every look
+    create = request.args.get('create') == '1'
+    kept = kept_token_form(use=create)      # the page that shows the form uses it up; any other look keeps one that still counts
     return bw_tokens_render(revoked_event=token_rows.event_id(request.args.get('revoked', '')),
                             show_create=create, confirm=request.args.get('revoke'), **(kept if create else {}))
+
+
+def _token_refused(exc, form, scopes):
+    """The token page for a refused Create, the form open and filled in as typed; single place, use it rather than writing a copy."""
+    return bw_tokens_render(form_error=str(exc), form_name=form.get('name', ''), form_scopes=scopes, show_create=True,
+                            status=getattr(exc, 'status', 400))
 
 
 def _token_create(db, form):
@@ -722,6 +729,10 @@ def _token_create(db, form):
             return bw_tokens_render(form_error='This form was already sent: the token exists, and its secret is shown only once.',
                                     status=409)
     from .auth import ask_to_confirm, confirmation_missing, keep_token_form
+    try:
+        tokens.check_new(form.get('name', ''), scopes)      # refuse before asking for the confirmation
+    except errors.BrickWorkError as exc:
+        return _token_refused(exc, form, scopes)
     if confirmation_missing():                  # #2040: after confirming, the person presses Create token again
         keep_token_form(form.get('name', ''), scopes)
         return ask_to_confirm('token', url_for('web.bw_tokens', create=1))
@@ -729,8 +740,7 @@ def _token_create(db, form):
         with operation(form_id or None):
             created, _ = tokens.create(db, form.get('name', ''), scopes)
     except errors.BrickWorkError as exc:
-        return bw_tokens_render(form_error=str(exc), form_name=form.get('name', ''), form_scopes=scopes,
-                                show_create=True, status=getattr(exc, 'status', 400))
+        return _token_refused(exc, form, scopes)
     return bw_tokens_render(created=created)
 
 

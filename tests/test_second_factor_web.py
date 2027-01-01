@@ -280,25 +280,27 @@ def test_wrong_password_and_wrong_code_look_the_same(app, clock, tmp_path):  # n
     client = plain(app)
     key = set_up_key(client)
 
-    def same(path, **extra):
-        before, pages = data_file(tmp_path), []
+    def same(path, login, **extra):
+        before, seen = data_file(tmp_path), []
         for password, code in (('wrong', next_code(key, clock)), (PASSWORD, wrong_code(key, clock))):
+            restore(tmp_path, before)
             throttle.LOGIN.clients.clear()
             response = post(client, path, password=password, code=code, **extra)
             assert response.status_code == 200 and 'Not confirmed' in block(response)
-            pages.append(block(response))
-        assert pages[0] == pages[1]
-        return before
+            seen.append((block(response), throttle.LOGIN.clients['127.0.0.1'][0], counts(tmp_path)))
+        assert seen[0] == seen[1]
+        tries, wrong = seen[0][2]
+        assert seen[0][1] == 1 and tries['wrong'] == 1 and wrong == login
+        restore(tmp_path, before)
 
-    assert same('/manage/sign-in/set-up') == data_file(tmp_path) and not signin.second_factor_on()
-    signin.confirm_set_up(code_at(key, clock, -1))
+    same('/manage/sign-in/set-up', None)
+    assert not signin.second_factor_on()
+    assert signin.confirm_set_up(code_at(key, clock, -1))
     client = full(app, clock, key)
     for action in ('new-codes', 'turn-off'):
-        clear_app_codes(tmp_path)
-        same('/manage/sign-in', action=action)
+        same('/manage/sign-in', 0, action=action)
         assert signin.second_factor_on() and signin.recovery_codes_left() == 10
-    clear_app_codes(tmp_path)
-    same('/manage/confirm')
+    same('/manage/confirm', 0)
     assert 'bw_confirmed' not in values(client)
 
 
@@ -593,8 +595,34 @@ def block_app_codes(tmp_path, clock):  # noqa: F811
     edit(tmp_path, second_factor=dict(stored(tmp_path)['second_factor'], wrong=8, blocked_until=clock[0] + 100))
 
 
-def clear_app_codes(tmp_path, wrong=0):
-    edit(tmp_path, second_factor=dict(stored(tmp_path)['second_factor'], wrong=wrong, blocked_until=0))
+def set_confirm_tries(tmp_path, wrong, until=0):
+    edit(tmp_path, confirm_tries={'wrong': wrong, 'blocked_until': until})
+
+
+def block_confirm_tries(tmp_path, clock):  # noqa: F811
+    set_confirm_tries(tmp_path, 8, clock[0] + 100)
+
+
+def counts(tmp_path):
+    """The count of the signed-in pages as stored, and the wrong tries of the sign-in page."""
+    entry = stored(tmp_path)
+    return entry.get('confirm_tries'), entry.get('second_factor', {}).get('wrong')
+
+
+def restore(tmp_path, content):
+    (tmp_path / 'sign-in.json').write_bytes(content)
+    signin._cache = None
+
+
+def restart():
+    """What a restart or another worker does not have: the read file and the counts per address."""
+    signin._cache = None
+    throttle.LOGIN.clients.clear()
+
+
+def block_this_address():
+    for _ in range(5):
+        throttle.LOGIN.fail('127.0.0.1')
 
 
 def test_the_recovery_form_names_the_wait_of_an_app_code(app, clock, tmp_path):  # noqa: F811
@@ -611,10 +639,9 @@ def test_the_recovery_form_names_the_wait_of_an_app_code(app, clock, tmp_path): 
 
 
 def seen_by_a_thief(client, tmp_path, start, times, path, **data):
-    """`times` tries from the same start state (the sign-in file `start` and the failures of the address): each answer and both counts."""
+    """`times` tries from the same start state (the sign-in file `start` and the failures of the address): each answer and all counts."""
     content, failures = start
-    (tmp_path / 'sign-in.json').write_bytes(content)
-    signin._cache = None
+    restore(tmp_path, content)
     throttle.LOGIN.clients.clear()
     for _ in range(failures):
         throttle.LOGIN.fail('127.0.0.1')
@@ -623,9 +650,13 @@ def seen_by_a_thief(client, tmp_path, start, times, path, **data):
         if '127.0.0.1' in throttle.LOGIN.clients:
             throttle.LOGIN.clients['127.0.0.1'][1] = 0.0    # the address may try again; a block of app codes stays
         response = post(client, path, **data)
-        seen.append((response.status_code, block(response), throttle.LOGIN.clients['127.0.0.1'][0],
-                     stored(tmp_path).get('second_factor', {}).get('wrong')))
+        seen.append((response.status_code, block(response), throttle.LOGIN.clients['127.0.0.1'][0], *counts(tmp_path)))
     return seen
+
+
+def numbers(seen):
+    """Of each answer: status, failures of the address, wrong tries of the signed-in pages and of the sign-in page."""
+    return [(status, address, tries and tries['wrong'], login) for status, _, address, tries, login in seen]
 
 
 def alike(client, tmp_path, start, times, path, first, second, **data):
@@ -647,22 +678,24 @@ def test_equal_answers_over_several_tries(app, clock, tmp_path, path, data):  # 
     fresh = data_file(tmp_path)
 
     seen = alike(client, tmp_path, (fresh, 0), 6, path, wrong_password, wrong, **data)
-    assert [(status, address, login) for status, _, address, login in seen[3:]] == [(200, 4, 4), (429, 5, 5), (429, 6, 5)]
+    assert numbers(seen[3:]) == [(200, 4, 4, 0), (429, 5, 5, 0), (429, 6, 5, 0)]
+    assert 'Try again in 1 s.' in seen[4][1] and 'A recovery code works now.' not in seen[4][1]
 
-    clear_app_codes(tmp_path, wrong=4)
+    restore(tmp_path, fresh)
+    set_confirm_tries(tmp_path, 4)
     seen = alike(client, tmp_path, (data_file(tmp_path), 0), 2, path, wrong_password, wrong, **data)
-    assert [(status, address, login) for status, _, address, login in seen] == [(200, 1, 5), (429, 2, 5)]
+    assert numbers(seen) == [(429, 1, 5, 0), (429, 2, 5, 0)]
+    assert all('Try again in 1 s.' in page and 'A recovery code works now.' in page for _, page, *_ in seen)
 
-    (tmp_path / 'sign-in.json').write_bytes(fresh)
-    signin._cache = None
-    block_app_codes(tmp_path, clock)
+    restore(tmp_path, fresh)
+    block_confirm_tries(tmp_path, clock)
     seen = alike(client, tmp_path, (data_file(tmp_path), 4), 1, path, wrong_password, wrong, **data)
-    assert seen[0][0] == 429 and seen[0][2:] == (5, 8) and 'A recovery code works now.' not in seen[0][1]
+    assert numbers(seen) == [(429, 5, 8, 0)] and 'A recovery code works now.' not in seen[0][1]
 
     right_recovery = {'password': 'wrong', 'code': codes[0]}
     wrong_recovery = {'password': PASSWORD, 'code': NOBODY}
     seen = alike(client, tmp_path, (fresh, 0), 6, path, right_recovery, wrong_recovery, **data)
-    assert [status for status, *_ in seen[3:]] == [200, 429, 429]
+    assert numbers(seen[3:]) == [(200, 4, None, 0), (429, 5, None, 0), (429, 6, None, 0)]
     seen_by_a_thief(client, tmp_path, (fresh, 0), 6, path, **right_recovery, **data)
     assert signin.recovery_codes_left() == 10 and signin.second_factor_on()
 
@@ -670,9 +703,17 @@ def test_equal_answers_over_several_tries(app, clock, tmp_path, path, data):  # 
 def test_equal_answers_of_the_set_up_over_several_tries(app, clock, tmp_path):  # noqa: F811
     client = plain(app)
     key = set_up_key(client)
-    seen = alike(client, tmp_path, (data_file(tmp_path), 0), 6, '/manage/sign-in/set-up',
-                 {'password': 'wrong', 'code': code_at(key, clock)}, {'password': PASSWORD, 'code': wrong_code(key, clock)})
-    assert [(status, address) for status, _, address, _ in seen[3:]] == [(200, 4), (429, 5), (429, 6)]
+    wrong_password = {'password': 'wrong', 'code': code_at(key, clock)}
+    wrong = {'password': PASSWORD, 'code': wrong_code(key, clock)}
+    seen = alike(client, tmp_path, (data_file(tmp_path), 0), 6, '/manage/sign-in/set-up', wrong_password, wrong)
+    assert numbers(seen[3:]) == [(200, 4, 4, None), (429, 5, 5, None), (429, 6, 5, None)]
+    assert 'Try again in 1 s.' in seen[4][1]
+    assert not signin.second_factor_on()
+
+    set_confirm_tries(tmp_path, 4)
+    seen = alike(client, tmp_path, (data_file(tmp_path), 0), 2, '/manage/sign-in/set-up', wrong_password, wrong)
+    assert numbers(seen) == [(429, 1, 5, None), (429, 2, 5, None)]
+    assert all('Try again in 1 s.' in page and 'A recovery code works now.' not in page for _, page, *_ in seen)
     assert not signin.second_factor_on()
 
 
@@ -680,13 +721,14 @@ def test_equal_answers_of_the_set_up_over_several_tries(app, clock, tmp_path):  
 def test_a_code_beside_a_wrong_password_is_not_used_up(app, clock, tmp_path, failures):  # noqa: F811
     key, _ = turn_on(clock)
     client = full(app, clock, key)
-    clear_app_codes(tmp_path, wrong=failures)    # with 4, the try starts a block of one second
+    set_confirm_tries(tmp_path, failures)    # with 4, the try starts a block of one second
     code = next_code(key, clock)
     last = stored(tmp_path)['second_factor']['last_step']
-    assert post(client, '/manage/confirm', password='wrong', code=code).status_code == 200
+    assert post(client, '/manage/confirm', password='wrong', code=code).status_code == (429 if failures else 200)
     assert stored(tmp_path)['second_factor']['last_step'] == last
     clock[0] += 1
     assert post(client, '/manage/confirm', password=PASSWORD, code=code).status_code == 302
+    assert 'confirm_tries' not in stored(tmp_path)
 
 
 def test_the_set_up_post_answers_alike_when_there_is_nothing_to_set_up(app, clock, tmp_path):  # noqa: F811
@@ -718,7 +760,7 @@ def test_blocked_app_codes_name_the_wait_and_the_recovery_code(app, clock, tmp_p
     key, codes = turn_on(clock)
     client = full(app, clock, key)
     code = next_code(key, clock)
-    block_app_codes(tmp_path, clock)
+    block_confirm_tries(tmp_path, clock)
     pages = []
     for password in (PASSWORD, 'wrong'):
         response = post(client, path, password=password, code=code, **data)
@@ -752,22 +794,21 @@ def test_the_fifth_wrong_try_names_the_wait(app, clock, tmp_path):  # noqa: F811
     key = set_up_key(client)
     fifth_try_is_refused(client, '/manage/sign-in/set-up')
     throttle.LOGIN.clients.clear()
-    signin.confirm_set_up(code_at(key, clock, -1))
+    clock[0] += 1    # the block of the set-up ends
+    assert signin.confirm_set_up(code_at(key, clock, -1))
     client = full(app, clock, key)
+    assert 'confirm_tries' not in stored(tmp_path)
     for path, data in (('/manage/sign-in', {'action': 'new-codes'}), ('/manage/sign-in', {'action': 'turn-off'}), ('/manage/confirm', {})):
         throttle.LOGIN.clients.clear()
-        clear_app_codes(tmp_path)    # a wrong password counts for the login too
+        set_confirm_tries(tmp_path, 0)
         fifth_try_is_refused(client, path, **data)
+        assert counts(tmp_path)[1] == 0
 
 
 def test_a_blocked_address_cannot_use_a_recovery_code(app, clock):  # noqa: F811
     with_page(app)
     key, codes = turn_on(clock)
     client, half = full(app, clock, key), password_step(app)
-
-    def block_this_address():
-        for _ in range(5):
-            throttle.LOGIN.fail('127.0.0.1')
 
     block_this_address()
     for browser, path, query, data in ((half, '/login/code', {'recovery': 1}, {}),
@@ -792,8 +833,8 @@ def test_the_codes_are_shown_when_the_file_breaks_right_after_the_write(app, clo
     key = set_up_key(client)
     original = signin.confirm_set_up
 
-    def broken(code):
-        codes = original(code)
+    def broken(code, **options):
+        codes = original(code, **options)
         (tmp_path / 'sign-in.json').write_bytes(b'damaged content')
         return codes
 
@@ -903,3 +944,129 @@ def test_two_requests_at_once_use_a_code_once(app, clock, monkeypatch, recovery)
         answers = list(pool.map(lambda browser: post(browser, '/login/code', query=query, code=code), browsers))
     assert sorted(response.status_code for response in answers) == [200, 302]
     assert sorted(signed_in(browser) for browser in browsers) == [False, True]
+
+
+@pytest.mark.parametrize('part', ['password', 'code'])
+def test_wrong_tries_of_signed_in_pages_leave_the_sign_in_page_open(app, clock, tmp_path, part):  # noqa: F811
+    with_page(app)
+    client = plain(app)
+    key = set_up_key(client)
+
+    def many(path, **extra):
+        for _ in range(8):
+            clock[0] += signin.confirm_wait()    # so that every try is counted
+            throttle.LOGIN.clients.clear()
+            data = {'password': 'wrong', 'code': code_at(key, clock)} if part == 'password' else \
+                {'password': PASSWORD, 'code': wrong_code(key, clock)}
+            assert post(client, path, **data, **extra).status_code in (200, 429)
+        assert signin.confirm_wait() > 0 and signin.code_wait() == 0
+
+    many('/manage/sign-in/set-up')
+    assert not signin.second_factor_on()
+    clock[0] += signin.confirm_wait()
+    assert signin.confirm_set_up(code_at(key, clock, -1))
+    throttle.LOGIN.clients.clear()
+    client = full(app, clock, key)
+    for path, data in (('/manage/confirm', {}), ('/manage/sign-in', {'action': 'new-codes'})):
+        many(path, **data)
+        assert counts(tmp_path)[1] == 0
+
+    held = counts(tmp_path)[0]
+    other = app.test_client()
+    other.environ_base['REMOTE_ADDR'] = '192.0.2.7'
+    password_step(app, other)
+    assert post(other, '/login/code', code=next_code(key, clock)).status_code == 302 and signed_in(other)
+    assert counts(tmp_path) == (held, 0)
+
+
+def test_a_block_at_the_sign_in_page_leaves_the_signed_in_pages_open(app, clock, tmp_path):  # noqa: F811
+    key, _ = turn_on(clock)
+    client = full(app, clock, key)
+    block_app_codes(tmp_path, clock)
+    before = stored(tmp_path)['second_factor']
+    assert post(client, '/manage/confirm', password=PASSWORD, code=next_code(key, clock)).status_code == 302
+    after = stored(tmp_path)['second_factor']
+    assert (after['wrong'], after['blocked_until']) == (before['wrong'], before['blocked_until'])
+    assert signin.code_wait() > 0
+
+
+def test_a_code_works_once_wherever_it_is_typed(app, clock):  # noqa: F811
+    with_page(app)
+    key, _ = turn_on(clock)
+    client = full(app, clock, key)
+    code = next_code(key, clock)
+    assert post(password_step(app), '/login/code', code=code).status_code == 302
+    assert post(client, '/manage/confirm', password=PASSWORD, code=code).status_code == 200
+    code = next_code(key, clock)
+    assert post(client, '/manage/confirm', password=PASSWORD, code=code).status_code == 302
+    half = password_step(app)
+    assert post(half, '/login/code', code=code).status_code == 200 and not signed_in(half)
+
+
+def test_the_count_of_the_signed_in_pages_survives_a_restart(app, clock, tmp_path):  # noqa: F811
+    key, _ = turn_on(clock)
+    client = full(app, clock, key)
+    for number in range(1, 6):
+        restart()
+        response = post(client, '/manage/confirm', password=PASSWORD, code=wrong_code(key, clock))
+        assert counts(tmp_path)[0]['wrong'] == number
+    assert response.status_code == 429
+    restart()
+    response = post(client, '/manage/confirm', password=PASSWORD, code=code_at(key, clock, 1))
+    text = response.get_data(as_text=True)
+    assert response.status_code == 429 and 'Try again in 1 s.' in text and 'A recovery code works now.' in text
+    assert counts(tmp_path)[0]['wrong'] == 5
+
+
+def test_a_block_of_the_set_up_holds_after_a_restart(app, clock, tmp_path):  # noqa: F811
+    client = plain(app)
+    key = set_up_key(client)
+    for number in range(1, 6):
+        restart()
+        post(client, '/manage/sign-in/set-up', password=PASSWORD, code=wrong_code(key, clock))
+        assert counts(tmp_path)[0]['wrong'] == number
+    restart()
+    response = post(client, '/manage/sign-in/set-up', password=PASSWORD, code=code_at(key, clock))
+    assert response.status_code == 429 and not signin.second_factor_on() and counts(tmp_path)[0]['wrong'] == 5
+    clock[0] += 1
+    restart()
+    response = post(client, '/manage/sign-in/set-up', password=PASSWORD, code=code_at(key, clock))
+    assert response.status_code == 200 and signin.second_factor_on() and 'confirm_tries' not in stored(tmp_path)
+
+
+def test_both_waits_at_the_sign_in_page(app, clock, tmp_path):  # noqa: F811
+    key, codes = turn_on(clock)
+    half = password_step(app)
+    block_app_codes(tmp_path, clock)
+    block_this_address()
+    before = data_file(tmp_path)
+    for code, wait in ((code_at(key, clock), 100), (codes[0], 1)):
+        response = post(half, '/login/code', code=code)
+        assert response.status_code == 429 and f'Try again in {wait} s.' in response.get_data(as_text=True)
+    assert data_file(tmp_path) == before and throttle.LOGIN.clients['127.0.0.1'][0] == 5
+
+
+@pytest.mark.parametrize('path,data', [('/manage/sign-in', {'action': 'new-codes'}), ('/manage/confirm', {})])
+def test_both_waits_on_a_signed_in_page(app, clock, tmp_path, path, data):  # noqa: F811
+    key, codes = turn_on(clock)
+    client = full(app, clock, key)
+    block_confirm_tries(tmp_path, clock)
+    block_this_address()
+    before = data_file(tmp_path)
+    for code, wait in ((code_at(key, clock, 1), 100), (codes[0], 1)):
+        response = post(client, path, password=PASSWORD, code=code, **data)
+        text = response.get_data(as_text=True)
+        assert response.status_code == 429 and f'Try again in {wait} s.' in text and 'A recovery code works now.' not in text
+    assert data_file(tmp_path) == before and throttle.LOGIN.clients['127.0.0.1'][0] == 5
+
+
+def test_both_waits_in_the_set_up(app, clock, tmp_path):  # noqa: F811
+    client = plain(app)
+    key = set_up_key(client)
+    block_confirm_tries(tmp_path, clock)
+    block_this_address()
+    before = data_file(tmp_path)
+    response = post(client, '/manage/sign-in/set-up', password=PASSWORD, code=code_at(key, clock))
+    text = response.get_data(as_text=True)
+    assert response.status_code == 429 and 'Try again in 100 s.' in text and 'A recovery code works now.' not in text
+    assert data_file(tmp_path) == before and throttle.LOGIN.clients['127.0.0.1'][0] == 5

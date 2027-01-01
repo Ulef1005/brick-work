@@ -208,17 +208,19 @@ def password_and_code(password, code, client):
     """A `Tried`. Raises what `signin.check_code` raises, and SignInFileError."""
     from ..core import signin
     from ..core.throttle import LOGIN
+    # Read before the try: a wrong password and a wrong code must get the same answer.
+    app = signin.confirm_wait() if signin.is_app_code(code) else 0
     # Only the block of this address stops the try: a recovery code works while app codes are blocked.
     wait = LOGIN.wait(client)
     if wait:
-        return Tried(False, wait)
-    # Read before the try: a wrong password and a wrong code must get the same answer.
-    app = signin.code_wait() if signin.is_app_code(code) else 0
+        return Tried(False, max(wait, app))
     if app:
         LOGIN.fail(client)    # `check_code` counts nothing during a block
-    elif signin.check_code(code, client, allowed=password_right(password)):
+    elif signin.check_code(code, client, allowed=password_right(password), signed_in=True):
         return Tried(True)
+    # Read again after the try: this answer names the wait that the try started.
     own = LOGIN.wait(client)
+    app = signin.confirm_wait() if signin.is_app_code(code) else 0
     return Tried(False, max(own, app), bool(app) and not own and signin.recovery_codes_left() > 0)
 
 
@@ -288,16 +290,25 @@ def drop_confirmation():
 
 
 def keep_token_form(name, scopes):
-    """Keep what was typed into the token form while the person confirms."""
+    """Keep what was typed into the token form while the person confirms. Nothing is cut: it gets only checked values."""
     from ..core import signin, tokens
-    session[SESSION_TOKEN_FORM] = {'name': name[:80], 'scopes': [scope for scope in tokens.SCOPES if scope in scopes],
+    session[SESSION_TOKEN_FORM] = {'name': name, 'scopes': [scope for scope in tokens.SCOPES if scope in scopes],
                                    'at': int(signin.now())}
 
 
-def kept_token_form():
-    """The kept form as arguments of the token page, taken out of the session; {} when there is none that still counts."""
+def kept_token_form(use):
+    """The kept form as arguments of the token page; {} when there is none that still counts.
+
+    It leaves the session when `use` is true, and at any look when it is damaged or too old.
+    """
+    form = _form_that_counts(session.get(SESSION_TOKEN_FORM))
+    if use or not form:
+        session.pop(SESSION_TOKEN_FORM, None)
+    return form
+
+
+def _form_that_counts(held):
     from ..core import signin, tokens
-    held = session.pop(SESSION_TOKEN_FORM, None)
     if not isinstance(held, dict):
         return {}
     name, scopes, at = held.get('name'), held.get('scopes'), held.get('at')
@@ -384,23 +395,23 @@ def check_code():
         return redirect(url_for('login.login', next=request.args.get('next')))
     bw_add_csrf(request.form)
     client = request.remote_addr
-    wait = LOGIN.wait(client)
-    if wait:
-        return code_form(wait)
-    # No look at `code_wait` before the try: a recovery code works while app codes are blocked.
+    typed = request.form.get('code', '')
+    blocked = LOGIN.wait(client)
+    # A block of app codes does not stop the try: a recovery code works while app codes are blocked.
     try:
-        state = signin.state()    # read before the check: a sign-out everywhere in between ends this sign-in too
-        if signin.check_code(request.form.get('code', ''), client):
-            sign_in_session(state)
-            return redirect(local_target(request.args.get('next', '/')))
+        if not blocked:
+            state = signin.state()    # read before the check: a sign-out everywhere in between ends this sign-in too
+            if signin.check_code(typed, client):
+                sign_in_session(state)
+                return redirect(local_target(request.args.get('next', '/')))
         wait = LOGIN.wait(client)
-        if signin.is_app_code(request.form.get('code', '')):
+        if signin.is_app_code(typed):
             wait = max(wait, signin.code_wait())
     except signin.SecondFactorError as exc:
         return code_form(error=str(exc), status=503)
     except (OSError, signin.SignInFileError):
         return code_form(error=signin.NOT_SAVED, status=503)
-    return code_form(wait, wrong=True)
+    return code_form(wait, wrong=not blocked)
 
 
 @login_page.route('/logout', methods=['GET', 'POST'])

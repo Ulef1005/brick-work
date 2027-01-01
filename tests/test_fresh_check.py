@@ -6,9 +6,10 @@ import re
 import threading
 from urllib.parse import parse_qs, urlsplit
 
+from flask import template_rendered
 import pytest
 
-from brickwork.core import collection, signin, tokens, undo
+from brickwork.core import collection, errors, signin, tokens, undo
 from brickwork.core.admin import audit_returning_id
 from brickwork.core.connect import connect
 from brickwork.core.sync import run as sync_run
@@ -104,13 +105,49 @@ def test_creating_asks_first_keeps_the_form_and_does_not_create_by_itself(client
     assert NAME not in caplog.text
 
 
-def test_the_kept_form_holds_only_valid_scopes_and_eighty_characters_and_ends_after_ten_minutes(client, clock, pair):  # noqa: F811
-    asked(create(client, 'n' * 200, ('admin', 'bogus', 'read', 'read')), 'token')
-    assert values(client)['bw_token_form'] == {'name': 'n' * 80, 'scopes': ['read', 'admin'], 'at': int(clock[0])}
+def test_a_bad_name_or_scope_is_refused_before_the_confirmation_and_the_kept_form_ends_after_ten_minutes(app4, client, clock, key, pair):  # noqa: F811
+    contexts = []
+
+    def note(sender, template, context, **extra):
+        contexts.append(context)
+
+    for name, scopes in (('n' * 200, ('read',)), ('bootstrap', ('read',)), ('', ('read',)), (NAME, ()), (NAME, ('admin', 'bogus', 'read'))):
+        contexts.clear()
+        with template_rendered.connected_to(note, app4):
+            response = create(client, name, scopes)
+        assert response.status_code == 422 and 'Location' not in response.headers, (name, scopes)
+        with closing(connect(pair)) as db, pytest.raises(errors.ValidationFailed) as refused:
+            tokens.create(db, name, list(scopes))
+        assert contexts[-1]['form_error'] == str(refused.value)
+        assert contexts[-1]['show_create']
+        assert typed(response) == (name, [scope for scope in tokens.SCOPES if scope in scopes])
+        assert 'bw_token_form' not in values(client)
+        assert count(pair, 'api_token') == 0
+
+    asked(create(client), 'token')
     clock[0] += 601
     assert typed(client.get('/manage/tokens?create=1'))[0] == ''
     assert 'bw_token_form' not in values(client)
+
+    name = 'n' * 80
+    back = asked(create(client, name, ('admin', 'read', 'read')), 'token')
+    assert values(client)['bw_token_form'] == {'name': name, 'scopes': ['read', 'admin'], 'at': int(clock[0])}
+    confirm(client, clock, key, 'token', back)
+    assert typed(client.get(back)) == (name, ['read', 'admin'])
     assert count(pair, 'api_token') == 0
+
+
+def test_the_kept_form_waits_for_the_page_that_shows_it(client, clock):  # noqa: F811
+    asked(create(client), 'token')
+    assert client.get('/manage/tokens').status_code == 200
+    assert 'bw_token_form' in values(client)
+    assert typed(client.get('/manage/tokens?create=1')) == (NAME, ['read', 'admin'])
+    assert typed(client.get('/manage/tokens?create=1'))[0] == ''
+
+    asked(create(client), 'token')
+    clock[0] += 601
+    assert client.get('/manage/tokens').status_code == 200
+    assert 'bw_token_form' not in values(client)
 
 
 @pytest.mark.parametrize('damaged', [
@@ -122,6 +159,10 @@ def test_a_damaged_kept_form_is_ignored(client, damaged):
     response = client.get('/manage/tokens?create=1')
     assert response.status_code == 200
     assert typed(response) == ('', ['read', 'write'])
+    with client.session_transaction() as session:
+        session['bw_token_form'] = damaged
+    assert client.get('/manage/tokens').status_code == 200
+    assert 'bw_token_form' not in values(client)
 
 
 def test_the_kept_form_goes_with_sign_out(client):
@@ -178,30 +219,53 @@ def test_a_script_undo_of_a_revocation_needs_a_confirmation(client, clock, key, 
 
 
 # ---- 4: no other route restores one either
-def test_no_route_outside_the_api_restores_a_token_without_a_confirmation(app4, client, pair):  # noqa: F811
+ENDS_THE_SESSION = ('/logout', '/manage/sign-in/sign-out-everywhere')
+PAGES = ('unresolved', 'settings', 'values', 'catalogues', 'instructions', 'jobs', 'hub', 'refresh')
+MUST_REACH = {'web.bw_tokens_write', 'web.bw_build_scout_undo', 'web.bw_item_identity', 'web.bw_collection_write',
+              'web.bw_planning_write', 'web.bw_wishlists_write', 'web.bw_import_undo', 'web.bw_saved_view_action'}
+
+
+def paths_of(rule, event):
+    """The paths to try for a rule: one for each page name where it has a `page`."""
+    for page in PAGES if 'page' in rule.arguments else (None,):
+        def value(found):
+            if found[1] == 'page':
+                return page
+            return 'undo' if found[1] in ('action', 'step') else str(event)
+
+        yield re.sub(r'<(?:\w+(?:\([^)]*\))?:)?(\w+)>', value, rule.rule)
+
+
+def leads_to_the_confirmation(response):
+    if response.status_code == 302:
+        return urlsplit(response.headers['Location']).path == '/manage/confirm'
+    return response.status_code == 403 and response.is_json and urlsplit(response.json.get('confirm', '')).path == '/manage/confirm'
+
+
+def test_no_route_outside_the_api_restores_a_token_without_a_confirmation(app4, client, pair, monkeypatch):  # noqa: F811
     app4.config['PROPAGATE_EXCEPTIONS'] = False      # a route may fail on these invented values; it must not restore
     identifier, event = revocation(pair)
-    tried = 0
+    seen, reached, real = [], set(), signin.need_confirmation
+
+    def spy(reason, event_id=None):
+        seen.append(str(event_id))
+        real(reason, event_id)
+
+    monkeypatch.setattr(signin, 'need_confirmation', spy)
     for rule in list(app4.url_map.iter_rules()):
-        if 'POST' not in rule.methods or rule.rule == '/api' or rule.rule.startswith('/api/'):
+        if 'POST' not in rule.methods or rule.rule == '/api' or rule.rule.startswith('/api/') or rule.rule in ENDS_THE_SESSION:
             continue
-        if 'undo' not in rule.rule and not {'action', 'step'} & rule.arguments:
-            continue
-
-        def value(found):
-            if found[2] in ('action', 'step'):
-                return 'undo'
-            return '1' if found[1] in ('int', 'float') else 'x'
-
-        path = re.sub(r'<(?:(\w+)(?:\([^)]*\))?:)?(\w+)>', value, rule.rule)
-        body = {'csrf_token': token(client), 'event': str(event), 'event_id': str(event), 'id': str(event), 'events': [str(event)],
-                'action': 'undo', 'step': 'undo'}
-        client.post(path, json=body)
-        assert revoked(pair, identifier), rule.rule
-        client.post(path, data=body)
-        assert revoked(pair, identifier), rule.rule
-        tried += 1
-    assert tried >= 15
+        for path in paths_of(rule, event):
+            for kind, sent in (('json', str(event)), ('json', event), ('data', str(event))):
+                body = {'csrf_token': token(client), 'event': sent, 'event_id': sent, 'id': sent, 'events': [sent],
+                        'action': 'undo', 'step': 'undo'}
+                seen.clear()
+                response = client.post(path, **{kind: body})
+                assert revoked(pair, identifier), path
+                if str(event) in seen and leads_to_the_confirmation(response):
+                    reached.add(rule.endpoint)
+    assert MUST_REACH <= reached, MUST_REACH - reached
+    assert client.get('/manage/tokens').status_code == 200
 
 
 # ---- 5, 6: where the confirmation leads back to

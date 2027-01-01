@@ -116,6 +116,8 @@ let browser=null,socket=null;
    }else if(step.do==='press'){
     await pointer(step);
     await until(step.until,'the effect of '+step.selector);
+   }else if(step.do==='wait'){
+    await until(step.until,step.until);
    }else if(step.do==='eval'){
     measured[step.name]=await evaluate(step.expression);
    }else if(step.do==='measure'){

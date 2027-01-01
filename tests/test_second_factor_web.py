@@ -1,13 +1,16 @@
 """#2039: the second factor in the browser: the two steps of a sign-in, "Sign-in and devices" and "Confirm it is you"."""
 import base64
+from concurrent.futures import ThreadPoolExecutor
 import logging
 import re
+import sqlite3
+import threading
 
 from bs4 import BeautifulSoup
 from cryptography.fernet import Fernet
 import pytest
 
-from brickwork.core import signin, throttle
+from brickwork.core import labels, signin, throttle
 from brickwork.web.auth import confirmed
 from tests.test_auth_guard import concrete, PUBLIC_ENDPOINTS
 from tests.test_second_factor import clock, code_at, edit, stored, turn_on, with_page, wrong_code  # noqa: F401
@@ -93,7 +96,33 @@ def data_file(tmp_path):
     return (tmp_path / 'sign-in.json').read_bytes()
 
 
-def test_the_password_alone_opens_nothing(app, clock):  # noqa: F811
+def database_content(path):
+    connection = sqlite3.connect(path)
+    try:
+        return list(connection.iterdump())
+    finally:
+        connection.close()
+
+
+def holds_tables(path):
+    return path.exists() and any(line.startswith('CREATE TABLE') for line in database_content(path))
+
+
+def make_database(app, browser, path):  # noqa: F811
+    """Open pages until one has made the database; where none does, give it a table of the test's own, so a write still shows."""
+    for rule in app.url_map.iter_rules():
+        if holds_tables(path):
+            return
+        if 'GET' in rule.methods and not rule.arguments and rule.endpoint not in PUBLIC_ENDPOINTS:
+            browser.get(rule.rule)
+    if not holds_tables(path):
+        connection = sqlite3.connect(path)
+        with connection:
+            connection.execute('CREATE TABLE kept_by_the_test (value)')
+        connection.close()
+
+
+def test_the_password_alone_opens_nothing(app, clock, tmp_path):  # noqa: F811
     with_page(app)
     app.config['PROPAGATE_EXCEPTIONS'] = False
     key, _ = turn_on(clock)
@@ -103,6 +132,11 @@ def test_the_password_alone_opens_nothing(app, clock):  # noqa: F811
     assert not signed_in(before)
 
     half, anonymous = password_step(app), app.test_client()
+    database = tmp_path / 'brickwork.db'
+    if not holds_tables(database):
+        make_database(app, full(app, clock, key), database)
+    assert database.exists() and holds_tables(database)
+    kept = database_content(database), data_file(tmp_path)
     checked, open_routes, files = 0, [], 0
     for rule in app.url_map.iter_rules():
         if rule.endpoint in PUBLIC_ENDPOINTS | {'whoami'} or rule.rule.startswith(('/api/', '/mcp')):
@@ -122,6 +156,7 @@ def test_the_password_alone_opens_nothing(app, clock):  # noqa: F811
             throttle.API.clients.clear()
             answers.append(client.get(concrete(rule)).status_code)
         assert answers[0] == answers[1], rule.rule
+    assert (database_content(database), data_file(tmp_path)) == kept
     assert not signed_in(half)
 
 
@@ -540,3 +575,199 @@ def test_a_session_from_before_can_confirm(app):  # noqa: F811
     throttle.LOGIN.fail('127.0.0.1')
     assert post(client, '/manage/confirm', password=PASSWORD).status_code == 302
     assert client.get('/confirmed').data == b'yes' and throttle.LOGIN.clients
+
+
+def block_app_codes(tmp_path, clock):  # noqa: F811
+    edit(tmp_path, second_factor=dict(stored(tmp_path)['second_factor'], wrong=8, blocked_until=clock[0] + 100))
+
+
+@pytest.mark.parametrize('path,data,done', [('/manage/sign-in', {'action': 'new-codes'}, 200),
+                                            ('/manage/sign-in', {'action': 'turn-off'}, 302), ('/manage/confirm', {}, 302)])
+def test_blocked_app_codes_name_the_wait_and_the_recovery_code(app, clock, tmp_path, path, data, done):  # noqa: F811
+    key, codes = turn_on(clock)
+    client = full(app, clock, key)
+    code = next_code(key, clock)
+    block_app_codes(tmp_path, clock)
+    pages = []
+    for password in (PASSWORD, 'wrong'):
+        response = post(client, path, password=password, code=code, **data)
+        text = response.get_data(as_text=True)
+        assert response.status_code == 429 and 'Try again in 100 s.' in text and 'A recovery code works now.' in text
+        assert 'The password or the code is wrong.' not in text
+        pages.append(block(response))
+    assert pages[0] == pages[1]
+    response = post(client, path, password=PASSWORD, code=codes[0], **data)
+    assert response.status_code == done
+    if data.get('action') == 'new-codes':
+        assert len(shown_codes(response)) == 10 and not set(shown_codes(response)) & set(codes)
+    elif data.get('action') == 'turn-off':
+        assert not signin.second_factor_on()
+    else:
+        assert signin.recovery_codes_left() == 9
+
+
+def fifth_try_is_refused(client, path, **data):
+    for number in range(1, 6):
+        response = post(client, path, password='wrong', code='000000', **data)
+        assert response.status_code == (429 if number == 5 else 200), (path, number)
+    text = response.get_data(as_text=True)
+    assert 'Try again in 1 s.' in text and 'A recovery code works now.' not in text
+
+
+def test_the_fifth_wrong_try_names_the_wait(app, clock):  # noqa: F811
+    client = plain(app)
+    fifth_try_is_refused(client, '/manage/confirm')
+    throttle.LOGIN.clients.clear()
+    key = set_up_key(client)
+    fifth_try_is_refused(client, '/manage/sign-in/set-up')
+    throttle.LOGIN.clients.clear()
+    signin.confirm_set_up(code_at(key, clock, -1))
+    client = full(app, clock, key)
+    for path, data in (('/manage/sign-in', {'action': 'new-codes'}), ('/manage/sign-in', {'action': 'turn-off'}), ('/manage/confirm', {})):
+        throttle.LOGIN.clients.clear()
+        fifth_try_is_refused(client, path, **data)
+
+
+def test_a_blocked_address_cannot_use_a_recovery_code(app, clock):  # noqa: F811
+    with_page(app)
+    key, codes = turn_on(clock)
+    client, half = full(app, clock, key), password_step(app)
+
+    def block_this_address():
+        for _ in range(5):
+            throttle.LOGIN.fail('127.0.0.1')
+
+    block_this_address()
+    for browser, path, query, data in ((half, '/login/code', {'recovery': 1}, {}),
+                                       (client, '/manage/sign-in', None, {'action': 'turn-off', 'password': PASSWORD}),
+                                       (client, '/manage/confirm', None, {'password': PASSWORD})):
+        response = post(browser, path, query=query, code=codes[0], **data)
+        assert response.status_code == 429 and 'A recovery code works now.' not in response.get_data(as_text=True), path
+    assert signin.recovery_codes_left() == 10 and signin.second_factor_on()
+    throttle.LOGIN.clients.clear()
+    assert post(half, '/login/code', query={'recovery': 1}, code=codes[0]).status_code == 302 and signed_in(half)
+
+    block_this_address()
+    other = app.test_client()
+    other.environ_base['REMOTE_ADDR'] = '192.0.2.7'
+    password_step(app, other)
+    assert post(other, '/login/code', query={'recovery': 1}, code=codes[1]).status_code == 302 and signed_in(other)
+    assert throttle.LOGIN.wait('127.0.0.1')
+
+
+def test_the_codes_are_shown_when_the_file_breaks_right_after_the_write(app, clock, tmp_path, monkeypatch):  # noqa: F811
+    client = plain(app)
+    key = set_up_key(client)
+    original = signin.confirm_set_up
+
+    def broken(code):
+        codes = original(code)
+        (tmp_path / 'sign-in.json').write_bytes(b'damaged content')
+        return codes
+
+    monkeypatch.setattr(signin, 'confirm_set_up', broken)
+    response = post(client, '/manage/sign-in/set-up', password=PASSWORD, code=code_at(key, clock))
+    assert response.status_code == 200 and len(shown_codes(response)) == 10
+
+
+def test_the_confirmation_without_a_factor_names_no_code(app, clock):  # noqa: F811
+    client = plain(app)
+    for query, reason in (({'reason': 'token'}, 'Creating an API token needs your password.'), ({}, 'This step needs your password.')):
+        page = client.get('/manage/confirm', query_string=query)
+        text = soup(page).select_one('.bw-signin').get_text()
+        assert reason in text and 'code' not in text and soup(page).select_one('#code') is None
+    key, _ = turn_on(clock)
+    client = full(app, clock, key)
+    for query, reason in (({'reason': 'token'}, 'Creating an API token needs your password and a code.'),
+                          ({}, 'This step needs your password and a code.')):
+        assert reason in soup(client.get('/manage/confirm', query_string=query)).select_one('.bw-signin').get_text()
+
+
+def test_the_qr_picture_holds_the_address(app):  # noqa: F811
+    client = plain(app)
+    set_up_key(client)
+    page = soup(client.get('/manage/sign-in/set-up'))
+    secret = page.select_one('.bw-signin-key').get_text().replace(' ', '')
+    size = int(page.select_one('.bw-signin-qr svg')['viewbox'].split()[2]) - 8
+    path = page.select_one('.bw-signin-qr path')['d']
+    pieces = re.findall(r'M(\d+) (\d+)h1v1h-1z', path)
+    assert ''.join(f'M{x} {y}h1v1h-1z' for x, y in pieces) == path
+    dark = {(int(x) - 4, int(y) - 4) for x, y in pieces}
+    drawn = [[(x, y) in dark for x in range(size)] for y in range(size)]
+
+    def matrix(value):
+        address = f'otpauth://totp/Brick%20Work:admin?secret={value}&issuer=Brick%20Work&algorithm=SHA1&digits=6&period=30'
+        return [[bool(cell) for cell in row] for row in labels.qr_matrix(address)]
+
+    assert drawn == matrix(secret)
+    assert drawn != matrix(('B' if secret[0] == 'A' else 'A') + secret[1:])
+
+
+def test_a_damaged_sign_in_file(app, clock, tmp_path, monkeypatch):  # noqa: F811
+    with_page(app)
+    app.config['PROPAGATE_EXCEPTIONS'] = False
+    key, _ = turn_on(clock)
+    file = tmp_path / 'sign-in.json'
+    pages = ['/manage/sign-in', '/manage/sign-in/set-up', '/manage/confirm']
+    routes = [('GET', path) for path in pages] + [('POST', path) for path in posts_of_the_module(app)]
+
+    def answer(method, path, follow):
+        browser = password_step(app) if path == '/login/code' else full(app, clock, key)
+        data = {'csrf_token': token(browser), 'action': 'turn-off', 'password': PASSWORD} if method == 'POST' else None
+        good = file.read_bytes()
+        file.write_bytes(b'damaged content')
+        response = browser.open(path, method=method, data=data, follow_redirects=follow)
+        file.write_bytes(good)
+        text = response.get_data(as_text=True)
+        assert response.status_code == 503 and 'Sign-in is not possible' in text, (method, path, response.status_code)
+        assert 'Traceback' not in text and 'damaged content' not in text
+
+    for method, path in [('GET', '/login/code'), *routes]:
+        answer(method, path, follow=True)
+    # The file breaks after the login check, so the views meet it themselves.
+    monkeypatch.setattr(signin, 'session_ok', lambda epoch, signed_in_at: True)
+    for method, path in routes:
+        answer(method, path, follow=False)
+
+
+def test_new_codes_and_turn_off_when_the_factor_is_off_already(app, clock, tmp_path):  # noqa: F811
+    key, _ = turn_on(clock)
+    client = full(app, clock, key)
+    signin.remove_second_factor()
+    before = data_file(tmp_path)
+    for action in ('new-codes', 'turn-off'):
+        response = post(client, '/manage/sign-in', action=action, password='wrong', code='000000')
+        assert response.status_code == 302 and response.location.endswith('/manage/sign-in')
+        page = client.get(response.location)
+        assert 'The second factor is off.' in page.get_data(as_text=True) and not shown_codes(page)
+    assert not throttle.LOGIN.clients and data_file(tmp_path) == before
+
+
+def test_sign_out_everywhere_ends_sessions_from_before(app):  # noqa: F811
+    with_page(app)
+    first, second = logged_in(app), logged_in(app)
+    assert signed_in(first) and signed_in(second)
+    assert post(first, '/manage/sign-in/sign-out-everywhere').location.endswith('/login')
+    assert not signed_in(first) and not signed_in(second)
+
+
+@pytest.mark.parametrize('recovery', [False, True])
+def test_two_requests_at_once_use_a_code_once(app, clock, monkeypatch, recovery):  # noqa: F811
+    with_page(app)
+    key, codes = turn_on(clock)
+    browsers = [password_step(app), password_step(app)]
+    for browser in browsers:
+        token(browser)
+    code = codes[0] if recovery else next_code(key, clock)
+    query = {'recovery': 1} if recovery else None
+    barrier, original = threading.Barrier(2, timeout=10), signin.check_code
+
+    def together(value, client):
+        barrier.wait()
+        return original(value, client)
+
+    monkeypatch.setattr(signin, 'check_code', together)
+    with ThreadPoolExecutor(2) as pool:
+        answers = list(pool.map(lambda browser: post(browser, '/login/code', query=query, code=code), browsers))
+    assert sorted(response.status_code for response in answers) == [200, 302]
+    assert sorted(signed_in(browser) for browser in browsers) == [False, True]

@@ -1,4 +1,5 @@
 """Browser authentication: one admin user, switched off when the password is empty."""
+from dataclasses import dataclass
 import logging
 import os
 import secrets
@@ -193,20 +194,33 @@ def password_right(password):
     return bool(password) and hmac.compare_digest(password.encode(), expected.encode())
 
 
-def password_and_code(password, code, client):
-    """'ok', 'wrong' (never which of the two) or the seconds this client has to wait, as an int.
+@dataclass(frozen=True)
+class Tried:
+    """The result of a try, never saying which part was wrong; `recovery`: a recovery code works although app codes are blocked."""
+    ok: bool
+    wait: int = 0
+    recovery: bool = False
 
-    Raises what `signin.check_code` raises.
-    """
+
+def _refusal(code, client):
     from ..core import signin
     from ..core.throttle import LOGIN
-    wait = LOGIN.wait(client)
-    if wait:
-        return wait
-    if not password_right(password):
-        LOGIN.fail(client)
-        return 'wrong'
-    return 'ok' if signin.check_code(code, client) else 'wrong'
+    own = LOGIN.wait(client)
+    app = signin.code_wait() if signin.is_app_code(code) else 0
+    return Tried(False, max(own, app), bool(app) and not own and signin.recovery_codes_left() > 0)
+
+
+def password_and_code(password, code, client):
+    """A `Tried`. Raises what `signin.check_code` raises, and SignInFileError."""
+    from ..core import signin
+    from ..core.throttle import LOGIN
+    # Only the block of this address stops the try: a recovery code works while app codes are blocked.
+    if not LOGIN.wait(client):
+        if not password_right(password):
+            LOGIN.fail(client)
+        elif signin.check_code(code, client):
+            return Tried(True)
+    return _refusal(code, client)
 
 
 def _half_holds(held):

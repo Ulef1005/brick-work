@@ -19,7 +19,7 @@
 <p><strong>{{ _('On.') }}</strong> {{ _('%(count)s of 10 recovery codes left.', count=left) }}</p>
 {% if read_only %}<p>{{ _('This Brick Work is read-only: the second factor cannot be changed.') }}</p>
 {% else %}
-{% if wait %}<div class="notice warning" role="alert" id="sign-in-error"><h2>{{ _('Too many attempts') }}</h2><p>{{ _('Try again in %(seconds)s s.', seconds=wait) }}</p></div>
+{% if wait %}<div class="notice warning" role="alert" id="sign-in-error"><h2>{{ _('Too many attempts') }}</h2><p>{{ _('Try again in %(seconds)s s.', seconds=wait) }}{% if recovery %} {{ _('A recovery code works now.') }}{% endif %}</p></div>
 {% elif wrong %}<div class="notice warning" role="alert" id="sign-in-error"><h2>{{ _('Not confirmed') }}</h2><p>{{ _('The password or the code is wrong.') }}</p></div>{% endif %}
 <form class="stack" method="post" action="{{ url_for('web.bw_sign_in_change') }}">
 <input type="hidden" name="csrf_token" value="{{ csrf_token }}">

@@ -5,7 +5,7 @@
 <section class="panel stack login-panel bw-signin">
   <h1>{{ _('Confirm it is you') }}</h1>
   <p>{{ reason }}</p>
-  {% if wait %}<div class="notice warning" role="alert" id="sign-in-error"><h2>{{ _('Too many attempts') }}</h2><p>{{ _('Try again in %(seconds)s s.', seconds=wait) }}</p></div>
+  {% if wait %}<div class="notice warning" role="alert" id="sign-in-error"><h2>{{ _('Too many attempts') }}</h2><p>{{ _('Try again in %(seconds)s s.', seconds=wait) }}{% if recovery %} {{ _('A recovery code works now.') }}{% endif %}</p></div>
   {% elif error %}<div class="notice warning" role="alert" id="sign-in-error"><h2>{{ _('Not confirmed') }}</h2><p>{{ error }}</p></div>
   {% elif wrong %}<div class="notice warning" role="alert" id="sign-in-error"><h2>{{ _('Not confirmed') }}</h2><p>{{ _('The password or the code is wrong.') if factor else _('The password is wrong.') }}</p></div>{% endif %}
   <form class="stack" method="post" action="{{ url_for('web.bw_confirm_check', reason=reason_key, next=next) }}">

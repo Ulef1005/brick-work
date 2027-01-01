@@ -27,6 +27,8 @@ You find it under **Tools & Admin → Maintenance → Sign-in and devices** (`/m
 6. Brick Work shows ten recovery codes. Write them down or keep them in a password manager. **Copy all** copies them. They are shown only now.
 7. Press the first button below the codes. It takes you back to **Sign-in and devices**.
 
+If the page with the codes did not load, sign in with a code from the app. Then open **Sign-in and devices** and press **New recovery codes**.
+
 Turning it on ends all other sign-ins. This browser stays signed in.
 
 ## Sign in
@@ -91,7 +93,10 @@ While the setting is there, you cannot set up a second factor.
 
 - Check that your phone's clock is right. Turn on automatic time.
 - Wait for the next code. Each code works once.
-- After five wrong passwords or codes, you have to wait. The wait grows, up to five minutes. You can change this with `BW_LOGIN_MAX_FAILURES` and `BW_LOGIN_MAX_DELAY`.
-- Someone who knows your password can block the codes from your app by entering wrong codes. A recovery code still works.
+- After five wrong passwords or codes from one address, that address has to wait. Recovery codes wait too.
+- The wait grows, up to five minutes. You can change this with `BW_LOGIN_MAX_FAILURES` and `BW_LOGIN_MAX_DELAY`.
+- Wrong codes also block the codes from the app for everyone who signs in. Someone who knows your password can cause this.
+- During that block, a recovery code works from an address that is not blocked.
+- Behind a proxy, set [`BW_TRUSTED_PROXIES`](../reference/settings.md#login-and-security). Otherwise all visitors count as one address.
 
 On a read-only instance, you can sign in with a code and use **Sign out everywhere**. You cannot set up or change the second factor.

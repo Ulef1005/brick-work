@@ -8,13 +8,16 @@ from ..core import labels, signin
 from ..core.language import _, N_
 from ..core.read_only import read_only
 from ..core.throttle import LOGIN
-from .auth import confirm, drop_sign_in, local_target, LoginManager, password_and_code, password_right, SESSION_EPOCH, SESSION_SIGNED_IN
+from .auth import (confirm, drop_sign_in, local_target, LoginManager, password_and_code, password_right, SESSION_EPOCH, SESSION_SIGNED_IN,
+                   Tried)
 from .sync_common import _same_origin
 from .views import bw_add_csrf, bw_add_token, render_no_store, web_page
 
 READ_ONLY = N_('This Brick Work is read-only: the second factor cannot be changed.')
 REASONS = {'token': N_('Creating an API token needs your password and a code.')}
 OTHER_REASON = N_('This step needs your password and a code.')
+PASSWORD_REASONS = {'token': N_('Creating an API token needs your password.')}
+OTHER_PASSWORD_REASON = N_('This step needs your password.')
 ENDPOINTS = frozenset(f'web.{name}' for name in (
     'bw_sign_in', 'bw_sign_in_change', 'bw_second_factor_start', 'bw_second_factor_set_up', 'bw_second_factor_turn_on',
     'bw_sign_out_everywhere', 'bw_confirm', 'bw_confirm_check'))
@@ -32,12 +35,12 @@ def _page(template, status=200, **context):
     return render_no_store(template, csrf_token=bw_add_token(), **context), status
 
 
-def _sign_in(status=200, error='', wait=0, wrong=False, unusable=False):
+def _sign_in(status=200, error='', wait=0, wrong=False, unusable=False, recovery=False):
     enabled = LoginManager.is_enabled()
     on = enabled and not unusable and signin.second_factor_on()
     return _page('web/toni/web/bw_sign_in.html', status, enabled=enabled, on=on, left=signin.recovery_codes_left() if on else 0,
                  read_only=read_only(), switched_off=signin.switched_off(), switched_off_text=signin.SWITCHED_OFF,
-                 error=error, wait=wait, wrong=wrong, unusable=unusable, messages=get_flashed_messages())
+                 error=error, wait=wait, wrong=wrong, recovery=recovery, unusable=unusable, messages=get_flashed_messages())
 
 
 def _usable_file(view):
@@ -68,8 +71,8 @@ def _refuse_read_only():
 
 
 def _refused(result):
-    """The page arguments for a result of `password_and_code` that is not 'ok'."""
-    return {'status': 429, 'wait': result} if isinstance(result, int) else {'wrong': True}
+    """The page arguments for a `Tried` that is not ok."""
+    return {'status': 429, 'wait': result.wait, 'recovery': result.recovery} if result.wait else {'wrong': True}
 
 
 def _codes(codes, renewed=False):
@@ -97,10 +100,12 @@ def _set_up_page(status=200, wait=0, wrong=False):
     return _page('web/toni/web/bw_second_factor_set_up.html', status, qr=_qr(setup.address), key=key, wait=wait, wrong=wrong)
 
 
-def _confirm_page(status=200, wait=0, wrong=False, error=''):
-    reason = request.args.get('reason')
-    return _page('web/toni/web/bw_confirm.html', status, factor=signin.second_factor_on(), reason=_(REASONS.get(reason, OTHER_REASON)),
-                 reason_key=reason if reason in REASONS else None, next=request.args.get('next'), wait=wait, wrong=wrong, error=error)
+def _confirm_page(status=200, wait=0, wrong=False, error='', recovery=False):
+    reason, factor = request.args.get('reason'), signin.second_factor_on()
+    reasons, other = (REASONS, OTHER_REASON) if factor else (PASSWORD_REASONS, OTHER_PASSWORD_REASON)
+    return _page('web/toni/web/bw_confirm.html', status, factor=factor, reason=_(reasons.get(reason, other)),
+                 reason_key=reason if reason in reasons else None, next=request.args.get('next'), wait=wait, wrong=wrong, error=error,
+                 recovery=recovery)
 
 
 @web_page.get('/manage/sign-in')
@@ -119,9 +124,12 @@ def bw_sign_in_change():
     if action not in ('new-codes', 'turn-off'):
         abort(400)
     _refuse_read_only()
+    if not signin.second_factor_on():    # turned off in another tab: nothing to try, nothing to count
+        flash(_('The second factor is off.'))
+        return redirect(url_for('web.bw_sign_in'))
     try:
         result = password_and_code(request.form.get('password', ''), request.form.get('code', ''), request.remote_addr)
-        if result != 'ok':
+        if not result.ok:
             return _sign_in(**_refused(result))
         if action == 'new-codes':
             return _codes(signin.new_recovery_codes(), renewed=True)
@@ -172,7 +180,8 @@ def bw_second_factor_turn_on():
         codes = signin.confirm_set_up(request.form.get('code', '')) if password_right(request.form.get('password', '')) else None
         if codes is None:
             LOGIN.fail(client)
-            return _set_up_page(wrong=True)
+            wait = LOGIN.wait(client)
+            return _set_up_page(429 if wait else 200, wait=wait, wrong=True)
     except signin.SecondFactorError as exc:
         if str(exc) == signin.ALREADY_ON:    # a reload of the answer: the codes are never shown again
             return redirect(url_for('web.bw_sign_in'))
@@ -180,9 +189,12 @@ def bw_second_factor_turn_on():
     except OSError:
         return _sign_in(503, error=signin.NOT_SAVED)
     LOGIN.succeed(client)
-    # This session stays signed in; `confirm_set_up` ended every other one with a new epoch.
-    session[SESSION_EPOCH] = signin.state()['epoch']
-    session.setdefault(SESSION_SIGNED_IN, int(signin.now()))
+    try:
+        # This session stays signed in; `confirm_set_up` ended every other one with a new epoch.
+        session[SESSION_EPOCH] = signin.state()['epoch']
+        session.setdefault(SESSION_SIGNED_IN, int(signin.now()))
+    except signin.SignInFileError:
+        pass    # the codes must still be shown; this browser then has to sign in again
     return _codes(codes)
 
 
@@ -219,12 +231,14 @@ def bw_confirm_check():
             result = password_and_code(password, request.form.get('code', ''), client)
         else:
             # No `LOGIN.succeed`: a confirmation is not a sign-in.
-            result = LOGIN.wait(client)
-            if not result:
-                result = 'ok' if password_right(password) else 'wrong'
-                if result == 'wrong':
+            result = Tried(False, LOGIN.wait(client))
+            if not result.wait:
+                if password_right(password):
+                    result = Tried(True)
+                else:
                     LOGIN.fail(client)
-        if result != 'ok':
+                    result = Tried(False, LOGIN.wait(client))
+        if not result.ok:
             return _confirm_page(**_refused(result))
     except signin.SecondFactorError as exc:
         return _confirm_page(503, error=str(exc))

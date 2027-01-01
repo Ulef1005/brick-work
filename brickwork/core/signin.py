@@ -524,6 +524,11 @@ def code_wait():
     return _blocked_for(factor) if factor else 0
 
 
+def is_app_code(code):
+    """True when what a person typed has the shape of a code from the app."""
+    return _is_totp(_clean(code))
+
+
 def check_code(code, client):
     """True only when the code is right and that is stored.
 

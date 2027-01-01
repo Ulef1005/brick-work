@@ -29,7 +29,7 @@ Before an upgrade changes the schema, Brick Work copies the database beside itse
 The copy does not hold the catalogue. So you still stop the app and copy both databases first, as above. This copy is the net below that.
 
 - **Free space:** the size of the database with its `-wal` file, plus 64 MB. With too little space, the log names the bytes needed, and the upgrade goes on without a copy. If you come from 1.2.2 or older and have price data to trim, that first start needs space for two copies: the [backup before the trim](#130-smaller-price-data) and this one.
-- **How long it stays:** the newest copy stays. Older ones are removed after a successful upgrade. You can delete it after you have checked the collection. If an upgrade stops halfway and a later start finishes it, two copies stay until the next upgrade is completed: the one of the version you came from and the newest one. Older copies also stay when a start could make no copy.
+- **How long it stays:** the newest copy stays. Older ones are removed after a successful upgrade. You can delete it after you have checked the collection. If an upgrade stops halfway and a later start finishes it, two copies stay until the next upgrade is completed: the one of the version you came from and the newest one. Older copies also stay when a start could make no copy. If the first start could make no copy, and a later start makes one in the middle of the upgrade, there is no copy of the version you came from. Then your own copy is the way back.
 - **The lock file:** a small file `brickwork.db.upgrade.lock` stays beside the database. Leave it.
 
 To use the copy, see [The copy before an upgrade](back-up-and-restore.md#the-copy-before-an-upgrade).

@@ -125,45 +125,56 @@ def _number(version):
 
 
 def _recorded(file, path):
-    """What the lock file says about an unfinished upgrade, as (copy, its version, target), or None. Only a whole record that names a
-    finished copy of this database counts; anything else is ignored and is never a reason to delete."""
+    """What the lock file says about an unfinished upgrade, as (copy, its version, target), or None. The last whole record that names a
+    finished copy of this database counts, so a record that was cut off never hides an earlier one. Anything else is ignored and is
+    never a reason to delete."""
     file.seek(0)
     content = file.read(4096)
     if os.fstat(file.fileno()).st_size > len(content):
         return None
-    found = re.fullmatch(f'({_name(path)})' + r'\n(\d+\.\d+)\n', os.fsdecode(content), re.ASCII)
-    if not found:
-        return None
-    named = path.parent / found[1]                                  # the pattern holds the whole name: never a path
-    if named not in [copy for _, _, copy in _copies(path)]:
-        return None
-    return named, found[2], found[4]
+    pattern = re.compile(f'^({_name(path)})' + r'\n(\d+\.\d+)\n', re.ASCII | re.MULTILINE)
+    copies = [copy for _, _, copy in _copies(path)]
+    for found in reversed(list(pattern.finditer(os.fsdecode(content)))):
+        named = path.parent / found[1]                              # the pattern holds the whole name: never a path
+        if named in copies:
+            return named, found[2], found[4]
+    return None
 
 
 def record(file, path, copy, version):
-    """Keep in the lock file which copy is the first one of an unfinished upgrade, and return it, or None. Call it with `lock` held,
-    after `make` and before the first step; `copy` is what `make` returned and `version` is what the collection is at now."""
+    """Keep in the lock file which copy is the first one of an unfinished upgrade, and return (keep, first) for `clean_up`. Call it with
+    `lock` held, after `make` and before the first step; `copy` is what `make` returned and `version` is what the collection is at now.
+
+    When the lock file cannot be read or written, (None, None) comes back, so that no copy is removed at this start."""
     path = Path(path).resolve()
-    first = None
+    first = copy
     try:
         if found := _recorded(file, path):
             named, old, target = found
-            if _number(old) < _number(version) < _number(target):   # steps of that upgrade are committed: this is where the user came from
-                return named
-            if _number(version) < _number(target):
+            old, now, target = _number(old), _number(version), _number(target)
+            # Steps of that upgrade are committed: this is where the user came from. At the same version, a copy of this start is the
+            # newer state of it. A target that was reached means that the upgrade was completed and only its clean-up is missing.
+            if old < now < target or (copy is None and old <= now < target):
                 first = named
-        if copy is None:
-            return first
-        # Replace the record. Either that upgrade was completed (version >= target) and the process died before its clean-up, or no
-        # step was committed yet (version == recorded version) and this copy is the newer state of the same version.
-        file.seek(0)
-        file.truncate()
-        file.write(os.fsencode(f'{copy.name}\n{SCHEMA_VERSION}\n'))
-        file.flush()
-        os.fsync(file.fileno())
+        # Written again when another release goes on with the upgrade, to renew the target. Not written when nothing changed, so that
+        # a start which is repeated again and again does not make the file grow.
+        if first is not None and (found is None or (found[0], found[2]) != (first, SCHEMA_VERSION)):
+            text = f'{first.name}\n{SCHEMA_VERSION}\n'
+            size = os.fstat(file.fileno()).st_size
+            if found is None or size > 2048:
+                file.seek(0)
+                file.truncate()
+            else:                                                   # append: a valid record is never lost by writing a new one
+                file.seek(size - 1)
+                if file.read(1) != b'\n':                           # a cut-off record must neither join the new one nor look whole
+                    text = '?\n' + text
+            file.write(os.fsencode(text))
+            file.flush()
+            os.fsync(file.fileno())
     except OSError as error:
-        _log.warning('The lock file of %s could not be read or written: %s', path, _line(error))
-    return copy if copy is not None else first
+        _log.warning('The lock file of %s could not be read or written (%s), so older copies stay after this upgrade', path, _line(error))
+        return None, None
+    return copy, first
 
 
 def _remove_regular(part):
@@ -254,8 +265,9 @@ def make(path):
 
 def clean_up(file, path, keep, first):
     """After a successful upgrade, with `lock` held: remove every finished copy of this database but `keep`, the one this start made or
-    confirmed, and `first`, the one of the version the user came from. Without `keep` nothing is removed. The record in the lock file
-    `file` ends here. The times in the names are not trusted, because a computer may start with a wrong clock."""
+    confirmed, and `first`, the one of the version the user came from (both as `record` returned them). Without `keep` nothing is
+    removed. The records in the lock file `file` end here. The times in the names are not trusted, because a computer may start with a
+    wrong clock."""
     path = Path(path).resolve()
     if keep is not None:
         try:

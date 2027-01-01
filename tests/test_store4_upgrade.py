@@ -592,6 +592,33 @@ def change(path, note):
         db.execute('UPDATE wish SET note=?', (note,))
 
 
+def break_step(patch, version):
+    target, statements = UPGRADES[version]
+    patch.setitem(UPGRADES, version, (target, (statements[0], 'ALTER TABLE no_such_table ADD COLUMN x TEXT')))
+
+
+def integrity(file):
+    """Over a normal connection: over mode=ro SQLite does not report CHECK violations."""
+    with closing(sqlite3.connect(file)) as db:
+        return db.execute('PRAGMA integrity_check').fetchall()
+
+
+def record_of(copy, target=SCHEMA_VERSION):
+    return f'{copy.name}\n{target}\n'
+
+
+def halfway(path, monkeypatch):
+    """A 4.0 file whose upgrade stopped at 4.1; returns the recorded 4.0 copy."""
+    make_40(path)
+    with monkeypatch.context() as patch:
+        break_second_step(patch)
+        with pytest.raises(UpgradeFailed):
+            bring_up_to_date(path)
+    (first,) = copies(path)
+    assert version_of(path) == '4.1' and lock_file(path).read_text() == record_of(first)
+    return first
+
+
 def test_the_copy_of_the_version_the_user_came_from_survives_a_halfway_upgrade(tmp_path, monkeypatch):
     path = make_40(tmp_path / 'brickwork.db')
     older = old_copy(path)
@@ -607,7 +634,7 @@ def test_the_copy_of_the_version_the_user_came_from_survives_a_halfway_upgrade(t
     assert first in left and len(left) == 2 and not older.exists()
     (second,) = set(left) - {first}
     assert version_of(first) == '4.0' and version_of(second) == '4.1'
-    assert read(first, 'PRAGMA integrity_check') == [('ok',)]
+    assert integrity(first) == [('ok',)]
     assert read(first, 'SELECT id, max_price, max_price_currency FROM wish') == [('w1', '40.00', 'EUR')]
     assert lock_file(path).read_bytes() == b''
 
@@ -630,7 +657,7 @@ def test_the_newer_copy_of_the_same_version_is_the_recorded_one(tmp_path, monkey
         with pytest.raises(UpgradeFailed):
             bring_up_to_date(path)
     (second,) = set(copies(path)) - {first}
-    assert lock_file(path).read_text() == f'{second.name}\n{SCHEMA_VERSION}\n'
+    assert lock_file(path).read_text() == record_of(first) + record_of(second)       # appended: the last one counts
     assert bring_up_to_date(path) == SCHEMA_VERSION
     assert copies(path) == [second]
 
@@ -644,28 +671,121 @@ def test_a_record_whose_target_was_reached_is_not_kept(tmp_path):
     assert made != done and version_of(made) == '4.1' and lock_file(path).read_bytes() == b''
 
 
-@pytest.mark.parametrize('content', ['text', 'bytes', 'relative', 'absolute', 'other database', 'no last newline', 'missing file'])
-def test_foreign_contents_of_the_lock_file_are_ignored(tmp_path, content):
+@pytest.mark.parametrize('fails', [False, True])
+@pytest.mark.parametrize('content', ['text', 'bytes', 'relative', 'absolute', 'other database', 'no last newline', 'missing file', 'oversized'])
+def test_foreign_contents_of_the_lock_file_are_ignored(tmp_path, monkeypatch, content, fails):
     folder = tmp_path / 'data'
     folder.mkdir()
     path = make_41(folder / 'brickwork.db')
-    outside = tmp_path / 'x'
-    outside.write_bytes(b'not ours')
     older = old_copy(path)                              # were it accepted as the record of a 4.0 copy, it would stay
     other = old_copy(path, f'other.db.before-upgrade-4.0-{OLD_STAMP}')
     lock_file(path).write_bytes({
         'text': b'hello',
         'bytes': b'\xff\xfe\n4.17\n',
-        'relative': b'../x\n4.17\n',
-        'absolute': f'{outside}\n4.17\n'.encode(),
+        'relative': f'../{folder.name}/{older.name}\n4.17\n'.encode(),
+        'absolute': f'{older.resolve()}\n4.17\n'.encode(),
         'other database': f'{other.name}\n4.17\n'.encode(),
         'no last newline': f'{older.name}\n4.17'.encode(),
         'missing file': f'brickwork.db.before-upgrade-4.0-20210101T000000000000Z\n{SCHEMA_VERSION}\n'.encode(),
+        'oversized': b'some text\n' * 500 + record_of(older).encode(),
     }[content])
+    if fails:
+        break_second_step(monkeypatch)
+        with pytest.raises(UpgradeFailed):
+            bring_up_to_date(path)
+        (made,) = set(copies(path)) - {older}
+        assert older.exists() and other.exists() and lock_file(path).read_text() == record_of(made.resolve())
+        return
     assert bring_up_to_date(path) == SCHEMA_VERSION
-    assert outside.read_bytes() == b'not ours' and other.exists() and not older.exists()
+    assert other.exists() and not older.exists()
     (made,) = copies(path)
     assert version_of(made) == '4.1' and lock_file(path).read_bytes() == b''
+
+
+@pytest.mark.parametrize('no_copy', [False, True])
+def test_the_first_copy_stays_when_another_release_goes_on_with_the_upgrade(tmp_path, monkeypatch, no_copy):
+    path = make_40(tmp_path / 'brickwork.db')
+    with monkeypatch.context() as patch:
+        patch.setattr(upgrade_copy, 'SCHEMA_VERSION', '4.2')
+        break_second_step(patch)
+        with pytest.raises(UpgradeFailed):
+            bring_up_to_date(path)
+    (first,) = copies(path)
+    assert version_of(path) == '4.1' and lock_file(path).read_text() == record_of(first, '4.2')
+    with monkeypatch.context() as patch:
+        break_step(patch, '4.3')
+        if no_copy:
+            patch.setattr(upgrade_copy, 'make', lambda path: None)
+        with pytest.raises(UpgradeFailed):
+            bring_up_to_date(path)
+    assert version_of(path) == '4.3' and lock_file(path).read_text().endswith(record_of(first))
+    assert bring_up_to_date(path) == SCHEMA_VERSION
+    assert first in copies(path) and len(copies(path)) == 2
+    assert version_of(first) == '4.0' and integrity(first) == [('ok',)]
+
+
+@pytest.mark.parametrize('cut', ['in the name', 'after the name', 'after the first line', 'in the target', 'before the last newline'])
+def test_a_record_is_appended_and_a_cut_off_one_does_not_hide_the_earlier_one(tmp_path, monkeypatch, cut):
+    path = tmp_path / 'brickwork.db'
+    first = halfway(path, monkeypatch)
+    older = old_copy(path)
+    whole = record_of(older, '4.17')
+    size = len(older.name)
+    part = whole[:{'in the name': 5, 'after the name': size, 'after the first line': size + 1, 'in the target': size + 4,
+                   'before the last newline': size + 5}[cut]]
+    before = record_of(first, '4.12') + part
+    lock_file(path).write_text(before)
+    with monkeypatch.context() as patch:
+        break_second_step(patch)
+        with pytest.raises(UpgradeFailed):
+            bring_up_to_date(path)
+        expected = before + ('' if part.endswith('\n') else '?\n') + record_of(first)
+        assert lock_file(path).read_text() == expected
+        with lock_file(path).open('a+b') as file:
+            assert upgrade_copy._recorded(file, path.resolve()) == (first.resolve(), '4.0', SCHEMA_VERSION)
+        with pytest.raises(UpgradeFailed):
+            bring_up_to_date(path)
+        assert lock_file(path).read_text() == expected                  # nothing changed: nothing written
+    assert bring_up_to_date(path) == SCHEMA_VERSION
+    assert first in copies(path)
+
+
+def test_a_long_lock_file_is_started_again_with_the_last_record(tmp_path, monkeypatch):
+    path = tmp_path / 'brickwork.db'
+    first = halfway(path, monkeypatch)
+    older = old_copy(path)
+    lock_file(path).write_text(record_of(older, '4.12') * 45 + record_of(first, '4.12'))
+    assert 2048 < lock_file(path).stat().st_size < 4096
+    with monkeypatch.context() as patch:
+        break_second_step(patch)
+        with pytest.raises(UpgradeFailed):
+            bring_up_to_date(path)
+    assert lock_file(path).read_text() == record_of(first)
+
+
+@pytest.mark.parametrize('failing', ['read', 'write'])
+def test_a_record_that_cannot_be_read_or_written_removes_no_copy(tmp_path, monkeypatch, caplog, failing):
+    path = tmp_path / 'brickwork.db'
+    first = halfway(path, monkeypatch)
+    older = old_copy(path)
+    lock_file(path).write_text(record_of(first, '4.12'))               # another target: the record has to be written
+    if failing == 'read':
+        def recorded(file, path):
+            raise OSError('invented')
+        monkeypatch.setattr(upgrade_copy, '_recorded', recorded)
+    else:
+        inode, real = lock_file(path).stat().st_ino, os.fsync
+
+        def fsync(descriptor):
+            if os.fstat(descriptor).st_ino == inode:
+                raise OSError('invented')
+            real(descriptor)
+        monkeypatch.setattr(os, 'fsync', fsync)
+    caplog.clear()
+    assert bring_up_to_date(path) == SCHEMA_VERSION
+    assert first.exists() and older.exists() and len(copies(path)) == 3
+    (message,) = [m for m in warnings(caplog) if 'older copies stay' in m]
+    assert 'invented' in message
 
 
 def test_a_lock_file_that_is_a_link_is_not_written(tmp_path, caplog):
@@ -676,6 +796,16 @@ def test_a_lock_file_that_is_a_link_is_not_written(tmp_path, caplog):
     assert bring_up_to_date(path) == SCHEMA_VERSION
     assert target.read_text() == 'my text' and copies(path) == []
     assert any('lock file cannot be used' in message for message in warnings(caplog))
+
+
+def test_a_lock_file_with_another_hard_link_is_not_written(tmp_path, caplog):
+    path = make_40(tmp_path / 'brickwork.db')
+    target = tmp_path / 'target'
+    target.write_text('my text')
+    os.link(target, lock_file(path))
+    assert bring_up_to_date(path) == SCHEMA_VERSION
+    assert target.read_text() == 'my text' and copies(path) == []
+    assert len([m for m in warnings(caplog) if 'lock file cannot be used' in m]) == 1
 
 
 def test_files_with_another_hard_link_stay_and_are_not_used_again(tmp_path, monkeypatch):

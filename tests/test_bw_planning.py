@@ -904,7 +904,8 @@ def test_wishlist_uses_collection_save_archive_undo(coll, world, client):
 
 def test_47c_wishlist_copy_structure_and_add_path(world, client):
     soup = BeautifulSoup(client.get('/planning/wishlist').data, 'html.parser')
-    assert soup.select_one('.bp-subtitle').text.endswith('prices are used or new averages from BrickLink for the condition you want')   # the source named once, under the title (#654)
+    assert soup.select_one('.bp-subtitle').text.endswith(                                                  # the source named once, under the title (#654)
+        'prices are used or new averages from BrickLink for the condition you want; for Any with a max, the cheaper one counts')
     assert not soup.select('.bc-detail-back, .breadcrumb')
     assert 'Add a wish' not in soup.text
     switch = soup.select_one('#bw-planning > .bc-list-options')

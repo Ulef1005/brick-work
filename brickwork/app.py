@@ -2,10 +2,13 @@
 from contextlib import closing
 import logging
 import random
+import sqlite3
 import time
 from flask import Flask, g, render_template, request
 from werkzeug.middleware.proxy_fix import ProxyFix
 from . import settings
+from .core import language
+from .core.errors import BUSY, is_busy
 from .web.auth import LoginManager
 from .version import __version__
 
@@ -22,9 +25,26 @@ def not_found_variant(app):
 
 def setup_app(app: Flask) -> None:
     settings.apply(app)
+    # Not in settings.py on purpose: no environment variable may offer a language without a finished catalogue (ADR 0069).
+    app.config.setdefault('LANGUAGES', language.LANGUAGES)
+
+    # Registered before every other before_request hook: an early refusal needs a language too.
+    @app.before_request
+    def set_language():
+        if request.path == '/api' or request.path.startswith('/api/'):
+            language.set_current(language.ENGLISH)
+        else:
+            language.set_current(language.resolve(None, request.headers.get('Accept-Language'), app.config['LANGUAGES']))
+
+    @app.teardown_request
+    def reset_language(error):
+        language.set_current(language.ENGLISH)    # the next work on this greenlet or thread is not this page
+
     from .limits import install as install_body_limits
     install_body_limits(app)
     logging.basicConfig(level=logging.DEBUG if app.config['DEBUG'] else logging.INFO)
+    from .core import signin
+    signin.apply_off_setting()  # BW_SECOND_FACTOR=off, before LoginManager reads the sign-in state
     LoginManager(app)
     # Session cookies are never sent on cross-site POSTs (CSRF defence in depth).
     for name in ('SESSION_COOKIE_SAMESITE', 'REMEMBER_COOKIE_SAMESITE'):
@@ -68,7 +88,10 @@ def setup_app(app: Flask) -> None:
         debug = bool(cause) and app.config['DEBUG']
         detail = f'{type(cause).__name__} · {cause}' if debug else 'server'
         trace = ''.join(traceback.format_exception(cause)).strip() if debug else ''
-        return render_template('web/toni/error.html', error=detail, status=500, trace=trace), 500
+        status = 500
+        if isinstance(cause, sqlite3.OperationalError) and is_busy(cause):    # a passing state, such as a reconcile: say to try again
+            detail, status = BUSY, 503
+        return render_template('web/toni/error.html', error=detail, status=status, trace=trace), status
 
     # The API chains to this handler for non-API paths, so it is registered first.
     from .api import register
@@ -76,11 +99,11 @@ def setup_app(app: Flask) -> None:
     from .api2 import register as register_v2
     register_v2(app)
 
-    from .core import admin as core_admin, keys as core_keys
+    from .core import admin as core_admin, keys as core_keys, take_in
     from .api.transport import read_only
     from .core.connect import connect as open_collection, upgrade as upgrade_collection
     from .core.pipeline import database_path
-    from .store4 import price_trim
+    from .store4 import price_trim, swap
     # The 4.0 fetchers read credentials through the app's key store: the environment first, then `source_key` (M.8a).
     core_keys.install(database_path)
     # A collection that is not a 4.0 file stops the start with the fix named. Read-only and without the catalogue, so a first
@@ -90,6 +113,14 @@ def setup_app(app: Flask) -> None:
     with app.app_context():
         startup_path = database_path()
         locked = read_only()
+    # First of all: a move file replaces the database, which works only while nothing has it open (#2044).
+    take_in.start(startup_path, locked)
+    # A rebuild that the end of the app cut off left the old catalogue moved aside: put it back before anything needs it (#2042).
+    if not locked:
+        try:
+            swap.recover(startup_path.with_name('catalogue.db'))
+        except Exception:
+            app.logger.warning('What an unfinished catalogue build left was not cleaned up', exc_info=True)
     if startup_path.is_file():
         if not locked:
             upgrade_collection(startup_path)
@@ -115,6 +146,10 @@ def setup_app(app: Flask) -> None:
         response.headers.setdefault('X-Content-Type-Options', 'nosniff')
         response.headers.setdefault('X-Frame-Options', 'SAMEORIGIN')
         response.headers.setdefault('Referrer-Policy', 'same-origin')
+        response.headers.setdefault('Content-Security-Policy', "frame-ancestors 'self'; object-src 'none'; base-uri 'self'")
+        if app.config['SECURE_COOKIES'] and request.is_secure:
+            # No includeSubDomains and no preload: the user's other services share the domain.
+            response.headers.setdefault('Strict-Transport-Security', 'max-age=31536000')
         return response
 
     from .web import static_gzip
@@ -146,3 +181,6 @@ def setup_app(app: Flask) -> None:
     if drainer.enabled():
         from .web.views import bw_resume_imports
         bw_resume_imports(app)
+
+    from .core import auto_backup
+    auto_backup.start(startup_path, locked, app.config['AUTO_BACKUP'])

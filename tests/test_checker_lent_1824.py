@@ -5,10 +5,10 @@ import shutil
 import sqlite3
 import subprocess
 
-import jinja2
 import pytest
 
 from brickwork.core import checker, endcard
+from tests.jinja_env import environment
 
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPT = ROOT / 'static' / 'web' / 'toni' / 'bw-checker.js'
@@ -157,7 +157,7 @@ def test_count_text_names_the_damaged_of_checked_lines_only(checked_damaged, wor
 @pytest.mark.parametrize('completeness, tag', [('sealed', ''), ('complete', ' <span class="tag" data-chk-build>Built</span>')])
 def test_a_sealed_copy_has_no_build_tag(completeness, tag):
     macro = next(line for line in TEMPLATE.read_text(encoding='utf-8').splitlines() if line.startswith('{% macro build_tag'))
-    render = jinja2.Environment(autoescape=True).from_string(macro + '{{ build_tag(copy) }}').render
+    render = environment().from_string(macro + '{{ build_tag(copy) }}').render
     assert render(copy=dict(completeness=completeness, build_state='built')) == tag
 
 

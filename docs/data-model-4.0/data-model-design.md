@@ -184,7 +184,7 @@ A key it has seen keeps its id. A new key gets the next number above the **high-
 | Case | What happens | Ids |
 |---|---|---|
 | The pair is restored from one archive | nothing to do | identical |
-| The catalogue file is lost or unusable | `brickwork catalogue rebuild` builds from the dump, seeded from the collection file only | every id the collection references is kept; unreferenced items get numbers above the collection's high-water mark, so no id changes meaning (test A2) |
+| The catalogue file is lost or unusable | `brickwork catalogue rebuild` builds from the dump, seeded from the collection file only | every id the collection references is kept; unreferenced items get numbers above the collection's high-water mark, so no id changes meaning (test A2). When the file can still be read, a rebuild also takes the retired items the collection references from it (#1745) |
 | The files come from different archives | `connect()` compares `meta.catalogue_id` and the collection's `catalogue_build` rows with the catalogue's `build` rows. A collection that activated a build the catalogue lacks is refused, with the fix named: restore the pair, or rebuild seeded from the collection | — |
 
 **What keeps the two files consistent.**
@@ -787,7 +787,7 @@ A **new 3.3 fixture** carries:
 
 ### Schema steps after 4.0
 
-Added 2026-12-21. The rest of this page is the 4.0 design. The app upgrades `brickwork.db` when the app or a command first opens it for writing, one step at a time (`UPGRADES` in `brickwork/store4/connect.py`); the current version is 4.16. There is no downgrade code, and an older app refuses a newer file. To go back, restore the copy taken before the upgrade ([Upgrade](../how-to/upgrade.md)).
+Added 2026-12-21. The rest of this page is the 4.0 design. The app upgrades `brickwork.db` when the app or a command first opens it for writing, one step at a time (`UPGRADES` in `brickwork/store4/connect.py`); the current version is 4.18. There is no downgrade code, and an older app refuses a newer file. To go back, restore the copy taken before the upgrade ([Upgrade](../how-to/upgrade.md)).
 
 | Step | What it adds | Rollback |
 | --- | --- | --- |
@@ -798,6 +798,8 @@ Added 2026-12-21. The rest of this page is the 4.0 design. The app upgrades `bri
 | 4.13 to 4.14 (#1554) | Columns `origin`, `link`, `file_name` and `removed_at` on `set_model`: models from the user's own files, `origin` `omr` for every row already there ([ADR 0054](https://github.com/Ulef1005/brick-work/blob/main/docs/adr/0054-own-models-in-the-set-model-table.md)). | Restore the copy. |
 | 4.14 to 4.15 (#13) | Tables `custom_item`, `custom_item_version` and `custom_item_line`: sets no catalogue knows, the versions of their parts list and its lines as read. Column `copy.custom_version_id`: the version a copy was built from, `NULL` for every copy already there. Guard triggers on the new tables, `copy` and `item` ([ADR 0056](https://github.com/Ulef1005/brick-work/blob/main/docs/adr/0056-custom-sets-are-local-items-with-versions.md)). | Restore the copy. |
 | 4.15 to 4.16 (#1458) | Table `instruction_folder_file`: the PDFs found in the mounted instruction folder, by their relative path, with size, modification time, optional `file_id` link to `instruction_file`, `ignored_at` and `missing_at` ([ADR 0061](https://github.com/Ulef1005/brick-work/blob/main/docs/adr/0061-instruction-pdfs-read-from-a-mounted-folder.md)). | Restore the copy. |
+| 4.16 to 4.17 (#2016) | Table `saved_view`: saved searches and filters for the collection lists, with storage, place, lot, flag and tag kept by id ([ADR 0063](https://github.com/Ulef1005/brick-work/blob/main/docs/adr/0063-saved-views-keep-filters-by-id.md)). | Restore the copy. |
+| 4.17 to 4.18 (#2052) | Column `copy.kept_copies`. | Restore the copy. |
 
 To go back to 1.2.2, the only route is to restore the copy taken at 4.9. The SQL in [ADR 0051](https://github.com/Ulef1005/brick-work/blob/main/docs/adr/0051-stand-ins-on-a-copys-line.md) is a developer step from 4.12 to 4.11 only, and 1.2.2 cannot open a 4.11 file. After it, Undo of a stand-in receipt written under 4.12 is refused, and stays refused after a new upgrade to 4.12.
 

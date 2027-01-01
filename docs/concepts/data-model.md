@@ -58,7 +58,7 @@ A copy, a loose-stock row and a wish also record **where they came from**. *Adde
 
 ## Updating the catalogue
 
-**Re-download** and **Rebuild** in **Tools & Admin → Maintenance → Catalogue** build a new `catalogue.db` beside the old one and swap it in when it is ready. Then they reconcile your collection with it ([Settings and maintenance](../how-to/settings-and-maintenance.md#catalogue)). A new file is checked before it is swapped in, and one that fails its checks never replaces the old one. **Rebuild** moves the current file aside rather than deleting it. Nothing you own is stored in the catalogue file, so a build never changes your collection.
+**Re-download** and **Rebuild** in **Tools & Admin → Maintenance → Catalogue** build a new `catalogue.db` beside the old one and swap it in when it is ready. Then they reconcile your collection with it ([Settings and maintenance](../how-to/settings-and-maintenance.md#catalogue)). A new file is checked before it is swapped in, and one that fails its checks never replaces the old one. **Rebuild** moves the current file aside rather than deleting it. From that file it takes over only what your collection needs of the entries Rebrickable no longer lists. Nothing you own is stored in the catalogue file, so a build never changes your collection.
 
 ## Every change is an event
 
@@ -77,3 +77,5 @@ Schema 4.15 adds three tables for custom sets, the sets no catalogue knows. `cus
 Schema 4.16 adds the table `instruction_folder_file` for PDFs read from a mounted instruction folder. It holds each file's path inside the folder, its size and time, and the `instruction_file` row it is linked to. It also records whether you ignored the file or it went missing on the last complete scan. The PDF itself stays in the mounted folder, which Brick Work only reads and does not include in the backup. The database keeps only the link, and the file's preview lies in the data folder.
 
 Schema 4.17 adds the table `saved_view` for saved searches and filters on the collection lists. It stores the view's name, query, filter JSON object, sort column and direction, and timestamps including `archived_at`. Filters keep storage, place, lot, flag and tag by id so renames keep working, a deleted target makes the view empty instead of widening it, and no count is stored.
+
+Schema 4.18 adds `copy.kept_copies`, which records that you keep all copies of a duplicate set, one with two or more live copies. It holds the number of live copies at the time you chose, on every one of them. The choice ends by itself when you add or remove a copy. The API v2 and the MCP tools can list duplicate sets and store this choice. There is no screen for it yet.

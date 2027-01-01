@@ -4,11 +4,10 @@ from pathlib import Path
 import re
 import subprocess
 
-import jinja2
-
 from brickwork.core import saved_views
 from tests import rendered
 from tests.app4 import coll, pair  # noqa: F401 (fixtures)
+from tests.jinja_env import environment
 
 ROOT = Path(__file__).resolve().parents[1]
 RUNTIME = ROOT / 'tests' / 'toni_saved_view_points_runtime.cjs'
@@ -29,10 +28,7 @@ def _run(scenario, data=None):
 
 
 def _sets_page(views, opened):
-    env = jinja2.Environment(
-        loader=jinja2.ChoiceLoader([jinja2.DictLoader(STUBS), jinja2.FileSystemLoader(ROOT / 'templates')]),
-        autoescape=True,
-    )
+    env = environment(ROOT / 'templates', stubs=STUBS)
     env.globals['url_for'] = lambda *args, **kwargs: '/'
     row = {'statuses': ['complete'], 'quantity': 1, 'missing_parts': 0, 'price': None, 'instances': []}
     return env.get_template('web/toni/web/bw_sets.html').render(

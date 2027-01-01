@@ -12,7 +12,7 @@ from .errors import CatalogueError, CatalogueMismatch, SchemaMismatch, StaleSche
 
 _log = logging.getLogger(__name__)
 MIN_SQLITE = (3, 37, 0)
-SCHEMA_VERSION = '4.17'
+SCHEMA_VERSION = '4.18'
 # In-place upgrades of an older collection, one step per version, each in its own write transaction: {from: (to, statements)}.
 # A step only adds; a fresh file from `brickwork.sql` has the same tables as an upgraded one (tests/test_store4_upgrade.py).
 def _storage_label_statements(filename='storage_labels.sql'):
@@ -234,6 +234,9 @@ UPGRADES = {
     '4.14': ('4.15', tuple(_storage_label_statements('custom_items.sql'))),        # #13: custom sets, their part list versions and lines; copy.custom_version_id is NULL for every copy already there
     '4.15': ('4.16', tuple(_storage_label_statements('instruction_folder.sql'))),  # #1458: the PDFs of the mounted instruction folder; empty until a scan
     '4.16': ('4.17', tuple(_storage_label_statements('saved_view.sql'))),          # #2016: saved searches and filters for the collection lists; empty
+    '4.17': ('4.18', (                                   # #2052: the number of live copies a person chose to keep; NULL for every copy already there
+        """ALTER TABLE copy ADD COLUMN kept_copies INTEGER
+  CHECK(kept_copies IS NULL OR kept_copies>=2)""",)),
 }
 # The columns the steps add, by table: a row recorded before its step (an Undo receipt, a RowLog) lacks them and reads them as NULL.
 ADDED_COLUMNS = {}
@@ -340,19 +343,35 @@ def upgrade(path):
 def bring_up_to_date(path):
     """Upgrade the collection at `path` in place when it is at an older 4.x version (`UPGRADES`); a no-op at the current version.
     A stale file (#124) is refused before anything writes to it. The one explicit upgrade moment is app start; a read-write `connect`
-    does the same, a read-only one never writes and refuses a file that still needs it."""
+    does the same, a read-only one never writes and refuses a file that still needs it.
+
+    A copy of the file is made before the first step (#2043, `upgrade_copy`). Processes that start together take turns, so they make
+    one copy; after a successful upgrade that copy stays, and the first one of an upgrade that stopped halfway."""
     with closing(sqlite3.connect(_uri(path, 'ro'), uri=True)) as probe:
         old = (_meta(probe) or {}).get('schema_version')
         if old not in UPGRADES:
             return old
         check_ids_never_reused(probe, path)              # a stale file is refused before anything writes to it
-    try:
-        return upgrade(path)
-    except sqlite3.OperationalError as exc:
-        hint = ('another process holds the file; open it again in a moment' if 'locked' in str(exc) or 'busy' in str(exc)
-                else 'make it writable and open it again')
-        raise UpgradeFailed(f'{path} is a Brick Work {old} collection and could not be upgraded to {SCHEMA_VERSION} '
-                            f'in place ({exc}); {hint}') from exc
+    from . import upgrade_copy                           # late: it imports swap, which imports this module
+    with upgrade_copy.lock(path) as held:
+        try:
+            keep = first = None
+            if held is not None:
+                with closing(sqlite3.connect(_uri(path, 'ro'), uri=True)) as again:
+                    version = _probe_version(again)      # another process may have upgraded the file while this one waited
+                if version not in UPGRADES:
+                    return version
+                copy = upgrade_copy.make(path)
+                keep, first = upgrade_copy.record(held, path, copy, version)
+            reached = upgrade(path)
+        except sqlite3.OperationalError as exc:
+            hint = ('another process holds the file; open it again in a moment' if 'locked' in str(exc) or 'busy' in str(exc)
+                    else 'make it writable and open it again')
+            raise UpgradeFailed(f'{path} is a Brick Work {old} collection and could not be upgraded to {SCHEMA_VERSION} '
+                                f'in place ({exc}); {hint}') from exc
+        if held is not None and reached == SCHEMA_VERSION:
+            upgrade_copy.clean_up(held, path, keep, first)
+        return reached
 
 
 def _newer(version):
@@ -367,6 +386,8 @@ def connect(path='brickwork.db', catalogue='catalogue.db', *, read_only=False):
     check_environment()
     path, catalogue = Path(path), Path(catalogue)
     if not read_only and not path.exists():
+        from . import use_lock                           # late: it imports upgrade_copy, which imports this module
+        use_lock.check_pending(path)                     # #2044: between two renames of a take-in no empty collection takes its place
         _create(path, 'brickwork.sql', [('schema_version', SCHEMA_VERSION), ('install_id', str(uuid.uuid4())),
                                         ('price_trim', 'done')], exclusive=False)      # #1757: a new file has no old price replies to trim
     if not read_only and catalogue.exists():             # #938: the binding of an old file is judged before any read-write open touches it

@@ -37,7 +37,7 @@ def test_llms_full_inlines_the_linked_pages_and_names_the_long_one():
         assert f'<!-- source: https://raw.githubusercontent.com/Ulef1005/brick-work/main/{long} -->' not in text
         assert f'- https://raw.githubusercontent.com/Ulef1005/brick-work/main/{long}\n' in text
     assert not [link for link in re.findall(r'\]\(([^)\s]+)\)', text) if not link.startswith(('https://', 'http://localhost', '#'))], 'links are absolute'
-    assert len(text) < 152_000   # was 150_000 until the README gained its "Listed on" section (06.12.)
+    assert len(text) < 170_000   # was 152_000 until the pages on automatic backups, moving and the second factor (01.01.2027)
 
 
 def test_build_test_section_only_with_data_and_names_the_best_model(tmp_path):

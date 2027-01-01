@@ -7,6 +7,8 @@ paths: it is logged server side and replaced by the handler's fallback.
 import logging
 import sqlite3
 
+from ..core.errors import BUSY, is_busy
+
 log = logging.getLogger('brickwork.web')
 FALLBACK = 'Something went wrong · try again'
 
@@ -16,5 +18,5 @@ def public(exc, fallback=FALLBACK):
     from ..core.sources.base import SourceError
     if isinstance(exc, (sqlite3.Error, OSError)) or not isinstance(exc, (ValueError, SourceError)):
         log.warning('%s hidden from the response: %s', type(exc).__name__, exc)
-        return fallback
+        return BUSY if isinstance(exc, sqlite3.OperationalError) and is_busy(exc) else fallback    # busy passes: trying again helps
     return str(exc)

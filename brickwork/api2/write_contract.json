@@ -298,6 +298,24 @@
       "undo_nullable": true
     },
     {
+      "endpoint": "post_duplicates_by_id_keep",
+      "event_nullable": true,
+      "if_match": false,
+      "method": "POST",
+      "multipart": false,
+      "path": "/duplicates/{id}/keep",
+      "piece": "M.11c",
+      "query": [],
+      "required": true,
+      "schema": {
+        "$ref": "#/components/schemas/DuplicatesKeep"
+      },
+      "statuses": [
+        200
+      ],
+      "undo_nullable": true
+    },
+    {
       "endpoint": "post_copies_by_id_restore",
       "event_nullable": false,
       "if_match": false,
@@ -3640,6 +3658,17 @@
       ],
       "type": "object"
     },
+    "DuplicatesKeep": {
+      "additionalProperties": false,
+      "properties": {
+        "dry_run": {
+          "default": false,
+          "description": "Check the request and name the copies, but write nothing.",
+          "type": "boolean"
+        }
+      },
+      "type": "object"
+    },
     "FlagInput": {
       "properties": {
         "kind": {
@@ -4666,6 +4695,16 @@
           "description": "HTTP or HTTPS origin for storage label codes. Empty uses the request origin.",
           "type": "string"
         },
+        "language": {
+          "default": "auto",
+          "description": "The language of the app's pages (#2061). `auto` means the browser's language, else English. German is not offered yet, so `de` can be stored but has no effect until then.",
+          "enum": [
+            "auto",
+            "en",
+            "de"
+          ],
+          "type": "string"
+        },
         "part_group_overrides": {
           "additionalProperties": {
             "enum": [
@@ -4750,6 +4789,11 @@
           },
           "description": "Source order per step and item kind: `{step: {kind or \"*\": [source ids]}}`, the steps being `pictures` (design 6.8), `metadata` and `market_price`. A step that is sent replaces that step; a step that is left out keeps its order.",
           "type": "object"
+        },
+        "try_one_tonight": {
+          "default": true,
+          "description": "Whether the **Try one tonight** suggestions are on (#2055). On by default.",
+          "type": "boolean"
         }
       },
       "type": "object"
@@ -5449,6 +5493,7 @@
           "type": "string"
         },
         "condition": {
+          "description": "Without it, the wish's condition, and `used` for a wish for any condition.",
           "enum": [
             "new",
             "used"
@@ -5456,6 +5501,7 @@
           "type": "string"
         },
         "quantity": {
+          "description": "How many you bought, at most the wish's quantity (more is `409`). Without it, the wish's whole quantity.",
           "type": "integer"
         }
       },

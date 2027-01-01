@@ -12,7 +12,7 @@ Select wishes to move or copy them in bulk, or use Move wish / Copy wish on wish
 
 ## Wish states
 
-`planning.max_comparison` gives each wish one state. The tile shows it as its tag, and the State chips filter on it.
+`planning.price_verdict` is the one function that chooses the price of a wish and gives it one state (through `planning.max_comparison`). The Wishlist, the wish page and the API filter `under_max` all use it. The tile shows the state as its tag, and the State chips filter on it.
 
 - `under` is Buy now: the price now is at or under the max.
 - `over` is Wait.
@@ -20,13 +20,23 @@ Select wishes to move or copy them in bulk, or use Move wish / Copy wish on wish
 - `noprice` is No price: a max is set but no quote exists for the wanted condition.
 - `None` is No max.
 
-The price now is `display_price`, the quote for the wish's condition. For Any it is the best overall by source priority, a sold average before listings. A set's quote with box is held against the max with box and is never the shown price. `planning.wishes` adds `wish_state` and `state_rank`, and the list sorts Buy now first. API v2 is unchanged: `under_max` stays `null` for `noprice` and `differs`. The heading counts wishes (rows), never piece quantities.
+The price now is `display_price`. For New and Used it is the quote for that condition. For Any with a max, the used and the new price are converted to the currency of the max and the cheaper one is `display_price`. When only one can be converted, that one counts. When none can, the state is `differs`. For Any without a max it is the best overall by source priority, a sold average before listings, as before. A set's quote with box is held against the max with box and is never the shown price, so a price with box never makes a wish `under`. `planning.wishes` adds `wish_state` and `state_rank`, and the list sorts Buy now first. The API v2 fields are unchanged: `under_max` stays `null` for `noprice` and `differs`, and `current_price` is the price chosen here. The heading counts wishes (rows) that are `under`, never piece quantities.
 
 ## Schema
 
 `wishlist` (the lists) contains `id TEXT PRIMARY KEY`, `name`, `note`, `sort`, `archived_at`, `created_at`, and optional `bricklink_id`. The last field stores a BrickLink wanted list id, never an inferred one. The default list has id `default` and name `Wishlist`; a new list gets a uuid.
 
 `wish` (the wishes) has a uuid `id`, `wishlist_id TEXT NOT NULL DEFAULT 'default' REFERENCES wishlist(id)`, a `kind` word, `item_id` and, for a part, `color_id`. The partial unique index `wish_live_key` is `(wishlist_id, item_id, color_key)` where `archived_at IS NULL`: wishes in different lists may share an item and colour. A maximum price and its currency are stored together or not at all (`max_price`, `max_price_currency`); so are the maximum price with box (`max_price_boxed`, `max_price_boxed_currency`, schema 4.1, #131). A wish's flags are `wish_flag` rows. A wish also has `priority` (1 to 999, schema 4.9, #690) and `added_via` (schema 4.8, #551). A file has the tables from `setup` or the migration (`docs/data-model-4.0`); later steps upgrade it in place ([Developers](../developer/index.md)). The first was the 4.0 → 4.1 step that adds the max with box ([schema notes](https://github.com/Ulef1005/brick-work/blob/main/docs/brickwork/schema-notes.md#41-wish-max-price-with-box-131)).
+
+## Buy a wish
+
+Buying a wish, or part of it, adds copies for a set and loose stock for every other kind. The condition is the one you give, else the wish's condition if it is new or used, else used.
+
+What is still wanted is the wished quantity minus the filled count before the buy. If you buy that many or more, the wish is archived. This also applies to a wish that was already filled. Otherwise the quantity drops by the number bought, and the filled count from before the buy is kept as the manual filled value. After you buy 1, "0 of 3" becomes "0 of 2" and "1 of 3" becomes "1 of 2" on the page. The count is kept because a set wish counts every live copy as filled, so the bought copy would be counted twice.
+
+The consequence: copies added later in another way do not raise the count of this wish. Clear the manual filled value to count them again.
+
+One Undo restores the quantity and the filled count, and takes the bought copies or stock away.
 
 ## Import
 
@@ -81,6 +91,7 @@ All API operations use the existing authentication, write/read-only policy and i
 - `POST /api/v2/wishlists/{id}/restore`
 - `POST /api/v2/wishlists/{id}/transfer` with `{"ids":["<wish uuid>","<wish uuid>"],"copy":false}`; `id` is the target list; use `copy:true` to copy
 - Wishes expose `list_id`, accept it on create/patch, and filter with `GET /api/v2/wishes?list={id}`
+- `POST /api/v2/wishes/{id}/to-owned` with optional `quantity`, `condition`, `completeness` buys a wish or part of it (see Buy a wish)
 - `GET /api/v2/wishlists/{id}/export.xml` or `.csv?kind=sets|parts`; `id=all` includes every active list
 - Add `summary=true` to export for a JSON envelope with `content`, `summary`, `filename`, `mimetype`. A direct API download also supplies `X-Wishlist-Exported`, `X-Wishlist-Omitted`, and `X-Wishlist-Notes` counts.
 

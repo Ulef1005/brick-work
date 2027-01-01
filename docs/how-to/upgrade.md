@@ -15,10 +15,24 @@ Do this when a new version is out and you want to move to it. Most upgrades need
 
 ## Before you upgrade
 
-1. Back up. Stop Brick Work (with Docker: `docker compose stop`) and copy `brickwork.db` and `catalogue.db` together, with any `-wal` files beside them. Copy `secret.key` (if you have one), your settings file and the media folders too. [Back up and restore](back-up-and-restore.md) lists them. **Export database** alone is not enough to go back, because it does not hold the catalogue.
+1. Back up. Stop Brick Work (with Docker: `docker compose stop`) and copy `brickwork.db` and `catalogue.db` together, with any `-wal` files beside them. Copy `secret.key` (if you have one), your settings file and the media folders too. [Back up and restore](back-up-and-restore.md) lists them. **Export database** alone is not enough to go back, because it does not hold the catalogue. From 1.5.0 on, a [move file](back-up-and-restore.md#restore-or-move-with-a-move-file) holds both databases and is an easier copy, but without API tokens and stored keys. A version older than 1.5.0 cannot take it in: unzip it and put both files back by hand.
 2. Read the entry for the new version in the [changelog](https://github.com/Ulef1005/brick-work/blob/main/CHANGELOG.md). It names any step you must take.
 
 The backup is also the way back. An upgrade that changes the schema is one-way.
+
+## The copy Brick Work makes
+
+*Since 1.5.0.*
+
+Before an upgrade changes the schema, Brick Work copies the database beside itself. The name is `brickwork.db.before-upgrade-<old version>-<time>`, for example `brickwork.db.before-upgrade-4.17-20270101T120000000000Z`. On a large database the first start takes longer.
+
+The copy does not hold the catalogue. So you still stop the app and copy both databases first, as above. This copy is the net below that.
+
+- **Free space:** the size of the database with its `-wal` file, plus 64 MB. With too little space, the log names the bytes needed, and the upgrade goes on without a copy. Do you come from 1.2.2 or older, with price data to trim? Then the first start needs space for two copies: the [backup before the trim](#130-smaller-price-data) and this one.
+- **How long it stays:** the newest copy stays. Older ones are removed after a successful upgrade. You can delete it after you have checked the collection. If an upgrade stops halfway and a later start finishes it, two copies stay until the next upgrade is completed. They are the one of the version you came from and the newest one. Older copies also stay when a start could make no copy. If the first start could make no copy, and a later start makes one in the middle of the upgrade, there is no copy of the version you came from. Then your own copy is the way back.
+- **The lock file:** a small file `brickwork.db.upgrade.lock` stays beside the database. Leave it.
+
+To use the copy, see [The copy before an upgrade](back-up-and-restore.md#the-copy-before-an-upgrade).
 
 ## What each version does
 
@@ -134,7 +148,7 @@ The upgrade adds the tables for 3D models but no models. Press **Set up 3D model
 
 **Known issue:** while the catalogue is built during the set-up, about a minute and a half or more, Brick Work may not respond. Wait for it and do not restart it.
 
-**Known issue:** a manual catalogue **Rebuild** drops the part lists, theme and picture of entries Rebrickable has retired, also ones you own. 1.2.2 does the same. Before you rebuild, stop Brick Work and copy `brickwork.db` and `catalogue.db`, with any `-wal` files beside them. To go back, stop it and put both copies back together; changes made after the copy are lost. Putting only the old catalogue file back does not work.
+**Up to 1.4.0:** a manual catalogue **Rebuild** dropped the part lists, theme and picture of entries Rebrickable has retired, also ones you own. Later versions keep them for everything in your collection. On 1.4.0 or older, before you rebuild, stop Brick Work and copy `brickwork.db` and `catalogue.db`, with any `-wal` files beside them. To go back, stop it and put both copies back together; changes made after the copy are lost. Putting only the old catalogue file back does not work.
 
 It needs about 800 MB of disk. That is the unpacked LDraw parts library (550 to 630 MB), the models (about 100 MB for 67) and a kept copy of the previous catalogue. The app used up to about 700 MB of memory while it ran. Not every set has a model: 63 of those 211 sets did.
 

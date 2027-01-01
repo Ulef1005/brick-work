@@ -19,18 +19,19 @@ import sys
 import time
 import urllib.request
 
-from . import copies, jobs, pending
+from . import copies, jobs, pending, use_lock
 from .activate import activate
 from .builder import build
 from .bricklink_list import import_bricklink
 from .connect import _uri, connect, has_catalogue
 from .dump import HEADERS, OPTIONAL_HEADERS
 from .errors import BuildBusy, Store4Error
+from .kept import NO_CATALOGUE, has_rebrickable_items, warn_not_kept
 from .mappings import MAPPINGS_DIR
 from .migrate import MigrationError, NeedsDecision
 from .migrate_run import Refused, run as run_migration
 from .reconcile import reconcile
-from .swap import build_lock
+from .swap import ASIDE, build_lock, mark_rebuilding, new_path, put_back, recover_locked, remove_new, unmark
 
 BASE_URL = 'https://cdn.rebrickable.com/media/downloads/{}.csv.gz'
 USER_AGENT = {'User-Agent': 'brick-work-mappings'}
@@ -208,10 +209,10 @@ def write_manifest(directory, entries, day):
 
 # ---------- build, activate, reconcile ----------
 
-def activate_and_reconcile(paths, operation_key=None):
+def activate_and_reconcile(paths, operation_key=None, via='cli'):
     with closing(connect(paths.collection, paths.catalogue)) as db:
-        activated = activate(db, via='cli', operation_key=operation_key)
-        reconciled = reconcile(db, via='cli', operation_key=operation_key)
+        activated = activate(db, via=via, operation_key=operation_key)
+        reconciled = reconcile(db, via=via, operation_key=operation_key)
     return activated, reconciled
 
 
@@ -229,36 +230,59 @@ def do_import_bricklink(paths, directory, *, now=None):
     return dict(bricklink=imported, activation=activated, reconcile=reconciled)
 
 
-def do_rebuild(paths, src=None, *, mappings_dir=MAPPINGS_DIR, now=None, on_built=None, on_lists=None):
-    """Build from the newest download seeded only from the collection. An existing catalogue file is moved aside, never deleted."""
+def do_rebuild(paths, src=None, *, mappings_dir=MAPPINGS_DIR, now=None, on_built=None, on_lists=None, run=None):
+    """Build from the newest download, seeded from the collection. An existing catalogue file is moved aside, never deleted; the data
+    of retired items the collection references are kept from it when it can be read and belongs to the collection.
+    `run(step, request, lock=None)` runs the three heavy steps; without it they run in this process."""
+    if run is None:
+        from .build_child import perform                   # build_child imports this module
+
+        def run(step, request, *, lock=None):
+            return perform(step, request)
     source = pick_source(paths, src)
     aside = None
-    with build_lock(paths.catalogue):                      # held from before the move until the new file is published
+    with build_lock(paths.catalogue) as lock:              # held from before the move until the new file is published
+        recover_locked(paths.catalogue)
         if paths.catalogue.exists():
-            aside = paths.catalogue.with_name(f"catalogue.db.damaged-{time.strftime('%Y%m%dT%H%M%S')}")
+            aside = paths.catalogue.with_name(paths.catalogue.name + ASIDE + time.strftime('%Y%m%dT%H%M%S'))
+            mark_rebuilding(paths.catalogue, aside)        # this process can be killed too: the next start reads this
             os.replace(paths.catalogue, aside)
+        elif paths.collection_if_any() and has_rebrickable_items(paths.collection):
+            warn_not_kept(NO_CATALOGUE)
         try:
-            built = build(source, paths.catalogue, collection=paths.collection_if_any(), app_version=app_version(), now=now,
-                          mappings_dir=mappings_dir, local_dir=paths.local_dir(), locked=True)
+            built = run('build', dict(source=source, target=paths.catalogue, collection=paths.collection_if_any(), app_version=app_version(),
+                                      now=now, mappings_dir=mappings_dir, local_dir=paths.local_dir(), locked=True, keep_from=aside),
+                        lock=lock)
         except BaseException:
             if aside and not paths.catalogue.exists():
-                os.replace(aside, paths.catalogue)         # the build failed: the file is back where it was
+                put_back(aside, paths.catalogue)           # the build failed: the file is back where it was
+            unmark(paths.catalogue)
+            remove_new(new_path(paths.catalogue))
             raise
+        unmark(paths.catalogue)
     if on_built is not None:
         try:
             on_built()
         except Exception as exc:
             logger.warning('The on_built callback failed (%s)', type(exc).__name__, exc_info=True)
     lists = newest_lists(paths)                            # the old file's lists are gone with it: reload them from disk (design 6.2)
-    imported = import_bricklink(paths.catalogue, lists, collection=paths.collection_if_any(), app_version=app_version(), now=now) if lists else None
+    imported = None
+    if lists:
+        with build_lock(paths.catalogue) as lock:
+            try:
+                imported = run('lists', dict(target=paths.catalogue, directory=lists, collection=paths.collection_if_any(),
+                                             app_version=app_version(), now=now, locked=True), lock=lock)
+            except BaseException:
+                remove_new(new_path(paths.catalogue))
+                raise
     if lists and on_lists is not None:
         try:
             on_lists()
         except Exception as exc:
             logger.warning('The on_lists callback failed (%s)', type(exc).__name__, exc_info=True)
-    activated, reconciled = activate_and_reconcile(paths)
+    done = run('reconcile', dict(data=paths.data, collection=paths.collection, catalogue=paths.catalogue, operation_key=None))
     return dict(source=str(source), moved_aside=str(aside) if aside else None, build=built, bricklink=imported,
-                bricklink_dir=str(lists) if lists else None, activation=activated, reconcile=reconciled)
+                bricklink_dir=str(lists) if lists else None, activation=done['activation'], reconcile=done['reconcile'])
 
 
 def newest_lists(paths):
@@ -698,7 +722,8 @@ def build_parser():
     sources = imp.add_subparsers(dest='source')
     bl = sources.add_parser('bricklink', help='import the BrickLink item lists, then activate and reconcile')
     bl.add_argument('--from', dest='directory', required=True, help='directory of the BrickLink catalogue XML files')
-    reb = cat.add_parser('rebuild', help='build a lost catalogue from the newest download, seeded only from the collection')
+    reb = cat.add_parser('rebuild', help='build a lost or damaged catalogue from the newest download, seeded from the collection; '
+                                         'lists of retired sets it references are kept from a readable old file')
     reb.add_argument('--src')
     cat.add_parser('reconcile', help='activate if needed, then reconcile')
     cat.add_parser('status')
@@ -762,15 +787,21 @@ def attach_line(counts, kind, label):
 
 def do_migrate(args, out):
     """Exit codes: 0 PASS and published; 10 the proof FAILED (report written, no output); 11 refused before writing (pin, existing output,
-    report folder in use, a 3.3 file with a WAL); 12 3.3 rows need a decision (listed); 1 any other failure."""
+    report folder in use, a 3.3 file with a WAL, a move stopped half way in the folder of --out or --catalogue); 12 3.3 rows need a decision
+    (listed); 1 any other failure.
+
+    It runs before `main` takes the in-use lock, so it takes the lock here, for each database that a take-in could replace meanwhile."""
     try:
+        used = (Path(args.out), Paths(Path(args.out).parent).collection, Paths(Path(args.catalogue).parent).collection)
+        for path in dict.fromkeys(p.resolve() for p in used):
+            use_lock.hold(path)
         res = run_migration(args.src, args.catalogue, args.mappings, args.out, args.report, pin=args.pin)
     except NeedsDecision as exc:
         print(f'needs a decision: {exc}', file=sys.stderr)
         for row in exc.rows[:20]:
             print(f'  {row.get("why")}', file=sys.stderr)
         return EXIT_NEEDS_DECISION
-    except (Refused, FileExistsError) as exc:
+    except (Refused, FileExistsError, use_lock.TakeInPending) as exc:
         print(f'refused: {exc}', file=sys.stderr)
         return EXIT_REFUSED
     except (Store4Error, OSError, ValueError, sqlite3.Error) as exc:
@@ -800,6 +831,7 @@ def main(argv=None, *, fetch=http_fetch, mappings_dir=MAPPINGS_DIR, now=None, ou
     say = (lambda *a: None) if args.json else (lambda *a: print(*a, file=out, flush=True))
     command = args.command
     try:
+        use_lock.hold(paths.collection)
         if args.group == 'copy':
             result = do_copy(paths, args)
         elif args.group == 'fetch':
@@ -820,7 +852,7 @@ def main(argv=None, *, fetch=http_fetch, mappings_dir=MAPPINGS_DIR, now=None, ou
             result = do_status(paths)
         if args.group == 'catalogue' and command in ('import', 'rebuild', 'reconcile'):
             result['part_lists'] = part_list_summary(paths)
-    except (Store4Error, OSError, ValueError, sqlite3.Error) as exc:
+    except (Store4Error, OSError, ValueError, sqlite3.Error, use_lock.TakeInPending) as exc:
         print(json.dumps(dict(error=str(exc))) if args.json else f'error: {exc}', file=out if args.json else sys.stderr)
         return 1
     if args.json:

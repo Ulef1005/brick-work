@@ -1,6 +1,9 @@
 """Stable domain failures and their transport status, independent of Flask."""
 from types import MappingProxyType
 
+# The busy answer of a locked database and the one test for it. They live in store4, whose child process needs them: use these.
+from ..store4.errors import BUSY, is_busy  # noqa: F401  (re-exported)
+
 HTTP_STATUS = MappingProxyType({
     'bad_request': 400, 'unknown_filter': 400, 'unauthorized': 401,
     'forbidden': 403, 'read_only_instance': 403, 'not_found': 404,

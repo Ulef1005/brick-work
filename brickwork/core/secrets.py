@@ -77,15 +77,16 @@ def _sync_dir(folder):
         os.close(fd)
 
 
-def _file_key():
-    """The key in `secret.key`; made on first need. Several workers may race: the file is written whole under a private name, then
-    linked into place, so it never exists half written and the first writer's key is the one everybody reads."""
+def _file_key(create=True):
+    """The key in `secret.key`; made on first need unless `create` is false. Several workers may race: the file is written whole
+    under a private name, then linked into place, so it never exists half written and the first writer's key is the one everybody reads."""
     from .errors import SourceNotConfigured
     path = key_file()
     try:
         return path.read_bytes().decode('ascii', 'replace').strip()
     except FileNotFoundError:
-        pass
+        if not create:
+            raise SourceNotConfigured(DISABLED) from None
     except (OSError, UnicodeError):
         raise SourceNotConfigured(DISABLED) from None
     from cryptography.fernet import Fernet
@@ -108,19 +109,19 @@ def _file_key():
         raise SourceNotConfigured(DISABLED) from None
 
 
-def _secret():
+def _secret(create=True):
     """The Fernet key: BW_SECRET_KEY when set (it always wins), otherwise the key file."""
     key = os.environ.get('BW_SECRET_KEY')
     if key:
         return key, 'BW_SECRET_KEY must be a valid Fernet key'
-    key = _file_key()
+    key = _file_key(create)
     remember(key)  # the key must never reach a log or an error either
     return key, 'The key file secret.key is not a valid key'
 
 
-def _fernet():
+def _fernet(create=True):
     from .errors import ValidationFailed
-    key, invalid = _secret()
+    key, invalid = _secret(create)
     from cryptography.fernet import Fernet
     try:
         return Fernet(key.encode('ascii'))
@@ -136,12 +137,12 @@ def encrypt(value):
     return _fernet().encrypt(value.encode('utf-8')).decode('ascii')
 
 
-def decrypt(ciphertext):
-    """Fail closed with fixed text when the secret changed or ciphertext is invalid."""
+def decrypt(ciphertext, create=True):
+    """Fail closed with fixed text when the secret changed or ciphertext is invalid. `create=False` never makes a key file."""
     from cryptography.fernet import InvalidToken
     from .errors import ValidationFailed
     try:
-        return _fernet().decrypt(ciphertext.encode('ascii')).decode('utf-8')
+        return _fernet(create).decrypt(ciphertext.encode('ascii')).decode('utf-8')
     except (InvalidToken, UnicodeError, AttributeError):
         raise ValidationFailed('Stored source key cannot be decrypted') from None
 

@@ -6,11 +6,11 @@ import re
 import sqlite3
 
 from flask import Flask
-from jinja2 import ChoiceLoader, DictLoader, Environment, FileSystemLoader
 
 from brickwork.core import models3d
 from brickwork.web import model_views
 from brickwork.web.views import web_page
+from tests.jinja_env import environment
 
 TEMPLATES_DIR = Path(__file__).resolve().parent.parent / 'templates'
 
@@ -76,10 +76,7 @@ def _render_detail(detail, model3d, url_for=None):
         'web/toni/brickwork/figure_detail.html': '{% macro status_card(d) %}{% endmacro %}{% macro components(d) %}{% endmacro %}{% macro used_sets(d) %}{% endmacro %}{% macro figure_matching(d) %}{% endmacro %}{% macro figure_wanted(d) %}{% endmacro %}{% macro figure_info(d) %}{% endmacro %}',
         'web/toni/brickwork/figure_comparison.html': '{% macro card(d) %}{% endmacro %}',
     }
-    env = Environment(
-        loader=ChoiceLoader([DictLoader(stubs), FileSystemLoader(str(TEMPLATES_DIR))]),
-        autoescape=True,
-    )
+    env = environment(str(TEMPLATES_DIR), stubs=stubs)
     def _url_for(endpoint, **kw):
         if endpoint == 'web.bw_copy_share_card':
             return f"/models/copies/{kw['copy_id']}/share-card"

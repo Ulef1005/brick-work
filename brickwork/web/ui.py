@@ -6,11 +6,12 @@ from datetime import datetime
 from pathlib import Path
 
 from flask import request, url_for
+from jinja2.ext import InternationalizationExtension
 from urllib.parse import urlsplit
 from markupsafe import Markup, escape
 
 from ..core.list_records import payload as bw_collection_records
-from ..core import collection_prices
+from ..core import collection_prices, language
 from .formatting import short_age as bw_age
 from .formatting import local_time, money, short_date, short_stamp, source_label, source_line, missing_counts, plural, difference, nowrap_tail, part_name, ratio
 
@@ -33,9 +34,27 @@ def bw_price_order(prices):
     return sorted(prices, key=lambda p: {'used': 0, 'new': 1}.get(p.get('condition'), 2))
 
 
+class _Translations(InternationalizationExtension):
+    """Jinja's i18n extension without `{% trans %}`, which marks the translated text as safe HTML."""
+
+    def parse(self, parser):
+        parser.fail("{% trans %} is not used, it marks a translation as safe HTML. Write {{ _('…') }} or {{ ngettext(…) }} (ADR 0069).",
+                    parser.stream.current.lineno)
+
+
+def translations(env):
+    """Give a Jinja environment `_`, `gettext` and `ngettext`; the app and the tests' own environments share this."""
+    env.add_extension(_Translations)
+    # newstyle would wrap each translation in Markup, so HTML in a catalogue would reach the page.
+    env.install_gettext_callables(language.gettext, language.ngettext, newstyle=False)
+    env.globals['_'] = language.gettext
+    return env
+
+
 def install(app):
     app.extensions['web_ui'] = {'mode': 'toni'}
-    env = app.jinja_env
+    env = translations(app.jinja_env)
+
     def toni_template(name):
         return PREFIX + name.removeprefix(PREFIX)
 

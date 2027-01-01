@@ -185,6 +185,65 @@ brickwork export-all --output FILE [--sections places,flags,collection,wishes,vi
 
 The file holds places and storage, flags, lots, copies with their part-line marks, loose stock, and wishlists with their wishes. Items and colours are named by provider and number, not by this install's ids. With the `collection` section, it also holds live custom sets with every version of their parts lists, in `data/custom_set.jsonl`. Their photo, PDF and 3D model files are not in it. Orders, part checks, market prices, photos, secrets and history are not in it. The prices you paid and the values you recorded are. A summary of row counts goes to standard error. The same file comes from `GET /export/brickwork.zip`. The export is refused, and no file is written, when a value in it (a name, for example) holds a secret Brick Work knows of. The source keys stored in Brick Work count too. A secret in a note is masked instead (#836, #842).
 
+## move
+
+*Since 1.5.0.*
+
+Writes, checks and takes in a move file: one zip with the database and its catalogue. Use it to move Brick Work to another machine ([Restore or move with a move file](../how-to/back-up-and-restore.md#restore-or-move-with-a-move-file)).
+
+```text
+brickwork move export [--output FILE] [--json]
+brickwork move check FILE [--json]
+brickwork move take-in [--json]
+```
+
+### move export
+
+Writes `brickwork.db` and its `catalogue.db` into one zip, a pair that belongs together, while Brick Work runs. Without a catalogue file, the zip holds the database only. It works on a read-only instance.
+
+Without `--output`, the file is `brickwork-move-<time>.zip` in the current folder. With Docker, give `--output` a path under `/app/data`, so that the file is on the host. The `--output` file must not exist. Only its owner can read the new file.
+
+These are never in the file:
+
+- API tokens.
+- Stored source keys. The database is rewritten, so they are not in freed pages either.
+- The files `secret.key`, `session.key`, `sign-in.json` and `.env`.
+- The media files.
+
+It writes nothing and exits with status 1 in these cases:
+
+- A key or token that Brick Work knows is still in the data, for example typed into a note or a name. Remove it and try again.
+- There is too little free space. It needs about twice the size of the two databases, plus a reserve, in the folder of the new file.
+- The `--output` file exists already.
+- The database is damaged, or the catalogue does not belong to it.
+- The file would be larger than `move check` accepts (8 GiB for the file, 16 GiB for each database).
+
+### move check
+
+Checks a move file or a bare `brickwork.db`. It needs no collection. It changes nothing: it works on private copies and removes them again.
+
+It checks these things:
+
+- The zip holds `brickwork.db`, and at most `catalogue.db` beside it. Nothing else.
+- The databases are not damaged.
+- The database has the layout of its schema version. A file from a newer Brick Work is refused.
+- The catalogue is a Brick Work catalogue and belongs to the database.
+- There is enough free space to unpack the file.
+
+A disk that is full or cannot be written is reported as such, and the file is not judged.
+
+It prints the schema version, whether there is a catalogue, the sizes, some counts, and any warnings. References to rows that are not there are a warning, not a refusal. A bare database has no catalogue, so the catalogue must be built again after it is taken in. A bare database with a filled `-wal` or `-journal` file beside it is refused.
+
+The limits are 8 GiB for the file you check and 16 GiB for each database inside a zip.
+
+The exit status is 0 when the file passed, or 1 when it is refused.
+
+### move take-in
+
+Takes in the one `.zip` or `.db` file in the folder `restore/` beside the database. It also finishes or undoes a move that was stopped. The container entrypoint runs it before the server starts. When the app starts without that script, it does this itself. Stop Brick Work before you run it by hand. While something else uses the database, nothing is taken in.
+
+The exit status is 0 also when the file was refused or the database is in use. It is 1 only when a stopped move can be neither finished nor undone, and on a read-only instance with a stopped move; nothing is changed then. A read-only instance takes nothing in.
+
 ## import-file
 
 Shows what importing a Brick Work export file would do, and with `--apply` adds what is new. Run `brickwork setup` first.
@@ -227,7 +286,7 @@ The exit status is:
 
 - 0 when the proof passed and the file was published
 - 10 when the proof failed
-- 11 when the command refused before writing
+- 11 when the command refused before writing, also when [a move](#move-take-in) was stopped half way in the folder of `--out` or of `--catalogue`, or of the configured database (`BW_DB_PATH`)
 - 12 when 3.3 rows need a decision
 
 ## import-bricktracker
@@ -356,7 +415,7 @@ brickwork settings show
 brickwork settings set KEY VALUE
 ```
 
-`KEY` is one of `bricklink_region`, `bricklink_currency`, `incomplete_discount_pct`, `retail_country`, `source_priority`, `part_list_grouping`, `part_group_overrides`, `rebrickable_lost_parts_rule` (`add_only`, `per_part`, `per_set` or `everything`), or `import_order:KIND` with `KIND` one of `set`, `part`, `minifigure`, `instructions`, `box`, `gear`, `book`, `catalog`. The two orders are JSON: `source_priority` is `{"pictures": {"part": ["bricklink"]}}`-shaped (see **Settings** in Tools & Admin), an import order lists the six steps once each. The BrickLink region and currency are locked once chosen; `BW_PRICE_SETTINGS_LOCK=0` unlocks them.
+`KEY` is one of `bricklink_region`, `bricklink_currency`, `incomplete_discount_pct`, `retail_country`, `source_priority`, `part_list_grouping`, `language` (`auto`, `en` or `de`), `part_group_overrides`, `rebrickable_lost_parts_rule` (`add_only`, `per_part`, `per_set` or `everything`), or `import_order:KIND` with `KIND` one of `set`, `part`, `minifigure`, `instructions`, `box`, `gear`, `book`, `catalog`. The two orders are JSON: `source_priority` is `{"pictures": {"part": ["bricklink"]}}`-shaped (see **Settings** in Tools & Admin), an import order lists the six steps once each. `language` is the language of the app's pages: `auto` (the default) means your browser's language, else English. German is not offered yet, so `de` can be stored but has no effect until then. The BrickLink region and currency are locked once chosen; `BW_PRICE_SETTINGS_LOCK=0` unlocks them.
 
 ## sync
 

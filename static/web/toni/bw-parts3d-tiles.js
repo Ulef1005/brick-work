@@ -17,6 +17,7 @@ if (root) {
   const region = () => document.getElementById('bw-p3d-region');
   const tiles = () => [...region().querySelectorAll('.bw-p3d-c[data-p3d-draw]')];
   const settle = () => Number(root.dataset.p3dSettleTiles) || 1000;
+  const kept = () => Number(root.dataset.p3dKeptTiles) || KEPT;
   const item = tile => tile.id.slice(2);
   const colour = () => ({ rgb: region().dataset.rgb || null, transparent: region().dataset.transparent === '1' });
   const key = tile => `${item(tile)} ${colour().rgb} ${colour().transparent}`;
@@ -100,10 +101,14 @@ if (root) {
   const keep = (name, blob) => {
     const url = URL.createObjectURL(blob);
     cache.set(name, url);
-    if (cache.size > KEPT) {
-      const [oldest, old] = cache.entries().next().value;
-      URL.revokeObjectURL(old);
-      cache.delete(oldest);
+    if (cache.size > kept()) {
+      const used = new Set(tiles().map(key));              // by key, not by img: a picture being decoded is not in the document yet
+      for (const [other, old] of cache) {
+        if (cache.size <= kept()) break;
+        if (other === name || used.has(other)) continue;
+        URL.revokeObjectURL(old);
+        cache.delete(other);
+      }
     }
     return url;
   };

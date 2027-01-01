@@ -8,7 +8,6 @@ import subprocess
 from urllib.request import HTTPCookieProcessor, Request, build_opener
 
 from bs4 import BeautifulSoup
-from jinja2 import Environment, FileSystemLoader
 import pytest
 
 from brickwork.core import admin, ledger
@@ -16,6 +15,7 @@ from brickwork.core.connect import connect
 from brickwork.core.transaction import transaction
 from scripts import screen_gate
 from tests import rendered
+from tests.jinja_env import environment
 from tests.test_next_steps_1782 import capture
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -204,7 +204,7 @@ def test_the_shared_history_keeps_its_fields(db):
 
 
 def macro():
-    return Environment(loader=FileSystemLoader(ROOT / 'templates'), autoescape=True).get_template('web/toni/web/bw_ledger_macros.html').module.history
+    return environment(ROOT / 'templates').get_template('web/toni/web/bw_ledger_macros.html').module.history
 
 
 def test_the_history_escapes_a_name(db):

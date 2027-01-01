@@ -84,6 +84,21 @@ def test_saving_the_default_when_nothing_is_stored_writes_nothing(coll):
     assert events(coll.db) == before
 
 
+@pytest.mark.parametrize('unknown', ['fr', ''])
+def test_saving_the_default_replaces_an_unknown_value(coll, unknown):
+    coll.setting('language', unknown)
+    admin.patch_settings(coll.db, {'language': 'auto'})
+    assert stored(coll.db) == 'auto'                        # else the page would turn French on the day French is offered
+    undo.undo_event(coll.db, last_save(coll.db)['id'])
+    assert stored(coll.db) == unknown
+
+
+def test_api_sets_auto_over_another_value(v2, coll):
+    write(v2, '/settings', 'patch', {'language': 'en'})
+    assert write(v2, '/settings', 'patch', {'language': 'auto'}).json['data']['language'] == 'auto'
+    assert stored(coll.db) == 'auto'
+
+
 @pytest.mark.parametrize('value', language.SETTING_VALUES)
 def test_api_round_trip_and_undo(v2, coll, value):
     response = write(v2, '/settings', 'patch', {'language': value})

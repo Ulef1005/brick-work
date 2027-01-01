@@ -436,7 +436,7 @@ def save_settings(db, country, priority, freshness, part_list_grouping=None, par
     leaves either). Refused whole on a value that does not fit. `priority` None leaves the stored source order alone."""
     # New checks go into _check_settings and the write into _apply_settings, not back into this body.
     from .part_groups import OVERRIDES_KEY, encode_overrides, parse_overrides
-    from .language import SETTING_KEY as LANGUAGE_KEY, stored_setting
+    from .language import SETTING_DEFAULT, SETTING_KEY as LANGUAGE_KEY
     from .sync import lost_parts, lost_parts_send
     official_download_limit_mb, moves, rules = _check_settings(db, country, priority, freshness, part_list_grouping, part_group_overrides, official_download_limit_mb,
                                                                rebrickable_lost_parts_rule, rebrickable_lost_parts_send, rebrickable_lost_parts_send_rule, language)
@@ -456,7 +456,7 @@ def save_settings(db, country, priority, freshness, part_list_grouping=None, par
             shown['part_list_grouping'] = stored['part_list_grouping'] or 'grouped'
         if language is not None:
             wanted[LANGUAGE_KEY] = language
-            shown[LANGUAGE_KEY] = stored_setting(stored[LANGUAGE_KEY])
+            shown[LANGUAGE_KEY] = SETTING_DEFAULT if stored[LANGUAGE_KEY] is None else stored[LANGUAGE_KEY]    # an unknown value is replaced
         if rebrickable_lost_parts_rule is not None:
             wanted[lost_parts.KEY] = rebrickable_lost_parts_rule
             shown[lost_parts.KEY] = stored[lost_parts.KEY] if stored[lost_parts.KEY] in lost_parts.RULE_VALUES else lost_parts.DEFAULT_RULE

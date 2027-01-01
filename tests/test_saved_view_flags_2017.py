@@ -5,11 +5,10 @@ import re
 import subprocess
 import uuid
 
-import jinja2
-
 from brickwork.core import saved_views
 from tests import rendered
 from tests.app4 import STAMP, coll, pair  # noqa: F401 (fixtures)
+from tests.jinja_env import environment
 
 ROOT = Path(__file__).resolve().parents[1]
 RUNTIME = ROOT / 'tests' / 'toni_saved_view_flags_runtime.cjs'
@@ -72,7 +71,7 @@ def test_bw_sets_template_emits_copy_flag_ids():
     source = BW_SETS_TEMPLATE.read_text(encoding='utf-8')
     match = re.search(r'<script type="application/json" data-bp-copy-flags>(.*?)</script>', source)
     assert match is not None
-    env = jinja2.Environment()
+    env = environment(autoescape=False)
     env.filters['tojson'] = json.dumps
     template = env.from_string(match.group(1))
 

@@ -70,3 +70,4 @@ One file per decision that binds future work: the API contract, the data model, 
 | [0061](0061-instruction-pdfs-read-from-a-mounted-folder.md) | Instruction PDFs read from a mounted folder | accepted; amends 0033 and 0057 | 2026-12-28 |
 | [0062](0062-read-codes-with-zxing-wasm.md) | Barcodes and Data Matrix codes are read with a vendored zxing-wasm, the same in every browser | accepted | 2026-12-28 |
 | [0063](0063-saved-views-keep-filters-by-id.md) | Saved views keep filters by id | accepted | 2026-12-29 |
+| [0069](0069-translations-with-gettext.md) | Translations use gettext with the English sentence as the key; English reads no catalogue | accepted | 2027-01-01 |

@@ -18,6 +18,7 @@ from brickwork.demo import clock, frames_setdetail
 from scripts import screen_gate
 from brickwork.web import model_views
 from tests import model3d_helpers, rendered
+from tests.jinja_env import environment
 from tests.test_orders_frame import fetch
 
 COPY = frames_setdetail.COPY
@@ -569,7 +570,7 @@ def test_the_sell_box_chevron_rule_aligns_to_the_first_line():
 def test_missing_identity_splits_missing_and_damaged():
     """The short-part deficit line splits missing and damaged pieces and caps damaged at the rest (#1396)."""
     templates_dir = Path(__file__).resolve().parents[1] / 'templates'
-    env = jinja2.Environment(loader=jinja2.FileSystemLoader(str(templates_dir)))
+    env = environment(str(templates_dir), autoescape=False)
     env.tests['plain_day'] = lambda value: False
     env.globals.update(toni_part_name=lambda name: name, toni_nowrap_tail=lambda text: text, toni_icon=lambda name: '')
     missing_identity = env.get_template('web/toni/brickwork/collection_modules.html').module.missing_identity

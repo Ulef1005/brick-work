@@ -32,3 +32,5 @@ Pygments==2.21.1
 tomli==2.5.0
 # bs4 is the metapackage the tests' import name resolves through; beautifulsoup4 and soupsieve moved to requirements.txt (the Official instructions source parses HTML at runtime)
 bs4==0.0.2
+# Message catalogues (scripts/translations.py, ADR 0069); the running app reads them with the standard library
+babel==2.19.0

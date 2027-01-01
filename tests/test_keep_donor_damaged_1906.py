@@ -2,11 +2,11 @@
 from pathlib import Path
 import re
 
-from jinja2 import Environment
 import pytest
 
 from brickwork.core import collection, lending
 from tests.app4 import coll, pair  # noqa: F401  (fixtures)
+from tests.jinja_env import environment
 from tests.test_keep_available_1824 import item_of
 from tests.test_lend_and_return_1823 import add_line, local_item, make_whole
 from tests.test_lent_parts_1821 import PLATE
@@ -33,7 +33,7 @@ def check_all(coll, cid):
 def sentences(row):
     """The Keep and the Dissolve sentence of `part_out_sheet`; the macro uses nothing else of its template."""
     macro = re.search(r'{% macro part_out_sheet\(.*?{% endmacro %}', TEMPLATE.read_text(encoding='utf-8'), re.S).group(0)
-    html = str(Environment().from_string(macro).module.part_out_sheet(row['selected'], row))
+    html = str(environment(autoescape=False).from_string(macro).module.part_out_sheet(row['selected'], row))
     return tuple(re.search(f'<b>{title}</b><small>(.*?)</small>', html, re.S).group(1) for title in ('Keep as donor', 'Dissolve copy'))
 
 

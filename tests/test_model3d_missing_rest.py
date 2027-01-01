@@ -3,12 +3,11 @@ from contextlib import closing
 from pathlib import Path
 import re
 
-import jinja2
-
 from brickwork.core import models3d
 from brickwork.core.connect import connect
 from tests import model3d_helpers
 from tests.app4 import app4, client, coll, pair, world  # noqa: F401
+from tests.jinja_env import environment
 from tests.model3d_helpers import add_model
 from tests.test_model3d_full_view import (
     _SYNTHETIC_SIDECAR,
@@ -115,7 +114,7 @@ def test_missing_tab_default_colour_option_is_part_colour_not_pale(app4, pair, t
 
 
 def test_macro_naming_depends_on_rest():
-    env = jinja2.Environment(loader=jinja2.FileSystemLoader(str(TEMPLATES_DIR)), autoescape=True)
+    env = environment(str(TEMPLATES_DIR))
     tmpl = env.from_string(
         "{% from 'web/toni/brickwork/missing_colour_choice.html' import missing_colour_choice %}"
         "{{ missing_colour_choice('part', rest=rest) }}"

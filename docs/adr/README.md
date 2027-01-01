@@ -75,3 +75,4 @@ One file per decision that binds future work: the API contract, the data model, 
 | [0067](0067-second-factor-in-the-sign-in-file.md) | A second factor in the sign-in file | accepted; amends 0064 | 2027-01-01 |
 | [0068](0068-move-files-are-taken-in-at-the-start.md) | Move files are taken in at the start | accepted | 2027-01-01 |
 | [0069](0069-translations-with-gettext.md) | Translations use gettext with the English sentence as the key; English reads no catalogue | accepted | 2027-01-01 |
+| [0070](0070-set-facts-at-the-build.md) | Facts about sets are worked out when the catalogue is built | accepted | 2027-01-01 |

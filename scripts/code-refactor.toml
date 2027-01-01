@@ -115,7 +115,7 @@ files = [
     "brickwork/core/collection.py", "brickwork/core/items.py", "brickwork/core/figures.py", "brickwork/core/figure_parts.py",
     "brickwork/core/ownership.py", "brickwork/core/stock.py", "brickwork/core/part_inventory.py", "brickwork/core/part_groups.py",
     "brickwork/core/part_size.py", "brickwork/core/size_search.py", "brickwork/core/part_search.py", "brickwork/core/part_misses.py", "brickwork/core/part_tree.py", "brickwork/core/completeness.py", "brickwork/core/build_state.py", "brickwork/core/try_one.py", "brickwork/core/lending.py", "brickwork/core/gaps.py", "brickwork/core/duplicates.py",
-    "brickwork/core/supersets.py", "brickwork/core/stickers.py", "brickwork/core/labels.py", "brickwork/core/undo.py",
+    "brickwork/core/supersets.py", "brickwork/core/set_facts.py", "brickwork/core/stickers.py", "brickwork/core/labels.py", "brickwork/core/undo.py",
     "brickwork/core/ledger.py", "brickwork/core/deductions.py", "brickwork/core/transaction.py", "brickwork/core/stand_ins.py",
 ]
 
@@ -224,7 +224,7 @@ files = [
     "brickwork/store4/rebrickable_api.py", "brickwork/store4/fetched.py", "brickwork/store4/lookup.py", "brickwork/store4/mappings.py",
     "brickwork/store4/merge.py", "brickwork/store4/jobs.py", "brickwork/store4/connect.py", "brickwork/store4/part_list_read.py",
     "brickwork/store4/rowlog.py", "brickwork/store4/audit.py", "brickwork/store4/errors.py", "brickwork/store4/keys.py",
-    "brickwork/store4/sizekey.py", "brickwork/store4/csv_safe.py", "brickwork/store4/builder.py", "brickwork/store4/layers.py",
+    "brickwork/store4/sizekey.py", "brickwork/store4/csv_safe.py", "brickwork/store4/builder.py", "brickwork/store4/layers.py", "brickwork/store4/set_facts.py",
     "brickwork/store4/price_trim.py", "brickwork/store4/backup_file.py", "brickwork/store4/upgrade_copy.py", "brickwork/store4/untrusted.py", "brickwork/store4/use_lock.py",
     "brickwork/store4/build_child.py", "brickwork/store4/reconciling.py",
 ]

@@ -258,7 +258,8 @@ def check_collection(db):
 
 @_judged
 def check_catalogue(db):
-    """Judge a catalogue from outside, or raise `Untrusted`: only what `catalogue.sql` makes, and an older one may lack the LDraw tables.
+    """Judge a catalogue from outside, or raise `Untrusted`: only what `catalogue.sql` makes, and an older one may lack the LDraw tables
+    and `set_fact`.
 
     It also replaces the search index of the file (`_new_search_index`), so `db` is changed."""
     objects, fresh = _objects(db), _fresh_catalogue()
@@ -277,7 +278,7 @@ def check_catalogue(db):
             same = fresh.get(key) == (table, _words(sql))
         if not same:
             raise Untrusted(f'{LAYOUT} (differs in: {" ".join(key)})')
-    missing = sorted(key for key, (table, _) in fresh.items() if key not in objects and not table.startswith('ldraw_'))
+    missing = sorted(key for key, (table, _) in fresh.items() if key not in objects and table != 'set_fact' and not table.startswith('ldraw_'))
     if missing:
         raise Untrusted(f'{LAYOUT} (missing: {", ".join(" ".join(key) for key in missing[:3])})')
     _new_search_index(db)

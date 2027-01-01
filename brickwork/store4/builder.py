@@ -25,6 +25,7 @@ from .layers import DEFAULT_LAYERS, FTS_INSERT, _insert, _name_key, read_ldraw, 
 from .lookup import REBRICKABLE_NAMESPACE
 from .mappings import MAPPINGS_DIR, read_mapping
 from .seeds import FIXED_COLORS, LOCAL_BASE, CollectionSeed, OldCatalogue, Seeds
+from .set_facts import write_set_facts
 from .swap import build_lock, check_new, new_path, publish, recheck_merged, remove_new
 
 ITEM_COLS = ('id', 'kind', 'kind_source', 'name', 'name_key', 'size_key', 'year', 'num_parts', 'theme_id', 'category_id', 'material',
@@ -599,6 +600,7 @@ def _load(db, dump, old, coll, seeds, app_version, started_at, now, mappings_dir
     ctx.ldraw = ldraw
     for layer in LAYERS:
         layer(db, ctx)
+    write_set_facts(db)
     if ctx.report:
         counts.update(ctx.report)
         mapping_version = shipped_version(ctx.mappings_dir)

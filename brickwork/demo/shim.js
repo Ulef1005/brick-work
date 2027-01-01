@@ -1,5 +1,5 @@
 /* Brick Work static demo: loaded first on every exported page (brickwork/demo/export.py).
-   Reads the pages make are answered from the saved JSON; every write is answered with "not saved";
+   Reads the pages make are answered from the saved JSON (the 3D view's pieces too); every write is answered with "not saved";
    links to pages outside the demo say so instead of failing. No storage, no network beyond this site. */
 (() => {
   'use strict';
@@ -73,6 +73,23 @@
   });
 
   const realFetch = window.fetch.bind(window);
+  // A tapped piece of the 3D view: one saved file per model holds the panel of every position (`inst`).
+  const partFiles = new Map();
+  const partOf = async key => {
+    const [path, query = ''] = key.split('?');
+    if (!path.endsWith('/3d/part')) return null;
+    const args = query.split('&');
+    const inst = args.find(a => /^inst=[0-9]+$/.test(a));
+    if (!inst) return null;
+    const rest = args.filter(a => a !== inst).join('&');
+    const file = demo.parts && demo.parts[path + (rest ? '?' + rest : '')];
+    if (!file) return null;
+    // A failed load is not kept: the next tap loads the file again.
+    if (!partFiles.has(file)) partFiles.set(file, realFetch(base + file).then(r => r.ok ? r.json() : null).catch(() => null).then(loaded => { if (!loaded) partFiles.delete(file); return loaded; }));
+    const saved = await partFiles.get(file);
+    const fragment = saved && saved.html[saved.at[Number(inst.slice(5))]];
+    return typeof fragment === 'string' ? new Response(fragment, {status: 200, headers: {'Content-Type': 'text/html; charset=utf-8'}}) : null;
+  };
   window.fetch = async (input, init = {}) => {
     const href = typeof input === 'string' ? input : input.url;
     const method = (init.method || (typeof input === 'object' && input.method) || 'GET').toUpperCase();
@@ -80,6 +97,8 @@
     const json = (status, body) => new Response(JSON.stringify(body), {status, headers: {'Content-Type': 'application/json'}});
     if (method !== 'GET' && method !== 'HEAD') { toast(demo.note); return json(403, {message: demo.note}); }
     if (key && demo.gets[key]) return realFetch(base + demo.gets[key]);
+    const part = key && await partOf(key);
+    if (part) return part;
     if (key && !key.startsWith('/static/') && !/^\/models\/[0-9]+\.glb$/.test(key)) return json(404, {message: 'Not part of the demo'});
     return realFetch(input, init);
   };

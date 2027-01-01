@@ -78,6 +78,12 @@ def validate(response, operation_id, status='200'):
     return response
 
 
+def item_body(client, item_id):
+    """The `Item` body as other answers nest it: what `/items/{id}` answers, without its `facts`."""
+    body = validate(call(client, f'/items/{item_id}'), 'get_items_by_id').json['data']
+    return {k: v for k, v in body.items() if k != 'facts'}
+
+
 def add_files(coll, pair, world):
     """A cached picture (number 1) of the keep set and a PDF record (number 1) for it, with bytes under the media folder (beside the database)."""
     from tests.app4 import STAMP

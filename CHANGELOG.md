@@ -3,6 +3,7 @@
 ## Unreleased
 
 - **Stricter browser rules** (#2038). With `BW_SECURE_COOKIES=1`, Brick Work now also tells the browser to use only HTTPS for its address for a year, so set it only when HTTPS stays. Behind a reverse proxy this needs `BW_TRUSTED_PROXIES`. Other websites cannot show Brick Work inside their own pages, and the browser blocks embedded plug-in content.
+- **A setting for "Try one tonight"** (#2055). The API v2 and the MCP tools read and change `try_one_tonight`, the switch for the coming suggestions of sets to check or build. It is on by default, and a change has an Undo.
 
 ## Brick Work 1.4.0 (schema 4.17) · 2027-01-02
 

@@ -2,11 +2,13 @@
 import argparse
 from contextlib import contextmanager
 import json
+import logging
 import sys
 
 from flask import Flask
 
 from .. import settings
+from ..store4 import use_lock
 from . import admin_ops
 
 READ_OPERATIONS = set()
@@ -50,6 +52,7 @@ def build_parser():
     sub = parser(move, 'export', 'move_export', help='write a move file, without API tokens and stored keys')
     sub.add_argument('--output', help='the file to write (must not exist)')
     parser(move, 'check', 'move_check', help='check a move file or a database; nothing is changed').add_argument('file')
+    parser(move, 'take-in', 'move_take_in', help='take in the file in the folder restore (stop Brick Work first)')
     # The 3.3 -> 4.0 migration is store4's; this is the name the design gives it (`brickwork migrate4`, data-model-design 8.2).
     migrate4 = parser(commands, 'migrate4', 'migrate4')
     migrate4.add_argument('--in', dest='src', required=True, help='the 3.3 collection file (read-only; stop the 3.3 app or give a copy)')
@@ -150,10 +153,53 @@ def build_parser():
 
 @contextmanager
 def application_context(operation):
+    """The app context of a command, holding the in-use lock: no take-in replaces the database under a running command (#2044).
+
+    Every command that uses the database comes through here, `worker` included. Not through here: `migrate4` writes another file, and
+    `mcp` takes the lock in `setup_app` (its plain client mode opens no database). `move take-in` needs the database alone, and
+    `move check` does not use it."""
     app = Flask(__name__)
     settings.apply(app)
     with app.app_context():
+        if operation not in ('move_take_in', 'move_check'):
+            use_lock.hold(admin_ops.brickwork_path())
         yield
+
+
+@contextmanager
+def _silent(logger):
+    """Keep `logger` quiet for a command that prints the same messages itself, so that each one appears once."""
+    handler, propagate = logging.NullHandler(), logger.propagate
+    logger.addHandler(handler)
+    logger.propagate = False
+    try:
+        yield
+    finally:
+        logger.removeHandler(handler)
+        logger.propagate = propagate
+
+
+def _move_take_in(as_json):
+    """`brickwork move take-in`. Exit 0 for every status: the old database is whole and the app may start."""
+    from ..core import take_in
+    from ..core.read_only import read_only
+    try:
+        with application_context('move_take_in'), _silent(logging.getLogger(take_in.__name__)):
+            path = admin_ops.brickwork_path()
+            if not read_only():
+                result = take_in.take_in(path)
+            elif take_in._offered(path):
+                result = dict(status='read_only', message='This is a read only instance: nothing is taken in.', file=None, replaced=None)
+            else:
+                result = dict(status='nothing', message='There is no file to take in.', file=None, replaced=None)
+        if as_json:
+            print(json.dumps(result, indent=2))
+        elif result['status'] != 'nothing':
+            print(result['message'], file=sys.stdout if result['status'] in ('taken_in', 'finished') else sys.stderr)
+        return 0
+    except Exception as error:                                 # `take_in.Stuck` too
+        print('Move error: ' + _safe_error(error), file=sys.stderr)
+        return 1
 
 
 def _safe_error(error):
@@ -237,12 +283,15 @@ def main(argv=None):
     if operation == 'mcp':
         from ..core.errors import BrickWorkError
         from ..core.mcp.server import run
+        from ..core.take_in import Stuck
         try:
             run(**args)
-        except BrickWorkError as error:
+        except (BrickWorkError, use_lock.TakeInPending, Stuck) as error:
             print(f'MCP error: {error}', file=sys.stderr)
             return 1
         return 0
+    if operation == 'move_take_in':
+        return _move_take_in(as_json)
     if operation == 'trim_prices':
         from ..core.connect import catalogue_path
         from ..store4 import price_trim
@@ -493,6 +542,9 @@ def main(argv=None):
             except Exception as error:
                 print(f'Web error: {_safe_error(error)}', file=sys.stderr)
                 return 1
+    except use_lock.TakeInPending as error:
+        print(f'Web error: {_safe_error(error)}', file=sys.stderr)
+        return 1
     except Exception:
         print('Web error: could not initialize application context', file=sys.stderr)
         return 1

@@ -15,7 +15,7 @@ import sqlite3
 import subprocess
 import sys
 
-from . import backup_file, swap
+from . import backup_file, swap, use_lock
 from .backup_file import RESERVE, STAMP
 from .connect import SCHEMA_VERSION, UPGRADES, _meta, _newer, _uri, connect, now
 from .errors import BuildBusy, CatalogueError, CatalogueMismatch, SchemaMismatch, StaleSchema, Unsupported, UpgradeFailed
@@ -230,10 +230,12 @@ def _trim(db, delete, strip):
 def _vacuum_child(path, lock):
     """VACUUM and empty the `-wal` file in a child process whose temporary file goes beside the database; returns None, or its error in one line.
     A damaged database raises `TrimError`: trying again cannot help.
-    The child inherits `lock`'s descriptor so the trim lock stays held if the parent is killed while VACUUM runs."""
+    The child inherits `lock`'s descriptor so the trim lock stays held if the parent is killed while VACUUM runs, and the in-use lock's, so
+    that no take-in replaces the database under it."""
     try:
         child = subprocess.run([sys.executable, '-I', '-c', VACUUM_CODE, str(path)], env=dict(os.environ, SQLITE_TMPDIR=str(path.parent)),
-                               stdin=subprocess.DEVNULL, capture_output=True, text=True, errors='replace', pass_fds=(lock.fileno(),))
+                               stdin=subprocess.DEVNULL, capture_output=True, text=True, errors='replace',
+                               pass_fds=(lock.fileno(), *use_lock.descriptors(path)))
     except OSError as error:
         return str(error)
     if child.returncode == 0:

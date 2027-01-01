@@ -14,7 +14,7 @@ import sqlite3
 import stat
 import tempfile
 
-from . import move
+from . import media, move
 from .connect import catalogue_path
 from ..store4 import backup_file, swap, untrusted, use_lock
 from ..store4.errors import BuildBusy
@@ -454,3 +454,46 @@ def take_in(path, catalogue=None):
     elif result['status'] != 'nothing':
         _log.warning('%s', result['message'])
     return result
+
+
+# ---------- the start ----------
+
+FOLDERS = ('data/images/own', 'data/instructions', 'data/models/own')   # the user's own files below the media root
+
+
+def _offered(path):
+    """True when a file in `restore/` asks to be taken in; for a read only instance, which only says that it leaves it there."""
+    try:
+        return bool(_candidates(Path(path).resolve().parent))
+    except (_Refused, OSError):
+        return False
+
+
+def make_folders(path):
+    """Make `restore/` and the folders for the user's own files, so that files can be put there before the first use.
+
+    Only below a folder that exists: a disk that is not mounted must not be hidden by a new folder in its place."""
+    path = Path(path).resolve()
+    root = media.root_for(path)
+    for base, name in ((path.parent, RESTORE), *((root, name) for name in FOLDERS)):
+        folder = base / name
+        try:
+            if base.is_dir() and not folder.is_symlink():
+                folder.mkdir(parents=True, exist_ok=True)
+        except OSError as error:
+            _log.warning('The folder %s could not be made (%s)', folder, error)
+
+
+def start(path, locked):
+    """What the app does before anything opens the database: take a file in, then hold the in-use lock until the process ends.
+
+    `entrypoint.sh` runs the take-in itself and says so, or a refused file would be checked twice, and a gunicorn worker that restarts
+    would take a file in in the middle of the day."""
+    if not locked:
+        if os.environ.get('BRICKWORK_TAKE_IN') != 'done':
+            take_in(path)
+    elif _offered(path):
+        _log.info('This is a read only instance: nothing is taken in.')
+    use_lock.hold(path)
+    if not locked:
+        make_folders(path)

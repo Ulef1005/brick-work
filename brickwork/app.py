@@ -76,7 +76,7 @@ def setup_app(app: Flask) -> None:
     from .api2 import register as register_v2
     register_v2(app)
 
-    from .core import admin as core_admin, keys as core_keys
+    from .core import admin as core_admin, keys as core_keys, take_in
     from .api.transport import read_only
     from .core.connect import connect as open_collection, upgrade as upgrade_collection
     from .core.pipeline import database_path
@@ -90,6 +90,8 @@ def setup_app(app: Flask) -> None:
     with app.app_context():
         startup_path = database_path()
         locked = read_only()
+    # First of all: a move file replaces the database, which works only while nothing has it open (#2044).
+    take_in.start(startup_path, locked)
     if startup_path.is_file():
         if not locked:
             upgrade_collection(startup_path)

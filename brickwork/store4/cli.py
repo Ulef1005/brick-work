@@ -19,7 +19,7 @@ import sys
 import time
 import urllib.request
 
-from . import copies, jobs, pending
+from . import copies, jobs, pending, use_lock
 from .activate import activate
 from .builder import build
 from .bricklink_list import import_bricklink
@@ -800,6 +800,7 @@ def main(argv=None, *, fetch=http_fetch, mappings_dir=MAPPINGS_DIR, now=None, ou
     say = (lambda *a: None) if args.json else (lambda *a: print(*a, file=out, flush=True))
     command = args.command
     try:
+        use_lock.hold(paths.collection)
         if args.group == 'copy':
             result = do_copy(paths, args)
         elif args.group == 'fetch':
@@ -820,7 +821,7 @@ def main(argv=None, *, fetch=http_fetch, mappings_dir=MAPPINGS_DIR, now=None, ou
             result = do_status(paths)
         if args.group == 'catalogue' and command in ('import', 'rebuild', 'reconcile'):
             result['part_lists'] = part_list_summary(paths)
-    except (Store4Error, OSError, ValueError, sqlite3.Error) as exc:
+    except (Store4Error, OSError, ValueError, sqlite3.Error, use_lock.TakeInPending) as exc:
         print(json.dumps(dict(error=str(exc))) if args.json else f'error: {exc}', file=out if args.json else sys.stderr)
         return 1
     if args.json:

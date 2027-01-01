@@ -39,6 +39,10 @@ settings.local.json
 
 # Local data
 data/
+# A database in the checkout has its move file folders beside it (#2044)
+/restore/
+/replaced/
+/.take-in/
 
 # Hidden folders
 .?*

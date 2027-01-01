@@ -21,6 +21,14 @@ then
     exit 1
 fi
 
+# Take in a move file from the folder restore, before anything opens the database (#2044). It fails only when a stopped move can be neither finished nor undone.
+if ! brickwork move take-in
+then
+    echo "Brick Work could not finish a stopped move; the server will not start. Do not delete the folders .take-in and replaced." >&2
+    exit 1
+fi
+export BRICKWORK_TAKE_IN=done
+
 if ! brickwork setup --if-missing
 then
     echo "Brick Work setup failed; the server will not start." >&2

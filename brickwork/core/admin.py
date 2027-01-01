@@ -233,9 +233,14 @@ def ensure_collection(path):
     from contextlib import closing
     from pathlib import Path
     from .connect import connect
+    from . import take_in
+    from ..store4 import use_lock
     Path(path).parent.mkdir(parents=True, exist_ok=True)
+    use_lock.hold(path)                 # again: a new folder had no place for the lock file before
     with closing(connect(path, require_catalogue=False)) as db:
-        return seed_new(db)
+        seeded = seed_new(db)
+    take_in.make_folders(path)
+    return seeded
 
 
 def effective_priority(raw):

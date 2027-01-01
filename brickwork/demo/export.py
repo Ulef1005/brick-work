@@ -3,8 +3,9 @@
 The app runs in-process on a synthetic store (dataset.py) under the site's base path, so every
 `url_for` link already carries it. Pages are crawled from fixed seeds and only along the routes the
 demo includes; links to anything else become "not part of the demo". The JSON the pages read (the
-Prices records and their details) is saved beside them. A small script (shim.js), loaded first on
-every page, answers those reads from the saved files and every write with "not saved".
+Prices records and their details) is saved beside them, and so are the 3D view's piece panels. A small
+script (shim.js), loaded first on every page, answers those reads from the saved files and every write
+with "not saved".
 """
 from contextlib import closing
 import hashlib
@@ -156,6 +157,34 @@ def reads(client, base, pages=None):
     return out
 
 
+def parts_of(client, base, pages):
+    """The piece panels of the 3D view: {part key without inst: {'at': [index into html, one per position], 'html': [distinct fragments]}}.
+    One answer names all positions of its line, so those are not asked again; the first 404 ends the model."""
+    out = {}
+    for url in sorted({u for text in pages.values() for u in re.findall(r'\sdata-bm-part-url="([^"]+)"', text)}):
+        key = key_of(url, base)
+        if not key or key in out:
+            continue
+        at, fragments, position = {}, [], 0
+        while True:
+            if position not in at:
+                asked = key + ('&' if '?' in key else '?') + 'inst=%d' % position
+                reply = client.get(asked, base_url='http://demo.invalid' + base.rstrip('/'))
+                if reply.status_code == 404:
+                    break
+                if reply.status_code != 200:
+                    raise RuntimeError(f'demo piece {asked} answered {reply.status_code}')
+                text = reply.get_data(as_text=True)
+                if text not in fragments:
+                    fragments.append(text)
+                line = re.search(r'\sdata-instances="([^"]*)"', text)
+                for covered in [position, *(json.loads(html.unescape(line[1])) if line else [])]:
+                    at[covered] = fragments.index(text)
+            position += 1
+        out[key] = {'at': [at[i] for i in range(position)], 'html': fragments}
+    return out
+
+
 def item_pages(store):
     """The item pages the lists link to from rows their script builds: every owned set, one item of each other kind that is held loose
     (a few figures, gear, books, catalogs), and some parts in one colour each."""
@@ -262,6 +291,9 @@ def rewrite(text, base, pages, types=None):
             return match.group(0) if picture[1] == '0' else start + base + 'manage/images/' + picture[1] + '.' + types.get(picture[1], 'png') + end
         if key in pages:
             return start + base + file_of(key).removesuffix('index.html') + end
+        model = re.fullmatch(r'(/collection/item/[0-9]+)\?model=[0-9]+', key)   # Back from the 3D view: a demo set has one model, so the set's page is the same
+        if model and start.lstrip().startswith('href=') and model[1] in pages:
+            return start + base + file_of(model[1]).removesuffix('index.html') + end
         if start.strip().startswith('data-'):
             return match.group(0)  # endpoint templates; the shim answers them at run time
         return start + '#demo-not-included' + end
@@ -358,6 +390,7 @@ def export(out, base='/brick-work/demo/', data=dataset.DATA, rich=True, world='s
             patched = clock.freeze_clock()              # prices go stale after a week and pages show relative dates: the demo's "now" is fixed
             counts['checks'] = checks.stage(store, plan if rich else None)
             pages, skipped, saved = render(client, base, data, store)
+            parts = parts_of(client, base, pages)       # before sync_pages changes the store, while the clock is frozen
             images = pictures_of(store)
             counts['pictures'] = len(images)
             models = models_of(store)
@@ -396,11 +429,19 @@ def export(out, base='/brick-work/demo/', data=dataset.DATA, rich=True, world='s
         (out / name).parent.mkdir(parents=True, exist_ok=True)
         (out / name).write_text(neutral(text, hidden, version), encoding='utf-8')
         gets[key] = name
+    part_files = {}
+    for index, (key, part) in enumerate(sorted(parts.items())):
+        name = f'data/parts-{index:04d}.json'
+        (out / name).parent.mkdir(parents=True, exist_ok=True)
+        fragments = [neutral(rewrite(text, base, pages, types), hidden, version) for text in part['html']]
+        (out / name).write_text(json.dumps({'at': part['at'], 'html': fragments}, ensure_ascii=False), encoding='utf-8')
+        part_files[key] = name
     counts['crawl_limit'] = LIMIT
     manifest = dict(base=base, note=NOTE, pages={k: file_of(k).removesuffix('index.html') for k in sorted(every)},
-                    gets=gets, skipped=skipped, counts=counts, **({'pictures': types} if types else {}), **({'sync_note': SYNC_NOTE} if again else {}))
+                    gets=gets, skipped=skipped, counts=counts, **({'pictures': types} if types else {}), **({'sync_note': SYNC_NOTE} if again else {}),
+                    **({'parts': part_files} if part_files else {}))
     shim = (Path(__file__).with_name('shim.js').read_text(encoding='utf-8')
-            .replace('/*MANIFEST*/null', json.dumps({k: manifest[k] for k in ('base', 'note', 'sync_note', 'pages', 'gets', 'pictures') if k in manifest})))
+            .replace('/*MANIFEST*/null', json.dumps({k: manifest[k] for k in ('base', 'note', 'sync_note', 'pages', 'gets', 'pictures', 'parts') if k in manifest})))
     (out / 'demo-shim.js').write_text(shim, encoding='utf-8')
     start = base + manifest['pages']['/collection/sets']
     (out / 'index.html').write_text(f'<!doctype html><html lang="en"><meta charset="utf-8"><title>Brick Work demo: try it in your browser</title>'

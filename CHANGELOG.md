@@ -23,6 +23,8 @@
 - **Counts of a loose minifigure that were never recorded stay empty** (#1946). The import of a complete export wrote 0 for missing, damaged and checked, which means "looked, none".
 - **Pictures on 3D parts stay** (#2099). With more than 300 parts in one list, a 3D picture that was still on the page could go blank. Brick Work now only frees pictures that no part on the page uses.
 - **A sealed copy keeps its parts** (#2099). A new version of a custom set's parts list no longer changes a copy marked as sealed. The comparison and the import name the copy and ask you to change its completeness first.
+- **Switches in the full 3D view show when they are on** (#2095). **Can I build it?**, **Colour by section** and **Missing** looked the same on and off there. They now look as on the set page, in light and dark.
+- **The 3D view in the demo leads back and names parts** (#1765). In the online demo, **Back** in the full 3D view opens the set page again, and a click on a piece shows its part.
 
 ## Brick Work 1.4.0 (schema 4.17) · 2027-01-01
 

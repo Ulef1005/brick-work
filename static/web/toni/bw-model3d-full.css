@@ -11,6 +11,11 @@
   font-weight: 600;
 }
 
+/* Can I build it? is a link here: no underline, as the set page's button. */
+.bm-full-head .bm-build-switch {
+  text-decoration: none;
+}
+
 .bm-full-tabs {
   display: flex;
   gap: 22px;

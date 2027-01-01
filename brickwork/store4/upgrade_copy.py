@@ -128,10 +128,8 @@ def _recorded(file, path):
     """What the lock file says about an unfinished upgrade, as (copy, its version, target), or None. The last whole record that names a
     finished copy of this database counts, so a record that was cut off never hides an earlier one. Anything else is ignored and is
     never a reason to delete."""
-    file.seek(0)
+    file.seek(max(0, os.fstat(file.fileno()).st_size - 4096))           # the end: records are appended
     content = file.read(4096)
-    if os.fstat(file.fileno()).st_size > len(content):
-        return None
     pattern = re.compile(f'^({_name(path)})' + r'\n(\d+\.\d+)\n', re.ASCII | re.MULTILINE)
     copies = [copy for _, _, copy in _copies(path)]
     for found in reversed(list(pattern.finditer(os.fsdecode(content)))):
@@ -161,10 +159,10 @@ def record(file, path, copy, version):
         if first is not None and (found is None or (found[0], found[2]) != (first, SCHEMA_VERSION)):
             text = f'{first.name}\n{SCHEMA_VERSION}\n'
             size = os.fstat(file.fileno()).st_size
-            if found is None or size > 2048:
+            if found is None:                                       # nothing in it is worth keeping
                 file.seek(0)
                 file.truncate()
-            else:                                                   # append: a valid record is never lost by writing a new one
+            else:                                                   # append, however long the file is: a valid record is never lost
                 file.seek(size - 1)
                 if file.read(1) != b'\n':                           # a cut-off record must neither join the new one nor look whole
                     text = '?\n' + text

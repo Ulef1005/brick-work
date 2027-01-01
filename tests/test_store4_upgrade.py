@@ -687,7 +687,7 @@ def test_foreign_contents_of_the_lock_file_are_ignored(tmp_path, monkeypatch, co
         'other database': f'{other.name}\n4.17\n'.encode(),
         'no last newline': f'{older.name}\n4.17'.encode(),
         'missing file': f'brickwork.db.before-upgrade-4.0-20210101T000000000000Z\n{SCHEMA_VERSION}\n'.encode(),
-        'oversized': b'some text\n' * 500 + record_of(older).encode(),
+        'oversized': record_of(older).encode() + b'some text\n' * 500,
     }[content])
     if fails:
         break_second_step(monkeypatch)
@@ -750,17 +750,29 @@ def test_a_record_is_appended_and_a_cut_off_one_does_not_hide_the_earlier_one(tm
     assert first in copies(path)
 
 
-def test_a_long_lock_file_is_started_again_with_the_last_record(tmp_path, monkeypatch):
+def test_a_long_lock_file_keeps_its_last_record_when_writing_a_new_one_fails(tmp_path, monkeypatch):
     path = tmp_path / 'brickwork.db'
     first = halfway(path, monkeypatch)
     older = old_copy(path)
-    lock_file(path).write_text(record_of(older, '4.12') * 45 + record_of(first, '4.12'))
-    assert 2048 < lock_file(path).stat().st_size < 4096
+    before = record_of(older, '4.12') * 200 + record_of(first, '4.12')
+    lock_file(path).write_text(before)
+    assert lock_file(path).stat().st_size > 2 * 4096
+
+    def fail(descriptor):
+        raise OSError('synthetic')
+
     with monkeypatch.context() as patch:
         break_second_step(patch)
+        with monkeypatch.context() as broken:
+            broken.setattr(upgrade_copy.os, 'fsync', fail)
+            with pytest.raises(UpgradeFailed):
+                bring_up_to_date(path)
+        assert lock_file(path).read_text().startswith(before)
         with pytest.raises(UpgradeFailed):
             bring_up_to_date(path)
-    assert lock_file(path).read_text() == record_of(first)
+        assert lock_file(path).read_text() == before + record_of(first)
+    assert bring_up_to_date(path) == SCHEMA_VERSION
+    assert first in copies(path) and older not in copies(path) and lock_file(path).read_bytes() == b''
 
 
 @pytest.mark.parametrize('failing', ['read', 'write'])

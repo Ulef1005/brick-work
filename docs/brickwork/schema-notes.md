@@ -296,3 +296,19 @@ as NULL (`as_current`).
   (phase back to `draft`, its lines updated in place by line number) instead of answering `duplicate`; the event is an ordinary, undoable `import`.
 - **Suggestions are not stored differently.** `suggestions_json` keeps its shape (`item_id`, `label`); the new candidates (longest-prefix and all-words
   matches against `catalogue.bricklink_item` names, `orders._near`) go into it, at most ten, never placed by the importer.
+
+## 4.18 Kept duplicates (#2052)
+
+One in-place step, `UPGRADES['4.17']`, one `ALTER TABLE ... ADD COLUMN` statement, the same as in `brickwork.sql`
+(`tests/test_schema_418_2052.py`).
+
+- **`copy.kept_copies`** (nullable whole number, `CHECK(kept_copies IS NULL OR kept_copies>=2)`), NULL for every copy already there.
+  A set is a duplicate when it has two or more live copies. Choosing to keep them all writes the number of live copies at that moment
+  into every one of them, in one receipt with Undo. The choice holds only while every live copy carries the mark and the mark equals
+  the current number. So it ends by itself after adding a copy, removing one, or removing one and adding another
+  (`core/duplicates.py`). No API and no screen uses it yet; they come in later steps of #299.
+- **No table.** There is no separate table for the choice. The mark is part of the copy row.
+- **Older receipts.** Undo receipts written before the step read the column as NULL (`as_current`).
+- **Merge.** The mark moves with its copy when two sets are merged, and undoing the merge restores both choices.
+- **Export and import.** The own export writes the field on a copy only when it is set. The import takes a whole number of at least 2.
+  A file without it reads as not kept.

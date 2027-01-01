@@ -74,14 +74,14 @@ def test_416_file_upgrades_to_the_schema_of_a_fresh_file_and_only_once(tmp_path)
     old = file_416(tmp_path)
     assert version(old) == '4.16'
     assert 'saved_view' not in {r[1] for r in master(old) if r[0] == 'table'}
-    assert upgrade(old) == '4.17' == SCHEMA_VERSION
-    assert version(old) == '4.17' == SCHEMA_VERSION
+    assert upgrade(old) == '4.18' == SCHEMA_VERSION
+    assert version(old) == '4.18' == SCHEMA_VERSION
     assert master(old) == master(fresh)
     assert columns(old, 'saved_view') == columns(fresh, 'saved_view')
     before = master(old)
     with closing(sqlite3.connect(old)) as db:
         meta_before = dict(db.execute('SELECT key, value FROM meta').fetchall())
-    assert upgrade(old) == '4.17'
+    assert upgrade(old) == '4.18'
     with closing(sqlite3.connect(old)) as db:
         meta_after = dict(db.execute('SELECT key, value FROM meta').fetchall())
     assert master(old) == before and meta_after == meta_before
@@ -99,7 +99,7 @@ def test_416_file_with_rows_keeps_every_row_except_meta(tmp_path):
     before = all_rows(path)
     meta_before = dict(before['meta'])
     assert 'saved_view' not in before
-    assert bring_up_to_date(path) == '4.17'
+    assert bring_up_to_date(path) == '4.18'
 
     after = all_rows(path)
     meta_after = dict(after['meta'])
@@ -107,11 +107,12 @@ def test_416_file_with_rows_keeps_every_row_except_meta(tmp_path):
     assert after['saved_view'] == []
     for table, rows in before.items():
         if table != 'meta':
-            assert after[table] == rows, table
-    assert set(meta_after) == set(meta_before) | {'upgraded_to_4.17'}
-    assert meta_after['schema_version'] == '4.17'
+            assert after[table] == ([row + (None,) for row in rows] if table == 'copy' else rows), table
+    assert set(meta_after) == set(meta_before) | {'upgraded_to_4.17', 'upgraded_to_4.18'}
+    assert meta_after['schema_version'] == '4.18'
     assert meta_after['upgraded_to_4.17'].endswith('Z')
-    assert {k: v for k, v in meta_after.items() if k not in ('schema_version', 'upgraded_to_4.17')} == {
+    assert meta_after['upgraded_to_4.18'].endswith('Z')
+    assert {k: v for k, v in meta_after.items() if k not in ('schema_version', 'upgraded_to_4.17', 'upgraded_to_4.18')} == {
         k: v for k, v in meta_before.items() if k != 'schema_version'
     }
 
@@ -137,8 +138,8 @@ def test_failed_416_upgrade_rolls_back_and_can_be_retried(tmp_path, monkeypatch)
     with closing(sqlite3.connect(old)) as db:
         assert db.execute('PRAGMA integrity_check').fetchone()[0] == 'ok'
     monkeypatch.undo()
-    assert upgrade(old) == '4.17' == SCHEMA_VERSION
-    assert version(old) == '4.17' == SCHEMA_VERSION
+    assert upgrade(old) == '4.18' == SCHEMA_VERSION
+    assert version(old) == '4.18' == SCHEMA_VERSION
     assert master(old) == master(fresh)
     assert columns(old, 'saved_view') == columns(fresh, 'saved_view')
 
@@ -212,7 +213,7 @@ def test_valid_row_defaults_no_count_column_and_not_in_autoincrement_tables(tmp_
         }
 
 
-def test_saved_view_sql_is_the_tail_of_brickwork_sql():
-    tail = (HERE / 'saved_view.sql').read_text()
-    full = (HERE / 'brickwork.sql').read_text()
+def test_saved_view_sql_is_the_saved_views_part_of_brickwork_sql():
+    tail = (HERE / 'saved_view.sql').read_text().rstrip('\n')
+    full = (HERE / 'brickwork.sql').read_text().split('-- Kept duplicates, schema 4.18')[0].rstrip('\n')
     assert full.endswith('\n\n' + tail)

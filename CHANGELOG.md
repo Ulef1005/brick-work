@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **Groundwork for finding duplicate sets** (#2052). Brick Work can now store that you keep all copies of a set on purpose, and the choice ends when you add or remove a copy. It has no screen yet. A full own export and import carry the choice. This needs a new database version, 4.18; the upgrade happens at start, and an older version cannot open the file afterwards.
+
 ## Brick Work 1.4.0 (schema 4.17) · 2027-01-02
 
 > **Stop Brick Work and copy `brickwork.db` and `catalogue.db` before you upgrade,** with any `-wal` files beside them. The database changes from 4.12 to 4.17, and 1.3.1 cannot open it afterwards. The only way back is your copy. [Upgrade](https://brick-work.app/docs/how-to/upgrade/) shows the steps.

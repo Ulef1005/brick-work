@@ -217,6 +217,8 @@ def _pictures(db, mark, raw, state):
         return _next_stage(db, mark, raw, state, 'models')
     visible = _shown_rows(db, rows)
     images = _images_folder(db)                 # before the files: a disk swapped during the look must not match
+    if state.setdefault('images', images) != images:        # another folder than at the first batch, maybe before a restart
+        images = None                           # the pictures are fetched, but no row is given up for them
     missing, unreadable, refused = _stat(db, [row['local_path'] for row in visible])
     wanted = {}
     for row in visible:

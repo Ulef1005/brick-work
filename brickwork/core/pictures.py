@@ -250,14 +250,15 @@ def _todo(db, job, item_id, payload, tracked, root):
 def _remove_hiding(db, root, item_id, color_id, identity, new_id):
     """Remove the dead rows of this colour that rank above the new one and return them (#2045). A row may go only because its file is
     gone and it would go on hiding the picture just fetched. The picture folder must still be the one the look saw: on a disk that was
-    taken away or replaced every file seems to be gone. Call it in the transaction that stores the new row."""
+    taken away or replaced every file seems to be gone, so the folder is compared before and after the files are looked at. Call it in the
+    transaction that stores the new row."""
     if images_identity(root) != identity:
         return []
     rows = db.execute('SELECT id, color_id, source, local_path, url, fetched_at FROM main.picture WHERE item_id=? AND color_key=coalesce(?, 0)',
                       (item_id, color_id)).fetchall()
     new = next(row for row in rows if row['id'] == new_id)
     sources = order(db, _item(db, item_id)['kind'])
-    removed = []
+    dead = []
     for row in rows:
         if row['id'] == new_id or not all(name in SOURCES for name in pipeline.translate_picture_sources([row['source']])):
             continue
@@ -269,11 +270,13 @@ def _remove_hiding(db, root, item_id, color_id, identity, new_id):
         try:
             os.lstat(path)
         except FileNotFoundError:
-            db.execute('DELETE FROM main.picture WHERE id=?', (row['id'],))
-            removed.append({name: row[name] for name in ('id', 'source', 'local_path', 'url', 'fetched_at')})
+            dead.append(row)
         except OSError:
             pass                                    # a file that cannot be read may well be there
-    return removed
+    if images_identity(root) != identity:
+        return []
+    db.executemany('DELETE FROM main.picture WHERE id=?', [(row['id'],) for row in dead])
+    return [{name: row[name] for name in ('id', 'source', 'local_path', 'url', 'fetched_at')} for row in dead]
 
 
 def fetch(db, job, source, *, http=None, image_http=None, root=None):

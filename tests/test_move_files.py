@@ -427,12 +427,13 @@ def test_a_write_that_fails_costs_no_row(coll, db, pair):
     with suppress(Exception):
         drainer.drain_once(pair, prepare=False)
     assert _dump(db, 'picture') == before
+    assert db.execute('SELECT attempts FROM main.job WHERE id=?', (job['id'],)).fetchone()[0]            # it ran
     assert db.execute('SELECT state FROM main.job WHERE id=?', (job['id'],)).fetchone()[0] != 'done'
 
 
-def _dead_set(coll, db, pair, fake):
+def _dead_set(coll, db, pair, fake, number=NUMBER):
     """A set whose `bricklink` picture is gone: BrickLink fails now, and the dump, which ranks below, serves the set."""
-    item = coll.project(coll.item('sets', NUMBER))
+    item = coll.project(coll.item('sets', number))
     with closing(sqlite3.connect(pair.with_name('catalogue.db'))) as catalogue, catalogue:
         catalogue.execute('UPDATE item SET img_url=? WHERE id=?', (SET_URL, item))
     fake.by_url[pictures.bricklink_url(db, item, None)] = OSError('down')
@@ -466,18 +467,19 @@ def test_a_dead_row_that_would_hide_the_new_picture_is_removed(coll, db, pair, f
     assert [(row['id'], row['source']) for row in json.loads(old)] == [(dead, 'bricklink')]
 
 
-def _replace_images(db, away):
-    """The picture folder is taken away and an empty one takes its place."""
-    folder = media.media_root(db) / 'data/images'
-    folder.rename(away)
-    folder.mkdir()
+def _replace_images(db, away, taken='data/images'):
+    """The picture folder, or the whole data folder, is taken away and an empty one takes its place."""
+    root = media.media_root(db)
+    (root / taken).rename(away)
+    (root / 'data/images').mkdir(parents=True)
 
 
-def test_a_folder_replaced_after_the_look_costs_no_row(coll, db, pair, fake_pictures, tmp_path):
+@pytest.mark.parametrize('taken', ['data/images', 'data'])
+def test_a_folder_replaced_after_the_look_costs_no_row(coll, db, pair, fake_pictures, tmp_path, taken):
     item, _ = _dead_set(coll, db, pair, fake_pictures)
     _taken_in(db)
     assert move_files.look(db)
-    _replace_images(db, tmp_path / 'away')
+    _replace_images(db, tmp_path / 'away', taken)
     drainer.drain_once(pair, prepare=False)
     assert _sources(db, item) == ['bricklink', 'rebrickable_dump']
 
@@ -495,6 +497,44 @@ def test_a_folder_replaced_during_the_download_costs_no_row(coll, db, pair, monk
     _taken_in(db)
     _start(pair)
     assert away.exists()
+    assert _sources(db, item) == ['bricklink', 'rebrickable_dump']
+
+
+def test_a_folder_replaced_while_the_old_file_is_looked_for_costs_no_row(coll, db, pair, monkeypatch, fake_pictures, tmp_path):
+    item, path = _dead_set(coll, db, pair, fake_pictures)
+    away, real = tmp_path / 'away', os.lstat
+
+    def lstat(name, *args, **kwargs):
+        if str(name) == str(path) and not away.exists():
+            _replace_images(db, away)
+        return real(name, *args, **kwargs)
+
+    _taken_in(db)
+    assert move_files.look(db)
+    monkeypatch.setattr(os, 'lstat', lstat)
+    drainer.drain_once(pair, prepare=False)
+    assert away.exists()
+    assert _sources(db, item) == ['bricklink', 'rebrickable_dump']
+
+
+def test_a_folder_replaced_between_two_batches_costs_no_row(coll, db, pair, monkeypatch, fake_pictures, tmp_path):
+    other = coll.project(coll.item('sets', NUMBER))
+    _picture(db, other, shade='green', source='bricklink', kind='set').unlink()
+    item, _ = _dead_set(coll, db, pair, fake_pictures, '1000-2')
+    assert other < item                                     # its batch is the first one
+    monkeypatch.setattr(move_files, 'BATCH', 1)
+    away, real = tmp_path / 'away', move_files._save
+
+    def save(*args):
+        saved = real(*args)
+        if not away.exists():
+            _replace_images(db, away)
+        return saved
+
+    monkeypatch.setattr(move_files, '_save', save)
+    _taken_in(db)
+    _start(pair)
+    assert json.loads(next(job['payload'] for job in _jobs(db) if job['item_id'] == item))['images'] is None
     assert _sources(db, item) == ['bricklink', 'rebrickable_dump']
 
 

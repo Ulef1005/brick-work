@@ -177,7 +177,7 @@ The file is UTF-8 text with one JSON object on each line. Blank lines are skippe
 |---|---|
 | `set` | Required. The set number with its version, as in `1234-1`, at most 40 characters. |
 | `text` | Required. The fact, at most 500 characters. |
-| `source` | Required. An `https://` address with a host name, at most 2000 characters. It has no user name, no IP address, no space, and no backslash. |
+| `source` | Required. An `https://` address with a host name, at most 2000 characters. The host name must end in a name such as `.org`, not in a number. It has no user name, no IP address, no space, and no backslash. |
 | `date` | Required. A real date as `YYYY-MM-DD`. |
 | `confidence` | Optional. A text of at most 40 characters, or a number. |
 
@@ -185,7 +185,7 @@ No value holds control or invisible characters. Other keys, a repeated key and t
 
 A refused file changes nothing. The message names the first bad line and the reason, and does not repeat the line.
 
-`import` and `replace` print the number of facts and of sets, and in `not_in_catalogue` the set numbers that the catalogue does not know. Those facts are kept too. `remove` prints `removed`, which is false when there was no file. The app shows a change at the next page load. A read-only instance refuses all three commands.
+`import` and `replace` print the number of facts and of sets. `unknown_sets` holds the set numbers that Brick Work does not know, neither from the catalogue nor from your collection. Without a catalogue, it holds every set that is not in your collection. A custom set's number counts as unknown, because facts are only for sets with a number at Rebrickable or BrickLink. `ambiguous` names the set numbers that fit several sets, each with its lines in the file, for example two sets that share a BrickLink number. No page shows these facts. All of these facts are kept in the file. `remove` prints `removed`, which is false when there was no file. The app shows a change at the next page load. A read-only instance refuses all three commands.
 
 ## export
 

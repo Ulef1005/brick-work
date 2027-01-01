@@ -14,10 +14,12 @@ import threading
 import unicodedata
 from urllib.parse import urlsplit
 
-from ..store4 import identity
+from ..store4 import identity, lookup
 from ..store4.connect import has_catalogue
 from .pipeline import database_path
 
+FILENAME = 'facts.jsonl'
+TEMPORARY = re.compile(rf'\.{re.escape(FILENAME)}\.[0-9]+\.[0-9a-f]{{8}}')
 MAX_BYTES = 2_000_000
 MAX_LINES = 5_000                 # facts, blank lines not counted
 MAX_TEXT = 500
@@ -29,7 +31,7 @@ REQUIRED = KEYS[:4]
 DAMAGED = 'The researched facts cannot be read. Import the file again with "brickwork trivia replace".'
 SET_NUMBER = re.compile(r'[A-Za-z0-9._]+(-[A-Za-z0-9._]+)*-[0-9]{1,3}')
 DATE = re.compile(r'[0-9]{4}-[0-9]{2}-[0-9]{2}')
-HOST = re.compile(r'([a-z0-9-]+\.)+[a-z0-9-]+')
+HOST = re.compile(r'([a-z0-9-]+\.)+([a-z]{2,}|xn--[a-z0-9-]*[a-z0-9])')
 HIDDEN = ('Cc', 'Cf', 'Cs', 'Zl', 'Zp')      # characters that are not seen, or that turn the reading order around
 log = logging.getLogger(__name__)
 _lock = threading.Lock()
@@ -38,7 +40,7 @@ _cache = None                                # (state of the file, its facts or 
 
 def path():
     """Where the facts are: in the folder of the collection database."""
-    return database_path().parent / 'trivia' / 'facts.jsonl'
+    return database_path().parent / 'trivia' / FILENAME
 
 
 def is_plain_https(source):
@@ -52,8 +54,6 @@ def is_plain_https(source):
         return False
     host = parts.hostname
     if not host or '@' in parts.netloc or not host.isascii() or len(host) > 253 or not HOST.fullmatch(host):
-        return False
-    if not any(c.isalpha() for c in host.rsplit('.', 1)[1]):
         return False
     return re.fullmatch(re.escape(host) + r'(:[0-9]+)?', parts.netloc, re.IGNORECASE | re.ASCII) is not None
 
@@ -154,10 +154,27 @@ def parse(content):
         first = seen.setdefault((fact['set'], fact['text']), number)
         if first != number:
             raise ValueError(f'Line {number}: the same fact as line {first}')
+        fact['line'] = number
         facts.append(fact)
     if not facts:
         raise ValueError('The file holds no facts')
     return facts
+
+
+def _clear_temporary():
+    """Remove hidden temporary files a killed write left in `trivia/`."""
+    try:
+        with os.scandir(path().parent) as entries:
+            for entry in entries:
+                if not TEMPORARY.fullmatch(entry.name):
+                    continue
+                try:
+                    if not entry.is_dir(follow_symlinks=False):
+                        os.unlink(entry.path)
+                except (FileNotFoundError, IsADirectoryError):
+                    pass
+    except FileNotFoundError:
+        pass
 
 
 def write(facts):
@@ -167,7 +184,8 @@ def write(facts):
         raise ValueError(f'The file is larger than {MAX_BYTES // 1_000_000} MB')
     file = path()
     file.parent.mkdir(parents=True, exist_ok=True)
-    temporary = file.with_name(f'.{file.name}.{os.getpid()}.{secrets.token_hex(4)}')
+    _clear_temporary()
+    temporary = file.with_name(f'.{FILENAME}.{os.getpid()}.{secrets.token_hex(4)}')
     descriptor = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o644)
     try:
         with os.fdopen(descriptor, 'wb') as stream:
@@ -181,6 +199,7 @@ def write(facts):
 
 def remove():
     """Delete the file, not its folder; False when there was none."""
+    _clear_temporary()
     try:
         path().unlink()
     except FileNotFoundError:
@@ -199,8 +218,8 @@ def _load(file, mode):
         log.warning(DAMAGED)
         return None
     found = {}
-    for order, fact in enumerate(facts):
-        found.setdefault(fact['set'], []).append(dict(fact, order=order))
+    for fact in facts:
+        found.setdefault(fact['set'], []).append(fact)
     return found
 
 
@@ -233,10 +252,51 @@ def _numbers(db, item_id):
     return {row['born_key'], *(link['provider_key'] for link in links)} - {None}
 
 
+def _live_sets(db, ids):
+    """The sorted live ids of sets among `ids`; a merged item is followed to its live row."""
+    live = set()
+    for item_id in ids:
+        target = lookup.live_id(db, item_id)
+        if target is None:
+            continue
+        row = lookup.item_row(db, target[0])
+        if row is not None and row[1]['kind'] == 'set':
+            live.add(target[0])
+    return sorted(live)
+
+
+def sets_of(db, number):
+    """The sorted live ids of the sets `number` stands for. An own (born) number wins over a BrickLink link to it."""
+    stores = ['main'] + (['catalogue'] if has_catalogue(db) else [])
+    found = set()
+    for store in stores:
+        found.update(r[0] for r in db.execute(
+            f"SELECT id FROM {store}.item WHERE born_provider='rebrickable' AND born_namespace='sets' AND born_key=?", (number,)))
+        if store == 'main':
+            found.update(r[0] for r in db.execute(
+                "SELECT id FROM main.item WHERE born_provider='bricklink' AND born_namespace='S' AND born_key=?", (number,)))
+    live = _live_sets(db, found)
+    if live:
+        return live
+    found = set()
+    marks = ','.join('?' * len(identity.CONFIRMED))
+    for store in stores:
+        owned = '' if store == 'main' else 'AND item_id NOT IN (SELECT id FROM main.item)'
+        found.update(r[0] for r in db.execute(f"""SELECT item_id FROM {store}.item_link WHERE provider='bricklink' AND provider_kind='S'
+                                                  AND provider_key=? AND status IN ({marks}) {owned}""", (number, *identity.CONFIRMED)))
+    return _live_sets(db, found)
+
+
 def facts_for(db, item_id):
     """`[{text, source, date}]` of an item in the order of the file; None without a file that can be read. Only a set has facts."""
     facts = stored()
     if facts is None:
         return None
-    found = sorted((fact for number in _numbers(db, item_id) for fact in facts.get(number, ())), key=lambda f: f['order'])
-    return [{'text': f['text'], 'source': f['source'], 'date': f['date']} for f in found]
+    numbers = [number for number in _numbers(db, item_id) if number in facts and sets_of(db, number) == [item_id]]
+    found = sorted((fact for number in numbers for fact in facts[number]), key=lambda f: f['line'])
+    seen, out = set(), []
+    for fact in found:
+        if fact['text'] not in seen:
+            seen.add(fact['text'])
+            out.append({'text': fact['text'], 'source': fact['source'], 'date': fact['date']})
+    return out

@@ -174,15 +174,23 @@ def custom_set_undo(event_id):
 
 
 def _trivia_store(file):
-    """Read the whole file, then write it: a refused file leaves the facts there are untouched. Sets the catalogue lacks are only listed."""
+    """Read the whole file, then write it: a refused file leaves the facts there are untouched. Unknown and ambiguous set numbers are only listed."""
     from ..core import trivia_file
-    from ..store4 import lookup
     facts = trivia_file.parse(_read_file(file, trivia_file.MAX_BYTES))
-    numbers = sorted({f['set'] for f in facts})
+    lines = {}
+    for fact in facts:
+        lines.setdefault(fact['set'], []).append(fact['line'])
+    numbers = sorted(lines)
+    unknown, ambiguous = [], []
     with open_collection(read_only=True, require_catalogue=False) as db:
-        unknown = [n for n in numbers if not lookup.find_items(db, 'bricklink', 'set', n, custom=False)]
+        for number in numbers:
+            found = trivia_file.sets_of(db, number)
+            if not found:
+                unknown.append(number)
+            elif len(found) > 1:
+                ambiguous.append({'set': number, 'lines': lines[number]})
     trivia_file.write(facts)
-    return {'facts': len(facts), 'sets': len(numbers), 'not_in_catalogue': unknown}
+    return {'facts': len(facts), 'sets': len(numbers), 'unknown_sets': unknown, 'ambiguous': ambiguous}
 
 
 def trivia_import(file):

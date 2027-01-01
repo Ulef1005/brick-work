@@ -111,6 +111,8 @@ docker compose exec brickwork brickwork trivia replace /app/data/facts.jsonl
 docker compose exec brickwork brickwork trivia remove
 ```
 
+The answer of the command names the set numbers that Brick Work does not know, and those that fit several sets. A fact whose number fits several sets is shown on none of them, so use the set's own number (the one on its page).
+
 The set's page shows at most three of your facts, after those of the catalogue. Each one has a link to its source. Brick Work never opens the address itself. Your browser sends no referrer when you follow the link. Reload the page to see a change. You don't need to restart.
 
 ## Pictures of a set

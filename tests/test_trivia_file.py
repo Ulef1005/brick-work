@@ -17,7 +17,7 @@ from brickwork.core.mcp.client import InProcessClient
 from brickwork.store4.connect import connect
 from brickwork.web import cli
 from tests.api2 import BOOTSTRAP, v2  # noqa: F401 (fixtures)
-from tests.app4 import app4, client, coll, make_pair  # noqa: F401 (fixtures)
+from tests.app4 import Coll, app4, client, coll, make_pair  # noqa: F401 (fixtures)
 from tests.test_set_facts_api import DUMP, detail, item
 from tests.test_store4_cli import World
 from tests.test_store4_reconcile import ids
@@ -83,7 +83,7 @@ def test_import_shows_the_facts_in_the_order_of_the_file(tmp_path, run, app4, cl
     texts = ['Syn fact d', 'Syn fact a', 'Syn fact c', 'Syn fact b']
     code, answer, err = run('import', given(tmp_path, *[fact(t) for t in texts], fact('Syn elsewhere', '1234-1')))
     assert code == 0, err
-    assert answer == {'facts': 5, 'sets': 2, 'not_in_catalogue': ['1234-1']}
+    assert answer == {'facts': 5, 'sets': 2, 'unknown_sets': ['1234-1'], 'ambiguous': []}
     set_id = coll.item('sets', '8801-1')
     assert researched(page(client, set_id)) == texts[:3]
     assert item(v2, set_id)['researched'] == body(*texts)
@@ -99,6 +99,90 @@ def test_a_bricklink_number_of_the_set_counts_and_the_order_of_the_file_stays(tm
     coll.link(set_id, '7777-1', kind='S')
     assert run('import', given(tmp_path, fact('Syn a', '7777-1'), fact('Syn b'), fact('Syn c', '7777-1'), fact('Syn d', '7777-2')))[0] == 0
     assert item(v2, set_id)['researched'] == body('Syn a', 'Syn b', 'Syn c')
+
+
+def test_a_shared_bricklink_number_shows_on_neither_set(tmp_path, run, client, v2, coll):
+    first, second = coll.item('sets', '8801-1'), coll.item('sets', '8802-1')
+    coll.link(first, '7777-1', kind='S')
+    coll.link(second, '7777-1', kind='S')
+    file = given(tmp_path, fact('Syn shared one', '7777-1'), fact('Syn own', '8801-1'), fact('Syn shared two', '7777-1'))
+    for action in ('import', 'replace'):
+        code, answer, err = run(action, file)
+        assert code == 0, err
+        assert answer['unknown_sets'] == []
+        assert answer['ambiguous'] == [{'set': '7777-1', 'lines': [1, 3]}]
+    assert researched(page(client, first)) == ['Syn own']
+    assert researched(page(client, second)) == []
+    assert item(v2, first)['researched'] == body('Syn own')
+    assert item(v2, second)['researched'] == []
+
+
+def test_the_own_number_wins_over_a_bricklink_link(tmp_path, run, client, v2, coll):
+    first, second = coll.item('sets', '8802-1'), coll.item('sets', '8801-1')
+    coll.link(second, '8802-1', kind='S')
+    code, answer, err = run('import', given(tmp_path, fact('Syn winner', '8802-1')))
+    assert code == 0, err
+    assert answer == {'facts': 1, 'sets': 1, 'unknown_sets': [], 'ambiguous': []}
+    assert researched(page(client, first)) == ['Syn winner']
+    assert researched(page(client, second)) == []
+    assert item(v2, first)['researched'] == body('Syn winner')
+    assert item(v2, second)['researched'] == []
+
+
+def test_the_same_text_under_two_numbers_shows_once_at_the_first_place(tmp_path, run, client, v2, coll):
+    set_id = coll.item('sets', '8801-1')
+    coll.link(set_id, '7777-1', kind='S')
+    code, answer, err = run('import', given(
+        tmp_path,
+        fact('Syn same', '7777-1'),
+        fact('Syn middle', '8801-1'),
+        fact('Syn same', '8801-1', source='https://example.org/other'),
+    ))
+    assert code == 0, err
+    assert answer == {'facts': 3, 'sets': 2, 'unknown_sets': [], 'ambiguous': []}
+    assert researched(page(client, set_id)) == ['Syn same', 'Syn middle']
+    assert item(v2, set_id)['researched'] == body('Syn same', 'Syn middle')
+
+
+def test_temporary_files_are_cleared_and_neighbours_stay(tmp_path, pair, run):
+    folder = kept(pair).parent
+    folder.mkdir(exist_ok=True)
+    leftover = folder / '.facts.jsonl.123.0a1b2c3d'
+    stay = {'.facts.jsonl.123.0a1b2c3dd', '.facts.jsonl.x.0a1b2c3d', 'facts.jsonl.bak', 'notes.txt'}
+    for name in stay:
+        (folder / name).write_text('keep')
+    directory = folder / '.facts.jsonl.9.0a1b2c3d'
+    directory.mkdir()
+    stay.add(directory.name)
+
+    leftover.write_text('old')
+    assert run('replace', given(tmp_path, fact()))[0] == 0
+    assert not leftover.exists()
+    assert set(os.listdir(folder)) == stay | {'facts.jsonl'}
+
+    leftover.write_text('old')
+    assert run('remove')[:2] == (0, {'removed': True})
+    assert not leftover.exists()
+    assert set(os.listdir(folder)) == stay
+
+    leftover.write_text('old')
+    assert run('remove')[:2] == (0, {'removed': False})
+    assert not leftover.exists()
+    assert set(os.listdir(folder)) == stay
+
+
+def test_import_works_without_a_catalogue(tmp_path, monkeypatch, capsys):
+    col = make_pair(tmp_path, extra_dump=DUMP)
+    with closing(connect(col, col.parent / 'catalogue.db')) as db:
+        c = Coll(db)
+        c.link(c.item('sets', '8801-1'), '7777-1', kind='S')
+    (col.parent / 'catalogue.db').unlink()
+    monkeypatch.setenv('BW_DB_PATH', str(col))
+    capsys.readouterr()
+    code = cli.main(['trivia', 'import', given(tmp_path, fact('Syn own', '8801-1'), fact('Syn link', '7777-1'), fact('Syn missing', '1234-1')), '--json'])
+    out, err = capsys.readouterr()
+    assert code == 0, err
+    assert json.loads(out) == {'facts': 3, 'sets': 3, 'unknown_sets': ['1234-1'], 'ambiguous': []}
 
 
 def test_import_replace_and_remove_change_the_running_app(tmp_path, pair, run, client, coll):
@@ -180,9 +264,22 @@ def test_the_limits_of_a_file(monkeypatch):
         trivia_file.parse(two)
 
 
+@pytest.mark.parametrize('host', [
+    '127.0x1', '0x7f.0.0.1', '0x7f000001', '2130706433', '0177.0.0.1', '127.1',
+    'example.0x7f', 'example.1', 'example.org.', '127.0.0.1.', 'example.a1', 'example.c', 'example.xn--',
+])
+def test_non_name_hosts_are_refused(host):
+    assert not trivia_file.is_plain_https(f'https://{host}/')
+
+
+@pytest.mark.parametrize('host', ['example.org', 'a.example.org:8443', 'example.xn--p1ai', '1.example.org'])
+def test_plain_name_hosts_are_accepted(host):
+    assert trivia_file.is_plain_https(f'https://{host}/')
+
+
 def test_a_bom_windows_lines_and_blank_lines_are_read():
     content = codecs.BOM_UTF8 + ('\r\n' + json.dumps(fact('  Syn a ', confidence=0.5)) + '\r\n\r\n').encode()
-    assert trivia_file.parse(content) == [fact('Syn a', confidence=0.5)]
+    assert trivia_file.parse(content) == [fact('Syn a', confidence=0.5, line=2)]
     with pytest.raises(ValueError, match='^Line 3: '):
         trivia_file.parse(('\n' + json.dumps(fact()) + '\nnope\n').encode())
 

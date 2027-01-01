@@ -20,6 +20,7 @@ LIST = b'{"jsonrpc":"2.0","id":1,"method":"tools/list"}'
 @pytest.fixture
 def counters(monkeypatch):
     monkeypatch.setenv('BW_LOGIN_MAX_FAILURES', '2')
+    monkeypatch.setattr(throttle.API, 'clock', lambda: 1000.0)   # the first delay is one second: a slow run must not outlast it
     throttle.API.clients.clear()
     yield
     throttle.API.clients.clear()

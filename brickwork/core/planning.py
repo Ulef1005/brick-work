@@ -305,14 +305,45 @@ _GROUPS = (('Market · BrickLink', _bricklink), ('Retail · Brickset', _retail),
            ('Other valuations', lambda p: not _bricklink(p) and not _retail(p)))
 
 
+def _wish_price(row, priorities, rates):
+    """The price of a wish: the one for its condition when it names one. For Any with a max it is the cheaper of used and new in the
+    max's currency, so a price the person would accept is never hidden behind a dearer one; a price that cannot be converted is left out."""
+    condition = row.get('condition') if row.get('condition') in ('new', 'used') else None
+    shown = collection_prices.choose(row['condition_prices'], row['kind'], priorities, condition) or collection_prices.choose(
+        collection_prices.market(row['prices']), row['kind'], priorities, condition)
+    if condition or row.get('max_price') is None:
+        return shown
+    from .currency import convert
+    converted = [(convert(p['price'], p.get('currency'), row.get('max_price_currency'), rates or {}), p) for p in row['condition_prices']]
+    amounts = [(found['amount'], p) for found, p in converted if found]
+    if not amounts:
+        return shown
+    cheapest = min(amount for amount, _ in amounts)
+    tied = [p for amount, p in amounts if amount == cheapest]
+    return shown if shown in tied else tied[0]
+
+
+def price_verdict(row, priorities, rates=None):
+    """The single place that chooses the price of a wish and gives its verdict: the Wishlist, the wish page and the API filter all use it.
+
+    Reads `condition_prices`, `prices`, `kind`, `condition` and the max from the row; sets `display_price`, `max_state`, `max_margin`
+    (and `max_conversion`, through `max_comparison`) on it and returns the row."""
+    row['display_price'] = _wish_price(row, priorities, rates)
+    row['max_state'], row['max_margin'] = max_comparison(row, rates)
+    return row
+
+
 def display_prices(db, rows):
     """One bulk observation read for the identities of `rows` (items with `item_id`, `color_id`); Collection's condition/source selection.
 
-    Every row gets `price_records` (its observations, newest first, a voided one never), `condition_prices` and `display_price`: the
-    price at the wish's condition when it names one, else the best overall."""
+    Every row gets `price_records` (its observations, newest first, a voided one never), `condition_prices`, the price shown with its
+    verdict (`price_verdict`) and, for a set with a quote with box, that quote against the max with box, or the max when no max with box
+    is set (`boxed_price`, `max_boxed_state`, `max_boxed_margin`, #131)."""
     if not rows:
         return rows
+    from . import currency
     priorities = collection_prices.priority(db)
+    rates = currency.rates(db)
     grouped = defaultdict(list)
     pairs = json.dumps(sorted({(r['item_id'], r.get('color_id') or 0) for r in rows}))
     for p in observations(db, """o.voided_at IS NULL AND (o.item_id, coalesce(o.color_id,0)) IN (SELECT json_extract(value,'$[0]'), json_extract(value,'$[1]')
@@ -322,13 +353,11 @@ def display_prices(db, rows):
         records = grouped[row['item_id'], row.get('color_id')]
         row['price_records'] = records
         row['condition_prices'] = collection_prices.condition_rows(records, row['kind'], priorities)
-        condition = row.get('condition') if row.get('condition') in ('new', 'used') else None
-        row['display_price'] = collection_prices.choose(row['condition_prices'], row['kind'], priorities, condition)
-        if not row['display_price']:
-            row['display_price'] = collection_prices.choose(
-                collection_prices.market(row['prices']), row['kind'], priorities, condition)
+        price_verdict(row, priorities, rates)
         # A set's quote with box, chosen as its price card chooses it (#131): compared with the max with box, never shown as its price.
-        row['boxed_price'] = collection_prices.with_box(records, row['kind'], priorities) if row['kind'] == 'set' else None
+        boxed = row['boxed_price'] = collection_prices.with_box(records, row['kind'], priorities) if row['kind'] == 'set' else None
+        row['max_boxed_state'], row['max_boxed_margin'] = (
+            max_comparison(row, rates, boxed, conversion='max_boxed_conversion') if boxed else (None, None))
     return rows
 
 
@@ -371,15 +400,6 @@ def max_comparison(row, rates=None, price=None, *, conversion='max_conversion'):
     return ('under' if margin >= 0 else 'over'), margin
 
 
-def compare_maxima(row, rates=None):
-    """A wish's two verdicts: the price shown against its max (`max_state`, `max_margin`) and, for a set with a quote with box, that
-    quote against the max with box, or the max when no max with box is set (`max_boxed_state`, `max_boxed_margin`, #131)."""
-    row['max_state'], row['max_margin'] = max_comparison(row, rates)
-    boxed = row.get('boxed_price')
-    row['max_boxed_state'], row['max_boxed_margin'] = max_comparison(row, rates, boxed, conversion='max_boxed_conversion') if boxed else (None, None)
-    return row
-
-
 # The Wishlist's one question, "can I buy this set now at a price I accept" (#654): a wish is in exactly one state, shown as a tag. The keys are
 # `max_state` values ('nomax' is a wish with no max); the order is the default sort, buy now first.
 WISH_STATES = ('under', 'over', 'nomax', 'differs', 'noprice')
@@ -390,13 +410,11 @@ def wish_state(row):
 
 
 def wishes(db):
-    """The live wishes of every active list, as Collection lists them, with the price shown, the comparison with the max, how much is
-    filled and the retail line of a set. Filled lines drop to the bottom (#35); the order within each part stays as listed."""
-    from . import currency, retail, wish_progress
+    """The live wishes of every active list, as Collection lists them, with the price shown and its verdict (both from `display_prices`),
+    how much is filled and the retail line of a set. Filled lines drop to the bottom (#35); the order within each part stays as listed."""
+    from . import retail, wish_progress
     rows = display_prices(db, collection.listing(db, 'S', wishes=True))
-    table = currency.rates(db)
     for row in rows:
-        compare_maxima(row, table)
         row['wish_state'] = wish_state(row)
         row['state_rank'] = WISH_STATES.index(row['wish_state'])
     wish_progress.annotate(db, rows)

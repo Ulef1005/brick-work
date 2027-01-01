@@ -821,14 +821,11 @@ def _wish_verdict(db, row, wish, kind, price_priority):
     """#655: the answer the wish page opens with, the price shown against the max exactly as the Wishlist tile does it (planning.wishes).
     Adds the fill state and the list name to `wish`."""
     from . import currency, planning, wish_progress
-    condition = wish.get('condition') if wish.get('condition') in ('new', 'used') else None
-    shown = collection_prices.choose(row['condition_prices'], kind, price_priority, condition) or collection_prices.choose(
-        [p for p in row['prices'] if p['guide'] in ('sold', 'stock') and p.get('slot') != 'boxed'], kind, price_priority, condition)
-    probe = dict(wish, display_price=shown)
-    probe['max_state'], probe['max_margin'] = planning.max_comparison(probe, currency.rates(db))
+    probe = dict(wish, kind=kind, condition_prices=row['condition_prices'], prices=row['prices'])
+    planning.price_verdict(probe, price_priority, currency.rates(db))
     wish_progress.annotate(db, [probe])
     wish.update({k: probe[k] for k in ('qty_filled', 'qty_filled_source', 'filled')})
-    verdict = dict(state=planning.wish_state(probe), margin=probe['max_margin'], price=shown, conversion=probe.get('max_conversion'))
+    verdict = dict(state=planning.wish_state(probe), margin=probe['max_margin'], price=probe['display_price'], conversion=probe.get('max_conversion'))
     found = db.execute('SELECT name FROM wishlist WHERE id=?', (wish['list_id'],)).fetchone()
     wish['list_name'] = found[0] if found else None
     return verdict

@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **A wish on Any takes the cheaper price** (#2057). With a max set, a wish for **Any** condition now compares the used and the new price in the currency of your max and uses the cheaper one. The Wishlist, the wish's page and the API filter `under_max` always give the same answer. If only one of the two prices can be converted, that one counts. A price with box does not count for this, and a wish without a max shows the same price as before.
+
 ## Brick Work 1.4.0 (schema 4.17) · 2027-01-02
 
 > **Stop Brick Work and copy `brickwork.db` and `catalogue.db` before you upgrade,** with any `-wal` files beside them. The database changes from 4.12 to 4.17, and 1.3.1 cannot open it afterwards. The only way back is your copy. [Upgrade](https://brick-work.app/docs/how-to/upgrade/) shows the steps.

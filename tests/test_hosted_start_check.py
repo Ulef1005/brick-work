@@ -1,5 +1,5 @@
 """Tests for scripts/hosted_start_check.py without Docker and without external network."""
-from datetime import date, datetime, timezone
+from datetime import datetime, timezone
 import gzip
 import http.client
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -24,6 +24,20 @@ from brickwork.store4.dump import HEADERS
 from brickwork.web import catalogue_jobs
 from scripts import hosted_start_check as check
 from tests.web_fixtures import ROOT
+
+
+@pytest.fixture(autouse=True)
+def _utc_local_time():
+    """Match container UTC so the app's date.today() agrees with the seeded UTC day."""
+    try:
+        with pytest.MonkeyPatch.context() as mp:
+            mp.setenv('TZ', 'UTC')
+            if hasattr(time, 'tzset'):
+                time.tzset()
+            yield
+    finally:
+        if hasattr(time, 'tzset'):
+            time.tzset()
 
 
 class FakeDocker:
@@ -480,7 +494,7 @@ def test_real_flask_journey_behind_proxy(tmp_path, monkeypatch):
     password = 'synthetic-hosted-password'
     data = tmp_path / 'data'
     data.mkdir()
-    day = date.today().isoformat()
+    day = check.utc_today()
     with tarfile.open(fileobj=io.BytesIO(check.made_up_tar(day)), mode='r:') as tar:
         tar.extractall(data, filter='data')
 
@@ -1187,6 +1201,133 @@ def test_run_limit_step_failed_with_inspect_timeout(capsys):
     assert dk.objects == {}
 
 
+def test_run_limit_final_check_fails_when_state_unknown(monkeypatch, capsys):
+    job_state = {'state': 'done', 'result': {'download': {'downloaded': False}, 'build': {'sets': 1}}, 'added': False}
+
+    class Handler(BaseHTTPRequestHandler):
+        def log_message(self, format, *args):
+            return
+
+        def _empty(self, status, headers=()):
+            self.send_response(status)
+            for key, value in headers:
+                self.send_header(key, value)
+            self.send_header('Content-Length', '0')
+            self.end_headers()
+
+        def _json(self, payload):
+            body = json.dumps(payload).encode('utf-8')
+            self.send_response(200)
+            self.send_header('Content-Type', 'application/json')
+            self.send_header('Content-Length', str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def do_GET(self):
+            if self.path == '/api/v1/health':
+                self._empty(200)
+                return
+            if self.path == '/manage/get-started':
+                if 's=1' not in (self.headers.get('Cookie') or ''):
+                    self._empty(302, [('Location', '/login')])
+                    return
+                body = (
+                    b'<form action="/manage/first-run/catalogue" method="post">'
+                    b'<input type="hidden" name="csrf_token" value="tok">'
+                    b'<button type="submit" name="action" value="first">Go</button></form>'
+                )
+                self.send_response(200)
+                self.send_header('Content-Length', str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+                return
+            if self.path == '/manage/catalogue/job':
+                self._json(job_state)
+                return
+            if self.path == '/collection/sets':
+                body = check.MADE_UP_SET.encode('utf-8') if job_state['added'] else b'empty'
+                self.send_response(200)
+                self.send_header('Content-Length', str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+                return
+            if self.path in (f'/collection/item/set/{check.MADE_UP_SET}', '/manage/receipt/1'):
+                body = check.MADE_UP_SET.encode('utf-8')
+                self.send_response(200)
+                self.send_header('Content-Length', str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+                return
+            self._empty(404)
+
+        def do_POST(self):
+            length = int(self.headers.get('Content-Length') or '0')
+            if length > 0:
+                self.rfile.read(length)
+            if self.path == '/login':
+                self._empty(302, [('Set-Cookie', 's=1; Secure; Path=/'), ('Location', '/manage/get-started')])
+                return
+            if self.path == '/manage/first-run/catalogue':
+                self._empty(302, [('Location', '/manage/get-started')])
+                return
+            if self.path == '/manage/add/review':
+                self._json({'token': 't', 'items': [{'set_num': check.MADE_UP_SET}], 'unresolved': []})
+                return
+            if self.path == '/manage/add/confirm':
+                job_state['added'] = True
+                self._json({'receipts': [{'url': '/manage/receipt/1', 'copies': 1}]})
+                return
+            self._empty(404)
+
+    server = ThreadingHTTPServer(('127.0.0.1', 0), Handler)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+
+    class FinalUnknownDocker(FakeDocker):
+        def __init__(self):
+            super().__init__()
+            self.saw_du = False
+
+        def run(self, *args, input=None, env=None, check=True, timeout=120):
+            if args[0] == 'port':
+                return self._result(args, 0, f'127.0.0.1:{server.server_port}\n')
+            if args[0] == 'exec' and args[2] == 'cat':
+                return self._result(args, 0, '100\noom_kill 0\nanon 50\nusage_usec 1000\n')
+            if args[0] == 'exec' and args[2:4] == ('du', '-sk'):
+                self.saw_du = True
+                return self._result(args, 0, '12\t/app/data\n')
+            if args[0] == 'inspect':
+                if self.saw_du:
+                    return self._result(args, 1, '', 'permission denied')
+                return self._result(args, 0, 'true|0|false\n')
+            return super().run(*args, input=input, env=env, check=check, timeout=timeout)
+
+    try:
+        monkeypatch.setattr(check, 'SAMPLE_INTERVAL', 0.05)
+        monkeypatch.setattr(check, 'HEALTH_INTERVAL', 0.05)
+        monkeypatch.setattr(check, 'HEALTH_TIMEOUT', 10.0)
+        monkeypatch.setattr(check, 'POLL_INTERVAL', 0.05)
+        dk = FinalUnknownDocker()
+        owned = check.Owned(dk, run_id='unk001')
+        with check.Proxy(None) as proxy:
+            entry, kept = check.run_limit(
+                dk, owned, proxy, 'bw:test', 'pw', 512 * 1024 ** 2,
+                cpus=1.0, real_download=False, settle=0, timeout=10,
+                index=0, first_volume=None, first_day='2027-01-02',
+            )
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=5)
+    assert kept is None
+    assert entry['passed'] is False
+    assert entry['kind'] == 'step'
+    assert entry['failed_step'] == 'read the container state'
+    assert 'state unknown' in entry['reason']
+    assert 'read the container state' in capsys.readouterr().err
+    assert dk.objects == {}
+
+
 # ---------- 13. extra review fixes ----------
 
 def test_main_cleanup_failure_stops_and_returns_1(tmp_path, capsys):
@@ -1262,6 +1403,30 @@ def test_main_cleanup_failure_overrides_exit_3(tmp_path, capsys):
     assert saved['not_tried'] == [256 * 1024 ** 2]
 
 
+@pytest.mark.parametrize('scenario', ['pass', 'oom'])
+def test_main_unwritable_json_returns_1(tmp_path, capsys, scenario):
+    docker = FakeDocker()
+    bad_json = tmp_path / 'no-such-dir' / 'report.json'
+
+    def fake_runner(dk, owned, proxy, image, password, limit, **_kw):
+        if scenario == 'oom' and limit == 512 * 1024 ** 2:
+            return {
+                'limit': limit, 'passed': False, 'failed_step': 'build', 'kind': 'memory', 'reason': 'oom',
+                'peak': limit, 'working_peak': limit, 'cpu_seconds': 1.0, 'oom_kills': 1, 'partial': [],
+                'storage': None, 'seconds': 1.0, 'steps': [], 'built': {}, 'download_reused': True,
+            }, None
+        return {
+            'limit': limit, 'passed': True, 'failed_step': None, 'kind': None, 'reason': None,
+            'peak': 100, 'working_peak': 50, 'cpu_seconds': 1.0, 'oom_kills': 0, 'partial': [],
+            'storage': 10, 'seconds': 1.0, 'steps': [], 'built': {}, 'download_reused': True,
+        }, None
+
+    memory = '1g' if scenario == 'pass' else '1g,512m'
+    code = check.main(['bw:test', '--memory', memory, '--json', str(bad_json)], docker=docker, limit_runner=fake_runner)
+    assert code == 1
+    assert 'Could not write JSON report' in capsys.readouterr().err
+
+
 def test_main_redacts_password_in_report_and_json(tmp_path, capsys):
     docker = FakeDocker()
     json_file = tmp_path / 'redact.json'
@@ -1301,7 +1466,7 @@ def test_step_find_again_requires_fresh_sign_in(tmp_path, monkeypatch):
     password = 'synthetic-hosted-password'
     data = tmp_path / 'data'
     data.mkdir()
-    day = date.today().isoformat()
+    day = check.utc_today()
     with tarfile.open(fileobj=io.BytesIO(check.made_up_tar(day)), mode='r:') as tar:
         tar.extractall(data, filter='data')
     app = _make_app(data, password, monkeypatch)
@@ -1633,7 +1798,10 @@ def test_hosted_start_workflow_permissions_and_expressions():
 )
 def test_hosted_start_workflow_check_step(tmp_path, script_code, expected_code, real_download, memory):
     workflow = yaml.safe_load((ROOT / '.github' / 'workflows' / 'hosted-start.yml').read_text(encoding='utf-8'))
-    step = next(s for s in workflow['jobs']['hosted-start']['steps'] if s.get('name') == 'Check hosted start')
+    steps = workflow['jobs']['hosted-start']['steps']
+    build_step = next(s for s in steps if s.get('name') == 'Build image')
+    step = next(s for s in steps if s.get('name') == 'Check hosted start')
+    upload_step = next(s for s in steps if s.get('name') == 'Upload report')
     args_log = tmp_path / 'args.json'
     summary = tmp_path / 'summary.md'
     summary.write_text('', encoding='utf-8')
@@ -1664,6 +1832,14 @@ def test_hosted_start_workflow_check_step(tmp_path, script_code, expected_code, 
     if script_code == 3:
         assert '::notice::' in res.stdout
     called = json.loads(args_log.read_text(encoding='utf-8'))
+    assert called[0] == 'scripts/hosted_start_check.py'
+    assert called[1] == 'brick-work:hosted-start'
+    build_tokens = build_step['run'].split()
+    assert build_tokens[build_tokens.index('--tag') + 1] == called[1]
+    assert '--json' in called
+    json_arg = called[called.index('--json') + 1]
+    assert json_arg == 'hosted-start.json'
+    assert json_arg == upload_step['with']['path']
     assert ('--real-download' in called) is (real_download == 'true')
     if real_download == 'true':
         assert '--settle' in called and called[called.index('--settle') + 1] == '300'

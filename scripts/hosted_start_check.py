@@ -1273,6 +1273,10 @@ def run_limit(
             kind, text = 'memory', 'a process was stopped although every step passed'
             print(f'FAILED at {show_size(limit)} in step "find everything again": {text}', file=sys.stderr)
             return result_entry(False, failed_step='find everything again', kind=kind, reason=text, usage=usage), kept_volume
+        if state['running'] is None:
+            text = 'state unknown'
+            print(f'FAILED at {show_size(limit)} in step "read the container state": {text}', file=sys.stderr)
+            return result_entry(False, failed_step='read the container state', kind='step', reason=text, usage=usage), kept_volume
         if real_download and index == 0:
             kept_volume = volume
         return result_entry(True, usage=usage), kept_volume
@@ -1482,7 +1486,7 @@ def main(argv=None, *, docker=None, limit_runner=None):
     if owned.failed:
         return 1
     code = exit_code(results)
-    return 1 if write_failed and code == 0 else code
+    return 1 if write_failed else code
 
 
 if __name__ == '__main__':

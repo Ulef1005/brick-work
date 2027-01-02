@@ -16,6 +16,7 @@ import time
 from flask import Flask
 import pytest
 from werkzeug.serving import make_server
+import yaml
 
 from brickwork.app import setup_app
 from brickwork.store4 import cli
@@ -144,6 +145,14 @@ def test_parse_args_memory_order_duplicates_and_defaults():
     ['--memory', '512m', '--', '-bad-image'],
     ['-bad-image'],
     [''],
+    ['brickwork:test', '--cpus', 'nan'],
+    ['brickwork:test', '--cpus', 'inf'],
+    ['brickwork:test', '--settle', 'nan'],
+    ['brickwork:test', '--settle', 'inf'],
+    ['brickwork:test', '--timeout', 'nan'],
+    ['brickwork:test', '--timeout', 'inf'],
+    ['brickwork:test', '--memory', '9' * 400 + 'g'],
+    ['brickwork:test', '--memory', str(2 ** 63)],
 ])
 def test_parse_args_rejects_bad_values(argv):
     with pytest.raises(SystemExit) as exc:
@@ -158,8 +167,13 @@ def test_parse_and_show_size():
     assert check.parse_size('64k') == 64 * 1024
     assert check.parse_size('512M') == 512 * 1024 ** 2
     assert check.parse_size('1.5g') == int(1.5 * 1024 ** 3)
+    assert check.parse_size(str(2 ** 63 - 1)) == 2 ** 63 - 1
     with pytest.raises(ValueError):
         check.parse_size('1.5')
+    with pytest.raises(ValueError):
+        check.parse_size('9' * 400 + 'g')
+    with pytest.raises(ValueError):
+        check.parse_size(str(2 ** 63))
     assert check.show_size(512 * 1024 ** 2) == '512 MB'
     assert check.show_size(1024 ** 3) == '1 GB'
     assert check.show_size(int(1.5 * 1024 ** 3)) == '1.5 GB'
@@ -196,7 +210,7 @@ def test_parse_cgroup_and_missing_peak():
 
 def test_usage_accumulates_across_restart_and_never_invents_zero():
     empty = check.Usage()
-    assert empty.snapshot() == {'peak': None, 'working_peak': None, 'cpu_seconds': None, 'oom_kills': None}
+    assert empty.snapshot() == {'peak': None, 'working_peak': None, 'cpu_seconds': None, 'oom_kills': None, 'partial': []}
 
     usage = check.Usage()
     usage.add({'peak': 100, 'working': 50, 'usage_usec': 1_000_000, 'oom_kill': 0})
@@ -208,6 +222,35 @@ def test_usage_accumulates_across_restart_and_never_invents_zero():
     assert snap['working_peak'] == 90
     assert snap['cpu_seconds'] == pytest.approx(3.0)
     assert snap['oom_kills'] == 3
+    assert snap['partial'] == []
+
+
+def test_usage_marks_partial_and_report_shows_it():
+    one_sided = check.Usage()
+    one_sided.add({'peak': 100, 'working': 50, 'usage_usec': 12_300_000, 'oom_kill': 1})
+    one_sided.new_start()
+    snap = one_sided.snapshot()
+    assert snap['cpu_seconds'] == pytest.approx(12.3)
+    assert snap['oom_kills'] == 1
+    assert snap['partial'] == ['cpu_seconds', 'oom_kills']
+
+    only_cpu_missing = check.Usage()
+    only_cpu_missing.add({'oom_kill': 0})
+    only_cpu_missing.new_start()
+    only_cpu_missing.add({'usage_usec': 4_000_000, 'oom_kill': 0})
+    assert only_cpu_missing.snapshot()['partial'] == ['cpu_seconds']
+
+    meta = {
+        'date': '2027-01-02', 'image': 'bw:test', 'image_id': 'sha256:abc', 'machine': 'm',
+        'docker_info': {}, 'cpus': 1.0, 'mode': 'made-up catalogue',
+    }
+    row_partial = {'limit': 512 * 1024 ** 2, 'passed': True, 'peak': 100, 'working_peak': 50,
+                   'cpu_seconds': 12.3, 'partial': ['cpu_seconds'], 'storage': 10, 'seconds': 5.0}
+    row_legacy = {'limit': 256 * 1024 ** 2, 'passed': True, 'peak': 100, 'working_peak': 50,
+                  'cpu_seconds': 4.0, 'storage': 10, 'seconds': 2.0}
+    report = check.format_report(meta, [row_partial, row_legacy], [])
+    assert '12.3 s (partial)' in report
+    assert '4.0 s' in report and '4.0 s (partial)' not in report
 
 
 # ---------- 3. cause() and exit_code() ----------
@@ -221,6 +264,9 @@ def test_cause_classification():
 
     kind, text = check.cause('connection closed', False, 0, False, 137)
     assert kind == 'stopped' and 'signal 9' in text and 'ran out of memory' not in text
+
+    kind, text = check.cause('connection closed', False, 0, None, 137)
+    assert kind == 'step' and text == 'connection closed' and 'signal 9' not in text
 
     kind, text = check.cause('bad status 500', False, 0, True, 0)
     assert kind == 'step' and text == 'bad status 500'
@@ -801,20 +847,29 @@ def test_main_stops_on_oom_and_returns_3(tmp_path, capsys):
     saved = json.loads(raw_json)
     assert saved['meta']['docker_info'] == {'Architecture': 'x86_64', 'NCPU': 4, 'MemTotal': 8 * 1024 ** 3, 'CgroupVersion': '2'}
     assert saved['not_tried'] == [256 * 1024 ** 2]
+    assert saved['interrupted'] is False
+    assert saved['clean_up_failed'] is False
     assert docker.objects == {}
 
 
-def test_main_interrupted_cleans_up_and_returns_130():
+def test_main_interrupted_cleans_up_and_returns_130(tmp_path, capsys):
     docker = FakeDocker()
+    json_file = tmp_path / 'interrupted.json'
 
     def interrupting_runner(dk, owned, proxy, image, password, limit, **_kw):
         net = owned.name('net')
         owned.create('network', net, 'network', 'create', '--label', owned.label_arg, net)
         raise check.Interrupted(signal.SIGINT)
 
-    code = check.main(['bw:test', '--memory', '512m'], docker=docker, limit_runner=interrupting_runner)
+    code = check.main(['bw:test', '--memory', '1g,512m,256m', '--json', str(json_file)], docker=docker, limit_runner=interrupting_runner)
     assert code == 130
     assert docker.objects == {}
+    out = capsys.readouterr()
+    assert 'INTERRUPTED: this run did not finish.' in out.out
+    saved = json.loads(json_file.read_text(encoding='utf-8'))
+    assert saved['interrupted'] is True
+    assert saved['clean_up_failed'] is False
+    assert saved['not_tried'] == [1024 ** 3, 512 * 1024 ** 2, 256 * 1024 ** 2]
 
 
 def test_main_missing_docker_returns_1_without_creating_anything(capsys):
@@ -1113,8 +1168,7 @@ def test_run_limit_step_failed_with_inspect_timeout(capsys):
             return super().run(*args, input=input, env=env, check=check, timeout=timeout)
 
     dk = TimeoutInspectDocker()
-    with pytest.raises(check.DockerError):
-        check.inspect_state(dk, 'any-container')
+    assert check.inspect_state(dk, 'any-container') == {'running': None, 'exit_code': None, 'oom_killed': False}
 
     owned = check.Owned(dk, run_id='ins001')
     with check.Proxy(None) as proxy:
@@ -1131,3 +1185,489 @@ def test_run_limit_step_failed_with_inspect_timeout(capsys):
     assert entry['download_reused'] is None
     assert 'start the container' in capsys.readouterr().err
     assert dk.objects == {}
+
+
+# ---------- 13. extra review fixes ----------
+
+def test_main_cleanup_failure_stops_and_returns_1(tmp_path, capsys):
+    for scenario in ('pass', 'interrupted'):
+        docker = FakeDocker()
+        seen = []
+        json_file = tmp_path / f'{scenario}.json'
+
+        def fake_runner(dk, owned, proxy, image, password, limit, **_kw):
+            seen.append(limit)
+            vol = owned.name('vol')
+            owned.create('volume', vol, 'volume', 'create', '--label', owned.label_arg, vol)
+            if limit == 1024 ** 3:
+                docker.fail_rm.add(('volume', vol))
+                owned.remove_all()
+                docker.fail_rm.discard(('volume', vol))  # final remove_all in main succeeds
+                if scenario == 'interrupted':
+                    raise check.Interrupted(signal.SIGTERM)
+                return {
+                    'limit': limit, 'passed': True, 'failed_step': None, 'kind': None, 'reason': None,
+                    'peak': 100, 'working_peak': 50, 'cpu_seconds': 1.0, 'oom_kills': 0, 'partial': [],
+                    'storage': 10, 'seconds': 1.0, 'steps': [], 'built': {}, 'download_reused': True,
+                }, None
+            return {
+                'limit': limit, 'passed': False, 'failed_step': 'build', 'kind': 'memory', 'reason': 'oom',
+                'peak': limit, 'working_peak': limit, 'cpu_seconds': 1.0, 'oom_kills': 1, 'partial': [],
+                'storage': None, 'seconds': 1.0, 'steps': [], 'built': {}, 'download_reused': True,
+            }, None
+
+        code = check.main(['bw:test', '--memory', '1g,512m,256m', '--json', str(json_file)], docker=docker, limit_runner=fake_runner)
+        err = capsys.readouterr().err
+        saved = json.loads(json_file.read_text(encoding='utf-8'))
+        assert seen == [1024 ** 3]
+        assert saved['clean_up_failed'] is True
+        assert 'could not be removed' in err
+        if scenario == 'interrupted':
+            assert code == 128 + signal.SIGTERM
+            assert saved['interrupted'] is True
+            assert saved['not_tried'] == [1024 ** 3, 512 * 1024 ** 2, 256 * 1024 ** 2]
+        else:
+            assert code == 1
+            assert saved['interrupted'] is False
+            assert saved['not_tried'] == [512 * 1024 ** 2, 256 * 1024 ** 2]
+
+
+def test_main_cleanup_failure_overrides_exit_3(tmp_path, capsys):
+    docker = FakeDocker()
+    json_file = tmp_path / 'oom-cleanup.json'
+
+    def fake_runner(dk, owned, proxy, image, password, limit, **_kw):
+        if limit == 1024 ** 3:
+            return {
+                'limit': limit, 'passed': True, 'failed_step': None, 'kind': None, 'reason': None,
+                'peak': 100, 'working_peak': 50, 'cpu_seconds': 1.0, 'oom_kills': 0, 'partial': [],
+                'storage': 10, 'seconds': 1.0, 'steps': [], 'built': {}, 'download_reused': True,
+            }, None
+        vol = owned.name('vol')
+        owned.create('volume', vol, 'volume', 'create', '--label', owned.label_arg, vol)
+        docker.fail_rm.add(('volume', vol))
+        owned.remove_all()
+        docker.fail_rm.discard(('volume', vol))
+        return {
+            'limit': limit, 'passed': False, 'failed_step': 'build', 'kind': 'memory', 'reason': 'oom',
+            'peak': limit, 'working_peak': limit, 'cpu_seconds': 1.0, 'oom_kills': 1, 'partial': [],
+            'storage': None, 'seconds': 1.0, 'steps': [], 'built': {}, 'download_reused': True,
+        }, None
+
+    code = check.main(['bw:test', '--memory', '1g,512m,256m', '--json', str(json_file)], docker=docker, limit_runner=fake_runner)
+    assert code == 1
+    assert 'could not be removed' in capsys.readouterr().err
+    saved = json.loads(json_file.read_text(encoding='utf-8'))
+    assert saved['clean_up_failed'] is True
+    assert saved['not_tried'] == [256 * 1024 ** 2]
+
+
+def test_main_redacts_password_in_report_and_json(tmp_path, capsys):
+    docker = FakeDocker()
+    json_file = tmp_path / 'redact.json'
+    seen_passwords = []
+
+    def leaky_runner(dk, owned, proxy, image, password, limit, **_kw):
+        seen_passwords.append(password)
+        return {
+            'limit': limit, 'passed': False, 'failed_step': f'step-{password}', 'kind': 'step',
+            'reason': f'boom-{password}', 'peak': 100, 'working_peak': 50, 'cpu_seconds': 1.0,
+            'oom_kills': 0, 'partial': [], 'storage': None, 'seconds': 1.0, 'steps': [],
+            'built': {}, 'download_reused': None,
+        }, None
+
+    code = check.main(['bw:test', '--memory', '512m', '--json', str(json_file)], docker=docker, limit_runner=leaky_runner)
+    assert code == 1
+    out = capsys.readouterr().out
+    raw_json = json_file.read_text(encoding='utf-8')
+    pw = seen_passwords[0]
+    assert pw not in out and '<redacted>' in out
+    assert pw not in raw_json and '<redacted>' in raw_json
+
+
+def test_same_site_path_refuses_http_and_allows_https_and_relative():
+    client = check.Client(8080)
+    assert client._same_site_path('/manage/get-started?x=1') == '/manage/get-started?x=1'
+    assert client._same_site_path('https://brickwork.example/login?next=/') == '/login?next=/'
+    with pytest.raises(check.StepFailed) as exc:
+        client._same_site_path('http://brickwork.example/login')
+    assert exc.value.reason == 'redirect leaves HTTPS: http://brickwork.example/login'
+    with pytest.raises(check.StepFailed) as other:
+        client._same_site_path('https://other.example/login')
+    assert 'redirect left brickwork.example' in other.value.reason
+
+
+def test_step_find_again_requires_fresh_sign_in(tmp_path, monkeypatch):
+    password = 'synthetic-hosted-password'
+    data = tmp_path / 'data'
+    data.mkdir()
+    day = date.today().isoformat()
+    with tarfile.open(fileobj=io.BytesIO(check.made_up_tar(day)), mode='r:') as tar:
+        tar.extractall(data, filter='data')
+    app = _make_app(data, password, monkeypatch)
+    server = make_server('127.0.0.1', 0, app, threaded=True)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        with check.Proxy(server.server_port) as proxy:
+            client = check.Client(proxy.port)
+            check.step_sign_in(client, password)
+            csrf, _result = check.step_build_catalogue(client, timeout=60, expect_reused=True, poll_interval=0.05)
+            receipt_url = check.step_add_set(client, csrf, check.MADE_UP_SET)
+            with pytest.raises(check.StepFailed) as exc:
+                check.step_find_again(client, check.Client(proxy.port), 'wrong-password', check.MADE_UP_SET, receipt_url)
+            assert exc.value.step == 'sign in'
+            assert 'wrong_password' in exc.value.reason
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=5)
+
+
+def test_inspect_state_and_docker_run_oserror(monkeypatch):
+    class StateDocker(FakeDocker):
+        def __init__(self, reply):
+            super().__init__()
+            self.reply = reply
+
+        def run(self, *args, input=None, env=None, check=True, timeout=120):
+            if callable(self.reply):
+                return self.reply(args)
+            return self._result(args, *self.reply)
+
+    assert check.inspect_state(StateDocker((1, '', 'Error: No such container: c1')), 'c1')['running'] is False
+    assert check.inspect_state(StateDocker((1, '', 'permission denied')), 'c1')['running'] is None
+    assert check.inspect_state(StateDocker((0, 'malformed', '')), 'c1')['running'] is None
+    assert check.inspect_state(StateDocker((0, 'maybe|0|false', '')), 'c1')['running'] is None
+
+    def fail_popen(*_a, **_kw):
+        raise PermissionError('not allowed')
+
+    monkeypatch.setattr(subprocess, 'Popen', fail_popen)
+    with pytest.raises(check.DockerError) as exc:
+        check.Docker().run('info')
+    assert str(exc.value).startswith('docker could not be started:')
+
+    killed = []
+
+    class BadCommProc:
+        returncode = None
+
+        def communicate(self, input=None, timeout=None):
+            if timeout == 5:
+                return b'', b''
+            raise OSError('broken pipe')
+
+        def kill(self):
+            killed.append(True)
+
+    monkeypatch.setattr(subprocess, 'Popen', lambda *_a, **_kw: BadCommProc())
+    with pytest.raises(check.DockerError) as comm_exc:
+        check.Docker().run('info')
+    assert killed == [True]
+    assert 'broken pipe' in str(comm_exc.value)
+
+
+def test_first_real_limit_and_day_change_on_build_failure(monkeypatch):
+    def make_server_handler(job_state, *, fail_post=False):
+        class Handler(BaseHTTPRequestHandler):
+            def log_message(self, format, *args):
+                return
+
+            def _empty(self, status, headers=()):
+                self.send_response(status)
+                for key, value in headers:
+                    self.send_header(key, value)
+                self.send_header('Content-Length', '0')
+                self.end_headers()
+
+            def _json(self, payload):
+                body = json.dumps(payload).encode('utf-8')
+                self.send_response(200)
+                self.send_header('Content-Type', 'application/json')
+                self.send_header('Content-Length', str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+
+            def do_GET(self):
+                if self.path == '/api/v1/health':
+                    self._empty(200)
+                    return
+                if self.path == '/manage/get-started':
+                    if 's=1' not in (self.headers.get('Cookie') or ''):
+                        self._empty(302, [('Location', '/login')])
+                        return
+                    body = (
+                        b'<form action="/manage/first-run/catalogue" method="post">'
+                        b'<input type="hidden" name="csrf_token" value="tok">'
+                        b'<button type="submit" name="action" value="first">Go</button></form>'
+                    )
+                    self.send_response(200)
+                    self.send_header('Content-Length', str(len(body)))
+                    self.end_headers()
+                    self.wfile.write(body)
+                    return
+                if self.path == '/manage/catalogue/job':
+                    self._json(job_state)
+                    return
+                if self.path == '/collection/sets':
+                    body = b'added 6080-1' if job_state.get('added') else b'empty'
+                    self.send_response(200)
+                    self.send_header('Content-Length', str(len(body)))
+                    self.end_headers()
+                    self.wfile.write(body)
+                    return
+                if self.path == f'/collection/item/set/{check.REAL_SET}':
+                    body = check.REAL_SET.encode('utf-8')
+                    self.send_response(200)
+                    self.send_header('Content-Length', str(len(body)))
+                    self.end_headers()
+                    self.wfile.write(body)
+                    return
+                if self.path == '/manage/receipt/1':
+                    body = check.REAL_SET.encode('utf-8')
+                    self.send_response(200)
+                    self.send_header('Content-Length', str(len(body)))
+                    self.end_headers()
+                    self.wfile.write(body)
+                    return
+                self._empty(404)
+
+            def do_POST(self):
+                length = int(self.headers.get('Content-Length') or '0')
+                if length > 0:
+                    self.rfile.read(length)
+                if self.path == '/login':
+                    self._empty(302, [('Set-Cookie', 's=1; Secure; Path=/'), ('Location', '/manage/get-started')])
+                    return
+                if self.path == '/manage/first-run/catalogue':
+                    if fail_post:
+                        self._empty(500)
+                    else:
+                        self._empty(302, [('Location', '/manage/get-started')])
+                    return
+                if self.path == '/manage/add/review':
+                    self._json({'token': 't', 'items': [{'set_num': check.REAL_SET}], 'unresolved': []})
+                    return
+                if self.path == '/manage/add/confirm':
+                    job_state['added'] = True
+                    self._json({'receipts': [{'url': '/manage/receipt/1', 'copies': 1}]})
+                    return
+                self._empty(404)
+
+        return Handler
+
+    class StandInDocker(FakeDocker):
+        def __init__(self, port, manifest_rc=0):
+            super().__init__()
+            self.port = port
+            self.manifest_rc = manifest_rc
+
+        def run(self, *args, input=None, env=None, check=True, timeout=120):
+            if args[0] == 'port':
+                return self._result(args, 0, f'127.0.0.1:{self.port}\n')
+            if args[0] == 'inspect':
+                return self._result(args, 0, 'true|0|false\n')
+            if args[0] == 'exec' and args[2] == 'cat':
+                return self._result(args, 0, '100\noom_kill 0\nanon 50\nusage_usec 1000\n')
+            if args[0] == 'exec' and args[2:4] == ('du', '-sk'):
+                return self._result(args, 0, '12\t/app/data\n')
+            if args[0] == 'exec' and args[2:4] == ('test', '-f'):
+                return self._result(args, self.manifest_rc, '')
+            return super().run(*args, input=input, env=env, check=check, timeout=timeout)
+
+    monkeypatch.setattr(check, 'SAMPLE_INTERVAL', 0.05)
+    monkeypatch.setattr(check, 'HEALTH_INTERVAL', 0.05)
+    monkeypatch.setattr(check, 'HEALTH_TIMEOUT', 10.0)
+    monkeypatch.setattr(check, 'POLL_INTERVAL', 0.05)
+
+    for downloaded, expect_pass, manifest_rc, flip_day in (
+        (True, True, 0, False),
+        (False, False, 0, False),
+        (None, False, 0, False),
+        (True, False, 1, True),
+    ):
+        state = {'state': 'done', 'result': {'download': {'downloaded': downloaded}, 'build': {'sets': 1}}}
+        server = ThreadingHTTPServer(('127.0.0.1', 0), make_server_handler(state))
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        try:
+            if flip_day:
+                days = iter(['2027-01-02', '2027-01-03'])
+                monkeypatch.setattr(check, 'utc_today', lambda d=days: next(d))
+            else:
+                monkeypatch.setattr(check, 'utc_today', lambda: '2027-01-02')
+            dk = StandInDocker(server.server_port, manifest_rc=manifest_rc)
+            owned = check.Owned(dk, run_id='real01')
+            with check.Proxy(None) as proxy:
+                entry, kept = check.run_limit(
+                    dk, owned, proxy, 'bw:test', 'pw', 512 * 1024 ** 2,
+                    cpus=1.0, real_download=True, settle=0, timeout=10,
+                    index=0, first_volume=None, first_day='2027-01-02',
+                )
+            if expect_pass:
+                assert entry['passed'] is True
+                assert entry['download_reused'] is False
+                assert kept is not None
+            elif flip_day:
+                assert entry['passed'] is False
+                assert entry['reason'] == (
+                    'the UTC day changed from 2027-01-02 while this limit ran; run the check again '
+                    '(manifest not found at /app/data/catalogue-src/rebrickable/2027-01-02/manifest.json)'
+                )
+                assert kept is None
+            else:
+                assert entry['passed'] is False
+                assert entry['reason'] == 'the app did not download the files'
+                assert kept is None
+        finally:
+            server.shutdown()
+            server.server_close()
+            thread.join(timeout=5)
+
+
+def test_made_up_day_change_before_post(monkeypatch):
+    posts = []
+    days = iter(['2027-01-02', '2027-01-03'])
+
+    class Handler(BaseHTTPRequestHandler):
+        def log_message(self, format, *args):
+            return
+
+        def _empty(self, status, headers=()):
+            self.send_response(status)
+            for key, value in headers:
+                self.send_header(key, value)
+            self.send_header('Content-Length', '0')
+            self.end_headers()
+
+        def do_GET(self):
+            if self.path == '/api/v1/health':
+                self._empty(200)
+                return
+            if self.path == '/manage/get-started':
+                if 's=1' not in (self.headers.get('Cookie') or ''):
+                    self._empty(302, [('Location', '/login')])
+                    return
+                body = (
+                    b'<form action="/manage/first-run/catalogue" method="post">'
+                    b'<input type="hidden" name="csrf_token" value="tok">'
+                    b'<button type="submit" name="action" value="first">Go</button></form>'
+                )
+                self.send_response(200)
+                self.send_header('Content-Length', str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+                return
+            self._empty(404)
+
+        def do_POST(self):
+            length = int(self.headers.get('Content-Length') or '0')
+            if length > 0:
+                self.rfile.read(length)
+            if self.path == '/login':
+                self._empty(302, [('Set-Cookie', 's=1; Secure; Path=/'), ('Location', '/manage/get-started')])
+                return
+            posts.append(self.path)
+            self._empty(500)
+
+    class StandInDocker(FakeDocker):
+        def run(self, *args, input=None, env=None, check=True, timeout=120):
+            if args[0] == 'port':
+                return self._result(args, 0, f'127.0.0.1:{server.server_port}\n')
+            if args[0] == 'inspect':
+                return self._result(args, 0, 'true|0|false\n')
+            if args[0] == 'exec' and args[2] == 'cat':
+                return self._result(args, 0, '100\noom_kill 0\nanon 50\nusage_usec 1000\n')
+            if args[0] == 'exec' and args[2:4] == ('du', '-sk'):
+                return self._result(args, 0, '12\t/app/data\n')
+            return super().run(*args, input=input, env=env, check=check, timeout=timeout)
+
+    server = ThreadingHTTPServer(('127.0.0.1', 0), Handler)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        monkeypatch.setattr(check, 'utc_today', lambda: next(days))
+        monkeypatch.setattr(check, 'SAMPLE_INTERVAL', 0.05)
+        monkeypatch.setattr(check, 'HEALTH_INTERVAL', 0.05)
+        monkeypatch.setattr(check, 'HEALTH_TIMEOUT', 10.0)
+        dk = StandInDocker()
+        owned = check.Owned(dk, run_id='mday01')
+        with check.Proxy(None) as proxy:
+            entry, _kept = check.run_limit(
+                dk, owned, proxy, 'bw:test', 'pw', 512 * 1024 ** 2,
+                cpus=1.0, real_download=False, settle=0, timeout=10,
+                index=0, first_volume=None, first_day='2027-01-01',
+            )
+        assert entry['passed'] is False
+        assert entry['reason'] == 'the UTC day changed from 2027-01-02 while this limit ran; run the check again'
+        assert posts == []
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=5)
+
+
+# ---------- 14. hosted-start workflow ----------
+
+def test_hosted_start_workflow_permissions_and_expressions():
+    text = (ROOT / '.github' / 'workflows' / 'hosted-start.yml').read_text(encoding='utf-8')
+    workflow = yaml.safe_load(text)
+    assert workflow['permissions'] == {'contents': 'read'}
+    for job_name, job in workflow['jobs'].items():
+        assert 'permissions' not in job, job_name
+        for item in job['steps']:
+            run = item.get('run')
+            if run is not None:
+                assert '${{' not in run, (job_name, item.get('name'))
+
+
+@pytest.mark.parametrize(
+    ('script_code', 'expected_code', 'real_download', 'memory'),
+    [
+        (0, 0, 'false', '1g,512m'),
+        (3, 0, 'true', ''),
+        (1, 1, '', '512m'),
+        (2, 2, 'false', ''),
+    ],
+)
+def test_hosted_start_workflow_check_step(tmp_path, script_code, expected_code, real_download, memory):
+    workflow = yaml.safe_load((ROOT / '.github' / 'workflows' / 'hosted-start.yml').read_text(encoding='utf-8'))
+    step = next(s for s in workflow['jobs']['hosted-start']['steps'] if s.get('name') == 'Check hosted start')
+    args_log = tmp_path / 'args.json'
+    summary = tmp_path / 'summary.md'
+    summary.write_text('', encoding='utf-8')
+    bin_dir = tmp_path / 'bin'
+    bin_dir.mkdir()
+    helper = tmp_path / 'fake_py.py'
+    helper.write_text(
+        f'import json, sys\n'
+        f'with open({str(args_log)!r}, "w", encoding="utf-8") as f:\n'
+        f'    json.dump(sys.argv[1:], f)\n'
+        f'print("| Memory limit | Result |")\n'
+        f'raise SystemExit({script_code})\n',
+        encoding='utf-8',
+    )
+    py_exe = bin_dir / 'python3'
+    py_exe.write_text(f'#!/bin/sh\nexec "{sys.executable}" "{helper}" "$@"\n', encoding='utf-8')
+    py_exe.chmod(0o755)
+    env = {
+        'PATH': f'{bin_dir}{os.pathsep}{os.environ.get("PATH", "")}',
+        'HOME': str(tmp_path),
+        'GITHUB_STEP_SUMMARY': str(summary),
+        'REAL_DOWNLOAD': real_download,
+        'MEMORY': memory,
+    }
+    res = subprocess.run(['bash', '-c', step['run']], cwd=tmp_path, env=env, capture_output=True, text=True)
+    assert res.returncode == expected_code, res.stderr
+    assert '| Memory limit | Result |' in summary.read_text(encoding='utf-8')
+    if script_code == 3:
+        assert '::notice::' in res.stdout
+    called = json.loads(args_log.read_text(encoding='utf-8'))
+    assert ('--real-download' in called) is (real_download == 'true')
+    if real_download == 'true':
+        assert '--settle' in called and called[called.index('--settle') + 1] == '300'
+    if memory:
+        assert f'--memory={memory}' in called
+    else:
+        assert not any(a.startswith('--memory') for a in called)

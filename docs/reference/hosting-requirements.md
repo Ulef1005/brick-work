@@ -28,7 +28,7 @@ Set them as environment variables of the container. [Settings](settings.md) expl
 
 | Variable | Value on a host |
 |---|---|
-| `BW_AUTHENTICATION_PASSWORD` | Required: your own long password. Without it the server does not start. |
+| `BW_AUTHENTICATION_PASSWORD` | Required: your own long password. Without it the server does not start, unless `BW_ALLOW_NO_LOGIN=1` turns the login off on purpose: do not use that on a host. |
 | `BW_TRUSTED_PROXIES` | `1` behind one reverse proxy. |
 | `BW_SECURE_COOKIES` | `1` when the address uses HTTPS and stays on it. |
 | `BW_AUTO_BACKUP` | `1` is recommended. The copies lie in the same volume, so also copy them to another place. |
@@ -49,7 +49,7 @@ There are no measured numbers yet: the check below has not been run against an i
 python3 scripts/hosted_start_check.py IMAGE --memory 2g,1g,512m --machine "Small server, 64-bit"
 ```
 
-It begins with the largest memory limit and stops at the first one that fails. By default it uses a small made-up catalogue and blocks the outside addresses. That shows that the start works, but not how much memory the real catalogue needs.
+It begins with the largest memory limit and stops at the first one that fails. A run over midnight UTC is refused, because the app looks for files of the current day: start it again. By default it uses a small made-up catalogue and blocks the outside addresses. That shows that the start works, but not how much memory the real catalogue needs.
 
 `--real-download` uses the real catalogue. Brick Work then loads the files from Rebrickable once, and the later limits use the same files again. Add `--settle 300`, so that the work after the build is measured too:
 
@@ -61,15 +61,15 @@ python3 scripts/hosted_start_check.py IMAGE --real-download --settle 300 --memor
 |---|---|
 | Peak memory | The highest memory use the system counted. It includes file cache, which can fill any limit. |
 | Working memory | The highest use without file cache, read about once a second. A short peak between two readings can be missing. |
-| Processor time | Seconds of processor time, over both starts. |
+| Processor time | Seconds of processor time, over both starts. "(partial)" means that it could be read for only one of them. |
 | Storage | The size of the volume at the end. |
 | Duration | The time for all steps at this limit. |
 
 | Exit code | Meaning |
 |---|---|
 | `0` | Every limit passed. |
-| `1` | A step failed for another reason than memory, or no limit passed. |
+| `1` | A step failed for another reason than memory, no limit passed, or something could not be removed. |
 | `2` | An option is wrong. |
 | `3` | At least one limit passed, and the next smaller one ran out of memory. |
 
-The script publishes the port on `127.0.0.1` only and makes a new password for each run, which it never prints. It removes only the containers, networks and volumes it made, also after Ctrl-C.
+The script publishes the port on `127.0.0.1` only and makes a new password for each run, which it never prints. It removes only the containers, networks and volumes it made, also after Ctrl-C. After a hard kill something can stay: list it with `docker ps -a --filter label=app.brickwork.hosted-check`, and in the same way with `docker volume ls` and `docker network ls`.

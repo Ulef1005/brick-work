@@ -15,6 +15,7 @@ import http.client
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import io
 import json
+import math
 import os
 import re
 import secrets
@@ -90,7 +91,10 @@ _CGROUP_FILES = (
 )
 _EXTRACT_CMD = "import sys, tarfile; tarfile.open(fileobj=sys.stdin.buffer, mode='r|').extractall('/app/data', filter='data')"
 _COPY_CMD = "import shutil; shutil.copytree('/from/catalogue-src', '/app/data/catalogue-src', symlinks=True)"
-_HANDLED_SIGNALS = (signal.SIGINT, signal.SIGTERM, signal.SIGHUP)
+_HANDLED_SIGNALS = tuple(
+    sig for sig in (signal.SIGINT, signal.SIGTERM, getattr(signal, 'SIGHUP', None))
+    if sig is not None
+)
 
 
 class Interrupted(BaseException):
@@ -123,11 +127,22 @@ def parse_size(text):
     if not match:
         raise ValueError(f'bad size {text!r}: use bare bytes or a k/m/g suffix')
     number, unit = match.group(1), match.group(2).lower()
-    if unit == '' and '.' in number:
-        raise ValueError(f'bad size {text!r}: bare bytes must be a whole number')
-    value = int(round(float(number) * _UNITS[unit]))
+    if unit == '':
+        if '.' in number:
+            raise ValueError(f'bad size {text!r}: bare bytes must be a whole number')
+        value = int(number)
+    else:
+        try:
+            scaled = float(number) * _UNITS[unit]
+            if not math.isfinite(scaled):
+                raise ValueError(f'bad size {text!r}: too large')
+            value = int(round(scaled))
+        except OverflowError as exc:
+            raise ValueError(f'bad size {text!r}: too large') from exc
     if value <= 0:
         raise ValueError(f'bad size {text!r}: must be greater than zero')
+    if value > 2 ** 63 - 1:
+        raise ValueError(f'bad size {text!r}: too large')
     return value
 
 
@@ -192,7 +207,7 @@ def cause(reason, oom_killed, oom_kills, running, container_exit):
     if oom_killed or (oom_kills is not None and oom_kills > 0):
         detail = f' ({reason})' if reason else ' (the system stopped a process)'
         return 'memory', f'ran out of memory{detail}'
-    if not running and container_exit == 137:
+    if running is False and container_exit == 137:
         detail = f' ({reason})' if reason else ''
         return 'stopped', f'the container was stopped with signal 9{detail}'
     return 'step', reason
@@ -232,10 +247,10 @@ class Usage:
         self.working_peak = None
         self._cpu_done = 0
         self._cpu_cur = None
-        self._cpu_seen = False
+        self._cpu_starts = []
         self._oom_done = 0
         self._oom_cur = None
-        self._oom_seen = False
+        self._oom_starts = []
 
     def add(self, parsed):
         if parsed.get('peak') is not None:
@@ -243,20 +258,28 @@ class Usage:
         if parsed.get('working') is not None:
             self.working_peak = parsed['working'] if self.working_peak is None else max(self.working_peak, parsed['working'])
         if parsed.get('usage_usec') is not None:
-            self._cpu_seen = True
             self._cpu_cur = parsed['usage_usec'] if self._cpu_cur is None else max(self._cpu_cur, parsed['usage_usec'])
         if parsed.get('oom_kill') is not None:
-            self._oom_seen = True
             self._oom_cur = parsed['oom_kill'] if self._oom_cur is None else max(self._oom_cur, parsed['oom_kill'])
 
     def new_start(self):
         """Fold the current start's counters before a restart resets them to zero."""
+        self._cpu_starts.append(self._cpu_cur is not None)
         if self._cpu_cur is not None:
             self._cpu_done += self._cpu_cur
             self._cpu_cur = None
+        self._oom_starts.append(self._oom_cur is not None)
         if self._oom_cur is not None:
             self._oom_done += self._oom_cur
             self._oom_cur = None
+
+    @property
+    def _cpu_seen(self):
+        return (self._cpu_cur is not None) or any(self._cpu_starts)
+
+    @property
+    def _oom_seen(self):
+        return (self._oom_cur is not None) or any(self._oom_starts)
 
     @property
     def cpu_seconds(self):
@@ -271,11 +294,19 @@ class Usage:
         return self._oom_done + (self._oom_cur or 0)
 
     def snapshot(self):
+        partial = []
+        cpu_all = [*self._cpu_starts, self._cpu_cur is not None]
+        oom_all = [*self._oom_starts, self._oom_cur is not None]
+        if any(cpu_all) and not all(cpu_all):
+            partial.append('cpu_seconds')
+        if any(oom_all) and not all(oom_all):
+            partial.append('oom_kills')
         return {
             'peak': self.peak,
             'working_peak': self.working_peak,
             'cpu_seconds': self.cpu_seconds,
             'oom_kills': self.oom_kills,
+            'partial': partial,
         }
 
 
@@ -394,6 +425,8 @@ class Docker:
             )
         except FileNotFoundError as exc:
             raise DockerError('docker command not found') from exc
+        except OSError as exc:
+            raise DockerError(f'docker could not be started: {exc}') from exc
         try:
             raw_out, raw_err = proc.communicate(input=input, timeout=timeout)
         except subprocess.TimeoutExpired as exc:
@@ -412,6 +445,9 @@ class Docker:
                 except OSError:
                     pass
             raise
+        except OSError as exc:
+            self._kill(proc)
+            raise DockerError(f'docker {args[0]} failed: {exc}') from exc
         stdout = raw_out.decode('utf-8', errors='replace') if isinstance(raw_out, bytes) else (raw_out or '')
         stderr = raw_err.decode('utf-8', errors='replace') if isinstance(raw_err, bytes) else (raw_err or '')
         if check and proc.returncode != 0:
@@ -433,6 +469,7 @@ class Owned:
         self.run_id = run_id or secrets.token_hex(6)
         self.label_arg = f'{LABEL_KEY}={self.run_id}'
         self.items = []
+        self.failed = False
         self._counter = 0
 
     def name(self, what):
@@ -486,6 +523,8 @@ class Owned:
                     leftovers.append(problem)
                     kept.append((item_kind, name))
         self.items = list(reversed(kept))
+        if leftovers:
+            self.failed = True
         for kind, name, cmd, detail in leftovers:
             print(f'Could not remove {kind} {name} ({detail}). Run: {cmd}', file=sys.stderr)
         return leftovers
@@ -533,29 +572,35 @@ def container_run_args(name, label_arg, network, volume, memory, cpus, image, *,
 
 
 def inspect_state(docker, name):
-    """Return {'running': bool, 'exit_code': int|None, 'oom_killed': bool} from docker inspect."""
-    res = docker.run(
-        'inspect', '--format',
-        '{{.State.Running}}|{{.State.ExitCode}}|{{.State.OOMKilled}}',
-        name, check=False,
-    )
+    """Return {'running': True|False|None, 'exit_code': int|None, 'oom_killed': bool} from docker inspect."""
+    unknown = {'running': None, 'exit_code': None, 'oom_killed': False}
+    try:
+        res = docker.run(
+            'inspect', '--format',
+            '{{.State.Running}}|{{.State.ExitCode}}|{{.State.OOMKilled}}',
+            name, check=False,
+        )
+    except DockerError:
+        return unknown
     if res.returncode != 0:
-        return {'running': False, 'exit_code': None, 'oom_killed': False}
+        if _not_found(res.stderr + res.stdout):
+            return {'running': False, 'exit_code': None, 'oom_killed': False}
+        return unknown
     parts = res.stdout.strip().split('|')
     if len(parts) != 3:
-        return {'running': False, 'exit_code': None, 'oom_killed': False}
+        return unknown
+    low_running = parts[0].lower()
+    if low_running == 'true':
+        running = True
+    elif low_running == 'false':
+        running = False
+    else:
+        running = None
     return {
-        'running': parts[0].lower() == 'true',
+        'running': running,
         'exit_code': int(parts[1]) if parts[1].lstrip('-').isdigit() else None,
         'oom_killed': parts[2].lower() == 'true',
     }
-
-
-def _inspect_state_or_unknown(docker, name):
-    try:
-        return inspect_state(docker, name)
-    except DockerError:
-        return {'running': False, 'exit_code': None, 'oom_killed': False}
 
 
 def filter_docker_info(raw):
@@ -742,7 +787,9 @@ class Client:
     def _same_site_path(self, location):
         parsed = urlsplit(location)
         if parsed.scheme or parsed.netloc:
-            if parsed.netloc != PROXY_HOST or parsed.scheme not in ('https', 'http'):
+            if parsed.scheme.lower() == 'http':
+                raise StepFailed('follow redirect', f'redirect leaves HTTPS: {location}')
+            if parsed.netloc != PROXY_HOST or parsed.scheme.lower() != 'https':
                 raise StepFailed('follow redirect', f'redirect left {PROXY_HOST}: {location}')
         path = parsed.path or '/'
         if parsed.query:
@@ -907,6 +954,8 @@ def step_build_catalogue(
             downloaded = (result.get('download') or {}).get('downloaded')
             if expect_reused and downloaded is not False:
                 raise StepFailed(step, 'the app downloaded the files again')
+            if not expect_reused and downloaded is not True:
+                raise StepFailed(step, 'the app did not download the files')
             return csrf, result
         if state in ('failed', 'interrupted'):
             raise StepFailed(step, data.get('error') or f'catalogue job {state}')
@@ -1101,6 +1150,7 @@ def run_limit(
     download_reused = None
     storage = None
     kept_volume = None
+    volume_day = first_day
     limit_items = [('container', container), ('network', network), ('volume', volume)]
 
     def result_entry(passed, *, failed_step=None, kind=None, reason=None, usage):
@@ -1111,14 +1161,19 @@ def run_limit(
             'built': built, 'download_reused': download_reused,
         }
 
+    def day_changed_msg():
+        return f'the UTC day changed from {volume_day} while this limit ran; run the check again'
+
     try:
         if real_download and index > 0 and utc_today() != first_day:
             raise StepFailed('start the container', f'UTC day changed from {first_day}; refusing a second real download')
 
         def start_container():
+            nonlocal volume_day
             owned.create('network', network, 'network', 'create', '--label', owned.label_arg, network)
             owned.create('volume', volume, 'volume', 'create', '--label', owned.label_arg, volume)
             if not real_download:
+                volume_day = utc_today()
                 helper = owned.name('seed')
                 limit_items.append(('container', helper))
                 owned.create(
@@ -1126,7 +1181,7 @@ def run_limit(
                     'run', '--rm', '-i', '--pull', 'never', '--name', helper, '--label', owned.label_arg,
                     '--network', 'none', '--volume', f'{volume}:/app/data', '--entrypoint', 'python',
                     image, '-c', _EXTRACT_CMD,
-                    input=made_up_tar(utc_today()),
+                    input=made_up_tar(volume_day),
                     timeout=HELPER_TIMEOUT,
                 )
             elif index > 0:
@@ -1150,25 +1205,36 @@ def run_limit(
         sampler = Sampler(docker, container)
         sampler.start()
         client = Client(proxy.port)
-        alive = lambda: inspect_state(docker, container)['running']  # noqa: E731
+        alive = lambda: inspect_state(docker, container)['running'] is not False  # noqa: E731
 
         _run_step(limit, 'answer the health check', steps, lambda: step_health(client, check_alive=alive, sleep=sleep, clock=clock))
         _run_step(limit, 'sign in', steps, lambda: step_sign_in(client, password))
 
-        def check_real_day():
-            if real_download and index > 0 and utc_today() != first_day:
-                raise StepFailed('build the catalogue', f'UTC day changed from {first_day}; refusing a second real download')
+        def check_day():
+            if utc_today() != volume_day:
+                raise StepFailed('build the catalogue', day_changed_msg())
 
         def do_build():
-            csrf_token, result = step_build_catalogue(
-                client, timeout=timeout, expect_reused=expect_reused, check_alive=alive,
-                before_post=check_real_day, sleep=sleep, clock=clock,
-            )
-            if real_download and index == 0:
-                manifest = f'/app/data/catalogue-src/rebrickable/{first_day}/manifest.json'
-                if docker.run('exec', container, 'test', '-f', manifest, check=False).returncode != 0:
-                    raise StepFailed('build the catalogue', f'manifest not found at {manifest}')
-            return csrf_token, result
+            try:
+                csrf_token, result = step_build_catalogue(
+                    client, timeout=timeout, expect_reused=expect_reused, check_alive=alive,
+                    before_post=check_day, sleep=sleep, clock=clock,
+                )
+                if real_download and index == 0:
+                    manifest = f'/app/data/catalogue-src/rebrickable/{volume_day}/manifest.json'
+                    if docker.run('exec', container, 'test', '-f', manifest, check=False).returncode != 0:
+                        raise StepFailed('build the catalogue', f'manifest not found at {manifest}')
+                return csrf_token, result
+            except StepFailed as exc:
+                msg = day_changed_msg()
+                if exc.reason != msg and utc_today() != volume_day:
+                    raise StepFailed('build the catalogue', f'{msg} ({exc.reason})') from exc
+                raise
+            except Exception as exc:
+                if utc_today() != volume_day:
+                    reason = str(exc) or type(exc).__name__
+                    raise StepFailed('build the catalogue', f'{day_changed_msg()} ({reason})') from exc
+                raise
 
         csrf, job_result = _run_step(limit, 'build the catalogue', steps, do_build)
         built = job_result.get('build') or {}
@@ -1202,7 +1268,7 @@ def run_limit(
         sampler.stop()
         usage = sampler.snapshot()
         sampler = None
-        state = _inspect_state_or_unknown(docker, container)
+        state = inspect_state(docker, container)
         if (usage['oom_kills'] is not None and usage['oom_kills'] > 0) or state['oom_killed']:
             kind, text = 'memory', 'a process was stopped although every step passed'
             print(f'FAILED at {show_size(limit)} in step "find everything again": {text}', file=sys.stderr)
@@ -1217,8 +1283,8 @@ def run_limit(
             sampler = None
         else:
             usage = Usage().snapshot()
-        state = _inspect_state_or_unknown(docker, container)
-        if state['running']:
+        state = inspect_state(docker, container)
+        if state['running'] is not False:
             storage = _read_storage(docker, container)
         kind, text = cause(redact(exc.reason, password), state['oom_killed'], usage['oom_kills'], state['running'], state['exit_code'])
         print(f'FAILED at {show_size(limit)} in step "{exc.step}": {text}', file=sys.stderr)
@@ -1234,7 +1300,7 @@ def run_limit(
 
 # ---------- report ----------
 
-def format_report(meta, results, not_tried):
+def format_report(meta, results, not_tried, *, interrupted=False):
     info = meta.get('docker_info') or {}
     mem_total = show_size(info['MemTotal']) if isinstance(info.get('MemTotal'), int) else 'unknown'
     lines = [
@@ -1246,12 +1312,21 @@ def format_report(meta, results, not_tried):
             f"CPU limit: {meta['cpus']:g}. Mode: {meta['mode']}."
         ),
         '',
+    ]
+    if interrupted:
+        lines.append('INTERRUPTED: this run did not finish.')
+        lines.append('')
+    lines.extend([
         '| Memory limit | Result | Peak memory | Working memory | Processor time | Storage | Duration |',
         '| --- | --- | --- | --- | --- | --- | --- |',
-    ]
+    ])
     for r in results:
         result_text = 'pass' if r['passed'] else f"fail ({r['kind']}: {r['failed_step']})"
-        cpu_text = f"{r['cpu_seconds']:.1f} s" if r['cpu_seconds'] is not None else 'not measured'
+        partial = r.get('partial') or ()
+        if r['cpu_seconds'] is not None:
+            cpu_text = f"{r['cpu_seconds']:.1f} s (partial)" if 'cpu_seconds' in partial else f"{r['cpu_seconds']:.1f} s"
+        else:
+            cpu_text = 'not measured'
         lines.append(
             f"| {show_size(r['limit'])} | {result_text} | {show_size(r['peak'])} | {show_size(r['working_peak'])} "
             f"| {cpu_text} | {show_size(r['storage'])} | {r['seconds']:.1f} s |"
@@ -1289,11 +1364,11 @@ def parse_args(argv=None):
     args = parser.parse_args(argv)
     if not args.image or not args.image.strip() or args.image.startswith('-'):
         parser.error('IMAGE must not be empty or start with -')
-    if not (0 < args.cpus <= MAX_CPUS):
+    if not (math.isfinite(args.cpus) and 0 < args.cpus <= MAX_CPUS):
         parser.error('--cpus must be > 0 and <= 4')
-    if args.settle < 0:
+    if not (math.isfinite(args.settle) and args.settle >= 0):
         parser.error('--settle must be >= 0')
-    if args.timeout <= 0:
+    if not (math.isfinite(args.timeout) and args.timeout > 0):
         parser.error('--timeout must be > 0')
     return args
 
@@ -1368,11 +1443,12 @@ def main(argv=None, *, docker=None, limit_runner=None):
                 if kept and first_volume is None:
                     first_volume = kept
                 results.append(entry)
-                if not entry['passed']:
+                if not entry['passed'] or owned.failed:
                     not_tried = list(args.memory[index + 1:])
                     break
     except Interrupted as exc:
         interrupted_code = 128 + exc.signum
+        not_tried = list(args.memory[len(results):])
         print(f'Interrupted by signal {exc.signum}; cleaning up.', file=sys.stderr)
     finally:
         _ignore_signals()
@@ -1381,11 +1457,20 @@ def main(argv=None, *, docker=None, limit_runner=None):
         finally:
             _restore_signals(previous_signals)
 
-    report = format_report(meta, results, not_tried)
+    if owned.failed:
+        print('Run failed because something could not be removed.', file=sys.stderr)
+    interrupted = interrupted_code is not None
+    report = format_report(meta, results, not_tried, interrupted=interrupted)
     print(redact(report, password))
     write_failed = False
     if args.json_path:
-        payload = json.dumps({'meta': meta, 'results': results, 'not_tried': not_tried}, indent=2)
+        payload = json.dumps({
+            'meta': meta,
+            'results': results,
+            'not_tried': not_tried,
+            'interrupted': interrupted,
+            'clean_up_failed': owned.failed,
+        }, indent=2)
         try:
             with open(args.json_path, 'w', encoding='utf-8') as f:
                 f.write(redact(payload, password))
@@ -1394,6 +1479,8 @@ def main(argv=None, *, docker=None, limit_runner=None):
             write_failed = True
     if interrupted_code is not None:
         return interrupted_code
+    if owned.failed:
+        return 1
     code = exit_code(results)
     return 1 if write_failed and code == 0 else code
 

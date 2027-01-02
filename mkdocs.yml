@@ -145,6 +145,7 @@ nav:
       - Reference:
           - reference/index.md
           - reference/settings.md
+          - reference/hosting-requirements.md
           - reference/metrics.md
           - reference/set-scoring.md
   - Developers:

@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **What a host needs** (#2047). The new page **Hosting requirements** lists the port, the volume and the settings Brick Work needs on a host. The new `scripts/hosted_start_check.py` starts an image as a host would, signs in, builds the catalogue, restarts it, and measures memory, processor time and storage at several memory limits.
 - **Stricter browser rules** (#2038). With `BW_SECURE_COOKIES=1`, Brick Work now also tells the browser to use only HTTPS for its address for a year, so set it only when HTTPS stays. Behind a reverse proxy this needs `BW_TRUSTED_PROXIES`. Other websites cannot show Brick Work inside their own pages, and the browser blocks embedded plug-in content.
 - **The MCP server behind a reverse proxy** (#2038). `BW_TRUSTED_PROXIES` now also counts for `/mcp`, so wrong tokens from one client no longer slow down the others. If your proxy runs on the same computer as the MCP server, set it there too. Without it, the server no longer trusts the client address and the HTTPS note that such a proxy passes on, also for the web pages it serves. Answers of `/mcp` now also carry the rules against framing and embedded content.
 - **Parts lists up to 5 MB over MCP** (#2096). The MCP tools promise text files of up to 5 MB, but over HTTP the server refused every request over 4 MB. It now takes them.

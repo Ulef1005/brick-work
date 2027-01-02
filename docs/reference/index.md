@@ -9,6 +9,7 @@ verified: 1.0
 Exact definitions, one section per item.
 
 - [Settings](settings.md): every `BW_*` environment variable
+- [Hosting requirements](hosting-requirements.md): what a host has to give Brick Work, and how to measure a first start
 - [Command line](cli.md): every `brickwork` command
 - [Metrics](metrics.md): the numbers and states the app shows
 - [Set scoring](set-scoring.md): how a pile of parts is matched against the catalogue's sets

@@ -1,0 +1,70 @@
+# Runs scripts/hosted_start_check.py on Linux (ubuntu-latest) to check hosted first-start across Docker memory limits (#2047).
+# This is not a required check; it runs by hand or when the script or this workflow changes, and uploads hosted-start.json.
+name: hosted-start
+
+on:
+  workflow_dispatch:
+    inputs:
+      real_download:
+        type: boolean
+        default: false
+        description: Let the app download real Rebrickable files once
+      memory:
+        type: string
+        default: 2g,1g,768m,512m,384m,256m
+        description: Comma list of Docker memory limits
+  pull_request:
+    paths: ["scripts/hosted_start_check.py", ".github/workflows/hosted-start.yml"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: hosted-start
+  cancel-in-progress: false
+
+jobs:
+  hosted-start:
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
+        with:
+          python-version: "3.14"
+      - name: Build image
+        run: docker build --tag brick-work:hosted-start .
+      - name: Check hosted start
+        shell: bash
+        env:
+          REAL_DOWNLOAD: ${{ inputs.real_download }}
+          MEMORY: ${{ inputs.memory }}
+        run: |
+          set -euo pipefail
+          args=(scripts/hosted_start_check.py brick-work:hosted-start --machine "GitHub-hosted runner, 64-bit x86" --json hosted-start.json)
+          if [ "${REAL_DOWNLOAD:-}" = true ]; then
+            args+=(--real-download --settle 300)
+          fi
+          if [ -n "${MEMORY:-}" ]; then
+            args+=(--memory="$MEMORY")
+          fi
+          summary=$(mktemp)
+          trap 'rm -f "$summary"' EXIT
+          status=0
+          python3 "${args[@]}" | tee "$summary" || status=${PIPESTATUS[0]}
+          cat "$summary" >> "$GITHUB_STEP_SUMMARY"
+          if [ "$status" -eq 3 ]; then
+            echo "::notice::A smaller memory limit ran out of memory (exit 3); see summary and artifact."
+            exit 0
+          fi
+          exit "$status"
+      - name: Upload report
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: hosted-start
+          overwrite: true  # a re-run of the job replaces the artifact instead of failing on its name
+          path: hosted-start.json
+          if-no-files-found: ignore

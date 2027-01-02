@@ -1,0 +1,22 @@
+{# #2114 Trivia on a set's page. `facts` comes from `set_trivia.lines`. Each sentence is whole, for the translation. #}
+{% macro trivia_title(f) %}{% set num='{:,}'.format(f.count) %}
+{%- if f.kind=='only_figure' %}{{ ngettext('%(num)s minifigure is in no other set', '%(num)s minifigures are in no other set', f.count, num=num) }}
+{%- elif f.kind=='only_part' %}{{ ngettext('%(num)s part is in no other set', '%(num)s parts are in no other set', f.count, num=num) }}
+{%- elif f.kind=='only_color' %}{{ ngettext('%(num)s part has a colour no other set has', '%(num)s parts have a colour no other set has', f.count, num=num) }}
+{%- elif f.kind=='new_part' %}{{ ngettext('%(num)s part was new in %(year)s', '%(num)s parts were new in %(year)s', f.count, num=num, year=f.year) }}
+{%- elif f.kind=='largest_in_theme' %}{{ _('Largest %(theme)s set of %(year)s', theme=f.theme, year=f.year) }}
+{%- endif %}{% endmacro %}
+{% macro trivia_note(f) %}
+{%- if f.kind=='largest_in_theme' %}{{ ngettext('It has %(num)s part. According to the catalogue.', 'It has %(num)s parts. According to the catalogue.', f.count, num='{:,}'.format(f.count)) }}
+{%- elif not f.item %}{{ _('According to the catalogue.') }}
+{%- else %}{% set name=f['item'] if f.kind=='only_figure' else toni_part_name(f['item']) %}
+{%- if f.kind=='only_color' and f.colour %}
+{%- if f.count==1 %}{{ _('%(name)s, in %(colour)s. According to the catalogue.', name=name, colour=f.colour) }}
+{%- else %}{{ _('For example %(name)s, in %(colour)s. According to the catalogue.', name=name, colour=f.colour) }}{% endif %}
+{%- elif f.count==1 %}{{ _('%(name)s. According to the catalogue.', name=name) }}
+{%- else %}{{ _('For example %(name)s. According to the catalogue.', name=name) }}{% endif %}
+{%- endif %}{% endmacro %}
+{% macro trivia(facts) %}{% if facts %}<section class="bc-module bc-trivia" data-module="trivia"><h2>{{ _('Trivia') }}</h2><ul class="bc-trivia-facts">{% for f in facts %}<li data-fact="{{ f.kind }}">
+{%- if f.kind=='researched' %}<strong>{{ f.text }}</strong><a class="bc-trivia-source" href="{{ f.source }}" target="_blank" rel="noreferrer noopener"><span>{{ _('Source: %(site)s', site=f.host) }} <span aria-hidden="true">↗</span></span></a>
+{%- else %}<strong>{{ trivia_title(f) }}</strong><span class="secondary">{{ trivia_note(f) }}</span>
+{%- endif %}</li>{% endfor %}</ul></section>{% endif %}{% endmacro %}

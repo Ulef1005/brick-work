@@ -992,8 +992,8 @@ paths:
     get:
       operationId: get_items_by_id
       x-mcp-tool: get_item
-      summary: 'The item: its Brick Work id, kind, name, the BrickLink numbers it is known by and its Rebrickable key (design 7), and the facts about a
-        set (#2110). A merged id answers 307 to the survivor.'
+      summary: 'The item: its Brick Work id, kind, name, the BrickLink numbers it is known by and its Rebrickable key (design 7), and what is known about a
+        set: facts from the catalogue (#2110) and researched ones (#2115). A merged id answers 307 to the survivor.'
       tags:
       - Items
       security:
@@ -11614,6 +11614,8 @@ components:
             $ref: '#/components/schemas/FigureComparison'
         facts:
           $ref: '#/components/schemas/SetFacts'
+        researched:
+          $ref: '#/components/schemas/ResearchedFacts'
         item:
           $ref: '#/components/schemas/Item'
         properties: {}
@@ -11679,6 +11681,7 @@ components:
             - count
       required:
       - facts
+      - researched
       - item
     InventoryLine:
       type: object
@@ -18297,6 +18300,7 @@ components:
       - rebrickable
       - custom
       - facts
+      - researched
       properties:
         id:
           $ref: '#/components/schemas/Item/properties/id'
@@ -18314,12 +18318,39 @@ components:
           $ref: '#/components/schemas/Item/properties/custom'
         facts:
           $ref: '#/components/schemas/SetFacts'
+        researched:
+          $ref: '#/components/schemas/ResearchedFacts'
+    ResearchedFacts:
+      type:
+      - array
+      - 'null'
+      description: 'Facts about a set from a file the owner imported with `brickwork trivia import` (#2115), in the order of the file. Empty for a set
+        without one and for every other kind of item. Null when no file is imported, or when it cannot be read. The API only reads them.'
+      items:
+        $ref: '#/components/schemas/ResearchedFact'
+    ResearchedFact:
+      type: object
+      required:
+      - text
+      - source
+      - date
+      properties:
+        text:
+          type: string
+          description: The fact, as plain text from the file.
+        source:
+          type: string
+          description: The https address the fact is from. Brick Work never opens it.
+        date:
+          type: string
+          format: date
+          description: The day the fact was looked up.
     SetFacts:
       type:
       - array
       - 'null'
-      description: 'What is special about a set, worked out when the catalogue was built (#2110): at most one entry per kind, in the order of the kinds.
-        Empty for a set without one, for a custom set and for every other kind of item. Null when there is no catalogue, or when it was built before
+      description: 'What is special about a set, worked out when the catalogue was built (#2110): at most one entry per kind, in the order of the kinds,
+        and the first four when more apply. Empty for a set without one, for a custom set and for every other kind of item. Null when there is no catalogue, or when it was built before
         facts existed: Re-download or Rebuild adds them.'
       items:
         $ref: '#/components/schemas/SetFact'
@@ -18337,12 +18368,14 @@ components:
         kind:
           type: string
           enum:
-          - largest_in_theme
-          - only_figure
+          - only_part
           - only_color
+          - only_figure
           - new_part
-          description: '`largest_in_theme`: the most pieces of its theme and year. `only_figure`: minifigures in no other set. `only_color`: parts in
-            a colour that no other set has them in. `new_part`: parts that were in no set of an earlier year.'
+          - largest_in_theme
+          description: '`only_part`: parts in no other set, in any colour. `only_color`: parts in a colour that no other set has them in, though another
+            set has them in another colour. `only_figure`: minifigures in no other set. `new_part`: parts that were in no set of an earlier year.
+            `largest_in_theme`: the most pieces of its theme and year.'
         count:
           type: integer
           minimum: 1

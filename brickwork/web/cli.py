@@ -135,6 +135,10 @@ def build_parser():
     for option in ('--name', '--number', '--designer', '--link', '--licence'):
         sub.add_argument(option)
     parser(custom, 'undo', 'custom_set_undo').add_argument('event_id', type=int)
+    trivia = parser(commands, 'trivia', help='researched facts about sets, from a file of your own').add_subparsers(required=True)
+    parser(trivia, 'import', 'trivia_import', help='take in a file of facts (there must be none yet)').add_argument('file', metavar='FILE')
+    parser(trivia, 'replace', 'trivia_replace', help="put this file in the place of the facts there are").add_argument('file', metavar='FILE')
+    parser(trivia, 'remove', 'trivia_remove', help='remove the researched facts')
     sub = parser(commands, 'export', 'collection_export')
     sub.add_argument('kind', choices=('set', 'part', 'minifigure'))
     sub.add_argument('--format', choices=('csv', 'bricklink', 'rebrickable'), default='csv')

@@ -154,6 +154,39 @@ brickwork custom-set undo EVENT_ID
 | `--instructions FILE` | `add` | A PDF of its building instructions, up to 20 MB. |
 | `EVENT_ID` | `undo` | The event id of a custom set change. |
 
+## trivia
+
+*Since 1.5.0.*
+
+Takes in, replaces and removes your researched facts about sets ([Add your own researched facts](../how-to/browse-your-sets.md#add-your-own-researched-facts)). Run `brickwork setup` first.
+
+```text
+brickwork trivia import FILE
+brickwork trivia replace FILE
+brickwork trivia remove
+```
+
+| Argument | Command | Meaning |
+|---|---|---|
+| `FILE` | `import` | A file of facts. It is refused when there are facts already. |
+| `FILE` | `replace` | A file of facts that takes the place of the facts there are, if any. |
+
+The file is UTF-8 text with one JSON object on each line. Blank lines are skipped. It holds at most 5000 facts and is at most 2 MB.
+
+| Key | Meaning |
+|---|---|
+| `set` | Required. The set number with its version, as in `1234-1`, at most 40 characters. |
+| `text` | Required. The fact, at most 500 characters. |
+| `source` | Required. An `https://` address with a host name, at most 2000 characters. The host name must end in a name such as `.org`, not in a number. It has no user name, no IP address, no space, and no backslash. |
+| `date` | Required. A real date as `YYYY-MM-DD`. |
+| `confidence` | Optional. A text of at most 40 characters, or a number. |
+
+No value holds control or invisible characters. Other keys and a repeated key are refused. The same text twice is refused only under the same set number. Under two numbers of one set, the page shows it once.
+
+A refused file changes nothing. The message names the first bad line and the reason, and does not repeat the line.
+
+`import` and `replace` print the number of facts and of sets. `unknown_sets` holds the set numbers that Brick Work does not know, neither from the catalogue nor from your collection. Without a catalogue, it holds every set that is not in your collection. A custom set's number counts as unknown, because facts are only for sets with a number at Rebrickable or BrickLink. `ambiguous` names the set numbers that fit several sets, each with its lines in the file, for example two sets that share a BrickLink number. No page shows these facts. All of these facts are kept in the file. A fact under the number of a set you merged into another shows on the set that stays. `remove` prints `removed`, which is false when there was no file. The app shows a change at the next page load. A read-only instance refuses all three commands. Only one of the three commands runs at a time. A second one waits up to 5 seconds, then ends with a message and changes nothing.
+
 ## export
 
 Writes the owned collection to standard output as a file other tools open. Run `brickwork setup` first. It reads only, so it works on a read-only instance.
@@ -209,6 +242,7 @@ These are never in the file:
 - Stored source keys. The database is rewritten, so they are not in freed pages either.
 - The files `secret.key`, `session.key`, `sign-in.json` and `.env`.
 - The media files.
+- The researched facts in `trivia/facts.jsonl`.
 
 It writes nothing and exits with status 1 in these cases:
 

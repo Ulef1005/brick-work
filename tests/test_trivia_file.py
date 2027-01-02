@@ -4,8 +4,12 @@ from contextlib import closing
 import io
 import json
 import os
+import selectors
 import shutil
 import socket
+import subprocess
+import sys
+import threading
 import zipfile
 
 from bs4 import BeautifulSoup
@@ -14,6 +18,7 @@ import pytest
 from brickwork.core import auto_backup, move, own_export, trivia_file
 from brickwork.core.mcp import Adapter
 from brickwork.core.mcp.client import InProcessClient
+from brickwork.store4 import merge
 from brickwork.store4.connect import connect
 from brickwork.web import cli
 from tests.api2 import BOOTSTRAP, v2  # noqa: F401 (fixtures)
@@ -406,3 +411,164 @@ def test_a_read_only_instance_refuses_all_three(tmp_path, pair, run, monkeypatch
         code, _, err = run(*args)
         assert code == 1 and 'Read only instance' in err, args
     assert kept(pair).read_bytes() == before
+
+
+LOCK_HOLDER = (
+    'import fcntl, sys\n'
+    'with open(sys.argv[1], "a+b") as stream:\n'
+    '    fcntl.flock(stream, fcntl.LOCK_EX)\n'
+    '    sys.stdout.write("held\\n")\n'
+    '    sys.stdout.flush()\n'
+    '    sys.stdin.readline()\n'
+)
+
+
+def lock_file(pair):
+    return pair.with_name(pair.name + '.trivia.lock')
+
+
+def start_holder(path):
+    """A child process that holds an exclusive flock on `path` until it receives a line on stdin or is closed."""
+    process = subprocess.Popen(
+        [sys.executable, '-c', LOCK_HOLDER, str(path)],
+        stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+    )
+    try:
+        selector = selectors.DefaultSelector()
+        try:
+            selector.register(process.stdout, selectors.EVENT_READ)
+            if not selector.select(timeout=5):
+                raise AssertionError('lock holder did not signal in time')
+        finally:
+            selector.close()
+        line = process.stdout.readline()
+        assert line.strip() == 'held', f'lock holder failed: {line!r} {process.stderr.read()!r}'
+    except BaseException:
+        stop_holder(process)
+        raise
+    return process
+
+
+def stop_holder(process):
+    try:
+        if process.poll() is None:
+            try:
+                process.stdin.write('\n')
+                process.stdin.flush()
+            except OSError:
+                pass
+            try:
+                process.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                process.kill()
+                process.wait(timeout=5)
+    finally:
+        for stream in (process.stdin, process.stdout, process.stderr):
+            if stream is not None:
+                stream.close()
+
+
+@pytest.mark.parametrize('action', ('import', 'replace', 'remove'))
+def test_a_held_lock_refuses_all_three_commands(tmp_path, pair, run, monkeypatch, action):
+    monkeypatch.setattr(trivia_file, 'LOCK_WAIT', 0.25)
+    folder = kept(pair).parent
+    if action != 'import':
+        assert run('import', given(tmp_path, fact('Syn kept')))[0] == 0
+    else:
+        folder.mkdir(exist_ok=True)
+    before = kept(pair).read_bytes() if kept(pair).exists() else None
+    leftover = folder / '.facts.jsonl.123.0a1b2c3d'
+    leftover.write_text('old')
+    args = (action,) if action == 'remove' else (action, given(tmp_path, fact('Syn new')))
+    message = 'Another trivia command is running. Nothing was changed. Try again when it has finished.'
+    holder = start_holder(lock_file(pair))
+    try:
+        code, _, err = run(*args)
+    finally:
+        stop_holder(holder)
+    assert code != 0 and message in err
+    assert (kept(pair).read_bytes() if kept(pair).exists() else None) == before
+    assert leftover.read_text() == 'old'
+    assert lock_file(pair).is_file() and not (folder / lock_file(pair).name).exists()
+    code, _, err = run(*args)
+    assert code == 0, err
+    assert not leftover.exists()
+    assert lock_file(pair).is_file()
+
+
+def test_a_command_waits_for_the_lock_and_succeeds_when_it_is_released(tmp_path, pair, run, monkeypatch):
+    monkeypatch.setattr(trivia_file, 'LOCK_WAIT', 5)
+    args = ('import', given(tmp_path, fact('Syn waited')))
+    holder = start_holder(lock_file(pair))
+    timer = threading.Timer(0.25, stop_holder, args=(holder,))
+    timer.start()
+    try:
+        code, answer, err = run(*args)
+    finally:
+        timer.cancel()
+        timer.join(timeout=5)
+        stop_holder(holder)
+    assert code == 0, err
+    assert answer == {'facts': 1, 'sets': 1, 'unknown_sets': [], 'ambiguous': []}
+    assert kept(pair).is_file()
+
+
+def test_a_merged_rebrickable_set_shows_on_the_survivor_until_unmerged(tmp_path, run, client, v2, coll):
+    survivor = coll.item('sets', '8804-1')
+    loser = coll.local('set', 'Syn merged rebrickable', born_key='9001-1', namespace='sets', provider='rebrickable')
+    merge_id = merge.merge(coll.db, loser, survivor, via='cli')['merge_id']
+    coll.db.commit()
+    code, answer, err = run('import', given(tmp_path, fact('Syn merged fact', '9001-1'), fact('Syn own fact', '8804-1')))
+    assert code == 0, err
+    assert answer == {'facts': 2, 'sets': 2, 'unknown_sets': [], 'ambiguous': []}
+    assert researched(page(client, survivor)) == ['Syn merged fact', 'Syn own fact']
+    assert item(v2, survivor)['researched'] == body('Syn merged fact', 'Syn own fact')
+    merge.unmerge(coll.db, merge_id)
+    coll.db.commit()
+    assert researched(page(client, survivor)) == ['Syn own fact']
+    assert item(v2, survivor)['researched'] == body('Syn own fact')
+
+
+def test_a_chain_of_two_merges_shows_on_the_survivor(tmp_path, run, client, v2, coll):
+    survivor = coll.item('sets', '8804-1')
+    middle = coll.local('set', 'Syn middle', born_key='9002-1', namespace='sets', provider='rebrickable')
+    third = coll.local('set', 'Syn third', born_key='9003-1', namespace='sets', provider='rebrickable')
+    merge.merge(coll.db, third, middle, via='cli')
+    second_merge = merge.merge(coll.db, middle, survivor, via='cli')['merge_id']
+    coll.db.commit()
+    code, answer, err = run('import', given(tmp_path, fact('Syn chain', '9003-1')))
+    assert code == 0, err
+    assert answer == {'facts': 1, 'sets': 1, 'unknown_sets': [], 'ambiguous': []}
+    assert researched(page(client, survivor)) == ['Syn chain']
+    assert item(v2, survivor)['researched'] == body('Syn chain')
+    merge.unmerge(coll.db, second_merge)
+    coll.db.commit()
+    assert researched(page(client, survivor)) == []
+    assert item(v2, survivor)['researched'] == []
+    assert item(v2, middle)['researched'] == body('Syn chain')
+
+
+def test_a_merged_bricklink_set_and_same_text_under_both_numbers(tmp_path, run, client, v2, coll):
+    survivor = coll.item('sets', '8804-1')
+    loser = coll.local('set', 'Syn merged bricklink', born_key='9004-1', namespace='S', provider='bricklink')
+    merge_id = merge.merge(coll.db, loser, survivor, via='cli')['merge_id']
+    coll.db.commit()
+    other = 'https://example.org/other'
+    code, answer, err = run('import', given(
+        tmp_path,
+        fact('Syn shared', '9004-1'),
+        fact('Syn middle', '8804-1'),
+        fact('Syn shared', '8804-1', source=other),
+        fact('Syn only merged', '9004-1'),
+    ))
+    assert code == 0, err
+    assert answer == {'facts': 4, 'sets': 2, 'unknown_sets': [], 'ambiguous': []}
+    assert researched(page(client, survivor)) == ['Syn shared', 'Syn middle', 'Syn only merged']
+    assert item(v2, survivor)['researched'] == body('Syn shared', 'Syn middle', 'Syn only merged')
+    merge.unmerge(coll.db, merge_id)
+    coll.db.commit()
+    assert researched(page(client, survivor)) == ['Syn middle', 'Syn shared']
+    assert item(v2, survivor)['researched'] == [
+        {'text': 'Syn middle', 'source': SOURCE, 'date': '2026-11-30'},
+        {'text': 'Syn shared', 'source': other, 'date': '2026-11-30'},
+    ]

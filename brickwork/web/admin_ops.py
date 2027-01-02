@@ -197,22 +197,26 @@ def trivia_import(file):
     """`brickwork trivia import FILE`: the first file of researched facts; it never takes the place of one."""
     from ..core import trivia_file
     _writable_collection()
-    if os.path.lexists(trivia_file.path()):
-        raise ValueError("There are researched facts already. Use 'brickwork trivia replace' to put this file in their place.")
-    return _trivia_store(file)
+    with trivia_file.changing():
+        if os.path.lexists(trivia_file.path()):
+            raise ValueError("There are researched facts already. Use 'brickwork trivia replace' to put this file in their place.")
+        return _trivia_store(file)
 
 
 def trivia_replace(file):
     """`brickwork trivia replace FILE`: this file in the place of the researched facts, if there are any."""
+    from ..core import trivia_file
     _writable_collection()
-    return _trivia_store(file)
+    with trivia_file.changing():
+        return _trivia_store(file)
 
 
 def trivia_remove():
     """`brickwork trivia remove`."""
     from ..core import trivia_file
     _writable_collection()
-    return {'removed': trivia_file.remove()}
+    with trivia_file.changing():
+        return {'removed': trivia_file.remove()}
 
 
 def _sets(db, numbers):

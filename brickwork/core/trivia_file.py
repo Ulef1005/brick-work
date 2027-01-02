@@ -2,7 +2,9 @@
 
 The file is no part of the catalogue, so a Rebuild does not touch it. A source address is only shown as a link: the server never opens it."""
 import codecs
+from contextlib import contextmanager, suppress
 from datetime import date
+import fcntl
 import json
 import logging
 import math
@@ -11,10 +13,11 @@ import re
 import secrets
 import stat
 import threading
+import time
 import unicodedata
 from urllib.parse import urlsplit
 
-from ..store4 import identity, lookup
+from ..store4 import identity, lookup, upgrade_copy
 from ..store4.connect import has_catalogue
 from .pipeline import database_path
 
@@ -28,6 +31,7 @@ MAX_CONFIDENCE = 40
 MAX_SET = 40
 KEYS = ('set', 'text', 'source', 'date', 'confidence')
 REQUIRED = KEYS[:4]
+LOCK_WAIT = 5
 DAMAGED = 'The researched facts cannot be read. Import the file again with "brickwork trivia replace".'
 SET_NUMBER = re.compile(r'[A-Za-z0-9._]+(-[A-Za-z0-9._]+)*-[0-9]{1,3}')
 DATE = re.compile(r'[0-9]{4}-[0-9]{2}-[0-9]{2}')
@@ -41,6 +45,28 @@ _cache = None                                # (state of the file, its facts or 
 def path():
     """Where the facts are: in the folder of the collection database."""
     return database_path().parent / 'trivia' / FILENAME
+
+
+@contextmanager
+def changing():
+    """Hold `<database>.trivia.lock` beside the database while changing the facts file, so two commands never run at once."""
+    db_path = database_path().resolve()
+    file = upgrade_copy._open_lock(db_path.with_name(db_path.name + '.trivia.lock'))
+    try:
+        deadline = time.monotonic() + LOCK_WAIT
+        while True:
+            try:
+                fcntl.flock(file, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                break
+            except BlockingIOError:
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    raise ValueError('Another trivia command is running. Nothing was changed. Try again when it has finished.') from None
+                time.sleep(min(0.1, remaining))
+        yield
+    finally:
+        with suppress(OSError):
+            file.close()
 
 
 def is_plain_https(source):
@@ -239,14 +265,25 @@ def stored():
 
 
 def _numbers(db, item_id):
-    """The numbers of a set, each with its version: the born number and its confirmed BrickLink numbers. Empty for anything but a set.
-    Two small queries of its own, not `lookup.item_links`: that one also reads the colours, and this runs on every set page."""
+    """The numbers of a set, each with its version: its born number, those of sets merged into it (chains too), and its confirmed BrickLink numbers.
+    Empty for anything but a set. Two small queries of its own, not `lookup.item_links`: that one also reads the colours, and this runs on every set page."""
     stores = ['main'] + (['catalogue'] if has_catalogue(db) else [])
     items = ' UNION ALL '.join(f"SELECT '{s}' AS store, kind, born_key FROM {s}.item WHERE id=:i" for s in stores)
     row = db.execute(items + ' ORDER BY store DESC', {'i': item_id}).fetchone()          # the collection's row first
     if row is None or row['kind'] != 'set':
         return set()
     marks = ','.join('?' * len(identity.CONFIRMED))
+    if row['store'] == 'main':
+        sql = f"""WITH RECURSIVE merged(id, born_key) AS (
+                      SELECT id, born_key FROM main.item WHERE id=?
+                      UNION
+                      SELECT i.id, i.born_key FROM main.item i JOIN merged m ON i.merged_into=m.id
+                  )
+                  SELECT born_key FROM merged
+                  UNION
+                  SELECT provider_key FROM main.item_link WHERE item_id=? AND provider='bricklink' AND provider_kind='S'
+                  AND status IN ({marks})"""
+        return {r[0] for r in db.execute(sql, (item_id, item_id, *identity.CONFIRMED))} - {None}
     links = db.execute(f"""SELECT provider_key FROM {row['store']}.item_link WHERE item_id=? AND provider='bricklink' AND provider_kind='S'
                            AND status IN ({marks})""", (item_id, *identity.CONFIRMED))
     return {row['born_key'], *(link['provider_key'] for link in links)} - {None}
